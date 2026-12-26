@@ -58,6 +58,16 @@ def _shape_for_gufo(payload: dict[str, Any]) -> None:
     gufo_cache.owner_request(str(payload.get("model", "")))
 
 
+def _pair_urls(part: dict[str, Any]) -> list[str]:
+    """The first frame of each pair of an `input_video` frames part: Gufo encodes two frames
+    as one picture, so a clip is charged one picture per pair at that frame's size."""
+    video = part.get("input_video")
+    frames = video.get("frames") if isinstance(video, dict) else None
+    if not isinstance(frames, list):
+        return []
+    return [url if isinstance(url, str) else "" for url in frames[::2]]
+
+
 def _text_chars(content: object) -> tuple[int, int]:
     """(characters, images) of one message's `content`: a string, or a list of parts."""
     if isinstance(content, str):
@@ -68,6 +78,8 @@ def _text_chars(content: object) -> tuple[int, int]:
             continue
         if part.get("type") == "image_url":
             images += 1
+        elif part.get("type") == "input_video":
+            images += len(_pair_urls(part))
         elif isinstance(part.get("text"), str):
             chars += len(part["text"])
     return chars, images
@@ -187,6 +199,8 @@ def _image_urls(payload: dict[str, Any]) -> list[str]:
                 image = part.get("image_url")
                 url = image.get("url") if isinstance(image, dict) else image
                 urls.append(url if isinstance(url, str) else "")
+            elif isinstance(part, dict) and part.get("type") == "input_video":
+                urls.extend(_pair_urls(part))
     return urls
 
 

@@ -1203,6 +1203,8 @@ button.chip-ask {
 .staged-files {
   display: flex;
   flex-wrap: wrap;
+  /* Mark up's 44px hit area would otherwise stretch its picture's chip to a tall slab. */
+  align-items: center;
   gap: calc(6px * var(--font-scale));
   padding: calc(6px * var(--font-scale)) calc(6px * var(--font-scale)) 0;
   flex: none;
@@ -1329,15 +1331,19 @@ button.chip-ask {
   z-index: -1;
 }
 
-/* Paused is quiet, not a warning (owner, 2026-12-24: no orange when dictation is paused): the
-   mic keeps its place as a hollow steel ring, and the box goes back to its plain edge. */
+/* Paused is the plain icon, like the paperclip beside it (owner, 2026-12-25: no blue, then no
+   circle at all); the filled steel disc is for listening only. The tap target is the
+   .icon-btn box, so dropping the disc doesn't shrink it. */
 .mic-btn.paused {
-  color: var(--steel-text);
+  color: var(--text-2);
 }
 
 .mic-btn.paused::before {
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1.5px var(--steel);
+  content: none;
+}
+
+.mic-btn.paused:focus-visible {
+  outline-color: var(--text-2);
 }
 
 .omnibox.dictating {
@@ -2384,6 +2390,9 @@ fieldset.settings-field > legend {
 }
 .sl-body input[type="range"] {
   width: 100%;
+  /* The browser's own 2px side margins pushed the track past the body's padding. */
+  margin-left: 0;
+  margin-right: 0;
   accent-color: var(--steel);
   cursor: pointer;
 }
@@ -10964,6 +10973,7 @@ button.small {
   color: var(--text-2);
   font-size: var(--fs-micro);
   text-decoration: none;
+  cursor: pointer;
 }
 .att-chip svg {
   flex: none;
@@ -11003,7 +11013,8 @@ button.small {
 /* rich text in an assistant answer (agent/markdown.tsx) — and the research-library
    report reader (.rl-md), which renders the same <Markdown> and so shares its block flow. */
 .fb-shell .bubble.ai .md,
-.rl-md .md {
+.rl-md .md,
+.assist-jerv .md {
   display: flex;
   flex-direction: column;
   gap: calc(8px * var(--font-scale));
@@ -11012,35 +11023,37 @@ button.small {
 /* `.plan-sheet` is in the markdown scope because the omnibox plan popover renders the same
    <Markdown> (a plan's step text + notes prose) but the Sheet is portaled OUTSIDE `.fb-shell`,
    so without it inline code/tables/etc. rendered unstyled there while the inline card (inside
-   `.fb-shell`) got the chip treatment — the "code renders as plain mono in the modal" bug. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-p {
+   `.fb-shell`) got the chip treatment — the "code renders as plain mono in the modal" bug.
+   The phone's assistant sheet (`.assist-jerv`) is its own app, outside `.fb-shell` too: without
+   it a citation drew as a bare full-size button. */
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-p {
   margin: 0;
   line-height: 1.45;
 }
 /* Headings scale with the prose they sit in (em, not a fixed token): a fixed --fs-note made
    every heading SMALLER than the 20px chat body, which read as fine while the models wrote
    bold lines and broke once Flash-Next wrote real `###` headings. `#` → h3, `##` → h4. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-h {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-h {
   margin: calc(6px * var(--font-scale)) 0 0;
   font-size: 1.05em;
   font-weight: 600;
   line-height: 1.3;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) h3.md-h {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) h3.md-h {
   font-size: 1.25em;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) h4.md-h {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) h4.md-h {
   font-size: 1.15em;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-ul,
-:is(.fb-shell, .rl-md, .plan-sheet) .md-ol {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-ul,
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-ol {
   margin: 0;
   padding-left: calc(20px * var(--font-scale));
   display: flex;
   flex-direction: column;
   gap: calc(3px * var(--font-scale));
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-code {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-code {
   font-family: var(--font-mono);
   font-size: 0.9em;
   background: var(--surface-2);
@@ -11048,7 +11061,7 @@ button.small {
   border-radius: 5px;
   padding: 0 calc(4px * var(--font-scale));
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-pre {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-pre {
   margin: 0;
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -11056,7 +11069,7 @@ button.small {
   padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
   overflow-x: auto;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-pre code {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-pre code {
   font-family: var(--font-mono);
   font-size: var(--fs-micro);
   line-height: 1.5;
@@ -11069,12 +11082,12 @@ button.small {
    dim gutter column that a selection skips, so copying takes only the code. Both columns
    are one line per row and never wrap, so they align; the gutter sticks to the left edge
    while a long line scrolls under it. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-pre-numbered {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-pre-numbered {
   display: grid;
   grid-template-columns: auto 1fr;
   padding-left: 0;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-gutter {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-gutter {
   position: sticky;
   left: 0;
   font-family: var(--font-mono);
@@ -11112,7 +11125,7 @@ button.small {
 :is(.md-pre, .fb-code) .hl-m {
   color: var(--syn-meta);
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-quote {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-quote {
   margin: 0;
   padding: calc(2px * var(--font-scale)) 0 calc(2px * var(--font-scale))
     calc(12px * var(--font-scale));
@@ -11122,19 +11135,19 @@ button.small {
 /* A recognized pipe table — rendered as a real grid (models emit these as
    ragged ASCII that never lines up; the renderer reflows them here). The wrapper
    scrolls horizontally so a wide table stays inside the bubble on a phone. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table-wrap {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: var(--r-input);
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table {
   border-collapse: collapse;
   width: 100%;
   font-size: var(--fs-head);
   line-height: 1.4;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table th,
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table td {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table th,
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table td {
   padding: calc(6px * var(--font-scale)) calc(10px * var(--font-scale));
   text-align: left;
   vertical-align: top;
@@ -11151,11 +11164,11 @@ button.small {
   min-width: 4em;
   max-width: 22em;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table th:last-child,
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table td:last-child {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table th:last-child,
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table td:last-child {
   border-right: none;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table thead th {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table thead th {
   background: var(--surface-2);
   font-weight: 600;
   color: var(--text-2);
@@ -11163,31 +11176,31 @@ button.small {
      single no-wrap line — a long header ("Expected range in a classic
      presentation") no longer blows its column out to the full sentence width. */
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-table tbody tr:last-child td {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-table tbody tr:last-child td {
   border-bottom: none;
 }
 /* KaTeX-typeset math. Inline math sits in the prose at the surrounding size;
    display math is centered on its own line in a horizontally scrollable wrapper so
    a wide equation stays bounded inside the bubble on a phone (mirrors the table
    treatment). KaTeX ships its own font sizing, so we only set flow/scroll here. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-math {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-math {
   font-size: 1.05em;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-math-wrap {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-math-wrap {
   overflow-x: auto;
   overflow-y: hidden;
   padding: calc(2px * var(--font-scale)) 0;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-math-block {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-math-block {
   display: block;
 }
 /* A formula whose LaTeX hasn't fully streamed in yet — a quiet stand-in held until
    the body completes, so the bubble never flashes KaTeX's red parse error. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-math-pending {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-math-pending {
   color: var(--text-3);
   font-style: italic;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-link {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-link {
   color: var(--steel);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -11779,13 +11792,13 @@ button.small {
   cursor: pointer;
 }
 /* a quiet temporal chip — styled, not yet tappable (calendar is unbuilt) */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-temporal {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-temporal {
   border-bottom: 1px dotted var(--text-3);
   cursor: help;
 }
 /* an inline entity link — the name reads as prose with a domain-tinted dotted
    underline (border color set per entity), tapping opens its page */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-entity {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-entity {
   border: none;
   border-bottom: 1.5px dotted var(--text-3);
   background: none;
@@ -11797,7 +11810,7 @@ button.small {
   border-radius: 2px;
   transition: background 0.12s;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-entity:hover {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-entity:hover {
   background: var(--surface-2);
 }
 /* a past chat jerv names, tapped to open it: the entity link's quiet underline, with a chat glyph */
@@ -11819,11 +11832,11 @@ button.small {
   color: var(--text-2);
 }
 /* a tappable [^n] source citation superscript */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-cite {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-cite {
   vertical-align: super;
   margin-left: calc(1px * var(--font-scale));
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-cite button {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-cite button {
   font: inherit;
   font-size: calc(10px * var(--font-scale));
   font-weight: 600;
@@ -11841,12 +11854,12 @@ button.small {
    number, so the icon reads as provenance while the number keeps the source nameable
    and matchable to the roster. The favicon is served on-box (no third-party load); a
    load failure drops the icon and keeps the number, so the link is never lost. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-webcite {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-webcite {
   font-size: calc(10px * var(--font-scale));
   font-weight: 600;
   line-height: 1;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-webcite-btn {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-webcite-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -11860,13 +11873,13 @@ button.small {
   text-decoration: none;
   cursor: pointer;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-webcite-btn-on {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-webcite-btn-on {
   background: var(--accent-tint);
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-cite-n {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-cite-n {
   font-variant-numeric: tabular-nums;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-favicon {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-favicon {
   width: calc(11px * var(--font-scale));
   height: calc(11px * var(--font-scale));
   border-radius: 3px;
@@ -11876,14 +11889,14 @@ button.small {
 /* a place pin trailing a detected address / GPS pair — taps through to Google
    Maps; the glyph follows the steel link color and nudges down to sit on the
    text baseline */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-place {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-place {
   display: inline-flex;
   align-items: center;
   vertical-align: -2px;
   margin-left: calc(3px * var(--font-scale));
   color: var(--steel);
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-place:hover {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-place:hover {
   color: var(--text);
 }
 /* Full Brain glyphs are inlined line-art SVGs that carry no fill/stroke
@@ -11939,18 +11952,18 @@ button.small {
    reader sees which prose is unverified, without a solid highlight block —
    warning=amber (DESIGN.md). Paired with the inline ⚠; the end-of-bubble fallback
    carries no .md-claim. */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-claim {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-claim {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--amber) 70%, transparent);
   text-underline-offset: 2px;
   background: color-mix(in srgb, var(--amber) 14%, transparent);
   border-radius: 3px;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-flag-wrap {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-flag-wrap {
   position: relative;
   white-space: nowrap;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-flag {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-flag {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -11967,15 +11980,15 @@ button.small {
   color: var(--amber);
   cursor: pointer;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-flag svg {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-flag svg {
   width: 1em;
   height: 1em;
 }
-:is(.fb-shell, .rl-md, .plan-sheet) .md-flag[aria-expanded="true"] {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-flag[aria-expanded="true"] {
   outline: 1px solid var(--amber);
 }
 /* the reason note: a calm amber-tinted inline aside the tap reveals */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-flag-note {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-flag-note {
   display: inline-block;
   white-space: normal;
   margin-left: calc(6px * var(--font-scale));
@@ -11989,7 +12002,7 @@ button.small {
 }
 /* the graceful fallback row: an end-of-bubble flag when a claim couldn't anchor
    in the prose */
-:is(.fb-shell, .rl-md, .plan-sheet) .md-flag-fallback {
+:is(.fb-shell, .rl-md, .plan-sheet, .assist-jerv) .md-flag-fallback {
   margin: calc(6px * var(--font-scale)) 0 0;
 }
 
@@ -17008,6 +17021,14 @@ button.small {
   margin-top: calc(10px * var(--font-scale));
 }
 .fb-shell .loc-segs-head {
+  /* A button now (it folds the legs list): drop the button chrome, keep the label look. */
+  display: block;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
   font-size: calc(10.5px * var(--font-scale));
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -22778,7 +22799,7 @@ button.auto-sect[aria-expanded="true"] > svg {
   color: var(--text-2);
 }
 .lr-credit-line {
-  margin: 4px 0 0;
+  margin: calc(12px * var(--font-scale)) 0 0;
   color: var(--text-2);
   font-size: var(--fs-micro);
 }
@@ -44104,6 +44125,7 @@ span.cm-link {
 }
 .cast-float-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: calc(11px * var(--font-scale));
   padding: calc(11px * var(--font-scale)) calc(14px * var(--font-scale));
@@ -44180,6 +44202,170 @@ span.cm-link {
   font-size: var(--fs-secondary);
   font-weight: 600;
   cursor: pointer;
+}
+/* The TV's volume, a line of its own under the row it belongs to. */
+.cast-float-vol {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  color: var(--text-2);
+}
+.cast-float-vol input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--steel);
+  cursor: pointer;
+}
+.cast-float-vol-step {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.cast-float-vol-step:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cast-float-vol-n {
+  flex: none;
+  min-width: 2.4em;
+  text-align: right;
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+.cast-float-vol-note {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: var(--fs-micro);
+}
+.cast-float-vol-why {
+  flex-basis: 100%;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+/* The remote: a toggle on the row, and under it the scrub bar and the keys. */
+.cast-float-remote-toggle {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 0 calc(4px * var(--font-scale));
+  border: 0;
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  cursor: pointer;
+}
+.cast-float-remote {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--font-scale));
+  padding: calc(6px * var(--font-scale)) 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.cast-float-scrub {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+.cast-float-scrub input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  accent-color: var(--steel);
+  cursor: pointer;
+}
+.cast-float-scrub-live {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+/* A live stream caught up: red, as live reads everywhere. Behind, the same place holds a
+   quiet button back to live. */
+.cast-float-live-pill,
+.cast-float-behind {
+  flex: none;
+  padding: calc(2px * var(--font-scale)) calc(6px * var(--font-scale));
+  border-radius: 4px;
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cast-float-live-pill {
+  background: var(--danger);
+  color: #1d0d0e;
+  letter-spacing: 0.04em;
+}
+.cast-float-behind {
+  min-height: 32px;
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cast-float-behind:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.cast-float-keys {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(14px * var(--font-scale));
+}
+.cast-float-keys button {
+  position: relative;
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.cast-float-keys button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.cast-float-keys .cast-float-key-main {
+  width: 48px;
+  height: 48px;
+  background: var(--steel);
+  color: var(--bg);
+}
+.cast-float-key-n {
+  position: absolute;
+  font-size: calc(8px * var(--font-scale));
+  font-weight: 700;
+}
+.cast-float-keys button[aria-pressed="true"] {
+  color: var(--danger-text);
 }
 .cast-float-foot {
   display: flex;
@@ -44469,11 +44655,21 @@ span.cm-link {
    popover's box, one row of actions as wide as the chat column. On a touch screen the hold is
    the menu's, so a bubble takes no native selection or callout there; a mouse still selects. */
 @media (pointer: coarse) {
-  .fb-shell .bubble[data-msg] {
+  .fb-shell .bubble[data-msg]:not([data-selecting]) {
     -webkit-touch-callout: none;
     user-select: none;
     -webkit-user-select: none;
   }
+}
+/* "Select": this one message selectable again, its words only. */
+.fb-shell .bubble[data-selecting] {
+  user-select: text;
+  -webkit-user-select: text;
+  box-shadow: 0 0 0 1.5px rgba(127, 167, 201, 0.45);
+}
+.fb-shell .bubble[data-selecting] :is(.fb-act-foot, .msgref-hooks) {
+  user-select: none;
+  -webkit-user-select: none;
 }
 .fb-shell .bubble[data-msg] {
   transition: box-shadow 0.25s;
@@ -44504,7 +44700,7 @@ span.cm-link {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-/* Four buttons share the row evenly and never wrap: a narrow phone shrinks their padding,
+/* Up to five buttons share the row evenly and never wrap: a narrow phone shrinks their padding,
    not their count of rows (owner: "fits within a one row version"). */
 .msgmenu-row {
   display: flex;
@@ -44532,11 +44728,52 @@ span.cm-link {
   flex-direction: column;
   max-width: 86%;
 }
+/* Tight to their message, as in the mock: the chat's row gap would leave each hook floating
+   between two bubbles. The hook sits just over its bubble, the backlink just under its own. */
 .msgref-hooks {
   align-self: flex-end;
 }
+.msgref-hooks:not(.in-bubble) {
+  margin-bottom: calc(-8px * var(--font-scale));
+}
+/* Inside the owner's bubble: the quote is the top of his message, ruled off on its left the way
+   a reply quote is, so it can't read as a line hanging off jerv's reply above (owner, 12-25). */
+.msgref-hooks.in-bubble {
+  max-width: none;
+  gap: calc(4px * var(--font-scale));
+  margin: calc(2px * var(--font-scale)) 0 calc(8px * var(--font-scale));
+}
+.in-bubble .msgref {
+  width: 100%;
+  min-height: 0;
+  align-items: baseline;
+  padding: calc(6px * var(--font-scale)) calc(10px * var(--font-scale));
+  border-left: 2px solid var(--steel);
+  border-radius: 4px 8px 8px 4px;
+  background: rgba(127, 167, 201, 0.08);
+  text-align: left;
+}
+.in-bubble .msgref.fix {
+  border-left-color: var(--amber);
+}
+.in-bubble .msgref-hook {
+  display: none;
+}
+.in-bubble .msgref-mark,
+.in-bubble .msgref-text,
+.in-bubble .msgref-by {
+  padding-top: 0;
+}
+.in-bubble .msgref-text {
+  flex: 0 1 auto;
+}
+.in-bubble .msgref-by {
+  flex: 1 0 auto;
+  text-align: right;
+}
 .msgref-backs {
   align-self: flex-start;
+  margin-top: calc(-10px * var(--font-scale));
 }
 .msgref-hook {
   flex: none;
@@ -44571,8 +44808,22 @@ button.msgref:focus-visible,
   border-radius: 6px;
 }
 .msgref-backs .msgref {
+  min-height: 30px;
   padding-left: 16px;
   color: var(--steel);
+}
+.msgref-backs.mine {
+  align-self: flex-end;
+}
+.msgref-backs.mine .msgref {
+  flex-direction: row-reverse;
+  padding: 0 16px 0 0;
+}
+.msgref-backs.mine .msgref-hook {
+  border-left: 0;
+  border-right: 1.5px solid var(--text-3);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: calc(10px * var(--font-scale));
 }
 .msgref-mark,
 .msgref-text,
@@ -44709,7 +44960,8 @@ button.msgref:focus-visible,
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
   max-height: 92dvh;
-  padding: 0 calc(12px * var(--font-scale));
+  /* Clear of Android's navigation bar, which the sheet's window reaches under. */
+  padding: 0 calc(12px * var(--font-scale)) var(--assist-bottom, 0px);
   pointer-events: none;
 }
 
@@ -44717,17 +44969,56 @@ button.msgref:focus-visible,
   pointer-events: auto;
 }
 
-/* Home's glass (.dock-float .omnibox), for the box and everything floating with it. */
-.assist-card,
+/* Home's glass (.dock-float .omnibox), for the box and everything floating with it. The
+   card's is on a layer of its own (.assist-card::before, below). */
+.assist-card::before,
 .assist-sheet > .assist-error,
 .assist-sheet > .assist-note,
 .assist-box .omnibox {
-  background: color-mix(in srgb, var(--surface-composer) 45%, transparent);
-  -webkit-backdrop-filter: blur(10px) saturate(1.3) brightness(var(--glass-dim));
-  backdrop-filter: blur(10px) saturate(1.3) brightness(var(--glass-dim));
+  /* Thicker than Home's (45%, 10px): over a busy screen of icons and labels the words must
+     still read (owner, 2026-12-25). */
+  background: color-mix(in srgb, var(--surface-composer) 80%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2) brightness(var(--glass-dim));
+  backdrop-filter: blur(24px) saturate(1.2) brightness(var(--glass-dim));
+}
+
+/* The staged picture's chips share the bottom row with the camera, paperclip, mic and send
+   (owner, 2026-12-25), rather than a row of their own: the words stay right above them. */
+.assist-box .omnibox-body {
+  flex-flow: row wrap;
+  align-items: center;
+}
+
+.assist-box .omnibox-body > * {
+  flex: 0 0 100%;
+}
+
+.assist-box .omnibox-body > .staged-files {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-top: calc(8px * var(--font-scale));
+}
+
+/* A long file name from the paperclip ellipsises rather than run under the icons. */
+.assist-box .omnibox-body > .staged-files .chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assist-box .omnibox-body > .staged-files > button {
+  max-width: 100%;
+}
+
+.assist-box .omnibox-body > .staged-files ~ .composer-foot {
+  flex: 0 0 auto;
+  margin-left: auto;
 }
 
 .assist-card {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
@@ -44739,6 +45030,19 @@ button.msgref:focus-visible,
   box-shadow: var(--shadow-card);
 }
 
+/* The card's glass, under its words rather than on the card itself. Blurring a backdrop whose
+   own element scrolls re-blurs the whole card every frame; the answer stuttered against the
+   chat's (owner, 2026-12-25: "not nearly as smooth"). Here what scrolls is a layer above a
+   blur that never changes, so the blur is drawn once. */
+.assist-card::before {
+  content: "";
+  position: absolute;
+  /* Under the border too, so its ring and rounded corners are glass like the rest. */
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+}
+
 .assist-sheet > .assist-error,
 .assist-sheet > .assist-note {
   align-self: flex-start;
@@ -44747,13 +45051,21 @@ button.msgref:focus-visible,
   border-radius: var(--r-pill);
 }
 
+/* Its own compositor layer, so a scroll moves pixels already drawn. The words fade into the
+   card's edges rather than end cut through a line (owner, 2026-12-25). */
 .assist-turns {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: calc(14px * var(--font-scale));
   min-height: 0;
+  margin: -6px 0;
+  padding: 6px 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  will-change: transform;
+  -webkit-mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 22px), transparent);
+  mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 22px), transparent);
 }
 
 .assist-you {
@@ -44792,33 +45104,318 @@ button.msgref:focus-visible,
   color: var(--warn-text);
 }
 
+/* Text handed over from another app (Ask JBrain) or just copied, above the box until it's sent
+   with the question or waved off. */
+.assist-quote {
+  position: relative;
+  margin: 0;
+  padding: 8px 34px 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--steel);
+  border-radius: 6px var(--r-box) var(--r-box) 6px;
+  background: var(--surface-composer);
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+
+/* Scrolls rather than clips: another app picks the text, and all of it goes with the question,
+   so none of it may sit out of sight. */
+.assist-quote p {
+  max-height: calc(4 * 1.45em);
+  margin: 0;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.assist-quote-from {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+
+.assist-quote-x {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: 18px;
+}
+
+/* The accessibility switch's way in: a glass pill like the notes, but a button. */
+.assist-setup {
+  font: inherit;
+  font-size: var(--fs-secondary);
+  color: var(--steel);
+  cursor: pointer;
+}
+
+/* A way out, not the point: a quiet link in the card's corner, not a full-width button. */
 .assist-actions {
   display: flex;
-  gap: 10px;
+  justify-content: flex-end;
 }
 
 .assist-btn {
-  flex: 1;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 16px;
-  border: 1px solid var(--border);
+  min-height: 32px;
+  padding: 0 12px;
+  border: none;
   border-radius: var(--r-pill);
-  background: var(--surface-2);
-  color: var(--text);
+  background: transparent;
+  color: var(--steel);
   font: inherit;
   font-size: var(--fs-secondary);
   font-weight: 500;
   cursor: pointer;
 }
 
-.assist-pri {
-  border-color: var(--steel);
-  background: var(--steel);
-  color: var(--bg);
+/* The sheet's box floats over another app: one line to start (it grows as words come), not the
+   chat's two-line floor, which left a blank band above a screenshot's chips. */
+.assist-box .composer-input,
+.assist-box .omnibox:not(:has(.dest-row)) .composer-input {
+  min-height: calc(1.4em + 14px * var(--font-scale));
+}
+
+/* The window comes and goes without Android's slide (that moved the screenshot under the glass
+   with it, MainActivity). It fades in instead, the box rising a little as it comes (owner,
+   2026-12-25: "a fade-in and fade-out"); the fade out is the app's (AssistActivity.finish). */
+@keyframes assist-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes assist-rise {
+  from {
+    transform: translateY(12px);
+  }
+}
+
+.assist {
+  animation: assist-fade 0.22s ease-out;
+}
+
+/* Unseen until the screenshot is in (AssistApp's `settled`); the fade starts as it shows. */
+.assist-hold,
+.assist-hold .assist-sheet {
+  visibility: hidden;
+  animation: none;
+}
+
+.assist-sheet {
+  animation: assist-rise 0.22s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assist-sheet {
+    animation: none;
+  }
+}
+
+/* A soft glow in the app's own colours around the screen's edge while the sheet is up (owner,
+   2026-12-25: "a slight glow around the border… like the Google thing"). Only the edges: the
+   colour sweeps round the frame and fades to nothing a little way in, over the screenshot and
+   under the box. */
+.assist-glow {
+  /* How far in it fades (owner, 2026-12-26: narrower, twice; it was ~37px at the sides and ~50px
+     top and bottom), and the screen's own corner
+     radius, which the app reads off the phone (`?corner=`, `--assist-corner`). The mask is cut
+     in nine: a straight fade along each edge, and round each corner a ring centred where the
+     screen's curve is, so the glow follows the curve rather than squaring it off. The edges overlap the corners by
+     1px: butted exactly, a fractional pixel ratio rounds a dark hairline between them. */
+  --glow-w: 18px;
+  --glow-r: max(var(--assist-corner, 0px), var(--glow-w));
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--assist-corner, 0px);
+  pointer-events: none;
+  /* Plain, not screen-blended: a screen blend washes out over a light app's screenshot. It
+     breathes (owner: "slowly pulsing"; its peak then halved, "lower the max brightness by
+     half") while its colours turn slowly round the frame ("slowly rotate around and pulse"). */
+  opacity: 0.4;
+  animation: assist-glow-pulse 2.8s ease-in-out infinite alternate;
+  will-change: opacity;
+  -webkit-mask:
+    linear-gradient(
+      to bottom,
+      #000,
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    calc(var(--glow-r) - 1px) 0 / calc(100% - 2 * var(--glow-r) + 2px) var(--glow-w)
+    no-repeat,
+    linear-gradient(
+      to top,
+      #000,
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    calc(var(--glow-r) - 1px) 100% / calc(100% - 2 * var(--glow-r) + 2px) var(--glow-w)
+    no-repeat,
+    linear-gradient(
+      to right,
+      #000,
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    0 calc(var(--glow-r) - 1px) / var(--glow-w) calc(100% - 2 * var(--glow-r) + 2px)
+    no-repeat,
+    linear-gradient(
+      to left,
+      #000,
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    100% calc(var(--glow-r) - 1px) / var(--glow-w) calc(100% - 2 * var(--glow-r) + 2px)
+    no-repeat,
+    radial-gradient(
+      circle at 100% 100%,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    0 0 / var(--glow-r) var(--glow-r)
+    no-repeat,
+    radial-gradient(
+      circle at 0 100%,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    100% 0 / var(--glow-r) var(--glow-r)
+    no-repeat,
+    radial-gradient(
+      circle at 100% 0,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    0 100% / var(--glow-r) var(--glow-r)
+    no-repeat,
+    radial-gradient(
+      circle at 0 0,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    100% 100% / var(--glow-r) var(--glow-r)
+    no-repeat;
+  mask:
+    linear-gradient(
+      to bottom,
+      #000,
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    calc(var(--glow-r) - 1px) 0 / calc(100% - 2 * var(--glow-r) + 2px) var(--glow-w)
+    no-repeat,
+    linear-gradient(
+      to top,
+      #000,
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    calc(var(--glow-r) - 1px) 100% / calc(100% - 2 * var(--glow-r) + 2px) var(--glow-w)
+    no-repeat,
+    linear-gradient(
+      to right,
+      #000,
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    0 calc(var(--glow-r) - 1px) / var(--glow-w) calc(100% - 2 * var(--glow-r) + 2px)
+    no-repeat,
+    linear-gradient(
+      to left,
+      #000,
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    100% calc(var(--glow-r) - 1px) / var(--glow-w) calc(100% - 2 * var(--glow-r) + 2px)
+    no-repeat,
+    radial-gradient(
+      circle at 100% 100%,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    0 0 / var(--glow-r) var(--glow-r)
+    no-repeat,
+    radial-gradient(
+      circle at 0 100%,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    100% 0 / var(--glow-r) var(--glow-r)
+    no-repeat,
+    radial-gradient(
+      circle at 100% 0,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    0 100% / var(--glow-r) var(--glow-r)
+    no-repeat,
+    radial-gradient(
+      circle at 0 0,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    100% 100% / var(--glow-r) var(--glow-r)
+    no-repeat;
+}
+
+/* The colours, on a square wide enough to cover the screen at any angle, turned by a transform
+   so the compositor spins it without repainting; the frame's mask above stays put. */
+.assist-glow-spin {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  /* √2 of the screen's long side: the least that still covers every corner as it turns. */
+  width: 142vmax;
+  height: 142vmax;
+  background: conic-gradient(
+    var(--steel),
+    var(--teal),
+    var(--amber),
+    var(--lane-chat),
+    var(--steel)
+  );
+  transform: translate(-50%, -50%);
+  animation: assist-glow-turn 14s linear infinite;
+  will-change: transform;
+}
+
+@keyframes assist-glow-turn {
+  to {
+    transform: translate(-50%, -50%) rotate(1turn);
+  }
+}
+
+@keyframes assist-glow-pulse {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 0.48;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assist-glow,
+  .assist-glow-spin {
+    animation: none;
+  }
 }
 
 /* The app's own omnibox, in Home's gutters (its dock carries them). */
@@ -44854,13 +45451,13 @@ button.msgref:focus-visible,
   height: auto;
 }
 
-/* No picture of what is under: a page can't blur another app's window, so the glass is near
-   solid rather than leave the box's words over sharp icons. */
-.assist-solid .assist-card,
+/* No picture of what is under: a page can't blur another app's window, so the glass is solid
+   rather than leave the box's words over sharp icons (92% still let them show through). */
+.assist-solid .assist-card::before,
 .assist-solid .assist-sheet > .assist-error,
 .assist-solid .assist-sheet > .assist-note,
 .assist-solid .assist-box .omnibox {
-  background: color-mix(in srgb, var(--surface-composer) 92%, transparent);
+  background: var(--surface-composer);
 }
 
 .assist-camera {
@@ -44871,6 +45468,14 @@ button.msgref:focus-visible,
   width: 100%;
   height: 100%;
   object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+/* Hidden until its first frame plays: before that a WebView draws its grey play-button poster,
+   stretched over the whole viewfinder. */
+.assist-camera video.on {
+  opacity: 1;
 }
 
 .assist-camera video.mirror {
@@ -44879,7 +45484,8 @@ button.msgref:focus-visible,
 
 .assist-camera-top {
   position: absolute;
-  top: max(10px, env(safe-area-inset-top));
+  /* Under Android's status bar, not over its clock (the sheet's window reaches up under it). */
+  top: calc(var(--assist-top, 0px) + 10px);
   left: 10px;
   right: 10px;
   display: flex;
@@ -44921,94 +45527,216 @@ button.msgref:focus-visible,
   cursor: pointer;
 }
 
-/* ── Mark up (markup/MarkupSheet.tsx): a staged picture full screen, Circle / Crop / Draw. ── */
+/* ── Mark up (markup/MarkupSheet.tsx), after a Pixel's screenshot editor: Delete, Undo, Redo
+   and Save across the top, the picture with its crop corners, one pill of tools at the foot. It
+   is always dark, as the Pixel's is, so the picture and its marks read the same in either theme.
+   The assistant's window reaches under the status bar, where env() reads 0 (AssistApp sets
+   --assist-top), so the top row takes whichever is larger. ── */
 .markup {
   position: fixed;
   inset: 0;
   z-index: 1000;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
-  color: var(--text);
+  background: #000;
+  color: #e8eaed;
+  outline: none;
 }
 
 .markup-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: max(8px, env(safe-area-inset-top)) 8px 4px;
+  gap: 8px;
+  padding: calc(max(env(safe-area-inset-top, 0px), var(--assist-top, 0px)) + 10px) 14px 6px;
 }
 
-.markup-title {
-  font-weight: 500;
+.markup-history {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  gap: 4px;
 }
 
+.markup-round,
 .markup-ibtn {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   border: 0;
   border-radius: 50%;
   background: none;
-  color: var(--text);
+  color: inherit;
   cursor: pointer;
 }
 
+.markup-round {
+  background: #2a2b2e;
+}
+
 .markup-ibtn:disabled {
-  color: var(--text-3);
+  color: #5f6368;
+  cursor: default;
+}
+
+.markup-save {
+  min-width: 96px;
+  min-height: 48px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--steel);
+  color: #0b0c0e;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.markup-save:disabled {
+  opacity: 0.5;
 }
 
 .markup-stage {
   position: relative;
   flex: 1;
   min-height: 0;
-  margin: 8px 16px;
+  margin: 6px 12px;
 }
 
 .markup-canvas {
   position: absolute;
-  border-radius: 8px;
   touch-action: none;
 }
 
+.markup-on-pen .markup-canvas,
+.markup-on-highlighter .markup-canvas {
+  cursor: crosshair;
+}
+
+.markup-on-text .markup-canvas {
+  cursor: text;
+}
+
 .markup-note {
-  color: var(--text-3);
+  color: #9aa0a6;
   text-align: center;
+}
+
+/* The words being typed sit exactly where they will be burned in, in their own colour. */
+input.markup-text {
+  position: absolute;
+  min-width: 2ch;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px dashed rgba(255, 255, 255, 0.7);
+  background: transparent;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-weight: 600;
+  line-height: 1.25;
+  outline: none;
+  caret-color: #fff;
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.8);
+}
+
+/* The colour and size card floats over the foot of the picture, as the Pixel's does, so opening
+   it never moves the picture. */
+.markup-panel {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 24px;
+  background: rgba(32, 33, 36, 0.94);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+}
+
+.markup-swatches,
+.markup-sizes {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.markup-swatch {
+  width: 36px;
+  height: 36px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.markup-swatch[aria-pressed="true"] {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px #000 inset;
+}
+
+.markup-size {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  cursor: pointer;
+}
+
+.markup-size[aria-pressed="true"] {
+  background: #3c4043;
+}
+
+.markup-size span {
+  display: block;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
 }
 
 .markup-foot {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 16px max(18px, env(safe-area-inset-bottom));
+  justify-content: center;
+  padding: 8px 16px calc(max(env(safe-area-inset-bottom, 0px), var(--assist-bottom, 0px)) + 14px);
 }
 
 .markup-tools {
-  width: min(100%, 360px);
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  border-radius: var(--r-pill);
+  background: #202124;
 }
 
 .markup-tool {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.markup-done {
-  min-width: 160px;
-  min-height: 44px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 52px;
   border: 0;
   border-radius: var(--r-pill);
-  background: var(--steel);
-  color: var(--bg);
-  font: inherit;
-  font-weight: 500;
+  background: none;
+  color: inherit;
   cursor: pointer;
 }
 
-.markup-done:disabled {
-  opacity: 0.5;
+.markup-tool[aria-pressed="true"] {
+  background: #3c4043;
+}
+
+/* Each marking tool wears the colour it will draw in. */
+.markup-tool-dot {
+  position: absolute;
+  bottom: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
 }
 
 /* The composer's Mark up chip: a 44px hit area round a chip-sized pill. */
@@ -45022,4 +45750,121 @@ button.msgref:focus-visible,
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+/* Server settings → Map places (screens/MapPlacesSettings.tsx): the hint, each state on the
+   box with its Refresh and Remove (or its download bar), then the picker for the next one.
+   It sits in a .sl-nest-block, so its edges line up with the category's other lines. */
+.mp-block {
+  display: flex;
+  flex-direction: column;
+  gap: calc(12px * var(--font-scale));
+}
+.mp-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.mp-row {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  padding: calc(10px * var(--font-scale)) 0;
+}
+.mp-row + .mp-row {
+  border-top: 1px solid var(--border);
+}
+.mp-main {
+  display: flex;
+  flex-direction: column;
+  gap: calc(3px * var(--font-scale));
+  flex: 1;
+  min-width: 0;
+}
+.mp-name {
+  font-weight: 600;
+  color: var(--text);
+}
+.mp-acts {
+  display: flex;
+  gap: calc(8px * var(--font-scale));
+  flex-shrink: 0;
+}
+.plan-mini.mp-remove {
+  color: var(--danger-text);
+}
+.plan-mini.mp-remove.armed {
+  background: var(--danger-tint);
+  border-color: var(--danger);
+}
+/* The share DuckDB reports of its scan; with no figure yet the fill sweeps instead. */
+.mp-bar {
+  position: relative;
+  display: block;
+  height: 6px;
+  margin-top: calc(5px * var(--font-scale));
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.mp-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--steel);
+  transition: width 600ms ease-out;
+}
+.mp-bar.sweep .mp-bar-fill {
+  width: 35%;
+  animation: mp-sweep 1.4s ease-in-out infinite;
+}
+@keyframes mp-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mp-bar-fill {
+    transition: none;
+  }
+  .mp-bar.sweep .mp-bar-fill {
+    animation: none;
+    width: 100%;
+    opacity: 0.4;
+  }
+}
+.mp-pick {
+  display: flex;
+  align-items: stretch;
+  gap: calc(8px * var(--font-scale));
+}
+.mp-pick select {
+  flex: 1;
+  min-width: 0;
+}
+.mp-pick .plan-mini {
+  flex: none;
+  padding: 0 calc(14px * var(--font-scale));
+}
+
+/* Location → Map sheet → Heat map dials (screens/LocationScreen.tsx HeatSliders). */
+.lr-heat {
+  display: flex;
+  flex-direction: column;
+  /* Clear of the Trail · Heat map bar above, and the two dials apart from each other. */
+  margin: calc(18px * var(--font-scale)) 0 calc(6px * var(--font-scale));
+  gap: calc(16px * var(--font-scale));
+}
+.lr-heat .sl-slider {
+  gap: calc(2px * var(--font-scale));
+}
+.lr-heat-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
 }

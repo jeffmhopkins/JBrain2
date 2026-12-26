@@ -1,11 +1,11 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RATE } from "./dictation";
+import { IDLE_OFF_MS, RATE } from "./dictation";
 
 const dictate = vi.fn<(pcm: ArrayBuffer) => Promise<string>>();
 vi.mock("./api/client", () => ({ api: { dictate: (pcm: ArrayBuffer) => dictate(pcm) } }));
 
-const { useDictation } = await import("./useDictation");
+const { DRAIN_BLOCKS, DRAIN_MS, useDictation } = await import("./useDictation");
 
 // A fake mic: the processor's handler is captured so the test can play audio into it at 16 kHz.
 let onChunk: ((ev: { inputBuffer: { getChannelData: () => Float32Array } }) => void) | null;
@@ -18,11 +18,15 @@ class FakeCtx {
     return { connect() {}, disconnect() {} };
   }
   createScriptProcessor() {
+    // The test plays into the newest processor; an older one still in its tail letting go must
+    // not unhook the one a resume just opened.
+    let mine: typeof onChunk = null;
     const node = {
       connect() {},
       disconnect() {},
       set onaudioprocess(fn: typeof onChunk) {
-        onChunk = fn;
+        if (fn || onChunk === mine) onChunk = fn;
+        mine = fn;
       },
     };
     return node;
@@ -45,6 +49,22 @@ function play(kind: "voice" | "quiet", n: number) {
   }
 }
 
+function hide(hidden: boolean) {
+  Object.defineProperty(document, "visibilityState", {
+    value: hidden ? "hidden" : "visible",
+    configurable: true,
+  });
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+// After a pause or stop, the audio graph hands over what the mic had captured, then closes.
+async function drained() {
+  await act(() => new Promise((r) => setTimeout(r, DRAIN_MS + 20)));
+  await settle();
+}
+
 async function settle() {
   await act(async () => {
     await Promise.resolve();
@@ -64,6 +84,7 @@ beforeEach(() => {
 
 afterEach(() => {
   Reflect.deleteProperty(navigator, "mediaDevices");
+  Reflect.deleteProperty(document, "visibilityState");
 });
 
 async function listen() {
@@ -101,16 +122,19 @@ describe("useDictation", () => {
     expect(hook.result.current.state).toBe("listening");
   });
 
-  it("sends nothing to the box while paused, and writes again on resume", async () => {
+  it("lets the mic go while paused, and opens it again on resume", async () => {
     dictate.mockResolvedValue("back again");
     const { hook, onText } = await listen();
+    stopTrack.mockClear();
     act(() => hook.result.current.pause());
     expect(hook.result.current.state).toBe("paused");
-    play("voice", 800);
-    play("quiet", 900);
-    await settle();
-    expect(dictate).not.toHaveBeenCalled();
-    act(() => hook.result.current.resume());
+    await drained();
+    expect(stopTrack).toHaveBeenCalled();
+    expect(onChunk).toBeNull();
+    await act(async () => {
+      hook.result.current.resume();
+      await Promise.resolve();
+    });
     expect(hook.result.current.state).toBe("listening");
     play("voice", 600);
     play("quiet", 900);
@@ -123,21 +147,173 @@ describe("useDictation", () => {
     const { hook, onText } = await listen();
     play("voice", 400);
     act(() => hook.result.current.pause());
-    await settle();
+    await drained();
     expect(onText).toHaveBeenCalledWith("last words");
     expect(hook.result.current.state).toBe("paused");
   });
 
-  it("sends nothing heard while paused, even a phrase still going when resume is tapped", async () => {
-    dictate.mockResolvedValue("room talk");
+  it("stops the mic at the tap, and still writes down what it had captured", async () => {
+    dictate.mockResolvedValueOnce("first").mockResolvedValueOnce("still arriving");
     const { hook, onText } = await listen();
-    act(() => hook.result.current.pause());
-    play("voice", 800);
-    act(() => hook.result.current.resume());
+    play("voice", 600);
     play("quiet", 900);
+    // Said before the tap; the graph hands the rest of it over just after.
+    play("voice", 150);
+    stopTrack.mockClear();
+    act(() => hook.result.current.pause());
+    expect(hook.result.current.state).toBe("paused");
+    expect(stopTrack).toHaveBeenCalled();
+    play("voice", 250);
+    await drained();
+    expect(onText.mock.calls).toEqual([["first"], ["still arriving"]]);
+    expect(stopTrack).toHaveBeenCalled();
+  });
+
+  it("pauses and lets the mic go when the app leaves the foreground", async () => {
+    dictate.mockResolvedValue("said before leaving");
+    const { hook, onText } = await listen();
+    stopTrack.mockClear();
+    play("voice", 400);
+    hide(true);
+    // At once: no listening behind the owner's back.
+    expect(stopTrack).toHaveBeenCalled();
+    await drained();
+    expect(hook.result.current.state).toBe("paused");
+    expect(onText).toHaveBeenCalledWith("said before leaving");
+    hide(false);
     await settle();
-    expect(dictate).not.toHaveBeenCalled();
-    expect(onText).not.toHaveBeenCalled();
+    expect(hook.result.current.state).toBe("paused");
+    expect(onChunk).toBeNull();
+  });
+
+  it("ends the drain once the graph has handed over its last blocks, not on a clock", async () => {
+    dictate.mockResolvedValue("handed over");
+    const { hook, onText } = await listen();
+    play("voice", 400);
+    act(() => hook.result.current.pause());
+    for (let i = 0; i < DRAIN_BLOCKS; i++) play("quiet", 100);
+    await settle();
+    expect(onText).toHaveBeenCalledWith("handed over");
+  });
+
+  it("lets a waiting Send go when the composer goes away mid-drain", async () => {
+    dictate.mockResolvedValue("x");
+    const { hook } = await listen();
+    play("voice", 400);
+    act(() => hook.result.current.pause());
+    let settled = false;
+    act(() => {
+      void hook.result.current.settle().then(() => {
+        settled = true;
+      });
+    });
+    hook.unmount();
+    await settle();
+    expect(settled).toBe(true);
+  });
+
+  it("keeps listening after a resume when the paused stream's track ends as it drains", async () => {
+    const ended: (() => void)[] = [];
+    const track = {
+      stop: stopTrack,
+      addEventListener: (_: string, fn: () => void) => ended.push(fn),
+    };
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: () => Promise.resolve({ getTracks: () => [track] }) },
+      configurable: true,
+    });
+    const { hook } = await listen();
+    const first = ended.length;
+    act(() => hook.result.current.pause());
+    await act(async () => {
+      hook.result.current.resume();
+      await Promise.resolve();
+    });
+    expect(hook.result.current.state).toBe("listening");
+    act(() => {
+      for (const fn of ended.slice(0, first)) fn();
+    });
+    expect(hook.result.current.state).toBe("listening");
+    expect(hook.result.current.error).toBe("");
+    await drained();
+  });
+
+  it("lets go of a mic granted after the app left, and waits paused", async () => {
+    stopTrack.mockClear();
+    let grant: (s: unknown) => void = () => {};
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getUserMedia: () =>
+          new Promise((r) => {
+            grant = r;
+          }),
+      },
+      configurable: true,
+    });
+    const hook = renderHook(() => useDictation({ onText: vi.fn() }));
+    act(() => hook.result.current.start());
+    hide(true);
+    await act(async () => grant({ getTracks: () => [{ stop: stopTrack }] }));
+    expect(stopTrack).toHaveBeenCalled();
+    expect(onChunk).toBeNull();
+    expect(hook.result.current.state).toBe("paused");
+  });
+
+  it("forgets the paused countdown once resumed", async () => {
+    vi.useFakeTimers();
+    try {
+      const { hook } = await listen();
+      act(() => hook.result.current.pause());
+      await act(async () => {
+        hook.result.current.resume();
+        await Promise.resolve();
+      });
+      // Keep audio arriving so the stall watch stays quiet past the old deadline.
+      for (let s = 0; s < IDLE_OFF_MS / 1_000 + 5; s++) {
+        play("quiet", 100);
+        act(() => vi.advanceTimersByTime(1_000));
+      }
+      expect(hook.result.current.state).toBe("listening");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("forgets the paused countdown when a resume can't build the audio graph", async () => {
+    vi.useFakeTimers();
+    try {
+      const { hook } = await listen();
+      act(() => hook.result.current.pause());
+      class Broken extends FakeCtx {
+        override createScriptProcessor(): never {
+          throw new Error("no more contexts");
+        }
+      }
+      Object.defineProperty(window, "AudioContext", { value: Broken, configurable: true });
+      await act(async () => {
+        hook.result.current.resume();
+        await Promise.resolve();
+      });
+      expect(hook.result.current.state).toBe("off");
+      act(() => vi.advanceTimersByTime(DRAIN_MS));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("turns off after two minutes paused", async () => {
+    vi.useFakeTimers();
+    try {
+      const { hook } = await listen();
+      act(() => hook.result.current.pause());
+      act(() => vi.advanceTimersByTime(IDLE_OFF_MS - 1_000));
+      expect(hook.result.current.state).toBe("paused");
+      act(() => vi.advanceTimersByTime(2_000));
+      expect(hook.result.current.state).toBe("off");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("settles the phrase in progress before a tapped send goes", async () => {
@@ -169,9 +345,10 @@ describe("useDictation", () => {
   it("drops what was said while paused when Stop ends it", async () => {
     const { hook } = await listen();
     act(() => hook.result.current.pause());
+    await drained();
     play("voice", 400);
     act(() => hook.result.current.stop());
-    await settle();
+    await drained();
     expect(dictate).not.toHaveBeenCalled();
     expect(hook.result.current.state).toBe("off");
   });
@@ -213,8 +390,10 @@ describe("useDictation", () => {
     dictate.mockResolvedValue("last words");
     const { hook, onText } = await listen();
     play("voice", 400);
+    stopTrack.mockClear();
     act(() => hook.result.current.stop());
-    await settle();
+    expect(stopTrack).toHaveBeenCalled();
+    await drained();
     expect(onText).toHaveBeenCalledWith("last words");
     expect(hook.result.current.state).toBe("off");
   });

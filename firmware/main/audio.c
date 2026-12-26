@@ -58,15 +58,11 @@
 static const char *TAG = "audio";
 
 #define I2S_PORT I2S_NUM_0
-/* The round 1.75 takes MCLK on 42; the rest of its link is where the 1.8 has it
-   (waveshare_boards 0.4.1, esp32_s3_touch_amoled_1_75/board_peripherals.yaml). Its microphones
-   are on an ES7210 that shares this I2S port and drives DIN, so there the ES8311 is the speaker
-   alone and the capture is read from the ES7210 (`s_mic`, below). */
-#if JP_ROUND
-#define PIN_MCLK GPIO_NUM_42
-#else
-#define PIN_MCLK GPIO_NUM_16
-#endif
+/* The round boards' master clock is on 42 (the 1.75) or 16 (the 1.75C), chosen at start-up from
+   what answers on the bus (`board_round_mclk_gpio`); the rest of the link is where the 1.8 has it.
+   Their microphones are on an ES7210 that shares this I2S port and drives DIN, so there the
+   ES8311 is the speaker alone and the capture is read from the ES7210 (`s_mic`, below). */
+#define PIN_MCLK_18 GPIO_NUM_16
 #define PIN_BCLK GPIO_NUM_9
 #define PIN_WS GPIO_NUM_45
 #define PIN_DOUT GPIO_NUM_8 /* ESP -> codec: the speaker */
@@ -128,6 +124,10 @@ static esp_codec_dev_handle_t s_codec;
    One standard-mode config serves both chips: the ES7210 with two mics selected is plain I2S,
    MIC1 on the left slot, which is the slot a mono read takes. */
 static esp_codec_dev_handle_t s_mic;
+/* Internal RAM, not PSRAM: this is an I2S DMA destination on every chunk. */
+static int16_t s_chunk[AUDIO_CHUNK];
+/* The ES7210's registers, read once at start-up by `round_self_check`. */
+static const audio_codec_ctrl_if_t *s_mic_ctrl;
 /* Whole dB: the part's top step is 37.5, and the levels report is in integers. */
 #define ES7210_GAIN_MAX_DB 37
 /* Kept so the ALC can be read back from the audio task — see `alc_apply()`. */
@@ -181,11 +181,63 @@ int audio_capture_ms(void)
 /* The one task that touches `s_codec`. Defined below, beside the requests it services. */
 static void audio_task(void *arg);
 
+#if JP_ROUND
+/* One register line per chip and one read of the microphone, logged once at start-up, before the
+   audio task exists (so nothing else touches either chip). Written for the first round unit,
+   which played nothing and recorded exact zeros with every setter reporting success: a reading
+   of the clock and power registers, and of whether the ES7210 sends anything at all, settles in
+   one boot log what another guess would not. */
+static void dump_regs(const char *name, const audio_codec_ctrl_if_t *c, const uint8_t *regs,
+                      int n)
+{
+    char line[160];
+    int at = snprintf(line, sizeof(line), "%s:", name);
+    for (int i = 0; i < n && at < (int)sizeof(line) - 8; i++) {
+        uint8_t v = 0;
+        const bool ok = c != NULL && c->read_reg != NULL && c->read_reg(c, regs[i], 1, &v, 1) == 0;
+        at += snprintf(line + at, sizeof(line) - (size_t)at, ok ? " %02x=%02x" : " %02x=??",
+                       regs[i], v);
+    }
+    ESP_LOGI(TAG, "%s", line);
+}
+
+static void round_self_check(void)
+{
+    /* ES8311: reset, clock manager, clock dividers, system power, DAC path. */
+    static const uint8_t ES8311_REGS[] = {0x00, 0x01, 0x02, 0x03, 0x06, 0x0b, 0x0d, 0x0e,
+                                          0x12, 0x14, 0x31, 0x32, 0x37, 0x44, 0x45};
+    /* ES7210: reset, clock off, main clock, mode, SDP, analog, mic gains, mic power. */
+    static const uint8_t ES7210_REGS[] = {0x00, 0x01, 0x02, 0x06, 0x08, 0x11, 0x12,
+                                          0x40, 0x43, 0x44, 0x4b, 0x4c};
+    dump_regs("es8311", s_ctrl, ES8311_REGS, (int)sizeof(ES8311_REGS));
+    dump_regs("es7210", s_mic_ctrl, ES7210_REGS, (int)sizeof(ES7210_REGS));
+    if (s_mic == NULL) return;
+    int nonzero = 0, peak = 0, reads = 0;
+    for (int k = 0; k < 4; k++) {
+        if (esp_codec_dev_read(s_mic, s_chunk, sizeof(s_chunk)) != 0) continue;
+        reads++;
+        for (int i = 0; i < AUDIO_CHUNK; i++) nonzero += s_chunk[i] != 0;
+        const int p = audio_peak(s_chunk, AUDIO_CHUNK);
+        if (p > peak) peak = p;
+    }
+    ESP_LOGI(TAG, "mic self-check: %d/4 reads, %d of %d samples non-zero, peak %d", reads,
+             nonzero, reads * AUDIO_CHUNK, peak);
+}
+#endif
+
 bool audio_start(void)
 {
     i2c_master_bus_handle_t bus = i2c_bus_get();
     if (bus == NULL) return false;
 
+#if JP_ROUND
+    const bool expander = i2c_master_probe(bus, BOARD_ROUND_EXPANDER_ADDR, 30) == ESP_OK;
+    const gpio_num_t pin_mclk = (gpio_num_t)board_round_mclk_gpio(expander);
+    ESP_LOGI(TAG, "round board: %s, MCLK on GPIO%d", expander ? "1.75 (expander at 0x20)" :
+             "1.75C (no expander)", (int)pin_mclk);
+#else
+    const gpio_num_t pin_mclk = PIN_MCLK_18;
+#endif
     i2s_chan_handle_t tx = NULL;
     i2s_chan_handle_t rx = NULL;
     i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_PORT, I2S_ROLE_MASTER);
@@ -199,7 +251,7 @@ bool audio_start(void)
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,
                                                         I2S_SLOT_MODE_MONO),
         .gpio_cfg = {
-            .mclk = PIN_MCLK,
+            .mclk = pin_mclk,
             .bclk = PIN_BCLK,
             .ws = PIN_WS,
             .dout = PIN_DOUT,
@@ -208,12 +260,23 @@ bool audio_start(void)
         },
     };
     /* Both directions take the same config; the codec layer enables and disables each
-       channel around a read or a write, so neither is enabled here. */
+       channel around a read or a write, so on the 1.8 neither is enabled here. */
     if (i2s_channel_init_std_mode(tx, &std_cfg) != ESP_OK ||
         i2s_channel_init_std_mode(rx, &std_cfg) != ESP_OK) {
         ESP_LOGE(TAG, "i2s std mode");
         return false;
     }
+#if JP_ROUND
+    /* CLOCKS FIRST on the round board, as both of Waveshare's working 1.75 stacks do
+       (`bsp_audio_init`, the factory app's `start_duplex`): MCLK, BCLK and LRCK run before
+       either codec is set up, so the ES8311 and the ES7210 configure against a live clock.
+       The first unit, set up the other way round, played nothing and recorded exact zeros. The
+       codec layer still disables and re-enables each channel around its own format change. */
+    if (i2s_channel_enable(tx) != ESP_OK || i2s_channel_enable(rx) != ESP_OK) {
+        ESP_LOGE(TAG, "i2s enable");
+        return false;
+    }
+#endif
 
     audio_codec_i2s_cfg_t i2s_cfg = {.port = I2S_PORT, .tx_handle = tx, .rx_handle = rx};
     const audio_codec_data_if_t *data_if = audio_codec_new_i2s_data(&i2s_cfg);
@@ -250,6 +313,7 @@ bool audio_start(void)
     audio_codec_i2c_cfg_t mic_i2c = {
         .port = I2C_NUM_0, .addr = ES7210_CODEC_DEFAULT_ADDR, .bus_handle = bus};
     const audio_codec_ctrl_if_t *mic_ctrl = audio_codec_new_i2c_ctrl(&mic_i2c);
+    s_mic_ctrl = mic_ctrl;
     es7210_codec_cfg_t mic_cfg = {
         .ctrl_if = mic_ctrl, .mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC2};
     /* A missing ES7210 costs the microphone, not the speaker: `s_mic` stays NULL and the task
@@ -298,6 +362,9 @@ bool audio_start(void)
         if (retry != 0) ESP_LOGE(TAG, "fallback gain refused too: %d — mic level is unknown",
                                  retry);
     }
+#if JP_ROUND
+    round_self_check();
+#endif
     ESP_LOGI(TAG, "%s ready: out %d/100 (%s), in %.0f dB (%s), %d Hz",
              JP_ROUND ? "es8311+es7210" : "es8311", VOLUME,
              vol_err ? "REFUSED" : "accepted", MIC_GAIN_DB,
@@ -357,8 +424,6 @@ int audio_level(void)
     return s_level;
 }
 
-/* Internal RAM, not PSRAM: this is an I2S DMA destination on every chunk. */
-static int16_t s_chunk[AUDIO_CHUNK];
 
 /* ADC register 0x18: ALC enable in bit 7, window size in the rest. */
 #define ES8311_REG_ALC 0x18

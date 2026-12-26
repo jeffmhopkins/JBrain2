@@ -23,6 +23,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.RoundedCorner
 import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -45,6 +46,7 @@ import androidx.core.view.doOnLayout
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
+import com.jbrain.app.assist.AssistQuote
 import com.jbrain.app.assist.AssistSession
 import com.jbrain.app.assist.AssistShot
 import com.jbrain.app.notify.NotifyService
@@ -105,9 +107,19 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
                     WindowInsetsCompat.Type.ime(),
             )
-            // The sheet's scrim reaches up under the status bar, over the app it was opened on.
-            if (fullscreen == null) view.setPadding(bars.left, if (assistant) 0 else bars.top, bars.right, bars.bottom)
+            // The sheet's scrim reaches up under the status bar, over the app it was opened on, and
+            // down under the navigation bar too (the camera's picture would stop short of it): the
+            // page keeps its box clear of the bar itself, unless the keyboard already lifts it.
+            statusTop = bars.top
+            val keyboard = insets.isVisible(WindowInsetsCompat.Type.ime())
+            navBottom = if (assistant && !keyboard) bars.bottom else 0
+            val bottom = if (assistant && !keyboard) 0 else bars.bottom
+            if (fullscreen == null) view.setPadding(bars.left, if (assistant) 0 else bars.top, bars.right, bottom)
             else view.setPadding(0, 0, 0, 0)
+            if (assistant) box?.web?.evaluateJavascript(
+                "document.documentElement.style.setProperty('--assist-bottom','${css(navBottom)}px')",
+                null,
+            )
             WindowInsetsCompat.CONSUMED
         }
         if (!assistant) updater.start()
@@ -120,6 +132,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         // A tap waiting for the app is the app's, not the sheet's.
         if (!assistant) tapped = Tapped.take()
         shotOf = AssistShot.generation
+        opened = SystemClock.elapsedRealtime()
         if (assistant) AssistShot.sheets++
         // Until the page draws the sheet the window is see-through yet takes every touch: a tap
         // then closes it rather than leave the phone looking frozen while the box answers.
@@ -135,11 +148,26 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         if (page != null && page.web.parent === root) page.open(target) else tapped = target
     }
 
+    // Tells this sheet's page a quote came in from its own selection menu (AskText).
+    private val quoteNotice: () -> Unit = {
+        main.post { box?.web?.evaluateJavascript("window.dispatchEvent(new Event('jbrain-quote'))", null) }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Only now may the sheet see the clipboard: what was just copied, offered for one tap.
+        if (assistant && hasFocus && AssistQuote.offerCopied(this)) {
+            box?.web?.evaluateJavascript("window.dispatchEvent(new Event('jbrain-quote'))", null)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         if (!assistant) updater.shown(true)
         // In the foreground now, the hold may ask Android for the screen under the sheet.
         if (assistant) AssistSession.current?.get()?.askForScreen()
+        // Only a sheet in front takes a quote picked in its own selection menu.
+        if (assistant) AssistQuote.onPicked = quoteNotice
         // It may have been turned on in the phone's own settings meanwhile.
         if (needsCamera && has(Manifest.permission.CAMERA)) scan()
     }
@@ -151,6 +179,8 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     override fun onStop() {
         super.onStop()
+        // Not in onPause: Ask JBrain picked in the sheet's own menu pauses it on the way in.
+        if (AssistQuote.onPicked === quoteNotice) AssistQuote.onPicked = null
         // Each hold of the power button starts afresh, on whatever screen is under it then; but not
         // while Android's own unlock, a file picker or a permission question (the camera's, the
         // first time) is over the sheet.
@@ -163,6 +193,8 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         if (assistant) {
             AssistShot.sheets--
             AssistShot.clear(shotOf)
+            // Gone with its sheet, not just hidden: it may be what the owner copied.
+            AssistQuote.clear(shotOf)
             stopWatchingScreen()
         } else {
             updater.stop()
@@ -357,7 +389,12 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         if (awayUrl != null) pairing.awayUrl = awayUrl
         when (answer) {
             StartPage.Answer.IN -> if (assistant) {
+                Trail.of(this).note("assist.in", "ms" to SystemClock.elapsedRealtime() - opened)
                 val page = page()
+                // Laid out but unseen until /assist commits ([drawn]): nothing of the start page it
+                // still holds belongs on screen. Clear rather than INVISIBLE, so the touch guard
+                // below still catches a tap meanwhile.
+                page.web.alpha = 0f
                 // Until /assist draws, the see-through page would take every touch with nothing
                 // to show for it: a tap then closes the sheet, as the window's own tap does.
                 page.web.setOnTouchListener { view, e ->
@@ -372,7 +409,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
                 AssistShot.afterShot(main, SHOT_WAIT_MS) {
                     if (box !== page || isFinishing) return@afterShot
                     show(page.web)
-                    page.web.doOnLayout { if (box === page) page.openAssist() }
+                    page.web.doOnLayout { if (box === page) page.openAssist(css(statusTop), css(navBottom), css(screenCorner())) }
                 }
             } else {
                 pairing.confirmed = true
@@ -506,10 +543,34 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     private var unlocking = false
     private var sheetDrawn = false
+    private var statusTop = 0
+    private var navBottom = 0
+
+    private fun css(px: Int) = (px / resources.displayMetrics.density).toInt()
+
+    // The screen's own corner, so the edge glow follows its curve (owner, 2026-12-26: "make sure
+    // the glow follows the rounded corners"). Asked of the phone, not looked up: no maker
+    // publishes it, and it differs by model.
+    private fun screenCorner(): Int {
+        val insets = window.decorView.rootWindowInsets ?: return 0
+        return listOf(RoundedCorner.POSITION_TOP_LEFT, RoundedCorner.POSITION_BOTTOM_LEFT)
+            .maxOf { insets.getRoundedCorner(it)?.radius ?: 0 }
+    }
 
     override fun drawn(path: String) {
-        if (path == BoxWebView.ASSIST) sheetDrawn = true
+        if (path != BoxWebView.ASSIST) return
+        // Every draw, not just the first: a sign-in again (the session lapsed, or the renderer
+        // died) clears the page once more.
+        box?.web?.alpha = 1f
+        if (sheetDrawn) return
+        sheetDrawn = true
+        // From the window opening to the sheet's page on screen (owner, 2026-12-26: "almost two
+        // seconds"), beside `assist.in` for how much of it the sign-in took.
+        Trail.of(this).note("assist.drawn", "ms" to SystemClock.elapsedRealtime() - opened)
     }
+
+    // When this window was created, for the sheet's timing notes.
+    private var opened = 0L
     private var shotOf = 0L
 
     // The screen going off during Android's unlock may never call back, which would leave the
@@ -563,6 +624,20 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     override fun assistClose() {
         if (assistant) finish()
+    }
+
+    // Beside `assist.drawn`: since the page paints nothing until the sheet shows, which picture
+    // or wait let it is what says where an opening's time went (owner, 2026-12-26).
+    override fun assistShown(mount: Long, shot: Long, shown: Long, by: String) {
+        if (!assistant) return
+        Trail.of(this).note(
+            "assist.shown",
+            "ms" to SystemClock.elapsedRealtime() - opened,
+            "mount" to mount,
+            "shot" to shot,
+            "page" to shown,
+            "by" to by,
+        )
     }
 
     override fun keyboard() {

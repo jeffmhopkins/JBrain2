@@ -1318,55 +1318,65 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "e6a3e9bd05accc6aa1e72ea4c12f165f9840873c39ba6b01cde5130db9c69ce6",
         ),
+        # v2: refused only in a chat without the location domain (2026-12-25).
         "where_is.tool": (
             "where_is",
-            1,
-            "1e4352c4c38a7a5e3b26286b1a061e08c8d8922ef94927b22e7843dbcb5cc5ef",
+            2,
+            "ba03b37e3d24dcdefd64ac9a5c8b551d033603156bb284f60541a4147bdbc326",
         ),
+        # v2: refused only in a chat without the location domain (2026-12-25).
         "where_was_i.tool": (
             "where_was_i",
-            1,
-            "e87e5d2495c91cc6f9bbd50d1ed145810d0ac25da4fac7904a0a1aef7d03cea6",
+            2,
+            "7234c12f2815f53692a3e55d3bff7d4a0d8a8682ae6b22860ecacf24091ce499",
         ),
+        # v2: refused only in a chat without the location domain (2026-12-25).
         "device_status.tool": (
             "device_status",
-            1,
-            "a01af27bdd492b70ce2ee74e0cd642599dd17a2aa48acd65e4131c1815d7db93",
+            2,
+            "4f53aefa987bdb0a628869372e3e99e29f776e9ec70ebe893328c2417a4b7499",
         ),
+        # v2: refused only in a chat without the location domain (2026-12-25).
         "home_status.tool": (
             "home_status",
-            1,
-            "c08e4e0a3dcdaa6d798a36aaabd4ef1da3626145e13891d02f9dc074e6e1a916",
+            2,
+            "90fcc2209e69d066822d11a6c23b01750db18059b6d626c914ac3f530c3129cf",
         ),
+        # v2: refused only in a chat without the location domain (2026-12-25).
         "nearby_now.tool": (
             "nearby_now",
-            1,
-            "e6f14ba96a43708b9a9b5ebe1d700200342bd2dc597ed325bf48433345b286fe",
+            2,
+            "e3f5e739c4c5e663d4d337dfacb0aa18ed118552c69543e70fa89e42fc0f8d59",
         ),
+        # v3: stops off every saved place are named from the on-box map (2026-12-25).
         "location_history.tool": (
             "location_history",
-            1,
-            "1e932f86aa8f42779d94184e9c8a36ddd3c913494c8afb6b8e7df1ba907cb0ab",
+            3,
+            "c5e4f153889e762bb29906dcdc1cd1d9b4a4ffea90cc220babb4b1a6930af9fd",
         ),
+        # v2: chat-scope refusal wording; show opts into the card (2026-12-25).
         "location_query.tool": (
             "location_query",
-            1,
-            "b4c20f12082cd1705284fd9132ac7601d4cfa0e85ee3127be3b896bf43502ef4",
+            2,
+            "192c1493c160032fbc52772f92268ac43918636ba84650fe4a6259c196d3baba",
         ),
+        # v2: refused only in a chat without the location domain (2026-12-25).
         "time_at_place.tool": (
             "time_at_place",
-            1,
-            "9d8dc4826bc5e1043160cd685911db2026fc09cc152af5d20db5a216dded3083",
+            2,
+            "6ed9510a1cd6f33ed648d82877026c6bf3188d9c04ce59777852c75c53eb09ad",
         ),
+        # v2: refused only in a chat without the location domain (2026-12-25).
         "find_when_at.tool": (
             "find_when_at",
-            1,
-            "7e372556fb39944c622e6f7a11abe0be626d2d705a9e7a0259e3e976373c9fd8",
+            2,
+            "c2894f3d92c59a85ea1a13350448c799e722854eb6ba4eb18dd53d186733348d",
         ),
+        # v2: refused only in a chat without the location domain (2026-12-25).
         "save_place.tool": (
             "save_place",
-            1,
-            "138da8801602ddaf693328a47ac7edec65cd06f62d75180f5bd02c4426bb3a57",
+            2,
+            "956691e4ec82329de594c0f37cc8c4f7407d7286703fa6cfa89bb7c61f4cea5a",
         ),
         "current_time.tool": (
             "current_time",
@@ -2435,10 +2445,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # `seconds`, and a picture with its own words in it goes alone. v7: the picture is up
         # 5 s before `say` starts. v8: `camera`, a house camera live on the TV. v9: `youtube`
         # takes a channel (what it has live now) or words (the live streams that match).
+        # v10: `volume`, the TV's own volume while the box's cast is up there. v11: the
+        # remote, pause / resume / seek / mute / unmute, under the same rule.
         "cast_to_tv.tool": (
             "cast_to_tv",
-            9,
-            "693f27b2e34747d201fc0cb7c6e91fb9edc04d77101b42568a6c2d66e4abd3cc",
+            11,
+            "4eb9dfc7391bcb0b0948889cb70df78fb8ced203fb178471f11f8fb0818f02f6",
         ),
         "mc_server_status.tool": (
             "mc_server_status",

@@ -2,6 +2,7 @@ package com.jbrain.app.assist
 
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import androidx.core.graphics.scale
 import java.io.ByteArrayInputStream
@@ -12,6 +13,22 @@ import java.io.ByteArrayOutputStream
  * and it lapses on its own in case the sheet is never closed properly. */
 object AssistShot {
     const val PATH = "/__assist/shot.jpg"
+
+    /** The box's "turn on screenshots" link: the app opens the accessibility switch's page. */
+    const val SETUP = "/__assist/screen-setup"
+
+    /** Carried by the box's own fetch of [SETUP]: an `<img>` or a frame can't set a header, and
+     * another origin's fetch would need a preflight first, so only the sheet's page opens it. */
+    const val SETUP_HEADER = "X-Assist-Setup"
+
+    fun isSetup(request: WebResourceRequest) =
+        request.url.path == SETUP && request.method == "GET" && request.requestHeaders[SETUP_HEADER] == "1"
+
+    /** Whether a hold can take the screen at all; the page says how to turn it on if not. */
+    fun setupResponse(context: android.content.Context): WebResourceResponse {
+        android.os.Handler(android.os.Looper.getMainLooper()).post { AssistScreen.openSetup(context) }
+        return WebResourceResponse("text/plain", "utf-8", 204, "No Content", mapOf("Cache-Control" to "no-store"), "".byteInputStream())
+    }
     private const val KEEP_MS = 5 * 60_000L
     private const val LONG_SIDE = 2560
     private const val QUALITY = 85

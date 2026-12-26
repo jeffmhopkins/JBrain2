@@ -15,10 +15,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import io
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
+
+from PIL import Image, UnidentifiedImageError
 
 from jbrain.growbot.voices import Match, best_face, near_face
 from jbrain.vision.rapidocr import FacePrint
@@ -77,29 +80,73 @@ def newest_look(messages: list[Any]) -> tuple[int, bytes] | None:
     return None
 
 
-def face_words(named: list[str], maybe: list[str], strangers: int) -> str:
-    """The line the creature reads. A name comes from the owner's Voices tab, which allows
-    letters, digits, spaces and ' - . only, so it carries no instruction."""
-    bits = [f"{n}'s face, one you know" for n in named]
-    if len(maybe) == 1:
-        bits.append(f"a face that may be {maybe[0]}'s (their photo is the next picture)")
-    else:
-        order = ("first", "second", "third")
-        bits += [
-            f"a face that may be {n}'s (their photo is the {order[i]} picture after this)"
-            for i, n in enumerate(maybe)
-        ]
-    if strangers:
-        bits.append(
-            "a face you don't know" if strangers == 1 else f"{strangers} faces you don't know"
-        )
+@dataclass(frozen=True)
+class Spot:
+    """One face for the line: who it is (a name, a maybe, or no one known) and where."""
+
+    kind: Literal["named", "maybe", "stranger"]
+    name: str = ""
+    where: str = ""
+    across: float = 0.5
+
+
+def look_size(picture: bytes) -> tuple[int, int] | None:
+    """The look's width and height, read from its header; None when it isn't a picture."""
+    try:
+        with Image.open(io.BytesIO(picture)) as img:
+            w, h = img.size
+            # The sidecar's decoder turns a picture upright by its orientation tag, so its
+            # boxes are in the turned frame: a quarter turn swaps the sides here too.
+            if img.getexif().get(0x0112) in (5, 6, 7, 8):
+                w, h = h, w
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError):
+        return None
+    return (w, h) if w > 0 and h > 0 else None
+
+
+def where(box: tuple[int, int, int, int], size: tuple[int, int] | None) -> tuple[str, float]:
+    """Where a face sits in the look, in words, and how far across it is (0 left, 1 right).
+    Left and right are the picture's own, as the creature sees it: the page sends the camera's
+    frame unflipped, so it agrees with what is in the image whichever eye took it."""
+    if size is None:
+        return "", 0.5
+    w, h = size
+    x1, y1, x2, y2 = box
+    across = min(1.0, max(0.0, (x1 + x2) / 2 / w))
+    tall = (y2 - y1) / h
+    side = "on the left" if across < 0.36 else "on the right" if across > 0.64 else "in the middle"
+    # A face a third of the frame tall is close to the phone; a tenth of it is across the room.
+    depth = ", close up" if tall >= 0.33 else ", farther back" if tall < 0.12 else ""
+    return f"{side}{depth}", across
+
+
+def face_words(spots: list[Spot]) -> str:
+    """The line the creature reads, faces left to right. A name comes from the owner's Voices
+    tab, which allows letters, digits, spaces and ' - . only, so it carries no instruction."""
+    spots = sorted(spots, key=lambda s: s.across)
+    maybes = [s for s in spots if s.kind == "maybe"]
+    order = ("first", "second", "third")
+    bits: list[str] = []
+    for s in spots:
+        if s.kind == "named":
+            bit = f"{s.name}'s face, one you know"
+        elif s.kind == "maybe":
+            photo = (
+                "the next picture"
+                if len(maybes) == 1
+                else f"the {order[maybes.index(s)]} picture after this"
+            )
+            bit = f"a face that may be {s.name}'s (their photo is {photo})"
+        else:
+            bit = "a face you don't know"
+        bits.append(f"{bit}, {s.where}" if s.where else bit)
     if not bits:
         return ""
     return (
         "the faces in your newest look: "
         + "; ".join(bits)
-        + " (the box's guess from the face alone, often wrong: a hunch, not a fact;"
-        + " if it matters, ask)"
+        + " (the box's match by face: usually right when it names someone, sometimes"
+        + " wrong; a maybe is less sure)"
     )
 
 
@@ -116,6 +163,8 @@ async def annotate(
     if not faces:
         return messages, None
     seen = Seen(faces=len(faces))
+    size = look_size(picture)
+    spots: list[Spot] = []
     photos: list[str] = []
     compared = False
     for face in faces:
@@ -126,29 +175,41 @@ async def annotate(
         compared = True
         named = best_face(ranked)
         near = near_face(ranked)
+        said, across = where(face.box, size)
         if named is not None and named.name not in seen.named:
             seen.named.append(named.name)
+            spots.append(Spot("named", named.name, said, across))
         elif near is not None and near.name not in seen.maybe and near.name not in seen.named:
             seen.maybe.append(near.name)
             photos.append(near.voice_id)
+            spots.append(Spot("maybe", near.name, said, across))
         elif named is None:
             seen.strangers += 1
+            spots.append(Spot("stranger", "", said, across))
     if not compared:
         return messages, None
+    # The maybes' photos follow the line in the order the line names them, left to right.
+    by_name = dict(zip(seen.maybe, photos, strict=True))
     extra: list[dict[str, Any]] = []
     kept: list[str] = []
-    for vid, name in zip(photos, seen.maybe, strict=True):
-        jpeg = await photo(vid)
+    for spot in sorted(spots, key=lambda s: s.across):
+        if spot.kind != "maybe":
+            continue
+        jpeg = await photo(by_name[spot.name])
         if jpeg:
-            kept.append(name)
+            kept.append(spot.name)
             b64 = base64.b64encode(jpeg).decode()
             extra.append(
                 {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}
             )
     # A maybe whose photo is gone is only a face it doesn't know.
     seen.strangers += len(seen.maybe) - len(kept)
-    seen.maybe = kept
-    words = face_words(seen.named, seen.maybe, seen.strangers)
+    seen.maybe = [n for n in seen.maybe if n in kept]
+    spots = [
+        s if s.kind != "maybe" or s.name in kept else Spot("stranger", "", s.where, s.across)
+        for s in spots
+    ]
+    words = face_words(spots)
     msg = messages[at]
     content = [*msg["content"], {"type": "text", "text": words}, *extra]
     out = [*messages[:at], {**msg, "content": content}, *messages[at + 1 :]]

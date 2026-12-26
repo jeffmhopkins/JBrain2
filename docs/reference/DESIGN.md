@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-25
+> **Status:** Living · **Last verified:** 2026-12-26
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DESIGN.md`; later ones are in git.
 
@@ -1803,8 +1803,11 @@ sub-agent fan and each child's trace and answer, the research draft and thinking
 intake, a game's new lines (`easeIntoView` in place of `scrollIntoView`), and Vitals' four-line
 page (eased, with no runway in so small a window, and a box-tall spacer ahead of the text so the
 newest line sits at the bottom). A reader who scrolls up still lets go of the follow, but a
-message they send while jerv works takes the chat back down to it and follows again (owner
-2026-12-23: "My comments that interrupt aren't bumping up the chat").
+message they send while jerv works, or a new question, takes the chat back down to it and
+follows again (owner 2026-12-23: "My comments that interrupt aren't bumping up the chat";
+2026-12-25: "It didn't auto scroll after I asked this"). In the chat only the reader lets go: a
+move up counts only with a finger or mouse button on the chat, or just after a wheel turn or a
+scrolling key, so the box clamping as the composer empties never strands the answer below it.
 
 **A turn's foot panel glides between Thinking, Worked and closed** (owner 2026-12-19: "when
 jumping between thinking/worked/complete in an agent turn, they need to smoothly change the chat
@@ -2151,10 +2154,17 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   transcription when the transcription button is on"*). *send*, *pause*, *clear* and *stop*
   are written down like any other word.
 - **The mic pauses and resumes.** A tap keeps the words so far (the phrase in progress
-  included). Paused is quiet, never amber (owner, 2026-12-24): the box keeps its plain edge, the
-  mic turns a hollow steel ring, and the strip reads *Paused · not writing anything down* in
-  `--text-2` with a gray dot and *tap the mic to resume*; nothing heard while paused is sent anywhere, even a phrase still
-  going when resume is tapped. Another tap resumes.
+  included). Paused carries no color, never amber or steel (owner, 2026-12-24 and 2026-12-25):
+  the box keeps its plain edge, the mic goes back to the plain `--text-2` icon, no ring or disc,
+  like the paperclip beside it (its focus outline gray too), and the strip reads *Paused · not writing anything down* in
+  `--text-2` with a gray dot and *tap the mic to resume*. Paused lets the microphone go
+  (owner, 2026-12-25: dictation not active *"should also release the microphone"*), so the
+  phone's mic-in-use light is off and nothing in the room is heard at all; another tap opens it
+  again and resumes.
+- **Leaving the app pauses it** (owner, 2026-12-25: *"when the app goes away to the background,
+  it should release the microphone"*). Another app in front or the screen locked turns
+  listening to paused, keeping the words so far, and coming back finds it still paused: the
+  mic never reopens without a tap.
 - **A send mid-turn that the turn can't take queues.** A steel pill *Queued · sends when jerv
   finishes* with *Send now* (stops the turn, then sends) and ✕ (unqueue); the queued words
   dim to `--text-3`.
@@ -2169,10 +2179,17 @@ whatever is on screen, not the app.
 
 - **No tray** (owner, 2026-12-24: *"just the omnibox floating there with a glass effect to the
   background"*). `/assist` (`assist/AssistApp.tsx`) draws no scrim, handle or header: the app
-  underneath stays as it is, and the box floats over its foot in Home's glass
-  (`.dock-float .omnibox`'s blur and tint). A page can't blur another app's window, so the hold's
-  screenshot is laid exactly over the app (`.assist-screen`) for the glass to blur; with none,
-  the glass is 92% solid (`.assist-solid`). A tap anywhere else closes it.
+  underneath stays as it is, and the box floats over its foot in a thicker cut of Home's glass
+  (80% tint, 24px blur: the words must read over a screen of icons). A staged picture's chips
+  sit in the box's bottom row, left of its icons. A page can't blur another app's window, so the hold's
+  screenshot is laid exactly over the app (`.assist-screen`, clipped to the sheet so only the glass shows it) for the glass to blur; with none,
+  the glass is solid (`.assist-solid`). While the app's screenshot switch is off, one glass pill,
+  *Turn on screenshots* (`.assist-setup`), sits above the box. Text handed over by *Ask JBrain*
+  in another app's selection menu, or a fresh copy once *Use copied text* is tapped (the same
+  pill), sits above the box as a quote (`.assist-quote`: a steel left rule, four lines tall and scrolling past that so none of it is hidden,
+  the app's name under it, × to drop it). The window has no open or close
+  animation (it would move the screenshot); the box alone rises in, 180 ms. A tap anywhere else
+  closes it.
 - **The composer is the app's own omnibox** (owner, 2026-12-24: *"basically already it's my normal
   Omni box … with dictation turned off"*): the same `Omnibox`, with its Entry · Research · Brain
   row, opening on Research as Home does; a tap on the open tab starts a new chat. The snapshot is
@@ -2182,10 +2199,15 @@ whatever is on screen, not the app.
 - **No snapshot says why** in the box's own placeholder, the only place left for it: *No
   screenshot: Android didn't share the screen. Ask anyway…*, or that the app blocks them, or that
   it came too late. Nothing when the page was opened without a hold.
+- **A soft glow rings the screen's edge** while the sheet is up: a conic sweep of `--steel`, `--teal`, `--amber` and `--lane-chat`, masked to the frame, its colours turning slowly round the frame (one turn in 14 s, a transform on an oversized square under the frame's mask) while it breathes between 25% and 48% (2.8 s each way; owner: the peak halved); both hold still under reduced motion. It fades out within 18px of the edge all round (owner: narrower, twice), and round each corner it follows the screen's own curve: the app reads the radius off the phone (`?corner=`, `--assist-corner`) and the mask rings each corner from the curve's centre. It is over the screenshot and under everything else, and takes no taps.
+- **It fades in and out.** Opening, the sheet fades in over 0.22 s with the box rising 12px; closing, however it closes, the app fades the window out over 180 ms before it goes. Android's own slide is off, so the screenshot under the glass never moves.
 - **The answer floats in a glass card** over the box, in the same glass, at most 70% of the
   screen: the owner's bubble (`--surface-2`, with the picture small), the reply as Markdown,
   *Thinking…* until the first word. Tool cards are left to the full chat. Under the answer,
-  *Open in JBrain* (steel). Errors and *Saved to your notes.* are small glass pills.
+  *Open in JBrain*, a quiet steel link in the corner. Errors and *Saved to your notes.* are small glass pills.
+  The words fade into the card's top and bottom edges rather than end cut through a line, the
+  card's glass sits on a layer under them so a scroll never re-blurs it, and the card follows a
+  growing reply only while it is scrolled to its end.
   A failure says *Couldn't reach the box. Try again.* in `--warn-text` and hands the words and
   picture back to the box; a cut-off answer points to the chat. An Entry says *Saved to your
   notes.*, or *Saved. JBrain sends it when it's next open.* when it waits in the app's outbox.
@@ -2196,11 +2218,23 @@ whatever is on screen, not the app.
   behind the answer.
 - **The chats it starts wear an `assistant` pill** in the Chats list, the same pill as
   *scheduled* and *debug*, though the owner began them.
-- **Mark up** (`markup/MarkupSheet.tsx`) is one full-screen layer: ✕, *Mark up*, Undo across the
-  top; the picture fitted in the middle; a `PickOne` bar of Circle · Crop · Draw (Circle
-  first) and a steel *Done* at the bottom. A loop drawn in Circle becomes a
-  clean steel ring a little outside it; Crop dims what is outside the box and edges it white;
-  Draw is freehand steel. Done with nothing marked hands back the picture untouched.
+- **Mark up** (`markup/MarkupSheet.tsx`) follows a Pixel's screenshot editor (owner, 2026-12-25:
+  *"mimic more how Google does its screen capture and markup … an undo … marker, color, and
+  size"*). One always-dark full-screen layer: a round **Delete** (takes the picture out of the
+  message; a ✕ where there is nothing to delete from), **Undo** and **Redo** centred, and a steel
+  **Save** pill across the top, below the status bar (the assistant's window reaches under it, so
+  the row takes `--assist-top` when that is larger than `env(safe-area-inset-top)`). The picture is
+  fitted in the middle, and one dark pill of tools sits at the foot: **Crop · Pen · Highlighter ·
+  Eraser · Text**, Crop first as the Pixel opens. Crop shows the whole picture with white rounded
+  corners just outside the box; a corner, an edge or the inside is dragged, and what is outside is
+  dimmed. Every other tool shows and marks the cropped part alone. Pen is round-tipped ink,
+  Highlighter a wide flat see-through stroke, Eraser removes any whole mark it touches, and Text is
+  a tap to type where the words will land (a tap on words edits them, a drag moves them). Pen,
+  Highlighter and Text each keep a colour (white, black, red, yellow, green, blue, purple) and one
+  of five sizes, shown as a dot under the tool; picking the tool, or tapping it again, floats a
+  colour and size card over the foot of the picture without moving it, and it stays up while words
+  are typed. Every change is one undo step, and anything new ends redo. Escape leaves; Ctrl/⌘-Z and
+  Shift-Z or Y undo and redo. Save with nothing marked hands back the picture untouched.
 - **In the app's composer,** a staged picture gets a *Mark up* chip beside its own, in a 44px hit
   area; Done swaps the marked copy in for it.
 
@@ -2795,9 +2829,10 @@ a time (a single turn is in flight — `busy` gates sends).
 A long-press on a message (a right-click on a desktop) opens a menu under it
 (`agent/MessageMenu.tsx`). It is the link popover's box (`.md-linkpop`, the short-link design D):
 a title line ("You · 2m", "jerv · now"), the message's first two lines in quotes, then **one row**
-of equal buttons that never wraps — **Copy**, **Quote**, **Edit** (the owner's own messages only,
-the steel-filled one) and **Read aloud** (only where read-aloud is on; it reads **Stop** while that
-message is speaking). The box is as wide as the chat column, its caret 40px in from the bubble's
+of equal buttons that never wraps — **Copy**, **Select**, **Quote**, **Edit** (the owner's own
+messages only, the steel-filled one) and **Read aloud** (only where read-aloud is on; it reads
+**Stop** while that message is speaking, and **Listen** when all five share the row, where "Read
+aloud" no longer fits a phone). The box is as wide as the chat column, its caret 40px in from the bubble's
 own side, and it opens above the message when the column's foot (above the floating composer)
 has no room. Any tap outside it closes it and goes no further (a dim scrim takes it); so do
 Escape and the message scrolling out of view. Owner: *"In that menu is just that simple little
@@ -2807,15 +2842,24 @@ it"*.
 - **The hold.** 450 ms, cancelled by a finger moving 10px (a scroll); a hold on a link, a
   button or a step's disclosure is that control's own. On a touch screen a bubble takes no
   native selection or callout (`(pointer: coarse)`), so the hold is always the menu's; Copy
-  copies the whole message. A mouse still selects text. One listener serves the whole chat
+  copies the whole message. **Select** (owner, 2026-12-25: *"now I have no way to selectedly
+  copy something"*) makes that one message selectable again (`[data-selecting]`), with the
+  pressed word already chosen, so the phone's own handles and Copy bar take over; its footer
+  and quote lines stay out of the selection, and a tap outside the message ends it. A mouse
+  still selects text. One listener serves the whole chat
   (`useMessageLongPress`), reading the row from the bubble's `data-msg`.
 - **Quote is by reference.** It adds a hook row above the composer's text — the helper files'
   curved stroke, ❝, the message's opening words underlined, "from jerv · 1m", and a × — and the
   send carries it as `refs` (`ChatRequest.refs`: role, words, `seq` when the PWA knows it). The
   box resolves it to the turn (`agent/message_refs.py`), puts the quoted words in front of the
   model, and stores the reference on the owner's turn (`agent_turns.meta`). The sent bubble
-  draws the same hook above it; a tap jumps to the quoted message and flashes it, and under the
-  quoted message a backlink ("↩ you quoted this · 1m") jumps back. Up to four at once.
+  draws it **inside its own top** (owner, 2026-12-25: a hook above the bubble read as hanging
+  off jerv's reply): a ruled-off line, steel for a quote and amber for a correction, ❝ or ✎, the
+  words underlined and who said them. A tap jumps to the quoted message and flashes it. Under
+  the quoted message, on that message's own side (the hook mirrored under the owner's), a
+  backlink ("↩ you quoted this · 1m") jumps back; it is left off when the quoting message comes
+  right after the one it quotes, and an edited message says "edited · ✎ you corrected this" on
+  one line rather than two. Up to four at once.
 - **Edit on the latest message edits in place.** The bubble becomes a small editor (steel
   border, Cancel / **Rerun**). Rerun answers the new words in place of that exchange, which
   the box replaces once the new answer is saved (`ASSISTANT.md` "Quotes and edits"); jerv is
@@ -2826,7 +2870,7 @@ it"*.
   **Send change** goes in as a mid-reply message naming the words it replaces.
 - **Edit on an older message corrects it.** Its words come down to the composer with a ✎ hook
   ("correcting your message · 5m"); the send rides as a `fix` reference, and the bubble keeps the
-  ✎ hook above it. In a note's thread or a helper's chat every Edit is a correction; a Coder
+  ✎ line inside its top. In a note's thread or a helper's chat every Edit is a correction; a Coder
   chat offers neither Quote nor Edit.
 
 ### Chat reminders strip (owner's pick C, 2026-12-19 — binding mock: `docs/mocks/reminder-strip/mock.html`, column C)
@@ -4739,9 +4783,13 @@ through. `LocationScreen` is now one screen, top to bottom:
 - **The map**, full width, sticky under the bar while the page scrolls. It takes all the
   height the controls and stays below it leave (owner 2026-12-23), never less than
   `max(240px, 38vh)`, so a quiet day is mostly map and a long day scrolls under it. Nothing
-  translucent sits on it: one solid round **Map options** button (*Show Trail · Heat map*, a
-  *Show saved places* switch, *Saved places* to add or correct one, and the tiles' credit
-  line) and Leaflet's zoom in the screen's own surfaces. Leaflet's white credit bar is gone
+  translucent sits on it: one solid round **Map options** button (*Show Trail · Heat map*;
+  with Heat map, two `SettingSlider`s, *Spot size* and *Red after* (15 min to 4 h in one
+  spot), which redraw only the heat, live as they drag, and are kept on the device on
+  release (owner 2026-12-25, mock A in `../mocks/heat-map/`); a *Show saved places*
+  switch, *Saved places* to add or correct one, and the tiles' credit line) and Leaflet's zoom in the screen's own surfaces. The heat
+  weighs each fix by the minutes it stands for (time to the next fix, at most 20), so an
+  hour parked runs hot and a drive past stays cool. Leaflet's white credit bar is gone
   (owner 2026-12-23): the credit *© OpenStreetMap contributors © CARTO* shows as quiet
   text bottom left on load, folds to a small round *i* after five seconds, and a tap opens
   it again. Both OSM's attribution guideline and CARTO's free tiles want it seen on the map
@@ -6637,6 +6685,21 @@ done and I can bring it down if I want to."*
   **Stop** quits that TV alone and reads *stopping…* until the box's next read drops it.
   **Stop all** sits in the foot past one TV and takes a second tap within four seconds. The
   scrim, the chevron and Escape close it.
+- **Each row has the TV's volume** under it (owner 2026-12-24: *"add volume control to … the
+  little cast button"*): the speaker glyph, − and + a step of 5, a slider sent when it is let
+  go, and the level. It is the set's own volume, so it reaches a YouTube video in the TV's own
+  app, and it only moves while that row's cast is still the one on the screen. A set whose
+  volume only its remote moves says so in place of the slider; a refused change says why under
+  it. No slider for a TV whose volume can't be read.
+- **A row with a player** (a video, a track, a camera) has a **Remote** toggle beside its Stop
+  (owner 2026-12-24: *"one maybe another popped down for a remote control"*). It drops, under
+  the row: a scrub bar with the time it is at and how long it runs, sent where it is let go
+  (owner 2026-12-25, for a live stream: a red **LIVE** within 30 s of live, else *59 min
+  behind* as a quiet button that jumps back to live, and the bar over only what it can
+  rewind; a live picture with nothing to rewind shows LIVE alone, with *Paused* when paused);
+  then back 10 s, a round steel play/pause, ahead 30 s (off while at live), and mute (red
+  while muted). Each key waits for the TV, then the
+  panel reads again; a playing video's time runs on between reads. A still has no remote.
 - It reads `GET /api/cast/now` every 15 s while nothing is up, 8 s while something is and 3 s
   with the panel open, and not at all with the app in the background. A TV the box can't
   reach says so on its row and stays listed. A row drops the moment the box sees its cast

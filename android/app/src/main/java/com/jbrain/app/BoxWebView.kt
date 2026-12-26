@@ -2,6 +2,7 @@ package com.jbrain.app
 
 import com.jbrain.boxlink.DeviceKey
 import com.jbrain.boxlink.OWNER_HOST
+import com.jbrain.app.assist.AssistQuote
 import com.jbrain.app.assist.AssistShot
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -73,6 +74,8 @@ class BoxWebView(
     }
 
     init {
+        // Also on the WebView itself: the power button's sheet may host it outside an activity's root.
+        Unseen.keep(web)
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -112,14 +115,22 @@ class BoxWebView(
             .addBypassRule(OWNER_HOST)
             .setReverseBypassEnabled(true)
             .build()
-        ProxyController.getInstance().setProxyOverride(config, app.mainExecutor) { web.loadUrl(StartPage.URL) }
+        // The sheet skips the home-address lookup: it is a round trip (up to 1.5 s) the app's
+        // next start makes anyway, between the power button and anything on screen.
+        val start = if (assistant) "${StartPage.URL}?${StartPage.QUICK}" else StartPage.URL
+        ProxyController.getInstance().setProxyOverride(config, app.mainExecutor) { web.loadUrl(start) }
         // The web app's service worker passes the screenshot's fetch on from its own side, which
         // the page's client never sees.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)) {
             ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(object : ServiceWorkerClientCompat() {
                 override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
-                    val shot = request.url.path == AssistShot.PATH && NavigationPolicy.sameOrigin(OWNER_ORIGIN, request.url.toString())
-                    return if (shot) AssistShot.forWorker() else null
+                    if (!NavigationPolicy.sameOrigin(OWNER_ORIGIN, request.url.toString())) return null
+                    return when (request.url.path) {
+                        AssistShot.PATH -> AssistShot.forWorker()
+                        AssistQuote.PATH -> if (AssistShot.sheets > 0) AssistQuote.response() else null
+                        AssistShot.SETUP -> if (AssistShot.sheets > 0 && AssistShot.isSetup(request)) AssistShot.setupResponse(app) else null
+                        else -> null
+                    }
                 }
             })
         }
@@ -144,10 +155,13 @@ class BoxWebView(
         web.loadUrl("$OWNER_ORIGIN/" + (target?.let { "#open=" + Uri.encode(it) } ?: ""))
     }
 
-    /** The power button's sheet ([com.jbrain.app.assist.AssistActivity]) in place of the app. */
-    fun openAssist() {
+    /** The power button's sheet ([com.jbrain.app.assist.AssistActivity]) in place of the app.
+     * [top] and [bottom] are the status and navigation bars' heights in CSS px: the sheet reaches
+     * under both, so the page can't learn them from `env(safe-area-inset-*)`, which the app's own
+     * padding zeroes. */
+    fun openAssist(top: Int, bottom: Int, corner: Int) {
         opening = true
-        web.loadUrl("$OWNER_ORIGIN$ASSIST")
+        web.loadUrl("$OWNER_ORIGIN$ASSIST?top=$top&bottom=$bottom&corner=$corner")
     }
 
     private fun openCreature(url: String) {
@@ -250,6 +264,8 @@ class BoxWebView(
             // work on this site.
             if (request.url.path == "/api/auth/logout") web.post(::checkSoon)
             if (request.url.path == AssistShot.PATH) return if (assistant) AssistShot.response() else AssistShot.missing()
+            if (assistant && AssistShot.isSetup(request)) return AssistShot.setupResponse(app)
+            if (request.url.path == AssistQuote.PATH) return if (assistant) AssistQuote.response() else null
             if (request.url.path != StartPage.PATH) return null
             return WebResourceResponse(
                 "text/html", "utf-8", 200, "OK",
@@ -319,6 +335,11 @@ class BoxWebView(
 
     private inner class Chrome : WebChromeClient() {
         private var leave: CustomViewCallback? = null
+
+        // A video with no frame yet otherwise shows the WebView's grey play button, stretched
+        // (the assistant's viewfinder flashed it for a second while the camera started).
+        override fun getDefaultVideoPoster(): android.graphics.Bitmap =
+            android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
 
         override fun onShowFileChooser(
             view: WebView,

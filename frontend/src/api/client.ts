@@ -1790,6 +1790,10 @@ export interface MetricPoint {
   mem_used_bytes: number | null;
   mem_used_max_bytes: number | null;
   mem_total_bytes: number | null;
+  /** Page cache, already inside `mem_used_bytes`; null for a bucket from before it was kept. */
+  mem_cached_bytes: number | null;
+  /** The bucket's peak of used memory outside the page cache. */
+  mem_in_use_max_bytes: number | null;
   swap_used_bytes: number | null;
   disk_used_bytes: number | null;
   disk_used_max_bytes: number | null;
@@ -4784,6 +4788,34 @@ export interface SdrRecordResult {
   saved?: SdrRecording | null;
 }
 
+/** One state's map places on the box (`app.map_regions`). */
+export interface MapRegion {
+  code: string;
+  name: string;
+  status: "loading" | "ready" | "failed";
+  release: string;
+  place_count: number;
+  error: string;
+  started_at: string;
+  finished_at: string | null;
+}
+
+/** How far the running download has got, as the box knows it. `percent` is DuckDB's share of
+ *  the scan done, null while it has no figure yet; it holds its last figure through the save. */
+export interface MapPlacesProgress {
+  step: "release" | "reading" | "saving";
+  places: number;
+  percent: number | null;
+}
+
+export interface MapPlaces {
+  regions: MapRegion[];
+  states: { code: string; name: string }[];
+  busy: string;
+  /** Absent from a box older than the bar. */
+  progress?: MapPlacesProgress | null;
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -6216,6 +6248,18 @@ export interface PanelStatusOut {
    *  debug requests, "offline" once it stopped, null (or absent) for a panel with no debug
    *  surface. */
   look?: "online" | "offline" | null;
+  /** The battery as of the last report, or null (or absent) when that report had no level: no
+   *  cell, or firmware too old. On a quiet panel this is the last level it sent. */
+  battery_pct?: number | null;
+  battery_charging?: boolean | null;
+}
+
+/** One panel's battery in fixed buckets, oldest first; null where it sent nothing. */
+export interface PanelBatteryHistory {
+  start_ms: number;
+  step_ms: number;
+  pct: (number | null)[];
+  charging: (boolean | null)[];
 }
 
 export type PanelLookWhat = "snapshot" | "screenshot";
@@ -6419,15 +6463,56 @@ export interface CastNow {
   until: string;
   /** "live" for a camera's live picture; finer kinds may follow. */
   kind: string;
-  /** The box's own check that the cast is still up on that TV, once it makes one; only
-   *  "unknown" (the TV can't be reached) changes what the row says. A cast seen to leave is
-   *  told by `ended_at`. */
+  /** The box's own check that the cast is still up on that TV, once it makes one: "unknown"
+   *  (the TV can't be reached) and "lost" (the box restarted since: the TV may still show it,
+   *  but nothing can take it down) change what the row says. A cast seen to leave is told by
+   *  `ended_at`. */
   on_screen?: string | null;
   /** When the box saw it leave the TV, once it watches for that. */
   ended_at?: string | null;
   /** How it left: "turned off or closed", "something else took over", "replaced by another cast" or
    *  "closed on the TV". */
   ended_why?: string | null;
+  /** The TV's own volume, 0-100, or null while it can't be read. */
+  volume?: number | null;
+  /** Only the TV's own remote moves its volume. */
+  volume_fixed?: boolean;
+  /** The player, for the remote: PLAYING, PAUSED, BUFFERING, IDLE, or null for none. */
+  player_state?: string | null;
+  /** Seconds into it as of this read, and how long it runs (null: a still or a live stream). */
+  position?: number | null;
+  duration?: number | null;
+  can_pause?: boolean;
+  can_seek?: boolean;
+  muted?: boolean;
+  /** A live stream, and the stretch the remote offers, in the same media time as
+   *  `position` as of this read: `live_end` is live, `live_start` how far back it rewinds. */
+  live?: boolean;
+  live_start?: number | null;
+  live_end?: number | null;
+}
+
+export type CastControlOp = "play" | "pause" | "seek" | "jump" | "mute" | "unmute";
+
+/** POST /api/cast/{id}/control: `why` is "" when done, else "not_ours", "cant_pause",
+ *  "cant_seek", "fixed", "busy" or "no_answer". */
+export interface CastControl {
+  done: boolean;
+  why: string;
+  player: Partial<
+    Pick<
+      CastNow,
+      "player_state" | "position" | "duration" | "muted" | "live" | "live_start" | "live_end"
+    >
+  >;
+}
+
+/** POST /api/cast/{id}/volume: `why` is "" when set, else "not_ours", "fixed", "busy" or
+ *  "no_answer". */
+export interface CastVolume {
+  set: boolean;
+  volume: number | null;
+  why: string;
 }
 
 export interface CastNoticeList {
@@ -11456,6 +11541,7 @@ export const api = {
         frame_index: number;
         elapsed_ms?: number;
         question?: string;
+        question_attachments?: ChatAttachment[];
         continuation?: TurnMarker | null;
         waiting_notes?: { id: string; text: string; sent_at: number }[];
         takes_notes?: boolean;
@@ -11468,6 +11554,9 @@ export const api = {
         frameIndex: body.frame_index ?? 0,
         elapsedMs: body.elapsed_ms ?? 0,
         ...(body.question ? { question: body.question } : {}),
+        ...(body.question_attachments?.length
+          ? { questionAttachments: body.question_attachments }
+          : {}),
         ...(body.continuation ? { continuation: body.continuation } : {}),
         takesNotes: body.takes_notes === true,
         ...(body.waiting_notes?.length
@@ -11833,6 +11922,25 @@ export const api = {
       await request(`/api/intake/links/from-proposal/${encodeURIComponent(proposalId)}`, {
         method: "POST",
       })
+    ).json();
+  },
+
+  /** Map places on the box (Server settings → Map places): the states downloaded, every
+   *  state that can be, and the one downloading now. */
+  async mapPlaces(): Promise<MapPlaces> {
+    return (await request("/api/map-places")).json();
+  },
+
+  /** Download a state's map places, or refresh one from the newest release. */
+  async mapPlacesDownload(code: string): Promise<MapPlaces> {
+    return (
+      await request(`/api/map-places/${encodeURIComponent(code)}`, { method: "POST" })
+    ).json();
+  },
+
+  async mapPlacesRemove(code: string): Promise<MapPlaces> {
+    return (
+      await request(`/api/map-places/${encodeURIComponent(code)}`, { method: "DELETE" })
     ).json();
   },
 
@@ -12424,6 +12532,17 @@ export const api = {
     return (await response.json()) as PanelStatuses;
   },
 
+  async panelBattery(
+    deviceId: string,
+    seconds: number,
+    buckets: number,
+  ): Promise<PanelBatteryHistory> {
+    const response = await request(
+      `/api/endpoint/panels/${encodeURIComponent(deviceId)}/battery?seconds=${seconds}&buckets=${buckets}`,
+    );
+    return (await response.json()) as PanelBatteryHistory;
+  },
+
   // A LOOK AT A LIVE PANEL, without a debug token: the box queues it, the panel collects it on
   // its 3 s pickup, and `panelLookResult` long-polls (≤ 25 s a call) for its answer.
   async panelLook(deviceId: string, what: PanelLookWhat): Promise<{ request_id: string }> {
@@ -12660,6 +12779,30 @@ export const api = {
       jsonInit("POST", tvIds ? { tv_ids: tvIds } : {}),
     );
     return (await response.json()) as { id: string; stopped: Record<string, boolean> };
+  },
+
+  /** The remote: play, pause, seek (`seconds` from the start), jump (`seconds`, negative is
+   *  back), mute or unmute, while this cast is the one on that TV's screen. */
+  async castControl(
+    id: string,
+    tvId: string,
+    op: CastControlOp,
+    seconds?: number,
+  ): Promise<CastControl> {
+    const response = await request(
+      `/api/cast/${encodeURIComponent(id)}/control`,
+      jsonInit("POST", seconds === undefined ? { tv_id: tvId, op } : { tv_id: tvId, op, seconds }),
+    );
+    return (await response.json()) as CastControl;
+  },
+
+  /** Read a TV's volume, or set it (0-100), while this cast is the one on its screen. */
+  async castVolume(id: string, tvId: string, level?: number): Promise<CastVolume> {
+    const response = await request(
+      `/api/cast/${encodeURIComponent(id)}/volume`,
+      jsonInit("POST", level === undefined ? { tv_id: tvId } : { tv_id: tvId, level }),
+    );
+    return (await response.json()) as CastVolume;
   },
 
   async setPanelAgentAccess(deviceId: string, agentAccess: boolean): Promise<PanelAgentAccess> {

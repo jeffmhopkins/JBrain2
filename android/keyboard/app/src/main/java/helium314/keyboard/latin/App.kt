@@ -25,6 +25,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         app = this
+        registerActivityLifecycleCallbacks(JBrainUnseen) // JBrain Keyboard
         val ctx: Context = this
         DebugFlags.init(this) // needed by several other inits, so do it first
 

@@ -1721,6 +1721,70 @@ static void jt2_read(const uint8_t *b, size_t n, size_t step, jt2_seen_t *out)
     free(s);
 }
 
+/* 0.0.28: an answer the box began speaking while it was still being written. Its first ANSWER is
+ * flagged MORE and its speech follows at once; each later ANSWER grows the words, and the one
+ * without MORE is the whole answer. A second ANSWER for a finished reply changes nothing. */
+static void test_an_answer_still_being_written_grows_its_words(void)
+{
+    uint8_t b[1000], pcm[200] = {0};
+    size_t k = 3;
+    memcpy(b, "JT2", 3);
+    k += rec(b + k, TS_HEARD, "tides", 5);
+    uint8_t a1[32] = {TS_ANSWER_SPEECH | TS_ANSWER_MORE};
+    memcpy(a1 + 1, "High tide.", 10);
+    k += rec(b + k, TS_ANSWER, a1, 11);
+    k += rec(b + k, TS_PCM, pcm, 200);
+    k += rec(b + k, TS_STEP_START, "\x00weather", 8);
+    uint8_t a2[32] = {TS_ANSWER_SPEECH | TS_ANSWER_MORE};
+    memcpy(a2 + 1, "High tide. Low tide.", 20);
+    k += rec(b + k, TS_ANSWER, a2, 21);
+    k += rec(b + k, TS_PCM, pcm, 200);
+    uint8_t a3[40] = {TS_ANSWER_SPEECH};
+    memcpy(a3 + 1, "High tide. Low tide. Sleep.", 27);
+    k += rec(b + k, TS_ANSWER, a3, 28);
+    k += rec(b + k, TS_ANSWER, a1, 11);
+    k += rec(b + k, TS_PCM, pcm, 200);
+    const uint8_t end[] = {TS_END_OK};
+    k += rec(b + k, TS_END, end, 1);
+
+    tk_stream_t *s = malloc(sizeof *s);
+    tk_stream_init(s);
+    bool answered = false, more = false, speech = false;
+    int firsts = 0, grows = 0, ignored = 0, pcm_before_last = 0;
+    char words[64] = "";
+    size_t off = 0;
+    while (off < k) {
+        tk_stream_ev_t ev;
+        const uint8_t *p;
+        size_t pn;
+        off += tk_stream_feed(s, b + off, k - off, &ev, &p, &pn);
+        if (ev == TS_EV_PCM && answered && speech && more) pcm_before_last++;
+        if (ev != TS_EV_ANSWER) continue;
+        switch (tk_answer_take(answered, &more, s->flags)) {
+        case TK_ANS_FIRST:
+            answered = true;
+            speech = (s->flags & TS_ANSWER_SPEECH) != 0;
+            firsts++;
+            tk_fit(words, sizeof words, s->text);
+            break;
+        case TK_ANS_GROW:
+            grows++;
+            tk_fit(words, sizeof words, s->text);
+            break;
+        case TK_ANS_IGNORE: ignored++; break;
+        }
+    }
+    CHECK(firsts == 1 && grows == 2 && ignored == 1, "one reply; it grows twice, then is finished");
+    CHECK(!strcmp(words, "High tide. Low tide. Sleep.") && !more,
+          "the bubble ends with the whole answer, not the words of a stray repeat");
+    CHECK(pcm_before_last == 2, "its speech played while the rest was still being written");
+    bool m = false;
+    CHECK(tk_answer_take(false, &m, TS_ANSWER_SPEECH) == TK_ANS_FIRST && !m &&
+              tk_answer_take(true, &m, TS_ANSWER_SPEECH | TS_ANSWER_MORE) == TK_ANS_IGNORE,
+          "a box that never said MORE: every later ANSWER is ignored, as before 0.0.28");
+    free(s);
+}
+
 static void test_the_reply_stream_reads_in_any_split(void)
 {
     uint8_t b[1400], pcm[1000];
@@ -2192,10 +2256,10 @@ static void test_jerv_and_dave_are_two_threads_and_two_conversations(void)
 {
     char path[96];
     tk_converse_path(TK_AGENT_JERV, true, false, path, sizeof path);
-    CHECK(!strcmp(path, "/endpoint/converse?persona=jerv&voice=true&jt=2&steps=1"),
+    CHECK(!strcmp(path, "/endpoint/converse?persona=jerv&voice=true&jt=2&steps=1&early=1"),
           "Jerv's talk, asking for the JT2 stream with its steps");
     tk_converse_path(TK_AGENT_DAVE, false, true, path, sizeof path);
-    CHECK(!strcmp(path, "/endpoint/converse?persona=dave&voice=false&jt=2&steps=1&new_thread=true"),
+    CHECK(!strcmp(path, "/endpoint/converse?persona=dave&voice=false&jt=2&steps=1&early=1&new_thread=true"),
           "Dave's, text only, after Clear chat");
     tk_agent_t a = TK_AGENT_JERV;
     CHECK(tk_agent_from("dave", &a) && a == TK_AGENT_DAVE && !tk_agent_from("thread1", &a),
@@ -6405,6 +6469,7 @@ int main(void)
     test_a_box_that_drops_mid_hold_is_told_at_the_release();
     test_text_only_never_opens_the_speaker();
     test_the_reply_stream_reads_in_any_split();
+    test_an_answer_still_being_written_grows_its_words();
     test_a_stream_that_is_not_jt2_or_too_big_is_refused_cleanly();
     test_an_answer_longer_than_the_panel_keeps_is_cut_on_a_character();
     test_the_voice_starts_only_once_the_amp_has_settled_and_the_ring_has_filled();

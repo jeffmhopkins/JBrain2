@@ -938,6 +938,29 @@ export const LogOutIcon = (p: IconProps) => (
   </Icon>
 );
 
+/** Lucide `rotate-ccw` and `rotate-cw`: the cast remote's jump back and jump ahead. */
+export const JumpBackIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+    <path d="M3 3v5h5" />
+  </Icon>
+);
+
+export const JumpAheadIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+    <path d="M21 3v5h-5" />
+  </Icon>
+);
+
+/** Lucide `volume-x`: the cast remote's mute. */
+export const MutedIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M11 5 6 9H2v6h4l5 4z" />
+    <path d="m22 9-6 6M16 9l6 6" />
+  </Icon>
+);
+
 export const RewindIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M11 19 2 12l9-7zM22 19l-9-7 9-7z" />
@@ -1080,5 +1103,32 @@ export const CircleDashedIcon = (p: IconProps) => (
 export const CropIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2" />
+  </Icon>
+);
+
+export const RedoIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M21 7v6h-6" />
+    <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7" />
+  </Icon>
+);
+
+export const HighlighterIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m9 11-6 6v3h9l3-3" />
+    <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
+  </Icon>
+);
+
+export const EraserIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L11 21" />
+    <path d="M22 21H7M5 11l9 9" />
+  </Icon>
+);
+
+export const TextIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 7V4h16v3M9 20h6M12 4v16" />
   </Icon>
 );

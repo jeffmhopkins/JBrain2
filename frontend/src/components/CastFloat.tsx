@@ -1,13 +1,29 @@
 // The floating cast button (owner's pick, docs/mocks/cast-float/): while anything of the box's
 // is on a TV, a round button floats top right on every screen, under the tucked timer bell when
 // a chat has one. A cast belongs to the house, not to the chat that started it, so it shows
-// everywhere. A tap drops a panel with one row per TV and a Stop for each.
+// everywhere. A tap drops a panel with one row per TV, a Stop for each, and the TV's volume
+// (the set's own, so it works under a YouTube video in the TV's app too). A row whose cast
+// has a player (a video, a track, a camera) also opens a remote under it: where it is, play
+// and pause, a jump back and ahead, and mute (owner, 2026-12-24).
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { type CastNow, api, castFrameUrl } from "../api/client";
+import { type CastControlOp, type CastNow, api, castFrameUrl } from "../api/client";
 import { fromWords, showing, stopsByCast, tvsWords, whenWords } from "../castNow";
 import { useForeground } from "../visibility";
-import { CastIcon, ChevronUpIcon, StopIcon } from "./icons";
+import {
+  CastIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  JumpAheadIcon,
+  JumpBackIcon,
+  MinusIcon,
+  MutedIcon,
+  PauseSolidIcon,
+  PlaySolidIcon,
+  PlusIcon,
+  SpeakerIcon,
+  StopIcon,
+} from "./icons";
 
 /** Nothing casting: a cast started elsewhere (a chat, a rule) shows within this. */
 const IDLE_POLL_MS = 15_000;
@@ -17,6 +33,19 @@ const SHOWING_POLL_MS = 8_000;
 const OPEN_POLL_MS = 3_000;
 /** A second tap on Stop all within this confirms it. */
 const CONFIRM_MS = 4_000;
+/** How far one tap of − or + moves a TV's volume. */
+const VOLUME_STEP = 5;
+/** How long a level asked for is shown over a TV reading that doesn't match it. */
+const VOLUME_HOLD_MS = 6_000;
+/** How long a refused change's reason stays under the slider. */
+const VOLUME_NOTE_MS = 8_000;
+/** Said under the slider when the TV didn't take a change. */
+const VOLUME_WHY: Record<string, string> = {
+  fixed: "Only the TV's remote changes its volume",
+  busy: "The TV is busy starting a cast; try again",
+  no_answer: "The TV didn't answer; try again",
+  not_ours: "That cast is no longer on the TV",
+};
 
 export function CastFloat(): ReactNode {
   const [rows, setRows] = useState<CastNow[]>([]);
@@ -24,6 +53,9 @@ export function CastFloat(): ReactNode {
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   const [confirmAll, setConfirmAll] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  /** When `rows` was read: a playing video's place moves on from it. */
+  const [readAt, setReadAt] = useState(() => Date.now());
+  const [remotes, setRemotes] = useState<ReadonlySet<string>>(new Set());
   const foreground = useForeground();
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -31,7 +63,9 @@ export function CastFloat(): ReactNode {
     try {
       const next = await api.castNow();
       setRows(next);
-      setNow(Date.now());
+      const at = Date.now();
+      setNow(at);
+      setReadAt(at);
       // A row that is gone is no longer stopping; one still listed keeps its "Stopping…".
       setStopping((s) => new Set([...s].filter((k) => next.some((r) => key(r) === k))));
     } catch {
@@ -138,20 +172,51 @@ export function CastFloat(): ReactNode {
                       </div>
                       <div className="cast-float-t3">
                         {r.on_screen === "unknown" ? "Can't reach the TV right now · " : ""}
+                        {r.on_screen === "lost" ? "The box restarted and lost track of it · " : ""}
                         {whenWords(r, now)}
                       </div>
                     </div>
+                    {busy || !hasPlayer(r) ? null : (
+                      <button
+                        type="button"
+                        className="cast-float-remote-toggle"
+                        aria-label={`Remote for ${r.tv_name}`}
+                        aria-expanded={remotes.has(key(r))}
+                        aria-controls={remoteId(r)}
+                        onClick={() =>
+                          setRemotes((s) => {
+                            const next = new Set(s);
+                            if (!next.delete(key(r))) next.add(key(r));
+                            return next;
+                          })
+                        }
+                      >
+                        {remotes.has(key(r)) ? (
+                          <ChevronUpIcon size={14} />
+                        ) : (
+                          <ChevronDownIcon size={14} />
+                        )}
+                        Remote
+                      </button>
+                    )}
                     {busy ? null : (
                       <button
                         type="button"
                         className="cast-float-stop"
-                        aria-label={`Stop ${r.title} on ${r.tv_name}`}
+                        aria-label={`${r.on_screen === "lost" ? "Dismiss" : "Stop"} ${r.title} on ${r.tv_name}`}
                         onClick={() => void stop(new Map([[r.notice_id, [r.tv_id]]]))}
                       >
                         <StopIcon size={12} />
-                        Stop
+                        {/* A lost cast can't be taken down from here, only off this list. */}
+                        {r.on_screen === "lost" ? "Dismiss" : "Stop"}
                       </button>
                     )}
+                    {/* None while the TV can't be read, or our cast isn't on it: the volume
+                        is then somebody else's. */}
+                    {busy || r.volume == null ? null : <Volume row={r} />}
+                    {!busy && hasPlayer(r) && remotes.has(key(r)) ? (
+                      <Remote id={remoteId(r)} row={r} readAt={readAt} now={now} onDone={load} />
+                    ) : null}
                   </li>
                 );
               })}
@@ -180,6 +245,345 @@ export function CastFloat(): ReactNode {
       ) : null}
     </>
   );
+}
+
+/** The TV's volume: a slider sent when it is let go, and − / + for a step at a time. The TV's
+ *  own reading lags a change (and a set may round it to its own steps), so the level asked for
+ *  is shown until the reading matches it or a few seconds pass, then the TV's reading again. */
+function Volume({ row }: { row: CastNow }): ReactNode {
+  const [drag, setDrag] = useState<number | null>(null);
+  const [asked, setAsked] = useState<number | null>(null);
+  const [note, setNote] = useState("");
+  const [sending, setSending] = useState(false);
+  const read = row.volume ?? null;
+  useEffect(() => {
+    if (asked !== null && read === asked) setAsked(null);
+  }, [read, asked]);
+  useEffect(() => {
+    if (asked === null || sending) return;
+    const id = window.setTimeout(() => setAsked(null), VOLUME_HOLD_MS);
+    return () => window.clearTimeout(id);
+  }, [asked, sending]);
+  useEffect(() => {
+    if (!note) return;
+    const id = window.setTimeout(() => setNote(""), VOLUME_NOTE_MS);
+    return () => window.clearTimeout(id);
+  }, [note]);
+  if (read === null) return null;
+  const level = drag ?? asked ?? read;
+  const fixed = row.volume_fixed === true;
+
+  const send = async (to: number) => {
+    const next = Math.max(0, Math.min(100, Math.round(to)));
+    setDrag(null);
+    if (sending || next === (asked ?? read)) return;
+    setAsked(next);
+    setSending(true);
+    try {
+      const out = await api.castVolume(row.notice_id, row.tv_id, next);
+      if (out.set) {
+        setNote("");
+      } else {
+        setNote(VOLUME_WHY[out.why] ?? "The volume wasn't changed");
+        setAsked(null);
+      }
+    } catch {
+      setNote("Couldn't reach the box; try again");
+      setAsked(null);
+    } finally {
+      setSending(false);
+    }
+  };
+  // A drag that ends any way but a release (a touch turned scroll, focus moving off) still
+  // sends where it was left, so the slider never sits at a level the TV was never told.
+  const settle = () => {
+    if (drag !== null) void send(drag);
+  };
+
+  const name = `${row.tv_name} volume`;
+  return (
+    <div className="cast-float-vol">
+      <SpeakerIcon size={15} />
+      {fixed ? (
+        <span className="cast-float-vol-note">Volume {read} · only the TV's remote changes it</span>
+      ) : (
+        <>
+          <button
+            type="button"
+            className="cast-float-vol-step"
+            aria-label={`Turn ${row.tv_name} down`}
+            disabled={sending || level <= 0}
+            onClick={() => void send(level - VOLUME_STEP)}
+          >
+            <MinusIcon size={14} />
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={level}
+            aria-label={name}
+            disabled={sending}
+            onChange={(e) => setDrag(Number(e.target.value))}
+            onPointerUp={(e) => void send(Number(e.currentTarget.value))}
+            onPointerCancel={settle}
+            onBlur={settle}
+            onKeyUp={(e) => void send(Number(e.currentTarget.value))}
+          />
+          <button
+            type="button"
+            className="cast-float-vol-step"
+            aria-label={`Turn ${row.tv_name} up`}
+            disabled={sending || level >= 100}
+            onClick={() => void send(level + VOLUME_STEP)}
+          >
+            <PlusIcon size={14} />
+          </button>
+          <span className="cast-float-vol-n" aria-live="polite">
+            {level}
+          </span>
+        </>
+      )}
+      {note ? <div className="cast-float-vol-why">{note}</div> : null}
+    </div>
+  );
+}
+
+/** How far the remote's jumps go, back and ahead. */
+const JUMP_BACK_S = 10;
+const JUMP_AHEAD_S = 30;
+const REMOTE_WHY: Record<string, string> = {
+  not_ours: "That cast is no longer on the TV",
+  cant_pause: "This can't be paused",
+  cant_seek: "This can't be moved through",
+  fixed: "Only the TV's remote mutes it",
+  busy: "The TV is busy starting a cast; try again",
+  no_answer: "The TV didn't answer; try again",
+  refused: "The TV's player turned it down",
+};
+
+/** The keys that move a range input: a scrub commits on these, not on Tab or Shift. */
+const SCRUB_KEYS = new Set([
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+/** Arrow presses close together are one seek. */
+const SCRUB_KEY_MS = 400;
+/** Within this much of live reads LIVE: live playback always trails a little, and a gap
+ *  smaller than one jump ahead is one that jump couldn't close anyway. */
+const LIVE_MARGIN_S = JUMP_AHEAD_S;
+
+/** "40 s behind", "59 min behind", "2 h 5 min behind". */
+function behindWords(seconds: number): string {
+  const whole = Math.max(0, Math.round(seconds));
+  if (whole < 60) return `${whole} s behind`;
+  const h = Math.floor(whole / 3600);
+  const m = Math.floor((whole % 3600) / 60);
+  return h ? `${h} h${m ? ` ${m} min` : ""} behind` : `${m} min behind`;
+}
+
+function hasPlayer(r: CastNow): boolean {
+  const state = r.player_state ?? "";
+  return ["PLAYING", "PAUSED", "BUFFERING"].includes(state) && (!!r.can_pause || !!r.can_seek);
+}
+
+function clock(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(whole / 3600);
+  const m = Math.floor((whole % 3600) / 60);
+  const s = String(whole % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
+/** The remote for one TV's cast: where it is (a scrub bar when it can be moved through), play
+ *  and pause, back 10 s and ahead 30 s, and mute. A live stream says LIVE, or how far behind
+ *  live it is with a tap back to live, and its bar spans only what it can rewind. Each press
+ *  waits for the TV and then reads the TV's state again; a playing video's place runs on
+ *  between reads. */
+function Remote({
+  id,
+  row,
+  readAt,
+  now,
+  onDone,
+}: {
+  id: string;
+  row: CastNow;
+  readAt: number;
+  now: number;
+  onDone: () => Promise<void>;
+}): ReactNode {
+  const [scrub, setScrub] = useState<number | null>(null);
+  const [sending, setSending] = useState(false);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    if (!note) return;
+    const id = window.setTimeout(() => setNote(""), VOLUME_NOTE_MS);
+    return () => window.clearTimeout(id);
+  }, [note]);
+  const playing = row.player_state === "PLAYING";
+  const duration = row.duration ?? null;
+  const since = Math.max(0, (now - readAt) / 1000);
+  const ran = playing ? since : 0;
+  // A live stream's duration is no end (the YouTube app's stays where it was at load):
+  // its end is live, which runs on whether this TV plays or not.
+  const liveEnd = row.live && row.live_end != null ? row.live_end + since : null;
+  const live = liveEnd !== null;
+  const liveStart = liveEnd === null ? null : (row.live_start ?? row.live_end ?? 0) + since;
+  const at =
+    row.position === null || row.position === undefined
+      ? null
+      : Math.min(liveEnd ?? duration ?? Number.POSITIVE_INFINITY, row.position + ran);
+  const seekable = !live && !!row.can_seek && duration !== null && at !== null;
+  const liveSeekable =
+    liveEnd !== null && !!row.can_seek && at !== null && liveEnd > (liveStart ?? liveEnd);
+  const behind = liveEnd !== null && at !== null ? liveEnd - (scrub ?? at) : 0;
+  const caughtUp = behind < LIVE_MARGIN_S;
+
+  const keyTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(keyTimer.current), []);
+
+  // Set before the state is: a drag's pointerup and its mouseup or touchend come as two
+  // events, and the second must find the first already sending.
+  const inFlight = useRef(false);
+  const press = async (op: CastControlOp, seconds?: number) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSending(true);
+    try {
+      const out = await api.castControl(row.notice_id, row.tv_id, op, seconds);
+      setNote(out.done ? "" : (REMOTE_WHY[out.why] ?? "The TV didn't take it"));
+      await onDone();
+    } catch {
+      setNote("Couldn't reach the box; try again");
+    } finally {
+      inFlight.current = false;
+      setSending(false);
+      setScrub(null);
+    }
+  };
+  // A live stream's place is hours of media time in, past what a seek may name, so it is
+  // moved by how far instead.
+  const goTo = (to: number) => void (live ? press("jump", to - (at ?? to)) : press("seek", to));
+  const letGo = () => {
+    window.clearTimeout(keyTimer.current);
+    if (scrub !== null) goTo(scrub);
+  };
+  const keyed = (e: { key: string; currentTarget: HTMLInputElement }) => {
+    if (!SCRUB_KEYS.has(e.key)) return;
+    const to = Number(e.currentTarget.value);
+    window.clearTimeout(keyTimer.current);
+    keyTimer.current = window.setTimeout(() => goTo(to), SCRUB_KEY_MS);
+  };
+  // Held inside the bar: a live stream paused past its window is still somewhere.
+  const bar = (min: number, max: number) => (
+    <input
+      type="range"
+      min={Math.floor(min)}
+      max={Math.floor(max)}
+      value={Math.floor(Math.min(max, Math.max(min, scrub ?? at ?? 0)))}
+      aria-label={`Where ${row.title} is on ${row.tv_name}`}
+      onChange={(e) => setScrub(Number(e.target.value))}
+      onPointerUp={letGo}
+      onPointerCancel={letGo}
+      onTouchEnd={letGo}
+      onMouseUp={letGo}
+      onKeyUp={keyed}
+      onBlur={letGo}
+    />
+  );
+  const livePill = <span className="cast-float-live-pill">LIVE</span>;
+
+  return (
+    <fieldset id={id} className="cast-float-remote" aria-label={`${row.tv_name} remote`}>
+      {seekable ? (
+        <div className="cast-float-scrub">
+          <span>{clock(scrub ?? at ?? 0)}</span>
+          {bar(0, duration ?? 0)}
+          <span>{clock(duration ?? 0)}</span>
+        </div>
+      ) : liveSeekable ? (
+        <div className="cast-float-scrub">
+          {bar(liveStart ?? 0, liveEnd ?? 0)}
+          {caughtUp ? (
+            livePill
+          ) : (
+            <button
+              type="button"
+              className="cast-float-behind"
+              aria-label={`${behindWords(behind)} live: jump to live on ${row.tv_name}`}
+              disabled={sending}
+              onClick={() => void press("jump", Math.ceil(behind) + LIVE_MARGIN_S)}
+            >
+              {behindWords(behind)}
+            </button>
+          )}
+        </div>
+      ) : at !== null && (live || !duration) ? (
+        <div className="cast-float-scrub-live">
+          {livePill}
+          {playing ? null : <span>Paused</span>}
+        </div>
+      ) : null}
+      <div className="cast-float-keys">
+        {seekable || liveSeekable ? (
+          <button
+            type="button"
+            aria-label={`Back ${JUMP_BACK_S} seconds on ${row.tv_name}`}
+            disabled={sending}
+            onClick={() => void press("jump", -JUMP_BACK_S)}
+          >
+            <JumpBackIcon size={18} />
+            <span className="cast-float-key-n">{JUMP_BACK_S}</span>
+          </button>
+        ) : null}
+        {row.can_pause || !playing ? (
+          <button
+            type="button"
+            className="cast-float-key-main"
+            aria-label={`${playing ? "Pause" : "Play"} ${row.title} on ${row.tv_name}`}
+            disabled={sending}
+            onClick={() => void press(playing ? "pause" : "play")}
+          >
+            {playing ? <PauseSolidIcon size={20} /> : <PlaySolidIcon size={20} />}
+          </button>
+        ) : null}
+        {seekable || liveSeekable ? (
+          <button
+            type="button"
+            aria-label={`Ahead ${JUMP_AHEAD_S} seconds on ${row.tv_name}`}
+            disabled={sending || (liveSeekable && caughtUp)}
+            onClick={() => void press("jump", JUMP_AHEAD_S)}
+          >
+            <JumpAheadIcon size={18} />
+            <span className="cast-float-key-n">{JUMP_AHEAD_S}</span>
+          </button>
+        ) : null}
+        {row.volume_fixed ? null : (
+          <button
+            type="button"
+            aria-label={`${row.muted ? "Unmute" : "Mute"} ${row.tv_name}`}
+            aria-pressed={!!row.muted}
+            disabled={sending}
+            onClick={() => void press(row.muted ? "unmute" : "mute")}
+          >
+            {row.muted ? <MutedIcon size={18} /> : <SpeakerIcon size={18} />}
+          </button>
+        )}
+      </div>
+      {note ? <div className="cast-float-vol-why">{note}</div> : null}
+    </fieldset>
+  );
+}
+
+function remoteId(r: CastNow): string {
+  return `cast-remote-${key(r).replace(/[^A-Za-z0-9_-]/g, "-")}`;
 }
 
 function key(r: CastNow): string {

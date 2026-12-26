@@ -1357,6 +1357,31 @@ function announcements(): {
 describe("useFullBrain — a turn started elsewhere shows up live", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it("shows the files sent with the owner's words on a turn still running", async () => {
+    // Opened from the phone's assistant mid-answer, his bubble showed no screenshot
+    // (owner, 2026-12-25): the transcript binds it to his message only once the turn ends.
+    const events = announcements();
+    const shot = { id: "a1", filename: "screen.jpg", media_type: "image/jpeg", size_bytes: 4 };
+    const sessionLiveRun = vi.fn(async () => ({
+      runId: "assist-run",
+      snapshot: null,
+      frameIndex: 0,
+      elapsedMs: 0,
+      question: "Draw me",
+      questionAttachments: [shot],
+    }));
+    const chatResume = vi.fn(async function* (): AsyncGenerator<ChatEvent> {
+      yield { type: "done", stop_reason: "end_turn" };
+    });
+    const listSessions = vi.fn(async () => [session({ id: "A" })]);
+    const d = deps({ sessionLiveRun, chatResume, listSessions, chatEvents: events.stream });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    act(() => events.push({ type: "run_started", session_id: "A", run_id: "assist-run" }));
+    await waitFor(() => expect(result.current.messages[0]?.text).toBe("Draw me"));
+    expect(result.current.messages[0]?.attachments).toEqual([shot]);
+  });
+
   it("attaches the open chat to a run the desk panel started: his words, then the reply", async () => {
     // The owner had the chat up while he spoke at the panel, and nothing moved (2026-10-12).
     // The box announces the run; the open chat attaches to its live stream like a reload does.

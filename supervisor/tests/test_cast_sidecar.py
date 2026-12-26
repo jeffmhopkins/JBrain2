@@ -45,6 +45,15 @@ live = _load("live", "live.py")
 server = _load("cast_server", "server.py")
 tvs = _load("cast_tvs", "tvs.py")
 
+
+@pytest.fixture(autouse=True)
+def _quick_confirm(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A cast's wait to see it stay up is real seconds; tests that pin it set their own.
+    monkeypatch.setattr(tvs, "CONFIRM_STEADY_S", 0.0)
+    monkeypatch.setattr(tvs, "CONFIRM_S", 0.05)
+    monkeypatch.setattr(tvs, "CONFIRM_POLL_S", 0.0)
+
+
 R = gate.Reading
 ON = {"connected": True, "has_status": True}
 
@@ -134,6 +143,8 @@ class FakeFleet:
         self.replaces: list[bool | str] = []
         self.videos: list[tuple[str, int, bool]] = []
         self.lives: list[tuple[str, str, int, str]] = []
+        self.volumes: list[tuple[str, float | None]] = []
+        self.controls: list[tuple[str, str, float | None]] = []
 
     def snapshot(self) -> list[dict[str, Any]]:
         return [{"id": TV, "state": "idle"}]
@@ -202,6 +213,20 @@ class FakeFleet:
         if key != TV:
             raise KeyError(key)
         return cast_id == "c1"
+
+    def control(
+        self, key: str, cast_id: str, op: str, seconds: float | None = None
+    ) -> dict[str, Any]:
+        if key != TV:
+            raise KeyError(key)
+        self.controls.append((cast_id, op, seconds))
+        return {"id": key, "done": True, "player": {}}
+
+    def volume(self, key: str, cast_id: str, level: float | None) -> dict[str, Any]:
+        if key != TV:
+            raise KeyError(key)
+        self.volumes.append((cast_id, level))
+        return {"id": key, "set": level is not None, "volume": level or 0.4}
 
 
 TV = "0f4e6b0a-6c1e-4b0a-9a5e-3f1a2b3c4d5e"
@@ -422,11 +447,21 @@ class FakeCc:
             is_stand_by=False,
             is_active_input=True,
             volume_level=0.2,
+            volume_muted=False,
+            volume_control_type="attenuation",
         )
         self.played: list[tuple[str, str]] = []
         self.quits = 0
         self.media_controller = NS(
-            status=NS(player_state=None, title=None, content_id=None)
+            status=NS(
+                player_state=None,
+                title=None,
+                content_id=None,
+                adjusted_current_time=None,
+                duration=None,
+                supports_pause=False,
+                supports_seek=False,
+            )
         )
         self.media_controller.play_media = self._play
         self.receiver = FakeReceiver()
@@ -435,6 +470,8 @@ class FakeCc:
         )
         #: How many asks for a status an app takes to list its own namespace.
         self.ready_after = 0
+        self.volume_fails = False
+        self.unmute_fails = False
 
     def start_app(self, app_id: str, timeout: float) -> None:
         # As pychromecast does without force_launch: an app already up is left be.
@@ -467,6 +504,17 @@ class FakeCc:
     def quit_app(self) -> None:
         self.quits += 1
         self.status.app_id = None
+
+    def set_volume(self, volume: float, timeout: float) -> float:
+        if self.volume_fails:
+            raise tvs.PyChromecastError("set volume timed out")
+        self.status.volume_level = volume
+        return volume
+
+    def set_volume_muted(self, muted: bool, timeout: float) -> None:
+        if self.unmute_fails:
+            raise tvs.PyChromecastError("mute volume timed out")
+        self.status.volume_muted = muted
 
 
 def _fleet_with_tv() -> tuple[Any, Any]:
@@ -606,8 +654,17 @@ def test_the_reading_ignores_media_left_behind_by_a_closed_app() -> None:
             is_stand_by=False,
             is_active_input=None,
             volume_level=0.3,
+            volume_muted=False,
+            volume_control_type="attenuation",
         )
-        media = NS(player_state=player_state, title="old")
+        media = NS(
+            player_state=player_state,
+            title="old",
+            adjusted_current_time=None,
+            duration=None,
+            supports_pause=True,
+            supports_seek=True,
+        )
         cc = NS(status=status, media_controller=NS(status=media))
         return NS(cc=cc, connected=True)
 
@@ -1760,6 +1817,319 @@ def test_youtube_waits_for_its_app_to_speak_youtube_before_the_video(
     assert cc.media_controller.status.content_id == "abcdefghijk"
 
 
+def _closed_by_waking_tv(cc: Any, times: int) -> list[str]:
+    """The TV opens the app, then drops back to its home screen while it wakes, before
+    the app has listed its namespace: `times` launches go that way. Returns the launches
+    the box asked for."""
+    launches: list[str] = []
+    start, ask = cc.start_app, cc.receiver.update_status
+    left = times
+
+    def start_app(app_id: str, timeout: float) -> None:
+        launches.append(app_id)
+        if left:
+            cc.status.app_id = app_id
+            cc.socket_client.app_namespaces = ["urn:x-cast:com.google.cast.cac"]
+        else:
+            start(app_id, timeout)
+
+    def update_status(callback_function: Any) -> None:
+        nonlocal left
+        if left and cc.status.app_id is not None:
+            left -= 1
+            cc.status.app_id = None
+            cc.socket_client.app_namespaces = []
+        ask(callback_function)
+
+    cc.start_app, cc.receiver.update_status = start_app, update_status
+    return launches
+
+
+def test_youtube_closed_by_a_waking_tv_is_opened_again_and_lands_first_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Parents TV, 2026-12-25: YouTube opened, the screen went dark and back to the
+    home screen 2 s later, and the cast waited out its 10 s on an app that was gone."""
+    _quick_apps(monkeypatch)
+    fleet, cc = _youtube_fleet(monkeypatch)
+    cc.status.is_stand_by = True
+    launches = _closed_by_waking_tv(cc, 1)
+    fleet.youtube(TV, STARSHIP, 600)
+    assert launches == [tvs.APP_YOUTUBE, tvs.APP_YOUTUBE]
+    assert cc.media_controller.status.content_id == STARSHIP
+    assert "app_closed_relaunching" in _events(fleet)
+
+
+def test_an_app_closed_again_after_its_relaunch_fails_rather_than_looping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _quick_apps(monkeypatch)
+    fleet, cc = _youtube_fleet(monkeypatch)
+    launches = _closed_by_waking_tv(cc, 10**6)
+    with pytest.raises(tvs.AppNotReady):
+        fleet.youtube(TV, STARSHIP, 600)
+    assert len(launches) == 1 + tvs.APP_RELAUNCHES
+    assert cc.media_controller.status.content_id is None
+
+
+def test_a_connection_dropped_after_the_app_opened_is_waited_on_not_relaunched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """pychromecast clears the status when the socket drops; that is not the app
+    closing, and a launch into a reconnecting socket would raise NotConnected."""
+    _quick_apps(monkeypatch)
+    fleet, cc = _youtube_fleet(monkeypatch)
+    tv = fleet._get(TV)
+    launches: list[str] = []
+    status, ask = cc.status, cc.receiver.update_status
+    dropped = 0
+
+    def start_app(app_id: str, timeout: float) -> None:
+        launches.append(app_id)
+        status.app_id = app_id
+        cc.socket_client.app_namespaces = []
+
+    def update_status(callback_function: Any) -> None:
+        nonlocal dropped
+        if launches:
+            dropped += 1
+            if dropped == 1:
+                cc.status, tv.connected = None, False
+                return
+            cc.status, tv.connected = status, True
+            cc.socket_client.app_namespaces = [_SPEAKS[tvs.APP_YOUTUBE]]
+        ask(callback_function)
+
+    cc.start_app, cc.receiver.update_status = start_app, update_status
+    fleet.youtube(TV, STARSHIP, 600)
+    assert launches == [tvs.APP_YOUTUBE] and dropped >= 2
+    assert cc.media_controller.status.content_id == STARSHIP
+
+
+def test_an_app_somebody_opens_over_the_launch_is_never_closed_for_ours(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _quick_apps(monkeypatch)
+    fleet, cc = _youtube_fleet(monkeypatch)
+    launches: list[str] = []
+    ask = cc.receiver.update_status
+
+    def start_app(app_id: str, timeout: float) -> None:
+        launches.append(app_id)
+        cc.status.app_id = app_id
+
+    def netflix(callback_function: Any) -> None:
+        if cc.status.app_id == tvs.APP_YOUTUBE:
+            cc.status.app_id = "Netflix"
+        ask(callback_function)
+
+    cc.start_app, cc.receiver.update_status = start_app, netflix
+    with pytest.raises(tvs.AppNotReady):
+        fleet.youtube(TV, STARSHIP, 600)
+    assert launches == [tvs.APP_YOUTUBE] and cc.status.app_id == "Netflix"
+
+
+def _closes_after_load(cc: Any, times: int) -> None:
+    """The TV closes the receiver on the next look after a load, back to its home
+    screen, for the first `times` loads."""
+    ask = cc.receiver.update_status
+    left = times
+    loaded = len(cc.played)
+
+    def update_status(callback_function: Any) -> None:
+        nonlocal left, loaded
+        if left and len(cc.played) > loaded and cc.status.app_id is not None:
+            left -= 1
+            loaded = len(cc.played)
+            cc.status.app_id = None
+        ask(callback_function)
+
+    cc.receiver.update_status = update_status
+
+
+def _steady(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [0.0]
+
+    def sleep(seconds: float) -> None:
+        clock[0] += max(seconds, 0.5)
+
+    monkeypatch.setattr(tvs, "CONFIRM_STEADY_S", 2.0)
+    monkeypatch.setattr(tvs, "CONFIRM_S", 10.0)
+    monkeypatch.setattr(tvs.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(tvs.time, "sleep", sleep)
+
+
+def test_a_clip_the_tv_closes_after_it_played_is_sent_again_and_lands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Parents TV, 2026-12-25 19:31: the clip loaded, played a second, and the TV
+    went back to its home screen, after the cast had already answered that it was up."""
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    _steady(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    cc.status.is_stand_by = True
+    _closes_after_load(cc, 1)
+    out = fleet.cast(TV, "http://x/a.mp4", 200, "A video", "video/mp4", long=True)
+    assert len(cc.played) == 2 and out["on_tv"] == "playing"
+    assert cc.status.app_id == tvs.APP_MEDIA_RECEIVER
+    assert "notice_closed_by_tv" in _events(fleet)
+
+
+def test_a_cast_the_tv_closes_twice_is_not_reported_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timers: list[Any] = []
+    monkeypatch.setattr(
+        tvs.threading, "Thread", lambda **kw: timers.append(kw) or SimpleThread()
+    )
+    _steady(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    _closes_after_load(cc, 2)
+    out = fleet.cast(TV, "http://x/a.mp4", 200, "A video", "video/mp4", long=True)
+    assert out["on_tv"] == "closed" and len(cc.played) == 2
+    assert fleet._get(TV).casting is None and timers == []
+
+
+def test_a_cast_never_seen_up_says_it_is_loading_rather_than_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    _steady(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    play = cc.media_controller.play_media
+
+    def slow(url: str, mime: str, title: str, **kw: Any) -> None:
+        play(url, mime, title=title, **kw)
+        cc.media_controller.status.content_id = None
+
+    cc.media_controller.play_media = slow
+    out = fleet.cast(TV, "http://x/a.mp4", 200, "A video", "video/mp4", long=True)
+    assert out["on_tv"] == "loading" and len(cc.played) == 1
+    assert "notice_not_seen_up" in _events(fleet)
+
+
+def test_a_connection_dropped_as_a_cast_loads_is_not_read_as_the_tv_closing_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    _steady(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    status, ask = cc.status, cc.receiver.update_status
+    looks = 0
+
+    def update_status(callback_function: Any) -> None:
+        nonlocal looks
+        if cc.played:
+            looks += 1
+            if looks == 1:
+                cc.status, tv.connected = None, False
+                return
+            cc.status, tv.connected = status, True
+        ask(callback_function)
+
+    cc.receiver.update_status = update_status
+    out = fleet.cast(TV, "http://x/a.mp4", 200, "A video", "video/mp4", long=True)
+    assert out["on_tv"] == "playing" and len(cc.played) == 1
+
+
+class ClosedFleet(FakeFleet):
+    """A fleet whose every cast the TV closed twice (Fleet._confirm's "closed")."""
+
+    def cast(self, *a: Any, **kw: Any) -> dict[str, Any]:
+        return {**super().cast(*a, **kw), "on_tv": "closed"}
+
+    def live(self, *a: Any, **kw: Any) -> dict[str, Any]:
+        return {**super().live(*a, **kw), "on_tv": "closed"}
+
+
+def test_nothing_a_closed_cast_served_is_left_on_offer() -> None:
+    """Nobody stops a cast reported failed: its camera URL, frame and clip go now."""
+    fleet, streams = ClosedFleet(), live.Streams(upstream="http://127.0.0.1:1984")
+    body = b'{"src": "porch", "seconds": 300, "title": "Porch"}'
+    _route("POST", f"/tvs/{TV}/live", body=body, fleet=fleet, streams=streams)
+    path = fleet.lives[0][1].split(":19190", 1)[1]
+    assert streams.resolve(path, "") is None
+    frames = server.Frames()
+    shot = json.dumps(
+        {"image_b64": base64.b64encode(frame.png()).decode(), "seconds": 300}
+    ).encode()
+    _route("POST", f"/tvs/{TV}/cast", body=shot, fleet=fleet, frames=frames)
+    shown = "/frame/" + fleet.casts[0][1].rsplit("/", 1)[1]
+    assert _route("GET", shown, auth="", frames=frames)[0] == 404
+    (code, _, _), _, clips = _play(fleet=ClosedFleet())
+    assert code == 202 and clips.held() == 0
+
+
+def test_a_youtube_video_the_tv_closes_is_reported_not_relaunched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A YouTube resend would run its launch and lounge pairing again under the lock."""
+    _steady(monkeypatch)
+    fleet, cc = _youtube_fleet(monkeypatch)
+    ask = cc.receiver.update_status
+
+    def closes(callback_function: Any) -> None:
+        if cc.media_controller.status.content_id == STARSHIP:
+            cc.status.app_id = None
+        ask(callback_function)
+
+    cc.receiver.update_status = closes
+    out = fleet.youtube(TV, STARSHIP, 600)
+    assert out["on_tv"] == "closed" and fleet._get(TV).casting is None
+    assert "youtube_closed_again" in _events(fleet)
+
+
+def test_a_replacing_cast_the_tv_closes_leaves_neither_cast_ours(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    fleet, cc = _fleet_with_tv()
+    first = fleet.cast(TV, "http://x/1.png", 30, "One")["cast_id"]
+    _steady(monkeypatch)
+    _closes_after_load(cc, 2)
+    out = fleet.cast(TV, "http://x/2.png", 30, "Two", replace=True)
+    assert out["on_tv"] == "closed" and out["replaced"] == first
+    assert fleet._get(TV).casting is None
+
+
+def test_a_cast_the_tv_closes_on_another_input_is_not_sent_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Switched to a console, or really off (input inactive): never pulled back."""
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    _steady(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    ask = cc.receiver.update_status
+
+    def console(callback_function: Any) -> None:
+        if cc.played:
+            cc.status.app_id, cc.status.is_active_input = None, False
+        ask(callback_function)
+
+    cc.receiver.update_status = console
+    out = fleet.cast(TV, "http://x/a.mp4", 200, "A video", "video/mp4", long=True)
+    assert out["on_tv"] == "loading" and len(cc.played) == 1
+
+
+def test_a_stopped_live_cast_ends_its_stream_at_the_first_look_not_its_ceiling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timers: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        tvs.threading, "Thread", lambda **kw: timers.append(kw) or SimpleThread()
+    )
+    fleet, _ = _fleet_with_tv()
+    ended: list[str] = []
+    fleet.on_live_end = ended.append
+    out = fleet.live(TV, "http://x/live/n/stream.m3u8", 3600, "Porch")
+    assert fleet.stop(TV, out["cast_id"]) is True
+    slept: list[float] = []
+    monkeypatch.setattr(tvs.time, "sleep", slept.append)
+    timers[0]["target"](*timers[0]["args"])
+    assert ended == [out["cast_id"]] and sum(slept) <= tvs.RESEND_AFTER_S
+
+
 def test_the_tv_shows_jbrain_as_who_is_casting_youtube() -> None:
     import importlib
 
@@ -2005,3 +2375,404 @@ def test_our_youtube_video_idle_between_an_ad_and_it_still_reads_as_ours() -> No
     assert fleet._on_screen(tv) == "y1"
     cc.media_controller.status.content_id = "theirVideo1"
     assert fleet._on_screen(tv) is None
+
+
+# --- the TV's volume, while our cast is on it ---
+
+
+def test_the_volume_route_reads_or_sets_and_checks_its_body() -> None:
+    fleet = FakeFleet()
+    path = f"/tvs/{TV}/volume"
+    code, _, raw = _route("POST", path, body=b'{"cast_id": "c1"}', fleet=fleet)
+    assert code == 200 and json.loads(raw)["set"] is False
+    code, _, raw = _route(
+        "POST", path, body=b'{"cast_id": "c1", "level": 0.25}', fleet=fleet
+    )
+    assert code == 200 and json.loads(raw)["volume"] == 0.25
+    assert fleet.volumes == [("c1", None), ("c1", 0.25)]
+    for bad in (
+        b"{}",
+        b'{"cast_id": "c1", "level": 2}',
+        b'{"cast_id": "c1", "level": "loud"}',
+        b"[]",
+        b'{"cast_id": "c1", "level": true}',
+    ):
+        assert _route("POST", path, body=bad, fleet=fleet)[0] == 400
+    other = "/tvs/00000000-0000-0000-0000-000000000000/volume"
+    assert _route("POST", other, body=b'{"cast_id": "c1"}', fleet=fleet)[0] == 404
+
+
+def test_the_volume_moves_only_under_our_own_cast(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The volume is the set's, whatever app plays, so it is ours to move only while our
+    own cast is on the screen: never under a show somebody else put on."""
+    monkeypatch.setattr(
+        tvs.threading,
+        "Thread",
+        lambda **_k: type("T", (), {"start": lambda self: None})(),
+    )
+    fleet, cc = _fleet_with_tv()
+    # Nothing of ours up: read, never set.
+    assert fleet.volume(TV, "c0", None)["volume"] == 0.2
+    assert fleet.volume(TV, "c0", 0.5) == {
+        "id": TV,
+        "set": False,
+        "volume": 0.2,
+        "muted": False,
+        "why": "not_ours",
+    }
+    cast_id = fleet.cast(TV, "http://x/1.png", 30, "One")["cast_id"]
+    cc.status.volume_muted = True
+    out = fleet.volume(TV, cast_id, 0.1)
+    assert out["set"] is True and out["volume"] == 0.1 and out["muted"] is False
+    assert cc.status.volume_level == 0.1 and cc.status.volume_muted is False
+    # Another cast's id is refused, even while ours is up.
+    assert fleet.volume(TV, "someone-else", 0.9)["why"] == "not_ours"
+    cc.volume_fails = True
+    assert fleet.volume(TV, cast_id, 0.3)["why"] == "no_answer"
+    cc.volume_fails = False
+    # The level taken but the unmute lost: said as set, and still muted.
+    cc.status.volume_muted = True
+    cc.unmute_fails = True
+    out = fleet.volume(TV, cast_id, 0.4)
+    assert (out["set"], out["volume"], out["muted"]) == (True, 0.4, True)
+    cc.unmute_fails = False
+    cc.status.volume_muted = False
+    cc.status.volume_control_type = "fixed"
+    assert fleet.volume(TV, cast_id, 0.3)["why"] == "fixed"
+    cc.status.volume_control_type = "attenuation"
+    # Somebody opened Netflix over it, still inside the cast's loading grace and with no
+    # media status of its own: no longer ours to turn up.
+    cc.status.app_id = "Netflix"
+    assert fleet.volume(TV, cast_id, 0.9)["why"] == "not_ours"
+    assert cc.status.volume_level == 0.4
+
+
+def test_a_volume_change_waits_only_so_long_behind_a_launch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, _cc = _fleet_with_tv()
+    tv = fleet._tvs[TV]
+    held = threading.Event()
+    done = threading.Event()
+
+    def hold() -> None:
+        with tv.lock:
+            held.set()
+            done.wait(5)
+
+    t = threading.Thread(target=hold)
+    t.start()
+    held.wait(5)
+    monkeypatch.setattr(tvs, "LOCK_WAIT_S", 0.05)
+    try:
+        assert fleet.volume(TV, "c1", 0.5) == {"id": TV, "set": False, "why": "busy"}
+    finally:
+        done.set()
+        t.join()
+
+
+def test_the_volume_follows_a_replace_and_leaves_an_ended_video(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        tvs.threading,
+        "Thread",
+        lambda **_k: type("T", (), {"start": lambda self: None})(),
+    )
+    fleet, _cc = _fleet_with_tv()
+    first = fleet.cast(TV, "http://x/1.png", 30, "One")["cast_id"]
+    second = fleet.cast(TV, "http://x/2.png", 30, "Two", replace=first)["cast_id"]
+    # The replaced cast's id no longer moves anything; the one in its place does.
+    assert fleet.volume(TV, first, 0.5)["why"] == "not_ours"
+    assert fleet.volume(TV, second, 0.5)["set"] is True
+    # Our YouTube video ended, still loaded in the app: somebody may be browsing.
+    tv = fleet._tvs[TV]
+    tv.casting = ("y1", "abcdefghijk", tvs.APP_YOUTUBE)
+    tv.shown = "y1"
+    tv.cc.status.app_id = tvs.APP_YOUTUBE
+    tv.cc.media_controller.status.content_id = "abcdefghijk"
+    tv.cc.media_controller.status.player_state = "IDLE"
+    assert fleet.volume(TV, "y1", 0.9)["why"] == "not_ours"
+    tv.cc.media_controller.status.player_state = "PAUSED"
+    assert fleet.volume(TV, "y1", 0.9)["set"] is True
+
+
+# --- a remote for our own cast's player ---
+
+
+def test_the_control_route_checks_its_body() -> None:
+    fleet = FakeFleet()
+    path = f"/tvs/{TV}/control"
+
+    def post(body: bytes) -> int:
+        return _route("POST", path, body=body, fleet=fleet)[0]
+
+    assert post(b'{"cast_id": "c1", "op": "pause"}') == 200
+    assert post(b'{"cast_id": "c1", "op": "seek", "seconds": 90}') == 200
+    assert post(b'{"cast_id": "c1", "op": "jump", "seconds": -10}') == 200
+    assert fleet.controls == [
+        ("c1", "pause", None),
+        ("c1", "seek", 90.0),
+        ("c1", "jump", -10.0),
+    ]
+    for bad in (
+        b'{"cast_id": "c1"}',
+        b'{"op": "play"}',
+        b'{"cast_id": "c1", "op": "eject"}',
+        b'{"cast_id": "c1", "op": "seek"}',
+        b'{"cast_id": "c1", "op": "seek", "seconds": true}',
+        b'{"cast_id": "c1", "op": "seek", "seconds": 1e9}',
+        b'{"cast_id": "c1", "op": "seek", "seconds": "soon"}',
+    ):
+        assert post(bad) == 400, bad
+    assert len(fleet.controls) == 3
+
+
+def _youtube_up(fleet: Any, cc: Any) -> str:
+    """Our YouTube video, playing at 100 s of 600, as the TV reports it; every media
+    command it is sent lands in `cc.media_controller.sent`, answered `cc.answer`."""
+    tv = fleet._tvs[TV]
+    tv.casting = ("y1", "abcdefghijk", tvs.APP_YOUTUBE)
+    tv.shown = "y1"
+    cc.status.app_id = tvs.APP_YOUTUBE
+    st = cc.media_controller.status
+    st.content_id, st.player_state = "abcdefghijk", "PLAYING"
+    st.adjusted_current_time, st.duration = 100.0, 600.0
+    st.supports_pause = st.supports_seek = True
+    sent: list[dict[str, Any]] = []
+    cc.media_controller.sent = sent
+    cc.answer = {"type": "MEDIA_STATUS"}
+
+    def send(command: dict[str, Any], callback: Any) -> None:
+        sent.append(command)
+        if cc.answer is not None:
+            callback(True, cc.answer)
+
+    cc.media_controller._send_command = send
+    return "y1"
+
+
+def _seeks(sent: list[dict[str, Any]]) -> list[tuple[float, str]]:
+    return [(c["currentTime"], c["resumeState"]) for c in sent if c["type"] == "SEEK"]
+
+
+def test_the_remote_plays_pauses_and_seeks_our_own_video() -> None:
+    fleet, cc = _fleet_with_tv()
+    cast_id = _youtube_up(fleet, cc)
+    sent, st = cc.media_controller.sent, cc.media_controller.status
+    assert fleet.control(TV, cast_id, "pause")["done"] is True
+    assert fleet.control(TV, cast_id, "play")["done"] is True
+    assert [c["type"] for c in sent] == ["PAUSE", "PLAY"]
+    out = fleet.control(TV, cast_id, "jump", 30)
+    assert out["done"] is True and out["player"]["duration"] == 600.0
+    st.adjusted_current_time = 130.0
+    fleet.control(TV, cast_id, "jump", -500)
+    # Never past the very end: the video would end, and the box would quit the app.
+    fleet.control(TV, cast_id, "seek", 9999)
+    assert _seeks(sent) == [
+        (130.0, "PLAYBACK_START"),
+        (0.0, "PLAYBACK_START"),
+        (595.0, "PLAYBACK_START"),
+    ]
+    assert fleet.control(TV, cast_id, "mute")["done"] is True
+    assert cc.status.volume_muted is True
+    fleet.control(TV, cast_id, "unmute")
+    assert cc.status.volume_muted is False
+
+
+def test_a_paused_video_stays_paused_through_a_seek() -> None:
+    fleet, cc = _fleet_with_tv()
+    cast_id = _youtube_up(fleet, cc)
+    cc.media_controller.status.player_state = "PAUSED"
+    fleet.control(TV, cast_id, "jump", -10)
+    assert _seeks(cc.media_controller.sent) == [(90.0, "PLAYBACK_PAUSE")]
+
+
+def test_a_jump_needs_to_know_where_it_is_and_never_goes_backwards() -> None:
+    fleet, cc = _fleet_with_tv()
+    cast_id = _youtube_up(fleet, cc)
+    st = cc.media_controller.status
+    st.adjusted_current_time = 598.0
+    # Ahead 30 s at 9:58 of 10:00 would land at the 9:55 cap: it stays put.
+    assert fleet.control(TV, cast_id, "jump", 30)["done"] is True
+    st.adjusted_current_time = None
+    assert fleet.control(TV, cast_id, "jump", 30)["why"] == "cant_seek"
+    # A seek to a time needs no position.
+    fleet.control(TV, cast_id, "seek", 60)
+    assert _seeks(cc.media_controller.sent) == [(60.0, "PLAYBACK_START")]
+
+
+def _youtube_live(fleet: Any, cc: Any) -> str:
+    """Our 24/7 live stream as the Big TV's YouTube app reported it (2026-12-25): a
+    place 353 h in, a duration fixed an hour past where it started."""
+    cast_id = _youtube_up(fleet, cc)
+    st = cc.media_controller.status
+    st.adjusted_current_time, st.duration = 1272853.0, 1276453.0
+    return cast_id
+
+
+def test_a_live_streams_edge_runs_on_from_where_it_was_first_seen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_live(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    clock = [1000.0]
+    monkeypatch.setattr(tvs.time, "monotonic", lambda: clock[0])
+    r = tvs.reading(tv)
+    assert (r.live, r.live_end, r.live_start) == (True, 1272853.0, 1272853.0 - 3600)
+    # Paused for two minutes: live went on without it.
+    clock[0] += 120
+    r = tvs.reading(tv)
+    assert r.live_end == 1272973.0 and r.media_position == 1272853.0
+    # A place past the pinned edge moves the pin up to it, never past live.
+    st.adjusted_current_time = 1273100.0
+    assert tvs.reading(tv).live_end == 1273100.0
+    # Another video is pinned afresh.
+    st.content_id, st.adjusted_current_time = "otherVideo1", 1273000.0
+    assert tvs.reading(tv).live_end == 1273000.0
+
+
+def test_a_live_stream_is_known_by_its_stream_type_or_its_length() -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_up(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    assert tvs.reading(tv).live is False
+    st.stream_type = "LIVE"
+    r = tvs.reading(tv)
+    assert r.live is True and r.stream_type == "LIVE" and r.live_start == 0.0
+    st.stream_type = "BUFFERED"
+    st.adjusted_current_time = tvs.LIVE_TELL_S + 1.0
+    assert tvs.reading(tv).live is True
+    st.adjusted_current_time = None
+    assert tvs.reading(tv).live is False
+
+
+def test_a_young_youtube_stream_is_known_by_its_duration_set_an_hour_ahead() -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_up(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    # Two hours into a stream: under the 12 h tell, but loaded with the app's lookahead.
+    st.content_id = "youngStream"
+    st.adjusted_current_time, st.duration = 7200.0, 10800.0
+    assert tvs.reading(tv).live is True
+    # And it stays live once judged, as the place runs on.
+    st.adjusted_current_time = 7300.0
+    assert tvs.reading(tv).live is True
+
+
+def test_a_video_that_passes_an_hour_from_its_end_is_not_live() -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_up(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    st.duration = 7200.0
+    assert tvs.reading(tv).live is False
+    st.adjusted_current_time = 3600.0
+    assert tvs.reading(tv).live is False
+    # pychromecast's run-on place past the end, with the TV's own last place inside it:
+    # a status left at PLAYING by a dropped connection, not a stream.
+    st.current_time, st.adjusted_current_time = 7190.0, 7300.0
+    assert tvs.reading(tv).live is False
+    # A place the TV itself puts well past its duration is a stream outrunning it.
+    st.current_time = 7300.0
+    assert tvs.reading(tv).live is True
+    # A new cast is pinned and judged afresh.
+    tv.casting, cc.status.app_id, st.player_state = None, None, None
+    fleet.cast(TV, "http://x/1.png", 30, "One")
+    assert tv.live_mark is None and tv.live_judged is None
+
+
+def test_a_first_status_with_no_duration_leaves_the_young_stream_tell_unspent() -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_up(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    st.content_id = "youngStream"
+    st.adjusted_current_time, st.duration = 0.0, None
+    assert tvs.reading(tv).live is False
+    st.adjusted_current_time, st.duration = 7200.0, 10800.0
+    assert tvs.reading(tv).live is True
+
+
+def test_a_camera_is_live_with_nothing_to_rewind() -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_up(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    cc.status.app_id = tvs.APP_MEDIA_RECEIVER
+    st.stream_type, st.adjusted_current_time, st.duration = "LIVE", 42.0, None
+    r = tvs.reading(tv)
+    assert (r.live, r.live_start, r.live_end) == (True, 42.0, 42.0)
+
+
+def test_a_stream_that_restarts_from_its_own_start_is_judged_afresh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _fleet_with_tv()
+    _youtube_live(fleet, cc)
+    tv, st = fleet._tvs[TV], cc.media_controller.status
+    monkeypatch.setattr(tvs.time, "monotonic", lambda: 1000.0)
+    assert tvs.reading(tv).live is True
+    # The stream ended and the same id plays as a video from its start.
+    st.adjusted_current_time, st.duration = 30.0, 1276453.0
+    assert tvs.reading(tv).live is False
+    assert tv.live_mark is None
+
+
+def test_a_live_streams_end_is_live_not_its_duration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _fleet_with_tv()
+    cast_id = _youtube_live(fleet, cc)
+    st = cc.media_controller.status
+    clock = [1000.0]
+    monkeypatch.setattr(tvs.time, "monotonic", lambda: clock[0])
+    tvs.reading(fleet._tvs[TV])
+    # Caught up: ahead 30 s stays put.
+    assert fleet.control(TV, cast_id, "jump", 30)["done"] is True
+    assert _seeks(cc.media_controller.sent) == []
+    # An hour and a half on, past the frozen duration: back a minute, then to live.
+    clock[0] += 5400
+    st.adjusted_current_time = 1272853.0 + 5400 - 600
+    out = fleet.control(TV, cast_id, "jump", -60)
+    assert out["player"]["live"] is True
+    fleet.control(TV, cast_id, "jump", 3600)
+    assert _seeks(cc.media_controller.sent) == [
+        (1272853.0 + 5400 - 660, "PLAYBACK_START"),
+        (1272853.0 + 5400, "PLAYBACK_START"),
+    ]
+
+
+def test_the_remote_touches_nothing_it_does_not_own() -> None:
+    fleet, cc = _fleet_with_tv()
+    cast_id = _youtube_up(fleet, cc)
+    sent = cc.media_controller.sent
+    assert fleet.control(TV, "other", "pause")["why"] == "not_ours"
+    st = cc.media_controller.status
+    st.supports_seek = False
+    assert fleet.control(TV, cast_id, "seek", 10)["why"] == "cant_seek"
+    st.supports_pause = False
+    assert fleet.control(TV, cast_id, "pause")["why"] == "cant_pause"
+    # The video ended and somebody is browsing YouTube's home: hands off.
+    st.player_state = "IDLE"
+    assert fleet.control(TV, cast_id, "play")["why"] == "not_ours"
+    st.player_state = "PLAYING"
+    cc.status.volume_control_type = "fixed"
+    assert fleet.control(TV, cast_id, "mute")["why"] == "fixed"
+    assert sent == []
+    with pytest.raises(ValueError):
+        fleet.control(TV, cast_id, "eject")
+
+
+def test_a_remote_button_the_tv_never_answered_or_refused_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _fleet_with_tv()
+    cast_id = _youtube_up(fleet, cc)
+    cc.answer = {"type": "INVALID_REQUEST", "reason": "INVALID_MEDIA_SESSION_ID"}
+    assert fleet.control(TV, cast_id, "pause")["why"] == "refused"
+    cc.answer = {"type": "INVALID_PLAYER_STATE"}
+    assert fleet.control(TV, cast_id, "play")["why"] == "refused"
+    cc.answer = None
+    monkeypatch.setattr(tvs, "CONTROL_ANSWER_S", 0.05)
+    assert fleet.control(TV, cast_id, "pause")["why"] == "no_answer"

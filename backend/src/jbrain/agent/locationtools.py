@@ -5,24 +5,29 @@ These read the location domain — a domain firewalled in Postgres. But TWO of t
 tables behind these answers (`app.events`, `place_geofence`) are gated in RLS by
 only `has_domain_scope`, which passes for ANY owner session (including a narrowed
 `owner_scoped` agent context) and even a non-owner holding the `location` scope.
-RLS therefore does NOT fail-close those reads. So the full-owner gate is the
-PRIMARY barrier here, not a backstop — and it is applied as a registration-time
-WRAPPER around every handler (`_owner_only`), so a new location tool added later
-*cannot forget* it: the structural guarantee is the wrapper, not handler
-discipline (mirrors `agent/geocodetools.py::_is_full_owner`, but un-forgettable).
+RLS therefore does NOT fail-close those reads. So the owner gate is the PRIMARY
+barrier here, not a backstop — and it is applied as a registration-time WRAPPER
+around every handler (`_owner_only`), so a new location tool added later *cannot
+forget* it: the structural guarantee is the wrapper, not handler discipline. The
+wrapper admits the owner in a chat whose scopes hold `location` and runs the read
+under the owner's un-narrowed session, which is what the repo's own
+`require_full_owner` asks for.
 
 Tools return names / times / distances only. A coordinate never crosses into
 model-facing text: where a position is needed (e.g. `nearby_now`) it is resolved
 inside the repo query and only the resulting place names + distances come back.
 """
 
+import re
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 
+from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.contracts import ProposalRef, ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.proposals import NodeSpec, ProposalSpec
@@ -42,6 +47,11 @@ from jbrain.locations import (
 )
 from jbrain.locations.appsource import ReadsSharing, switch_note
 from jbrain.locations.trail import build_trail, trail_view_data
+from jbrain.locations.visits import Stay, name_stays, segment, usable
+
+if TYPE_CHECKING:
+    from jbrain.citygeocode import CityGeocoder
+    from jbrain.mapplaces import MapPlace
 
 log = structlog.get_logger()
 
@@ -181,7 +191,7 @@ async def _resolve_subject(
     RLS-scoped to the caller. An EXACT canonical-name match (case-insensitive) wins
     over looser substring rows when any exist, so naming a device precisely never
     drags in unrelated substring hits."""
-    rows = await entities.list_entities(ctx.session, name, None, 10)
+    rows = await entities.list_entities(_names(ctx), name, None, 10)
     if not rows:
         return [], None, "none"
     exact = [r for r in rows if str(r["canonical_name"]).lower() == name.lower()]
@@ -322,6 +332,12 @@ def _freshness(trail_data: dict, *, now: datetime) -> dict:
     return {"freshness": "stale" if age > _STALE_GAP_SECONDS else "fresh", "fresh_label": label}
 
 
+def _shown(arguments: dict) -> bool:
+    """Whether the model asked for the map card. Off unless asked (owner, 2026-12-25): a
+    card that attaches itself whenever the tool runs buries the answer it was fetched for."""
+    return arguments.get("show") is True
+
+
 def _trail_view(trail_data: dict, refs: list | None = None) -> ViewPayload:
     """The `location_map` view payload — render-only coordinates live in
     `trail_data["legs"][*]["points"]`, nothing else."""
@@ -352,6 +368,175 @@ def _format_trail_summary(label: str, trail_data: dict, tz: str | None) -> str:
             f" separate {leg_word}, never drawn across the gap."
         )
     return head
+
+
+# The most stops the prose lists; a month's window holds hundreds, and the newest are
+# the ones a "where did I go" question is about.
+_STOPS_LISTED = 20
+
+
+class NearestPlaces(Protocol):
+    """The on-box map places (`mapplaces.SqlMapPlaces`), narrowed to the one read naming uses."""
+
+    async def nearest(
+        self, ctx: SessionContext, lat: float, lon: float, *, radius_m: float, limit: int = 3
+    ) -> list["MapPlace"]: ...
+
+
+# How far a map place may sit from a stay's centre and still be what the stay is told as.
+# A store's point is its building's middle and a parked phone is often across the lot.
+_PLACE_RADIUS_M = 100.0
+
+
+async def _name_stops(
+    stays: list[Stay],
+    cities: "CityGeocoder | None",
+    places: NearestPlaces | None,
+    session: SessionContext,
+) -> list[tuple[Stay, str, bool]]:
+    """The newest `_STOPS_LISTED` stays (already named by any saved place holding them,
+    `visits.name_stays`, as the Location screen does) with the name each is told by: the
+    saved place, else the map place nearest it (`mapplaces`, a state downloaded to the box),
+    else the nearest town (offline, `citygeocode`), else "an unsaved spot". Only the listed
+    ones are named; nothing here leaves the box. The flag marks a map place's name, which
+    is crowd-sourced text the model must read as data."""
+    named: list[tuple[Stay, str, bool]] = []
+    for stay in stays[-_STOPS_LISTED:]:
+        if stay.place_name:
+            named.append((stay, stay.place_name, False))
+        elif mapped := await _map_place(stay, places, session):
+            named.append((stay, mapped, True))
+        else:
+            named.append((stay, _town_name(stay, cities), False))
+    return named
+
+
+async def _map_place(
+    stay: Stay, places: NearestPlaces | None, session: SessionContext
+) -> str | None:
+    if places is None:
+        return None
+    try:
+        hits = await places.nearest(
+            session, stay.latitude, stay.longitude, radius_m=_PLACE_RADIUS_M, limit=2
+        )
+    except Exception as exc:  # noqa: BLE001 - a lookup miss only costs the place name
+        log.warning("agent.stop_place_failed", error=repr(exc))
+        return None
+    if not hits:
+        return None
+    told = [f"{h.name} ({h.address})" if h.address else h.name for h in hits]
+    return _CONTROL.sub(" ", told[0] + (f", or next door {told[1]}" if len(told) > 1 else ""))
+
+
+# A map place's name is third-party text: a newline in it could forge another stop line.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def _told_name(name: str, from_map: bool) -> tuple[str, str]:
+    """The stop's name as the prose says it and as the card shows it. A map place is
+    "probably" (the nearest door, not proof the owner went in), and in the prose it is
+    fenced as outside data so its words are never read as instructions."""
+    if not from_map:
+        return name, name
+    fenced = f'<{FEED_TAG} source="map-places">{neutralize_boundary(name)}</{FEED_TAG}>'
+    return f"probably {fenced}", f"probably {name}"
+
+
+def _town_name(stay: Stay, cities: "CityGeocoder | None") -> str:
+    if cities is not None:
+        try:
+            hit = cities.nearest(stay.latitude, stay.longitude)
+        except Exception as exc:  # noqa: BLE001 - a lookup miss only costs the town name
+            log.warning("agent.stop_city_failed", error=repr(exc))
+            hit = None
+        if hit is not None:
+            return f"an unsaved spot near {hit.name}"
+    return "an unsaved spot"
+
+
+def _longest_quiet(stay: Stay, fixes: list[FixPoint]) -> float:
+    """The longest silence between the fixes inside a stay, in seconds."""
+    inside = [f.captured_at for f in fixes if stay.started_at <= f.captured_at <= stay.ended_at]
+    return max(
+        ((b - a).total_seconds() for a, b in zip(inside, inside[1:], strict=False)), default=0.0
+    )
+
+
+def _stay(seconds: float) -> str:
+    minutes = round(seconds / 60)
+    if minutes < 60:
+        return f"{minutes} min"
+    hours, rest = divmod(minutes, 60)
+    return f"{hours} h {rest} min" if rest else f"{hours} h"
+
+
+# A silence inside a stop longer than this is said aloud: the phone reports sparsely
+# while still, but a long one could also hide a trip the app missed.
+_QUIET_TOLD_SECONDS = 60 * 60.0
+
+
+def _stop_row(stop: Stay, name: str, *, first: bool, last: bool) -> dict[str, Any]:
+    """A stop as the card lists it: times, length, name and whether the window cut it,
+    never its centre."""
+    return {
+        "name": name,
+        "started_at": stop.started_at.isoformat(),
+        "ended_at": stop.ended_at.isoformat(),
+        "seconds": round(stop.seconds),
+        "from_window_start": first,
+        "to_last_fix": last,
+    }
+
+
+def _stop_line(
+    stop: Stay, name: str, tz: str | None, quiet: float, *, first: bool, last: bool
+) -> str:
+    if first and last:
+        span = f"the whole window, {_when(stop.started_at, tz)} to {_when(stop.ended_at, tz)}"
+    elif first:
+        span = f"until {_when(stop.ended_at, tz)} (already there when the window starts)"
+    elif last:
+        span = f"since {_when(stop.started_at, tz)} (still there at the last fix)"
+    else:
+        span = f"{_when(stop.started_at, tz)} to {_when(stop.ended_at, tz)}"
+    extra = ""
+    if quiet > _QUIET_TOLD_SECONDS:
+        extra = f", no fixes for {_stay(quiet)} of it"
+    return f"- {span} ({_stay(stop.seconds)}{extra}): {name}"
+
+
+# A stay that begins at the window's first fix was "already there" only if that fix came
+# soon after the window opened; after a long silence it is just when the record starts.
+_EDGE_SLACK = timedelta(minutes=30)
+
+
+def _stops_told(
+    named: list[tuple[Stay, str, bool]],
+    total: int,
+    fixes: list[FixPoint],
+    since: datetime,
+    tz: str | None,
+) -> tuple[str, list[dict[str, Any]]]:
+    """The stops as prose (newest last) and as card rows. The model reads "an unsaved
+    spot" as a place it can't name, not as nowhere."""
+    if not named:
+        return " No stops of 5 minutes or more.", []
+    lines: list[str] = []
+    rows: list[dict[str, Any]] = []
+    # The stays' own fixes: a poor first or last fix is dropped by `segment` too.
+    good = usable(fixes) or fixes
+    edges = (good[0].captured_at, good[-1].captured_at)
+    for stop, name, from_map in named:
+        first = stop.started_at == edges[0] and edges[0] - since <= _EDGE_SLACK
+        last = stop.ended_at == edges[1]
+        quiet = _longest_quiet(stop, fixes)
+        prose, shown = _told_name(name, from_map)
+        lines.append(_stop_line(stop, prose, tz, quiet, first=first, last=last))
+        rows.append(_stop_row(stop, shown, first=first, last=last))
+    head = f"\nStops of 5 minutes or more ({total}"
+    head += f", the newest {len(named)} listed):" if total > len(named) else "):"
+    return "\n".join([head, *lines]), rows
 
 
 def _parse_iso(value: str) -> datetime | None:
@@ -566,10 +751,12 @@ def build_location_handlers(
     entities: EntityResolver,
     proposals: ProposalStager | None = None,
     sharing: ReadsSharing | None = None,
+    cities: "CityGeocoder | None" = None,
+    map_places: NearestPlaces | None = None,
 ) -> dict[str, ToolHandler]:
-    """The location read tools, each bound with the registration-time full-owner
-    wrapper so a narrowed/`owner_scoped`/non-owner session is refused BEFORE any
-    location read runs — the un-forgettable primary barrier the weak-table reads
+    """The location read tools, each bound with the registration-time owner wrapper
+    (`_owner_only`), so a non-owner session or one without the `location` scope is refused
+    BEFORE any location read runs — the un-forgettable primary barrier the weak-table reads
     (`app.events`, `place_geofence`) depend on."""
 
     async def where_is_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
@@ -609,7 +796,7 @@ def build_location_handlers(
         activity = await locations.device_activity(ctx.session)
         labeled: list[tuple[str, DeviceActivity]] = []
         for sid, act in activity.items():
-            linked = await devices.linked_person(ctx.session, sid)
+            linked = await devices.linked_person(_names(ctx), sid)
             label = linked.canonical_name if linked is not None else "unlinked device"
             labeled.append((label, act))
         labeled.sort(key=lambda t: t[0])
@@ -676,13 +863,20 @@ def build_location_handlers(
         trail = build_trail(fixes)
         data = trail_view_data(trail, timezone=ctx.timezone)
         summary = _format_trail_summary(label, data, ctx.timezone)
+        if not trail.is_empty:
+            visits = name_stays(segment(fixes), await locations.places(ctx.session))
+            stays = [v for v in visits if isinstance(v, Stay)]
+            named = await _name_stops(stays, cities, map_places, ctx.session)
+            told, data["stops"] = _stops_told(named, len(stays), fixes, since, ctx.timezone)
+            data["stops_total"] = len(stays)
+            summary += told
         if trail.is_empty:
             # No fixes → answer in prose, no empty map (the view would draw nothing).
             return ToolOutput(summary, result_brief="no fixes")
         data.update(_freshness(data, now=now))
         return ToolOutput(
             summary,
-            view=_trail_view(data),
+            view=_trail_view(data) if _shown(arguments) else None,
             result_brief=f"{len(fixes)} fix{'' if len(fixes) == 1 else 'es'}",
         )
 
@@ -728,7 +922,7 @@ def build_location_handlers(
         data.update(_freshness(data, now=now))
         return ToolOutput(
             text,
-            view=_trail_view(data),
+            view=_trail_view(data) if _shown(arguments) else None,
             result_brief=f"{agg['count']} fix{'' if agg['count'] == 1 else 'es'}",
         )
 
@@ -956,14 +1150,52 @@ def _paused_now(handler: ToolHandler, sharing: ReadsSharing | None) -> ToolHandl
 
 
 def _owner_only(handler: ToolHandler) -> ToolHandler:
-    """Wrap a location handler so it refuses any non-full-owner session BEFORE
-    running — the registration-time gate that makes the full-owner barrier
-    un-forgettable. `require_full_owner` raises `LocationToolRefusal`, which the
-    loop's dispatcher surfaces to the model as a safe, recoverable observation
-    (the message is owner-safe: location is simply not available in this session)."""
+    """Wrap a location handler so it runs only for the owner in a chat that holds the
+    `location` scope, and refuses everything else BEFORE any read — the registration-time
+    gate that makes the barrier un-forgettable.
+
+    A chat turn never runs as a full owner: `session.read_context` always narrows it with
+    `owner_scoped`, and the location repo (rightly) refuses a narrowed session. So the scope
+    decision is made here, the way `api/agent.py::_presence_block` makes it — the chat's own
+    scopes must name `location` (a health-only chat, a sub-agent's empty scopes and every
+    non-owner principal are refused) — and the read then runs under that owner's
+    un-narrowed session, with name lookups kept on the chat's own (`_names`). Until
+    2026-12-25 the handler got the narrowed session itself, so every location tool refused
+    every chat it was offered in.
+
+    A refusal is returned as a failed observation in plain words, not raised: a raise
+    reaches the loop's generic "hit an internal error", which sends the model hunting
+    through the other location tools for an answer none of them can give."""
 
     async def gated(arguments: dict, ctx: ToolContext) -> str:
-        require_full_owner(ctx.session)
-        return await handler(arguments, ctx)
+        owner = _location_owner(ctx.session)
+        if owner is None:
+            return ToolOutput(_REFUSAL, result_brief="not in this chat", failed=True)
+        return await handler(arguments, replace(ctx, session=owner, chat_session=ctx.session))
 
     return gated
+
+
+_REFUSAL = (
+    "Location isn't available in this chat: it is owner-only and this chat doesn't include"
+    " the location domain. Don't try the other location tools; say so plainly."
+)
+
+
+def _names(ctx: ToolContext) -> SessionContext:
+    """The session a person or device NAME is looked up under: the chat's own, so a
+    health- or finance-domain entity never surfaces in a location answer."""
+    return ctx.chat_session or ctx.session
+
+
+def _location_owner(session: SessionContext) -> SessionContext | None:
+    """The owner's un-narrowed session when this one may read location, else None."""
+    if session.principal_kind != "owner":
+        return None
+    if session.owner_scoped and "location" not in session.domain_scopes:
+        return None
+    # The chat's scopes ride along: the location repo filters place names by them
+    # (`locations._named_in_scope`), so only the location rows themselves read wide.
+    full = replace(session, owner_scoped=False)
+    require_full_owner(full)
+    return full

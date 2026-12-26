@@ -1,6 +1,6 @@
 # Location assistant — tool catalog (reference)
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-25
 
 Candidate AI-assistant tools, inline UI components, and automations for the Phase 7
 **location** domain, so the assistant can answer questions ("what was Jeff's battery
@@ -18,8 +18,15 @@ This is a **reference list** — only the ✅ items are slated to build now
 
 ## Cross-cutting invariants (apply to every location tool)
 - **Full-owner only.** Location reads need `app.is_full_owner()`; a narrowed /
-  `owner_scoped` / sub-agent session sees zero rows. Every tool refuses such a
-  session (e.g. `where_is`, `home_status`) and says so in its `.tool` prose.
+  `owner_scoped` session sees zero rows. Every chat turn runs narrowed
+  (`session.read_context`), so the tools' wrapper (`locationtools._owner_only`) decides:
+  the owner in a chat whose scopes hold `location` reads under their un-narrowed
+  session, which still carries the chat's scopes, so person, device and place names from
+  a domain the chat lacks stay out (`ToolContext.chat_session`,
+  `locations._named_in_scope`); a chat without `location`, a sub-agent's empty scopes and any non-owner are
+  refused before any read, in words (a failed observation, never a raise, which the
+  model would read as "hit an internal error"). Until 2026-12-25 the wrapper checked the
+  narrowed session itself and so refused every chat.
 - **Names, not coordinates.** Tools return names / times / distances / render-only
   GeoJSON to the owner UI — never raw lat/lon into the model's text, never the
   `raw` jsonb / SSID metadata.
@@ -30,6 +37,28 @@ This is a **reference list** — only the ✅ items are slated to build now
   **stay-point/trip segmenter** (#14), and a **proactive delivery channel** (the
   chat is pull-only today — nothing can be *pushed*). A **Timescale continuous
   aggregate** is the one infra add for trend rollups.
+- **Cards only on request.** `location_history` and `location_query` attach the
+  `location_map` card only when the model passes `show: true` (owner, 2026-12-25); a
+  run that only needs the facts answers in words.
+- **Stays are not gaps.** The trail splits only where the phone went quiet AND turned
+  up more than `trail.STAY_RADIUS_M` away; the app reports sparsely while still, so a
+  quiet stretch that ends in place is a stay. `location_history` lists the stays from
+  `locations/visits.py` (the Location screen's own stays, 5 minutes or more; the phone goes quiet while it sits still, so a stay its fixes show
+  for 2 minutes or more lasts until about a drive's length before the next fix, when that
+  came within one 15-minute heartbeat), named by
+  the saved place holding them, else the nearest shop on the on-box map (below), else
+  the nearest town (offline), in the tool's prose and on the card above the folded legs
+  list.
+- **Stop names come from a map kept on the box.** Server settings → The assistant → Map
+  places downloads a US state's places from Overture Maps (`jbrain/mapplaces`, migration
+  0385: `app.map_places` and `app.map_regions`, both owner-only). A stay off every saved place is told
+  as "probably <name> (<street, town>)", from the place within 100 m of its centre, with
+  kinds that are usually a home office left out. The point is looked up on the box and never
+  leaves it. The download sends only which public files to read and the byte ranges for the state's
+  bounding box, starts only from the owner's tap, and is counted on the outside-calls
+  screen as `overture-maps`. While it runs, the list route carries `progress` (the step,
+  places read so far, and DuckDB's own share of the scan done), which the line draws as a bar;
+  Overture gives no size up front, so there is no time-based estimate.
 
 ## The catalog
 
@@ -48,7 +77,7 @@ This is a **reference list** — only the ✅ items are slated to build now
 | 11 | `home_status` | Core read | ✅ | current state + freshness |
 | 12 | `nearby_now` (KNN) | Core read | ✅ | bounded-radius KNN |
 | 13 | `save_place` (geofence-from-here) | Core write | ✅ | stages owner place-note Proposal (#7) |
-| 14 | Stay-point / trip segmenter | Analytics | 🟡 | keystone, **deferred** (L5) — no `segments` primitive shipped |
+| 14 | Stay-point / trip segmenter | Analytics | 🟡 | a first cut ships as `locations/visits.py::segment` (the Location screen and `location_history`); the full SQL `segments` primitive is still deferred (L5) |
 | 15 | `commute_summary` | Analytics | 🟡 | needs ≥N distinct days |
 | 16 | Distance / time trends | Analytics | 🟡 | continuous-aggregate migration |
 | 17 | `mode_of_transport` | Analytics | 🟡 | p50/p85 + glitch reject |
@@ -102,7 +131,7 @@ Each line: the build approach + the single most important mitigation the red-tea
 - **13. `save_place`.** `mutate` tool, full-owner; resolves current position → **stages a place-note Proposal** (owner approves text + `{center,radiusMeters}`) → ingest → extraction → `project_place_geofences`. The projector reads the fence straight off a saved-place note's own sentence when the Place has never had a `geofence` fact (any status, so a correction that retracts one stays retracted) and the note's name is the place's, or the place's name cut at a word. Only the owner's own notes count (provenance human, agent or owner_correction, never an intake stranger's), in the place's own domain (on the owner's box it wrote loose `geofence.radius` / `coordinates` facts instead, 2026-12-24), and the `geofence_sweep` picks up such a place within 15 minutes. The Location screen's *Add place* writes the same sentence. *Mitigation:* never a direct fact/mirror write (#7); no sub-agent can plant a place.
 
 ### Analytics (🟡 tier — segmenter deferred)
-- **14. Stay-point/trip segmenter (🟡 deferred — L5).** Not yet shipped — no `segments` primitive exists in code (see `../archive/LOCATION_ASSISTANT_PLAN.md`). Intended design: `segments(...accuracy_gate, roaming_radius, min_dwell, max_gap)`: accuracy-gate, sessionize with `lag` distance + gap-split, label stays vs in-transit with confidence. *Mitigation:* gate + gap-split in the base CTE so dependents inherit clean segmentation.
+- **14. Stay-point/trip segmenter (🟡 deferred — L5).** A first cut is `locations/visits.py::segment` (stays within 75 m for 5 minutes or more, in Python over the fixes), shared by the Location screen and `location_history`. The SQL primitive below is not shipped (see `../archive/LOCATION_ASSISTANT_PLAN.md`). Intended design: `segments(...accuracy_gate, roaming_radius, min_dwell, max_gap)`: accuracy-gate, sessionize with `lag` distance + gap-split, label stays vs in-transit with confidence. *Mitigation:* gate + gap-split in the base CTE so dependents inherit clean segmentation.
 - **15–23 (🟡).** commute_summary (≥N distinct days), distance/time trends (continuous aggregate), mode_of_transport (p50/p85 + glitch reject), presence heatmap (dwell-weighted, coarsened), rhythm punchcard ("no data"≠absence), place discovery + geofence_from_pattern (DBSCAN, proposes a note), who_was_with/co-location (sustained + gated, needs #1), unusual-day anomaly (baseline/variance guard, pull-only), territory hull + coverage report (pair every extent with confidence).
 
 ### Cross-domain (🟡)

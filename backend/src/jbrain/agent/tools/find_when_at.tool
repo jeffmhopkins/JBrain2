@@ -1,6 +1,6 @@
 ---
 name: find_when_at
-version: 1
+version: 2
 permission: read
 domains: [location]
 params:
@@ -19,7 +19,7 @@ params:
 ---
 Find when a person or device was last at a saved place, and how often they visited
 over the window (e.g. "when did I last go to the gym"). OWNER-ONLY: location is
-owner-only and a narrowed or non-owner session is refused. The place name must match
+owner-only and a chat without the location domain is refused. The place name must match
 exactly one saved place — if several match, the tool ASKS which you mean rather than
 guessing. With no recorded stays the tool says there are no recorded visits. The
 subject must be a linked device (or a person whose device is linked). Returns names,

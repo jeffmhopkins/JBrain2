@@ -1,6 +1,6 @@
 # Jeff's jpanel firmware — ESP32-C6-Touch-AMOLED-2.16
 
-> **Status:** Living · **Last verified:** 2026-12-06
+> **Status:** Living · **Last verified:** 2026-12-25
 
 Plan: `../docs/plans/JPANEL_C6_PLAN.md` — the waves, and the app-module architecture every
 later image follows (§1). Approved screens: `../docs/mocks/jpanel-c6/`.
@@ -2475,6 +2475,59 @@ as any notice whose window closed.
    badge drops by one.
 3. `notice`'s `lapsed` in the snapshot counts each one taken back.
 
+## What 0.0.29 adds: the battery in the heartbeat
+
+The owner (2026-12-25) asked for each panel to report its battery when it checks in. The
+heartbeat now carries `batt_pct` and `batt_chg`, the same two fields as the S3 panels, from
+`svc_power_info`: the AXP2101's gauge and charge state, or `-1` when no cell is fitted. The box
+shows it in Device settings → Desk panels with a plot over time. Only the app image and its sum
+move in `dist/`.
+
+## What 0.0.28 adds: Jerv starts talking while he is still writing
+
+The owner (2026-12-25) asked for the panel's voice replies to be as quick as GrowBot's. GrowBot's
+Dave speaks each sentence as he writes it (`docs/plans/GROWBOT_PLAN.md`, "He speaks while he is
+still writing"); the panel waited for Jerv's whole answer before any of it was voiced. On the box
+that evening a 171-token answer took 2.8 s to write, so the first word came about that much later
+than it had to.
+
+**What the panel asks.** `tk_converse_path` adds `&early=1`. The box (`panel_stream`, "Speech
+while it is still being written") then sends the first ANSWER with the first sentence, flagged
+`TS_ANSWER_MORE` (bit 2), and that sentence's speech right behind it. Each later sentence comes
+as another ANSWER, MORE again, with all the words said so far, and its speech. The last ANSWER has
+no MORE and carries the whole answer, as before; IDS and the speech still owed follow it. STEP and
+STATUS records can arrive between them: a tool the agent runs after its first words is listed
+while the voice plays. A turn that finishes before its first sentence is voiced is sent exactly as
+0.0.27 reads it.
+
+**What the panel does.** `tk_answer_take` (`talk_core.c`, host-tested) says what each ANSWER is:
+the first (as every reply's, unchanged), more words of a reply still being written, or one to
+ignore. More words go to `talk_net_reply_more`, which only replaces the reply's text under the
+lock; the UI task redraws the reply's bubble and its steps line when the text's count moves. The
+speech is untouched: the ring was made at the first ANSWER, and between sentences the speaker's
+gate (`tk_spk_may_start`) holds it at silence until the next one's audio is in, as it does after
+any underrun. KEY or BOOT stops the voice while the box is still writing or running a tool, when
+no speech is arriving for `give()` to notice it, so `read_reply` lets the box go then too. The
+bubble then keeps the words said so far; the whole answer is in the thread on the box.
+
+### The memory
+
+| | Cost |
+| --- | --- |
+| Static RAM | 8 B: the text's count and the one the UI last drew. |
+| Main task stack | none: `reading_t` gains a bool inside its padding. |
+| Debug snapshot | no new field. |
+| App image | 0.0.27's 3,025,856 → 3,026,208 B (+352 B); only the app image and its sum move in `dist/`, so it is a pure app update over the air. |
+
+### What to check on the glass
+
+1. Ask Jerv something that takes a few sentences ("tell me about the moon landing"): the first
+   sentence is heard about as soon as "Writing the answer…" shows, and the bubble grows as he
+   speaks, ending with the whole answer.
+2. Ask for something that needs a tool ("what's the weather tomorrow"): if he says something
+   first, it is heard while the step runs, and the step shows under the bubble.
+3. Press KEY while he is talking and a tool is still running: he stops at once.
+
 ## How it talks to the box
 
 The same protocol as the S3 panels, so the box needs no new route for it:
@@ -2496,8 +2549,9 @@ The same protocol as the S3 panels, so the box needs no new route for it:
 - **`GET {api}/endpoint/debug/next?board=c6-amoled-216`** and **`POST
   {api}/endpoint/debug/{id}`** (since 0.0.9) are the debug relay's pickup and answer ("What
   0.0.9 adds"). The only routes that are the C6's own; the S3 panels never call them.
-- **`POST {api}/endpoint/converse?persona=jerv|dave&voice=…&jt=2[&new_thread=true]`** (since
-  0.0.10; Dave and `new_thread` since 0.0.11, `jt=2` since 0.0.12) is a talk to Jerv or Dave: the
+- **`POST {api}/endpoint/converse?persona=jerv|dave&voice=…&jt=2&steps=1&early=1[&new_thread=true]`**
+  (since 0.0.10; Dave and `new_thread` since 0.0.11, `jt=2` since 0.0.12, `steps` since 0.0.14,
+  `early` since 0.0.28) is a talk to Jerv or Dave: the
   S3s' conversation route with the persona added, answered as the JT2 stream ("What 0.0.12 adds",
   The protocol). Uploaded chunked, as it is recorded; read until no byte has come for 45 s.
 - **`GET {api}/endpoint/siblings`** (since 0.0.11) is the twins' panels' ids and names, for the

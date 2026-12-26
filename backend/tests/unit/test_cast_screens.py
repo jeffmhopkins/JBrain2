@@ -42,6 +42,10 @@ async def test_a_frame_goes_as_base64_with_the_reconnect_allowance() -> None:
     [
         ({"cast_id": "c", "state_before": "standby"}, "woke", "was off"),
         ({"cast_id": "c", "state_before": "ours"}, "shown", "updated in place"),
+        # The sidecar watched it stay up before it answered (deploy/cast/tvs.py `_confirm`).
+        ({"cast_id": "c", "state_before": "standby", "on_tv": "playing"}, "woke", "was off"),
+        ({"cast_id": "c", "state_before": "idle", "on_tv": "loading"}, "shown", S.NOT_SEEN_YET),
+        ({"cast_id": "c", "state_before": "standby", "on_tv": "closed"}, "failed", S.CLOSED_BY_TV),
         (HTTPException(409, {"why": "Netflix · playing"}), "skipped", "Netflix · playing"),
         (HTTPException(404, {"error": "no such TV"}), "skipped", S.NOT_ON_NETWORK),
         (HTTPException(503, "cast sidecar unreachable"), "failed", "cast sidecar unreachable"),
@@ -75,3 +79,25 @@ async def test_a_take_down_may_wait_out_a_youtube_launch_on_that_tv() -> None:
     side = _Sidecar({"stopped": True})
     await S.Screens(side).stop(TV, "c1")
     assert side.calls[0]["timeout_s"] == S.STOP_TIMEOUT_S
+
+
+async def test_a_volume_read_sends_no_level_and_a_change_sends_one() -> None:
+    side = _Sidecar({"set": True, "volume": 0.15})
+    screens = S.Screens(side)
+    await screens.volume(TV, "c1", None)
+    await screens.volume(TV, "c1", 0.15)
+    assert [c["json"] for c in side.calls] == [{"cast_id": "c1"}, {"cast_id": "c1", "level": 0.15}]
+    assert side.calls[0]["path"] == f"/tvs/{TV}/volume"
+    assert side.calls[0]["timeout_s"] == S.VOLUME_TIMEOUT_S
+
+
+async def test_a_remote_button_names_its_cast_and_only_a_time_it_has() -> None:
+    side = _Sidecar({"done": True, "player": {}})
+    screens = S.Screens(side)
+    await screens.control(TV, "c1", "pause", None)
+    await screens.control(TV, "c1", "jump", -30.0)
+    assert [c["json"] for c in side.calls] == [
+        {"cast_id": "c1", "op": "pause"},
+        {"cast_id": "c1", "op": "jump", "seconds": -30.0},
+    ]
+    assert side.calls[0]["path"] == f"/tvs/{TV}/control"

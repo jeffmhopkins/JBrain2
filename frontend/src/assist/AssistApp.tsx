@@ -4,7 +4,15 @@
 // visible past the scrim. It starts a new jerv chat, the snapshot of the screen in its first
 // turn, and Open in JBrain carries that chat into the app as an ordinary one.
 
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Markdown } from "../agent/markdown";
 import type { AgentSession } from "../agent/types";
 import { ApiError, api } from "../api/client";
@@ -18,24 +26,55 @@ import { useBackGesture } from "../useBackGesture";
 import { AssistCamera, type Grab } from "./AssistCamera";
 
 export const ASSIST_PATH = "/assist";
+/** The longest the sheet waits, unseen, for the screenshot before it shows without it. */
+export const SHOT_HOLD_MS = 400;
+
 /** Served by the Android app from memory, never by the box: the screen as the hold found it. */
 export const SHOT_URL = "/__assist/shot.jpg";
 
 /** Why the app had no picture to give (AssistShot.kt): the owner's switch is off, the app on
  * screen blocks capture, or the picture came too late. */
 export const SHOT_REASON = "X-Assist-Shot";
-type Missed = "off" | "none" | "late";
+type Missed = "off" | "none" | "late" | "setup";
+
+/** When the sheet's page showed, and what let it, for the app's timing note (`assist.shown`):
+ * ms since the page began loading. */
+export interface ShownTiming {
+  mount: number;
+  shot: number;
+  shown: number;
+  by: "picture" | "cap" | "none";
+}
 
 declare global {
   interface Window {
     /** The Android app's side of the sheet (PageBridge.kt). Absent in a browser. */
     __jbrainAssist?:
-      | { open: (chatId: string) => void; close: () => void; settings: () => void }
+      | {
+          open: (chatId: string) => void;
+          close: () => void;
+          settings: () => void;
+          /** Not in apps before build 329. */
+          shown?: (timing: ShownTiming) => void;
+        }
       | undefined;
   }
 }
 
 export const isAssistPath = (): boolean => window.location.pathname === ASSIST_PATH;
+
+/** A system bar's height, which the app passes as `?top=` / `?bottom=` (CSS px): the sheet
+ * reaches under both bars, so `env(safe-area-inset-*)` reads 0 here. */
+export const barHeight = (side: "top" | "bottom"): number => cssParam(side);
+
+/** The screen's corner radius, which the app reads off the phone (`?corner=`, CSS px): the edge
+ * glow follows its curve. 0, a square frame, where the app sent none. */
+export const screenCorner = (): number => cssParam("corner");
+
+const cssParam = (name: string): number => {
+  const px = Number(new URLSearchParams(window.location.search).get(name));
+  return Number.isFinite(px) && px > 0 && px < 200 ? px : 0;
+};
 
 interface Turn {
   role: "user" | "assistant";
@@ -82,7 +121,41 @@ const MISSED: Record<Missed, string> = {
   off: "No screenshot: Android didn’t share the screen. Ask anyway…",
   none: "No screenshot: this app blocks them. Ask anyway…",
   late: "No screenshot: it came too late. Ask anyway…",
+  // Android won't hand a power-button assistant the screen; the app's accessibility switch can.
+  setup: "No screenshot yet. Ask anyway…",
 };
+
+/** Text the app hands the sheet (AssistQuote): `picked` from another app's selection menu (Ask
+ * JBrain), or `copied`, what was just copied, offered for one tap. Never sent until the owner asks. */
+export const QUOTE_URL = "/__assist/quote";
+export interface Quote {
+  text: string;
+  from: string;
+  kind: "picked" | "copied";
+}
+
+const asQuote = (raw: unknown): Quote | null => {
+  if (!raw || typeof raw !== "object") return null;
+  const { text, from, kind } = raw as Record<string, unknown>;
+  if (typeof text !== "string" || !text.trim()) return null;
+  if (kind !== "picked" && kind !== "copied") return null;
+  return { text, from: typeof from === "string" ? from : "", kind };
+};
+
+/** The words as sent: the quote as a Markdown blockquote, then the question. */
+export const withQuote = (quote: string | null, words: string): string =>
+  quote
+    ? `${quote
+        .trim()
+        // Every line break Markdown honours, or a line could step out of the quote and read as
+        // the owner's own words.
+        .split(/\r\n|[\n\r\u2028\u2029\u0085\v\f]/)
+        .map((line) => `> ${line}`)
+        .join("\n")}\n\n${words}`
+    : words;
+
+/** The app opens its accessibility switch's own page for this path (AssistShot.SETUP). */
+export const SETUP_URL = "/__assist/screen-setup";
 
 type Saved = "sent" | "queued" | "failed";
 
@@ -145,6 +218,16 @@ export function AssistApp(): ReactNode {
   // The screen under the sheet, drawn exactly over it: a page can't blur another app's window,
   // so the box's glass blurs this picture of it instead. Without one the glass goes near solid.
   const [screenUrl, setScreenUrl] = useState<string | null>(null);
+  // On the root, where the app updates it as the keyboard comes and goes (MainActivity).
+  useEffect(() => {
+    const root = document.documentElement.style;
+    if (!root.getPropertyValue("--assist-bottom")) {
+      root.setProperty("--assist-bottom", `${barHeight("bottom")}px`);
+    }
+    // Also on the root for Mark up, which is portalled out of the sheet to the body.
+    root.setProperty("--assist-top", `${barHeight("top")}px`);
+    root.setProperty("--assist-corner", `${screenCorner()}px`);
+  }, []);
   useEffect(
     () => () => {
       if (screenUrl) URL.revokeObjectURL(screenUrl);
@@ -157,6 +240,38 @@ export function AssistApp(): ReactNode {
   // The words of a turn the box took and then dropped, handed back to the box for a retry.
   const [retry, setRetry] = useState("");
   const [missed, setMissed] = useState<Missed | null>(null);
+  // The quote above the box, and what was just copied, offered until it's used or waved off.
+  const [quote, setQuote] = useState<string | null>(null);
+  const [quoteFrom, setQuoteFrom] = useState("");
+  const [copied, setCopied] = useState<Quote | null>(null);
+  // Opened from another app's selection menu: it starts on jerv (Research), with no screenshot.
+  const [picked, setPicked] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      fetch(QUOTE_URL, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((raw) => {
+          const got = live ? asQuote(raw) : null;
+          if (!got) return;
+          if (got.kind === "picked") {
+            setPicked(true);
+            setQuote(got.text);
+            setQuoteFrom(got.from);
+            setSeg({ row: "main", mode: "research" });
+          } else {
+            setCopied(got);
+          }
+        })
+        .catch(() => undefined);
+    void load();
+    // The clipboard can be read only once the sheet has focus, after the page loaded.
+    window.addEventListener("jbrain-quote", load);
+    return () => {
+      live = false;
+      window.removeEventListener("jbrain-quote", load);
+    };
+  }, []);
   const [session, setSession] = useState<AgentSession | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
@@ -166,6 +281,10 @@ export function AssistApp(): ReactNode {
   // The turn runs on at the box when the stream is cut, so Stop also ends it there.
   const runRef = useRef<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
+  // Whether the answer card follows the reply as it grows: only while the reader is at its
+  // end, so scrolling back up to reread is not yanked down by every new word.
+  const following = useRef(true);
+  const lastTop = useRef(0);
   const pictures = useRef<string[]>([]);
   useEffect(
     () => () => {
@@ -181,13 +300,75 @@ export function AssistApp(): ReactNode {
     return () => document.documentElement.classList.remove("assist-root");
   }, []);
 
+  // Nothing shows until the screenshot is in or known missing: drawn first as solid glass, the
+  // sheet flicked to see-through a moment later (owner, 2026-12-26: "a little flicker").
+  const [settled, setSettled] = useState(false);
+  // The opening's timings, for the app's note: the owner felt every tenth of a second of it
+  // ("almost two seconds"), and the app alone can't see where the page's share goes.
+  const timing = useRef({ mount: 0, shot: 0, by: "" as ShownTiming["by"] | "" });
+  const settle = useCallback((by: ShownTiming["by"]) => {
+    if (!timing.current.by) timing.current.by = by;
+    setSettled(true);
+  }, []);
+  useEffect(() => {
+    if (!settled) return;
+    const { mount, shot, by } = timing.current;
+    const ms = (t: number) => Math.round(t);
+    window.__jbrainAssist?.shown?.({
+      mount: ms(mount),
+      shot: ms(shot),
+      shown: ms(performance.now()),
+      by: by || "cap",
+    });
+  }, [settled]);
+  // The screenshot shows only behind the sheet, where the glass blurs it. Above it the app
+  // itself shows through the see-through window: a still of the screen laid over the live one
+  // never quite matches it, and the swap read as a flicker (owner, 2026-12-26: "almost like
+  // it's the screenshot causing it").
+  const sheetRef = useRef<HTMLElement>(null);
+  const [sheetTop, setSheetTop] = useState(0);
+  useLayoutEffect(() => {
+    const el = sheetRef.current;
+    if (!el) return;
+    // offsetTop, not the bounding box: the box's rise moves it by a transform as it comes. Two
+    // px short, for the card glass's 1px bleed above it and offsetTop's rounding.
+    const measure = () => setSheetTop(Math.max(0, el.offsetTop - 2));
+    measure();
+    // The keyboard opening shortens the window and moves the bottom-anchored sheet up without
+    // resizing it, so the page's own size is watched too.
+    const watch = new ResizeObserver(measure);
+    watch.observe(el, { box: "border-box" });
+    if (el.parentElement) watch.observe(el.parentElement);
+    window.addEventListener("resize", measure);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+  useEffect(() => {
+    timing.current.mount = performance.now();
+    const t = setTimeout(() => settle("cap"), SHOT_HOLD_MS);
+    return () => clearTimeout(t);
+  }, [settle]);
+  // The app stops guarding taps once the page commits, before the hold ends: a tap on the
+  // still-unseen sheet closes it, as one before the page arrived does, rather than vanish.
+  useEffect(() => {
+    if (settled) return;
+    const close = () => closeSheet();
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [settled]);
+
   useEffect(() => {
     let live = true;
+    let picture = false;
     fetch(SHOT_URL, { cache: "no-store" })
       .then(async (r) => {
         if (r.ok) return r.blob();
         const why = r.headers.get(SHOT_REASON);
-        if (live && (why === "off" || why === "none" || why === "late")) setMissed(why);
+        if (live && (why === "off" || why === "none" || why === "late" || why === "setup")) {
+          setMissed(why);
+        }
         return null;
       })
       .then((blob) => {
@@ -197,13 +378,31 @@ export function AssistApp(): ReactNode {
           screenFile.current = file;
           setShot([file]);
           setScreenUrl(URL.createObjectURL(file));
+          picture = true;
+          timing.current.shot = performance.now();
         }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        // With a picture, the page waits for it to be decoded ([shotDrawn]).
+        if (live && !picture) settle("none");
+      });
     return () => {
       live = false;
     };
-  }, []);
+  }, [settle]);
+  // Shown the moment the picture had arrived, the box's glass had nothing under it for the
+  // frames the phone took to decode a full-screen JPEG: the app showed sharp through it, then
+  // the glass went dark (owner, 2026-12-26: "bottom of screen has a box that flickers").
+  const shotDrawn = useCallback(
+    (e: React.SyntheticEvent<HTMLImageElement>) => {
+      e.currentTarget
+        .decode()
+        .catch(() => undefined)
+        .finally(() => settle("picture"));
+    },
+    [settle],
+  );
   const consumeDraft = useCallback(() => {
     setShot(undefined);
     setRetry("");
@@ -233,7 +432,9 @@ export function AssistApp(): ReactNode {
     setSeg(next);
   };
 
-  const converse = (words: string, files: File[]): Promise<boolean> => {
+  const converse = (typed: string, files: File[]): Promise<boolean> => {
+    const sentQuote = quote;
+    const words = withQuote(sentQuote, typed);
     const mode = seg.mode === "fullbrain" ? "fullbrain" : "research";
     const body = newChat(mode);
     // The other tab's chat is another agent's: a send there begins one of its own.
@@ -245,6 +446,7 @@ export function AssistApp(): ReactNode {
     const picture = files.find((f) => f.type.startsWith("image/"));
     const pictureUrl = picture ? URL.createObjectURL(picture) : undefined;
     if (pictureUrl) pictures.current.push(pictureUrl);
+    following.current = true;
     setTurns((t) => [
       ...(current ? t : []),
       { role: "user", text: words, ...(pictureUrl ? { picture: pictureUrl } : {}) },
@@ -270,6 +472,7 @@ export function AssistApp(): ReactNode {
         if (controller.signal.aborted) throw new DOMException("stopped", "AbortError");
         posted = true;
         resolve(true);
+        setQuote(null);
         const turn = {
           session_id: chat.id,
           message: words,
@@ -296,7 +499,9 @@ export function AssistApp(): ReactNode {
           setTurns((t) => t.slice(0, -2));
           if (posted) {
             setShot(files);
-            setRetry(words);
+            setRetry(typed);
+            // The quote was taken off the box once posted: it comes back with the words.
+            setQuote(sentQuote);
           }
           if (!controller.signal.aborted) setError("Couldn’t reach the box. Try again.");
         } else if (controller.signal.aborted) {
@@ -396,7 +601,8 @@ export function AssistApp(): ReactNode {
   const capture = (input: SendInput) => {
     setError("");
     setSaved("Saving…");
-    void saveNote(input).then((how) => {
+    void saveNote({ ...input, body: withQuote(quote, input.body) }).then((how) => {
+      if (how !== "failed") setQuote(null);
       if (how === "failed") {
         setSaved("");
         setError("Couldn’t save the note. Try again.");
@@ -419,22 +625,49 @@ export function AssistApp(): ReactNode {
   // biome-ignore lint/correctness/useExhaustiveDependencies: follows the reply as each turn grows
   useEffect(() => {
     const el = list.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && following.current) el.scrollTop = el.scrollHeight;
   }, [turns]);
 
   const conversing = seg.mode === "research" || seg.mode === "fullbrain";
   const answered = conversing && turns.length > 0;
 
   return (
-    <div className={`assist${backdrop || screenUrl ? "" : " assist-solid"}`}>
-      {screenUrl && !backdrop && <img className="assist-screen" src={screenUrl} alt="" />}
+    <div
+      className={`assist${backdrop || screenUrl ? "" : " assist-solid"}${settled ? "" : " assist-hold"}`}
+      style={{ "--assist-top": `${barHeight("top")}px` } as CSSProperties}
+    >
+      {screenUrl && !backdrop && (
+        <img
+          className="assist-screen"
+          src={screenUrl}
+          alt=""
+          style={{ clipPath: `inset(${sheetTop}px 0 0 0)` }}
+          onLoad={shotDrawn}
+          onError={() => settle("none")}
+        />
+      )}
       {backdrop && <img className="assist-backdrop" src={backdrop} alt="" />}
+      <div className="assist-glow" aria-hidden="true">
+        <div className="assist-glow-spin" />
+      </div>
       <button type="button" className="assist-scrim" aria-label="Close" onClick={closeSheet} />
       {camera && <AssistCamera grab={grab} onClose={closeCamera} onFail={cameraFailed} />}
-      <section className="assist-sheet" aria-label="jerv">
+      <section className="assist-sheet" aria-label="jerv" ref={sheetRef}>
         {answered && !camera && (
           <div className="assist-card">
-            <div className="assist-turns" ref={list}>
+            <div
+              className="assist-turns"
+              ref={list}
+              onScroll={(e) => {
+                // Only a move up lets go: the follow's own scroll can land short of a reply
+                // that grew in the same frame, and must not read as the reader leaving.
+                const el = e.currentTarget;
+                if (el.scrollTop < lastTop.current - 1) following.current = false;
+                else if (el.scrollHeight - el.scrollTop - el.clientHeight < 32)
+                  following.current = true;
+                lastTop.current = el.scrollTop;
+              }}
+            >
               {turns.map((turn, i) =>
                 turn.role === "user" ? (
                   // biome-ignore lint/suspicious/noArrayIndexKey: turns are only ever appended
@@ -456,16 +689,55 @@ export function AssistApp(): ReactNode {
             </div>
             {session && (
               <div className="assist-actions">
-                <button
-                  type="button"
-                  className="assist-btn assist-pri"
-                  onClick={() => openChat(session.id)}
-                >
+                <button type="button" className="assist-btn" onClick={() => openChat(session.id)}>
                   Open in JBrain
                 </button>
               </div>
             )}
           </div>
+        )}
+        {missed === "setup" && !picked && conversing && !answered && !camera && (
+          // The one thing besides the box: a one-time switch, gone for good once it's on.
+          <button
+            type="button"
+            className="assist-note assist-setup"
+            onClick={() =>
+              // Opening Settings closes the sheet: the owner turns the switch on, then holds again.
+              void fetch(SETUP_URL, {
+                cache: "no-store",
+                headers: { "X-Assist-Setup": "1" },
+              }).catch(() => undefined)
+            }
+          >
+            Turn on screenshots
+          </button>
+        )}
+        {copied && !quote && !answered && !camera && (
+          <button
+            type="button"
+            className="assist-note assist-setup"
+            onClick={() => {
+              setQuote(copied.text);
+              setQuoteFrom("");
+              setCopied(null);
+            }}
+          >
+            Use copied text
+          </button>
+        )}
+        {quote && (
+          <blockquote className="assist-quote">
+            <p>{quote}</p>
+            {quoteFrom && <span className="assist-quote-from">from {quoteFrom}</span>}
+            <button
+              type="button"
+              className="assist-quote-x"
+              aria-label="Remove the quote"
+              onClick={() => setQuote(null)}
+            >
+              ×
+            </button>
+          </blockquote>
         )}
         {error && <p className="assist-error">{error}</p>}
         {saved && !conversing && <p className="assist-note">{saved}</p>}
@@ -494,7 +766,13 @@ export function AssistApp(): ReactNode {
             draft={retry}
             draftFiles={shot}
             onConsumeDraft={consumeDraft}
-            placeholder={missed && conversing && !answered && !camera ? MISSED[missed] : undefined}
+            placeholder={
+              quote && conversing
+                ? "Ask about this…"
+                : missed && !picked && conversing && !answered && !camera
+                  ? MISSED[missed]
+                  : undefined
+            }
             micAlways
             // Not while an answer comes: a send then waits for it, and would take its still later.
             onCamera={camera || busy ? undefined : openCamera}

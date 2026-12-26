@@ -97,8 +97,8 @@ bool tk_agent_from(const char *id, tk_agent_t *out)
 
 void tk_converse_path(tk_agent_t a, bool voice, bool fresh, char *out, size_t cap)
 {
-    snprintf(out, cap, "/endpoint/converse?persona=%s&voice=%s&jt=2&steps=1%s", tk_agent_id(a),
-             voice ? "true" : "false", fresh ? "&new_thread=true" : "");
+    snprintf(out, cap, "/endpoint/converse?persona=%s&voice=%s&jt=2&steps=1&early=1%s",
+             tk_agent_id(a), voice ? "true" : "false", fresh ? "&new_thread=true" : "");
 }
 
 /* ---- the exchange ---- */
@@ -489,6 +489,18 @@ size_t tk_stream_feed(tk_stream_t *s, const uint8_t *b, size_t n, tk_stream_ev_t
         }
     }
     return i;
+}
+
+tk_ans_t tk_answer_take(bool answered, bool *more, uint8_t flags)
+{
+    const bool still = (flags & TS_ANSWER_MORE) != 0;
+    if (!answered) {
+        *more = still;
+        return TK_ANS_FIRST;
+    }
+    if (!*more) return TK_ANS_IGNORE;
+    *more = still;
+    return TK_ANS_GROW;
 }
 
 bool tk_stream_done(const tk_stream_t *s)

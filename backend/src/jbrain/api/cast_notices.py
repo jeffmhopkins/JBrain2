@@ -5,7 +5,9 @@ docs/plans/JPANEL_CAST_PLAN.md (K1), mock docs/mocks/jpanel-cast/. Two routers o
 
 - `router` — the owner (`OwnerDep`): `GET /cast/tvs`, `POST /cast/send`, `GET /cast/sent`,
   `GET /cast/now` (what each TV is showing, for the floating cast button), `GET /cast/{id}`,
-  `GET /cast/{id}/frame`, `POST /cast/{id}/stop` (every TV, or the `tv_ids` given), and
+  `GET /cast/{id}/frame`, `POST /cast/{id}/stop` (every TV, or the `tv_ids` given),
+  `POST /cast/{id}/volume` (a TV's volume while the notice is on it), `POST /cast/{id}/control`
+  (the remote: play, pause, seek, jump, mute), and
   `POST /cast/preview` (the frame the TVs would get, nothing cast), and `POST /cast/grant` (a
   cast card's "This chat", agent/casttools.py), and `GET /cast/chat/{chat}` with
   `PUT /cast/chat/{chat}/all` and `PUT /cast/chat/{chat}/tv/{tv}` (a chat's Settings: the TVs
@@ -26,7 +28,7 @@ import binascii
 import uuid
 from dataclasses import asdict
 from datetime import datetime
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
@@ -103,12 +105,27 @@ class NowOut(BaseModel):
     until: datetime
     #: "live" for a camera's live picture, else "cast".
     kind: str
-    #: "yes", "no" (it ended: `ended_at` says when) or "unknown" (the TV can't be read).
+    #: "yes", "no" (it ended: `ended_at` says when), "unknown" (the TV can't be read) or
+    #: "lost" (the box restarted since: the TV may still show it, but it can't be stopped).
     on_screen: str
     ended_at: datetime | None
     #: "turned off or closed", "something else took over", "replaced by another cast" or
     #: "closed on the TV".
     ended_why: str | None
+    #: The TV's own volume, 0-100 (None while it can't be read), and whether only its remote
+    #: moves it.
+    volume: int | None = None
+    volume_fixed: bool = False
+    #: The player, for the remote (`cast.service.NowUp`).
+    player_state: str | None = None
+    position: float | None = None
+    duration: float | None = None
+    can_pause: bool = False
+    can_seek: bool = False
+    muted: bool = False
+    live: bool = False
+    live_start: float | None = None
+    live_end: float | None = None
 
 
 class NowList(BaseModel):
@@ -119,6 +136,21 @@ class StopIn(BaseModel):
     #: Only these TVs; the notice stays open for the rest. Absent, every TV showing it.
     tv_ids: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(
         default=None, min_length=1, max_length=32
+    )
+
+
+class VolumeIn(BaseModel):
+    tv_id: str = Field(min_length=1, max_length=64)
+    #: 0-100; absent, the volume is only read.
+    level: int | None = Field(default=None, ge=0, le=100, strict=True)
+
+
+class ControlIn(BaseModel):
+    tv_id: str = Field(min_length=1, max_length=64)
+    op: Literal["play", "pause", "seek", "jump", "mute", "unmute"]
+    #: For seek, where to (seconds from the start); for jump, how far (negative is back).
+    seconds: float | None = Field(
+        default=None, ge=-86400, le=86400, allow_inf_nan=False, strict=True
     )
 
 
@@ -375,6 +407,35 @@ async def owner_stop(
     if stopped is None:
         raise HTTPException(404, detail={"reason": "no_such_notice"})
     return {"id": notice_id, "stopped": stopped}
+
+
+@router.post("/{notice_id}/volume")
+async def owner_volume(
+    notice_id: str, body: VolumeIn, request: Request, _o: OwnerDep
+) -> dict[str, Any]:
+    """The volume of a TV this notice is on: read, or set to `level` (0-100). Only while the
+    notice is still the one on that screen, never under somebody else's show."""
+    out = await service(request).volume(_uuid(notice_id), body.tv_id, body.level)
+    if out is None:
+        raise HTTPException(404, detail={"reason": "no_such_notice"})
+    return {"id": notice_id, "tv_id": body.tv_id, **asdict(out)}
+
+
+@router.post("/{notice_id}/control")
+async def owner_control(
+    notice_id: str, body: ControlIn, request: Request, _o: OwnerDep
+) -> dict[str, Any]:
+    """The remote: play, pause, seek, jump, mute or unmute the player of a TV this notice is
+    on, only while the notice is still the one on that screen."""
+    seconds = body.seconds
+    if body.op in ("seek", "jump") and seconds is None:
+        raise HTTPException(422, detail={"reason": "bad_field", "field": "seconds"})
+    if body.op == "seek" and seconds is not None and seconds < 0:
+        raise HTTPException(422, detail={"reason": "bad_field", "field": "seconds"})
+    out = await service(request).control(_uuid(notice_id), body.tv_id, body.op, body.seconds)
+    if out is None:
+        raise HTTPException(404, detail={"reason": "no_such_notice"})
+    return {"id": notice_id, "tv_id": body.tv_id, **asdict(out)}
 
 
 def _uuid(value: str) -> str:

@@ -6,6 +6,7 @@ A bare app with a fake residency and a faked gateway client: no network, no mode
 from __future__ import annotations
 
 import base64
+import copy
 import io
 import json
 from pathlib import Path
@@ -82,6 +83,9 @@ class _Gateway:
             async def aiter_raw(self) -> Any:
                 for chunk in gateway._chunks:
                     yield chunk
+
+            async def aread(self) -> bytes:
+                return b"".join(gateway._chunks)
 
         return _Stream()
 
@@ -660,3 +664,223 @@ def test_a_face_line_that_would_overflow_the_slot_is_dropped_not_the_turn(
     assert r.status_code == 200
     sent = gw.sent[0]["json"]["messages"]
     assert len(sent[-1]["content"]) == 1
+
+
+# --- short clips (GROWBOT_CLIP_PLAN W3) ------------------------------------------------------
+
+_FRAME = "data:image/jpeg;base64,AAAA"
+
+
+def _clip(frames: object = (_FRAME,) * 4, fps: object = 4, **extra: object) -> dict[str, Any]:
+    video: dict[str, Any] = {"frames": list(frames) if isinstance(frames, tuple) else frames}
+    if fps is not None:
+        video["fps"] = fps
+    return {"type": "input_video", "input_video": {**video, **extra}}
+
+
+def test_a_clip_of_inline_frames_reaches_an_engine_that_takes_clips(tmp_path: Path) -> None:
+    app, auth, gw = _app(tmp_path, residency=_Residency())
+    body = _chat(content=[{"type": "text", "text": "what happened"}, _clip()])
+    assert TestClient(app).post(_COMPLETIONS, json=body, headers=auth).status_code == 200
+    sent = gw.sent[0]["json"]["messages"][0]["content"]
+    assert sent[1] == _clip()
+    # Its pictures are encoded at the creature's own floor, as a still's are.
+    assert gw.sent[0]["json"]["image_min_tokens"] == growbot_llm.CREATURE_IMAGE_MIN_TOKENS
+
+
+def test_a_clip_becomes_one_still_per_pair_for_an_engine_that_cannot_take_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(growbot_llm.local_catalog, "supports_video", lambda _served: False)
+    app, auth, gw = _app(tmp_path, residency=_Residency())
+    frames = tuple(f"data:image/jpeg;base64,F{i}" for i in range(5))
+    body = _chat(content=[_clip(frames, fps=2)])
+    assert TestClient(app).post(_COMPLETIONS, json=body, headers=auth).status_code == 200
+    sent = gw.sent[0]["json"]["messages"][0]["content"]
+    assert [p.get("text") or p["image_url"]["url"] for p in sent] == [
+        "<0.2 seconds>",
+        frames[0],
+        "<1.2 seconds>",
+        frames[2],
+        "<2.0 seconds>",
+        frames[4],
+    ]
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        # A frame the engine would fetch: SSRF from the box, as for a picture.
+        _clip(("http://169.254.169.254/a.jpg", _FRAME)),
+        _clip((_FRAME, "file:///etc/passwd")),
+        _clip((_FRAME, 7)),
+        # A container the engine would have to decode.
+        {"type": "input_video", "input_video": {"data": "AAAA"}},
+        _clip((_FRAME,)),
+        _clip((_FRAME,) * (growbot_llm.MAX_VIDEO_FRAMES + 1)),
+        _clip("not-a-list"),
+        _clip(fps=None),
+        _clip(fps=True),
+        _clip(fps=30),
+        _clip(fps=0),
+        _clip(url="http://x/"),
+        {"type": "input_video"},
+    ],
+)
+def test_a_clip_that_is_not_inline_frames_is_refused(tmp_path: Path, part: object) -> None:
+    res = _Residency()
+    app, auth, gw = _app(tmp_path, residency=res)
+    r = TestClient(app).post(_COMPLETIONS, json=_chat(content=[part]), headers=auth)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "invalid_content"
+    assert res.calls == [] and gw.sent == []
+
+
+def test_an_oversized_clip_frame_is_refused(tmp_path: Path) -> None:
+    app, auth, gw = _app(tmp_path, residency=_Residency())
+    big = "data:image/jpeg;base64," + "A" * growbot_llm.MAX_IMAGE_CHARS
+    r = TestClient(app).post(_COMPLETIONS, json=_chat(content=[_clip((_FRAME, big))]), headers=auth)
+    assert r.status_code == 400 and gw.sent == []
+
+
+def test_a_clip_is_charged_one_picture_per_pair() -> None:
+    payload = _chat(content=[_clip((_FRAME,) * 5)])
+    assert openai_slot_fit.prompt_chars(payload)[1] == 3
+    assert openai_slot_fit._image_urls(payload) == [_FRAME] * 3
+
+
+# What Gufo answers a clip part with when its image is older than the clip patch.
+_NO_CLIPS = "message content parts must use text or image_url"
+
+
+class _RefusesFirst(_Gateway):
+    """Answers the first POST with a 400, as a Gufo image older than the clip patch does. Each
+    body is recorded as it was sent: the lane reuses its payload for the second try."""
+
+    def __init__(self, status: int = 400, message: str = _NO_CLIPS) -> None:
+        super().__init__()
+        self._first = (status, json.dumps({"error": {"message": message}}).encode())
+
+    def stream(self, method: str, path: str, *, json: dict[str, Any]) -> Any:
+        if self.sent:
+            self.status, self._chunks = 200, (b"ok",)
+        else:
+            self.status, self._chunks = self._first[0], (self._first[1],)
+        return super().stream(method, path, json=copy.deepcopy(json))
+
+
+def test_a_refused_clip_goes_once_more_as_stills_and_the_refusal_stands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(local_catalog, "_VIDEO_REFUSED", {})
+    app, auth, gw = _app(tmp_path, residency=_Residency(), gateway=_RefusesFirst())
+    body = _chat(content=[{"type": "text", "text": "what happened"}, _clip()])
+    r = TestClient(app).post(_COMPLETIONS, json=body, headers=auth)
+    assert r.status_code == 200 and "error" not in r.text
+    first, second = (s["json"]["messages"][0]["content"] for s in gw.sent)
+    assert first[1]["type"] == "input_video"
+    assert [p["type"] for p in second] == ["text", "text", "image_url", "text", "image_url"]
+    assert local_catalog.video_refused(_VL)
+    # Until the refusal lapses, a clip goes as stills from the start.
+    TestClient(app).post(_COMPLETIONS, json=body, headers=auth)
+    assert all(p["type"] != "input_video" for p in gw.sent[2]["json"]["messages"][0]["content"])
+
+
+def test_a_refused_turn_without_a_clip_is_not_sent_again(tmp_path: Path) -> None:
+    app, auth, gw = _app(tmp_path, residency=_Residency(), gateway=_RefusesFirst())
+    r = TestClient(app).post(_COMPLETIONS, json=_chat(content=[_IMAGE]), headers=auth)
+    assert "gateway_error" in r.text and len(gw.sent) == 1
+
+
+def test_a_clip_admitted_to_a_model_without_clips_goes_as_stills(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(growbot_llm.local_catalog, "supports_video", lambda s: s == _VL)
+    app, auth, gw = _app(tmp_path, residency=_Residency(admit=_FLASH))
+    r = TestClient(app).post(_COMPLETIONS, json=_chat(content=[_clip()]), headers=auth)
+    assert r.status_code == 200
+    sent = gw.sent[0]["json"]
+    assert sent["model"] == _FLASH
+    assert all(p["type"] != "input_video" for p in sent["messages"][0]["content"])
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [(503, _NO_CLIPS), (429, "busy"), (400, "context length exceeded"), (400, "")],
+)
+def test_a_clip_turn_that_fails_for_another_reason_is_not_retried_or_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int, message: str
+) -> None:
+    monkeypatch.setattr(local_catalog, "_VIDEO_REFUSED", {})
+    gw = _RefusesFirst(status, message)
+    app, auth, _ = _app(tmp_path, residency=_Residency(), gateway=gw)
+    r = TestClient(app).post(_COMPLETIONS, json=_chat(content=[_clip()]), headers=auth)
+    assert "gateway_error" in r.text and len(gw.sent) == 1
+    assert not local_catalog.video_refused(_VL)
+
+
+def _page_clip(n: int = 4, eye: str = "your forward eye, the screen side") -> list[dict[str, Any]]:
+    """A clip as growbot-clip.js labels it in think(): a label and a picture per frame."""
+    parts: list[dict[str, Any]] = []
+    for k in range(n):
+        ended = ", ended now" if k == n - 1 else ""
+        at = f"{k * 0.25 * 3:.1f}"
+        label = f"[camera clip ({eye}) \u2014 frame {k + 1} of {n}, {at} s into 2.2 s{ended}]"
+        parts.append({"type": "text", "text": label})
+        parts.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,F{k}"}})
+    return parts
+
+
+def test_the_pages_clip_reaches_gufo_as_one_clip_part(tmp_path: Path) -> None:
+    app, auth, gw = _app(tmp_path, residency=_Residency())
+    content = [_IMAGE, *_page_clip(4), {"type": "text", "text": "what happened"}]
+    r = TestClient(app).post(_COMPLETIONS, json=_chat(content=content), headers=auth)
+    assert r.status_code == 200
+    sent = gw.sent[0]["json"]["messages"][0]["content"]
+    assert sent[0] == _IMAGE and sent[-1] == {"type": "text", "text": "what happened"}
+    assert sent[1] == {
+        "type": "text",
+        "text": "[camera clip (your forward eye, the screen side) \u2014 4 frames over 2.2 s,"
+        " oldest first, ended now]",
+    }
+    assert sent[2]["type"] == "input_video"
+    assert sent[2]["input_video"]["frames"] == [f"data:image/jpeg;base64,F{k}" for k in range(4)]
+    assert sent[2]["input_video"]["fps"] == round(3 / 2.2, 2)
+    assert len(sent) == 4
+
+
+@pytest.mark.parametrize(
+    "mangle",
+    [
+        lambda p: p[:-1],  # a frame's picture is missing
+        lambda p: [p[0], p[1], p[4], p[5], p[2], p[3], *p[6:]],  # out of order
+        lambda p: p[2:],  # starts mid-clip
+        lambda p: [{"type": "text", "text": "[camera (your forward eye) \u2014 now]"}, p[1]],
+        # A frame count no int() will read (Python's 4,300-digit limit) is no clip, not a 500.
+        lambda p: [{**p[0], "text": p[0]["text"].replace("of 4", "of " + "9" * 5000)}, p[1]],
+    ],
+)
+def test_anything_but_a_whole_clip_in_order_stays_as_stills(tmp_path: Path, mangle: Any) -> None:
+    app, auth, gw = _app(tmp_path, residency=_Residency())
+    content = mangle(_page_clip(4))
+    TestClient(app).post(_COMPLETIONS, json=_chat(content=content), headers=auth)
+    sent = gw.sent[0]["json"]["messages"][0]["content"]
+    assert all(p["type"] != "input_video" for p in sent)
+    assert len(sent) == len(content)
+
+
+def test_the_pages_clip_stays_as_stills_for_an_engine_without_clips(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(growbot_llm.local_catalog, "supports_video", lambda _served: False)
+    app, auth, gw = _app(tmp_path, residency=_Residency())
+    content = _page_clip(4)
+    TestClient(app).post(_COMPLETIONS, json=_chat(content=content), headers=auth)
+    assert gw.sent[0]["json"]["messages"][0]["content"] == content
+
+
+def test_the_label_the_lane_reads_is_the_one_the_page_writes() -> None:
+    js = (
+        Path(__file__).resolve().parents[3] / "growbot" / "patches" / "growbot-clip.js"
+    ).read_text(encoding="utf-8")
+    assert '"[camera clip (" + eyeWord + ") \\u2014 frame " + (c.k + 1) + " of " + c.n' in js
+    assert '" s into " + len' in js and '", ended "' in js

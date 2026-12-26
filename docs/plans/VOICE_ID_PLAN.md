@@ -49,8 +49,17 @@ not been tried on a real child: that and a room mic at robot distance are V3's f
    keeps it as `detail.voice`.
 4. The page (`patches/apply.py` `VOICE_ID_PATCHES`) keeps the newest one with its time, and
    the turn's sense lines read *"the voice in the last words you heard (3s ago): Quorra's
-   voice, one you know (the box's guess from the sound alone, often wrong: a hunch, not a fact; if it matters, ask)"* for one minute.
+   voice, one you know (the box's match by sound: usually right when it names someone, sometimes
+   wrong; a man, woman or child guess is only a hunch)"* for one minute.
    Words with no voice clear it, so an old name never rides a new speaker.
+5. **Who the creature answers** (`WHO_TALKS_PATCHES`). Jeff's first session with the voice and
+   face lines (2026-12-25) showed Dave answering a daughter's words as Jeff's and saying he got no
+   tags for pictures: nothing told him what the lines were, the old hedge ("often wrong: a hunch,
+   not a fact") talked him out of them, and every heard turn read "they just said to you". So the
+   constitution's WHO IS HERE gains a WHO IS TALKING passage (the box's match, usually right when
+   it names someone; talk to the person it names; believe people who say who they are), and a
+   heard turn whose voice came back within 8 s ends its moment with *"by the box's voice match,
+   Quorra's voice, one you know: that is who you are answering."* A typed turn never does.
 
 No audio is kept, only prints, and a print cannot be played back. `growbot_voices` and
 `growbot_voice_samples` (migration 0379) are owner-only under RLS like the creature's visual

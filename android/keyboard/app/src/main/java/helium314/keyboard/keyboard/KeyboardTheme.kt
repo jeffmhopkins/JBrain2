@@ -14,6 +14,7 @@ import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import helium314.keyboard.latin.JBrainAi
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.AllColors
 import helium314.keyboard.latin.common.ColorType
@@ -52,6 +53,7 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         const val THEME_LIGHT = "light"
         const val THEME_HOLO_WHITE = "holo_white"
         const val THEME_DARK = "dark"
+        const val THEME_JBRAIN = "jbrain" // JBrain Keyboard: Gboard's neutral dark grey
         const val THEME_DARKER = "darker"
         const val THEME_BLACK = "black"
         const val THEME_DYNAMIC = "dynamic"
@@ -66,7 +68,7 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         const val THEME_SAND = "sand"
         const val THEME_VIOLETTE = "violette"
         fun getAvailableDefaultColors(prefs: SharedPreferences, isNight: Boolean) = listOfNotNull(
-            if (!isNight) THEME_LIGHT else null, THEME_DARK,
+            if (!isNight) THEME_LIGHT else null, THEME_JBRAIN, THEME_DARK,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) THEME_DYNAMIC else null,
             if (prefs.getString(Settings.PREF_THEME_STYLE, Defaults.PREF_THEME_STYLE) == STYLE_HOLO) THEME_HOLO_WHITE else null,
             THEME_DARKER,
@@ -162,6 +164,22 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
                     ContextCompat.getColor(context, R.color.key_background_normal_lxx_light_border),
                     ContextCompat.getColor(context, R.color.key_text_color_lxx_light),
                     ContextCompat.getColor(context, R.color.key_hint_letter_color_lxx_light),
+                    keyboardBackground = backgroundImage
+                )
+                // JBrain Keyboard: matched to Gboard's dark theme on the owner's Pixel. The accent is
+                // the functional keys' grey, so Enter is grey as Gboard's is; the swipe trail is the
+                // owner's accent (JBrainAi), the same as the lit mic.
+                THEME_JBRAIN -> DefaultColors(
+                    themeStyle,
+                    hasBorders,
+                    "#393C3A".toColorInt(),
+                    "#181A19".toColorInt(),
+                    "#2A2D2B".toColorInt(),
+                    "#393C3A".toColorInt(),
+                    "#2A2D2B".toColorInt(),
+                    "#E3E3E3".toColorInt(),
+                    "#9AA09C".toColorInt(),
+                    gesture = JBrainAi.accent(prefs).fill,
                     keyboardBackground = backgroundImage
                 )
                 THEME_DARK -> DefaultColors(

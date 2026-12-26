@@ -1,6 +1,6 @@
 # Room endpoint firmware — ESP32-S3-Touch-AMOLED-1.8
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-25
 
 The firmware for the two Waveshare panels, one per twin. Plan:
 `../docs/plans/ROOM_ENDPOINT_PLAN.md` (§10 is the bring-up design this implements).
@@ -190,6 +190,15 @@ laughing fit (`ACT_TICKLE`), after which pokes are pokes again — except during
 itself, which a poke only flinches (`rig_holds_pokes`): the child doing the tickling keeps
 poking, and the sixth poke used to cut the fit off after its first laugh.
 
+**0.4.28: the battery rides the check-in.** Owner: *"When a panel checks in, can we have it
+report its battery life now, too?"* Telemetry carries `batt_pct` (the AXP2101's fuel gauge,
+register 0xA4) and `batt_chg` (0x01 bits 6:5 = charging). `-1` when the PMU says no cell is
+fitted (0x00 bit 3) or does not answer, so a panel on a bare charger reports no level rather
+than a made-up one. Read only, like the rest of `pmu.c`: the gauge (0x18 bit 3) and battery
+detection (0x68 bit 0) are left at the chip's power-on defaults, and if either reads off the
+panel sends `-1` rather than a false 0%. The box keeps each reading (`app.panel_battery`) and Device
+settings → Desk panels shows the level and plots it over 24 h, 7 d or 30 d.
+
 **0.4.21: on its side, the game's field holds still.** Owner, on Jetpack with the panel on its
 side: *"The whole game view shifts left and right and the robot doesn't actually change."* The
 square slides into the glass's bands with the pet's lean (0.4.6, `orient_window`), and a game is
@@ -210,7 +219,8 @@ is all a power loss can say to the ESP32, whether the charger dropped, a rail sa
 overheated or the power key was held. The AXP2101 keeps its own answer, so `pmu.c` reads it once
 at boot and telemetry carries it: `pwr_on` (register 0x20, why it powered on), `pwr_off` (0x21,
 why it last cut power) and `pwr_irq` (0x48-0x4a, latched events). The box logs the bits by name
-as `pwr_on_why` / `pwr_off_why`. Read only: nothing writes a PMU register. `pwr_off` of `00`
+as `pwr_on_why` / `pwr_off_why`. Read only on the 1.8: the one PMU write is the round
+board's power-off (register 0x10). `pwr_off` of `00`
 means the PMU itself started from nothing. The bytes record the LAST cause, so the same bytes on
 every boot of a reset run may be the same cause repeating; they cannot by themselves rule out
 the ESP32 being reset from its EN line with the PMU still up.
@@ -979,9 +989,12 @@ suites and the bench pass `-DJP_ROUND=1` instead).
 
 - **The picture** is the 1.8's 368 × 448 frame, pixel for pixel, at an offset in the 466 square
   (`display.c`'s `panel_draw`), with the margins cleared black once at bring-up. The frame's top
-  corners are past the rim, so the name, LISTENING and the game scores are drawn through
-  `rim.c`'s two bands and lie along the rim instead. Anything new drawn in a top corner belongs
-  in a band on this board.
+  corners are past the rim, so LISTENING and the game scores are drawn through `rim.c`'s two
+  bands and lie along the rim instead. The name is the exception: it sits level, top left,
+  inside the glass and above the pet's head at rest (`rim_level_text`; when he jumps or tilts
+  up into it he passes in front), because slanted along the rim it read as the way up and made a
+  pet standing straight look tilted (owner, 2026-12-25). Anything new drawn in a top corner
+  belongs in a band on this board.
 - **Touch** is a CST9217 (`touch.c`), read the way the C6's CST9220 is, mirrored on both axes
   and moved into frame coordinates, so nothing past `touch.c` knows the glass is round.
 - **The box** knows it as `s3-amoled-175`: the panel asks for its manifest and settings with
@@ -990,6 +1003,24 @@ suites and the bench pass `-DJP_ROUND=1` instead).
   speaker alone there (`audio.c`'s `s_mic`, split the way Waveshare's 1.75 BSP splits it). The
   capture reads MIC1, the mic gain slider sets the ES7210 (it tops out at 37.5 dB), and the
   ES8311 ALC toggle does nothing on this board and reports `none-es7210`.
+
+- **The first unit (2026-12-24)** flashed from the box and touch worked. Three things it
+  taught: the QMI8658's Y axis is mirrored against the 1.8's (`imu.c` flips it, so the lean and
+  the quarter turns go the right way); the codecs need their I2S clocks running before they are
+  set up, as Waveshare's own stacks do it (`audio.c` enables both channels first on this board);
+  that alone did not bring the sound back, because the unit is the **1.75C**, whose I2S MCLK is
+  GPIO 16 where the 1.75's is 42, and with 42 driven both codecs took every setting and played
+  and recorded nothing. `audio.c` now picks the pin at boot (`board.h`'s `board_round_mclk_gpio`):
+  an expander at 0x20 is the 1.75, none is the 1.75C, and the log names which. The 1.75C's panel
+  and touch resets are GPIO 1 and 2, which the round build does not drive yet; both chips come up
+  on their own power-on reset. And the **top** side button (with the cable at the bottom) is
+  PWR, wired to the AXP2101: hold it to cut power, tap it to start. At boot the round build logs one register line per codec and a `mic self-check` line, so a dead
+  audio path shows itself in the console.
+- **Its sleep is the owner's battery rule** (`screen.h`, `SCREEN_BATTERY_OFF_MS`): on battery it
+  dims after 5 minutes untouched and switches itself off after 7, through the AXP2101's software
+  power-off, so it draws nothing; a tap of the top (PWR) button starts it again. Plugged into USB
+  it never dims and never switches off, unplugging counts as a touch, and a standby on battery
+  switches off on the same clock. Holding BOOT switches it off the same way.
 
 Both builds share `version.txt`, so **a release rebuilds and copies both** (Building, below), and
 CI byte-compares `dist/` and `dist-round/` and both benches.

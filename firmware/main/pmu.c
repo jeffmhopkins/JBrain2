@@ -7,6 +7,7 @@
 
 #include "esp_attr.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "i2c_bus.h"
@@ -274,4 +275,49 @@ void pmu_sample(void)
     read_one(s_exp, EXP_REGS, NEXP, buf + NAXP);
     memcpy(s_ring[s_count % RING], buf, NREGS);
     s_count++;
+}
+
+bool pmu_on_usb(void)
+{
+    static bool s_usb = true;
+    static int64_t s_read_at_us;
+    static bool s_read;
+    const int64_t now = esp_timer_get_time();
+    if (s_read && now - s_read_at_us < 2000000) return s_usb;
+    uint8_t st = 0;
+    s_usb = !read_reg(s_pmu, 0x00, &st) || (st & 0x20) != 0;
+    s_read = true;
+    s_read_at_us = now;
+    return s_usb;
+}
+
+bool pmu_battery(int *pct, bool *charging)
+{
+    uint8_t st0 = 0, st1 = 0, gauge = 0, gauge_ctl = 0, det = 0;
+    *pct = -1;
+    *charging = false;
+    if (!read_reg(s_pmu, 0x00, &st0) || !read_reg(s_pmu, 0x01, &st1) ||
+        !read_reg(s_pmu, 0xA4, &gauge) || !read_reg(s_pmu, 0x18, &gauge_ctl) ||
+        !read_reg(s_pmu, 0x68, &det)) {
+        return false;
+    }
+    /* Nothing here turns the gauge (0x18 bit 3) or battery detection (0x68 bit 0) on, so if
+       either is off the reading is not one: a fitted cell would read a false 0%. */
+    if ((gauge_ctl & 0x08) == 0 || (det & 0x01) == 0) return false;
+    if ((st0 & 0x08) == 0) return false;
+    *pct = gauge > 100 ? 100 : gauge;
+    *charging = ((st1 >> 5) & 0x03) == 0x01;
+    return true;
+}
+
+/* The one PMU write in this file, and only the round board's battery auto-off reaches it. */
+void pmu_power_off(void)
+{
+    uint8_t v = 0;
+    if (!read_reg(s_pmu, 0x10, &v)) {
+        ESP_LOGE(TAG, "power off: 0x10 unreadable");
+        return;
+    }
+    ESP_LOGW(TAG, "power off: AXP2101 software off (0x10 0x%02x -> 0x%02x)", v, v | 0x01);
+    if (!write_reg(s_pmu, 0x10, (uint8_t)(v | 0x01))) ESP_LOGE(TAG, "power off: write refused");
 }

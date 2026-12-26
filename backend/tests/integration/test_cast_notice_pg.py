@@ -76,6 +76,8 @@ class FakeSidecar:
 
     casts: list[dict[str, Any]] = field(default_factory=list)
     stops: list[tuple[str, str]] = field(default_factory=list)
+    volumes: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    controls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     #: tv -> (on_screen, state) to report instead: by default each TV shows its last cast.
     screen: dict[str, tuple[str | None, str]] = field(default_factory=dict)
 
@@ -90,7 +92,24 @@ class FakeSidecar:
                     k,
                     (f"cast-{k[-1]}" if last else None, "standby" if k == OFF else "idle"),
                 )
-                tvs.append({"id": k, "name": v, "state": state, "on_screen": on, "found_at": 0})
+                tvs.append(
+                    {
+                        "id": k,
+                        "name": v,
+                        "state": state,
+                        "on_screen": on,
+                        "found_at": 0,
+                        "reading": {
+                            "volume_level": 0.3,
+                            "volume_control": "attenuation",
+                            "player_state": "PLAYING",
+                            "media_position": 42.5,
+                            "media_duration": 600.0,
+                            "can_pause": True,
+                            "can_seek": True,
+                        },
+                    }
+                )
             return httpx.Response(200, json={"tvs": tvs, "ignored": []})
         tv, leaf = path.removeprefix("/tvs/").split("/")
         if leaf == "play":
@@ -104,6 +123,23 @@ class FakeSidecar:
             }
         else:
             body = json.loads(request.content)
+        if leaf == "control":
+            self.controls.append((tv, body))
+            player = {
+                "state": "PAUSED",
+                "position": 42.5,
+                "duration": 600.0,
+                "can_seek": True,
+                "live": True,
+                "live_start": 0.0,
+                "live_end": 60.5,
+            }
+            return httpx.Response(200, json={"id": tv, "done": True, "player": player})
+        if leaf == "volume":
+            self.volumes.append((tv, body))
+            if "level" not in body:
+                return httpx.Response(200, json={"id": tv, "set": False, "volume": 0.3})
+            return httpx.Response(200, json={"id": tv, "set": True, "volume": body["level"]})
         if leaf == "stop":
             self.stops.append((tv, body["cast_id"]))
             return httpx.Response(200, json={"id": tv, "stopped": tv == IDLE})
@@ -949,3 +985,60 @@ def test_now_reads_a_tv_it_cannot_see_as_unknown_not_ended(box: Box) -> None:
     box.sidecar.screen[IDLE] = ("unknown", "unknown")
     (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
     assert (row["on_screen"], row["ended_at"]) == ("unknown", None)
+
+
+def test_a_tvs_volume_moves_only_while_the_notice_is_on_it(box: Box) -> None:
+    """The cast button's slider and Jerv's `volume`: the TV's level is read with what is up,
+    set through the sidecar under that TV's own cast id, and never for a notice taken down."""
+    owner = box.as_owner()
+    notice = owner.post("/api/cast/send", json={"tv_ids": [IDLE], "title": "Fire"}).json()
+    (row,) = owner.get("/api/cast/now").json()["casts"]
+    assert (row["volume"], row["volume_fixed"]) == (30, False)
+    path = f"/api/cast/{notice['id']}/volume"
+    out = owner.post(path, json={"tv_id": IDLE, "level": 15}).json()
+    assert out == {"id": notice["id"], "tv_id": IDLE, "set": True, "volume": 15, "why": ""}
+    assert box.sidecar.volumes == [(IDLE, {"cast_id": "cast-1", "level": 0.15})]
+    read = owner.post(path, json={"tv_id": IDLE}).json()
+    assert read["volume"] == 30 and read["set"] is False
+    assert owner.post(path, json={"tv_id": IDLE, "level": 101}).status_code == 422
+    assert owner.post(path, json={"tv_id": IDLE, "level": True}).status_code == 422
+    assert owner.post(path, json={"tv_id": OFF, "level": 10}).status_code == 404
+    other = "/api/cast/00000000-0000-4000-8000-0000000000ff/volume"
+    assert owner.post(other, json={"tv_id": IDLE, "level": 10}).status_code == 404
+    owner.post(f"/api/cast/{notice['id']}/stop")
+    gone = owner.post(path, json={"tv_id": IDLE, "level": 90}).json()
+    assert (gone["set"], gone["why"]) == (False, "not_ours")
+    assert len(box.sidecar.volumes) == 2
+    box.client.cookies.clear()
+    assert box.client.post(path, json={"tv_id": IDLE, "level": 10}).status_code == 401
+
+
+def test_the_remote_works_the_player_of_a_tv_the_notice_is_on(box: Box) -> None:
+    owner = box.as_owner()
+    notice = owner.post("/api/cast/send", json={"tv_ids": [IDLE], "title": "Fire"}).json()
+    (row,) = owner.get("/api/cast/now").json()["casts"]
+    assert (row["player_state"], row["position"], row["duration"]) == ("PLAYING", 42.5, 600.0)
+    assert row["can_seek"] is True and row["muted"] is False
+    path = f"/api/cast/{notice['id']}/control"
+    out = owner.post(path, json={"tv_id": IDLE, "op": "pause"}).json()
+    assert out["done"] is True and out["player"]["player_state"] == "PAUSED"
+    assert (out["player"]["live"], out["player"]["live_end"]) == (True, 60.5)
+    assert row["live"] is False and row["live_start"] is None
+    owner.post(path, json={"tv_id": IDLE, "op": "jump", "seconds": -30})
+    assert box.sidecar.controls == [
+        (IDLE, {"cast_id": "cast-1", "op": "pause"}),
+        (IDLE, {"cast_id": "cast-1", "op": "jump", "seconds": -30.0}),
+    ]
+    for bad in (
+        {"tv_id": IDLE, "op": "eject"},
+        {"tv_id": IDLE, "op": "seek"},
+        {"tv_id": IDLE, "op": "seek", "seconds": 10**6},
+        {"tv_id": IDLE, "op": "seek", "seconds": True},
+        {"tv_id": IDLE, "op": "seek", "seconds": -5},
+    ):
+        assert owner.post(path, json=bad).status_code == 422
+    assert owner.post(path, json={"tv_id": OFF, "op": "play"}).status_code == 404
+    owner.post(f"/api/cast/{notice['id']}/stop")
+    gone = owner.post(path, json={"tv_id": IDLE, "op": "play"}).json()
+    assert (gone["done"], gone["why"]) == (False, "not_ours")
+    assert len(box.sidecar.controls) == 2

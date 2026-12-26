@@ -1,8 +1,18 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatEvent } from "../agent/types";
 import { ApiError, api } from "../api/client";
-import { AssistApp, SHOT_REASON, SHOT_URL } from "./AssistApp";
+import {
+  AssistApp,
+  QUOTE_URL,
+  SETUP_URL,
+  SHOT_HOLD_MS,
+  SHOT_REASON,
+  SHOT_URL,
+  barHeight,
+  screenCorner,
+  withQuote,
+} from "./AssistApp";
 
 vi.mock("../api/client", () => ({
   ApiError: class ApiError extends Error {
@@ -51,6 +61,7 @@ function serveShot(ok: boolean, why?: string) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
+      if (url === QUOTE_URL) return new Response("", { status: 404 });
       expect(url).toBe(SHOT_URL);
       return ok
         ? new Response(shotBytes, { status: 200, headers: { "content-type": "image/jpeg" } })
@@ -302,17 +313,250 @@ describe("AssistApp", () => {
     expect(screen.queryByRole("region", { name: "Camera" })).not.toBeInTheDocument();
   });
 
+  it("offers the screenshot switch when only it can get the screen, and opens it", async () => {
+    const fetched = vi.fn(async (url: string) =>
+      url === SHOT_URL
+        ? new Response("", { status: 404, headers: { [SHOT_REASON]: "setup" } })
+        : new Response(null, { status: 204 }),
+    );
+    vi.stubGlobal("fetch", fetched);
+    render(<AssistApp />);
+    const turnOn = await screen.findByRole("button", { name: "Turn on screenshots" });
+    expect(composer().placeholder).toBe("No screenshot yet. Ask anyway…");
+    await act(async () => fireEvent.click(turnOn));
+    expect(fetched).toHaveBeenCalledWith(SETUP_URL, {
+      cache: "no-store",
+      headers: { "X-Assist-Setup": "1" },
+    });
+  });
+
+  const serveQuote = (quote: object) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url === QUOTE_URL
+          ? new Response(JSON.stringify(quote), { status: 200 })
+          : new Response("", { status: 404, headers: { [SHOT_REASON]: "late" } }),
+      ),
+    );
+
+  it("opens on jerv with text picked in another app quoted, and asks with it", async () => {
+    serveQuote({ text: "free-return trajectory", from: "Chrome", kind: "picked" });
+    render(<AssistApp />);
+    await screen.findByText("free-return trajectory");
+    expect(screen.getByText("from Chrome")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Research" })).toBeInTheDocument();
+    expect(composer().placeholder).toBe("Ask about this…");
+    type("How does that work?");
+    await send();
+    await screen.findByText(/Wed 7 PM/);
+    expect(api.chat).toHaveBeenCalledWith(
+      { session_id: "s1", message: "> free-return trajectory\n\nHow does that work?" },
+      expect.any(AbortSignal),
+    );
+    expect(screen.queryByText("free-return trajectory")).not.toBeInTheDocument();
+  });
+
+  it("offers what was just copied, and quotes it only once tapped", async () => {
+    serveQuote({ text: "copied words", from: "", kind: "copied" });
+    render(<AssistApp />);
+    const use = await screen.findByRole("button", { name: "Use copied text" });
+    expect(screen.queryByText("copied words")).not.toBeInTheDocument();
+    fireEvent.click(use);
+    expect(screen.getByText("copied words")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove the quote" }));
+    expect(screen.queryByText("copied words")).not.toBeInTheDocument();
+  });
+
+  it("quotes every line of a quote", () => {
+    expect(withQuote("a\nb", "why?")).toBe("> a\n> b\n\nwhy?");
+    expect(withQuote(null, "why?")).toBe("why?");
+    // No line break steps outside the quote.
+    expect(withQuote("a\rb\u2028c", "why?")).toBe("> a\n> b\n> c\n\nwhy?");
+  });
+
+  it("reads the system bars' heights the app reports", () => {
+    window.history.replaceState(null, "", "/assist?top=24&bottom=16");
+    expect(barHeight("top")).toBe(24);
+    expect(barHeight("bottom")).toBe(16);
+    window.history.replaceState(null, "", "/assist?top=oops");
+    expect(barHeight("top")).toBe(0);
+    window.history.replaceState(null, "", "/assist");
+    expect(barHeight("bottom")).toBe(0);
+  });
+
+  it("rounds the edge glow to the screen's own corners", () => {
+    try {
+      window.history.replaceState(null, "", "/assist?top=24&bottom=16&corner=48");
+      expect(screenCorner()).toBe(48);
+      render(<AssistApp />);
+      expect(document.documentElement.style.getPropertyValue("--assist-corner")).toBe("48px");
+      window.history.replaceState(null, "", "/assist?corner=999");
+      expect(screenCorner()).toBe(0);
+    } finally {
+      window.history.replaceState(null, "", "/assist");
+      document.documentElement.style.removeProperty("--assist-corner");
+    }
+  });
+
+  // The 400 ms cap is held off (its timer alone is swallowed; the queries still poll), so what
+  // settles the page here is the picture, never the clock.
+  const heldShot = async () => {
+    const real = window.setTimeout;
+    vi.spyOn(window, "setTimeout").mockImplementation(((fn: () => void, ms?: number) =>
+      ms === SHOT_HOLD_MS ? 0 : real(fn, ms)) as typeof window.setTimeout);
+    let give: (r: Response) => void = () => undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url === QUOTE_URL
+          ? new Response("", { status: 404 })
+          : new Promise<Response>((r) => {
+              give = r;
+            }),
+      ),
+    );
+    const view = render(<AssistApp />);
+    expect(view.container.querySelector(".assist-hold")).not.toBeNull();
+    await act(async () =>
+      give(new Response(shotBytes, { status: 200, headers: { "content-type": "image/jpeg" } })),
+    );
+    await staged();
+    // Arrived is not enough: the glass would show nothing under it until the picture decodes.
+    expect(view.container.querySelector(".assist-hold")).not.toBeNull();
+    return view.container.querySelector("img.assist-screen") as HTMLImageElement;
+  };
+  const held = () => document.querySelector(".assist-hold") !== null;
+
+  it("stays unseen until the screenshot is decoded, so it never flicks from solid to glass", async () => {
+    try {
+      const shown = vi.fn();
+      window.__jbrainAssist = { open: vi.fn(), close: vi.fn(), settings: vi.fn(), shown };
+      const img = await heldShot();
+      let decoded: () => void = () => undefined;
+      img.decode = () =>
+        new Promise<void>((r) => {
+          decoded = r;
+        });
+      fireEvent.load(img);
+      expect(held()).toBe(true);
+      await act(async () => decoded());
+      expect(held()).toBe(false);
+      // The app's timing note hears what let it show, once.
+      expect(shown).toHaveBeenCalledTimes(1);
+      expect(shown.mock.calls[0]?.[0]).toMatchObject({ by: "picture" });
+    } finally {
+      vi.mocked(window.setTimeout).mockRestore();
+    }
+  });
+
+  it("shows at once when the screenshot can't be decoded or drawn", async () => {
+    try {
+      const img = await heldShot();
+      img.decode = () => Promise.reject(new Error("EncodingError"));
+      await act(async () => fireEvent.load(img));
+      expect(held()).toBe(false);
+    } finally {
+      vi.mocked(window.setTimeout).mockRestore();
+    }
+    cleanup();
+    try {
+      const img = await heldShot();
+      act(() => {
+        fireEvent.error(img);
+      });
+      expect(held()).toBe(false);
+    } finally {
+      vi.mocked(window.setTimeout).mockRestore();
+    }
+  });
+
+  it("shows without the screenshot once it has waited long enough", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) =>
+          url === QUOTE_URL ? new Response("", { status: 404 }) : new Promise<Response>(() => {}),
+        ),
+      );
+      const close = vi.fn();
+      const shown = vi.fn();
+      window.__jbrainAssist = { open: vi.fn(), close, settings: vi.fn(), shown };
+      const { container } = render(<AssistApp />);
+      expect(container.querySelector(".assist-hold")).not.toBeNull();
+      // A tap on the sheet before it shows closes it, as the app's own guard does.
+      fireEvent.pointerDown(document.body);
+      expect(close).toHaveBeenCalledTimes(1);
+      act(() => vi.advanceTimersByTime(SHOT_HOLD_MS));
+      fireEvent.pointerDown(document.body);
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(container.querySelector(".assist-hold")).toBeNull();
+      expect(shown.mock.calls[0]?.[0]).toMatchObject({ by: "cap" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the screenshot only behind the sheet, the live app above it", async () => {
+    let at = 480;
+    const watchers: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          watchers.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains("assist-sheet") ? at : 0;
+    });
+    try {
+      serveShot(true);
+      const { container } = render(<AssistApp />);
+      await staged();
+      const img = container.querySelector("img.assist-screen") as HTMLImageElement;
+      expect(img.style.clipPath).toBe("inset(478px 0 0 0)");
+      // The keyboard opening moves the sheet up without resizing it.
+      at = 200;
+      act(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      expect(img.style.clipPath).toBe("inset(198px 0 0 0)");
+      // The answer card growing the sheet upward is the sheet's own resize.
+      at = 120;
+      act(() => {
+        for (const watch of watchers) watch();
+      });
+      expect(img.style.clipPath).toBe("inset(118px 0 0 0)");
+    } finally {
+      top.mockRestore();
+    }
+  });
+
   it("lays the screenshot under the glass, and goes near solid without one", async () => {
     serveShot(true);
     const { container, unmount } = render(<AssistApp />);
     await staged();
     expect(container.querySelector("img.assist-screen")).not.toBeNull();
     expect(container.querySelector(".assist-solid")).toBeNull();
+    // The edge glow sits over the screenshot and under the box.
+    const glow = container.querySelector(".assist-glow");
+    expect(glow?.previousElementSibling?.className).toBe("assist-screen");
+    expect(glow?.getAttribute("aria-hidden")).toBe("true");
     unmount();
     serveShot(false);
     const again = render(<AssistApp />);
     await act(async () => undefined);
     expect(again.container.querySelector(".assist-solid")).not.toBeNull();
+    expect(again.container.querySelector(".assist-glow")?.nextElementSibling?.className).toBe(
+      "assist-scrim",
+    );
   });
 
   it("closes through the app when the scrim is tapped", async () => {
@@ -359,6 +603,33 @@ describe("AssistApp", () => {
     await screen.findByText(/Wed 7 PM/);
     expect(api.uploadChatAttachment).toHaveBeenCalledTimes(2);
     expect(api.createSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows the answer as it comes, but not once the reader scrolls back up", async () => {
+    serveShot(false);
+    let more: () => void = () => undefined;
+    vi.mocked(api.chat).mockImplementationOnce(async function* () {
+      yield { type: "text_delta", text: "First part. " } as ChatEvent;
+      await new Promise<void>((done) => {
+        more = done;
+      });
+      yield { type: "text_delta", text: "Second part." } as ChatEvent;
+      yield { type: "done", stop_reason: "end" } as ChatEvent;
+    });
+    const { container } = render(<AssistApp />);
+    type("Tell me");
+    await send();
+    await screen.findByText(/First part/);
+    const turns = container.querySelector(".assist-turns") as HTMLDivElement;
+    Object.defineProperty(turns, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(turns, "clientHeight", { value: 300, configurable: true });
+    turns.scrollTop = 700;
+    fireEvent.scroll(turns);
+    turns.scrollTop = 120;
+    fireEvent.scroll(turns);
+    await act(async () => more());
+    await screen.findByText(/Second part/);
+    expect(turns.scrollTop).toBe(120);
   });
 
   it("stops the turn at the box too", async () => {

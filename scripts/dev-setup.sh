@@ -174,7 +174,10 @@ ensure_uv() {
 # §3.1), guarded by tests/unit/test_owner_keys.py; and `segno` (the enrollment QR the box's own
 # screen shows, §3.5), guarded by tests/unit/test_owner_enrollment.py; and `numpy` with
 # `soundfile` (the music loop toolkit, docs/plans/MUSIC_GEN_PLAN.md M2; soundfile's wheel bundles
-# libsndfile with MP3), guarded by tests/unit/test_music_loop.py. All are pure pip deps
+# libsndfile with MP3), guarded by tests/unit/test_music_loop.py; and `duckdb` (reads one
+# state's slice of the public Overture Maps places for the on-box stop names, jbrain/mapplaces;
+# its `httpfs` extension is baked into the api image and fetched on first use here), guarded by
+# tests/unit/test_map_places.py. All are pure pip deps
 # synced here (yt-dlp reuses the ffmpeg installed above); the smoke tests enforce CLAUDE.md
 # rule #8.
 #
@@ -310,7 +313,10 @@ fi
 # downloads a web/CI container never needs — so it is provisioned separately by
 # android/setup-android-sdk.sh, and CI's `android` job sets up its own SDK. JBrain
 # Keyboard (android/keyboard, its own Gradle build) also needs the NDK, which that
-# script installs. Mentioned here per the dev-setup single-source-of-truth rule; a no-op in dev.
+# script installs. The app's first Gradle build also fetches sherpa-onnx's release AAR (on-phone
+# hearing, 56 MB) into android/app/libs and checks it against its pinned sha256
+# (android/app/build.gradle.kts); an --offline build needs that done once with the network on.
+# Mentioned here per the dev-setup single-source-of-truth rule; a no-op in dev.
 
 # --- Local-network access / mDNS (production host only, NOT bootstrapped here) ---
 # LAN access (docs/runbooks/LOCAL_ACCESS.md, on by default) installs avahi-daemon +

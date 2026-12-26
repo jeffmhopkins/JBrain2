@@ -126,10 +126,29 @@ class NowUp:
     until: datetime
     #: "live" for a camera's live picture, else "cast"; a finer kind is the record's to add.
     kind: str
-    #: "yes", "no" (it ended: see `ended_at`) or "unknown" (the TV can't be read now).
+    #: "yes", "no" (it ended: see `ended_at`), "unknown" (the TV can't be read now) or "lost"
+    #: (the box restarted since and can't tell, or take it down; the TV may still show it).
     on_screen: str = "unknown"
     ended_at: datetime | None = None
     ended_why: str | None = None
+    #: The TV's own volume, 0-100, or None while it can't be read; and whether only its own
+    #: remote moves it (the set reports its volume "fixed").
+    volume: int | None = None
+    volume_fixed: bool = False
+    #: The player, for the remote: PLAYING / PAUSED / BUFFERING / IDLE or None (a still, or
+    #: nothing read), where it is and how long it runs in seconds (None for a still or a live
+    #: stream), whether it can pause and seek, and whether the TV is muted.
+    player_state: str | None = None
+    position: float | None = None
+    duration: float | None = None
+    can_pause: bool = False
+    can_seek: bool = False
+    muted: bool = False
+    #: A live stream, and the stretch the remote offers, in the same media time as
+    #: `position` as of the read: `live_end` is live, `live_start` how far back it rewinds.
+    live: bool = False
+    live_start: float | None = None
+    live_end: float | None = None
 
 
 #: How long a cast must read gone from its TV before the floating cast button is told it
@@ -137,10 +156,53 @@ class NowUp:
 END_AFTER = timedelta(seconds=10)
 
 
+@dataclass(frozen=True)
+class VolumeOut:
+    """A TV's volume after a read or a change. `why` is empty when set, else "not_ours" (our
+    cast is no longer on that screen), "fixed" (only its remote moves it), "busy" (a cast to
+    it is still launching) or "no_answer" (the TV didn't confirm)."""
+
+    set: bool
+    volume: int | None
+    why: str = ""
+
+
+@dataclass(frozen=True)
+class ControlOut:
+    """A remote button's outcome. `why` is empty when done, else "not_ours", "cant_pause",
+    "cant_seek", "fixed", "busy", "no_answer" or "refused"; `player` is the player after
+    (`_player_of`)."""
+
+    done: bool
+    why: str
+    player: dict[str, Any]
+
+
+def _as_reading(player: Any) -> dict[str, Any]:
+    """The sidecar's `player` (control's answer) in its reading's own names."""
+    p = player if isinstance(player, dict) else {}
+    return {
+        "player_state": p.get("state"),
+        "media_position": p.get("position"),
+        "media_duration": p.get("duration"),
+        "can_pause": p.get("can_pause"),
+        "can_seek": p.get("can_seek"),
+        "volume_muted": p.get("muted"),
+        "live": p.get("live"),
+        "live_start": p.get("live_start"),
+        "live_end": p.get("live_end"),
+    }
+
+
+#: The apps a cast of ours plays in: YouTube and the Default Media Receiver.
+_CAST_APPS = frozenset({"233637DE", "CC1AD845"})
+_ACTIVE = frozenset({"PLAYING", "PAUSED", "BUFFERING"})
+
+
 def _on_screen(tv: dict[str, Any] | None, row: Any) -> tuple[str, str]:
     """Is this record's cast still on that TV, by the sidecar's reading: `("yes" | "no" |
-    "unknown", why it ended)`. A TV the sidecar found only after the cast went up (it
-    restarted since) has lost track of it, which is not the same as the cast ending."""
+    "unknown" | "lost", why it ended)`. "lost" is a cast the sidecar no longer knows (it
+    restarted since) that the TV may still be showing: nothing can stop or turn it down."""
     # No reading of it, or a sidecar a release behind that doesn't report it.
     if tv is None or "on_screen" not in tv:
         return "unknown", ""
@@ -151,7 +213,14 @@ def _on_screen(tv: dict[str, Any] | None, row: Any) -> tuple[str, str]:
         return "yes", ""
     found = tv.get("found_at")
     if isinstance(found, (int, float)) and found > row.created_at.timestamp():
-        return "unknown", ""
+        # The sidecar restarted since and no longer knows the cast, so only the TV can say:
+        # another app, or nothing at all, means ours is over; one of the two apps a cast
+        # plays in may still be showing it. Measured 2026-12-25: a sidecar restart left the
+        # Big TV's fireplace "can't reach the TV" for hours over Disney+ from its remote.
+        # Playing, too: the app sitting open on its home screen is not our video any more.
+        r = tv.get("reading") or {}
+        if r.get("app_id") in _CAST_APPS and r.get("player_state") in _ACTIVE:
+            return "lost", ""
     if seen is not None:
         return "no", "replaced by another cast"
     state = tv.get("state")
@@ -161,6 +230,39 @@ def _on_screen(tv: dict[str, Any] | None, row: Any) -> tuple[str, str]:
     if state == "busy":
         return "no", "something else took over"
     return "no", "closed on the TV"
+
+
+def _volume_of(tv: dict[str, Any] | None) -> tuple[int | None, bool]:
+    """The TV's volume as 0-100 from the sidecar's reading, and whether it is fixed."""
+    reading = (tv or {}).get("reading") or {}
+    level = reading.get("volume_level")
+    fixed = reading.get("volume_control") == "fixed"
+    if not isinstance(level, (int, float)) or isinstance(level, bool):
+        return None, fixed
+    return round(max(0.0, min(1.0, float(level))) * 100), fixed
+
+
+def _seconds_or_none(raw: Any) -> float | None:
+    if not isinstance(raw, (int, float)) or isinstance(raw, bool) or not math.isfinite(raw):
+        return None
+    return max(0.0, float(raw))
+
+
+def _player_of(tv: dict[str, Any] | None) -> dict[str, Any]:
+    """The player's reading for the remote, from the sidecar's (an older sidecar says none)."""
+    r = (tv or {}).get("reading") or {}
+    state = r.get("player_state")
+    return {
+        "player_state": state if isinstance(state, str) else None,
+        "position": _seconds_or_none(r.get("media_position")),
+        "duration": _seconds_or_none(r.get("media_duration")) or None,
+        "can_pause": r.get("can_pause") is True,
+        "can_seek": r.get("can_seek") is True,
+        "muted": r.get("volume_muted") is True,
+        "live": r.get("live") is True,
+        "live_start": _seconds_or_none(r.get("live_start")),
+        "live_end": _seconds_or_none(r.get("live_end")),
+    }
 
 
 #: How many replaced live notices `handed_on` remembers: far more than are ever up at once.
@@ -623,6 +725,46 @@ class CastService:
         await self._mark_stopped(notice_id)
         return stopped
 
+    async def volume(self, notice_id: str, tv_id: str, level: int | None) -> VolumeOut | None:
+        """The volume (0-100) of a TV this notice went to, read, or set to `level`. Only while
+        the notice is still the one on its screen: the volume is the set's own, whatever app
+        plays, so it must never move under a show somebody else put on (the sidecar checks
+        that, as it does for a stop). None for an unknown notice, or a TV it never reached."""
+        view = await self.get(notice_id)
+        if view is None:
+            return None
+        tv = next((t for t in view.tvs if t.tv_id == tv_id and t.cast_id), None)
+        if tv is None or tv.cast_id is None:
+            return None
+        if view.stopped_at is not None or (notice_id, tv_id) in self._ended:
+            return VolumeOut(set=False, volume=None, why="not_ours")
+        out = await self.screens.volume(tv_id, tv.cast_id, None if level is None else level / 100)
+        raw = out.get("volume")
+        got = round(float(raw) * 100) if isinstance(raw, (int, float)) else None
+        return VolumeOut(set=bool(out.get("set")), volume=got, why=str(out.get("why") or ""))
+
+    async def control(
+        self, notice_id: str, tv_id: str, op: str, seconds: float | None = None
+    ) -> ControlOut | None:
+        """A remote's button for the player of a TV this notice is on, under the volume's
+        rule: only while the notice is still the one on that screen. None for an unknown
+        notice, or a TV it never reached."""
+        view = await self.get(notice_id)
+        if view is None:
+            return None
+        tv = next((t for t in view.tvs if t.tv_id == tv_id and t.cast_id), None)
+        if tv is None or tv.cast_id is None:
+            return None
+        if view.stopped_at is not None or (notice_id, tv_id) in self._ended:
+            return ControlOut(done=False, why="not_ours", player={})
+        out = await self.screens.control(tv_id, tv.cast_id, op, seconds)
+        player = out.get("player")
+        return ControlOut(
+            done=bool(out.get("done")),
+            why=str(out.get("why") or ""),
+            player=_player_of({"reading": _as_reading(player)}),
+        )
+
     async def now(self) -> list[NowUp]:
         """Every TV showing a cast of ours: the newest cast that went up on it (a later one
         replaced the rest), not taken down and still within its time. Newest first."""
@@ -650,8 +792,13 @@ class CastService:
             key = (str(r.id), r.tv_id)
             if r.stopped_at is not None or r.until <= at or key in self._ended:
                 continue
-            seen, why = _on_screen(screens.get(r.tv_id) if screens else None, r)
+            tv = screens.get(r.tv_id) if screens else None
+            seen, why = _on_screen(tv, r)
             seen = self._settle(key, seen, why, at)
+            # The TV's volume and player are only this cast's while it is on the screen:
+            # otherwise they are whatever somebody else is watching.
+            volume, fixed = _volume_of(tv) if seen == "yes" else (None, False)
+            player = _player_of(tv if seen == "yes" else None)
             gone = self._gone.get(key)
             out.append(
                 NowUp(
@@ -667,6 +814,9 @@ class CastService:
                     on_screen="no" if gone else seen,
                     ended_at=gone[0] if gone else None,
                     ended_why=gone[1] if gone else None,
+                    volume=volume,
+                    volume_fixed=fixed,
+                    **player,
                 )
             )
         # A pair whose TV has a newer cast since can never be listed again.

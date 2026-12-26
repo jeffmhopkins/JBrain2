@@ -775,7 +775,7 @@ describe("a cast card", () => {
           {
             id: "c1",
             label: "Play YouTube on Parents",
-            reason: "the TV's YouTube app didn't take it",
+            reason: "the TV's YouTube app didn't take it (AppNotReady).",
           },
         ],
         outcome: "Approved “Play YouTube on Parents”, but it didn't go through",
@@ -784,7 +784,7 @@ describe("a cast card", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Cast to Parents" }));
     expect(await screen.findByText("Didn't work: Play YouTube on Parents")).toBeInTheDocument();
     expect(
-      screen.getByText(/The TV's YouTube app didn't take it\. Nothing ran\./),
+      screen.getByText(/The TV's YouTube app didn't take it \(AppNotReady\)\. Nothing ran\./),
     ).toBeInTheDocument();
     expect(screen.queryByText(/held/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));

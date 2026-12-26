@@ -58,6 +58,9 @@ static char s_reply[MSG_LONG_TEXT];
  * by the main task under the lock; the UI copies them out (svc_audio_work). */
 static tk_steps_t s_steps;
 static uint32_t s_heard_seq, s_status_seq;
+/* The answer's words grown while it is still being written (ANSWER flagged MORE, 0.0.28): a count
+ * that moves with each, which the UI task redraws the reply's bubble by. */
+static uint32_t s_reply_seq, s_reply_drawn;
 /* When the question went (KEY's release): the working line's clock and the answer's summary. */
 static uint32_t s_sent_ms;
 /* UI task's own: the counts it last drew. */
@@ -694,14 +697,17 @@ void svc_audio_service(void)
     const bool quiet = tk_quiet(&s_tk);
     const bool heard_moved = s_heard_seq != s_heard_drawn;
     const bool status_moved = s_status_seq != s_status_drawn;
+    const bool reply_moved = s_reply_seq != s_reply_drawn;
     s_heard_drawn = s_heard_seq;
     s_status_drawn = s_status_seq;
+    s_reply_drawn = s_reply_seq;
     if (heard_moved || res == TK_RES_REPLY) memcpy(heard, s_heard, sizeof heard);
     const bool named = s_ids_seq != s_ids_applied;
     const uint32_t ids[2] = {s_ids[0], s_ids[1]}, ids_for = s_ids_for;
     /* The whole answer goes straight from the main task's buffer to the thread's: 1 KB is not
        copied through this task's stack. */
-    if (res == TK_RES_REPLY) svc_messages_fake_long(THREAD, id + 1, s_reply);
+    const bool grown = reply_moved && res == TK_RES_NONE && s_speaking == id + 1;
+    if (res == TK_RES_REPLY || grown) svc_messages_fake_long(THREAD, id + 1, s_reply);
     unlock();
     msg_t m;
     const bool have = svc_messages_find(THREAD, id, &m);
@@ -709,6 +715,14 @@ void svc_audio_service(void)
        answer; the status line under it redraws with each step the agent takes. */
     if (heard_moved && have && heard[0] && res != TK_RES_REPLY) {
         talk_bubble_heard(&m, heard);
+        svc_messages_fake_add(THREAD, &m);
+    } else if (grown) {
+        /* More of the answer, while the voice says it: the bubble grows, and so does the line of
+           steps over it, which a tool run after the first words adds to. */
+        lock();
+        talk_bubble_reply(id + 1, s_reply, &m);
+        tk_steps_summary(&s_steps, svc_rtc_uptime_ms() - s_sent_ms, m.status, sizeof m.status);
+        unlock();
         svc_messages_fake_add(THREAD, &m);
     } else if (status_moved && res == TK_RES_NONE) {
         refresh_thread();
@@ -924,6 +938,16 @@ void talk_net_reply(const char *reply, bool audio_follows)
         unlock();
     }
     talk_port_kick();
+}
+
+void talk_net_reply_more(const char *reply)
+{
+    lock();
+    if (!s_tk.abort) {
+        tk_fit(s_reply, sizeof s_reply, reply);
+        s_reply_seq++;
+    }
+    unlock();
 }
 
 void talk_net_nothing(void)

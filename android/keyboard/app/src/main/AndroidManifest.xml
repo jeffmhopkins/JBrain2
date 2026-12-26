@@ -14,10 +14,18 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
     <uses-permission android:name="android.permission.WRITE_USER_DICTIONARY" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
 
-    <!-- JBrain Keyboard: the JBrain app, whose voice typing the mic key opens. -->
+    <!-- JBrain Keyboard: voice typing, recorded here (the input method on screen may) and heard by
+         the JBrain app (JBrainVoice.kt); this keyboard still has no internet permission. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Opens the JBrain app's keyboard setup screen for the phone's speech model (a signature
+         permission of that app's, so only this keyboard can). -->
+    <uses-permission android:name="com.jbrain.app.permission.KEYBOARD_SETUP" />
+
+    <!-- JBrain Keyboard: the JBrain app, which hears for the mic key and hands over the swipe library. -->
     <queries>
         <package android:name="com.jbrain.app" />
         <provider android:authorities="com.jbrain.app.swipe" />
+        <provider android:authorities="com.jbrain.app.hearing" />
     </queries>
 
     <application android:label="@string/english_ime_name"
@@ -57,6 +65,21 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
         </service>
 
         <!-- Activities -->
+        <!-- JBrain Keyboard: the microphone question, which a keyboard can't ask itself. -->
+        <activity android:name="helium314.keyboard.latin.JBrainMicActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- JBrain Keyboard: one of the owner's own AI buttons, edited from a long press on it. -->
+        <activity android:name="helium314.keyboard.latin.JBrainButtonActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="stateVisible|adjustResize"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" />
+
         <activity android:name="helium314.keyboard.settings.SettingsActivity"
                 android:theme="@style/platformActivityTheme"
                 android:icon="@mipmap/ic_launcher"
@@ -117,17 +140,6 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/clipboard_provider_path"/>
-        </provider>
-
-        <!-- necessary for sending mail attachments, remove when data gathering phase is done (end of 2026 latest) -->
-        <provider android:name="helium314.keyboard.settings.screens.gesturedata.GestureFileProvider"
-            android:authorities="@string/gesture_data_provider_authority"
-            android:enabled="true"
-            android:grantUriPermissions="true"
-            android:exported="false">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/gesture_data_path"/>
         </provider>
     </application>
 

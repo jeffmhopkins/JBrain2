@@ -86,6 +86,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(Unseen)
         runCatching { OldAlarms.clear(this) }
         runCatching { com.jbrain.app.watch.WatchNudge.onStart(this) }
         // A new process: a gap before this line is the system having ended the app.
@@ -139,9 +140,12 @@ class App : Application() {
     val tuning by lazy { TuningStore(this, "/api/owner-devices/tuning/phone") }
 
     /** The app's own signed-in line to the box, for its notifications. */
+    /** The line [box] sends on, and that a phrase streamed while it is said takes as it is. */
+    val link: BoxLink by lazy { BoxLink({ path.dial() }, ::identity, ownerCa) }
+
     val box: BoxSession by lazy {
         val trail = Trail.of(this)
-        BoxSession(BoxLink({ path.dial() }, ::identity, ownerCa)) { event, fields ->
+        BoxSession(link) { event, fields ->
             trail.note(event, *fields.toList().toTypedArray())
         }
     }

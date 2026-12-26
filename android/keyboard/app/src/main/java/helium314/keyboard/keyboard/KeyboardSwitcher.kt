@@ -7,7 +7,6 @@ package helium314.keyboard.keyboard
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.Build
@@ -437,29 +436,6 @@ class KeyboardSwitcher private constructor() {
         }, timeMillis.toLong())
     }
 
-    fun setBackgroundGatheringIndicator(enabled: Boolean, hasData: Boolean, saving: Boolean) {
-        val backgroundGatheringIndicator = inputView?.mainKeyboardFrame?.backgroundGatheringIndicator ?: return
-        backgroundGatheringIndicator.isVisible = enabled
-        if (!enabled) return
-        backgroundGatheringIndicator.setImageResource(if (hasData) R.drawable.btn_keyboard_key_action_normal_lxx_base else R.drawable.ring)
-        setBackgroundGatheringIndicatorPosition()
-        if (!saving) return
-        backgroundGatheringIndicator.imageTintList = ColorStateList.valueOf(-0xff6000)
-        backgroundGatheringIndicator.postDelayed(
-            { backgroundGatheringIndicator.imageTintList = ColorStateList.valueOf(-0x600000) },
-            1500
-        )
-    }
-
-    private fun setBackgroundGatheringIndicatorPosition() {
-        val backgroundGatheringIndicator = inputView?.mainKeyboardFrame?.backgroundGatheringIndicator ?: return
-        if (!backgroundGatheringIndicator.isVisible) return
-        val margin = backgroundGatheringIndicator.layoutParams as? MarginLayoutParams ?: return
-            val kb = keyboard
-            if (kb != null) margin.topMargin = kb.mOccupiedHeight - 16.dpToPx(backgroundGatheringIndicator.resources)
-            backgroundGatheringIndicator.layoutParams = backgroundGatheringIndicator.layoutParams
-    }
-
     fun isShowingKeyboardId(vararg keyboardElements: KeyboardElement): Boolean {
         if (mainKeyboardView?.isShown != true) {
             return false
@@ -641,7 +617,6 @@ class KeyboardSwitcher private constructor() {
                 setFloatingKeyboardEnabled(themeContext, enabled)
             if (enabled) FloatingKeyboardUtils.setFloating(inputView.root)
             else FloatingKeyboardUtils.disableFloating(inputView.root)
-            setBackgroundGatheringIndicatorPosition()
         }
 
         override fun popDoubleTapShiftKeyTimer(): Boolean {

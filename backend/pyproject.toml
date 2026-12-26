@@ -33,6 +33,9 @@ dependencies = [
     "pyyaml>=6.0",
     "aiomqtt>=2.5.1",
     "geonamescache>=3.0.1",
+    # Reads one state's slice of Overture Maps places straight from its public GeoParquet
+    # (jbrain/mapplaces): row-group pruning by bbox makes a state ~6 s and ~60 MB, not 13 GB.
+    "duckdb>=1.1",
     "yt-dlp>=2026.8.19",
     # The YouTube JS-challenge solver scripts + a runtime to run them (see stream._js_runtimes).
     "yt-dlp-ejs>=0.8",

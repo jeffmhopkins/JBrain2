@@ -146,6 +146,38 @@ class AssistTest {
     }
 
     @Test
+    fun `with the screenshot switch off, a hold can't take the screen itself`() {
+        assertEquals(false, AssistScreen.on)
+        assertEquals(false, AssistScreen.take { _, _ -> })
+    }
+
+    @Test
+    fun `a picked quote goes to its own sheet only, and a new hold drops it`() {
+        AssistShot.clear()
+        AssistQuote.pick("free-return trajectory", "Chrome")
+        val served = AssistQuote.response()
+        assertEquals(200, served.statusCode)
+        val json = org.json.JSONObject(served.data.bufferedReader().readText())
+        assertEquals("free-return trajectory", json.getString("text"))
+        assertEquals("Chrome", json.getString("from"))
+        assertEquals("picked", json.getString("kind"))
+        AssistShot.clear()
+        assertEquals(404, AssistQuote.response().statusCode)
+    }
+
+    @Test
+    fun `something copied long ago is not offered`() {
+        AssistShot.clear()
+        AssistQuote.clear()
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("x", "old words"))
+        val later = clipboard.primaryClip!!.description.timestamp + 10 * 60_000L
+        assertEquals(false, AssistQuote.offerCopied(context, now = later))
+        assertEquals(404, AssistQuote.response().statusCode)
+    }
+
+    @Test
     fun `only the sheet's page gets the shot`() {
         AssistShot.hold(byteArrayOf(1))
         assertEquals(404, AssistShot.missing().statusCode)

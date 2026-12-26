@@ -12,7 +12,7 @@ is still one stay; one that ends somewhere else is a trip whose route is unknown
 (`gap`), never a line drawn across it.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from math import asin, cos, radians, sin, sqrt
 
@@ -20,6 +20,15 @@ from jbrain.locations import FixPoint, PlaceGeofence
 
 STAY_RADIUS_M = 75.0
 MIN_STAY = timedelta(minutes=5)
+# The longest the phone stays silent while it sits still.
+HEARTBEAT = timedelta(minutes=15)
+# A town driving speed, for a departure fix that carries none.
+_DRIVE_MPS = 13.0
+# A departure speed past this is a bad reading.
+_MAX_MPS = 40.0
+# How long the fixes themselves must show the phone held still before the quiet after them
+# counts: longer than a traffic light, shorter than the shortest errand seen (3 minutes).
+_HELD_SEEN = timedelta(minutes=2)
 # A quiet span longer than this inside a trip means the route across it is unknown.
 MAX_TRIP_GAP = timedelta(minutes=30)
 # Worse than this, a fix says too little about where the phone was.
@@ -69,7 +78,8 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * _EARTH_RADIUS_M * asin(min(1.0, sqrt(h)))
 
 
-def _usable(fixes: list[FixPoint]) -> list[FixPoint]:
+def usable(fixes: list[FixPoint]) -> list[FixPoint]:
+    """The fixes `segment` reads: a poor fix is noise, never a stay's edge."""
     return [f for f in fixes if f.accuracy_m is None or f.accuracy_m <= MAX_ACCURACY_M]
 
 
@@ -87,6 +97,26 @@ def _stay_of(run: list[FixPoint]) -> Stay:
     )
 
 
+def _held_until(fixes: list[FixPoint], i: int, j: int) -> datetime:
+    """When the stay made of fixes [i, j) really ended. The phone goes quiet while it sits
+    still, so its last fix in place can be minutes before it left (2026-12-25: two
+    10-minute store visits were measured as 4 and 3 minutes, under `MIN_STAY`, and never
+    listed). When the next fix came within one heartbeat, the phone left about as long
+    before it as the distance to it takes to drive, and not before its last fix in place.
+    Only a run the fixes show held for `_HELD_SEEN` is extended: a sparse drive is a run of
+    single fixes, and a red light a minute or two. After a longer
+    silence when it left is unknown, and the stay ends at its last fix."""
+    last = fixes[j - 1]
+    held = last.captured_at - fixes[i].captured_at
+    if held < _HELD_SEEN or j >= len(fixes) or fixes[j].captured_at - last.captured_at > HEARTBEAT:
+        return last.captured_at
+    nxt = fixes[j]
+    speed = nxt.velocity_mps if nxt.velocity_mps and nxt.velocity_mps > 1 else _DRIVE_MPS
+    speed = min(speed, _MAX_MPS)
+    gone = haversine_m(last.latitude, last.longitude, nxt.latitude, nxt.longitude) / speed
+    return max(last.captured_at, nxt.captured_at - timedelta(seconds=gone))
+
+
 def _find_stays(fixes: list[FixPoint]) -> list[tuple[int, int]]:
     """Index ranges [i, j) of the runs that are stays, oldest first."""
     spans: list[tuple[int, int]] = []
@@ -102,7 +132,7 @@ def _find_stays(fixes: list[FixPoint]) -> list[tuple[int, int]]:
             lon_sum += fixes[j].longitude
             count += 1
             j += 1
-        if fixes[j - 1].captured_at - fixes[i].captured_at >= MIN_STAY:
+        if _held_until(fixes, i, j) - fixes[i].captured_at >= MIN_STAY:
             spans.append((i, j))
             i = j
         else:
@@ -136,29 +166,36 @@ def _merge(spans: list[tuple[int, int]], fixes: list[FixPoint]) -> list[tuple[in
             prev = merged[-1]
             a, b = _stay_of(fixes[prev[0] : prev[1]]), _stay_of(fixes[span[0] : span[1]])
             near = haversine_m(a.latitude, a.longitude, b.latitude, b.longitude)
-            if near <= _MERGE_RADIUS_M and b.started_at - a.ended_at <= _MERGE_HOP:
+            held = _held_until(fixes, *prev)
+            if near <= _MERGE_RADIUS_M and b.started_at - held <= _MERGE_HOP:
                 merged[-1] = (prev[0], span[1])
                 continue
         merged.append(span)
     return merged
 
 
+def _left_at(trip: Trip, out: list[Visit]) -> Trip:
+    """A trip starts when the stay before it ended, so the two never overlap."""
+    stay = out[-1]
+    return replace(trip, started_at=stay.ended_at) if stay.ended_at > trip.started_at else trip
+
+
 def segment(fixes: list[FixPoint]) -> list[Visit]:
     """The fixes (oldest first) as alternating stays and trips. Movement before the first
     stay or after the last is a trip only when it ends or starts at a stay."""
-    good = _usable(fixes)
+    good = usable(fixes)
     spans = _merge(_find_stays(good), good)
     out: list[Visit] = []
     prev_end: int | None = None
     for i, j in spans:
-        stay = _stay_of(good[i:j])
+        stay = replace(_stay_of(good[i:j]), ended_at=_held_until(good, i, j))
         if prev_end is not None:
-            out.append(_trip(good[prev_end:i], good[prev_end - 1], good[i]))
+            out.append(_left_at(_trip(good[prev_end:i], good[prev_end - 1], good[i]), out))
         out.append(stay)
         prev_end = j
     if prev_end is not None and prev_end < len(good):
         tail = good[prev_end:]
-        out.append(_trip(tail[:-1], good[prev_end - 1], tail[-1]))
+        out.append(_left_at(_trip(tail[:-1], good[prev_end - 1], tail[-1]), out))
     return out
 
 

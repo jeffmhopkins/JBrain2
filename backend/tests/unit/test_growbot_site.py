@@ -859,6 +859,246 @@ def test_dream_pictures_are_painted_on_the_box() -> None:
     assert 'put("gb_dafleet", "1")' in shim and "dreamPic(pulled.json.picture);" in shim
 
 
+def _barges(dreaming: bool, level: float, wakes_at: int = 99, loud_from: int = 15) -> int:
+    """How many times upstream's talk-over rule, as built, stops him over 6 s of a Fish line
+    with the mic at `level` from tick `loud_from` (100 ms each), his echo first sitting at the
+    floor; a dream ends at tick `wakes_at` and his wake line plays on."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    start = page.index("var BARGE_ABS=")
+    rule = page[start : page.index("function _bgStop(", start)]
+    run = f"""
+    var now=1e12; Date.now=function(){{ return now; }};
+    var document={{hidden:false}}, localStorage={{}}, location={{search:""}};
+    var speakingUntil=now+60000, listenMode=true, paused=false, recording=false, micRms=0.005;
+    var fishAud={{paused:false,ended:false}}, _bep=null, stops=0;
+    var _ds={json.dumps(dreaming)}?{{L:["a","b","c"]}}:null;
+    function _bepTick(){{}} function _bepEnd(){{}} function logEv(){{}}
+    {rule}
+    function _bgStop(){{ stops++; }}
+    for(var i=0;i<60;i++){{ if(i==={wakes_at}) _ds=null; if(i>={loud_from}) micRms={level};
+      bargeTick(); now+=100; }}
+    console.log(stops);
+    """
+    out = subprocess.run([node, "-e", run], capture_output=True, text=True, check=True)
+    return int(out.stdout)
+
+
+def test_a_dream_is_told_to_the_end_over_room_sound() -> None:
+    """Owner, 2026-12-25: his first painted dream stopped a third of a second into its second
+    line, when room sound barely cleared the talk-over floor. A reply still stops for it; a
+    staged dream does not."""
+    assert _barges(dreaming=False, level=0.035) == 1
+    assert _barges(dreaming=True, level=0.035) == 0
+    assert _barges(dreaming=True, level=0.5) == 0
+    # Talking over his wake line still stops him, once its own onset has passed.
+    assert _barges(dreaming=True, level=0.035, wakes_at=20, loud_from=40) == 1
+
+
+def _first(pattern: str, text: str) -> str:
+    found = re.search(pattern, text)
+    assert found, pattern
+    return found[1]
+
+
+def test_a_dream_on_the_box_waits_for_its_picture_past_a_cold_painter() -> None:
+    """The box loads its painter from cold at the dream's start (24 s measured), past
+    upstream's 7 s wait, so the dream was told over the storybook. On the box line 0 waits
+    until the paint settles, which the stage itself caps (its 30 s timeout)."""
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    wait = int(_first(r"var DS_WAIT_MS=window\.__gbBox\?(\d+):7000, ", page))
+    stage = (_SITE / "v3" / "dream-stage.js").read_text(encoding="utf-8")
+    timeout = int(_first(r"this\.timeoutMs = orDefault\(options\.timeoutMs, (\d+)\);", stage))
+    assert timeout < wait <= timeout + 2000
+    # The box's own painting deadline ends inside that wait.
+    painter = _GROWBOT.parent / "backend" / "src" / "jbrain" / "growbot" / "dream_art.py"
+    budget = float(_first(r"(?m)^BUDGET_MAX_S = ([\d.]+)$", painter.read_text()))
+    assert budget * 1000 < timeout
+
+
+_DREAM_RIG = """
+var now=1e12; Date.now=function(){ return now; };
+var els=[], body={appendChild:function(e){ els.push(e); e.parentNode=body; },
+  removeChild:function(e){ els.splice(els.indexOf(e),1); e.parentNode=null; }};
+function el(){ return {style:{},textContent:"",classList:{add:function(){}},h:{},
+  addEventListener:function(k,f){ this.h[k]=f; }}; }
+var window={__gbBox:true}, document={body:body,createElement:el}, location={search:""};
+var localStorage={getItem:function(){ return null; },setItem:function(){},removeItem:function(){}};
+var caption=el(); function $(){ return caption; }
+var said=[], rows=[], drained=0, _voiceGen=0, _voiceActive=false, speakingUntil=0;
+var MUTED=false, paused=false, running=true, cv={}, PW=64, PH=128, pg={};
+var dreamScene=false, dreamSceneT0=0, dreamMotifs=[], _fx={cue:{}}, tapReflexT=0;
+var _chainBusy=false, _chainQ=[], _sayQ=null, vtEngine="fish", vSpeed=1;
+var _live={scratch:{}};
+function speak(s){ said.push(s); _voiceGen++; _voiceActive=true; speakingUntil=now+500; }
+function silence(){ _voiceGen++; _voiceActive=false; speakingUntil=0; }
+function ends(){ _voiceActive=false; speakingUntil=now; }
+function _speechBusy(){ return _voiceActive; }
+function speakable(s){ return s; } function speakSafe(s){ return s; }
+function lastSentenceEnd(r){ var i=r.lastIndexOf(". "); return i<0?0:i+2; }
+function logEv(k,o){ rows.push([k,o]); } function drainUser(){ drained++; }
+function _spend(){} function setTimeout(f){ f(); }
+"""
+
+
+def _dream_run(steps: str) -> dict[str, Any]:
+    """The built page's staged-dream code (its DREAM-STAGE region, the box's patches in it),
+    run in node on a stand-in voice and stage, then `steps`."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    start = page.index("/*DREAM-STAGE{*/var DS_WAIT_MS")
+    region = page[start : page.index("/*}DREAM-STAGE*/", page.index("function _dsFrame(t){"))]
+    run = f"""{_DREAM_RIG}
+    {region}
+    _dsL={{onDreamPrepare:function(){{ return true; }},onDreamLineStart:function(){{}},
+      onDreamEnd:function(){{ return {{}}; }},draw:function(){{ return true; }}}};
+    var t=0; function frames(ms){{ for(var e=now+ms;now<e;now+=100) if(_ds) _dsFrame(++t); }}
+    function btn(){{ return els.length?els[0].textContent:""; }}
+    function press(){{ els[0].h.click(); }}
+    var out={{}};
+    {steps}
+    out.said=said; out.rows=rows.filter(function(r){{ return r[0]!=="dream_pic"; }});
+    out.open=!!_ds; out.btn=btn(); out.drained=drained;
+    console.log(JSON.stringify(out));
+    """
+    res = subprocess.run([node, "-e", run], capture_output=True, text=True, check=True)
+    return json.loads(res.stdout)
+
+
+def test_a_dream_waits_for_a_press_to_start_and_another_to_wake() -> None:
+    """Owner, 2026-12-25: a button to start the dream and one to end it, and his senses and
+    answers rest in between. Nothing is said until "watch my dream" is pressed; after the last
+    line he holds the picture until "wake me up" is pressed, then says his wake line."""
+    out = _dream_run(
+        """
+    _dsStart({}, "One. Two. Three.", "I am awake.", "wl", [], "en");
+    out.b0=btn(); out.show0=gbDreamShow(); frames(120000); out.said0=said.slice();
+    press(); out.b1=btn(); frames(300); out.b2=btn();
+    ends(); frames(300); ends(); frames(300); ends(); frames(120000);
+    out.said1=said.slice(); out.held=gbDreamShow();
+    press(); out.show2=gbDreamShow();
+    """
+    )
+    assert out["b0"] == "watch my dream" and out["show0"] is True
+    assert out["said0"] == []
+    assert out["b1"] == "dreaming\u2026" and out["b2"] == "wake me up"
+    assert out["said1"] == ["One.", "Two.", "Three."] and out["held"] is True
+    assert out["said"] == ["One.", "Two.", "Three.", "I am awake."]
+    assert out["show2"] is False and out["open"] is False and out["btn"] == ""
+    assert out["drained"] == 1
+    stage = [r[1] for r in out["rows"] if r[0] == "dream_stage"]
+    assert stage == [stage[0]] and stage[0]["why"] == "done" and stage[0]["i"] == 3
+
+
+def test_a_wake_press_mid_dream_ends_it_there_with_the_wake_line() -> None:
+    out = _dream_run(
+        """
+    _dsStart({}, "One. Two. Three.", "I am awake.", "wl", [], "en");
+    press(); frames(300); press();
+    """
+    )
+    assert out["said"] == ["One.", "I am awake."] and out["open"] is False
+
+
+def test_a_second_tap_while_the_picture_paints_never_skips_the_dream() -> None:
+    """Review: pressed before the picture is ready, the button read "wake me up" while he sat
+    silent, and a second tap ended the dream unsaid. Until line 0 starts it reads "dreaming…"
+    and a press does nothing."""
+    out = _dream_run(
+        """
+    _dsL.onDreamPrepare=function(){ return new Promise(function(){}); };
+    _dsStart({}, "One. Two.", "I am awake.", "wl", [], "en");
+    press(); frames(2000); out.b1=btn(); press(); frames(2000); out.said1=said.slice();
+    frames(30000); out.b2=btn();
+    """
+    )
+    assert out["b1"] == "dreaming…" and out["said1"] == []
+    assert out["said"] == ["One."] and out["b2"] == "wake me up" and out["open"] is True
+
+
+def _timer_tick(due_in_ms: int, dreaming: bool) -> dict[str, Any]:
+    """The built gbTimerTick, run once with one timer `due_in_ms` away, while a dream is shown
+    or not; the follow it would start is recorded, not made."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    start = page.index("function gbTimerTick(){ try{")
+    tick = page[start : page.index("\nfunction ", start + 10)]
+    lead = int(_first(r"GB_TIMER_LEAD_MS=(\d+)", page))
+    run = f"""
+    var now=1e12; Date.now=function(){{ return now; }};
+    var GB_TIMER_LEAD_MS={lead}, GB_TIMER_LOST_MS=60000, _gbTimerTold=[], _gbFollow=null;
+    var paused=false, document={{hidden:false}}, energyState="awake";
+    var pendingUser=null, inFlight=false;
+    var shown={json.dumps(dreaming)}, ended=[], silenced=0, followed=0, rows=[];
+    var list=[{{at:now+{due_in_ms},label:"tea"}}];
+    function gbTimers(){{ return list; }} function soulOwned(){{ return true; }}
+    function gbDreamShow(){{ return shown; }} function _dsEnd(w){{ ended.push(w); shown=false; }}
+    function silence(){{ silenced++; }} function logEv(k,o){{ rows.push(k); }}
+    function gbToolFollow(){{ followed++; }}
+    var gbTimerDue=gbToolFollow, gbTimerSay=gbToolFollow, gbTimerLine=function(){{ return ""; }};
+    {tick}
+    try{{ gbTimerTick(); }}catch(e){{}}
+    console.log(JSON.stringify({{ended:ended,silenced:silenced,shown:shown}}));
+    """
+    res = subprocess.run([node, "-e", run], capture_output=True, text=True, check=True)
+    return json.loads(res.stdout)
+
+
+def test_a_timer_coming_due_ends_a_dream_so_it_is_told() -> None:
+    """Review: with his thoughts resting a timer would be told only after the wake press. As
+    its lead begins the dream ends, his voice first, and the timer goes on as when awake."""
+    soon = _timer_tick(1000, dreaming=True)
+    assert soon == {"ended": ["cut"], "silenced": 1, "shown": False}
+    later = _timer_tick(600000, dreaming=True)
+    assert later == {"ended": [], "silenced": 0, "shown": True}
+    assert _timer_tick(1000, dreaming=False)["ended"] == []
+
+
+def test_a_tap_on_his_face_no_longer_cuts_a_dream_on_the_box() -> None:
+    out = _dream_run(
+        """
+    _dsStart({}, "One. Two.", "I am awake.", "wl", [], "en");
+    press(); frames(300); tapReflexT=now; frames(300);
+    """
+    )
+    assert out["open"] is True and out["said"] == ["One."]
+
+
+def test_a_dream_nobody_answers_gives_his_senses_back() -> None:
+    """Ten minutes with no press: before the start the dream goes unsaid (My thoughts keeps
+    it); after the last line he wakes on his own."""
+    unstarted = _dream_run(
+        """_dsStart({}, "One. Two.", "I am awake.", "wl", [], "en"); frames(601000);"""
+    )
+    assert unstarted["open"] is False and unstarted["said"] == []
+    assert [r[1]["why"] for r in unstarted["rows"] if r[0] == "dream_stage"] == ["cut"]
+    finished = _dream_run(
+        """_dsStart({}, "One.", "I am awake.", "wl", [], "en"); press(); frames(300); ends();
+    frames(601000);"""
+    )
+    assert finished["open"] is False and finished["said"] == ["One.", "I am awake."]
+
+
+def test_his_senses_and_answers_rest_while_a_dream_is_shown() -> None:
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert (
+        'function gbEarShut(){ return !!((typeof gbDreamShow==="function"&&gbDreamShow())||' in page
+    )
+    assert "function think(event,kind,extra){\n  if(gbDreamShow()) return;\n" in page
+    reflex = page.index("function fireReflex(trig){")
+    assert '  if(gbDreamShow()) return "busy";\n  if(!_live||' in page[reflex : reflex + 600]
+    tap = page.index('if(GB_MIC==="push"&&!window._wakeGateUp&&!paused&&e.isPrimary!==false)')
+    assert page[tap - 30 : tap].endswith("if(gbDreamShow()) return;\n    ")
+    assert "||paused||gbDreamShow()||Date.now()<coolUntil" in page
+    assert "function drainUser(){ if(pendingUser&&!gbDreamShow()&&" in page
+
+
 def test_a_dream_the_box_dreamt_lands_with_the_boxs_picture() -> None:
     """U3: the hand-over names the page's pixel buffer, the open's picture and shape ride with
     the canned answer, and the landing finishes the picture with the stage's own steps from
@@ -4116,7 +4356,7 @@ def test_the_page_warms_while_the_person_talks_and_the_turn_takes_it() -> None:
     vad = page[page.index("function vadTick(){") : page.index("function vadStart(){")]
     assert "if(voice&&now-vadStartT>=GB_WARM_VOICE_MS) gbWarmUp();" in vad
     think = page[page.index("function think(event,kind,extra){") :]
-    take = think.index("var _gw=gbWarmTake(kind,extra,frames); if(_gw) frames=_gw.frames;")
+    take = think.index("var _gw=gbWarmTake(kind,extra,frames);")
     assert take < think.index("_lastLook={") < think.index("vmTurnContext(frames,")
     assert think.index("if(_gw&&gbWarmFits(_gw,") < think.index("else if(typeof window.gbBoxLive")
     hold = think.index('if(kind!=="event"&&vadOn&&gbWarmFresh()) return;')
@@ -5383,11 +5623,49 @@ def test_whose_voice_the_words_were_in_rides_the_next_turn_for_a_minute() -> Non
     got = json.loads(out.stdout)
     assert got["now"] == [
         "the voice in the last words you heard (0s ago): Quorra's voice, one you know"
-        " (the box's guess from the sound alone, often wrong: a hunch, not a fact;"
-        " if it matters, ask)"
+        " (the box's match by sound: usually right when it names someone, sometimes wrong;"
+        " a man, woman or child guess is only a hunch)"
     ]
     assert got["stale"] == [] and got["cleared"] is None
     assert got["logs"] == [["listen", {"trig": "voice", "n": "Quorra's voice, one you know"}]]
+
+
+def test_a_heard_turn_names_its_speaker_where_the_creature_answers() -> None:
+    """Jeff's first session with the voice and face lines (2026-12-25): Dave answered his
+    daughter's words as Jeff's. The constitution now says what the lines are, and a heard turn
+    names the voice in its moment while it is fresh; a typed turn or a stale voice says none."""
+    prompts = (_SITE / "v3" / "prompts.js").read_text(encoding="utf-8")
+    assert "WHO IS TALKING: the box knows the people your person taught it" in prompts
+    assert "never take everyone's words as your person's" in prompts
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    start = page.index("  var _who=(!_ty&&")
+    code = page[start : page.index("\n", page.index("  var _asked=_humanReq, _answer", start))]
+    script = (
+        "var out=[]; function think(m){ out.push(m); } var _humanReq={}, _also='';"
+        "function turn(t,_ty,_gbSpeaker){"
+        f"{code}\n"
+        " _answer(); }"
+        "turn('hi Dave', false, {t:Date.now(), txt:\"Quorra's voice, one you know\"});"
+        "turn('hi Dave', true, {t:Date.now(), txt:\"Quorra's voice, one you know\"});"
+        "turn('hi Dave', false, {t:Date.now()-9000, txt:\"Quorra's voice, one you know\"});"
+        "turn('hi Dave', false, null);"
+        "turn('hi Dave … can we play', false,"
+        ' {t:Date.now(), txt:"Quorra\'s voice, one you know"});'
+        "console.log(JSON.stringify(out));"
+    )
+    run = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    said, typed, stale, none, joined = json.loads(run.stdout)
+    assert said == (
+        'they just said to you: "hi Dave" — answer THEM directly, in your own voice.'
+        " by the box's voice match, Quorra's voice, one you know: that is who you are answering."
+    )
+    assert typed.startswith("they just typed to you") and "voice match" not in typed
+    assert "voice match" not in stale and "voice match" not in none
+    # Words joined from the queue may be several people's; the newest clip's voice is not theirs.
+    assert "voice match" not in joined
 
 
 def test_a_doubtful_name_folds_short_or_faint_into_its_own_doubt() -> None:

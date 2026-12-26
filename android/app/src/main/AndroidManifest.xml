@@ -33,6 +33,13 @@
         <package android:name="com.jbrain.keyboard" />
     </queries>
 
+    <!-- Held by JBrain Keyboard alone (the same signer), to open the keyboard setup screen from its
+         own settings for the phone model's download. This app always comes first, since it installs
+         the keyboard, so the signature grant holds. -->
+    <permission
+        android:name="com.jbrain.app.permission.KEYBOARD_SETUP"
+        android:protectionLevel="signature" />
+
     <!-- No backup: a pairing is useless without the key, which never leaves this phone. -->
     <application
         android:name=".App"
@@ -140,6 +147,21 @@
                 android:resource="@xml/assist_service" />
         </service>
 
+        <!-- The assistant's screenshot switch, turned on once by the owner under Settings →
+             Accessibility: Android won't hand a power-button assistant the screen otherwise. -->
+        <service
+            android:name=".assist.AssistScreen"
+            android:exported="true"
+            android:label="@string/assist_screen_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/assist_screen" />
+        </service>
+
         <service
             android:name=".assist.AssistSessionService"
             android:exported="true"
@@ -151,6 +173,21 @@
             android:name=".assist.AssistRecognizer"
             android:exported="false"
             android:permission="android.permission.BIND_RECOGNITION_SERVICE" />
+
+        <!-- "Ask JBrain" in other apps' text-selection menus: opens the sheet with the text quoted. -->
+        <activity
+            android:name=".assist.AskText"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/ask_text_label"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
 
         <!-- The sheet itself, over whatever app was showing: started only by the assist session, gone
              when it leaves the screen. -->
@@ -181,9 +218,18 @@
         <!-- Phone keyboard setup (dictate/KeyboardActivity.kt): opened from Device settings by the page. -->
         <activity
             android:name=".dictate.KeyboardActivity"
-            android:exported="false"
+            android:exported="true"
+            android:permission="com.jbrain.app.permission.KEYBOARD_SETUP"
             android:label="@string/keyboard_title"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+
+        <!-- JBrain Keyboard's road to the box (dictate/VoiceService.kt): exported for the keyboard,
+             which every call checks is signed with this app's own key. -->
+        <service
+            android:name=".dictate.VoiceService"
+            android:exported="true">
+            <meta-data android:name="com.jbrain.voice.LISTEN_WITH" android:value="true" />
+        </service>
 
         <!-- JBrain Keyboard's quiet updates: Android's answer, from the installer's PendingIntent alone. -->
         <receiver
@@ -195,6 +241,13 @@
         <provider
             android:name=".dictate.SwipeLibrary"
             android:authorities="com.jbrain.app.swipe"
+            android:exported="true" />
+
+        <!-- Box or phone for the keyboard's words, picked in JBrain Keyboard's own settings
+             (dictate/HearingChoice.kt checks the caller's signer). -->
+        <provider
+            android:name=".dictate.HearingChoice"
+            android:authorities="com.jbrain.app.hearing"
             android:exported="true" />
 
         <!-- Hands the camera app a place to put a photo for a page's file picker. -->

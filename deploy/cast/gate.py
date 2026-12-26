@@ -27,6 +27,9 @@ IDLE_APP_IDS = frozenset({BACKDROP_APP_ID})
 #: Media states that mean somebody is watching; IDLE and UNKNOWN do not.
 ACTIVE_PLAYER_STATES = frozenset({"PLAYING", "PAUSED", "BUFFERING"})
 
+#: What a remote may ask of our own cast's player (tvs.Fleet.control).
+CONTROL_OPS = frozenset({"play", "pause", "seek", "jump", "mute", "unmute"})
+
 HISTORY_LEN = 400
 #: A test card's bounds, enforced where the request lands: the LAN control port is not
 #: behind the api's validation, and the card's unauthenticated URL lives this long.
@@ -84,9 +87,27 @@ class Reading:
     is_stand_by: bool | None = None
     is_active_input: bool | None = None
     volume_level: float | None = None
+    volume_muted: bool | None = None
+    #: "fixed" on a set whose volume only its own remote moves: a cast can't change it.
+    volume_control: str | None = None
     player_state: str | None = None
     media_title: str | None = None
+    #: Where the media in our app is (seconds, as of the read) and how long it runs
+    #: (None for a still, a live stream, or anything that doesn't say), and what it
+    #: lets a remote do.
+    media_position: float | None = None
+    media_duration: float | None = None
+    can_pause: bool = False
+    can_seek: bool = False
     has_status: bool = False
+    #: The receiver's own stream type ("LIVE", "BUFFERED" or "UNKNOWN"), kept so a
+    #: history says what a set reported; `live` is what the box concluded (tvs.live_of).
+    stream_type: str | None = None
+    #: A live stream, and the stretch of it the remote offers (media time, as of the
+    #: read): `live_end` is where live is now, `live_start` how far back it rewinds.
+    live: bool = False
+    live_start: float | None = None
+    live_end: float | None = None
 
 
 def verdict(r: Reading) -> tuple[str, str]:

@@ -1,6 +1,6 @@
 # Parakeet speech-to-text: the box's only engine (whisper retired)
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** P1✅ P2✅ R1✅ R2◻️
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** P1✅ P2✅ R1✅ R2◻️
 
 **2026-12-22, whisper retired.** The owner: "have we retired whisper yet? I think that we can.
 Parakeet has proved itself." Asked what that would cost, they chose English-only transcription
@@ -110,6 +110,37 @@ default from P1 until 2026-12-22 and "proved itself". The planned measurements w
   calibration such as the token's log-probability margin may be needed).
 - Then this plan archives, with any follow-ups (for example dropping whisper's 1.6 GB file if
   it is never chosen) carried to `ROADMAP.md`.
+
+### Levelling ahead of the model (2026-12-26)
+
+The owner: dictation "sometimes it's like just not loud enough." Nothing shaped the audio between
+a mic and Parakeet. Its mel features are normalized per clip, so loudness should not matter, but
+it does: at the levels a phone's raw voice-recognition mic gives (-45 dBFS and under), the
+quietest mel bins meet the preprocessor's log floor. `stt_parakeet.level` now runs on every chunk
+(dictation, the keyboard, voice notes, recordings), and `Ear.level` on the phrases the phone
+hears itself. No published settings exist for Parakeet or NeMo (NeMo documents only the
+per-feature normalization), so the numbers were measured on this model: 20 LibriSpeech clips
+(~400 words), int16 at the source as a phone sends them, the shipped leveller against the audio
+as sent, in one run (the added noise is random, so "as sent" moves a little between runs). Words
+wrong:
+
+| Audio | As sent | Levelled |
+|---|---|---|
+| Clean | 2.5% | 2.5% |
+| Fading 25 dB over the clip | 2.7% | 2.7% |
+| Uniformly quiet (-40 dB) | 4.5% | 2.9% |
+| Loud, then quiet (-28 dB) | 4.7% | 3.6% |
+| Quiet, in a hiss | 40.4% | 32.1% |
+
+The shipped shape: 10 ms windows. The room is the 10th-percentile window (digital silence left
+out), loud speech the 95th percentile of the windows 6 dB over it; a clip with nothing over its
+room is left as it came, so a pause or a hiss is never raised to speech level. 3:1 above a
+threshold 18 dB under loud speech but never within 10 dB of the room, ~15 ms attack, ~200 ms
+release, then make-up gain to put loud speech at -20 dBFS, at most +48 dB, with peaks scaled
+under -1 dBFS rather than clipped. Measured on the way: a threshold allowed down into the room
+squeezed soft speech toward a hiss it barely cleared (36.8% in the last row), and peak
+normalization alone barely helped loud-then-quiet speech (12.5% to 10.3%, against 3.3% for the
+compressor, in an earlier run).
 
 ## 4. Retiring whisper
 

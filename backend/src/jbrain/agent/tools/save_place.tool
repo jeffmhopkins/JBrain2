@@ -1,6 +1,6 @@
 ---
 name: save_place
-version: 1
+version: 2
 permission: mutate
 domains: [location]
 params:
@@ -20,7 +20,7 @@ params:
   required: [name]
 ---
 Save the owner's CURRENT location as a named place. OWNER-ONLY: location is
-owner-only and a narrowed or non-owner session is refused. Requires the owner's
+owner-only and a chat without the location domain is refused. Requires the owner's
 own device to be linked and to have reported a recent enough fix; otherwise it
 declines rather than fence a stale or unknown spot.
 

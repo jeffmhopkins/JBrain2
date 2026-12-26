@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** A✅ A2✅ A3✅ A4✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ A17✅ A18✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -54,8 +54,9 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   button under the answer) hands `chat:<id>` to the app through the bridge
   (`window.__jbrainAssist.open`), which holds it the way a notification's tap does
   (`notify/Tapped`) and opens the app on that chat. Tool cards show there, not in the sheet.
-- **Mark up** (`frontend/src/markup/`): Circle (a loop drawn becomes a clean ring a little
-  outside it), Crop (a dragged box), Draw (freehand), Undo, Done. It works in the picture's own
+- **Mark up** (`frontend/src/markup/`), after a Pixel's screenshot editor: Delete, Undo, Redo and
+  Save on top; Crop (rounded corners on the picture), Pen, Highlighter, Eraser and Text, each
+  marking tool with a colour and a size. It works in the picture's own
   pixels and burns the marks into a new JPEG. The same screen opens from a **Mark up** chip on
   any picture staged in the app's own composer (`Omnibox`).
 - **Locked phone.** The sheet asks Android to unlock first (`requestDismissKeyguard`) and loads
@@ -69,6 +70,107 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 ## Waves
 
 - **A ✅ The peek sheet** (this plan's first PR): the sheet, the chat, Mark up.
+- **A15 ✅ The screenshot only under the sheet; a thinner glow (owner, 2026-12-26):** the flicker
+  stayed on build 317 (which opens in ~150 ms, `assist.drawn`), and the owner put it on the
+  screenshot: a still of the screen laid over the live one never quite matches it. It is now
+  clipped to the sheet (`clip-path` from the sheet's `offsetTop`), where the glass blurs it;
+  above, the app itself shows through the see-through window. The edge glow is half as wide.
+  The WebView also stays clear (`alpha` 0, so its touch guard still holds) until `/assist`
+  commits (`drawn`), so nothing of the start page shows. That was taken for the flicker; it was
+  not (A16).
+- **A18 ✅ Where an opening's time goes (2026-12-26):** on build 328 `assist.drawn` moved from
+  ~250 ms to ~690 ms after the window opened. Since A16 the page paints nothing until the sheet
+  shows, so `drawn` now waits for that, and the log can no longer tell the page's load from its
+  wait for the screenshot. The page now tells the app when it showed (`__jbrainAssist.shown`),
+  and the app logs `assist.shown`: `ms` since the window opened, plus the page's own `mount`,
+  `shot` and `page` times (ms since it began loading), and `by`: `picture`, `none` or `cap`
+  (the 400 ms limit).
+- **A17 ✅ The box see-through for its first frames (owner, 2026-12-26: "Bottom of screen has a
+  box that flickers", a third recording on build 328):** no dark frame any more. As the box faded
+  in, for ~100 ms the app showed sharp through it, then the glass went dark: the page showed once
+  the screenshot had arrived, before the phone had decoded the full-screen JPEG under the glass.
+  It now waits for the picture's `load` and `decode()` (the 400 ms cap still holds). A Chromium
+  screencast at 8x CPU throttle shows the box's first frames short of the picture before, and
+  none after.
+- **A16 ✅ The dark frame, found and reproduced (owner, 2026-12-26: "Still flickering", with a
+  second recording on build 325):** the dark frame is the app's own background, `#0e0f11`
+  measured in both recordings, and it lands as `/assist` commits (`assist.drawn`), not as the
+  window opens. The page painted `body { background: var(--bg) }` until React mounted and set
+  `.assist-root`. Reproduced in Chromium with a see-through background and a screencast: the
+  first frame of `/assist` was opaque `#0e0f11`. `index.html` now sets the class in an inline
+  script before the first paint, and the same screencast shows no opaque frame.
+  In the same wave (owner: "make sure the glow follows the rounded corners… lower the max
+  brightness by half and reduce glow width by half"): no maker publishes the Pixel 10 Pro's
+  corner radius, so the app asks the phone (`RoundedCorner`, passed as `?corner=`) and the glow's
+  mask follows that curve; its peak is 48% (was 95%) and it fades out within 18px.
+- **A14 ✅ Quicker, no flicker (owner, 2026-12-26: "almost two seconds… a little flicker"):**
+  the screenshot is ready ~20 ms after the hold (`assist.shot`), so the wait is the sheet's
+  sign-in and page load. Its sign-in now skips the home-address lookup (`StartPage.QUICK`, a
+  round trip of up to 1.5 s the app's own start makes anyway), and `assist.in` / `assist.drawn`
+  log how long the sign-in and the page took. The page stays unseen (`.assist-hold`) until the
+  screenshot is in, or 400 ms (`SHOT_HOLD_MS`), so it no longer flicks from solid glass to
+  see-through; the edge glow's pulse is on its own layer.
+- **A13 ✅ A glow round the screen's edge (owner, 2026-12-25, after Google's circle-to-search
+  tint):** while the sheet is up, the app's own colours (steel, teal, amber, the chat lane's
+  blue) sweep round the frame and fade out a little way in (`.assist-glow`), over the
+  screenshot and under the box, which is unchanged. Its colours turn slowly round the frame
+  while it pulses (owner: "slowly rotate around and pulse at the same time"; the first pulse,
+  40-80%, was too faint to see), and it holds still under reduced motion.
+- **A12 ✅ The screenshot in the full chat, mid-answer (owner, 2026-12-25):** *Open in JBrain*
+  while the answer was still coming showed the owner's words without the screenshot sent with
+  them: the transcript binds a turn's files to its message only once the turn ends. The live
+  run now carries them too (`question_attachments` on `GET /api/chat/sessions/{id}/live-run`,
+  this chat's own uploads only), so the attaching chat's bubble shows the picture at once.
+- **A11 ✅ Fades in and out (owner, 2026-12-25):** the sheet fades in as it opens (0.22 s, the box
+  rising 12px with it) and fades out however it closes, a back gesture included: the app fades
+  the window to nothing (180 ms, the system's animation scale applied) and only then finishes, so
+  A10's "nothing left to slide" still holds.
+- **A10 ✅ Leaving, the last words, a smooth answer (owner, 2026-12-25):** a back gesture slid
+  the sheet away with its screenshot like a picture; the theme now has no window animation, and
+  the sheet empties and finishes once a frame has drawn it empty, so whatever Android animates
+  moves nothing. A pause or stop tapped while the last words were still in the page's audio
+  graph lost them. The mic now stops at the tap (an early 600 ms listening tail was reverted at
+  the owner's word: "I don't want you listening after I turn off the mic"), and the graph runs on
+  two more audio blocks (`DRAIN_BLOCKS`) with the mic already off to hand over what it had
+  captured (`useDictation.ts`).
+  The answer card scrolls over a glass layer of its own, fades at its
+  edges, and stops following a reply once scrolled back up.
+- **A9 ✅ Readable box, one bottom row (owner, 2026-12-25):** over a busy home screen the box's
+  glass still let icons through its words, so the sheet's glass is thicker than Home's (80%
+  tint, 24px blur). A staged picture's chips (*screen.jpg*, *Mark up*) share the bottom row with
+  the camera, paperclip, mic and send instead of a row of their own.
+- **A8 ✅ Ask about selected or copied text (owner, 2026-12-25; mock
+  `docs/mocks/phone-assistant/e-ask-text.html`):** *Ask JBrain* in other apps' text-selection
+  menus (Android's `PROCESS_TEXT`, `assist/AskText.kt`) opens the same sheet, the same box with
+  its selector (owner: "the same Omnibox everywhere"), on Research (jerv), with the text quoted
+  above it and its app named. Menus that leave other apps' entries out (the Claude app's own
+  *Select text* shows only Copy and Select all) are covered by copying: once the sheet has focus,
+  the one moment Android lets it read the clipboard, a copy from the last two minutes is offered
+  as one pill, *Use copied text*; a copy marked sensitive (a password manager's) never is. The
+  quote goes with the words as a Markdown blockquote (an Entry's body too), × drops it, and it
+  lives in memory for that one sheet (`AssistQuote`, served at `/__assist/quote`).
+- **A7 ✅ After the switch worked (2026-12-25):** closing the sheet slid the whole screen down,
+  since Android's window animation moved the screenshot laid under the glass with it; the sheet's
+  window now comes and goes with no animation and the box alone rises in (`assist-rise`). The
+  box starts at one line, not the chat's two-line floor, and a picture's chip no longer
+  stretches to Mark up's 44px hit area (`.staged-files` centres its chips, everywhere).
+- **A6 ✅ The accessibility switch:** build 274 asked through the service 427 ms after the sheet
+  resumed and still got flags 0, so Android won't hand a power-button assistant the screen however
+  it asks. `AssistScreen` is an accessibility service that can do one thing, take the screen
+  (`canTakeScreenshot`, no event types, no window content), and only when a hold asks. The owner
+  turns it on once ("JBrain screenshot" under Settings → Accessibility). With it on, the hold takes
+  the screen before the sheet draws, as if Android had offered it. With it off, the foreground
+  ask still runs (other phones may answer it); when that comes back stripped the box says *No
+  screenshot yet* and shows one glass pill, *Turn on screenshots*, which the app answers
+  (`/__assist/screen-setup`) by opening the switch's own settings page. On Android 13+ an app
+  installed outside a store may find the switch greyed out until App info → ⋮ → *Allow restricted
+  settings*. Opening Settings closes the sheet; the owner holds the power button again after. Only the
+  sheet's own fetch (GET with `X-Assist-Setup: 1`) opens it, so no frame or `<img>` can.
+- **A5 ✅ After the fourth try:** build 251 asked 36 ms after the hold and got flags 0, so the
+  foreground check hadn't caught up. The sheet now waits 400 ms after it resumes, then asks through
+  the service's own `showSession` (what the snipsearch project used on Android 17), falling back to
+  the session's. The answer's citations, which drew as bare full-size buttons, now share the chat's
+  markdown styles (`.assist-jerv` in the markdown scope). Open in JBrain shrinks to a quiet corner link, and the glass with no screenshot is fully solid. The camera's top row sat over the status bar's clock (the sheet reaches up under it and the app's padding zeroes `env(safe-area-inset-top)`), so the app passes the bar's height as `/assist?top=`. The sheet now reaches under the navigation bar too (the camera's picture stopped short of it): the app passes its height as `?bottom=` and updates `--assist-bottom` as the keyboard comes and goes. The viewfinder stays hidden until its first frame plays, and the app's WebView has a blank default video poster, so the grey play button no longer flashes.
 - **A4 ✅ After the third try:** the screen asked for from the foreground, and the glass. A page
   can't blur another app's window, so the box's glass blurs the screenshot laid exactly over the
   app instead; with no screenshot the glass goes near solid (92%) so its words stay readable.

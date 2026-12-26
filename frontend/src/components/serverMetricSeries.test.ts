@@ -12,6 +12,8 @@ function point(over: Partial<MetricPoint> = {}): MetricPoint {
     mem_used_bytes: 64 * 2 ** 30,
     mem_used_max_bytes: 80 * 2 ** 30,
     mem_total_bytes: 128 * 2 ** 30,
+    mem_cached_bytes: null,
+    mem_in_use_max_bytes: null,
     swap_used_bytes: 0,
     disk_used_bytes: 500 * 2 ** 30,
     disk_used_max_bytes: 500 * 2 ** 30,
@@ -49,6 +51,26 @@ describe("serverMetricSeries", () => {
     const gpu = series.find((s) => s.label === "GPU");
     expect(gpu?.lines[0]?.values[0]).toBe(40);
     expect(gpu?.lines[0]?.band?.[0]).toBe(70);
+  });
+
+  it("draws memory outside the cache as the line and the cache as a band on top", () => {
+    const mem = serverMetricSeries([
+      point({ mem_cached_bytes: 16 * 2 ** 30, mem_in_use_max_bytes: 56 * 2 ** 30 }),
+    ]).find((s) => s.label === "Memory");
+    const [inUse, cache] = mem?.lines ?? [];
+    // (64 - 16) / 128 = 37.5% in use; the 12.5% cache stacks on it to the 50% total.
+    expect(inUse?.label).toBe("in use");
+    expect(inUse?.values[0]).toBeCloseTo(37.5);
+    expect(inUse?.band?.[0]).toBeCloseTo(43.75);
+    expect(cache?.stacked).toBe(true);
+    expect(cache?.values[0]).toBeCloseTo(12.5);
+  });
+
+  it("draws the old total line, with no band, where a bucket predates the cache", () => {
+    const mem = serverMetricSeries([point()]).find((s) => s.label === "Memory");
+    expect(mem?.lines[0]?.values[0]).toBeCloseTo(50);
+    expect(mem?.lines[0]?.band?.[0]).toBeCloseTo(62.5);
+    expect(mem?.lines[1]?.values[0]).toBeNull();
   });
 
   it("formats throughput as bytes/sec at 1024-base", () => {

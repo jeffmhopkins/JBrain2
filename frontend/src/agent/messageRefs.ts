@@ -137,7 +137,8 @@ export function messageLinks(
     const to = m.refs.map((r) => refTarget(messages, r, i));
     targets[i] = to;
     to.forEach((j, k) => {
-      if (j < 0) return;
+      // A quote of the message right above it needs no way back: the hook already shows it.
+      if (j < 0 || j === i - 1) return;
       const kind = m.refs?.[k]?.kind ?? "quote";
       if (!backs[j]) backs[j] = [];
       backs[j]?.push({ from: i, kind, at: m.at });

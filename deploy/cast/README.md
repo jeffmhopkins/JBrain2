@@ -1,6 +1,6 @@
 # cast — the house's Chromecast TVs
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-25
 
 The `cast` sidecar is the first build of jpanel Cast (`docs/mocks/jpanel-cast/README.md`): a
 spike that answers what each real TV reports before any notice is cast to one. It finds every
@@ -24,7 +24,14 @@ on the screen. A cast opens its app (the Default Media Receiver, or YouTube) and
 2026-12-22 on the Parents set waking from off, each app was first reported up with only the
 Cast framework's namespaces. The load sent at once failed, and the TV closed the app half a
 second after it opened: the first cast failed and the second, to a warm app, worked. The TV
-shows "JBrain" as who is casting YouTube (casttube's own name for itself was "Python").
+can also close the app with nothing sent to it yet (measured 2026-12-25 on the same set, lit
+at its home screen: YouTube up, then the screen dark and back at home 2 s later), so an app the
+box saw open that closes while it waits, with nothing else opened in its place, is launched
+once more. The same set also closed a clip that had loaded and played for a second
+(2026-12-25 19:31), so a cast answers only once its own media has stayed up 4 s: one the TV
+closes first is sent again once, and the answer says `on_tv` (`playing`, `loading` when
+nothing showed within 15 s, or `closed` when the TV closed the retry too, which the api
+reports as a failure). Jerv says a cast is up only on `playing`. The TV shows "JBrain" as who is casting YouTube (casttube's own name for itself was "Python").
 Every cast also first asks the TV for its status and waits up to 3 s for the answer.
 A TV left sitting on can hold a connection that is dead without either end knowing yet. A cast
 sent into it used to be lost with no error, and the second try, after the reconnect, worked.
@@ -39,10 +46,32 @@ before any receiver opened while the TV still reads free. A cast the TV was ever
 resent. A receiver our cast left open
 with nothing in it is closed at the end, rather than left reading busy. An update (`"replace": true` on `/cast`, `replace=1` on `/play`) is
 let past the busy gate only while the screen still shows our own cast, and takes its place.
+The TV's own volume is read and set over Cast (`POST /tvs/<id>/volume`, the cast's id and a
+level 0..1, or no level to read it), only while that cast is still the one on its screen. The
+volume is the set's, whatever app plays, so this reaches a YouTube video in the TV's own app
+too, and the same rule as a quit keeps it from ever moving under somebody else's show. A set
+that reports its volume `fixed` is refused, and setting a level above zero also unmutes.
+A remote works that cast's player under the same rule (`POST /tvs/<id>/control`, the cast's
+id and an `op`: play, pause, seek to `seconds`, jump by `seconds`, mute, unmute). A seek stops
+5 s short of the end, since a video that ends is quit by the box's own watch. The reading
+carries where the player is, how long it runs and whether it can pause and seek.
+A live stream (the receiver says `LIVE`; its place is past YouTube's 12 h upload cap or well
+past its own duration; or, in the YouTube app, its first place sits exactly an hour short of
+its duration) also carries `live`, `live_end` (where live is now) and `live_start` (how far
+the remote offers to rewind: an hour back in the YouTube app, none for a camera, whose HLS
+keeps seconds), and a seek on it stops at live instead. Its duration is no end: measured
+2026-12-25 on the Big TV, the YouTube app reported a 24/7 stream's duration fixed at load, an
+hour past where it started, and never moved it. So the box pins live where the stream was
+first seen (YouTube starts a live cast at live) and runs it on at real time. A sidecar restart
+mid-stream re-pins at the current place, so a stream that was behind reads live until a seek.
 `GET /tvs` says, for each TV, which of our casts it shows now (`on_screen`: the cast id,
 `"unknown"` while the TV can't be read, or null), so the api can tell the floating cast
 button when the remote took one off. A cast still loading counts as up for 47 s, and
-standby is never read for it: the house's Philips sets report standby while lit.
+standby is never read for it: the house's Philips sets report standby while lit. A sidecar
+restart forgets every cast, so for a TV found after a cast went up the api reads the TV
+itself: another app, or nothing playing, ends the cast; something playing in YouTube or the
+receiver reads `lost` (it may be ours, but nothing can take it down or turn it down, so the
+floating button offers Dismiss).
 
 | File | What it is |
 | --- | --- |

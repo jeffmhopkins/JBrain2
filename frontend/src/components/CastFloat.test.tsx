@@ -4,11 +4,18 @@ import { type CastNow, api } from "../api/client";
 import { CastFloat } from "./CastFloat";
 
 vi.mock("../api/client", () => ({
-  api: { castNow: vi.fn(), castStop: vi.fn(async () => ({ id: "n1", stopped: {} })) },
+  api: {
+    castNow: vi.fn(),
+    castStop: vi.fn(async () => ({ id: "n1", stopped: {} })),
+    castVolume: vi.fn(),
+    castControl: vi.fn(async () => ({ done: true, why: "", player: {} })),
+  },
   castFrameUrl: (id: string) => `/api/cast/${id}/frame`,
 }));
 const castNow = vi.mocked(api.castNow);
 const castStop = vi.mocked(api.castStop);
+const castVolume = vi.mocked(api.castVolume);
+const castControl = vi.mocked(api.castControl);
 
 function row(over: Partial<CastNow> = {}): CastNow {
   const now = Date.now();
@@ -143,5 +150,201 @@ describe("CastFloat", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: /^Casting to 1 TV/ }));
     expect(screen.getByText(/^Can't reach the TV right now · /)).toBeInTheDocument();
+  });
+
+  it("says a cast the box lost track of, with no volume to set", async () => {
+    castNow.mockResolvedValue([row({ on_screen: "lost", volume: null })]);
+    render(<CastFloat />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Casting to 1 TV/ }));
+    expect(screen.getByText(/^The box restarted and lost track of it · /)).toBeInTheDocument();
+    expect(screen.queryByRole("slider")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Dismiss Starbase pad cam/ })).toBeInTheDocument();
+  });
+
+  it("sets the TV's volume from the slider and the steps", async () => {
+    castNow.mockResolvedValue([row({ volume: 40 })]);
+    castVolume.mockImplementation(async (_id, _tv, level) => ({
+      set: true,
+      volume: level ?? 40,
+      why: "",
+    }));
+    render(<CastFloat />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Casting to 1 TV/ }));
+    const slider = screen.getByLabelText("Parents volume") as HTMLInputElement;
+    expect(slider.value).toBe("40");
+    fireEvent.change(slider, { target: { value: "20" } });
+    fireEvent.pointerUp(slider);
+    await settle();
+    expect(castVolume).toHaveBeenLastCalledWith("n1", "parents", 20);
+    // The poll still reads 40 from before the change: the level asked for stays shown.
+    expect(slider.value).toBe("20");
+    fireEvent.click(screen.getByRole("button", { name: "Turn Parents down" }));
+    await settle();
+    expect(castVolume).toHaveBeenLastCalledWith("n1", "parents", 15);
+    // A TV that rounded it to its own step: after a while the slider shows what the TV says.
+    await act(async () => {
+      vi.advanceTimersByTime(7_000);
+    });
+    expect(slider.value).toBe("40");
+  });
+
+  it("sends a drag that ended without a release", async () => {
+    castNow.mockResolvedValue([row({ volume: 40 })]);
+    castVolume.mockResolvedValue({ set: true, volume: 60, why: "" });
+    render(<CastFloat />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Casting to 1 TV/ }));
+    const slider = screen.getByLabelText("Parents volume");
+    fireEvent.change(slider, { target: { value: "60" } });
+    fireEvent.pointerCancel(slider);
+    await settle();
+    expect(castVolume).toHaveBeenCalledWith("n1", "parents", 60);
+  });
+
+  it("says why a TV kept its volume, and offers no slider for a fixed one", async () => {
+    castNow.mockResolvedValue([
+      row({ volume: 40 }),
+      row({ notice_id: "n2", tv_id: "den", tv_name: "Den", volume: 30, volume_fixed: true }),
+    ]);
+    castVolume.mockResolvedValue({ set: false, volume: 40, why: "busy" });
+    render(<CastFloat />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Casting to 2 TVs/ }));
+    expect(screen.queryByLabelText("Den volume")).toBeNull();
+    expect(screen.getByText(/only the TV's remote changes it/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Turn Parents up" }));
+    await settle();
+    expect(screen.getByText(/busy starting a cast/)).toBeInTheDocument();
+    expect((screen.getByLabelText("Parents volume") as HTMLInputElement).value).toBe("40");
+  });
+
+  it("shows no volume for a TV whose volume can't be read", async () => {
+    castNow.mockResolvedValue([row({ volume: null })]);
+    render(<CastFloat />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Casting to 1 TV/ }));
+    expect(screen.queryByLabelText("Parents volume")).toBeNull();
+  });
+
+  it("opens a remote for a video and works its player", async () => {
+    castNow.mockResolvedValue([
+      row({
+        volume: 40,
+        player_state: "PLAYING",
+        position: 100,
+        duration: 600,
+        can_pause: true,
+        can_seek: true,
+      }),
+    ]);
+    render(<CastFloat />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Casting to 1 TV/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remote for Parents" }));
+    expect(screen.getByText("1:40")).toBeInTheDocument();
+    expect(screen.getByText("10:00")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pause Starbase pad cam on Parents" }));
+    await settle();
+    expect(castControl).toHaveBeenLastCalledWith("n1", "parents", "pause", undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Ahead 30 seconds on Parents" }));
+    await settle();
+    expect(castControl).toHaveBeenLastCalledWith("n1", "parents", "jump", 30);
+    const bar = screen.getByLabelText("Where Starbase pad cam is on Parents");
+    fireEvent.change(bar, { target: { value: "300" } });
+    // One drag ends as a pointerup and then a mouseup: one seek.
+    fireEvent.pointerUp(bar);
+    fireEvent.mouseUp(bar);
+    await settle();
+    expect(castControl.mock.calls.filter((c) => c[2] === "seek")).toHaveLength(1);
+    expect(castControl).toHaveBeenLastCalledWith("n1", "parents", "seek", 300);
+    fireEvent.click(screen.getByRole("button", { name: "Mute Parents" }));
+    await settle();
+    expect(castControl).toHaveBeenLastCalledWith("n1", "parents", "mute", undefined);
+    // Arrow keys move the bar and send once they stop; Tab sends nothing.
+    castControl.mockClear();
+    fireEvent.change(bar, { target: { value: "310" } });
+    fireEvent.keyUp(bar, { key: "ArrowRight" });
+    fireEvent.change(bar, { target: { value: "320" } });
+    fireEvent.keyUp(bar, { key: "ArrowRight" });
+    fireEvent.keyUp(bar, { key: "Tab" });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(castControl.mock.calls).toEqual([["n1", "parents", "seek", 320]]);
+  });
+
+  it("offers no remote for a still, and no scrub bar for a live stream", async () => {
+    castNow.mockResolvedValue([
+      row({ volume: 40 }),
+      row({
+        notice_id: "n2",
+        tv_id: "den",
+        tv_name: "Den",
+        title: "News",
+        player_state: "PAUSED",
+        position: 5,
+        duration: null,
+        can_pause: true,
+      }),
+    ]);
+    castControl.mockResolvedValueOnce({ done: false, why: "no_answer", player: {} });
+    render(<CastFloat />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Casting to 2 TVs/ }));
+    const toggles = screen.getAllByRole("button", { name: /^Remote for/ });
+    expect(toggles).toHaveLength(1);
+    fireEvent.click(toggles[0] as HTMLElement);
+    expect(screen.getByText("LIVE")).toBeInTheDocument();
+    expect(screen.getByText("Paused")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Where News is/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Play News on Den" }));
+    await settle();
+    expect(screen.getByText(/didn't answer/)).toBeInTheDocument();
+  });
+  it("shows a live stream as live, or how far behind it is, and jumps back to live", async () => {
+    // The Big TV's 24/7 fireplace: hours of media time in, with a duration that is no end.
+    const live = {
+      volume: 40,
+      player_state: "PLAYING",
+      position: 1272853,
+      duration: 1276453,
+      can_pause: true,
+      can_seek: true,
+      live: true,
+      live_start: 1272853 - 3600,
+      live_end: 1272853,
+    };
+    castNow.mockResolvedValue([row(live)]);
+    render(<CastFloat />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /Casting to 1 TV/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Remote for Parents" }));
+    expect(screen.getByText("LIVE")).toBeInTheDocument();
+    expect(screen.queryByText(/353:/)).toBeNull();
+    // At live there is nothing to jump ahead into.
+    expect(screen.getByRole("button", { name: "Ahead 30 seconds on Parents" })).toBeDisabled();
+    const bar = screen.getByLabelText("Where Starbase pad cam is on Parents") as HTMLInputElement;
+    expect([bar.min, bar.max, bar.value]).toEqual(["1269253", "1272853", "1272853"]);
+    // Dragged back ten minutes: moved by how far, since the place is past what a seek names.
+    fireEvent.change(bar, { target: { value: String(1272853 - 600) } });
+    expect(screen.getByText("10 min behind")).toBeInTheDocument();
+    fireEvent.pointerUp(bar);
+    await settle();
+    expect(castControl).toHaveBeenLastCalledWith("n1", "parents", "jump", -600);
+    castNow.mockResolvedValue([row({ ...live, position: 1272853 - 3570 })]);
+    await act(async () => {
+      vi.advanceTimersByTime(6000);
+    });
+    await settle();
+    const back = screen.getByRole("button", {
+      name: /^59 min behind live: jump to live on Parents/,
+    });
+    expect(screen.queryByText("LIVE")).toBeNull();
+    fireEvent.click(back);
+    await settle();
+    const [, , op, by] = castControl.mock.calls.at(-1) ?? [];
+    expect(op).toBe("jump");
+    expect(by).toBeGreaterThanOrEqual(3570);
   });
 });

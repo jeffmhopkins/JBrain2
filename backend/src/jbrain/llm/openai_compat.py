@@ -267,7 +267,7 @@ def _clip_as_frames(video: dict[str, Any]) -> list[dict[str, Any]]:
     return [{"type": "input_video", "input_video": {"frames": urls, "fps": slot_roles.VIDEO_FPS}}]
 
 
-def _frames_as_pictures(video: dict[str, Any]) -> list[dict[str, Any]]:
+def frames_as_pictures(video: dict[str, Any]) -> list[dict[str, Any]]:
     """What a frames part becomes for an engine that refused it: the first frame of each
     pair as a picture, after the time the engine would have written. One picture per pair is
     what the call was charged, so the request cannot outgrow the room it was given."""
@@ -652,7 +652,7 @@ class OpenAiCompatClient:
         if self.provider == local_catalog.LOCAL_PROVIDER and local_catalog.video_as_frames(served):
             sent = _rewrite_videos(payload, _clip_as_frames)
             if local_catalog.video_refused(served):
-                sent = _rewrite_videos(sent, _frames_as_pictures)
+                sent = _rewrite_videos(sent, frames_as_pictures)
         try:
             async with contextlib.aclosing(self._stream_once(sent, model)) as parts:
                 async for part in parts:
@@ -662,7 +662,7 @@ class OpenAiCompatClient:
                 raise
             local_catalog.refuse_video(served)
             log.warning("llm.video_refused", provider=self.provider, model=served)
-            pictures = _rewrite_videos(sent, _frames_as_pictures)
+            pictures = _rewrite_videos(sent, frames_as_pictures)
             async with contextlib.aclosing(self._stream_once(pictures, model)) as parts:
                 async for part in parts:
                     yield part

@@ -1,6 +1,6 @@
 ---
 name: nearby_now
-version: 1
+version: 2
 permission: read
 domains: [location]
 params:
@@ -16,6 +16,6 @@ params:
 ---
 List the saved places within a bounded radius of the owner's current position,
 nearest first, with the approximate distance to each. OWNER-ONLY: location is
-owner-only and a narrowed or non-owner session is refused. Requires the owner's
+owner-only and a chat without the location domain is refused. Requires the owner's
 device to be linked. The owner's position is used only to compute distances — it
 is never returned. Returns place names and coarse distances — never a coordinate.

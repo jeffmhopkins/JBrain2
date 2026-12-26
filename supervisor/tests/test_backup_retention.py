@@ -855,3 +855,19 @@ def test_a_recent_database_only_dump_is_kept(tmp_path: Path) -> None:
     run = _lib("prune_backups . $(date +%s) 14", tmp_path)
     assert run.returncode == 0, run.stderr
     assert _names(tmp_path, "jbrain-", ".dump") == {recent}
+
+
+def test_the_phone_speech_model_is_not_backed_up(tmp_path: Path) -> None:
+    # 660 MB the box fetches again from its pin (backend phone_models.py); other
+    # namespaces stay.
+    vol = _volume(
+        tmp_path,
+        {
+            "ab/cd/abcd1": "one",
+            "ns-phone-models/92/8b/928b": "weights",
+            "ns-faces/ab/cd/abcd3": "face",
+        },
+    )
+    assert _backup(tmp_path, FAKE_VOLUME=str(vol)).returncode == 0
+    kept = {"ab/cd/abcd1": "one", "ns-faces/ab/cd/abcd3": "face"}
+    assert _store(tmp_path / "backups") == kept

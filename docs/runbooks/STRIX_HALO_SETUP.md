@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-25
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/STRIX_HALO_SETUP.md`; later ones are in git.
 
@@ -1221,7 +1221,11 @@ Three things follow, all now fixed in code:
   Memory page and history graph, the Settings → LLM meter, and the wall all count page cache as
   used and name it beside the total. (Ops and its history read `MemAvailable` until then, so
   the same instant showed ~the cache less there than on the meter; minute and hourly history
-  rolled up before the change keep the old figure, so a long-range graph steps up at that point.) The meter's segments are
+  rolled up before the change keep the old figure, so a long-range graph steps up at that point.) Since 2026-12-25
+  the history graph draws that total as two parts: memory outside the page cache as its line, and
+  the cache as a pale band stacked on it, so the band's top edge is still the same `used`. One
+  line through both read as a leak while the cache refilled after an update (migration 0386
+  added the cache to the minute and hourly rollups; older buckets draw the plain total). The meter's segments are
   cut from measured memory and always add up to `used`: a resident model's catalog estimate is
   capped at what the GPU holds (GTT + VRAM), and the image segment is ComfyUI's own torch pool,
   never `vram_total − vram_free`, which ComfyUI reads device-wide and so includes the LLM.

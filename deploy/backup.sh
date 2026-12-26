@@ -183,7 +183,8 @@ paths="$out/.blobs-$stamp.paths.tmp"
 cd "$src"
 # The api writes an upload under a .tmp name and renames it into place: not an attachment yet.
 # A find error must fail the backup: a short list would restore as a short volume.
-find . -type f ! -name "*.tmp" > "$out/.blobs-$stamp.raw.tmp"
+# ns-phone-models holds the phone speech model, 660 MB the box can fetch again from its pin.
+find . -path ./ns-phone-models -prune -o -type f ! -name "*.tmp" -print > "$out/.blobs-$stamp.raw.tmp"
 LC_ALL=C sort "$out/.blobs-$stamp.raw.tmp" > "$out/.blobs-$stamp.sorting.tmp"
 mv "$out/.blobs-$stamp.sorting.tmp" "$paths"
 rm -f "$out/.blobs-$stamp.raw.tmp"

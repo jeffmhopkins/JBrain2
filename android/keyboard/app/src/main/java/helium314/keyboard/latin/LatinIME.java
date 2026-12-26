@@ -26,6 +26,7 @@ import android.view.inputmethod.InlineSuggestion;
 import android.view.inputmethod.InlineSuggestionsRequest;
 import android.view.inputmethod.InlineSuggestionsResponse;
 import android.view.inputmethod.InputMethodSubtype;
+import android.view.inputmethod.InputConnection;
 
 import helium314.keyboard.accessibility.AccessibilityUtils;
 import helium314.keyboard.compat.ConfigurationCompatKt;
@@ -61,15 +62,12 @@ import helium314.keyboard.latin.suggestions.SuggestionStripView;
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor;
 import helium314.keyboard.latin.touchinputconsumer.GestureConsumer;
 import helium314.keyboard.latin.utils.ColorUtilKt;
-import helium314.keyboard.latin.utils.GestureDataGatheringKt;
-import helium314.keyboard.latin.utils.GestureDataGatheringSettings;
 import helium314.keyboard.latin.utils.InlineAutofillUtils;
 import helium314.keyboard.latin.utils.InputMethodPickerKt;
 import helium314.keyboard.latin.utils.JniUtils;
 import helium314.keyboard.latin.utils.KtxKt;
 import helium314.keyboard.latin.utils.LeakGuardHandlerWrapper;
 import helium314.keyboard.latin.utils.Log;
-import helium314.keyboard.latin.utils.BackgroundGatheringCache;
 import helium314.keyboard.latin.utils.RecapitalizeMode;
 import helium314.keyboard.latin.utils.StatsUtils;
 import helium314.keyboard.latin.utils.StatsUtilsManager;
@@ -110,10 +108,11 @@ public class LatinIME extends InputMethodService implements
 
     // UIHandler is needed when creating InputLogic
     public final UIHandler mHandler = new UIHandler(this);
-    private DictionaryFacilitator mDictionaryFacilitator = // non-final for active gesture data gathering, revert when data gathering phase is done (end of 2026 latest)
+    private final DictionaryFacilitator mDictionaryFacilitator =
             DictionaryFacilitatorProvider.getDictionaryFacilitator(false);
-    private final DictionaryFacilitator mOriginalDictionaryFacilitator = mDictionaryFacilitator;
     final InputLogic mInputLogic = new InputLogic(this, this, mDictionaryFacilitator);
+    // JBrain Keyboard: voice typing and the AI presets, through the JBrain app.
+    final JBrainVoice mJBrainVoice = new JBrainVoice(this);
 
     // TODO: Move these {@link View}s to {@link KeyboardSwitcher}.
     private SuggestionStripView mSuggestionStripView;
@@ -614,6 +613,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onDestroy() {
+        mJBrainVoice.destroyed(); // JBrain Keyboard
         mClipboardHistoryManager.onDestroy();
         mDictionaryFacilitator.closeDictionaries();
         mSettings.onDestroy();
@@ -673,10 +673,17 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void setInputView(final View view) {
+        jbrainAskClosed(); // JBrain Keyboard: the bar its box was in is being replaced
         super.setInputView(view);
         // updateSoftInputWindowLayoutParameters needs to happen after setInputView
         mKeyboardSwitcher.updateSoftInputWindowLayoutParameters();
         updateSuggestionStripView(view);
+        // JBrain Keyboard: its bar over the suggestion strip.
+        final android.view.ViewGroup strip = view.findViewById(R.id.strip_container);
+        if (strip != null) {
+            strip.addView(new JBrainBar(view.getContext(), this, mJBrainVoice),
+                    new android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        }
     }
 
     public void updateSuggestionStripView(View view) {
@@ -711,13 +718,11 @@ public class LatinIME extends InputMethodService implements
         mHandler.onFinishInputView(finishingInput);
         mStatsUtilsManager.onFinishInputView();
         mGestureConsumer = GestureConsumer.NULL_GESTURE_CONSUMER;
-        BackgroundGatheringCache.saveOrClear(this);
     }
 
     @Override
     public void onFinishInput() {
         mHandler.onFinishInput();
-        BackgroundGatheringCache.saveOrClear(this);
     }
 
     @Override
@@ -772,8 +777,10 @@ public class LatinIME extends InputMethodService implements
 
     void onStartInputViewInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInputView(editorInfo, restarting);
-
-        setGestureDataGatheringMode(editorInfo, restarting);
+        jbrainAskClosed(); // JBrain Keyboard: the Ask box belongs to the field it opened over
+        // JBrain Keyboard: another field ends what was being heard for the last one.
+        if (!restarting) mJBrainVoice.hidden();
+        mJBrainVoice.shown();
 
         mDictionaryFacilitator.onStartInput();
         // Switch to the null consumer to handle cases leading to early exit below, for which we
@@ -944,6 +951,8 @@ public class LatinIME extends InputMethodService implements
 
     void onFinishInputViewInternal(final boolean finishingInput) {
         super.onFinishInputView(finishingInput);
+        jbrainAskClosed(); // JBrain Keyboard
+        mJBrainVoice.hidden(); // JBrain Keyboard
         Log.i(TAG, "onFinishInputView");
         cleanupInternalStateForFinishInput();
     }
@@ -960,10 +969,77 @@ public class LatinIME extends InputMethodService implements
         mKeyboardSwitcher.deallocateMemory();
     }
 
+    // ---- JBrain Keyboard: the Ask box (JBrainBar), a field of the keyboard's own ----
+
+    // While it is open, every key, swipe and dictated phrase goes into it rather than the app's
+    // field: RichInputConnection fetches its connection afresh for each edit, from here. The
+    // framework's own getCurrentInputConnection is left alone, so a restart (a rotation) still
+    // hands the framework the app's field. The app's field, its selection included, is left exactly
+    // as it was.
+    @Nullable private InputConnection mJBrainAsk;
+    private boolean mJBrainFromAsk;
+    private int mJBrainAppSelStart, mJBrainAppSelEnd;
+
+    /** Where typing goes: the Ask box while it is open, else the app's field. */
+    public InputConnection jbrainTypingConnection() {
+        return mJBrainAsk != null ? mJBrainAsk : getCurrentInputConnection();
+    }
+
+    /** The app's own field, whatever is open: what the AI buttons read and rewrite. */
+    public InputConnection jbrainAppConnection() {
+        return getCurrentInputConnection();
+    }
+
+    /** Typing goes to [to] (the Ask box, its cursor at [selStart]) or, given null, back to the app. */
+    public void jbrainAskInto(@Nullable InputConnection to, int selStart, int selEnd) {
+        if (to == mJBrainAsk) return;
+        mInputLogic.finishInput();
+        // Ended here: the box's connection is done with once the keys go back.
+        if (mJBrainAsk != null) mJBrainAsk.closeConnection();
+        if (to != null && mJBrainAsk == null) {
+            mJBrainAppSelStart = mInputLogic.mConnection.getExpectedSelectionStart();
+            mJBrainAppSelEnd = mInputLogic.mConnection.getExpectedSelectionEnd();
+        }
+        mJBrainAsk = to;
+        if (to == null) {
+            selStart = mJBrainAppSelStart;
+            selEnd = mJBrainAppSelEnd;
+        }
+        mInputLogic.mConnection.resetCachesUponCursorMoveAndReturnSuccess(selStart, selEnd, false);
+        setNeutralSuggestionStrip();
+    }
+
+    /** The Ask box goes, whichever bar opened it (a new configuration builds a new bar). */
+    public void jbrainAskClosed() {
+        mJBrainVoice.askDone();
+        jbrainAskInto(null, 0, 0);
+    }
+
+    /** The Ask box's cursor moved: told to the input logic as the app's own field would tell it. */
+    public void jbrainAskMoved(int oldStart, int oldEnd, int newStart, int newEnd, int composingStart, int composingEnd) {
+        if (mJBrainAsk == null) return;
+        mJBrainFromAsk = true;
+        try {
+            onUpdateSelection(oldStart, oldEnd, newStart, newEnd, composingStart, composingEnd);
+        } finally {
+            mJBrainFromAsk = false;
+        }
+    }
+
     @Override
     public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd,
                                   int composingSpanStart, int composingSpanEnd) {
-        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
+        // JBrain Keyboard: the app's field moving while the Ask box has the keys is noted for when
+        // they go back, not mixed into the box's.
+        if (mJBrainAsk != null && !mJBrainFromAsk) {
+            mJBrainAppSelStart = newSelStart;
+            mJBrainAppSelEnd = newSelEnd;
+            return;
+        }
+        // The box's own moves are not the app's: the framework's copy (a fullscreen extract view)
+        // follows only the app's field.
+        if (!mJBrainFromAsk)
+            super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
         if (DebugFlags.DEBUG_ENABLED) {
             Log.i(TAG, "onUpdateSelection: oss=" + oldSelStart + ", ose=" + oldSelEnd
                     + ", nss=" + newSelStart + ", nse=" + newSelEnd
@@ -1150,6 +1226,13 @@ public class LatinIME extends InputMethodService implements
         if (Settings.getValues().mSuggestionStripHiddenPerUserSettings) {
             return null;
         }
+        // JBrain Keyboard: no autofill chips over a message box (multi-line: a chat or a note), where
+        // the phone's autofill offers the owner's own name and covers the AI buttons. Logins,
+        // addresses and cards are single-line fields, and keep them.
+        final EditorInfo editor = getCurrentInputEditorInfo();
+        if (editor != null && (editor.inputType & android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0) {
+            return null;
+        }
 
         return InlineAutofillUtils.createInlineSuggestionRequest(mDisplayContext);
     }
@@ -1244,7 +1327,9 @@ public class LatinIME extends InputMethodService implements
     // completely replace #onCodeInput.
     public void onEvent(@NonNull final Event event) {
         if (KeyCode.VOICE_INPUT == event.getKeyCode()) {
-            mRichImm.switchToShortcutIme(this);
+            // JBrain Keyboard: listens here, keys up, rather than switching to another input method.
+            if (mJBrainVoice.available()) mJBrainVoice.toggle();
+            else mRichImm.switchToShortcutIme(this);
         }
         InputTransaction completeInputTransaction =
                 mInputLogic.onCodeInput(mSettings.getCurrent(), event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
@@ -1485,7 +1570,8 @@ public class LatinIME extends InputMethodService implements
             }
             // TODO: Use event time that the last feedback has been generated instead of relying on a repeat count to thin out feedback.
             //  this should be handled in AudioAndHapticFeedbackManager
-            if (repeatCount % PERIOD_FOR_AUDIO_AND_HAPTIC_FEEDBACK_IN_KEY_REPEAT == 0) {
+            // JBrain Keyboard: a held Backspace goes a word at a time, slowly enough to feel each one.
+            if ((code != KeyCode.DELETE || !JBrainBackspace.byWord()) && repeatCount % PERIOD_FOR_AUDIO_AND_HAPTIC_FEEDBACK_IN_KEY_REPEAT == 0) {
                 return;
             }
         }
@@ -1516,6 +1602,12 @@ public class LatinIME extends InputMethodService implements
 
     public ClipboardHistoryManager getClipboardHistoryManager() {
         return mClipboardHistoryManager;
+    }
+
+    // JBrain Keyboard: a dictated word's own case (JBrainVoice.place) is whether its lowercase is a
+    // plain word in this keyboard's dictionaries.
+    boolean jbrainKnowsWord(final String word) {
+        return mDictionaryFacilitator.isValidSpellingWord(word);
     }
 
     public void launchSettings() {
@@ -1615,25 +1707,5 @@ public class LatinIME extends InputMethodService implements
             KeyboardLayoutSet.Companion.onSystemLocaleChanged(); // clears caches, nothing else
             mKeyboardSwitcher.trimMemory();
         }
-    }
-
-    public void setGestureDataGatheringMode(EditorInfo editorInfo, boolean restarting) {
-        // only for gesture data gathering, remove when data gathering phase is done (end of 2026 latest)
-        if (GestureDataGatheringSettings.INSTANCE.isInActiveGatheringMode(editorInfo)) {
-            mDictionaryFacilitator = GestureDataGatheringKt.getGestureDataActiveFacilitator();
-            GestureDataGatheringKt.useBackgroundGathering = false;
-            mKeyboardSwitcher.setBackgroundGatheringIndicator(false, false, false);
-        } else {
-            mDictionaryFacilitator = mOriginalDictionaryFacilitator;
-
-            // no active mode, check for background mode
-            boolean useBackground = GestureDataGatheringKt.setUseBackgroundGathering(this, editorInfo);
-            mKeyboardSwitcher.setBackgroundGatheringIndicator(useBackground, false, false);
-            // restarting means we're still in the same field, so don't clear anything in discard-by-default mode
-            if (!restarting || !GestureDataGatheringSettings.INSTANCE.isDiscardByDefault(this))
-                BackgroundGatheringCache.saveOrClear(this);
-        }
-        GestureDataGatheringSettings.INSTANCE.showEndNotificationIfNecessary(this); // will do nothing for a long time
-        mInputLogic.setFacilitator(mDictionaryFacilitator);
     }
 }

@@ -714,6 +714,9 @@ export function Omnibox({
           <textarea
             ref={inputRef}
             className={`composer-input${queued ? " composer-queued" : ""}`}
+            // The CSS floor decides the empty height (two lines in the chat, one in the phone's
+            // sheet); the browser's default of two rows would otherwise outvote a lower one.
+            rows={1}
             // Held only once the keyboard is actually changing a word (an update), not on a
             // bare compositionstart: Gboard opens one just for a caret resting in a word,
             // which would otherwise hold every phrase back.
@@ -790,6 +793,10 @@ export function Omnibox({
             <MarkupSheet
               file={marking}
               onCancel={() => setMarking(null)}
+              onDelete={() => {
+                setFiles((prev) => prev.filter((f) => f !== marking));
+                setMarking(null);
+              }}
               onDone={(marked) => {
                 setFiles((prev) => prev.map((f) => (f === marking ? marked : f)));
                 setMarking(null);

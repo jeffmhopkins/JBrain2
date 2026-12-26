@@ -3555,12 +3555,34 @@ VOICE_ID_PATCHES: list[tuple[str, str, str, int]] = [
         "  if(_gbSpeaker){ var _spAge=Date.now()-_gbSpeaker.t; if(_spAge>=0&&_spAge<60000)"
         " bits.push(\"the voice in the last words you heard (\"+Math.round(_spAge/1000)"
         "+\"s ago): \""
-        "+_gbSpeaker.txt+\" (the box's guess from the sound alone, often wrong: a hunch, not a fact; if it matters, ask)\"); }\n"
+        "+_gbSpeaker.txt+\" (the box's match by sound: usually right when it names someone, sometimes wrong; a man, woman or child guess is only a hunch)\"); }\n"
         "  if(_earHeard){ var _earAge=Date.now()-_earHeard.t;",
         1,
     ),
 ]
 PATCHES += VOICE_ID_PATCHES
+
+# Who is talking, told where the creature reads it (Jeff's first session with the voice and face
+# lines, 2026-12-25: Dave answered his daughter's words as Jeff's and said he got no tags for
+# pictures). The constitution says what the two lines are and that a named match is usually
+# right; and a heard turn names its speaker in the moment itself, where the creature decides
+# who it answers, while the voice is fresh (the words and their voice come back together). Not
+# for words joined from a queue (" … "): the voice is only the newest clip's, maybe not theirs.
+WHO_TALKS_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/prompts.js",
+        "It is fine to say 'someone new' or 'a voice I don't know'. Your one person stays your person no matter who is in the room.",
+        "It is fine to say 'someone new' or 'a voice I don't know'. Your one person stays your person no matter who is in the room. WHO IS TALKING: the box knows the people your person taught it (the Voices tab, their voices and photos). 'the voice in the last words you heard' and 'the faces in your newest look' are its match: when one names someone it is usually right, so talk to the person it names, by name now and then, and never take everyone's words as your person's. 'a voice you don't know' is someone not taught; 'maybe a man's, a woman's or a child's' is only a guess from the sound. When voice and face disagree, or someone tells you who they are, believe the people.",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  var _asked=_humanReq, _answer=function(){think('they just '+(_ty?'typed':'said')+' to you: \"'+t+'\" — answer THEM directly, in your own voice.'+_also,\"event\",{humanReq:_asked,visualUser:t});};",
+        "  var _who=(!_ty&&t.indexOf(\" … \")<0&&typeof _gbSpeaker!==\"undefined\"&&_gbSpeaker&&Date.now()-_gbSpeaker.t<8000)?\" by the box's voice match, \"+_gbSpeaker.txt+\": that is who you are answering.\":\"\";\n  var _asked=_humanReq, _answer=function(){think('they just '+(_ty?'typed':'said')+' to you: \"'+t+'\" — answer THEM directly, in your own voice.'+_who+_also,\"event\",{humanReq:_asked,visualUser:t});};",
+        1,
+    ),
+]
+PATCHES += WHO_TALKS_PATCHES
 
 # Upstream's Nov 12 page added a line about a robot's armed parts (an arm) after the prompt
 # was assembled: whether they are online changes turn to turn, so it rides the turn's own
@@ -6199,6 +6221,33 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
     ),
 ]
 PATCHES += DREAM_ART_PATCHES
+
+# A dream is told to the end (owner, 2026-12-25: his first painted dream stopped a third of a
+# second into its second line). Upstream's talk-over check judges a dream line as it judges a
+# reply, so room sound that barely cleared its floor (0.035 against 0.03, his own echo at
+# 0.008, and nothing heard after) silenced him with two of three lines unsaid. While a staged
+# dream is told no sound stops it; a tap on his face still does, as upstream's stage allows. Its
+# echo starts over, as after a move, so the wake line is judged from its own onset.
+# Line 0 waits for the picture at most 7 s, sized for growbot.dev's warm painter; the box loads
+# its painter from cold at the dream's start (24 s measured), so the dream was told over the
+# storybook. Here it waits until the paint settles, which the stage itself caps at its 30 s
+# timeout, so a picture that never comes still lets him speak.
+DREAM_PATIENCE_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "var DS_WAIT_MS=7000, ",
+        "var DS_WAIT_MS=window.__gbBox?31000:7000, ",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  if(!_bgOn||now<_bgCool) return;",
+        '  if(!_bgOn||now<_bgCool) return;\n'
+        '  if(typeof _ds!=="undefined"&&_ds){ _bgA0=0; _bgR=[]; _bgT=[]; return; }',
+        1,
+    ),
+]
+PATCHES += DREAM_PATIENCE_PATCHES
 # A phone that cached the schema before the web and where lookups loads the one that offers them.
 # And a quiet turn (one reading what a lookup found) writes nothing that lasts into the soul
 # (security review, 2026-12-22): a web page's words could otherwise plant a standing rule, a
@@ -6503,6 +6552,193 @@ EYE_LOOK_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += EYE_LOOK_PATCHES
 
+# A dream is shown, not just said (owner, 2026-12-25: "a button to start and end the dream ... ui
+# ack for both", and "during that time, his senses and responses are paused"). On the box a staged
+# dream lands behind a "watch my dream" button: he murmurs, the picture paints, and line 0 waits
+# for the press. From the press the button reads "wake me up"; after the last line he holds the
+# last picture until it is pressed, then opens his eyes and says his wake line. A press mid-dream
+# ends it there the same way. From landing to that press his senses and answers rest: the ear is
+# shut (gbEarShut), no thought runs and no reflex fires, a tap on his face is not a touch (so it
+# no longer cuts the dream, as upstream's stage lets it), and what is typed waits in the queue and
+# is answered once he wakes. Pause and the talk button still stop it, and a timer coming due ends
+# it (gbTimerTick, as the timer's lead begins), so the timer is told as it would be awake. Until
+# line 0 starts, a press after "watch my dream" does nothing (the button reads "dreaming…"), so a
+# second tap while the picture paints never skips the dream. Nobody pressing for
+# DS_SHOW_IDLE_MS gives his senses back: before the start the dream is let go
+# unsaid (My thoughts keeps it), after the last line he wakes on his own.
+_GB_DREAM_SHOW_JS = r"""var DS_SHOW_IDLE_MS=600000, _gbDsBtn=null, _gbDsG=0;
+function gbDreamShow(){ return !!(window.__gbBox&&typeof _ds!=="undefined"&&_ds); }
+function gbDreamBtn(d){ var b=_gbDsBtn;
+  if(!d){ _gbDsBtn=null; try{ if(b&&b.parentNode) b.parentNode.removeChild(b); }catch(e){} return; }
+  if(!b){ b=_gbDsBtn=document.createElement("button"); b.type="button"; b.id="gbDreamBtn";
+    b.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(172px + env(safe-area-inset-bottom,0px));z-index:40;font-family:inherit;font-size:14px;letter-spacing:.08em;text-transform:uppercase;padding:14px 24px;min-height:48px;border:2px solid #E8F6FF;color:#E8F6FF;background:rgba(5,7,13,.78);cursor:pointer";
+    b.addEventListener("pointerdown",function(e){ try{ e.stopPropagation(); }catch(_s){} });
+    b.addEventListener("click",function(){ gbDreamPress(); });
+    document.body.appendChild(b); }
+  var t=!d.go?"watch my dream":d.i<0?"dreaming…":"wake me up"; if(b.textContent!==t) b.textContent=t; }
+function gbDreamPress(){ var d=_ds; if(!d||!window.__gbBox) return; var n=Date.now();
+  if(!d.go){ d.go=1; d.ta=n; gbDreamBtn(d); try{ logEv("dream_ack",{k:"go",ms:n-d.t0}); }catch(e){} return; }
+  if(d.i<0) return;
+  try{ logEv("dream_ack",{k:"wake",i:d.i+1,n:d.L.length,ms:n-d.t0}); }catch(e){}
+  silence(); _dsEnd("done"); }
+function gbDreamGate(d,n){ if(!window.__gbBox) return 0;
+  if(d.go&&d.i+1<d.L.length) return 0;
+  if(d.i+1>=d.L.length&&!d.te) d.te=n;
+  if(n-(d.te||d.t0)>DS_SHOW_IDLE_MS){ try{ logEv("dream_ack",{k:"idle",i:d.i+1,n:d.L.length}); }catch(e){} return 2; }
+  d.hold=speakingUntil=n+60000; return 1; }
+"""
+DREAM_SHOW_PATCHES: list[tuple[str, str, str, int]] = [
+    ("v3/next.html", "function _dsLines(s){", _GB_DREAM_SHOW_JS + "function _dsLines(s){", 1),
+    (
+        "v3/next.html",
+        "  _dsPre(L[0]); return true; }",
+        "  _dsPre(L[0]); if(window.__gbBox) gbDreamBtn(d); return true; }",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "function _dsEnd(why){ var d=_ds; if(!d) return; _ds=null;",
+        "function _dsEnd(why){ var d=_ds; if(!d) return; _ds=null; gbDreamBtn(null);"
+        " if(window.__gbBox) setTimeout(function(){ try{ drainUser(); }catch(_du){} },0);",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  if(free&&d.i<0&&!d.rdy&&!d.no&&n-d.t0<DS_WAIT_MS){",
+        "  if(free&&(_gbDsG=gbDreamGate(d,n))){ if(_gbDsG===2){ _dsEnd(d.go?\"done\":\"cut\");"
+        " return false; } }\n"
+        "  else if(free&&d.i<0&&!d.rdy&&!d.no&&n-d.t0<DS_WAIT_MS){",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'function gbEarShut(){ return !!((typeof paused!=="undefined"&&paused)||',
+        'function gbEarShut(){ return !!((typeof gbDreamShow==="function"&&gbDreamShow())||(typeof paused!=="undefined"&&paused)||',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "function think(event,kind,extra){\n",
+        "function think(event,kind,extra){\n  if(gbDreamShow()) return;\n",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  if(!_live||!Array.isArray(_live.scratch.reflexes)||!_live.scratch.reflexes.length) return;",
+        "  if(gbDreamShow()) return \"busy\";\n"
+        "  if(!_live||!Array.isArray(_live.scratch.reflexes)||!_live.scratch.reflexes.length) return;",
+        1,
+    ),
+    (
+        "v3/next.html",
+        '    if(GB_MIC==="push"&&!window._wakeGateUp&&!paused&&e.isPrimary!==false){ gbPttDown(e); return; }',
+        "    if(gbDreamShow()) return;\n"
+        '    if(GB_MIC==="push"&&!window._wakeGateUp&&!paused&&e.isPrimary!==false){ gbPttDown(e); return; }',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "if(inFlight||(typeof vmBusy===\"function\"&&vmBusy())||paused||Date.now()<coolUntil",
+        "if(inFlight||(typeof vmBusy===\"function\"&&vmBusy())||paused||gbDreamShow()||Date.now()<coolUntil",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "pendingUser=_queueUser(pendingUser,t); toast(paused?",
+        "pendingUser=_queueUser(pendingUser,t); toast(gbDreamShow()?\"…dreaming — I'll answer when"
+        " I wake up\":paused?",
+        1,
+    ),
+    ("v3/next.html", "function drainUser(){ if(pendingUser&&", "function drainUser(){ if(pendingUser&&!gbDreamShow()&&", 1),
+    (
+        "v3/next.html",
+        "  if(pendingUser||inFlight) return;",
+        "  if(typeof gbDreamShow===\"function\"&&gbDreamShow()){ for(var _gi=0;_gi<list.length;_gi++) if(_gbTimerTold.indexOf(list[_gi])<0"
+        "&&list[_gi].at-GB_TIMER_LEAD_MS<=now){ try{ logEv(\"dream_ack\",{k:\"timer\"}); }catch(_te){}"
+        " silence(); _dsEnd(\"cut\"); break; } if(gbDreamShow()) return; }\n"
+        "  if(pendingUser||inFlight) return;",
+        1,
+    ),
+    ("v3/next.html", "if(!d.w0) d.w0=n;", "if(!d.w0){ d.w0=n; if(window.__gbBox) gbDreamBtn(d); }", 1),
+    (
+        "v3/next.html",
+        'if(typeof tapReflexT==="number"&&tapReflexT>d.t0) silence();',
+        'if(!window.__gbBox&&typeof tapReflexT==="number"&&tapReflexT>d.t0) silence();',
+        1,
+    ),
+]
+PATCHES += DREAM_SHOW_PATCHES
+
+# Short clips (docs/archive/GROWBOT_CLIP_PLAN.md, owner 2026-12-25), growbot-clip.js: the camera
+# tick feeds a few seconds of 320 px frames into a ring; motion while he is still, a person's
+# "watch this" or his own "watch" films a clip, which asks for a turn and rides it as frames in
+# place of the stills. One still of it stays in his looks; the frames are gone after the turn.
+CLIP_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        '<script src="/growbot-looks.js"></script>',
+        '<script src="/growbot-looks.js"></script><script src="/growbot-clip.js"></script>',
+        1,
+    ),
+    (
+        "v3/next.html",
+        'try{ if(typeof _eyeSnap==="function") _eyeSnap(); }catch(_es){}',
+        'try{ if(typeof _eyeSnap==="function") _eyeSnap(); }catch(_es){}'
+        " try{ if(window.gbClip) window.gbClip.tick({now:Date.now(),camOn:camOn,hidden:document.hidden,"
+        'luma:luma,fd:frameDiff,asleep:energyState==="asleep",dreaming:!!dreaming,paused:!!paused,'
+        'travel:typeof TRAVEL!=="undefined"&&!!TRAVEL,selfMove:!!_motion||Date.now()<selfMoveUntil,'
+        'riding:typeof _rideOn!=="undefined"&&!!_rideOn,act:typeof _actEMA==="number"?_actEMA:0,'
+        "face:!!(faceAPI&&faceSeen),speechT:typeof vadStartT===\"number\"?vadStartT:0},camV,LOW_POWER,"
+        'function(m,why){ if(why!=="motion"&&(vadOn||Date.now()<vadHoldUntil)) return; think(m,why==="motion"?"tick":"event",{clip:why}); });'
+        " }catch(_gbCt){}",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "var _gw=gbWarmTake(kind,extra,frames); if(_gw) frames=_gw.frames;",
+        # Taken first: a warm-up's request is rebuilt from its own still, so a turn carrying a
+        # clip spends the warm-up (gbWarmTake clears it) and logs why it went unused.
+        ' var _gbClipWhy=""; try{ var _gbCl=camOn&&window.gbClip?window.gbClip.take():null;'
+        " if(_gbCl){ frames=_gbCl.frames; _gbClipWhy=_gbCl.why; } }catch(_gbCe){}"
+        " var _gw=gbWarmTake(kind,extra,frames); if(_gw&&_gbClipWhy) _gw=gbWarmSkip(_gw,\"clip\");"
+        " if(_gw) frames=_gw.frames;",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'parts.push({type:"text",text:"[camera ("+_eyeWord+(_aimOn?_aimWord(f.a):"")+bw+") — "'
+        '+(ago<=1?"now]":ago+"s ago]")});',
+        'parts.push({type:"text",text:(f.c&&window.gbClip)?window.gbClip.label(f,_eyeWord,Date.now()):'
+        '"[camera ("+_eyeWord+(_aimOn?_aimWord(f.a):"")+bw+") — "+(ago<=1?"now]":ago+"s ago]")});',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "var toast=(meta&&meta.gbPiece)?function(){}:window.toast;",
+        "var toast=(meta&&meta.gbPiece)?function(){}:window.toast;"
+        " try{ if(window.gbClip) window.gbClip.heard(txt); }catch(_gbCh){}",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'if(typeof _eyePickReply==="function") _eyePickReply(o,kind,_vmTurn);',
+        'if(typeof _eyePickReply==="function") _eyePickReply(o,kind,_vmTurn);'
+        ' try{ if((o.watch===true||o.watch==="true")&&window.gbClip&&camOn&&!dreaming&&_mgen===_motionGen)'
+        ' window.gbClip.self(_gbClipWhy==="self"); }catch(_gbCw){}',
+        1,
+    ),
+    (
+        "v3/prompts.js",
+        "so in this reply just say you are switching and do not describe what you see yet\",' +",
+        "so in this reply just say you are switching and do not describe what you see yet\",' +\n"
+        "    '\"watch\":\"OMIT almost always. true when something is happening that one picture cannot"
+        " show you (a thing moving, a trick, a game) and you want to see it: your eye films the next 3"
+        " seconds and you look again with the clip, so in this reply just say you are watching\",' +",
+        1,
+    ),
+]
+PATCHES += CLIP_PATCHES
+
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "relay_chip.py",
@@ -6634,6 +6870,7 @@ OWN_SCRIPTS = (
     "growbot-read.js",
     "growbot-pano.js",
     "growbot-looks.js",
+    "growbot-clip.js",
     "growbot-vision.js",
     "growbot-grid.js",
     "growbot-camtest.js",
@@ -6682,6 +6919,7 @@ def _stage(upstream: Path, stage: Path, pin: dict, cache: Path | None) -> None:
     shutil.copyfile(HERE / "growbot-read.js", site / "growbot-read.js")
     shutil.copyfile(HERE / "growbot-pano.js", site / "growbot-pano.js")
     shutil.copyfile(HERE / "growbot-looks.js", site / "growbot-looks.js")
+    shutil.copyfile(HERE / "growbot-clip.js", site / "growbot-clip.js")
     shutil.copyfile(HERE / "growbot-vision.js", site / "growbot-vision.js")
     # His occupancy grid and the frontier explorer on it (wave E2), fed by the vision's scans.
     shutil.copyfile(HERE / "growbot-grid.js", site / "growbot-grid.js")

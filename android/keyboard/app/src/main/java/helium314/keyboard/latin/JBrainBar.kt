@@ -1,0 +1,352 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// JBrain Keyboard: not in upstream HeliBoard.
+package helium314.keyboard.latin
+
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.View
+import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.view.inputmethod.EditorInfo
+import androidx.core.graphics.ColorUtils
+import helium314.keyboard.event.HapticEvent
+import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
+import helium314.keyboard.latin.common.ColorType
+import helium314.keyboard.latin.common.Constants
+import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.prefs
+import kotlin.math.roundToInt
+
+/** The strip above the keys, when no word is being suggested: settings, the AI presets as icons
+ * (a long press names one), the owner's own button, Undo and the mic. While listening every
+ * button stays, and the mic lights up with a ring that grows with the voice; while a rewrite is
+ * out, the tapped button lights and pulses until the text comes back. Laid over
+ * HeliBoard's suggestion strip, which still shows while a word is typed (its pinned mic key opens
+ * the same listening). */
+@SuppressLint("ViewConstructor")
+class JBrainBar(context: Context, private val ime: LatinIME, private val voice: JBrainVoice) : FrameLayout(context) {
+    private val colors = Settings.getValues().mColors
+    private val ink = colors.get(ColorType.KEY_TEXT)
+    private val chipColor = colors.get(ColorType.FUNCTIONAL_KEY_BACKGROUND)
+    // The bar is built afresh when the accent changes (the setting reloads the theme).
+    private val accent = JBrainAi.accent(context.prefs())
+    private val transcribing = JBrainAi.transcribing(accent)
+    private var suggesting = false
+    private var stripShown = true
+
+    private val tools = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    private val chips = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    private val toolNote = label()
+    private val undo = icon(R.drawable.ic_undo_rounded, R.string.jbrain_undo, plain = true) { voice.undo() }
+    private val presets = mutableMapOf<String, View>()
+    private var busy: View? = null
+    // A breath rather than a spinner: the icon stays readable, so it is plain which one is working.
+    private val pulse = ValueAnimator.ofFloat(1f, 0.45f).apply {
+        duration = 600
+        repeatMode = ValueAnimator.REVERSE
+        repeatCount = ValueAnimator.INFINITE
+        addUpdateListener { busy?.alpha = it.animatedValue as Float }
+    }
+    // A buzz on start and stop, as a key gives: the owner's eyes are often off the screen while
+    // talking. It follows the keyboard's own vibration setting.
+    private val mic = round(R.drawable.sym_keyboard_voice_rounded, R.string.jbrain_mic) {
+        AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(this, HapticEvent.KEY_PRESS)
+        voice.toggle()
+    }
+
+    // ---- Ask: its box, laid over the bar while open ----
+
+    private var asking = false
+    private val askRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    private val recent = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    // A share of the row, not what the chips want: wrapped, they would squeeze the box to nothing.
+    private val recentScroll = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(recent)
+        layoutParams = LinearLayout.LayoutParams(0, MATCH_PARENT, 0.8f)
+    }
+    private val askMic = round(R.drawable.sym_keyboard_voice_rounded, R.string.jbrain_mic) {
+        AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(this, HapticEvent.KEY_PRESS)
+        voice.toggle()
+    }
+    private val field = JBrainAskField(context, ime) { said -> if (asking) ask(said) }.apply {
+        setTextColor(ink)
+        setHintTextColor(ColorUtils.setAlphaComponent(ink, 0x99))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+        minHeight = dp(34f)
+        background = chipBackground()
+        addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            // The recent ones are a shortcut for an empty box: typing gives the box their room.
+            override fun afterTextChanged(s: android.text.Editable?) {
+                recentScroll.visibility = if (s.isNullOrEmpty() && recent.childCount > 0) VISIBLE else GONE
+            }
+        })
+    }
+
+    init {
+        colors.setBackground(this, ColorType.STRIP_BACKGROUND)
+        JBrainUnseen.keep(this) // the Ask box's instruction is the owner's, not the autofill service's
+        isClickable = true // nothing under it is tapped through it
+
+        tools.addView(round(R.drawable.sym_keyboard_settings_rounded, R.string.jbrain_settings) {
+            ime.onCodeInput(KeyCode.SETTINGS, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
+        })
+        preset("clean_up", R.drawable.jbrain_ic_clean, R.string.jbrain_clean_up)
+        preset("shorten", R.drawable.jbrain_ic_shorten, R.string.jbrain_shorten)
+        preset("formal", R.drawable.jbrain_ic_formal, R.string.jbrain_formal)
+        // Read once: a change to them reloads the keyboard, which builds a new bar.
+        JBrainAi.buttons(context.prefs()).forEachIndexed { i, mine -> own(i, mine) }
+        // Ask: an instruction typed or said each time, for the highlighted text (or all of it).
+        chip(context.getString(R.string.jbrain_ask)) { openAsk() }.also {
+            it.contentDescription = context.getString(R.string.jbrain_ask_description)
+            presets[ASK] = it
+            chips.addView(it)
+        }
+        chips.addView(undo)
+        val middle = FrameLayout(context)
+        middle.addView(HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(chips)
+        }, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        middle.addView(toolNote, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        tools.addView(middle, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        tools.addView(mic)
+
+        addView(tools, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        askRow.visibility = GONE
+        askRow.addView(icon(R.drawable.ic_close_rounded, R.string.jbrain_ask_close, plain = true) { closeAsk() })
+        askRow.addView(field, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(2f) })
+        askRow.addView(recentScroll)
+        askRow.addView(askMic)
+        askRow.addView(icon(R.drawable.sym_keyboard_send_rounded, R.string.jbrain_ask_send) { field.onEditorAction(EditorInfo.IME_ACTION_SEND) })
+        addView(askRow, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        voice.asking = ::closeAsk
+        voice.changed = ::draw
+        draw()
+    }
+
+    /** The suggestion strip has words to offer (a word is being typed): it shows instead, unless
+     * the mic is on. */
+    fun suggesting(now: Boolean) {
+        suggesting = now
+        draw()
+    }
+
+    /** The suggestion strip itself is up (not the emoji or clipboard strips in its place). */
+    fun stripShown(now: Boolean) {
+        // The emoji or clipboard view in its place would type, unseen, into the box.
+        if (!now) closeAsk()
+        stripShown = now
+        draw()
+    }
+
+    fun draw() {
+        val live = voice.state != JBrainVoice.State.OFF
+        // Words suggested while the Ask box is typed in would hide the box being typed in.
+        visibility = if (stripShown && (asking || live || !suggesting)) VISIBLE else GONE
+        val note = voice.note
+        toolNote.text = note
+        toolNote.visibility = if (note != null) VISIBLE else GONE
+        chips.visibility = if (note != null) INVISIBLE else VISIBLE
+        undo.alpha = if (voice.canUndo()) 1f else 0.4f
+        working(presets[voice.rewriting])
+        val look = if (voice.transcribing > 0) transcribing else accent
+        lit(mic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
+        lit(askMic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
+    }
+
+    // ---- Ask ----
+
+    private fun openAsk() {
+        if (voice.rewriting != null || asking || voice.refusesHere()) return
+        val app = ime.jbrainAppConnection() ?: return
+        val selected = app.getSelectedText(0)?.toString().orEmpty()
+        val lines = selected.trimEnd('\n').count { it == '\n' } + 1
+        field.hint = when {
+            selected.isEmpty() -> context.getString(R.string.jbrain_ask_hint_all)
+            lines > 1 -> context.getString(R.string.jbrain_ask_hint_lines, lines)
+            else -> context.getString(R.string.jbrain_ask_hint_selection)
+        }
+        field.text.clear()
+        recent.removeAllViews()
+        JBrainAskRecent.all(context.prefs()).forEach { said ->
+            recent.addView(chip(said.take(RECENT_CHARS).let { if (it.length < said.length) "$it…" else it }) { ask(said) })
+        }
+        recentScroll.visibility = if (recent.childCount > 0) VISIBLE else GONE
+        // A phrase still coming would land in the box, not where it was said.
+        voice.crossing()
+        asking = true
+        tools.visibility = GONE
+        askRow.visibility = VISIBLE
+        field.requestFocus()
+        ime.jbrainAskInto(field.connection(), 0, 0)
+        draw()
+    }
+
+    private fun closeAsk() {
+        if (!asking) return
+        asking = false
+        voice.crossing()
+        ime.jbrainAskInto(null, 0, 0)
+        askRow.visibility = GONE
+        tools.visibility = VISIBLE
+        draw()
+    }
+
+    private fun ask(said: String) {
+        if (said.isEmpty()) return
+        closeAsk()
+        JBrainAskRecent.add(context.prefs(), said)
+        // As the owner's own buttons go: the box follows the instruction on the highlighted text,
+        // and puts it back only if that text is still there as it was.
+        voice.rewrite(CUSTOM, said, ASK)
+    }
+
+    private fun preset(key: String, icon: Int, name: Int) {
+        val button = icon(icon, name) { voice.rewrite(key) }
+        presets[key] = button
+        chips.addView(button)
+    }
+
+    /** One of the owner's own buttons, by its initials; a long press opens it to change, copy or
+     * start a new one (JBrainButtonActivity), so it has no tooltip of its own. */
+    private fun own(i: Int, mine: JBrainAi.Button) {
+        val key = "$CUSTOM:$i"
+        val button = chip(initials(mine.name)) { voice.rewrite(CUSTOM, mine.instruction, key) }
+        button.contentDescription = mine.name
+        button.setOnLongClickListener {
+            // Opening it takes the keyboard from this field, which would drop words still coming and
+            // a rewrite still out: it waits for them.
+            if (voice.transcribing > 0 || voice.rewriting != null) return@setOnLongClickListener false
+            JBrainButtonActivity.open(context, i)
+            true
+        }
+        presets[key] = button
+        chips.addView(button)
+    }
+
+    /** Lights [now] (the button whose rewrite is out) and puts the one before it back. */
+    private fun working(now: View?) {
+        if (now == busy) return
+        busy?.let { done ->
+            done.alpha = 1f
+            done.background = chipBackground()
+            (done as? ImageButton)?.setColorFilter(ink)
+            (done as? TextView)?.setTextColor(ink)
+        }
+        busy = now
+        if (now == null) return pulse.cancel()
+        now.background = chipBackground(accent.fill)
+        (now as? ImageButton)?.setColorFilter(accent.icon)
+        (now as? TextView)?.setTextColor(accent.icon)
+        // Only once up: a bar replaced before it ever showed would never be told to stop.
+        if (isAttachedToWindow) pulse.start()
+    }
+
+    // A bar taken down mid-rewrite must not leave the pulse running; the next one picks it up again.
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        working(null)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        working(null) // drawn again from the voice's state, so a rewrite already out pulses now
+        draw()
+    }
+
+    /** The mic lit while it listens, its ring growing with the voice: thin in silence, wide when
+     * talking, so the three (off, listening, hearing) read apart at a glance. While what was said
+     * is still at the box being heard it takes [transcribing]'s color, as the watch turns amber. */
+    private fun lit(button: ImageButton, look: JBrainAi.Accent?, level: Float) {
+        val ring = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(look?.fill ?: 0)
+            // Up to most of the margin round the icon, so the ring visibly breathes with the voice.
+            if (look != null) setStroke(dp(1f + 7f * level), look.ring)
+        }
+        button.background = ring
+        button.setColorFilter(look?.icon ?: ink)
+    }
+
+    private fun label() = TextView(context).apply {
+        setTextColor(ink)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(8f), 0, dp(8f), 0)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+    }
+
+    private fun chipBackground(fill: Int = chipColor) = GradientDrawable().apply {
+        cornerRadius = dp(7f).toFloat() // the keys' own corner
+        setColor(fill)
+    }
+
+    private fun chip(words: String, tapped: () -> Unit) = TextView(context).apply {
+        text = words
+        setTextColor(ink)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        minWidth = dp(44f)
+        setPadding(dp(8f), 0, dp(8f), 0)
+        background = chipBackground()
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, dp(34f)).apply { marginStart = dp(4f); marginEnd = dp(2f) }
+        setOnClickListener { tapped() }
+    }
+
+    /** An AI button as an icon; a long press names it (Android's tooltip, which leaves the bar
+     * as it is). */
+    private fun icon(icon: Int, name: Int, plain: Boolean = false, tapped: () -> Unit) = ImageButton(context).apply {
+        setImageResource(icon)
+        contentDescription = context.getString(name)
+        setColorFilter(ink)
+        background = if (plain) null else chipBackground()
+        scaleType = android.widget.ImageView.ScaleType.CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(44f), dp(34f)).apply { marginStart = dp(4f); marginEnd = dp(2f) }
+        setOnClickListener { tapped() }
+        tooltipText = context.getString(name)
+    }
+
+    private fun round(icon: Int, description: Int, tapped: () -> Unit) = ImageButton(context).apply {
+        setImageResource(icon)
+        contentDescription = context.getString(description)
+        setColorFilter(ink)
+        background = null
+        scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+        setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+        layoutParams = LinearLayout.LayoutParams(dp(40f), dp(40f)).apply { marginStart = dp(2f); marginEnd = dp(2f) }
+        setOnClickListener { tapped() }
+    }
+
+    private fun dp(n: Float) = (n * resources.displayMetrics.density).roundToInt()
+
+    private companion object {
+        const val CUSTOM = "custom"
+        const val ASK = "ask"
+        const val RECENT_CHARS = 18
+
+        /** A short name as it is; a longer one as its first two letters ("Spanish": "SP"), counted
+         * as the eye counts them, so a flag or an emoji is never cut in half. */
+        fun initials(name: String): String {
+            val shown = java.text.BreakIterator.getCharacterInstance().apply { setText(name) }
+            val ends = generateSequence(shown.first()) { shown.next().takeIf { it != java.text.BreakIterator.DONE } }.toList()
+            val count = ends.size - 1
+            return if (count <= 3) name else name.substring(0, ends[2]).uppercase()
+        }
+    }
+}

@@ -19,14 +19,66 @@ Each is marked `JBrain Keyboard` where it is made.
   Scheme v3 alone.
 - `build.gradle.kts`, `settings.gradle`: Google's mirror of Maven Central first (Central answers CI
   runners 429), jitpack dropped.
-- `RichInputMethodManager.kt` `updateShortcutIme`: the mic key opens JBrain voice typing
-  (`com.jbrain.app/.dictate.DictateIme`) ahead of any other voice input that is on.
+- `RichInputMethodManager.kt` `updateShortcutIme`: where the JBrain app can't hear in the keyboard
+  (an older app), the mic key opens JBrain voice typing (`com.jbrain.app/.dictate.DictateIme`)
+  ahead of any other voice input that is on.
 - `Defaults.kt`: key borders and the emoji key on, closer to Gboard.
 - `donottranslate.xml`: the name, JBrain Keyboard.
 - `AndroidManifest.xml`: sees the JBrain app and its swipe provider (package visibility).
+- Voice typing inside the keyboard, as Gboard's mic key does it: `JBrainVoice.kt` (new) records
+  and hands the audio to the JBrain app over `IVoice` (`src/main/aidl`, the same file as
+  `android/app`'s), which streams each phrase to the box while it is said and hands back the words;
+  the mic is opened as a privacy-sensitive capture, so Android gives it the shared mic over an
+  ordinary app's, and when another app holds it anyway (a call always does) it starts once more to
+  take it back, then says another app is using the microphone for as long as that lasts;
+  `JBrainBar.kt` (new) is the strip over the suggestions: settings, Clean up, Shorten and More
+  formal as icons (`jbrain_ic_*`, a tooltip on a long press names one), the owner's own buttons by their first
+  letters, Undo, and the mic, which lights while listening with a ring that grows with the voice
+  and turns amber while the box is still hearing what was said (`IHeard.working`, the watch's
+  amber); a rewrite lights and pulses its own button until the text comes back;
+  `JBrainAi.kt` and `JBrainAiScreen.kt` (new) are the keyboard's noise gate, its accent color (the
+  swipe trail, the lit mic, a rewrite's busy button) and the owner's own buttons (up to eight, each
+  a name and an instruction), under Settings → Voice and AI buttons; `JBrainButtonActivity.kt`
+  (new) edits one, opened by a long press on it, with Duplicate, New and Delete. A phrase
+  dictated mid-sentence loses the engine's capital when its first word is a plain dictionary
+  word (`LatinIME.jbrainKnowsWord`);
+  `JBrainMicActivity.kt` (new) asks for the microphone. `JBrainAsk.kt` (new) and `JBrainBar.kt`: the Ask chip opens a box in the bar
+  for an instruction typed or said each time, applied to the highlighted text (or all of it) like an own
+  button; `LatinIME.getCurrentInputConnection` turns the keys into that box while it is open, and the AI
+  buttons read the app's field through `jbrainAppConnection`. `onCreateInlineSuggestionsRequest` asks for
+  no autofill chips over a multi-line (message) field. `JBrainUnseen.kt` (new) keeps the keyboard's own screens and
+  the Ask box out of the phone's autofill and content capture. `JBrainBackspace.wordStep`: each step of
+  a held Backspace takes a word with the spaces and marks after it (a line break is a step of its own),
+  through `InputLogic`'s word delete, which no longer doubles up on a long hold. The bar's mic buzzes on start and stop under
+  the keys' vibration setting (the strip's toolbar keys already do), and its accent color is offered
+  in Appearance too (`AppearanceScreen.kt`). `JBrainHearing.kt` (new) puts the JBrain app's box-or-phone choice for voice
+  typing under Voice and AI buttons → Voice typing, through the app's
+  `HearingChoice` provider, which answers only this keyboard's signer; its
+  Download row opens the app's keyboard setup screen (a signature permission of the app's), where the long
+  download runs with that app in front. Hooked in at `LatinIME.java` (the mic key,
+  the input view, start/finish), `SuggestionStripView.kt` (the bar gives way to suggestions while a
+  word is typed), `RichInputMethodManager.kt` (the mic key shows with the JBrain app installed) and
+  the manifest (`RECORD_AUDIO`).
+- `PointerTracker.java` `onKeyRepeat`, `JBrainBackspace.kt` (new), `LatinIME.java` (a haptic tick
+  per word): a tap on Backspace is one letter; held, it deletes whole words at once, slowly for the
+  first four, then quicker (letters as upstream in a key-event field, a terminal's).
+- `KeyboardTheme.kt` (`THEME_JBRAIN`, the night default), `Defaults.kt`: Gboard's dark grey, the
+  Rounded style, the suggestion-strip toolbar mode; `ToolbarUtils.kt`: the mic pinned by default.
+  The Rounded style's key drawables (`btn_keyboard_key_*rounded*`) have one 7dp corner on every key,
+  squarer than upstream's 10dp letters and pill-shaped function keys.
+- Every user-facing "HeliBoard" in `res/values*/strings.xml` reads "JBrain Keyboard", but for the
+  gesture-data project's credits.
 - `JBrainSwipe.kt` (new), `JniUtils.java`: with no swipe library yet, the keyboard takes it from the
   JBrain app's provider (`content://com.jbrain.app.swipe/library`) and keeps it only if it hashes to
   the checksum HeliBoard already expects. The keyboard still has no internet permission.
+- Removed: HeliBoard's gesture-data study (NLNet), which could record swipes into a local
+  table for the owner to email to its researchers. Its screens, utilities, toolbar key, keyboard
+  indicator, mail-attachment provider and test are gone, and `Database.kt` (version 4) drops the
+  `GESTURE_DATA` table and any export zips it left in `files/gesture_data`. The gesture-data strings stay in the translations, unused.
+- Settings trimmed: Toolbar and Secondary layouts leave the main list (the JBrain bar owns the
+  toolbar), Advanced loses "Load gesture typing library" (the JBrain app supplies it), and About
+  loses HeliBoard's wiki and community links but keeps the licence and a "HeliBoard source code"
+  entry crediting it (`jbrain.xml`, `donottranslate.xml` `app_slogan`).
 
 ## Building
 

@@ -75,6 +75,11 @@ class _LiveTurn:
         # that attaches mid-turn — a reload, or a PWA watching a turn the desk panel started —
         # shows his message from this rather than an answer to nothing.
         self.question = ""
+        # The files he sent with those words (`{id, filename, media_type, size_bytes}`), which
+        # the transcript binds to his message only when the turn ends too: a chat opened from
+        # the phone's assistant mid-answer showed his words without the screenshot (owner,
+        # 2026-12-25).
+        self.question_attachments: list[dict[str, Any]] = []
         # A plan auto-continuation step's `{"step": n, "of": m}`, for the attaching client's
         # "Continuing plan" divider; None for every turn the owner started.
         self.continuation: dict[str, Any] | None = None

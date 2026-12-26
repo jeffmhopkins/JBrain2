@@ -18,7 +18,9 @@ import java.lang.ref.WeakReference
  * for while it is not in the foreground ("VIS self trigger not allowed"). So with no screen
  * offered, the sheet opens first, still see-through, and once it is in the foreground the session
  * asks again ([askForScreen]); the page waits for that answer before it draws anything that the
- * picture would catch. The owner's switch still decides: off, Android answers with no picture. */
+ * picture would catch. The owner's switch still decides: off, Android answers with no picture.
+ * Android strips it on the owner's Pixel all the same, so with the app's own accessibility
+ * switch on ([AssistScreen]) the hold takes the screen itself, whatever Android's switch says. */
 class AssistSession(context: Context) : VoiceInteractionSession(context) {
     private val main = Handler(Looper.getMainLooper())
     private var waiting = false
@@ -51,7 +53,8 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
                 return hide()
             }
             if (!offered) {
-                AssistShot.miss("off")
+                // Stripped again: only the accessibility switch can get the screen on this phone.
+                AssistShot.miss("setup")
                 return finishHold()
             }
             waiting = true
@@ -71,6 +74,13 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
             main.postDelayed(giveUp, WAIT_MS)
             return
         }
+        // With the owner's accessibility switch on, the app takes the screen itself, before the
+        // sheet draws anything over it.
+        val mine = holdNo
+        if (AssistScreen.take { shot, why -> if (holdNo == mine) screenTaken(shot, why) }) {
+            main.postDelayed(giveUp, WAIT_MS)
+            return
+        }
         AssistShot.expect()
         // Should the sheet never come to the front to ask, it still gets its answer.
         main.postDelayed(giveUp, WAIT_MS * 3)
@@ -81,7 +91,17 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
     fun askForScreen() {
         if (!waiting || asking || !AssistShot.expecting) return
         asking = true
-        show(Bundle().apply { putInt(AGAIN, holdNo) }, SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT)
+        val mine = holdNo
+        // Asked 36 ms after the hold on build 251, the screen flags came back stripped (flags 0):
+        // Android's foreground check lags the sheet's resume, so give it a moment to count.
+        main.postDelayed({
+            if (!waiting || !asking || holdNo != mine || !AssistShot.expecting) return@postDelayed
+            val args = Bundle().apply { putInt(AGAIN, mine) }
+            val flags = SHOW_WITH_ASSIST or SHOW_WITH_SCREENSHOT
+            val service = AssistService.running?.get()
+            trail.note("assist.ask", "service" to (service != null))
+            if (service != null) service.showSession(args, flags) else show(args, flags)
+        }, ASK_DELAY_MS)
     }
 
     override fun onHandleScreenshot(screenshot: Bitmap?) {
@@ -95,6 +115,13 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
         // Asked again, Android answers an off switch with no picture rather than no flag.
         if (screenshot != null) AssistShot.hold(screenshot) else AssistShot.miss(if (asking) "off" else "none")
         if (AssistShot.expecting || asking) finishHold() else open()
+    }
+
+    private fun screenTaken(shot: Bitmap?, why: String?) {
+        trail.note("assist.shot", "got" to (shot != null), "late" to !waiting, "switch" to true, "why" to (why ?: ""))
+        if (!waiting) return
+        if (shot != null) AssistShot.hold(shot) else AssistShot.miss(why ?: "late")
+        open()
     }
 
     override fun onHide() {
@@ -135,7 +162,7 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
         main.removeCallbacks(giveUp)
         // The sheet opened ahead of the shot is waiting on it; one opened after has it already.
         if (AssistShot.expecting) {
-            if (AssistShot.missed == null && !AssistShot.has()) AssistShot.miss(if (wasAsking) "late" else "off")
+            if (AssistShot.missed == null && !AssistShot.has()) AssistShot.miss(if (wasAsking) "late" else "setup")
             AssistShot.settle()
         }
         hide()
@@ -149,6 +176,9 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
     companion object {
         // Usually a few hundred ms; past this the sheet opens without the screen rather than lag.
         const val WAIT_MS = 1_200L
+
+        // From the sheet's resume to its ask: long enough for Android to see the app in front.
+        const val ASK_DELAY_MS = 400L
 
         // Marks the show the session asked for itself.
         private const val AGAIN = "jbrain.assist.again"
