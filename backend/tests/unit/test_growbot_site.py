@@ -5412,16 +5412,20 @@ def test_a_heard_turn_names_its_speaker_where_the_creature_answers() -> None:
         "turn('hi Dave', true, {t:Date.now(), txt:\"Quorra's voice, one you know\"});"
         "turn('hi Dave', false, {t:Date.now()-9000, txt:\"Quorra's voice, one you know\"});"
         "turn('hi Dave', false, null);"
+        "turn('hi Dave … can we play', false,"
+        ' {t:Date.now(), txt:"Quorra\'s voice, one you know"});'
         "console.log(JSON.stringify(out));"
     )
     run = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
-    said, typed, stale, none = json.loads(run.stdout)
+    said, typed, stale, none, joined = json.loads(run.stdout)
     assert said == (
         'they just said to you: "hi Dave" — answer THEM directly, in your own voice.'
         " by the box's voice match, Quorra's voice, one you know: that is who you are answering."
     )
     assert typed.startswith("they just typed to you") and "voice match" not in typed
     assert "voice match" not in stale and "voice match" not in none
+    # Words joined from the queue may be several people's; the newest clip's voice is not theirs.
+    assert "voice match" not in joined
 
 
 def test_a_doubtful_name_folds_short_or_faint_into_its_own_doubt() -> None:

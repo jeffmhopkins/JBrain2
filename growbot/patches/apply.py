@@ -3566,7 +3566,8 @@ PATCHES += VOICE_ID_PATCHES
 # lines, 2026-12-25: Dave answered his daughter's words as Jeff's and said he got no tags for
 # pictures). The constitution says what the two lines are and that a named match is usually
 # right; and a heard turn names its speaker in the moment itself, where the creature decides
-# who it answers, while the voice is fresh (the words and their voice come back together).
+# who it answers, while the voice is fresh (the words and their voice come back together). Not
+# for words joined from a queue (" … "): the voice is only the newest clip's, maybe not theirs.
 WHO_TALKS_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/prompts.js",
@@ -3577,7 +3578,7 @@ WHO_TALKS_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "  var _asked=_humanReq, _answer=function(){think('they just '+(_ty?'typed':'said')+' to you: \"'+t+'\" — answer THEM directly, in your own voice.'+_also,\"event\",{humanReq:_asked,visualUser:t});};",
-        "  var _who=(!_ty&&typeof _gbSpeaker!==\"undefined\"&&_gbSpeaker&&Date.now()-_gbSpeaker.t<8000)?\" by the box's voice match, \"+_gbSpeaker.txt+\": that is who you are answering.\":\"\";\n  var _asked=_humanReq, _answer=function(){think('they just '+(_ty?'typed':'said')+' to you: \"'+t+'\" — answer THEM directly, in your own voice.'+_who+_also,\"event\",{humanReq:_asked,visualUser:t});};",
+        "  var _who=(!_ty&&t.indexOf(\" … \")<0&&typeof _gbSpeaker!==\"undefined\"&&_gbSpeaker&&Date.now()-_gbSpeaker.t<8000)?\" by the box's voice match, \"+_gbSpeaker.txt+\": that is who you are answering.\":\"\";\n  var _asked=_humanReq, _answer=function(){think('they just '+(_ty?'typed':'said')+' to you: \"'+t+'\" — answer THEM directly, in your own voice.'+_who+_also,\"event\",{humanReq:_asked,visualUser:t});};",
         1,
     ),
 ]

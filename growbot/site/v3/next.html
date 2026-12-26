@@ -15943,7 +15943,7 @@ function _humanAsk(t,auto){
     t=_sa.said; _also=" you also heard "+_sa.line+"."; }
   var _ty=!_also&&typeof _typedLast==="string"&&_typedLast!==""&&t===_typedLast;   // 12-09 (field nx-mxgkrhb13fqy, Brit GO): words the person TYPED (sendTxt's stamp, the same exact match the owner guard uses) read as typed, so an ear that is off is never claimed. Heard, soft and joined-queue words stay "said"
   _heardAt=_ty?0:Date.now();   // 12-10 (review F1): a heard turn (hold to talk works with the ear off) keeps the ears-closed fact out of gist() for 60 s; typed words clear it
-  var _who=(!_ty&&typeof _gbSpeaker!=="undefined"&&_gbSpeaker&&Date.now()-_gbSpeaker.t<8000)?" by the box's voice match, "+_gbSpeaker.txt+": that is who you are answering.":"";
+  var _who=(!_ty&&t.indexOf(" … ")<0&&typeof _gbSpeaker!=="undefined"&&_gbSpeaker&&Date.now()-_gbSpeaker.t<8000)?" by the box's voice match, "+_gbSpeaker.txt+": that is who you are answering.":"";
   var _asked=_humanReq, _answer=function(){think('they just '+(_ty?'typed':'said')+' to you: "'+t+'" — answer THEM directly, in your own voice.'+_who+_also,"event",{humanReq:_asked,visualUser:t});};
   if(typeof _getupAutoHuman==="function"&&_getupAutoHuman(_asked,t,_answer))return;_answer(); }   /* 0917 merge: vmTurnContext reads extra.visualUser. The branch set it at the two dispatch sites wave 2 replaced; carrying it on this one funnel gives the retry record and the visual lane a single source for the accepted utterance. */
 /* 0916 WALK (Brit, R5: the 21:39:32 `{"say` reply): a human turn whose reply never parsed produced
