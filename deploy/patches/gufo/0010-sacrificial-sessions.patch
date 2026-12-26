@@ -46,7 +46,7 @@ line now ends in sacrificial=0|1.
  21 files changed, 210 insertions(+), 23 deletions(-)
 
 diff --git a/docs/cache.md b/docs/cache.md
-index 1a8a76c6..1424cdec 100644
+index 91b00b15..4f4fb262 100644
 --- a/docs/cache.md
 +++ b/docs/cache.md
 @@ -146,9 +146,11 @@ took 1.8 s, against about 50 s from scratch.
@@ -64,10 +64,10 @@ index 1a8a76c6..1424cdec 100644
  ## Checking reuse
  
 diff --git a/docs/internal/cache.md b/docs/internal/cache.md
-index 53f86458..c75602d5 100644
+index a39afd30..4b239659 100644
 --- a/docs/internal/cache.md
 +++ b/docs/internal/cache.md
-@@ -1146,6 +1146,16 @@ recomputing it. It can still wait behind a capturing peer's shared-prefix
+@@ -1149,6 +1149,16 @@ recomputing it. It can still wait behind a capturing peer's shared-prefix
  checkpoint, which that peer captures, and restoring a checkpoint refreshes its
  recency. Decoded images are cached as usual. `null` keeps the default, `true`.
  
@@ -85,10 +85,10 @@ index 53f86458..c75602d5 100644
  
  | Log line | Meaning |
 diff --git a/src/ext/text.hpp b/src/ext/text.hpp
-index a9456ae7..67db6ca2 100644
+index 53ea9440..134b3aec 100644
 --- a/src/ext/text.hpp
 +++ b/src/ext/text.hpp
-@@ -694,6 +694,11 @@ struct ChatRequest {
+@@ -698,6 +698,11 @@ struct ChatRequest {
    bool cache_prompt{true};
    bool cache_persist{true};
    bool cache_capture{true};
@@ -101,10 +101,10 @@ index a9456ae7..67db6ca2 100644
    std::vector<std::string> stop_sequences;
    std::shared_ptr<const sampling::JsonConstraint> response_format;
 diff --git a/src/protocol/chat_request/include/gufo/chat_request.h b/src/protocol/chat_request/include/gufo/chat_request.h
-index e5541df2..40f1fa99 100644
+index eaa520b6..409b2361 100644
 --- a/src/protocol/chat_request/include/gufo/chat_request.h
 +++ b/src/protocol/chat_request/include/gufo/chat_request.h
-@@ -138,6 +138,8 @@ typedef enum GufoChatOp {
+@@ -130,6 +130,8 @@ typedef enum GufoChatOp {
    GUFO_CHAT_OP_NAMESPACE_VALUE = 23, /* [text] */
    /* ChatRequest::cache_capture. */
    GUFO_CHAT_OP_CACHE_CAPTURE = 25, /* [int] */
@@ -114,22 +114,22 @@ index e5541df2..40f1fa99 100644
    GUFO_CHAT_OP_TOOL = 30,             /* [text] name */
    GUFO_CHAT_OP_TOOL_DESCRIPTION = 31, /* [text] */
 diff --git a/src/protocol/chat_request/src/chat.rs b/src/protocol/chat_request/src/chat.rs
-index 0608354a..cb75964a 100644
+index 2a089d0e..0c8dc9ff 100644
 --- a/src/protocol/chat_request/src/chat.rs
 +++ b/src/protocol/chat_request/src/chat.rs
-@@ -81,6 +81,7 @@ pub fn decode(text: &[u8], defaults: &Defaults, host: &mut impl Host) -> Outcome
+@@ -83,6 +83,7 @@ pub fn decode(text: &[u8], defaults: &Defaults, host: &mut impl Host) -> Outcome
      draft.cache_prompt = flag(&body, "cache_prompt", "invalid_cache_prompt")?;
      draft.cache_persist = flag(&body, "cache_persist", "invalid_cache_persist")?;
      draft.cache_capture = flag(&body, "cache_capture", "invalid_cache_capture")?;
 +    draft.cache_sacrificial = flag(&body, "cache_sacrificial", "invalid_cache_sacrificial")?;
-     field(host, HostField::Stop, 0, body.get("stop"))?;
+     draft.stops = stops::take(stops::Format::OpenAi, body.get_mut("stop"))
+         .map_err(|f| f.with(400, "invalid_stop"))?;
  
-     let items = match body.get_mut("messages") {
 diff --git a/src/protocol/chat_request/src/draft.rs b/src/protocol/chat_request/src/draft.rs
-index 9579bfa8..28d8e9c7 100644
+index 00ae3a05..ac0e52f6 100644
 --- a/src/protocol/chat_request/src/draft.rs
 +++ b/src/protocol/chat_request/src/draft.rs
-@@ -217,6 +217,7 @@ pub struct Draft {
+@@ -190,6 +190,7 @@ pub struct Draft {
      pub cache_prompt: Option<bool>,
      pub cache_persist: Option<bool>,
      pub cache_capture: Option<bool>,
@@ -137,7 +137,7 @@ index 9579bfa8..28d8e9c7 100644
      pub return_progress: Option<bool>,
      pub add_vision_id: Option<bool>,
      pub reasoning: Reasoning,
-@@ -235,6 +236,7 @@ impl Draft {
+@@ -210,6 +211,7 @@ impl Draft {
              cache_prompt: None,
              cache_persist: None,
              cache_capture: None,
@@ -145,7 +145,7 @@ index 9579bfa8..28d8e9c7 100644
              return_progress: None,
              add_vision_id: None,
              reasoning,
-@@ -295,6 +297,7 @@ impl Draft {
+@@ -247,6 +249,7 @@ impl Draft {
              (Op::CachePrompt, self.cache_prompt),
              (Op::CachePersist, self.cache_persist),
              (Op::CacheCapture, self.cache_capture),
@@ -154,10 +154,10 @@ index 9579bfa8..28d8e9c7 100644
              (Op::AddVisionId, self.add_vision_id),
          ];
 diff --git a/src/protocol/chat_request/src/host.rs b/src/protocol/chat_request/src/host.rs
-index 2567655a..c4c8168d 100644
+index c98ad3d3..da172b3c 100644
 --- a/src/protocol/chat_request/src/host.rs
 +++ b/src/protocol/chat_request/src/host.rs
-@@ -28,6 +28,7 @@ pub enum Op {
+@@ -31,6 +31,7 @@ pub enum Op {
      NamespaceKey = 22,
      NamespaceValue = 23,
      CacheCapture = 25,
@@ -166,7 +166,7 @@ index 2567655a..c4c8168d 100644
      ToolDescription = 31,
      ToolParameters = 32,
 diff --git a/src/protocol/chat_request/src/responses.rs b/src/protocol/chat_request/src/responses.rs
-index a884104a..c65af6fc 100644
+index a12f7564..99e6d80b 100644
 --- a/src/protocol/chat_request/src/responses.rs
 +++ b/src/protocol/chat_request/src/responses.rs
 @@ -17,8 +17,8 @@ use crate::tool_choice::parse_tool_controls;
@@ -191,10 +191,10 @@ index a884104a..c65af6fc 100644
      reasoning::budget(body, &mut draft.reasoning)?;
      if let Some(text) = non_null(body, "text") {
 diff --git a/src/protocol/chat_request/src/tests.rs b/src/protocol/chat_request/src/tests.rs
-index a0fb8a91..d699650d 100644
+index 9d3a1180..28328653 100644
 --- a/src/protocol/chat_request/src/tests.rs
 +++ b/src/protocol/chat_request/src/tests.rs
-@@ -628,3 +628,38 @@ fn video_rejections_keep_their_messages() {
+@@ -608,3 +608,38 @@ fn video_rejections_keep_their_messages() {
          rejected(400, "invalid_messages", "bad image")
      );
  }
@@ -208,7 +208,7 @@ index a0fb8a91..d699650d 100644
 +    };
 +    let responses = |extra: &str| {
 +        let body = format!("{{\"input\":\"a\"{extra}}}");
-+        run_api(Api::ResponseControls, &body, &mut Fake::default())
++        run_api(Api::Responses, &body, &mut Fake::default())
 +    };
 +    for decode in [&chat as &dyn Fn(&str) -> _, &responses] {
 +        assert_eq!(decode("").unwrap().cache_sacrificial, None);
@@ -234,10 +234,10 @@ index a0fb8a91..d699650d 100644
 +    assert!(host.events.iter().any(|event| (event.0, event.2) == (Op::CacheSacrificial, 1)));
 +}
 diff --git a/src/serving/text/chat_request.cpp b/src/serving/text/chat_request.cpp
-index 57adda12..e8960da3 100644
+index 75e62f49..b9a337e9 100644
 --- a/src/serving/text/chat_request.cpp
 +++ b/src/serving/text/chat_request.cpp
-@@ -368,6 +368,9 @@ struct Decoder {
+@@ -331,6 +331,9 @@ struct Decoder {
        case GUFO_CHAT_OP_CACHE_CAPTURE:
          chat.cache_capture = on;
          return;
@@ -248,7 +248,7 @@ index 57adda12..e8960da3 100644
          chat.return_progress = on;
          return;
 diff --git a/src/serving/text/component_text_cache.cpp b/src/serving/text/component_text_cache.cpp
-index baa35bd3..7b26bccd 100644
+index c5a2f967..8ef3fc41 100644
 --- a/src/serving/text/component_text_cache.cpp
 +++ b/src/serving/text/component_text_cache.cpp
 @@ -69,6 +69,9 @@ struct ComponentTextCache::Impl {
@@ -284,7 +284,7 @@ index baa35bd3..7b26bccd 100644
    }
    // A disk write that a cold acquire of `e` would retire and that is worth
    // waiting for: its checkpoint, the tokens it covers, whether it is a prefix
-@@ -2464,7 +2472,8 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -2453,7 +2461,8 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
      std::size_t stable, bool stop_at_eos, bool persist,
      std::size_t state_tokens, mem::StateReservation* reservation,
      const RestoreRunner& run_copies, std::uint64_t waited_checkpoint,
@@ -294,7 +294,7 @@ index baa35bd3..7b26bccd 100644
    if (cancelled && cancelled())
      return {};
    auto* const pin = pinned_slot && *pinned_slot
-@@ -2522,7 +2531,9 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -2511,7 +2520,9 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
          }
        }
        if (!entry) {
@@ -305,7 +305,7 @@ index baa35bd3..7b26bccd 100644
          // copy of that work, as for a conversation larger than the RAM budget
          // whose captures are refused: take it last. Then completed
          // preservation first: it needs no foreground copy. Among those, a live
-@@ -2581,10 +2592,13 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -2570,10 +2581,13 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
                                    other->live_tokens == candidate->live_tokens;
                           });
              };
@@ -323,7 +323,7 @@ index baa35bd3..7b26bccd 100644
                  (candidate->live &&
                   candidate->live_tokens.size() >= kUncoveredTokens &&
                   !impl_->index.HasCheckpoint(
-@@ -2643,6 +2657,7 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -2632,6 +2646,7 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
      }
      entry->busy = true;
      entry->used = ++impl_->clock;
@@ -331,7 +331,7 @@ index baa35bd3..7b26bccd 100644
      entry->adapted = adapted;
      if (!live) {
        entry->branch = std::make_shared<const std::uint8_t>(0);
-@@ -3118,7 +3133,8 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -3113,7 +3128,8 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
                                                      : "none") +
                       " selected_tokens=" + std::to_string(request.cached) +
                       " restored_bytes=" + std::to_string(request.restored) +
@@ -342,7 +342,7 @@ index baa35bd3..7b26bccd 100644
        Logger::Info(
            "cache",
 diff --git a/src/serving/text/component_text_cache.hpp b/src/serving/text/component_text_cache.hpp
-index dee73173..2f4ee82e 100644
+index f7ee6081..8bf02b3a 100644
 --- a/src/serving/text/component_text_cache.hpp
 +++ b/src/serving/text/component_text_cache.hpp
 @@ -188,7 +188,9 @@ public:
@@ -366,10 +366,10 @@ index dee73173..2f4ee82e 100644
    [[nodiscard]] bool shared_state() const noexcept;
    // Whether restores copy where decode work cannot hold them up, and so may
 diff --git a/src/serving/text/inference_backend.cpp b/src/serving/text/inference_backend.cpp
-index 947d4245..e9322f11 100644
+index 0a0381a9..f3ab3580 100644
 --- a/src/serving/text/inference_backend.cpp
 +++ b/src/serving/text/inference_backend.cpp
-@@ -635,7 +635,8 @@ struct InferenceBackend::Impl {
+@@ -651,7 +651,8 @@ struct InferenceBackend::Impl {
        InitialOutputState initial = InitialOutputState::kContent,
        bool cache_persist = true, bool chat_template = false,
        bool cache_capture = true, LoraSnapshot lora = {},
@@ -379,7 +379,7 @@ index 947d4245..e9322f11 100644
      Result result;
      result.prompt_tokens = prompt_tokens.size();
      result.client_id = client_id.empty() ? "anonymous" : client_id;
-@@ -660,6 +661,7 @@ struct InferenceBackend::Impl {
+@@ -676,6 +677,7 @@ struct InferenceBackend::Impl {
                     .cache_prompt = cache_prompt,
                     .cache_persist = cache_persist,
                     .cache_capture = cache_capture,
@@ -387,7 +387,7 @@ index 947d4245..e9322f11 100644
                     .cache_prefix_tokens = cache_prefix_tokens,
                     .shared_prefix_tokens = shared_prefix_tokens,
                     .stop_sequences = stop_sequences,
-@@ -1381,7 +1383,8 @@ InferenceBackend::Result InferenceBackend::Impl::Chat(
+@@ -1397,7 +1399,8 @@ InferenceBackend::Result InferenceBackend::Impl::Chat(
        std::move(prompt->context), request.cache_prompt,
        prompt->cache_prefix_tokens, request.stop_sequences, initial,
        request.cache_persist, true, request.cache_capture, std::move(selection),
@@ -397,7 +397,7 @@ index 947d4245..e9322f11 100644
  }
  
  std::shared_ptr<InferenceBackend::GenerationRequest>
-@@ -1495,6 +1498,7 @@ InferenceBackend::start_chat(const ChatRequest& request, std::size_t max_tokens,
+@@ -1513,6 +1516,7 @@ InferenceBackend::start_chat(const ChatRequest& request, std::size_t max_tokens,
                            .cache_prompt = request.cache_prompt,
                            .cache_persist = request.cache_persist,
                            .cache_capture = request.cache_capture,
@@ -406,10 +406,10 @@ index 947d4245..e9322f11 100644
                            .shared_prefix_tokens = prompt->shared_prefix_tokens,
                            .stop_sequences = request.stop_sequences,
 diff --git a/src/serving/text/scheduled_text_request.hpp b/src/serving/text/scheduled_text_request.hpp
-index 44842f87..2b9649b4 100644
+index 1a8f1000..7bc66114 100644
 --- a/src/serving/text/scheduled_text_request.hpp
 +++ b/src/serving/text/scheduled_text_request.hpp
-@@ -108,6 +108,7 @@ struct ScheduledRequest {
+@@ -124,6 +124,7 @@ struct ScheduledRequest {
    bool cache_prompt{true};
    bool cache_persist{true};
    bool cache_capture{true};
@@ -418,7 +418,7 @@ index 44842f87..2b9649b4 100644
    // Tokens of the shared instructions (the leading system turns) the
    // runner may checkpoint for other conversations (#1672).
 diff --git a/src/serving/text/text_generation_scheduler.cpp b/src/serving/text/text_generation_scheduler.cpp
-index a415532f..74c69eac 100644
+index 072dbb17..ed4c3f8f 100644
 --- a/src/serving/text/text_generation_scheduler.cpp
 +++ b/src/serving/text/text_generation_scheduler.cpp
 @@ -1563,7 +1563,7 @@ struct TextGenerationScheduler::Impl {
@@ -430,7 +430,7 @@ index a415532f..74c69eac 100644
          // What the session did not claim returns to the budget.
          request->state_ticket.reset();
          // Each admission may restore or capture a checkpoint of its own.
-@@ -3150,6 +3150,7 @@ TextGenerationScheduler::Request TextGenerationScheduler::Submit(
+@@ -3148,6 +3148,7 @@ TextGenerationScheduler::Request TextGenerationScheduler::Submit(
    request->cache_prompt = metadata.cache_prompt;
    request->cache_persist = metadata.cache_persist;
    request->cache_capture = metadata.cache_capture;
@@ -453,10 +453,10 @@ index 6b82c8c7..564e0a63 100644
      /// Ends the prefix new prompts are expected to repeat
      /// (TextPreparedPrompt::shared_prefix_tokens), or 0.
 diff --git a/src/serving/text/text_model_runner.cpp b/src/serving/text/text_model_runner.cpp
-index 9756ce93..40f26459 100644
+index 9f4484f6..310b6453 100644
 --- a/src/serving/text/text_model_runner.cpp
 +++ b/src/serving/text/text_model_runner.cpp
-@@ -2136,7 +2136,7 @@ TextRunnerPool::Request TextRunnerPool::Acquire(
+@@ -2135,7 +2135,7 @@ TextRunnerPool::Request TextRunnerPool::Acquire(
      std::size_t cache_prefix_tokens, bool stop_at_eos, bool persist,
      StateTicket* state, const RestoreCopyRunner& run_copies,
      std::uint64_t waited_checkpoint, bool capture, RequestLora lora,
@@ -465,7 +465,7 @@ index 9756ce93..40f26459 100644
    sampling_config.Validate();
    if (prompt.empty()) {
      throw std::invalid_argument("text runner prompt must not be empty");
-@@ -2158,7 +2158,7 @@ TextRunnerPool::Request TextRunnerPool::Acquire(
+@@ -2157,7 +2157,7 @@ TextRunnerPool::Request TextRunnerPool::Acquire(
          prompt, is_cancelled, context, reuse_prompt, cache_prefix_tokens,
          stop_at_eos, persist, state ? state->tokens : 0,
          state ? &state->reservation : nullptr, run_copies, waited_checkpoint,
@@ -498,10 +498,10 @@ index 1447bfa5..ef87f30a 100644
    /// Whether sessions share their demand-mapped state (#715): more sessions
    /// are configured at full context than fit at once. Each request then
 diff --git a/tests/serving/api/openai_chat_test.cpp b/tests/serving/api/openai_chat_test.cpp
-index ec587207..5b956cc5 100644
+index 6eeed5cd..cf2f7741 100644
 --- a/tests/serving/api/openai_chat_test.cpp
 +++ b/tests/serving/api/openai_chat_test.cpp
-@@ -224,6 +224,40 @@ TEST_CASE("TestCacheCaptureOption") {
+@@ -226,6 +226,40 @@ TEST_CASE("TestCacheCaptureOption") {
    }
  }
  
@@ -509,7 +509,7 @@ index ec587207..5b956cc5 100644
 +  for (bool stream : {false, true}) {
 +    for (const auto value : {"true", "false", "null", "1", "\"true\""}) {
 +      FakeBackend backend;
-+      auto response = gufo::server::HandleOpenAiChat(
++      auto response = gufo::test::HandleOpenAiChat(
 +          Request(
 +              std::string(
 +                  R"({"model":"test-model","messages":[{"role":"user","content":"hello"}],"stream":)") +
@@ -543,10 +543,10 @@ index ec587207..5b956cc5 100644
    for (const auto* options :
         {"", R"(,"stream_options":{"include_usage":false})"}) {
 diff --git a/tests/serving/text/chat_request_test.cpp b/tests/serving/text/chat_request_test.cpp
-index 953b0e13..8de1e870 100644
+index 2901e88a..229c789b 100644
 --- a/tests/serving/text/chat_request_test.cpp
 +++ b/tests/serving/text/chat_request_test.cpp
-@@ -230,6 +230,8 @@ std::string Describe(const ChatRequest& chat) {
+@@ -223,6 +223,8 @@ std::string Describe(const ChatRequest& chat) {
      out << "  no cache_persist\n";
    if (!chat.cache_capture)
      out << "  no cache_capture\n";
@@ -555,7 +555,7 @@ index 953b0e13..8de1e870 100644
    if (chat.return_progress)
      out << "  progress\n";
    for (const auto& stop : chat.stop_sequences)
-@@ -680,6 +682,23 @@ const std::vector<Case>& ChatCases() {
+@@ -674,6 +676,23 @@ const std::vector<Case>& ChatCases() {
         "must be a boolean\",\"type\":\"invalid_request_error\",\"code\":"
         "\"invalid_cache_capture\"}}\n"
         "log: model:m"},
@@ -580,10 +580,10 @@ index 953b0e13..8de1e870 100644
         ChatApi::kChat,
         {},
 diff --git a/tests/serving/text/component_text_cache_assignment_test.cpp b/tests/serving/text/component_text_cache_assignment_test.cpp
-index 0f4d6337..63af1d0b 100644
+index a2963b00..02af4ff0 100644
 --- a/tests/serving/text/component_text_cache_assignment_test.cpp
 +++ b/tests/serving/text/component_text_cache_assignment_test.cpp
-@@ -979,6 +979,45 @@ TEST_CASE("ColdAssignmentKeepsLiveFrontiers") {
+@@ -1064,6 +1064,45 @@ TEST_CASE("ColdAssignmentKeepsLiveFrontiers") {
      assert(turn(conversation) == frontier);
    }
  }

@@ -32,7 +32,7 @@ holds at most 256 frames. A TP peer is not sent a frame pair.
  14 files changed, 281 insertions(+), 22 deletions(-)
 
 diff --git a/src/ext/text.hpp b/src/ext/text.hpp
-index aff2f961..a9456ae7 100644
+index 726334d4..53ea9440 100644
 --- a/src/ext/text.hpp
 +++ b/src/ext/text.hpp
 @@ -543,6 +543,9 @@ struct ChatMessage {
@@ -287,10 +287,10 @@ index d908b3ad..38bd2bcd 100644
  
  struct Prompt {
 diff --git a/src/protocol/chat_request/include/gufo/chat_request.h b/src/protocol/chat_request/include/gufo/chat_request.h
-index bf86bcd2..e5541df2 100644
+index 1290b877..eaa520b6 100644
 --- a/src/protocol/chat_request/include/gufo/chat_request.h
 +++ b/src/protocol/chat_request/include/gufo/chat_request.h
-@@ -166,6 +166,9 @@ typedef enum GufoChatOp {
+@@ -158,6 +158,9 @@ typedef enum GufoChatOp {
       content. */
    GUFO_CHAT_OP_PART = 51,
    GUFO_CHAT_OP_LORA = 52, /* [index] id, [int] float32 scale bits */
@@ -397,7 +397,7 @@ index 28de8948..6a99e380 100644
  
  /// `ReadTextContent` (src/serving/api/api_routes.cpp): `Ok(false)` where it
 diff --git a/src/protocol/chat_request/src/draft.rs b/src/protocol/chat_request/src/draft.rs
-index c979b359..9579bfa8 100644
+index 318b65da..00ae3a05 100644
 --- a/src/protocol/chat_request/src/draft.rs
 +++ b/src/protocol/chat_request/src/draft.rs
 @@ -20,6 +20,9 @@ pub struct Image {
@@ -410,7 +410,7 @@ index c979b359..9579bfa8 100644
  }
  
  #[derive(Debug, Clone, PartialEq, Eq)]
-@@ -370,6 +373,9 @@ pub fn emit_message(host: &mut impl Host, message: &Message) -> Outcome<()> {
+@@ -322,6 +325,9 @@ pub fn emit_message(host: &mut impl Host, message: &Message) -> Outcome<()> {
          let op = if image.low { Op::ImageLow } else { Op::Image };
          let offset = i64::try_from(image.offset).map_err(|_| crate::error::Failure::Internal)?;
          host.emit(op, image.id, offset, &[])?;
@@ -421,10 +421,10 @@ index c979b359..9579bfa8 100644
      for part in message.ordered_parts() {
          let end = i64::try_from(part.end).map_err(|_| crate::error::Failure::Internal)?;
 diff --git a/src/protocol/chat_request/src/host.rs b/src/protocol/chat_request/src/host.rs
-index 3b228a2f..2567655a 100644
+index 01a317a8..c98ad3d3 100644
 --- a/src/protocol/chat_request/src/host.rs
 +++ b/src/protocol/chat_request/src/host.rs
-@@ -46,6 +46,7 @@ pub enum Op {
+@@ -49,6 +49,7 @@ pub enum Op {
      ArgumentValue = 50,
      Part = 51,
      Lora = 52,
@@ -433,10 +433,10 @@ index 3b228a2f..2567655a 100644
  
  /// `GufoChatHostField`: a C++ helper and the value it reads.
 diff --git a/src/protocol/chat_request/src/tests.rs b/src/protocol/chat_request/src/tests.rs
-index 27ea836f..a0fb8a91 100644
+index 0d2ae042..9d3a1180 100644
 --- a/src/protocol/chat_request/src/tests.rs
 +++ b/src/protocol/chat_request/src/tests.rs
-@@ -521,3 +521,110 @@ fn responses_later_thoughts_join_their_turn() {
+@@ -501,3 +501,110 @@ fn responses_later_thoughts_join_their_turn() {
      );
      draft.emit(&mut host).unwrap();
  }
@@ -548,10 +548,10 @@ index 27ea836f..a0fb8a91 100644
 +    );
 +}
 diff --git a/src/serving/text/chat_request.cpp b/src/serving/text/chat_request.cpp
-index 870b3d3f..57adda12 100644
+index b0bcba69..75e62f49 100644
 --- a/src/serving/text/chat_request.cpp
 +++ b/src/serving/text/chat_request.cpp
-@@ -452,6 +452,11 @@ struct Decoder {
+@@ -415,6 +415,11 @@ struct Decoder {
                   ? tokenization::ChatMessage::ImageDetail::kLow
                   : tokenization::ChatMessage::ImageDetail::kAuto});
          return;
@@ -564,10 +564,10 @@ index 870b3d3f..57adda12 100644
          tokenization::ChatMessage::ToolCall call;
          call.id = std::move(text);
 diff --git a/tests/serving/text/chat_request_test.cpp b/tests/serving/text/chat_request_test.cpp
-index 46e103d3..953b0e13 100644
+index acd16b5c..2901e88a 100644
 --- a/tests/serving/text/chat_request_test.cpp
 +++ b/tests/serving/text/chat_request_test.cpp
-@@ -169,6 +169,8 @@ std::string Describe(const tokenization::ChatMessage& message) {
+@@ -162,6 +162,8 @@ std::string Describe(const tokenization::ChatMessage& message) {
          << '='
          << (image.bytes ? std::string(image.bytes->begin(), image.bytes->end())
                          : "<null>");
@@ -576,7 +576,7 @@ index 46e103d3..953b0e13 100644
    }
    for (const auto& call : message.tool_calls) {
      out << " call(" << call.id << ' ' << call.name;
-@@ -476,6 +478,24 @@ const std::vector<Case>& ChatCases() {
+@@ -470,6 +472,24 @@ const std::vector<Case>& ChatCases() {
         "tool\",\"type\":\"invalid_request_error\",\"code\":\"invalid_"
         "messages\"}}\n"
         "log: model:m"},

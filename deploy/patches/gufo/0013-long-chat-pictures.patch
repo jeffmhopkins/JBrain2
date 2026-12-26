@@ -27,10 +27,10 @@ resized, and its version is v2.
  9 files changed, 110 insertions(+), 39 deletions(-)
 
 diff --git a/docs/internal/cache.md b/docs/internal/cache.md
-index 241435b9..8ee7dd8a 100644
+index a276be42..eb022b62 100644
 --- a/docs/internal/cache.md
 +++ b/docs/internal/cache.md
-@@ -649,8 +649,9 @@ retire first; the allowance now binds only on chunk-reference growth, so this
+@@ -652,8 +652,9 @@ retire first; the allowance now binds only on chunk-reference growth, so this
  matters only for many or very long conversations.
  With the RAM cache off there is no allowance; see above.
  The RAM cache budget excludes weights, execution states, request token
@@ -43,7 +43,7 @@ index 241435b9..8ee7dd8a 100644
  server memory.
  
 diff --git a/docs/internal/server.md b/docs/internal/server.md
-index c8db52ab..9177245e 100644
+index 2dc9bbe8..aedec3e7 100644
 --- a/docs/internal/server.md
 +++ b/docs/internal/server.md
 @@ -192,17 +192,19 @@ warning, and will be removed at the next breaking release.
@@ -74,10 +74,10 @@ index c8db52ab..9177245e 100644
  pixel/encoded bytes, hits, misses and evictions.
  
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index 8fe1d613..9c2e6423 100644
+index 08e1a1c2..0f21b94d 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
-@@ -1094,7 +1094,8 @@ private:
+@@ -1096,7 +1096,8 @@ private:
      return count;
    }
  
