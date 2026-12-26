@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
@@ -25,6 +26,14 @@ from jbrain.food.logic import (
 from jbrain.food.views import DayOut, ItemOut, MealOut, TotalsOut, UsualOut, WeightOut
 from jbrain.models.food import FoodItem, FoodMeal, FoodUsual, WeightEntry
 from jbrain.models.notes import Attachment, Note
+
+# Usuals are the owner's health data and the estimate runs narrowed to health, so a meal
+# anywhere else neither reads nor writes them.
+USUALS_DOMAIN = "health"
+
+
+class FoodConflict(Exception):
+    """The request is valid but this meal cannot take it; the API answers 409."""
 
 
 def _uuid(raw: str) -> uuid.UUID | None:
@@ -130,10 +139,15 @@ class EstimateInput:
     usuals: list[UsualRef]
 
 
-async def _usual_by_name(session: AsyncSession, name: str) -> FoodUsual | None:
+async def _usual_by_name(session: AsyncSession, name: str, domain: str) -> FoodUsual | None:
+    if domain != USUALS_DOMAIN:
+        return None
     return (
         await session.execute(
-            select(FoodUsual).where(func.lower(FoodUsual.name) == name.strip().lower())
+            select(FoodUsual).where(
+                FoodUsual.domain_code == domain,
+                func.lower(FoodUsual.name) == name.strip().lower(),
+            )
         )
     ).scalar_one_or_none()
 
@@ -174,18 +188,34 @@ class FoodRepo:
         eaten_at: datetime,
         tz_offset_minutes: int,
         note_text: str | None,
-    ) -> MealOut:
+    ) -> tuple[MealOut, bool]:
+        """The new meal and True, or — when a racing twin of this capture inserted first —
+        that meal and False, so the loser answers with it instead of a unique-key 500."""
+        try:
+            return await self._insert_meal(
+                ctx,
+                FoodMeal(
+                    source_note_id=uuid.UUID(note_id),
+                    photo_attachment_id=(
+                        uuid.UUID(photo_attachment_id) if photo_attachment_id else None
+                    ),
+                    eaten_at=eaten_at,
+                    tz_offset_minutes=tz_offset_minutes,
+                    meal_label=meal_label(eaten_at, tz_offset_minutes),
+                    note_text=note_text,
+                    status="estimating",
+                    domain_code=domain,
+                ),
+            ), True
+        except IntegrityError as exc:
+            if "source_note_id" not in str(exc.orig):
+                raise
+        existing = await self.meal_for_note(ctx, note_id)
+        assert existing is not None  # the row the unique key collided with
+        return existing, False
+
+    async def _insert_meal(self, ctx: SessionContext, meal: FoodMeal) -> MealOut:
         async with scoped_session(self._maker, ctx) as session:
-            meal = FoodMeal(
-                source_note_id=uuid.UUID(note_id),
-                photo_attachment_id=uuid.UUID(photo_attachment_id) if photo_attachment_id else None,
-                eaten_at=eaten_at,
-                tz_offset_minutes=tz_offset_minutes,
-                meal_label=meal_label(eaten_at, tz_offset_minutes),
-                note_text=note_text,
-                status="estimating",
-                domain_code=domain,
-            )
             session.add(meal)
             await session.flush()
             await session.refresh(meal, ["items"])
@@ -197,6 +227,22 @@ class FoodRepo:
             if meal is None:
                 return None
             meal.status = status
+            meal.updated_at = datetime.now(UTC)
+            return meal_out(meal)
+
+    async def request_estimate(self, ctx: SessionContext, meal_id: str) -> MealOut | None:
+        """Mark the meal for another estimate. Refused once it has one (re-running would
+        replace the owner's fixes) and outside health, where the health-narrowed job
+        cannot see the meal and it would sit at `estimating` for good."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id)
+            if meal is None:
+                return None
+            if meal.domain_code != USUALS_DOMAIN:
+                raise FoodConflict("only a health meal can be estimated")
+            if meal.status == "ready":
+                raise FoodConflict("meal is already estimated")
+            meal.status = "estimating"
             meal.updated_at = datetime.now(UTC)
             return meal_out(meal)
 
@@ -218,7 +264,17 @@ class FoodRepo:
                         select(Attachment).where(Attachment.id == meal.photo_attachment_id)
                     )
                 ).scalar_one_or_none()
-            usuals = (await session.execute(select(FoodUsual).order_by(FoodUsual.name))).scalars()
+            usuals = (
+                (
+                    await session.execute(
+                        select(FoodUsual)
+                        .where(FoodUsual.domain_code == USUALS_DOMAIN)
+                        .order_by(FoodUsual.name)
+                    )
+                ).scalars()
+                if meal.domain_code == USUALS_DOMAIN
+                else []
+            )
             return EstimateInput(
                 meal_id=str(meal.id),
                 domain=meal.domain_code,
@@ -294,6 +350,8 @@ class FoodRepo:
             item = await self._item(session, item_id)
             if item is None:
                 return None
+            if remember and item.domain_code != USUALS_DOMAIN:
+                raise FoodConflict("only a health meal's line can become a usual")
             if grams is not None:
                 line = regram(_line(item), grams)
                 item.grams, item.kcal = line.grams, line.kcal
@@ -311,7 +369,7 @@ class FoodRepo:
             return meal_out(meal)
 
     async def _remember(self, session: AsyncSession, item: FoodItem) -> uuid.UUID:
-        usual = await _usual_by_name(session, item.name)
+        usual = await _usual_by_name(session, item.name, item.domain_code)
         if usual is None:
             usual = FoodUsual(name=item.name, times_used=0, domain_code=item.domain_code)
             session.add(usual)
@@ -347,7 +405,7 @@ class FoodRepo:
             meal = await self._meal(session, meal_id)
             if meal is None:
                 return None
-            usual = await _usual_by_name(session, name)
+            usual = await _usual_by_name(session, name, meal.domain_code)
             if usual is None:
                 line, source = Line(grams or 0.0, kcal or 0.0, 0.0, 0.0, 0.0), "owner"
             else:
@@ -417,18 +475,26 @@ class FoodRepo:
         measured_at: datetime,
         value: float,
         unit: str,
-    ) -> WeightOut:
-        async with scoped_session(self._maker, ctx) as session:
-            row = WeightEntry(
-                source_note_id=uuid.UUID(note_id),
-                measured_at=measured_at,
-                value=value,
-                unit=unit,
-                domain_code=domain,
-            )
-            session.add(row)
-            await session.flush()
-            return weight_out(row)
+    ) -> tuple[WeightOut, bool]:
+        """As `create_meal`: a racing twin's row comes back with False."""
+        try:
+            async with scoped_session(self._maker, ctx) as session:
+                row = WeightEntry(
+                    source_note_id=uuid.UUID(note_id),
+                    measured_at=measured_at,
+                    value=value,
+                    unit=unit,
+                    domain_code=domain,
+                )
+                session.add(row)
+                await session.flush()
+                return weight_out(row), True
+        except IntegrityError as exc:
+            if "source_note_id" not in str(exc.orig):
+                raise
+        existing = await self.weight_for_note(ctx, note_id)
+        assert existing is not None
+        return existing, False
 
     async def get_weight(self, ctx: SessionContext, weight_id: str) -> WeightOut | None:
         wid = _uuid(weight_id)

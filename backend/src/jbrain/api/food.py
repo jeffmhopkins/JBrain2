@@ -24,8 +24,9 @@ from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
 from jbrain.food.estimate import FOOD_ESTIMATE_KIND
 from jbrain.food.logic import MAX_GRAMS, MAX_KCAL, MAX_WEIGHT, MIN_WEIGHT, weight_body
-from jbrain.food.repo import FoodRepo
+from jbrain.food.repo import FoodConflict, FoodRepo
 from jbrain.food.views import DayOut, MealOut, UsualOut, WeightOut, WeightUnit
+from jbrain.notes.service import NotesRepo
 from jbrain.queue import JobEnqueuer
 from jbrain.workflow import events as wf_events
 
@@ -75,7 +76,8 @@ async def _announce(maker: SessionMakerDep, ctx: SessionContext, note_id: str, d
 async def _enqueue_estimate(
     jobs: JobEnqueuer, ctx: SessionContext, principal: PrincipalInfo, meal: MealOut
 ) -> None:
-    # Stamped with the meal's domain, so the worker narrows the job to health alone.
+    # Stamped with health — the only domain an estimate runs in — so the worker narrows
+    # the job to it; a meal moved out of health is refused before it gets here.
     await jobs.enqueue(
         ctx,
         FOOD_ESTIMATE_KIND,
@@ -124,6 +126,7 @@ async def create_meal(
         attachments_expected=1 if data is not None else 0,
     )
     if not created:
+        await _refuse_deleted(notes, ctx, info.id)
         existing = await food.meal_for_note(ctx, info.id)
         if existing is not None:
             return existing
@@ -139,7 +142,7 @@ async def create_meal(
             size_bytes=len(data),
         )
         attachment_id = attachment.id if attachment is not None else None
-    meal = await food.create_meal(
+    meal, inserted = await food.create_meal(
         ctx,
         note_id=info.id,
         domain=info.domain,
@@ -148,10 +151,19 @@ async def create_meal(
         tz_offset_minutes=tz_offset_minutes,
         note_text=text,
     )
+    if not inserted:
+        return meal
     if created:
         await _announce(maker, ctx, info.id, info.domain)
     await _enqueue_estimate(jobs, ctx, principal, meal)
     return meal
+
+
+async def _refuse_deleted(notes: NotesRepo, ctx: SessionContext, note_id: str) -> None:
+    """`create_note` hands back the note a client_id already names even when it was
+    deleted; replaying that capture must not hang fresh rows on a deleted note."""
+    if await notes.get_note(ctx, note_id) is None:
+        raise HTTPException(status_code=409, detail="this capture was deleted")
 
 
 async def _meal_or_404(food: FoodRepo, ctx: SessionContext, meal_id: str) -> MealOut:
@@ -171,7 +183,10 @@ async def reestimate_meal(
     meal_id: str, principal: PrincipalDep, food: FoodRepoDep, jobs: JobQueueDep
 ) -> MealOut:
     ctx = ctx_for(principal)
-    meal = await food.set_status(ctx, meal_id, "estimating")
+    try:
+        meal = await food.request_estimate(ctx, meal_id)
+    except FoodConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     if meal is None:
         raise HTTPException(status_code=404, detail="meal not found")
     await _enqueue_estimate(jobs, ctx, principal, meal)
@@ -218,14 +233,17 @@ class ItemCreate(_Named):
 async def update_item(
     item_id: str, body: ItemPatch, principal: PrincipalDep, food: FoodRepoDep
 ) -> MealOut:
-    meal = await food.update_item(
-        ctx_for(principal),
-        item_id,
-        grams=body.grams,
-        name=body.name,
-        kcal=body.kcal,
-        remember=body.remember,
-    )
+    try:
+        meal = await food.update_item(
+            ctx_for(principal),
+            item_id,
+            grams=body.grams,
+            name=body.name,
+            kcal=body.kcal,
+            remember=body.remember,
+        )
+    except FoodConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     if meal is None:
         raise HTTPException(status_code=404, detail="item not found")
     return meal
@@ -290,13 +308,14 @@ async def create_weight(
         created_at=at,
     )
     if not created:
+        await _refuse_deleted(notes, ctx, info.id)
         existing = await food.weight_for_note(ctx, info.id)
         if existing is not None:
             return existing
-    entry = await food.create_weight(
+    entry, inserted = await food.create_weight(
         ctx, note_id=info.id, domain=info.domain, measured_at=at, value=value, unit=body.unit
     )
-    if created:
+    if created and inserted:
         await _announce(maker, ctx, info.id, info.domain)
     return entry
 

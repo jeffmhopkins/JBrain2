@@ -76,13 +76,21 @@ def clamp_draft(row: Mapping[str, object], *, source: str = "model") -> ItemDraf
     name = row.get("name")
     if not isinstance(name, str) or not name.strip():
         return None
+    grams = _number(row.get("grams"), MAX_GRAMS)
+    macros = [_number(row.get(k), MAX_MACRO_G) for k in ("protein_g", "carbs_g", "fat_g")]
+    # Protein, carbs and fat are part of the serving's weight, so together they cannot
+    # outweigh it. Scaling them down together keeps the model's split, which is the part
+    # of an over-count most likely to be right. A weightless line has nothing to fit in.
+    if grams > 0 and sum(macros) > grams:
+        factor = grams / sum(macros)
+        macros = [round(m * factor, 1) for m in macros]
     return ItemDraft(
         name=name.strip()[:200],
-        grams=_number(row.get("grams"), MAX_GRAMS),
+        grams=grams,
         kcal=_number(row.get("kcal"), MAX_KCAL),
-        protein_g=_number(row.get("protein_g"), MAX_MACRO_G),
-        carbs_g=_number(row.get("carbs_g"), MAX_MACRO_G),
-        fat_g=_number(row.get("fat_g"), MAX_MACRO_G),
+        protein_g=macros[0],
+        carbs_g=macros[1],
+        fat_g=macros[2],
         source=source,
     )
 
@@ -149,9 +157,9 @@ def regram(line: Line, grams: float) -> Line:
     return Line(
         grams=grams,
         kcal=round(min(MAX_KCAL, line.kcal * factor), 1),
-        protein_g=round(line.protein_g * factor, 1),
-        carbs_g=round(line.carbs_g * factor, 1),
-        fat_g=round(line.fat_g * factor, 1),
+        protein_g=round(min(MAX_MACRO_G, line.protein_g * factor), 1),
+        carbs_g=round(min(MAX_MACRO_G, line.carbs_g * factor), 1),
+        fat_g=round(min(MAX_MACRO_G, line.fat_g * factor), 1),
     )
 
 

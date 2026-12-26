@@ -84,6 +84,9 @@ async def estimate_items(
         json_schema=MEAL_SCHEMA,
         max_tokens=_MAX_TOKENS,
         strength=MEAL_STRENGTH,
+        # A meal photo is health data: refuse a route that would send it off the box,
+        # rather than follow one somebody moved to a cloud model.
+        local_only=True,
     )
     return parse_estimate(result.parsed, inp.usuals)
 

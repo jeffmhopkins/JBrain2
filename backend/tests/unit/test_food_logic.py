@@ -126,3 +126,20 @@ def test_unit_conversion_and_weight_body() -> None:
     assert to_unit(45.359237, "kg", "lb") == pytest.approx(100.0)
     assert weight_body(183.4, "lb") == "Weight 183.4 lb"
     assert weight_body(80.0, "kg") == "Weight 80 kg"
+
+
+def test_regram_caps_every_macro() -> None:
+    # A line whose macros already outweigh it (a bad stored row) must not scale past the cap.
+    line = regram(Line(1.0, 10.0, 5.0, 5.0, 5.0), 3000.0)
+    assert line.protein_g == line.carbs_g == line.fat_g == 3000.0
+
+
+def test_clamp_fits_macros_inside_the_lines_weight() -> None:
+    draft = clamp_draft(
+        {"name": "salad", "grams": 100, "kcal": 50, "protein_g": 300, "carbs_g": 100, "fat_g": 0}
+    )
+    assert draft is not None
+    # Scaled down together so they sum to the line's own 100 g, keeping their proportions.
+    assert draft.protein_g == 75.0 and draft.carbs_g == 25.0 and draft.fat_g == 0.0
+    weightless = clamp_draft({"name": "sauce", "grams": 0, "protein_g": 4})
+    assert weightless is not None and weightless.protein_g == 4.0

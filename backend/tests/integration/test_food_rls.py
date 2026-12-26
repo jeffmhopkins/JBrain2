@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -131,3 +131,83 @@ async def test_general_only_cannot_alter_or_delete_health_rows(
             )
             assert gone.rowcount == 0  # type: ignore[attr-defined]
     assert await _visible(maker, OWNER, "food_meals", ids["meal"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("table", "key"),
+    [
+        ("food_meals", "meal"),
+        ("food_items", "item"),
+        ("food_usuals", "usual"),
+        ("weight_entries", "weight"),
+    ],
+)
+async def test_health_only_cannot_relabel_a_row_out_of_health(
+    maker: async_sessionmaker, table: str, key: str
+) -> None:
+    ids = await seed_tracker(maker)
+    with pytest.raises(ProgrammingError):
+        async with scoped_session(maker, HEALTH_ONLY) as s:
+            await s.execute(
+                text(f"UPDATE app.{table} SET domain_code = 'general' WHERE id = :id"),
+                {"id": ids[key]},
+            )
+
+
+@pytest.mark.parametrize(
+    ("table", "key", "assignment"),
+    [
+        ("food_items", "item", "kcal = 0"),
+        ("food_usuals", "usual", "kcal = 0"),
+        ("food_meals", "meal", "kcal = 0"),
+        ("weight_entries", "weight", "value = 100"),
+    ],
+)
+async def test_general_only_update_and_delete_touch_nothing(
+    maker: async_sessionmaker, table: str, key: str, assignment: str
+) -> None:
+    ids = await seed_tracker(maker)
+    async with scoped_session(maker, GENERAL_ONLY) as s:
+        changed = await s.execute(
+            text(f"UPDATE app.{table} SET {assignment} WHERE id = :id"), {"id": ids[key]}
+        )
+        gone = await s.execute(text(f"DELETE FROM app.{table} WHERE id = :id"), {"id": ids[key]})
+        assert changed.rowcount == 0  # type: ignore[attr-defined]
+        assert gone.rowcount == 0  # type: ignore[attr-defined]
+    assert await _visible(maker, OWNER, table, ids[key]) == 1
+
+
+async def test_a_general_item_cannot_join_a_health_meal(maker: async_sessionmaker) -> None:
+    """The composite (meal_id, domain_code) key holds a line to its meal's domain, so a
+    general-scoped writer cannot hang a readable line off a health meal."""
+    ids = await seed_tracker(maker)
+    with pytest.raises((ProgrammingError, IntegrityError)):
+        async with scoped_session(maker, GENERAL_ONLY) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO app.food_items (meal_id, name, source, domain_code)"
+                    " VALUES (:meal, 'sneaky', 'owner', 'general')"
+                ),
+                {"meal": ids["meal"]},
+            )
+    # Not even the full owner may write a line whose domain differs from its meal's.
+    with pytest.raises(IntegrityError):
+        async with scoped_session(maker, OWNER) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO app.food_items (meal_id, name, source, domain_code)"
+                    " VALUES (:meal, 'stray', 'owner', 'general')"
+                ),
+                {"meal": ids["meal"]},
+            )
+
+
+async def test_moving_a_meal_carries_its_items(maker: async_sessionmaker) -> None:
+    ids = await seed_tracker(maker)
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text("UPDATE app.food_meals SET domain_code = 'general' WHERE id = :id"),
+            {"id": ids["meal"]},
+        )
+    assert await _visible(maker, GENERAL_ONLY, "food_items", ids["item"]) == 1
+    assert await _visible(maker, HEALTH_ONLY, "food_items", ids["item"]) == 0

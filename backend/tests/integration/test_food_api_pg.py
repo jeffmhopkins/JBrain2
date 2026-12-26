@@ -19,12 +19,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.pool import NullPool
 
 from jbrain import model_calls, queue
-from jbrain.analysis.purge import purge_note_artifacts
+from jbrain.analysis.purge import backfill_deleted_note_artifacts, purge_note_artifacts
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.config import Settings
 from jbrain.db.session import scoped_session
 from jbrain.food.estimate import FOOD_ESTIMATE_KIND, MEAL_TASK, FoodEstimator
+from jbrain.food.repo import FoodRepo
 from jbrain.llm import FakeLlmClient, LlmRouter
 from jbrain.main import create_app
 from jbrain.storage import FsBlobStore
@@ -200,7 +201,13 @@ async def test_photo_meal_round_trip(
         assert len(removed["items"]) == 3 and removed["kcal"] == 630.0
         assert client.delete(f"/api/food/items/{uuid.uuid4()}").status_code == 404
 
-        # A later estimate snaps to the remembered usual.
+        # A later estimate snaps to the remembered usual. Retry is for a failed estimate.
+        assert client.post(f"/api/food/meals/{meal['id']}/estimate").status_code == 409
+        async with scoped_session(maker, OWNER) as s:
+            await s.execute(
+                text("UPDATE app.food_meals SET status = 'failed' WHERE id = :i"),
+                {"i": meal["id"]},
+            )
         await client_reestimate(client, meal["id"])
         await _run_estimates(
             maker,
@@ -451,3 +458,136 @@ async def test_domain_move_carries_the_tracker_rows(
             )
             == 1
         )
+
+
+async def test_replaying_a_deleted_capture_is_refused_and_leaves_no_row(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        form = {"client_id": f"replay-{uuid.uuid4()}", "note": "soup"}
+        meal = client.post("/api/food/meals", data=form).json()
+        assert client.delete(f"/api/food/meals/{meal['id']}").status_code == 204
+        replay = client.post("/api/food/meals", data=form)
+        assert replay.status_code == 409
+        assert (
+            await _count(
+                maker,
+                "SELECT count(*) FROM app.food_meals WHERE source_note_id = :n",
+                n=meal["note_id"],
+            )
+            == 0
+        )
+
+        weight = {"client_id": f"replay-{uuid.uuid4()}", "value": 80, "unit": "kg"}
+        entry = client.post("/api/food/weight", json=weight).json()
+        assert client.delete(f"/api/food/weight/{entry['id']}").status_code == 204
+        assert client.post("/api/food/weight", json=weight).status_code == 409
+        assert (
+            await _count(
+                maker,
+                "SELECT count(*) FROM app.weight_entries WHERE source_note_id = :n",
+                n=entry["note_id"],
+            )
+            == 0
+        )
+    finally:
+        client.__exit__(None, None, None)
+
+
+async def test_backfill_sweeps_a_deleted_notes_tracker_rows(maker: async_sessionmaker) -> None:
+    ids = await _seed_meal_and_weight(maker)
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text("UPDATE app.notes SET deleted_at = now() WHERE id IN (:a, :b)"),
+            {"a": ids["meal_note"], "b": ids["weight_note"]},
+        )
+    assert await backfill_deleted_note_artifacts(maker) >= 2
+    for table, key in (("food_meals", "meal"), ("weight_entries", "weight")):
+        assert (
+            await _count(maker, f"SELECT count(*) FROM app.{table} WHERE id = :i", i=ids[key]) == 0
+        )
+
+
+async def test_a_second_meal_row_for_one_note_returns_the_first(
+    maker: async_sessionmaker,
+) -> None:
+    """Two identical captures racing past create_note both reach the meal insert; the
+    loser must get the winner's meal back, not a 500 off the unique key."""
+    ids = await _seed_meal_and_weight(maker)
+    repo = FoodRepo(maker)
+    meal, created = await repo.create_meal(
+        OWNER,
+        note_id=ids["meal_note"],
+        domain="health",
+        photo_attachment_id=None,
+        eaten_at=datetime.now(UTC),
+        tz_offset_minutes=0,
+        note_text="soup",
+    )
+    assert meal.id == ids["meal"] and not created
+    entry, created = await repo.create_weight(
+        OWNER,
+        note_id=ids["weight_note"],
+        domain="health",
+        measured_at=datetime.now(UTC),
+        value=81,
+        unit="kg",
+    )
+    assert entry.id == ids["weight"] and not created
+
+
+async def test_reestimate_is_refused_for_a_ready_or_non_health_meal(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        meal = client.post(
+            "/api/food/meals", data={"client_id": f"r-{uuid.uuid4()}", "note": "an apple"}
+        ).json()
+        # Still estimating (a stuck job) may be retried.
+        assert client.post(f"/api/food/meals/{meal['id']}/estimate").status_code == 200
+        await _run_estimates(maker, tmp_path, ANSWER)
+        assert client.post(f"/api/food/meals/{meal['id']}/estimate").status_code == 409
+
+        moved = client.patch(f"/api/notes/{meal['note_id']}", json={"domain": "general"})
+        assert moved.status_code == 200
+        async with scoped_session(maker, OWNER) as s:
+            await s.execute(
+                text("UPDATE app.food_meals SET status = 'failed' WHERE id = :i"),
+                {"i": meal["id"]},
+            )
+        refused = client.post(f"/api/food/meals/{meal['id']}/estimate")
+        assert refused.status_code == 409
+        assert client.get(f"/api/food/meals/{meal['id']}").json()["status"] == "failed"
+
+        # A non-health meal neither reads nor writes the owner's (health) usuals.
+        item = client.get(f"/api/food/meals/{meal['id']}").json()["items"][0]
+        remember = client.patch(f"/api/food/items/{item['id']}", json={"remember": True})
+        assert remember.status_code == 409
+        client.patch(
+            f"/api/food/items/{item['id']}", json={"name": "fried eggs"}
+        )  # an ordinary fix still works
+        async with scoped_session(maker, OWNER) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO app.food_usuals (name, grams, kcal) VALUES ('Banana', 120, 105)"
+                    " ON CONFLICT DO NOTHING"
+                )
+            )
+        added = client.post(
+            f"/api/food/meals/{meal['id']}/items", json={"name": "banana", "kcal": 90}
+        ).json()
+        assert added["items"][-1]["source"] == "owner" and added["items"][-1]["kcal"] == 90.0
+        assert (
+            await _count(
+                maker, "SELECT count(*) FROM app.food_usuals WHERE domain_code <> 'health'"
+            )
+            == 0
+        )
+    finally:
+        client.__exit__(None, None, None)

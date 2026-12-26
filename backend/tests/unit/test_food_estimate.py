@@ -174,3 +174,14 @@ async def test_handler_skips_a_meal_that_is_gone() -> None:
     repo, fake = _Repo(None), FakeLlmClient([ANSWER])
     await _estimator(fake, repo, _Blobs()).estimate({"meal_id": "m"}, CTX)
     assert fake.calls == [] and repo.statuses == [] and repo.applied == []
+
+
+async def test_the_estimate_never_leaves_the_box() -> None:
+    """Health photos: a route moved to a cloud model is refused, not followed."""
+    cloud = FakeLlmClient([ANSWER])
+    router = LlmRouter({"xai": cloud}, {MEAL_TASK: ("xai", "grok")})
+    repo = _Repo(_input(photo=False))
+    est = FoodEstimator(None, _Blobs(), router)  # type: ignore[arg-type]
+    est._repo = repo  # type: ignore[assignment]
+    await est.estimate({"meal_id": "m"}, CTX)
+    assert cloud.calls == [] and repo.statuses == ["failed"]
