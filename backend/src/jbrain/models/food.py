@@ -8,7 +8,16 @@ join, and a note's domain move carries it along (notes/repo.py).
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, Numeric, Text, func
+from sqlalchemy import (
+    DateTime,
+    Float,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    Numeric,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -66,12 +75,19 @@ class FoodMeal(Base):
 
 class FoodItem(Base):
     __tablename__ = "food_items"
-    __table_args__ = {"schema": "app"}
+    # The line's domain is its meal's, held there by the composite key (0389).
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["meal_id", "domain_code"],
+            ["app.food_meals.id", "app.food_meals.domain_code"],
+            onupdate="CASCADE",
+            ondelete="CASCADE",
+        ),
+        {"schema": "app"},
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    meal_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("app.food_meals.id", ondelete="CASCADE")
-    )
+    meal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     position: Mapped[int] = mapped_column(Integer, default=0)
     name: Mapped[str] = mapped_column(Text)
     grams: Mapped[float] = mapped_column(Float, default=0.0)

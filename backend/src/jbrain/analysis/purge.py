@@ -763,6 +763,8 @@ async def backfill_deleted_note_artifacts(
             OR EXISTS (SELECT 1 FROM app.agent_episode_refs er WHERE er.note_id = n.id)
             OR EXISTS (SELECT 1 FROM app.note_conversations c WHERE c.note_id = n.id)
             OR EXISTS (SELECT 1 FROM app.note_clarifications c WHERE c.note_id = n.id)
+            OR EXISTS (SELECT 1 FROM app.food_meals fm WHERE fm.source_note_id = n.id)
+            OR EXISTS (SELECT 1 FROM app.weight_entries w WHERE w.source_note_id = n.id)
         )
         """
     )
