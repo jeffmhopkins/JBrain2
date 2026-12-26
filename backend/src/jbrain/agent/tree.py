@@ -141,6 +141,11 @@ class TreeState:
     # The videos the crew started this turn: one renders at a time, so a builder cannot hold
     # the box's two video slots against the owner's own (B4c).
     crew_videos: list[uuid.UUID] = field(default_factory=list)
+    # Each `spawn_subagent` call refused this turn (its arguments as canonical JSON → why), and
+    # how many exact repeats of one came back, so a re-sent refused call is answered as the
+    # repeat it is and spawning closes after a few (agent/spawn.py `SpawnService.spawn_fan`).
+    spawn_refusals: dict[str, str] = field(default_factory=dict)
+    spawn_repeats: int = 0
 
     @classmethod
     def rooted(cls, base_max_cost_tokens: int) -> "TreeState":

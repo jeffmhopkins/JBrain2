@@ -31,6 +31,7 @@ import asyncio
 import contextlib
 import copy
 import dataclasses
+import json
 import re
 import time
 from collections import Counter
@@ -162,9 +163,11 @@ def _handover_for(given: object, role: str) -> list[str] | str:
 # out and got one: a web-only "page review" of desk/video.html that held no `view_images`
 # (owner 2026-12-24). "Review" alone is also web research ("find a review of the X1"), so a
 # task reads as a check only when its label or brief opening both asks for one and names a
-# desk file. A handed-over picture is caught by `_handover_for`, and "render" or "canvas" is too
-# often web research ("the Canvas API") to count. An explicit role or persona, even helper, is
-# never second-guessed.
+# desk file; such a task starts a reviewer. It used to be refused with the fix, but a refusal
+# makes jerv write the whole brief again, and on 2026-12-26 the rewrite dropped its label and
+# the turn re-sent that broken call 24 times. A handed-over picture is caught by
+# `_handover_for`, and "render" or "canvas" is too often web research ("the Canvas API") to
+# count. An explicit role or persona, even helper, is never second-guessed.
 _CHECK_WORDS = re.compile(
     r"\b(review(?:er|ing|ed)?|proofread(?:er|ing)?|check(?:ed|ing)?|audit(?:ed|ing)?"
     r"|look(?:ing|ed)?\s+over|qa)\b",
@@ -177,6 +180,34 @@ _CHECK_LEAD_CHARS = 200
 def _reads_as_a_check(label: str, brief: str) -> bool:
     lead = f"{label} {brief[:_CHECK_LEAD_CHARS]}"
     return bool(_CHECK_WORDS.search(lead) and _DESK_FILE.search(lead))
+
+
+def _crew_stamp(crew: HelperCrew | None) -> tuple[int, int]:
+    """What a refused call's answer can turn on within a turn: the helpers started and those
+    finished. A reopen refused while its helper runs, or naming one not yet started, is a new
+    call once either moves. The rest a refusal reads (caps, spend, how helpers run on the
+    loaded engine) only grows or holds for the turn, so a resend is refused again anyway."""
+    if crew is None:
+        return (0, 0)
+    done = sum(crew.finished_result(cid) is not None for cid in crew.helpers)
+    return (len(crew.helpers), done)
+
+
+def _text(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _free_label(role: str, crew: HelperCrew | None, fan: list[str]) -> str:
+    """A label for a task given none: its role, numbered past any label already in use this
+    turn, so it stays a name `reopen` and `message_helper` can tell apart."""
+    taken = {lab.casefold() for lab in fan}
+    if crew is not None:
+        taken |= {h.label.casefold() for h in crew.helpers.values()}
+    base = role.capitalize()
+    n = 1
+    while (label := base if n == 1 else f"{base} {n}").casefold() in taken:
+        n += 1
+    return label
 
 
 # Shelf keys for text artifacts, which go to a child by the desk rather than by `handover`.
@@ -562,12 +593,18 @@ def _partial(stats: HelperStats | None, reason: str) -> str:
     return text
 
 
+_REFUSED = "Spawn refused: "
+# Exact repeats of refused calls a turn may send before spawning closes for it. A repeat can
+# never succeed, but one or two let a model that misread the refusal read it again.
+_MAX_SPAWN_REPEATS = 2
+
+
 def _refuse(reason: str) -> ToolOutput:
     """A refused spawn is a normal observation (is_error=False so it does not trip
     the consecutive-error guardrail) the model can read and act on, shown to the owner as a
     failed step: a ticked "Spawned sub-agents" over a launch that never happened read as
     a helper that started and then vanished."""
-    return ToolOutput(f"Spawn refused: {reason}", failed=True, result_brief="refused")
+    return ToolOutput(f"{_REFUSED}{reason}", failed=True, result_brief="refused")
 
 
 class SpawnService:
@@ -594,6 +631,38 @@ class SpawnService:
         self._transcript = transcript
 
     async def spawn_fan(self, ctx: ToolContext, args: dict) -> str:
+        """Start a fan, answering an exact repeat of a call refused this turn without running
+        it again. Seen live (2026-12-26): jerv re-sent one refused call 24 times in five
+        minutes, the refusal counted as no error so nothing stopped it."""
+        tree = ctx.tree
+        if tree is None:
+            return await self._spawn_fan(ctx, args)
+        if tree.spawn_repeats >= _MAX_SPAWN_REPEATS:
+            return _refuse(
+                "you sent refused calls again unchanged too many times, so no more helpers"
+                " start this turn. Do the work yourself and tell the owner what you could not"
+                " hand off."
+            )
+        key = json.dumps([args, _crew_stamp(ctx.crew)], sort_keys=True, default=str)
+        if (prior := tree.spawn_refusals.get(key)) is not None:
+            tree.spawn_repeats += 1
+            then = (
+                "That was the last repeat: no more helpers start this turn, so do the work"
+                " yourself."
+                if tree.spawn_repeats >= _MAX_SPAWN_REPEATS
+                else "Sending it unchanged gets the same answer: change what that names, or do"
+                " the work yourself."
+            )
+            return _refuse(
+                f"this is the exact call that was already refused this turn, and it is refused"
+                f" for the same reason: {prior} {then}"
+            )
+        out = await self._spawn_fan(ctx, args)
+        if isinstance(out, ToolOutput) and out.failed and out.result_brief == "refused":
+            tree.spawn_refusals[key] = out.removeprefix(_REFUSED)
+        return out
+
+    async def _spawn_fan(self, ctx: ToolContext, args: dict) -> str:
         # --- fail closed without an established tree pool ---------------------
         # The tree counter is the load-bearing total-agents cap (decision #8); it
         # exists only when a root turn seeded one (the interactive /chat turn does,
@@ -627,7 +696,14 @@ class SpawnService:
 
         # --- validate every child up front (persona + brief + effort), reject the
         #     fan on the first bad one so a malformed/injected persona never resolves -
+        # Whether helpers run beside jerv this turn: a builder or reviewer needs it (below), and
+        # a role-less check is taken as a reviewer only where one could start.
+        beside = ctx.crew is not None and await self._streams_together()
         plans: list[_ChildPlan] = []
+        # The fan's own labels, so a made-up one never takes a name a later task gives.
+        named = [
+            t["label"] for t in tasks if isinstance(t, dict) and isinstance(t.get("label"), str)
+        ]
         handover: set[str] = set()
         with_plan = False
         for i, task in enumerate(tasks):
@@ -643,9 +719,14 @@ class SpawnService:
                 task, reopen = again
             persona = task.get("persona")
             label = task.get("label")
+            brief_text = task.get("brief")
             # `role` picks the kind (helper by default, so a brief written before builders
             # means what it did); `persona` alone still names one, and the two must agree.
             asked = task.get("role")
+            # Only beside jerv: elsewhere a reviewer cannot start, and would be refused in
+            # words about a role jerv never asked for.
+            if asked is None and persona is None and beside and isinstance(brief_text, str):
+                asked = "reviewer" if _reads_as_a_check(_text(label), brief_text) else None
             if asked is None:
                 asked = role_for(persona).name if persona in SUBAGENT_PERSONAS else "helper"
             role = ROLES.get(asked) if isinstance(asked, str) else None
@@ -662,21 +743,12 @@ class SpawnService:
                     f"task {i}: a {role.name} runs as {role.persona!r}, not {persona!r}; "
                     "give `role` alone."
                 )
+            # A label only names the child on screen, so a missing one is made up rather than
+            # refused: jerv, rewriting a 2,500-character brief, kept leaving it out (2026-12-26).
             if not isinstance(label, str) or not label.strip():
-                return _refuse(f"task {i} needs a non-empty `label`.")
-            brief_text = task.get("brief")
+                label = _free_label(role.name, ctx.crew, [p.label for p in plans] + named)
             if not isinstance(brief_text, str) or not brief_text.strip():
                 return _refuse(f"task {i} ({label}): the brief must be non-empty text.")
-            if (
-                task.get("role") is None
-                and task.get("persona") is None
-                and _reads_as_a_check(label, brief_text)
-            ):
-                return _refuse(
-                    f"task {i} ({label}) checks a desk file but names no role, so it would start"
-                    ' a web-only helper that cannot look at it: give it `"role": "reviewer"`, or'
-                    ' `"role": "helper"` if it is web research.'
-                )
             # Optional per-child reasoning effort the spawner picks (how hard a
             # reasoning-capable child model thinks; ignored for a non-reasoning model
             # by the router). Absent → None, the child's resolved default.
@@ -711,7 +783,6 @@ class SpawnService:
         wanted = Counter(role_for(p.persona).name for p in plans)
         # A builder makes its work on the desk, which only a crew beside jerv has: a blocking
         # child holds no pad, so a builder there could only fail its brief.
-        beside = ctx.crew is not None and await self._streams_together()
         if wanted.get("builder") and not beside:
             return _refuse(
                 "builders run only beside you, and this turn's helpers run one at a time; "
