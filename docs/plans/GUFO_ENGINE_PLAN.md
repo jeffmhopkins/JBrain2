@@ -610,18 +610,22 @@ points. Upstream's C++ chat route is gone, so 0010's and 0011's API tests call t
 that replaced it, and their Rust tests decode a Responses body, the variant that replaced
 `ResponseControls`. Measured below.
 
-**Measured on the box (2026-12-26, v0.45.0 as `53337b2`, 85 W).** Fresh prompts with nothing
-cached read at 3,220-3,390 tok/s at 7.6k tokens and 3,230-3,240 at 30k (three runs each), against
-about 2,900 for the same kind of call over the two days before. The box's own recurring calls show
-it too: the daily agent call at about 20k fresh tokens read at 2,790-2,910 on the old pin and 3,025
-on this one, and the morning tool reviews at about 2,900 and 2,890-3,350. A call that waits on
-cache work reads slower, so real-traffic medians move less. Decode is unchanged: 84-109 tok/s on
-prose (six answers of up to 700 tokens with MTP, 159 on code), against 102-107 on short prompts
-on Dec 23. The `p4` probe passed: Gufo's GPU tests 41 of 41, the patched ROCm runtime loaded, every
-q8 type's greedy agreement with F16 0.32-0.36 (0.31 at G1), and at 32k q8_0 prefill 3,271 against
-F16's 3,298 (0.99) and decode 63.9 against 64.0. Against G1's first run that is +5% prefill and
-+9% decode at 32k, the decode part mostly from the two earlier pin bumps. Still owed: `queue_ms`
-past 256k (patch 0013).
+**Measured on the box (2026-12-26, v0.45.0, the patched tree `53337b2` on `3b440f24`, 85 W).**
+Prompts with nothing cached, sent through the debug console, read at 3,220-3,390 tok/s at 7.6k
+tokens and 3,230-3,240 at 30k (three runs each; a fourth 7.6k call, capped at 16 output tokens,
+read 2,787). The box's own recurring calls, cold and alone, moved the same way: the daily agent
+call at about 20k fresh tokens read 2,790 and 2,910 on the old pin and 3,025 on this one, and the
+morning tool reviews (4k-24k) a median of about 2,900 on the old pin and 3,128 on this one. That
+is about 2,800-2,900 before, as on Dec 23, and 3,000-3,400 now. Decode is unchanged: five prose
+answers of up to 700 tokens with MTP read 84-109 tok/s and one code answer 159, against 106.9 on
+short prompts on Dec 23 (102.7 over all twenty, counted as all output tokens over all decode time,
+so the two are not exact matches). The `p4` probe passed its judged checks: Gufo's GPU tests 41 of
+41, the patched ROCm runtime loaded, and q8_0 at 32k within 10% of F16 (prefill 3,271 against
+3,298, decode 63.9 against 64.0). Greedy agreement with F16, which is reported and no longer ranked
+against llama.cpp's 0.399, was 0.324 on q8_0 (0.308 at G1) and 0.33-0.36 on the other q8 types,
+so the P4 agreement question stays open. The probe's `gufo bench` at 32k reads above live calls;
+against G1's first run it shows +5% prefill and +9% decode without speculation. Still owed: one
+prompt past 64k read on q8_0 K/V (the v0.44.0 bump's check), and `queue_ms` past 256k (patch 0013).
 
 ### G2 — The engine, with slot work off ✅
 *Landed so far (2026-12-17):* the engine identity (`gufo` in `llm/engine.py`, kept out of
