@@ -1,6 +1,6 @@
 # Widgets: saved fetch-and-draw jobs, refresh with one tap, and watches that wake only on change
 
-> **Status:** Scheduled · **Last verified:** 2026-12-26 · **Waves:** W0◻️ W1◻️ W2◻️ W3◻️ W4◻️ W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** W0✅ W1✅ W2◻️ W3◻️ W4◻️ W5◻️
 
 On 2026-12-26 the owner had Dave (jerv, the agent behind the Research tab) watch the airspace around SLC-4E
 before a Falcon 9 launch: two tail numbers, a radius sweep on the free adsb.lol feed, and a map
@@ -278,11 +278,11 @@ by the chat's Tasks tab, which gets its own mock first in W4.
 
 ## 8. Waves
 
-- **W0, owner picks the mocks.** Card A/B/C, Controls A/B/C and Tasks A/B/C in `mocks/widgets/`.
+- **W0 ✅, owner picks the mocks.** Card A/B/C, Controls A/B/C and Tasks A/B/C in `mocks/widgets/`.
   Picked on 2026-12-26: card layout **B** (corner chip) and controls layout **C** (sheet). Tasks
   A/B/C are superseded the same day by the owner's call to put a chat's tasks in a Tasks tab
   of the chat panel (section 7).
-- **W1, the widget.** Migration for `chat_widgets` with its RLS policy and isolation test; the
+- **W1 ✅, the widget.** Migration for `chat_widgets` with its RLS policy and isolation test; the
   `widget` tool for jerv (`save`, `run`, `list`, `delete`; `save` from a non-owner turn returns
   an approval card, answered on `POST /api/sessions/{id}/widgets/{widget}/approve|decline`);
   the api-side fetch into the sandbox's `artifacts/`; the result contract; the result's HTML
