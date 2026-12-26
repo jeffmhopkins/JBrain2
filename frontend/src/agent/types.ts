@@ -751,6 +751,8 @@ export interface LiveRun {
    * ends, so an attach mid-turn shows his bubble from this; absent or "" for a turn he did
    * not type (a plan step). */
   question?: string;
+  /** The files he sent with those words, bound to his message only once the turn ends too. */
+  questionAttachments?: ChatAttachment[];
   /** Set when the live turn is a plan step or a reminder's turn: the divider above its bubble. */
   continuation?: TurnMarker;
   /** What the owner sent mid-turn that jerv has not read yet, shown as waiting bubbles. */

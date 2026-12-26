@@ -2767,6 +2767,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # run id we expose on the response header.
     live = _LiveTurn(session.id, started=turn_started)
     live.question = body.message if body.owner_authored else ""
+    if body.owner_authored and body.attachment_ids:
+        live.question_attachments = await _sent_attachments(
+            request, attachment_ctx, session.id, body.attachment_ids
+        )
     live.past_chats = past_chats is not None and past_chats.searches
     if not buffer_retry:
         live.owner_notes = OwnerInbox(sees_images=can_see_images)
@@ -3014,6 +3018,8 @@ class LiveRunOut(BaseModel):
     # What the owner said to begin the turn, which the stored transcript holds only once it
     # ends: an attaching client shows it as his bubble ("" for a turn he did not type).
     question: str = ""
+    # The files he sent with it, for the same bubble (the transcript's attachment shape).
+    question_attachments: list[dict[str, Any]] = Field(default_factory=list)
     # A plan auto-continuation's `{"step": n, "of": m}` or a reminder turn's
     # `{"reminder", "fire_at"}`, so the attaching client draws its divider as it streams; null
     # for any other turn.
@@ -3034,6 +3040,37 @@ def _waiting_notes(live: object) -> list[dict[str, Any]]:
     if not isinstance(inbox, OwnerInbox):
         return []
     return [{"id": n.id, "text": n.text, "sent_at": n.sent_at} for n in inbox.waiting()]
+
+
+async def _sent_attachments(
+    request: Request, ctx: SessionContext, session_id: str, ids: Sequence[str]
+) -> list[dict[str, Any]]:
+    """The files a turn was sent with, as its user bubble shows them. Read under the session's
+    scoped ctx, and only this chat's own unbound uploads: what binding would not take (another
+    chat's file, one already on an earlier message) is not shown here either. Best-effort: a
+    lookup that fails hides only its own chip."""
+    out: list[dict[str, Any]] = []
+    store = get_turn_attachments(request)
+    for attachment_id in list(dict.fromkeys(ids))[:MAX_ATTACHMENTS_PER_TURN]:
+        info = None
+        with contextlib.suppress(Exception):
+            info = await store.get(ctx, attachment_id)
+        if (
+            info is None
+            or info.shelved
+            or info.session_id != session_id
+            or info.turn_id is not None
+        ):
+            continue
+        out.append(
+            {
+                "id": info.id,
+                "filename": info.filename,
+                "media_type": info.media_type,
+                "size_bytes": info.size_bytes,
+            }
+        )
+    return out
 
 
 @router.get("/chat/sessions/{session_id}/live-run", response_model=LiveRunOut)
@@ -3072,6 +3109,7 @@ async def session_live_run(request: Request, session_id: str) -> LiveRunOut:
                 frame_index=live.frame_index,
                 elapsed_ms=elapsed_ms,
                 question=getattr(live, "question", ""),
+                question_attachments=getattr(live, "question_attachments", []),
                 continuation=getattr(live, "continuation", None),
                 waiting_notes=_waiting_notes(live),
                 takes_notes=isinstance(getattr(live, "owner_notes", None), OwnerInbox),

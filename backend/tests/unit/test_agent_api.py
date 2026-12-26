@@ -6198,6 +6198,62 @@ async def test_replayed_media_stays_under_the_engines_request_size_in_steps(
     assert kept == ["abcd", "cde", "cdef", "efg"]
 
 
+def test_session_live_run_carries_the_files_sent_with_the_question(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    """A chat opened mid-turn (the phone's assistant, Open in JBrain) shows the screenshot
+    sent with the owner's words, which the transcript binds to his message only at the end."""
+    login(client, repo)
+    live = _LiveTurn("sess-1")
+    live.question = "Draw me"
+    live.question_attachments = [
+        {"id": "a1", "filename": "screen.jpg", "media_type": "image/jpeg", "size_bytes": 4}
+    ]
+    client.app.state.live_turns["run-xyz"] = live  # type: ignore[attr-defined]
+    body = client.get("/api/chat/sessions/sess-1/live-run").json()
+    assert [a["filename"] for a in body["question_attachments"]] == ["screen.jpg"]
+
+
+async def test_sent_attachments_shows_only_this_chat_s_own_sent_files(
+    chat_attachments: FakeChatAttachments,
+) -> None:
+    from types import SimpleNamespace
+
+    from jbrain.agent.session import read_context
+    from jbrain.api.agent import _sent_attachments
+
+    def att(
+        i: str, session: str, *, shelved: bool = False, turn: str | None = None
+    ) -> AttachmentInfo:
+        return AttachmentInfo(
+            i,
+            f"{i}.jpg",
+            "image/jpeg",
+            4,
+            "sha",
+            "general",
+            session_id=session,
+            turn_id=turn,
+            shelved=shelved,
+        )
+
+    chat_attachments.add(att("mine", "sess-1"))
+    chat_attachments.add(att("other", "sess-2"))
+    chat_attachments.add(att("kept", "sess-1", shelved=True))
+    chat_attachments.add(att("earlier", "sess-1", turn="t0"))
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(turn_attachments=chat_attachments))
+    )
+    shown = await _sent_attachments(
+        request,  # type: ignore[arg-type]
+        read_context("p", ("general",)),
+        "sess-1",
+        ["mine", "other", "kept", "earlier", "missing", "mine"],
+    )
+    assert [a["id"] for a in shown] == ["mine"]
+    assert set(shown[0]) == {"id", "filename", "media_type", "size_bytes"}
+
+
 def test_session_live_run_carries_the_owner_s_question(
     client: TestClient, repo: FakeAuthRepo
 ) -> None:
