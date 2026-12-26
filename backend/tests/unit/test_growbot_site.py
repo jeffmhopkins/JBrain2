@@ -899,18 +899,24 @@ def test_a_dream_is_told_to_the_end_over_room_sound() -> None:
     assert 'if(typeof tapReflexT==="number"&&tapReflexT>d.t0) silence();' in page
 
 
+def _first(pattern: str, text: str) -> str:
+    found = re.search(pattern, text)
+    assert found, pattern
+    return found[1]
+
+
 def test_a_dream_on_the_box_waits_for_its_picture_past_a_cold_painter() -> None:
     """The box loads its painter from cold at the dream's start (24 s measured), past
     upstream's 7 s wait, so the dream was told over the storybook. On the box line 0 waits
     until the paint settles, which the stage itself caps (its 30 s timeout)."""
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    wait = int(re.search(r"var DS_WAIT_MS=window\.__gbBox\?(\d+):7000, ", page)[1])
+    wait = int(_first(r"var DS_WAIT_MS=window\.__gbBox\?(\d+):7000, ", page))
     stage = (_SITE / "v3" / "dream-stage.js").read_text(encoding="utf-8")
-    timeout = int(re.search(r"this\.timeoutMs = orDefault\(options\.timeoutMs, (\d+)\);", stage)[1])
+    timeout = int(_first(r"this\.timeoutMs = orDefault\(options\.timeoutMs, (\d+)\);", stage))
     assert timeout < wait <= timeout + 2000
     # The box's own painting deadline ends inside that wait.
     painter = _GROWBOT.parent / "backend" / "src" / "jbrain" / "growbot" / "dream_art.py"
-    budget = float(re.search(r"^BUDGET_MAX_S = ([\d.]+)$", painter.read_text(), re.M)[1])
+    budget = float(_first(r"(?m)^BUDGET_MAX_S = ([\d.]+)$", painter.read_text()))
     assert budget * 1000 < timeout
 
 
