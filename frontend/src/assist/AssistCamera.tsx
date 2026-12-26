@@ -40,7 +40,13 @@ export function AssistCamera({ grab, onClose, onFail, camera = startCamera }: Pr
         const v = preview.current;
         if (v && c.stream) v.srcObject = c.stream;
         grab.current = async () => {
-          const frame = await c.grab(preview.current);
+          // Held on the frame it takes, the moment it is asked: the picture is still the tap's,
+          // but the viewfinder ran on for the second or so of encoding and looked late (owner,
+          // 2026-12-26: "the video still updates for a second or two… feels like huge delay").
+          const v = preview.current;
+          v?.pause();
+          const frame = await c.grab(v);
+          if (!frame) void v?.play().catch(() => undefined);
           return frame ? new File([frame.jpeg], "camera.jpg", { type: "image/jpeg" }) : null;
         };
       })

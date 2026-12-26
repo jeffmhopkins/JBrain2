@@ -550,7 +550,12 @@ export function AssistApp(): ReactNode {
       setError("The camera has no picture yet. Try again.");
       return null;
     }
-    setBackdrop(URL.createObjectURL(still));
+    const url = URL.createObjectURL(still);
+    // Decoded before the held viewfinder gives way to it, or the swap shows a frame of nothing.
+    const img = new Image();
+    img.src = url;
+    await img.decode?.().catch(() => undefined);
+    setBackdrop(url);
     setCamera(false);
     return still;
   };

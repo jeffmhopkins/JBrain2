@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ A17✅ A18✅ A19✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ A17✅ A18✅ A19✅ A20✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -78,6 +78,14 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   The WebView also stays clear (`alpha` 0, so its touch guard still holds) until `/assist`
   commits (`drawn`), so nothing of the start page shows. That was taken for the flicker; it was
   not (A16).
+- **A20 ✅ The sheet seen as soon as it is up; the camera holds its shot (owner, 2026-12-26):**
+  build 338's first openings logged `assist.shown` at ~210-260 ms and `assist.drawn` at ~690-720
+  ms after the window opened, and the WebView stays clear until it is told: the page was ready
+  ~450 ms before anyone could see it. The page's own word (`assistShown`) now reveals it too. And
+  the viewfinder ran on while a still encoded ("the video still updates for a second or two…
+  feels like huge delay"): the picture was always the tap's (`drawImage` runs before the first
+  await), but the preview now pauses on it at once, and the still is decoded before it replaces
+  the viewfinder.
 - **A19 ✅ The band under the omnibox (owner, 2026-12-26: "below the omnibox… I updated server
   and app, still occurring"):** in the third recording the navigation bar's strip changes for
   ~80 ms on every opening, ~0.8 s before the box: darker over the home screen (71 → 49) and
