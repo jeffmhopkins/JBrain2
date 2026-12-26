@@ -3046,23 +3046,30 @@ async def _sent_attachments(
     request: Request, ctx: SessionContext, session_id: str, ids: Sequence[str]
 ) -> list[dict[str, Any]]:
     """The files a turn was sent with, as its user bubble shows them. Read under the session's
-    scoped ctx, and only this chat's own uploads: an id from another chat is not shown here,
-    as binding would not take it either. Best-effort: a lookup that fails shows no chip."""
+    scoped ctx, and only this chat's own unbound uploads: what binding would not take (another
+    chat's file, one already on an earlier message) is not shown here either. Best-effort: a
+    lookup that fails hides only its own chip."""
     out: list[dict[str, Any]] = []
-    with contextlib.suppress(Exception):
-        store = get_turn_attachments(request)
-        for attachment_id in list(dict.fromkeys(ids))[:MAX_ATTACHMENTS_PER_TURN]:
+    store = get_turn_attachments(request)
+    for attachment_id in list(dict.fromkeys(ids))[:MAX_ATTACHMENTS_PER_TURN]:
+        info = None
+        with contextlib.suppress(Exception):
             info = await store.get(ctx, attachment_id)
-            if info is None or info.shelved or info.session_id != str(session_id):
-                continue
-            out.append(
-                {
-                    "id": info.id,
-                    "filename": info.filename,
-                    "media_type": info.media_type,
-                    "size_bytes": info.size_bytes,
-                }
-            )
+        if (
+            info is None
+            or info.shelved
+            or info.session_id != session_id
+            or info.turn_id is not None
+        ):
+            continue
+        out.append(
+            {
+                "id": info.id,
+                "filename": info.filename,
+                "media_type": info.media_type,
+                "size_bytes": info.size_bytes,
+            }
+        )
     return out
 
 

@@ -6222,14 +6222,25 @@ async def test_sent_attachments_shows_only_this_chat_s_own_sent_files(
     from jbrain.agent.session import read_context
     from jbrain.api.agent import _sent_attachments
 
-    def att(i: str, session: str, *, shelved: bool = False) -> AttachmentInfo:
+    def att(
+        i: str, session: str, *, shelved: bool = False, turn: str | None = None
+    ) -> AttachmentInfo:
         return AttachmentInfo(
-            i, f"{i}.jpg", "image/jpeg", 4, "sha", "general", session_id=session, shelved=shelved
+            i,
+            f"{i}.jpg",
+            "image/jpeg",
+            4,
+            "sha",
+            "general",
+            session_id=session,
+            turn_id=turn,
+            shelved=shelved,
         )
 
     chat_attachments.add(att("mine", "sess-1"))
     chat_attachments.add(att("other", "sess-2"))
     chat_attachments.add(att("kept", "sess-1", shelved=True))
+    chat_attachments.add(att("earlier", "sess-1", turn="t0"))
     request = SimpleNamespace(
         app=SimpleNamespace(state=SimpleNamespace(turn_attachments=chat_attachments))
     )
@@ -6237,7 +6248,7 @@ async def test_sent_attachments_shows_only_this_chat_s_own_sent_files(
         request,  # type: ignore[arg-type]
         read_context("p", ("general",)),
         "sess-1",
-        ["mine", "other", "kept", "missing", "mine"],
+        ["mine", "other", "kept", "earlier", "missing", "mine"],
     )
     assert [a["id"] for a in shown] == ["mine"]
     assert set(shown[0]) == {"id", "filename", "media_type", "size_bytes"}
