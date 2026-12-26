@@ -380,6 +380,24 @@ def _hard_block_error(url: str, via: str) -> HardBlockError:
     return HardBlockError(msg, transient=False)
 
 
+# Reddit sends its block page as a 403 (a 429 for old.reddit's rate wall), so the direct tier
+# reads the body of those before raising. Without that, a box whose reader and solver both miss
+# surfaces a bare 403, which lands the site on the 24h skip list and opens browse.
+_BLOCK_PAGE_STATUSES = frozenset({403, 429})
+_BLOCK_PAGE_BYTES = 64_000
+
+
+async def _raise_if_hard_block(resp: httpx.Response, url: str) -> None:
+    """Raise HardBlockError when an error response's body is a network-policy block page."""
+    if "html" not in resp.headers.get("content-type", "").lower():
+        return
+    body, _ = await _read_capped(resp, max_bytes=_BLOCK_PAGE_BYTES)
+    html = body.decode(_charset(resp.headers.get("content-type", "")) or "utf-8", "replace")
+    _title, text, _hrefs = _extract_html(html, base=url)
+    if _is_hard_block_page(text):
+        raise _hard_block_error(url, "direct")
+
+
 def _is_challenge_page(title: str, text: str) -> bool:
     """Whether (title, extracted text) is a bot-challenge interstitial rather than real
     content — see the block comment above for the seams that act on a True verdict and why
@@ -2039,6 +2057,8 @@ class WebFetcher:
                 url = urljoin(url, resp.headers["location"])
                 continue
             if resp.is_error:
+                if resp.status_code in _BLOCK_PAGE_STATUSES:
+                    await _raise_if_hard_block(resp, url)
                 await resp.aclose()
                 resp.raise_for_status()
             return resp

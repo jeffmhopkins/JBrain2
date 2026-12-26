@@ -4878,3 +4878,23 @@ async def test_tavily_that_returns_a_hard_block_is_final() -> None:
     )
     with pytest.raises(HardBlockError):
         await fetcher.fetch("https://www.reddit.com/r/x/search")
+
+
+async def test_a_hard_block_sent_as_a_403_is_final_with_no_recovery_tier() -> None:
+    """Reddit sends its block page as a 403. With no reader or solver to render it, the body
+    of the 403 itself must be read, or a bare 403 skip-lists the site and opens browse."""
+    blocked = httpx.Response(
+        403, content=_OLD_REDDIT_BLOCK_HTML, headers={"content-type": "text/html"}
+    )
+    fetcher = WebFetcher(transport=httpx.MockTransport(lambda _r: blocked))
+    with pytest.raises(HardBlockError) as excinfo:
+        await fetcher.fetch("https://www.reddit.com/r/x/search?q=y")
+    assert "/comments/" in str(excinfo.value)
+
+
+async def test_a_plain_403_is_still_an_ordinary_block() -> None:
+    plain = httpx.Response(403, content=b"<p>Forbidden</p>", headers={"content-type": "text/html"})
+    fetcher = WebFetcher(transport=httpx.MockTransport(lambda _r: plain))
+    with pytest.raises(WebFetchError) as excinfo:
+        await fetcher.fetch("https://x.example/walled")
+    assert not isinstance(excinfo.value, HardBlockError) and excinfo.value.status == 403
