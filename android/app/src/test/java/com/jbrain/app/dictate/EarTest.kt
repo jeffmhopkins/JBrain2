@@ -207,4 +207,108 @@ class EarTest {
         val loudest = (0 until p.pcm.size / 2).maxOf { kotlin.math.abs((p.pcm[2 * it].toInt() and 0xff) or (p.pcm[2 * it + 1].toInt() shl 8)) }
         assertTrue(loudest < 0.011 * 0x7fff)
     }
+
+    @Test
+    fun `soft syllables just after a word do not raise the gate past the next word`() {
+        // A word, a pause that ends it, a soft murmur just under the gate, then words a little
+        // over it. The murmur used to lift the room's level as fast as the room itself, so the
+        // gate climbed past the words after it and they were never heard.
+        val cutter = Ear.Cutter(gate = Ear.Gate.LOW, lift = 1.0)
+        val parts = listOf(silence(500), voice(400, 0.05), silence(800), voice(1000, 0.0099), voice(600, 0.025), silence(1000))
+        assertEquals(2, parts.flatMap { cutter.push(it) }.size)
+    }
+
+    @Test
+    fun `a long run of loud and soft words is kept whole on every step`() {
+        // Loud words, soft ones between, short pauses, for 27 s over a steady room: the creep on
+        // the loud words must not lift the gate past the voice before the run ends.
+        for (g in Ear.Gate.entries) {
+            val cutter = Ear.Cutter(gate = g, lift = 1.0)
+            val parts = mutableListOf(room(1500, 0.004))
+            repeat(40) { parts += listOf(voice(150, 0.085), voice(400, 0.018), room(120, 0.004)) }
+            parts += room(1500, 0.004)
+            val heard = parts.flatMap { cutter.push(it) } + listOfNotNull(cutter.flush())
+            assertTrue("$g", heard.sumOf { it.endMs - it.startMs } > 26_000)
+        }
+    }
+
+    @Test
+    fun `a soft word between louder ones does not end the phrase`() {
+        // Opened by the loud word; the soft one is under the gate that opened it, but over half of it.
+        val cutter = Ear.Cutter(gate = Ear.Gate.MEDIUM, lift = 1.0)
+        val parts = listOf(silence(500), voice(400, 0.1), voice(1500, 0.014), voice(400, 0.1), silence(1000))
+        val heard = parts.flatMap { cutter.push(it) }
+        assertEquals(1, heard.size)
+    }
+
+    @Test
+    fun `a fan switched on mid-listening still ends its phrase`() {
+        val parts = arrayOf(room(3000, 0.0008), room(30_000, 0.006))
+        val heard = phrases(Ear.Gate.LOW, parts)
+        assertTrue(heard.all { it.endMs - it.startMs < 20_000 })
+    }
+
+    @Test
+    fun `a noise that comes up just under the gate, long after speech, is the room`() {
+        // A fan at 95% of the Low gate, five seconds into a quiet listening: the room learns it
+        // at the room's pace, so its louder moments don't open a phrase of nothing.
+        val cutter = Ear.Cutter(gate = Ear.Gate.LOW, lift = 1.0)
+        val heard = listOf(room(5000, 0.002), room(20_000, 0.0095)).flatMap { cutter.push(it) } + listOfNotNull(cutter.flush())
+        assertEquals(0, heard.size)
+    }
+
+    @Test
+    fun `a word in an uneven room ends at its pause`() {
+        // A room swelling and fading by 70% (a TV, a fan's surge) around one word.
+        val swell = FloatArray(Ear.RATE * 12) { (noise.nextGaussian() * 0.006 * (1 + 0.7 * sin(2 * PI * 0.7 * it / Ear.RATE))).toFloat() }
+        val word = voice(500, 0.06)
+        for (i in word.indices) swell[Ear.RATE * 5 + i] += word[i]
+        val cutter = Ear.Cutter(gate = Ear.Gate.LOW, lift = 1.0)
+        val heard = cutter.push(swell) + listOfNotNull(cutter.flush())
+        assertEquals(1, heard.size)
+        assertTrue(heard.single().endMs - heard.single().startMs < 1_500)
+    }
+
+    private fun db(x: FloatArray, from: Int = 0, to: Int = x.size): Double {
+        var sum = 0.0
+        for (i in from until to) sum += x[i].toDouble() * x[i]
+        return 10 * kotlin.math.log10(sum / (to - from))
+    }
+
+    @Test
+    fun `the phone's own Parakeet hears quiet speech raised to the box's level`() {
+        val quiet = room(500, 0.0001) + voice(2000, amp = 0.0045) + room(500, 0.0001)
+        val out = Ear.level(quiet)
+        assertEquals(quiet.size, out.size)
+        assertEquals(-20.0, db(out, Ear.RATE / 2, Ear.RATE * 5 / 2), 1.0)
+    }
+
+    @Test
+    fun `a phrase that is mostly pause does not have its hiss raised to speech level`() {
+        val said = room(10_000, 0.00056) // -65 dBFS
+        val word = voice(200, 0.05)
+        for (i in word.indices) said[80_000 + i] += word[i]
+        val out = Ear.level(said)
+        assertEquals(-20.0, db(out, 80_000, 83_200), 2.0)
+        assertTrue(db(out, 0, 80_000) < -40)
+        assertTrue(out.all { kotlin.math.abs(it) <= 0.892f })
+        val hiss = room(5_000, 0.00056)
+        assertTrue(Ear.level(hiss) === hiss)
+        // Nor behind digital silence, a capture starting.
+        val leadIn = silence(1000) + room(5_000, 0.00056)
+        assertTrue(Ear.level(leadIn) === leadIn)
+    }
+
+    @Test
+    fun `a soft word after a loud one is brought closer, and silence is left alone`() {
+        val said = voice(1000, 0.3) + voice(1000, 0.003)
+        val out = Ear.level(said)
+        val half = Ear.RATE
+        val before = db(said, 0, half) - db(said, half, said.size)
+        val after = db(out, 0, half) - db(out, half, out.size)
+        assertTrue(after < before - 10)
+        val silent = FloatArray(Ear.RATE)
+        assertTrue(Ear.level(silent) === silent)
+        assertTrue(Ear.level(room(500, 0.001) + voice(1000, 1.0)).all { kotlin.math.abs(it) <= 0.892f })
+    }
 }

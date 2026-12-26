@@ -35,6 +35,12 @@ const FRAME = (RATE * 20) / 1000; // 20 ms analysis frames
 const FRAME_MS = 20;
 // Past this much of one phrase, the floor starts following the level (see `frame`).
 const LONG_PHRASE_MS = 5_000;
+// How fast the room's level follows the room (~0.4 s), and a sound just under the gate (~4 s).
+const FLOOR_RATE = 0.05;
+const FLOOR_RISE_NEAR = 0.005;
+const NEAR_VOICE_MS = 2_000;
+// Once open, a phrase hears down to this share of the level that opened it.
+const HOLD = 0.5;
 
 /** How hard the phone listens before it counts a sound as speech (owner, 2026-12-25: the
  *  engine *"hallucinates when I'm not talking"*). A clip of breath, rustle or a cough sent to
@@ -95,6 +101,8 @@ export class PhraseCutter {
     this.floor = this.rule.minLevel / this.rule.overRoom;
     this.clock = startMs;
     this.lastEnd = startMs;
+    // Nothing heard yet: the start of listening is not "soon after speech".
+    this.lastVoice = startMs - NEAR_VOICE_MS;
   }
 
   /** When the last voiced frame was heard (or listening began). */
@@ -143,20 +151,42 @@ export class PhraseCutter {
     const now = this.clock;
     const copy = f.slice();
 
-    if (!voiced && !this.phrase) this.floor = this.floor * 0.95 + rms * 0.05;
+    // A frame just under the gate (over half of it) soon after speech is most likely a soft
+    // syllable, so it lifts the room only slowly: at the room's own pace, a soft speaker's gate
+    // climbed past their own voice until only a peak or two got through, a phrase then dropped as
+    // a click. Long after speech it is the room, a fan just switched on.
+    if (!voiced && !this.phrase) {
+      const soft = rms >= gate * HOLD && rms > this.floor && now - this.lastVoice < NEAR_VOICE_MS;
+      const rate = soft ? FLOOR_RISE_NEAR : FLOOR_RATE;
+      this.floor = this.floor * (1 - rate) + rms * rate;
+    }
+    // Inside a phrase too, slowly. A sound HOLD still hears (a noise that came up under the gate
+    // mid-phrase would otherwise hold it open until the creep below) aims the gate at three times
+    // its level, so no step cuts speech sooner than another. A pause under the room's level
+    // brings it down, which keeps the creep's climb on loud words in check; one over it says
+    // nothing new about the room.
+    else if (!voiced && this.phrase) {
+      if (rms >= gate * HOLD)
+        this.floor += ((rms * 3) / this.rule.overRoom - this.floor) * FLOOR_RISE_NEAR;
+      else if (rms < this.floor) this.floor += (rms - this.floor) * FLOOR_RISE_NEAR;
+    }
     // A steady noise that starts loud (a fan switched on, a car) is "voiced" from its first
     // frame, so the quiet-frame update above never sees it. Inside a long phrase the floor
     // also creeps up, slowly (a ~10 s time constant), until the gate rises past the noise and
     // the phrase ends; speech, which dips between words, is only ever split, never lost.
-    // The creep aims the gate at three times the level whatever the step, so a higher gate
+    // The creep aims the HOLD level at three times the level whatever the step, so a higher gate
     // does not cut a long run of speech any sooner than the first-shipped one did.
     else if (this.phrase && now - this.phraseStart > LONG_PHRASE_MS) {
-      this.floor = this.floor * 0.998 + ((rms * 3) / this.rule.overRoom) * 0.002;
+      this.floor = this.floor * 0.998 + ((rms * 3) / (this.rule.overRoom * HOLD)) * 0.002;
     }
 
     if (this.phrase) {
       this.phrase.push(copy);
-      if (voiced) {
+      // Once open, a phrase keeps hearing at half the level that opened it: a soft word between
+      // louder ones is still speech, not the pause that ends the phrase, and it counts toward
+      // minVoicedMs, which is what had soft phrases dropped as clicks. A soft stretch held for
+      // more than ~2 s does lift the floor above, and is split.
+      if (rms >= gate * HOLD) {
         this.voicedMs += FRAME_MS;
         this.lastVoice = now;
       }
