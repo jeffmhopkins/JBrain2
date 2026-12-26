@@ -432,17 +432,24 @@ describe("AssistApp", () => {
   });
 
   it("shows the screenshot only behind the sheet, the live app above it", async () => {
+    let at = 480;
     const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
       this: HTMLElement,
     ) {
-      return this.classList.contains("assist-sheet") ? 480 : 0;
+      return this.classList.contains("assist-sheet") ? at : 0;
     });
     try {
       serveShot(true);
       const { container } = render(<AssistApp />);
       await staged();
       const img = container.querySelector("img.assist-screen") as HTMLImageElement;
-      expect(img.style.clipPath).toBe("inset(480px 0 0 0)");
+      expect(img.style.clipPath).toBe("inset(478px 0 0 0)");
+      // The keyboard opening moves the sheet up without resizing it.
+      at = 200;
+      act(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      expect(img.style.clipPath).toBe("inset(198px 0 0 0)");
     } finally {
       top.mockRestore();
     }

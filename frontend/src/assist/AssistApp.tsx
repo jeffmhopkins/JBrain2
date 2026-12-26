@@ -290,12 +290,20 @@ export function AssistApp(): ReactNode {
   useLayoutEffect(() => {
     const el = sheetRef.current;
     if (!el) return;
-    // offsetTop, not the bounding box: the box's rise moves it by a transform as it comes.
-    const measure = () => setSheetTop(el.offsetTop);
+    // offsetTop, not the bounding box: the box's rise moves it by a transform as it comes. Two
+    // px short, for the card glass's 1px bleed above it and offsetTop's rounding.
+    const measure = () => setSheetTop(Math.max(0, el.offsetTop - 2));
     measure();
+    // The keyboard opening shortens the window and moves the bottom-anchored sheet up without
+    // resizing it, so the page's own size is watched too.
     const watch = new ResizeObserver(measure);
-    watch.observe(el);
-    return () => watch.disconnect();
+    watch.observe(el, { box: "border-box" });
+    if (el.parentElement) watch.observe(el.parentElement);
+    window.addEventListener("resize", measure);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", measure);
+    };
   }, []);
   useEffect(() => {
     const t = setTimeout(() => setSettled(true), SHOT_HOLD_MS);
