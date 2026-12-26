@@ -855,6 +855,8 @@ def test_the_pages_clip_reaches_gufo_as_one_clip_part(tmp_path: Path) -> None:
         lambda p: [p[0], p[1], p[4], p[5], p[2], p[3], *p[6:]],  # out of order
         lambda p: p[2:],  # starts mid-clip
         lambda p: [{"type": "text", "text": "[camera (your forward eye) \u2014 now]"}, p[1]],
+        # A frame count no int() will read (Python's 4,300-digit limit) is no clip, not a 500.
+        lambda p: [{**p[0], "text": p[0]["text"].replace("of 4", "of " + "9" * 5000)}, p[1]],
     ],
 )
 def test_anything_but_a_whole_clip_in_order_stays_as_stills(tmp_path: Path, mangle: Any) -> None:

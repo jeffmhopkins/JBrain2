@@ -129,7 +129,7 @@ _VIDEO_FPS: Final = (0.5, 8.0)
 # One frame of the page's clip as growbot-clip.js labels it: the eye, its place in the clip, the
 # clip's length, and on the last frame how long ago it ended.
 _CLIP_LABEL: Final = re.compile(
-    r"^\[camera clip \((?P<eye>[^()]*)\) \u2014 frame (?P<k>\d+) of (?P<n>\d+), "
+    r"^\[camera clip \((?P<eye>[^()]*)\) \u2014 frame (?P<k>\d{1,3}) of (?P<n>\d{1,3}), "
     r"(?P<at>\d+(?:\.\d+)?) s into (?P<len>\d+(?:\.\d+)?) s(?P<ended>, ended [^\]]+)?\]$"
 )
 # Who a turn was for, as the sidecar names it from the phone's session; only for the log.
