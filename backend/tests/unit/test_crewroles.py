@@ -54,6 +54,7 @@ def test_a_helper_under_jerv_holds_exactly_these_tools() -> None:
         "science_search",
         "image_search",
         "portal_search",
+        "flight_track",
         "calculate",
         "run_python",
         "current_time",
