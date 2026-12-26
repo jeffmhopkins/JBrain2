@@ -1132,3 +1132,18 @@ export const TextIcon = (p: IconProps) => (
     <path d="M4 7V4h16v3M9 20h6M12 4v16" />
   </Icon>
 );
+
+// A bathroom scale with its dial: the weigh-in, on the Food & weight screen.
+export const ScaleIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="4" y="4" width="16" height="16" rx="4" />
+    <path d="M9 9a4 4 0 0 1 6 0l-3 3" />
+  </Icon>
+);
+
+// Fork and knife: the Food & weight launcher tile.
+export const UtensilsIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 2v7a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6a2 2 0 0 0 2 2h3zm0 0v7" />
+  </Icon>
+);

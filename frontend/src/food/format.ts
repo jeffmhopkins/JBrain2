@@ -1,0 +1,121 @@
+// The Food & weight screen's arithmetic and words, kept pure so the tests can hold them.
+
+import type { FoodItem, Meal, MealLabel, WeightUnit } from "./types";
+
+const LABEL: Record<MealLabel, string> = {
+  breakfast: "Breakfast",
+  lunch: "Lunch",
+  dinner: "Dinner",
+  snack: "Snack",
+};
+
+export function mealLabel(label: MealLabel): string {
+  return LABEL[label];
+}
+
+/** East of UTC in minutes, as the box reads a local day (negated getTimezoneOffset). */
+export function tzOffsetMinutes(at: Date = new Date()): number {
+  return -at.getTimezoneOffset();
+}
+
+/** The local calendar date as YYYY-MM-DD. */
+export function localDate(at: Date = new Date()): string {
+  const y = at.getFullYear();
+  const m = String(at.getMonth() + 1).padStart(2, "0");
+  const d = String(at.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function parseDate(date: string): Date {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1, 12);
+}
+
+export function shiftDate(date: string, days: number): string {
+  const at = parseDate(date);
+  at.setDate(at.getDate() + days);
+  return localDate(at);
+}
+
+/** "Today", "Yesterday", else a short weekday date. */
+export function dayTitle(date: string, today: string): string {
+  if (date === today) return "Today";
+  if (date === shiftDate(today, -1)) return "Yesterday";
+  return parseDate(date).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/** Noon on a past local day: a weigh-in logged while looking back at it. */
+export function noonOf(date: string): string {
+  return parseDate(date).toISOString();
+}
+
+export function clockTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+
+export function kcalText(n: number | null): string {
+  return n === null ? "–" : Math.round(n).toLocaleString("en-US");
+}
+
+/** The row's description: the first lines' names, as a sentence ("Steak, eggs, greens"). */
+export function mealTitle(meal: Meal): string {
+  const names = [...meal.items]
+    .sort((a, b) => a.position - b.position)
+    .slice(0, 3)
+    .map((item, i) =>
+      i === 0 ? item.name : item.name.charAt(0).toLowerCase() + item.name.slice(1),
+    );
+  if (names.length > 0) return names.join(", ");
+  return meal.note_text?.trim() || mealLabel(meal.meal_label);
+}
+
+/** The row's second line: whose numbers these are, else the protein. */
+export function mealSub(meal: Meal): string {
+  if (meal.items.some((i) => i.source === "owner")) return "fixed by you";
+  if (meal.items.length > 0 && meal.items.every((i) => i.source === "usual")) return "remembered";
+  if (meal.protein_g !== null) return `${Math.round(meal.protein_g)} g protein`;
+  return "";
+}
+
+/** One stepper tap: 5 g at a time, 1 g once the portion is small enough for 5 to be coarse. */
+export function stepGrams(grams: number, dir: 1 | -1): number {
+  const fine = dir > 0 ? grams < 20 : grams <= 20;
+  return Math.max(1, grams + dir * (fine ? 1 : 5));
+}
+
+/** The line's calories at a new weight, by its own density; a line with no weight keeps its kcal. */
+export function previewKcal(item: FoodItem, grams: number): number | null {
+  if (item.kcal === null) return null;
+  if (!item.grams) return item.kcal;
+  return Math.round((item.kcal / item.grams) * grams);
+}
+
+/** The meal's total once one line changes to `lineKcal`. */
+export function mealKcalWith(meal: Meal, item: FoodItem, lineKcal: number | null): number {
+  const others = meal.items.reduce((s, i) => (i.id === item.id ? s : s + (i.kcal ?? 0)), 0);
+  return Math.round(others + (lineKcal ?? 0));
+}
+
+export const WEIGHT_STEP: Record<WeightUnit, number> = { lb: 0.2, kg: 0.1 };
+const LB_PER_KG = 2.20462262;
+
+export function roundWeight(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+export function stepWeight(value: number, unit: WeightUnit, dir: 1 | -1): number {
+  return roundWeight(Math.max(0, value + dir * WEIGHT_STEP[unit]));
+}
+
+export function convertWeight(value: number, from: WeightUnit, to: WeightUnit): number {
+  if (from === to) return value;
+  return roundWeight(from === "lb" ? value / LB_PER_KG : value * LB_PER_KG);
+}
+
+export function weightText(value: number): string {
+  return value.toFixed(1);
+}
