@@ -131,6 +131,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         // A tap waiting for the app is the app's, not the sheet's.
         if (!assistant) tapped = Tapped.take()
         shotOf = AssistShot.generation
+        opened = SystemClock.elapsedRealtime()
         if (assistant) AssistShot.sheets++
         // Until the page draws the sheet the window is see-through yet takes every touch: a tap
         // then closes it rather than leave the phone looking frozen while the box answers.
@@ -387,6 +388,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         if (awayUrl != null) pairing.awayUrl = awayUrl
         when (answer) {
             StartPage.Answer.IN -> if (assistant) {
+                Trail.of(this).note("assist.in", "ms" to SystemClock.elapsedRealtime() - opened)
                 val page = page()
                 // Until /assist draws, the see-through page would take every touch with nothing
                 // to show for it: a tap then closes the sheet, as the window's own tap does.
@@ -542,8 +544,15 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     private fun css(px: Int) = (px / resources.displayMetrics.density).toInt()
 
     override fun drawn(path: String) {
-        if (path == BoxWebView.ASSIST) sheetDrawn = true
+        if (path != BoxWebView.ASSIST || sheetDrawn) return
+        sheetDrawn = true
+        // From the window opening to the sheet's page on screen (owner, 2026-12-26: "almost two
+        // seconds"), beside `assist.in` for how much of it the sign-in took.
+        Trail.of(this).note("assist.drawn", "ms" to SystemClock.elapsedRealtime() - opened)
     }
+
+    // When this window was created, for the sheet's timing notes.
+    private var opened = 0L
     private var shotOf = 0L
 
     // The screen going off during Android's unlock may never call back, which would leave the
