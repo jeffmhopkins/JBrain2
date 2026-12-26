@@ -6221,6 +6221,31 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
     ),
 ]
 PATCHES += DREAM_ART_PATCHES
+
+# A dream is told to the end (owner, 2026-12-25: his first painted dream stopped a third of a
+# second into its second line). Upstream's talk-over check judges a dream line as it judges a
+# reply, so room sound that barely cleared its floor (0.035 against 0.03, his own echo at
+# 0.008, and nothing heard after) silenced him with two of three lines unsaid. While a staged
+# dream is told no sound stops it; a tap on his face still does, as upstream's stage allows.
+# Line 0 waits for the picture at most 7 s, sized for growbot.dev's warm painter; the box loads
+# its painter from cold at the dream's start (24 s measured), so the dream was told over the
+# storybook. Here it waits until the paint settles, which the stage itself caps at its 30 s
+# timeout, so a picture that never comes still lets him speak.
+DREAM_PATIENCE_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "var DS_WAIT_MS=7000, ",
+        "var DS_WAIT_MS=window.__gbBox?31000:7000, ",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  if(!_bgOn||now<_bgCool) return;",
+        '  if(!_bgOn||now<_bgCool||(typeof _ds!=="undefined"&&_ds)) return;',
+        1,
+    ),
+]
+PATCHES += DREAM_PATIENCE_PATCHES
 # A phone that cached the schema before the web and where lookups loads the one that offers them.
 # And a quiet turn (one reading what a lookup found) writes nothing that lasts into the soul
 # (security review, 2026-12-22): a web page's words could otherwise plant a standing rule, a

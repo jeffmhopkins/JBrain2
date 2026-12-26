@@ -859,6 +859,57 @@ def test_dream_pictures_are_painted_on_the_box() -> None:
     assert 'put("gb_dafleet", "1")' in shim and "dreamPic(pulled.json.picture);" in shim
 
 
+def _barges(dreaming: bool, level: float) -> int:
+    """How many times upstream's talk-over rule, as built, stops him over 3 s of a Fish line
+    with the mic at `level`, his echo first sitting at the floor."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    start = page.index("var BARGE_ABS=")
+    rule = page[start : page.index("function _bgStop(", start)]
+    run = f"""
+    var now=1e12; Date.now=function(){{ return now; }};
+    var document={{hidden:false}}, localStorage={{}}, location={{search:""}};
+    var speakingUntil=now+60000, listenMode=true, paused=false, recording=false, micRms=0.005;
+    var fishAud={{paused:false,ended:false}}, _bep=null, stops=0;
+    var _ds={json.dumps(dreaming)}?{{L:["a","b","c"]}}:null;
+    function _bepTick(){{}} function _bepEnd(){{}} function logEv(){{}}
+    {rule}
+    function _bgStop(){{ stops++; }}
+    for(var i=0;i<30;i++){{ if(i>=15) micRms={level}; bargeTick(); now+=100; }}
+    console.log(stops);
+    """
+    out = subprocess.run([node, "-e", run], capture_output=True, text=True, check=True)
+    return int(out.stdout)
+
+
+def test_a_dream_is_told_to_the_end_over_room_sound() -> None:
+    """Owner, 2026-12-25: his first painted dream stopped a third of a second into its second
+    line, when room sound barely cleared the talk-over floor. A reply still stops for it; a
+    staged dream does not (a tap on his face still cuts it, upstream's own path)."""
+    assert _barges(dreaming=False, level=0.035) == 1
+    assert _barges(dreaming=True, level=0.035) == 0
+    assert _barges(dreaming=True, level=0.5) == 0
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert 'if(typeof tapReflexT==="number"&&tapReflexT>d.t0) silence();' in page
+
+
+def test_a_dream_on_the_box_waits_for_its_picture_past_a_cold_painter() -> None:
+    """The box loads its painter from cold at the dream's start (24 s measured), past
+    upstream's 7 s wait, so the dream was told over the storybook. On the box line 0 waits
+    until the paint settles, which the stage itself caps (its 30 s timeout)."""
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    wait = int(re.search(r"var DS_WAIT_MS=window\.__gbBox\?(\d+):7000, ", page)[1])
+    stage = (_SITE / "v3" / "dream-stage.js").read_text(encoding="utf-8")
+    timeout = int(re.search(r"this\.timeoutMs = orDefault\(options\.timeoutMs, (\d+)\);", stage)[1])
+    assert timeout < wait <= timeout + 2000
+    # The box's own painting deadline ends inside that wait.
+    painter = _GROWBOT.parent / "backend" / "src" / "jbrain" / "growbot" / "dream_art.py"
+    budget = float(re.search(r"^BUDGET_MAX_S = ([\d.]+)$", painter.read_text(), re.M)[1])
+    assert budget * 1000 < timeout
+
+
 def test_a_dream_the_box_dreamt_lands_with_the_boxs_picture() -> None:
     """U3: the hand-over names the page's pixel buffer, the open's picture and shape ride with
     the canned answer, and the landing finishes the picture with the stage's own steps from
