@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-25 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-25 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -69,6 +69,10 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 ## Waves
 
 - **A ✅ The peek sheet** (this plan's first PR): the sheet, the chat, Mark up.
+- **A11 ✅ Fades in and out (owner, 2026-12-25):** the sheet fades in as it opens (0.22 s, the box
+  rising 12px with it) and fades out however it closes, a back gesture included: the app fades
+  the window to nothing (180 ms, the system's animation scale applied) and only then finishes, so
+  A10's "nothing left to slide" still holds.
 - **A10 ✅ Leaving, the last words, a smooth answer (owner, 2026-12-25):** a back gesture slid
   the sheet away with its screenshot like a picture; the theme now has no window animation, and
   the sheet empties and finishes once a frame has drawn it empty, so whatever Android animates
