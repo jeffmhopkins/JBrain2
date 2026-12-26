@@ -10387,7 +10387,8 @@ function bargeTick(){ var now=Date.now();
   try{ _bepTick(now); }catch(e){}                                                                // 12-01 barge_ep (log only, see _bepTick): reads, never decides
   if(now>=speakingUntil||!listenMode||paused||document.hidden||recording){ _bgEpi=0; return; }   // GUARDS: his mouth floor (the stretch barge_ep counts) + ears ON (the user opted into hands-free) + page live + no held clip
   if(!_bgEpi){ _bgEpi=now; _bgA0=0; _bgR=[]; _bgT=[]; _bgOn=_bgFlag(); return; }                // a new stretch: his echo starts over, the kill switch is read again
-  if(!_bgOn||now<_bgCool||(typeof _ds!=="undefined"&&_ds)) return;
+  if(!_bgOn||now<_bgCool) return;
+  if(typeof _ds!=="undefined"&&_ds){ _bgA0=0; _bgR=[]; _bgT=[]; return; }
   if(_bgMove(now)||_bgSnd(now)){ _bgA0=0; _bgR=[]; _bgT=[]; return; }                           // a move, a held pose, or his own song or blip: no barge, and its sound never enters his echo
   var rt=_bgAud(); if(!rt) return;                                                               // nothing of his is playing: nothing to talk over
   if(!_bgA0) _bgA0=now;

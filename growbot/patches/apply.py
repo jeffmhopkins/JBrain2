@@ -6226,7 +6226,8 @@ PATCHES += DREAM_ART_PATCHES
 # second into its second line). Upstream's talk-over check judges a dream line as it judges a
 # reply, so room sound that barely cleared its floor (0.035 against 0.03, his own echo at
 # 0.008, and nothing heard after) silenced him with two of three lines unsaid. While a staged
-# dream is told no sound stops it; a tap on his face still does, as upstream's stage allows.
+# dream is told no sound stops it; a tap on his face still does, as upstream's stage allows. Its
+# echo starts over, as after a move, so the wake line is judged from its own onset.
 # Line 0 waits for the picture at most 7 s, sized for growbot.dev's warm painter; the box loads
 # its painter from cold at the dream's start (24 s measured), so the dream was told over the
 # storybook. Here it waits until the paint settles, which the stage itself caps at its 30 s
@@ -6241,7 +6242,8 @@ DREAM_PATIENCE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "  if(!_bgOn||now<_bgCool) return;",
-        '  if(!_bgOn||now<_bgCool||(typeof _ds!=="undefined"&&_ds)) return;',
+        '  if(!_bgOn||now<_bgCool) return;\n'
+        '  if(typeof _ds!=="undefined"&&_ds){ _bgA0=0; _bgR=[]; _bgT=[]; return; }',
         1,
     ),
 ]

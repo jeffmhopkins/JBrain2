@@ -859,9 +859,10 @@ def test_dream_pictures_are_painted_on_the_box() -> None:
     assert 'put("gb_dafleet", "1")' in shim and "dreamPic(pulled.json.picture);" in shim
 
 
-def _barges(dreaming: bool, level: float) -> int:
-    """How many times upstream's talk-over rule, as built, stops him over 3 s of a Fish line
-    with the mic at `level`, his echo first sitting at the floor."""
+def _barges(dreaming: bool, level: float, wakes_at: int = 99, loud_from: int = 15) -> int:
+    """How many times upstream's talk-over rule, as built, stops him over 6 s of a Fish line
+    with the mic at `level` from tick `loud_from` (100 ms each), his echo first sitting at the
+    floor; a dream ends at tick `wakes_at` and his wake line plays on."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
@@ -877,7 +878,8 @@ def _barges(dreaming: bool, level: float) -> int:
     function _bepTick(){{}} function _bepEnd(){{}} function logEv(){{}}
     {rule}
     function _bgStop(){{ stops++; }}
-    for(var i=0;i<30;i++){{ if(i>=15) micRms={level}; bargeTick(); now+=100; }}
+    for(var i=0;i<60;i++){{ if(i==={wakes_at}) _ds=null; if(i>={loud_from}) micRms={level};
+      bargeTick(); now+=100; }}
     console.log(stops);
     """
     out = subprocess.run([node, "-e", run], capture_output=True, text=True, check=True)
@@ -891,6 +893,8 @@ def test_a_dream_is_told_to_the_end_over_room_sound() -> None:
     assert _barges(dreaming=False, level=0.035) == 1
     assert _barges(dreaming=True, level=0.035) == 0
     assert _barges(dreaming=True, level=0.5) == 0
+    # Talking over his wake line still stops him, once its own onset has passed.
+    assert _barges(dreaming=True, level=0.035, wakes_at=20, loud_from=40) == 1
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert 'if(typeof tapReflexT==="number"&&tapReflexT>d.t0) silence();' in page
 
