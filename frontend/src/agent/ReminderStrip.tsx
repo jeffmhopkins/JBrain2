@@ -336,11 +336,18 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
     onDelete: () => {
       const ids = items.map((r) => r.id);
       setBusy((b) => new Set([...b, ...ids]));
-      void Promise.allSettled(ids.map((id) => api.cancelReminder(sessionId, id))).then(async () => {
-        setBusy((b) => new Set([...b].filter((id) => !ids.includes(id))));
-        await load();
-        onChanged?.();
-      });
+      void Promise.allSettled(ids.map((id) => api.cancelReminder(sessionId, id))).then(
+        async (out) => {
+          setBusy((b) => new Set([...b].filter((id) => !ids.includes(id))));
+          // The strip is where an error shows: open it (for now, not remembered) to say so.
+          if (out.some((o) => o.status === "rejected")) {
+            setError("Couldn't cancel every timer; try again");
+            setTucked(false);
+          }
+          await load();
+          onChanged?.();
+        },
+      );
     },
   });
 

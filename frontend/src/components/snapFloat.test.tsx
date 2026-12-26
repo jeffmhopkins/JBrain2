@@ -8,15 +8,16 @@ const TRASH = { left: 452, right: 572, top: 640, bottom: 696 };
 /** Where the held button is on screen when it is let go. */
 let held = { left: 964, top: 60 };
 
-function Harness({ onDelete }: { onDelete: () => void }) {
+function Harness({ onDelete, shown = true }: { onDelete: () => void; shown?: boolean }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [taps, setTaps] = useState(0);
   const snap = useSnapFloat(ref, {
     storageKey: KEY,
-    shown: true,
+    shown,
     deleteLabel: "Let go to bin it",
     onDelete,
   });
+  if (!shown) return null;
   return (
     <>
       <button ref={ref} type="button" onClick={() => setTaps((n) => n + 1)} {...snap.bind}>
@@ -50,6 +51,9 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(46);
   vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockReturnValue(60);
   vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockReturnValue(964);
+  vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([
+    box(held),
+  ] as unknown as DOMRectList);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
   ) {
@@ -169,5 +173,57 @@ describe("dragging a floating button", () => {
     expect(onDelete).not.toHaveBeenCalled();
     expect(document.querySelector(".snap-trash")).toBeNull();
     expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("still swallows a touch's late tap after a short drag", () => {
+    vi.useFakeTimers();
+    render(<Harness onDelete={vi.fn()} />);
+    const b = screen.getByRole("button");
+    drag(b, { x: 40, y: 720 });
+    held = { left: 20, top: 700 };
+    fireEvent.pointerUp(b, { pointerId: 1, clientX: 40, clientY: 720 });
+    vi.advanceTimersByTime(100);
+    fireEvent.click(b);
+    expect(b).toHaveTextContent("tapped 0");
+    vi.advanceTimersByTime(500);
+    fireEvent.click(b);
+    expect(b).toHaveTextContent("tapped 1");
+    vi.useRealTimers();
+  });
+
+  it("drops a drag whose button went away while it was held", () => {
+    const { rerender } = render(<Harness onDelete={vi.fn()} />);
+    drag(screen.getByRole("button"), { x: 500, y: 660 });
+    expect(document.querySelector(".snap-trash")).not.toBeNull();
+    rerender(<Harness onDelete={vi.fn()} shown={false} />);
+    rerender(<Harness onDelete={vi.fn()} />);
+    expect(document.querySelector(".snap-trash")).toBeNull();
+  });
+
+  it("leaves a button in a hidden screen where it was", () => {
+    localStorage.setItem(KEY, JSON.stringify({ side: "left", row: "middle" }));
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([] as unknown as DOMRectList);
+    render(<Harness onDelete={vi.fn()} />);
+    expect(screen.getByRole("button").style.left).toBe("");
+  });
+
+  it("takes the nearest free spot when its kept one is held by the other button", () => {
+    localStorage.setItem(KEY, JSON.stringify({ side: "left", row: "middle" }));
+    const other = document.createElement("div");
+    other.setAttribute("data-snap-float", "");
+    other.className = "other";
+    document.body.append(other);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains("other") ? box({ left: 14, top: 384 }) : box(held);
+    });
+    render(<Harness onDelete={vi.fn()} />);
+    const b = screen.getByRole("button");
+    expect(b.style.left).toBe("14px");
+    expect(b.style.top).not.toBe("384px");
+    // The kept spot is not forgotten: it comes back once the other button is gone.
+    expect(readSpot(KEY)).toEqual({ side: "left", row: "middle" });
+    other.remove();
   });
 });

@@ -316,6 +316,32 @@ describe("the reminder strip", () => {
   });
 
   describe("tucked away", () => {
+    it("opens the strip to say so when cancelling every timer fails", async () => {
+      localStorage.removeItem("jb.reminders.open.s1");
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+      vi.spyOn(api, "listReminders").mockResolvedValue([oven, laundry]);
+      vi.spyOn(api, "cancelReminder").mockRejectedValue(new Error("down"));
+      render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+      const bell = await screen.findByRole("button", { name: /^Show reminders: 2 set/ });
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        const trash = this.classList.contains("snap-trash");
+        return {
+          left: trash ? 450 : 0,
+          right: trash ? 570 : 0,
+          top: trash ? 640 : 0,
+          bottom: trash ? 700 : 0,
+        } as DOMRect;
+      });
+      fireEvent.pointerDown(bell, { button: 0, pointerId: 1, clientX: 990, clientY: 80 });
+      fireEvent.pointerMove(bell, { pointerId: 1, clientX: 700, clientY: 400 });
+      fireEvent.pointerMove(bell, { pointerId: 1, clientX: 500, clientY: 660 });
+      fireEvent.pointerUp(bell, { pointerId: 1, clientX: 500, clientY: 660 });
+      expect(await screen.findByText("Couldn't cancel every timer; try again")).toBeInTheDocument();
+      expect(readTucked("s1")).toBe(true);
+    });
+
     it("cancels every timer in the chat when the bell is dragged onto the delete target", async () => {
       localStorage.removeItem("jb.reminders.open.s1");
       vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });

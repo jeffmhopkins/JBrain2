@@ -44015,8 +44015,9 @@ span.cm-link {
   animation: cast-float-in 0.18s ease;
 }
 /* Under the chat's tucked timer bell, never over it: the bell keeps its spot so it never
-   jumps, and the cast button takes the next one down. */
-.shell:has(.screen-home:not(.screen-hidden) .fb-shell > .rem-tuck) .cast-float {
+   jumps, and the cast button takes the next one down. A bell dragged elsewhere leaves it. */
+.shell:has(.screen-home:not(.screen-hidden) .fb-shell > .rem-tuck:not([data-snap-moved]))
+  .cast-float {
   top: calc(env(safe-area-inset-top, 0px) + 56px + 60px * var(--font-scale));
 }
 /* The chat's pinned helpers already make room for the bell; with no bell they make it here. */

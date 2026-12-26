@@ -34,6 +34,8 @@ export interface Box {
 
 /** How far a press must travel before it is a drag and not a tap. */
 const DRAG_PX = 8;
+/** How long after a drag ends its click is still the drag's. */
+const SWALLOW_MS = 400;
 /** The snap's glide into its spot. */
 const SNAP_MS = 180;
 /** The spot the CSS already puts a button in: kept as no spot, so CSS rules (the cast
@@ -132,16 +134,39 @@ function measure(el: HTMLElement): { area: Box; origin: { x: number; y: number }
 
 function place(el: HTMLElement, spot: Spot | null): void {
   const s = el.style;
+  // Inside a hidden screen (display: none) there is nothing to measure; the observer places it
+  // again when it shows.
+  if (el.getClientRects().length === 0) return;
   if (spot === null) {
     s.top = s.left = s.right = s.bottom = "";
     return;
   }
   const { area, origin } = measure(el);
-  const { x, y } = spotCorner(spot, area, el.offsetWidth, el.offsetHeight);
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  let { x, y } = spotCorner(spot, area, w, h);
+  // A spot kept while the other button wasn't up may be the one it holds now: take the nearest
+  // free one instead, for now, without forgetting the kept spot.
+  const mine = { left: x, top: y, right: x + w, bottom: y + h };
+  const taken = othersBoxes(el);
+  if (taken.some((t) => overlaps(t, mine))) {
+    const free = nearestSpot(x + w / 2, y + h / 2, area, w, h, taken);
+    if (isHome(free)) {
+      s.top = s.left = s.right = s.bottom = "";
+      return;
+    }
+    ({ x, y } = spotCorner(free, area, w, h));
+  }
   s.top = `${y - origin.y}px`;
   s.left = `${x - origin.x}px`;
   s.right = "auto";
   s.bottom = "auto";
+}
+
+function othersBoxes(el: HTMLElement): DOMRect[] {
+  return [...document.querySelectorAll<HTMLElement>("[data-snap-float]")]
+    .filter((o) => o !== el && o.getClientRects().length > 0)
+    .map((o) => o.getBoundingClientRect());
 }
 
 function reducedMotion(): boolean {
@@ -173,6 +198,7 @@ export function useSnapFloat(
     style: CSSProperties;
     "data-snap-float": string;
     "data-snap-side": Side;
+    "data-snap-moved": "" | undefined;
   };
   tray: ReactNode;
 } {
@@ -180,7 +206,9 @@ export function useSnapFloat(
   const [dragging, setDragging] = useState(false);
   const [overTrash, setOverTrash] = useState(false);
   const press = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
-  const swallow = useRef(false);
+  /** Until when a click is the tail of a drag: a touch's tap slop is wider than DRAG_PX, so
+   *  the browser can still send its tap after a short drag, as a separate task. */
+  const swallowUntil = useRef(0);
   const trashRef = useRef<HTMLDivElement | null>(null);
   const deleteRef = useRef(onDelete);
   deleteRef.current = onDelete;
@@ -189,21 +217,20 @@ export function useSnapFloat(
     const el = ref.current;
     if (!shown || !el) return;
     place(el, spot);
-    const again = () => place(el, spot);
+    const again = () => {
+      if (!press.current?.moved) place(el, spot);
+    };
     window.addEventListener("resize", again);
     // The omnibox grows with what is typed in it; a bottom spot rides up with it.
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(again) : null;
     for (const d of document.querySelectorAll(".dock .omnibox")) ro?.observe(d);
+    // Fires when its screen is shown again after being hidden, so it is placed once visible.
+    ro?.observe(el);
     return () => {
       window.removeEventListener("resize", again);
       ro?.disconnect();
     };
   }, [ref, shown, spot]);
-
-  const overTrashAt = (x: number, y: number) => {
-    const r = trashRef.current?.getBoundingClientRect();
-    return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
-  };
 
   const end = useCallback(() => {
     press.current = null;
@@ -211,8 +238,20 @@ export function useSnapFloat(
     setOverTrash(false);
   }, []);
 
+  // A button that goes away while held (the last cast ended, the timers went off) never sees
+  // its release: drop the drag so the target isn't already up when it next shows.
+  useEffect(() => {
+    if (!shown) end();
+  }, [shown, end]);
+
+  const overTrashAt = (x: number, y: number) => {
+    const r = trashRef.current?.getBoundingClientRect();
+    return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  };
+
   const onPointerDown = (e: PointerEvent<HTMLElement>) => {
     if (e.button !== 0 || e.isPrimary === false) return;
+    swallowUntil.current = 0;
     press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
     // A mouse leaves a 46 px button before it has gone far enough to be a drag; held from the
     // press, its moves still come here (a finger's do anyway).
@@ -246,10 +285,7 @@ export function useSnapFloat(
       return;
     }
     // The click this release is about to fire belongs to the drag.
-    swallow.current = true;
-    window.setTimeout(() => {
-      swallow.current = false;
-    }, 0);
+    swallowUntil.current = Date.now() + SWALLOW_MS;
     const dropped = overTrashAt(e.clientX, e.clientY);
     const was = el.getBoundingClientRect();
     end();
@@ -260,9 +296,7 @@ export function useSnapFloat(
       return;
     }
     const { area } = measure(el);
-    const taken = [...document.querySelectorAll<HTMLElement>("[data-snap-float]")]
-      .filter((o) => o !== el)
-      .map((o) => o.getBoundingClientRect());
+    const taken = othersBoxes(el);
     const next = nearestSpot(
       was.left + was.width / 2,
       was.top + was.height / 2,
@@ -300,8 +334,8 @@ export function useSnapFloat(
     end();
   };
   const onClickCapture = (e: { preventDefault(): void; stopPropagation(): void }) => {
-    if (!swallow.current) return;
-    swallow.current = false;
+    if (Date.now() > swallowUntil.current) return;
+    swallowUntil.current = 0;
     e.preventDefault();
     e.stopPropagation();
   };
@@ -347,6 +381,8 @@ export function useSnapFloat(
       style: dragging ? { zIndex: 90, touchAction: "none" } : { touchAction: "none" },
       "data-snap-float": "",
       "data-snap-side": spot?.side ?? HOME.side,
+      // Off its CSS spot: the cast button no longer steps down to make room for the bell.
+      "data-snap-moved": spot ? "" : undefined,
     },
     tray,
   };
