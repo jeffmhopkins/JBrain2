@@ -2077,7 +2077,8 @@ async def test_an_exact_repeat_of_a_refused_call_says_so_and_spawning_closes(
     assert "unknown role 'coder'" in first and "already refused" not in first
     again = str(await service.spawn_fan(ctx, copy.deepcopy(bad)))
     assert "exact call that was already refused" in again and "unknown role 'coder'" in again
-    await service.spawn_fan(ctx, bad)
+    last = str(await service.spawn_fan(ctx, bad))
+    assert "That was the last repeat" in last
     # Two repeats in, nothing starts this turn, even a call that would have worked.
     closed = str(await service.spawn_fan(ctx, {"tasks": [{"brief": "find X", "label": "H"}]}))
     assert "no more helpers start this turn" in closed
@@ -2110,3 +2111,43 @@ async def test_a_named_role_or_a_web_brief_is_not_second_guessed(
 ) -> None:
     out = await _fan(_beside(), _crew_ctx(), [task])
     assert "refused" not in out.lower()
+
+
+async def test_a_reopen_of_a_running_helper_is_never_answered_as_a_repeat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ "Not finished" holds only until the helper finishes, so the same call sent after a wait
+    must run, not come back as a repeat of a refusal."""
+    svc = _beside()
+    cid = await _reviewed(svc, _crew_ctx())
+    ctx = _crew_ctx(TreeState())
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _CutLoop)
+    await svc.spawn_fan(ctx, {"tasks": [{"reopen": cid, "brief": "fixed the caption"}]})
+    await asyncio.sleep(0)
+    call = {"tasks": [{"reopen": cid, "brief": "again"}]}
+    for _ in range(3):
+        out = str(await svc.spawn_fan(ctx, copy.deepcopy(call)))
+        assert "has not finished" in out and "already refused" not in out
+    assert ctx.tree is not None and ctx.tree.spawn_refusals == {}
+    assert ctx.crew is not None
+    await ctx.crew.aclose()
+
+
+async def test_a_made_up_label_never_takes_one_a_later_task_gives(
+    service: SpawnService,
+) -> None:
+    svc, ctx = _beside(), _crew_ctx()
+    out = await _fan(svc, ctx, [{"brief": "find X"}, {"brief": "find Y", "label": "Helper"}])
+    assert "refused" not in out.lower()
+    assert ctx.crew is not None
+    assert [h.label for h in ctx.crew.helpers.values()] == ["Helper 2", "Helper"]
+
+
+async def test_without_a_crew_a_check_with_no_role_stays_a_helper(service: SpawnService) -> None:
+    out = str(
+        await service.spawn_fan(
+            _ctx(), {"tasks": [{"brief": "Check desk/page.html for overflow.", "label": "P"}]}
+        )
+    )
+    assert "reviewer" not in out.lower()
+    assert _FakeLoop.calls

@@ -1948,11 +1948,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v17: `plan`, a step list a child works with work_step, no approval.
         # v18: `reopen` reaches an earlier turn's helpers, ones a Stop cut off too.
         # v19: name a role on every task; a review is a reviewer, desk file alone or not.
-        # v20: `label` may be left out; the child is named for its role.
+        # v20: `label` may be left out; a role-less check of a desk file is a reviewer.
         "spawn_subagent.tool": (
             "spawn_subagent",
             20,
-            "451a5429cc55bc6393137f32946090c6c84092b6b4db1b557b9c4719f7c6d3c9",
+            "fcdf9ee9ca8f29e1091a9c23657df3fb8a4e0bc1fc38c1febffcaf00065ea553",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.

@@ -586,6 +586,7 @@ _REFUSED = "Spawn refused: "
 # Exact repeats of refused calls a turn may send before spawning closes for it. A repeat can
 # never succeed, but one or two let a model that misread the refusal read it again.
 _MAX_SPAWN_REPEATS = 2
+_FOR_NOW = "refused for now"
 
 
 def _refuse(reason: str) -> ToolOutput:
@@ -594,6 +595,13 @@ def _refuse(reason: str) -> ToolOutput:
     failed step: a ticked "Spawned sub-agents" over a launch that never happened read as
     a helper that started and then vanished."""
     return ToolOutput(f"{_REFUSED}{reason}", failed=True, result_brief="refused")
+
+
+def _refuse_for_now(reason: str) -> ToolOutput:
+    """A refusal that rests on the turn's state rather than the call alone (a helper still
+    running, how helpers run on the loaded engine), so the same call may start later and is
+    never answered as a repeat."""
+    return ToolOutput(f"{_REFUSED}{reason}", failed=True, result_brief=_FOR_NOW)
 
 
 class SpawnService:
@@ -635,13 +643,19 @@ class SpawnService:
         key = json.dumps(args, sort_keys=True, default=str)
         if (prior := tree.spawn_refusals.get(key)) is not None:
             tree.spawn_repeats += 1
+            then = (
+                "That was the last repeat: no more helpers start this turn, so do the work"
+                " yourself."
+                if tree.spawn_repeats >= _MAX_SPAWN_REPEATS
+                else "Sending it unchanged gets the same answer: change what that names, or do"
+                " the work yourself."
+            )
             return _refuse(
                 f"this is the exact call that was already refused this turn, and it is refused"
-                f" for the same reason: {prior} Sending it unchanged gets the same answer:"
-                " change what that names, or do the work yourself."
+                f" for the same reason: {prior} {then}"
             )
         out = await self._spawn_fan(ctx, args)
-        if isinstance(out, ToolOutput) and out.failed and out.startswith(_REFUSED):
+        if isinstance(out, ToolOutput) and out.failed and out.result_brief == "refused":
             tree.spawn_refusals[key] = out.removeprefix(_REFUSED)
         return out
 
@@ -680,6 +694,10 @@ class SpawnService:
         # --- validate every child up front (persona + brief + effort), reject the
         #     fan on the first bad one so a malformed/injected persona never resolves -
         plans: list[_ChildPlan] = []
+        # The fan's own labels, so a made-up one never takes a name a later task gives.
+        named = [
+            t["label"] for t in tasks if isinstance(t, dict) and isinstance(t.get("label"), str)
+        ]
         handover: set[str] = set()
         with_plan = False
         for i, task in enumerate(tasks):
@@ -691,7 +709,7 @@ class SpawnService:
                 if again is None:
                     again = await self._reopened_earlier(ctx, task)
                 if isinstance(again, str):
-                    return _refuse(f"task {i}: {again}")
+                    return _refuse_for_now(f"task {i}: {again}")
                 task, reopen = again
             persona = task.get("persona")
             label = task.get("label")
@@ -699,7 +717,14 @@ class SpawnService:
             # `role` picks the kind (helper by default, so a brief written before builders
             # means what it did); `persona` alone still names one, and the two must agree.
             asked = task.get("role")
-            if asked is None and persona is None and isinstance(brief_text, str):
+            # Only with a crew: without one there is no desk, so a reviewer gains nothing and
+            # would be refused in words about a role jerv never asked for.
+            if (
+                asked is None
+                and persona is None
+                and ctx.crew is not None
+                and isinstance(brief_text, str)
+            ):
                 asked = "reviewer" if _reads_as_a_check(_text(label), brief_text) else None
             if asked is None:
                 asked = role_for(persona).name if persona in SUBAGENT_PERSONAS else "helper"
@@ -720,7 +745,7 @@ class SpawnService:
             # A label only names the child on screen, so a missing one is made up rather than
             # refused: jerv, rewriting a 2,500-character brief, kept leaving it out (2026-12-26).
             if not isinstance(label, str) or not label.strip():
-                label = _free_label(role.name, ctx.crew, [p.label for p in plans])
+                label = _free_label(role.name, ctx.crew, [p.label for p in plans] + named)
             if not isinstance(brief_text, str) or not brief_text.strip():
                 return _refuse(f"task {i} ({label}): the brief must be non-empty text.")
             # Optional per-child reasoning effort the spawner picks (how hard a
@@ -759,14 +784,14 @@ class SpawnService:
         # child holds no pad, so a builder there could only fail its brief.
         beside = ctx.crew is not None and await self._streams_together()
         if wanted.get("builder") and not beside:
-            return _refuse(
+            return _refuse_for_now(
                 "builders run only beside you, and this turn's helpers run one at a time; "
                 "make the thing yourself, or start helpers alone."
             )
         # A reviewer checks what it is handed and what is on the desk, neither of which a
         # blocking fan's child can reach: it would be a helper that cannot do its brief.
         if wanted.get("reviewer") and not beside:
-            return _refuse(
+            return _refuse_for_now(
                 "reviewers run only beside you, and this turn's helpers run one at a time; "
                 "check the work yourself (view_images), or start helpers alone."
             )
@@ -774,12 +799,12 @@ class SpawnService:
         # blocking fan's child has none of: the grant would reach nothing.
         # A plan is worked with `work_step`, a crew tool: a blocking fan's child has no crew.
         if with_plan and not beside:
-            return _refuse(
+            return _refuse_for_now(
                 "this turn's helpers run one at a time, and a plan is worked only beside you; "
                 "put the steps in the brief instead, or drop `plan`."
             )
         if handover and not beside:
-            return _refuse(
+            return _refuse_for_now(
                 "this turn's helpers run one at a time, and a helper reads pictures only "
                 "beside you; look at it yourself, or drop `handover`."
             )

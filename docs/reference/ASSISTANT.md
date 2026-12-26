@@ -332,7 +332,8 @@ and only jerv brings it to the owner. Three kinds run (`agent/crewroles.py`): a 
 out; a builder makes one big thing on the desk; a **reviewer** checks one piece of work jerv hands
 it and reports findings, changing nothing (it looks with `view_images`/`analyze_image` and only
 reads the desk). A task with no `role` is a helper, except one
-whose label or brief opening asks to review or check a desk file, which starts a reviewer: jerv
+whose label or brief opening asks to review or check a desk file, which starts a reviewer when
+helpers run beside jerv (a blocking fan has no desk to check): jerv
 once checked a desk page with a web-only helper that could not look at it. A task with no
 `label` is named for its role ("Reviewer", "Helper 2") rather than refused. A child's loop knows whether its own model sees pictures, and the parent⊆child
 clamp counts those two look tools as one, so a child keeps whichever look its model can use even
@@ -341,7 +342,9 @@ when jerv's turn holds only the other. jerv hands a child artifacts by `handover
 helper none, and a refusal names the `role` that would take them; a document or report goes by the
 desk (`desk_share`) instead. A refused spawn is a plain result to the model but a failed step on
 the owner's screen. An exact repeat of a call refused this turn is answered as a repeat with
-the first refusal's reason, and after two such repeats no more helpers start that turn: on
+the first refusal's reason, and after two such repeats no more helpers start that turn. A
+refusal that rests on the turn's state (a helper still running, helpers not running beside
+jerv) is never answered as a repeat, since the same call can start later: on
 2026-12-26 jerv re-sent one refused call 24 times in five minutes. A finished child of the turn can be started again (`reopen` on a
 spawn task): a new child in the same role whose brief is its earlier brief, what it handed back,
 and what jerv says changed, so a recheck after a fix keeps what the first pass found. A helper of

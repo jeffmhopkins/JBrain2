@@ -18,7 +18,8 @@ params:
             type: string
             enum: [helper, builder, reviewer]
             description: >-
-              Name it on every task (left out, it is a helper). helper = find things out
+              Name it on every task (left out, it is a helper, or a reviewer for a check of a
+              desk file). helper = find things out
               on the web and return a cited summary; it cannot look at pictures or check
               work. builder = make one big, separable thing (a page or figure, a
               document, a long table, a script's output) on the desk and hand back its files.
@@ -130,7 +131,7 @@ its files on the desk. A child reads a picture by id only if the crew made it or
 over in the task's `handover`. To have something checked (proofread a render, compare a
 picture with its brief, check a page's source on the desk), start a reviewer (`role:
 reviewer`): hand it the picture, name the desk file, or both. It reports findings and changes
-nothing. A task with no role is a helper, which cannot do a check. A builder is for making.
+nothing. A task with no role is a helper, which cannot do a check, unless it checks a desk file. A builder is for making.
 Never start one for a single figure, a document you could write in a step, or a lookup. At
 most two builders run at once and four a turn, and only when helpers run beside you.
 
