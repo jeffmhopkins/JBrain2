@@ -227,6 +227,11 @@ class JBrainVoice(private val ime: LatinIME) {
     fun stop() {
         startWhenBound = false
         micId++
+        main.removeCallbacks(stillTaken)
+        if (note == ime.getString(R.string.jbrain_voice_mic_taken)) {
+            main.removeCallbacks(clearNote)
+            clearNote.run()
+        }
         if (state != State.OFF) {
             state = State.OFF
             level = 0f
@@ -264,7 +269,16 @@ class JBrainVoice(private val ime: LatinIME) {
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val recorder = try {
             @Suppress("MissingPermission") // asked for in start()
-            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, FRAME * 8))
+            AudioRecord.Builder()
+                .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                .setBufferSizeInBytes(maxOf(min, FRAME * 8))
+                // Android hands a shared mic to a privacy-sensitive capture over an ordinary one, even one
+                // with a screen on top, and between two of them to the latest started; it also keeps the
+                // Assistant's hotword from hearing what is dictated.
+                .setPrivacySensitive(true)
+                .build()
         } catch (e: Exception) {
             null
         }
@@ -272,6 +286,10 @@ class JBrainVoice(private val ime: LatinIME) {
         val bytes = ByteArray(FRAME * 2)
         var quietSince = SystemClock.elapsedRealtime()
         var shownAt = 0L
+        // Not on the first frame: a capture can read as silenced for a moment as it starts.
+        var checkedAt = SystemClock.elapsedRealtime()
+        var retook = false
+        var muted = false
         try {
             ParcelFileDescriptor.AutoCloseOutputStream(out).use { pipe ->
                 if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) throw IOException("no mic")
@@ -289,9 +307,37 @@ class JBrainVoice(private val ime: LatinIME) {
                     pipe.write(bytes, 0, n * 2)
                     val rms = sqrt(sum / n)
                     val now = SystemClock.elapsedRealtime()
-                    if (rms > QUIET) quietSince = now
-                    // A mic left on in a pocket is what this guards against.
+                    // A mic left on in a pocket is what this guards against; the silence of a mic another
+                    // app holds isn't that.
+                    if (rms > QUIET || muted) quietSince = now
                     if (now - quietSince > IDLE_OFF_MS) main.post { if (recording()) stop() }
+                    if (now - checkedAt > SILENCED_CHECK_MS) {
+                        checkedAt = now
+                        // Another app holding the mic leaves this one reading zeros with no error, so ask.
+                        val silenced = recorder.activeRecordingConfiguration?.isClientSilenced == true
+                        if (silenced && !retook) {
+                            // Starting again makes this the latest capture, which wins the mic from any
+                            // capture but a call; once per press, so two apps can't trade it back and forth.
+                            retook = true
+                            recorder.stop()
+                            recorder.startRecording()
+                            // A start the mic refused leaves it stopped, and the next read would say the
+                            // mic gave out; it is held, not gone, so wait for it to let go.
+                            if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                                main.post { if (recording()) micTaken(true) }
+                                while (recording() && recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                                    Thread.sleep(SILENCED_CHECK_MS)
+                                    recorder.startRecording()
+                                }
+                                main.post { if (recording()) micTaken(false) }
+                                quietSince = SystemClock.elapsedRealtime()
+                            }
+                        } else if (silenced != muted) {
+                            muted = silenced
+                            if (!silenced) quietSince = now
+                            main.post { if (recording()) micTaken(silenced) }
+                        }
+                    }
                     if (now - shownAt > METER_MS) {
                         shownAt = now
                         // In decibels, -60 to -15 dBFS: the raw mic is quiet, and speech at arm's length
@@ -319,6 +365,25 @@ class JBrainVoice(private val ime: LatinIME) {
             runCatching { recorder?.stop() }
             recorder?.release()
         }
+    }
+
+    /** Shown for as long as another app has the mic, so a still ring says why. */
+    private fun micTaken(taken: Boolean) {
+        val words = ime.getString(R.string.jbrain_voice_mic_taken)
+        main.removeCallbacks(stillTaken)
+        if (taken) {
+            show(words)
+            main.postDelayed(stillTaken, NOTE_MS / 2)
+        } else if (note == words) {
+            clearNote.run()
+        }
+    }
+
+    // Re-shown only over its own words, so a note from the box isn't covered.
+    private val stillTaken: Runnable = Runnable {
+        val mine = note == null || note == ime.getString(R.string.jbrain_voice_mic_taken)
+        if (state != State.LISTENING) return@Runnable
+        if (mine) micTaken(true) else main.postDelayed(stillTaken, NOTE_MS / 2)
     }
 
     private fun heard(mine: Int) = object : IHeard.Stub() {
@@ -513,6 +578,7 @@ class JBrainVoice(private val ime: LatinIME) {
         private const val RATE = 16_000
         private const val FRAME = RATE * 20 / 1000
         private const val METER_MS = 50L
+        private const val SILENCED_CHECK_MS = 500L
         private const val IDLE_OFF_MS = 120_000L
         // Raw, under the app's lift: speech at arm's length is about -45 dBFS here.
         private const val QUIET = 0.003

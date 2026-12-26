@@ -859,6 +859,67 @@ def test_dream_pictures_are_painted_on_the_box() -> None:
     assert 'put("gb_dafleet", "1")' in shim and "dreamPic(pulled.json.picture);" in shim
 
 
+def _barges(dreaming: bool, level: float, wakes_at: int = 99, loud_from: int = 15) -> int:
+    """How many times upstream's talk-over rule, as built, stops him over 6 s of a Fish line
+    with the mic at `level` from tick `loud_from` (100 ms each), his echo first sitting at the
+    floor; a dream ends at tick `wakes_at` and his wake line plays on."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    start = page.index("var BARGE_ABS=")
+    rule = page[start : page.index("function _bgStop(", start)]
+    run = f"""
+    var now=1e12; Date.now=function(){{ return now; }};
+    var document={{hidden:false}}, localStorage={{}}, location={{search:""}};
+    var speakingUntil=now+60000, listenMode=true, paused=false, recording=false, micRms=0.005;
+    var fishAud={{paused:false,ended:false}}, _bep=null, stops=0;
+    var _ds={json.dumps(dreaming)}?{{L:["a","b","c"]}}:null;
+    function _bepTick(){{}} function _bepEnd(){{}} function logEv(){{}}
+    {rule}
+    function _bgStop(){{ stops++; }}
+    for(var i=0;i<60;i++){{ if(i==={wakes_at}) _ds=null; if(i>={loud_from}) micRms={level};
+      bargeTick(); now+=100; }}
+    console.log(stops);
+    """
+    out = subprocess.run([node, "-e", run], capture_output=True, text=True, check=True)
+    return int(out.stdout)
+
+
+def test_a_dream_is_told_to_the_end_over_room_sound() -> None:
+    """Owner, 2026-12-25: his first painted dream stopped a third of a second into its second
+    line, when room sound barely cleared the talk-over floor. A reply still stops for it; a
+    staged dream does not (a tap on his face still cuts it, upstream's own path)."""
+    assert _barges(dreaming=False, level=0.035) == 1
+    assert _barges(dreaming=True, level=0.035) == 0
+    assert _barges(dreaming=True, level=0.5) == 0
+    # Talking over his wake line still stops him, once its own onset has passed.
+    assert _barges(dreaming=True, level=0.035, wakes_at=20, loud_from=40) == 1
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert 'if(typeof tapReflexT==="number"&&tapReflexT>d.t0) silence();' in page
+
+
+def _first(pattern: str, text: str) -> str:
+    found = re.search(pattern, text)
+    assert found, pattern
+    return found[1]
+
+
+def test_a_dream_on_the_box_waits_for_its_picture_past_a_cold_painter() -> None:
+    """The box loads its painter from cold at the dream's start (24 s measured), past
+    upstream's 7 s wait, so the dream was told over the storybook. On the box line 0 waits
+    until the paint settles, which the stage itself caps (its 30 s timeout)."""
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    wait = int(_first(r"var DS_WAIT_MS=window\.__gbBox\?(\d+):7000, ", page))
+    stage = (_SITE / "v3" / "dream-stage.js").read_text(encoding="utf-8")
+    timeout = int(_first(r"this\.timeoutMs = orDefault\(options\.timeoutMs, (\d+)\);", stage))
+    assert timeout < wait <= timeout + 2000
+    # The box's own painting deadline ends inside that wait.
+    painter = _GROWBOT.parent / "backend" / "src" / "jbrain" / "growbot" / "dream_art.py"
+    budget = float(_first(r"(?m)^BUDGET_MAX_S = ([\d.]+)$", painter.read_text()))
+    assert budget * 1000 < timeout
+
+
 def test_a_dream_the_box_dreamt_lands_with_the_boxs_picture() -> None:
     """U3: the hand-over names the page's pixel buffer, the open's picture and shape ride with
     the canned answer, and the landing finishes the picture with the stage's own steps from
@@ -5383,11 +5444,49 @@ def test_whose_voice_the_words_were_in_rides_the_next_turn_for_a_minute() -> Non
     got = json.loads(out.stdout)
     assert got["now"] == [
         "the voice in the last words you heard (0s ago): Quorra's voice, one you know"
-        " (the box's guess from the sound alone, often wrong: a hunch, not a fact;"
-        " if it matters, ask)"
+        " (the box's match by sound: usually right when it names someone, sometimes wrong;"
+        " a man, woman or child guess is only a hunch)"
     ]
     assert got["stale"] == [] and got["cleared"] is None
     assert got["logs"] == [["listen", {"trig": "voice", "n": "Quorra's voice, one you know"}]]
+
+
+def test_a_heard_turn_names_its_speaker_where_the_creature_answers() -> None:
+    """Jeff's first session with the voice and face lines (2026-12-25): Dave answered his
+    daughter's words as Jeff's. The constitution now says what the lines are, and a heard turn
+    names the voice in its moment while it is fresh; a typed turn or a stale voice says none."""
+    prompts = (_SITE / "v3" / "prompts.js").read_text(encoding="utf-8")
+    assert "WHO IS TALKING: the box knows the people your person taught it" in prompts
+    assert "never take everyone's words as your person's" in prompts
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    start = page.index("  var _who=(!_ty&&")
+    code = page[start : page.index("\n", page.index("  var _asked=_humanReq, _answer", start))]
+    script = (
+        "var out=[]; function think(m){ out.push(m); } var _humanReq={}, _also='';"
+        "function turn(t,_ty,_gbSpeaker){"
+        f"{code}\n"
+        " _answer(); }"
+        "turn('hi Dave', false, {t:Date.now(), txt:\"Quorra's voice, one you know\"});"
+        "turn('hi Dave', true, {t:Date.now(), txt:\"Quorra's voice, one you know\"});"
+        "turn('hi Dave', false, {t:Date.now()-9000, txt:\"Quorra's voice, one you know\"});"
+        "turn('hi Dave', false, null);"
+        "turn('hi Dave … can we play', false,"
+        ' {t:Date.now(), txt:"Quorra\'s voice, one you know"});'
+        "console.log(JSON.stringify(out));"
+    )
+    run = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    said, typed, stale, none, joined = json.loads(run.stdout)
+    assert said == (
+        'they just said to you: "hi Dave" — answer THEM directly, in your own voice.'
+        " by the box's voice match, Quorra's voice, one you know: that is who you are answering."
+    )
+    assert typed.startswith("they just typed to you") and "voice match" not in typed
+    assert "voice match" not in stale and "voice match" not in none
+    # Words joined from the queue may be several people's; the newest clip's voice is not theirs.
+    assert "voice match" not in joined
 
 
 def test_a_doubtful_name_folds_short_or_faint_into_its_own_doubt() -> None:

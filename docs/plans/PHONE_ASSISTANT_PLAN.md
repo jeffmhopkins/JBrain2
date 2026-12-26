@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-25 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -54,8 +54,9 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   button under the answer) hands `chat:<id>` to the app through the bridge
   (`window.__jbrainAssist.open`), which holds it the way a notification's tap does
   (`notify/Tapped`) and opens the app on that chat. Tool cards show there, not in the sheet.
-- **Mark up** (`frontend/src/markup/`): Circle (a loop drawn becomes a clean ring a little
-  outside it), Crop (a dragged box), Draw (freehand), Undo, Done. It works in the picture's own
+- **Mark up** (`frontend/src/markup/`), after a Pixel's screenshot editor: Delete, Undo, Redo and
+  Save on top; Crop (rounded corners on the picture), Pen, Highlighter, Eraser and Text, each
+  marking tool with a colour and a size. It works in the picture's own
   pixels and burns the marks into a new JPEG. The same screen opens from a **Mark up** chip on
   any picture staged in the app's own composer (`Omnibox`).
 - **Locked phone.** The sheet asks Android to unlock first (`requestDismissKeyguard`) and loads

@@ -33,7 +33,7 @@ function stage(...files: File[]) {
 }
 
 describe("Omnibox Mark up", () => {
-  it("offers Mark up on a staged picture only, and Cancel leaves the picture staged", () => {
+  it("offers Mark up on a staged picture only, and Escape leaves the picture staged", () => {
     stage(
       new File(["p"], "pic.png", { type: "image/png" }),
       new File(["d"], "a.pdf", { type: "application/pdf" }),
@@ -41,13 +41,22 @@ describe("Omnibox Mark up", () => {
     expect(screen.queryByRole("button", { name: "Mark up a.pdf" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Mark up pic.png" }));
     expect(screen.getByRole("region", { name: "Mark up" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Circle" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Crop" }));
     expect(screen.getByRole("button", { name: "Crop" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Pen" }));
+    expect(screen.getByRole("button", { name: "Pen" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Redo" })).toBeDisabled();
+    fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("region", { name: "Mark up" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove pic.png" })).toBeInTheDocument();
+  });
+
+  it("Delete takes the picture out of the message", () => {
+    stage(new File(["p"], "pic.png", { type: "image/png" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark up pic.png" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.queryByRole("region", { name: "Mark up" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove pic.png" })).not.toBeInTheDocument();
   });
 
   it("closes on back, before anything under it", () => {

@@ -1,6 +1,6 @@
 # growbot — the desk robot's brain on the box
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-26
 
 The GrowBot (growbot.dev) is a Raspberry Pi Pico 2 W robot whose "creature" is a web app on a
 phone. Stock, it thinks, hears, speaks and relays its leg commands through upstream's cloud.
@@ -658,6 +658,14 @@ becoming a turn, a sound he hears is not one he answers, and an open clip or a t
 way no longer holds the dream back; the first 30 s of the dream are covered too, for a clip
 already at the transcriber. Typing, the talk button, a tap and ▶ still reach him, and the stop
 word still stops his body (`SLEEP_EAR_PATCHES`).
+
+A dream is told to the end (owner, 2026-12-25: his first painted dream stopped a third of a
+second into its second line). Upstream's talk-over check judged a dream line as a reply, and
+room sound just over its floor silenced him; while a staged dream is told no sound stops it now,
+and a tap on his face still does. Upstream waits at most 7 s for the picture before line 0, which
+fits growbot.dev's warm painter; the box loads its painter from cold as the dream starts, so on
+the box line 0 waits until the paint settles, capped by the stage's own 30 s timeout
+(`DREAM_PATIENCE_PATCHES`).
 
 Asleep or paused, the ear is shut, not just deaf to what it hears (owner, 2026-12-24: "while
 it's sleeping ... it's not listening ... that goes for when it's paused"). While he dreams, holds

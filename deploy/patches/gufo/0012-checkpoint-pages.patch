@@ -55,10 +55,10 @@ index 4a3c0ed6..a548560c 100644
    if (budget <= header)
      return {};
 diff --git a/src/runtime/cache/retention.cpp b/src/runtime/cache/retention.cpp
-index ddef0634..40f05162 100644
+index 183ecde6..18772fd7 100644
 --- a/src/runtime/cache/retention.cpp
 +++ b/src/runtime/cache/retention.cpp
-@@ -554,7 +554,23 @@ std::size_t RetentionPolicy::Victim(const RetentionRequest& r,
+@@ -573,7 +573,23 @@ std::size_t RetentionPolicy::Victim(const RetentionRequest& r,
        r.tokens.size() - records_[source].checkpoint->Boundary() <=
            kRetryFraming &&
        Prefix(records_[source].checkpoint->Tokens(), r.tokens);
@@ -82,7 +82,7 @@ index ddef0634..40f05162 100644
      // Byte admission for an edit boundary must not starve behind last copies
      // of older families. A short resumed tail may also replace other
      // conversations' covered history to retain its complete retry state;
-@@ -695,7 +711,7 @@ std::size_t RetentionPolicy::Victim(const RetentionRequest& r,
+@@ -715,7 +731,7 @@ std::size_t RetentionPolicy::Victim(const RetentionRequest& r,
      if (superseded != limit_)
        return superseded;
    }
@@ -92,10 +92,10 @@ index ddef0634..40f05162 100644
    // preserve_source protects byte admission while capture is incomplete. At
    // full-record publication, advance a redundant source before another
 diff --git a/src/runtime/cache/retention.hpp b/src/runtime/cache/retention.hpp
-index edb765e8..e57ee41e 100644
+index 93d3c108..994e5da1 100644
 --- a/src/runtime/cache/retention.hpp
 +++ b/src/runtime/cache/retention.hpp
-@@ -133,6 +133,10 @@ struct RetentionRequest {
+@@ -141,6 +141,10 @@ struct RetentionRequest {
    // retained one stands in for, or a generated copy never restored, never a
    // conversation's last prompt boundary.
    bool covered_only{false};
@@ -107,7 +107,7 @@ index edb765e8..e57ee41e 100644
  // Caller serializes policy, index and history operations. Ledger and index
  // outlive this object; sink, if present, does too. Callbacks/sinks cannot
 diff --git a/src/runtime/hip/component_cache_resources.cpp b/src/runtime/hip/component_cache_resources.cpp
-index 2f8b428b..42e57547 100644
+index 2d30c067..f822658c 100644
 --- a/src/runtime/hip/component_cache_resources.cpp
 +++ b/src/runtime/hip/component_cache_resources.cpp
 @@ -160,7 +160,10 @@ CreateHipComponentCacheResources(std::unique_ptr<cache::Adapter> adapter,
@@ -122,10 +122,10 @@ index 2f8b428b..42e57547 100644
        limited->charged = true;
      const bool lends = lendable != nullptr;
 diff --git a/src/serving/text/component_text_cache.cpp b/src/serving/text/component_text_cache.cpp
-index bdd7a6ae..160dac0c 100644
+index 6fac4990..fd569f41 100644
 --- a/src/serving/text/component_text_cache.cpp
 +++ b/src/serving/text/component_text_cache.cpp
-@@ -3650,7 +3650,7 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
+@@ -3645,7 +3645,7 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
    auto positions =
        cache.resources->adapter->Positions(request.slot.Execution());
    const auto bytes = request.entry->history->NewPayloadBytes(positions);
@@ -134,7 +134,7 @@ index bdd7a6ae..160dac0c 100644
    // Logs why the capture was refused and returns the exception to throw.
    // `requested` is what `site` asked for: the payload for RAM, the metadata
    // or staged bytes for the disk-only path.
-@@ -3695,7 +3695,31 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
+@@ -3690,7 +3690,31 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
        throw;
      }
    }
@@ -208,10 +208,10 @@ index a5fb72cb..db71634f 100644
      Check(true);
      for (const auto mtp : {false, true}) {
 diff --git a/tests/runtime/cache/retention_test.cpp b/tests/runtime/cache/retention_test.cpp
-index 1d481617..829a42cc 100644
+index 00504235..de19f61b 100644
 --- a/tests/runtime/cache/retention_test.cpp
 +++ b/tests/runtime/cache/retention_test.cpp
-@@ -1705,6 +1705,23 @@ void CoveredOnlyKeepsEveryLastCopy() {
+@@ -1767,6 +1767,23 @@ void CoveredOnlyKeepsEveryLastCopy() {
    r.covered_only = false;
    assert(f.policy.Reclaim(r));
  }
@@ -235,7 +235,7 @@ index 1d481617..829a42cc 100644
  void DiskCaptureKeepsPrefixesWithoutDiskCopy() {
    const std::vector<Token> capture{1, 2, 3, 4, 5, 6, 7, 8};
    // Each run's removals, as positions in the order the records were added.
-@@ -1780,5 +1797,6 @@ int main() {
+@@ -1843,5 +1860,6 @@ int main() {
    ShortWindowCheckpointsAreCheap();
    RecordTurnoverAdmitsOptionalCopies();
    CoveredOnlyKeepsEveryLastCopy();
@@ -243,10 +243,10 @@ index 1d481617..829a42cc 100644
    DiskCaptureKeepsPrefixesWithoutDiskCopy();
  }
 diff --git a/tests/serving/text/component_text_cache_assignment_test.cpp b/tests/serving/text/component_text_cache_assignment_test.cpp
-index 78ab413b..505c6334 100644
+index 319d9e0f..3d266818 100644
 --- a/tests/serving/text/component_text_cache_assignment_test.cpp
 +++ b/tests/serving/text/component_text_cache_assignment_test.cpp
-@@ -1097,6 +1097,62 @@ TEST_CASE("DeclinedDiskCaptureTakesOnlyCoveredCheckpoints") {
+@@ -1182,6 +1182,62 @@ TEST_CASE("DeclinedDiskCaptureTakesOnlyCoveredCheckpoints") {
      next->Invalidate();
    }
  }

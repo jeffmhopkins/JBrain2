@@ -3555,12 +3555,34 @@ VOICE_ID_PATCHES: list[tuple[str, str, str, int]] = [
         "  if(_gbSpeaker){ var _spAge=Date.now()-_gbSpeaker.t; if(_spAge>=0&&_spAge<60000)"
         " bits.push(\"the voice in the last words you heard (\"+Math.round(_spAge/1000)"
         "+\"s ago): \""
-        "+_gbSpeaker.txt+\" (the box's guess from the sound alone, often wrong: a hunch, not a fact; if it matters, ask)\"); }\n"
+        "+_gbSpeaker.txt+\" (the box's match by sound: usually right when it names someone, sometimes wrong; a man, woman or child guess is only a hunch)\"); }\n"
         "  if(_earHeard){ var _earAge=Date.now()-_earHeard.t;",
         1,
     ),
 ]
 PATCHES += VOICE_ID_PATCHES
+
+# Who is talking, told where the creature reads it (Jeff's first session with the voice and face
+# lines, 2026-12-25: Dave answered his daughter's words as Jeff's and said he got no tags for
+# pictures). The constitution says what the two lines are and that a named match is usually
+# right; and a heard turn names its speaker in the moment itself, where the creature decides
+# who it answers, while the voice is fresh (the words and their voice come back together). Not
+# for words joined from a queue (" … "): the voice is only the newest clip's, maybe not theirs.
+WHO_TALKS_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/prompts.js",
+        "It is fine to say 'someone new' or 'a voice I don't know'. Your one person stays your person no matter who is in the room.",
+        "It is fine to say 'someone new' or 'a voice I don't know'. Your one person stays your person no matter who is in the room. WHO IS TALKING: the box knows the people your person taught it (the Voices tab, their voices and photos). 'the voice in the last words you heard' and 'the faces in your newest look' are its match: when one names someone it is usually right, so talk to the person it names, by name now and then, and never take everyone's words as your person's. 'a voice you don't know' is someone not taught; 'maybe a man's, a woman's or a child's' is only a guess from the sound. When voice and face disagree, or someone tells you who they are, believe the people.",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  var _asked=_humanReq, _answer=function(){think('they just '+(_ty?'typed':'said')+' to you: \"'+t+'\" — answer THEM directly, in your own voice.'+_also,\"event\",{humanReq:_asked,visualUser:t});};",
+        "  var _who=(!_ty&&t.indexOf(\" … \")<0&&typeof _gbSpeaker!==\"undefined\"&&_gbSpeaker&&Date.now()-_gbSpeaker.t<8000)?\" by the box's voice match, \"+_gbSpeaker.txt+\": that is who you are answering.\":\"\";\n  var _asked=_humanReq, _answer=function(){think('they just '+(_ty?'typed':'said')+' to you: \"'+t+'\" — answer THEM directly, in your own voice.'+_who+_also,\"event\",{humanReq:_asked,visualUser:t});};",
+        1,
+    ),
+]
+PATCHES += WHO_TALKS_PATCHES
 
 # Upstream's Nov 12 page added a line about a robot's armed parts (an arm) after the prompt
 # was assembled: whether they are online changes turn to turn, so it rides the turn's own
@@ -6199,6 +6221,33 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
     ),
 ]
 PATCHES += DREAM_ART_PATCHES
+
+# A dream is told to the end (owner, 2026-12-25: his first painted dream stopped a third of a
+# second into its second line). Upstream's talk-over check judges a dream line as it judges a
+# reply, so room sound that barely cleared its floor (0.035 against 0.03, his own echo at
+# 0.008, and nothing heard after) silenced him with two of three lines unsaid. While a staged
+# dream is told no sound stops it; a tap on his face still does, as upstream's stage allows. Its
+# echo starts over, as after a move, so the wake line is judged from its own onset.
+# Line 0 waits for the picture at most 7 s, sized for growbot.dev's warm painter; the box loads
+# its painter from cold at the dream's start (24 s measured), so the dream was told over the
+# storybook. Here it waits until the paint settles, which the stage itself caps at its 30 s
+# timeout, so a picture that never comes still lets him speak.
+DREAM_PATIENCE_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "var DS_WAIT_MS=7000, ",
+        "var DS_WAIT_MS=window.__gbBox?31000:7000, ",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  if(!_bgOn||now<_bgCool) return;",
+        '  if(!_bgOn||now<_bgCool) return;\n'
+        '  if(typeof _ds!=="undefined"&&_ds){ _bgA0=0; _bgR=[]; _bgT=[]; return; }',
+        1,
+    ),
+]
+PATCHES += DREAM_PATIENCE_PATCHES
 # A phone that cached the schema before the web and where lookups loads the one that offers them.
 # And a quiet turn (one reading what a lookup found) writes nothing that lasts into the soul
 # (security review, 2026-12-22): a web page's words could otherwise plant a standing rule, a

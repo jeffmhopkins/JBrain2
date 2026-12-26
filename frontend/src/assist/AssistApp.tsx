@@ -199,6 +199,8 @@ export function AssistApp(): ReactNode {
     if (!root.getPropertyValue("--assist-bottom")) {
       root.setProperty("--assist-bottom", `${barHeight("bottom")}px`);
     }
+    // Also on the root for Mark up, which is portalled out of the sheet to the body.
+    root.setProperty("--assist-top", `${barHeight("top")}px`);
   }, []);
   useEffect(
     () => () => {

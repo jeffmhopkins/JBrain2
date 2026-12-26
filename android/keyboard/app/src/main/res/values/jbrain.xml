@@ -67,6 +67,7 @@
     <string name="jbrain_voice_not_here">Voice typing is off in this field.</string>
     <string name="jbrain_voice_no_app">Install or update the JBrain app for voice typing.</string>
     <string name="jbrain_voice_no_mic">The microphone isn\'t available.</string>
+    <string name="jbrain_voice_mic_taken">Another app is using the microphone. Dictation picks up again when it lets go.</string>
     <string name="jbrain_voice_no_stt">Your box has no speech recognition set up.</string>
     <string name="jbrain_voice_refused">Your box didn\'t let this phone in. Open JBrain.</string>
     <string name="jbrain_voice_unreachable">Couldn\'t reach your box.</string>
