@@ -1,6 +1,6 @@
 # Widgets: saved fetch-and-draw jobs, refresh with one tap, and watches that wake only on change
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** W0✅ W1✅ W2◻️ W3◻️ W4◻️ W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** W0✅ W1✅ W2✅ W3◻️ W4◻️ W5◻️
 
 On 2026-12-26 the owner had Dave (jerv, the agent behind the Research tab) watch the airspace around SLC-4E
 before a Falcon 9 launch: two tail numbers, a radius sweep on the free adsb.lol feed, and a map
@@ -338,7 +338,7 @@ by the chat's Tasks tab, which gets its own mock first in W4.
   description teach "save a widget once a fetch-compute-draw loop repeats". Built in
   `agent/widgets.py`, `agent/widgettools.py`, `api/widgets.py` and
   `frontend/src/agent/WidgetApproval.tsx`.
-- **W2, refresh and controls.** The run route, the card's Refresh button, *Data as of* and
+- **W2 ✅, refresh and controls.** The run route, the card's Refresh button, *Data as of* and
   stale state, tap coalescing, render-only-when-viewed, and the controls of section 5b (inputs,
   buttons, Ask Dave, checked URL slots). Tests: only an owner tap writes inputs, `widget run`
   takes none, an out-of-range slot value is refused, an Ask Dave turn counts as outside.
