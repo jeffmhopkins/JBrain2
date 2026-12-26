@@ -117,3 +117,72 @@ describe("widget_approval card", () => {
     expect(container.querySelector(".wg-ask")).toBeNull();
   });
 });
+
+describe("widget_approval card, controls (W2)", () => {
+  it("shows each slot with what may fill it and every control word for word", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    render(
+      <ToolView
+        payload={view({
+          ...base,
+          change: "controls",
+          sources: [
+            {
+              name: "near.json",
+              url: "https://api.adsb.lol/v2/point/1/2/{radius}?show={show}",
+              added: false,
+              slots: [
+                { name: "radius", kind: "number", min: 10, max: 60, step: 5, unit: "nm" },
+                { name: "show", kind: "choice", options: ["all", "low"] },
+              ],
+            },
+          ],
+          controls: [
+            {
+              type: "number",
+              name: "radius",
+              label: "Radius",
+              min: 10,
+              max: 60,
+              step: 5,
+              unit: "nm",
+              default: 30,
+            },
+            {
+              type: "choice",
+              name: "show",
+              label: "Show",
+              options: ["all", "low"],
+              default: "all",
+            },
+            { type: "toggle", name: "labels", label: "Labels", default: true },
+            { type: "text", name: "note", label: "Note", default: "low only" },
+            { type: "button", label: "Zoom in", action: "zoom-in" },
+            { type: "ask", label: "Ask Dave", message: "What is inside {radius} nm?" },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText(/Dave wants to change the controls of/)).toBeTruthy();
+    expect(screen.getByText("{radius} is your pick: 10 to 60 nm, steps of 5")).toBeTruthy();
+    expect(screen.getByText("{show} is your pick: all, low")).toBeTruthy();
+    const list = screen.getByRole("list", { name: "Controls on its card" });
+    expect(list.textContent).toContain("Radius · a number 10 to 60 nm, starts at 30");
+    expect(list.textContent).toContain("Show · one of all, low, starts at all");
+    expect(list.textContent).toContain("Labels · on or off, starts on");
+    expect(list.textContent).toContain(
+      "Note · short text for the code and the Ask Dave message, starts as low only",
+    );
+    expect(list.textContent).toContain("Zoom in · a button that reruns it");
+    expect(screen.getByText("What is inside {radius} nm?")).toBeTruthy();
+  });
+});
+
+describe("widget_approval card, the pad", () => {
+  it("names turning the pad on as its own change", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    render(<ToolView payload={view({ ...base, change: "pad", pad: true })} />);
+    expect(screen.getByText(/Dave wants to let this chat’s pad files into/)).toBeTruthy();
+    expect(screen.getByText("Each run also reads and saves this chat’s pad.")).toBeTruthy();
+  });
+});

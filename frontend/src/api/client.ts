@@ -164,8 +164,50 @@ export interface WidgetState {
   waiting: boolean;
   /** The addresses the open ask would fetch, or with none open, the widget's own. */
   sources: { name: string; url: string }[];
+  /** The controls the open ask would give it (or its own), word for word. */
+  controls?: WidgetControl[];
   /** What an answer is bound to: the exact list the card showed. */
   digest: string;
+}
+
+/** One declared control of a widget (WIDGETS_PLAN.md §5b), as the server canonicalised it. */
+export type WidgetControl =
+  | {
+      type: "number";
+      name: string;
+      label: string;
+      min: number;
+      max: number;
+      step: number;
+      unit: string;
+      default: number;
+    }
+  | { type: "choice"; name: string; label: string; options: string[]; default: string }
+  | { type: "toggle"; name: string; label: string; default: boolean }
+  | { type: "text"; name: string; label: string; default: string }
+  | { type: "button"; label: string; action: string }
+  | { type: "ask"; label: string; message: string };
+
+export type WidgetValue = number | string | boolean;
+
+/** A widget card's newest state (`/api/agent/widgets/{id}`): its picture, the times the chip
+ * shows, the last run's error, its controls with the owner's values, and the ask button's
+ * message filled with them. */
+export interface WidgetCardState {
+  id: string;
+  session_id: string;
+  name: string;
+  approved: boolean;
+  running: boolean;
+  image_id: string | null;
+  as_of: string | null;
+  fetched_at: string | null;
+  ran_at: string | null;
+  ok_at: string | null;
+  error: string | null;
+  controls: WidgetControl[];
+  values: Record<string, WidgetValue>;
+  ask: string | null;
 }
 
 export interface FutureTaskState {
@@ -11220,6 +11262,27 @@ export const api = {
     return (await (await request(path, jsonInit("POST", { digest }))).json()) as {
       state: "declined" | "kept";
     };
+  },
+
+  /** A widget card's newest state, whichever turn's card asks. */
+  async widgetCard(id: string): Promise<WidgetCardState> {
+    const path = `/api/agent/widgets/${encodeURIComponent(id)}`;
+    return (await (await request(path)).json()) as WidgetCardState;
+  },
+
+  /** The card's refresh chip (no action) or one of its buttons: one run, no LLM turn. */
+  async runWidget(id: string, action: string | null = null): Promise<WidgetCardState> {
+    const path = `/api/agent/widgets/${encodeURIComponent(id)}/run`;
+    return (await (await request(path, jsonInit("POST", { action }))).json()) as WidgetCardState;
+  },
+
+  /** The owner's values for the card's inputs; the server checks each against its control. */
+  async setWidgetControls(
+    id: string,
+    values: Record<string, WidgetValue>,
+  ): Promise<WidgetCardState> {
+    const path = `/api/agent/widgets/${encodeURIComponent(id)}/controls`;
+    return (await (await request(path, jsonInit("PUT", { values }))).json()) as WidgetCardState;
   },
 
   /** Take back a future task before it runs; a repeat ends as a whole. */

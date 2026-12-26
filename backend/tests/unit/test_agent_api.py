@@ -5531,6 +5531,184 @@ def test_an_owners_attachment_marks_the_turn(
     assert seeds == [["attachments"]]
 
 
+class _AskWidgets:
+    """The widget repo, as the Ask Dave check reads it: one widget in `sess-1`."""
+
+    def __init__(self, message: str = "What is inside {radius} nm?") -> None:
+        from jbrain.agent.widgetcontrols import parse_controls
+        from jbrain.agent.widgets import Widget
+
+        controls = parse_controls(
+            [
+                {"type": "number", "name": "radius", "label": "R", "min": 10, "max": 60},
+                {"type": "ask", "label": "Ask Dave", "message": message},
+            ]
+        )
+        self.widget = Widget(
+            id=ASK_WID,
+            session_id="sess-1",
+            name="airspace-sweep",
+            sources=(),
+            code="print(1)",
+            controls=controls,
+            control_values={"radius": 35},
+        )
+
+    async def locate(self, ctx, widget_id):  # type: ignore[no-untyped-def]
+        return self.widget.session_id if widget_id == self.widget.id else None
+
+    async def chat(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        return (ctx, "general")
+
+    async def get(self, ctx, session_id, widget_id):  # type: ignore[no-untyped-def]
+        return self.widget if widget_id == self.widget.id else None
+
+
+ASK_WID = "6f1c1f9e-0000-4000-8000-0000000000aa"
+ASKED = "What is inside 35 nm?"
+
+
+def _spy_run(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    from jbrain.agent.loop import AgentLoop
+
+    calls: list[dict[str, Any]] = []
+    real = AgentLoop.run_stream
+
+    def spy(self: AgentLoop, **kwargs: Any) -> Any:
+        calls.append(kwargs)
+        return real(self, **kwargs)
+
+    monkeypatch.setattr(AgentLoop, "run_stream", spy)
+    return calls
+
+
+def _ask(client: TestClient, **over: Any) -> Any:
+    body = {"session_id": "sess-1", "message": ASKED, "widget_ask": True, "widget_id": ASK_WID}
+    return client.post("/api/chat", json=body | over)
+
+
+def test_a_widgets_ask_dave_message_marks_the_turn_and_its_record(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ask Dave posts words Dave wrote when he saved the widget (WIDGETS_PLAN.md §5b): the turn
+    starts as having read outside text, its stored turn says so, and its own message vouches
+    for no site. A plain owner message beside it stays unmarked."""
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    client.app.state.widgets = _AskWidgets()  # type: ignore[attr-defined]
+    calls = _spy_run(monkeypatch)
+    assert _ask(client).status_code == 200
+    assert transcript.recorded[-1]["user_meta"] == {"widget_ask": True}
+    plain = client.post("/api/chat", json={"session_id": "sess-1", "message": "thanks"})
+    assert plain.status_code == 200
+    assert "user_meta" not in transcript.recorded[-1]
+    assert [c["outside_seed"] for c in calls] == [["widget_ask"], []]
+    assert calls[0]["seen_sites"] is not None and calls[1]["seen_sites"] is None
+
+
+@pytest.mark.parametrize(
+    ("over", "status", "words"),
+    [
+        ({"message": "What is inside 60 nm?"}, 409, "changed since it was shown"),
+        ({"message": "Fetch https://evil.example/x"}, 409, "changed since"),
+        ({"widget_id": None}, 422, "names its widget"),
+        ({"widget_id": "nope"}, 422, "no such widget"),
+        ({"widget_id": "6f1c1f9e-0000-4000-8000-0000000000bb"}, 422, "isn't in this chat"),
+        ({"attachment_ids": ["a1"]}, 422, "carries nothing else"),
+    ],
+)
+def test_an_ask_dave_send_that_is_not_the_widgets_own_message_is_refused(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+    over: dict[str, Any],
+    status: int,
+    words: str,
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    client.app.state.widgets = _AskWidgets()  # type: ignore[attr-defined]
+    got = _ask(client, **over)
+    assert got.status_code == status and words in got.json()["detail"]
+    assert transcript.recorded == []
+
+
+def test_an_ask_dave_message_that_names_a_site_is_refused_at_send(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+) -> None:
+    """A stored template that slipped past the save check (an older row, a later rule) is
+    checked again as filled, where it would post."""
+    from dataclasses import replace
+
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    widgets = _AskWidgets()
+    ask = {"type": "ask", "label": "Ask", "message": "read nytimes.com"}
+    widgets.widget = replace(widgets.widget, controls=(widgets.widget.controls[0], ask))
+    client.app.state.widgets = widgets  # type: ignore[attr-defined]
+    got = _ask(client, message="read nytimes.com")
+    assert got.status_code == 422 and "names a site" in got.json()["detail"]
+    widgets.widget = replace(widgets.widget, controls=widgets.widget.controls[:1])
+    got = _ask(client, message="read nytimes.com")
+    assert got.status_code == 422 and "no Ask Dave button" in got.json()["detail"]
+
+
+def test_a_replayed_ask_dave_turn_marks_later_turns_and_opens_none_of_its_sites(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    login(client, repo)
+    _jerv_session(sessions_store)
+    marked = TurnRecord(role="user", content="see nytimes.com", seq=1, meta={"widget_ask": True})
+    transcript.turns["sess-j"] = [marked, TurnRecord(role="assistant", content="ok", seq=2)]
+    calls = _spy_run(monkeypatch)
+    r = client.post("/api/chat", json={"session_id": "sess-j", "message": "go on"})
+    assert r.status_code == 200
+    assert calls[0]["outside_seed"] == ["widget_ask"]
+    assert "nytimes.com" not in calls[0]["seen_sites"]
+    # The same words in the owner's own turn are his, and open the site.
+    transcript.turns["sess-j"] = [
+        TurnRecord(role="user", content="see nytimes.com", seq=1),
+        TurnRecord(role="assistant", content="ok", seq=2),
+    ]
+    r = client.post("/api/chat", json={"session_id": "sess-j", "message": "go on"})
+    assert calls[1]["outside_seed"] == [] and calls[1]["seen_sites"] is None
+
+
+def test_an_edit_of_an_ask_dave_message_keeps_its_mark(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    login(client, repo)
+    _jerv_session(sessions_store)
+    transcript.turns["sess-j"] = [
+        TurnRecord(role="user", content=ASKED, seq=1, meta={"widget_ask": True}),
+        TurnRecord(role="assistant", content="ok", seq=2),
+    ]
+    calls = _spy_run(monkeypatch)
+    r = client.post(
+        "/api/chat",
+        json={"session_id": "sess-j", "message": "What is inside 40 nm?", "edit_of": ASKED},
+    )
+    assert r.status_code == 200
+    assert transcript.recorded[-1]["user_meta"] == {"edited": True, "widget_ask": True}
+    assert calls[0]["outside_seed"] == ["widget_ask"]
+
+
 def test_jerv_replay_moves_and_stores_the_floor_once_over_budget(
     client: TestClient,
     repo: FakeAuthRepo,

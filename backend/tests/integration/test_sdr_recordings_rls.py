@@ -535,6 +535,7 @@ _NOT_BLOB_DIGESTS: frozenset[tuple[str, str]] = frozenset(
         ("note_conversations", "note_body_sha"),  # a hash of a note's TEXT, for change detection
         ("canonical_predicates", "value_shape"),  # caught by "sha" inside "shape"
         ("rpg_seat_links", "token_sha256"),  # a hash of a seat link's secret token, not a file
+        ("chat_widgets", "last_html_sha"),  # a hash of a run's HTML, to skip a re-render
     }
 )
 

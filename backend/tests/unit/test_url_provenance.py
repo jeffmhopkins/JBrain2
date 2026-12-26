@@ -492,3 +492,21 @@ def test_history_replay_carries_each_turns_provenance_past_its_stub() -> None:
         "https://in-summary.example.com/a",
         "https://in-source.example.com/b",
     )
+
+
+def test_names_a_site_reads_text_the_way_the_gate_reads_the_owners() -> None:
+    assert url_provenance.names_a_site("see https://x.example/y")
+    assert url_provenance.names_a_site("read nytimes.com today")
+    assert url_provenance.names_a_site("ping 10.0.0.5 now")
+    assert url_provenance.names_a_site("ping [fe80::1] now")
+    assert url_provenance.names_a_site("open nas.local")
+    assert not url_provenance.names_a_site("What is inside 35 nm? N100DZ at 3.5 nm, e.g. now")
+
+
+def test_a_skipped_user_message_vouches_for_no_site() -> None:
+    asked = UserMessage(text="read nytimes.com")
+    mine = UserMessage(text="and bbc.co.uk")
+    seen = seeded([asked, mine], skip=[asked])
+    assert "nytimes.com" not in seen and "bbc.co.uk" in seen
+    # Matched by identity: the owner typing the same words is still his.
+    assert "nytimes.com" in seeded([UserMessage(text="read nytimes.com")], skip=[asked])

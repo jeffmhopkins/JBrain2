@@ -4495,7 +4495,38 @@ Dave read outside text*) and *Nothing it computes can change these.* Two full-wi
 code and pad flag saved beside them), so the box refuses it if a later save changed any of them; the card reads the widget again when it mounts and after an answer, and
 folds to one `.pc-receipt` line: *Allowed*, *Not allowed · you said Don't*, *Kept as it was*
 (new sources declined on an approved widget), or *Replaced · a newer card asks about …*. Share
-pages withhold the card. A widget run's card is a `generated_image` labelled *drawn by a widget*.
+pages withhold the card. From W2 a slotted address lists each `{slot}` under it with its range
+or options (*{radius} is your pick: 10 to 60 nm, steps of 5*), and a widget with controls lists
+them under the addresses (`.wg-ctls`): each input with its range and default (a text's default
+word for word, since it can fill the Ask Dave message), each button, and the Ask Dave message
+word for word in quotes; *Dave wants to change the controls of …* when only they changed, and
+*Dave wants to let this chat's pad files into …* with *Each run also reads and saves this
+chat's pad.* when the ask turns the pad on.
+
+### `widget_card` tool-view (plan: `docs/plans/WIDGETS_PLAN.md` §5, §5b — binding mocks: `docs/mocks/widgets/card-b-corner.png`, `card-stale.png`, `controls-c-sheet.png`)
+
+A widget run's card (`agent/WidgetCard.tsx`, `.wg-card`). The picture, full width in a
+`--r-card` frame, opens the lightbox on tap. On its bottom-right corner a 44px pill on the
+`--media-chip` ground, *↻ 3:23 PM*, is the data's time and the refresh: a tap reruns the widget
+with no turn, the chip dims to *↻ …* while it runs, taps meanwhile join that run, and the new
+picture swaps in place; a tap that asks for something else (another button, values stored since)
+runs once the one in flight ends, and a card whose widget is running elsewhere asks again every
+2 s until it lands. Every card of one widget shows its newest run (`views/liveWidget.ts`,
+the `liveList.ts` pattern), never the copy in its old tool result. Past 15 minutes on the client
+clock (from `as_of`, else `fetched_at`, else the run's own time) the chip turns raw `--amber` and reads *stale*, the picture greys (`grayscale`, dimmed),
+and *Stale · data as of 3:01 PM* shows under it in `--warn-text`. A failed run, or a refused tap,
+puts its words in a `--danger-tint` box under the card; the last good picture stays.
+
+A widget with controls adds a *⚙ Controls* chip on the bottom-left that opens the shared
+`Sheet` titled with the widget's name: one 44px row per input (a −/＋ stepper with the value and
+unit, a choice as the app's one pick-one bar (`PickOne`) under its label, the settings switch,
+a 60-character text field), then a row of 44px buttons: *↻ Refresh* (steel; *Apply and refresh* once a value
+changed), each declared button, and *Ask Dave* (violet). A press stores only the values that
+changed, then runs with its action, and the sheet closes; a refused value keeps it open with the
+box's words. *Ask Dave* stores them and opens a second sheet, *Send this to Dave?*, with *Written
+when the widget was saved, filled with your settings:* over the message the box filled, word for
+word, and *Cancel* / *Send*; *Send* posts it as the owner's message, marked `widget_ask`. Share
+pages withhold the card.
 
 ### `plan_card` tool-view (build plan `docs/archive/JERV_PLANNING_TOOL_PLAN.md` — binding mock: `docs/mocks/jerv-planning-mock.html`)
 

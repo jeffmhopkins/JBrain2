@@ -785,6 +785,8 @@ def outside_source(reads: Sequence[str]) -> str:
             words = "an attached file"
         elif read == "helpers":
             words = "a helper's report"
+        elif read == "widget_ask":
+            words = "a widget's Ask Dave message, written when the widget was saved"
         else:
             words = f"this turn's {read} call"
         if words not in seen:

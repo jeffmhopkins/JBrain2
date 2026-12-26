@@ -159,6 +159,9 @@ class Entry:
     # provenance gate (agent/url_provenance.py) seeds from, so a site a compacted turn found
     # stays fetchable after its result is cut to a stub. Never sent to the model.
     provenance: tuple[str, ...] = ()
+    # A user turn that posted a widget's Ask Dave message: Dave's words, not the owner's, so a
+    # later turn replaying it starts as having read outside text and trusts none of its sites.
+    outside: bool = False
 
 
 def _replayable(step: dict[str, Any]) -> bool:
@@ -755,10 +758,11 @@ def build(
                 and nxt.seq >= floor
                 else None
             )
+            outside = bool((turn.meta or {}).get("widget_ask"))
             if own is None:
-                entries.append(Entry("user", text, (UserMessage(text=text),)))
+                entries.append(Entry("user", text, (UserMessage(text=text),), outside=outside))
             else:
-                entries.append(Entry("user", text, _users(own[0]), _users(own[1])))
+                entries.append(Entry("user", text, _users(own[0]), _users(own[1]), outside=outside))
         elif turn.role == "assistant":
             wire = _wire(turn) if exact and turn.seq >= floor else None
             if wire is None:

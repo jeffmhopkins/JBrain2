@@ -3555,6 +3555,7 @@ def test_outside_seed_marks_a_text_history_whose_calls_cant_be_seen() -> None:
 
 def test_outside_seed_marks_an_owners_attachment() -> None:
     assert outside_seed([], text_history=[], attachments=True) == ["attachments"]
+    assert outside_seed([], text_history=[], attachments=False, widget_ask=True) == ["widget_ask"]
     assert outside_seed(_replayed("web_fetch"), text_history=[], attachments=True) == [
         "history",
         "attachments",
@@ -3620,3 +3621,14 @@ async def test_a_spoken_turn_tells_its_tools(spoken: bool) -> None:
     loop.speak_aloud(spoken)
     await run(loop)
     assert seen == [spoken]
+
+
+def test_outside_seed_marks_a_replayed_ask_dave_turn_in_its_window() -> None:
+    """A widget's Ask Dave message replays as Dave's words, not the owner's, for as long as an
+    outside read would (WIDGETS_PLAN.md §5b)."""
+    replayed = [("user", ()), ("assistant", ())]
+    seed = outside_seed(replayed, text_history=[], attachments=False, marked=[True, False])
+    assert seed == ["widget_ask"]
+    old = [("user", ()), ("assistant", ()), *[("user", ()), ("assistant", ())] * 3]
+    marked = [True, *[False] * 7]
+    assert outside_seed(old, text_history=[], attachments=False, marked=marked) == []

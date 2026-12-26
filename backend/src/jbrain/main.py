@@ -1901,20 +1901,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # jerv's `widget` (docs/plans/WIDGETS_PLAN.md): its sources fetched here through the
         # SSRF-guarded direct path, its code run in the same sandbox, its card drawn by
         # htmlrender. Dropped with the sandbox.
-        widget_handlers = (
-            build_widget_handlers(
+        # The same runner serves the card's refresh and controls (`api/widgets.py`), so a tap
+        # and Dave's `widget run` share the one-run-per-widget lock.
+        app.state.widget_runner = (
+            WidgetRunner(
                 app.state.widgets,
-                WidgetRunner(
-                    app.state.widgets,
-                    web_fetcher,
-                    app.state.pysandbox,
-                    app.state.htmlrender,
-                    maker,
-                    app.state.blob_store,
-                    app.state.agent_image_repo,
-                ),
+                web_fetcher,
+                app.state.pysandbox,
+                app.state.htmlrender,
+                maker,
+                app.state.blob_store,
+                app.state.agent_image_repo,
             )
             if app.state.pysandbox.configured
+            else None
+        )
+        widget_handlers = (
+            build_widget_handlers(app.state.widgets, app.state.widget_runner)
+            if app.state.widget_runner is not None
             else None
         )
         # jerv's `browse` sub-agent (docs/plans/BROWSER_AGENT_PLAN.md): our own loop, through
@@ -3338,6 +3342,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sessions.router, prefix="/api")
     app.include_router(future_tasks_api.router, prefix="/api")
     app.include_router(widgets_api.router, prefix="/api")
+    app.include_router(widgets_api.cards, prefix="/api")
     app.include_router(shared_pads_api.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")
     app.include_router(chat_search_api.router, prefix="/api")

@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 1
+version: 2
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -41,6 +41,22 @@ params:
         the card (HTML or inline SVG, no scripts, no outside images), values are the numbers
         you want back, as_of is the data's own time from the feed. For a long html, write that
         JSON to widget.json instead of printing it. At most 20 kB.
+    controls:
+      type: array
+      items:
+        type: object
+      description: >-
+        For save, optional: the inputs and buttons the app draws on the card for the owner.
+        Inputs are {type: number, name, label, min, max, step, unit, default}, {type: choice,
+        name, label, options (2 to 6), default}, {type: toggle, name, label, default} and
+        {type: text, name, label, default (60 characters at most)}; at most 6. Buttons are
+        {type: button, label, action}, at most 4, and one {type: ask, label, message} that
+        posts message into the chat as the owner's, after he confirms it, with {name} filled
+        from the inputs (no links in it). Only the owner sets the values; every run reads them
+        and the pressed button's action from artifacts/controls.json as {"inputs": {...},
+        "action": "zoom-in" or null}. A number or choice input may fill a {name} slot in a
+        source's path or query, like .../dist/{radius}. New or changed controls need the
+        owner's OK like new sources.
     pad:
       type: boolean
       description: >-
@@ -55,6 +71,7 @@ params:
   required: [action]
 examples:
   - {action: save, name: "airspace-sweep", sources: [{name: "near.json", url: "https://api.adsb.lol/v2/point/34.63/-120.61/30"}], code: "import json\nd = json.load(open('artifacts/near.json'))\nac = sorted(d.get('ac', []), key=lambda a: a.get('dst', 99))[:4]\nrows = ''.join(f\"<tr><td>{a.get('flight','?').strip()}</td><td>{a.get('dst',0):.1f} nm</td></tr>\" for a in ac)\nprint(json.dumps({'html': f'<table>{rows}</table>', 'values': {'closest': ac[0].get('flight') if ac else None}, 'as_of': str(d.get('now'))}))"}
+  - {action: save, name: "airspace-sweep", sources: [{name: "near.json", url: "https://api.adsb.lol/v2/point/34.63/-120.61/{radius}"}], controls: [{type: number, name: radius, label: Radius, min: 10, max: 60, step: 5, unit: nm, default: 30}, {type: ask, label: "Ask Dave", message: "Tell me about the closest plane inside {radius} nm"}], code: "import json\nc = json.load(open('artifacts/controls.json'))['inputs']\nd = json.load(open('artifacts/near.json'))\nprint(json.dumps({'html': f\"<p>{len(d.get('ac', []))} planes in {c['radius']} nm</p>\", 'as_of': str(d.get('now'))}))"}
   - {action: run, name: "airspace-sweep"}
   - {action: list}
   - {action: delete, name: "airspace-sweep"}
@@ -73,5 +90,9 @@ first if it is long. A chat holds at most 5 widgets.
 In the owner's own turn before anything outside was read, a save takes effect at once.
 Otherwise (a reminder's turn, or after a fetch or search this turn, which is the usual case)
 the owner gets a card listing every address, and the widget runs only once they tap Allow;
-tell the owner what it will fetch and why. Saving again with only new code, same sources,
-takes effect at once.
+tell the owner what it will fetch and why. Saving again with only new code, same sources
+and controls, takes effect at once.
+
+The run's card shows in the chat with its time, and the owner can refresh it or work its
+controls himself, with no turn of yours. `widget run` takes no inputs: it runs with the values
+the owner last set.

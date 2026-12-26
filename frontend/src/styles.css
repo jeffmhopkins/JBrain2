@@ -42415,6 +42415,192 @@ button.lyc-pill {
 .wg-urls li.added {
   color: var(--warn-text);
 }
+.wg-slot {
+  display: block;
+  font-family: inherit;
+  color: var(--text-3);
+}
+.wg-ctls {
+  list-style: none;
+  margin: 8px 13px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.wg-askq {
+  color: var(--text);
+}
+/* The widget card (WIDGETS_PLAN.md §5, card B): the picture with its time chip in the corner
+   (the refresh), the Controls chip opposite (controls C). Stale greys the picture and turns the
+   chip amber, on the client clock, so a card never looks live when it isn't. */
+.wg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wg-pic {
+  position: relative;
+  border-radius: var(--r-card);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.wg-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.wg-open img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.wg-card.stale .wg-open img {
+  filter: grayscale(1) brightness(0.7);
+}
+.wg-none {
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+}
+.wg-chip {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-pill);
+  border: 1px solid color-mix(in srgb, var(--media-chip-text) 14%, transparent);
+  background: var(--media-chip);
+  backdrop-filter: blur(6px);
+  color: var(--media-chip-text);
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.wg-chip.left {
+  right: auto;
+  left: 10px;
+}
+/* On the media chip's own dark ground in either theme, so the raw amber, not warn-text. */
+.wg-chip.stale {
+  color: var(--amber);
+}
+.wg-chip.spin {
+  opacity: 0.6;
+}
+.wg-foot {
+  margin: 0 4px;
+  font-size: var(--fs-secondary);
+  color: var(--warn-text);
+}
+.wg-err {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--r-input);
+  background: var(--danger-tint);
+  color: var(--danger-text);
+  font-size: var(--fs-secondary);
+  overflow-wrap: anywhere;
+}
+.wg-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+.wg-lab {
+  color: var(--text-2);
+}
+.wg-pick {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.wg-step {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  overflow: hidden;
+}
+.wg-step button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-2);
+}
+.wg-step output {
+  min-width: 64px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.wg-text input {
+  flex: 1;
+  max-width: 60%;
+  min-height: 44px;
+  padding: 8px 12px;
+  font: inherit;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  color: var(--text);
+}
+.wg-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.wg-btn {
+  flex: 1;
+  min-height: 44px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 500;
+}
+.wg-btn.go {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.wg-btn.ask {
+  background: var(--violet-tint);
+  color: var(--violet-text);
+}
+.wg-fine {
+  margin: 0 0 8px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.wg-askmsg {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  white-space: pre-wrap;
+}
 .fb-shell .tool-view:has(.ft-receipt) {
   border: 0;
   padding: 0;
