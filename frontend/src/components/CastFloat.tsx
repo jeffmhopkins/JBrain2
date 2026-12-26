@@ -4,7 +4,8 @@
 // everywhere. A tap drops a panel with one row per TV, a Stop for each, and the TV's volume
 // (the set's own, so it works under a YouTube video in the TV's app too). A row whose cast
 // has a player (a video, a track, a camera) also opens a remote under it: where it is, play
-// and pause, a jump back and ahead, and mute (owner, 2026-12-24).
+// and pause, a jump back and ahead, and mute (owner, 2026-12-24). The button drags to another
+// spot, and dropped on the delete target it stops every cast (owner, 2026-12-26).
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type CastControlOp, type CastNow, api, castFrameUrl } from "../api/client";
@@ -24,7 +25,10 @@ import {
   SpeakerIcon,
   StopIcon,
 } from "./icons";
+import { useSnapFloat } from "./snapFloat";
 
+/** Where the button was dragged to, kept across reloads. */
+const SPOT_KEY = "jb.floatSpot.cast";
 /** Nothing casting: a cast started elsewhere (a chat, a rule) shows within this. */
 const IDLE_POLL_MS = 15_000;
 /** Something up: how soon a cast that ended on its own leaves the button. */
@@ -126,6 +130,16 @@ export function CastFloat(): ReactNode {
     await load();
   };
 
+  const snap = useSnapFloat(buttonRef, {
+    storageKey: SPOT_KEY,
+    shown: visible.length > 0,
+    deleteLabel: visible.length > 1 ? "Let go to stop all casts" : "Let go to stop the cast",
+    onDelete: () => {
+      close();
+      void stop(stopsByCast(visible));
+    },
+  });
+
   if (visible.length === 0) return null;
 
   const tvs = tvsWords(visible.length);
@@ -138,6 +152,7 @@ export function CastFloat(): ReactNode {
         aria-label={`Casting to ${tvs}: show what's on`}
         aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}
+        {...snap.bind}
       >
         <CastIcon size={19} />
         <span className="cast-float-live" aria-hidden="true" />
@@ -147,6 +162,7 @@ export function CastFloat(): ReactNode {
           </span>
         ) : null}
       </button>
+      {snap.tray}
       {open ? (
         <>
           {/* biome-ignore lint/a11y/useKeyWithClickEvents: scrim tap is a pointer enhancement; Escape is the keyboard path. */}
