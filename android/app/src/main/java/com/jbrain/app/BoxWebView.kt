@@ -115,7 +115,10 @@ class BoxWebView(
             .addBypassRule(OWNER_HOST)
             .setReverseBypassEnabled(true)
             .build()
-        ProxyController.getInstance().setProxyOverride(config, app.mainExecutor) { web.loadUrl(StartPage.URL) }
+        // The sheet skips the home-address lookup: it is a round trip (up to 1.5 s) the app's
+        // next start makes anyway, between the power button and anything on screen.
+        val start = if (assistant) "${StartPage.URL}?${StartPage.QUICK}" else StartPage.URL
+        ProxyController.getInstance().setProxyOverride(config, app.mainExecutor) { web.loadUrl(start) }
         // The web app's service worker passes the screenshot's fetch on from its own side, which
         // the page's client never sees.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)) {

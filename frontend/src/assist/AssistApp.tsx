@@ -25,6 +25,9 @@ import { useBackGesture } from "../useBackGesture";
 import { AssistCamera, type Grab } from "./AssistCamera";
 
 export const ASSIST_PATH = "/assist";
+/** The longest the sheet waits, unseen, for the screenshot before it shows without it. */
+export const SHOT_HOLD_MS = 400;
+
 /** Served by the Android app from memory, never by the box: the screen as the hold found it. */
 export const SHOT_URL = "/__assist/shot.jpg";
 
@@ -274,6 +277,22 @@ export function AssistApp(): ReactNode {
     return () => document.documentElement.classList.remove("assist-root");
   }, []);
 
+  // Nothing shows until the screenshot is in or known missing: drawn first as solid glass, the
+  // sheet flicked to see-through a moment later (owner, 2026-12-26: "a little flicker").
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(true), SHOT_HOLD_MS);
+    return () => clearTimeout(t);
+  }, []);
+  // The app stops guarding taps once the page commits, before the hold ends: a tap on the
+  // still-unseen sheet closes it, as one before the page arrived does, rather than vanish.
+  useEffect(() => {
+    if (settled) return;
+    const close = () => closeSheet();
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [settled]);
+
   useEffect(() => {
     let live = true;
     fetch(SHOT_URL, { cache: "no-store" })
@@ -294,7 +313,10 @@ export function AssistApp(): ReactNode {
           setScreenUrl(URL.createObjectURL(file));
         }
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (live) setSettled(true);
+      });
     return () => {
       live = false;
     };
@@ -529,7 +551,7 @@ export function AssistApp(): ReactNode {
 
   return (
     <div
-      className={`assist${backdrop || screenUrl ? "" : " assist-solid"}`}
+      className={`assist${backdrop || screenUrl ? "" : " assist-solid"}${settled ? "" : " assist-hold"}`}
       style={{ "--assist-top": `${barHeight("top")}px` } as CSSProperties}
     >
       {screenUrl && !backdrop && <img className="assist-screen" src={screenUrl} alt="" />}

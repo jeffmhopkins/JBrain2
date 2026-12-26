@@ -6,6 +6,7 @@ import {
   AssistApp,
   QUOTE_URL,
   SETUP_URL,
+  SHOT_HOLD_MS,
   SHOT_REASON,
   SHOT_URL,
   barHeight,
@@ -381,6 +382,53 @@ describe("AssistApp", () => {
     expect(barHeight("top")).toBe(0);
     window.history.replaceState(null, "", "/assist");
     expect(barHeight("bottom")).toBe(0);
+  });
+
+  it("stays unseen until the screenshot is in, so it never flicks from solid to glass", async () => {
+    let give: (r: Response) => void = () => undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url === QUOTE_URL
+          ? new Response("", { status: 404 })
+          : new Promise<Response>((r) => {
+              give = r;
+            }),
+      ),
+    );
+    const { container } = render(<AssistApp />);
+    expect(container.querySelector(".assist-hold")).not.toBeNull();
+    await act(async () =>
+      give(new Response(shotBytes, { status: 200, headers: { "content-type": "image/jpeg" } })),
+    );
+    await staged();
+    expect(container.querySelector(".assist-hold")).toBeNull();
+    expect(container.querySelector("img.assist-screen")).not.toBeNull();
+  });
+
+  it("shows without the screenshot once it has waited long enough", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) =>
+          url === QUOTE_URL ? new Response("", { status: 404 }) : new Promise<Response>(() => {}),
+        ),
+      );
+      const close = vi.fn();
+      window.__jbrainAssist = { open: vi.fn(), close } as unknown as typeof window.__jbrainAssist;
+      const { container } = render(<AssistApp />);
+      expect(container.querySelector(".assist-hold")).not.toBeNull();
+      // A tap on the sheet before it shows closes it, as the app's own guard does.
+      fireEvent.pointerDown(document.body);
+      expect(close).toHaveBeenCalledTimes(1);
+      act(() => vi.advanceTimersByTime(SHOT_HOLD_MS));
+      fireEvent.pointerDown(document.body);
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(container.querySelector(".assist-hold")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lays the screenshot under the glass, and goes near solid without one", async () => {

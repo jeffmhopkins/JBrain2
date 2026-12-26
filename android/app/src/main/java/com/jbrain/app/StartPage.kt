@@ -10,6 +10,9 @@ object StartPage {
     const val PATH = "/__app/start"
     const val URL = OWNER_ORIGIN + PATH
 
+    /** The query that signs in without asking where the box is (the assistant's sheet). */
+    const val QUICK = "quick"
+
     /** How the box answered. */
     enum class Answer { IN, WAITING, REMOVED, LOST }
 
@@ -24,6 +27,7 @@ object StartPage {
           // Where to find it from now on, at home ([HomePath]) and away ([Tunnel]). Never worth
           // waiting long for.
           const signedIn = async () => {
+            if (new URLSearchParams(location.search).has("$QUICK")) return say("in");
             let at = {};
             try {
               const r = await fetch("/api/owner-devices/home-address", { signal: AbortSignal.timeout(1500) });

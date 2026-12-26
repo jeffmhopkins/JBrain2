@@ -45202,6 +45202,13 @@ button.msgref:focus-visible,
   animation: assist-fade 0.22s ease-out;
 }
 
+/* Unseen until the screenshot is in (AssistApp's `settled`); the fade starts as it shows. */
+.assist-hold,
+.assist-hold .assist-sheet {
+  visibility: hidden;
+  animation: none;
+}
+
 .assist-sheet {
   animation: assist-rise 0.22s ease-out;
 }
@@ -45224,6 +45231,8 @@ button.msgref:focus-visible,
      breathes slowly, brighter and softer (owner: "slowly pulsing"). */
   opacity: 0.7;
   animation: assist-glow-pulse 3.2s ease-in-out infinite alternate;
+  /* Its own layer, so each step of the pulse is composited, never repainted. */
+  will-change: opacity;
   background: conic-gradient(
     from 200deg at 50% 50%,
     var(--steel),
