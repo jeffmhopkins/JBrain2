@@ -1,6 +1,6 @@
 # Widgets: the widget card, the watch, the Tasks page
 
-> **Status:** Living, awaiting the owner's pick (one card layout, one controls layout, one Tasks layout) · **Last verified:** 2026-12-26
+> **Status:** Living, card layout B picked 2026-12-26; controls and Tasks layouts still to pick · **Last verified:** 2026-12-26
 
 The mocks for `docs/plans/WIDGETS_PLAN.md`. `gen.py` builds `mock.html` over the real tokens
 (`tokens.css`, copied from `../future-tasks/`). `render.js` screenshots each phone at 390x844,
@@ -33,3 +33,11 @@ The mocks for `docs/plans/WIDGETS_PLAN.md`. `gen.py` builds `mock.html` over the
 - `tasks-b-tab.png`: **Tasks B, its own tab** (Standing · Upcoming · Watching); ended watches
   stay a day with *Again*.
 - `tasks-c-running.png`: **Tasks C, one Running now card** at the top, compact rows.
+
+## Interactive
+
+`interactive.html` (built by `gen_interactive.py`, which reuses `gen.py`'s chrome) is a
+clickable version of Controls A, B and C on the chosen card B, and of Tasks A, B and C: the
+stepper redraws the radius ring, Show filters, Labels hides tags, Refresh restamps, Ask Dave shows
+its filled message before sending, and the Tasks switches pause, Stop asks twice, chips and tabs
+filter.
