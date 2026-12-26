@@ -31,13 +31,15 @@ interface WeightSheetProps {
   /** "now", or the past day a weigh-in is being added to. */
   when: string;
   onClose: () => void;
-  onSave: (value: number, unit: WeightUnit) => Promise<void>;
+  /** `clientId` is made once per opening, so a Save retried after a failure is one weigh-in. */
+  onSave: (value: number, unit: WeightUnit, clientId: string) => Promise<void>;
 }
 
 export function WeightSheet({ last, when, onClose, onSave }: WeightSheetProps) {
   const [unit, setUnit] = useState<WeightUnit>(last?.unit ?? DEFAULT_WEIGHT.unit);
   const [value, setValue] = useState(roundWeight(last?.value ?? DEFAULT_WEIGHT.value));
   const [typing, setTyping] = useState<string | null>(null);
+  const [clientId] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,7 +63,7 @@ export function WeightSheet({ last, when, onClose, onSave }: WeightSheetProps) {
     setBusy(true);
     setError(null);
     try {
-      await onSave(v, unit);
+      await onSave(v, unit, clientId);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);

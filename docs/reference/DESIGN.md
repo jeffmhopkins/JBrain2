@@ -2991,7 +2991,8 @@ A launcher card (**Food & weight**) that opens on one local day. It brings its o
 (`screens/FoodScreen.tsx`): the back chevron carries the day as its title (*Today*, *Yesterday*,
 else *Wed, Dec 23*), and previous/next chevrons step the day (next is disabled on today), beside
 the house vitals readout. Below it, in order: the **Eaten** card (the day's kcal at 40px/300, then
-*N entries · N estimating · 4-week average N*), the **weight** card (that day's weigh-in with its
+*N entries · N estimating · N not estimated · 4-week average N*, each part shown only when it
+has something to count), the **weight** card (that day's weigh-in with its
 time and the 7-day average, or *No weigh-in yet*; the whole card opens the weight sheet), and the
 meals as cards under a micro uppercase *Lunch · 12:29 PM* line: a 56px photo thumb, the first
 three lines' names as one sentence, a second line (*fixed by you* when the owner corrected a line,
@@ -3006,7 +3007,9 @@ is not built).
 - **A photo is a saved meal at once.** The row and the estimate sheet appear before the upload
   answers (*Saving…*, then *Saved*); the sheet fills in as the screen polls the meal every 2s, and
   after 2 minutes it stops and offers **Try again**. An upload that fails keeps the photo on the
-  phone as *Not saved* with Try again, re-sent under the same `client_id`.
+  phone as *Not saved* with Try again, re-sent under the same `client_id`; a photo deleted while still *Saving…* has the box's meal
+  deleted when the upload answers, and a 409 (that `client_id`'s meal was deleted) drops the row.
+  The weight sheet keeps one `client_id` per opening, so a retried Save is one weigh-in.
 - **One sheet at a time.** Tapping a line swaps the estimate sheet for the fix sheet rather than
   stacking it as mock A frame 3 draws (Modal system: never nested); closing the fix sheet returns
   to the estimate sheet.

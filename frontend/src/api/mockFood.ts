@@ -35,6 +35,8 @@ interface Usual {
 let meals: Meal[] = [];
 let weights: WeightEntry[] = [];
 const usuals: Usual[] = [];
+// Meal notes deleted this page load: their client_id is refused again, as the box does.
+const deletedNotes = new Set<string>();
 // GETs a meal answers as still estimating, so the sheet's poll is visible.
 const pollsLeft = new Map<string, number>();
 let seq = 0;
@@ -167,10 +169,11 @@ function localDay(iso: string, tz: number): string {
 }
 
 function labelFor(iso: string): MealLabel {
-  const h = new Date(iso).getHours();
-  if (h >= 5 && h < 11) return "breakfast";
-  if (h >= 11 && h < 15) return "lunch";
-  if (h >= 17 && h < 22) return "dinner";
+  const at = new Date(iso);
+  const minute = at.getHours() * 60 + at.getMinutes();
+  if (minute < 10 * 60 + 30) return "breakfast";
+  if (minute < 15 * 60) return "lunch";
+  if (minute >= 17 * 60 && minute < 21 * 60 + 30) return "dinner";
   return "snack";
 }
 
@@ -252,6 +255,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     const clientId = String(form.get("client_id") ?? "");
     const again = meals.find((m) => m.note_id === `note-${clientId}`);
     if (again) return json(again);
+    if (deletedNotes.has(`note-${clientId}`)) return json({ detail: "meal was deleted" }, 409);
     const id = `m-new-${++seq}`;
     const photo = form.get("photo");
     let photoId: string | null = null;
@@ -279,6 +283,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     if (!found) return json({ detail: "meal not found" }, 404);
     const tail = mealPath[2] ?? "";
     if (tail === "" && method === "DELETE") {
+      deletedNotes.add(found.note_id);
       meals = meals.filter((m) => m.id !== id);
       return new Response(null, { status: 204 });
     }
@@ -290,6 +295,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
       return json(replace({ ...found, status: "ready", items: items(id, SAUSAGE) }));
     }
     if (tail === "/estimate" && method === "POST") {
+      if (found.status === "ready") return json({ detail: "meal is already estimated" }, 409);
       pollsLeft.set(id, 2);
       return json(replace({ ...found, status: "estimating", items: [] }));
     }

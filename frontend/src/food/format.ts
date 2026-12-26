@@ -18,6 +18,11 @@ export function tzOffsetMinutes(at: Date = new Date()): number {
   return -at.getTimezoneOffset();
 }
 
+/** The offset in force on a given local day, which a DST change makes differ from today's. */
+export function tzOffsetFor(date: string): number {
+  return tzOffsetMinutes(parseDate(date));
+}
+
 /** The local calendar date as YYYY-MM-DD. */
 export function localDate(at: Date = new Date()): string {
   const y = at.getFullYear();

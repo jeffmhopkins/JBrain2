@@ -27,7 +27,7 @@ describe("WeightSheet", () => {
     expect(num()).toHaveTextContent("183.6");
     expect(screen.getByText(/Last weighed .* · each tap is 0.2 lb/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save weight" }));
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith(183.6, "lb"));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(183.6, "lb", expect.any(String)));
   });
 
   it("starts at 180 lb with no weigh-in, and steps 0.1 kg after a unit switch", () => {
@@ -46,6 +46,6 @@ describe("WeightSheet", () => {
     const input = screen.getByRole("textbox", { name: "Weight in lb" });
     fireEvent.change(input, { target: { value: "182.36" } });
     fireEvent.click(screen.getByRole("button", { name: "Save weight" }));
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith(182.4, "lb"));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(182.4, "lb", expect.any(String)));
   });
 });
