@@ -92,12 +92,13 @@ export function nearestSpot(
   w: number,
   h: number,
   taken: readonly Box[],
+  homeAlwaysFree = true,
 ): Spot {
   const ranked = SPOTS.map((s) => {
     const { x, y } = spotCorner(s, area, w, h);
     const d = (x + w / 2 - cx) ** 2 + (y + h / 2 - cy) ** 2;
     const box = { left: x, top: y, right: x + w, bottom: y + h };
-    return { s, d, free: isHome(s) || !taken.some((t) => overlaps(t, box)) };
+    return { s, d, free: (homeAlwaysFree && isHome(s)) || !taken.some((t) => overlaps(t, box)) };
   }).sort((a, b) => a.d - b.d);
   return (ranked.find((r) => r.free) ?? ranked[0])?.s ?? HOME;
 }
@@ -150,12 +151,13 @@ function place(el: HTMLElement, spot: Spot | null): void {
   const mine = { left: x, top: y, right: x + w, bottom: y + h };
   const taken = othersBoxes(el);
   if (taken.some((t) => overlaps(t, mine))) {
-    const free = nearestSpot(x + w / 2, y + h / 2, area, w, h, taken);
-    if (isHome(free)) {
-      s.top = s.left = s.right = s.bottom = "";
-      return;
-    }
-    ({ x, y } = spotCorner(free, area, w, h));
+    // Home is checked too: this button is marked moved, so CSS won't keep the two apart there.
+    ({ x, y } = spotCorner(
+      nearestSpot(x + w / 2, y + h / 2, area, w, h, taken, false),
+      area,
+      w,
+      h,
+    ));
   }
   s.top = `${y - origin.y}px`;
   s.left = `${x - origin.x}px`;
