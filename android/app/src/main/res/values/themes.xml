@@ -16,5 +16,8 @@
         <!-- No window animation: a slide would carry the screenshot laid under the glass with it
              (assist/AssistActivity.kt). -->
         <item name="android:windowAnimationStyle">@null</item>
+        <!-- No scrim behind the navigation bar over the app below: a band there read as a flicker
+             under the omnibox (assist/AssistSession.kt). -->
+        <item name="android:enforceNavigationBarContrast">false</item>
     </style>
 </resources>
