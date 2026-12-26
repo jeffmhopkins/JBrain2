@@ -45212,6 +45212,64 @@ button.msgref:focus-visible,
   }
 }
 
+/* A soft glow in the app's own colours around the screen's edge while the sheet is up (owner,
+   2026-12-25: "a slight glow around the border… like the Google thing"). Only the edges: the
+   colour sweeps round the frame and fades to nothing a little way in, over the screenshot and
+   under the box. */
+.assist-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.85;
+  mix-blend-mode: screen;
+  background: conic-gradient(
+    from 200deg at 50% 50%,
+    var(--steel),
+    var(--teal),
+    var(--amber),
+    var(--lane-chat),
+    var(--steel)
+  );
+  -webkit-mask-image: linear-gradient(
+      to right,
+      #000,
+      rgb(0 0 0 / 0.35) 5%,
+      transparent 18%,
+      transparent 82%,
+      rgb(0 0 0 / 0.35) 95%,
+      #000
+    ),
+    linear-gradient(
+      to bottom,
+      #000,
+      rgb(0 0 0 / 0.35) 3%,
+      transparent 11%,
+      transparent 89%,
+      rgb(0 0 0 / 0.35) 97%,
+      #000
+    );
+  mask-image: linear-gradient(
+      to right,
+      #000,
+      rgb(0 0 0 / 0.35) 5%,
+      transparent 18%,
+      transparent 82%,
+      rgb(0 0 0 / 0.35) 95%,
+      #000
+    ),
+    linear-gradient(
+      to bottom,
+      #000,
+      rgb(0 0 0 / 0.35) 3%,
+      transparent 11%,
+      transparent 89%,
+      rgb(0 0 0 / 0.35) 97%,
+      #000
+    );
+  -webkit-mask-composite: source-over;
+  mask-composite: add;
+}
+
 /* The app's own omnibox, in Home's gutters (its dock carries them). */
 .assist-box {
   margin: 0 calc(-12px * var(--font-scale));

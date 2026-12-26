@@ -389,6 +389,10 @@ describe("AssistApp", () => {
     await staged();
     expect(container.querySelector("img.assist-screen")).not.toBeNull();
     expect(container.querySelector(".assist-solid")).toBeNull();
+    // The edge glow sits over the screenshot, under the box, and never takes a tap.
+    const glow = container.querySelector(".assist-glow");
+    expect(glow?.previousElementSibling?.className).toBe("assist-screen");
+    expect(glow?.getAttribute("aria-hidden")).toBe("true");
     unmount();
     serveShot(false);
     const again = render(<AssistApp />);
