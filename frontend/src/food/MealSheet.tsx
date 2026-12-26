@@ -16,6 +16,8 @@ interface MealSheetProps {
   unsaved: boolean;
   /** Estimating for longer than the screen polls. */
   stale: boolean;
+  /** The box's 409 on Try again: final, so neither polls nor retries follow. */
+  refusal: string | null;
   onClose: () => void;
   onFix: (item: FoodItem) => void;
   onRetry: () => Promise<void>;
@@ -32,6 +34,7 @@ export function MealSheet({
   saving,
   unsaved,
   stale,
+  refusal,
   onClose,
   onFix,
   onRetry,
@@ -54,7 +57,9 @@ export function MealSheet({
   }
 
   const ready = meal.status === "ready" && !unsaved;
-  const canRetry = unsaved || meal.status === "failed" || (meal.status === "estimating" && stale);
+  const canRetry =
+    refusal === null &&
+    (unsaved || meal.status === "failed" || (meal.status === "estimating" && stale));
   const items = [...meal.items].sort((a, b) => a.position - b.position);
 
   return (
@@ -97,7 +102,11 @@ export function MealSheet({
 
         {meal.note_text?.trim() && <p className="food-est-note">"{meal.note_text.trim()}"</p>}
 
-        {unsaved ? (
+        {refusal !== null && meal.status !== "ready" ? (
+          <p className="food-hint" aria-live="polite">
+            {refusal}
+          </p>
+        ) : unsaved ? (
           <p className="food-hint">
             Couldn't reach the box — the photo is kept here until it goes.
           </p>

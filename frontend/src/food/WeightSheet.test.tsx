@@ -48,4 +48,20 @@ describe("WeightSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save weight" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(182.4, "lb", expect.any(String)));
   });
+
+  it("keeps the client_id for a same-number retry and makes a new one for an edited one", async () => {
+    const onSave = vi.fn().mockRejectedValue(new Error("offline"));
+    render(<WeightSheet last={LAST} when="now" onClose={() => {}} onSave={onSave} />);
+    const save = () => fireEvent.click(screen.getByRole("button", { name: "Save weight" }));
+    save();
+    await screen.findByText("offline");
+    save();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    save();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(3));
+    const ids = onSave.mock.calls.map((c) => c[2]);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[1]);
+  });
 });
