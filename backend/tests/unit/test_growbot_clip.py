@@ -211,15 +211,19 @@ def test_the_page_films_from_the_camera_tick_and_sends_clips_in_place_of_stills(
     assert '<script src="/growbot-clip.js?v=' in page
     tick = page[page.index("function camTick(){") : page.index("var _faceSeenT=0, FACE_REARM_MS")]
     assert "window.gbClip.tick(" in tick
-    assert 'function(m,why){ think(m,why==="motion"?"tick":"event",{clip:why}); }' in tick
+    # An asked or chosen clip waits while someone is still talking, as autonomous turns do.
+    assert (
+        'function(m,why){ if(why!=="motion"&&vadOn) return; think(m,why==="motion"?"tick":"event",'
+    ) in tick
     think = page[page.index("function think(event,kind,extra){") :]
     take = think.index("frames=_gbCl.frames;")
-    # After the warm-up's frames and before the labels and the kept look are built from them.
-    assert think.index("var _gw=gbWarmTake(kind,extra,frames)") < take
+    # A warm-up's request is rebuilt from its own still, so a turn with a clip takes none.
+    assert "var _gw=_gbClipWhy?null:gbWarmTake(kind,extra,frames);" in think
+    assert take < think.index("var _gw=_gbClipWhy?null:gbWarmTake(")
     assert take < think.index("window.gbLooks.add(frames[frames.length-1]")
     assert take < think.index("window.gbClip.label(f,_eyeWord,Date.now())")
     # His reply's watch, never from a turn his own watch set off.
-    assert 'window.gbClip.self(_gbClipWhy==="self")' in think
+    assert '&&_mgen===_motionGen) window.gbClip.self(_gbClipWhy==="self")' in think
     heard = page[page.index("function heardText(txt,meta,detectedLang){") :][:1200]
     # After the emergency stop, reading mode and a body test have taken their lines.
     assert heard.index("window.gbBodyTest.heard(txt)") < heard.index("window.gbClip.heard(txt)")
