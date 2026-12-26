@@ -8,15 +8,15 @@ what the owner last set on the card: only the owner's own PUT writes it, never a
 tainted turn can steer a slot. `last_html_sha` lets a run whose HTML came out byte-identical
 reuse the last picture instead of opening another Chromium page.
 
-Revision ID: 0390
-Revises: 0389
+Revision ID: 0391
+Revises: 0390
 Create Date: 2026-12-26
 """
 
 from alembic import op
 
-revision = "0390"
-down_revision = "0389"
+revision = "0391"
+down_revision = "0390"
 branch_labels = None
 depends_on = None
 

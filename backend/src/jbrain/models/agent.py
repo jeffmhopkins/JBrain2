@@ -450,7 +450,7 @@ class ChatWidget(Base):
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_result: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     last_image_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    # Migration 0390 (W2). Controls are approved with the sources, since a number or choice may
+    # Added in W2. Controls are approved with the sources, since a number or choice may
     # fill a source's `{slot}`; `control_values` is written only by the owner's own PUT.
     controls: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
     proposed_controls: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
