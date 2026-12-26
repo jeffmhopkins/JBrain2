@@ -2782,6 +2782,26 @@ function _dsPixShow(){ try{ if(window.__gbBox) return !!_dsL&&_dsDa!==0; if(!_ds
 function _dsPic(){ try{ if(window.__gbBox) return !!_dsL&&!!_dsDev(); return !!_dsL&&((!!_dsDev()&&(localStorage.getItem("gb_dpok")==="1"||/^\d{4}-\d\d-\d\d:0:0$/.test(String(localStorage.getItem("gb_dpmiss")||""))))||/^sk-or-/.test(String(localStorage.getItem("gb_dream_orkey")||"").trim())||/^sk-or-/.test(String(localStorage.getItem("pb_byok")||"").trim())); }catch(e){ return false; } }   /* 12-01 (Brit: let the brain say what to paint): true when this dream will be painted: attached, and an own sk-or- key in either slot (dream-stage.js readDreamArtKey), or the house's dev (_dsDev) on a phone whose last house answer was a 200 (gb_dpok, kept by _dsEnd). dream() sets window.DREAM_PICTURE_ON from it, so prompts.js asks this dream for "picture" in place of the 14 fixed words; every other phone's dream is today's. _dsDev knows nothing of money: a phone the house refuses (never bought, gift only, too little, a cap, an upstream failure) or the stage's breaker paused keeps today's prompt and storybook, so its dreams never lose their scene words to a picture nobody paints. 12-02 (R2: a paying phone's first house dream after the picture release had no flag yet, so it was painted from its sentences): the stage's own breaker record also counts, gb_dpmiss "<day>:0:0" (dream-stage.js), which only a house picture painted AND shown writes (the stage before the picture release wrote it the same way) and any later house dream that shows none overwrites; a never-paid phone, or one the house refused since, never holds it. With neither, the first house picture still paints from today's scene words (api/dream-art.js never takes a dream's sentences); from its 200 on, the brain says what to paint. */
 function _dsNum(v,x){ return typeof v==="number"&&isFinite(v)?Math.round(v):x; }
 function _dsCall(k,a,b,c,e){ var d=_ds, f=_dsL&&_dsL[k]; if(typeof f!=="function") return; try{ return f.call(_dsL,a,b,c,e); }catch(x){ if(d) d.bad=1; } }   // a throw marks this dream's stage bad (no more calls but its one end)
+var DS_SHOW_IDLE_MS=600000, _gbDsBtn=null, _gbDsG=0;
+function gbDreamShow(){ return !!(window.__gbBox&&typeof _ds!=="undefined"&&_ds); }
+function gbDreamBtn(d){ var b=_gbDsBtn;
+  if(!d){ _gbDsBtn=null; try{ if(b&&b.parentNode) b.parentNode.removeChild(b); }catch(e){} return; }
+  if(!b){ b=_gbDsBtn=document.createElement("button"); b.type="button"; b.id="gbDreamBtn";
+    b.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(172px + env(safe-area-inset-bottom,0px));z-index:40;font-family:inherit;font-size:14px;letter-spacing:.08em;text-transform:uppercase;padding:14px 24px;min-height:48px;border:2px solid #E8F6FF;color:#E8F6FF;background:rgba(5,7,13,.78);cursor:pointer";
+    b.addEventListener("pointerdown",function(e){ try{ e.stopPropagation(); }catch(_s){} });
+    b.addEventListener("click",function(){ gbDreamPress(); });
+    document.body.appendChild(b); }
+  var t=!d.go?"watch my dream":d.i<0?"dreaming…":"wake me up"; if(b.textContent!==t) b.textContent=t; }
+function gbDreamPress(){ var d=_ds; if(!d||!window.__gbBox) return; var n=Date.now();
+  if(!d.go){ d.go=1; d.ta=n; gbDreamBtn(d); try{ logEv("dream_ack",{k:"go",ms:n-d.t0}); }catch(e){} return; }
+  if(d.i<0) return;
+  try{ logEv("dream_ack",{k:"wake",i:d.i+1,n:d.L.length,ms:n-d.t0}); }catch(e){}
+  silence(); _dsEnd("done"); }
+function gbDreamGate(d,n){ if(!window.__gbBox) return 0;
+  if(d.go&&d.i+1<d.L.length) return 0;
+  if(d.i+1>=d.L.length&&!d.te) d.te=n;
+  if(n-(d.te||d.t0)>DS_SHOW_IDLE_MS){ try{ logEv("dream_ack",{k:"idle",i:d.i+1,n:d.L.length}); }catch(e){} return 2; }
+  d.hold=speakingUntil=n+60000; return 1; }
 function _dsLines(s){ var r=String(s||"").trim(), L=[], k;
   while((k=lastSentenceEnd(r))>0){ L.unshift(r.slice(k).trim()); r=r.slice(0,k).trim(); } if(r) L.unshift(r);   // the page's own sentence ends, last first (a cut prefix ends on its terminator with no space, so that end is not found again)
   return L.length>6?L.slice(0,5).concat(L.slice(5).join(" ")):L; }   // the sentences, 6 at most (a longer dream keeps every word: the rest rides line 6)
@@ -2801,8 +2821,8 @@ function _dsStart(o,dr,wk,wl,sc,lang){ if(_ds) _dsEnd("new"); if(MUTED||window._
   d.sc=1; dreamScene=true; dreamSceneT0=0;   // the storybook stands in until the stage paints, scene words or none
   if(dft&&_speechBusy()) dft="";   // the mouth is not free at landing: no murmur (line 0 waits for it anyway)
   $("say").textContent=dft||"…"; if(dft){ speak(dft,"calm",lang); d.vg=_voiceGen; d.lz=_dsLate(dft); }
-  _dsPre(L[0]); return true; }
-function _dsEnd(why){ var d=_ds; if(!d) return; _ds=null;   // cleared first: a throw or a re-entry cannot end it twice
+  _dsPre(L[0]); if(window.__gbBox) gbDreamBtn(d); return true; }
+function _dsEnd(why){ var d=_ds; if(!d) return; _ds=null; gbDreamBtn(null); if(window.__gbBox) setTimeout(function(){ try{ drainUser(); }catch(_du){} },0);   // cleared first: a throw or a re-entry cannot end it twice
   if(d.sc) dreamScene=(why==="error"||why==="new")&&!!(dreamMotifs&&dreamMotifs.length);   // the face is back (done: eyes open for the wake line); error, new: today's storybook rule
   if(d.fr>0) try{ _fx.cue.open=Date.now(); }catch(_fo){}   // 12-15 DREAM EYES: the painting closed and faded his eyes (dream-stage.js dreamEyeFade), so the face opens them from closed (drawFace, "open"), never a pop
   if(d.hold&&speakingUntil===d.hold) speakingUntil=Date.now();   // the quiet mouth goes with it
@@ -2868,16 +2888,17 @@ function _dsRest(d,k){ var r=d.L.slice(k).join(" "), t=k>0?((r&&d.wk)?(r+" … "
   _dsEnd("error"); if(t){ $("say").textContent=t; speak(t,"calm",d.lang); } }
 function _dsFrame(t){ var d=_ds, n=Date.now(), own, free, s;   // one face frame of a staged dream, before anything is painted; true = the stage painted it
   if(!running||!cv){ _dsEnd("gone"); return false; }
-  if(typeof tapReflexT==="number"&&tapReflexT>d.t0) silence();   // 12-01: a tap on his face since landing (tapReflexT, the pointerdown's own stamp) cuts the dream as the Brain panel's pause does: his voice stops here and the line below ends it (cut: its row, its picture's charge)
+  if(!window.__gbBox&&typeof tapReflexT==="number"&&tapReflexT>d.t0) silence();   // 12-01: a tap on his face since landing (tapReflexT, the pointerdown's own stamp) cuts the dream as the Brain panel's pause does: his voice stops here and the line below ends it (cut: its row, its picture's charge)
   if(_voiceGen!==d.vg||MUTED||window._wakeGateUp||paused){ _dsEnd("cut"); return false; }   // silence() from anywhere (talk, barge-in, a new reply, pause, hide), or another line took the mouth
   if(t===d.lt) return d.lr; d.lt=t;   // at most once a frame
   own=!!d.hold&&speakingUntil===d.hold; free=(!_voiceActive||own||n>=Math.max(speakingUntil,d.lz)+DS_LOST_MS)&&!_chainBusy&&!_chainQ.length&&(own||n>=speakingUntil);   // own: our hold was set on a free mouth with no line since (any new line moves _voiceGen), so it has nothing to wait for
   if(free&&_voiceActive&&!own) d.lo++;   // that line's end never reported: DS_LOST_MS past its floor and its slow end, the stage goes on (the next line, the wake line, a thought)
   if(free&&_sayQ){ _dsEnd("yield"); try{ _drainSay(); }catch(e){} return false; }   // a queued thought takes the mouth, as _drainSay gives it
   if(free&&d.bad){ _dsRest(d,d.i+1); return false; }
-  if(free&&d.i<0&&!d.rdy&&!d.no&&n-d.t0<DS_WAIT_MS){ if(!own) d.hold=speakingUntil=d.t0+DS_WAIT_MS; }   // the picture is still painting: a quiet mouth, up to the cap
+  if(free&&(_gbDsG=gbDreamGate(d,n))){ if(_gbDsG===2){ _dsEnd(d.go?"done":"cut"); return false; } }
+  else if(free&&d.i<0&&!d.rdy&&!d.no&&n-d.t0<DS_WAIT_MS){ if(!own) d.hold=speakingUntil=d.t0+DS_WAIT_MS; }   // the picture is still painting: a quiet mouth, up to the cap
   else if(free){ if(d.i+1>=d.L.length){ _dsEnd("done"); return false; }
-    if(own) speakingUntil=n; d.hold=0; s=d.L[++d.i]; if(!d.w0) d.w0=n; $("say").textContent=s;   // our own floor goes first, so speak() takes the line at once
+    if(own) speakingUntil=n; d.hold=0; s=d.L[++d.i]; if(!d.w0){ d.w0=n; if(window.__gbBox) gbDreamBtn(d); } $("say").textContent=s;   // our own floor goes first, so speak() takes the line at once
     _dsCall("onDreamLineStart",d.i,Math.round(speakable(speakSafe(s)).length*(vtEngine==="device"?95:vtEngine==="fish"?140:75)/vSpeed));
     if(d.bad){ _dsRest(d,d.i); return false; }
     speak(s,"calm",d.lang); d.vg=_voiceGen; d.lz=_dsLate(s); _dsPre(d.L[d.i+1]||d.wk); }
@@ -10811,6 +10832,7 @@ function fireReflex(trig){
   if(trig==="fall")_gbFallThink();
   if(trig==='loud'&&typeof _getupAutoLoud==='function'&&_getupAutoLoud())return;
   if(trig==="fall"&&typeof _getupAutoTry==="function")_getupAutoTry();
+  if(gbDreamShow()) return "busy";
   if(!_live||!Array.isArray(_live.scratch.reflexes)||!_live.scratch.reflexes.length) return;
   if(paused||dreaming||recording||document.hidden||(Date.now()<speakingUntil&&!(typeof _rxGlowTalk==="function"&&_rxGlowTalk(trig)))||(_motion&&_motion.rest!=="voice"&&!(trig==="fall"&&typeof getupNamedOn==="function"&&getupNamedOn()&&_motion===_wireMotion))||Date.now()-lastReflexSoundT<1200) return "busy";   // never stomp voice/dream/held-mic/body; self-sound floor (v2:2048). 1114 BODY VOICE (rest "voice", switch on only): a reply sound's leg phrase never blocks a taught reflex; a move reflex takes the legs (moveLegs supersedes it, warm), a glow, word, sing or sound fires beside it
   var now=Date.now();
@@ -14251,6 +14273,7 @@ function gbWarmMsgs(w,live,liveN,userMsg){
   var late=live.slice(liveN).replace(w.tired,"").replace(w.memlog,"").replace(/^\s+/,"");
   return w.hist.concat([w.pre,{role:"user",content:(late?late+"\n\n== THIS MOMENT ==\n":"")+userMsg}]); }
 function think(event,kind,extra){
+  if(gbDreamShow()) return;
   if(typeof _autoRec==='object'&&_autoRec.pending)return;
   if(window.gbRead&&window.gbRead.holds(kind,extra)) return;
   if(window._wakeGateUp) return;
@@ -15023,6 +15046,7 @@ function gbTimerTick(){ try{
      phone leaves the timer pending, so it is told (late, saying so) once it can be. */
   if((typeof soulOwned==="function"&&!soulOwned())||paused||document.hidden||energyState==="asleep") return;
   /* A turn under way (a person's) goes first; the timer is started after it, not handed back each second. */
+  if(typeof gbDreamShow==="function"&&gbDreamShow()){ for(var _gi=0;_gi<list.length;_gi++) if(_gbTimerTold.indexOf(list[_gi])<0&&list[_gi].at-GB_TIMER_LEAD_MS<=now){ try{ logEv("dream_ack",{k:"timer"}); }catch(_te){} silence(); _dsEnd("cut"); break; } if(gbDreamShow()) return; }
   if(pendingUser||inFlight) return;
   /* Owner, 2026-11-13: the thought that tells a timer takes seconds, so it starts GB_TIMER_LEAD_MS
      early and its voice is held for the timer's own second (gbHoldSay). The timer stays listed,
@@ -15225,7 +15249,7 @@ var _typedLast="";   // 1125 OWNER GUARD: the exact words of the last message th
 var _gbDeafT=0, GB_DEAF_TAIL_MS=30000;
 function gbAsleep(){ return !!((typeof dreaming!=="undefined"&&dreaming)||gbSleepAllowed()); }
 function gbBodyBusy(){ return !!((typeof _motion!=="undefined"&&_motion)||(window.gbFollow&&window.gbFollow.active())); }
-function gbEarShut(){ return !!((typeof paused!=="undefined"&&paused)||window._wakeGateUp||(typeof dreaming!=="undefined"&&dreaming)||(gbSleepDeaf()&&!gbBodyBusy())); }
+function gbEarShut(){ return !!((typeof gbDreamShow==="function"&&gbDreamShow())||(typeof paused!=="undefined"&&paused)||window._wakeGateUp||(typeof dreaming!=="undefined"&&dreaming)||(gbSleepDeaf()&&!gbBodyBusy())); }
 function gbSleepDeaf(){ return gbSleepAllowed()||Date.now()-_gbDeafT<GB_DEAF_TAIL_MS; }
 function gbDeafDrop(m){ if(m&&m.gbSnap&&m.gbSnap.lane==="talk") return false;
   try{ logEv("heard_drop",{why:"asleep"}); }catch(e){} return true; }
@@ -16279,7 +16303,7 @@ function sendTxtFrom(t,meta){ t=String(t||"").trim(); if(!t) return; if(window.g
   if(!(meta&&meta.soft)&&typeof _lbPerson==="function") _lbPerson();   // 11-30 A3: words from a person end a local brain's wait, so this turn tries at once (a body sound is not their turn)
   /*FLEX-TICKS{*/if(inFlight&&typeof _flexWords==="function"&&_flexWords(t)) return;   /* 1109: an armed tick or dream never holds a person's words (see _flexWords); nothing is armed with the arm off *//*}FLEX-TICKS*/
   if(typeof _splitHold==="function"&&(meta||(typeof _splitT==="number"&&_splitT))&&_splitHold(t)) return;   // 12-16 SPLIT HOLD: heard words that land mid-sentence wait for the rest (see SPLIT_MAX_MS)
-  if(inFlight||(typeof vmBusy==="function"&&vmBusy())||paused||Date.now()<coolUntil||(typeof window!=="undefined"&&window._wakeGateUp)){ pendingUser=_queueUser(pendingUser,t); toast(paused?"…paused — I'll answer when you resume me":"…heard you — answering in a moment"); return; }   // QUEUE on busy/paused/cool-off, never drop — APPEND, don't clobber (0710: a 2nd utterance mid-think erased the queued 1st); 0807: _queueUser drops an exact retype and bounds the pile-up   // 0917 merge: vmBusy joins the SAME gate, so an utterance arriving during a visual lookup queues instead of racing it   // 1109 (review): the wake screen joins the same gate, since think() refuses there: words that reach this funnel behind it wait in the queue for the Wake tap (drainUser, _askWaitWhy "gate") instead of being refused and lost
+  if(inFlight||(typeof vmBusy==="function"&&vmBusy())||paused||gbDreamShow()||Date.now()<coolUntil||(typeof window!=="undefined"&&window._wakeGateUp)){ pendingUser=_queueUser(pendingUser,t); toast(gbDreamShow()?"…dreaming — I'll answer when I wake up":paused?"…paused — I'll answer when you resume me":"…heard you — answering in a moment"); return; }   // QUEUE on busy/paused/cool-off, never drop — APPEND, don't clobber (0710: a 2nd utterance mid-think erased the queued 1st); 0807: _queueUser drops an exact retype and bounds the pile-up   // 0917 merge: vmBusy joins the SAME gate, so an utterance arriving during a visual lookup queues instead of racing it   // 1109 (review): the wake screen joins the same gate, since think() refuses there: words that reach this funnel behind it wait in the queue for the Wake tap (drainUser, _askWaitWhy "gate") instead of being refused and lost
   setErr(""); _humanAsk(t); }
 /* [0726 item 1] TYPE ROW folds behind the ⌨ button ("it's just filling up the screen").
    gb_typeopen remembers the last EXPLICIT ⌨ choice only, so a habitual typer's pin survives
@@ -16327,7 +16351,7 @@ function _splitHold(t){   /* sendTxtFrom: true = the words wait for the rest of 
   if(_splitT){ pendingUser=_queueUser(pendingUser,t); _splitN++; if(!talking&&!_splitBusy()) _splitEnd("joined"); return true; }
   if(!talking||pendingUser||inFlight||(typeof vmBusy==="function"&&vmBusy())||paused||Date.now()<coolUntil||(typeof window!=="undefined"&&window._wakeGateUp)) return false;
   pendingUser=_queueUser(pendingUser,t); _splitT=Date.now(); _splitN=1; _splitQt=0; _splitLk=0; try{ _splitTk=setInterval(_splitTick,150); }catch(e){} return true; }
-function drainUser(){ if(pendingUser&&!(typeof _splitT==="number"&&_splitT)&&!inFlight&&!(typeof vmBusy==="function"&&vmBusy())&&!paused&&!document.hidden&&Date.now()>=coolUntil&&!(typeof _askWaitWhy==="function"&&_askWaitWhy())){
+function drainUser(){ if(pendingUser&&!gbDreamShow()&&!(typeof _splitT==="number"&&_splitT)&&!inFlight&&!(typeof vmBusy==="function"&&vmBusy())&&!paused&&!document.hidden&&Date.now()>=coolUntil&&!(typeof _askWaitWhy==="function"&&_askWaitWhy())){
   /* 0925 (round 3, session nx-mu5ra) R4: a queued automatic retry is logged as reply_autoretry here, where it is really
      sent, and that request is marked as the retry (R3). One that has waited more than 120 s, the life of the "try
      again" offer, is taken out of the queue and never sent: nothing is offered and nothing is said (its "heard you"
@@ -17754,6 +17778,7 @@ function bootOwned(){
     _errHold=null;   // 1109 garage: any new touch drops a press still held on the error line; that press will not think
     if(e._gbkReveal) return;   // 12-09 (field nx-mxgkrhb13fqy, Brit GO): a touch that only brings the faded play bar back is not a touch on him (no sparks, trill, touch record or tap think); the unlocks above still ran
     var x=e.target; if(x.closest&&x.closest("input,textarea,select,button,#fmStep,#editPanels,#feed,#modebar,#motionSilent,#gbNewHere,#brainPanel,#sgNudge,#bkNudge,#expressionBench,#gbTrail,#gbLog")) return;  // controls/edit/trace/brain-tab/storage line/new-here line = not a touch; tapping the CREATURE is (audit: brain-panel touches were petting). 1106: the motion-silent line takes a tap to go away, like #sgNudge, so that tap is not a pet either
+    if(gbDreamShow()) return;
     if(GB_MIC==="push"&&!window._wakeGateUp&&!paused&&e.isPrimary!==false){ gbPttDown(e); return; }
     if((_voiceActive||_chainBusy)&&e.isPrimary!==false&&!(typeof tapCountingContext==="function"&&tapCountingContext())){ try{ logEv("tap_cut",{}); }catch(_tc){} _gbCut=_streamSaid; silence(); return; }
     try{ var _tr=$("typeRow"); if(_tr&&_tr.classList.contains("open")) typeRowSet(false,false); }catch(_e){}   // [0726 item 1] tapping elsewhere folds the type row (transient; the closest() guard above already spared taps on the row itself + the ⌨ button)
