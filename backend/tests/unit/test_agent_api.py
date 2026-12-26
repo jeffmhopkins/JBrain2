@@ -5531,6 +5531,32 @@ def test_an_owners_attachment_marks_the_turn(
     assert seeds == [["attachments"]]
 
 
+def test_a_widgets_ask_dave_message_marks_the_turn(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ask Dave posts words Dave wrote when he saved the widget (WIDGETS_PLAN.md §5b): the turn
+    starts as having read outside text, so what it saves or schedules only asks. A plain owner
+    message beside it stays unmarked."""
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    seeds = _spy_outside_seed(monkeypatch)
+    asked = client.post(
+        "/api/chat",
+        json={
+            "session_id": "sess-1",
+            "message": "Tell me about the closest plane inside 30 nm",
+            "widget_ask": True,
+        },
+    )
+    assert asked.status_code == 200
+    plain = client.post("/api/chat", json={"session_id": "sess-1", "message": "thanks"})
+    assert plain.status_code == 200
+    assert seeds == [["widget_ask"], []]
+
+
 def test_jerv_replay_moves_and_stores_the_floor_once_over_budget(
     client: TestClient,
     repo: FakeAuthRepo,

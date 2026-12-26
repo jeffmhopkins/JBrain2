@@ -44,7 +44,8 @@ A **widget** is a saved, per-chat job with three parts:
    and prints one result: values, optional HTML for a card, and an optional alert signal.
 3. **View** (optional). The result's HTML, drawn by `htmlrender` as the widget's card. W1
    renders it straight to a chat image (the `canvas` page path's renderer and scale, no
-   scene); binding a retained `canvas` scene that re-renders in place waits for W2's card.
+   scene). W2 kept that: the card is a `widget_card` view that shows the widget's newest
+   picture by id and swaps it in place, so no `canvas` scene binding was needed (section 5).
 
 Three things run a widget, and **none of them is an LLM turn**:
 
@@ -90,7 +91,13 @@ himself.
 
 As built in W1 (migration `0389_chat_widgets`): the RLS policy is `chat_reminders`'s
 (`has_domain_scope` on the stamped domain), the name is unique per chat, and a CHECK holds the
-code to 20 kB and the sources to 6. A widget has no `scene_id` yet (see "View" above).
+code to 20 kB and the sources to 6. A widget has no `scene_id` (see "View" above).
+
+W2's migration adds `controls` (the declared inputs and buttons, at most 12, approved with the
+sources), `proposed_controls` (beside `proposed_sources` while an ask is open), `control_values`
+(only what the owner set on the card; a default is never copied in, so a later save that moves
+a default moves it for every input he never touched) and `last_html_sha` (the hash of the last
+drawn HTML with its width and theme, so an unchanged run reuses `last_image_id`).
 
 A watch is a `chat_reminders` row with `kind = 'watch'`: `widget_id`, `every_seconds` (floor
 60), `expires_at`, and the alert state (`alert_state`, `alert_since`, `last_push_at`,
@@ -116,8 +123,10 @@ working folder (never saved into the pad):
  "alert": {"level": "wake", "key": "N100DZ", "fields": {"tail": "N100DZ", "dist_nm": 4.1}}}
 ```
 
-`html` re-renders the bound scene. `as_of` is the data's own time (from the feed), never the
-render time; without it the card shows the oldest `fetched_at`. `alert.level` is `none`,
+`html` is drawn as the card's picture. `as_of` is the data's own time (from the feed), never the
+render time; without it the card shows the oldest `fetched_at`. From W2 a run also gets
+`artifacts/controls.json`, `{"inputs": {...}, "action": "zoom-in"}` (the owner's current values
+and the pressed button, or `null`), and the stored result keeps `fetched_at` and `action`. `alert.level` is `none`,
 `push` or `wake`; `key` names the thing that crossed (one plane, one product), so two planes
 crossing are two alerts and one plane staying close is one.
 
@@ -171,7 +180,7 @@ loaded out in the path or query, and an allowlist of hosts doesn't help
 
 ## 5. Refresh
 
-A card made from a widget (`canvas` scene with a `widget_id`) shows:
+A card made from a widget (as built in W2, a `widget_card` view keyed by `widget_id`) shows:
 
 - **"Data as of 3:23 PM"** from `as_of`, turning grey and saying "stale" once it is older than
   twice the watch's cadence (or 15 minutes with no watch), on the client clock, so a card never
@@ -187,6 +196,18 @@ picture, so he can still talk about what changed.
 Renders cost a Chromium page in `htmlrender` (1 GB limit). A scheduled run re-renders only
 when the HTML changed **and** the card was viewed in the last 10 minutes or an alert fired;
 otherwise it records the result and renders on the next view or tap.
+
+**As built in W2.** Card **B**: the time chip ("↻ 3:23 PM", from `as_of` when it is an ISO time,
+else `fetched_at`) sits on the picture's corner and is the refresh; there is no separate button
+or "Data as of" line until the card is stale, when the chip turns amber and reads "stale", the
+picture greys and a "Stale · data as of 3:01 PM" line shows under it (`card-stale.png`). A failed
+run keeps the last good picture and shows its error under the card. The route is owner-only
+`POST /api/agent/widgets/{id}/run` (body `{"action": null | "<button>"}`), beside
+`GET /api/agent/widgets/{id}` (the newest state every card of the widget reads on mount,
+`frontend/src/agent/views/liveWidget.ts`); a run while one is going is 409 with "already
+running", and the client joins the run in flight rather than tapping again. With no schedules
+yet, every run renders unless its HTML, width and theme hash the same as the last drawn
+picture's, which it then reuses.
 
 ## 5b. Controls: buttons and inputs on a widget
 
@@ -222,6 +243,22 @@ computes reaches a URL. The slot list is part of the sources, so it is approved 
 
 Example for the airspace widget: a *Radius* number (10 to 60 nm), a *Show* choice (all, low
 only, inside the danger area), and buttons *Refresh* and *Ask Dave* ("Tell me about the closest plane inside {radius} nm").
+
+**As built in W2** (`agent/widgetcontrols.py`, `frontend/src/agent/WidgetCard.tsx`). Controls are
+declared with `widget save controls=[...]`: at most 6 inputs, 4 buttons and one `ask`; input
+names `[a-z][a-z0-9_]`, labels up to 24 characters, a number's default in range and on its step,
+a choice of 2 to 6 options. They are part of the approval digest and the approval card lists
+each one word for word and each URL slot with its range or list; a changed control asks like a
+changed source. A slot must name a declared number or choice and sit in the path or query, never
+the host, and is filled percent-encoded from values checked again at run time (a stored value
+the control no longer allows runs as the default). The ask message may not carry a link, since
+it posts as the owner's words and the URL gate trusts links in those. The values are set by
+owner-only `PUT /api/agent/widgets/{id}/controls`, each checked against its control; no tool
+writes them. Controls C: a "⚙ Controls" chip on the picture opens a bottom sheet (stepper,
+segments, switch, text, then *Refresh*, the declared buttons and *Ask Dave*); a press stores the
+values that changed, then runs with its action. Ask Dave stores them, shows the message the
+server filled in a "Send this to Dave?" sheet, and on Send posts it with `widget_ask: true`, which
+seeds the turn's outside reads (`loop.outside_seed`) so `may_save` and `may_schedule` ask.
 
 ## 6. Watches and the alert rules
 
@@ -297,7 +334,11 @@ by the chat's Tasks tab, which gets its own mock first in W4.
   stale state, tap coalescing, render-only-when-viewed, and the controls of section 5b (inputs,
   buttons, Ask Dave, checked URL slots). Tests: only an owner tap writes inputs, `widget run`
   takes none, an out-of-range slot value is refused, an Ask Dave turn counts as outside.
-  Built to the chosen card and controls mocks.
+  Built to the chosen card and controls mocks. Built in `agent/widgetcontrols.py`, the run,
+  state and controls routes in `api/widgets.py`, the `widget_card` view in
+  `frontend/src/agent/WidgetCard.tsx` and its store `views/liveWidget.ts`. Diverged: the refresh
+  is the time chip itself (card B), not a separate button; render-only-when-viewed waits for
+  W3's schedules, and W2 skips a render only when the HTML is unchanged.
 - **W3, watches.** `kind = 'watch'` on `chat_reminders`; the worker's watch lane; the alert
   state machine with hold, re-arm, cooldown, caps and roll-up; push and wake (the wake through
   the camera-alerts runner pattern); the dead-man push; the chat receipt. Tests: every state

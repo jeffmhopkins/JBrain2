@@ -3555,6 +3555,7 @@ def test_outside_seed_marks_a_text_history_whose_calls_cant_be_seen() -> None:
 
 def test_outside_seed_marks_an_owners_attachment() -> None:
     assert outside_seed([], text_history=[], attachments=True) == ["attachments"]
+    assert outside_seed([], text_history=[], attachments=False, widget_ask=True) == ["widget_ask"]
     assert outside_seed(_replayed("web_fetch"), text_history=[], attachments=True) == [
         "history",
         "attachments",

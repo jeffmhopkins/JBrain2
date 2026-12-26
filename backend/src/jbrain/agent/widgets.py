@@ -24,7 +24,7 @@ import json
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Final, Protocol
 from urllib.parse import urlsplit
@@ -40,6 +40,16 @@ from jbrain.agent.loop import ToolContext
 from jbrain.agent.remindertools import owner_turn, reminder_depth
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.tool_artifacts import artifact_domain, artifact_scopes
+from jbrain.agent.widgetcontrols import (
+    CONTROLS_FILE,
+    Control,
+    ControlError,
+    check_slots,
+    checked_values,
+    effective_values,
+    fill_url,
+    inputs_of,
+)
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.agent import ChatWidget
 from jbrain.pysandbox import Ran
@@ -93,6 +103,10 @@ class StaleProposal(WidgetRefused):
     """The owner answered a card whose addresses are no longer the ones waiting."""
 
 
+class WidgetBusy(WidgetRefused):
+    """A run asked for while the same widget's last one is still going."""
+
+
 @dataclass(frozen=True)
 class Source:
     name: str
@@ -102,15 +116,30 @@ class Source:
         return {"name": self.name, "url": self.url}
 
 
-def ask_digest(sources: Sequence[Source], code: str, pad: bool) -> str:
-    """What the owner's Allow is bound to: the exact addresses the card showed, with the code
-    and the pad flag that would run beside them, so a tap on an old card can never approve
-    addresses, code or pad access a later save put in their place."""
-    canon = json.dumps(
-        {"sources": [s.as_json() for s in sources], "code": code, "pad": pad},
-        separators=(",", ":"),
-    )
+def ask_digest(
+    sources: Sequence[Source], code: str, pad: bool, controls: Sequence[Control] = ()
+) -> str:
+    """What the owner's Allow is bound to: the exact addresses the card showed, with the code,
+    the pad flag and the controls (their ranges bound the slots) that would run beside them, so
+    a tap on an old card can never approve what a later save put in their place. A widget with
+    no controls hashes as it did before they existed, so a card drawn then still answers."""
+    body: dict[str, Any] = {"sources": [s.as_json() for s in sources], "code": code, "pad": pad}
+    if controls:
+        # Keys sorted: the row comes back from jsonb in Postgres's own key order, and the
+        # card's digest and the answer's must be the same string.
+        body["controls"] = [dict(sorted(c.items())) for c in controls]
+    canon = json.dumps(body, separators=(",", ":"))
     return hashlib.sha256(canon.encode()).hexdigest()
+
+
+def html_key(html: str, width: int, theme: str) -> str:
+    """What decides the picture: a run whose HTML, width and theme all match the last drawn
+    one's reuses that picture rather than rendering the same pixels again."""
+    return hashlib.sha256(f"{width}|{theme}|{html}".encode()).hexdigest()
+
+
+def _controls(raw: object) -> tuple[Control, ...]:
+    return tuple(c for c in raw if isinstance(c, dict)) if isinstance(raw, list) else ()
 
 
 def _sources(raw: object) -> tuple[Source, ...]:
@@ -141,6 +170,10 @@ class Widget:
     last_error: str | None = None
     last_result: dict[str, Any] | None = None
     last_image_id: str | None = None
+    controls: tuple[Control, ...] = ()
+    proposed_controls: tuple[Control, ...] | None = None
+    control_values: dict[str, Any] = field(default_factory=dict)
+    last_html_sha: str | None = None
 
     @property
     def approved(self) -> bool:
@@ -164,9 +197,21 @@ class Widget:
         return self.code
 
     @property
+    def asked_controls(self) -> tuple[Control, ...]:
+        """The controls the open ask would give it."""
+        if self.proposed_sources is not None and self.proposed_controls is not None:
+            return self.proposed_controls
+        return self.controls
+
+    @property
     def digest(self) -> str:
         """The open ask's digest (or, with none open, the widget's own)."""
-        return ask_digest(self.asked_sources, self.asked_code, self.pad)
+        return ask_digest(self.asked_sources, self.asked_code, self.pad, self.asked_controls)
+
+    @property
+    def values(self) -> dict[str, Any]:
+        """The value each approved input runs with now."""
+        return effective_values(self.controls, self.control_values)
 
 
 def _widget(row: ChatWidget) -> Widget:
@@ -191,6 +236,12 @@ def _widget(row: ChatWidget) -> Widget:
         last_error=row.last_error,
         last_result=row.last_result,
         last_image_id=str(row.last_image_id) if row.last_image_id else None,
+        controls=_controls(row.controls),
+        proposed_controls=(
+            _controls(row.proposed_controls) if row.proposed_controls is not None else None
+        ),
+        control_values=dict(row.control_values or {}),
+        last_html_sha=row.last_html_sha,
     )
 
 
@@ -253,11 +304,16 @@ HostCheck = Callable[[str], Awaitable[None]]
 
 
 async def check_sources(
-    raw: object, ctx: ToolContext, *, host_check: HostCheck = resolve_public
+    raw: object,
+    ctx: ToolContext,
+    *,
+    controls: Sequence[Control] = (),
+    host_check: HostCheck = resolve_public,
 ) -> tuple[Source, ...]:
     """The sources as given, or WidgetRefused naming the first one that can't be a source:
-    https on a public host, and an address this conversation produced (`url_provenance`, the
-    rule `web_fetch` applies to a URL the model wrote)."""
+    https on a public host, an address this conversation produced (`url_provenance`, the
+    rule `web_fetch` applies to a URL the model wrote), and any `{slot}` in it one of the
+    declared number or choice `controls`."""
     if raw is None:
         raw = []
     if not isinstance(raw, list):
@@ -270,13 +326,17 @@ async def check_sources(
             raise WidgetRefused('each source is {"name": "aircraft.json", "url": "https://..."}.')
         name = str(item.get("name") or "").strip()
         url = str(item.get("url") or "").strip()
-        if not SOURCE_NAME_RE.fullmatch(name) or name == META_FILE:
+        if not SOURCE_NAME_RE.fullmatch(name) or name in (META_FILE, CONTROLS_FILE):
             raise WidgetRefused(
                 f"source name {name!r} must be a short file name like aircraft.json (letters,"
-                f" digits, - and _, one extension), and not {META_FILE}."
+                f" digits, - and _, one extension), and not {META_FILE} or {CONTROLS_FILE}."
             )
         if any(s.name == name for s in out):
             raise WidgetRefused(f"two sources are named {name!r}.")
+        try:
+            check_slots(url, controls)
+        except ControlError as exc:
+            raise WidgetRefused(f"source {name}: {url!r} {exc}") from exc
         if (why := _host_refusal(url)) is not None:
             raise WidgetRefused(f"source {name}: {url!r} {why}.")
         if url_provenance.refusal(url, ctx.seen_sites) is not None:
@@ -368,11 +428,13 @@ class WidgetRepo:
         theme: str,
         outright: bool,
         now: datetime,
+        controls: tuple[Control, ...] = (),
     ) -> Saved:
         """Create or re-save the chat's widget `name`. New sources save outright only when
         `outright`; otherwise they become the open ask. The per-chat cap is counted under the
         chat's lock, so two saves can't both take the last place."""
         listed = [s.as_json() for s in sources]
+        declared = list(controls)
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
@@ -396,6 +458,8 @@ class WidgetRepo:
                     domain_code=domain_code,
                     name=name,
                     sources=listed,
+                    controls=declared,
+                    control_values={},
                     code=code,
                     pad=pad,
                     width=width,
@@ -416,8 +480,9 @@ class WidgetRepo:
                     ) from exc
                 return Saved(_widget(row), "saved" if outright else "asked")
             before = _sources(row.sources) if row.approved_at is not None else ()
+            same_controls = _controls(row.controls) == controls
             row.pad, row.width, row.theme, row.updated_at = pad, width, theme, now
-            if row.approved_at is not None and tuple(before) == sources:
+            if row.approved_at is not None and tuple(before) == sources and same_controls:
                 # Only the code changed: what leaves the box is what the owner already allowed.
                 # An open ask stays open as its card showed it; only the owner's answer ends it.
                 row.code = code
@@ -426,15 +491,17 @@ class WidgetRepo:
                 # The owner's own clean turn sets new sources: his word now supersedes an ask
                 # still open about other ones.
                 row.approved_at, row.approved_by = now, "owner_turn"
-                row.sources, row.code = listed, code
+                row.sources, row.code, row.controls = listed, code, declared
                 row.proposed_sources = row.proposed_code = row.proposed_at = None
+                row.proposed_controls = None
                 outcome = "saved"
             elif row.approved_at is not None:
                 row.proposed_sources, row.proposed_code, row.proposed_at = listed, code, now
+                row.proposed_controls = declared
                 outcome = "asked"
             else:
-                row.sources, row.code = listed, code
-                row.proposed_sources = row.proposed_code = None
+                row.sources, row.code, row.controls = listed, code, declared
+                row.proposed_sources = row.proposed_code = row.proposed_controls = None
                 if outright:
                     row.approved_at, row.approved_by, row.proposed_at = now, "owner_turn", None
                     outcome = "saved"
@@ -460,7 +527,10 @@ class WidgetRepo:
                 )
             if row.proposed_sources is not None:
                 row.sources, row.code = row.proposed_sources, row.proposed_code or row.code
+                if row.proposed_controls is not None:
+                    row.controls = row.proposed_controls
             row.proposed_sources = row.proposed_code = row.proposed_at = None
+            row.proposed_controls = None
             row.approved_at, row.approved_by, row.updated_at = now, "owner_card", now
             await session.flush()
             return _widget(row)
@@ -482,7 +552,40 @@ class WidgetRepo:
                 await session.delete(row)
                 return "declined"
             row.proposed_sources = row.proposed_code = row.proposed_at = None
+            row.proposed_controls = None
             return "kept"
+
+    async def locate(self, ctx: SessionContext, widget_id: str) -> str | None:
+        """The chat a widget belongs to, as far as `ctx` can see it: the card's routes know
+        only the widget, and narrow to its chat before they touch it."""
+        async with scoped_session(self._maker, ctx) as session:
+            found = await session.scalar(
+                select(ChatWidget.session_id).where(ChatWidget.id == uuid.UUID(widget_id))
+            )
+            return str(found) if found is not None else None
+
+    async def set_values(
+        self, ctx: SessionContext, session_id: str, widget_id: str, raw: object, *, now: datetime
+    ) -> Widget | None:
+        """The owner's tap on a control: each value checked against the approved controls under
+        the row's lock, then laid over the stored ones. Only the owner's route calls this; no
+        tool does, so no turn writes a value. None when there is no such widget."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = await self._row(session, session_id, widget_id=widget_id, lock=True)
+            if row is None:
+                return None
+            controls = _controls(row.controls)
+            try:
+                values = checked_values(controls, raw)
+            except ControlError as exc:
+                raise WidgetRefused(str(exc)) from exc
+            # Only values the owner set are kept, never a default: a later save that moves a
+            # default moves it for every input the owner never touched.
+            kept = {k: v for k, v in (row.control_values or {}).items() if k in inputs_of(controls)}
+            row.control_values = kept | values
+            row.updated_at = now
+            await session.flush()
+            return _widget(row)
 
     async def delete(self, ctx: SessionContext, session_id: str, name: str) -> bool:
         async with scoped_session(self._maker, ctx) as session:
@@ -502,6 +605,7 @@ class WidgetRepo:
         error: str | None,
         result: dict[str, Any] | None = None,
         image_id: str | None = None,
+        html_sha: str | None = None,
     ) -> None:
         """The newest run on the row: a failure keeps the last good result and picture."""
         values: dict[str, Any] = {"last_run_at": now, "last_error": error}
@@ -509,6 +613,7 @@ class WidgetRepo:
             values |= {"last_ok_at": now, "last_result": result}
             if image_id is not None:
                 values["last_image_id"] = uuid.UUID(image_id)
+                values["last_html_sha"] = html_sha
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 update(ChatWidget).where(ChatWidget.id == uuid.UUID(widget_id)).values(**values)
@@ -536,18 +641,23 @@ class Fetched:
     meta: dict[str, object]
 
 
-async def fetch_sources(fetcher: Fetches, widget: Widget, now: datetime) -> list[Fetched]:
-    """Every source's body, fetched from the literal URL in the row and nothing else: JSON or
-    text, at most 2 MB each, all inside one wall clock. WidgetRefused names the first that
-    failed, since code written for six bodies is not run on five."""
+async def fetch_sources(
+    fetcher: Fetches, widget: Widget, now: datetime, values: dict[str, Any] | None = None
+) -> list[Fetched]:
+    """Every source's body, fetched from the literal URL in the row and nothing else, its slots
+    filled from the owner's checked `values`: JSON or text, at most 2 MB each, all inside one
+    wall clock. WidgetRefused names the first that failed, since code written for six bodies
+    is not run on five."""
+    filled = widget.values if values is None else values
 
     async def one(source: Source) -> Fetched:
+        url = fill_url(source.url, filled)
         try:
             got = await fetcher.fetch_file(
-                source.url, max_bytes=MAX_SOURCE_BYTES, page_bytes=MAX_SOURCE_BYTES
+                url, max_bytes=MAX_SOURCE_BYTES, page_bytes=MAX_SOURCE_BYTES
             )
         except WebFetchError as exc:
-            raise WidgetRefused(f"source {source.name} ({source.url}): {exc}") from exc
+            raise WidgetRefused(f"source {source.name} ({url}): {exc}") from exc
         if urlsplit(got.final_url).scheme != "https":
             raise WidgetRefused(
                 f"source {source.name} redirected to a plain http address ({got.final_url});"
@@ -566,7 +676,7 @@ async def fetch_sources(fetcher: Fetches, widget: Widget, now: datetime) -> list
             source,
             got.body,
             {
-                "url": source.url,
+                "url": url,
                 "final_url": got.final_url,
                 "status": got.status,
                 "content_type": got.content_type,
@@ -651,6 +761,11 @@ def parse_result(stdout: str, files: dict[str, str] | None, *, truncated: bool) 
 # that finds its widget's lock held is refused rather than queued, so nothing ever waits on a
 # lock and the entry goes as soon as its run ends.
 _RUNNING: dict[str, asyncio.Lock] = {}
+
+
+def is_running(widget_id: str) -> bool:
+    lock = _RUNNING.get(widget_id)
+    return lock is not None and lock.locked()
 
 
 def run_lock(widget_id: str) -> asyncio.Lock:

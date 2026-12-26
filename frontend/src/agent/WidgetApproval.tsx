@@ -4,23 +4,107 @@
 // Allow or Don't. The answer is bound to the list shown (`digest`); the server holds every rule.
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { ApiError, type WidgetState, api } from "../api/client";
+import { ApiError, type WidgetControl, type WidgetState, api } from "../api/client";
 import type { ViewProps } from "./views/registry";
+
+interface Slot {
+  name: string;
+  kind: "number" | "choice";
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  options?: string[];
+}
 
 interface Source {
   name: string;
   url: string;
   added: boolean;
+  slots: Slot[];
 }
 
 interface CardData {
   sessionId: string;
   widgetId: string;
   name: string;
-  change: "new" | "sources";
+  change: "new" | "sources" | "controls";
   sources: Source[];
+  controls: WidgetControl[];
   digest: string;
   reason: string;
+}
+
+function slotsOf(raw: unknown): Slot[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((s): Slot[] => {
+    if (!s || typeof s !== "object") return [];
+    const row = s as Record<string, unknown>;
+    if (typeof row.name !== "string") return [];
+    if (row.kind === "choice")
+      return [{ name: row.name, kind: "choice", options: (row.options as string[]) ?? [] }];
+    return [
+      {
+        name: row.name,
+        kind: "number",
+        min: Number(row.min),
+        max: Number(row.max),
+        step: Number(row.step),
+        unit: typeof row.unit === "string" ? row.unit : "",
+      },
+    ];
+  });
+}
+
+/** What may fill a slot, in words: "10 to 60 nm, steps of 5" or "all, low". */
+function slotRange(s: Slot): string {
+  if (s.kind === "choice") return (s.options ?? []).join(", ");
+  const unit = s.unit ? ` ${s.unit}` : "";
+  return `${s.min} to ${s.max}${unit}, steps of ${s.step}`;
+}
+
+/** One control as the card lists it: what it is and where it starts. */
+function controlLine(c: WidgetControl): ReactNode {
+  switch (c.type) {
+    case "number":
+      return (
+        <>
+          <b>{c.label}</b> · a number {c.min} to {c.max}
+          {c.unit ? ` ${c.unit}` : ""}, starts at {c.default}
+        </>
+      );
+    case "choice":
+      return (
+        <>
+          <b>{c.label}</b> · one of {c.options.join(", ")}, starts at {c.default}
+        </>
+      );
+    case "toggle":
+      return (
+        <>
+          <b>{c.label}</b> · on or off, starts {c.default ? "on" : "off"}
+        </>
+      );
+    case "text":
+      return (
+        <>
+          <b>{c.label}</b> · short text, goes to the code only
+        </>
+      );
+    case "button":
+      return (
+        <>
+          <b>{c.label}</b> · a button that reruns it
+        </>
+      );
+    default:
+      return (
+        <>
+          <b>{c.label}</b> · posts as your message, after you confirm it:{" "}
+          <q className="wg-askq">{c.message}</q>
+        </>
+      );
+  }
 }
 
 function parse(data: Record<string, unknown>): CardData | null {
@@ -31,15 +115,26 @@ function parse(data: Record<string, unknown>): CardData | null {
     if (!s || typeof s !== "object") return [];
     const row = s as Record<string, unknown>;
     return str(row.url)
-      ? [{ name: str(row.name), url: str(row.url), added: row.added === true }]
+      ? [
+          {
+            name: str(row.name),
+            url: str(row.url),
+            added: row.added === true,
+            slots: slotsOf(row.slots),
+          },
+        ]
       : [];
   });
+  const controls = Array.isArray(data.controls)
+    ? (data.controls.filter((c) => c && typeof c === "object") as WidgetControl[])
+    : [];
   return {
     sessionId: str(data.session_id),
     widgetId: str(data.widget_id),
     name: str(data.name),
-    change: data.change === "sources" ? "sources" : "new",
+    change: data.change === "sources" || data.change === "controls" ? data.change : "new",
     sources,
+    controls,
     digest: str(data.digest),
     reason: str(data.reason),
   };
@@ -178,7 +273,9 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
         <output className="ft-chip amb">Needs you</output>
       </div>
       <p className="ft-words wg-words">
-        {card.change === "sources" ? (
+        {card.change === "controls" ? (
+          <>Dave wants to change the controls of </>
+        ) : card.change === "sources" ? (
           added ? (
             <>Dave wants to add a source to </>
           ) : (
@@ -203,7 +300,19 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
                 </span>
               )}
               {shown(s.url)}
+              {s.slots.map((slot) => (
+                <span key={slot.name} className="wg-slot">
+                  {`{${slot.name}}`} is your pick: {slotRange(slot)}
+                </span>
+              ))}
             </li>
+          ))}
+        </ul>
+      )}
+      {card.controls.length > 0 && (
+        <ul className="wg-ctls" aria-label="Controls on its card">
+          {card.controls.map((c) => (
+            <li key={"name" in c ? c.name : `${c.type}:${c.label}`}>{controlLine(c)}</li>
           ))}
         </ul>
       )}

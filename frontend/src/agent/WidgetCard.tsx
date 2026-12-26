@@ -1,0 +1,391 @@
+// The widget card (docs/plans/WIDGETS_PLAN.md §5, §5b; owner's picks: card B,
+// docs/mocks/widgets/card-b-corner.png and card-stale.png, and controls C, controls-c-sheet.png).
+// The picture a widget run drew, with a time chip in its corner that is also its refresh, and,
+// when the widget declares controls, a Controls chip that opens them in a bottom sheet. Every
+// card of a widget shows its newest run (liveWidget.ts), so an old turn's card is never a stale
+// copy pretending to be current. The server holds every rule: values are checked there, and the
+// Ask Dave message is the one it filled.
+
+import {
+  type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
+  type WidgetCardState,
+  type WidgetControl,
+  type WidgetValue,
+  generatedImageSmallUrl,
+  generatedImageUrl,
+} from "../api/client";
+import { PickOne } from "../components/PickOne";
+import { Sheet } from "../components/Sheet";
+import { Lightbox } from "./views/Lightbox";
+import {
+  type LiveWidget,
+  getLiveWidget,
+  loadLiveWidget,
+  runLiveWidget,
+  seedLiveWidget,
+  setLiveValues,
+  subscribeLiveWidgets,
+} from "./views/liveWidget";
+import type { ViewProps } from "./views/registry";
+
+/** Posts an Ask Dave message into this chat as the owner's, marked so the turn it starts counts
+ * as having read outside text (`widget_ask`). Resolves false when the chat refused it (busy). */
+export type WidgetAsk = (text: string) => Promise<boolean>;
+export const WidgetAskContext = createContext<WidgetAsk | null>(null);
+
+/** With no watch yet (W3), a card older than this reads as stale (§5). */
+export const STALE_MS = 15 * 60_000;
+const TICK_MS = 30_000;
+
+/** A time the chip can show: an ISO stamp from the feed, else when the box fetched it. */
+function dataTime(state: WidgetCardState): Date | null {
+  for (const raw of [state.as_of, state.fetched_at]) {
+    if (raw && /^\d{4}-\d{2}-\d{2}T/.test(raw)) {
+      const at = new Date(raw);
+      if (!Number.isNaN(at.getTime())) return at;
+    }
+  }
+  return null;
+}
+
+function clock(at: Date): string {
+  return at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function seed(data: Record<string, unknown>): WidgetCardState | null {
+  const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+  const id = str(data.widget_id);
+  if (!id) return null;
+  return {
+    id,
+    session_id: str(data.session_id) ?? "",
+    name: str(data.name) ?? "widget",
+    approved: true,
+    running: false,
+    image_id: str(data.image_id),
+    as_of: str(data.as_of),
+    fetched_at: str(data.fetched_at),
+    ran_at: str(data.ran_at),
+    ok_at: null,
+    error: str(data.error),
+    // The controls themselves come with the live state, a moment after the card mounts.
+    controls: [],
+    values: {},
+    ask: null,
+  };
+}
+
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => window.clearInterval(t);
+  }, []);
+  return now;
+}
+
+function useLive(id: string | null): LiveWidget | undefined {
+  return useSyncExternalStore(subscribeLiveWidgets, () => (id ? getLiveWidget(id) : undefined));
+}
+
+/** jerv's `widget_card` view. */
+export function WidgetCardView({ data }: ViewProps): ReactNode {
+  const first = seed(data);
+  const id = first?.id ?? null;
+  if (first && id) seedLiveWidget(id, first);
+  useEffect(() => {
+    if (id) void loadLiveWidget(id);
+  }, [id]);
+  const live = useLive(id);
+  const now = useNow();
+  const [sheet, setSheet] = useState(false);
+  const [zoom, setZoom] = useState(false);
+  if (!id || !live) return null;
+  const { state } = live;
+  const at = dataTime(state);
+  const stale = at !== null && now - at.getTime() > STALE_MS;
+  const running = live.running || state.running;
+  const refresh = () => void runLiveWidget(id);
+  const time = at ? clock(at) : "now";
+  const chipText = running ? "…" : stale ? "stale" : time;
+  const error = live.error || state.error;
+  const alt = `${state.name}, data as of ${time}`;
+  return (
+    <div className={`wg-card${stale ? " stale" : ""}`}>
+      <div className="wg-pic">
+        {state.image_id ? (
+          <button
+            type="button"
+            className="wg-open"
+            aria-label={`Open ${state.name}`}
+            onClick={() => setZoom(true)}
+          >
+            <img src={generatedImageSmallUrl(state.image_id, 1280)} alt={alt} />
+          </button>
+        ) : (
+          <div className="wg-none">No picture yet</div>
+        )}
+        {state.controls.length > 0 && (
+          <button type="button" className="wg-chip left" onClick={() => setSheet(true)}>
+            <span aria-hidden="true">⚙</span> Controls
+          </button>
+        )}
+        <button
+          type="button"
+          className={`wg-chip${stale && !running ? " stale" : ""}${running ? " spin" : ""}`}
+          aria-label={
+            running
+              ? `Refreshing ${state.name}`
+              : `Refresh ${state.name}, data as of ${time}${stale ? ", stale" : ""}`
+          }
+          aria-busy={running}
+          onClick={refresh}
+        >
+          <span aria-hidden="true">↻</span> {chipText}
+        </button>
+      </div>
+      {stale && at && <p className="wg-foot">Stale · data as of {time}</p>}
+      {error && (
+        <p className="wg-err" role="alert">
+          {error}
+        </p>
+      )}
+      {sheet && <ControlsSheet live={live} onClose={() => setSheet(false)} />}
+      {zoom && state.image_id && (
+        <Lightbox
+          src={generatedImageUrl(state.image_id)}
+          alt={alt}
+          onClose={() => setZoom(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+type Input = Extract<WidgetControl, { name: string }>;
+
+function isInput(c: WidgetControl): c is Input {
+  return c.type !== "button" && c.type !== "ask";
+}
+
+function shownNumber(value: number, unit: string): string {
+  return unit ? `${value} ${unit}` : String(value);
+}
+
+function NumberRow({
+  control,
+  value,
+  onChange,
+}: {
+  control: Extract<WidgetControl, { type: "number" }>;
+  value: number;
+  onChange: (v: number) => void;
+}): ReactNode {
+  // Stepped from the minimum, so a float step never drifts off the grid the server checks.
+  const at = (n: number): number => Number((control.min + n * control.step).toFixed(6));
+  const n = Math.round((value - control.min) / control.step);
+  const last = Math.floor((control.max - control.min) / control.step + 1e-9);
+  return (
+    <span className="wg-step">
+      <button
+        type="button"
+        aria-label={`Less ${control.label}`}
+        disabled={n <= 0}
+        onClick={() => onChange(at(Math.max(0, n - 1)))}
+      >
+        −
+      </button>
+      <output aria-label={control.label}>{shownNumber(value, control.unit)}</output>
+      <button
+        type="button"
+        aria-label={`More ${control.label}`}
+        disabled={n >= last}
+        onClick={() => onChange(at(Math.min(last, n + 1)))}
+      >
+        ＋
+      </button>
+    </span>
+  );
+}
+
+function InputRow({
+  control,
+  value,
+  onChange,
+}: {
+  control: Input;
+  value: WidgetValue;
+  onChange: (v: WidgetValue) => void;
+}): ReactNode {
+  if (control.type === "number")
+    return (
+      <div className="wg-row">
+        <span className="wg-lab">{control.label}</span>
+        <NumberRow control={control} value={Number(value)} onChange={onChange} />
+      </div>
+    );
+  if (control.type === "choice")
+    return (
+      <div className="wg-row wg-pick">
+        <span className="wg-lab">{control.label}</span>
+        <PickOne
+          label={control.label}
+          options={control.options.map((o) => ({ key: o, label: o }))}
+          value={typeof value === "string" ? value : null}
+          onPick={onChange}
+        />
+      </div>
+    );
+  if (control.type === "toggle")
+    return (
+      <div className="wg-row">
+        <span className="wg-lab">{control.label}</span>
+        <button
+          type="button"
+          role="switch"
+          aria-label={control.label}
+          aria-checked={value === true}
+          className={`settings-switch${value === true ? " on" : ""}`}
+          onClick={() => onChange(value !== true)}
+        >
+          <span className="knob" />
+        </button>
+      </div>
+    );
+  return (
+    <label className="wg-row wg-text">
+      <span className="wg-lab">{control.label}</span>
+      <input
+        type="text"
+        maxLength={60}
+        value={String(value)}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </label>
+  );
+}
+
+function changed(
+  draft: Record<string, WidgetValue>,
+  saved: Record<string, WidgetValue>,
+): Record<string, WidgetValue> {
+  return Object.fromEntries(Object.entries(draft).filter(([k, v]) => saved[k] !== v));
+}
+
+/** Controls C: the inputs and buttons in a bottom sheet. A button press stores the values that
+ * changed, then runs the widget with its action; Ask Dave stores them, then shows the message
+ * the server filled, word for word, before anything posts. */
+function ControlsSheet({ live, onClose }: { live: LiveWidget; onClose: () => void }): ReactNode {
+  const { state } = live;
+  const ask = useContext(WidgetAskContext);
+  const [draft, setDraft] = useState<Record<string, WidgetValue>>(() => ({ ...state.values }));
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const inputs = state.controls.filter(isInput);
+  const buttons = state.controls.filter(
+    (c): c is Extract<WidgetControl, { type: "button" }> => c.type === "button",
+  );
+  const askButton = state.controls.find(
+    (c): c is Extract<WidgetControl, { type: "ask" }> => c.type === "ask",
+  );
+  const dirty = Object.keys(changed(draft, state.values)).length > 0;
+
+  const store = useCallback(async (): Promise<WidgetCardState | null> => {
+    const delta = changed(draft, state.values);
+    if (Object.keys(delta).length === 0) return state;
+    return setLiveValues(state.id, delta);
+  }, [draft, state]);
+
+  const press = useCallback(
+    async (action: string | null) => {
+      if (!(await store())) return;
+      onClose();
+      await runLiveWidget(state.id, action);
+    },
+    [onClose, state.id, store],
+  );
+
+  const askDave = useCallback(async () => {
+    const fresh = await store();
+    if (fresh?.ask) setConfirm(fresh.ask);
+  }, [store]);
+
+  const send = useCallback(async () => {
+    if (confirm === null || !ask) return;
+    if (await ask(confirm)) {
+      setConfirm(null);
+      onClose();
+    } else {
+      setNote("Dave is answering; send it once he’s done.");
+    }
+  }, [ask, confirm, onClose]);
+
+  if (confirm !== null)
+    return (
+      <Sheet title="Send this to Dave?" onClose={() => setConfirm(null)}>
+        <p className="wg-fine">Written when the widget was saved, filled with your settings:</p>
+        <blockquote className="wg-askmsg">{confirm}</blockquote>
+        {note && (
+          <p className="wg-err" role="alert">
+            {note}
+          </p>
+        )}
+        <div className="wg-btns">
+          <button type="button" className="wg-btn" onClick={() => setConfirm(null)}>
+            Cancel
+          </button>
+          <button type="button" className="wg-btn go" disabled={!ask} onClick={() => void send()}>
+            Send
+          </button>
+        </div>
+      </Sheet>
+    );
+
+  return (
+    <Sheet title={state.name} onClose={onClose}>
+      <div className="wg-ctl">
+        {inputs.map((c) => (
+          <InputRow
+            key={c.name}
+            control={c}
+            value={draft[c.name] ?? c.default}
+            onChange={(v) => setDraft((d) => ({ ...d, [c.name]: v }))}
+          />
+        ))}
+        <div className="wg-btns">
+          <button type="button" className="wg-btn go" onClick={() => void press(null)}>
+            <span aria-hidden="true">↻</span> {dirty ? "Apply and refresh" : "Refresh"}
+          </button>
+          {buttons.map((b) => (
+            <button
+              key={b.action}
+              type="button"
+              className="wg-btn"
+              onClick={() => void press(b.action)}
+            >
+              {b.label}
+            </button>
+          ))}
+          {askButton && (
+            <button type="button" className="wg-btn ask" onClick={() => void askDave()}>
+              {askButton.label}
+            </button>
+          )}
+        </div>
+        {live.error && (
+          <p className="wg-err" role="alert">
+            {live.error}
+          </p>
+        )}
+      </div>
+    </Sheet>
+  );
+}

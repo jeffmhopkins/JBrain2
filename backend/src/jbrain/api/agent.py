@@ -401,6 +401,11 @@ class ChatRequest(BaseModel):
     # on the conversation channel (#1) — jerv acknowledges the finished work and can quote
     # its content, rather than treating the report as an instruction.
     deferred_outcome: bool = False
+    # The owner sent a widget card's Ask Dave message (WIDGETS_PLAN.md §5b): words Dave wrote
+    # when he saved the widget, filled from the owner's settings and confirmed word for word
+    # before sending. They post as the owner's message, but the turn starts as having read
+    # outside text, so a save, a schedule or a booking it leads to asks rather than acts.
+    widget_ask: bool = False
     # The reply to the owner's answer on a past-chats ask (docs/archive/CHAT_SEARCH_PLAN.md): the
     # ask's id. The server claims it and writes `message` from the stored answer, so nothing else
     # the client sends with it counts but the model pick.
@@ -2429,6 +2434,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                 None if replayed is None else [(e.role, (*e.messages, *e.tail)) for e in replayed],
                 text_history=[m.role for m in history_text],
                 attachments=bool(body.attachment_ids) or carries_media,
+                widget_ask=body.widget_ask,
             ),
         )
         if compacted:

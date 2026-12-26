@@ -1,0 +1,256 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, type WidgetCardState, api } from "../api/client";
+import { STALE_MS, WidgetAskContext } from "./WidgetCard";
+import type { ViewPayload } from "./types";
+import { resetLiveWidgets } from "./views/liveWidget";
+import { ToolView } from "./views/registry";
+
+const NOW = new Date("2026-12-26T15:23:00");
+const view = (data: Record<string, unknown>): ViewPayload =>
+  ({ view: "widget_card", surface: "inline", refs: [], data }) as unknown as ViewPayload;
+
+const payload = {
+  session_id: "s1",
+  widget_id: "w1",
+  name: "airspace-sweep",
+  image_id: "img-1",
+  as_of: NOW.toISOString(),
+  fetched_at: NOW.toISOString(),
+  ran_at: NOW.toISOString(),
+  error: null,
+  controls: false,
+};
+
+function state(over: Partial<WidgetCardState> = {}): WidgetCardState {
+  return {
+    id: "w1",
+    session_id: "s1",
+    name: "airspace-sweep",
+    approved: true,
+    running: false,
+    image_id: "img-1",
+    as_of: NOW.toISOString(),
+    fetched_at: NOW.toISOString(),
+    ran_at: NOW.toISOString(),
+    ok_at: NOW.toISOString(),
+    error: null,
+    controls: [],
+    values: {},
+    ask: null,
+    ...over,
+  };
+}
+
+const CONTROLS: WidgetCardState["controls"] = [
+  {
+    type: "number",
+    name: "radius",
+    label: "Radius",
+    min: 10,
+    max: 60,
+    step: 5,
+    unit: "nm",
+    default: 30,
+  },
+  { type: "choice", name: "show", label: "Show", options: ["all", "low"], default: "all" },
+  { type: "toggle", name: "labels", label: "Labels", default: true },
+  { type: "text", name: "note", label: "Note", default: "" },
+  { type: "button", label: "Zoom in", action: "zoom-in" },
+  { type: "ask", label: "Ask Dave", message: "What is inside {radius} nm?" },
+];
+
+const clock = (at: Date) => at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+  resetLiveWidgets();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("widget_card", () => {
+  it("shows the picture with the data's time in the corner chip", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state());
+    render(<ToolView payload={view(payload)} />);
+    const chip = screen.getByRole("button", { name: /Refresh airspace-sweep/ });
+    expect(chip.textContent).toContain(clock(NOW));
+    expect(screen.queryByRole("button", { name: /Controls/ })).toBeNull();
+    expect(screen.queryByText(/Stale/)).toBeNull();
+  });
+
+  it("goes stale past 15 minutes: amber chip, grey picture, the data's time below", async () => {
+    const old = new Date(NOW.getTime() - STALE_MS - 60_000);
+    vi.spyOn(api, "widgetCard").mockResolvedValue(
+      state({ as_of: old.toISOString(), fetched_at: old.toISOString() }),
+    );
+    const { container } = render(
+      <ToolView payload={view({ ...payload, as_of: old.toISOString() })} />,
+    );
+    const chip = screen.getByRole("button", { name: /stale/ });
+    expect(chip.className).toContain("stale");
+    expect(chip.textContent).toContain("stale");
+    expect(container.querySelector(".wg-card.stale")).toBeTruthy();
+    expect(screen.getByText(`Stale · data as of ${clock(old)}`)).toBeTruthy();
+  });
+
+  it("falls back to when the box fetched it when as_of is not a time", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ as_of: "1767" }));
+    render(<ToolView payload={view({ ...payload, as_of: "1767" })} />);
+    expect(screen.getByRole("button", { name: /Refresh/ }).textContent).toContain(clock(NOW));
+  });
+
+  it("a tap refreshes in place, and taps while it runs join that one run", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state());
+    let finish: (s: WidgetCardState) => void = () => {};
+    const run = vi.spyOn(api, "runWidget").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { container } = render(<ToolView payload={view(payload)} />);
+    await waitFor(() => expect(api.widgetCard).toHaveBeenCalled());
+    const chip = screen.getByRole("button", { name: /Refresh airspace-sweep/ });
+    fireEvent.click(chip);
+    fireEvent.click(screen.getByRole("button", { name: /Refreshing/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Refreshing/ }));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith("w1", null);
+    const later = new Date(NOW.getTime() + 60_000);
+    await act(async () => finish(state({ image_id: "img-2", as_of: later.toISOString() })));
+    const img = container.querySelector("img");
+    expect(img?.getAttribute("src")).toContain("img-2");
+    expect(screen.getByRole("button", { name: /Refresh/ }).textContent).toContain(clock(later));
+  });
+
+  it("an old turn's card shows the newest run, not the copy baked into its result", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ image_id: "img-9" }));
+    const { container } = render(<ToolView payload={view(payload)} />);
+    await waitFor(() =>
+      expect(container.querySelector("img")?.getAttribute("src")).toContain("img-9"),
+    );
+  });
+
+  it("a failed run shows its error under the card; a refused tap says why", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ error: "the site answered 503" }));
+    render(<ToolView payload={view(payload)} />);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("503"));
+    vi.spyOn(api, "runWidget").mockRejectedValue(new ApiError(409, "already running"));
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("already running"));
+  });
+});
+
+describe("widget_card controls sheet", () => {
+  async function openSheet(over: Partial<WidgetCardState> = {}) {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(
+      state({
+        controls: CONTROLS,
+        values: { radius: 30, show: "all", labels: true, note: "" },
+        ask: "What is inside 30 nm?",
+        ...over,
+      }),
+    );
+    const ask = vi.fn().mockResolvedValue(true);
+    render(
+      <WidgetAskContext.Provider value={ask}>
+        <ToolView payload={view({ ...payload, controls: true })} />
+      </WidgetAskContext.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Controls/ }));
+    return ask;
+  }
+
+  it("draws each input with 44px controls and a plain Refresh", async () => {
+    await openSheet();
+    expect(screen.getByRole("dialog", { name: "airspace-sweep" })).toBeTruthy();
+    expect(screen.getByLabelText("Radius").textContent).toBe("30 nm");
+    const show = screen.getByRole("group", { name: "Show" });
+    expect(within(show).getByRole("button", { name: "all" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(screen.getByRole("switch", { name: "Labels" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(screen.getByRole("button", { name: /^Refresh$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Zoom in" })).toBeTruthy();
+  });
+
+  it("a button stores only the changed values, then runs with its action", async () => {
+    await openSheet();
+    const put = vi
+      .spyOn(api, "setWidgetControls")
+      .mockResolvedValue(state({ controls: CONTROLS, values: { radius: 35, show: "low" } }));
+    const run = vi.spyOn(api, "runWidget").mockResolvedValue(state({ controls: CONTROLS }));
+    fireEvent.click(screen.getByRole("button", { name: "More Radius" }));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "low" }),
+    );
+    fireEvent.click(screen.getByRole("switch", { name: "Labels" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Labels" }));
+    expect(screen.getByRole("button", { name: /Apply and refresh/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    await waitFor(() => expect(run).toHaveBeenCalledWith("w1", "zoom-in"));
+    expect(put).toHaveBeenCalledWith("w1", { radius: 35, show: "low" });
+  });
+
+  it("an unchanged Refresh runs without storing anything", async () => {
+    await openSheet();
+    const put = vi.spyOn(api, "setWidgetControls");
+    const run = vi.spyOn(api, "runWidget").mockResolvedValue(state());
+    fireEvent.click(screen.getByRole("button", { name: /Refresh$/ }));
+    await waitFor(() => expect(run).toHaveBeenCalledWith("w1", null));
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("the stepper stops at the ends of its range", async () => {
+    await openSheet({ values: { radius: 60, show: "all", labels: true, note: "" } });
+    expect(screen.getByRole("button", { name: "More Radius" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Less Radius" }));
+    expect(screen.getByLabelText("Radius").textContent).toBe("55 nm");
+  });
+
+  it("a refused value keeps the sheet open with the server's reason", async () => {
+    await openSheet();
+    vi.spyOn(api, "setWidgetControls").mockRejectedValue(new ApiError(422, "note must be 1 to 60"));
+    const run = vi.spyOn(api, "runWidget");
+    fireEvent.change(screen.getByRole("textbox", { name: "Note" }), { target: { value: "hi" } });
+    fireEvent.click(screen.getByRole("button", { name: /Apply and refresh/ }));
+    await waitFor(() =>
+      expect(screen.getAllByRole("alert")[0]?.textContent).toBe("note must be 1 to 60"),
+    );
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("Ask Dave shows the filled message word for word and Send posts exactly it", async () => {
+    const ask = await openSheet();
+    vi.spyOn(api, "setWidgetControls").mockResolvedValue(
+      state({ controls: CONTROLS, values: { radius: 35 }, ask: "What is inside 35 nm?" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More Radius" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask Dave" }));
+    expect(await screen.findByRole("dialog", { name: "Send this to Dave?" })).toBeTruthy();
+    expect(screen.getByText("Written when the widget was saved, filled with your settings:"));
+    expect(screen.getByText("What is inside 35 nm?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(ask).toHaveBeenCalledWith("What is inside 35 nm?"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("Cancel posts nothing; a busy chat says to send it later", async () => {
+    const ask = await openSheet();
+    fireEvent.click(screen.getByRole("button", { name: "Ask Dave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(ask).not.toHaveBeenCalled();
+    ask.mockResolvedValue(false);
+    fireEvent.click(await screen.findByRole("button", { name: /Controls/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Ask Dave" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("Dave is answering"),
+    );
+  });
+});

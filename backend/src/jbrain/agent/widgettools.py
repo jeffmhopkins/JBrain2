@@ -1,11 +1,13 @@
 """The `widget` tool: save a fetch-compute-draw loop once, then rerun it in one step
-(WIDGETS_PLAN.md W1; the object and its rules are agent/widgets.py).
+(WIDGETS_PLAN.md W1-W2; the object and its rules are agent/widgets.py, its controls
+agent/widgetcontrols.py).
 
-`save` keeps the sources, code and card settings by name; `run` fetches the sources here,
-runs the code in the network-less sandbox and shows the card it drew; `list` and `delete` keep
-the chat's five in order. A save that may not go through outright (any turn but the owner's own
-clean one) leaves an approval card listing every address, answered on the chat's routes
-(`api/widgets.py`).
+`save` keeps the sources, code, controls and card settings by name; `run` fetches the sources
+here, runs the code in the network-less sandbox and shows the widget card it drew; `list` and
+`delete` keep the chat's five in order. A save that may not go through outright (any turn but the
+owner's own clean one) leaves an approval card listing every address and control, answered on the
+chat's routes (`api/widgets.py`). The card's refresh and controls run the same `WidgetRunner`
+from the owner's routes, with no turn.
 """
 
 from __future__ import annotations
@@ -20,18 +22,20 @@ from urllib.parse import urlsplit
 import structlog
 
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
-from jbrain.agent.chat_images import (
-    ImageTooLarge,
-    UndecodableImage,
-    chat_image_view,
-    persist_chat_image,
-)
+from jbrain.agent.chat_images import ImageTooLarge, UndecodableImage, persist_chat_image
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.futuretasktools import outside_source
 from jbrain.agent.htmltools import DEFAULT_PAD, RENDER_SCALE
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.pythontools import load_chat_pad, save_chat_pad
 from jbrain.agent.remindertools import owner_turn
+from jbrain.agent.widgetcontrols import (
+    CONTROLS_FILE,
+    ControlError,
+    actions_of,
+    parse_controls,
+    slot_view,
+)
 from jbrain.agent.widgets import (
     DEFAULT_WIDTH,
     MAX_CODE_BYTES,
@@ -48,12 +52,14 @@ from jbrain.agent.widgets import (
     Result,
     Source,
     Widget,
+    WidgetBusy,
     WidgetRefused,
     WidgetRepo,
     check_name,
     check_sources,
     drop_lock,
     fetch_sources,
+    html_key,
     may_save,
     parse_result,
     resolve_public,
@@ -66,15 +72,18 @@ from jbrain.models.pad import PadRepo
 from jbrain.pysandbox import PySandboxClient, PySandboxError
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from jbrain.db.session import SessionContext
-    from jbrain.models.images import GeneratedImage, GeneratedImageRepo
+    from jbrain.models.images import GeneratedImageRepo
     from jbrain.storage import BlobStore
 
 log = structlog.get_logger()
 
 APPROVAL_VIEW: Final = "widget_approval"
+CARD_VIEW: Final = "widget_card"
 PROVENANCE_WIDGET: Final = "widget"
 _STDERR_TAIL = 600
 
@@ -86,18 +95,30 @@ def approval_view(
     fetch, the ones the approved widget lacks marked added, and the digest the owner's answer
     is bound to. Data only; the component words it."""
     asked = widget.asked_sources
+    controls = widget.asked_controls
     old = {s.url for s in before}
+    change = "new"
+    if widget.approved:
+        change = "sources" if asked != widget.sources else "controls"
     return ViewPayload(
         view=APPROVAL_VIEW,
         data={
             "session_id": widget.session_id,
             "widget_id": widget.id,
             "name": widget.name,
-            "change": "sources" if widget.approved else "new",
+            "change": change,
             "sources": [
-                {"name": s.name, "url": s.url, "added": widget.approved and s.url not in old}
+                {
+                    "name": s.name,
+                    "url": s.url,
+                    "added": widget.approved and s.url not in old,
+                    "slots": slot_view(s.url, controls),
+                }
                 for s in asked
             ],
+            # Every control word for word, defaults and the ask message included: the owner
+            # allows what the card shows, and a later save that changes any of it asks again.
+            "controls": list(controls),
             "digest": widget.digest,
             "reason": reason,
             **({"outside": outside} if outside else {}),
@@ -107,12 +128,16 @@ def approval_view(
 
 @dataclass(frozen=True)
 class WidgetRun:
-    """One widget run, as the tool reports it."""
+    """One widget run, as the tool and the card's route report it. `image_id` is the picture
+    this run drew, or the last one when its HTML came out the same (`reused`)."""
 
     result: Result | None = None
     error: str | None = None
-    image: GeneratedImage | None = None
+    image_id: str | None = None
     notes: tuple[str, ...] = ()
+    fetched_at: str | None = None
+    html_sha: str | None = None
+    reused: bool = False
 
 
 class WidgetRunner:
@@ -139,50 +164,72 @@ class WidgetRunner:
         self._images = images
         self._pads = pads or PadRepo()
 
-    async def run(self, ctx: ToolContext, scoped: SessionContext, widget: Widget) -> WidgetRun:
+    async def run(
+        self,
+        ctx: ToolContext,
+        scoped: SessionContext,
+        widget: Widget,
+        *,
+        action: str | None = None,
+    ) -> WidgetRun:
+        """One run with the owner's current input values. `action` is the button the owner
+        pressed (the card's route only; Dave's `widget run` passes none)."""
         if not widget.approved:
             raise WidgetRefused(
                 f"{widget.name} waits for the owner's OK on its card, so it can't run yet."
             )
+        if action is not None and action not in actions_of(widget.controls):
+            raise WidgetRefused(f"{widget.name} has no button {action!r}.")
         lock = run_lock(widget.id)
         if lock.locked():
-            raise WidgetRefused(f"{widget.name} is already running; its result is on the way.")
+            raise WidgetBusy(f"{widget.name} is already running; its result is on the way.")
         try:
             async with lock:
-                return await self._locked(ctx, scoped, widget)
+                return await self._locked(ctx, scoped, widget, action)
         finally:
             drop_lock(widget.id, lock)
 
-    async def _locked(self, ctx: ToolContext, scoped: SessionContext, widget: Widget) -> WidgetRun:
+    async def _locked(
+        self, ctx: ToolContext, scoped: SessionContext, widget: Widget, action: str | None
+    ) -> WidgetRun:
         now = utcnow()
         try:
             async with asyncio.timeout(RUN_WALL_SECONDS):
-                ran = await self._run(ctx, widget)
+                ran = await self._run(ctx, widget, action)
         except TimeoutError:
             ran = WidgetRun(error=f"the run took over {RUN_WALL_SECONDS:.0f} s and was stopped")
+        stored = None
+        if ran.result is not None:
+            stored = ran.result.stored() | {"fetched_at": ran.fetched_at, "action": action}
         await self._repo.record_run(
             scoped,
             widget.id,
             now=now,
             error=ran.error,
-            result=ran.result.stored() if ran.result else None,
-            image_id=str(ran.image.id) if ran.image is not None else None,
+            result=stored,
+            image_id=ran.image_id,
+            html_sha=ran.html_sha,
         )
         return ran
 
-    async def _run(self, ctx: ToolContext, widget: Widget) -> WidgetRun:
+    async def _run(self, ctx: ToolContext, widget: Widget, action: str | None) -> WidgetRun:
         if self._fetcher is None and widget.sources:
             return WidgetRun(error="this box has no web fetcher, so the sources can't be read")
+        # Read from the row the run was loaded from: the owner's values, never a turn's.
+        values = widget.values
+        started = utcnow()
         try:
             fetched = (
-                await fetch_sources(self._fetcher, widget, utcnow())
+                await fetch_sources(self._fetcher, widget, started, values)
                 if self._fetcher is not None
                 else []
             )
         except WidgetRefused as exc:
             return WidgetRun(error=str(exc))
+        fetched_at = started.isoformat() if fetched else None
         shelf = {f.source.name: f.body for f in fetched}
         shelf[META_FILE] = _meta(widget, fetched)
+        shelf[CONTROLS_FILE] = json.dumps({"inputs": values, "action": action}).encode()
         files: dict[str, str] = {}
         chat = None
         base: dict[str, int] = {}
@@ -225,10 +272,21 @@ class WidgetRunner:
         except WidgetRefused as exc:
             return WidgetRun(error=str(exc), notes=tuple(notes))
         if not result.html:
-            return WidgetRun(result=result, notes=tuple(notes))
+            return WidgetRun(result=result, notes=tuple(notes), fetched_at=fetched_at)
+        key = html_key(result.html, widget.width, widget.theme)
+        if key == widget.last_html_sha and widget.last_image_id is not None:
+            # The same HTML draws the same pixels: no Chromium page for a picture already kept.
+            return WidgetRun(
+                result=result,
+                image_id=widget.last_image_id,
+                notes=tuple(notes),
+                fetched_at=fetched_at,
+                html_sha=key,
+                reused=True,
+            )
         if not self._htmlrender.configured:
             notes.append("This box has no HTML renderer, so no card was drawn.")
-            return WidgetRun(result=result, notes=tuple(notes))
+            return WidgetRun(result=result, notes=tuple(notes), fetched_at=fetched_at)
         try:
             shot = await self._htmlrender.render(
                 result.html,
@@ -253,13 +311,46 @@ class WidgetRunner:
             return WidgetRun(error=f"the card didn't render: {exc}", notes=tuple(notes))
         if shot.clipped:
             notes.append("The card ran past the size cap and its bottom was cut off.")
-        return WidgetRun(result=result, image=row, notes=tuple(notes))
+        return WidgetRun(
+            result=result,
+            image_id=str(row.id),
+            notes=tuple(notes),
+            fetched_at=fetched_at,
+            html_sha=key,
+        )
 
 
 def _meta(widget: Widget, fetched: list[Fetched]) -> bytes:
     return json.dumps(
         {"widget": widget.name, "sources": {f.source.name: f.meta for f in fetched}}, indent=1
     ).encode()
+
+
+def card_view(widget: Widget, ran: WidgetRun, ran_at: datetime) -> ViewPayload | None:
+    """The widget card (docs/mocks/widgets/card-b-corner.png): its picture, the time chip's
+    times and the run's error, by id only. The card reads the widget's newest state on mount, so
+    an old turn's card shows today's picture, not the one baked into its result. None when the
+    widget has never drawn a picture to show."""
+    image_id = ran.image_id or widget.last_image_id
+    if image_id is None:
+        return None
+    result = ran.result
+    as_of = result.as_of if result is not None else (widget.last_result or {}).get("as_of")
+    fetched = ran.fetched_at or (widget.last_result or {}).get("fetched_at")
+    return ViewPayload(
+        view=CARD_VIEW,
+        data={
+            "session_id": widget.session_id,
+            "widget_id": widget.id,
+            "name": widget.name,
+            "image_id": image_id,
+            "as_of": as_of,
+            "fetched_at": fetched,
+            "ran_at": ran_at.isoformat(),
+            "error": ran.error,
+            "controls": bool(widget.controls),
+        },
+    )
 
 
 def _hosts(sources: tuple[Source, ...]) -> str:
@@ -304,8 +395,8 @@ def _ran_text(widget: Widget, ran: WidgetRun) -> str:
         data["as_of"] = ran.result.as_of
     if data:
         parts.append(_fenced(widget, json.dumps(data, ensure_ascii=False)))
-    if ran.image is not None:
-        parts.append(f"The card is shown in the chat (image_id {ran.image.id}).")
+    if ran.image_id is not None:
+        parts.append(f"The card is shown in the chat (image_id {ran.image_id}).")
     elif ran.result.html is None:
         parts.append("It returned no html, so no card was drawn.")
     if widget.waiting:
@@ -345,17 +436,21 @@ def build_widget_handlers(
                 # later in this turn (or beside it) asks rather than saves outright.
                 ctx.outside_reads.append("widget")
                 started = time.monotonic()
+                ran_at = utcnow()
+                # No inputs and no action from the model, whatever it passed: the values are
+                # the owner's, read from the row (§5b).
                 ran = await runner.run(ctx, scoped, widget)
                 log.info(
                     "agent.widget_run",
                     ok=ran.error is None,
                     sources=len(widget.sources),
-                    drew=ran.image is not None,
+                    drew=ran.image_id is not None and not ran.reused,
+                    reused=ran.reused,
                     ms=int((time.monotonic() - started) * 1000),
                 )
                 return ToolOutput(
                     _ran_text(widget, ran),
-                    view=chat_image_view(ran.image) if ran.image is not None else None,
+                    view=card_view(widget, ran, ran_at),
                     result_brief=_brief(ran),
                 )
             return await _save(arguments, ctx, scoped, session_id, domain, name)
@@ -370,7 +465,7 @@ def build_widget_handlers(
         for w in widgets:
             state = "runs" if w.approved else "waits for the owner's OK"
             if w.approved and w.waiting:
-                state += "; new sources wait for the owner's OK"
+                state += "; new sources or controls wait for the owner's OK"
             last = ""
             if w.last_run_at is not None:
                 as_of = (w.last_result or {}).get("as_of")
@@ -379,9 +474,16 @@ def build_widget_handlers(
                 )
                 if w.last_error:
                     last += f", failed: {w.last_error[:160]}"
+            # The owner's current values are his settings, shown to Dave as what the next run
+            # uses; Dave cannot change them.
+            knobs = (
+                f"; controls set to {json.dumps(w.values, ensure_ascii=False)}"
+                if w.values
+                else ("; has buttons" if w.controls else "")
+            )
             lines.append(
                 f"- {w.name}: {len(w.sources)} source(s) from {_hosts(w.sources)}"
-                f"{', pad' if w.pad else ''}; {state}{last}"
+                f"{', pad' if w.pad else ''}; {state}{knobs}{last}"
             )
         return ToolOutput(
             f"Widgets in this chat ({len(widgets)} of {MAX_WIDGETS_PER_CHAT}):\n"
@@ -408,7 +510,13 @@ def build_widget_handlers(
         theme = str(arguments.get("theme") or "dark").strip().lower()
         if theme not in THEMES:
             return "theme must be dark or light."
-        sources = await check_sources(arguments.get("sources"), ctx, host_check=host_check)
+        try:
+            controls = parse_controls(arguments.get("controls"))
+        except ControlError as exc:
+            return ToolOutput(f"controls: {exc}", result_brief="refused")
+        sources = await check_sources(
+            arguments.get("sources"), ctx, controls=controls, host_check=host_check
+        )
         outright = may_save(ctx)
         saved = await repo.save(
             scoped,
@@ -422,6 +530,7 @@ def build_widget_handlers(
             theme=theme,
             outright=outright,
             now=utcnow(),
+            controls=controls,
         )
         widget = saved.widget
         if saved.outcome == "saved":
