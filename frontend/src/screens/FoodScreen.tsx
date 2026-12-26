@@ -4,7 +4,7 @@
 // the box's vision model answers; nothing waits on a confirm.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, foodPhotoUrl } from "../api/client";
+import { ApiError, api, foodPhotoUrl } from "../api/client";
 import { TopBarVitals } from "../components/TopBarVitals";
 import {
   CameraIcon,
@@ -26,6 +26,7 @@ import {
   mealTitle,
   noonOf,
   shiftDate,
+  tzOffsetFor,
   tzOffsetMinutes,
   weightText,
 } from "../food/format";
@@ -76,11 +77,13 @@ function blankMeal(id: string, eatenAt: string): Meal {
   };
 }
 
-function guessLabel(at: Date): Meal["meal_label"] {
-  const h = at.getHours();
-  if (h >= 5 && h < 11) return "breakfast";
-  if (h >= 11 && h < 15) return "lunch";
-  if (h >= 17 && h < 22) return "dinner";
+/** The box's own rule (backend food/logic.py `meal_label`), so the optimistic row is labelled
+ *  as the saved meal will be. */
+export function guessLabel(at: Date): Meal["meal_label"] {
+  const minute = at.getHours() * 60 + at.getMinutes();
+  if (minute < 10 * 60 + 30) return "breakfast";
+  if (minute < 15 * 60) return "lunch";
+  if (minute >= 17 * 60 && minute < 21 * 60 + 30) return "dinner";
   return "snack";
 }
 
@@ -92,11 +95,13 @@ export function FoodScreen({
 }: FoodScreenProps) {
   const today = localDate();
   const [date, setDate] = useState(today);
+  // Tagged with the date it was read for, so another day's meals never show under this one.
   const [day, setDay] = useState<FoodDay | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
-  // Photos taken here but not yet acknowledged by the box: shown on Today at once.
-  const [pending, setPending] = useState<Meal[]>([]);
+  // Meals made on this phone that no day read has carried yet: a photo still on its way
+  // (`pending-…`), or one the box has saved. Kept until a read of their day includes them.
+  const [local, setLocal] = useState<Meal[]>([]);
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
   const [stale, setStale] = useState<ReadonlySet<string>>(new Set());
   // The picture just taken, so the row and sheet never wait on the box to show it back.
@@ -105,16 +110,30 @@ export function FoodScreen({
   const [tick, setTick] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const pendingPhotos = useRef(new Map<string, PendingPhoto>());
+  // Photos deleted while still uploading: their meal is deleted again once the box answers.
+  const cancelled = useRef(new Set<string>());
   const pollStart = useRef(new Map<string, number>());
+  const polling = useRef(false);
+  const objectUrls = useRef(new Set<string>());
+
+  useEffect(() => {
+    const urls = objectUrls.current;
+    return () => {
+      for (const url of urls) URL.revokeObjectURL(url);
+    };
+  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reloads` asks for the same day again.
   useEffect(() => {
     let gone = false;
     setError(null);
     api
-      .foodDay(date, tzOffsetMinutes())
+      .foodDay(date, tzOffsetFor(date))
       .then((d) => {
-        if (!gone) setDay(d);
+        if (gone) return;
+        setDay({ ...d, date });
+        const seen = new Set(d.meals.map((m) => m.id));
+        setLocal((list) => list.filter((m) => !seen.has(m.id)));
       })
       .catch((e: unknown) => {
         if (!gone) setError(e instanceof Error ? e.message : String(e));
@@ -125,39 +144,60 @@ export function FoodScreen({
   }, [date, reloads]);
 
   const putMeal = useCallback((meal: Meal) => {
-    setDay((d) => {
-      if (!d) return d;
-      const has = d.meals.some((m) => m.id === meal.id);
-      if (has) return { ...d, meals: d.meals.map((m) => (m.id === meal.id ? meal : m)) };
-      if (localDate(new Date(meal.eaten_at)) !== d.date) return d;
-      return { ...d, meals: [...d.meals, meal] };
-    });
+    setDay((d) =>
+      d?.meals.some((m) => m.id === meal.id)
+        ? { ...d, meals: d.meals.map((m) => (m.id === meal.id ? meal : m)) }
+        : d,
+    );
+    setLocal((list) => list.map((m) => (m.id === meal.id ? meal : m)));
   }, []);
 
+  const shown = day?.date === date ? day : null;
+  const inDay = new Set((shown?.meals ?? []).map((m) => m.id));
+  const meals = [
+    ...(shown?.meals ?? []),
+    ...local.filter((m) => !inDay.has(m.id) && localDate(new Date(m.eaten_at)) === date),
+  ].sort((a, b) => a.eaten_at.localeCompare(b.eaten_at));
+  const waitingIds = meals
+    .filter((m) => m.status === "estimating" && !m.id.startsWith(PENDING) && !stale.has(m.id))
+    .map((m) => m.id)
+    .join(",");
+
   // Poll every meal the box is still estimating; one that runs past the cap is left for
-  // Try again rather than polled forever.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `tick` re-arms the poll after a round whose reads all failed.
+  // Try again rather than polled forever. One round at a time: a slow box must not stack them.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `tick` re-arms the poll after each round.
   useEffect(() => {
-    const waiting = (day?.meals ?? []).filter((m) => m.status === "estimating" && !stale.has(m.id));
-    if (waiting.length === 0) return;
+    if (!waitingIds) return;
     const timer = setTimeout(async () => {
-      for (const meal of waiting) {
-        const started = pollStart.current.get(meal.id) ?? Date.now();
-        pollStart.current.set(meal.id, started);
-        if (Date.now() - started > POLL_GIVE_UP_MS) {
-          setStale((s) => new Set(s).add(meal.id));
-          continue;
+      if (polling.current) return;
+      polling.current = true;
+      try {
+        for (const id of waitingIds.split(",")) {
+          const started = pollStart.current.get(id) ?? Date.now();
+          pollStart.current.set(id, started);
+          if (Date.now() - started > POLL_GIVE_UP_MS) {
+            setStale((s) => new Set(s).add(id));
+            continue;
+          }
+          try {
+            putMeal(await api.foodMeal(id));
+          } catch {
+            // a missed poll is retried on the next round
+          }
         }
-        try {
-          putMeal(await api.foodMeal(meal.id));
-        } catch {
-          // a missed poll is retried on the next round
-        }
+      } finally {
+        polling.current = false;
+        setTick((t) => t + 1);
       }
-      setTick((t) => t + 1);
     }, POLL_MS);
     return () => clearTimeout(timer);
-  }, [day, stale, tick, putMeal]);
+  }, [waitingIds, tick, putMeal]);
+
+  function forget(pid: string) {
+    pendingPhotos.current.delete(pid);
+    setLocal((list) => list.filter((m) => m.id !== pid));
+    setSheet((s) => (s?.kind === "meal" && s.id === pid ? null : s));
+  }
 
   async function save(pid: string) {
     const job = pendingPhotos.current.get(pid);
@@ -167,25 +207,33 @@ export function FoodScreen({
       next.delete(pid);
       return next;
     });
+    let meal: Meal;
     try {
-      const meal = await api.foodCreateMeal({
+      meal = await api.foodCreateMeal({
         clientId: job.clientId,
         photo: job.blob,
         eatenAt: job.eatenAt,
-        tzOffsetMinutes: tzOffsetMinutes(),
+        tzOffsetMinutes: tzOffsetMinutes(new Date(job.eatenAt)),
       });
-      pendingPhotos.current.delete(pid);
-      pollStart.current.set(meal.id, Date.now());
-      setPhotos((p) => {
-        const url = p[pid];
-        return url ? { ...p, [meal.id]: url } : p;
-      });
-      setPending((list) => list.filter((m) => m.id !== pid));
-      putMeal(meal);
-      setSheet((s) => (s?.kind === "meal" && s.id === pid ? { kind: "meal", id: meal.id } : s));
-    } catch {
-      setUnsaved((s) => new Set(s).add(pid));
+    } catch (e) {
+      // 409: the box already had this client_id and its meal was deleted — nothing to keep.
+      if (e instanceof ApiError && e.status === 409) return forget(pid);
+      if (!cancelled.current.has(pid)) setUnsaved((s) => new Set(s).add(pid));
+      return;
     }
+    pendingPhotos.current.delete(pid);
+    if (cancelled.current.has(pid)) {
+      cancelled.current.delete(pid);
+      await api.foodDeleteMeal(meal.id).catch(() => undefined);
+      return;
+    }
+    pollStart.current.set(meal.id, Date.now());
+    setPhotos((p) => {
+      const url = p[pid];
+      return url ? { ...p, [meal.id]: url } : p;
+    });
+    setLocal((list) => list.map((m) => (m.id === pid ? meal : m)));
+    setSheet((s) => (s?.kind === "meal" && s.id === pid ? { kind: "meal", id: meal.id } : s));
   }
 
   async function onPhoto(file: File) {
@@ -199,16 +247,25 @@ export function FoodScreen({
     const pid = `${PENDING}${clientId}`;
     const now = new Date();
     const eatenAt = now.toISOString();
+    const url = URL.createObjectURL(blob);
+    objectUrls.current.add(url);
     pendingPhotos.current.set(pid, { clientId, blob, eatenAt });
-    setPhotos((p) => ({ ...p, [pid]: URL.createObjectURL(blob) }));
-    setPending((list) => [...list, { ...blankMeal(pid, eatenAt), meal_label: guessLabel(now) }]);
+    setPhotos((p) => ({ ...p, [pid]: url }));
+    setLocal((list) => [...list, { ...blankMeal(pid, eatenAt), meal_label: guessLabel(now) }]);
     setDate(localDate(now));
     setSheet({ kind: "meal", id: pid });
     await save(pid);
   }
 
   async function retryEstimate(id: string) {
-    const meal = await api.foodEstimate(id);
+    let meal: Meal;
+    try {
+      meal = await api.foodEstimate(id);
+    } catch (e) {
+      // 409: the meal is already estimated (another poll or device got there); show it.
+      if (!(e instanceof ApiError && e.status === 409)) throw e;
+      meal = await api.foodMeal(id);
+    }
     pollStart.current.set(id, Date.now());
     setStale((s) => {
       const next = new Set(s);
@@ -218,20 +275,36 @@ export function FoodScreen({
     putMeal(meal);
   }
 
+  function dropPhoto(id: string) {
+    setPhotos((p) => {
+      const url = p[id];
+      if (!url) return p;
+      const { [id]: _, ...rest } = p;
+      if (!Object.values(rest).includes(url)) {
+        URL.revokeObjectURL(url);
+        objectUrls.current.delete(url);
+      }
+      return rest;
+    });
+  }
+
   async function deleteMeal(id: string) {
     if (id.startsWith(PENDING)) {
-      pendingPhotos.current.delete(id);
-      setPending((list) => list.filter((m) => m.id !== id));
+      // Still uploading: the box's answer, when it comes, is deleted rather than shown.
+      if (pendingPhotos.current.has(id) && !unsaved.has(id)) cancelled.current.add(id);
+      forget(id);
     } else {
       await api.foodDeleteMeal(id);
       setDay((d) => d && { ...d, meals: d.meals.filter((m) => m.id !== id) });
+      setLocal((list) => list.filter((m) => m.id !== id));
     }
+    dropPhoto(id);
     setSheet(null);
   }
 
-  async function saveWeight(value: number, unit: WeightUnit) {
+  async function saveWeight(value: number, unit: WeightUnit, clientId: string) {
     await api.foodLogWeight({
-      client_id: crypto.randomUUID(),
+      client_id: clientId,
       value,
       unit,
       ...(date === today ? {} : { measured_at: noonOf(date) }),
@@ -240,9 +313,6 @@ export function FoodScreen({
     setReloads((n) => n + 1);
   }
 
-  const meals = [...(day?.meals ?? []), ...(date === today ? pending : [])].sort((a, b) =>
-    a.eaten_at.localeCompare(b.eaten_at),
-  );
   const photoOf = (m: Meal): string | null =>
     photos[m.id] ?? (m.photo_attachment_id ? foodPhotoUrl(m.photo_attachment_id) : null);
   const openMeal = sheet?.kind === "meal" ? meals.find((m) => m.id === sheet.id) : undefined;
@@ -288,9 +358,9 @@ export function FoodScreen({
               Try again
             </button>
           </div>
-        ) : day ? (
+        ) : shown ? (
           <>
-            <EatenCard meals={meals} avg28={day.kcal_avg28} isToday={isToday} />
+            <EatenCard meals={meals} avg28={shown.kcal_avg28} isToday={isToday} />
             <button
               type="button"
               className="food-card food-pad food-weight-card"
@@ -300,12 +370,12 @@ export function FoodScreen({
                 <ScaleIcon />
               </span>
               <span className="food-grow">
-                {day.weight ? (
+                {shown.weight ? (
                   <>
-                    <span className="food-lab">Weight · {clockTime(day.weight.measured_at)}</span>
+                    <span className="food-lab">Weight · {clockTime(shown.weight.measured_at)}</span>
                     <span className="food-mid">
-                      {weightText(day.weight.value)}
-                      <small>{day.weight.unit}</small>
+                      {weightText(shown.weight.value)}
+                      <small>{shown.weight.unit}</small>
                     </span>
                   </>
                 ) : (
@@ -315,10 +385,10 @@ export function FoodScreen({
                   </>
                 )}
               </span>
-              {day.weight_avg7 !== null && (
+              {shown.weight_avg7 !== null && (
                 <span className="food-avg">
                   <span className="food-avg-lab">7-day avg</span>
-                  <span className="food-avg-v">{weightText(day.weight_avg7)}</span>
+                  <span className="food-avg-v">{weightText(shown.weight_avg7)}</span>
                 </span>
               )}
             </button>
@@ -404,9 +474,9 @@ export function FoodScreen({
           }}
         />
       )}
-      {sheet?.kind === "weight" && day && (
+      {sheet?.kind === "weight" && shown && (
         <WeightSheet
-          last={day.last_weight}
+          last={shown.last_weight}
           when={isToday ? "now" : dayTitle(date, today)}
           onClose={() => setSheet(null)}
           onSave={saveWeight}
