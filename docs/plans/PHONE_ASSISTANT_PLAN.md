@@ -80,8 +80,9 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 - **A13 ✅ A glow round the screen's edge (owner, 2026-12-25, after Google's circle-to-search
   tint):** while the sheet is up, the app's own colours (steel, teal, amber, the chat lane's
   blue) sweep round the frame and fade out a little way in (`.assist-glow`), over the
-  screenshot and under the box, which is unchanged. It pulses slowly (owner: "slowly
-  pulsing"), and holds still under reduced motion.
+  screenshot and under the box, which is unchanged. Its colours turn slowly round the frame
+  while it pulses (owner: "slowly rotate around and pulse at the same time"; the first pulse,
+  40-80%, was too faint to see), and it holds still under reduced motion.
 - **A12 ✅ The screenshot in the full chat, mid-answer (owner, 2026-12-25):** *Open in JBrain*
   while the answer was still coming showed the owner's words without the screenshot sent with
   them: the transcript binds a turn's files to its message only once the turn ends. The live

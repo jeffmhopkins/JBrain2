@@ -556,7 +556,9 @@ export function AssistApp(): ReactNode {
     >
       {screenUrl && !backdrop && <img className="assist-screen" src={screenUrl} alt="" />}
       {backdrop && <img className="assist-backdrop" src={backdrop} alt="" />}
-      <div className="assist-glow" aria-hidden="true" />
+      <div className="assist-glow" aria-hidden="true">
+        <div className="assist-glow-spin" />
+      </div>
       <button type="button" className="assist-scrim" aria-label="Close" onClick={closeSheet} />
       {camera && <AssistCamera grab={grab} onClose={closeCamera} onFail={cameraFailed} />}
       <section className="assist-sheet" aria-label="jerv">

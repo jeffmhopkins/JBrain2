@@ -45226,21 +45226,14 @@ button.msgref:focus-visible,
 .assist-glow {
   position: absolute;
   inset: 0;
+  overflow: hidden;
   pointer-events: none;
   /* Plain, not screen-blended: a screen blend washes out over a light app's screenshot. It
-     breathes slowly, brighter and softer (owner: "slowly pulsing"). */
-  opacity: 0.7;
-  animation: assist-glow-pulse 3.2s ease-in-out infinite alternate;
-  /* Its own layer, so each step of the pulse is composited, never repainted. */
+     breathes (owner: "slowly pulsing", the first, 0.4 to 0.8, too faint to see) while its
+     colours turn slowly round the frame (owner: "slowly rotate around and pulse"). */
+  opacity: 0.6;
+  animation: assist-glow-pulse 2.8s ease-in-out infinite alternate;
   will-change: opacity;
-  background: conic-gradient(
-    from 200deg at 50% 50%,
-    var(--steel),
-    var(--teal),
-    var(--amber),
-    var(--lane-chat),
-    var(--steel)
-  );
   -webkit-mask-image: linear-gradient(
       to right,
       #000,
@@ -45281,17 +45274,45 @@ button.msgref:focus-visible,
   mask-composite: add;
 }
 
+/* The colours, on a square wide enough to cover the screen at any angle, turned by a transform
+   so the compositor spins it without repainting; the frame's mask above stays put. */
+.assist-glow-spin {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  /* √2 of the screen's long side: the least that still covers every corner as it turns. */
+  width: 142vmax;
+  height: 142vmax;
+  background: conic-gradient(
+    var(--steel),
+    var(--teal),
+    var(--amber),
+    var(--lane-chat),
+    var(--steel)
+  );
+  transform: translate(-50%, -50%);
+  animation: assist-glow-turn 14s linear infinite;
+  will-change: transform;
+}
+
+@keyframes assist-glow-turn {
+  to {
+    transform: translate(-50%, -50%) rotate(1turn);
+  }
+}
+
 @keyframes assist-glow-pulse {
   from {
-    opacity: 0.4;
+    opacity: 0.25;
   }
   to {
-    opacity: 0.8;
+    opacity: 0.95;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .assist-glow {
+  .assist-glow,
+  .assist-glow-spin {
     animation: none;
   }
 }
