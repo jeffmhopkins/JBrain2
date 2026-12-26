@@ -44015,13 +44015,76 @@ span.cm-link {
   animation: cast-float-in 0.18s ease;
 }
 /* Under the chat's tucked timer bell, never over it: the bell keeps its spot so it never
-   jumps, and the cast button takes the next one down. */
-.shell:has(.screen-home:not(.screen-hidden) .fb-shell > .rem-tuck) .cast-float {
+   jumps, and the cast button takes the next one down. A bell dragged elsewhere leaves it. */
+.shell:has(.screen-home:not(.screen-hidden) .fb-shell > .rem-tuck:not([data-snap-moved]))
+  .cast-float {
   top: calc(env(safe-area-inset-top, 0px) + 56px + 60px * var(--font-scale));
 }
 /* The chat's pinned helpers already make room for the bell; with no bell they make it here. */
 .shell:has(> .cast-float) .fb-shell .fb-hsm-pin {
   padding-right: calc(68px * var(--font-scale));
+}
+/* A floating button moved to the left side (components/snapFloat.tsx): the bell's going-off
+   tip opens rightward, into the screen, instead of off its left edge. */
+.fb-shell .rem-tuck[data-snap-side="left"] .rem-tip {
+  right: auto;
+  left: calc(100% + 8px);
+}
+/* While a floating button is held: the delete target at the bottom middle. It sits under the
+   held button (z 90) so the button stays in sight as it is dropped on it. */
+.snap-trash {
+  position: fixed;
+  left: 50%;
+  z-index: 85;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border: 1px dashed color-mix(in srgb, var(--danger) 55%, transparent);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--danger);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  animation: snap-trash-in 0.15s ease-out;
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+/* The words go under the target, onto the omnibox: the held button covers the target itself
+   and the finger is above it. */
+.snap-trash span {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: calc(3px * var(--font-scale)) calc(10px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  white-space: nowrap;
+}
+.snap-trash.over {
+  border-style: solid;
+  border-color: var(--danger);
+  background: var(--danger-tint);
+  transform: translateX(-50%) scale(1.15);
+}
+.snap-trash.over span {
+  color: var(--text);
+}
+@keyframes snap-trash-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .snap-trash {
+    animation: none;
+    transition: none;
+  }
 }
 @keyframes cast-float-in {
   from {
