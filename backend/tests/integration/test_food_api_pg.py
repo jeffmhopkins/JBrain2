@@ -28,7 +28,7 @@ from jbrain.auth.repo import SqlAuthRepo
 from jbrain.config import Settings
 from jbrain.db.session import scoped_session
 from jbrain.food.estimate import FOOD_ESTIMATE_KIND, MEAL_TASK, FoodEstimator
-from jbrain.food.repo import FoodRepo
+from jbrain.food.repo import FoodConflict, FoodRepo
 from jbrain.llm import FakeLlmClient, LlmRouter
 from jbrain.main import create_app
 from jbrain.notes.repo import SqlNotesRepo
@@ -509,6 +509,103 @@ async def test_replaying_a_deleted_capture_is_refused_and_leaves_no_row(
         )
     finally:
         client.__exit__(None, None, None)
+
+
+async def test_cancel_by_client_id_after_the_meal_landed(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        form = {"client_id": f"cancel-{uuid.uuid4()}", "note": "soup"}
+        meal = client.post("/api/food/meals", data=form).json()
+        cancel = f"/api/food/meals/by-client/{form['client_id']}"
+        assert client.delete(cancel).status_code == 204
+        assert client.get(f"/api/food/meals/{meal['id']}").status_code == 404
+        assert (
+            await _count(
+                maker,
+                "SELECT count(*) FROM app.notes WHERE id = :n AND deleted_at IS NOT NULL",
+                n=meal["note_id"],
+            )
+            == 1
+        )
+        assert (
+            await _count(
+                maker,
+                "SELECT count(*) FROM app.food_meals WHERE source_note_id = :n",
+                n=meal["note_id"],
+            )
+            == 0
+        )
+        assert client.post("/api/food/meals", data=form).status_code == 409
+        assert client.delete(cancel).status_code == 204
+    finally:
+        client.__exit__(None, None, None)
+
+
+async def test_cancel_by_client_id_before_the_meal_landed_refuses_the_late_post(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        form = {"client_id": f"cancel-{uuid.uuid4()}", "note": "soup"}
+        cancel = f"/api/food/meals/by-client/{form['client_id']}"
+        assert client.delete(cancel).status_code == 204
+        assert client.delete(cancel).status_code == 204
+        assert client.post("/api/food/meals", data=form).status_code == 409
+        assert (
+            await _count(
+                maker,
+                "SELECT count(*) FROM app.food_meals m JOIN app.notes n"
+                " ON n.id = m.source_note_id WHERE n.client_id = :c",
+                c=form["client_id"],
+            )
+            == 0
+        )
+    finally:
+        client.__exit__(None, None, None)
+
+
+async def test_cancel_by_client_id_never_deletes_a_capture_that_is_not_a_meal(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        weight = {"client_id": f"cancel-{uuid.uuid4()}", "value": 80, "unit": "kg"}
+        entry = client.post("/api/food/weight", json=weight).json()
+        cancel = client.delete(f"/api/food/meals/by-client/{weight['client_id']}")
+        assert cancel.status_code == 409
+        assert entry["id"] in [w["id"] for w in client.get("/api/food/weight").json()]
+    finally:
+        client.__exit__(None, None, None)
+
+
+async def test_a_meal_never_lands_on_a_note_deleted_after_its_insert(
+    maker: async_sessionmaker,
+) -> None:
+    """The cancel can delete the note between a capture's note insert and its meal
+    insert; the meal insert must then refuse rather than hang rows on a purged note."""
+    notes = SqlNotesRepo(maker)
+    info, _ = await notes.create_note(
+        OWNER, client_id=f"race-{uuid.uuid4()}", domain="health", destination="Food", body="x"
+    )
+    assert await notes.delete_note(OWNER, info.id)
+    with pytest.raises(FoodConflict):
+        await FoodRepo(maker).create_meal(
+            OWNER,
+            note_id=info.id,
+            domain="health",
+            photo_attachment_id=None,
+            eaten_at=datetime.now(UTC),
+            tz_offset_minutes=0,
+            note_text="x",
+        )
 
 
 async def test_backfill_sweeps_a_deleted_notes_tracker_rows(maker: async_sessionmaker) -> None:

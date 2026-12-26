@@ -36,6 +36,16 @@ class FoodConflict(Exception):
     """The request is valid but this meal cannot take it; the API answers 409."""
 
 
+@dataclass(frozen=True)
+class Capture:
+    """The note a capture's client_id names, as the cancel-by-client_id path sees it."""
+
+    note_id: str
+    deleted: bool
+    destination: str | None
+    has_meal: bool
+
+
 def _is_duplicate(exc: IntegrityError, constraint: str) -> bool:
     """A unique violation on exactly `constraint`. The column name alone would also match
     that column's foreign-key failure, which is a real error and must raise."""
@@ -232,8 +242,37 @@ class FoodRepo:
         assert existing is not None  # the row the unique key collided with
         return existing, False
 
+    async def capture(self, ctx: SessionContext, client_id: str) -> Capture | None:
+        async with scoped_session(self._maker, ctx) as session:
+            note = (
+                await session.execute(select(Note).where(Note.client_id == client_id))
+            ).scalar_one_or_none()
+            if note is None:
+                return None
+            has_meal = (
+                await session.execute(select(FoodMeal.id).where(FoodMeal.source_note_id == note.id))
+            ).first() is not None
+            return Capture(
+                note_id=str(note.id),
+                deleted=note.deleted_at is not None,
+                destination=note.destination,
+                has_meal=has_meal,
+            )
+
     async def _insert_meal(self, ctx: SessionContext, meal: FoodMeal) -> MealOut:
         async with scoped_session(self._maker, ctx) as session:
+            # A cancel can delete the note between the capture's note insert and this
+            # one; the note delete holds this row lock, so a meal never lands on a note
+            # whose purge has already run.
+            alive = (
+                await session.execute(
+                    select(Note.id)
+                    .where(Note.id == meal.source_note_id, Note.deleted_at.is_(None))
+                    .with_for_update()
+                )
+            ).first()
+            if alive is None:
+                raise FoodConflict("this capture was deleted")
             session.add(meal)
             await session.flush()
             await session.refresh(meal, ["items"])

@@ -8,7 +8,16 @@ through the note delete for the same reason: that is the path that purges.
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    Form,
+    HTTPException,
+    Path,
+    Query,
+    Response,
+    UploadFile,
+)
 from pydantic import BaseModel, Field, field_validator
 
 from jbrain.api.deps import PrincipalDep, owner_only
@@ -36,6 +45,7 @@ DOMAIN = "health"
 MEAL_DESTINATION = "Food"
 WEIGHT_DESTINATION = "Weight"
 PHOTO_ONLY_BODY = "Meal photo"
+CANCELLED_BODY = "Cancelled meal capture"
 
 
 def get_food_repo(maker: SessionMakerDep) -> FoodRepo:
@@ -144,15 +154,18 @@ async def create_meal(
         )
         attachment_id = attachment.id if attachment is not None else None
         added_attachment = attachment is not None
-    meal, inserted = await food.create_meal(
-        ctx,
-        note_id=info.id,
-        domain=info.domain,
-        photo_attachment_id=attachment_id,
-        eaten_at=at,
-        tz_offset_minutes=tz_offset_minutes,
-        note_text=text,
-    )
+    try:
+        meal, inserted = await food.create_meal(
+            ctx,
+            note_id=info.id,
+            domain=info.domain,
+            photo_attachment_id=attachment_id,
+            eaten_at=at,
+            tz_offset_minutes=tz_offset_minutes,
+            note_text=text,
+        )
+    except FoodConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     # Whoever created the note announces it, even having lost the meal row to a twin
     # retry: that twin found the note already there and announced nothing.
     if created:
@@ -213,6 +226,43 @@ async def delete_meal(
     meal = await _meal_or_404(food, ctx, meal_id)
     if not await notes.delete_note(ctx, meal.note_id):
         raise HTTPException(status_code=404, detail="meal not found")
+    return Response(status_code=204)
+
+
+@router.delete("/meals/by-client/{client_id}", status_code=204)
+async def cancel_capture(
+    client_id: Annotated[str, Path(min_length=1, max_length=128)],
+    principal: PrincipalDep,
+    food: FoodRepoDep,
+    notes: NotesRepoDep,
+) -> Response:
+    """Cancel a capture by the client_id the PWA minted, for a POST whose answer it never
+    saw. Idempotent, so it can be sent blind: 204 whether or not the POST ever landed.
+
+    When nothing has landed yet the cancel leaves a deleted note holding the client_id,
+    because the POST may still be in flight: arriving late it then finds a deleted
+    capture and is refused (409) instead of logging a meal the owner threw away."""
+    ctx = ctx_for(principal)
+    capture = await food.capture(ctx, client_id)
+    if capture is None:
+        info, created = await notes.create_note(
+            ctx,
+            client_id=client_id,
+            domain=DOMAIN,
+            destination=MEAL_DESTINATION,
+            body=CANCELLED_BODY,
+        )
+        if created:
+            await notes.delete_note(ctx, info.id)
+            return Response(status_code=204)
+        capture = await food.capture(ctx, client_id)
+        assert capture is not None  # the note the client_id collided with
+    if capture.deleted:
+        return Response(status_code=204)
+    if not capture.has_meal and capture.destination != MEAL_DESTINATION:
+        # A client_id is any capture's; this route only ever deletes a meal.
+        raise HTTPException(status_code=409, detail="that capture is not a meal")
+    await notes.delete_note(ctx, capture.note_id)
     return Response(status_code=204)
 
 
