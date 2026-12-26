@@ -284,6 +284,14 @@ export function AssistApp(): ReactNode {
     const t = setTimeout(() => setSettled(true), SHOT_HOLD_MS);
     return () => clearTimeout(t);
   }, []);
+  // The app stops guarding taps once the page commits, before the hold ends: a tap on the
+  // still-unseen sheet closes it, as one before the page arrived does, rather than vanish.
+  useEffect(() => {
+    if (settled) return;
+    const close = () => closeSheet();
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [settled]);
 
   useEffect(() => {
     let live = true;

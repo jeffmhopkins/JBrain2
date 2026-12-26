@@ -45203,7 +45203,8 @@ button.msgref:focus-visible,
 }
 
 /* Unseen until the screenshot is in (AssistApp's `settled`); the fade starts as it shows. */
-.assist-hold {
+.assist-hold,
+.assist-hold .assist-sheet {
   visibility: hidden;
   animation: none;
 }

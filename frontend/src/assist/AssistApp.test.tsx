@@ -415,9 +415,16 @@ describe("AssistApp", () => {
           url === QUOTE_URL ? new Response("", { status: 404 }) : new Promise<Response>(() => {}),
         ),
       );
+      const close = vi.fn();
+      window.__jbrainAssist = { open: vi.fn(), close } as unknown as typeof window.__jbrainAssist;
       const { container } = render(<AssistApp />);
       expect(container.querySelector(".assist-hold")).not.toBeNull();
+      // A tap on the sheet before it shows closes it, as the app's own guard does.
+      fireEvent.pointerDown(document.body);
+      expect(close).toHaveBeenCalledTimes(1);
       act(() => vi.advanceTimersByTime(SHOT_HOLD_MS));
+      fireEvent.pointerDown(document.body);
+      expect(close).toHaveBeenCalledTimes(1);
       expect(container.querySelector(".assist-hold")).toBeNull();
     } finally {
       vi.useRealTimers();
