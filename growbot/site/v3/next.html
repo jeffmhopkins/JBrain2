@@ -2721,7 +2721,7 @@ function _bkWake(b){ if(!b||typeof b.addEventListener!=="function") return;/*PIC
       s.textContent=""; gbStorageCtx(function(c){ _bkRiskThen(c,say); }); }catch(e){} }); }   // 1022 review: the gate is up before any turn, so the risk is never known yet here; read it now (the nudge's own one-per-page read), so a private tab gets the "normal tab" way back and never the plain one
 function _bkWakeOnly(){ try{ var a=document.getElementById("wgAdopt"); if(!a||!window._wakeGateUp||a.style.display==="block") return;   // a card already up stays as it is
   a.innerHTML=BK_WAKE_BTN; _bkWake(document.getElementById("wgSoulDl")); a.style.display="block"; }catch(e){} }
-/*DREAM-STAGE{*/var DS_WAIT_MS=7000, DS_LOST_MS=3000, DS_SLOW_MS=300, _dsL=null, _ds=null;
+/*DREAM-STAGE{*/var DS_WAIT_MS=window.__gbBox?31000:7000, DS_LOST_MS=3000, DS_SLOW_MS=300, _dsL=null, _ds=null;
 /* 1130 DREAM STAGE (Track E; Spec B3, approved by the developer via Brit 11-30), a tester switch: ?dreamtest=1 keeps
    gb_dreamtest "1" on this phone, ?dreamtest=0 removes it, no address (a harness slice) is off. With it on, Track E's
    /v3/dream-stage.js is loaded and its attachDreamHooks() hands back four calls (_dsL):
@@ -10388,6 +10388,7 @@ function bargeTick(){ var now=Date.now();
   if(now>=speakingUntil||!listenMode||paused||document.hidden||recording){ _bgEpi=0; return; }   // GUARDS: his mouth floor (the stretch barge_ep counts) + ears ON (the user opted into hands-free) + page live + no held clip
   if(!_bgEpi){ _bgEpi=now; _bgA0=0; _bgR=[]; _bgT=[]; _bgOn=_bgFlag(); return; }                // a new stretch: his echo starts over, the kill switch is read again
   if(!_bgOn||now<_bgCool) return;
+  if(typeof _ds!=="undefined"&&_ds){ _bgA0=0; _bgR=[]; _bgT=[]; return; }
   if(_bgMove(now)||_bgSnd(now)){ _bgA0=0; _bgR=[]; _bgT=[]; return; }                           // a move, a held pose, or his own song or blip: no barge, and its sound never enters his echo
   var rt=_bgAud(); if(!rt) return;                                                               // nothing of his is playing: nothing to talk over
   if(!_bgA0) _bgA0=now;
