@@ -100,16 +100,36 @@ _WRITING_NAMES: tuple[tuple[str, frozenset[str]], ...] = (
     (r"kanji|kana|hiragana|katakana|romaji", frozenset({"kana", "han", "cjk"})),
     (r"hangul|hangeul", frozenset({"hangul", "han", "cjk"})),
 )
-_ASKS_IN = r"\b(?:in|into)\s+(?:simplified\s+|traditional\s+)?(?:{lang})\b"
+# "in Chinese history", "into Japanese culture" talk about the place, not the language.
+_NOT_LANGUAGE = (
+    r"(?!\s+(?:history|culture|food|cuisine|restaurants?|news|politics|company|companies|"
+    r"people|market|markets|economy|government|class|classes|art|film|films|movies?)\b)"
+)
+_ASKS_IN = r"\b(?:in|into)\s+(?:simplified\s+|traditional\s+)?(?:{lang})\b" + _NOT_LANGUAGE
 _ASKS_TRANSLATE = r"\btranslat\w*\b[^.?!\n]*\bto\s+(?:{lang})\b"
 _ASKS_WORD = (
-    r"\b(?:{lang})\s+(?:word|words|character|characters|script|name|names|phrase|for|"
-    r"translation|spelling|writing|text|version)\b"
+    r"\b(?:{lang})\s+(?:people\s+)?(?:words?|characters?|script|names?|phrases?|greetings?|"
+    r"symbols?|say|says|translation|spelling|writing|text|version|"
+    r"for(?!\s+(?:dinner|lunch|breakfast|takeout|tonight)\b))\b"
 )
 _ASKS = (_ASKS_IN, _ASKS_TRANSLATE, _ASKS_WORD)
-# A run set off like this was put there on purpose: "the sign reads 「出口」", "(東京都)".
-_OPENERS = frozenset("\"'“‘「『(（[《〈")
-_CLOSERS = frozenset('"”’」』)）]》〉')
+# A run set off like this, a mark on BOTH sides, was put there on purpose: "(東京都)",
+# "「出口」", "**ありがとう**". One mark alone proves nothing: `the 价格's rise`, `"it was 穿越"`.
+_PAIRS = {
+    '"': '"',
+    "'": "'",
+    "“": "”",
+    "‘": "’",
+    "「": "」",
+    "『": "』",
+    "(": ")",
+    "（": "）",
+    "[": "]",
+    "《": "》",
+    "〈": "〉",
+    "*": "*",
+    "`": "`",
+}
 
 _SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -192,11 +212,19 @@ def asked_scripts(owner_text: str) -> frozenset[str]:
 
 
 def _set_off(text: str, a: int, b: int) -> bool:
-    """Quoted or bracketed, by marks beside the run or (CJK brackets are in the watched
-    ranges themselves) at its own ends."""
+    """Quoted or bracketed by a matching pair: beside the run, or (CJK brackets are in the
+    watched ranges themselves) at its own ends."""
     before = text[a - 1] if a > 0 else ""
     after = text[b] if b < len(text) else ""
-    return before in _OPENERS or text[a] in _OPENERS or after in _CLOSERS or text[b - 1] in _CLOSERS
+    if before in _PAIRS and after == _PAIRS[before]:
+        return True
+    return b - a >= 2 and text[a] in _PAIRS and text[b - 1] == _PAIRS[text[a]]
+
+
+def _in_inline_code(text: str, a: int) -> bool:
+    """Inside `single backticks` on the run's own line (fences are handled apart)."""
+    line = text[text.rfind("\n", 0, a) + 1 : a].replace(_FENCE, "")
+    return line.count("`") % 2 == 1
 
 
 def _last_foreign(text: str) -> int:
@@ -320,11 +348,13 @@ class ScriptGuard:
         self._emitted += fixed
         return fixed
 
-    def _meant(self, text: str, a: int, b: int, in_fence: bool) -> bool:
+    def _meant(self, text: str, a: int, b: int, fenced: bool) -> bool:
+        """Checked on each run alone, before runs are merged into phrases: a slip merged with
+        a meant neighbor ("Source (東京都) 压 pressing") must not ride on its evidence."""
         run = text[a:b]
-        if (in_fence + text[:a].count(_FENCE)) % 2 == 1:
+        if fenced:
             return True
-        if scripts_in(run) <= self._allowed or _set_off(text, a, b):
+        if scripts_in(run) <= self._allowed or _set_off(text, a, b) or _in_inline_code(text, a):
             return True
         return any(run in source for source in self._sources)
 
@@ -333,11 +363,18 @@ class ScriptGuard:
         text comes back unchanged. `in_fence`: `text` starts inside a code fence."""
         if not self._enabled or self._calls >= _MAX_CALLS or _mostly_foreign(before + text):
             return text
-        runs = [
-            (a, b)
-            for a, b in _merge_runs(text, foreign_runs(text))
-            if not self._meant(text, a, b, in_fence)
+        # The text is read with the answer before it, so a quote, bracket or backtick opened
+        # in already-streamed text still counts; spans are mapped back onto `text`.
+        full, off = before + text, len(before)
+        slips = [
+            (a + off, b + off)
+            for a, b in foreign_runs(text)
+            if not self._meant(
+                full, a + off, b + off, fenced=(in_fence + text[:a].count(_FENCE)) % 2 == 1
+            )
         ]
+        # A phrase quoted as a whole ("“圣诞 快乐”") is meant though neither word is alone.
+        runs = [(a - off, b - off) for a, b in _merge_runs(full, slips) if not _set_off(full, a, b)]
         if not runs:
             return text
         self._calls += 1

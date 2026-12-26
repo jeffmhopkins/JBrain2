@@ -159,8 +159,14 @@ async def test_an_unquoted_word_the_owner_asked_for_in_english_stays() -> None:
         ("what's the Korean word for tree", {"hangul", "han", "cjk"}),
         ("write my name in kanji", {"kana", "han", "cjk"}),
         ("how is that spelled in Russian?", {"cyrillic"}),
+        ("teach me some common Japanese phrases", {"kana", "han", "cjk"}),
+        ("what's the Chinese symbol for luck", {"han", "cjk"}),
+        ("how do Japanese people say thanks", {"kana", "han", "cjk"}),
         ("The aircraft is owned by a Chinese company. Who flew it?", set()),
         ("Japanese restaurants near me", set()),
+        ("I took a class in Chinese history", set()),
+        ("we got Chinese for dinner", set()),
+        ("I'm interested in Japanese culture", set()),
     ],
 )
 def test_asking_for_a_language_is_told_from_talking_about_one(
@@ -198,6 +204,53 @@ async def test_the_slips_seen_on_the_box_are_repaired(text: str, word: str) -> N
 async def test_a_quoted_or_bracketed_run_is_meant(text: str) -> None:
     repairs = Repairs(["x"])
     assert await guard(repairs, owner_text="tell me more").repair_text(text) == text
+    assert repairs.calls == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Use `ありがとう` as the key name in the config file you showed me.",
+        "Here the map key is `greeting = ありがとう` and it stays as written.",
+        "You say **ありがとう** (arigatou) to thank someone who helped you.",
+        "The banner read “圣诞 快乐” across the front of the whole shop.",
+    ],
+)
+async def test_inline_code_bold_and_a_quoted_phrase_are_meant(text: str) -> None:
+    repairs = Repairs(["x"])
+    assert await guard(repairs, owner_text="tell me more").repair_text(text) == text
+    assert repairs.calls == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'He muttered "it was innocent穿越" and left the hangar without a word.',
+        "(温度 will drop tonight, so bring the plants inside before dark.)",
+        "Nobody expected the 价格’s rise to land this hard on the small shops.",
+    ],
+)
+async def test_a_mark_on_one_side_only_is_still_a_slip(text: str) -> None:
+    repairs = Repairs(["word"])
+    out = await guard(repairs, owner_text="tell me more").repair_text(text)
+    assert not has_foreign(out)
+    assert len(repairs.calls) == 1
+
+
+async def test_a_slip_beside_a_meant_run_does_not_ride_on_its_evidence() -> None:
+    repairs = Repairs([" a weight"])
+    text = "Source (東京都) 压 pressing on the population figures this year."
+    out = await guard(repairs, owner_text="tell me more").repair_text(text)
+    assert out == "Source (東京都)  a weight pressing on the population figures this year."
+    assert repairs.calls[0][1] == 1 and "(東京都) ⟦压⟧" in repairs.calls[0][0]
+
+
+async def test_a_quote_opened_in_already_streamed_text_counts() -> None:
+    repairs = Repairs(["x"])
+    g = guard(repairs, owner_text="tell me more")
+    assert await g.feed("The sign said “") == "The sign said “"
+    out = await g.feed("出口” in big red letters above the platform door.\n")
+    assert out == "出口” in big red letters above the platform door.\n"
     assert repairs.calls == []
 
 
