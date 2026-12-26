@@ -15,7 +15,13 @@ from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.webtools import build_web_handlers
 from jbrain.db.session import SessionContext
 from jbrain.web.feeds import FeedClient
-from jbrain.web.fetch import BROWSER_HEADERS, SearchFormError, WebFetcher, WebFetchError
+from jbrain.web.fetch import (
+    BROWSER_HEADERS,
+    HardBlockError,
+    SearchFormError,
+    WebFetcher,
+    WebFetchError,
+)
 from jbrain.web.search import (
     HostedOutcome,
     SearchHit,
@@ -2317,6 +2323,94 @@ async def test_solver_that_is_still_challenged_surfaces_the_block() -> None:
     assert excinfo.value.status == 403
 
 
+# Reddit's two network-policy block pages, as the box saw them on 2026-12-26.
+_REDDIT_BLOCK_MD = (
+    b"![Image 1](blob:https://www.reddit.com/7c46)\n\nYou\xe2\x80\x99ve been blocked by network"
+    b" security.\n\nIf you think you've been blocked by mistake, file a ticket below and we'll"
+    b" look into it.\n\n[File a ticket](https://support.reddithelp.com/hc/en-us/requests/new)"
+)
+_OLD_REDDIT_BLOCK_HTML = (
+    b"<html><head><title>Blocked</title></head><body><h1>whoa there, pardner!</h1>"
+    b"<p>Your request has been blocked due to a network policy.</p><p>Try logging in or"
+    b" creating an account to get back to browsing.</p></body></html>"
+)
+
+
+def test_hard_block_page_detection_is_precise() -> None:
+    from jbrain.web.fetch import _is_hard_block_page
+
+    assert _is_hard_block_page(_REDDIT_BLOCK_MD.decode())
+    assert _is_hard_block_page("You've been blocked by network security.")
+    assert _is_hard_block_page("whoa there, pardner! Your request has been blocked.")
+    # A real thread that quotes the phrase is long; it is never dropped.
+    quoted = "Reddit said 'you've been blocked by network security' to my scraper. " * 30
+    assert not _is_hard_block_page(quoted)
+    assert not _is_hard_block_page("Just a moment...")
+
+
+async def test_a_hard_block_from_the_reader_is_final() -> None:
+    """Direct 403, then the reader renders Reddit's block page: final. The solver is never
+    tried, and the message points at web_search and a thread link instead."""
+    solver_calls: list[httpx.Request] = []
+    tiers = _tiered_handler(
+        httpx.Response(403, headers={"content-type": "text/html"}),
+        reader=_REDDIT_BLOCK_MD,
+        solver_response={"response": _SOLVED_HTML},
+    )
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "byparr":
+            solver_calls.append(request)
+        return tiers(request)
+
+    fetcher = WebFetcher(
+        transport=httpx.MockTransport(handle),
+        reader_url="http://reader:3000",
+        solver_url="http://byparr:8191",
+    )
+    with pytest.raises(HardBlockError) as excinfo:
+        await fetcher.fetch("https://www.reddit.com/r/flightradar24/search/?q=vandenberg")
+    msg = str(excinfo.value)
+    assert "final" in msg and "sites reddit.com" in msg and "/comments/" in msg
+    assert excinfo.value.transient is False
+    assert solver_calls == []
+
+
+async def test_a_hard_block_served_directly_skips_every_recovery_tier() -> None:
+    hosts: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        if request.url.host == "reader":
+            md = {"content-type": "text/markdown"}
+            return httpx.Response(200, content=_READER_MD, headers=md)
+        html = {"content-type": "text/html"}
+        return httpx.Response(200, content=_OLD_REDDIT_BLOCK_HTML, headers=html)
+
+    fetcher = WebFetcher(transport=httpx.MockTransport(handle), reader_url="http://reader:3000")
+    with pytest.raises(HardBlockError):
+        await fetcher.fetch("https://old.reddit.com/r/flightradar24/search?q=vandenberg")
+    assert hosts == ["old.reddit.com"]
+
+
+async def test_a_hard_block_from_the_solver_is_final_and_names_no_reddit_route() -> None:
+    """Any site's block page is final; only a Reddit URL gets the Reddit route."""
+    fetcher = WebFetcher(
+        transport=httpx.MockTransport(
+            _tiered_handler(
+                httpx.Response(403, headers={"content-type": "text/html"}),
+                reader=None,
+                solver_response={"response": _OLD_REDDIT_BLOCK_HTML.decode()},
+            )
+        ),
+        solver_url="http://byparr:8191",
+    )
+    with pytest.raises(HardBlockError) as excinfo:
+        await fetcher.fetch("https://forum.example/search?q=x")
+    assert "reddit" not in str(excinfo.value).lower()
+    assert "another source" in str(excinfo.value)
+
+
 async def test_solver_failure_surfaces_the_block() -> None:
     # The solver itself errors (500): it returns None like any tier miss, so the original block
     # surfaces rather than crashing the fetch.
@@ -3709,6 +3803,7 @@ def test_block_reason_classifies_persistent_blocks_only() -> None:
     assert _block_reason(WebFetchError("gone", status=404)) is None
     assert _block_reason(WebFetchError("glitch", status=500, transient=True)) is None
     assert _block_reason(SearchFormError("a search form, not results")) is None
+    assert _block_reason(HardBlockError("blocks automated readers", status=403)) is None
     assert _block_reason(WebFetchError("some other error")) is None
 
 
@@ -4768,3 +4863,18 @@ async def test_search_images_spreads_by_the_site_that_serves_the_file() -> None:
         "https://upload.wikimedia.org/2.jpg",
     ]
     assert hits[0].site == "wikimedia.org"
+
+
+async def test_tavily_that_returns_a_hard_block_is_final() -> None:
+    fetcher = _tavily_fetcher(
+        _four_tier_handler(
+            direct=httpx.Response(403, headers={"content-type": "text/html"}),
+            reader=_CHALLENGE_MD,
+            solver_response=None,
+            tavily_response=_tavily_body(
+                "https://www.reddit.com/r/x/search", content=_REDDIT_BLOCK_MD.decode()
+            ),
+        )
+    )
+    with pytest.raises(HardBlockError):
+        await fetcher.fetch("https://www.reddit.com/r/x/search")

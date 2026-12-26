@@ -1,6 +1,6 @@
 # JBrain2 — Assistant
 
-> **Status:** Living · **Last verified:** 2026-12-25
+> **Status:** Living · **Last verified:** 2026-12-26
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ASSISTANT.md`; later ones are in git.
 
@@ -1284,6 +1284,16 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   `web_fetch`es of that host short-circuit without a network call, and `web_search` drops its
   hits with a "(N hidden as known-paywalled or inaccessible)" note — never for a 404 (page
   gone) or a transient glitch (`docs/archive/DOMAIN_HEALTH_PLAN.md`).
+
+  **A network-policy block page is final for its page, not its site.** Reddit answers
+  automated readers on its search pages and old.reddit with "You've been blocked by network
+  security" / "whoa there, pardner!" (live, 2026-12-26), while its thread pages read through
+  the solver tier. Whichever tier sees such a page raises `HardBlockError`: no further
+  recovery tier, no `browse` opening, and no 24h skip entry (a skip would drop the site from
+  `web_search`, which is the way around it). Its message says the page is final and, for a
+  Reddit URL, to `web_search` with `sites` reddit.com and fetch a `/comments/` thread link;
+  jerv's and the research persona's prompts say the same up front. Reddit's block page asks
+  scripts to register for its API, so this is a reading of what works today, not a promise.
 
   **`web_fetch` reads public GitHub repos from a snapshot** (`docs/archive/GITHUB_FETCH_PLAN.md`)
   — no new tool and no new parameters (owner ruling: jerv's tool list stays as it is). A
