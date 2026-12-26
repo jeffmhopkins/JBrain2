@@ -6552,6 +6552,76 @@ EYE_LOOK_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += EYE_LOOK_PATCHES
 
+# Short clips (docs/plans/GROWBOT_CLIP_PLAN.md, owner 2026-12-25), growbot-clip.js: the camera
+# tick feeds a few seconds of 320 px frames into a ring; motion while he is still, a person's
+# "watch this" or his own "watch" films a clip, which asks for a turn and rides it as frames in
+# place of the stills. One still of it stays in his looks; the frames are gone after the turn.
+CLIP_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        '<script src="/growbot-looks.js"></script>',
+        '<script src="/growbot-looks.js"></script><script src="/growbot-clip.js"></script>',
+        1,
+    ),
+    (
+        "v3/next.html",
+        'try{ if(typeof _eyeSnap==="function") _eyeSnap(); }catch(_es){}',
+        'try{ if(typeof _eyeSnap==="function") _eyeSnap(); }catch(_es){}'
+        " try{ if(window.gbClip) window.gbClip.tick({now:Date.now(),camOn:camOn,hidden:document.hidden,"
+        'luma:luma,fd:frameDiff,asleep:energyState==="asleep",dreaming:!!dreaming,paused:!!paused,'
+        'travel:typeof TRAVEL!=="undefined"&&!!TRAVEL,selfMove:!!_motion||Date.now()<selfMoveUntil,'
+        'riding:typeof _rideOn!=="undefined"&&!!_rideOn,act:typeof _actEMA==="number"?_actEMA:0,'
+        "face:!!(faceAPI&&faceSeen),speechT:typeof vadStartT===\"number\"?vadStartT:0},camV,LOW_POWER,"
+        'function(m,why){ if(why!=="motion"&&(vadOn||Date.now()<vadHoldUntil)) return; think(m,why==="motion"?"tick":"event",{clip:why}); });'
+        " }catch(_gbCt){}",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "var _gw=gbWarmTake(kind,extra,frames); if(_gw) frames=_gw.frames;",
+        # Taken first: a warm-up's request is rebuilt from its own still, so a turn carrying a
+        # clip spends the warm-up (gbWarmTake clears it) and logs why it went unused.
+        ' var _gbClipWhy=""; try{ var _gbCl=camOn&&window.gbClip?window.gbClip.take():null;'
+        " if(_gbCl){ frames=_gbCl.frames; _gbClipWhy=_gbCl.why; } }catch(_gbCe){}"
+        " var _gw=gbWarmTake(kind,extra,frames); if(_gw&&_gbClipWhy) _gw=gbWarmSkip(_gw,\"clip\");"
+        " if(_gw) frames=_gw.frames;",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'parts.push({type:"text",text:"[camera ("+_eyeWord+(_aimOn?_aimWord(f.a):"")+bw+") — "'
+        '+(ago<=1?"now]":ago+"s ago]")});',
+        'parts.push({type:"text",text:(f.c&&window.gbClip)?window.gbClip.label(f,_eyeWord,Date.now()):'
+        '"[camera ("+_eyeWord+(_aimOn?_aimWord(f.a):"")+bw+") — "+(ago<=1?"now]":ago+"s ago]")});',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "var toast=(meta&&meta.gbPiece)?function(){}:window.toast;",
+        "var toast=(meta&&meta.gbPiece)?function(){}:window.toast;"
+        " try{ if(window.gbClip) window.gbClip.heard(txt); }catch(_gbCh){}",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'if(typeof _eyePickReply==="function") _eyePickReply(o,kind,_vmTurn);',
+        'if(typeof _eyePickReply==="function") _eyePickReply(o,kind,_vmTurn);'
+        ' try{ if((o.watch===true||o.watch==="true")&&window.gbClip&&camOn&&!dreaming&&_mgen===_motionGen)'
+        ' window.gbClip.self(_gbClipWhy==="self"); }catch(_gbCw){}',
+        1,
+    ),
+    (
+        "v3/prompts.js",
+        "so in this reply just say you are switching and do not describe what you see yet\",' +",
+        "so in this reply just say you are switching and do not describe what you see yet\",' +\n"
+        "    '\"watch\":\"OMIT almost always. true when something is happening that one picture cannot"
+        " show you (a thing moving, a trick, a game) and you want to see it: your eye films the next 3"
+        " seconds and you look again with the clip, so in this reply just say you are watching\",' +",
+        1,
+    ),
+]
+PATCHES += CLIP_PATCHES
+
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "relay_chip.py",
@@ -6683,6 +6753,7 @@ OWN_SCRIPTS = (
     "growbot-read.js",
     "growbot-pano.js",
     "growbot-looks.js",
+    "growbot-clip.js",
     "growbot-vision.js",
     "growbot-grid.js",
     "growbot-camtest.js",
@@ -6731,6 +6802,7 @@ def _stage(upstream: Path, stage: Path, pin: dict, cache: Path | None) -> None:
     shutil.copyfile(HERE / "growbot-read.js", site / "growbot-read.js")
     shutil.copyfile(HERE / "growbot-pano.js", site / "growbot-pano.js")
     shutil.copyfile(HERE / "growbot-looks.js", site / "growbot-looks.js")
+    shutil.copyfile(HERE / "growbot-clip.js", site / "growbot-clip.js")
     shutil.copyfile(HERE / "growbot-vision.js", site / "growbot-vision.js")
     # His occupancy grid and the frontier explorer on it (wave E2), fed by the vision's scans.
     shutil.copyfile(HERE / "growbot-grid.js", site / "growbot-grid.js")
