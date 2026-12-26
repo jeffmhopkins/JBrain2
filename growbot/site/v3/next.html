@@ -2787,13 +2787,14 @@ function gbDreamShow(){ return !!(window.__gbBox&&typeof _ds!=="undefined"&&_ds)
 function gbDreamBtn(d){ var b=_gbDsBtn;
   if(!d){ _gbDsBtn=null; try{ if(b&&b.parentNode) b.parentNode.removeChild(b); }catch(e){} return; }
   if(!b){ b=_gbDsBtn=document.createElement("button"); b.type="button"; b.id="gbDreamBtn";
-    b.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(104px + env(safe-area-inset-bottom,0px));z-index:40;font-family:inherit;font-size:14px;letter-spacing:.08em;text-transform:uppercase;padding:14px 24px;min-height:48px;border:2px solid #E8F6FF;color:#E8F6FF;background:rgba(5,7,13,.78);cursor:pointer";
+    b.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(172px + env(safe-area-inset-bottom,0px));z-index:40;font-family:inherit;font-size:14px;letter-spacing:.08em;text-transform:uppercase;padding:14px 24px;min-height:48px;border:2px solid #E8F6FF;color:#E8F6FF;background:rgba(5,7,13,.78);cursor:pointer";
     b.addEventListener("pointerdown",function(e){ try{ e.stopPropagation(); }catch(_s){} });
     b.addEventListener("click",function(){ gbDreamPress(); });
     document.body.appendChild(b); }
-  var t=d.go?"wake me up":"watch my dream"; if(b.textContent!==t) b.textContent=t; }
+  var t=!d.go?"watch my dream":d.i<0?"dreaming…":"wake me up"; if(b.textContent!==t) b.textContent=t; }
 function gbDreamPress(){ var d=_ds; if(!d||!window.__gbBox) return; var n=Date.now();
   if(!d.go){ d.go=1; d.ta=n; gbDreamBtn(d); try{ logEv("dream_ack",{k:"go",ms:n-d.t0}); }catch(e){} return; }
+  if(d.i<0) return;
   try{ logEv("dream_ack",{k:"wake",i:d.i+1,n:d.L.length,ms:n-d.t0}); }catch(e){}
   silence(); _dsEnd("done"); }
 function gbDreamGate(d,n){ if(!window.__gbBox) return 0;
@@ -2897,7 +2898,7 @@ function _dsFrame(t){ var d=_ds, n=Date.now(), own, free, s;   // one face frame
   if(free&&(_gbDsG=gbDreamGate(d,n))){ if(_gbDsG===2){ _dsEnd(d.go?"done":"cut"); return false; } }
   else if(free&&d.i<0&&!d.rdy&&!d.no&&n-d.t0<DS_WAIT_MS){ if(!own) d.hold=speakingUntil=d.t0+DS_WAIT_MS; }   // the picture is still painting: a quiet mouth, up to the cap
   else if(free){ if(d.i+1>=d.L.length){ _dsEnd("done"); return false; }
-    if(own) speakingUntil=n; d.hold=0; s=d.L[++d.i]; if(!d.w0) d.w0=n; $("say").textContent=s;   // our own floor goes first, so speak() takes the line at once
+    if(own) speakingUntil=n; d.hold=0; s=d.L[++d.i]; if(!d.w0){ d.w0=n; if(window.__gbBox) gbDreamBtn(d); } $("say").textContent=s;   // our own floor goes first, so speak() takes the line at once
     _dsCall("onDreamLineStart",d.i,Math.round(speakable(speakSafe(s)).length*(vtEngine==="device"?95:vtEngine==="fish"?140:75)/vSpeed));
     if(d.bad){ _dsRest(d,d.i); return false; }
     speak(s,"calm",d.lang); d.vg=_voiceGen; d.lz=_dsLate(s); _dsPre(d.L[d.i+1]||d.wk); }
@@ -10831,7 +10832,7 @@ function fireReflex(trig){
   if(trig==="fall")_gbFallThink();
   if(trig==='loud'&&typeof _getupAutoLoud==='function'&&_getupAutoLoud())return;
   if(trig==="fall"&&typeof _getupAutoTry==="function")_getupAutoTry();
-  if(gbDreamShow()) return;
+  if(gbDreamShow()) return "busy";
   if(!_live||!Array.isArray(_live.scratch.reflexes)||!_live.scratch.reflexes.length) return;
   if(paused||dreaming||recording||document.hidden||(Date.now()<speakingUntil&&!(typeof _rxGlowTalk==="function"&&_rxGlowTalk(trig)))||(_motion&&_motion.rest!=="voice"&&!(trig==="fall"&&typeof getupNamedOn==="function"&&getupNamedOn()&&_motion===_wireMotion))||Date.now()-lastReflexSoundT<1200) return "busy";   // never stomp voice/dream/held-mic/body; self-sound floor (v2:2048). 1114 BODY VOICE (rest "voice", switch on only): a reply sound's leg phrase never blocks a taught reflex; a move reflex takes the legs (moveLegs supersedes it, warm), a glow, word, sing or sound fires beside it
   var now=Date.now();
@@ -14272,7 +14273,7 @@ function gbWarmMsgs(w,live,liveN,userMsg){
   var late=live.slice(liveN).replace(w.tired,"").replace(w.memlog,"").replace(/^\s+/,"");
   return w.hist.concat([w.pre,{role:"user",content:(late?late+"\n\n== THIS MOMENT ==\n":"")+userMsg}]); }
 function think(event,kind,extra){
-  if(gbDreamShow()) return;
+  if(gbDreamShow()){ if(!(typeof _gbFollow!=="undefined"&&_gbFollow&&_gbFollow.tags.indexOf("timer")>=0)) return; _dsEnd("cut"); }
   if(typeof _autoRec==='object'&&_autoRec.pending)return;
   if(window.gbRead&&window.gbRead.holds(kind,extra)) return;
   if(window._wakeGateUp) return;

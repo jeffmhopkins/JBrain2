@@ -6560,7 +6560,10 @@ PATCHES += EYE_LOOK_PATCHES
 # ends it there the same way. From landing to that press his senses and answers rest: the ear is
 # shut (gbEarShut), no thought runs and no reflex fires, a tap on his face is not a touch (so it
 # no longer cuts the dream, as upstream's stage lets it), and what is typed waits in the queue and
-# is answered once he wakes. Pause, the talk button and a timer still stop it, as before. Nobody
+# is answered once he wakes. Pause and the talk button still stop it, and a timer coming due ends
+# it so the timer is told on time (gbToolFollow's think). Until line 0 starts, a press after
+# "watch my dream" does nothing (the button reads "dreaming…"), so a second tap while the
+# picture paints never skips the dream. Nobody
 # pressing for DS_SHOW_IDLE_MS gives his senses back: before the start the dream is let go
 # unsaid (My thoughts keeps it), after the last line he wakes on his own.
 _GB_DREAM_SHOW_JS = r"""var DS_SHOW_IDLE_MS=600000, _gbDsBtn=null, _gbDsG=0;
@@ -6568,13 +6571,14 @@ function gbDreamShow(){ return !!(window.__gbBox&&typeof _ds!=="undefined"&&_ds)
 function gbDreamBtn(d){ var b=_gbDsBtn;
   if(!d){ _gbDsBtn=null; try{ if(b&&b.parentNode) b.parentNode.removeChild(b); }catch(e){} return; }
   if(!b){ b=_gbDsBtn=document.createElement("button"); b.type="button"; b.id="gbDreamBtn";
-    b.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(104px + env(safe-area-inset-bottom,0px));z-index:40;font-family:inherit;font-size:14px;letter-spacing:.08em;text-transform:uppercase;padding:14px 24px;min-height:48px;border:2px solid #E8F6FF;color:#E8F6FF;background:rgba(5,7,13,.78);cursor:pointer";
+    b.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(172px + env(safe-area-inset-bottom,0px));z-index:40;font-family:inherit;font-size:14px;letter-spacing:.08em;text-transform:uppercase;padding:14px 24px;min-height:48px;border:2px solid #E8F6FF;color:#E8F6FF;background:rgba(5,7,13,.78);cursor:pointer";
     b.addEventListener("pointerdown",function(e){ try{ e.stopPropagation(); }catch(_s){} });
     b.addEventListener("click",function(){ gbDreamPress(); });
     document.body.appendChild(b); }
-  var t=d.go?"wake me up":"watch my dream"; if(b.textContent!==t) b.textContent=t; }
+  var t=!d.go?"watch my dream":d.i<0?"dreaming…":"wake me up"; if(b.textContent!==t) b.textContent=t; }
 function gbDreamPress(){ var d=_ds; if(!d||!window.__gbBox) return; var n=Date.now();
   if(!d.go){ d.go=1; d.ta=n; gbDreamBtn(d); try{ logEv("dream_ack",{k:"go",ms:n-d.t0}); }catch(e){} return; }
+  if(d.i<0) return;
   try{ logEv("dream_ack",{k:"wake",i:d.i+1,n:d.L.length,ms:n-d.t0}); }catch(e){}
   silence(); _dsEnd("done"); }
 function gbDreamGate(d,n){ if(!window.__gbBox) return 0;
@@ -6615,13 +6619,15 @@ DREAM_SHOW_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "function think(event,kind,extra){\n",
-        "function think(event,kind,extra){\n  if(gbDreamShow()) return;\n",
+        "function think(event,kind,extra){\n  if(gbDreamShow()){ if(!(typeof _gbFollow!==\"undefined\"&&_gbFollow"
+        "&&_gbFollow.tags.indexOf(\"timer\")>=0))"
+        " return; _dsEnd(\"cut\"); }\n",
         1,
     ),
     (
         "v3/next.html",
         "  if(!_live||!Array.isArray(_live.scratch.reflexes)||!_live.scratch.reflexes.length) return;",
-        "  if(gbDreamShow()) return;\n"
+        "  if(gbDreamShow()) return \"busy\";\n"
         "  if(!_live||!Array.isArray(_live.scratch.reflexes)||!_live.scratch.reflexes.length) return;",
         1,
     ),
@@ -6646,6 +6652,7 @@ DREAM_SHOW_PATCHES: list[tuple[str, str, str, int]] = [
         1,
     ),
     ("v3/next.html", "function drainUser(){ if(pendingUser&&", "function drainUser(){ if(pendingUser&&!gbDreamShow()&&", 1),
+    ("v3/next.html", "if(!d.w0) d.w0=n;", "if(!d.w0){ d.w0=n; if(window.__gbBox) gbDreamBtn(d); }", 1),
     (
         "v3/next.html",
         'if(typeof tapReflexT==="number"&&tapReflexT>d.t0) silence();',

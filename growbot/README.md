@@ -673,7 +673,8 @@ button while the picture paints; from the press the button reads **wake me up**,
 last line he holds the last picture until it is pressed, then says his wake line. A press mid-dream
 ends it there. From landing to that press the ear is shut, no thought or reflex runs, a tap on his
 face is not a touch, and what is typed waits and is answered once he wakes. Pause and the talk
-button still end it. Ten minutes with no press gives his senses back: an unstarted dream is let go
+button still end it, and a timer coming due ends it so the timer is told on time. Until he starts
+telling it the button reads **dreaming…** and a second tap does nothing. Ten minutes with no press gives his senses back: an unstarted dream is let go
 unsaid (My thoughts keeps it), a finished one wakes him (`DREAM_SHOW_PATCHES`).
 
 Asleep or paused, the ear is shut, not just deaf to what it hears (owner, 2026-12-24: "while

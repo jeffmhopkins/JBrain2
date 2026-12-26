@@ -977,7 +977,7 @@ def test_a_dream_waits_for_a_press_to_start_and_another_to_wake() -> None:
         """
     _dsStart({}, "One. Two. Three.", "I am awake.", "wl", [], "en");
     out.b0=btn(); out.show0=gbDreamShow(); frames(120000); out.said0=said.slice();
-    press(); out.b1=btn(); frames(300);
+    press(); out.b1=btn(); frames(300); out.b2=btn();
     ends(); frames(300); ends(); frames(300); ends(); frames(120000);
     out.said1=said.slice(); out.held=gbDreamShow();
     press(); out.show2=gbDreamShow();
@@ -985,7 +985,7 @@ def test_a_dream_waits_for_a_press_to_start_and_another_to_wake() -> None:
     )
     assert out["b0"] == "watch my dream" and out["show0"] is True
     assert out["said0"] == []
-    assert out["b1"] == "wake me up"
+    assert out["b1"] == "dreaming\u2026" and out["b2"] == "wake me up"
     assert out["said1"] == ["One.", "Two.", "Three."] and out["held"] is True
     assert out["said"] == ["One.", "Two.", "Three.", "I am awake."]
     assert out["show2"] is False and out["open"] is False and out["btn"] == ""
@@ -1002,6 +1002,22 @@ def test_a_wake_press_mid_dream_ends_it_there_with_the_wake_line() -> None:
     """
     )
     assert out["said"] == ["One.", "I am awake."] and out["open"] is False
+
+
+def test_a_second_tap_while_the_picture_paints_never_skips_the_dream() -> None:
+    """Review: pressed before the picture is ready, the button read "wake me up" while he sat
+    silent, and a second tap ended the dream unsaid. Until line 0 starts it reads "dreaming…"
+    and a press does nothing."""
+    out = _dream_run(
+        """
+    _dsL.onDreamPrepare=function(){ return new Promise(function(){}); };
+    _dsStart({}, "One. Two.", "I am awake.", "wl", [], "en");
+    press(); frames(2000); out.b1=btn(); press(); frames(2000); out.said1=said.slice();
+    frames(30000); out.b2=btn();
+    """
+    )
+    assert out["b1"] == "dreaming…" and out["said1"] == []
+    assert out["said"] == ["One."] and out["b2"] == "wake me up" and out["open"] is True
 
 
 def test_a_tap_on_his_face_no_longer_cuts_a_dream_on_the_box() -> None:
@@ -1034,9 +1050,12 @@ def test_his_senses_and_answers_rest_while_a_dream_is_shown() -> None:
     assert (
         'function gbEarShut(){ return !!((typeof gbDreamShow==="function"&&gbDreamShow())||' in page
     )
-    assert "function think(event,kind,extra){\n  if(gbDreamShow()) return;\n" in page
+    think = page.index("function think(event,kind,extra){\n  if(gbDreamShow()){ ")
+    assert (
+        '_gbFollow.tags.indexOf("timer")>=0)) return; _dsEnd("cut"); }' in page[think : think + 200]
+    )
     reflex = page.index("function fireReflex(trig){")
-    assert "  if(gbDreamShow()) return;\n  if(!_live||" in page[reflex : reflex + 600]
+    assert '  if(gbDreamShow()) return "busy";\n  if(!_live||' in page[reflex : reflex + 600]
     tap = page.index('if(GB_MIC==="push"&&!window._wakeGateUp&&!paused&&e.isPrimary!==false)')
     assert page[tap - 30 : tap].endswith("if(gbDreamShow()) return;\n    ")
     assert "||paused||gbDreamShow()||Date.now()<coolUntil" in page
