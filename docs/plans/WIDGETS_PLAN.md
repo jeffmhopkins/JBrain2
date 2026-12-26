@@ -11,8 +11,9 @@ for a dynamic page to be written or hosted and screenshots recaptured at will", 
 "recapture" command, and for scripts that "wake himself if a plane is too close", with one
 condition: **generic building blocks, not dedicated tools**.
 
-This plan answers with one object, the **widget** (the owner's word for it, 2026-12-26: "so a recipe is essentially a widget ... let's go widget"), and two ways to run it besides asking Dave:
-a tap on its card, and a schedule (a **watch**). The owner chose to plan all three together on
+This plan answers with one object, the **widget** (the owner's word for it, 2026-12-26: "so a
+recipe is essentially a widget ... let's go widget"), and two ways to run it besides asking
+Dave: a tap on its card, and a schedule (a **watch**). The owner chose to plan all three together on
 2026-12-26. Three brainstorm agents (codebase, prior art, red team) reviewed the first idea list
 and converged on this shape; their findings are folded in below. Paths are relative to `docs/`.
 
@@ -37,7 +38,8 @@ Read from the chat's `agent_turns` on the box:
 
 A **widget** is a saved, per-chat job with three parts:
 
-1. **Sources.** A short list of literal GET URLs, fixed when the widget is saved.
+1. **Sources.** A short list of literal GET URLs, fixed when the widget is saved (the one
+   exception, an owner control filling a declared slot, is section 5b).
 2. **Code.** A Python snippet that reads the fetched bodies (and, if it wants, the chat's pad)
    and prints one result: values, optional HTML for a card, and an optional alert signal.
 3. **View** (optional). A `canvas` scene the result's HTML re-renders in place.
@@ -176,15 +178,24 @@ under its picture (not inside the PNG, so they stay real, tappable, accessible e
   are saved on the widget, so the next run, the watch and the phone widget all use them.
 - **Buttons**: each runs the widget with the current inputs plus its own fixed `action` value
   (`"refresh"`, `"zoom-in"`, `"next-launch"`), and the code decides what that means. A button
-  can also be **Ask Dave**: it posts a fixed message, filled from the inputs, into the chat as
-  the owner's own message, so it starts an ordinary turn the owner asked for.
+  can also be **Ask Dave**: it posts a fixed message, filled from the inputs, into the chat.
+  That text was written by Dave, perhaps after reading outside text, so it is not the owner's
+  words: the approval card shows it word for word, the button opens a confirm showing the
+  filled message before it posts, and the turn it starts counts as having read outside text
+  (`ctx.read_outside`), so `may_schedule` and widget saves ask rather than act.
+
+**Only the owner's tap writes input values.** Dave sets defaults, which are part of the saved
+widget and shown on the approval card; `widget run` (Dave's, or a woken turn's) takes no
+inputs and uses the values the owner last set. Otherwise a tainted turn could put computed
+values into a number slot and a 1-minute watch would carry them out a few bits at a time.
 
 The run hands the code `controls.json` (`{"inputs": {...}, "action": "zoom-in"}`). Tapping a
 control is a run like the Refresh button: no LLM turn, one run at a time.
 
 **Inputs and URLs.** The owner is typing these, not the code computing them, so an input may
 fill a **declared slot** in a source URL (`.../dist/{radius}`), but only a `number` or `choice`
-input, checked against its range or list on the box before the fetch. `text` and `toggle`
+input, checked against its range or list on the box before the fetch. The approval card shows
+each slot with its range or list. `text` and `toggle`
 values never reach a URL, only the code. The rule in section 4 still holds: nothing the code
 computes reaches a URL. The slot list is part of the sources, so it is approved with them.
 
@@ -234,12 +245,13 @@ All of it is in the PWA (CLAUDE.md non-negotiable 10):
 - **Debug API:** `GET /api/debug/widgets` and `/watches` (read-only) so a session can see why a
   watch did or didn't fire without asking the owner.
 
-The mocks are `mocks/widgets/` (three card layouts and three Tasks layouts to pick from, plus
-the watch receipt and the push). The owner picks before W2 starts.
+The mocks are `mocks/widgets/` (three card layouts, three controls layouts and three Tasks
+layouts to pick from, plus the stale card, the watch receipt, the approval card, the push and
+the woken turn). The owner picks before W2 starts.
 
 ## 8. Waves
 
-- **W0, owner picks the mocks.** Card A/B/C and Tasks A/B/C in `mocks/widgets/`.
+- **W0, owner picks the mocks.** Card A/B/C, Controls A/B/C and Tasks A/B/C in `mocks/widgets/`.
 - **W1, the widget.** Migration for `chat_widgets` with its RLS policy and isolation test; the
   `widget` tool for jerv (`save`, `run`, `list`, `delete`; `save` from a non-owner turn returns
   an approval card); the api-side fetch onto the sandbox desk; the result contract; binding a
@@ -249,20 +261,22 @@ the watch receipt and the push). The owner picks before W2 starts.
   teach "save a widget once a fetch-compute-draw loop repeats".
 - **W2, refresh and controls.** The run route, the card's Refresh button, *Data as of* and
   stale state, tap coalescing, render-only-when-viewed, and the controls of section 5b (inputs,
-  buttons, Ask Dave, checked URL slots). Built to the chosen card mock.
+  buttons, Ask Dave, checked URL slots). Tests: only an owner tap writes inputs, `widget run`
+  takes none, an out-of-range slot value is refused, an Ask Dave turn counts as outside.
+  Built to the chosen card and controls mocks.
 - **W3, watches.** `kind = 'watch'` on `chat_reminders`; the worker's watch lane; the alert
   state machine with hold, re-arm, cooldown, caps and roll-up; push and wake (the wake through
   the camera-alerts runner pattern); the dead-man push; the chat receipt. Tests: every state
   transition, caps, expiry, restart, and a woken turn that cannot add sources.
+- **W4, Tasks and sign-off.** The *Watching* section to the chosen mock, the debug routes, and
+  an on-box run of a real watch (the airspace sweep, or whatever the owner is watching that
+  day) with the owner.
 - **W5, the phone widget** (after the Android app's shell lands, `ANDROID_APP_PLAN.md`). A
   home-screen widget in the Android app that shows a chosen widget's newest picture and its
   *Data as of* line, and reruns it on tap through the same run route, with no LLM turn. The
   app's paired device key reads only widgets the owner pinned. Android redraws home-screen
   widgets on its own schedule (no faster than every 30 minutes), so a watch's change pushes a
   redraw. Its own mocks first.
-- **W4, Tasks and sign-off.** The *Watching* section to the chosen mock, the debug routes, and
-  an on-box run of a real watch (the airspace sweep, or whatever the owner is watching that
-  day) with the owner.
 
 ## 9. Open questions for the owner
 
