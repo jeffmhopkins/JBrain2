@@ -995,13 +995,15 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   not results" honesty backstop for portals without an adapter). The
   **`flight_track`** tool (`agent/flighttracktools.py`, `jbrain.web.adsb`; jerv and the
   research personas, `web`-gated) answers "where is this aircraft right now" from the free,
-  keyless community ADS-B aggregators, adsb.fi's open-data API first and adsb.lol on failure
-  or a 429 (base URLs pinned in config as `adsbfi_url` / `adsblol_url`). It takes one
+  keyless community ADS-B aggregators, adsb.fi's open-data API first and adsb.lol on failure,
+  a 429, or an identifier adsb.fi has not heard (their feeders differ) (base URLs pinned in config as `adsbfi_url` / `adsblol_url`). It takes one
   of `registration`, `hex` or `callsign`, or a bare `lat`/`lon` (+ `radius_nm`, max 250) for
   everything near a point; a point given WITH an identifier adds each aircraft's distance and
   bearing from it (the "how close is it to the pad" question). Each line carries the fix's
   age and source (ADS-B, MLAT, TIS-B), and a fix over 60 s old is marked as last-heard, not
-  live; an empty answer is "not transmitting", never "landed". It exists because
+  live; an empty answer is "not transmitting", never "landed". Coordinates must be JSON
+  numbers: the position guard scans arguments as written, so a string coordinate is refused
+  rather than converted past it. It exists because
   Flightradar24's and FlightAware's maps are WebGL apps a fetch reads only as an
   unsupported-browser notice (2026-12-26). The
   **`weather`** tool is a `web`-gated, jerv-only forecast lookup over a pinned
@@ -1536,8 +1538,8 @@ agent — often the caller — never evicts it mid-run). The design is the Rule 
   `web_fetch` of some page of the same registrable domain (eTLD+1; `www.`/subdomains match;
   after a redirect, the site it ended on) came back `gated`, as a JS shell, thin (whole page
   under the fetcher's 200-character bar), said outright near its top that the browser is not
-  supported (`unsupported`: "does not support WebGL2", "unsupported browser", "requires
-  WebGL"), or failed on a hard block (bot wall, challenge,
+  supported for WebGL or JavaScript (`unsupported`: "does not support WebGL2", "requires
+  WebGL"; a generic "browser not supported" banner does not count), or failed on a hard block (bot wall, challenge,
   paywall, or a host on the 24h skip list). Only `start_url` is checked; later navigation is
   the browse policy's. web_fetch records that verdict from its own result flags on `ToolContext.browser_needed` (per turn);
   the model has no override. Trade-off accepted: a page that fetches fine but hides its data

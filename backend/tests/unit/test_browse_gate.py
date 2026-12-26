@@ -346,8 +346,7 @@ def test_what_counts_as_needing_a_browser() -> None:
     "notice",
     [
         "Your current browser does not support WebGL2, which is essential.",
-        "Sorry, your browser is not supported.",
-        "Unsupported browser. Please upgrade.",
+        "Your browser doesn’t support WebGL.",
         "This map requires WebGL.",
         "WebGL is disabled on this device.",
         "Your browser doesn't support JavaScript.",
@@ -360,8 +359,19 @@ def test_an_unsupported_browser_notice_needs_a_browser(notice: str) -> None:
     assert browse_gate.needs_browser(page, offset=10, find="") is None
 
 
+def test_a_generic_unsupported_browser_banner_does_not() -> None:
+    """Many readable pages ship a hidden "browser not supported" banner at the top."""
+    page = FetchResult(
+        url="u",
+        title="t",
+        text="Sorry, your browser is not supported. " + "Article. " * 300,
+        total_chars=3000,
+    )
+    assert browse_gate.needs_browser(page, offset=0, find="") is None
+
+
 def test_a_notice_quoted_deep_in_an_article_does_not() -> None:
-    text = "Real reporting. " * 600 + "Older phones say: your browser is not supported."
+    text = "Real reporting. " * 600 + "Older phones say: your browser does not support WebGL."
     page = FetchResult(url="u", title="t", text=text, total_chars=len(text))
     assert browse_gate.needs_browser(page, offset=0, find="") is None
 

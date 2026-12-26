@@ -13,8 +13,9 @@ inside the same few seconds, and a 429 on one provider falls through to the othe
 failing the call. Base URLs are pinned from config, never model-supplied; only the identifier or
 coordinates go out, with a plain client name (no contact, which would name the owner).
 
-Returns `(aircraft, ok)` like the other pinned clients: `ok` is False only when every provider
-failed, so "not transmitting right now" (ok, empty) stays distinct from an outage.
+`lookup` returns `(Lookup | None, ok)` like the other pinned clients: `ok` is False only when
+every provider failed, so "not transmitting right now" (ok, empty) stays distinct from an outage.
+An identifier that one network has not heard is asked of the next, since their feeders differ.
 """
 
 from __future__ import annotations
@@ -45,6 +46,10 @@ Kind = Literal["registration", "hex", "callsign", "point"]
 
 _HEX_RE = re.compile(r"^~?[0-9a-f]{6}$")
 _IDENT_RE = re.compile(r"^[A-Z0-9-]{2,10}$")
+# Registry fields are free text anyone can submit; one line each, bounded, so a crafted owner
+# name cannot fake extra result lines.
+_CTRL_RE = re.compile(r"[\s\x00-\x1f\x7f]+")
+_MAX_FIELD_CHARS = 80
 
 
 @dataclass(frozen=True)
@@ -179,6 +184,7 @@ class AdsbClient:
         key = (kind, value, round(lat, 4), round(lon, 4), dist)
         if self._cache is not None and (cached := self._cache.get(key)) is not None:
             return cached, True
+        empty: Lookup | None = None
         async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
             for provider in self._providers:
                 url = provider.base_url + provider.path(kind, value, lat=lat, lon=lon, dist=dist)
@@ -200,9 +206,14 @@ class AdsbClient:
                     now_ms=_int(body.get("now")),
                     map_url=provider.map_url,
                 )
+                if not result.aircraft and kind != "point":
+                    empty = empty or result
+                    continue
                 if self._cache is not None:
                     self._cache[key] = result
                 return result, True
+        if empty is not None:
+            return empty, True
         return None, False
 
 
@@ -219,7 +230,7 @@ def _parse_rows(body: dict) -> list[Aircraft]:
 
 def _parse(row: dict) -> Aircraft | None:
     hex_ = str(row.get("hex") or "").strip().lower()
-    if not hex_:
+    if not _HEX_RE.match(hex_):
         return None
     alt = row.get("alt_baro")
     on_ground = alt == "ground"
@@ -237,7 +248,7 @@ def _parse(row: dict) -> Aircraft | None:
         alt_baro_ft=None if on_ground else _int(alt),
         alt_geom_ft=_int(row.get("alt_geom")),
         ground_speed_kt=_float(row.get("gs")),
-        track_deg=_float(row.get("track", row.get("true_heading"))),
+        track_deg=_float(row.get("track")),
         vertical_rate_fpm=_int(rate),
         squawk=_str(row.get("squawk")),
         emergency=_str(row.get("emergency")),
@@ -261,7 +272,9 @@ def _source(row: dict) -> str:
 
 
 def _str(raw: object) -> str:
-    return str(raw).strip() if raw is not None else ""
+    if raw is None:
+        return ""
+    return _CTRL_RE.sub(" ", str(raw)).strip()[:_MAX_FIELD_CHARS]
 
 
 def _float(raw: object) -> float | None:

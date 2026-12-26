@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime
+from urllib.parse import quote
 
 from jbrain.agent.brainevents import BrainEmit
 from jbrain.agent.contracts import WebSource
@@ -31,6 +32,11 @@ _COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 _SPECIAL_SQUAWKS = {"7500": "hijack", "7600": "radio failure", "7700": "emergency"}
 _SOURCE_LABEL = {"adsb": "ADS-B", "mlat": "MLAT", "tisb": "TIS-B", "other": "Mode S"}
 _ABOUT = "free community ADS-B receiver network"
+
+
+def _deg(deg: float) -> str:
+    """Whole degrees, 000-359: 359.6 rounds to 000, never 360."""
+    return f"{round(deg) % 360:03d}°"
 
 
 def _compass(deg: float) -> str:
@@ -82,7 +88,7 @@ def _readings(ac: Aircraft) -> str:
     if ac.ground_speed_kt is not None:
         parts.append(f"{ac.ground_speed_kt:.0f} kt")
     if ac.track_deg is not None:
-        parts.append(f"track {ac.track_deg:03.0f}° ({_compass(ac.track_deg)})")
+        parts.append(f"track {_deg(ac.track_deg)} ({_compass(ac.track_deg)})")
     if ac.vertical_rate_fpm is not None and not ac.on_ground:
         rate = ac.vertical_rate_fpm
         if abs(rate) < 200:
@@ -114,7 +120,7 @@ def _format(ac: Aircraft, ref: tuple[float, float] | None) -> str:
         dist, bearing = _distance_bearing(ref[0], ref[1], ac.lat, ac.lon)
         lines.append(
             f"  {dist:.1f} nm ({dist * 1.15078:.1f} mi) from {ref[0]:.4f}, {ref[1]:.4f},"
-            f" bearing {bearing:03.0f}° ({_compass(bearing)}) from there"
+            f" bearing {_deg(bearing)} ({_compass(bearing)}) from there"
         )
     return "\n".join(lines)
 
@@ -141,20 +147,24 @@ def _as_of(lookup: Lookup) -> str:
     return f", as of {stamp:%H:%M:%S} UTC"
 
 
-def _coord(raw: object, bound: float) -> float | None:
-    try:
-        value = float(raw)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+def _real(raw: object) -> float | None:
+    """A JSON number, never a string: the position guard scans the arguments as the model wrote
+    them, so a string like "3.4632e1" would pass it and then convert to the owner's latitude.
+    What the guard saw must be what goes out."""
+    if isinstance(raw, bool) or not isinstance(raw, int | float):
         return None
-    return value if math.isfinite(value) and -bound <= value <= bound else None
+    value = float(raw)
+    return value if math.isfinite(value) else None
+
+
+def _coord(raw: object, bound: float) -> float | None:
+    value = _real(raw)
+    return value if value is not None and -bound <= value <= bound else None
 
 
 def _number(raw: object, default: float, low: float, high: float) -> float:
-    try:
-        value = float(raw)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return default
-    return max(low, min(value, high)) if math.isfinite(value) else default
+    value = _real(raw)
+    return default if value is None else max(low, min(value, high))
 
 
 def _query(arguments: dict) -> tuple[Kind, str] | str | None:
@@ -230,7 +240,8 @@ def build_flight_track_handlers(
         header = f"Source: {lookup.provider} ({_ABOUT}){_as_of(lookup)}."
         if not lookup.aircraft:
             return ToolOutput(
-                f"{header}\nNothing matching {what} is transmitting right now. For one aircraft"
+                f"{header}\nNothing matching {what} is transmitting right now (no network"
+                " checked has heard it). For one aircraft"
                 " that usually means it is on the ground with the transponder off, or flying"
                 " low outside receiver coverage. It is not evidence it was never there, and it"
                 " says nothing about where it was earlier.",
@@ -257,7 +268,7 @@ def build_flight_track_handlers(
         )
         sources = tuple(
             WebSource(
-                url=lookup.map_url.format(a.hex),
+                url=lookup.map_url.format(quote(a.hex, safe="~")),
                 title=f"{a.registration or a.callsign or a.hex} on {lookup.provider}",
             )
             for a in shown[:5]

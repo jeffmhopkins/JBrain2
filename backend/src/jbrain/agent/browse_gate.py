@@ -43,12 +43,11 @@ UNSUPPORTED = "unsupported"
 # enough menus and a login form to clear the thin-page bar and with no SPA marker the shell
 # detector knows, so the gate refused browse on the one site that most needed it. The wording
 # is the site saying so; checked near the top only, so an article that quotes such a notice
-# further down is not mistaken for one.
+# further down is not mistaken for one. Only WebGL/JavaScript notices: the generic "browser
+# not supported" banner ships hidden on many pages a fetch reads fine.
 _UNSUPPORTED_RE = re.compile(
-    r"(?:browser|device)\s+(?:does\s+not|doesn't|cannot|can't|is\s+unable\s+to)\s+support\s+"
-    r"(?:webgl|javascript|this\s+(?:site|page|app))"
-    r"|(?:browser|device)\s+is\s+not\s+supported"
-    r"|unsupported\s+browser"
+    r"(?:browser|device)\s+(?:does\s+not|doesn[’']t|cannot|can[’']t|is\s+unable\s+to)\s+"
+    r"support\s+(?:webgl|javascript)"
     r"|webgl2?\s+is\s+(?:required|not\s+supported|not\s+available|disabled)"
     r"|(?:requires|needs)\s+(?:a\s+browser\s+with\s+)?webgl",
     re.IGNORECASE,
