@@ -6226,7 +6226,7 @@ PATCHES += DREAM_ART_PATCHES
 # second into its second line). Upstream's talk-over check judges a dream line as it judges a
 # reply, so room sound that barely cleared its floor (0.035 against 0.03, his own echo at
 # 0.008, and nothing heard after) silenced him with two of three lines unsaid. While a staged
-# dream is told no sound stops it; a tap on his face still does, as upstream's stage allows. Its
+# dream is told no sound stops it (DREAM_SHOW_PATCHES gives the stop to a button). Its
 # echo starts over, as after a move, so the wake line is judged from its own onset.
 # Line 0 waits for the picture at most 7 s, sized for growbot.dev's warm painter; the box loads
 # its painter from cold at the dream's start (24 s measured), so the dream was told over the
@@ -6551,6 +6551,109 @@ EYE_LOOK_PATCHES: list[tuple[str, str, str, int]] = [
     ),
 ]
 PATCHES += EYE_LOOK_PATCHES
+
+# A dream is shown, not just said (owner, 2026-12-25: "a button to start and end the dream ... ui
+# ack for both", and "during that time, his senses and responses are paused"). On the box a staged
+# dream lands behind a "watch my dream" button: he murmurs, the picture paints, and line 0 waits
+# for the press. From the press the button reads "wake me up"; after the last line he holds the
+# last picture until it is pressed, then opens his eyes and says his wake line. A press mid-dream
+# ends it there the same way. From landing to that press his senses and answers rest: the ear is
+# shut (gbEarShut), no thought runs and no reflex fires, a tap on his face is not a touch (so it
+# no longer cuts the dream, as upstream's stage lets it), and what is typed waits in the queue and
+# is answered once he wakes. Pause, the talk button and a timer still stop it, as before. Nobody
+# pressing for DS_SHOW_IDLE_MS gives his senses back: before the start the dream is let go
+# unsaid (My thoughts keeps it), after the last line he wakes on his own.
+_GB_DREAM_SHOW_JS = r"""var DS_SHOW_IDLE_MS=600000, _gbDsBtn=null, _gbDsG=0;
+function gbDreamShow(){ return !!(window.__gbBox&&typeof _ds!=="undefined"&&_ds); }
+function gbDreamBtn(d){ var b=_gbDsBtn;
+  if(!d){ _gbDsBtn=null; try{ if(b&&b.parentNode) b.parentNode.removeChild(b); }catch(e){} return; }
+  if(!b){ b=_gbDsBtn=document.createElement("button"); b.type="button"; b.id="gbDreamBtn";
+    b.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(104px + env(safe-area-inset-bottom,0px));z-index:40;font-family:inherit;font-size:14px;letter-spacing:.08em;text-transform:uppercase;padding:14px 24px;min-height:48px;border:2px solid #E8F6FF;color:#E8F6FF;background:rgba(5,7,13,.78);cursor:pointer";
+    b.addEventListener("pointerdown",function(e){ try{ e.stopPropagation(); }catch(_s){} });
+    b.addEventListener("click",function(){ gbDreamPress(); });
+    document.body.appendChild(b); }
+  var t=d.go?"wake me up":"watch my dream"; if(b.textContent!==t) b.textContent=t; }
+function gbDreamPress(){ var d=_ds; if(!d||!window.__gbBox) return; var n=Date.now();
+  if(!d.go){ d.go=1; d.ta=n; gbDreamBtn(d); try{ logEv("dream_ack",{k:"go",ms:n-d.t0}); }catch(e){} return; }
+  try{ logEv("dream_ack",{k:"wake",i:d.i+1,n:d.L.length,ms:n-d.t0}); }catch(e){}
+  silence(); _dsEnd("done"); }
+function gbDreamGate(d,n){ if(!window.__gbBox) return 0;
+  if(d.go&&d.i+1<d.L.length) return 0;
+  if(d.i+1>=d.L.length&&!d.te) d.te=n;
+  if(n-(d.te||d.t0)>DS_SHOW_IDLE_MS){ try{ logEv("dream_ack",{k:"idle",i:d.i+1,n:d.L.length}); }catch(e){} return 2; }
+  d.hold=speakingUntil=n+60000; return 1; }
+"""
+DREAM_SHOW_PATCHES: list[tuple[str, str, str, int]] = [
+    ("v3/next.html", "function _dsLines(s){", _GB_DREAM_SHOW_JS + "function _dsLines(s){", 1),
+    (
+        "v3/next.html",
+        "  _dsPre(L[0]); return true; }",
+        "  _dsPre(L[0]); if(window.__gbBox) gbDreamBtn(d); return true; }",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "function _dsEnd(why){ var d=_ds; if(!d) return; _ds=null;",
+        "function _dsEnd(why){ var d=_ds; if(!d) return; _ds=null; gbDreamBtn(null);"
+        " if(window.__gbBox) setTimeout(function(){ try{ drainUser(); }catch(_du){} },0);",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  if(free&&d.i<0&&!d.rdy&&!d.no&&n-d.t0<DS_WAIT_MS){",
+        "  if(free&&(_gbDsG=gbDreamGate(d,n))){ if(_gbDsG===2){ _dsEnd(d.go?\"done\":\"cut\");"
+        " return false; } }\n"
+        "  else if(free&&d.i<0&&!d.rdy&&!d.no&&n-d.t0<DS_WAIT_MS){",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'function gbEarShut(){ return !!((typeof paused!=="undefined"&&paused)||',
+        'function gbEarShut(){ return !!((typeof gbDreamShow==="function"&&gbDreamShow())||(typeof paused!=="undefined"&&paused)||',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "function think(event,kind,extra){\n",
+        "function think(event,kind,extra){\n  if(gbDreamShow()) return;\n",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  if(!_live||!Array.isArray(_live.scratch.reflexes)||!_live.scratch.reflexes.length) return;",
+        "  if(gbDreamShow()) return;\n"
+        "  if(!_live||!Array.isArray(_live.scratch.reflexes)||!_live.scratch.reflexes.length) return;",
+        1,
+    ),
+    (
+        "v3/next.html",
+        '    if(GB_MIC==="push"&&!window._wakeGateUp&&!paused&&e.isPrimary!==false){ gbPttDown(e); return; }',
+        "    if(gbDreamShow()) return;\n"
+        '    if(GB_MIC==="push"&&!window._wakeGateUp&&!paused&&e.isPrimary!==false){ gbPttDown(e); return; }',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "if(inFlight||(typeof vmBusy===\"function\"&&vmBusy())||paused||Date.now()<coolUntil",
+        "if(inFlight||(typeof vmBusy===\"function\"&&vmBusy())||paused||gbDreamShow()||Date.now()<coolUntil",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "pendingUser=_queueUser(pendingUser,t); toast(paused?",
+        "pendingUser=_queueUser(pendingUser,t); toast(gbDreamShow()?\"…dreaming — I'll answer when"
+        " I wake up\":paused?",
+        1,
+    ),
+    ("v3/next.html", "function drainUser(){ if(pendingUser&&", "function drainUser(){ if(pendingUser&&!gbDreamShow()&&", 1),
+    (
+        "v3/next.html",
+        'if(typeof tapReflexT==="number"&&tapReflexT>d.t0) silence();',
+        'if(!window.__gbBox&&typeof tapReflexT==="number"&&tapReflexT>d.t0) silence();',
+        1,
+    ),
+]
+PATCHES += DREAM_SHOW_PATCHES
 
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
