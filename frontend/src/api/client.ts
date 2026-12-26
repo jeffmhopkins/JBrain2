@@ -14202,6 +14202,14 @@ export const api = {
     await request(`/api/food/meals/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
+  /** Delete a meal known only by the client_id it was sent under; idempotent, and it refuses a
+   *  later upload under that id (409). */
+  async foodDeleteMealByClient(clientId: string): Promise<void> {
+    await request(`/api/food/meals/by-client/${encodeURIComponent(clientId)}`, {
+      method: "DELETE",
+    });
+  },
+
   async foodPatchItem(id: string, patch: ItemPatch): Promise<Meal> {
     const response = await request(
       `/api/food/items/${encodeURIComponent(id)}`,

@@ -16,6 +16,7 @@ import {
 import { FixLineSheet } from "../food/FixLineSheet";
 import { MealSheet } from "../food/MealSheet";
 import { WeightSheet } from "../food/WeightSheet";
+import { flushCancels, queueCancel } from "../food/cancelQueue";
 import {
   clockTime,
   dayTitle,
@@ -118,6 +119,11 @@ export function FoodScreen({
   const polling = useRef(false);
   const objectUrls = useRef(new Set<string>());
 
+  // Deletes a past visit couldn't deliver go first, whether or not the day read answers.
+  useEffect(() => {
+    void flushCancels();
+  }, []);
+
   useEffect(() => {
     const urls = objectUrls.current;
     return () => {
@@ -134,6 +140,9 @@ export function FoodScreen({
       .then((d) => {
         if (gone) return;
         setDay({ ...d, date });
+        // A fresh read is the box's current word, so an earlier refusal no longer stands.
+        setRefused(new Map());
+        void flushCancels();
         const seen = new Set(d.meals.map((m) => m.id));
         setLocal((list) => list.filter((m) => !seen.has(m.id)));
       })
@@ -215,42 +224,29 @@ export function FoodScreen({
       next.delete(pid);
       return next;
     });
-    const send = () =>
-      api.foodCreateMeal({
+    let meal: Meal;
+    try {
+      meal = await api.foodCreateMeal({
         clientId: job.clientId,
         photo: job.blob,
         eatenAt: job.eatenAt,
         tzOffsetMinutes: tzOffsetMinutes(new Date(job.eatenAt)),
       });
-    let meal: Meal;
-    try {
-      meal = await send();
     } catch (e) {
-      // 409: the box already had this client_id and its meal was deleted — nothing to keep.
+      const gone = cancelled.current.delete(pid);
+      // 409: that client_id's meal was deleted — nothing to keep.
       if (e instanceof ApiError && e.status === 409) {
         forget(pid);
         dropPhoto(pid);
-        return;
-      }
-      if (!cancelled.current.has(pid)) {
+      } else if (!gone) {
         setUnsaved((s) => new Set(s).add(pid));
-        return;
       }
-      // Deleted while uploading and the answer was lost: the box may still have saved it, so
-      // ask again under the same client_id (idempotent) and delete what comes back.
-      try {
-        meal = await send();
-      } catch {
-        cancelled.current.delete(pid);
-        return;
-      }
-    }
-    pendingPhotos.current.delete(pid);
-    if (cancelled.current.has(pid)) {
-      cancelled.current.delete(pid);
-      await api.foodDeleteMeal(meal.id).catch(() => undefined);
       return;
     }
+    pendingPhotos.current.delete(pid);
+    // Deleted while uploading: the by-client delete in the queue removes it on the box.
+    if (cancelled.current.delete(pid)) return;
+    void flushCancels();
     pollStart.current.set(meal.id, Date.now());
     setPhotos((p) => {
       const { [pid]: url, ...rest } = p;
@@ -319,8 +315,12 @@ export function FoodScreen({
 
   async function deleteMeal(id: string) {
     if (id.startsWith(PENDING)) {
-      // Still uploading: the box's answer, when it comes, is deleted rather than shown.
+      // No confirmed meal id yet (uploading, or never got through): delete by client_id, kept
+      // on the phone until the box answers, and never show the upload's answer.
+      const clientId = pendingPhotos.current.get(id)?.clientId ?? id.slice(PENDING.length);
       if (pendingPhotos.current.has(id) && !unsaved.has(id)) cancelled.current.add(id);
+      queueCancel(clientId);
+      void flushCancels();
       forget(id);
     } else {
       await api.foodDeleteMeal(id);
@@ -340,6 +340,7 @@ export function FoodScreen({
     });
     setSheet(null);
     setReloads((n) => n + 1);
+    void flushCancels();
   }
 
   const photoOf = (m: Meal): string | null =>

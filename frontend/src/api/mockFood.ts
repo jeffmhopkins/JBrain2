@@ -276,6 +276,14 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     return json(made);
   }
 
+  const byClient = path.match(/^\/api\/food\/meals\/by-client\/([^/]+)$/);
+  if (byClient && method === "DELETE") {
+    const note = `note-${decodeURIComponent(byClient[1] ?? "")}`;
+    meals = meals.filter((m) => m.note_id !== note);
+    deletedNotes.add(note);
+    return new Response(null, { status: 204 });
+  }
+
   const mealPath = path.match(/^\/api\/food\/meals\/([^/]+)(\/estimate|\/items)?$/);
   if (mealPath) {
     const id = decodeURIComponent(mealPath[1] ?? "");

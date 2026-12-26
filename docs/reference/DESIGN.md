@@ -3007,8 +3007,10 @@ is not built).
 - **A photo is a saved meal at once.** The row and the estimate sheet appear before the upload
   answers (*Saving…*, then *Saved*); the sheet fills in as the screen polls the meal every 2s, and
   after 2 minutes it stops and offers **Try again**. An upload that fails keeps the photo on the
-  phone as *Not saved* with Try again, re-sent under the same `client_id`; a photo deleted while still *Saving…* has the box's meal
-  deleted when the upload answers, and a 409 (that `client_id`'s meal was deleted) drops the row.
+  phone as *Not saved* with Try again, re-sent under the same `client_id`; deleting a row the box hasn't confirmed (*Saving…* or
+  *Not saved*) drops it at once and deletes by `client_id`, a request kept on the phone
+  (`jbrain.food.cancelled`) and re-sent on the next visit until the box answers, so an upload
+  that lands later is refused (409) rather than returning; a 409 on create drops the row.
   The weight sheet keeps one `client_id` per opening, so a retried Save is one weigh-in.
 - **One sheet at a time.** Tapping a line swaps the estimate sheet for the fix sheet rather than
   stacking it as mock A frame 3 draws (Modal system: never nested); closing the fix sheet returns
