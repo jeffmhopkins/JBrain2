@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.service.voice.VoiceInteractionSession
-import android.view.WindowManager
 import java.lang.ref.WeakReference
 
 /** One hold of the power button (or the corner swipe): takes the screen Android hands over and
@@ -40,16 +39,12 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
 
     // The session's own window has nothing to show, and is never shown: on every opening a band
     // over the navigation bar changed for ~80 ms, about as long as the session is up (owner's
-    // recording, 2026-12-26: "below the omnibox"). Its theme is translucent-navigation, and
-    // whatever drew the band, a window that never appears draws none. The screen it takes and the
-    // sheet it opens don't need it.
+    // recording, 2026-12-26: "below the omnibox"). A shown session window also tells the system
+    // bar a voice window is up, which recolours its strip; one that never appears does neither.
+    // The screen it takes and the sheet it opens don't need it.
     override fun onCreate() {
         super.onCreate()
         setUiEnabled(false)
-        window?.window?.apply {
-            clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION or WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
-            isNavigationBarContrastEnforced = false
-        }
     }
 
     override fun onShow(args: Bundle?, showFlags: Int) {

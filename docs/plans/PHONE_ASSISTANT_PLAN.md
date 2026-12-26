@@ -84,8 +84,8 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   lighter over JBrain's Ops page (13 → 21), so not a plain black scrim. The suspect is the
   voice-interaction session's own window, which is up about that long and whose platform theme
   is translucent-navigation; unconfirmed until a recording shows the band gone. It draws nothing,
-  so it is now never shown (`setUiEnabled(false)`), and neither it nor the sheet asks for a
-  navigation-bar scrim.
+  so it is now never shown (`setUiEnabled(false)`): a shown one also flags a voice window to the
+  system bar, which recolours its strip. The sheet asks for no navigation-bar scrim either.
 - **A18 ✅ Where an opening's time goes (2026-12-26):** on build 328 `assist.drawn` moved from
   ~250 ms to ~690 ms after the window opened. Since A16 the page paints nothing until the sheet
   shows, so `drawn` now waits for that, and the log can no longer tell the page's load from its
