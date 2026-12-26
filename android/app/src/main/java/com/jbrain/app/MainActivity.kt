@@ -626,6 +626,20 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         if (assistant) finish()
     }
 
+    // Beside `assist.drawn`: since the page paints nothing until the sheet shows, which picture
+    // or wait let it is what says where an opening's time went (owner, 2026-12-26).
+    override fun assistShown(mount: Long, shot: Long, shown: Long, by: String) {
+        if (!assistant) return
+        Trail.of(this).note(
+            "assist.shown",
+            "ms" to SystemClock.elapsedRealtime() - opened,
+            "mount" to mount,
+            "shot" to shot,
+            "page" to shown,
+            "by" to by,
+        )
+    }
+
     override fun keyboard() {
         if (!assistant) startActivity(Intent(this, com.jbrain.app.dictate.KeyboardActivity::class.java))
     }
