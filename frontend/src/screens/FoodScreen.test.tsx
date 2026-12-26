@@ -312,4 +312,81 @@ describe("FoodScreen", () => {
     expect(guessLabel(at(21, 29))).toBe("dinner");
     expect(guessLabel(at(21, 30))).toBe("snack");
   });
+
+  it("revokes the photo's object URL when its meal is deleted, or refused with a 409", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    const create = vi
+      .spyOn(api, "foodCreateMeal")
+      .mockResolvedValueOnce(lunch({ id: "m-new", status: "estimating", items: [] }))
+      .mockRejectedValueOnce(new ApiError(409, "meal was deleted"));
+    vi.spyOn(api, "foodMeal").mockResolvedValue(
+      lunch({ id: "m-new", status: "estimating", items: [] }),
+    );
+    vi.spyOn(api, "foodDeleteMeal").mockResolvedValue();
+    render(<FoodScreen onClose={() => {}} shrink={async (f) => f} />);
+    await screen.findByText(/Nothing logged yet/);
+    const snap = () =>
+      fireEvent.change(screen.getByTestId("food-camera"), {
+        target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
+      });
+    snap();
+    await screen.findByText("Saved");
+    fireEvent.click(screen.getByRole("button", { name: "Delete meal" }));
+    fireEvent.click(screen.getByRole("button", { name: /Tap again/ }));
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1));
+
+    snap();
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2));
+  });
+
+  it("replays a lost upload of a deleted photo and deletes what the box saved", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    let fail: (e: Error) => void = () => {};
+    const create = vi
+      .spyOn(api, "foodCreateMeal")
+      .mockReturnValueOnce(
+        new Promise<Meal>((_, reject) => {
+          fail = reject;
+        }),
+      )
+      .mockResolvedValueOnce(lunch({ id: "m-new", status: "estimating", items: [] }));
+    const del = vi.spyOn(api, "foodDeleteMeal").mockResolvedValue();
+    render(<FoodScreen onClose={() => {}} shrink={async (f) => f} />);
+    await screen.findByText(/Nothing logged yet/);
+    fireEvent.change(screen.getByTestId("food-camera"), {
+      target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
+    });
+    await screen.findByText("Saving…");
+    fireEvent.click(screen.getByRole("button", { name: "Delete meal" }));
+    fireEvent.click(screen.getByRole("button", { name: /Tap again/ }));
+    await act(async () => fail(new Error("network")));
+    await waitFor(() => expect(del).toHaveBeenCalledWith("m-new"));
+    const [first, second] = create.mock.calls.map((c) => c[0].clientId);
+    expect(second).toBe(first);
+    expect(screen.queryByText("Not saved")).toBeNull();
+    expect(screen.getByText(/Nothing logged yet/)).toBeInTheDocument();
+  });
+
+  it("takes a 409 on Try again as final and shows the box's word", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const failed = lunch({ id: "m-f", status: "failed", items: [], kcal: null });
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate(), meals: [failed] }));
+    vi.spyOn(api, "foodEstimate").mockRejectedValue(
+      new ApiError(409, "this meal is no longer in health"),
+    );
+    const read = vi
+      .spyOn(api, "foodMeal")
+      .mockResolvedValue({ ...failed, status: "estimating" as const });
+    render(<FoodScreen onClose={() => {}} />);
+    fireEvent.click(await screen.findByText("Tap to try again"));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("this meal is no longer in health")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_MS * 3);
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
 });

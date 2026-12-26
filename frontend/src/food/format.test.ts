@@ -9,6 +9,7 @@ import {
   shiftDate,
   stepGrams,
   stepWeight,
+  tzOffsetFor,
 } from "./format";
 import { item, lunch } from "./testMeals";
 
@@ -64,5 +65,10 @@ describe("food arithmetic", () => {
     expect(dayTitle("2026-12-23", "2026-12-26")).toBe("Wed, Dec 23");
     expect(shiftDate("2026-12-31", 1)).toBe("2027-01-01");
     expect(shiftDate("2026-03-01", -1)).toBe("2026-02-28");
+  });
+
+  it("reads a day's UTC offset at its local noon", () => {
+    expect(tzOffsetFor("2026-07-01")).toBe(-new Date(2026, 6, 1, 12).getTimezoneOffset());
+    expect(tzOffsetFor("2026-01-15")).toBe(-new Date(2026, 0, 15, 12).getTimezoneOffset());
   });
 });

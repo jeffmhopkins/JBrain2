@@ -104,6 +104,8 @@ export function FoodScreen({
   const [local, setLocal] = useState<Meal[]>([]);
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
   const [stale, setStale] = useState<ReadonlySet<string>>(new Set());
+  // Meals the box refused to estimate again (409), with its words: no more polls or retries.
+  const [refused, setRefused] = useState<ReadonlyMap<string, string>>(new Map());
   // The picture just taken, so the row and sheet never wait on the box to show it back.
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [sheet, setSheet] = useState<SheetState>(null);
@@ -159,7 +161,13 @@ export function FoodScreen({
     ...local.filter((m) => !inDay.has(m.id) && localDate(new Date(m.eaten_at)) === date),
   ].sort((a, b) => a.eaten_at.localeCompare(b.eaten_at));
   const waitingIds = meals
-    .filter((m) => m.status === "estimating" && !m.id.startsWith(PENDING) && !stale.has(m.id))
+    .filter(
+      (m) =>
+        m.status === "estimating" &&
+        !m.id.startsWith(PENDING) &&
+        !stale.has(m.id) &&
+        !refused.has(m.id),
+    )
     .map((m) => m.id)
     .join(",");
 
@@ -207,19 +215,35 @@ export function FoodScreen({
       next.delete(pid);
       return next;
     });
-    let meal: Meal;
-    try {
-      meal = await api.foodCreateMeal({
+    const send = () =>
+      api.foodCreateMeal({
         clientId: job.clientId,
         photo: job.blob,
         eatenAt: job.eatenAt,
         tzOffsetMinutes: tzOffsetMinutes(new Date(job.eatenAt)),
       });
+    let meal: Meal;
+    try {
+      meal = await send();
     } catch (e) {
       // 409: the box already had this client_id and its meal was deleted — nothing to keep.
-      if (e instanceof ApiError && e.status === 409) return forget(pid);
-      if (!cancelled.current.has(pid)) setUnsaved((s) => new Set(s).add(pid));
-      return;
+      if (e instanceof ApiError && e.status === 409) {
+        forget(pid);
+        dropPhoto(pid);
+        return;
+      }
+      if (!cancelled.current.has(pid)) {
+        setUnsaved((s) => new Set(s).add(pid));
+        return;
+      }
+      // Deleted while uploading and the answer was lost: the box may still have saved it, so
+      // ask again under the same client_id (idempotent) and delete what comes back.
+      try {
+        meal = await send();
+      } catch {
+        cancelled.current.delete(pid);
+        return;
+      }
     }
     pendingPhotos.current.delete(pid);
     if (cancelled.current.has(pid)) {
@@ -229,8 +253,8 @@ export function FoodScreen({
     }
     pollStart.current.set(meal.id, Date.now());
     setPhotos((p) => {
-      const url = p[pid];
-      return url ? { ...p, [meal.id]: url } : p;
+      const { [pid]: url, ...rest } = p;
+      return url ? { ...rest, [meal.id]: url } : p;
     });
     setLocal((list) => list.map((m) => (m.id === pid ? meal : m)));
     setSheet((s) => (s?.kind === "meal" && s.id === pid ? { kind: "meal", id: meal.id } : s));
@@ -262,9 +286,14 @@ export function FoodScreen({
     try {
       meal = await api.foodEstimate(id);
     } catch (e) {
-      // 409: the meal is already estimated (another poll or device got there); show it.
       if (!(e instanceof ApiError && e.status === 409)) throw e;
+      // 409 is the box's last word on this meal: show it as the box has it, and stop asking.
       meal = await api.foodMeal(id);
+      if (meal.status !== "ready") {
+        setRefused((r) => new Map(r).set(id, e.message));
+        putMeal(meal);
+        return;
+      }
     }
     pollStart.current.set(id, Date.now());
     setStale((s) => {
@@ -455,6 +484,7 @@ export function FoodScreen({
           saving={openMeal.id.startsWith(PENDING) && !unsaved.has(openMeal.id)}
           unsaved={unsaved.has(openMeal.id)}
           stale={stale.has(openMeal.id)}
+          refusal={refused.get(openMeal.id) ?? null}
           onClose={() => setSheet(null)}
           onFix={(item) => setSheet({ kind: "fix", mealId: openMeal.id, itemId: item.id })}
           onRetry={() =>

@@ -2,7 +2,7 @@
 // 0.2 lb (0.1 kg) steps or typed, so most mornings it is two taps. No target is shown: the
 // owner set none.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Sheet } from "../components/Sheet";
 import { MinusIcon, PlusIcon } from "../components/icons";
 import {
@@ -39,7 +39,10 @@ export function WeightSheet({ last, when, onClose, onSave }: WeightSheetProps) {
   const [unit, setUnit] = useState<WeightUnit>(last?.unit ?? DEFAULT_WEIGHT.unit);
   const [value, setValue] = useState(roundWeight(last?.value ?? DEFAULT_WEIGHT.value));
   const [typing, setTyping] = useState<string | null>(null);
-  const [clientId] = useState(() => crypto.randomUUID());
+  const clientId = useRef(crypto.randomUUID());
+  // What the last failed Save sent: a retry of the same number keeps its client_id (one
+  // weigh-in), an edited one gets a new id so the box doesn't take it for the old one.
+  const tried = useRef<{ value: number; unit: WeightUnit } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,10 +63,14 @@ export function WeightSheet({ last, when, onClose, onSave }: WeightSheetProps) {
 
   async function save() {
     const v = commitTyped();
+    if (tried.current && (tried.current.value !== v || tried.current.unit !== unit)) {
+      clientId.current = crypto.randomUUID();
+    }
+    tried.current = { value: v, unit };
     setBusy(true);
     setError(null);
     try {
-      await onSave(v, unit, clientId);
+      await onSave(v, unit, clientId.current);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
