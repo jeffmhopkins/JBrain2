@@ -1,0 +1,127 @@
+# Food and weight tracker: photo meals, weigh-ins, trends
+
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** F1◻️ F2◻️ F3◻️
+
+The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
+estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
+with A's camera-first capture and fix-a-line sheet** ("B with a"). The owner also chose to let Jerv
+read these two logs and nothing else in health (§6).
+
+## 1. What it does
+
+- **Food & weight** is a launcher card that opens on **Today**: the day's running calories, this
+  morning's weight with its 7-day average, and the day's meals as photos (mock B). A camera button
+  and a Weight button sit in the corner.
+- **Camera** opens the phone's camera straight away (the system camera through
+  `<input capture="environment">`; mock A's custom viewfinder is not reachable from a PWA). The
+  shot is saved at once as a meal and appears on Today as *Estimating…*.
+- The **estimate sheet** (mock A frame 2) shows the items, grams, calories and protein, carbs and
+  fat once the box's vision model answers. It is already saved; nothing needs confirming.
+- **Fix a line** (mock A frame 3): change the grams with a stepper, rename the item, remove it,
+  and tick *Remember as my usual*. A remembered usual is offered to the vision model on every later
+  estimate and wins over its guess when the model names it.
+- **Weight** (mock B frame 3): one number, prefilled with the last weigh-in, ±0.2 steps, saved in
+  two taps. Units follow the last entry (lb by default).
+- **Trends** (F2): weight dots with the 7-day average line, daily calorie bars with weekly
+  averages, 1W to 1Y. No goal line: the owner set no target, and none is assumed anywhere.
+- **Brain and Jerv** (F2) read the logs through `read_food_log` and `read_weight`.
+
+## 2. Evidence behind the design
+
+Photo-only calorie estimates by vision models are off by about 25-35% per meal in published work
+(ChatGPT-5, 195 dishes: 30.5% photo only, 13.9% with ingredient amounts; an 8-model 2025
+benchmark: 23-86%, Qwen 2.5-VL 72B 34%). On 2026-12-26 the box's own model (Qwen4 35B on Gufo,
+which serves every task) estimated 8 lab-weighed Nutrition5k plates at 28% average error per plate
+and **+7% on the eight added together**. Names alone did not help (37%); amounts do. So the design
+leans on amounts (the note, the grams stepper, remembered usuals) and shows daily and weekly sums
+as the trustworthy numbers. The full write-up is the thread's Claude Doc.
+
+## 3. Storage: notes stay the source
+
+Every meal and weigh-in is a **note** in the `health` domain, destination `Food` or `Weight`, so it
+is searchable, cited and purged like any note. Four tables hold what the tracker reads, all
+`domain_code text NOT NULL DEFAULT 'health' REFERENCES app.domains(code)`, ENABLE + FORCE RLS, one
+policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain_app` (the
+`lab_results` block, migration 0116):
+
+| Table | Holds | Key columns |
+|---|---|---|
+| `app.food_meals` | one row per meal note | `source_note_id` UNIQUE → notes, `photo_attachment_id` → attachments (nullable), `eaten_at`, `meal_label` (breakfast/lunch/dinner/snack from the local hour), `note_text`, `status` (`estimating`/`ready`/`failed`), cached totals `kcal`, `protein_g`, `carbs_g`, `fat_g`, `model` |
+| `app.food_items` | the lines of a meal | `meal_id` → food_meals ON DELETE CASCADE, `position`, `name`, `grams`, `kcal`, macros, `source` (`model`/`usual`/`owner`), `usual_id` |
+| `app.food_usuals` | the owner's remembered foods | `name` (unique on `lower(name)`), `grams`, `kcal`, macros, `times_used` |
+| `app.weight_entries` | one row per weigh-in note | `source_note_id` UNIQUE → notes, `measured_at`, `value numeric`, `unit` (`lb`/`kg`) |
+
+- The estimate and the owner's fixes are annotations on the note, not facts: they are not
+  re-derived by a graph rebuild (`keep_pinned=True` leaves them alone) and they die with the note.
+- **Note delete** (`analysis/purge.py` `purge_note_artifacts`, non-rebuild path) deletes the
+  meal or weigh-in row; items cascade. Soft-deleted notes never fire `ON DELETE CASCADE`, so this is
+  explicit.
+- **Domain move** (`notes/repo.py`) carries `domain_code` onto the meal, its items and the
+  weigh-in in the same transaction, as it does for attachments.
+- Meal and weight notes go through ordinary ingest and integration. A weigh-in note may also land a
+  `me.bodyweight` fact, which the extraction floor already holds in `health`. If per-meal
+  integration proves noisy or slow on the box, skipping it for destination `Food` is a follow-up.
+
+## 4. The estimate
+
+- A new LLM task **`vision.meal`** (`strength: vision`, so `is_vision_task` routes it to the box's
+  vision model; added to `TASK_DEFAULTS`, `TASK_ROLES` and the two label maps). Prompt file
+  `food/prompts/vision_meal.prompt` with an `output` JSON schema:
+  `{items: [{name, grams, kcal, protein_g, carbs_g, fat_g, usual?}], label?}`.
+- The user text carries the meal's note text, the local time, and the owner's usuals (name, grams,
+  kcal), with the rule: when an item is one of these, name it exactly and use its numbers.
+- A worker action **`food_estimate`** (an in-code `ActionSpec`, enqueued narrowed to `health`)
+  reads the photo through the storage abstraction, downscales it as `ingest/ocr.py` does, calls
+  the router, clamps nonsense (negative or absurd grams/kcal), snaps usual matches to the usual's
+  numbers, writes the items and totals, and sets `ready`. A failure sets `failed`; the sheet offers
+  *Try again*.
+- A meal with no photo (a note only, such as "2 eggs and toast") is estimated from the text alone.
+
+## 5. API (`/api/food`, owner session, all queries RLS-scoped)
+
+| Route | Does |
+|---|---|
+| `POST /meals` (multipart: `client_id`, optional `photo`, `note`, `eaten_at`, `tz_offset_minutes`) | creates the health note (destination `Food`), the attachment, the meal row (`estimating`), enqueues `ingest_note` and `food_estimate`; idempotent on `client_id`; returns the meal |
+| `GET /meals/{id}` | one meal with items (the sheet polls this while `estimating`) |
+| `POST /meals/{id}/estimate` | re-run the estimate (after `failed`) |
+| `DELETE /meals/{id}` | deletes the meal's note, which purges the rows |
+| `PATCH /items/{id}` (`grams?`, `name?`, `kcal?`, `remember?`) | owner fix: grams rescale kcal and macros by the line's own density; sets `source=owner`; `remember` upserts a usual; totals recomputed |
+| `DELETE /items/{id}` | removes a line; totals recomputed |
+| `POST /meals/{id}/items` (`name`, `grams?`, `kcal?`) | adds a line the model missed (a usual's numbers when the name matches) |
+| `GET /day?date=&tz_offset_minutes=` | Today: meals with items, totals, that day's latest weigh-in, the 7-day weight average, the 28-day daily calorie average |
+| `POST /weight` (`client_id`, `value`, `unit`, `measured_at?`) | creates the health note (destination `Weight`, body e.g. `Weight 183.4 lb`) and the row |
+| `GET /weight?days=` · `DELETE /weight/{id}` | the series; delete removes the note |
+| `GET /usuals` · `DELETE /usuals/{id}` | the remembered foods |
+| `GET /trends?days=` (F2) | daily calorie totals and weigh-ins with 7-day averages |
+
+Photos are shown through the existing attachment blob route.
+
+## 6. Who can read it
+
+- The tables are fenced in Postgres like labs: a general-only or unscoped session sees nothing.
+- **Brain (`curator`)** holds every read tool, so it gets the two new tools automatically.
+- **Jerv** reads no health data today (`JERV_TOOLS`, `reads_knowledge_base=False`). The owner chose
+  on 2026-12-26 to give Jerv `read_food_log` and `read_weight` only; labs, records and every other
+  health read stay out of `JERV_TOOLS`. Both tools are marked `health` in `chat_shares`.
+- Nothing leaves the box: the vision model is local, and no nutrition or barcode service is called.
+
+## 7. Waves
+
+- **F1 · Log it.** Migration (four tables + RLS) with the RLS isolation test and the catalog test
+  passing; `vision.meal` task, prompt and `food_estimate` action; the `/api/food` routes above
+  except trends; purge and domain-move carry; unit and integration tests (LLM faked). PWA: the
+  *Food & weight* launcher card, Today, the camera flow, the estimate sheet, fix a line, the weight
+  sheet, in both themes, with vitest coverage.
+- **F2 · See it and ask.** `/trends`, the Trends screen (reusing `InteractiveChart` where it fits),
+  `read_food_log` and `read_weight` (sidecars pinned, handlers, `JERV_TOOLS`, `chat_shares`, panel
+  labels), and a PWA manifest shortcut *Food* that opens the camera.
+- **F3 · Sharpen it.** USDA FoodData Central on the box so calories come from grams × a public
+  table rather than the model's figure; barcode scanning in the phone app (ZXing is already there)
+  against a local Open Food Facts copy; Android Health Connect weigh-ins if the owner has a scale.
+  Each is installed from the PWA, never a shell step.
+
+## 8. Open choices for the owner
+
+- A calorie or protein target, and whether to show one at all (none is shown until set).
+- Whether a scale should feed weigh-ins (F3).
+- Whether barcodes are worth a local Open Food Facts download (F3).

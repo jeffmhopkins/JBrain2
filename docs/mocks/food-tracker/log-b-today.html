@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Food B · Today page</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="food.css"></head><body>
+<p class="dir">Log a meal · B · Today page first</p>
+<p class="dirsub">The Food shortcut opens a Today page: the day's running total, this morning's weight with its 7-day average, and the day's meals as photos. The camera button is always in the corner, and a new photo appears in the list at once, filling in its numbers when the estimate lands. Weight has its own button that opens a one-number sheet with yesterday's value already in it, so most mornings it is two taps.</p>
+<div class="frames">
+  <div><p class="cap"><b>Today</b> · lunch was just taken and is still being estimated.</p><div class="phone" data-theme="dark" id="t-dark"></div></div>
+  <div><p class="cap"><b>Light</b> · the same page later, with dinner in.</p><div class="phone" data-theme="light" id="t-light"></div></div>
+  <div><p class="cap"><b>Weight</b> · yesterday's number is filled in; nudge it and save.</p><div class="phone" data-theme="dark" id="w"></div></div>
+</div>
+<script src="food.js"></script>
+<script>
+const ws = weightSeries(); const a = avg7(ws);
+const meals = (later) => [
+  ['Breakfast', '7:40 AM', 'steak', 'Steak and eggs, greens', 610, '42 g protein'],
+  ['Coffee', '10:15 AM', null, 'Latte, 16 oz · usual', 190, 'remembered'],
+  ...(later ? [['Lunch', '12:29 PM', 'sausage', 'Sausage, almonds, fruit', 681, 'fixed by you'], ['Dinner', '6:50 PM', 'salmon', 'Salmon, beef, avocado', 525, '38 g protein']]
+            : [['Lunch', '12:29 PM', 'sausage', null, null, null]]),
+];
+const page = (later) => {
+  const m = meals(later); const tot = m.reduce((s, x) => s + (x[4] || 0), 0);
+  return `${sbar(later ? '7:02' : '12:29')}
+  <div class="topbar"><button class="ibtn">${ic('back')}</button><span class="ttl">Today</span><button class="ibtn">${ic('chart')}</button><button class="ibtn">${ic('more')}</button></div>
+  <div class="body" style="padding-bottom:110px">
+    <div class="card pad row" style="align-items:flex-end">
+      <div class="grow"><div class="lab">Eaten today</div><div class="big">${tot.toLocaleString()}<small>kcal</small></div><div class="dim sm">${m.filter((x) => x[4]).length} entries${later ? '' : ' · 1 estimating'} · 4-week average 2,230</div></div>
+    </div>
+    <div class="card pad row">
+      <span class="dim">${ic('scale')}</span>
+      <div class="grow"><div class="lab">Weight · 6:55 AM</div><div class="mid">183.4<small>lb</small></div></div>
+      <div style="text-align:right"><div class="sm dim">7-day avg</div><div style="font-size:var(--fs-title)">183.6</div><div class="xs dim3">−0.4 this week</div></div>
+    </div>
+    <div class="tl">
+      ${m.map(([w, t, img, d, k, sub]) => `<div class="when">${w} · ${t}</div>
+        <div class="card meal">${img ? `<img class="thumb" src="img/${img}.jpg">` : `<div class="thumb" style="display:grid;place-items:center;color:var(--text-3)">${ic('barcode')}</div>`}
+          ${d ? `<div class="t"><div class="ell">${d}</div><div class="sm dim">${sub}</div></div><div class="k">${k}</div>`
+              : `<div class="t"><div class="pending" style="height:14px;border-radius:6px;width:70%"></div><div class="sm dim" style="margin-top:6px">Estimating…</div></div>`}</div>`).join('')}
+    </div>
+  </div>
+  <div class="fab2">${ic('scale')}Weight</div>
+  <div class="fab">${ic('cam')}</div>`;
+};
+document.getElementById('t-dark').innerHTML = page(false);
+document.getElementById('t-light').innerHTML = page(true);
+document.getElementById('w').innerHTML = page(false) + `<div class="scrim"></div>
+  <div class="sheet" style="gap:16px">
+    <div class="grab"></div>
+    <div class="row"><div class="grow"><div class="lab">Weight · now</div><div style="font-size:var(--fs-title);font-weight:500">Morning weigh-in</div></div><span class="chip">lb</span></div>
+    <div class="row" style="justify-content:center;gap:14px">
+      <div class="stepper"><button>−</button></div>
+      <div style="font-size:64px;font-weight:300;letter-spacing:-.02em;font-variant-numeric:tabular-nums">183.4</div>
+      <div class="stepper"><button>+</button></div>
+    </div>
+    <div class="note" style="padding:0">Yesterday 183.8 · each tap is 0.2 lb · tap the number to type it</div>
+    <div class="row sm dim" style="justify-content:center;gap:6px">${ic('mic')}Or say "weight 183.4" to the watch</div>
+    <button class="btn primary block">Save weight</button>
+  </div>`;
+</script></body></html>
