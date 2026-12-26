@@ -42,6 +42,11 @@ def _all() -> tuple[dict[str, Any], ...]:
     return parse_controls([ASK, ZOOM, RADIUS, SHOW, LABELS, NOTE])
 
 
+def test_an_ask_about_plain_words_and_numbers_passes() -> None:
+    message = "Tell me about the closest plane inside {radius} nm, e.g. N100DZ. Is 3.5 safe?"
+    assert parse_controls([RADIUS, ASK | {"message": message}])[1]["message"] == message
+
+
 def test_controls_parse_to_a_canonical_list_inputs_first() -> None:
     got = _all()
     assert [c["type"] for c in got] == [
@@ -89,7 +94,11 @@ def test_controls_parse_to_a_canonical_list_inputs_first() -> None:
         ([RADIUS | {"min": True}], "min must be a number"),
         ([RADIUS | {"max": float("inf")}], "max must be a number"),
         ([RADIUS | {"min": 60}], "below its max"),
-        ([RADIUS | {"step": 0}], "step must be above 0"),
+        ([RADIUS | {"step": 0}], "step must be at least"),
+        ([RADIUS | {"step": 1e-9}], "step must be at least"),
+        ([RADIUS | {"max": 10**400}], "within"),
+        ([RADIUS | {"min": -(10**13)}], "within"),
+        ([RADIUS | {"max": 1e13}], "within"),
         ([RADIUS | {"step": 100}], "no wider than its range"),
         ([RADIUS | {"default": 70}], "default must be in its range"),
         ([RADIUS | {"default": 32}], "on its step"),
@@ -105,8 +114,14 @@ def test_controls_parse_to_a_canonical_list_inputs_first() -> None:
         ([ZOOM | {"label": ""}], "label"),
         ([ASK | {"message": ""}], "1 to 300"),
         ([ASK | {"message": "x" * 301}], "1 to 300"),
-        ([ASK | {"message": "see https://evil.example/{radius}"}], "can't carry a link"),
-        ([ASK | {"message": "see www.evil.example"}], "can't carry a link"),
+        ([ASK | {"message": "see https://evil.example/{radius}"}], "can't name a site"),
+        ([ASK | {"message": "see www.evil.example"}], "can't name a site"),
+        ([RADIUS, ASK | {"message": "read evil.com about {radius}"}], "can't name a site"),
+        ([ASK | {"message": "ping 10.0.0.5 please"}], "can't name a site"),
+        ([ASK | {"message": "ping [::1] please"}], "can't name a site"),
+        ([SHOW | {"options": ["all", "evil.com"]}], "can't name a site"),
+        ([NOTE | {"default": "see attacker.example.com"}], "can't name a site"),
+        ([NOTE | {"default": "go to 192.168.1.4"}], "can't name a site"),
         ([RADIUS, ASK | {"message": "about {height}"}], "is no input"),
         ([RADIUS, ASK | {"message": "about {radius"}], "stray"),
         ([RADIUS, ASK | {"message": "about radius}"}], "stray"),
@@ -153,6 +168,8 @@ def test_a_value_the_control_allows(control: dict[str, Any], raw: object, value:
         (LABELS, 1, "on or off"),
         (NOTE, "x" * 61, "1 to 60"),
         (NOTE, "a\nb", "one line"),
+        (NOTE, "nytimes.com", "can't name a site"),
+        (RADIUS, 10**400, "within"),
     ],
 )
 def test_a_value_the_control_refuses(control: dict[str, Any], raw: object, words: str) -> None:
@@ -204,11 +221,13 @@ def test_a_slot_is_a_declared_number_or_choice_in_the_path_or_query() -> None:
         ("https://api.example.com/{height}", "is no input"),
         ("https://api.example.com/{radius", "stray"),
         ("https://api.example.com/radius}", "stray"),
+        ("https://api.example.com/a/{dots}/b", "a . or .. option"),
     ],
 )
 def test_a_slot_is_refused(url: str, words: str) -> None:
+    dots = {"type": "choice", "name": "dots", "label": "Dots", "options": ["a", ".."]}
     with pytest.raises(ControlError, match=words):
-        check_slots(url, _all())
+        check_slots(url, (*_all(), *parse_controls([dots])))
 
 
 def test_fill_url_encodes_every_value_as_one_piece() -> None:

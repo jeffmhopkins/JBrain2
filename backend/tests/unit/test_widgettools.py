@@ -1134,3 +1134,23 @@ def test_a_widgets_ask_message_seeds_the_turns_taint() -> None:
         assert not may_save(_ctx(outside_reads=seed))
     finally:
         owner_turn.reset(token)
+
+
+def test_turning_the_pad_on_is_its_own_change_on_the_card() -> None:
+    w = _widget(proposed_sources=(Source("near.json", FEED),), proposed_at=NOW)
+    w = replace(w, proposed_code=w.code, proposed_controls=(), proposed_pad=True)
+    view = approval_view(w, before=w.sources, reason="not_owner")
+    assert view.data["change"] == "pad" and view.data["pad"] is True
+    assert w.digest == ask_digest(w.sources, w.code, True)
+
+
+def test_the_digest_spells_each_number_one_way_and_keeps_a_toggle_a_bool() -> None:
+    sources = (Source("near.json", FEED),)
+    whole = parse_controls([{"type": "number", "name": "r", "label": "R", "min": 10, "max": 60}])
+    floats = parse_controls(
+        [{"type": "number", "name": "r", "label": "R", "min": 10.0, "max": 60.0, "default": 10.0}]
+    )
+    assert ask_digest(sources, "c", False, whole) == ask_digest(sources, "c", False, floats)
+    on = parse_controls([{"type": "toggle", "name": "t", "label": "T", "default": True}])
+    off = parse_controls([{"type": "toggle", "name": "t", "label": "T", "default": False}])
+    assert ask_digest(sources, "c", False, on) != ask_digest(sources, "c", False, off)

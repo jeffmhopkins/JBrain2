@@ -1,9 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type WidgetCardState, api } from "../api/client";
-import { STALE_MS, WidgetAskContext } from "./WidgetCard";
+import { POLL_MS, STALE_MS, WidgetAskContext } from "./WidgetCard";
 import type { ViewPayload } from "./types";
-import { resetLiveWidgets } from "./views/liveWidget";
+import { resetLiveWidgets, runLiveWidget, seedLiveWidget } from "./views/liveWidget";
 import { ToolView } from "./views/registry";
 
 const NOW = new Date("2026-12-26T15:23:00");
@@ -236,7 +236,7 @@ describe("widget_card controls sheet", () => {
     expect(screen.getByText("Written when the widget was saved, filled with your settings:"));
     expect(screen.getByText("What is inside 35 nm?")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(ask).toHaveBeenCalledWith("What is inside 35 nm?"));
+    await waitFor(() => expect(ask).toHaveBeenCalledWith("What is inside 35 nm?", "w1"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
@@ -252,5 +252,91 @@ describe("widget_card controls sheet", () => {
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain("Dave is answering"),
     );
+  });
+});
+
+describe("widget_card, W2 review", () => {
+  it("falls back to when it last ran, so a sourceless widget still goes stale", async () => {
+    const old = new Date(NOW.getTime() - STALE_MS - 60_000);
+    const bare = { as_of: null, fetched_at: null, ran_at: old.toISOString() };
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state(bare));
+    render(<ToolView payload={view({ ...payload, ...bare })} />);
+    const chip = await screen.findByRole("button", { name: /stale/ });
+    expect(chip.textContent).toContain("stale");
+    expect(screen.getByText(`Stale · data as of ${clock(old)}`)).toBeTruthy();
+  });
+
+  it("polls while a run it didn't start is going, then shows its picture", async () => {
+    const card = vi
+      .spyOn(api, "widgetCard")
+      .mockResolvedValueOnce(state({ running: true }))
+      .mockResolvedValueOnce(state({ running: true }))
+      .mockResolvedValue(state({ running: false, image_id: "img-3" }));
+    const { container } = render(<ToolView payload={view(payload)} />);
+    await waitFor(() => expect(card).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_MS * 3);
+    });
+    await waitFor(() =>
+      expect(container.querySelector("img")?.getAttribute("src")).toContain("img-3"),
+    );
+    const calls = card.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_MS * 3);
+    });
+    expect(card.mock.calls.length).toBe(calls);
+  });
+
+  it("a different tap while one runs waits and runs once next; a repeat joins", async () => {
+    seedLiveWidget("w1", state());
+    const finish: ((s: WidgetCardState) => void)[] = [];
+    const run = vi.spyOn(api, "runWidget").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish.push(resolve);
+        }),
+    );
+    const first = runLiveWidget("w1", null);
+    void runLiveWidget("w1", null);
+    const zoom = runLiveWidget("w1", "zoom-in");
+    const out = runLiveWidget("w1", "zoom-out");
+    expect(run).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish[0]?.(state());
+      await first;
+    });
+    // The newest different tap took the waiting place; both its callers wait on that one run.
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenLastCalledWith("w1", "zoom-out");
+    await act(async () => {
+      finish[1]?.(state());
+      await Promise.all([zoom, out]);
+    });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("values stored since the run began make a refresh a new run, not a join", async () => {
+    seedLiveWidget("w1", state({ values: { radius: 30 } }));
+    const finish: ((s: WidgetCardState) => void)[] = [];
+    const run = vi.spyOn(api, "runWidget").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish.push(resolve);
+        }),
+    );
+    vi.spyOn(api, "setWidgetControls").mockResolvedValue(state({ values: { radius: 35 } }));
+    const first = runLiveWidget("w1", null);
+    const { setLiveValues } = await import("./views/liveWidget");
+    await setLiveValues("w1", { radius: 35 });
+    const again = runLiveWidget("w1", null);
+    await act(async () => {
+      finish[0]?.(state({ values: { radius: 35 } }));
+      await first;
+    });
+    expect(run).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      finish[1]?.(state({ values: { radius: 35 } }));
+      await again;
+    });
   });
 });

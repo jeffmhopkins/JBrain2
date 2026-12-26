@@ -3602,3 +3602,14 @@ async def test_a_web_call_carrying_the_owners_fix_is_refused_at_dispatch() -> No
     assert calls == ["gas Cocoa FL"]
     results = [e for e in events if isinstance(e, ToolResultEvent)]
     assert [r.ok for r in results] == [False, True]
+
+
+def test_outside_seed_marks_a_replayed_ask_dave_turn_in_its_window() -> None:
+    """A widget's Ask Dave message replays as Dave's words, not the owner's, for as long as an
+    outside read would (WIDGETS_PLAN.md §5b)."""
+    replayed = [("user", ()), ("assistant", ())]
+    seed = outside_seed(replayed, text_history=[], attachments=False, marked=[True, False])
+    assert seed == ["widget_ask"]
+    old = [("user", ()), ("assistant", ()), *[("user", ()), ("assistant", ())] * 3]
+    marked = [True, *[False] * 7]
+    assert outside_seed(old, text_history=[], attachments=False, marked=marked) == []

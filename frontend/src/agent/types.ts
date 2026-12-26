@@ -962,6 +962,8 @@ export interface ChatRequest {
   /** A widget card's Ask Dave message (WIDGETS_PLAN.md §5b): Dave's words, confirmed by the
    * owner word for word, posted as his message; the turn starts as having read outside text. */
   widget_ask?: boolean;
+  /** The widget whose Ask Dave this is; the box checks the message against it. */
+  widget_id?: string;
   /** This turn is the reply the owner's answer to a past-chats ask starts. The server writes what
    * jerv is told from the stored answer; `message` is ignored. */
   chat_search_ask?: string;

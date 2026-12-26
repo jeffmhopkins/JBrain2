@@ -156,7 +156,7 @@ describe("widget_approval card, controls (W2)", () => {
               default: "all",
             },
             { type: "toggle", name: "labels", label: "Labels", default: true },
-            { type: "text", name: "note", label: "Note", default: "" },
+            { type: "text", name: "note", label: "Note", default: "low only" },
             { type: "button", label: "Zoom in", action: "zoom-in" },
             { type: "ask", label: "Ask Dave", message: "What is inside {radius} nm?" },
           ],
@@ -170,8 +170,19 @@ describe("widget_approval card, controls (W2)", () => {
     expect(list.textContent).toContain("Radius · a number 10 to 60 nm, starts at 30");
     expect(list.textContent).toContain("Show · one of all, low, starts at all");
     expect(list.textContent).toContain("Labels · on or off, starts on");
-    expect(list.textContent).toContain("Note · short text, goes to the code only");
+    expect(list.textContent).toContain(
+      "Note · short text for the code and the Ask Dave message, starts as low only",
+    );
     expect(list.textContent).toContain("Zoom in · a button that reruns it");
     expect(screen.getByText("What is inside {radius} nm?")).toBeTruthy();
+  });
+});
+
+describe("widget_approval card, the pad", () => {
+  it("names turning the pad on as its own change", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    render(<ToolView payload={view({ ...base, change: "pad", pad: true })} />);
+    expect(screen.getByText(/Dave wants to let this chat’s pad files into/)).toBeTruthy();
+    expect(screen.getByText("Each run also reads and saves this chat’s pad.")).toBeTruthy();
   });
 });

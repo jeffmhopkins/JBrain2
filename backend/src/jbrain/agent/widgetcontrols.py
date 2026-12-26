@@ -19,6 +19,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Final
 from urllib.parse import quote, urlsplit
 
+from jbrain.agent.url_provenance import names_a_site
+
 INPUT_KINDS: Final = ("number", "choice", "toggle", "text")
 # Only these fill a URL slot: the owner picks them from a range or a list checked on the box.
 # A text or a toggle reaches the code only.
@@ -32,6 +34,10 @@ MAX_UNIT_CHARS: Final = 8
 MAX_TEXT_CHARS: Final = 60
 MAX_ASK_CHARS: Final = 300
 CONTROLS_FILE: Final = "controls.json"
+# Past these a number is no setting anyone dials, and a float step this fine never lands on
+# the grid a value is checked against.
+MAX_ABS_NUMBER: Final = 1e12
+MIN_STEP: Final = 1e-6
 
 INPUT_NAME_RE: Final = re.compile(r"[a-z][a-z0-9_]{0,23}")
 ACTION_RE: Final = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
@@ -57,10 +63,23 @@ def _plain(raw: object, what: str, limit: int, *, empty: bool = False) -> str:
 
 
 def _number(raw: object, what: str) -> int | float:
-    # bool is an int to Python, and True is not a radius.
-    if isinstance(raw, bool) or not isinstance(raw, int | float) or not math.isfinite(raw):
+    # bool is an int to Python, and True is not a radius. An int too big for a float
+    # overflows `isfinite`, so the bound is checked on the int itself first.
+    if isinstance(raw, bool) or not isinstance(raw, int | float):
         raise ControlError(f"{what} must be a number.")
+    if isinstance(raw, int) and abs(raw) > MAX_ABS_NUMBER:
+        raise ControlError(f"{what} must be a number within ±{MAX_ABS_NUMBER:.0e}.")
+    if not math.isfinite(raw) or abs(raw) > MAX_ABS_NUMBER:
+        raise ControlError(f"{what} must be a number within ±{MAX_ABS_NUMBER:.0e}.")
     return raw
+
+
+def _siteless(text: str, what: str) -> str:
+    """Text that may end up in the Ask Dave message, which posts as the owner's own words: it
+    must name no site, or the URL gate would trust one Dave put there."""
+    if names_a_site(text):
+        raise ControlError(f"{what} can't name a site, a link or an address.")
+    return text
 
 
 def _on_grid(value: float, low: float, step: float) -> bool:
@@ -75,8 +94,10 @@ def _num_input(item: Mapping[str, Any], base: Control) -> Control:
     step = _number(item.get("step", 1), f"{name}'s step")
     if not low < high:
         raise ControlError(f"{name}'s min must be below its max.")
-    if step <= 0 or step > high - low:
-        raise ControlError(f"{name}'s step must be above 0 and no wider than its range.")
+    if step < MIN_STEP or step > high - low:
+        raise ControlError(
+            f"{name}'s step must be at least {MIN_STEP} and no wider than its range."
+        )
     default = _number(item.get("default", low), f"{name}'s default")
     if not low <= default <= high or not _on_grid(default, low, step):
         raise ControlError(f"{name}'s default must be in its range, on its step.")
@@ -89,7 +110,10 @@ def _choice_input(item: Mapping[str, Any], base: Control) -> Control:
     raw = item.get("options")
     if not isinstance(raw, list) or not 2 <= len(raw) <= MAX_OPTIONS:
         raise ControlError(f"{name} needs 2 to {MAX_OPTIONS} options.")
-    options = [_plain(o, f"an option of {name}", MAX_OPTION_CHARS) for o in raw]
+    options = [
+        _siteless(_plain(o, f"an option of {name}", MAX_OPTION_CHARS), f"an option of {name}")
+        for o in raw
+    ]
     if len(set(options)) != len(options):
         raise ControlError(f"{name} lists an option twice.")
     default = item.get("default", options[0])
@@ -122,7 +146,9 @@ def _input(item: Mapping[str, Any], kind: str) -> Control:
 
 
 def _text_value(raw: object, name: str) -> str:
-    return _plain(raw, f"{name}'s text", MAX_TEXT_CHARS, empty=True)
+    # A text reaches the code and the Ask Dave message; the message's rule holds for both,
+    # whether Dave set it as the default or the owner typed it.
+    return _siteless(_plain(raw, f"{name}'s text", MAX_TEXT_CHARS, empty=True), f"{name}'s text")
 
 
 def _ask(item: Mapping[str, Any], names: set[str]) -> Control:
@@ -131,10 +157,11 @@ def _ask(item: Mapping[str, Any], names: set[str]) -> Control:
     if not isinstance(raw, str) or not raw.strip() or len(raw.strip()) > MAX_ASK_CHARS:
         raise ControlError(f"the ask button's message must be 1 to {MAX_ASK_CHARS} characters.")
     message = raw.strip()
-    # The message posts as the owner's own words, whose links the URL gate trusts: a link Dave
-    # wrote into it would become one the owner seemed to give.
-    if "://" in message or "www." in message.lower():
-        raise ControlError("the ask button's message can't carry a link.")
+    # The message posts as the owner's own words, whose links the URL gate trusts: a site Dave
+    # wrote into it would become one the owner seemed to give. The same extraction the gate
+    # runs on the owner's words decides, so a bare hostname or an IP is caught too.
+    if "www." in message.lower() or names_a_site(SLOT_RE.sub(" ", message)):
+        raise ControlError("the ask button's message can't name a site, a link or an address.")
     for slot in SLOT_RE.findall(message):
         if slot not in names:
             raise ControlError(f"the ask button's message names {{{slot}}}, which is no input.")
@@ -273,6 +300,9 @@ def check_slots(url: str, controls: Sequence[Control]) -> list[str]:
                 f"fills {{{slot}}} from a {control['type']} input; only a number or a choice"
                 " fills an address."
             )
+        # Percent-encoding leaves dots alone, and a `..` piece walks the path up.
+        if control["type"] == "choice" and any(o in (".", "..") for o in control["options"]):
+            raise ControlError(f"fills {{{slot}}} from a choice with a . or .. option.")
     return slots
 
 

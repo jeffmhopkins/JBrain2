@@ -28,7 +28,8 @@ interface CardData {
   sessionId: string;
   widgetId: string;
   name: string;
-  change: "new" | "sources" | "controls";
+  change: "new" | "sources" | "controls" | "pad";
+  pad: boolean;
   sources: Source[];
   controls: WidgetControl[];
   digest: string;
@@ -86,9 +87,12 @@ function controlLine(c: WidgetControl): ReactNode {
         </>
       );
     case "text":
+      // The default is shown word for word: it reaches the code and can fill the Ask Dave
+      // message, which posts as your own words.
       return (
         <>
-          <b>{c.label}</b> · short text, goes to the code only
+          <b>{c.label}</b> · short text for the code and the Ask Dave message, starts as{" "}
+          {c.default ? <q className="wg-askq">{c.default}</q> : "empty"}
         </>
       );
     case "button":
@@ -132,7 +136,11 @@ function parse(data: Record<string, unknown>): CardData | null {
     sessionId: str(data.session_id),
     widgetId: str(data.widget_id),
     name: str(data.name),
-    change: data.change === "sources" || data.change === "controls" ? data.change : "new",
+    change:
+      data.change === "sources" || data.change === "controls" || data.change === "pad"
+        ? data.change
+        : "new",
+    pad: data.pad === true,
     sources,
     controls,
     digest: str(data.digest),
@@ -273,7 +281,9 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
         <output className="ft-chip amb">Needs you</output>
       </div>
       <p className="ft-words wg-words">
-        {card.change === "controls" ? (
+        {card.change === "pad" ? (
+          <>Dave wants to let this chat’s pad files into </>
+        ) : card.change === "controls" ? (
           <>Dave wants to change the controls of </>
         ) : card.change === "sources" ? (
           added ? (
@@ -316,6 +326,7 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
           ))}
         </ul>
       )}
+      {card.pad && <p className="ft-fine">Each run also reads and saves this chat’s pad.</p>}
       <p className="ft-fine">{why(card.reason)}</p>
       <div className="ft-ask-acts">
         <button

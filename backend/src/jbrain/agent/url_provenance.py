@@ -213,17 +213,35 @@ class SeenSites:
         return site is not None and site in self._sites
 
 
+_IP_RE = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])|\[[0-9a-f:]+\]", re.IGNORECASE)
+
+
+def names_a_site(text: str) -> bool:
+    """Whether `text` names anything this gate would read as a site from the owner's words: a
+    URL, a bare hostname, an IP literal. For text that posts as the owner's although he did
+    not write it (a widget's Ask Dave message), which must open no site."""
+    return "://" in text or bool(_sites_in(text, owner=True)) or bool(_IP_RE.search(text))
+
+
 def seeded(
-    messages: Sequence[LlmMessage], extra: Iterable[str] = (), *, limit: int = MAX_SITES
+    messages: Sequence[LlmMessage],
+    extra: Iterable[str] = (),
+    *,
+    limit: int = MAX_SITES,
+    skip: Iterable[LlmMessage] = (),
 ) -> SeenSites:
     """A run's set, seeded from what it was handed: `extra` texts first — the persisted
     results of earlier turns, oldest — then every user-side message and tool result in
     `messages` (never an assistant message), so when the bound bites it is the old results
-    that fall out and the owner's current message that stays."""
+    that fall out and the owner's current message that stays. A message in `skip` (matched by
+    identity) posted as the owner's but is not his words, so it vouches for no site."""
     seen = SeenSites(limit)
+    skipped = {id(m) for m in skip}
     for text in extra:
         seen.add_text(text)
     for message in messages:
+        if id(message) in skipped:
+            continue
         if isinstance(message, UserMessage):
             seen.add_text(message.text, owner=True)
         elif isinstance(message, ToolResultMessage):

@@ -454,6 +454,7 @@ class ChatWidget(Base):
     # fill a source's `{slot}`; `control_values` is written only by the owner's own PUT.
     controls: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
     proposed_controls: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
+    proposed_pad: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     control_values: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     last_html_sha: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

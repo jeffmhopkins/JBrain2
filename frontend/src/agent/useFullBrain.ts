@@ -622,9 +622,9 @@ export interface FullBrain {
       files?: File[];
       proposalOutcome?: boolean;
       deferredOutcome?: boolean;
-      /** A widget card's Ask Dave message: Dave's words, confirmed by the owner, so the turn
-       * starts as having read outside text (WIDGETS_PLAN.md §5b). */
-      widgetAsk?: boolean;
+      /** A widget card's Ask Dave message, by the widget's id: Dave's words, confirmed by the
+       * owner, so the turn starts as having read outside text (WIDGETS_PLAN.md §5b). */
+      widgetAsk?: string;
       /** The past-chats ask whose reply this starts; it carries no words of the owner's. */
       chatSearchAsk?: string;
       coderMode?: CoderMode;
@@ -1360,7 +1360,7 @@ export function useFullBrain(
       files?: File[];
       proposalOutcome?: boolean;
       deferredOutcome?: boolean;
-      widgetAsk?: boolean;
+      widgetAsk?: string;
       chatSearchAsk?: string;
       coderMode?: CoderMode;
       lateNote?: boolean;
@@ -1574,7 +1574,7 @@ export function useFullBrain(
       ...(opts?.deferredOutcome ? { deferred_outcome: true } : {}),
       // Ask Dave: shown word for word before it posts, yet still Dave's words, so the server
       // seeds the turn's outside reads and what it saves or schedules only asks.
-      ...(opts?.widgetAsk ? { widget_ask: true } : {}),
+      ...(opts?.widgetAsk ? { widget_ask: true, widget_id: opts.widgetAsk } : {}),
       ...(chatSearchAsk ? { chat_search_ask: chatSearchAsk } : {}),
       // A Coder chat's Plan/Build toggle: the OpenCode agent this turn runs as.
       ...(turnMode ? { coder_mode: turnMode } : {}),

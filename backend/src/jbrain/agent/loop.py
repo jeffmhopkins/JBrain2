@@ -221,6 +221,7 @@ def outside_seed(
     text_history: Sequence[str],
     attachments: bool,
     widget_ask: bool = False,
+    marked: Sequence[bool] = (),
 ) -> list[str]:
     """What a /chat turn has read from outside before its first round. The earlier turns' tool
     results replay into its prompt, so a page one of the last `SEED_TURNS` read can steer this
@@ -228,7 +229,8 @@ def outside_seed(
     messages; with only the client's text history (`replayed` None, `text_history` its roles)
     the calls can't be seen, so any answer in that window counts. An owner's attachment is a
     file, not the owner's words; nor is a widget's Ask Dave message, which Dave wrote when he
-    saved the widget, perhaps after reading a page, and the owner only confirmed sending."""
+    saved the widget, perhaps after reading a page, and the owner only confirmed sending.
+    `marked` flags, per `replayed` entry, an earlier turn that posted one."""
     seed: list[str] = []
     if replayed is None:
         if "assistant" in text_history[_window(text_history) :]:
@@ -241,7 +243,8 @@ def outside_seed(
         seed.append("history")
     if attachments:
         seed.append("attachments")
-    if widget_ask:
+    start = _window([r for r, _ in replayed]) if replayed is not None else 0
+    if widget_ask or any(marked[start:]):
         seed.append("widget_ask")
     return seed
 

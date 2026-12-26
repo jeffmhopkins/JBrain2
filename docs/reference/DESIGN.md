@@ -4480,9 +4480,11 @@ folds to one `.pc-receipt` line: *Allowed*, *Not allowed · you said Don't*, *Ke
 (new sources declined on an approved widget), or *Replaced · a newer card asks about …*. Share
 pages withhold the card. From W2 a slotted address lists each `{slot}` under it with its range
 or options (*{radius} is your pick: 10 to 60 nm, steps of 5*), and a widget with controls lists
-them under the addresses (`.wg-ctls`): each input with its range and default, each button, and
-the Ask Dave message word for word in quotes; *Dave wants to change the controls of …* when only
-they changed.
+them under the addresses (`.wg-ctls`): each input with its range and default (a text's default
+word for word, since it can fill the Ask Dave message), each button, and the Ask Dave message
+word for word in quotes; *Dave wants to change the controls of …* when only they changed, and
+*Dave wants to let this chat's pad files into …* with *Each run also reads and saves this
+chat's pad.* when the ask turns the pad on.
 
 ### `widget_card` tool-view (plan: `docs/plans/WIDGETS_PLAN.md` §5, §5b — binding mocks: `docs/mocks/widgets/card-b-corner.png`, `card-stale.png`, `controls-c-sheet.png`)
 
@@ -4490,9 +4492,11 @@ A widget run's card (`agent/WidgetCard.tsx`, `.wg-card`). The picture, full widt
 `--r-card` frame, opens the lightbox on tap. On its bottom-right corner a 44px pill on the
 `--media-chip` ground, *↻ 3:23 PM*, is the data's time and the refresh: a tap reruns the widget
 with no turn, the chip dims to *↻ …* while it runs, taps meanwhile join that run, and the new
-picture swaps in place. Every card of one widget shows its newest run (`views/liveWidget.ts`,
+picture swaps in place; a tap that asks for something else (another button, values stored since)
+runs once the one in flight ends, and a card whose widget is running elsewhere asks again every
+2 s until it lands. Every card of one widget shows its newest run (`views/liveWidget.ts`,
 the `liveList.ts` pattern), never the copy in its old tool result. Past 15 minutes on the client
-clock the chip turns raw `--amber` and reads *stale*, the picture greys (`grayscale`, dimmed),
+clock (from `as_of`, else `fetched_at`, else the run's own time) the chip turns raw `--amber` and reads *stale*, the picture greys (`grayscale`, dimmed),
 and *Stale · data as of 3:01 PM* shows under it in `--warn-text`. A failed run, or a refused tap,
 puts its words in a `--danger-tint` box under the card; the last good picture stays.
 

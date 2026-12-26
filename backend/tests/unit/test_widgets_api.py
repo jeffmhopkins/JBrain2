@@ -269,6 +269,8 @@ def test_refresh_runs_the_widget_with_no_turn_and_returns_the_new_picture(
     body = got.json()
     assert body["image_id"] == "img-new" and body["as_of"] == "2026-12-26T20:01:00Z"
     assert body["fetched_at"] == "2026-12-26T20:01:30+00:00" and body["error"] is None
+    # The stamps are the row's, as the run wrote them, not the route's own clock.
+    assert body["ran_at"] == NOW.isoformat() and body["ok_at"] == NOW.isoformat()
     [call] = runner.calls
     assert call["action"] is None and call["widget"] == LIVE
     # The run reads the pad as the chat's root turn would, under the chat's narrowed scope.

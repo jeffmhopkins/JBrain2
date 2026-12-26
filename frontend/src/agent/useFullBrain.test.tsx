@@ -2172,7 +2172,7 @@ describe("useFullBrain — a widget's Ask Dave", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it.each([
-    [{ widgetAsk: true }, true],
+    [{ widgetAsk: "w1" }, true],
     [undefined, undefined],
   ])(
     "posts the message as the owner's, marked widget_ask only from Ask Dave",
@@ -2192,6 +2192,7 @@ describe("useFullBrain — a widget's Ask Dave", () => {
       await waitFor(() => expect(sent).toHaveLength(1));
       expect(sent[0]?.message).toBe("What is inside 35 nm?");
       expect(sent[0]?.widget_ask).toBe(flag);
+      expect(sent[0]?.widget_id).toBe(flag ? "w1" : undefined);
     },
   );
 });

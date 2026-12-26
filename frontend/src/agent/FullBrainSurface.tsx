@@ -859,7 +859,7 @@ function useRowActions(now: {
       planChanged: () => box.now.fb.reloadSessions(),
       stop: () => box.now.fb.stop(),
       openSession: (id) => box.now.fb.openChild(id),
-      widgetAsk: (text) => box.now.fb.send(text, { widgetAsk: true }),
+      widgetAsk: (text, widgetId) => box.now.fb.send(text, { widgetAsk: widgetId }),
     }),
     [box, hasNote, hasEntity, hasEnacted],
   );

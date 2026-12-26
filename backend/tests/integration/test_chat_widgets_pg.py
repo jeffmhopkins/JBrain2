@@ -96,6 +96,7 @@ async def _save(
     outright: bool = True,
     now: datetime = NOW,
     controls: tuple[dict[str, Any], ...] = (),
+    pad: bool = False,
 ):  # type: ignore[no-untyped-def]
     return await repo.save(
         ctx,
@@ -104,7 +105,7 @@ async def _save(
         name=name,
         sources=sources,
         code=code,
-        pad=False,
+        pad=pad,
         width=720,
         theme="dark",
         outright=outright,
@@ -572,3 +573,49 @@ async def test_a_run_fills_the_slot_and_reuses_an_unchanged_picture(
     assert w.last_result["fetched_at"]
     second = await runner.run(tool_ctx, ctx, w)
     assert second.reused and second.image_id == first.image_id
+
+
+async def test_turning_the_pad_on_asks_like_a_new_source(
+    repo: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    """A pad run reads the chat's own files, so the flag is the owner's to allow: a code-only
+    re-save that also turns it on waits, and the approved widget keeps running without it."""
+    _, owner = await _owner(maker)
+    session_id, ctx, domain = await _chat(repo, sessions, owner, ())
+    made = (await _save(repo, ctx, session_id, domain)).widget
+    asked = await _save(repo, ctx, session_id, domain, code="v2", pad=True, outright=False)
+    assert asked.outcome == "asked"
+    w = asked.widget
+    assert w.pad is False and w.asked_pad is True and w.code == "print(1)"
+    assert w.digest == ask_digest(NEAR, "v2", True)
+    done = await repo.approve(ctx, session_id, made.id, digest=w.digest, now=NOW)
+    assert done is not None and done.pad is True and done.proposed_pad is None
+    assert (await _save(repo, ctx, session_id, domain, pad=False)).widget.pad is False
+
+
+async def test_a_float_control_round_trips_jsonb_to_the_same_digest(
+    repo: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, ctx, domain = await _chat(repo, sessions, owner, ())
+    floats = parse_controls(
+        [
+            {
+                "type": "number",
+                "name": "radius",
+                "label": "R",
+                "min": 10.0,
+                "max": 60.0,
+                "step": 0.5,
+                "default": 30.0,
+            }
+        ]
+    )
+    made = (await _save(repo, ctx, session_id, domain, controls=floats, outright=False)).widget
+    again = await repo.get(ctx, session_id, made.id)
+    assert again is not None and again.digest == made.digest
+    assert await repo.approve(ctx, session_id, made.id, digest=made.digest, now=NOW) is not None

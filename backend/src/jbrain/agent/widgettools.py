@@ -100,6 +100,8 @@ def approval_view(
     change = "new"
     if widget.approved:
         change = "sources" if asked != widget.sources else "controls"
+        if change == "controls" and controls == widget.controls and widget.asked_pad != widget.pad:
+            change = "pad"
     return ViewPayload(
         view=APPROVAL_VIEW,
         data={
@@ -119,6 +121,8 @@ def approval_view(
             # Every control word for word, defaults and the ask message included: the owner
             # allows what the card shows, and a later save that changes any of it asks again.
             "controls": list(controls),
+            # Whether each run would get the chat's pad files, which is in the digest too.
+            "pad": widget.asked_pad,
             "digest": widget.digest,
             "reason": reason,
             **({"outside": outside} if outside else {}),

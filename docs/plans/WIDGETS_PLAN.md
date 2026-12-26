@@ -94,7 +94,8 @@ As built in W1 (migration `0389_chat_widgets`): the RLS policy is `chat_reminder
 code to 20 kB and the sources to 6. A widget has no `scene_id` (see "View" above).
 
 W2's migration adds `controls` (the declared inputs and buttons, at most 12, approved with the
-sources), `proposed_controls` (beside `proposed_sources` while an ask is open), `control_values`
+sources), `proposed_controls` and `proposed_pad` (beside `proposed_sources` while an ask is open:
+turning the pad on asks too, since a pad run reads the chat's files), `control_values`
 (only what the owner set on the card; a default is never copied in, so a later save that moves
 a default moves it for every input he never touched) and `last_html_sha` (the hash of the last
 drawn HTML with its width and theme, so an unchanged run reuses `last_image_id`).
@@ -251,14 +252,21 @@ a choice of 2 to 6 options. They are part of the approval digest and the approva
 each one word for word and each URL slot with its range or list; a changed control asks like a
 changed source. A slot must name a declared number or choice and sit in the path or query, never
 the host, and is filled percent-encoded from values checked again at run time (a stored value
-the control no longer allows runs as the default). The ask message may not carry a link, since
-it posts as the owner's words and the URL gate trusts links in those. The values are set by
+the control no longer allows runs as the default; a choice with a `.` or `..` option fills no
+slot). Numbers are bounded (±1e12, step at least 1e-6). Nothing that can reach the Ask Dave
+message names a site, by the URL gate's own extraction (`url_provenance.names_a_site`: a URL, a
+bare hostname, an IP literal): not the template, a choice option, a text default or a text the
+owner sets, since the message posts as the owner's words and the gate trusts sites in those. The values are set by
 owner-only `PUT /api/agent/widgets/{id}/controls`, each checked against its control; no tool
 writes them. Controls C: a "⚙ Controls" chip on the picture opens a bottom sheet (stepper,
 segments, switch, text, then *Refresh*, the declared buttons and *Ask Dave*); a press stores the
 values that changed, then runs with its action. Ask Dave stores them, shows the message the
-server filled in a "Send this to Dave?" sheet, and on Send posts it with `widget_ask: true`, which
-seeds the turn's outside reads (`loop.outside_seed`) so `may_save` and `may_schedule` ask.
+server filled in a "Send this to Dave?" sheet, and on Send posts it with `widget_ask: true` and
+the widget's id. The box fills the stored template with the owner's values again and refuses a
+send that differs or names a site. The turn's outside reads are seeded (`loop.outside_seed`) so
+`may_save` and `may_schedule` ask; the stored user turn keeps `meta.widget_ask`, so a later turn
+replaying it is seeded too (`history_replay.Entry.outside`) and its message seeds no site into
+the URL gate (`url_provenance.seeded(skip=...)`). An edit of that message keeps the mark.
 
 ## 6. Watches and the alert rules
 

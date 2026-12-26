@@ -166,15 +166,13 @@ class CardOut(BaseModel):
     ask: str | None
 
     @classmethod
-    def of(
-        cls, w: Widget, ran: WidgetRun | None = None, ran_at: datetime | None = None
-    ) -> "CardOut":
+    def of(cls, w: Widget, ran: WidgetRun | None = None) -> "CardOut":
         last = w.last_result or {}
         result = ran.result if ran is not None else None
         ask = ask_of(w.controls)
         values = w.values
-        stamp = ran_at or w.last_run_at
-        ok = ran_at if ran is not None and ran.error is None else w.last_ok_at
+        # The row's own stamps, which the run just wrote: every card of it shows the same time.
+        stamp, ok = w.last_run_at, w.last_ok_at
         return cls(
             id=w.id,
             session_id=w.session_id,
@@ -242,7 +240,6 @@ async def run_widget(
         agent_tools=frozenset({"pad_read"}),
     )
     action = body.action if body is not None else None
-    ran_at = datetime.now(UTC)
     try:
         ran = await runner.run(ctx, scoped, widget, action=action)
     except WidgetBusy as exc:
@@ -251,7 +248,7 @@ async def run_widget(
         status = 422 if action is not None and widget.approved else 409
         raise HTTPException(status_code=status, detail=str(exc)) from exc
     fresh = await _repo(request).get(scoped, widget.session_id, widget.id)
-    return CardOut.of(fresh or widget, ran, ran_at)
+    return CardOut.of(fresh or widget, ran)
 
 
 @cards.put("/{widget_id}/controls")

@@ -2,8 +2,10 @@
 // the picture baked into the tool result that drew it (the liveList.ts pattern). Cards key on
 // the widget id: the first to mount seeds the store from its payload and fetches the live
 // state; a refresh from any card lands in the one store, so two cards of one widget never
-// drift. A tap while a run is in flight joins that run rather than starting another: the box
-// runs one at a time and would answer a second with 409.
+// drift. A tap while a run is in flight joins that run when it asks for the same thing (the
+// box runs one at a time and would answer a second with 409); a tap that asks for something
+// else (another button, values stored since) waits, and runs once that one ends. Only the
+// newest such tap waits: two queued refreshes are one.
 
 import { ApiError, type WidgetCardState, type WidgetValue, api } from "../../api/client";
 
@@ -20,7 +22,21 @@ type Listener = () => void;
 const store = new Map<string, LiveWidget>();
 const listeners = new Set<Listener>();
 const loading = new Set<string>();
-const runs = new Map<string, Promise<void>>();
+interface Next {
+  key: string;
+  action: string | null;
+  done: Promise<void>;
+  go: () => void;
+}
+
+interface Run {
+  key: string;
+  done: Promise<void>;
+  /** The tap that asked for something else, run once this one ends. */
+  next: Next | null;
+}
+
+const runs = new Map<string, Run>();
 
 function emit(): void {
   for (const l of listeners) l();
@@ -49,7 +65,8 @@ export function seedLiveWidget(id: string, state: WidgetCardState): void {
   if (!store.has(id)) store.set(id, { state, running: false, error: "" });
 }
 
-/** Fetch the widget's current state for every card of it. Deduped per id. */
+/** Fetch the widget's current state for every card of it. Deduped per id. Every answer is a
+ * new entry, so a card polling a run it didn't start schedules its next ask off it. */
 export async function loadLiveWidget(id: string): Promise<void> {
   if (!id || loading.has(id)) return;
   loading.add(id);
@@ -66,21 +83,47 @@ function why(err: unknown): string {
   return err instanceof ApiError ? err.message : "Couldn’t reach the box. Try again.";
 }
 
-/** Run the widget (the chip, or a button's `action`), coalescing taps: while one run is in
- * flight, another tap waits on that one. */
-export function runLiveWidget(id: string, action: string | null = null): Promise<void> {
-  const inflight = runs.get(id);
-  if (inflight) return inflight;
+/** What a run is asked for: its button and the values the box held when it was tapped. */
+function keyOf(id: string, action: string | null): string {
+  return JSON.stringify([action, store.get(id)?.state.values ?? {}]);
+}
+
+function start(id: string, action: string | null, key: string): Promise<void> {
   put(id, { running: true, error: "" });
-  const run = api
+  const run: Run = { key, done: Promise.resolve(), next: null };
+  run.done = api
     .runWidget(id, action)
     .then(
       (state) => put(id, { state, running: false }),
       (err: unknown) => put(id, { running: false, error: why(err) }),
     )
-    .finally(() => runs.delete(id));
+    .finally(() => {
+      runs.delete(id);
+      run.next?.go();
+    });
   runs.set(id, run);
-  return run;
+  return run.done;
+}
+
+/** Run the widget (the chip, or a button's `action`), coalescing taps: a tap that asks for
+ * what the run in flight is doing joins it; one that asks for something else runs next, and a
+ * newer different tap takes that place (both callers then wait on the one run). */
+export function runLiveWidget(id: string, action: string | null = null): Promise<void> {
+  const key = keyOf(id, action);
+  const inflight = runs.get(id);
+  if (!inflight) return start(id, action, key);
+  if (inflight.key === key) return inflight.done;
+  if (inflight.next) {
+    inflight.next.key = key;
+    inflight.next.action = action;
+    return inflight.next.done;
+  }
+  const next: Next = { key, action, done: Promise.resolve(), go: () => {} };
+  next.done = new Promise<void>((resolve) => {
+    next.go = () => void start(id, next.action, next.key).then(resolve);
+  });
+  inflight.next = next;
+  return next.done;
 }
 
 /** Store the owner's values; resolves to the new state, or null with the error on the card. */

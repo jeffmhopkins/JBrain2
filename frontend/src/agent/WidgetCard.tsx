@@ -38,16 +38,19 @@ import type { ViewProps } from "./views/registry";
 
 /** Posts an Ask Dave message into this chat as the owner's, marked so the turn it starts counts
  * as having read outside text (`widget_ask`). Resolves false when the chat refused it (busy). */
-export type WidgetAsk = (text: string) => Promise<boolean>;
+export type WidgetAsk = (text: string, widgetId: string) => Promise<boolean>;
 export const WidgetAskContext = createContext<WidgetAsk | null>(null);
 
 /** With no watch yet (W3), a card older than this reads as stale (§5). */
 export const STALE_MS = 15 * 60_000;
 const TICK_MS = 30_000;
+/** How often a card asks again while the box says a run it didn't start is going. */
+export const POLL_MS = 2_000;
 
-/** A time the chip can show: an ISO stamp from the feed, else when the box fetched it. */
+/** A time the chip can show: an ISO stamp from the feed, else when the box fetched it, else
+ * when it last ran (a widget with no sources), so every card can go stale. */
 function dataTime(state: WidgetCardState): Date | null {
-  for (const raw of [state.as_of, state.fetched_at]) {
+  for (const raw of [state.as_of, state.fetched_at, state.ran_at]) {
     if (raw && /^\d{4}-\d{2}-\d{2}T/.test(raw)) {
       const at = new Date(raw);
       if (!Number.isNaN(at.getTime())) return at;
@@ -106,6 +109,13 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
   }, [id]);
   const live = useLive(id);
   const now = useNow();
+  // A run another tab or Dave started: ask again until it lands, so this card swaps too.
+  const elsewhere = live?.state.running === true && !live.running;
+  useEffect(() => {
+    if (!id || !elsewhere) return;
+    const t = window.setInterval(() => void loadLiveWidget(id), POLL_MS);
+    return () => window.clearInterval(t);
+  }, [id, elsewhere]);
   const [sheet, setSheet] = useState(false);
   const [zoom, setZoom] = useState(false);
   if (!id || !live) return null;
@@ -320,13 +330,13 @@ function ControlsSheet({ live, onClose }: { live: LiveWidget; onClose: () => voi
 
   const send = useCallback(async () => {
     if (confirm === null || !ask) return;
-    if (await ask(confirm)) {
+    if (await ask(confirm, state.id)) {
       setConfirm(null);
       onClose();
     } else {
       setNote("Dave is answering; send it once he’s done.");
     }
-  }, [ask, confirm, onClose]);
+  }, [ask, confirm, onClose, state.id]);
 
   if (confirm !== null)
     return (

@@ -127,9 +127,21 @@ def ask_digest(
     if controls:
         # Keys sorted: the row comes back from jsonb in Postgres's own key order, and the
         # card's digest and the answer's must be the same string.
-        body["controls"] = [dict(sorted(c.items())) for c in controls]
+        body["controls"] = [{k: _canon(v) for k, v in sorted(c.items())} for c in controls]
     canon = json.dumps(body, separators=(",", ":"))
     return hashlib.sha256(canon.encode()).hexdigest()
+
+
+def _canon(value: Any) -> Any:
+    """A number in one spelling, so 30 and 30.0 (as jsonb may hand either back) hash alike."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int | float):
+        number = float(value)
+        return int(number) if number.is_integer() else number
+    if isinstance(value, list):
+        return [_canon(v) for v in value]
+    return value
 
 
 def html_key(html: str, width: int, theme: str) -> str:
@@ -172,6 +184,7 @@ class Widget:
     last_image_id: str | None = None
     controls: tuple[Control, ...] = ()
     proposed_controls: tuple[Control, ...] | None = None
+    proposed_pad: bool | None = None
     control_values: dict[str, Any] = field(default_factory=dict)
     last_html_sha: str | None = None
 
@@ -204,9 +217,16 @@ class Widget:
         return self.controls
 
     @property
+    def asked_pad(self) -> bool:
+        """The pad flag the open ask would give it."""
+        if self.proposed_sources is not None and self.proposed_pad is not None:
+            return self.proposed_pad
+        return self.pad
+
+    @property
     def digest(self) -> str:
         """The open ask's digest (or, with none open, the widget's own)."""
-        return ask_digest(self.asked_sources, self.asked_code, self.pad, self.asked_controls)
+        return ask_digest(self.asked_sources, self.asked_code, self.asked_pad, self.asked_controls)
 
     @property
     def values(self) -> dict[str, Any]:
@@ -240,6 +260,7 @@ def _widget(row: ChatWidget) -> Widget:
         proposed_controls=(
             _controls(row.proposed_controls) if row.proposed_controls is not None else None
         ),
+        proposed_pad=row.proposed_pad,
         control_values=dict(row.control_values or {}),
         last_html_sha=row.last_html_sha,
     )
@@ -480,9 +501,9 @@ class WidgetRepo:
                     ) from exc
                 return Saved(_widget(row), "saved" if outright else "asked")
             before = _sources(row.sources) if row.approved_at is not None else ()
-            same_controls = _controls(row.controls) == controls
-            row.pad, row.width, row.theme, row.updated_at = pad, width, theme, now
-            if row.approved_at is not None and tuple(before) == sources and same_controls:
+            same = _controls(row.controls) == controls and row.pad == pad
+            row.width, row.theme, row.updated_at = width, theme, now
+            if row.approved_at is not None and tuple(before) == sources and same:
                 # Only the code changed: what leaves the box is what the owner already allowed.
                 # An open ask stays open as its card showed it; only the owner's answer ends it.
                 row.code = code
@@ -491,17 +512,20 @@ class WidgetRepo:
                 # The owner's own clean turn sets new sources: his word now supersedes an ask
                 # still open about other ones.
                 row.approved_at, row.approved_by = now, "owner_turn"
-                row.sources, row.code, row.controls = listed, code, declared
+                row.sources, row.code, row.controls, row.pad = listed, code, declared, pad
                 row.proposed_sources = row.proposed_code = row.proposed_at = None
-                row.proposed_controls = None
+                row.proposed_controls = row.proposed_pad = None
                 outcome = "saved"
             elif row.approved_at is not None:
+                # The pad flag waits with the rest: a run with the pad reads the chat's files,
+                # so turning it on is the owner's to allow, like a new address.
                 row.proposed_sources, row.proposed_code, row.proposed_at = listed, code, now
-                row.proposed_controls = declared
+                row.proposed_controls, row.proposed_pad = declared, pad
                 outcome = "asked"
             else:
-                row.sources, row.code, row.controls = listed, code, declared
+                row.sources, row.code, row.controls, row.pad = listed, code, declared, pad
                 row.proposed_sources = row.proposed_code = row.proposed_controls = None
+                row.proposed_pad = None
                 if outright:
                     row.approved_at, row.approved_by, row.proposed_at = now, "owner_turn", None
                     outcome = "saved"
@@ -529,8 +553,10 @@ class WidgetRepo:
                 row.sources, row.code = row.proposed_sources, row.proposed_code or row.code
                 if row.proposed_controls is not None:
                     row.controls = row.proposed_controls
+                if row.proposed_pad is not None:
+                    row.pad = row.proposed_pad
             row.proposed_sources = row.proposed_code = row.proposed_at = None
-            row.proposed_controls = None
+            row.proposed_controls = row.proposed_pad = None
             row.approved_at, row.approved_by, row.updated_at = now, "owner_card", now
             await session.flush()
             return _widget(row)
@@ -552,7 +578,7 @@ class WidgetRepo:
                 await session.delete(row)
                 return "declined"
             row.proposed_sources = row.proposed_code = row.proposed_at = None
-            row.proposed_controls = None
+            row.proposed_controls = row.proposed_pad = None
             return "kept"
 
     async def locate(self, ctx: SessionContext, widget_id: str) -> str | None:
