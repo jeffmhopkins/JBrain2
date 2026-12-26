@@ -45280,8 +45280,9 @@ button.msgref:focus-visible,
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 150vmax;
-  height: 150vmax;
+  /* √2 of the screen's long side: the least that still covers every corner as it turns. */
+  width: 142vmax;
+  height: 142vmax;
   background: conic-gradient(
     var(--steel),
     var(--teal),
