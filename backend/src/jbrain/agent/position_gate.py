@@ -31,6 +31,8 @@ EGRESS_TOOLS: frozenset[str] = frozenset(
         "research_report",
         "external_video",
         "run_python",
+        # Its sources are fetched on every run, from addresses fixed when it is saved.
+        "widget",
         # Its own query takes a kind or a name; the fix it searches around is never one.
         "nearby_places",
         "spawn_subagent",

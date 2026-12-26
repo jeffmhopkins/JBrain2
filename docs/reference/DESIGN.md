@@ -4420,6 +4420,23 @@ pending colour. The server holds every limit; the UI shows its answers and sends
   still count*); and last *2 of 3 this chat can hold. Each run is one turn, in this
   chat. A repeat counts as one.* Not on the reminder strip: its timeline is minutes and hours.
 
+### `widget_approval` tool-view (plan: `docs/plans/WIDGETS_PLAN.md` §4.3 — binding mock: `docs/mocks/widgets/approve-sources.png`)
+
+jerv's `widget` save from a turn that may not save sources outright leaves this card where it
+called the tool (`agent/WidgetApproval.tsx`, `.wg-*` over the future-task ask's `.ft-*` frame and
+buttons). An amber-bordered card, *Let this widget fetch?* with an amber *Needs you* chip, then
+*Dave wants a widget named* / *to add a source to* / *to change what* the widget's name (mono)
+*…These exact addresses are all it will ever fetch:*, and every address in a mono box
+(`.wg-urls`, `--surface-2`, scheme dropped since all are https), one the approved widget lacks
+amber with a leading **+**. A gray line says why it asks (*a run you didn't start*, or *after
+Dave read outside text*) and *Nothing it computes can change these.* Two full-width 44px choices:
+**Allow** (green; *adds the new address* at the right when one is new) and a rose-worded
+**Don't**. The answer carries the digest of what the card stands for (its addresses, with the
+code and pad flag saved beside them), so the box refuses it if a later save changed any of them; the card reads the widget again when it mounts and after an answer, and
+folds to one `.pc-receipt` line: *Allowed*, *Not allowed · you said Don't*, *Kept as it was*
+(new sources declined on an approved widget), or *Replaced · a newer card asks about …*. Share
+pages withhold the card. A widget run's card is a `generated_image` labelled *drawn by a widget*.
+
 ### `plan_card` tool-view (build plan `docs/archive/JERV_PLANNING_TOOL_PLAN.md` — binding mock: `docs/mocks/jerv-planning-mock.html`)
 
 jerv's per-conversation **plan** — the surface for planning-and-auto-resume. jerv writes a

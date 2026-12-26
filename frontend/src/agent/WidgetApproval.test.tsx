@@ -1,0 +1,119 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError, type WidgetState, api } from "../api/client";
+import type { ViewPayload } from "./types";
+import { ToolView } from "./views/registry";
+
+const FEED = "https://api.adsb.lol/v2/point/34.6/-120.6/30";
+const LAUNCH = "https://spaceflightnow.com/launch-schedule/";
+const DIGEST = "a".repeat(64);
+
+const view = (data: Record<string, unknown>): ViewPayload =>
+  ({ view: "widget_approval", surface: "inline", refs: [], data }) as unknown as ViewPayload;
+
+const base = {
+  session_id: "s1",
+  widget_id: "w1",
+  name: "airspace-sweep",
+  change: "sources",
+  sources: [
+    { name: "near.json", url: FEED, added: false },
+    { name: "launch.html", url: LAUNCH, added: true },
+  ],
+  digest: DIGEST,
+  reason: "not_owner",
+};
+
+function state(over: Partial<WidgetState> = {}): WidgetState {
+  return {
+    id: "w1",
+    name: "airspace-sweep",
+    approved: true,
+    waiting: true,
+    sources: [
+      { name: "near.json", url: FEED },
+      { name: "launch.html", url: LAUNCH },
+    ],
+    digest: DIGEST,
+    ...over,
+  };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("widget_approval card", () => {
+  it("lists every address, marks the new one, and Allow sends the card's digest", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    const allow = vi
+      .spyOn(api, "approveWidget")
+      .mockResolvedValue(state({ waiting: false, approved: true }));
+    render(<ToolView payload={view(base)} />);
+    expect(screen.getByText("Let this widget fetch?")).toBeTruthy();
+    expect(screen.getByText("Needs you")).toBeTruthy();
+    expect(screen.getByText(/Dave wants to add a source to/)).toBeTruthy();
+    expect(screen.getByText("api.adsb.lol/v2/point/34.6/-120.6/30")).toBeTruthy();
+    const added = screen.getByText(/spaceflightnow\.com\/launch-schedule\//);
+    expect(added.closest("li")?.className).toBe("added");
+    expect(screen.getByText(/Asked from a run you didn’t start/)).toBeTruthy();
+    expect(screen.getByText("adds the new address")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Allow/ }));
+    await waitFor(() => expect(screen.getByText("Allowed")).toBeTruthy());
+    expect(allow).toHaveBeenCalledWith("s1", "w1", DIGEST);
+  });
+
+  it("Don't on a new widget folds to Not allowed", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state({ approved: false }));
+    const decline = vi.spyOn(api, "declineWidget").mockResolvedValue({ state: "declined" });
+    render(
+      <ToolView
+        payload={view({
+          ...base,
+          change: "new",
+          reason: "outside",
+          sources: [{ name: "near.json", url: FEED, added: false }],
+        })}
+      />,
+    );
+    expect(screen.getByText(/Dave wants a widget named/)).toBeTruthy();
+    expect(screen.getByText(/read outside text/)).toBeTruthy();
+    expect(screen.queryByText("adds the new address")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Don’t" }));
+    await waitFor(() => expect(screen.getByText("Not allowed")).toBeTruthy());
+    expect(decline).toHaveBeenCalledWith("s1", "w1", DIGEST);
+  });
+
+  it("Don't on an approved widget keeps it as it was", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    vi.spyOn(api, "declineWidget").mockResolvedValue({ state: "kept" });
+    render(<ToolView payload={view(base)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Don’t" }));
+    await waitFor(() => expect(screen.getByText("Kept as it was")).toBeTruthy());
+  });
+
+  it("reads where the ask stands on a reload", async () => {
+    vi.spyOn(api, "widget").mockResolvedValueOnce(state({ digest: "b".repeat(64) }));
+    const { unmount } = render(<ToolView payload={view(base)} />);
+    await waitFor(() => expect(screen.getByText("Replaced")).toBeTruthy());
+    unmount();
+    vi.spyOn(api, "widget").mockRejectedValueOnce(new ApiError(404, "no such widget"));
+    render(<ToolView payload={view(base)} />);
+    await waitFor(() => expect(screen.getByText("Not allowed")).toBeTruthy());
+  });
+
+  it("says why an answer failed and shows the box's state", async () => {
+    vi.spyOn(api, "widget")
+      .mockResolvedValueOnce(state())
+      .mockResolvedValueOnce(state({ digest: "c".repeat(64) }));
+    vi.spyOn(api, "approveWidget").mockRejectedValue(
+      new ApiError(409, "These addresses changed since this card. Answer the newer one."),
+    );
+    render(<ToolView payload={view(base)} />);
+    fireEvent.click(screen.getByRole("button", { name: /Allow/ }));
+    await waitFor(() => expect(screen.getByText("Replaced")).toBeTruthy());
+  });
+
+  it("renders nothing for a payload without its ids", () => {
+    const { container } = render(<ToolView payload={view({ name: "x" })} />);
+    expect(container.querySelector(".wg-ask")).toBeNull();
+  });
+});

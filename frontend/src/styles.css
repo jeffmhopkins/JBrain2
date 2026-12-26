@@ -42392,6 +42392,29 @@ button.lyc-pill {
   color: var(--text);
   font: inherit;
 }
+/* The widget approval card (agent/WidgetApproval.tsx; docs/mocks/widgets/approve-sources.png):
+   the future-task ask's frame and buttons, with the exact addresses in a mono box. An address
+   the approved widget lacks is amber, the pending colour. */
+.wg-name {
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+.wg-urls {
+  list-style: none;
+  margin: 2px 13px 0;
+  padding: 10px 12px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-secondary);
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.wg-urls li.added {
+  color: var(--warn-text);
+}
 .fb-shell .tool-view:has(.ft-receipt) {
   border: 0;
   padding: 0;

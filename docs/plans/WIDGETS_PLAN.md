@@ -42,7 +42,9 @@ A **widget** is a saved, per-chat job with three parts:
    exception, an owner control filling a declared slot, is section 5b).
 2. **Code.** A Python snippet that reads the fetched bodies (and, if it wants, the chat's pad)
    and prints one result: values, optional HTML for a card, and an optional alert signal.
-3. **View** (optional). A `canvas` scene the result's HTML re-renders in place.
+3. **View** (optional). The result's HTML, drawn by `htmlrender` as the widget's card. W1
+   renders it straight to a chat image (the `canvas` page path's renderer and scale, no
+   scene); binding a retained `canvas` scene that re-renders in place waits for W2's card.
 
 Three things run a widget, and **none of them is an LLM turn**:
 
@@ -80,23 +82,33 @@ himself.
 | `sources` | JSON list of `{name, url}`; at most 6; literal, `https://` only, public hosts only |
 | `code` | the Python snippet, at most 20 kB |
 | `pad` | bool: whether a run loads and saves the chat's pad |
-| `scene_id` | nullable: the `canvas` scene a run re-renders |
-| `alert_template` | nullable: the box's words for an alert, with `{field}` slots (section 6) |
-| `approved_by_owner_at` | set when the owner's own turn saved it, or the owner approved the card |
-| `last_run_at`, `last_ok_at`, `last_error`, `last_result` | the newest run, shown on the card and in Tasks |
+| `width`, `theme` | the card's CSS width (default 720) and page ground (default dark) |
+| `alert_template` | nullable: the box's words for an alert, with `{field}` slots (section 6); stored by W1, read from W3 |
+| `approved_at`, `approved_by` | set when the owner's own turn saved it (`owner_turn`) or the owner tapped Allow (`owner_card`); a run refuses until then |
+| `proposed_sources`, `proposed_code`, `proposed_at` | an open ask: new sources for an approved widget wait here while the approved ones keep running (a never-approved widget's ask is its own `sources`) |
+| `last_run_at`, `last_ok_at`, `last_error`, `last_result`, `last_image_id` | the newest run, shown on the card and in Tasks; a failure keeps the last good result and picture |
+
+As built in W1 (migration `0389_chat_widgets`): the RLS policy is `chat_reminders`'s
+(`has_domain_scope` on the stamped domain), the name is unique per chat, and a CHECK holds the
+code to 20 kB and the sources to 6. A widget has no `scene_id` yet (see "View" above).
 
 A watch is a `chat_reminders` row with `kind = 'watch'`: `widget_id`, `every_seconds` (floor
 60), `expires_at`, and the alert state (`alert_state`, `alert_since`, `last_push_at`,
 `last_wake_at`, pushes and wakes today, failures in a row). Each run writes a line to the run
 log (`agent/runlog.py`) so a quiet watch is still auditable. That needs a new run kind: the
 `runs` CHECK allows only today's kinds, and kind `agent` requires a `prompt_version` a run with
-no LLM doesn't have, so W1 adds kind `widget` in its migration.
+no LLM doesn't have, so W3 adds kind `widget` in its migration. (Moved from W1: a W1 run is a
+tool call inside a turn, which the turn's run log already records, so the new kind is first
+needed by the watch lane.)
 
 ### The script's contract
 
-A run hands the sandbox `sources/<name>` (the fetched bodies, as files on the input desk,
-`agent/sandbox_inputs.py`), `meta.json` (each source's status, size and `fetched_at`), and the
-pad if asked. The last line printed is one JSON object:
+A run hands the sandbox `artifacts/<name>` (the fetched bodies) and `artifacts/meta.json`
+(each source's literal and final URL, status, content type, size and `fetched_at`), through
+`PySandboxClient.run`'s existing `artifacts=` input, so the sidecar needed no change; and the
+pad if asked. The last line printed is one JSON object, or, since the sandbox cuts stdout at
+10,000 characters and a map's SVG is longer, the same object written to `widget.json` in the
+working folder (never saved into the pad):
 
 ```json
 {"html": "<svg>…</svg>", "values": {"closest": "N100DZ", "dist_nm": 12.0},
@@ -119,8 +131,9 @@ loaded out in the path or query, and an allowlist of hosts doesn't help
 (`api.adsb.lol/v2/point/<anything>` still carries bytes). So:
 
 1. **The sandbox never gets a network.** The api fetches the sources before the code runs,
-   through `WebFetcher.fetch_bytes` and its per-hop SSRF guard, the same path `fetch_image`
-   uses. The direct tier only: no reader, byparr, Tavily or browser on a schedule. A redirect is
+   through the `WebFetcher` direct path and its per-hop SSRF guard, the one `fetch_image`
+   uses (W1 calls its `fetch_file` form, which also returns the final URL and whether the cap
+   cut the body). A source whose redirects end on plain http stops the run. The direct tier only: no reader, byparr, Tavily or browser on a schedule. A redirect is
    fine: the remote server picks its target, nothing the run computed, and every hop is guarded;
    `meta.json` records the final URL.
 2. **URLs are literal and fixed at save.** No templating from the pad or a previous result;
@@ -134,6 +147,14 @@ loaded out in the path or query, and an allowlist of hosts doesn't help
    the common case, Dave fetching a feed and then saving the widget in the same turn, asks:
    one tap on a card that shows every address, which is the point. Each source also passes
    the `url_provenance` / `seen_sites` check `web_fetch` applies to a URL the model wrote.
+   The owner's answer is bound to what the card stood for (a digest of its addresses, the
+   code saved with them and the pad flag): a later save that changed any of them makes the old
+   card's Allow a 409, never an approval of something the owner did not see. A code-only save
+   leaves an open ask as it was; only the owner's answer, or his own clean turn setting new
+   sources, ends it. `widget run` and `widget list` mark the turn as having read outside text
+   (the loop counts `widget` as inside so a save is judged by what came before it), and a
+   replayed `widget` call seeds the next turns' taint (`OUTSIDE_TEXT_TOOLS`). `widget` is in `position_gate.EGRESS_TOOLS`, so a save
+   whose sources hold the turn's own coordinates is refused before it runs.
    The owner's location is never put into a URL unless the owner typed it.
 4. **Bounded fetches.** JSON or text only, at most 2 MB a source, per-host throttling
    (`host_throttle`), a per-run wall clock, one run per widget at a time (taps coalesce).
@@ -239,26 +260,39 @@ All of it is in the PWA (CLAUDE.md non-negotiable 10):
 
 - **In the chat:** the widget card (section 5) and a small receipt when a watch is set ("Every
   2 min until 6:15 PM · pushes when a plane is inside 10 nm · Pause · Stop").
-- **Tasks page:** a *Watching* section beside *Upcoming* (`frontend/src/tasks/Upcoming.tsx`):
-  one row per watch with its chat, cadence, expiry, last run, pushes and wakes today, last
-  error, and Pause and Stop.
+- **The chat's Tasks tab:** the owner's call (2026-12-26): "session tasks should live in a tab
+  next to artifacts and settings and sub agents". A chat's watches and future tasks live in a
+  new **Tasks** tab of the chat panel, beside *Artifacts*, *Settings* and *Sub agents* (the
+  left-swipe panel's tabs, `archive/CHAT_PANEL_TABS_PLAN.md`): one row per watch with its
+  widget, cadence, expiry, last run, pushes and wakes today, last error, and Pause and Stop,
+  then the chat's future tasks. Its widgets' controls open in the bottom sheet (Controls C).
+- **Tasks page:** keeps only a compact *Watching* chip and filter for the box-wide view (how
+  many watches run across all chats, and which chats); the rows themselves live in each chat.
 - **Debug API:** `GET /api/debug/widgets` and `/watches` (read-only) so a session can see why a
   watch did or didn't fire without asking the owner.
 
 The mocks are `mocks/widgets/` (three card layouts, three controls layouts and three Tasks
-layouts to pick from, plus the stale card, the watch receipt, the approval card, the push and
-the woken turn). The owner picks before W2 starts.
+layouts, plus the stale card, the watch receipt, the approval card, the push and the woken
+turn). Card B and Controls C are picked (section 8, W0); the Tasks layouts there are superseded
+by the chat's Tasks tab, which gets its own mock first in W4.
 
 ## 8. Waves
 
 - **W0, owner picks the mocks.** Card A/B/C, Controls A/B/C and Tasks A/B/C in `mocks/widgets/`.
+  Picked on 2026-12-26: card layout **B** (corner chip) and controls layout **C** (sheet). Tasks
+  A/B/C are superseded the same day by the owner's call to put a chat's tasks in a Tasks tab
+  of the chat panel (section 7).
 - **W1, the widget.** Migration for `chat_widgets` with its RLS policy and isolation test; the
   `widget` tool for jerv (`save`, `run`, `list`, `delete`; `save` from a non-owner turn returns
-  an approval card); the api-side fetch onto the sandbox desk; the result contract; binding a
-  `canvas` scene and re-rendering it; the run log. Tests: the exfiltration boundary (no URL is
-  built from a run, a non-owner save asks, non-public hosts are refused), the contract's error
-  cases, and a widget run against a faked feed end to end. jerv's prompt and tool description
-  teach "save a widget once a fetch-compute-draw loop repeats".
+  an approval card, answered on `POST /api/sessions/{id}/widgets/{widget}/approve|decline`);
+  the api-side fetch into the sandbox's `artifacts/`; the result contract; the result's HTML
+  rendered by `htmlrender` and kept as a chat image (no `canvas` scene binding, which moves to
+  W2 with the card; the `widget` run kind moves to W3). Tests: the exfiltration boundary (no
+  URL is built from a run, a non-owner save asks, non-public hosts are refused), the contract's
+  error cases, and a widget run against a faked feed end to end. jerv's prompt and tool
+  description teach "save a widget once a fetch-compute-draw loop repeats". Built in
+  `agent/widgets.py`, `agent/widgettools.py`, `api/widgets.py` and
+  `frontend/src/agent/WidgetApproval.tsx`.
 - **W2, refresh and controls.** The run route, the card's Refresh button, *Data as of* and
   stale state, tap coalescing, render-only-when-viewed, and the controls of section 5b (inputs,
   buttons, Ask Dave, checked URL slots). Tests: only an owner tap writes inputs, `widget run`
@@ -268,9 +302,11 @@ the woken turn). The owner picks before W2 starts.
   state machine with hold, re-arm, cooldown, caps and roll-up; push and wake (the wake through
   the camera-alerts runner pattern); the dead-man push; the chat receipt. Tests: every state
   transition, caps, expiry, restart, and a woken turn that cannot add sources.
-- **W4, Tasks and sign-off.** The *Watching* section to the chosen mock, the debug routes, and
-  an on-box run of a real watch (the airspace sweep, or whatever the owner is watching that
-  day) with the owner.
+- **W4, the chat's Tasks tab and sign-off.** A mock first: the chat panel's new **Tasks** tab
+  beside Artifacts, Settings and Sub agents, holding the chat's watches and future tasks
+  (section 7), and the compact *Watching* chip and filter on the Tasks page. Then both built to
+  the picked mock, the debug routes, and an on-box run of a real watch (the airspace sweep, or
+  whatever the owner is watching that day) with the owner.
 - **W5, the phone widget** (after the Android app's shell lands, `ANDROID_APP_PLAN.md`). A
   home-screen widget in the Android app that shows a chosen widget's newest picture and its
   *Data as of* line, and reruns it on tap through the same run route, with no LLM turn. The

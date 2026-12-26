@@ -114,6 +114,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "wait",
             "reminder",
             "future_task",
+            "widget",
             "current_location",
             "nearby_places",
             "weather",
@@ -876,9 +877,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v126: helpers of an earlier turn, a Stop's cut-off ones too, restart by `reopen`.
         # v127: a check is a reviewer, never a task with no role; a desk file alone will do.
         # v128: Reddit threads are found by web_search; a hard-blocked page is final.
+        # v129: a fetch-compute-draw loop that will repeat is saved as a widget.
         "jerv": (
-            "agent-jerv-v128",
-            "c34874fe3349f02e9cad327bcff3c9a09d868f37c077717d9ce0c0c4f8f4bbd0",
+            "agent-jerv-v129",
+            "be43a87d18d2d4dc4e8a688e4d15aaa2616888e5e13210b6111e5a010b7b571e",
         ),
         "archivist": (
             "agent-archivist-v16",

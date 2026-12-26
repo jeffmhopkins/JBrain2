@@ -188,6 +188,9 @@ OPTIONAL_COMPARE_TOOL = frozenset({"compare_images", "view_images"})
 # value is that the model can TRUST the number it returns, so a box without a sandbox should
 # not offer it at all rather than offer one that reports itself unavailable every call.
 OPTIONAL_PYTHON_TOOL = frozenset({"run_python"})
+# jerv's saved fetch-and-draw jobs (docs/plans/WIDGETS_PLAN.md): their code runs in the same
+# sandbox, so they are dropped with it.
+OPTIONAL_WIDGET_TOOL = frozenset({"widget"})
 # The browse sub-agent (docs/plans/BROWSER_AGENT_PLAN.md B1): dropped when no `browser`
 # sidecar URL is configured, so a box without the fenced browser never offers a tool that
 # could only report itself unavailable.
@@ -1277,6 +1280,7 @@ def build_registry(
     compare_handlers: dict[str, ToolHandler] | None = None,
     ocr_handlers: dict[str, ToolHandler] | None = None,
     python_handlers: dict[str, ToolHandler] | None = None,
+    widget_handlers: dict[str, ToolHandler] | None = None,
     browse_handlers: dict[str, ToolHandler] | None = None,
     jstream_handlers: dict[str, ToolHandler] | None = None,
     jcontrol_handlers: dict[str, ToolHandler] | None = None,
@@ -1395,6 +1399,9 @@ def build_registry(
             # egress-free `pysandbox` container, never executed here. Present only when
             # that sidecar is configured; otherwise its sidecar is dropped below.
             **(python_handlers or {}),
+            # jerv's `widget` (`web`-gated): a saved fetch-and-draw job, its sources fetched by
+            # the api and its code run in the same sandbox. Present only with the sandbox.
+            **(widget_handlers or {}),
             # jerv's `browse` sub-agent (`web`-gated): drives the fenced `browser` sidecar and
             # returns quarantined text. Present only when that sidecar is configured.
             **(browse_handlers or {}),
@@ -1553,6 +1560,7 @@ def build_registry(
             | OPTIONAL_COMPARE_TOOL
             | OPTIONAL_OCR_TOOL
             | OPTIONAL_PYTHON_TOOL
+            | OPTIONAL_WIDGET_TOOL
             | OPTIONAL_BROWSE_TOOL
             | OPTIONAL_JSTREAM_TOOL
             | OPTIONAL_JCONTROL_TOOL

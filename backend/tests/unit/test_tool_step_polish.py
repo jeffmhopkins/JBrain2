@@ -224,6 +224,7 @@ _AUTHORS_BRIEF = {
     "wait",
     "reminder",
     "future_task",
+    "widget",
     "device_status",
     "edit_image",
     "external_video",

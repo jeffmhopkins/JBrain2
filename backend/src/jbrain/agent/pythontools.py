@@ -281,6 +281,122 @@ def music_audio(
     return fetch
 
 
+async def load_chat_pad(
+    maker: async_sessionmaker[AsyncSession] | None,
+    pads: PadRepo,
+    ctx: ToolContext,
+    wanted: list[str],
+) -> tuple[uuid.UUID, dict[str, str], dict[str, str], dict[str, int], bool] | str:
+    """The chat's pad for a run: (chat, its files by sandbox name, the old versions asked for,
+    the version each file was sent at, whether a crew member's file is among them), or why it
+    can't be had. Shared with a widget run (agent/widgets.py)."""
+    chat = chat_of(ctx)
+    if maker is None or chat is None or not has_pad(ctx):
+        return "pad: true needs a chat with a pad; this one has none, so nothing ran."
+    old: dict[str, str] = {}
+    scope = scope_of(ctx)
+    async with scoped_session(maker, ctx.session) as session:
+        # The version each file was sent at: a save over one that moved on during the run
+        # (the owner restored or deleted it) is refused, not laid over the change. Desk files
+        # go by their flat sandbox names (`desk~<name>`), and come back by them.
+        snap = await pads.snapshot(session, chat, scope=scope)
+        files = {to_sandbox(name): text for name, (text, _) in snap.items()}
+        # Whether the run holds text another crew member wrote: what it prints from them
+        # reaches this model as the run's output, so the output is framed like a read.
+        mine = (scope.writer, "owner")
+        crew = any(
+            e.author not in mine
+            for e in await pads.list(session, chat, scope=scope)
+            if is_desk(e.name)
+        )
+        base = {name: version for name, (_, version) in snap.items()}
+        for ref in wanted:
+            match = _VERSION_REF.fullmatch(ref)
+            text = (
+                await pads.get_version(
+                    session,
+                    chat,
+                    from_sandbox(match.group(1)),
+                    int(match.group(2)),
+                    scope=scope,
+                )
+                if match
+                else None
+            )
+            if text is None:
+                return (
+                    f"versions: the pad has no {ref!r} (give name@N, as pad_read"
+                    " history=true lists them), so nothing ran."
+                )
+            assert match is not None
+            old[f"{to_sandbox(from_sandbox(match.group(1)))}@{match.group(2)}"] = text
+    return chat, files, old, base, crew
+
+
+async def save_chat_pad(
+    maker: async_sessionmaker[AsyncSession] | None,
+    pads: PadRepo,
+    ctx: ToolContext,
+    chat: uuid.UUID,
+    ran: Ran,
+    base: dict[str, int],
+    *,
+    note: str = "run_python",
+) -> str:
+    """Save the files a run made or changed back to the chat's pad, each version noted as
+    `note`, and say what was saved."""
+    if ran.files is None and ran.error:
+        return "pad: the run failed before its files came back, so nothing was saved."
+    if ran.files is None:
+        return (
+            "pad: the sandbox on this box is older and returned no files, so nothing was"
+            " saved (Ops → Update brings it up to date)."
+        )
+    if not ran.files:
+        return "pad: no file was made or changed."
+    saved: list[str] = []
+    stashed: list[tuple[str, int, str]] = []
+    left: list[str] = []
+    scope = scope_of(ctx)
+    try:
+        async with scoped_session(maker, ctx.session) as session:  # type: ignore[arg-type]
+            owners = (
+                {e.name: e.author for e in await pads.list(session, chat, scope=scope)}
+                if scope.desk_only
+                else {}
+            )
+            for sent, text in ran.files.items():
+                name = from_sandbox(sent)
+                # A helper's scratch file or a touched crew file is left in the sandbox, not
+                # a refusal that costs the run its own desk files.
+                if scope.desk_only and (
+                    not is_desk(name) or owners.get(name, scope.writer) != scope.writer
+                ):
+                    left.append(sent)
+                    continue
+                version = await pads.put(
+                    session,
+                    chat,
+                    name,
+                    text,
+                    note,
+                    scope=scope,
+                    expect=base.get(name, 0),
+                )
+                saved.append(f"{name} ({line_count(text)} lines, {_size(len(text.encode()))})")
+                stashed.append((name, version, _size(len(text.encode()))))
+    except PadError as exc:
+        # One transaction, so a refused file saves none of them: the run can be redone.
+        return f"pad: nothing was saved: {exc}"
+    if ctx.helper is not None:
+        for name, version, size in stashed:
+            ctx.helper.crew.stash(ctx.helper.child_id, name, version, size)
+    kept = f" Not saved (you save only your own desk~ files): {', '.join(left)}." if left else ""
+    if not saved:
+        return "pad: nothing was saved." + kept
+    return "pad: saved " + ", ".join(saved) + "." + kept
+
+
 def build_python_handlers(
     sandbox: PySandboxClient,
     maker: async_sessionmaker[AsyncSession] | None = None,
@@ -296,105 +412,6 @@ def build_python_handlers(
     music tracks under audio/, and with `artifacts`, `artifacts` puts the chat's artifacts
     under artifacts/."""
     pads = pad or PadRepo()
-
-    async def load_pad(
-        ctx: ToolContext, wanted: list[str]
-    ) -> tuple[uuid.UUID, dict[str, str], dict[str, str], dict[str, int], bool] | str:
-        chat = chat_of(ctx)
-        if maker is None or chat is None or not has_pad(ctx):
-            return "pad: true needs a chat with a pad; this one has none, so nothing ran."
-        old: dict[str, str] = {}
-        scope = scope_of(ctx)
-        async with scoped_session(maker, ctx.session) as session:
-            # The version each file was sent at: a save over one that moved on during the run
-            # (the owner restored or deleted it) is refused, not laid over the change. Desk files
-            # go by their flat sandbox names (`desk~<name>`), and come back by them.
-            snap = await pads.snapshot(session, chat, scope=scope)
-            files = {to_sandbox(name): text for name, (text, _) in snap.items()}
-            # Whether the run holds text another crew member wrote: what it prints from them
-            # reaches this model as the run's output, so the output is framed like a read.
-            mine = (scope.writer, "owner")
-            crew = any(
-                e.author not in mine
-                for e in await pads.list(session, chat, scope=scope)
-                if is_desk(e.name)
-            )
-            base = {name: version for name, (_, version) in snap.items()}
-            for ref in wanted:
-                match = _VERSION_REF.fullmatch(ref)
-                text = (
-                    await pads.get_version(
-                        session,
-                        chat,
-                        from_sandbox(match.group(1)),
-                        int(match.group(2)),
-                        scope=scope,
-                    )
-                    if match
-                    else None
-                )
-                if text is None:
-                    return (
-                        f"versions: the pad has no {ref!r} (give name@N, as pad_read"
-                        " history=true lists them), so nothing ran."
-                    )
-                assert match is not None
-                old[f"{to_sandbox(from_sandbox(match.group(1)))}@{match.group(2)}"] = text
-        return chat, files, old, base, crew
-
-    async def save_pad(ctx: ToolContext, chat: uuid.UUID, ran: Ran, base: dict[str, int]) -> str:
-        if ran.files is None and ran.error:
-            return "pad: the run failed before its files came back, so nothing was saved."
-        if ran.files is None:
-            return (
-                "pad: the sandbox on this box is older and returned no files, so nothing was"
-                " saved (Ops → Update brings it up to date)."
-            )
-        if not ran.files:
-            return "pad: no file was made or changed."
-        saved: list[str] = []
-        stashed: list[tuple[str, int, str]] = []
-        left: list[str] = []
-        scope = scope_of(ctx)
-        try:
-            async with scoped_session(maker, ctx.session) as session:  # type: ignore[arg-type]
-                owners = (
-                    {e.name: e.author for e in await pads.list(session, chat, scope=scope)}
-                    if scope.desk_only
-                    else {}
-                )
-                for sent, text in ran.files.items():
-                    name = from_sandbox(sent)
-                    # A helper's scratch file or a touched crew file is left in the sandbox, not
-                    # a refusal that costs the run its own desk files.
-                    if scope.desk_only and (
-                        not is_desk(name) or owners.get(name, scope.writer) != scope.writer
-                    ):
-                        left.append(sent)
-                        continue
-                    version = await pads.put(
-                        session,
-                        chat,
-                        name,
-                        text,
-                        "run_python",
-                        scope=scope,
-                        expect=base.get(name, 0),
-                    )
-                    saved.append(f"{name} ({line_count(text)} lines, {_size(len(text.encode()))})")
-                    stashed.append((name, version, _size(len(text.encode()))))
-        except PadError as exc:
-            # One transaction, so a refused file saves none of them: the run can be redone.
-            return f"pad: nothing was saved: {exc}"
-        if ctx.helper is not None:
-            for name, version, size in stashed:
-                ctx.helper.crew.stash(ctx.helper.child_id, name, version, size)
-        kept = (
-            f" Not saved (you save only your own desk~ files): {', '.join(left)}." if left else ""
-        )
-        if not saved:
-            return "pad: nothing was saved." + kept
-        return "pad: saved " + ", ".join(saved) + "." + kept
 
     async def load_audio(ctx: ToolContext, raw: object) -> dict[str, bytes] | str:
         ids = [raw] if isinstance(raw, str) else raw
@@ -469,7 +486,7 @@ def build_python_handlers(
         crew_files = False
         # Asking for old versions is asking for the pad: they are read beside its files.
         if arguments.get("pad") is True or wanted:
-            loaded = await load_pad(ctx, wanted)
+            loaded = await load_chat_pad(maker, pads, ctx, wanted)
             if isinstance(loaded, str):
                 return loaded
             chat, files, old, base, crew_files = loaded
@@ -536,7 +553,7 @@ def build_python_handlers(
         if chat is not None:
             # Saved even when the code failed partway: what it wrote before the error is
             # work, and the report names every file, so nothing changes unseen.
-            text += "\n" + await save_pad(ctx, chat, ran, base)
+            text += "\n" + await save_chat_pad(maker, pads, ctx, chat, ran, base)
         return ToolOutput(
             text,
             view=run_view(ran, code, timeout),

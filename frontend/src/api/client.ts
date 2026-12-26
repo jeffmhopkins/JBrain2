@@ -145,6 +145,18 @@ export interface ChatReminder {
 
 /** Where one future task stands now (FUTURE_TASKS_PLAN §8): what its card in the chat shows.
  * A repeat is one booking: `id` is its series', `fire_at` its open run's. */
+/** Where a widget stands, for its approval card (api/widgets.py WidgetOut). */
+export interface WidgetState {
+  id: string;
+  name: string;
+  approved: boolean;
+  waiting: boolean;
+  /** The addresses the open ask would fetch, or with none open, the widget's own. */
+  sources: { name: string; url: string }[];
+  /** What an answer is bound to: the exact list the card showed. */
+  digest: string;
+}
+
 export interface FutureTaskState {
   id: string;
   state: "asking" | "scheduled" | "expired" | "declined" | "canceled" | "ran";
@@ -11163,6 +11175,30 @@ export const api = {
   async declineFutureTask(sessionId: string, id: string): Promise<FutureTaskState> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/future-tasks/${encodeURIComponent(id)}/decline`;
     return (await (await request(path, { method: "POST" })).json()) as FutureTaskState;
+  },
+
+  /** A widget as it stands now, for its approval card. */
+  async widget(sessionId: string, id: string): Promise<WidgetState> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/widgets/${encodeURIComponent(id)}`;
+    return (await (await request(path)).json()) as WidgetState;
+  },
+
+  /** The approval card's Allow, bound to the addresses the card showed. */
+  async approveWidget(sessionId: string, id: string, digest: string): Promise<WidgetState> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/widgets/${encodeURIComponent(id)}/approve`;
+    return (await (await request(path, jsonInit("POST", { digest }))).json()) as WidgetState;
+  },
+
+  /** The approval card's Don't: a new widget goes; an approved one keeps its own sources. */
+  async declineWidget(
+    sessionId: string,
+    id: string,
+    digest: string,
+  ): Promise<{ state: "declined" | "kept" }> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/widgets/${encodeURIComponent(id)}/decline`;
+    return (await (await request(path, jsonInit("POST", { digest }))).json()) as {
+      state: "declined" | "kept";
+    };
   },
 
   /** Take back a future task before it runs; a repeat ends as a whole. */
