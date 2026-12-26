@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-25
+> **Status:** Living · **Last verified:** 2026-12-26
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DESIGN.md`; later ones are in git.
 
@@ -2216,11 +2216,23 @@ whatever is on screen, not the app.
   behind the answer.
 - **The chats it starts wear an `assistant` pill** in the Chats list, the same pill as
   *scheduled* and *debug*, though the owner began them.
-- **Mark up** (`markup/MarkupSheet.tsx`) is one full-screen layer: ✕, *Mark up*, Undo across the
-  top; the picture fitted in the middle; a `PickOne` bar of Circle · Crop · Draw (Circle
-  first) and a steel *Done* at the bottom. A loop drawn in Circle becomes a
-  clean steel ring a little outside it; Crop dims what is outside the box and edges it white;
-  Draw is freehand steel. Done with nothing marked hands back the picture untouched.
+- **Mark up** (`markup/MarkupSheet.tsx`) follows a Pixel's screenshot editor (owner, 2026-12-25:
+  *"mimic more how Google does its screen capture and markup … an undo … marker, color, and
+  size"*). One always-dark full-screen layer: a round **Delete** (takes the picture out of the
+  message; a ✕ where there is nothing to delete from), **Undo** and **Redo** centred, and a steel
+  **Save** pill across the top, below the status bar (the assistant's window reaches under it, so
+  the row takes `--assist-top` when that is larger than `env(safe-area-inset-top)`). The picture is
+  fitted in the middle, and one dark pill of tools sits at the foot: **Crop · Pen · Highlighter ·
+  Eraser · Text**, Crop first as the Pixel opens. Crop shows the whole picture with white rounded
+  corners just outside the box; a corner, an edge or the inside is dragged, and what is outside is
+  dimmed. Every other tool shows and marks the cropped part alone. Pen is round-tipped ink,
+  Highlighter a wide flat see-through stroke, Eraser removes any whole mark it touches, and Text is
+  a tap to type where the words will land (a tap on words edits them, a drag moves them). Pen,
+  Highlighter and Text each keep a colour (white, black, red, yellow, green, blue, purple) and one
+  of five sizes, shown as a dot under the tool; picking the tool, or tapping it again, floats a
+  colour and size card over the foot of the picture without moving it, and it stays up while words
+  are typed. Every change is one undo step, and anything new ends redo. Escape leaves; Ctrl/⌘-Z and
+  Shift-Z or Y undo and redo. Save with nothing marked hands back the picture untouched.
 - **In the app's composer,** a staged picture gets a *Mark up* chip beside its own, in a 44px hit
   area; Done swaps the marked copy in for it.
 

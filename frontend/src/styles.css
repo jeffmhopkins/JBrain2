@@ -45311,94 +45311,216 @@ button.msgref:focus-visible,
   cursor: pointer;
 }
 
-/* ── Mark up (markup/MarkupSheet.tsx): a staged picture full screen, Circle / Crop / Draw. ── */
+/* ── Mark up (markup/MarkupSheet.tsx), after a Pixel's screenshot editor: Delete, Undo, Redo
+   and Save across the top, the picture with its crop corners, one pill of tools at the foot. It
+   is always dark, as the Pixel's is, so the picture and its marks read the same in either theme.
+   The assistant's window reaches under the status bar, where env() reads 0 (AssistApp sets
+   --assist-top), so the top row takes whichever is larger. ── */
 .markup {
   position: fixed;
   inset: 0;
   z-index: 1000;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
-  color: var(--text);
+  background: #000;
+  color: #e8eaed;
+  outline: none;
 }
 
 .markup-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: max(8px, env(safe-area-inset-top)) 8px 4px;
+  gap: 8px;
+  padding: calc(max(env(safe-area-inset-top, 0px), var(--assist-top, 0px)) + 10px) 14px 6px;
 }
 
-.markup-title {
-  font-weight: 500;
+.markup-history {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  gap: 4px;
 }
 
+.markup-round,
 .markup-ibtn {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   border: 0;
   border-radius: 50%;
   background: none;
-  color: var(--text);
+  color: inherit;
   cursor: pointer;
 }
 
+.markup-round {
+  background: #2a2b2e;
+}
+
 .markup-ibtn:disabled {
-  color: var(--text-3);
+  color: #5f6368;
+  cursor: default;
+}
+
+.markup-save {
+  min-width: 96px;
+  min-height: 48px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--steel);
+  color: #0b0c0e;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.markup-save:disabled {
+  opacity: 0.5;
 }
 
 .markup-stage {
   position: relative;
   flex: 1;
   min-height: 0;
-  margin: 8px 16px;
+  margin: 6px 12px;
 }
 
 .markup-canvas {
   position: absolute;
-  border-radius: 8px;
   touch-action: none;
 }
 
+.markup-on-pen .markup-canvas,
+.markup-on-highlighter .markup-canvas {
+  cursor: crosshair;
+}
+
+.markup-on-text .markup-canvas {
+  cursor: text;
+}
+
 .markup-note {
-  color: var(--text-3);
+  color: #9aa0a6;
   text-align: center;
+}
+
+/* The words being typed sit exactly where they will be burned in, in their own colour. */
+input.markup-text {
+  position: absolute;
+  min-width: 2ch;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px dashed rgba(255, 255, 255, 0.7);
+  background: transparent;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-weight: 600;
+  line-height: 1.25;
+  outline: none;
+  caret-color: #fff;
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.8);
+}
+
+/* The colour and size card floats over the foot of the picture, as the Pixel's does, so opening
+   it never moves the picture. */
+.markup-panel {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 24px;
+  background: rgba(32, 33, 36, 0.94);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+}
+
+.markup-swatches,
+.markup-sizes {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.markup-swatch {
+  width: 36px;
+  height: 36px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.markup-swatch[aria-pressed="true"] {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px #000 inset;
+}
+
+.markup-size {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  cursor: pointer;
+}
+
+.markup-size[aria-pressed="true"] {
+  background: #3c4043;
+}
+
+.markup-size span {
+  display: block;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
 }
 
 .markup-foot {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 16px max(18px, env(safe-area-inset-bottom));
+  justify-content: center;
+  padding: 8px 16px calc(max(env(safe-area-inset-bottom, 0px), var(--assist-bottom, 0px)) + 14px);
 }
 
 .markup-tools {
-  width: min(100%, 360px);
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  border-radius: var(--r-pill);
+  background: #202124;
 }
 
 .markup-tool {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.markup-done {
-  min-width: 160px;
-  min-height: 44px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 52px;
   border: 0;
   border-radius: var(--r-pill);
-  background: var(--steel);
-  color: var(--bg);
-  font: inherit;
-  font-weight: 500;
+  background: none;
+  color: inherit;
   cursor: pointer;
 }
 
-.markup-done:disabled {
-  opacity: 0.5;
+.markup-tool[aria-pressed="true"] {
+  background: #3c4043;
+}
+
+/* Each marking tool wears the colour it will draw in. */
+.markup-tool-dot {
+  position: absolute;
+  bottom: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
 }
 
 /* The composer's Mark up chip: a 44px hit area round a chip-sized pill. */

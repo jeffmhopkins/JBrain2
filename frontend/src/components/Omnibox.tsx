@@ -793,6 +793,10 @@ export function Omnibox({
             <MarkupSheet
               file={marking}
               onCancel={() => setMarking(null)}
+              onDelete={() => {
+                setFiles((prev) => prev.filter((f) => f !== marking));
+                setMarking(null);
+              }}
               onDone={(marked) => {
                 setFiles((prev) => prev.map((f) => (f === marking ? marked : f)));
                 setMarking(null);
