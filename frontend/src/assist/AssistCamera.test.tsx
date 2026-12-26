@@ -22,11 +22,8 @@ describe("AssistCamera", () => {
 
   it("holds the viewfinder on the frame it takes, and runs on if it took none", async () => {
     let frame: { jpeg: Blob; width: number; height: number } | null = null;
-    const camera = vi.fn(async () => ({
-      stream: null,
-      stop: vi.fn(),
-      grab: vi.fn(async () => frame),
-    }));
+    const take = vi.fn(async () => frame);
+    const camera = vi.fn(async () => ({ stream: null, stop: vi.fn(), grab: take }));
     const grab: { current: (() => Promise<File | null>) | null } = { current: null };
     render(
       <AssistCamera
@@ -48,5 +45,9 @@ describe("AssistCamera", () => {
     expect(still?.name).toBe("camera.jpg");
     expect(pause).toHaveBeenCalledTimes(2);
     expect(play).toHaveBeenCalledTimes(1);
+    // A grab that fails outright runs on too, never left frozen on a stale frame.
+    take.mockRejectedValueOnce(new Error("InvalidStateError"));
+    await expect(grab.current?.()).rejects.toThrow("InvalidStateError");
+    expect(play).toHaveBeenCalledTimes(2);
   });
 });

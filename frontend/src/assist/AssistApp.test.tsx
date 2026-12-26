@@ -442,8 +442,8 @@ describe("AssistApp", () => {
       expect(held()).toBe(true);
       await act(async () => decoded());
       expect(held()).toBe(false);
-      // The app's timing note hears what let it show, once.
-      expect(shown).toHaveBeenCalledTimes(1);
+      // The app's timing note hears what let it show, once, after the sheet's first frame.
+      await waitFor(() => expect(shown).toHaveBeenCalledTimes(1));
       expect(shown.mock.calls[0]?.[0]).toMatchObject({ by: "picture" });
     } finally {
       vi.mocked(window.setTimeout).mockRestore();
@@ -492,6 +492,7 @@ describe("AssistApp", () => {
       fireEvent.pointerDown(document.body);
       expect(close).toHaveBeenCalledTimes(1);
       expect(container.querySelector(".assist-hold")).toBeNull();
+      act(() => vi.advanceTimersByTime(20));
       expect(shown.mock.calls[0]?.[0]).toMatchObject({ by: "cap" });
     } finally {
       vi.useRealTimers();

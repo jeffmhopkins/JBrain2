@@ -636,8 +636,8 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         if (!assistant) return
         // The page's own word that the sheet is up came ~450 ms before [drawn] on build 338
         // (`assist.shown` ~240 ms, `assist.drawn` ~700 ms after the window opened), and the page
-        // stayed clear all that while: the opening the owner felt was slower. It paints nothing
-        // until the sheet is ready, so it can be seen from the moment it says so.
+        // stayed clear all that while: the opening the owner felt was slower. The page says so a
+        // frame after the sheet first draws, and the start page before it paints nothing.
         box?.web?.alpha = 1f
         sheetDrawn = true
         Trail.of(this).note(

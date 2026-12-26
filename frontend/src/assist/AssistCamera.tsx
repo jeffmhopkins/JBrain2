@@ -45,8 +45,13 @@ export function AssistCamera({ grab, onClose, onFail, camera = startCamera }: Pr
           // 2026-12-26: "the video still updates for a second or two… feels like huge delay").
           const v = preview.current;
           v?.pause();
-          const frame = await c.grab(v);
-          if (!frame) void v?.play().catch(() => undefined);
+          let frame: Awaited<ReturnType<typeof c.grab>> = null;
+          try {
+            frame = await c.grab(v);
+          } finally {
+            // With no picture taken it runs on, or the next tap would take this stale frame.
+            if (!frame) void v?.play().catch(() => undefined);
+          }
           return frame ? new File([frame.jpeg], "camera.jpg", { type: "image/jpeg" }) : null;
         };
       })
