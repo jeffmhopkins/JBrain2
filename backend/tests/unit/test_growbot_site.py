@@ -5383,11 +5383,49 @@ def test_whose_voice_the_words_were_in_rides_the_next_turn_for_a_minute() -> Non
     got = json.loads(out.stdout)
     assert got["now"] == [
         "the voice in the last words you heard (0s ago): Quorra's voice, one you know"
-        " (the box's guess from the sound alone, often wrong: a hunch, not a fact;"
-        " if it matters, ask)"
+        " (the box's match by sound: usually right when it names someone, sometimes wrong;"
+        " a man, woman or child guess is only a hunch)"
     ]
     assert got["stale"] == [] and got["cleared"] is None
     assert got["logs"] == [["listen", {"trig": "voice", "n": "Quorra's voice, one you know"}]]
+
+
+def test_a_heard_turn_names_its_speaker_where_the_creature_answers() -> None:
+    """Jeff's first session with the voice and face lines (2026-12-25): Dave answered his
+    daughter's words as Jeff's. The constitution now says what the lines are, and a heard turn
+    names the voice in its moment while it is fresh; a typed turn or a stale voice says none."""
+    prompts = (_SITE / "v3" / "prompts.js").read_text(encoding="utf-8")
+    assert "WHO IS TALKING: the box knows the people your person taught it" in prompts
+    assert "never take everyone's words as your person's" in prompts
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    start = page.index("  var _who=(!_ty&&")
+    code = page[start : page.index("\n", page.index("  var _asked=_humanReq, _answer", start))]
+    script = (
+        "var out=[]; function think(m){ out.push(m); } var _humanReq={}, _also='';"
+        "function turn(t,_ty,_gbSpeaker){"
+        f"{code}\n"
+        " _answer(); }"
+        "turn('hi Dave', false, {t:Date.now(), txt:\"Quorra's voice, one you know\"});"
+        "turn('hi Dave', true, {t:Date.now(), txt:\"Quorra's voice, one you know\"});"
+        "turn('hi Dave', false, {t:Date.now()-9000, txt:\"Quorra's voice, one you know\"});"
+        "turn('hi Dave', false, null);"
+        "turn('hi Dave … can we play', false,"
+        ' {t:Date.now(), txt:"Quorra\'s voice, one you know"});'
+        "console.log(JSON.stringify(out));"
+    )
+    run = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    said, typed, stale, none, joined = json.loads(run.stdout)
+    assert said == (
+        'they just said to you: "hi Dave" — answer THEM directly, in your own voice.'
+        " by the box's voice match, Quorra's voice, one you know: that is who you are answering."
+    )
+    assert typed.startswith("they just typed to you") and "voice match" not in typed
+    assert "voice match" not in stale and "voice match" not in none
+    # Words joined from the queue may be several people's; the newest clip's voice is not theirs.
+    assert "voice match" not in joined
 
 
 def test_a_doubtful_name_folds_short_or_faint_into_its_own_doubt() -> None:

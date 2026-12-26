@@ -10878,7 +10878,7 @@ function gist(){ var bits=[];
     } } }catch(e){}
   /*WALKSTEER{*/try{ var _wsl=typeof _wsLine==="function"?_wsLine():""; if(_wsl) bits.push(_wsl); }catch(e){}/*}WALKSTEER*/
   if(_gestMiss){ bits.push("you just tried to do a pose called \""+_gestMiss+"\" and you do not have one by that name — check YOUR SAVED POSES, or author the movement yourself this time"); _gestMiss=""; }   // 0904: an applied-JSON turn gives him no other way to learn the name missed; say it once, then clear
-  if(_gbSpeaker){ var _spAge=Date.now()-_gbSpeaker.t; if(_spAge>=0&&_spAge<60000) bits.push("the voice in the last words you heard ("+Math.round(_spAge/1000)+"s ago): "+_gbSpeaker.txt+" (the box's guess from the sound alone, often wrong: a hunch, not a fact; if it matters, ask)"); }
+  if(_gbSpeaker){ var _spAge=Date.now()-_gbSpeaker.t; if(_spAge>=0&&_spAge<60000) bits.push("the voice in the last words you heard ("+Math.round(_spAge/1000)+"s ago): "+_gbSpeaker.txt+" (the box's match by sound: usually right when it names someone, sometimes wrong; a man, woman or child guess is only a hunch)"); }
   if(_earHeard){ var _earAge=Date.now()-_earHeard.t; if(_earAge>=0&&_earAge<600000){
     var _earAgo=Math.round(_earAge/1000)+"s ago", _earWhen=_earHeard.src==="capture-estimate"?("captured about "+_earAgo+"; capture time estimated"):("processing first recorded "+_earAgo+"; capture time unavailable");
     bits.push("your ears made out in an earlier audio clip ("+_earWhen+"; not necessarily still audible): "+_earHeard.txt+(_earHeard.selfMotion?". This clip was flagged during your own movement or settling; it may include your own body noise, not necessarily someone else's action.":"")); } }   // 0909: retain the existing 10min context horizon, measured from the clip, with age stated on every read; completion cannot make it fresh again
@@ -15943,7 +15943,8 @@ function _humanAsk(t,auto){
     t=_sa.said; _also=" you also heard "+_sa.line+"."; }
   var _ty=!_also&&typeof _typedLast==="string"&&_typedLast!==""&&t===_typedLast;   // 12-09 (field nx-mxgkrhb13fqy, Brit GO): words the person TYPED (sendTxt's stamp, the same exact match the owner guard uses) read as typed, so an ear that is off is never claimed. Heard, soft and joined-queue words stay "said"
   _heardAt=_ty?0:Date.now();   // 12-10 (review F1): a heard turn (hold to talk works with the ear off) keeps the ears-closed fact out of gist() for 60 s; typed words clear it
-  var _asked=_humanReq, _answer=function(){think('they just '+(_ty?'typed':'said')+' to you: "'+t+'" — answer THEM directly, in your own voice.'+_also,"event",{humanReq:_asked,visualUser:t});};
+  var _who=(!_ty&&t.indexOf(" … ")<0&&typeof _gbSpeaker!=="undefined"&&_gbSpeaker&&Date.now()-_gbSpeaker.t<8000)?" by the box's voice match, "+_gbSpeaker.txt+": that is who you are answering.":"";
+  var _asked=_humanReq, _answer=function(){think('they just '+(_ty?'typed':'said')+' to you: "'+t+'" — answer THEM directly, in your own voice.'+_who+_also,"event",{humanReq:_asked,visualUser:t});};
   if(typeof _getupAutoHuman==="function"&&_getupAutoHuman(_asked,t,_answer))return;_answer(); }   /* 0917 merge: vmTurnContext reads extra.visualUser. The branch set it at the two dispatch sites wave 2 replaced; carrying it on this one funnel gives the retry record and the visual lane a single source for the accepted utterance. */
 /* 0916 WALK (Brit, R5: the 21:39:32 `{"say` reply): a human turn whose reply never parsed produced
    silence and no way to ask again — the words were gone and only the journal knew. The text is kept

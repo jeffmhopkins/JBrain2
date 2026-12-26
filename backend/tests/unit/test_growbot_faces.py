@@ -118,7 +118,7 @@ def test_the_line_names_faces_and_says_it_is_not_certain() -> None:
     assert "Tamsin's (their photo is the second picture after this)" in two
     line = face_words(["Jeff"], ["Quorra"], 2)
     assert "Jeff's face, one you know" in line and "may be Quorra's" in line
-    assert "2 faces you don't know" in line and "often wrong: a hunch, not a fact" in line
+    assert "2 faces you don't know" in line and "usually right when it names someone" in line
 
 
 def _fakes(

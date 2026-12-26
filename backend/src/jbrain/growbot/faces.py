@@ -98,8 +98,8 @@ def face_words(named: list[str], maybe: list[str], strangers: int) -> str:
     return (
         "the faces in your newest look: "
         + "; ".join(bits)
-        + " (the box's guess from the face alone, often wrong: a hunch, not a fact;"
-        + " if it matters, ask)"
+        + " (the box's match by face: usually right when it names someone, sometimes"
+        + " wrong; a maybe is less sure)"
     )
 
 
