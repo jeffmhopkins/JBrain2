@@ -45224,54 +45224,155 @@ button.msgref:focus-visible,
    colour sweeps round the frame and fades to nothing a little way in, over the screenshot and
    under the box. */
 .assist-glow {
+  /* How far in it fades (owner, 2026-12-26: narrower, twice; it was ~37px at the sides and ~50px
+     top and bottom), and the screen's own corner
+     radius, which the app reads off the phone (`?corner=`, `--assist-corner`). The mask is cut
+     in nine: a straight fade along each edge, and round each corner a ring centred where the
+     screen's curve is, so the glow follows the curve rather than squaring it off. The edges overlap the corners by
+     1px: butted exactly, a fractional pixel ratio rounds a dark hairline between them. */
+  --glow-w: 18px;
+  --glow-r: max(var(--assist-corner, 0px), var(--glow-w));
   position: absolute;
   inset: 0;
   overflow: hidden;
+  border-radius: var(--assist-corner, 0px);
   pointer-events: none;
   /* Plain, not screen-blended: a screen blend washes out over a light app's screenshot. It
-     breathes (owner: "slowly pulsing", the first, 0.4 to 0.8, too faint to see) while its
-     colours turn slowly round the frame (owner: "slowly rotate around and pulse"). */
-  opacity: 0.6;
+     breathes (owner: "slowly pulsing"; its peak then halved, "lower the max brightness by
+     half") while its colours turn slowly round the frame ("slowly rotate around and pulse"). */
+  opacity: 0.4;
   animation: assist-glow-pulse 2.8s ease-in-out infinite alternate;
   will-change: opacity;
-  -webkit-mask-image: linear-gradient(
-      to right,
-      #000,
-      rgb(0 0 0 / 0.35) 2.5%,
-      transparent 9%,
-      transparent 91%,
-      rgb(0 0 0 / 0.35) 97.5%,
-      #000
-    ),
+  -webkit-mask:
     linear-gradient(
       to bottom,
       #000,
-      rgb(0 0 0 / 0.35) 1.5%,
-      transparent 5.5%,
-      transparent 94.5%,
-      rgb(0 0 0 / 0.35) 98.5%,
-      #000
-    );
-  mask-image: linear-gradient(
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    calc(var(--glow-r) - 1px) 0 / calc(100% - 2 * var(--glow-r) + 2px) var(--glow-w)
+    no-repeat,
+    linear-gradient(
+      to top,
+      #000,
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    calc(var(--glow-r) - 1px) 100% / calc(100% - 2 * var(--glow-r) + 2px) var(--glow-w)
+    no-repeat,
+    linear-gradient(
       to right,
       #000,
-      rgb(0 0 0 / 0.35) 2.5%,
-      transparent 9%,
-      transparent 91%,
-      rgb(0 0 0 / 0.35) 97.5%,
-      #000
-    ),
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    0 calc(var(--glow-r) - 1px) / var(--glow-w) calc(100% - 2 * var(--glow-r) + 2px)
+    no-repeat,
+    linear-gradient(
+      to left,
+      #000,
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    100% calc(var(--glow-r) - 1px) / var(--glow-w) calc(100% - 2 * var(--glow-r) + 2px)
+    no-repeat,
+    radial-gradient(
+      circle at 100% 100%,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    0 0 / var(--glow-r) var(--glow-r)
+    no-repeat,
+    radial-gradient(
+      circle at 0 100%,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    100% 0 / var(--glow-r) var(--glow-r)
+    no-repeat,
+    radial-gradient(
+      circle at 100% 0,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    0 100% / var(--glow-r) var(--glow-r)
+    no-repeat,
+    radial-gradient(
+      circle at 0 0,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    100% 100% / var(--glow-r) var(--glow-r)
+    no-repeat;
+  mask:
     linear-gradient(
       to bottom,
       #000,
-      rgb(0 0 0 / 0.35) 1.5%,
-      transparent 5.5%,
-      transparent 94.5%,
-      rgb(0 0 0 / 0.35) 98.5%,
-      #000
-    );
-  -webkit-mask-composite: source-over;
-  mask-composite: add;
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    calc(var(--glow-r) - 1px) 0 / calc(100% - 2 * var(--glow-r) + 2px) var(--glow-w)
+    no-repeat,
+    linear-gradient(
+      to top,
+      #000,
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    calc(var(--glow-r) - 1px) 100% / calc(100% - 2 * var(--glow-r) + 2px) var(--glow-w)
+    no-repeat,
+    linear-gradient(
+      to right,
+      #000,
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    0 calc(var(--glow-r) - 1px) / var(--glow-w) calc(100% - 2 * var(--glow-r) + 2px)
+    no-repeat,
+    linear-gradient(
+      to left,
+      #000,
+      rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
+      transparent var(--glow-w)
+    )
+    100% calc(var(--glow-r) - 1px) / var(--glow-w) calc(100% - 2 * var(--glow-r) + 2px)
+    no-repeat,
+    radial-gradient(
+      circle at 100% 100%,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    0 0 / var(--glow-r) var(--glow-r)
+    no-repeat,
+    radial-gradient(
+      circle at 0 100%,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    100% 0 / var(--glow-r) var(--glow-r)
+    no-repeat,
+    radial-gradient(
+      circle at 100% 0,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    0 100% / var(--glow-r) var(--glow-r)
+    no-repeat,
+    radial-gradient(
+      circle at 0 0,
+      transparent calc(var(--glow-r) - var(--glow-w)),
+      rgb(0 0 0 / 0.35) calc(var(--glow-r) - var(--glow-w) * 0.3),
+      #000 var(--glow-r)
+    )
+    100% 100% / var(--glow-r) var(--glow-r)
+    no-repeat;
 }
 
 /* The colours, on a square wide enough to cover the screen at any angle, turned by a transform
@@ -45306,7 +45407,7 @@ button.msgref:focus-visible,
     opacity: 0.25;
   }
   to {
-    opacity: 0.95;
+    opacity: 0.48;
   }
 }
 

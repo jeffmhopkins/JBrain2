@@ -10,6 +10,7 @@ import {
   SHOT_REASON,
   SHOT_URL,
   barHeight,
+  screenCorner,
   withQuote,
 } from "./AssistApp";
 
@@ -382,6 +383,20 @@ describe("AssistApp", () => {
     expect(barHeight("top")).toBe(0);
     window.history.replaceState(null, "", "/assist");
     expect(barHeight("bottom")).toBe(0);
+  });
+
+  it("rounds the edge glow to the screen's own corners", () => {
+    try {
+      window.history.replaceState(null, "", "/assist?top=24&bottom=16&corner=48");
+      expect(screenCorner()).toBe(48);
+      render(<AssistApp />);
+      expect(document.documentElement.style.getPropertyValue("--assist-corner")).toBe("48px");
+      window.history.replaceState(null, "", "/assist?corner=999");
+      expect(screenCorner()).toBe(0);
+    } finally {
+      window.history.replaceState(null, "", "/assist");
+      document.documentElement.style.removeProperty("--assist-corner");
+    }
   });
 
   it("stays unseen until the screenshot is in, so it never flicks from solid to glass", async () => {
