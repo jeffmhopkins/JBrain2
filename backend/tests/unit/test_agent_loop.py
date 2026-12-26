@@ -3601,3 +3601,22 @@ async def test_a_web_call_carrying_the_owners_fix_is_refused_at_dispatch() -> No
     assert calls == ["gas Cocoa FL"]
     results = [e for e in events if isinstance(e, ToolResultEvent)]
     assert [r.ok for r in results] == [False, True]
+
+
+@pytest.mark.parametrize("spoken", [True, False])
+async def test_a_spoken_turn_tells_its_tools(spoken: bool) -> None:
+    seen: list[bool] = []
+
+    async def probe(arguments: dict, ctx: ToolContext) -> str:
+        seen.append(ctx.spoken)
+        return "ok"
+
+    turns = [
+        LlmTurn("", (ToolCall("c1", "probe", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = router_with(turns)
+    loop = AgentLoop(router, registry_with(make_tool("probe", probe)))
+    loop.speak_aloud(spoken)
+    await run(loop)
+    assert seen == [spoken]

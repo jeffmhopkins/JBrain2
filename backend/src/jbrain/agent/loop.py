@@ -594,6 +594,9 @@ class ToolContext:
     # that persona's read scopes (the food and weight logs for jerv), checks it here: a
     # grant is a name on a closed list, never something a wildcard picks up.
     persona_tools: frozenset[str] | None = None
+    # A turn whose answer is read aloud (the desk panel, the watch) and the helpers it starts:
+    # a tool that holds health data refuses there, since a room can hear what a screen hides.
+    spoken: bool = False
     tree: TreeState | None = None
     run_id: str | None = None
     # The helpers a streaming root turn runs beside jerv (agent/crew.py). Unset off the
@@ -1306,6 +1309,11 @@ class AgentLoop:
         self._ask_back: AskBackPass | None = None
         self._shared_pads: SharedPadPass | None = None
         self._notes_may_ask = False
+        self._spoken = False
+
+    def speak_aloud(self, spoken: bool) -> None:
+        """Whether this turn's answer is spoken, for `ToolContext.spoken`."""
+        self._spoken = spoken
 
     def hear_owner(self, texts: Sequence[str]) -> None:
         """The owner's own messages in this chat, for `ToolContext.owner_words`."""
@@ -1611,6 +1619,7 @@ class AgentLoop:
             timezone=timezone,
             agent_session_id=agent_session_id,
             persona_tools=frozenset(tools_allow) if tools_allow is not None else None,
+            spoken=self._spoken,
             model_override=self._model_override,
             can_see_images=self._tool_images,
             can_see_video=self._tool_videos,
@@ -2035,6 +2044,7 @@ class AgentLoop:
             timezone=timezone,
             agent_session_id=agent_session_id,
             persona_tools=frozenset(tools_allow) if tools_allow is not None else None,
+            spoken=self._spoken,
             model_override=self._model_override,
             can_see_images=self._tool_images,
             can_see_video=self._tool_videos,
@@ -2931,6 +2941,7 @@ class AgentLoop:
             timezone=timezone,
             agent_session_id=agent_session_id,
             persona_tools=frozenset(tools_allow) if tools_allow is not None else None,
+            spoken=self._spoken,
             model_override=self._model_override,
             can_see_images=self._tool_images,
             can_see_video=self._tool_videos,

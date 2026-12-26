@@ -1540,6 +1540,9 @@ class SpawnService:
             # `analyze_image` to pass down, so a reviewer handed a render had no way to look
             # (owner 2026-12-23, "reviewer couldn't see an image").
             loop.see_tool_images(await _sees_images(self._router))
+            # A spoken turn's helper answers into that spoken reply, so it refuses what the
+            # turn itself would.
+            loop.speak_aloud(ctx.spoken)
             child_read_ctx = read_context(owner_ctx.principal_id, ())
             conversation = [
                 UserMessage(text=now_block(ctx.timezone)),

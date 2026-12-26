@@ -14,14 +14,31 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from jbrain import model_calls
 from jbrain.agent.agents import JERV_TOOLS
-from jbrain.agent.foodtools import READ_FOOD_LOG, READ_WEIGHT, build_food_handlers
-from jbrain.agent.loop import ToolContext
+from jbrain.agent.foodtools import (
+    READ_FOOD_LOG,
+    READ_WEIGHT,
+    SPOKEN_REFUSAL,
+    build_food_handlers,
+)
+from jbrain.agent.loop import AgentLoop, ToolContext
 from jbrain.agent.session import read_context
+from jbrain.agent.toolfile import load_tool
+from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.config import Settings
 from jbrain.db.session import scoped_session
+from jbrain.llm import (
+    FakeLlmClient,
+    LlmRouter,
+    LlmTurn,
+    LlmUsage,
+    ToolCall,
+    ToolResultMessage,
+    UserMessage,
+)
 from jbrain.main import create_app
 from tests.conftest import docker_available
 from tests.integration.test_rls import OWNER, database_url  # noqa: F401
@@ -169,3 +186,88 @@ async def test_food_tools_read_only_where_the_owner_allowed(maker: async_session
         persona_tools=frozenset({"web_search"}),
     )
     assert "No meals are logged" in await handlers[READ_FOOD_LOG](window, other)
+
+
+TOOLS_DIR = Path(__file__).parents[2] / "src" / "jbrain" / "agent" / "tools"
+
+
+async def _general_meal(maker: async_sessionmaker, at: datetime, name: str) -> None:
+    """A meal on a note the owner keeps outside health: the grant must not reach it."""
+    async with scoped_session(maker, OWNER) as s:
+        note = str(uuid.uuid4())
+        await s.execute(
+            text(
+                "INSERT INTO app.notes (id, client_id, domain_code, body)"
+                " VALUES (:id, :cid, 'general', :body)"
+            ),
+            {"id": note, "cid": str(uuid.uuid4()), "body": name},
+        )
+        await s.execute(
+            text(
+                "INSERT INTO app.food_meals (source_note_id, eaten_at, meal_label, status,"
+                " kcal, domain_code) VALUES (:n, :at, 'lunch', 'estimating', 0, 'general')"
+            ),
+            {"n": note, "at": at},
+        )
+
+
+async def _loop_reads(
+    maker: async_sessionmaker,
+    window: dict[str, str],
+    tools_allow: frozenset[str] | None,
+    *,
+    spoken: bool = False,
+) -> str:
+    """One fake-model turn that calls read_food_log, through the real loop and sidecar, on
+    the empty-scope owner session a non-KB persona's turn runs under. Returns what the tool
+    handed the model."""
+    fake = FakeLlmClient(
+        turns=[
+            LlmTurn("", (ToolCall("c1", READ_FOOD_LOG, window),), "tool_use", LlmUsage(1, 1)),
+            LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+        ]
+    )
+    router = LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
+    handlers = build_food_handlers(maker)
+    registry = ToolRegistry(
+        [
+            RegisteredTool(toolfile=load_tool(TOOLS_DIR / f"{name}.tool"), handler=handler)
+            for name, handler in handlers.items()
+        ]
+    )
+    loop = AgentLoop(router, registry)
+    loop.speak_aloud(spoken)
+    # The router logs each call through a process-wide writer; point it at this loop's engine.
+    model_calls.configure(maker, source="test")
+    try:
+        await loop.run(
+            session=read_context(OWNER.principal_id, ()),
+            scopes=(),
+            conversation=[UserMessage(text="how have I been eating?")],
+            tools_allow=tools_allow,
+        )
+    finally:
+        model_calls.reset()
+    sent = fake.converse_calls[1]["messages"][-1]
+    assert isinstance(sent, ToolResultMessage)
+    return sent.results[0].content
+
+
+async def test_through_the_loop_jerv_reads_the_log_and_brain_without_health_does_not(
+    maker: async_sessionmaker,
+) -> None:
+    now = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
+    await _seed(maker, now)
+    await _general_meal(maker, now - timedelta(hours=1), "general-lasagna")
+    window = {"from": (now - timedelta(days=6)).date().isoformat(), "to": now.date().isoformat()}
+
+    jerv = await _loop_reads(maker, window, JERV_TOOLS)
+    assert "oatmeal" in jerv and "salad" in jerv
+    # The grant is health alone: a meal the owner filed elsewhere stays out of jerv's read.
+    assert "general-lasagna" not in jerv
+
+    curator = await _loop_reads(maker, window, None)
+    assert "No meals are logged" in curator and "oatmeal" not in curator
+
+    # The desk panel speaks the answer, so the same turn there reads nothing out.
+    assert await _loop_reads(maker, window, JERV_TOOLS, spoken=True) == SPOKEN_REFUSAL

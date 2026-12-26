@@ -877,7 +877,11 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   allowlist names the tool and whose session holds no scope, so Brain still reads the logs
   through its chat's own scopes and a general-only chat sees nothing; the handlers touch only
   the four tracker tables, so no other health row is reachable. Their sidecars tell the model
-  the data never goes into a web query or URL (`../plans/FOOD_TRACKER_PLAN.md` §6). Every turn is also given the
+  the data never goes into a web query or URL. A turn read aloud (`ChatRequest.spoken`: the
+  desk panel, the watch; `ToolContext.spoken`, which a spawned helper inherits) gets a refusal
+  naming the app's Food page instead, and a task run offers the two only when its *Food & weight
+  logs* group is switched on, off by default (`tasks/allowances.OPT_IN_GROUPS`)
+  (`../plans/FOOD_TRACKER_PLAN.md` §6). Every turn is also given the
   **current date/time** as ambient context (non-personal). `current_location` is the
   one owner-approved exception: a `web`-gated, jerv-only on-box read of the owner's
   **coarse, coordinate-free presence** (a place name + freshness), which jerv's prompt

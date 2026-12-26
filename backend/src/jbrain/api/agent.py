@@ -1958,6 +1958,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # confirm takes any later turn it is offered in for the owner's yes, and this is not one.
     loop.allow_chat_search(past_chats, by_note=past_chats_on)
     loop.allow_chat_message(chat_message)
+    loop.speak_aloud(body.spoken)
     shared_pads = await _shared_pad_pass(request, owner_ctx, session, body)
     loop.allow_shared_pads(shared_pads)
     # A chat another lent a document to edit is offered the tool that writes its new version.

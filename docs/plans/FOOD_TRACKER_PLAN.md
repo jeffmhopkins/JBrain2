@@ -106,8 +106,14 @@ Photos are shown through the existing attachment blob route.
   health read stay out of `JERV_TOOLS`. Both tools are marked `health` in `chat_shares`.
   Jerv's turns run with no read scopes, so the two handlers read under the owner narrowed to
   `health` when the persona's own closed allowlist names the tool (`agent/foodtools.py`); a
-  wildcard Brain chat reads through its own scopes. Task runs offer both like any always-on
-  jerv tool. The sidecars keep the data off the web.
+  wildcard Brain chat reads through its own scopes. A task run offers them only once its
+  owner turns on the *Food & weight logs* group in the task's Tools (`tasks/allowances.py`
+  `OPT_IN_GROUPS`, the `tools_on` key; off by default, so an unattended run reads no health
+  data unasked). A spoken turn (the desk panel, the watch) and the helpers it starts get a
+  short refusal pointing at the app's Food page instead of the log (`ToolContext.spoken`):
+  a room hears what a phone screen keeps to its holder. Item, meal and note text reaches the
+  model framed as data (`untrusted_external_data`), since a photo's text is the model's read
+  of whatever was in the picture. The sidecars keep the data off the web.
 - Nothing leaves the box: the vision model is local, and no nutrition or barcode service is called.
 
 ## 7. Waves

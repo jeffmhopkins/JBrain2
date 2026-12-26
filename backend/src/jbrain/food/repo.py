@@ -656,10 +656,15 @@ class FoodRepo:
         meals = await self.meals_between(ctx, start, end)
         weights = await self.weights_between(ctx, start - timedelta(days=AVERAGE_DAYS - 1), end)
         unit, converted = in_one_unit(weights)
+        listed = [w for w in converted if w.measured_at >= start]
         return TrendsOut(
             days=daily_totals(meals, first, last, tz_offset_minutes),
-            weights=[w for w in converted if w.measured_at >= start],
-            weight_avg7=rolling_average(converted, first, last, tz_offset_minutes),
+            weights=listed,
+            # Weigh-ins only from before the span would draw an average line with no points
+            # under it; the read_weight tool shows none then, and the chart matches.
+            weight_avg7=(
+                rolling_average(converted, first, last, tz_offset_minutes) if listed else []
+            ),
             unit=unit,  # type: ignore[arg-type]  # a stored unit, CHECK-constrained
         )
 

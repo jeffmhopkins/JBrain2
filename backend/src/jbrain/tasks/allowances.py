@@ -32,8 +32,9 @@ from typing import Any
 # its casts, short enough that a chat reopened later is back to asking.
 WINDOW_S = 30 * 60
 
-# The groups the owner can switch off for a task. A tool in no group is always offered: it
-# is either harmless (time, maths, notes pads) or how jerv asks the owner something.
+# The groups the owner can switch off for a task. A tool in neither these nor OPT_IN_GROUPS is
+# always offered: it is either harmless (time, maths, notes pads) or how jerv asks the owner
+# something.
 TOOL_GROUPS: dict[str, frozenset[str]] = {
     # Everything that brings outside text or media into the run, since that is what could
     # steer a run that may cast without asking.
@@ -98,13 +99,21 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
     ),
 }
 
+# The groups a task gets only once the owner switches them ON (`tools_on`), the reverse of
+# TOOL_GROUPS: an unattended run reads the owner's health logs only where he asked it to, and
+# a task saved before the group existed stays without it.
+OPT_IN_GROUPS: dict[str, frozenset[str]] = {
+    # The food and weight logs (docs/plans/FOOD_TRACKER_PLAN.md §6).
+    "health": frozenset({"read_food_log", "read_weight"}),
+}
+
 # A TV id is the cast sidecar's own short id; the cap keeps a junk document small.
 _MAX_TVS = 32
 _MAX_ID = 64
 # As many as there can be live pads (models/shared_pads.MAX_PADS).
 _MAX_PADS = 12
 _PAD_MODES = ("read", "edit")
-_KEYS = {"cast_tvs", "search_chats", "tools_off", "shared_pads", "task_pad"}
+_KEYS = {"cast_tvs", "search_chats", "tools_off", "tools_on", "shared_pads", "task_pad"}
 
 
 @dataclass(frozen=True)
@@ -112,6 +121,8 @@ class TaskAllowances:
     cast_tvs: tuple[str, ...] = ()
     search_chats: bool = False
     tools_off: tuple[str, ...] = ()
+    # OPT_IN_GROUPS the owner switched on; every other opt-in group is hidden.
+    tools_on: tuple[str, ...] = ()
     # Shared pads a run's chat gets, by pad id, Read or Edit; a pad left out is Off.
     shared_pads: tuple[tuple[str, str], ...] = ()
     # The task's own pad, carried between its runs; off until the owner turns it on.
@@ -124,6 +135,9 @@ class TaskAllowances:
         hidden: set[str] = set()
         for group in self.tools_off:
             hidden |= TOOL_GROUPS.get(group, frozenset())
+        for group, tools in OPT_IN_GROUPS.items():
+            if group not in self.tools_on:
+                hidden |= tools
         # Without a pad to reach, the shared pads tool would only ever refuse.
         if not self.uses_pads():
             hidden.add("shared_pads")
@@ -134,6 +148,7 @@ class TaskAllowances:
             "cast_tvs": list(self.cast_tvs),
             "search_chats": self.search_chats,
             "tools_off": list(self.tools_off),
+            "tools_on": list(self.tools_on),
             "shared_pads": dict(self.shared_pads),
             "task_pad": self.task_pad,
         }
@@ -144,6 +159,7 @@ def parse(raw: object) -> TaskAllowances:
     doc: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
     tvs = doc.get("cast_tvs")
     off = doc.get("tools_off")
+    on = doc.get("tools_on")
     return TaskAllowances(
         cast_tvs=tuple(
             dict.fromkeys(t for t in (tvs if isinstance(tvs, list) else []) if _is_id(t))
@@ -151,6 +167,9 @@ def parse(raw: object) -> TaskAllowances:
         search_chats=doc.get("search_chats") is True,
         tools_off=tuple(
             dict.fromkeys(g for g in (off if isinstance(off, list) else []) if g in TOOL_GROUPS)
+        ),
+        tools_on=tuple(
+            dict.fromkeys(g for g in (on if isinstance(on, list) else []) if g in OPT_IN_GROUPS)
         ),
         shared_pads=_pads(doc.get("shared_pads")),
         task_pad=doc.get("task_pad") is True,
@@ -186,6 +205,9 @@ def validate(raw: Mapping[str, Any]) -> TaskAllowances:
     off = raw.get("tools_off", [])
     if not isinstance(off, list) or any(g not in TOOL_GROUPS for g in off):
         raise ValueError("tools_off names an unknown tool group")
+    on = raw.get("tools_on", [])
+    if not isinstance(on, list) or any(g not in OPT_IN_GROUPS for g in on):
+        raise ValueError("tools_on names an unknown tool group")
     pads = raw.get("shared_pads", {})
     if (
         not isinstance(pads, Mapping)

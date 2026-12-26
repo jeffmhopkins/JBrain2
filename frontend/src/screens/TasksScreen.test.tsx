@@ -392,7 +392,7 @@ describe("TasksScreen", () => {
     ],
   } as unknown as Awaited<ReturnType<typeof api.castTvs>>;
 
-  it("lets a jerv task cast to the TVs picked, and switch tool groups off", async () => {
+  it("lets a jerv task cast to the TVs picked, and switch tool groups off and on", async () => {
     vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
     const replace = vi.spyOn(api, "replaceTask").mockResolvedValue(GROUPED);
     mount();
@@ -410,9 +410,16 @@ describe("TasksScreen", () => {
     );
 
     openRow("Tools");
+    // The food and weight logs are opt-in: a task reads no health data until it is switched on.
+    const logs = screen.getByRole("switch", { name: "Food & weight logs" });
+    expect(logs).toHaveAttribute("aria-checked", "false");
     fireEvent.click(screen.getByRole("switch", { name: "Radio" }));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.getByRole("button", { name: /^Tools/ })).toHaveTextContent("8 of 9 groups");
+    expect(screen.getByRole("button", { name: /^Tools/ })).toHaveTextContent("8 of 10 groups");
+    openRow("Tools");
+    fireEvent.click(screen.getByRole("switch", { name: "Food & weight logs" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: /^Tools/ })).toHaveTextContent("9 of 10 groups");
 
     fireEvent.click(screen.getByText("Save changes"));
     await waitFor(() => expect(replace).toHaveBeenCalled());
@@ -420,6 +427,7 @@ describe("TasksScreen", () => {
       cast_tvs: ["kitchen"],
       search_chats: false,
       tools_off: ["radio"],
+      tools_on: ["health"],
       shared_pads: {},
       task_pad: false,
     });

@@ -209,6 +209,7 @@ class _Chat:
         self.seen: list[ChatSearchPass | None] = []
         self.messaging: list[ChatMessagePass | None] = []
         self.searching: list[bool] = []
+        self.spoken: list[bool] = []
         self.model: Any = None
         self.info = AgentSessionInfo(
             "s", "Porch", "active", (), (), NOW, NOW, agent="jerv", origin="pwa"
@@ -220,6 +221,7 @@ class _Chat:
         async def search_chats(_args: dict, ctx: ToolContext) -> str:
             self.seen.append(ctx.chat_search)
             self.messaging.append(ctx.chat_message)
+            self.spoken.append(ctx.spoken)
             self.searching.append(api.searching(self.app.state, {"s"}))
             return "found"
 
@@ -432,6 +434,13 @@ def test_a_turn_spoken_at_the_panel_always_asks(chat: _Chat) -> None:
     chat.asks.granted = "a1"
     chat.send("and the trim?", spoken=True)
     assert chat.seen == [ChatSearchPass("asked")]
+
+
+def test_chat_tells_the_turns_tools_whether_it_is_spoken(chat: _Chat) -> None:
+    # The food and weight reads refuse a turn read aloud; /chat is where that is known.
+    chat.send("how am I eating?", spoken=True)
+    chat.send("how am I eating?")
+    assert chat.spoken == [True, False]
 
 
 @pytest.fixture

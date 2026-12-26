@@ -3,6 +3,9 @@ mixed weigh-in history, and the rolling 7-day mean (FOOD_TRACKER_PLAN.md §5 /tr
 
 from datetime import UTC, date, datetime
 
+import pytest
+
+from jbrain.food.repo import FoodRepo
 from jbrain.food.trends import (
     daily_totals,
     day_start,
@@ -90,3 +93,25 @@ def test_rolling_average_uses_the_trailing_seven_days() -> None:
     assert by_day[9] == 177.0
     assert by_day[15] == 176.0
     assert 16 not in by_day  # an empty window draws nothing
+
+
+async def test_trends_draw_no_average_when_the_span_has_no_weigh_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A weigh-in from just before the span feeds the first windows, but alone it would
+    draw an average line over a span with no point of its own."""
+    before = WeightOut(
+        id="w", note_id="n", measured_at=datetime(2026, 12, 18, 7, tzinfo=UTC), value=80, unit="kg"
+    )
+    repo = FoodRepo(None)  # type: ignore[arg-type]
+
+    async def no_meals(*_a: object) -> list[MealOut]:
+        return []
+
+    async def weights(*_a: object) -> list[WeightOut]:
+        return [before]
+
+    monkeypatch.setattr(repo, "meals_between", no_meals)
+    monkeypatch.setattr(repo, "weights_between", weights)
+    out = await repo.trends(None, date(2026, 12, 26), 7, 0)  # type: ignore[arg-type]
+    assert out.weights == [] and out.weight_avg7 == [] and out.unit == "kg"
