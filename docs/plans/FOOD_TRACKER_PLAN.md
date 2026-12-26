@@ -85,6 +85,7 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `GET /meals/{id}` | one meal with items (the sheet polls this while `estimating`) |
 | `POST /meals/{id}/estimate` | re-run the estimate (after `failed`) |
 | `DELETE /meals/{id}` | deletes the meal's note, which purges the rows |
+| `DELETE /meals/by-client/{client_id}` | cancels a capture whose POST answer the PWA never saw: 204 always (idempotent). A landed meal's note is deleted (purged); when nothing has landed it leaves a deleted note on that client_id, so a late POST gets 409 and never logs the meal. It refuses (409) to touch a capture that is not a meal |
 | `PATCH /items/{id}` (`grams?`, `name?`, `kcal?`, `remember?`) | owner fix: grams rescale kcal and macros by the line's own density; sets `source=owner`; `remember` upserts a usual; totals recomputed |
 | `DELETE /items/{id}` | removes a line; totals recomputed |
 | `POST /meals/{id}/items` (`name`, `grams?`, `kcal?`) | adds a line the model missed (a usual's numbers when the name matches) |
