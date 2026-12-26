@@ -7,6 +7,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import {
   type BraveSettings,
   type BraveTestResult,
+  type RedditSettings,
+  type RedditTestResult,
   type TavilySettings,
   type TavilyTestResult,
   type TavilyUsage,
@@ -18,6 +20,7 @@ import { SettingLine, SettingsSub } from "../components/SettingsList";
 export function useWebSearch() {
   const [tavily, setTavily] = useState<TavilySettings | null>(null);
   const [brave, setBrave] = useState<BraveSettings | null>(null);
+  const [reddit, setReddit] = useState<RedditSettings | null>(null);
   useEffect(() => {
     let stale = false;
     api
@@ -32,11 +35,17 @@ export function useWebSearch() {
         if (!stale) setBrave(s);
       })
       .catch(() => {});
+    api
+      .getRedditSettings()
+      .then((s) => {
+        if (!stale) setReddit(s);
+      })
+      .catch(() => {});
     return () => {
       stale = true;
     };
   }, []);
-  return { tavily, setTavily, brave, setBrave };
+  return { tavily, setTavily, brave, setBrave, reddit, setReddit };
 }
 
 export type WebSearch = ReturnType<typeof useWebSearch>;
@@ -373,6 +382,116 @@ function TavilyLine({ w }: { w: WebSearch }): ReactNode {
   );
 }
 
+function RedditLine({ w }: { w: WebSearch }): ReactNode {
+  const { reddit } = w;
+  const [clientId, setClientId] = useState("");
+  const [secret, setSecret] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [test, setTest] = useState<RedditTestResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  function failed(err: unknown) {
+    setError(err instanceof Error ? `Couldn't save: ${err.message}` : "Couldn't save.");
+  }
+
+  // Saves whichever half was typed, then proves the pair with one token and one post.
+  function saveAndTest() {
+    const id = clientId.trim();
+    const sec = secret.trim();
+    setTest(null);
+    setError(null);
+    setTesting(true);
+    const saved =
+      id || sec
+        ? api
+            .updateRedditSettings({
+              ...(id ? { client_id: id } : {}),
+              ...(sec ? { secret: sec } : {}),
+            })
+            .then((s) => {
+              w.setReddit(s);
+              setClientId("");
+              setSecret("");
+            })
+        : Promise.resolve();
+    void saved
+      .then(() =>
+        // The save already landed; a test that can't run is reported as itself.
+        api
+          .testRedditSettings()
+          .catch(() => ({ ok: false, detail: "Saved, but the test couldn't run. Try again." })),
+      )
+      .then(setTest)
+      .catch(failed)
+      .finally(() => setTesting(false));
+  }
+
+  function clear() {
+    setTest(null);
+    void api.updateRedditSettings({ client_id: "", secret: "" }).then(w.setReddit).catch(failed);
+  }
+
+  const status = reddit === null ? "…" : reddit.configured ? "Key saved" : "No key";
+  return (
+    <SettingLine
+      id="reddit"
+      title="Reddit"
+      value={<span aria-label="Reddit status">{status}</span>}
+      hint="With your own approved Reddit app, Reddit threads, subreddits and searches are read through Reddit's official API instead of its pages, which block the box."
+    >
+      <label className="settings-field">
+        Client ID
+        <input
+          type="text"
+          autoComplete="off"
+          placeholder={reddit?.client_id || "Shown under your app's name"}
+          value={clientId}
+          onChange={(e) => setClientId(e.target.value)}
+        />
+      </label>
+      <label className="settings-field">
+        Secret
+        <input
+          type="password"
+          autoComplete="off"
+          placeholder={reddit?.secret_present ? "•••••• (saved)" : "The app's secret"}
+          value={secret}
+          onChange={(e) => setSecret(e.target.value)}
+        />
+      </label>
+      <div className="settings-actions">
+        <button
+          type="button"
+          className="seg"
+          aria-label="Save & test Reddit key"
+          disabled={testing || (!clientId.trim() && !secret.trim() && !reddit?.configured)}
+          onClick={saveAndTest}
+        >
+          {testing ? "Testing…" : "Save & test"}
+        </button>
+        <button
+          type="button"
+          className="seg"
+          aria-label="Clear Reddit key"
+          disabled={!reddit?.client_id && !reddit?.secret_present}
+          onClick={clear}
+        >
+          Clear
+        </button>
+      </div>
+      <p className="settings-meta">
+        Create a "script" app at{" "}
+        <a href="https://www.reddit.com/prefs/apps" target="_blank" rel="noreferrer">
+          reddit.com/prefs/apps
+        </a>
+        . Reddit reviews new apps before the key works.
+      </p>
+      {error && <p className="settings-meta settings-error">{error}</p>}
+      {test && <p className={`settings-meta${test.ok ? "" : " settings-error"}`}>{test.detail}</p>}
+    </SettingLine>
+  );
+}
+
 export function WebSearchLines({ w }: { w: WebSearch }): ReactNode {
   return (
     <>
@@ -387,6 +506,8 @@ export function WebSearchLines({ w }: { w: WebSearch }): ReactNode {
       />
       <BraveLine w={w} />
       <TavilyLine w={w} />
+      <SettingsSub title="Read through their API" sub="Sites that block the box's reader." />
+      <RedditLine w={w} />
     </>
   );
 }

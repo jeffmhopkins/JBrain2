@@ -495,6 +495,22 @@ class FakeSettingsStore:
     async def set_brave_enabled(self, ctx: object, enabled: bool) -> None:
         self.values["brave_enabled"] = bool(enabled)
 
+    async def reddit_credentials(self, ctx: object) -> tuple[str, str]:
+        client_id = self.values.get("reddit_client_id", "")
+        secret = self.values.get("reddit_client_secret", "")
+        return (
+            client_id if isinstance(client_id, str) else "",
+            secret if isinstance(secret, str) else "",
+        )
+
+    async def set_reddit_credentials(
+        self, ctx: object, *, client_id: str | None = None, secret: str | None = None
+    ) -> None:
+        if client_id is not None:
+            self.values["reddit_client_id"] = client_id
+        if secret is not None:
+            self.values["reddit_client_secret"] = secret
+
     async def brave_api_key(self, ctx: object) -> str:
         raw = self.values.get("brave_api_key", "")
         return raw if isinstance(raw, str) else ""

@@ -44,6 +44,7 @@ from jbrain.web.fetch import (
     window_text,
 )
 from jbrain.web.github import GitHubReader, GitHubUnavailable
+from jbrain.web.reddit import RedditReader, RedditUnavailable
 from jbrain.web.search import (
     DEPTHS,
     NEWS_TIME_RANGES,
@@ -131,6 +132,11 @@ def _coerce_offset(raw: object) -> int:
         return max(0, int(raw))  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return 0
+
+
+def _is_get(arguments: dict) -> bool:
+    """Whether a web_fetch call is a plain GET (the default)."""
+    return (str(arguments.get("method", "GET")).strip() or "GET").upper() == "GET"
 
 
 def _coerce_bool(raw: object) -> bool:
@@ -564,6 +570,7 @@ def build_web_handlers(
     domain_skips: DomainSkipRepo | None = None,
     feeds: FeedClient | None = None,
     github: GitHubReader | None = None,
+    reddit: RedditReader | None = None,
 ) -> dict[str, ToolHandler]:
     """`emit(kind, text)`, if given, fires a best-effort wall-display tendril event the
     moment jerv reaches out to the web (see jbrain.agent.brainevents). The query / URL
@@ -582,7 +589,9 @@ def build_web_handlers(
     docs/plans/NEWS_FEED_PLAN.md); the handler is always registered so its sidecar binds, and
     reports 'not configured' when `feeds` is None or has no feeds. `github`, if given, answers
     a public GitHub repo/tree/blob/raw URL from a repo snapshot (docs/archive/GITHUB_FETCH_PLAN.md)
-    rather than the page's HTML; None reads GitHub like any other site."""
+    rather than the page's HTML; None reads GitHub like any other site. `reddit`, if given and
+    holding the owner's app key, answers a Reddit thread, listing or search URL from Reddit's
+    official API (jbrain.web.reddit); without a key, Reddit reads like any other site."""
 
     async def _remember(ctx: ToolContext, result: FetchResult, url: str, kind: str) -> None:
         """Best-effort: persist the fetched page's FULL text as a cross-turn artifact so a
@@ -970,7 +979,51 @@ def build_web_handlers(
         # A GitHub URL the snapshot reader answers is exempt: the archive comes from codeload,
         # which is never walled, and a snapshot failure never records a block of its own.
         github_url = github is not None and github.handles(url)
-        if domain_skips is not None and not github_url:
+        # A Reddit URL the API reader can answer goes there before the skip list and every
+        # page tier: the API is the route Reddit sanctions, and its pages block automated
+        # readers. A miss (no key, an API error) falls through to the ordinary path with a note.
+        reddit_note = ""
+        # With the owner's key set, Reddit is exempt from the skip list like GitHub: a page
+        # fallback after an API miss would hit Reddit's wall and skip-list the whole site,
+        # dropping it from web_search while the API still reads it fine.
+        reddit_url = reddit is not None and reddit.handles(url) and await reddit.configured()
+        wants_extract_window = (
+            _coerce_bool(arguments.get("extract")) and not str(arguments.get("find", "")).strip()
+        )
+        if reddit is not None and reddit_url and _is_get(arguments) and not wants_extract_window:
+            try:
+                rpage = await reddit.read(url)
+            except RedditUnavailable as exc:
+                reddit_note = (
+                    f"\n\n[Reddit API unavailable: {exc}; this is the page read the ordinary way.]"
+                )
+            else:
+                if rpage is not None:
+                    if emit:
+                        emit("web_fetch", url)
+                    r_offset = _coerce_offset(arguments.get("offset"))
+                    r_find = str(arguments.get("find", "")).strip()
+                    r_regex = _coerce_bool(arguments.get("regex"))
+                    result = window_text(
+                        rpage.text,
+                        url=rpage.url,
+                        title=rpage.title,
+                        offset=r_offset,
+                        find=r_find,
+                        find_regex=r_regex,
+                        tier="reddit_api",
+                    )
+                    await _remember(ctx, result, url, "web_fetch")
+                    return _present_result(
+                        result,
+                        url=url,
+                        offset=r_offset,
+                        find=r_find,
+                        find_regex=r_regex,
+                        outline_only=_coerce_bool(arguments.get("outline")),
+                        extract=_coerce_bool(arguments.get("extract")) and bool(r_find),
+                    )
+        if domain_skips is not None and not github_url and not reddit_url:
             host = normalize_host(url)
             if host is not None and host in await domain_skips.active_hosts():
                 # A site skipped for a wall is one a real browser may still get through.
@@ -1072,7 +1125,7 @@ def build_web_handlers(
         # and presentation as a page, so it pages, finds and cites identically. When the
         # snapshot can't answer, a missing/private repo is said plainly; anything else falls
         # through to the plain page fetch below with a note.
-        github_note = ""
+        github_note = reddit_note
         if github is not None and github_url:
             if emit:
                 emit("web_fetch", url)
@@ -1144,7 +1197,7 @@ def build_web_handlers(
             # a transient glitch / 404 / search form).
             # Never for a GitHub URL: a rate-limited github.com would drop out of web_search
             # for a day, and the snapshot path already reads around it.
-            if not github_url:
+            if not github_url and not reddit_url:
                 await _record_block(url, exc)
             nxt = _blocked_next(url, ctx, paywalled=reason == "paywalled") if blocked else ""
             return str(exc) + nxt + github_note

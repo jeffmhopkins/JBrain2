@@ -76,6 +76,8 @@ function stubSettingsFetch(
     braveLastError: "",
     braveBlocked: "" as "" | "key_rejected" | "credit_spent",
     braveFailPut: false,
+    redditClientId: "",
+    redditSecret: false,
     callsign: null as string | null,
   };
   const boxVoices = opts.voices ?? ["kokoro-af_heart", "kokoro-am_michael", "kokoro-bf_emma"];
@@ -83,6 +85,7 @@ function stubSettingsFetch(
   const tavilyPuts: unknown[] = [];
   const bravePuts: unknown[] = [];
   let braveTests = 0;
+  const redditPuts: unknown[] = [];
   const ttsUrls: string[] = [];
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
     const path = String(input);
@@ -136,6 +139,35 @@ function stubSettingsFetch(
           client_secret_set: false,
           refresh_token_set: false,
           connected: false,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    // The Reddit API key: a stateful stub; the test passes once both halves are saved.
+    if (path === "/api/settings/reddit/test") {
+      const ok = Boolean(state.redditClientId && state.redditSecret);
+      return new Response(
+        JSON.stringify({
+          ok,
+          detail: ok
+            ? "Reddit accepted the key and returned a post."
+            : "No Reddit client ID and secret are set.",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (path === "/api/settings/reddit") {
+      if ((init?.method ?? "GET").toUpperCase() === "PUT") {
+        const patch = JSON.parse(String(init?.body)) as { client_id?: string; secret?: string };
+        redditPuts.push(patch);
+        if (patch.client_id != null) state.redditClientId = patch.client_id;
+        if (patch.secret != null) state.redditSecret = patch.secret !== "";
+      }
+      return new Response(
+        JSON.stringify({
+          client_id: state.redditClientId,
+          secret_present: state.redditSecret,
+          configured: Boolean(state.redditClientId && state.redditSecret),
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
@@ -288,7 +320,15 @@ function stubSettingsFetch(
     );
   });
   vi.stubGlobal("fetch", fetchMock);
-  return { puts, tavilyPuts, bravePuts, braveTests: () => braveTests, state, ttsUrls };
+  return {
+    puts,
+    tavilyPuts,
+    bravePuts,
+    braveTests: () => braveTests,
+    redditPuts,
+    state,
+    ttsUrls,
+  };
 }
 
 beforeEach(() => {
@@ -588,6 +628,36 @@ describe("ServerSettingsScreen web search order", () => {
     // Nothing to set: it reads, with no chevron, and doesn't open.
     expect(screen.getByText("Always on. Runs on the box, costs nothing.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^SearXNG/ })).toBeNull();
+  });
+});
+
+describe("ServerSettingsScreen Reddit API panel", () => {
+  it("saves and tests the app key without echoing the secret, then clears it", async () => {
+    const { redditPuts } = stubSettingsFetch();
+    setup("Web search", "Reddit");
+    const status = await screen.findByLabelText("Reddit status");
+    await waitFor(() => expect(status).toHaveTextContent("No key"));
+    expect(screen.getByRole("link", { name: "reddit.com/prefs/apps" })).toHaveAttribute(
+      "href",
+      "https://www.reddit.com/prefs/apps",
+    );
+    const secret = screen.getByLabelText("Secret") as HTMLInputElement;
+    expect(secret.type).toBe("password");
+    fireEvent.change(screen.getByLabelText("Client ID"), { target: { value: " abc123 " } });
+    fireEvent.change(secret, { target: { value: "s3cret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save & test Reddit key" }));
+    await waitFor(() =>
+      expect(redditPuts).toContainEqual({ client_id: "abc123", secret: "s3cret" }),
+    );
+    expect(await screen.findByText(/Reddit accepted the key/)).toBeInTheDocument();
+    await waitFor(() => expect(status).toHaveTextContent("Key saved"));
+    expect(secret.value).toBe("");
+    expect(secret.placeholder).toBe("•••••• (saved)");
+    expect((screen.getByLabelText("Client ID") as HTMLInputElement).placeholder).toBe("abc123");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear Reddit key" }));
+    await waitFor(() => expect(redditPuts).toContainEqual({ client_id: "", secret: "" }));
+    await waitFor(() => expect(status).toHaveTextContent("No key"));
   });
 });
 

@@ -2489,6 +2489,26 @@ export interface BravePatch {
   monthly_budget?: number;
 }
 
+/** The Reddit Data API key (GET /api/settings/reddit): the owner's own approved app. The
+ * secret never comes back; `configured` = both halves are set, so Reddit URLs read via the API. */
+export interface RedditSettings {
+  client_id: string;
+  secret_present: boolean;
+  configured: boolean;
+}
+
+/** Partial Reddit write: omit a field to leave it; "" clears it. */
+export interface RedditPatch {
+  client_id?: string;
+  secret?: string;
+}
+
+/** Result of POST /api/settings/reddit/test: a token fetched and one post read. */
+export interface RedditTestResult {
+  ok: boolean;
+  detail: string;
+}
+
 /** Result of POST /api/settings/brave/test — one real (counted) query. */
 export interface BraveTestResult {
   ok: boolean;
@@ -8555,6 +8575,22 @@ export const api = {
   async testBraveSettings(): Promise<BraveTestResult> {
     const response = await request("/api/settings/brave/test", { method: "POST" });
     return (await response.json()) as BraveTestResult;
+  },
+
+  // The Reddit Data API key. Status hides the secret; an omitted field is left as it is.
+  async getRedditSettings(): Promise<RedditSettings> {
+    const response = await request("/api/settings/reddit");
+    return (await response.json()) as RedditSettings;
+  },
+
+  async updateRedditSettings(patch: RedditPatch): Promise<RedditSettings> {
+    const response = await request("/api/settings/reddit", jsonInit("PUT", patch));
+    return (await response.json()) as RedditSettings;
+  },
+
+  async testRedditSettings(): Promise<RedditTestResult> {
+    const response = await request("/api/settings/reddit/test", { method: "POST" });
+    return (await response.json()) as RedditTestResult;
   },
 
   // jmolt's Moltbook account + switches. Status hides the key (key_set boolean only);
