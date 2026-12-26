@@ -1,0 +1,361 @@
+// `npm run dev:mock` fixtures for Food & weight (docs/plans/FOOD_TRACKER_PLAN.md F1): today
+// with breakfast, a remembered latte and a lunch still being estimated (mock B's first frame),
+// a fuller yesterday, and two weeks of weigh-ins. A photo taken in mock dev is estimated after a
+// few polls as the sausage plate of mock A. `?food=empty` opens on an empty day and
+// `?food=error` on a box that won't answer. Kept out of mock.ts, which is long enough;
+// `mockFood` answers a /api/food path or returns null.
+
+import type {
+  FoodDay,
+  FoodItem,
+  ItemPatch,
+  Meal,
+  MealLabel,
+  NewItem,
+  NewWeight,
+  WeightEntry,
+} from "../food/types";
+import { keepMockFoodPhoto } from "./mockMedia";
+
+type Line = [name: string, grams: number, kcal: number, p: number, c: number, f: number];
+
+const SAUSAGE: Line[] = [
+  ["Sausage, sliced", 130, 430, 22, 4, 36],
+  ["Almonds", 35, 205, 7, 7, 18],
+  ["Grapes", 100, 70, 1, 18, 0],
+  ["Cantaloupe", 100, 35, 1, 8, 0],
+];
+
+interface Usual {
+  name: string;
+  grams: number | null;
+  kcal: number | null;
+}
+
+let meals: Meal[] = [];
+let weights: WeightEntry[] = [];
+const usuals: Usual[] = [];
+// GETs a meal answers as still estimating, so the sheet's poll is visible.
+const pollsLeft = new Map<string, number>();
+let seq = 0;
+let seeded = false;
+
+function scenario(): string {
+  return new URLSearchParams(globalThis.location?.search ?? "").get("food") ?? "";
+}
+
+function at(dayOffset: number, h: number, m: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + dayOffset);
+  d.setHours(h, m, 0, 0);
+  return d.toISOString();
+}
+
+function items(mealId: string, lines: Line[], source: FoodItem["source"] = "model"): FoodItem[] {
+  return lines.map(([name, grams, kcal, p, c, f], i) => ({
+    id: `${mealId}-i${i}`,
+    position: i,
+    name,
+    grams,
+    kcal,
+    protein_g: p,
+    carbs_g: c,
+    fat_g: f,
+    source,
+  }));
+}
+
+function sum(list: FoodItem[], key: "kcal" | "protein_g" | "carbs_g" | "fat_g"): number | null {
+  if (list.length === 0) return null;
+  return list.reduce((s, i) => s + (i[key] ?? 0), 0);
+}
+
+function withTotals(meal: Meal): Meal {
+  return {
+    ...meal,
+    kcal: sum(meal.items, "kcal"),
+    protein_g: sum(meal.items, "protein_g"),
+    carbs_g: sum(meal.items, "carbs_g"),
+    fat_g: sum(meal.items, "fat_g"),
+  };
+}
+
+function meal(
+  id: string,
+  eatenAt: string,
+  label: MealLabel,
+  lines: Line[],
+  over: Partial<Meal> = {},
+  source: FoodItem["source"] = "model",
+): Meal {
+  return withTotals({
+    id,
+    note_id: `note-${id}`,
+    eaten_at: eatenAt,
+    meal_label: label,
+    note_text: null,
+    status: "ready",
+    photo_attachment_id: `att-${id}`,
+    kcal: null,
+    protein_g: null,
+    carbs_g: null,
+    fat_g: null,
+    items: items(id, lines, source),
+    ...over,
+  });
+}
+
+function seed(): void {
+  seeded = true;
+  if (scenario() === "empty") return;
+  meals = [
+    meal("m-breakfast", at(0, 7, 40), "breakfast", [
+      ["Steak", 140, 330, 36, 0, 20],
+      ["Eggs", 100, 200, 14, 1, 15],
+      ["Greens", 90, 80, 2, 6, 6],
+    ]),
+    meal(
+      "m-latte",
+      at(0, 10, 15),
+      "snack",
+      [["Latte, 16 oz", 470, 190, 12, 18, 7]],
+      { photo_attachment_id: null, note_text: "latte" },
+      "usual",
+    ),
+    meal("m-lunch", at(0, 12, 29), "lunch", [], { status: "estimating" }),
+    meal("m-y-breakfast", at(-1, 8, 5), "breakfast", [
+      ["Greek yogurt", 200, 190, 18, 8, 10],
+      ["Granola", 45, 210, 5, 30, 8],
+      ["Blueberries", 70, 40, 0, 10, 0],
+    ]),
+    meal("m-y-lunch", at(-1, 12, 50), "lunch", [
+      ["Caesar salad", 260, 470, 16, 18, 38],
+      ["Chicken breast", 120, 200, 37, 0, 4],
+    ]),
+    meal("m-y-dinner", at(-1, 19, 10), "dinner", [
+      ["Pizza, pepperoni", 280, 820, 34, 90, 36],
+      ["Side salad", 80, 60, 1, 5, 4],
+    ]),
+  ];
+  pollsLeft.set("m-lunch", 3);
+  const base = [185.0, 184.8, 184.9, 184.4, 184.6, 184.2, 184.0, 184.3, 183.8, 183.9, 183.6, 183.8];
+  weights = base.map((value, i) => ({
+    id: `w-${i}`,
+    note_id: `note-w-${i}`,
+    measured_at: at(i - base.length, 6, 50 + (i % 5)),
+    value,
+    unit: "lb",
+  }));
+  weights.push({
+    id: "w-today",
+    note_id: "note-w-today",
+    measured_at: at(0, 6, 55),
+    value: 183.4,
+    unit: "lb",
+  });
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function localDay(iso: string, tz: number): string {
+  return new Date(new Date(iso).getTime() + tz * 60_000).toISOString().slice(0, 10);
+}
+
+function labelFor(iso: string): MealLabel {
+  const h = new Date(iso).getHours();
+  if (h >= 5 && h < 11) return "breakfast";
+  if (h >= 11 && h < 15) return "lunch";
+  if (h >= 17 && h < 22) return "dinner";
+  return "snack";
+}
+
+function day(date: string, tz: number): FoodDay {
+  const own = meals
+    .filter((m) => localDay(m.eaten_at, tz) === date)
+    .sort((a, b) => a.eaten_at.localeCompare(b.eaten_at));
+  const total = (k: "kcal" | "protein_g" | "carbs_g" | "fat_g") =>
+    own.reduce((s, m) => s + (m[k] ?? 0), 0);
+  const upTo = weights
+    .filter((w) => localDay(w.measured_at, tz) <= date)
+    .sort((a, b) => a.measured_at.localeCompare(b.measured_at));
+  const that = upTo.filter((w) => localDay(w.measured_at, tz) === date).at(-1) ?? null;
+  const week = upTo.slice(-7);
+  const avg7 = week.length ? week.reduce((s, w) => s + w.value, 0) / week.length : null;
+  const sorted = [...weights].sort((a, b) => a.measured_at.localeCompare(b.measured_at));
+  return {
+    date,
+    meals: own,
+    totals: {
+      kcal: total("kcal"),
+      protein_g: total("protein_g"),
+      carbs_g: total("carbs_g"),
+      fat_g: total("fat_g"),
+    },
+    weight: that,
+    weight_avg7: avg7 === null ? null : Math.round(avg7 * 10) / 10,
+    kcal_avg28: scenario() === "empty" ? null : 2230,
+    last_weight: sorted.at(-1) ?? null,
+  };
+}
+
+function replace(next: Meal): Meal {
+  const fixed = withTotals(next);
+  meals = meals.map((m) => (m.id === fixed.id ? fixed : m));
+  return fixed;
+}
+
+function findItem(id: string): { meal: Meal; item: FoodItem } | null {
+  for (const m of meals) {
+    const item = m.items.find((i) => i.id === id);
+    if (item) return { meal: m, item };
+  }
+  return null;
+}
+
+function patchItem(item: FoodItem, patch: ItemPatch): FoodItem {
+  const next: FoodItem = { ...item, source: "owner" };
+  if (patch.name) next.name = patch.name;
+  if (patch.grams !== undefined && item.grams) {
+    const k = patch.grams / item.grams;
+    const scale = (v: number | null) => (v === null ? null : Math.round(v * k * 10) / 10);
+    next.grams = patch.grams;
+    next.kcal = item.kcal === null ? null : Math.round(item.kcal * k);
+    next.protein_g = scale(item.protein_g);
+    next.carbs_g = scale(item.carbs_g);
+    next.fat_g = scale(item.fat_g);
+  } else if (patch.grams !== undefined) {
+    next.grams = patch.grams;
+  }
+  if (patch.kcal !== undefined) next.kcal = patch.kcal;
+  return next;
+}
+
+export function mockFood(url: URL, method: string, init?: RequestInit): Response | null {
+  const path = url.pathname;
+  if (!path.startsWith("/api/food/")) return null;
+  if (!seeded) seed();
+  if (scenario() === "error") return json({ detail: "food log unreachable" }, 503);
+  const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null;
+
+  if (path === "/api/food/day" && method === "GET") {
+    const date = url.searchParams.get("date") ?? "";
+    return json(day(date, Number(url.searchParams.get("tz_offset_minutes") ?? 0)));
+  }
+
+  if (path === "/api/food/meals" && method === "POST") {
+    const form = init?.body instanceof FormData ? init.body : new FormData();
+    const clientId = String(form.get("client_id") ?? "");
+    const again = meals.find((m) => m.note_id === `note-${clientId}`);
+    if (again) return json(again);
+    const id = `m-new-${++seq}`;
+    const photo = form.get("photo");
+    let photoId: string | null = null;
+    if (photo instanceof Blob) {
+      photoId = `att-${id}`;
+      keepMockFoodPhoto(photoId, URL.createObjectURL(photo));
+    }
+    const eatenAt = String(form.get("eaten_at") ?? "") || new Date().toISOString();
+    const note = String(form.get("note") ?? "") || null;
+    const made = meal(id, eatenAt, labelFor(eatenAt), [], {
+      note_id: `note-${clientId}`,
+      status: "estimating",
+      photo_attachment_id: photoId,
+      note_text: note,
+    });
+    meals.push(made);
+    pollsLeft.set(id, 3);
+    return json(made);
+  }
+
+  const mealPath = path.match(/^\/api\/food\/meals\/([^/]+)(\/estimate|\/items)?$/);
+  if (mealPath) {
+    const id = decodeURIComponent(mealPath[1] ?? "");
+    const found = meals.find((m) => m.id === id);
+    if (!found) return json({ detail: "meal not found" }, 404);
+    const tail = mealPath[2] ?? "";
+    if (tail === "" && method === "DELETE") {
+      meals = meals.filter((m) => m.id !== id);
+      return new Response(null, { status: 204 });
+    }
+    if (tail === "" && method === "GET") {
+      if (found.status !== "estimating") return json(found);
+      const left = (pollsLeft.get(id) ?? 0) - 1;
+      pollsLeft.set(id, left);
+      if (left > 0) return json(found);
+      return json(replace({ ...found, status: "ready", items: items(id, SAUSAGE) }));
+    }
+    if (tail === "/estimate" && method === "POST") {
+      pollsLeft.set(id, 2);
+      return json(replace({ ...found, status: "estimating", items: [] }));
+    }
+    if (tail === "/items" && method === "POST") {
+      const add = body as NewItem;
+      const usual = usuals.find((u) => u.name.toLowerCase() === add.name.toLowerCase());
+      const line: FoodItem = {
+        id: `${id}-i${found.items.length}-${++seq}`,
+        position: found.items.length,
+        name: add.name,
+        grams: add.grams ?? usual?.grams ?? null,
+        kcal: add.kcal ?? usual?.kcal ?? null,
+        protein_g: null,
+        carbs_g: null,
+        fat_g: null,
+        source: usual ? "usual" : "owner",
+      };
+      return json(replace({ ...found, items: [...found.items, line] }));
+    }
+  }
+
+  const itemPath = path.match(/^\/api\/food\/items\/([^/]+)$/);
+  if (itemPath) {
+    const hit = findItem(decodeURIComponent(itemPath[1] ?? ""));
+    if (!hit) return json({ detail: "item not found" }, 404);
+    if (method === "DELETE") {
+      return json(replace({ ...hit.meal, items: hit.meal.items.filter((i) => i !== hit.item) }));
+    }
+    if (method === "PATCH") {
+      const patch = body as ItemPatch;
+      const next = patchItem(hit.item, patch);
+      if (patch.remember) {
+        const known = usuals.find((u) => u.name.toLowerCase() === next.name.toLowerCase());
+        if (known) Object.assign(known, { grams: next.grams, kcal: next.kcal });
+        else usuals.push({ name: next.name, grams: next.grams, kcal: next.kcal });
+      }
+      return json(
+        replace({
+          ...hit.meal,
+          items: hit.meal.items.map((i) => (i.id === hit.item.id ? next : i)),
+        }),
+      );
+    }
+  }
+
+  if (path === "/api/food/weight" && method === "POST") {
+    const add = body as NewWeight;
+    const entry: WeightEntry = {
+      id: `w-new-${++seq}`,
+      note_id: `note-${add.client_id}`,
+      measured_at: add.measured_at ?? new Date().toISOString(),
+      value: add.value,
+      unit: add.unit,
+    };
+    weights.push(entry);
+    return json(entry);
+  }
+  if (path === "/api/food/weight" && method === "GET") {
+    const days = Number(url.searchParams.get("days") ?? 30);
+    const since = Date.now() - days * 86_400_000;
+    return json(weights.filter((w) => new Date(w.measured_at).getTime() >= since));
+  }
+  const weightPath = path.match(/^\/api\/food\/weight\/([^/]+)$/);
+  if (weightPath && method === "DELETE") {
+    weights = weights.filter((w) => w.id !== decodeURIComponent(weightPath[1] ?? ""));
+    return new Response(null, { status: 204 });
+  }
+  return json({ detail: "Not Found" }, 404);
+}

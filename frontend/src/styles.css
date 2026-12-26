@@ -45868,3 +45868,535 @@ input.markup-text {
   color: var(--text-2);
   font-size: var(--fs-secondary);
 }
+
+/* ===== Food & weight (screens/FoodScreen.tsx, food/*) =====
+   Binding mocks docs/mocks/food-tracker/: the Today page of log-b-today.html with the estimate
+   and fix-a-line sheets of log-a-camera-first.html ("B with A", owner 2026-12-26). */
+.food-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 56px;
+  padding: 0 8px 0 16px;
+  flex: none;
+}
+.food-top .back-btn {
+  min-height: 44px;
+  min-width: 0;
+}
+.food-top .screen-title {
+  font-size: var(--fs-screen);
+}
+.food-top-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+}
+.food-top-right .vitals {
+  margin-left: 12px;
+}
+.food-day-btn {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--text-2);
+}
+.food-day-btn:disabled {
+  color: var(--text-3);
+}
+.food-body {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* Clear of the camera and Weight buttons floating over the list's end. */
+  padding: 4px 16px calc(112px + env(safe-area-inset-bottom));
+}
+.food-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-card);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.food-pad {
+  padding: 14px 16px;
+}
+.food-lab {
+  display: block;
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.food-big {
+  display: block;
+  font-size: calc(40px * var(--font-scale));
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.food-big small,
+.food-mid small {
+  font-size: var(--fs-body);
+  color: var(--text-2);
+  margin-left: 4px;
+  letter-spacing: 0;
+}
+.food-mid {
+  display: block;
+  font-size: calc(26px * var(--font-scale));
+  font-weight: 300;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.food-mid small {
+  font-size: var(--fs-secondary);
+}
+.food-eaten {
+  display: flex;
+  flex-direction: column;
+}
+.food-eaten-sub {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.food-weight-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+}
+.food-weight-ico {
+  display: inline-flex;
+  color: var(--text-2);
+}
+.food-grow {
+  flex: 1;
+  min-width: 0;
+}
+.food-weight-none {
+  display: block;
+  font-size: var(--fs-title);
+  color: var(--text-2);
+  padding-top: 2px;
+}
+.food-avg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.food-avg-lab {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.food-avg-v {
+  font-size: var(--fs-title);
+  font-variant-numeric: tabular-nums;
+}
+.food-empty {
+  margin: 12px 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+  text-align: center;
+}
+.food-error p {
+  margin: 0 0 12px;
+  color: var(--text-2);
+}
+.food-tl {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.food-when {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-weight: 600;
+  margin: 6px 2px -2px;
+}
+.food-meal {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  min-height: 44px;
+}
+.food-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--r-input);
+  object-fit: cover;
+  flex: none;
+  background: var(--surface-2);
+}
+.food-thumb-none {
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+.food-meal-t {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.food-ell {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.food-meal-sub {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.food-meal-k {
+  font-size: var(--fs-title);
+  font-variant-numeric: tabular-nums;
+}
+.food-pending {
+  display: block;
+  height: 14px;
+  width: 70%;
+  margin-bottom: 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  animation: food-pulse 1.4s ease-in-out infinite;
+}
+@keyframes food-pulse {
+  50% {
+    background: var(--border);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .food-pending {
+    animation: none;
+  }
+}
+.food-fabs {
+  position: absolute;
+  right: 18px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.food-fab-weight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: var(--r-card);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-note);
+}
+.food-fab-cam {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border-radius: 22px;
+  border: 1px solid var(--border);
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.food-file {
+  display: none;
+}
+.food-btn {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-note);
+  font-weight: 500;
+}
+.food-btn-primary {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.food-btn-block {
+  width: 100%;
+}
+.food-btn:disabled {
+  color: var(--text-3);
+}
+.food-hint {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+  text-align: center;
+  line-height: 1.45;
+}
+.food-error-line {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--danger-text);
+}
+
+/* The sheets. */
+.food-est,
+.food-fix,
+.food-wsheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.food-est .sheet-action {
+  margin-top: 4px;
+  justify-content: center;
+}
+.food-est-photo {
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  border-radius: var(--r-input);
+  display: block;
+}
+.food-est-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+.food-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: var(--r-pill);
+  padding: 3px 9px;
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  background: var(--surface-2);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.food-chip-ok {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.food-chip-warn {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.food-macros {
+  display: flex;
+  gap: 8px;
+}
+.food-macro {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface-2);
+  border-radius: var(--r-input);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+}
+.food-macro b {
+  font-size: var(--fs-title);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.food-macro span {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.food-est-note {
+  margin: 0;
+  background: var(--surface-2);
+  border-radius: var(--r-input);
+  padding: 8px 12px;
+  font-size: var(--fs-secondary);
+}
+.food-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 0;
+}
+.food-skel .food-pending:nth-child(2) {
+  width: 55%;
+}
+.food-skel .food-pending:nth-child(3) {
+  width: 62%;
+}
+.food-items {
+  display: flex;
+  flex-direction: column;
+}
+.food-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 11px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.food-item:first-child {
+  border-top: 0;
+}
+.food-item-nm {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.food-item-g {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.food-item-k {
+  min-width: 64px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.food-item-chev {
+  display: inline-flex;
+  color: var(--text-3);
+}
+.food-fix-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+.food-fix-name {
+  font-size: var(--fs-title);
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.food-stepper {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.food-step-btn {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text);
+  flex: none;
+}
+.food-step-btn:disabled {
+  color: var(--text-3);
+}
+.food-stepper-v {
+  min-width: 84px;
+  text-align: center;
+  font-size: var(--fs-title);
+  font-variant-numeric: tabular-nums;
+}
+.food-was {
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.food-input {
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-note);
+}
+.food-input::placeholder {
+  color: var(--text-3);
+}
+.food-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: var(--fs-note);
+}
+.food-check input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--green);
+}
+.food-fix-actions {
+  display: flex;
+  gap: 8px;
+}
+.food-fix-actions .food-btn {
+  flex: 1;
+}
+.food-fix-actions .food-fix-save {
+  flex: 2;
+}
+.food-w-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.food-unit .seg {
+  min-width: 52px;
+  padding: 0 12px;
+}
+.food-w-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 8px 0;
+}
+.food-w-num {
+  min-width: 0;
+  width: 5.2ch;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(64px * var(--font-scale));
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.food-w-input {
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
