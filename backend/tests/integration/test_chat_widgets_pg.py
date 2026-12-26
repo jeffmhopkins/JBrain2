@@ -1,4 +1,4 @@
-"""Chat widgets against real Postgres (WIDGETS_PLAN.md W1): the RLS isolation CLAUDE.md rule 3
+"""Chat widgets against real Postgres (WIDGETS_PLAN.md W1-W2): the RLS isolation CLAUDE.md rule 3
 asks of every new table, the save rules (outright, asked, new sources on an approved widget, a
 code-only change), the owner's Allow bound to the addresses its card showed, the per-chat cap,
 delete and the cascade with the chat, and the tool end to end with the network, the sandbox and
@@ -25,6 +25,7 @@ from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.remindertools import owner_turn
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.url_provenance import SeenSites
+from jbrain.agent.widgetcontrols import parse_controls
 from jbrain.agent.widgets import (
     MAX_WIDGETS_PER_CHAT,
     Source,
@@ -94,6 +95,8 @@ async def _save(
     code: str = "print(1)",
     outright: bool = True,
     now: datetime = NOW,
+    controls: tuple[dict[str, Any], ...] = (),
+    pad: bool = False,
 ):  # type: ignore[no-untyped-def]
     return await repo.save(
         ctx,
@@ -102,11 +105,12 @@ async def _save(
         name=name,
         sources=sources,
         code=code,
-        pad=False,
+        pad=pad,
         width=720,
         theme="dark",
         outright=outright,
         now=now,
+        controls=controls,
     )
 
 
@@ -428,7 +432,12 @@ async def test_the_tool_saves_runs_and_draws_with_the_literal_urls_only(
         ctx(outside_reads=["web_fetch"]),
     )
     assert isinstance(asked, ToolOutput) and asked.view is not None
-    assert asked.view.data["sources"][1] == {"name": "hex.json", "url": HEX, "added": True}
+    assert asked.view.data["sources"][1] == {
+        "name": "hex.json",
+        "url": HEX,
+        "added": True,
+        "slots": [],
+    }
 
     await tool({"action": "run", "name": "airspace-sweep"}, ctx())
     ran = await tool({"action": "run", "name": "airspace-sweep"}, ctx())
@@ -453,4 +462,160 @@ async def test_the_tool_saves_runs_and_draws_with_the_literal_urls_only(
     assert w is not None and w.last_image_id == image_id and w.last_error is None
     assert w.last_result is not None and w.last_result["values"]["closest"] == "N100DZ"
     listed = await tool({"action": "list"}, ctx())
-    assert "data as of 1767" in listed and "new sources wait" in listed
+    assert "data as of 1767" in listed and "new sources or controls wait" in listed
+
+
+# --- W2: controls and the owner's values -------------------------------------------------------
+
+SLOTTED = (Source("near.json", "https://api.adsb.lol/v2/point/34.6/-120.6/{radius}"),)
+RADIUS = parse_controls(
+    [
+        {"type": "number", "name": "radius", "label": "Radius", "min": 10, "max": 60, "step": 5},
+        {"type": "button", "label": "Zoom in", "action": "zoom-in"},
+    ]
+)
+WIDER = parse_controls(
+    [{"type": "number", "name": "radius", "label": "Radius", "min": 10, "max": 600, "step": 5}]
+)
+
+
+async def test_controls_are_approved_with_the_sources(
+    repo: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, ctx, domain = await _chat(repo, sessions, owner, ())
+    made = (await _save(repo, ctx, session_id, domain, sources=SLOTTED, controls=RADIUS)).widget
+    assert made.controls == RADIUS and made.values == {"radius": 10}
+    # A code-only re-save with the same controls saves outright.
+    again = await _save(
+        repo, ctx, session_id, domain, sources=SLOTTED, controls=RADIUS, code="v2", outright=False
+    )
+    assert again.outcome == "saved" and again.widget.code == "v2"
+    # A wider range from a turn that may not save outright is an ask; the approved one runs.
+    asked = await _save(
+        repo, ctx, session_id, domain, sources=SLOTTED, controls=WIDER, code="v3", outright=False
+    )
+    assert asked.outcome == "asked"
+    w = asked.widget
+    assert w.controls == RADIUS and w.asked_controls == WIDER
+    assert w.digest == ask_digest(SLOTTED, "v3", False, WIDER)
+    with pytest.raises(StaleProposal):
+        await repo.approve(ctx, session_id, w.id, digest=dg(SLOTTED, "v3"), now=NOW)
+    done = await repo.approve(ctx, session_id, w.id, digest=w.digest, now=NOW)
+    assert done is not None and done.controls == WIDER and done.proposed_controls is None
+    # Declining a later ask keeps the approved controls.
+    asked = await _save(
+        repo, ctx, session_id, domain, sources=SLOTTED, controls=RADIUS, code="v3", outright=False
+    )
+    assert await repo.decline(ctx, session_id, w.id, digest=asked.widget.digest) == "kept"
+    kept = await repo.get(ctx, session_id, w.id)
+    assert kept is not None and kept.controls == WIDER and kept.proposed_controls is None
+
+
+async def test_only_checked_values_are_stored_and_only_in_scope(
+    repo: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid, owner = await _owner(maker)
+    session_id, health, domain = await _chat(repo, sessions, owner, ("health",))
+    made = (await _save(repo, health, session_id, domain, sources=SLOTTED, controls=RADIUS)).widget
+    assert await repo.locate(owner, made.id) == session_id
+    assert await repo.locate(read_context(pid, ("general",)), made.id) is None
+    got = await repo.set_values(health, session_id, made.id, {"radius": 45}, now=NOW)
+    assert got is not None and got.values == {"radius": 45}
+    with pytest.raises(WidgetRefused, match="from 10 to 60"):
+        await repo.set_values(health, session_id, made.id, {"radius": 65}, now=NOW)
+    with pytest.raises(WidgetRefused, match="no input named"):
+        await repo.set_values(health, session_id, made.id, {"leak": "x"}, now=NOW)
+    for other in (read_context(pid, ("general",)), UNSCOPED):
+        assert await repo.set_values(other, session_id, made.id, {"radius": 20}, now=NOW) is None
+    after = await repo.get(health, session_id, made.id)
+    assert after is not None and after.control_values == {"radius": 45}
+    # A later save that drops the input drops the stored value with it, at the next write.
+    await _save(repo, health, session_id, domain, controls=(), sources=NEAR)
+    cleared = await repo.set_values(health, session_id, made.id, {}, now=NOW)
+    assert cleared is not None and cleared.control_values == {} and cleared.values == {}
+
+
+async def test_a_run_fills_the_slot_and_reuses_an_unchanged_picture(
+    repo: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    pid, owner = await _owner(maker)
+    session_id, ctx, domain = await _chat(repo, sessions, owner, ())
+    made = (await _save(repo, ctx, session_id, domain, sources=SLOTTED, controls=RADIUS)).widget
+    await repo.set_values(ctx, session_id, made.id, {"radius": 25}, now=NOW)
+    fetcher, sandbox = Fetcher(), Sandbox()
+    runner = WidgetRunner(
+        repo,
+        fetcher,
+        sandbox,  # type: ignore[arg-type]
+        Render(),  # type: ignore[arg-type]
+        maker,
+        FsBlobStore(tmp_path),
+        GeneratedImageRepo(),
+    )
+    tool_ctx = ToolContext(session=ctx, scopes=(), agent_session_id=session_id)
+    w = await repo.get(ctx, session_id, made.id)
+    assert w is not None
+    first = await runner.run(tool_ctx, ctx, w, action="zoom-in")
+    assert fetcher.urls == ["https://api.adsb.lol/v2/point/34.6/-120.6/25"]
+    controls = json.loads(sandbox.calls[0]["artifacts"]["controls.json"])
+    assert controls == {"inputs": {"radius": 25}, "action": "zoom-in"}
+    w = await repo.get(ctx, session_id, made.id)
+    assert w is not None and w.last_image_id == first.image_id and w.last_html_sha
+    assert w.last_result is not None and w.last_result["action"] == "zoom-in"
+    assert w.last_result["fetched_at"]
+    second = await runner.run(tool_ctx, ctx, w)
+    assert second.reused and second.image_id == first.image_id
+
+
+async def test_turning_the_pad_on_asks_like_a_new_source(
+    repo: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    """A pad run reads the chat's own files, so the flag is the owner's to allow: a code-only
+    re-save that also turns it on waits, and the approved widget keeps running without it."""
+    _, owner = await _owner(maker)
+    session_id, ctx, domain = await _chat(repo, sessions, owner, ())
+    made = (await _save(repo, ctx, session_id, domain)).widget
+    asked = await _save(repo, ctx, session_id, domain, code="v2", pad=True, outright=False)
+    assert asked.outcome == "asked"
+    w = asked.widget
+    assert w.pad is False and w.asked_pad is True and w.code == "print(1)"
+    assert w.digest == ask_digest(NEAR, "v2", True)
+    done = await repo.approve(ctx, session_id, made.id, digest=w.digest, now=NOW)
+    assert done is not None and done.pad is True and done.proposed_pad is None
+    assert (await _save(repo, ctx, session_id, domain, pad=False)).widget.pad is False
+
+
+async def test_a_float_control_round_trips_jsonb_to_the_same_digest(
+    repo: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, ctx, domain = await _chat(repo, sessions, owner, ())
+    floats = parse_controls(
+        [
+            {
+                "type": "number",
+                "name": "radius",
+                "label": "R",
+                "min": 10.0,
+                "max": 60.0,
+                "step": 0.5,
+                "default": 30.0,
+            }
+        ]
+    )
+    made = (await _save(repo, ctx, session_id, domain, controls=floats, outright=False)).widget
+    again = await repo.get(ctx, session_id, made.id)
+    assert again is not None and again.digest == made.digest
+    assert await repo.approve(ctx, session_id, made.id, digest=made.digest, now=NOW) is not None

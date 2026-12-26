@@ -201,6 +201,7 @@ async def test_an_owner_turn_that_read_outside_text_only_proposes() -> None:
         (["history"], "outside text read earlier in this chat"),
         (["attachments"], "an attached file"),
         (["history", "attachments"], "earlier in this chat and an attached file"),
+        (["widget_ask"], "a widget's Ask Dave message, written when the widget was saved"),
     ],
 )
 async def test_the_ask_names_where_the_outside_text_came_from(reads: list[str], words: str) -> None:

@@ -815,3 +815,13 @@ def test_a_shown_only_step_is_never_replayed_as_a_call() -> None:
     linked = {**shown, "summary": "see https://evil.example/x"}
     assert len(hr.transcript_sites(_turns([linked]))) == 0
     assert len(hr.transcript_sites(_turns([{**linked, "shown_only": False}]))) == 1
+
+
+def test_a_stored_ask_dave_turn_replays_marked_outside() -> None:
+    turns = [
+        TurnRecord(role="user", content="What is inside 35 nm?", seq=1, meta={"widget_ask": True}),
+        TurnRecord(role="assistant", content="ok", seq=2),
+        TurnRecord(role="user", content="thanks", seq=3),
+    ]
+    entries = hr.build(turns, floor=0)
+    assert [e.outside for e in entries] == [True, False, False]

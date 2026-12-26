@@ -37,6 +37,7 @@ from jbrain.agent import (
     jstreamtools,
     message_refs,
     reply_fields,
+    url_provenance,
 )
 from jbrain.agent.agents import (
     CITES_COMPUTATIONS,
@@ -129,6 +130,8 @@ from jbrain.agent.transcript_store import (
     carry_image_cap,
 )
 from jbrain.agent.tree import TreeState
+from jbrain.agent.url_provenance import names_a_site
+from jbrain.agent.widgetcontrols import ask_of, fill_message
 from jbrain.analysis.clarify import (
     NOTE_CONVERSE_AGENT,
     OwnerReply,
@@ -401,6 +404,14 @@ class ChatRequest(BaseModel):
     # on the conversation channel (#1) — jerv acknowledges the finished work and can quote
     # its content, rather than treating the report as an instruction.
     deferred_outcome: bool = False
+    # The owner sent a widget card's Ask Dave message (WIDGETS_PLAN.md §5b): words Dave wrote
+    # when he saved the widget, filled from the owner's settings and confirmed word for word
+    # before sending. They post as the owner's message, but the turn starts as having read
+    # outside text, so a save, a schedule or a booking it leads to asks rather than acts.
+    widget_ask: bool = False
+    # The widget whose Ask Dave this is: the server fills the message again from the stored
+    # template and the owner's values, and refuses a send that differs from it.
+    widget_id: str | None = Field(default=None, max_length=40)
     # The reply to the owner's answer on a past-chats ask (docs/archive/CHAT_SEARCH_PLAN.md): the
     # ask's id. The server claims it and writes `message` from the stored answer, so nothing else
     # the client sends with it counts but the model pick.
@@ -1512,6 +1523,41 @@ async def _message_menu(
     return rewound, message_refs.resolve(turns, asked)
 
 
+async def _check_widget_ask(
+    request: Request, owner_ctx: SessionContext, session_id: str, body: ChatRequest
+) -> None:
+    """An Ask Dave send is exactly its widget's stored message filled with the owner's current
+    values, in the widget's own chat, naming no site: what posts as the owner's words is what
+    the confirm sheet showed, never text a client or a page put in its place (WIDGETS_PLAN.md
+    §5b)."""
+    if body.attachment_ids or body.edit_of is not None:
+        raise HTTPException(status_code=422, detail="an Ask Dave message carries nothing else")
+    repo = getattr(request.app.state, "widgets", None)
+    if repo is None or not body.widget_id:
+        raise HTTPException(status_code=422, detail="an Ask Dave message names its widget")
+    try:
+        widget_id = str(uuid.UUID(body.widget_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="no such widget") from exc
+    if await repo.locate(owner_ctx, widget_id) != session_id:
+        raise HTTPException(status_code=422, detail="that widget isn't in this chat")
+    resolved = await repo.chat(owner_ctx, session_id)
+    widget = await repo.get(resolved[0], session_id, widget_id) if resolved else None
+    ask = ask_of(widget.controls) if widget is not None else None
+    if widget is None or ask is None:
+        raise HTTPException(status_code=422, detail="that widget has no Ask Dave button")
+    filled = fill_message(ask["message"], widget.values)
+    if body.message != filled:
+        raise HTTPException(
+            status_code=409,
+            detail="The widget's message changed since it was shown. Open its controls again.",
+        )
+    if names_a_site(filled):
+        raise HTTPException(
+            status_code=422, detail="This Ask Dave message names a site, so it can't be sent."
+        )
+
+
 @router.post("/chat")
 async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> StreamingResponse:
     owner_ctx = ctx_for(principal)
@@ -1527,6 +1573,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     if not runs_in_agent_loop(session.agent):
         # A Coder chat's turns run in its sandbox (the Coder runner, C3), never here.
         return await _coder_chat(request, principal.id, str(session.id), body)
+    if body.widget_ask:
+        await _check_widget_ask(request, owner_ctx, str(session.id), body)
 
     # Concurrency guard (checked before the run row is minted, so a rejected turn strands
     # nothing). A live turn detaches from its socket, so without this a full PWA reload could
@@ -2300,6 +2348,14 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # The card's own receipt says what happened; the answer stands after it.
     answer_only = body.deferred_outcome or body.proposal_outcome or body.chat_search_ask is not None
     user_meta = message_refs.turn_meta(menu_refs, edited=rewound is not None)
+    # Ask Dave's words stay Dave's on every later turn: the stored turn is marked, so a replay
+    # counts it as outside text and trusts none of its sites. An edit of such a message keeps
+    # the mark, since the owner's rewrite still starts from Dave's words.
+    widget_ask = body.widget_ask or bool(
+        rewound is not None and (rewound.meta or {}).get("widget_ask")
+    )
+    if widget_ask:
+        user_meta = {**(user_meta or {}), "widget_ask": True}
 
     async def drive_turn(live: _LiveTurn) -> None:
         stop_reason = "error"
@@ -2378,6 +2434,21 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # near-real-time, not one dump at settle. Any residual flushes at done.
         think_buf = ""
         last_think = 0.0
+        seen_seed = [t for e in replayed or () for t in e.provenance]
+        # The sites an Ask Dave message names (none, by its checks) are never the owner's: its
+        # messages, this turn's and any replayed, are left out of the provenance seed.
+        untrusted: list[LlmMessage] = [
+            m
+            for e in replayed or ()
+            if e.outside
+            for m in (*e.messages, *e.tail)
+            if isinstance(m, UserMessage)
+        ]
+        if widget_ask:
+            untrusted.append(conversation[-1])
+        seen_sites = (
+            url_provenance.seeded(conversation, seen_seed, skip=untrusted) if untrusted else None
+        )
         stream = loop.run_stream(
             session=read_ctx,
             scopes=read_scopes,
@@ -2422,13 +2493,16 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             relay_take=_relay_take(request, owner_ctx, session, run_id, shared_pads),
             # Earlier turns' stored results, so the URL provenance gate still knows the sites
             # a compacted turn found (its replay carries only a stub).
-            seen_seed=[t for e in replayed or () for t in e.provenance],
+            seen_seed=seen_seed,
+            seen_sites=seen_sites,
             # An earlier turn's page or an owner's file can steer this one, so it starts as
             # having read outside text and a future task it sets only asks.
             outside_seed=outside_seed(
                 None if replayed is None else [(e.role, (*e.messages, *e.tail)) for e in replayed],
                 text_history=[m.role for m in history_text],
                 attachments=bool(body.attachment_ids) or carries_media,
+                widget_ask=widget_ask,
+                marked=[e.outside for e in replayed or ()],
             ),
         )
         if compacted:

@@ -1,4 +1,4 @@
-"""jerv's `widget` tool (WIDGETS_PLAN.md W1): which addresses can be sources, who saves outright
+"""jerv's `widget` tool (WIDGETS_PLAN.md W1-W2): which addresses can be sources, who saves outright
 and who only asks, the result contract, and a run with the network, the sandbox and the renderer
 faked at their client boundaries. The repo's SQL and RLS are tests/integration/
 test_chat_widgets_pg.py; here a fake stands in for it."""
@@ -17,20 +17,28 @@ from jbrain.agent.futuretasktools import future_task_run
 from jbrain.agent.loop import AgentLoop, ToolContext, ToolOutput, outside_seed
 from jbrain.agent.remindertools import owner_turn, reminder_depth
 from jbrain.agent.url_provenance import SeenSites
+from jbrain.agent.widgetcontrols import parse_controls
 from jbrain.agent.widgets import (
     META_FILE,
     RESULT_FILE,
     Saved,
     Source,
     Widget,
+    WidgetBusy,
     WidgetRefused,
     ask_digest,
     check_sources,
     fetch_sources,
+    html_key,
     may_save,
     parse_result,
 )
-from jbrain.agent.widgettools import WidgetRunner, approval_view, build_widget_handlers
+from jbrain.agent.widgettools import (
+    WidgetRunner,
+    approval_view,
+    build_widget_handlers,
+    card_view,
+)
 from jbrain.db.session import SessionContext
 from jbrain.htmlrender import HtmlRenderError, Rendered
 from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, ToolCall, UserMessage
@@ -392,12 +400,19 @@ class FakeRepo:
             proposed_sources=kw["sources"] if before and not outright else None,
         )
         if before and not outright:
-            w = replace(w, sources=before.sources)
+            w = replace(w, sources=before.sources, controls=before.controls)
+            w = replace(w, proposed_controls=kw.get("controls", ()))
+        else:
+            w = replace(w, controls=kw.get("controls", ()))
         self.widgets[w.name] = w
         return Saved(w, "saved" if outright else "asked", before.sources if before else ())
 
     async def record_run(self, ctx, widget_id, **kw):  # type: ignore[no-untyped-def]
         self.runs.append({"widget_id": widget_id, **kw})
+
+    async def set_values(self, *a: Any, **kw: Any) -> None:
+        # No tool may ever reach this: only the owner's route writes a value.
+        raise AssertionError("a tool wrote a control value")
 
 
 @pytest.fixture
@@ -460,7 +475,10 @@ async def test_a_run_hands_the_sandbox_the_literal_sources_and_draws_the_card(
     assert render.calls[0]["transparent"] is False
     assert persisted[0]["provenance"] == "widget" and persisted[0]["data"] == b"png"
     assert isinstance(out, ToolOutput) and out.view is not None
-    assert out.view.view == "generated_image" and out.view.data["provenance"] == "widget"
+    assert out.view.view == "widget_card" and out.view.data["image_id"] == FakeImage.id
+    assert out.view.data["widget_id"] == WID and out.view.data["controls"] is False
+    assert out.view.data["fetched_at"] and out.view.data["error"] is None
+    assert json.loads(shelf["controls.json"]) == {"inputs": {}, "action": None}
     assert '"values": {"nm": 12}' in out and "image_id" in out
     assert '<untrusted_external_data source="widget:airspace-sweep">' in out
     [run] = repo.runs
@@ -662,7 +680,8 @@ async def test_after_outside_text_the_save_asks_with_a_card(owners_turn: None) -
     data = out.view.data
     assert out.view.view == "widget_approval"
     assert data["reason"] == "outside" and data["change"] == "new"
-    assert data["sources"] == [{"name": "near.json", "url": FEED, "added": False}]
+    assert data["sources"] == [{"name": "near.json", "url": FEED, "added": False, "slots": []}]
+    assert data["controls"] == []
     assert data["digest"] == ask_digest((Source("near.json", FEED),), "print(1)", False)
 
 
@@ -735,7 +754,7 @@ async def test_list_delete_and_the_odd_call() -> None:
     assert "(3 of 5)" in listed and "api.adsb.lol, pad; runs" in listed
     assert "data as of 19:58Z, failed: the site answered 503" in listed
     assert "b: 0 source(s) from no sources; waits for the owner's OK" in listed
-    assert "c: 1 source(s) from api.adsb.lol; runs; new sources wait" in listed
+    assert "c: 1 source(s) from api.adsb.lol; runs; new sources or controls wait" in listed
     assert "Deleted the widget a" in await tool({"action": "delete", "name": "a"}, _ctx())
     assert "No widget 'a'" in await tool({"action": "delete", "name": "a"}, _ctx())
     assert "No widget 'zz'" in await tool({"action": "run", "name": "zz"}, _ctx())
@@ -872,3 +891,266 @@ async def test_a_code_only_save_says_an_open_ask_still_waits() -> None:
         {"action": "save", "name": "airspace-sweep", "sources": [], "code": "v2"}, _ctx()
     )
     assert "still wait for the owner's answer" in out
+
+
+# --- W2: controls, slots, the reused picture ----------------------------------------------------
+
+SLOTTED = "https://api.adsb.lol/v2/point/34.6/-120.6/{radius}"
+CONTROLS = parse_controls(
+    [
+        {"type": "number", "name": "radius", "label": "Radius", "min": 10, "max": 60, "step": 5},
+        {"type": "choice", "name": "show", "label": "Show", "options": ["all", "low"]},
+        {"type": "text", "name": "note", "label": "Note"},
+        {"type": "button", "label": "Zoom in", "action": "zoom-in"},
+        {"type": "ask", "label": "Ask Dave", "message": "What is inside {radius} nm?"},
+    ]
+)
+
+
+def _slotted(**kw: Any) -> Widget:
+    return _widget(sources=(Source("near.json", SLOTTED),), controls=CONTROLS, **kw)
+
+
+class SlotFetcher(FakeFetcher):
+    async def fetch_file(self, url: str, *, max_bytes: int, page_bytes: int) -> FetchedFile:
+        self.bodies.setdefault(url, b"{}")
+        return await super().fetch_file(url, max_bytes=max_bytes, page_bytes=page_bytes)
+
+
+async def test_a_run_fills_slots_from_the_owners_values_and_hands_the_code_controls_json(
+    persisted: list[dict[str, Any]],
+) -> None:
+    repo, fetcher, sandbox = FakeRepo(), SlotFetcher(), FakeSandbox()
+    w = _slotted(control_values={"radius": 45, "note": "hi"})
+    ran = await _runner(repo, fetcher, sandbox).run(_ctx(), _ctx().session, w, action="zoom-in")
+    assert fetcher.urls == ["https://api.adsb.lol/v2/point/34.6/-120.6/45"]
+    shelf = sandbox.calls[0]["artifacts"]
+    assert json.loads(shelf["controls.json"]) == {
+        "inputs": {"radius": 45, "show": "all", "note": "hi"},
+        "action": "zoom-in",
+    }
+    assert json.loads(shelf[META_FILE])["sources"]["near.json"]["url"].endswith("/45")
+    assert ran.error is None and repo.runs[0]["result"]["action"] == "zoom-in"
+
+
+async def test_a_stored_value_out_of_range_never_reaches_the_url(
+    persisted: list[dict[str, Any]],
+) -> None:
+    """A value the row holds but the control no longer allows (a re-save narrowed it, or the
+    row was written some other way) runs as the default, not as given."""
+    repo, fetcher = FakeRepo(), SlotFetcher()
+    w = _slotted(control_values={"radius": "1/../../x"})
+    await _runner(repo, fetcher).run(_ctx(), _ctx().session, w)
+    assert fetcher.urls == ["https://api.adsb.lol/v2/point/34.6/-120.6/10"]
+
+
+async def test_dave_s_run_takes_no_inputs_and_no_action(persisted: list[dict[str, Any]]) -> None:
+    repo, fetcher, sandbox = FakeRepo(), SlotFetcher(), FakeSandbox()
+    repo.widgets["airspace-sweep"] = _slotted(control_values={"radius": 20})
+    out = await _tool(repo, _runner(repo, fetcher, sandbox))(
+        {
+            "action": "run",
+            "name": "airspace-sweep",
+            "inputs": {"radius": 60},
+            "values": {"radius": 55},
+            "controls": [{"type": "number", "name": "radius"}],
+        },
+        _ctx(),
+    )
+    assert fetcher.urls == ["https://api.adsb.lol/v2/point/34.6/-120.6/20"]
+    controls = json.loads(sandbox.calls[0]["artifacts"]["controls.json"])
+    assert controls == {"inputs": {"radius": 20, "show": "all", "note": ""}, "action": None}
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert out.view.data["controls"] is True
+
+
+async def test_a_button_the_widget_lacks_is_refused_before_anything_runs() -> None:
+    repo, fetcher = FakeRepo(), SlotFetcher()
+    with pytest.raises(WidgetRefused, match="no button 'launch'"):
+        await _runner(repo, fetcher).run(_ctx(), _ctx().session, _slotted(), action="launch")
+    assert fetcher.urls == []
+
+
+async def test_a_busy_widget_raises_busy() -> None:
+    lock = widgets.run_lock(WID)
+    await lock.acquire()
+    try:
+        assert widgets.is_running(WID)
+        with pytest.raises(WidgetBusy):
+            await _runner(FakeRepo()).run(_ctx(), _ctx().session, _widget())
+    finally:
+        lock.release()
+        widgets.drop_lock(WID, lock)
+    assert not widgets.is_running(WID)
+
+
+async def test_the_same_html_reuses_the_last_picture(persisted: list[dict[str, Any]]) -> None:
+    repo, render = FakeRepo(), FakeRender()
+    old = "6f1c1f9e-0000-4000-8000-0000000000dd"
+    w = _widget(last_image_id=old, last_html_sha=html_key("<b>12 nm</b>", 720, "dark"))
+    ran = await _runner(repo, render=render).run(_ctx(), _ctx().session, w)
+    assert render.calls == [] and persisted == []
+    assert ran.reused and ran.image_id == old
+    assert repo.runs[0]["image_id"] == old
+    # A new width is a new picture, though the html is the same.
+    ran = await _runner(repo, render=render).run(_ctx(), _ctx().session, replace(w, width=600))
+    assert len(render.calls) == 1 and not ran.reused and ran.image_id == FakeImage.id
+    assert repo.runs[1]["html_sha"] == html_key("<b>12 nm</b>", 600, "dark")
+
+
+def test_html_key_covers_html_width_and_theme() -> None:
+    base = html_key("<b>x</b>", 720, "dark")
+    assert base == html_key("<b>x</b>", 720, "dark")
+    assert len({base, html_key("<b>y</b>", 720, "dark"), html_key("<b>x</b>", 720, "light")}) == 3
+
+
+def test_the_card_view_falls_back_to_the_last_picture_and_times() -> None:
+    ran_at = datetime(2026, 12, 26, 21, 0, tzinfo=UTC)
+    w = _widget(
+        last_image_id="img-1", last_result={"as_of": "20:59Z", "fetched_at": "2026-12-26T21:00"}
+    )
+    failed = widgettools.WidgetRun(error="the site answered 503")
+    view = card_view(w, failed, ran_at)
+    assert view is not None and view.view == "widget_card"
+    assert view.data["image_id"] == "img-1" and view.data["error"] == "the site answered 503"
+    assert view.data["as_of"] == "20:59Z" and view.data["fetched_at"] == "2026-12-26T21:00"
+    assert view.data["ran_at"] == ran_at.isoformat()
+    assert card_view(_widget(), failed, ran_at) is None
+
+
+async def test_a_save_with_controls_passes_them_and_the_card_shows_each_slot(
+    persisted: list[dict[str, Any]],
+) -> None:
+    repo = FakeRepo()
+    raw = [
+        {"type": "number", "name": "radius", "label": "Radius", "min": 10, "max": 60, "step": 5},
+        {"type": "ask", "label": "Ask Dave", "message": "What is inside {radius} nm?"},
+    ]
+    out = await _tool(repo)(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": SLOTTED}],
+            "code": "print(1)",
+            "controls": raw,
+        },
+        _ctx(),
+    )
+    assert repo.saved[0]["controls"] == parse_controls(raw)
+    assert isinstance(out, ToolOutput) and out.view is not None
+    [source] = out.view.data["sources"]
+    assert source["slots"] == [
+        {"name": "radius", "kind": "number", "min": 10, "max": 60, "step": 5, "unit": ""}
+    ]
+    assert out.view.data["controls"][1]["message"] == "What is inside {radius} nm?"
+    assert out.view.data["digest"] == ask_digest(
+        (Source("near.json", SLOTTED),), "print(1)", False, parse_controls(raw)
+    )
+
+
+@pytest.mark.parametrize(
+    ("url", "controls", "words"),
+    [
+        (
+            "https://api.adsb.lol/v2/{note}",
+            [{"type": "text", "name": "note", "label": "N"}],
+            "text",
+        ),
+        (
+            "https://api.adsb.lol/v2/{on}",
+            [{"type": "toggle", "name": "on", "label": "On"}],
+            "toggle",
+        ),
+        ("https://api.adsb.lol/v2/{radius}", [], "is no input"),
+        (
+            "https://{x}.adsb.lol/v2",
+            [{"type": "choice", "name": "x", "label": "X", "options": ["a", "b"]}],
+            "in the host",
+        ),
+    ],
+)
+async def test_a_save_whose_slot_is_not_a_declared_number_or_choice_is_refused(
+    url: str, controls: list[dict[str, Any]], words: str
+) -> None:
+    repo = FakeRepo()
+    seen = _ctx(seen=(url.replace("{x}", "api"), FEED))
+    out = await _tool(repo)(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": url}],
+            "code": "print(1)",
+            "controls": controls,
+        },
+        seen,
+    )
+    assert words in out and repo.saved == []
+
+
+async def test_a_save_with_bad_controls_is_refused() -> None:
+    repo = FakeRepo()
+    out = await _tool(repo)(
+        {"action": "save", "name": "a", "code": "print(1)", "controls": [{"type": "dial"}]},
+        _ctx(),
+    )
+    assert "controls:" in out and repo.saved == []
+
+
+async def test_controls_json_is_a_reserved_source_name() -> None:
+    with pytest.raises(WidgetRefused, match="controls.json"):
+        await check_sources([{"name": "controls.json", "url": FEED}], _ctx(), host_check=public)
+
+
+def test_the_digest_covers_controls_and_keeps_a_w1_cards_digest() -> None:
+    sources = (Source("near.json", FEED),)
+    plain = ask_digest(sources, "c", False)
+    assert ask_digest(sources, "c", False, ()) == plain
+    with_controls = ask_digest(sources, "c", False, CONTROLS)
+    assert with_controls != plain
+    wider = parse_controls(
+        [{"type": "number", "name": "radius", "label": "Radius", "min": 10, "max": 600}]
+    )
+    assert ask_digest(sources, "c", False, wider) != with_controls
+    w = _widget(controls=CONTROLS, code="c")
+    assert w.digest == with_controls
+    # An open ask's controls are what its card shows and its answer is bound to.
+    asking = replace(w, proposed_sources=sources, proposed_code="c", proposed_controls=wider)
+    assert asking.asked_controls == wider and asking.digest == ask_digest(
+        sources, "c", False, wider
+    )
+
+
+async def test_new_controls_on_an_approved_widget_ask_with_their_own_change() -> None:
+    w = _widget(controls=(), proposed_sources=(Source("near.json", FEED),), proposed_at=NOW)
+    w = replace(w, proposed_code=w.code, proposed_controls=CONTROLS)
+    view = approval_view(w, before=w.sources, reason="not_owner")
+    assert view.data["change"] == "controls" and view.data["controls"] == list(CONTROLS)
+
+
+def test_a_widgets_ask_message_seeds_the_turns_taint() -> None:
+    seed = outside_seed(None, text_history=[], attachments=False, widget_ask=True)
+    token = owner_turn.set(True)
+    try:
+        assert not may_save(_ctx(outside_reads=seed))
+    finally:
+        owner_turn.reset(token)
+
+
+def test_turning_the_pad_on_is_its_own_change_on_the_card() -> None:
+    w = _widget(proposed_sources=(Source("near.json", FEED),), proposed_at=NOW)
+    w = replace(w, proposed_code=w.code, proposed_controls=(), proposed_pad=True)
+    view = approval_view(w, before=w.sources, reason="not_owner")
+    assert view.data["change"] == "pad" and view.data["pad"] is True
+    assert w.digest == ask_digest(w.sources, w.code, True)
+
+
+def test_the_digest_spells_each_number_one_way_and_keeps_a_toggle_a_bool() -> None:
+    sources = (Source("near.json", FEED),)
+    whole = parse_controls([{"type": "number", "name": "r", "label": "R", "min": 10, "max": 60}])
+    floats = parse_controls(
+        [{"type": "number", "name": "r", "label": "R", "min": 10.0, "max": 60.0, "default": 10.0}]
+    )
+    assert ask_digest(sources, "c", False, whole) == ask_digest(sources, "c", False, floats)
+    on = parse_controls([{"type": "toggle", "name": "t", "label": "T", "default": True}])
+    off = parse_controls([{"type": "toggle", "name": "t", "label": "T", "default": False}])
+    assert ask_digest(sources, "c", False, on) != ask_digest(sources, "c", False, off)

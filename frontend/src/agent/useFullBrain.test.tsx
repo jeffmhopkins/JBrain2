@@ -2167,3 +2167,32 @@ describe("useFullBrain — the message menu", () => {
     expect(result.current.messages[1]?.refs?.[0]?.seq).toBe(1);
   });
 });
+
+describe("useFullBrain — a widget's Ask Dave", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    [{ widgetAsk: "w1" }, true],
+    [undefined, undefined],
+  ])(
+    "posts the message as the owner's, marked widget_ask only from Ask Dave",
+    async (opts, flag) => {
+      const sent: ChatRequest[] = [];
+      async function* chat(body: ChatRequest): AsyncGenerator<ChatEvent> {
+        sent.push(body);
+        yield { type: "run", run_id: "r1" };
+        yield { type: "done" } as ChatEvent;
+      }
+      const d = deps({ chat: chat as never });
+      const { result } = renderHook(() => useFullBrain("fullbrain", d));
+      await waitFor(() => expect(result.current.active?.id).toBe("A"));
+      await act(async () => {
+        await result.current.send("What is inside 35 nm?", opts);
+      });
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]?.message).toBe("What is inside 35 nm?");
+      expect(sent[0]?.widget_ask).toBe(flag);
+      expect(sent[0]?.widget_id).toBe(flag ? "w1" : undefined);
+    },
+  );
+});

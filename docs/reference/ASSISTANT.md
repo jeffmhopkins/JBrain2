@@ -866,7 +866,10 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   SSRF-guarded direct path, `pysandbox` runs its code with the bodies under `artifacts/`, and
   `htmlrender` draws the card as a chat image; sources save outright only in the owner's own
   turn before it read outside text, otherwise an approval card lists every address and the
-  widget runs only once the owner allows it; `chat_widgets`, `../plans/WIDGETS_PLAN.md`), and
+  widget runs only once the owner allows it; its declared controls are approved with the
+  sources, the owner alone sets their values on the card, and `widget run` takes none; the
+  card's refresh and buttons rerun it with no turn, and its *Ask Dave* message starts a turn
+  that counts as having read outside text; `chat_widgets`, `../plans/WIDGETS_PLAN.md`), and
   the owner-approved `current_location`, and **no knowledge-base tools** — it runs with empty read
   scopes and writes no episodic memory, so it calls no knowledge
   tool and reads no note, entity, list, or appointment. Every turn is also given the
