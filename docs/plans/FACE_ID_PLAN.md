@@ -1,6 +1,6 @@
 # Face ID: the GrowBot knows whose face it sees
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** F1✅ F1b✅ F2◻️ F3◻️
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** F1✅ F1b✅ F2◻️ F3◻️
 
 Jeff (2026-12-24), after trying the Voices tab: *"let's add a profile picture for each of those
 people. Make it so that the robot can also request that profile picture if it wants so it can
@@ -47,10 +47,15 @@ across a room are F2's field checks.
    news), asks `/faces/prints`, and scores its three largest faces against each person's photos: the
    mean of their prints, which steadies an odd angle in any one photo. A face is named at 0.363 or more and 0.05 clear of the runner-up, the two sisters'
    case. Between 0.25 and the floor it is a maybe.
-3. **The line.** One text part is added after that message's own parts: *"the faces in your
-   newest look: Jeff's face, one you know; a face that may be Quorra's (their photo is the next
-   picture) (the box's match by face: usually right when it names someone, sometimes wrong; a maybe is
-   less sure)"*. A maybe's newest photo follows it as a
+3. **The line.** One text part is added after that message's own parts, the faces left to
+   right, each with where it sits in that look (Jeff, 2026-12-26: *"passing box geometry
+   information to Dave … so he can see where [faces] are"*): *"the faces in your newest look:
+   Jeff's face, one you know, on the left, close up; a face that may be Quorra's (their photo is
+   the next picture), on the right, farther back (the box's match by face: usually right when it
+   names someone, sometimes wrong; a maybe is less sure)"*. Left, middle and right split the frame
+   at about a third each; close up is a face a third of the frame tall or more, farther back
+   under an eighth. Left and right are the picture's own, as the page sends the camera's frame
+   unflipped, so they agree with the image whichever eye took it. A maybe's newest photo follows it as a
    picture, which is the robot "requesting the profile picture to compare": the box hands it
    over exactly when the face alone can't settle it, and the vision model, now told whom to
    compare, judges the two side by side. Nothing ahead of that message changes, so the cached

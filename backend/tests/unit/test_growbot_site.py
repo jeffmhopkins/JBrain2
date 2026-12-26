@@ -4356,7 +4356,7 @@ def test_the_page_warms_while_the_person_talks_and_the_turn_takes_it() -> None:
     vad = page[page.index("function vadTick(){") : page.index("function vadStart(){")]
     assert "if(voice&&now-vadStartT>=GB_WARM_VOICE_MS) gbWarmUp();" in vad
     think = page[page.index("function think(event,kind,extra){") :]
-    take = think.index("var _gw=gbWarmTake(kind,extra,frames); if(_gw) frames=_gw.frames;")
+    take = think.index("var _gw=gbWarmTake(kind,extra,frames);")
     assert take < think.index("_lastLook={") < think.index("vmTurnContext(frames,")
     assert think.index("if(_gw&&gbWarmFits(_gw,") < think.index("else if(typeof window.gbBoxLive")
     hold = think.index('if(kind!=="event"&&vadOn&&gbWarmFresh()) return;')
