@@ -431,6 +431,23 @@ describe("AssistApp", () => {
     }
   });
 
+  it("shows the screenshot only behind the sheet, the live app above it", async () => {
+    const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains("assist-sheet") ? 480 : 0;
+    });
+    try {
+      serveShot(true);
+      const { container } = render(<AssistApp />);
+      await staged();
+      const img = container.querySelector("img.assist-screen") as HTMLImageElement;
+      expect(img.style.clipPath).toBe("inset(480px 0 0 0)");
+    } finally {
+      top.mockRestore();
+    }
+  });
+
   it("lays the screenshot under the glass, and goes near solid without one", async () => {
     serveShot(true);
     const { container, unmount } = render(<AssistApp />);
