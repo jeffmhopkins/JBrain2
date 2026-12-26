@@ -469,4 +469,52 @@ describe("FoodScreen", () => {
     });
     expect(read).toHaveBeenCalledTimes(1);
   });
+
+  it("flushes the queue when a deleted photo's upload lands after all", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    let answer: (m: Meal) => void = () => {};
+    vi.spyOn(api, "foodCreateMeal").mockReturnValue(
+      new Promise<Meal>((r) => {
+        answer = r;
+      }),
+    );
+    const byClient = vi
+      .spyOn(api, "foodDeleteMealByClient")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue();
+    render(<FoodScreen onClose={() => {}} shrink={async (f) => f} />);
+    await screen.findByText(/Nothing logged yet/);
+    fireEvent.change(screen.getByTestId("food-camera"), {
+      target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
+    });
+    await screen.findByText("Saving…");
+    fireEvent.click(screen.getByRole("button", { name: "Delete meal" }));
+    fireEvent.click(screen.getByRole("button", { name: /Tap again/ }));
+    await waitFor(() => expect(byClient).toHaveBeenCalledTimes(1));
+    expect(queuedCancels()).toHaveLength(1);
+
+    await act(async () => answer(lunch({ id: "m-new", status: "estimating", items: [] })));
+    await waitFor(() => expect(byClient).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(queuedCancels()).toEqual([]));
+    expect(screen.queryByText("Estimating…")).toBeNull();
+  });
+
+  it("reads the day again when a queued delete removed a meal it was showing", async () => {
+    queueCancel("c-ghost");
+    let release: () => void = () => {};
+    vi.spyOn(api, "foodDeleteMealByClient").mockReturnValue(
+      new Promise<void>((r) => {
+        release = r;
+      }),
+    );
+    const day = vi
+      .spyOn(api, "foodDay")
+      .mockResolvedValueOnce(foodDay({ date: localDate(), meals: [lunch()] }))
+      .mockResolvedValue(foodDay({ date: localDate() }));
+    render(<FoodScreen onClose={() => {}} />);
+    expect(await screen.findByText("Sausage, sliced, almonds, grapes")).toBeInTheDocument();
+    await act(async () => release());
+    await waitFor(() => expect(day).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText("Sausage, sliced, almonds, grapes")).toBeNull());
+  });
 });

@@ -30,19 +30,37 @@ export function queueCancel(clientId: string): void {
   if (!ids.includes(clientId)) store([...ids, clientId]);
 }
 
-let running: Promise<void> | null = null;
+let running: Promise<number> | null = null;
 
-/** Send every queued delete; each leaves the queue on a 2xx or a 409 (the box's final word). */
-export function flushCancels(): Promise<void> {
+/** Whether the box has answered for good: any 4xx but those a later try could get past
+ *  (signed out, forbidden for now, timed out, rate-limited). */
+function settled(e: unknown): boolean {
+  return (
+    e instanceof ApiError &&
+    e.status >= 400 &&
+    e.status < 500 &&
+    ![401, 403, 408, 429].includes(e.status)
+  );
+}
+
+/** Send every queued delete, including any queued while this runs; each leaves the queue on a
+ *  2xx or a settled refusal. Resolves to how many the box deleted (2xx), so a screen showing
+ *  a meal that turns out to be one of them can read its day again. */
+export function flushCancels(): Promise<number> {
   if (running) return running;
-  const ids = queuedCancels();
-  if (ids.length === 0) return Promise.resolve();
+  if (queuedCancels().length === 0) return Promise.resolve(0);
   running = (async () => {
-    for (const id of ids) {
+    const tried = new Set<string>();
+    let deleted = 0;
+    for (;;) {
+      const id = queuedCancels().find((x) => !tried.has(x));
+      if (id === undefined) return deleted;
+      tried.add(id);
       try {
         await api.foodDeleteMealByClient(id);
+        deleted += 1;
       } catch (e) {
-        if (!(e instanceof ApiError && e.status === 409)) continue;
+        if (!settled(e)) continue;
       }
       store(queuedCancels().filter((x) => x !== id));
     }
