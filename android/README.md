@@ -30,7 +30,8 @@ list) and the Keystore key (`DeviceKey`).
   of its own), and `window.__jbrainTrackLocation()`, which asks for location leave (then "all the time") and starts the
   tracker.
 - **Attaching.** A page's file picker opens the phone's chooser with the camera beside the files whenever the picker
-  takes pictures or names no type at all, as the omnibox's paperclip does (`PhotoPick`); `capture` goes straight to the camera.
+  takes pictures or names no type at all, as the omnibox's paperclip does (`PhotoPick`), asking for the camera first if it isn't held; `capture` goes
+  straight to the camera.
 - **Location.** `LocationService` is the owner's location source: a foreground service with a notification that says so
   and pauses it for an hour. It records only while the owner's switch on the box is on, and stops listening otherwise
   (`SamplingPolicy` sets the cadence: a fix every 5 s while moving, and a fix every 15 minutes while still, with no distance
