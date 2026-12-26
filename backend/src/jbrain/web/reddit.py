@@ -247,7 +247,9 @@ class RedditReader:
         self._credentials = credentials
         self._transport = transport
         self._clock = clock
-        self._token: tuple[str, str, float] | None = None  # (client_id, token, renew_at)
+        # (client_id, secret, token, renew_at): keyed on both halves, so a rotated secret is
+        # proven by the next request instead of riding the old token for up to an hour.
+        self._token: tuple[str, str, str, float] | None = None
         self._lock = asyncio.Lock()
 
     @staticmethod
@@ -318,8 +320,9 @@ class RedditReader:
     async def _access_token(self, client_id: str, secret: str, *, renew: bool) -> str:
         async with self._lock:
             held = self._token
-            if not renew and held and held[0] == client_id and self._clock() < held[2]:
-                return held[1]
+            fresh = held and held[:2] == (client_id, secret) and self._clock() < held[3]
+            if not renew and held and fresh:
+                return held[2]
             try:
                 async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as c:
                     resp = await c.post(
@@ -352,5 +355,6 @@ class RedditReader:
                 if isinstance(ttl, (int, float)) and not isinstance(ttl, bool)
                 else 3600.0
             )
-            self._token = (client_id, token, self._clock() + max(ttl - _TOKEN_SLACK_S, 60.0))
+            renew_at = self._clock() + max(ttl - _TOKEN_SLACK_S, 60.0)
+            self._token = (client_id, secret, token, renew_at)
             return token

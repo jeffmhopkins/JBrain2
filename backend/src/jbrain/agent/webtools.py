@@ -983,7 +983,14 @@ def build_web_handlers(
         # page tier: the API is the route Reddit sanctions, and its pages block automated
         # readers. A miss (no key, an API error) falls through to the ordinary path with a note.
         reddit_note = ""
-        if reddit is not None and reddit.handles(url) and _is_get(arguments):
+        # With the owner's key set, Reddit is exempt from the skip list like GitHub: a page
+        # fallback after an API miss would hit Reddit's wall and skip-list the whole site,
+        # dropping it from web_search while the API still reads it fine.
+        reddit_url = reddit is not None and reddit.handles(url) and await reddit.configured()
+        wants_extract_window = (
+            _coerce_bool(arguments.get("extract")) and not str(arguments.get("find", "")).strip()
+        )
+        if reddit is not None and reddit_url and _is_get(arguments) and not wants_extract_window:
             try:
                 rpage = await reddit.read(url)
             except RedditUnavailable as exc:
@@ -1016,7 +1023,7 @@ def build_web_handlers(
                         outline_only=_coerce_bool(arguments.get("outline")),
                         extract=_coerce_bool(arguments.get("extract")) and bool(r_find),
                     )
-        if domain_skips is not None and not github_url:
+        if domain_skips is not None and not github_url and not reddit_url:
             host = normalize_host(url)
             if host is not None and host in await domain_skips.active_hosts():
                 # A site skipped for a wall is one a real browser may still get through.
@@ -1190,7 +1197,7 @@ def build_web_handlers(
             # a transient glitch / 404 / search form).
             # Never for a GitHub URL: a rate-limited github.com would drop out of web_search
             # for a day, and the snapshot path already reads around it.
-            if not github_url:
+            if not github_url and not reddit_url:
                 await _record_block(url, exc)
             nxt = _blocked_next(url, ctx, paywalled=reason == "paywalled") if blocked else ""
             return str(exc) + nxt + github_note

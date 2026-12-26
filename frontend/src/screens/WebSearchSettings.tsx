@@ -415,7 +415,12 @@ function RedditLine({ w }: { w: WebSearch }): ReactNode {
             })
         : Promise.resolve();
     void saved
-      .then(() => api.testRedditSettings())
+      .then(() =>
+        // The save already landed; a test that can't run is reported as itself.
+        api
+          .testRedditSettings()
+          .catch(() => ({ ok: false, detail: "Saved, but the test couldn't run. Try again." })),
+      )
       .then(setTest)
       .catch(failed)
       .finally(() => setTesting(false));

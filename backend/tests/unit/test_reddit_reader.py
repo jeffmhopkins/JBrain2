@@ -311,3 +311,69 @@ async def test_web_fetch_without_a_key_reads_the_page() -> None:
     fetch = _web_fetch(_reader(_Reddit(), creds=("", "")), hits)
     out = str(await fetch({"url": "https://www.reddit.com/r/flightradar24/new/"}, _ctx()))
     assert "Reddit API" not in out and hits
+
+
+async def test_a_rotated_secret_gets_a_new_token() -> None:
+    fake = _Reddit()
+    creds = ["id", "old"]
+
+    async def credentials() -> tuple[str, str]:
+        return creds[0], creds[1]
+
+    reader = RedditReader(credentials, transport=httpx.MockTransport(fake), clock=lambda: 0.0)
+    await reader.read("https://redd.it/abc")
+    creds[1] = "new"
+    await reader.read("https://redd.it/abc")
+    assert fake.tokens == 2
+
+
+class _Skips:
+    def __init__(self, hosts: set[str]) -> None:
+        self.hosts = hosts
+        self.recorded: list[str] = []
+
+    async def active_hosts(self) -> set[str]:
+        return self.hosts
+
+    async def record(self, host: str, reason: str, url: str) -> None:
+        self.recorded.append(host)
+
+
+def _blocked_web_fetch(reader: RedditReader, skips: _Skips):  # type: ignore[no-untyped-def]
+    fetcher = WebFetcher(transport=httpx.MockTransport(lambda _r: httpx.Response(403)))
+    return build_web_handlers(
+        SearxngClient(""),
+        fetcher,
+        domain_skips=skips,  # type: ignore[arg-type]
+        reddit=reader,
+    )["web_fetch"]
+
+
+async def test_with_a_key_reddit_is_never_skip_listed_after_an_api_miss() -> None:
+    """The API missed and the page fallback hit Reddit's 403: recording that would drop
+    Reddit from web_search for a day while the API still reads it."""
+    skips = _Skips(set())
+    fetch = _blocked_web_fetch(_reader(_Reddit(api_status=503)), skips)
+    out = str(await fetch({"url": "https://www.reddit.com/r/flightradar24/new/"}, _ctx()))
+    assert "Reddit API unavailable" in out
+    assert skips.recorded == []
+
+
+async def test_with_a_key_a_skip_listed_reddit_still_reads_through_the_api() -> None:
+    skips = _Skips({"www.reddit.com", "reddit.com"})
+    fetch = _blocked_web_fetch(_reader(_Reddit()), skips)
+    out = str(await fetch({"url": "https://www.reddit.com/r/flightradar24/new/"}, _ctx()))
+    assert "1. An aircraft flew into the TFR" in out
+
+
+async def test_without_a_key_reddit_is_skip_listed_like_any_site() -> None:
+    skips = _Skips(set())
+    fetch = _blocked_web_fetch(_reader(_Reddit(), creds=("", "")), skips)
+    await fetch({"url": "https://www.reddit.com/r/flightradar24/new/"}, _ctx())
+    assert skips.recorded == ["www.reddit.com"]
+
+
+async def test_extract_without_find_keeps_its_error() -> None:
+    fetch = _web_fetch(_reader(_Reddit()), [])
+    out = str(await fetch({"url": "https://redd.it/1ys765f", "extract": True}, _ctx()))
+    assert "needs a find pattern" in out
