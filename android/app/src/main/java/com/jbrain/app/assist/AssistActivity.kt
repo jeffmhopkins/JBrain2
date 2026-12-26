@@ -1,5 +1,6 @@
 package com.jbrain.app.assist
 
+import android.animation.ValueAnimator
 import android.os.Build
 import android.os.Bundle
 import androidx.lifecycle.Lifecycle
@@ -30,7 +31,12 @@ class AssistActivity : MainActivity() {
         // the window fades out first (owner: "fade-out upon dismissal") and goes once a frame
         // has drawn it empty; whatever animation runs then moves nothing. A stopped sheet draws
         // no frames, so it simply goes.
-        if (!leaving && !isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+        // A second dismissal mid-fade waits for it; finishing now would slide what still shows.
+        if (leaving) {
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) finishNow()
+            return
+        }
+        if (!isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             leaving = true
             val view = window.decorView
             // The system's animator scale applies, so "Remove animations" makes this instant.
@@ -39,7 +45,9 @@ class AssistActivity : MainActivity() {
                 .setDuration(FADE_MS)
                 .withEndAction { view.postOnAnimation { view.post { finishNow() } } }
             // Should no frame come, the sheet must still close.
-            view.postDelayed({ finishNow() }, FADE_MS + LEAVE_BACKSTOP_MS)
+            // Scaled like the fade, so a slowed animation scale isn't cut short.
+            val fade = (FADE_MS * ValueAnimator.getDurationScale()).toLong()
+            view.postDelayed({ finishNow() }, fade + LEAVE_BACKSTOP_MS)
             return
         }
         finishNow()
