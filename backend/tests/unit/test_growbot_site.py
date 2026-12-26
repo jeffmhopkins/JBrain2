@@ -1020,6 +1020,46 @@ def test_a_second_tap_while_the_picture_paints_never_skips_the_dream() -> None:
     assert out["said"] == ["One."] and out["b2"] == "wake me up" and out["open"] is True
 
 
+def _timer_tick(due_in_ms: int, dreaming: bool) -> dict[str, Any]:
+    """The built gbTimerTick, run once with one timer `due_in_ms` away, while a dream is shown
+    or not; the follow it would start is recorded, not made."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    start = page.index("function gbTimerTick(){ try{")
+    tick = page[start : page.index("\nfunction ", start + 10)]
+    lead = int(_first(r"GB_TIMER_LEAD_MS=(\d+)", page))
+    run = f"""
+    var now=1e12; Date.now=function(){{ return now; }};
+    var GB_TIMER_LEAD_MS={lead}, GB_TIMER_LOST_MS=60000, _gbTimerTold=[], _gbFollow=null;
+    var paused=false, document={{hidden:false}}, energyState="awake";
+    var pendingUser=null, inFlight=false;
+    var shown={json.dumps(dreaming)}, ended=[], silenced=0, followed=0, rows=[];
+    var list=[{{at:now+{due_in_ms},label:"tea"}}];
+    function gbTimers(){{ return list; }} function soulOwned(){{ return true; }}
+    function gbDreamShow(){{ return shown; }} function _dsEnd(w){{ ended.push(w); shown=false; }}
+    function silence(){{ silenced++; }} function logEv(k,o){{ rows.push(k); }}
+    function gbToolFollow(){{ followed++; }}
+    var gbTimerDue=gbToolFollow, gbTimerSay=gbToolFollow, gbTimerLine=function(){{ return ""; }};
+    {tick}
+    try{{ gbTimerTick(); }}catch(e){{}}
+    console.log(JSON.stringify({{ended:ended,silenced:silenced,shown:shown}}));
+    """
+    res = subprocess.run([node, "-e", run], capture_output=True, text=True, check=True)
+    return json.loads(res.stdout)
+
+
+def test_a_timer_coming_due_ends_a_dream_so_it_is_told() -> None:
+    """Review: with his thoughts resting a timer would be told only after the wake press. As
+    its lead begins the dream ends, his voice first, and the timer goes on as when awake."""
+    soon = _timer_tick(1000, dreaming=True)
+    assert soon == {"ended": ["cut"], "silenced": 1, "shown": False}
+    later = _timer_tick(600000, dreaming=True)
+    assert later == {"ended": [], "silenced": 0, "shown": True}
+    assert _timer_tick(1000, dreaming=False)["ended"] == []
+
+
 def test_a_tap_on_his_face_no_longer_cuts_a_dream_on_the_box() -> None:
     out = _dream_run(
         """
@@ -1050,10 +1090,7 @@ def test_his_senses_and_answers_rest_while_a_dream_is_shown() -> None:
     assert (
         'function gbEarShut(){ return !!((typeof gbDreamShow==="function"&&gbDreamShow())||' in page
     )
-    think = page.index("function think(event,kind,extra){\n  if(gbDreamShow()){ ")
-    assert (
-        '_gbFollow.tags.indexOf("timer")>=0)) return; _dsEnd("cut"); }' in page[think : think + 200]
-    )
+    assert "function think(event,kind,extra){\n  if(gbDreamShow()) return;\n" in page
     reflex = page.index("function fireReflex(trig){")
     assert '  if(gbDreamShow()) return "busy";\n  if(!_live||' in page[reflex : reflex + 600]
     tap = page.index('if(GB_MIC==="push"&&!window._wakeGateUp&&!paused&&e.isPrimary!==false)')

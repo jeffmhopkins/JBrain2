@@ -14273,7 +14273,7 @@ function gbWarmMsgs(w,live,liveN,userMsg){
   var late=live.slice(liveN).replace(w.tired,"").replace(w.memlog,"").replace(/^\s+/,"");
   return w.hist.concat([w.pre,{role:"user",content:(late?late+"\n\n== THIS MOMENT ==\n":"")+userMsg}]); }
 function think(event,kind,extra){
-  if(gbDreamShow()){ if(!(typeof _gbFollow!=="undefined"&&_gbFollow&&_gbFollow.tags.indexOf("timer")>=0)) return; _dsEnd("cut"); }
+  if(gbDreamShow()) return;
   if(typeof _autoRec==='object'&&_autoRec.pending)return;
   if(window.gbRead&&window.gbRead.holds(kind,extra)) return;
   if(window._wakeGateUp) return;
@@ -15046,6 +15046,7 @@ function gbTimerTick(){ try{
      phone leaves the timer pending, so it is told (late, saying so) once it can be. */
   if((typeof soulOwned==="function"&&!soulOwned())||paused||document.hidden||energyState==="asleep") return;
   /* A turn under way (a person's) goes first; the timer is started after it, not handed back each second. */
+  if(typeof gbDreamShow==="function"&&gbDreamShow()){ for(var _gi=0;_gi<list.length;_gi++) if(_gbTimerTold.indexOf(list[_gi])<0&&list[_gi].at-GB_TIMER_LEAD_MS<=now){ try{ logEv("dream_ack",{k:"timer"}); }catch(_te){} silence(); _dsEnd("cut"); break; } if(gbDreamShow()) return; }
   if(pendingUser||inFlight) return;
   /* Owner, 2026-11-13: the thought that tells a timer takes seconds, so it starts GB_TIMER_LEAD_MS
      early and its voice is held for the timer's own second (gbHoldSay). The timer stays listed,

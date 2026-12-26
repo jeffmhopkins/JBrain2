@@ -6561,10 +6561,10 @@ PATCHES += EYE_LOOK_PATCHES
 # shut (gbEarShut), no thought runs and no reflex fires, a tap on his face is not a touch (so it
 # no longer cuts the dream, as upstream's stage lets it), and what is typed waits in the queue and
 # is answered once he wakes. Pause and the talk button still stop it, and a timer coming due ends
-# it so the timer is told on time (gbToolFollow's think). Until line 0 starts, a press after
-# "watch my dream" does nothing (the button reads "dreaming…"), so a second tap while the
-# picture paints never skips the dream. Nobody
-# pressing for DS_SHOW_IDLE_MS gives his senses back: before the start the dream is let go
+# it (gbTimerTick, as the timer's lead begins), so the timer is told as it would be awake. Until
+# line 0 starts, a press after "watch my dream" does nothing (the button reads "dreaming…"), so a
+# second tap while the picture paints never skips the dream. Nobody pressing for
+# DS_SHOW_IDLE_MS gives his senses back: before the start the dream is let go
 # unsaid (My thoughts keeps it), after the last line he wakes on his own.
 _GB_DREAM_SHOW_JS = r"""var DS_SHOW_IDLE_MS=600000, _gbDsBtn=null, _gbDsG=0;
 function gbDreamShow(){ return !!(window.__gbBox&&typeof _ds!=="undefined"&&_ds); }
@@ -6619,9 +6619,7 @@ DREAM_SHOW_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "function think(event,kind,extra){\n",
-        "function think(event,kind,extra){\n  if(gbDreamShow()){ if(!(typeof _gbFollow!==\"undefined\"&&_gbFollow"
-        "&&_gbFollow.tags.indexOf(\"timer\")>=0))"
-        " return; _dsEnd(\"cut\"); }\n",
+        "function think(event,kind,extra){\n  if(gbDreamShow()) return;\n",
         1,
     ),
     (
@@ -6652,6 +6650,15 @@ DREAM_SHOW_PATCHES: list[tuple[str, str, str, int]] = [
         1,
     ),
     ("v3/next.html", "function drainUser(){ if(pendingUser&&", "function drainUser(){ if(pendingUser&&!gbDreamShow()&&", 1),
+    (
+        "v3/next.html",
+        "  if(pendingUser||inFlight) return;",
+        "  if(typeof gbDreamShow===\"function\"&&gbDreamShow()){ for(var _gi=0;_gi<list.length;_gi++) if(_gbTimerTold.indexOf(list[_gi])<0"
+        "&&list[_gi].at-GB_TIMER_LEAD_MS<=now){ try{ logEv(\"dream_ack\",{k:\"timer\"}); }catch(_te){}"
+        " silence(); _dsEnd(\"cut\"); break; } if(gbDreamShow()) return; }\n"
+        "  if(pendingUser||inFlight) return;",
+        1,
+    ),
     ("v3/next.html", "if(!d.w0) d.w0=n;", "if(!d.w0){ d.w0=n; if(window.__gbBox) gbDreamBtn(d); }", 1),
     (
         "v3/next.html",
