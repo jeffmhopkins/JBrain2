@@ -45224,10 +45224,12 @@ button.msgref:focus-visible,
    colour sweeps round the frame and fades to nothing a little way in, over the screenshot and
    under the box. */
 .assist-glow {
-  /* How far in it fades (owner, 2026-12-26: half, then half again), and the screen's own corner
+  /* How far in it fades (owner, 2026-12-26: narrower, twice; it was ~37px at the sides and ~50px
+     top and bottom), and the screen's own corner
      radius, which the app reads off the phone (`?corner=`, `--assist-corner`). The mask is cut
      in nine: a straight fade along each edge, and round each corner a ring centred where the
-     screen's curve is, so the glow follows the curve rather than squaring it off. */
+     screen's curve is, so the glow follows the curve rather than squaring it off. The edges overlap the corners by
+     1px: butted exactly, a fractional pixel ratio rounds a dark hairline between them. */
   --glow-w: 18px;
   --glow-r: max(var(--assist-corner, 0px), var(--glow-w));
   position: absolute;
@@ -45248,7 +45250,7 @@ button.msgref:focus-visible,
       rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
       transparent var(--glow-w)
     )
-    var(--glow-r) 0 / calc(100% - 2 * var(--glow-r)) var(--glow-w)
+    calc(var(--glow-r) - 1px) 0 / calc(100% - 2 * var(--glow-r) + 2px) var(--glow-w)
     no-repeat,
     linear-gradient(
       to top,
@@ -45256,7 +45258,7 @@ button.msgref:focus-visible,
       rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
       transparent var(--glow-w)
     )
-    var(--glow-r) 100% / calc(100% - 2 * var(--glow-r)) var(--glow-w)
+    calc(var(--glow-r) - 1px) 100% / calc(100% - 2 * var(--glow-r) + 2px) var(--glow-w)
     no-repeat,
     linear-gradient(
       to right,
@@ -45264,7 +45266,7 @@ button.msgref:focus-visible,
       rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
       transparent var(--glow-w)
     )
-    0 var(--glow-r) / var(--glow-w) calc(100% - 2 * var(--glow-r))
+    0 calc(var(--glow-r) - 1px) / var(--glow-w) calc(100% - 2 * var(--glow-r) + 2px)
     no-repeat,
     linear-gradient(
       to left,
@@ -45272,7 +45274,7 @@ button.msgref:focus-visible,
       rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
       transparent var(--glow-w)
     )
-    100% var(--glow-r) / var(--glow-w) calc(100% - 2 * var(--glow-r))
+    100% calc(var(--glow-r) - 1px) / var(--glow-w) calc(100% - 2 * var(--glow-r) + 2px)
     no-repeat,
     radial-gradient(
       circle at 100% 100%,
@@ -45313,7 +45315,7 @@ button.msgref:focus-visible,
       rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
       transparent var(--glow-w)
     )
-    var(--glow-r) 0 / calc(100% - 2 * var(--glow-r)) var(--glow-w)
+    calc(var(--glow-r) - 1px) 0 / calc(100% - 2 * var(--glow-r) + 2px) var(--glow-w)
     no-repeat,
     linear-gradient(
       to top,
@@ -45321,7 +45323,7 @@ button.msgref:focus-visible,
       rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
       transparent var(--glow-w)
     )
-    var(--glow-r) 100% / calc(100% - 2 * var(--glow-r)) var(--glow-w)
+    calc(var(--glow-r) - 1px) 100% / calc(100% - 2 * var(--glow-r) + 2px) var(--glow-w)
     no-repeat,
     linear-gradient(
       to right,
@@ -45329,7 +45331,7 @@ button.msgref:focus-visible,
       rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
       transparent var(--glow-w)
     )
-    0 var(--glow-r) / var(--glow-w) calc(100% - 2 * var(--glow-r))
+    0 calc(var(--glow-r) - 1px) / var(--glow-w) calc(100% - 2 * var(--glow-r) + 2px)
     no-repeat,
     linear-gradient(
       to left,
@@ -45337,7 +45339,7 @@ button.msgref:focus-visible,
       rgb(0 0 0 / 0.35) calc(var(--glow-w) * 0.3),
       transparent var(--glow-w)
     )
-    100% var(--glow-r) / var(--glow-w) calc(100% - 2 * var(--glow-r))
+    100% calc(var(--glow-r) - 1px) / var(--glow-w) calc(100% - 2 * var(--glow-r) + 2px)
     no-repeat,
     radial-gradient(
       circle at 100% 100%,
