@@ -1,5 +1,6 @@
 package com.jbrain.app.assist
 
+import android.animation.ValueAnimator
 import android.os.Build
 import android.os.Bundle
 import androidx.lifecycle.Lifecycle
@@ -27,15 +28,26 @@ class AssistActivity : MainActivity() {
     override fun finish() {
         // Android still slid the window away on a back gesture (owner, build 305): closing the
         // sheet's task is a task transition, which the activity's own overrides don't reach. So
-        // the window empties first and goes once a frame has drawn it empty; whatever animation
-        // runs then moves nothing. A stopped sheet draws no frames, so it simply goes.
-        if (!leaving && !isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+        // the window fades out first (owner: "fade-out upon dismissal") and goes once a frame
+        // has drawn it empty; whatever animation runs then moves nothing. A stopped sheet draws
+        // no frames, so it simply goes.
+        // A second dismissal mid-fade waits for it; finishing now would slide what still shows.
+        if (leaving) {
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) finishNow()
+            return
+        }
+        if (!isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             leaving = true
             val view = window.decorView
-            view.alpha = 0f
-            view.postOnAnimation { view.post { finishNow() } }
+            // The system's animator scale applies, so "Remove animations" makes this instant.
+            view.animate()
+                .alpha(0f)
+                .setDuration(FADE_MS)
+                .withEndAction { view.postOnAnimation { view.post { finishNow() } } }
             // Should no frame come, the sheet must still close.
-            view.postDelayed({ finishNow() }, LEAVE_BACKSTOP_MS)
+            // Scaled like the fade, so a slowed animation scale isn't cut short.
+            val fade = (FADE_MS * ValueAnimator.getDurationScale()).toLong()
+            view.postDelayed({ finishNow() }, fade + LEAVE_BACKSTOP_MS)
             return
         }
         finishNow()
@@ -51,6 +63,7 @@ class AssistActivity : MainActivity() {
     }
 
     private companion object {
+        const val FADE_MS = 180L
         const val LEAVE_BACKSTOP_MS = 150L
     }
 }
