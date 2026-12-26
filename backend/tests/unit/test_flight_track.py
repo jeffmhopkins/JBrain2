@@ -129,6 +129,12 @@ async def test_empty_everywhere_is_empty_and_a_point_search_does_not_fan_out() -
     net = _Net(opendata_adsb_fi=_body(), api_adsb_lol=_body())
     lookup, ok = await _client(net, cache_ttl_s=0).lookup("registration", "N100DZ")
     assert ok and lookup is not None and lookup.aircraft == () and lookup.provider == "adsb.fi"
+    # A miss is cached too: polling a parked aircraft must not cost two calls every time.
+    client = _client(net)
+    net.seen.clear()
+    await client.lookup("registration", "N100DZ")
+    await client.lookup("registration", "N100DZ")
+    assert len(net.seen) == 2
     net.seen.clear()
     await _client(net, cache_ttl_s=0).lookup("point", lat=1, lon=2, radius_nm=5)
     assert len(net.seen) == 1
@@ -244,6 +250,7 @@ async def test_an_outage_tells_the_model_not_to_report_a_position() -> None:
         ({"lat": "3.4632e1", "lon": "-1.20611e2"}, "must both be given"),
         ({"lat": "34632e-3", "lon": -120.611}, "must both be given"),
         ({"lat": True, "lon": 1}, "must both be given"),
+        ({"lat": 10**400, "lon": 1}, "must both be given"),
         ({"registration": "N1", "hex": "a8ede9"}, "ONE of registration"),
         ({"hex": "zz"}, "is not a hex"),
         ({"registration": "N1/2"}, "is not a registration"),

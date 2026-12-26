@@ -213,6 +213,8 @@ class AdsbClient:
                     self._cache[key] = result
                 return result, True
         if empty is not None:
+            if self._cache is not None:
+                self._cache[key] = empty
             return empty, True
         return None, False
 

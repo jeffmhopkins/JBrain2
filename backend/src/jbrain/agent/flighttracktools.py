@@ -153,7 +153,10 @@ def _real(raw: object) -> float | None:
     What the guard saw must be what goes out."""
     if isinstance(raw, bool) or not isinstance(raw, int | float):
         return None
-    value = float(raw)
+    try:
+        value = float(raw)
+    except OverflowError:
+        return None
     return value if math.isfinite(value) else None
 
 
