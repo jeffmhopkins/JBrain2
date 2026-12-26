@@ -5,6 +5,7 @@ run_editor_turn orchestration (prose -> reply, empty -> None) with an empty regi
 from typing import Any
 
 from jbrain.agent.externaltools import build_external_handlers
+from jbrain.agent.flighttracktools import build_flight_track_handlers
 from jbrain.agent.grokipediatools import build_grokipedia_handlers
 from jbrain.agent.hurricanetools import build_hurricane_handlers
 from jbrain.agent.portaltools import build_portal_handlers
@@ -37,6 +38,7 @@ from jbrain.web import (
     WebFetcher,
     WikidataClient,
 )
+from jbrain.web.adsb import AdsbClient
 from jbrain.web.portals import FlSunbizResolver
 from jbrain.wiki.editor import _conversation, _outcome, _ToolTally, run_editor_turn
 
@@ -159,6 +161,7 @@ async def test_run_editor_turn_chip_only_when_lever_fires_with_empty_prose() -> 
         {
             **build_web_handlers(SearxngClient(""), WebFetcher()),
             **build_grokipedia_handlers(GrokipediaClient()),  # grokipedia umbrella sidecar
+            **build_flight_track_handlers(AdsbClient([])),  # flight_track sidecar
             **build_public_records_handlers(  # public_records umbrella sidecar
                 CourtListenerClient(""),
                 WikidataClient(""),

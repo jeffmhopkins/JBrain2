@@ -50,6 +50,7 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
             "grokipedia",
             "public_records",
             "portal_search",
+            "flight_track",
             "weather",
             "nearby_places",
             "research_report",

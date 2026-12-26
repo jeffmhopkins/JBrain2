@@ -1,6 +1,6 @@
 # JBrain2 — Services & components map
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-26
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/SERVICES.md`; later ones are in git.
 
@@ -332,7 +332,8 @@ turns once the owner approves it, auto-continued between tasks; see
 `../plans/JERV_PLANS_AND_TASKS_PLAN.md`; a research plan files its report with
 `save_report`) · **news briefing** (`news_briefing`) · **research reports** (`research_report` + show/remove — the stored
 report library) · **news / reference** (`news`, `science_search`, `image_search`,
-`grokipedia`, `public_records`, `portal_search`) ·
+`grokipedia`, `public_records`, `portal_search`, `flight_track` — live aircraft positions
+from the free adsb.fi / adsb.lol ADS-B APIs) ·
 **canvas / draw** (`canvas`, the one figure tool: pages, photo markup and its own
 `show`, charts included) · **external video**
 (`external_video` with show and channel actions, + remove) · **ocr** (deterministic

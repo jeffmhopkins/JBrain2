@@ -286,6 +286,11 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # Collapsed from four flat tools after a tool-selection probe (gpt-oss-120b fills
         # name/sources reliably, incl. single-source narrowing).
         "public_records",
+        # Live aircraft positions from the free ADS-B networks (agent/flighttracktools.py):
+        # by tail number, hex or callsign, or everything near a point. The flight-tracker
+        # sites' maps are WebGL a fetch cannot read, so without it a "where is that plane"
+        # turn had no answer (2026-12-26). `web`-gated, always wired.
+        "flight_track",
         # portal_search (DYNAMIC_PORTAL_FETCH_PLAN.md): actually QUERY a dynamic STATE government
         # search portal by name (FL Sunbiz corp registry, FL DFS licensee lookup) — the ones a
         # plain web_fetch can only see the empty search FORM of — and return each hit's STATIC
@@ -609,7 +614,15 @@ SUBAGENT_PERSONAS = frozenset({"research", "builder", "reviewer"})
 # Commons pages one by one with web_fetch, the one road to an image address they had. It only
 # returns addresses; fetching or keeping a picture stays a builder's.
 RESEARCH_TOOLS = WEB_TOOLS | frozenset(
-    {*MATH_TOOLS, "news", "science_search", "image_search", "current_time", "portal_search"}
+    {
+        *MATH_TOOLS,
+        "news",
+        "science_search",
+        "image_search",
+        "current_time",
+        "portal_search",
+        "flight_track",
+    }
 )
 
 # What a builder adds to a helper's tools (docs/archive/BUILDER_AGENTS_PLAN.md §4.4): it makes

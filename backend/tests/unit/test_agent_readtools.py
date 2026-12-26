@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from jbrain.agent.contracts import EntityRef, NoteSource
 from jbrain.agent.externaltools import build_external_handlers
+from jbrain.agent.flighttracktools import build_flight_track_handlers
 from jbrain.agent.grokipediatools import build_grokipedia_handlers
 from jbrain.agent.hurricanetools import build_hurricane_handlers
 from jbrain.agent.loop import ToolContext, ToolOutput
@@ -55,6 +56,7 @@ from jbrain.web import (
     WebFetcher,
     WikidataClient,
 )
+from jbrain.web.adsb import AdsbClient
 from jbrain.web.portals import FlSunbizResolver
 
 CTX = ToolContext(session=SessionContext(principal_kind="owner"), scopes=("general",))
@@ -817,6 +819,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         {
             **build_web_handlers(SearxngClient(""), WebFetcher()),
             **build_grokipedia_handlers(GrokipediaClient()),
+            **build_flight_track_handlers(AdsbClient([])),
             **build_public_records_handlers(
                 CourtListenerClient(""),
                 WikidataClient(""),
@@ -910,6 +913,9 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # government portal by name via portal_search(jurisdiction, kind), never the curator
         # wildcard.
         "portal_search",
+        # flight_track is `web`-classed (jerv + research children): live aircraft positions
+        # from the free ADS-B aggregators, never the curator wildcard.
+        "flight_track",
         # The spawn primitive is `web`-classed + NEVER_DEFAULT: offered to jerv (and
         # research/review children) by allowlist, never to the curator wildcard.
         "spawn_subagent",
@@ -1577,6 +1583,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "web_fetch",
             17,
             "cc55c0ce2550636592cd775e5b71156fdb939115fc28b23c74db749dd660ae0e",
+        ),
+        "flight_track.tool": (
+            "flight_track",
+            1,
+            "89487f91f8a5a3ae8d8ca761df7c82c6431d7c7bab566b3028180f7f4aed4a0d",
         ),
         "portal_search.tool": (
             "portal_search",

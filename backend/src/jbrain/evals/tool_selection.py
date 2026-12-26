@@ -149,6 +149,10 @@ AUTHORED: dict[str, str] = {
     "grab_frame": (
         "Take a screenshot of a video at one moment: 'what's on screen at 4:20', 'grab that frame'."
     ),
+    "flight_track": (
+        "Where an aircraft is right now, by tail number, hex or callsign, or what is flying "
+        "near a place: 'where is N123AB', 'is that plane still up'."
+    ),
     "grokipedia": (
         "Look a topic up in Grokipedia, xAI's encyclopedia: background on a subject, not "
         "current news."

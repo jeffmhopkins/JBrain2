@@ -167,6 +167,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "grokipedia",
             "public_records",
             "portal_search",
+            "flight_track",
             # The browse sub-agent (BROWSER_AGENT_PLAN.md B1): jerv-only, never a child's.
             "browse",
             "external_video",
@@ -332,6 +333,7 @@ def test_subagent_persona_is_web_sandboxed_and_kb_less() -> None:
             "image_search",
             "current_time",
             "portal_search",
+            "flight_track",
         }
     )
     assert research.reads_knowledge_base is False

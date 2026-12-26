@@ -165,6 +165,11 @@ class Settings(BaseSettings):
     # model-supplied; only a public query goes out (with the descriptive User-Agent the API
     # requests). Empty disables the tool (it reports "not configured") while the sidecar loads.
     federal_register_url: str = "https://www.federalregister.gov"
+    # The free, keyless ADS-B aggregators behind jerv's `flight_track` (live aircraft
+    # positions), tried in this order: adsb.fi's open-data API, then adsb.lol. Pinned, never
+    # model-supplied; only a tail number, hex, callsign or point goes out.
+    adsbfi_url: str = "https://opendata.adsb.fi"
+    adsblol_url: str = "https://api.adsb.lol"
     # FL Sunbiz corporation registry backing jerv's `portal_search(kind="business")` resolver —
     # a dynamic state portal a plain web_fetch can only see the search FORM of. The resolver
     # issues the portal's real SearchResults request through the shared SSRF-guarded WebFetcher

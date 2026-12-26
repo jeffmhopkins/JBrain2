@@ -993,6 +993,17 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   Every hit is a **lead to verify** against its detail page, never a verdict; an empty result
   is "not found here", not proof no record exists (it pairs with `web_fetch`'s "search form,
   not results" honesty backstop for portals without an adapter). The
+  **`flight_track`** tool (`agent/flighttracktools.py`, `jbrain.web.adsb`; jerv and the
+  research personas, `web`-gated) answers "where is this aircraft right now" from the free,
+  keyless community ADS-B aggregators, adsb.fi's open-data API first and adsb.lol on failure
+  or a 429 (base URLs pinned in config as `adsbfi_url` / `adsblol_url`). It takes one
+  of `registration`, `hex` or `callsign`, or a bare `lat`/`lon` (+ `radius_nm`, max 250) for
+  everything near a point; a point given WITH an identifier adds each aircraft's distance and
+  bearing from it (the "how close is it to the pad" question). Each line carries the fix's
+  age and source (ADS-B, MLAT, TIS-B), and a fix over 60 s old is marked as last-heard, not
+  live; an empty answer is "not transmitting", never "landed". It exists because
+  Flightradar24's and FlightAware's maps are WebGL apps a fetch reads only as an
+  unsupported-browser notice (2026-12-26). The
   **`weather`** tool is a `web`-gated, jerv-only forecast lookup over a pinned
   Open-Meteo upstream (free, no key, run directly like search): it replaces the
   multi-step search-and-scrape weather flow with one call returning a summary plus a
@@ -1524,11 +1535,15 @@ agent — often the caller — never evicts it mid-run). The design is the Rule 
   `browse(goal, start_url)` is refused with a tool error unless, earlier in the SAME turn,
   `web_fetch` of some page of the same registrable domain (eTLD+1; `www.`/subdomains match;
   after a redirect, the site it ended on) came back `gated`, as a JS shell, thin (whole page
-  under the fetcher's 200-character bar), or failed on a hard block (bot wall, challenge,
+  under the fetcher's 200-character bar), said outright near its top that the browser is not
+  supported (`unsupported`: "does not support WebGL2", "unsupported browser", "requires
+  WebGL"), or failed on a hard block (bot wall, challenge,
   paywall, or a host on the 24h skip list). Only `start_url` is checked; later navigation is
   the browse policy's. web_fetch records that verdict from its own result flags on `ToolContext.browser_needed` (per turn);
   the model has no override. Trade-off accepted: a page that fetches fine but hides its data
-  behind a click is refused. The debug `/browse` route is not gated. **One browse per site
+  behind a click is refused. The refusal says both cases (not fetched yet, or fetched and
+  readable) because a bare "web_fetch it first" sent jerv back to re-fetch a page it had just
+  read. The debug `/browse` route is not gated. **One browse per site
   per turn:** once a run on a registrable domain came back (any outcome; recorded on
   `ToolContext.browsed` under the start site; a run that errored is not recorded), another on it is refused before
   anything runs, and jerv answers from what it returned. jerv's prompt (`agent-jerv-v58`) says

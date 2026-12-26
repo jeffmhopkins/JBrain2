@@ -47,6 +47,7 @@ from jbrain.agent.desktoptools import JervDesktop, build_desktop_handlers
 from jbrain.agent.drawtools import build_canvas_handlers
 from jbrain.agent.externaltools import build_external_handlers
 from jbrain.agent.fetchtools import build_fetch_image_handlers
+from jbrain.agent.flighttracktools import build_flight_track_handlers
 from jbrain.agent.future_task_board import FutureTaskBoard
 from jbrain.agent.future_task_turns import FutureTaskLane
 from jbrain.agent.futuretasktools import FutureTaskLaneRepo, FutureTaskRepo
@@ -481,6 +482,7 @@ from jbrain.web import (
     WebFetchError,
     WikidataClient,
 )
+from jbrain.web.adsb import AdsbClient, adsbfi, adsblol
 from jbrain.web.github import GitHubReader
 from jbrain.web.mcp_client import McpHttpClient
 from jbrain.web.portals import FlDfsResolver, FlSunbizResolver
@@ -1413,6 +1415,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # posture as web_search; a browser UA + cookie jar handle Cloudflare, per-slug cache
         # collapses a drill-down to one fetch.
         web_handlers.update(build_grokipedia_handlers(GrokipediaClient(), emit=brain_emit))
+        # jerv's live aircraft positions (web/adsb.py): the free ADS-B aggregators as JSON,
+        # because the flight-tracker sites draw their maps in WebGL a fetch cannot read.
+        web_handlers.update(
+            build_flight_track_handlers(
+                AdsbClient([adsbfi(settings.adsbfi_url), adsblol(settings.adsblol_url)]),
+                emit=brain_emit,
+            )
+        )
         # jerv's free public-records lookup (docs/reference/ASSISTANT.md "Agent selection") —
         # The public_records umbrella (docs/plans/TOOL_CATALOG_PLAN.md): ONE `web`-gated
         # tool fanning a name across four FREE, keyless sources — court (CourtListener

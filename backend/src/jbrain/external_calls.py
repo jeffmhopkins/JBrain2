@@ -92,6 +92,8 @@ SERVICES: dict[str, str] = {
     "search.sunbiz.org": "sunbiz",
     "licenseesearch.fldfs.com": "fl-dfs",
     "grokipedia.com": "grokipedia",
+    "opendata.adsb.fi": "adsb-fi",
+    "api.adsb.lol": "adsb-lol",
     "www.moltbook.com": "moltbook",
     "moltbook.com": "moltbook",
 }

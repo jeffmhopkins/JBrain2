@@ -163,6 +163,7 @@ OUTSIDE_TEXT_TOOLS: frozenset[str] = frozenset(
         "grokipedia",
         "public_records",
         "portal_search",
+        "flight_track",
         "research_report",
         # Mail.
         "gmail_search",

@@ -28,6 +28,7 @@ EGRESS_TOOLS: frozenset[str] = frozenset(
         "grokipedia",
         "public_records",
         "portal_search",
+        "flight_track",
         "research_report",
         "external_video",
         "run_python",
