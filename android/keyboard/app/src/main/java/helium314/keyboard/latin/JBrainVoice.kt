@@ -286,6 +286,7 @@ class JBrainVoice(private val ime: LatinIME) {
         val bytes = ByteArray(FRAME * 2)
         var quietSince = SystemClock.elapsedRealtime()
         var shownAt = 0L
+        var loudest = 0.0
         // Not on the first frame: a capture can read as silenced for a moment as it starts.
         var checkedAt = SystemClock.elapsedRealtime()
         var retook = false
@@ -338,11 +339,14 @@ class JBrainVoice(private val ime: LatinIME) {
                             main.post { if (recording()) micTaken(silenced) }
                         }
                     }
+                    loudest = maxOf(loudest, rms)
                     if (now - shownAt > METER_MS) {
                         shownAt = now
-                        // In decibels, -60 to -15 dBFS: the raw mic is quiet, and speech at arm's length
-                        // barely moved a straight scale.
-                        val shown = ((20 * log10(maxOf(rms, 1e-6)) + 60) / 45).coerceIn(0.0, 1.0).toFloat()
+                        // In decibels, over the span a voice on this raw mic actually covers: a quiet
+                        // room (-56 dBFS) to speech close up (-28), so the ring swings with each word.
+                        // The loudest frame since the last reading, so a syllable between two isn't missed.
+                        val shown = ((20 * log10(maxOf(loudest, 1e-6)) - METER_FLOOR_DB) / METER_SPAN_DB).coerceIn(0.0, 1.0).toFloat()
+                        loudest = 0.0
                         main.post {
                             if (state == State.LISTENING) {
                                 level = shown
@@ -578,6 +582,8 @@ class JBrainVoice(private val ime: LatinIME) {
         private const val RATE = 16_000
         private const val FRAME = RATE * 20 / 1000
         private const val METER_MS = 50L
+        private const val METER_FLOOR_DB = -56.0
+        private const val METER_SPAN_DB = 28.0
         private const val SILENCED_CHECK_MS = 500L
         private const val IDLE_OFF_MS = 120_000L
         // Raw, under the app's lift: speech at arm's length is about -45 dBFS here.

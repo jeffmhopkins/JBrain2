@@ -207,4 +207,71 @@ class EarTest {
         val loudest = (0 until p.pcm.size / 2).maxOf { kotlin.math.abs((p.pcm[2 * it].toInt() and 0xff) or (p.pcm[2 * it + 1].toInt() shl 8)) }
         assertTrue(loudest < 0.011 * 0x7fff)
     }
+
+    /** Speech that swells and fades syllable by syllable, as a soft voice does, never far over the room. */
+    private fun murmuring(ms: Int, amp: Double) = FloatArray(Ear.RATE * ms / 1000) {
+        val t = it.toDouble() / Ear.RATE
+        (amp * (0.25 + 0.75 * kotlin.math.abs(sin(2 * PI * 2.5 * t))) * sin(2 * PI * 220 * t)).toFloat()
+    }
+
+    @Test
+    fun `a soft voice is kept whole, not thrown away a peak at a time`() {
+        // About -48 dBFS of speech over a -58 dBFS room, lifted as the keyboard's mic is: before,
+        // the room's level rose with the quiet syllables until only peaks opened the gate.
+        val said = over(0.0013, silence(1000), murmuring(4000, 0.006), silence(1500))
+        val heard = phrases(Ear.Gate.LOW, said)
+        assertEquals(1, heard.size)
+        assertTrue(heard.single().endMs - heard.single().startMs > 3_500)
+    }
+
+    @Test
+    fun `a soft voice's own murmur does not raise the gate past its words`() {
+        // A soft "um" just under the gate, then the words a little over it, as the web app's test.
+        val cutter = Ear.Cutter(gate = Ear.Gate.LOW, lift = 1.0)
+        val heard = listOf(voice(2000, 0.0099), voice(600, 0.025), silence(1000)).flatMap { cutter.push(it) }
+        assertEquals(1, heard.size)
+    }
+
+    @Test
+    fun `a soft word between louder ones does not end the phrase`() {
+        // Opened by the loud word; the soft one is under the gate that opened it, but over half of it.
+        val cutter = Ear.Cutter(gate = Ear.Gate.MEDIUM, lift = 1.0)
+        val parts = listOf(silence(500), voice(400, 0.1), voice(1500, 0.014), voice(400, 0.1), silence(1000))
+        val heard = parts.flatMap { cutter.push(it) }
+        assertEquals(1, heard.size)
+    }
+
+    @Test
+    fun `a fan switched on mid-listening still ends its phrase`() {
+        val parts = arrayOf(room(3000, 0.0008), room(30_000, 0.006))
+        val heard = phrases(Ear.Gate.LOW, parts)
+        assertTrue(heard.all { it.endMs - it.startMs < 20_000 })
+    }
+
+    private fun db(x: FloatArray, from: Int = 0, to: Int = x.size): Double {
+        var sum = 0.0
+        for (i in from until to) sum += x[i].toDouble() * x[i]
+        return 10 * kotlin.math.log10(sum / (to - from))
+    }
+
+    @Test
+    fun `the phone's own Parakeet hears quiet speech raised to the box's level`() {
+        val quiet = voice(2000, amp = 0.0045)
+        val out = Ear.level(quiet)
+        assertEquals(quiet.size, out.size)
+        assertEquals(-20.0, db(out), 1.0)
+    }
+
+    @Test
+    fun `a soft word after a loud one is brought closer, and silence is left alone`() {
+        val said = voice(1000, 0.3) + voice(1000, 0.003)
+        val out = Ear.level(said)
+        val half = Ear.RATE
+        val before = db(said, 0, half) - db(said, half, said.size)
+        val after = db(out, 0, half) - db(out, half, out.size)
+        assertTrue(after < before - 10)
+        val silent = FloatArray(Ear.RATE)
+        assertTrue(Ear.level(silent) === silent)
+        assertTrue(Ear.level(voice(1000, 1.0)).all { kotlin.math.abs(it) <= 1f })
+    }
 }

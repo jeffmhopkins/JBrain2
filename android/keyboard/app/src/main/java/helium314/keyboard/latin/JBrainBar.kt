@@ -275,7 +275,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         val ring = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(look?.fill ?: 0)
-            if (look != null) setStroke(dp(1.5f + 5f * level), look.ring)
+            // Up to most of the margin round the icon, so the ring visibly breathes with the voice.
+            if (look != null) setStroke(dp(1f + 7.5f * level), look.ring)
         }
         button.background = ring
         button.setColorFilter(look?.icon ?: ink)

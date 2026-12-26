@@ -239,11 +239,12 @@ object PhoneEar {
         val samples = FloatArray(pcm.size / 2)
         val shorts = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
         for (i in samples.indices) samples[i] = shorts.get(i) / 32768f
+        val levelled = Ear.level(samples)
         synchronized(idleLock) { idle?.cancel(false) }
         val model = recognizer(context)
         val stream = model.createStream()
         try {
-            stream.acceptWaveform(samples, Ear.RATE)
+            stream.acceptWaveform(levelled, Ear.RATE)
             model.decode(stream)
             val words = model.getResult(stream).text.trim()
             last = samples.size * 1000L / Ear.RATE to android.os.SystemClock.elapsedRealtime() - began

@@ -360,6 +360,72 @@ def test_int16_audio_reaches_the_preprocessor_as_unit_floats(stt: types.ModuleTy
     assert wave.min() == -1.0 and wave.max() < 1.0 and wave[0, 2] == 0.5
 
 
+def _tone(seconds: float, amp: float, rate: int = 16000) -> np.ndarray:
+    t = np.arange(int(seconds * rate)) / rate
+    return (amp * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+
+
+def _db(x: np.ndarray) -> float:
+    return float(10 * np.log10(np.mean(x.astype(np.float64) ** 2)))
+
+
+def test_quiet_speech_is_raised_to_the_target_level(stt: types.ModuleType) -> None:
+    # -50 dBFS, a soft voice on a phone's raw mic.
+    quiet = _tone(2.0, 10 ** (-47 / 20))
+    out = stt.level(quiet)
+    assert out.dtype == np.float32 and out.shape == quiet.shape
+    # A steady tone is all loud speech: squeezed by the ratio, then made up to the target.
+    assert abs(_db(out) - stt.LEVEL_TARGET_DB) < 1.0
+
+
+def test_a_soft_word_after_a_loud_one_is_brought_closer(stt: types.ModuleType) -> None:
+    loud, soft = _tone(1.0, 0.3), _tone(1.0, 0.003)
+    out = stt.level(np.concatenate([loud, soft]))
+    before = _db(loud) - _db(soft)
+    after = _db(out[: len(loud)]) - _db(out[len(loud) :])
+    # 40 dB apart, squeezed 3:1 above 18 dB under the loud part: about 22 dB apart now.
+    assert before > 39 and after < before - 10
+
+
+def test_soft_speech_is_never_squeezed_into_the_room(stt: types.ModuleType) -> None:
+    # Speech 17 dB over a hiss: squeezed toward it from 18 dB down, the words sank into it.
+    rng = np.random.default_rng(0)
+    room = (rng.normal(0, 10 ** (-70 / 20), 16000)).astype(np.float32)
+    said = np.concatenate([room, _tone(1.0, 0.003) + room, room])
+    out = stt.level(said)
+    gap = _db(out[16000:32000]) - _db(out[:16000])
+    assert _db(said[16000:32000]) - _db(said[:16000]) > 16
+    assert gap > stt.LEVEL_OVER_ROOM_DB
+
+
+def test_the_lift_is_capped_and_silence_left_alone(stt: types.ModuleType) -> None:
+    faint = _tone(1.0, 10 ** (-100 / 20))
+    assert _db(stt.level(faint)) - _db(faint) <= stt.LEVEL_MAX_GAIN_DB + 0.5
+    silent = np.zeros(16000, np.float32)
+    assert stt.level(silent) is silent
+    loud = _tone(1.0, 1.0)
+    assert np.abs(stt.level(loud)).max() <= 1.0
+
+
+def test_the_model_hears_the_levelled_audio(stt: types.ModuleType) -> None:
+    seen: list[np.ndarray] = []
+
+    class _Stop(Exception):
+        pass
+
+    class _Pre:
+        def run(self, _names: list[str], feeds: dict[str, np.ndarray]) -> None:
+            seen.append(feeds["waveforms"])
+            raise _Stop
+
+    model = object.__new__(stt.Parakeet)
+    model.preprocessor = _Pre()
+    quiet = np.round(_tone(1.0, 0.003) * 32767).astype(np.int16)
+    with pytest.raises(_Stop):
+        model.chunk(quiet, 0.0)
+    assert _db(seen[0]) > _db(quiet / 32768.0) + 20
+
+
 def test_audio_over_the_cap_is_refused(
     baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:

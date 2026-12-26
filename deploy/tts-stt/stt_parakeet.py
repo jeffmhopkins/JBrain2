@@ -79,6 +79,19 @@ SLOT_WAIT_S = 30.0
 # A remainder shorter than this joins the chunk before it: a sliver of trailing noise decoded
 # on its own comes back as an invented word ("Uh", "Yeah.").
 MIN_TAIL_S = 5
+# The leveller (`level`) ahead of the model, tuned on this model with LibriSpeech made quiet,
+# uneven and noisy (PR body): 10 ms windows; anything louder than LEVEL_BELOW_DB under the clip's
+# loud speech (its 95th-percentile window), and LEVEL_OVER_ROOM_DB over its room (the 10th), is
+# squeezed LEVEL_RATIO:1, with a ~15 ms attack and a ~200 ms release; then the whole is raised so
+# that loud speech sits at LEVEL_TARGET_DB, by at most LEVEL_MAX_GAIN_DB.
+LEVEL_WINDOW_S = 0.01
+LEVEL_BELOW_DB = 18.0
+LEVEL_OVER_ROOM_DB = 10.0
+LEVEL_RATIO = 3.0
+LEVEL_ATTACK = 0.5
+LEVEL_RELEASE = 0.05
+LEVEL_TARGET_DB = -20.0
+LEVEL_MAX_GAIN_DB = 48.0
 THREADS = max(1, int(os.environ.get("BRAIN_STT_THREADS", "8")))
 # ~0.7 GB resident while loaded. Unloaded when idle, so a box
 # that transcribes once a day does not hold it all day.
@@ -160,6 +173,40 @@ def chunk_bounds(samples: Any, rate: int = RATE) -> list[tuple[int, int]]:
     if n > start:
         bounds.append((start, n))
     return bounds
+
+
+def level(wave: Any, rate: int = RATE) -> Any:
+    """A speech compressor with make-up gain, float32 in -1..1 to the same. Parakeet's mel
+    features are normalized per clip, so loudness alone should not matter, but measured it does: a
+    phone's raw mic puts speech at -45 dBFS or lower, where the mel power of the quietest bins
+    meets the preprocessor's log floor, and errors roughly doubled. A soft word after a loud one
+    is lifted with it. Downward only above the threshold, which never sits in the room, so the
+    pauses keep their place under the speech, raised by the same make-up gain and no more."""
+    import numpy as np
+
+    win = max(1, int(rate * LEVEL_WINDOW_S))
+    n = len(wave) // win
+    if n < 3:
+        return wave
+    power = np.mean(wave[: n * win].reshape(n, win).astype(np.float64) ** 2, axis=1)
+    if not power.any():
+        return wave
+    db = 10 * np.log10(power + 1e-12)
+    top = float(np.percentile(db, 95))
+    # Never down into the room: squeezing speech toward a noise it barely clears hid the words in
+    # it (measured: 37% of words wrong against 32% with this floor).
+    threshold = max(top - LEVEL_BELOW_DB, float(np.percentile(db, 10)) + LEVEL_OVER_ROOM_DB)
+    over = np.maximum(db - threshold, 0.0)
+    wanted = -over * (1 - 1 / LEVEL_RATIO)
+    gain = np.empty(n)
+    g = 0.0
+    for i, w in enumerate(wanted.tolist()):
+        g += (w - g) * (LEVEL_ATTACK if w < g else LEVEL_RELEASE)
+        gain[i] = g
+    makeup = min(LEVEL_TARGET_DB - top + max(top - threshold, 0.0) * (1 - 1 / LEVEL_RATIO), LEVEL_MAX_GAIN_DB)
+    centers = np.arange(n) * win + win / 2
+    per_sample = np.interp(np.arange(len(wave)), centers, 10 ** ((gain + makeup) / 20))
+    return np.clip(wave * per_sample, -1.0, 1.0).astype(np.float32)
 
 
 def greedy_tdt(
@@ -310,7 +357,7 @@ class Parakeet:
         wave = np.asarray(samples, dtype=np.float32)
         if np.asarray(samples).dtype == np.int16:
             wave = wave / 32768.0
-        wave = wave[None, :]
+        wave = level(wave)[None, :]
         features, feature_lens = self.preprocessor.run(
             ["features", "features_lens"],
             {"waveforms": wave, "waveforms_lens": np.array([wave.shape[1]], dtype=np.int64)},

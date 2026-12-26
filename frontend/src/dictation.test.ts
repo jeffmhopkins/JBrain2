@@ -118,6 +118,31 @@ describe("PhraseCutter's gate", () => {
       expect(heard(g, silence(500), voice(600), silence(1_000))).toHaveLength(1);
   });
 
+  it("is not raised past a soft voice by its own murmur", () => {
+    // A soft "um" just under the gate, then the words, a little over it. The murmur used to lift
+    // the room's level as fast as the room itself, so the gate climbed past the words after it.
+    const out = feed(
+      new PhraseCutter(0, "low"),
+      voice(2_000, 0.0099),
+      voice(600, 0.025),
+      silence(1_000),
+    );
+    expect(out).toHaveLength(1);
+  });
+
+  it("does not end a phrase on a soft word between louder ones", () => {
+    const c = new PhraseCutter(0, "medium");
+    const out = feed(
+      c,
+      silence(500),
+      voice(400, 0.1),
+      voice(1_500, 0.014),
+      voice(400, 0.1),
+      silence(1_000),
+    );
+    expect(out).toHaveLength(1);
+  });
+
   it("sits further over a noisy room as it rises", () => {
     // A steady hum the floor learns, then a voice only a little louder than it.
     // The hum stays under every gate's own minimum, so the room's level is learned from it;
