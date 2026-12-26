@@ -45220,8 +45220,10 @@ button.msgref:focus-visible,
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: 0.85;
-  mix-blend-mode: screen;
+  /* Plain, not screen-blended: a screen blend washes out over a light app's screenshot. It
+     breathes slowly, brighter and softer (owner: "slowly pulsing"). */
+  opacity: 0.7;
+  animation: assist-glow-pulse 3.2s ease-in-out infinite alternate;
   background: conic-gradient(
     from 200deg at 50% 50%,
     var(--steel),
@@ -45268,6 +45270,21 @@ button.msgref:focus-visible,
     );
   -webkit-mask-composite: source-over;
   mask-composite: add;
+}
+
+@keyframes assist-glow-pulse {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 0.8;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assist-glow {
+    animation: none;
+  }
 }
 
 /* The app's own omnibox, in Home's gutters (its dock carries them). */

@@ -389,7 +389,7 @@ describe("AssistApp", () => {
     await staged();
     expect(container.querySelector("img.assist-screen")).not.toBeNull();
     expect(container.querySelector(".assist-solid")).toBeNull();
-    // The edge glow sits over the screenshot, under the box, and never takes a tap.
+    // The edge glow sits over the screenshot and under the box.
     const glow = container.querySelector(".assist-glow");
     expect(glow?.previousElementSibling?.className).toBe("assist-screen");
     expect(glow?.getAttribute("aria-hidden")).toBe("true");
@@ -398,6 +398,9 @@ describe("AssistApp", () => {
     const again = render(<AssistApp />);
     await act(async () => undefined);
     expect(again.container.querySelector(".assist-solid")).not.toBeNull();
+    expect(again.container.querySelector(".assist-glow")?.nextElementSibling?.className).toBe(
+      "assist-scrim",
+    );
   });
 
   it("closes through the app when the scrim is tapped", async () => {
