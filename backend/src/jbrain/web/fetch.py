@@ -391,8 +391,12 @@ async def _raise_if_hard_block(resp: httpx.Response, url: str) -> None:
     """Raise HardBlockError when an error response's body is a network-policy block page."""
     if "html" not in resp.headers.get("content-type", "").lower():
         return
-    body, _ = await _read_capped(resp, max_bytes=_BLOCK_PAGE_BYTES)
-    html = body.decode(_charset(resp.headers.get("content-type", "")) or "utf-8", "replace")
+    # A body that won't read or decode only loses the peek: the caller still raises the 403/429.
+    try:
+        body, _ = await _read_capped(resp, max_bytes=_BLOCK_PAGE_BYTES)
+        html = body.decode(_charset(resp.headers.get("content-type", "")) or "utf-8", "replace")
+    except (httpx.HTTPError, WebFetchError, LookupError, ValueError):
+        return
     _title, text, _hrefs = _extract_html(html, base=url)
     if _is_hard_block_page(text):
         raise _hard_block_error(url, "direct")

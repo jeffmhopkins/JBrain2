@@ -4898,3 +4898,13 @@ async def test_a_plain_403_is_still_an_ordinary_block() -> None:
     with pytest.raises(WebFetchError) as excinfo:
         await fetcher.fetch("https://x.example/walled")
     assert not isinstance(excinfo.value, HardBlockError) and excinfo.value.status == 403
+
+
+async def test_a_403_body_that_will_not_decode_keeps_the_403() -> None:
+    odd = httpx.Response(
+        403, content=b"<p>Forbidden</p>", headers={"content-type": "text/html; charset=bogus"}
+    )
+    fetcher = WebFetcher(transport=httpx.MockTransport(lambda _r: odd))
+    with pytest.raises(WebFetchError) as excinfo:
+        await fetcher.fetch("https://x.example/walled")
+    assert excinfo.value.status == 403 and excinfo.value.transient is False
