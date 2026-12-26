@@ -327,6 +327,7 @@ export function AssistApp(): ReactNode {
 
   useEffect(() => {
     let live = true;
+    let picture = false;
     fetch(SHOT_URL, { cache: "no-store" })
       .then(async (r) => {
         if (r.ok) return r.blob();
@@ -343,15 +344,26 @@ export function AssistApp(): ReactNode {
           screenFile.current = file;
           setShot([file]);
           setScreenUrl(URL.createObjectURL(file));
+          picture = true;
         }
       })
       .catch(() => undefined)
       .finally(() => {
-        if (live) setSettled(true);
+        // With a picture, the page waits for it to be decoded ([shotDrawn]).
+        if (live && !picture) setSettled(true);
       });
     return () => {
       live = false;
     };
+  }, []);
+  // Shown the moment the picture had arrived, the box's glass had nothing under it for the
+  // frames the phone took to decode a full-screen JPEG: the app showed sharp through it, then
+  // the glass went dark (owner, 2026-12-26: "bottom of screen has a box that flickers").
+  const shotDrawn = useCallback((e: React.SyntheticEvent<HTMLImageElement>) => {
+    e.currentTarget
+      .decode()
+      .catch(() => undefined)
+      .finally(() => setSettled(true));
   }, []);
   const consumeDraft = useCallback(() => {
     setShot(undefined);
@@ -592,6 +604,8 @@ export function AssistApp(): ReactNode {
           src={screenUrl}
           alt=""
           style={{ clipPath: `inset(${sheetTop}px 0 0 0)` }}
+          onLoad={shotDrawn}
+          onError={() => setSettled(true)}
         />
       )}
       {backdrop && <img className="assist-backdrop" src={backdrop} alt="" />}

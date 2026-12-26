@@ -417,8 +417,17 @@ describe("AssistApp", () => {
       give(new Response(shotBytes, { status: 200, headers: { "content-type": "image/jpeg" } })),
     );
     await staged();
+    // Arrived is not enough: the glass would show nothing under it until the picture decodes.
+    const img = container.querySelector("img.assist-screen") as HTMLImageElement;
+    let decoded: () => void = () => undefined;
+    img.decode = () =>
+      new Promise<void>((r) => {
+        decoded = r;
+      });
+    fireEvent.load(img);
+    expect(container.querySelector(".assist-hold")).not.toBeNull();
+    await act(async () => decoded());
     expect(container.querySelector(".assist-hold")).toBeNull();
-    expect(container.querySelector("img.assist-screen")).not.toBeNull();
   });
 
   it("shows without the screenshot once it has waited long enough", async () => {
