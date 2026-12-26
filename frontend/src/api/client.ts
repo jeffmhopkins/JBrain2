@@ -48,6 +48,7 @@ import type {
 import type { ExternalMint, ExternalSession } from "../externalLlm";
 import type {
   FoodDay,
+  FoodTrends,
   ItemPatch,
   Meal,
   NewItem,
@@ -14274,6 +14275,17 @@ export const api = {
     const q = new URLSearchParams({ date, tz_offset_minutes: String(tzOffsetMinutes) });
     const response = await request(`/api/food/day?${q}`);
     return (await response.json()) as FoodDay;
+  },
+
+  /** The last `days` local days, today included: calories per day and weigh-ins with their
+   *  7-day average. */
+  async foodTrends(days: number, tzOffsetMinutes: number): Promise<FoodTrends> {
+    const q = new URLSearchParams({
+      days: String(days),
+      tz_offset_minutes: String(tzOffsetMinutes),
+    });
+    const response = await request(`/api/food/trends?${q}`);
+    return (await response.json()) as FoodTrends;
   },
 
   async foodLogWeight(entry: NewWeight): Promise<WeightEntry> {

@@ -980,6 +980,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "manage_appointment",
         "read_labs",
         "read_encounters",
+        "read_food_log",
+        "read_weight",
         "recall",
         "memory_read",
         "memory_edit",
@@ -2469,6 +2471,19 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "mc_world_info",
             2,
             "b8d63b8bc7295114d95e3e6b35ca49a397ce7861d2c7b1a4833b77f2b50879e5",
+        ),
+        # The food and weight logs (FOOD_TRACKER_PLAN.md §6). Their prose carries the two
+        # rules the owner's data needs read with: estimates are rough per meal and closer
+        # over a week, and no target exists unless the owner states one.
+        "read_food_log.tool": (
+            "read_food_log",
+            1,
+            "6aec633746bc9b19bedfde492bfa22b8994c10e16c766046a7713949c312222a",
+        ),
+        "read_weight.tool": (
+            "read_weight",
+            1,
+            "c7ebcb6acc681c53a7f79cbef35b3af7903dd82b14450657ab5b1f0392cd725e",
         ),
     }
     # Every shipped sidecar must appear above — a new `.tool` cannot slip in

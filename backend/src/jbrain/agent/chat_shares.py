@@ -88,6 +88,8 @@ SENSITIVE_TOOLS: dict[str, str] = {
     "chart_measurements": "measurements",
     "read_labs": "health",
     "read_encounters": "health",
+    "read_food_log": "health",
+    "read_weight": "health",
     "current_location": "location",
     "nearby_places": "location",
     "device_status": "location",

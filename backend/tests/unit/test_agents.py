@@ -117,6 +117,9 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "widget",
             "current_location",
             "nearby_places",
+            # The one owner-approved health read (2026-12-26): the food and weight logs.
+            "read_food_log",
+            "read_weight",
             "weather",
             "analyze_image",
             "generate_image",

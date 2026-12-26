@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, foodPhotoUrl } from "../api/client";
 import { TopBarVitals } from "../components/TopBarVitals";
 import {
+  BarChartIcon,
   CameraIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -15,6 +16,7 @@ import {
 } from "../components/icons";
 import { FixLineSheet } from "../food/FixLineSheet";
 import { MealSheet } from "../food/MealSheet";
+import { TrendsView } from "../food/TrendsView";
 import { WeightSheet } from "../food/WeightSheet";
 import { flushCancels, queueCancel } from "../food/cancelQueue";
 import {
@@ -34,6 +36,9 @@ import {
 import type { FoodDay, Meal, WeightUnit } from "../food/types";
 import type { SyncStatus } from "../notes/useNotes";
 import { FOOD_PHOTO_MAX, shrinkPhoto } from "../voicePhoto";
+
+/** The home-screen "Food" shortcut's address (vite.config.ts manifest `shortcuts`). */
+export const FOOD_SHORTCUT_PATH = "/food/camera";
 
 export const POLL_MS = 2000;
 // The box's vision model answers in seconds; past this the sheet offers Try again instead of
@@ -59,6 +64,8 @@ interface FoodScreenProps {
   onOpenVitals?: (() => void) | undefined;
   /** Shrinks the photo before upload; swapped in tests, where jsdom has no canvas. */
   shrink?: ((f: Blob) => Promise<Blob>) | undefined;
+  /** Opened from the home-screen "Food" shortcut: go straight to the camera. */
+  cameraCue?: boolean | undefined;
 }
 
 function blankMeal(id: string, eatenAt: string): Meal {
@@ -93,8 +100,13 @@ export function FoodScreen({
   syncStatus,
   onOpenVitals,
   shrink = (f) => shrinkPhoto(f, FOOD_PHOTO_MAX),
+  cameraCue = false,
 }: FoodScreenProps) {
   const today = localDate();
+  const [view, setView] = useState<"today" | "trends">("today");
+  // A browser opens the file picker only inside a tap, and a shortcut launch is not one, so
+  // the shortcut usually lands here with the camera button pulsing for the owner's one tap.
+  const [cue, setCue] = useState(false);
   const [date, setDate] = useState(today);
   // Tagged with the date it was read for, so another day's meals never show under this one.
   const [day, setDay] = useState<FoodDay | null>(null);
@@ -118,6 +130,14 @@ export function FoodScreen({
   const pollStart = useRef(new Map<string, number>());
   const polling = useRef(false);
   const objectUrls = useRef(new Set<string>());
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the opening counts.
+  useEffect(() => {
+    if (!cameraCue) return;
+    const nav = navigator as Navigator & { userActivation?: { isActive: boolean } };
+    if (nav.userActivation?.isActive) fileRef.current?.click();
+    else setCue(true);
+  }, []);
 
   /** Send queued deletes; one that removed a meal may have removed a row on screen, so the
    *  day is read again (a by-client 204 doesn't say which meal it was). */
@@ -363,6 +383,30 @@ export function FoodScreen({
     sheet?.kind === "fix" ? fixMeal?.items.find((i) => i.id === sheet.itemId) : undefined;
   const isToday = date === today;
 
+  const vitals = syncStatus && <TopBarVitals syncStatus={syncStatus} onOpen={onOpenVitals} />;
+
+  if (view === "trends") {
+    return (
+      <section className="subscreen food-screen">
+        <header className="food-top">
+          <button
+            type="button"
+            className="back-btn"
+            onClick={() => setView("today")}
+            aria-label="Back to Today"
+          >
+            <ChevronLeftIcon size={22} />
+            <span className="screen-title">Trends</span>
+          </button>
+          <div className="food-top-right">{vitals}</div>
+        </header>
+        <main className="food-body ft-body">
+          <TrendsView onBack={() => setView("today")} />
+        </main>
+      </section>
+    );
+  }
+
   return (
     <section className="subscreen food-screen">
       <header className="food-top">
@@ -388,7 +432,15 @@ export function FoodScreen({
           >
             <ChevronRightIcon />
           </button>
-          {syncStatus && <TopBarVitals syncStatus={syncStatus} onOpen={onOpenVitals} />}
+          <button
+            type="button"
+            className="food-day-btn"
+            aria-label="Trends"
+            onClick={() => setView("trends")}
+          >
+            <BarChartIcon />
+          </button>
+          {vitals}
         </div>
       </header>
 
@@ -469,9 +521,12 @@ export function FoodScreen({
         </button>
         <button
           type="button"
-          className="food-fab-cam"
+          className={`food-fab-cam${cue ? " food-fab-cue" : ""}`}
           aria-label="Photograph a meal"
-          onClick={() => fileRef.current?.click()}
+          onClick={() => {
+            setCue(false);
+            fileRef.current?.click();
+          }}
         >
           <CameraIcon size={28} />
         </button>

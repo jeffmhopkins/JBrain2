@@ -589,6 +589,11 @@ class ToolContext:
     shared_pads: SharedPadPass | None = None
     depth: int = 0
     agent_tools: frozenset[str] = frozenset()
+    # The persona's own closed allowlist, None for a wildcard persona (curator) and for
+    # callers outside the loop. A tool the owner granted to one persona by name, past
+    # that persona's read scopes (the food and weight logs for jerv), checks it here: a
+    # grant is a name on a closed list, never something a wildcard picks up.
+    persona_tools: frozenset[str] | None = None
     tree: TreeState | None = None
     run_id: str | None = None
     # The helpers a streaming root turn runs beside jerv (agent/crew.py). Unset off the
@@ -1605,6 +1610,7 @@ class AgentLoop:
             scopes=scopes,
             timezone=timezone,
             agent_session_id=agent_session_id,
+            persona_tools=frozenset(tools_allow) if tools_allow is not None else None,
             model_override=self._model_override,
             can_see_images=self._tool_images,
             can_see_video=self._tool_videos,
@@ -2028,6 +2034,7 @@ class AgentLoop:
             scopes=scopes,
             timezone=timezone,
             agent_session_id=agent_session_id,
+            persona_tools=frozenset(tools_allow) if tools_allow is not None else None,
             model_override=self._model_override,
             can_see_images=self._tool_images,
             can_see_video=self._tool_videos,
@@ -2923,6 +2930,7 @@ class AgentLoop:
             scopes=scopes,
             timezone=timezone,
             agent_session_id=agent_session_id,
+            persona_tools=frozenset(tools_allow) if tools_allow is not None else None,
             model_override=self._model_override,
             can_see_images=self._tool_images,
             can_see_video=self._tool_videos,

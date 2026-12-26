@@ -1,0 +1,27 @@
+---
+name: read_weight
+version: 1
+permission: read
+params:
+  type: object
+  properties:
+    from:
+      type: string
+      description: ISO date (YYYY-MM-DD), the first day to read, on the owner's clock. Optional; defaults to 29 days before `to`.
+    to:
+      type: string
+      description: ISO date (YYYY-MM-DD), the last day to read. Optional; defaults to today.
+  required: []
+---
+Read the owner's weigh-ins: each one with its time and value, the 7-day average, and how both moved
+over the period. With no dates it reads the last 30 days. Values are in the unit of the owner's
+newest weigh-in (lb or kg); older entries in the other unit are converted.
+
+Day-to-day weight swings by a pound or two with water and food, so the 7-day average is the number
+to describe a trend with, not two single weigh-ins. The owner has set no target weight: do not
+assume one, call a change good or bad, or give weight-loss advice unless the owner asks or states a
+goal of their own. Only weigh-ins the current session may see are returned; it returns nothing when
+none are in scope.
+
+This is the owner's health data and it stays on the box: never put it, or anything derived from
+it, into a web search, a fetched URL or any other tool that leaves the box.

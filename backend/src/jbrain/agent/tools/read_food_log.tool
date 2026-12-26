@@ -1,0 +1,33 @@
+---
+name: read_food_log
+version: 1
+permission: read
+params:
+  type: object
+  properties:
+    from:
+      type: string
+      description: ISO date (YYYY-MM-DD), the first day to read, on the owner's clock. Optional; defaults to six days before `to`.
+    to:
+      type: string
+      description: ISO date (YYYY-MM-DD), the last day to read. Optional; defaults to today.
+  required: []
+---
+Read the owner's food log: each day's calories, protein, carbs and fat, and the meals behind them
+with their items (name, grams, calories) and the owner's note when they typed one. With no dates it
+reads the last 7 days.
+
+The numbers are ESTIMATES from a photo and a note, made by the box's vision model. One meal's
+estimate is rough (often off by a quarter or more); a week's total is much closer, so prefer daily
+and weekly sums over any single plate when you talk about how much the owner eats. A line marked
+"owner" or "usual" carries the owner's own correction or a food they weighed once, and is more
+reliable than the model's guess. A meal still being estimated, or whose estimate failed, has no
+numbers yet: say so rather than counting it as zero.
+
+The owner has set no calorie, protein or weight target. Do not assume one, judge a day as good or
+bad, or suggest a diet unless the owner asks or states a target of their own. Report what the log
+holds. Only meals the current session may see are returned; it returns nothing when none are in
+scope.
+
+This is the owner's health data and it stays on the box: never put it, or anything derived from
+it, into a web search, a fetched URL or any other tool that leaves the box.

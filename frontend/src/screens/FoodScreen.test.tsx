@@ -470,6 +470,33 @@ describe("FoodScreen", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it("opens Trends from the top bar and comes back to Today", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    vi.spyOn(api, "foodTrends").mockResolvedValue({
+      days: [],
+      weights: [],
+      weight_avg7: [],
+      unit: "lb",
+    });
+    render(<FoodScreen onClose={() => {}} />);
+    await screen.findByText(/Nothing logged yet/);
+    fireEvent.click(screen.getByRole("button", { name: "Trends" }));
+    expect(await screen.findByText("No weigh-ins in this span")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Photograph a meal" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Today" }));
+    expect(await screen.findByText(/Nothing logged yet/)).toBeInTheDocument();
+  });
+
+  it("lands from the Food shortcut with the camera button pulsing until tapped", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    render(<FoodScreen onClose={() => {}} cameraCue />);
+    await screen.findByText(/Nothing logged yet/);
+    const cam = screen.getByRole("button", { name: "Photograph a meal" });
+    expect(cam).toHaveClass("food-fab-cue");
+    fireEvent.click(cam);
+    expect(cam).not.toHaveClass("food-fab-cue");
+  });
+
   it("flushes the queue when a deleted photo's upload lands after all", async () => {
     vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
     let answer: (m: Meal) => void = () => {};

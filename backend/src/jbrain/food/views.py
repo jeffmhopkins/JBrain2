@@ -72,3 +72,25 @@ class DayOut(BaseModel):
     weight_avg7: float | None
     kcal_avg28: float | None
     last_weight: WeightOut | None
+
+
+class TrendDayOut(BaseModel):
+    date: date
+    # None, not 0, on a day with no finished estimate: unknown is not "ate nothing".
+    kcal: float | None
+    meals: int
+    protein_g: float | None
+    carbs_g: float | None
+    fat_g: float | None
+
+
+class AveragePointOut(BaseModel):
+    date: date
+    value: float
+
+
+class TrendsOut(BaseModel):
+    days: list[TrendDayOut]
+    weights: list[WeightOut]
+    weight_avg7: list[AveragePointOut]
+    unit: WeightUnit

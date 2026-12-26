@@ -103,6 +103,10 @@ ALWAYS_OFFERED = frozenset(
         "pronunciation",
         "query_server_metrics",
         "read_artifact",
+        # The food and weight logs (owner-approved for jerv, FOOD_TRACKER_PLAN.md §6): local
+        # reads with no egress, so a task run may read them like the owner's own chat.
+        "read_food_log",
+        "read_weight",
         "remove_external_video",
         "remove_research_report",
         # Its sandbox has no network.

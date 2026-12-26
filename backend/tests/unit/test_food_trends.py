@@ -1,0 +1,92 @@
+"""The tracker's series arithmetic: daily totals on the owner's clock, one unit for a
+mixed weigh-in history, and the rolling 7-day mean (FOOD_TRACKER_PLAN.md §5 /trends)."""
+
+from datetime import UTC, date, datetime
+
+from jbrain.food.trends import (
+    daily_totals,
+    day_start,
+    in_one_unit,
+    local_day,
+    rolling_average,
+    span,
+)
+from jbrain.food.views import MealOut, WeightOut
+
+
+def _meal(at: datetime, kcal: float, status: str = "ready") -> MealOut:
+    return MealOut(
+        id="m",
+        note_id="n",
+        eaten_at=at,
+        meal_label="lunch",
+        note_text=None,
+        status=status,  # type: ignore[arg-type]
+        photo_attachment_id=None,
+        kcal=kcal,
+        protein_g=10.0,
+        carbs_g=20.0,
+        fat_g=5.0,
+        items=[],
+    )
+
+
+def _weight(at: datetime, value: float, unit: str = "lb") -> WeightOut:
+    return WeightOut(id="w", note_id="n", measured_at=at, value=value, unit=unit)  # type: ignore[arg-type]
+
+
+def test_day_bounds_follow_the_owners_clock() -> None:
+    assert day_start(date(2026, 12, 20), -360) == datetime(2026, 12, 20, 6, tzinfo=UTC)
+    assert local_day(datetime(2026, 12, 21, 3, tzinfo=UTC), -360) == date(2026, 12, 20)
+    assert span(date(2026, 12, 30), date(2027, 1, 2))[-1] == date(2027, 1, 2)
+
+
+def test_daily_totals_count_only_finished_estimates() -> None:
+    rows = daily_totals(
+        [
+            _meal(datetime(2026, 12, 20, 14, tzinfo=UTC), 500),
+            _meal(datetime(2026, 12, 21, 3, tzinfo=UTC), 300),  # still the 20th at UTC-6
+            _meal(datetime(2026, 12, 21, 18, tzinfo=UTC), 900, status="estimating"),
+        ],
+        date(2026, 12, 20),
+        date(2026, 12, 22),
+        -360,
+    )
+    assert [(r.date.day, r.kcal, r.meals, r.protein_g) for r in rows] == [
+        (20, 800.0, 2, 20.0),
+        (21, None, 1, None),
+        (22, None, 0, None),
+    ]
+
+
+def test_mixed_units_read_in_the_newest_unit() -> None:
+    unit, rows = in_one_unit(
+        [
+            _weight(datetime(2026, 12, 2, tzinfo=UTC), 80.0, "kg"),
+            _weight(datetime(2026, 12, 1, tzinfo=UTC), 180.0, "lb"),
+        ]
+    )
+    assert unit == "kg"
+    assert [(r.measured_at.day, r.value, r.unit) for r in rows] == [
+        (1, 81.6, "kg"),
+        (2, 80.0, "kg"),
+    ]
+    assert in_one_unit([]) == ("lb", [])
+
+
+def test_rolling_average_uses_the_trailing_seven_days() -> None:
+    weights = [
+        _weight(datetime(2026, 12, 1, 12, tzinfo=UTC), 180.0),
+        _weight(datetime(2026, 12, 5, 12, tzinfo=UTC), 178.0),
+        _weight(datetime(2026, 12, 9, 12, tzinfo=UTC), 176.0),
+    ]
+    points = rolling_average(weights, date(2026, 12, 4), date(2026, 12, 18), 0)
+    by_day = {p.date.day: p.value for p in points}
+    # The 4th's window reaches back to the 1st, before the span starts.
+    assert by_day[4] == 180.0
+    assert by_day[5] == 179.0
+    assert by_day[7] == 179.0
+    assert by_day[8] == 178.0  # the 1st has left the window
+    assert by_day[9] == 177.0
+    assert by_day[15] == 176.0
+    assert 16 not in by_day  # an empty window draws nothing

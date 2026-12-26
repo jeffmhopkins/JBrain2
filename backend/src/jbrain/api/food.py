@@ -34,7 +34,8 @@ from jbrain.db.session import SessionContext
 from jbrain.food.estimate import FOOD_ESTIMATE_KIND
 from jbrain.food.logic import MAX_GRAMS, MAX_KCAL, MAX_WEIGHT, MIN_WEIGHT, weight_body
 from jbrain.food.repo import FoodConflict, FoodRepo
-from jbrain.food.views import DayOut, MealOut, UsualOut, WeightOut, WeightUnit
+from jbrain.food.trends import local_day
+from jbrain.food.views import DayOut, MealOut, TrendsOut, UsualOut, WeightOut, WeightUnit
 from jbrain.notes.service import NotesRepo
 from jbrain.queue import JobEnqueuer
 from jbrain.workflow import events as wf_events
@@ -337,6 +338,18 @@ async def get_day(
     tz_offset_minutes: Annotated[int, Query(ge=-1080, le=1080)] = 0,
 ) -> DayOut:
     return await food.day(ctx_for(principal), day, tz_offset_minutes)
+
+
+@router.get("/trends")
+async def get_trends(
+    principal: PrincipalDep,
+    food: FoodRepoDep,
+    days: Annotated[int, Query(ge=7, le=400)] = 42,
+    tz_offset_minutes: Annotated[int, Query(ge=-1080, le=1080)] = 0,
+) -> TrendsOut:
+    """The last `days` local days, today included, on the client's clock."""
+    today = local_day(datetime.now(UTC), tz_offset_minutes)
+    return await food.trends(ctx_for(principal), today, days, tz_offset_minutes)
 
 
 class WeightCreate(BaseModel):

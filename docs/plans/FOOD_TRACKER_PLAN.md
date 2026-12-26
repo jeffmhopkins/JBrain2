@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** F1✅ F2◻️ F3◻️
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** F1✅ F2✅ F3◻️
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -104,6 +104,10 @@ Photos are shown through the existing attachment blob route.
 - **Jerv** reads no health data today (`JERV_TOOLS`, `reads_knowledge_base=False`). The owner chose
   on 2026-12-26 to give Jerv `read_food_log` and `read_weight` only; labs, records and every other
   health read stay out of `JERV_TOOLS`. Both tools are marked `health` in `chat_shares`.
+  Jerv's turns run with no read scopes, so the two handlers read under the owner narrowed to
+  `health` when the persona's own closed allowlist names the tool (`agent/foodtools.py`); a
+  wildcard Brain chat reads through its own scopes. Task runs offer both like any always-on
+  jerv tool. The sidecars keep the data off the web.
 - Nothing leaves the box: the vision model is local, and no nutrition or barcode service is called.
 
 ## 7. Waves
@@ -114,10 +118,14 @@ Photos are shown through the existing attachment blob route.
   except trends; purge and domain-move carry; unit and integration tests (LLM faked). PWA: the
   *Food & weight* launcher card, Today, the camera flow, the estimate sheet, fix a line, the weight
   sheet, in both themes, with vitest coverage.
-- **F2 · See it and ask.** `/trends`, the Trends screen (reusing `InteractiveChart` where it fits),
+- **F2 · See it and ask.** ✅ Built 2026-12-26. The trend charts are small SVGs of their own (`food/TrendCharts.tsx`) rather than `InteractiveChart`, which is a single zoomable line; 1Y draws weekly bars. Scope: `/trends`, the Trends screen,
   `read_food_log` and `read_weight` (sidecars pinned, handlers, `JERV_TOOLS`, `chat_shares`, panel
   labels), and a PWA manifest shortcut *Food* that opens the camera.
-- **F3 · Sharpen it.** USDA FoodData Central on the box so calories come from grams × a public
+  Backend built 2026-12-26: `GET /trends?days=7..400` (default 42) returns `days`
+  (`date`, `kcal`/macros null on a day with no finished estimate, `meals`), `weights` in the
+  newest weigh-in's unit, `weight_avg7` (the trailing 7-day mean on every day whose window
+  holds a weigh-in) and `unit`; the two tools render a `bar_chart` and a `chart` view.
+- **F3 · Calories burned and sharpening.** First: total calories burned from Android Health Connect, which the owner's Pixel Watch fills through the Google Health app (it writes total calories burned; the owner granted it on 2026-12-26), read by the phone app and shown beside calories eaten on Today and Trends. Then: USDA FoodData Central on the box so calories come from grams × a public
   table rather than the model's figure; barcode scanning in the phone app (ZXing is already there)
   against a local Open Food Facts copy; Android Health Connect weigh-ins if the owner has a scale.
   Each is installed from the PWA, never a shell step.

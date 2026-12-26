@@ -1147,3 +1147,10 @@ export const UtensilsIcon = (p: IconProps) => (
     <path d="M3 2v7a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6a2 2 0 0 0 2 2h3zm0 0v7" />
   </Icon>
 );
+
+// Three rising bars on a baseline: the Food & weight screen's way into Trends.
+export const BarChartIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 19h16M7 16v-5M12 16V7M17 16v-8" />
+  </Icon>
+);
