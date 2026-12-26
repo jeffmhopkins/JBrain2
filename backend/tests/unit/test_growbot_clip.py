@@ -212,14 +212,12 @@ def test_the_page_films_from_the_camera_tick_and_sends_clips_in_place_of_stills(
     tick = page[page.index("function camTick(){") : page.index("var _faceSeenT=0, FACE_REARM_MS")]
     assert "window.gbClip.tick(" in tick
     # An asked or chosen clip waits while someone is still talking, as autonomous turns do.
-    assert (
-        'function(m,why){ if(why!=="motion"&&vadOn) return; think(m,why==="motion"?"tick":"event",'
-    ) in tick
+    assert ('function(m,why){ if(why!=="motion"&&(vadOn||Date.now()<vadHoldUntil)) return;') in tick
     think = page[page.index("function think(event,kind,extra){") :]
     take = think.index("frames=_gbCl.frames;")
     # A warm-up's request is rebuilt from its own still, so a turn with a clip takes none.
-    assert "var _gw=_gbClipWhy?null:gbWarmTake(kind,extra,frames);" in think
-    assert take < think.index("var _gw=_gbClipWhy?null:gbWarmTake(")
+    assert 'if(_gw&&_gbClipWhy) _gw=gbWarmSkip(_gw,"clip");' in think
+    assert take < think.index("var _gw=gbWarmTake(")
     assert take < think.index("window.gbLooks.add(frames[frames.length-1]")
     assert take < think.index("window.gbClip.label(f,_eyeWord,Date.now())")
     # His reply's watch, never from a turn his own watch set off.

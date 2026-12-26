@@ -6545,7 +6545,7 @@ CLIP_PATCHES: list[tuple[str, str, str, int]] = [
         'travel:typeof TRAVEL!=="undefined"&&!!TRAVEL,selfMove:!!_motion||Date.now()<selfMoveUntil,'
         'riding:typeof _rideOn!=="undefined"&&!!_rideOn,act:typeof _actEMA==="number"?_actEMA:0,'
         "face:!!(faceAPI&&faceSeen),speechT:typeof vadStartT===\"number\"?vadStartT:0},camV,LOW_POWER,"
-        'function(m,why){ if(why!=="motion"&&vadOn) return; think(m,why==="motion"?"tick":"event",{clip:why}); });'
+        'function(m,why){ if(why!=="motion"&&(vadOn||Date.now()<vadHoldUntil)) return; think(m,why==="motion"?"tick":"event",{clip:why}); });'
         " }catch(_gbCt){}",
         1,
     ),
@@ -6553,10 +6553,11 @@ CLIP_PATCHES: list[tuple[str, str, str, int]] = [
         "v3/next.html",
         "var _gw=gbWarmTake(kind,extra,frames); if(_gw) frames=_gw.frames;",
         # Taken first: a warm-up's request is rebuilt from its own still, so a turn carrying a
-        # clip never takes one.
+        # clip spends the warm-up (gbWarmTake clears it) and logs why it went unused.
         ' var _gbClipWhy=""; try{ var _gbCl=camOn&&window.gbClip?window.gbClip.take():null;'
         " if(_gbCl){ frames=_gbCl.frames; _gbClipWhy=_gbCl.why; } }catch(_gbCe){}"
-        " var _gw=_gbClipWhy?null:gbWarmTake(kind,extra,frames); if(_gw) frames=_gw.frames;",
+        " var _gw=gbWarmTake(kind,extra,frames); if(_gw&&_gbClipWhy) _gw=gbWarmSkip(_gw,\"clip\");"
+        " if(_gw) frames=_gw.frames;",
         1,
     ),
     (
