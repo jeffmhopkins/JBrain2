@@ -390,6 +390,11 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
             StartPage.Answer.IN -> if (assistant) {
                 Trail.of(this).note("assist.in", "ms" to SystemClock.elapsedRealtime() - opened)
                 val page = page()
+                // Laid out but unseen until /assist draws ([drawn]): until then it holds the start
+                // page, which the WebView paints solid dark (`color-scheme: dark`), the black
+                // frames before the sheet in the owner's recording (2026-12-26). Clear rather than
+                // INVISIBLE, so the touch guard below still catches a tap meanwhile.
+                page.web.alpha = 0f
                 // Until /assist draws, the see-through page would take every touch with nothing
                 // to show for it: a tap then closes the sheet, as the window's own tap does.
                 page.web.setOnTouchListener { view, e ->
@@ -544,7 +549,11 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     private fun css(px: Int) = (px / resources.displayMetrics.density).toInt()
 
     override fun drawn(path: String) {
-        if (path != BoxWebView.ASSIST || sheetDrawn) return
+        if (path != BoxWebView.ASSIST) return
+        // Every draw, not just the first: a sign-in again (the session lapsed, or the renderer
+        // died) clears the page once more.
+        box?.web?.alpha = 1f
+        if (sheetDrawn) return
         sheetDrawn = true
         // From the window opening to the sheet's page on screen (owner, 2026-12-26: "almost two
         // seconds"), beside `assist.in` for how much of it the sign-in took.

@@ -2182,7 +2182,7 @@ whatever is on screen, not the app.
   underneath stays as it is, and the box floats over its foot in a thicker cut of Home's glass
   (80% tint, 24px blur: the words must read over a screen of icons). A staged picture's chips
   sit in the box's bottom row, left of its icons. A page can't blur another app's window, so the hold's
-  screenshot is laid exactly over the app (`.assist-screen`) for the glass to blur; with none,
+  screenshot is laid exactly over the app (`.assist-screen`, clipped to the sheet so only the glass shows it) for the glass to blur; with none,
   the glass is solid (`.assist-solid`). While the app's screenshot switch is off, one glass pill,
   *Turn on screenshots* (`.assist-setup`), sits above the box. Text handed over by *Ask JBrain*
   in another app's selection menu, or a fresh copy once *Use copied text* is tapped (the same
@@ -2199,7 +2199,7 @@ whatever is on screen, not the app.
 - **No snapshot says why** in the box's own placeholder, the only place left for it: *No
   screenshot: Android didn't share the screen. Ask anyway…*, or that the app blocks them, or that
   it came too late. Nothing when the page was opened without a hold.
-- **A soft glow rings the screen's edge** while the sheet is up: a conic sweep of `--steel`, `--teal`, `--amber` and `--lane-chat`, masked to the frame, its colours turning slowly round the frame (one turn in 14 s, a transform on an oversized square under the frame's mask) while it breathes between 25% and 95% (2.8 s each way); both hold still under reduced motion, fading out within ~18% of the width (11% of the height). It is over the screenshot and under everything else, and takes no taps.
+- **A soft glow rings the screen's edge** while the sheet is up: a conic sweep of `--steel`, `--teal`, `--amber` and `--lane-chat`, masked to the frame, its colours turning slowly round the frame (one turn in 14 s, a transform on an oversized square under the frame's mask) while it breathes between 25% and 95% (2.8 s each way); both hold still under reduced motion, fading out within ~9% of the width (5.5% of the height; owner: half the first). It is over the screenshot and under everything else, and takes no taps.
 - **It fades in and out.** Opening, the sheet fades in over 0.22 s with the box rising 12px; closing, however it closes, the app fades the window out over 180 ms before it goes. Android's own slide is off, so the screenshot under the glass never moves.
 - **The answer floats in a glass card** over the box, in the same glass, at most 70% of the
   screen: the owner's bubble (`--surface-2`, with the picture small), the reply as Markdown,

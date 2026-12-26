@@ -431,6 +431,47 @@ describe("AssistApp", () => {
     }
   });
 
+  it("shows the screenshot only behind the sheet, the live app above it", async () => {
+    let at = 480;
+    const watchers: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          watchers.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains("assist-sheet") ? at : 0;
+    });
+    try {
+      serveShot(true);
+      const { container } = render(<AssistApp />);
+      await staged();
+      const img = container.querySelector("img.assist-screen") as HTMLImageElement;
+      expect(img.style.clipPath).toBe("inset(478px 0 0 0)");
+      // The keyboard opening moves the sheet up without resizing it.
+      at = 200;
+      act(() => {
+        window.dispatchEvent(new Event("resize"));
+      });
+      expect(img.style.clipPath).toBe("inset(198px 0 0 0)");
+      // The answer card growing the sheet upward is the sheet's own resize.
+      at = 120;
+      act(() => {
+        for (const watch of watchers) watch();
+      });
+      expect(img.style.clipPath).toBe("inset(118px 0 0 0)");
+    } finally {
+      top.mockRestore();
+    }
+  });
+
   it("lays the screenshot under the glass, and goes near solid without one", async () => {
     serveShot(true);
     const { container, unmount } = render(<AssistApp />);

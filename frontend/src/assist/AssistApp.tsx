@@ -9,6 +9,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -280,6 +281,30 @@ export function AssistApp(): ReactNode {
   // Nothing shows until the screenshot is in or known missing: drawn first as solid glass, the
   // sheet flicked to see-through a moment later (owner, 2026-12-26: "a little flicker").
   const [settled, setSettled] = useState(false);
+  // The screenshot shows only behind the sheet, where the glass blurs it. Above it the app
+  // itself shows through the see-through window: a still of the screen laid over the live one
+  // never quite matches it, and the swap read as a flicker (owner, 2026-12-26: "almost like
+  // it's the screenshot causing it").
+  const sheetRef = useRef<HTMLElement>(null);
+  const [sheetTop, setSheetTop] = useState(0);
+  useLayoutEffect(() => {
+    const el = sheetRef.current;
+    if (!el) return;
+    // offsetTop, not the bounding box: the box's rise moves it by a transform as it comes. Two
+    // px short, for the card glass's 1px bleed above it and offsetTop's rounding.
+    const measure = () => setSheetTop(Math.max(0, el.offsetTop - 2));
+    measure();
+    // The keyboard opening shortens the window and moves the bottom-anchored sheet up without
+    // resizing it, so the page's own size is watched too.
+    const watch = new ResizeObserver(measure);
+    watch.observe(el, { box: "border-box" });
+    if (el.parentElement) watch.observe(el.parentElement);
+    window.addEventListener("resize", measure);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
   useEffect(() => {
     const t = setTimeout(() => setSettled(true), SHOT_HOLD_MS);
     return () => clearTimeout(t);
@@ -554,14 +579,21 @@ export function AssistApp(): ReactNode {
       className={`assist${backdrop || screenUrl ? "" : " assist-solid"}${settled ? "" : " assist-hold"}`}
       style={{ "--assist-top": `${barHeight("top")}px` } as CSSProperties}
     >
-      {screenUrl && !backdrop && <img className="assist-screen" src={screenUrl} alt="" />}
+      {screenUrl && !backdrop && (
+        <img
+          className="assist-screen"
+          src={screenUrl}
+          alt=""
+          style={{ clipPath: `inset(${sheetTop}px 0 0 0)` }}
+        />
+      )}
       {backdrop && <img className="assist-backdrop" src={backdrop} alt="" />}
       <div className="assist-glow" aria-hidden="true">
         <div className="assist-glow-spin" />
       </div>
       <button type="button" className="assist-scrim" aria-label="Close" onClick={closeSheet} />
       {camera && <AssistCamera grab={grab} onClose={closeCamera} onFail={cameraFailed} />}
-      <section className="assist-sheet" aria-label="jerv">
+      <section className="assist-sheet" aria-label="jerv" ref={sheetRef}>
         {answered && !camera && (
           <div className="assist-card">
             <div

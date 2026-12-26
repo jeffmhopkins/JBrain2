@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -70,6 +70,15 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 ## Waves
 
 - **A ✅ The peek sheet** (this plan's first PR): the sheet, the chat, Mark up.
+- **A15 ✅ The screenshot only under the sheet; a thinner glow (owner, 2026-12-26):** the flicker
+  stayed on build 317 (which opens in ~150 ms, `assist.drawn`), and the owner put it on the
+  screenshot: a still of the screen laid over the live one never quite matches it. It is now
+  clipped to the sheet (`clip-path` from the sheet's `offsetTop`), where the glass blurs it;
+  above, the app itself shows through the see-through window. The edge glow is half as wide.
+  The flicker itself, stepped through frame by frame in the owner's screen recording, was two
+  solid dark frames just before the sheet: the WebView on screen while it still held the start
+  page, which it paints opaque under `color-scheme: dark`. It stays clear (`alpha` 0, which
+  so the touch guard still holds) until `/assist` commits (`drawn`).
 - **A14 ✅ Quicker, no flicker (owner, 2026-12-26: "almost two seconds… a little flicker"):**
   the screenshot is ready ~20 ms after the hold (`assist.shot`), so the wait is the sheet's
   sign-in and page load. Its sign-in now skips the home-address lookup (`StartPage.QUICK`, a
