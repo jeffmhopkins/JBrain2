@@ -143,6 +143,11 @@ def test_where_a_face_sits_is_said_in_the_pictures_own_words() -> None:
     Image.new("RGB", (320, 240)).save(pic, "JPEG")
     assert look_size(pic.getvalue()) == (320, 240)
     assert look_size(b"look") is None
+    turned = io.BytesIO()
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    Image.new("RGB", (320, 240)).save(turned, "JPEG", exif=exif)
+    assert look_size(turned.getvalue()) == (240, 320)
 
 
 def _fakes(
@@ -203,6 +208,21 @@ async def test_each_face_is_placed_in_the_look_it_was_found_in() -> None:
     assert out[-1]["content"][1]["text"].startswith(
         "the faces in your newest look: Jeff's face, one you know, on the left, close up;"
         " a face you don't know, on the right, farther back ("
+    )
+    # Two maybes found right to left: the line and their photos both go left to right.
+    ranks = {0: [_m("Quorra", 0.3)], 1: [_m("Tamsin", 0.3)]}
+    photos = {"id-Quorra": b"q", "id-Tamsin": b"t"}
+    out, _seen = await annotate(msgs, **_fakes(faces, ranks, photos))
+    text, first, second = out[-1]["content"][1:]
+    assert text["text"].index("Quorra's") < text["text"].index("Tamsin's")
+    assert "Quorra's (their photo is the first picture after this), on the left" in text["text"]
+    assert first["image_url"]["url"].endswith(base64.b64encode(b"q").decode())
+    assert second["image_url"]["url"].endswith(base64.b64encode(b"t").decode())
+    # A maybe whose photo is gone keeps its place, as a face it doesn't know.
+    out, _seen = await annotate(msgs, **_fakes(faces, ranks, {"id-Tamsin": b"t"}))
+    assert out[-1]["content"][1]["text"].startswith(
+        "the faces in your newest look: a face you don't know, on the left, close up;"
+        " a face that may be Tamsin's (their photo is the next picture), on the right"
     )
 
 

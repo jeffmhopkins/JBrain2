@@ -95,7 +95,11 @@ def look_size(picture: bytes) -> tuple[int, int] | None:
     try:
         with Image.open(io.BytesIO(picture)) as img:
             w, h = img.size
-    except (UnidentifiedImageError, OSError, ValueError):
+            # The sidecar's decoder turns a picture upright by its orientation tag, so its
+            # boxes are in the turned frame: a quarter turn swaps the sides here too.
+            if img.getexif().get(0x0112) in (5, 6, 7, 8):
+                w, h = h, w
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError):
         return None
     return (w, h) if w > 0 and h > 0 else None
 
