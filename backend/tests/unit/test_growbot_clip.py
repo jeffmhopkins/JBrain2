@@ -1,4 +1,4 @@
-"""Short clips (growbot/patches/growbot-clip.js, docs/plans/GROWBOT_CLIP_PLAN.md, owner
+"""Short clips (growbot/patches/growbot-clip.js, docs/archive/GROWBOT_CLIP_PLAN.md, owner
 2026-12-25). The pure half (the ring, the three triggers, the gaps, the pick, the words) runs in
 node; the wiring is checked in the built creature page."""
 

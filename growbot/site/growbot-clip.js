@@ -1,7 +1,7 @@
 /* Short clips: Dave watches a moment instead of seeing one picture of it (owner, 2026-12-25:
    "maybe he needs to be able to capture low resolution video when he's interested in a dynamic
    event?"; the plan, its measurements and the owner's two picks are in
-   docs/plans/GROWBOT_CLIP_PLAN.md).
+   docs/archive/GROWBOT_CLIP_PLAN.md).
 
    A still answers what is there; a clip answers what just happened. Measured on the box
    (2026-12-26): from one still of a rolled ball he made up the motion, from 8 frames he told

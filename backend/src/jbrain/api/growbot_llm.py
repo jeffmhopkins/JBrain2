@@ -126,6 +126,12 @@ _PART_TYPES: Final = frozenset({"text", "image_url", "input_video"})
 # at a rate. Twelve frames is the page's own cap; the rest is room for a longer one.
 MAX_VIDEO_FRAMES: Final = 24
 _VIDEO_FPS: Final = (0.5, 8.0)
+# One frame of the page's clip as growbot-clip.js labels it: the eye, its place in the clip, the
+# clip's length, and on the last frame how long ago it ended.
+_CLIP_LABEL: Final = re.compile(
+    r"^\[camera clip \((?P<eye>[^()]*)\) \u2014 frame (?P<k>\d{1,3}) of (?P<n>\d{1,3}), "
+    r"(?P<at>\d+(?:\.\d+)?) s into (?P<len>\d+(?:\.\d+)?) s(?P<ended>, ended [^\]]+)?\]$"
+)
 # Who a turn was for, as the sidecar names it from the phone's session; only for the log.
 _PERSONA_RE: Final = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _ROBOT_RE: Final = re.compile(r"^gb-[A-Za-z0-9]{1,32}$")
@@ -275,6 +281,72 @@ def _holds_clip(messages: list[Any]) -> bool:
         if isinstance(m, dict) and isinstance(m.get("content"), list)
         for p in m["content"]
     )
+
+
+def _clip_run(parts: list[Any], i: int) -> tuple[int, list[str], re.Match[str]] | None:
+    """The page's clip starting at `parts[i]`: (parts it spans, its frame URLs, the last
+    frame's label), when every one of its n frames is a label then an inline picture, in order."""
+    first = _clip_label(parts[i])
+    if first is None or first["k"] != "1":
+        return None
+    n = int(first["n"])
+    urls: list[str] = []
+    last = first
+    for k in range(n):
+        at = i + 2 * k
+        label = _clip_label(parts[at]) if at + 1 < len(parts) else None
+        image = parts[at + 1] if at + 1 < len(parts) else None
+        if label is None or int(label["k"]) != k + 1 or label["n"] != first["n"]:
+            return None
+        if not (isinstance(image, dict) and image.get("type") == "image_url"):
+            return None
+        ref = image.get("image_url")
+        url = ref.get("url") if isinstance(ref, dict) else ref
+        if not isinstance(url, str):
+            return None
+        urls.append(url)
+        last = label
+    return 2 * n, urls, last
+
+
+def _clip_label(part: object) -> re.Match[str] | None:
+    if not (isinstance(part, dict) and part.get("type") == "text"):
+        return None
+    text = part.get("text")
+    return _CLIP_LABEL.match(text) if isinstance(text, str) else None
+
+
+def _packed_clips(messages: list[Any]) -> list[Any]:
+    """`messages` with each of the page's clips (growbot-clip.js: a label and a picture per
+    frame) as one Gufo clip part behind one label. Measured on the box (2026-12-26): the same
+    12 frames read as 528 prompt tokens instead of 1,179 and answered as well, since Gufo pairs
+    them the way Qwen's vision tower was trained to see motion and writes their times itself.
+    The page keeps sending pictures, so every other brain and the blind-lane strip see stills."""
+    out: list[Any] = []
+    for message in messages:
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            out.append(message)
+            continue
+        parts: list[Any] = []
+        i = 0
+        while i < len(content):
+            run = _clip_run(content, i) if _clip_label(content[i]) else None
+            if run is None or not 2 <= len(run[1]) <= MAX_VIDEO_FRAMES:
+                parts.append(content[i])
+                i += 1
+                continue
+            span, urls, last = run
+            length = float(last["len"])
+            fps = min(_VIDEO_FPS[1], max(_VIDEO_FPS[0], (len(urls) - 1) / length if length else 4))
+            words = f"[camera clip ({last['eye']}) \u2014 {len(urls)} frames over {last['len']} s"
+            parts.append({"type": "text", "text": words + f", oldest first{last['ended'] or ''}]"})
+            parts.append(
+                {"type": "input_video", "input_video": {"frames": urls, "fps": round(fps, 2)}}
+            )
+            i += span
+        out.append({**message, "content": parts} if parts != content else message)
+    return out
 
 
 def _clips_as_stills(messages: list[Any]) -> list[Any]:
@@ -476,6 +548,10 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
     unfaced = payload["messages"]
     if not replay and request.headers.get("x-growbot-warm") != "1":
         payload["messages"], faces_seen = await _faces(request, payload["messages"])
+    if _takes_clips(served):
+        # After the faces, which name who is in a clip's last frame as in any picture.
+        payload["messages"] = _packed_clips(payload["messages"])
+        unfaced = _packed_clips(unfaced)
     _chars, images = prompt_chars(payload)
     if images and not local_catalog.supports_vision(served):
         return _openai_error(400, f"{served} cannot see images", "vision_not_supported")
