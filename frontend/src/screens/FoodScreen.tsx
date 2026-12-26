@@ -119,9 +119,18 @@ export function FoodScreen({
   const polling = useRef(false);
   const objectUrls = useRef(new Set<string>());
 
+  /** Send queued deletes; one that removed a meal may have removed a row on screen, so the
+   *  day is read again (a by-client 204 doesn't say which meal it was). */
+  function flush() {
+    void flushCancels().then((deleted) => {
+      if (deleted > 0) setReloads((r) => r + 1);
+    });
+  }
+
   // Deletes a past visit couldn't deliver go first, whether or not the day read answers.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, on opening.
   useEffect(() => {
-    void flushCancels();
+    flush();
   }, []);
 
   useEffect(() => {
@@ -142,7 +151,7 @@ export function FoodScreen({
         setDay({ ...d, date });
         // A fresh read is the box's current word, so an earlier refusal no longer stands.
         setRefused(new Map());
-        void flushCancels();
+        flush();
         const seen = new Set(d.meals.map((m) => m.id));
         setLocal((list) => list.filter((m) => !seen.has(m.id)));
       })
@@ -245,8 +254,11 @@ export function FoodScreen({
     }
     pendingPhotos.current.delete(pid);
     // Deleted while uploading: the by-client delete in the queue removes it on the box.
-    if (cancelled.current.delete(pid)) return;
-    void flushCancels();
+    if (cancelled.current.delete(pid)) {
+      flush();
+      return;
+    }
+    flush();
     pollStart.current.set(meal.id, Date.now());
     setPhotos((p) => {
       const { [pid]: url, ...rest } = p;
@@ -320,7 +332,7 @@ export function FoodScreen({
       const clientId = pendingPhotos.current.get(id)?.clientId ?? id.slice(PENDING.length);
       if (pendingPhotos.current.has(id) && !unsaved.has(id)) cancelled.current.add(id);
       queueCancel(clientId);
-      void flushCancels();
+      flush();
       forget(id);
     } else {
       await api.foodDeleteMeal(id);
@@ -340,7 +352,7 @@ export function FoodScreen({
     });
     setSheet(null);
     setReloads((n) => n + 1);
-    void flushCancels();
+    flush();
   }
 
   const photoOf = (m: Meal): string | null =>
