@@ -660,3 +660,85 @@ def test_a_face_line_that_would_overflow_the_slot_is_dropped_not_the_turn(
     assert r.status_code == 200
     sent = gw.sent[0]["json"]["messages"]
     assert len(sent[-1]["content"]) == 1
+
+
+# --- short clips (GROWBOT_CLIP_PLAN W3) ------------------------------------------------------
+
+_FRAME = "data:image/jpeg;base64,AAAA"
+
+
+def _clip(frames: object = (_FRAME,) * 4, fps: object = 4, **extra: object) -> dict[str, Any]:
+    video: dict[str, Any] = {"frames": list(frames) if isinstance(frames, tuple) else frames}
+    if fps is not None:
+        video["fps"] = fps
+    return {"type": "input_video", "input_video": {**video, **extra}}
+
+
+def test_a_clip_of_inline_frames_reaches_an_engine_that_takes_clips(tmp_path: Path) -> None:
+    app, auth, gw = _app(tmp_path, residency=_Residency())
+    body = _chat(content=[{"type": "text", "text": "what happened"}, _clip()])
+    assert TestClient(app).post(_COMPLETIONS, json=body, headers=auth).status_code == 200
+    sent = gw.sent[0]["json"]["messages"][0]["content"]
+    assert sent[1] == _clip()
+    # Its pictures are encoded at the creature's own floor, as a still's are.
+    assert gw.sent[0]["json"]["image_min_tokens"] == growbot_llm.CREATURE_IMAGE_MIN_TOKENS
+
+
+def test_a_clip_becomes_one_still_per_pair_for_an_engine_that_cannot_take_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(growbot_llm.local_catalog, "supports_video", lambda _served: False)
+    app, auth, gw = _app(tmp_path, residency=_Residency())
+    frames = tuple(f"data:image/jpeg;base64,F{i}" for i in range(5))
+    body = _chat(content=[_clip(frames, fps=2)])
+    assert TestClient(app).post(_COMPLETIONS, json=body, headers=auth).status_code == 200
+    sent = gw.sent[0]["json"]["messages"][0]["content"]
+    assert [p.get("text") or p["image_url"]["url"] for p in sent] == [
+        "<0.2 seconds>",
+        frames[0],
+        "<1.2 seconds>",
+        frames[2],
+        "<2.0 seconds>",
+        frames[4],
+    ]
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        # A frame the engine would fetch: SSRF from the box, as for a picture.
+        _clip(("http://169.254.169.254/a.jpg", _FRAME)),
+        _clip((_FRAME, "file:///etc/passwd")),
+        _clip((_FRAME, 7)),
+        # A container the engine would have to decode.
+        {"type": "input_video", "input_video": {"data": "AAAA"}},
+        _clip((_FRAME,)),
+        _clip((_FRAME,) * (growbot_llm.MAX_VIDEO_FRAMES + 1)),
+        _clip("not-a-list"),
+        _clip(fps=None),
+        _clip(fps=True),
+        _clip(fps=30),
+        _clip(fps=0),
+        _clip(url="http://x/"),
+        {"type": "input_video"},
+    ],
+)
+def test_a_clip_that_is_not_inline_frames_is_refused(tmp_path: Path, part: object) -> None:
+    res = _Residency()
+    app, auth, gw = _app(tmp_path, residency=res)
+    r = TestClient(app).post(_COMPLETIONS, json=_chat(content=[part]), headers=auth)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "invalid_content"
+    assert res.calls == [] and gw.sent == []
+
+
+def test_an_oversized_clip_frame_is_refused(tmp_path: Path) -> None:
+    app, auth, gw = _app(tmp_path, residency=_Residency())
+    big = "data:image/jpeg;base64," + "A" * growbot_llm.MAX_IMAGE_CHARS
+    r = TestClient(app).post(_COMPLETIONS, json=_chat(content=[_clip((_FRAME, big))]), headers=auth)
+    assert r.status_code == 400 and gw.sent == []
+
+
+def test_a_clip_is_charged_one_picture_per_pair() -> None:
+    payload = _chat(content=[_clip((_FRAME,) * 5)])
+    assert openai_slot_fit.prompt_chars(payload)[1] == 3
+    assert openai_slot_fit._image_urls(payload) == [_FRAME] * 3

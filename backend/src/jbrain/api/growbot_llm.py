@@ -50,7 +50,7 @@ from jbrain.growbot.faces import annotate as annotate_faces
 from jbrain.growbot.voices import Match, Voices
 from jbrain.llm import engine as engines
 from jbrain.llm import gpu_guard, gufo_cache, local_catalog
-from jbrain.llm.openai_compat import apply_local_reasoning
+from jbrain.llm.openai_compat import apply_local_reasoning, frames_as_pictures
 from jbrain.llm.openai_slot_fit import (
     context_length_exceeded,
     error_bytes,
@@ -120,7 +120,11 @@ _DEFAULT_LEVEL: Final = "none"
 # An image must arrive inline. llama-server fetches a remote `image_url` itself, so a URL here
 # would let the creature's page make the box request any address it names (SSRF from the box).
 _INLINE_IMAGE: Final = re.compile(r"^data:image/[A-Za-z0-9.+-]+;base64,")
-_PART_TYPES: Final = frozenset({"text", "image_url"})
+_PART_TYPES: Final = frozenset({"text", "image_url", "input_video"})
+# A short clip (growbot-clip.js, GROWBOT_CLIP_PLAN W3) as Gufo takes one: its frames, inline,
+# at a rate. Twelve frames is the page's own cap; the rest is room for a longer one.
+MAX_VIDEO_FRAMES: Final = 24
+_VIDEO_FPS: Final = (0.5, 8.0)
 # Who a turn was for, as the sidecar names it from the phone's session; only for the log.
 _PERSONA_RE: Final = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _ROBOT_RE: Final = re.compile(r"^gb-[A-Za-z0-9]{1,32}$")
@@ -215,15 +219,65 @@ def _unsafe_part(messages: list[Any]) -> str | None:
             kind = part.get("type") if isinstance(part, dict) else None
             if kind not in _PART_TYPES:
                 return f"content part {kind!r} is not accepted"
+            if kind == "input_video":
+                why = _unsafe_video(part.get("input_video"))
+                if why is not None:
+                    return why
+                continue
             if kind != "image_url":
                 continue
             image = part.get("image_url")
-            url = image.get("url") if isinstance(image, dict) else image
-            if not isinstance(url, str) or not _INLINE_IMAGE.match(url):
-                return "images must be inline data:image/...;base64, URLs"
-            if len(url) > MAX_IMAGE_CHARS:
-                return "image is too large"
+            why = _unsafe_image(image.get("url") if isinstance(image, dict) else image)
+            if why is not None:
+                return why
     return None
+
+
+def _unsafe_image(url: object) -> str | None:
+    if not isinstance(url, str) or not _INLINE_IMAGE.match(url):
+        return "images must be inline data:image/...;base64, URLs"
+    if len(url) > MAX_IMAGE_CHARS:
+        return "image is too large"
+    return None
+
+
+def _unsafe_video(video: object) -> str | None:
+    """Why a clip may not be forwarded: only Gufo's frames shape, every frame an inline image
+    (a container would need decoding, and a URL the engine would fetch)."""
+    if not isinstance(video, dict):
+        return "a video must be its frames and fps"
+    frames, fps = video.get("frames"), video.get("fps")
+    if not isinstance(frames, list) or not 2 <= len(frames) <= MAX_VIDEO_FRAMES:
+        return f"a video must be 2 to {MAX_VIDEO_FRAMES} frames"
+    if isinstance(fps, bool) or not isinstance(fps, int | float):
+        return "a video needs its fps"
+    if not _VIDEO_FPS[0] <= fps <= _VIDEO_FPS[1]:
+        return f"a video's fps must be {_VIDEO_FPS[0]:g} to {_VIDEO_FPS[1]:g}"
+    if set(video) - {"frames", "fps"}:
+        return "a video carries only frames and fps"
+    for url in frames:
+        why = _unsafe_image(url)
+        if why is not None:
+            return why
+    return None
+
+
+def _clips_as_stills(messages: list[Any]) -> list[Any]:
+    """`messages` with each clip as one picture per pair after its time: what an engine that
+    cannot take a clip gets, charged as the clip was."""
+    out: list[Any] = []
+    for message in messages:
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, list) and any(
+            isinstance(p, dict) and p.get("type") == "input_video" for p in content
+        ):
+            parts: list[Any] = []
+            for part in content:
+                is_video = isinstance(part, dict) and part.get("type") == "input_video"
+                parts.extend(frames_as_pictures(part["input_video"]) if is_video else [part])
+            message = {**message, "content": parts}
+        out.append(message)
+    return out
 
 
 def _reads_ahead(messages: list[Any]) -> bool:
@@ -401,6 +455,8 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
     if unsafe is not None:
         return _openai_error(400, unsafe, "invalid_content")
     payload = {k: v for k, v in payload.items() if k in _FIELDS}
+    if not (local_catalog.supports_video(served) and local_catalog.video_as_frames(served)):
+        payload["messages"] = _clips_as_stills(payload["messages"])
     faces_seen = None
     unfaced = payload["messages"]
     if not replay and request.headers.get("x-growbot-warm") != "1":

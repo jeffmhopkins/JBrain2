@@ -644,3 +644,16 @@ def test_a_warm_up_never_loads_a_model(tmp_path: Path, monkeypatch: pytest.Monke
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "warmup_unpooled"
     assert log.rows == []
+
+
+def test_a_clip_is_logged_as_its_frame_count_and_size() -> None:
+    clip = {
+        "type": "input_video",
+        "input_video": {"frames": [_IMAGE["image_url"]["url"]] * 3, "fps": 4},
+    }
+    payload = _chat(content=[{"type": "text", "text": "what happened"}, clip, _IMAGE])
+    logged, count, size = redact_images(payload)
+    assert (count, size) == (4, 16)
+    assert logged["messages"][0]["content"][1] == {"type": "video", "frames": 3, "b64_chars": 12}
+    assert "base64" not in json.dumps(logged)
+    assert payload["messages"][0]["content"][1] == clip
