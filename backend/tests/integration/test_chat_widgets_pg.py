@@ -31,7 +31,7 @@ from jbrain.agent.widgets import (
     StaleProposal,
     WidgetRefused,
     WidgetRepo,
-    sources_digest,
+    ask_digest,
 )
 from jbrain.agent.widgettools import WidgetRunner, build_widget_handlers
 from jbrain.db.session import SessionContext, scoped_session
@@ -58,6 +58,10 @@ FEED = "https://api.adsb.lol/v2/point/34.6/-120.6/30"
 HEX = "https://api.adsb.lol/v2/hex/a00517"
 NEAR = (Source("near.json", FEED),)
 BOTH = (Source("near.json", FEED), Source("hex.json", HEX))
+
+
+def dg(sources: tuple[Source, ...], code: str = "print(1)", pad: bool = False) -> str:
+    return ask_digest(sources, code, pad)
 
 
 @pytest.fixture
@@ -128,7 +132,7 @@ async def test_a_health_chats_widget_stays_behind_the_health_firewall(
         assert await repo.get(other, session_id, made.id) is None
         assert await repo.named(other, session_id, made.name) is None
         assert not await repo.delete(other, session_id, made.name)
-        digest = sources_digest(NEAR)
+        digest = dg(NEAR)
         assert await repo.approve(other, session_id, made.id, digest=digest, now=NOW) is None
         assert await repo.decline(other, session_id, made.id, digest=digest) is None
         await repo.record_run(other, made.id, now=NOW, error="tampered")
@@ -163,7 +167,7 @@ async def test_one_chats_widget_is_not_reached_through_another(
     other, _, _ = await _chat(repo, sessions, owner, ())
     made = (await _save(repo, ctx, mine, domain, outright=False)).widget
     assert await repo.get(ctx, other, made.id) is None
-    assert await repo.approve(ctx, other, made.id, digest=sources_digest(NEAR), now=NOW) is None
+    assert await repo.approve(ctx, other, made.id, digest=dg(NEAR), now=NOW) is None
     assert not await repo.delete(ctx, other, made.name)
     # The same name is free in another chat.
     assert (await _save(repo, ctx, other, domain)).outcome == "saved"
@@ -193,16 +197,19 @@ async def test_the_save_rules(
     assert w.sources == NEAR and w.code == "print(2)" and w.approved
     assert w.proposed_sources == BOTH and w.proposed_code == "v3" and w.asked_sources == BOTH
 
-    # Only the code changed, same sources: saved outright from any turn, and the waiting
-    # sources it supersedes are dropped.
+    # Only the code changed, same sources: saved outright from any turn, and the open ask stays
+    # exactly as its card showed it (its digest unchanged), for the owner to answer.
+    shown = more.widget.digest
     code_only = await _save(repo, ctx, session_id, domain, code="v4", outright=False)
     assert code_only.outcome == "saved"
     w = code_only.widget
-    assert (w.code, w.sources, w.proposed_sources, w.waiting) == ("v4", NEAR, None, False)
+    assert (w.code, w.sources, w.proposed_sources, w.waiting) == ("v4", NEAR, BOTH, True)
+    assert w.digest == shown and w.approved_by == "owner_turn"
 
-    # The owner's own clean turn changes the sources outright too.
+    # The owner's own clean turn changes the sources outright too, and ends the open ask.
     owned = await _save(repo, ctx, session_id, domain, sources=BOTH, code="v5")
     assert owned.outcome == "saved" and owned.widget.sources == BOTH
+    assert not owned.widget.waiting and owned.widget.approved_by == "owner_turn"
 
 
 async def test_allow_takes_exactly_what_the_card_showed(
@@ -216,19 +223,19 @@ async def test_allow_takes_exactly_what_the_card_showed(
     # The card showed NEAR; a later save swapped in other addresses before the tap.
     await _save(repo, ctx, session_id, domain, sources=BOTH, outright=False)
     with pytest.raises(StaleProposal):
-        await repo.approve(ctx, session_id, made.id, digest=sources_digest(NEAR), now=NOW)
+        await repo.approve(ctx, session_id, made.id, digest=dg(NEAR), now=NOW)
     with pytest.raises(StaleProposal):
-        await repo.decline(ctx, session_id, made.id, digest=sources_digest(NEAR))
-    done = await repo.approve(ctx, session_id, made.id, digest=sources_digest(BOTH), now=NOW)
+        await repo.decline(ctx, session_id, made.id, digest=dg(NEAR))
+    done = await repo.approve(ctx, session_id, made.id, digest=dg(BOTH), now=NOW)
     assert done is not None and done.approved and done.approved_by == "owner_card"
     assert done.sources == BOTH and not done.waiting
-    assert (
-        await repo.approve(ctx, session_id, made.id, digest=sources_digest(BOTH), now=NOW) is None
-    )
+    assert await repo.approve(ctx, session_id, made.id, digest=dg(BOTH), now=NOW) is None
 
     # New sources on the approved widget: Allow swaps them in with the code saved beside them.
     await _save(repo, ctx, session_id, domain, sources=NEAR, code="new", outright=False)
-    done = await repo.approve(ctx, session_id, made.id, digest=sources_digest(NEAR), now=NOW)
+    with pytest.raises(StaleProposal):
+        await repo.approve(ctx, session_id, made.id, digest=dg(NEAR), now=NOW)
+    done = await repo.approve(ctx, session_id, made.id, digest=dg(NEAR, "new"), now=NOW)
     assert done is not None and (done.sources, done.code) == (NEAR, "new")
 
 
@@ -240,16 +247,35 @@ async def test_dont_removes_a_new_widget_and_keeps_an_approved_one(
     _, owner = await _owner(maker)
     session_id, ctx, domain = await _chat(repo, sessions, owner, ())
     made = (await _save(repo, ctx, session_id, domain, outright=False)).widget
-    assert await repo.decline(ctx, session_id, made.id, digest=sources_digest(NEAR)) == "declined"
+    assert await repo.decline(ctx, session_id, made.id, digest=dg(NEAR)) == "declined"
     assert await repo.get(ctx, session_id, made.id) is None
 
     kept = (await _save(repo, ctx, session_id, domain)).widget
     await _save(repo, ctx, session_id, domain, sources=BOTH, code="x", outright=False)
-    assert await repo.decline(ctx, session_id, kept.id, digest=sources_digest(BOTH)) == "kept"
+    assert await repo.decline(ctx, session_id, kept.id, digest=dg(BOTH, "x")) == "kept"
     after = await repo.get(ctx, session_id, kept.id)
     assert after is not None and after.sources == NEAR and after.code == "print(1)"
     assert not after.waiting
-    assert await repo.decline(ctx, session_id, kept.id, digest=sources_digest(BOTH)) is None
+    assert await repo.decline(ctx, session_id, kept.id, digest=dg(BOTH, "x")) is None
+
+
+async def test_a_name_taken_at_the_same_moment_is_a_plain_refusal(
+    repo: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, ctx, domain = await _chat(repo, sessions, owner, ())
+    await _save(repo, ctx, session_id, domain)
+
+    # A racing save that read no row (as one without the chat's lock would) and then inserts.
+    async def none(*args: object, **kw: object) -> None:
+        return None
+
+    monkeypatch.setattr(WidgetRepo, "_row", staticmethod(none))
+    with pytest.raises(WidgetRefused, match="at the same moment"):
+        await _save(repo, ctx, session_id, domain)
 
 
 async def test_the_cap_delete_runs_and_the_cascade(

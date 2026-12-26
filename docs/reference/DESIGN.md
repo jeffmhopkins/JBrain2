@@ -4431,8 +4431,8 @@ buttons). An amber-bordered card, *Let this widget fetch?* with an amber *Needs 
 amber with a leading **+**. A gray line says why it asks (*a run you didn't start*, or *after
 Dave read outside text*) and *Nothing it computes can change these.* Two full-width 44px choices:
 **Allow** (green; *adds the new address* at the right when one is new) and a rose-worded
-**Don't**. The answer carries the digest of the list shown, so the box refuses it if a later save
-changed the addresses; the card reads the widget again when it mounts and after an answer, and
+**Don't**. The answer carries the digest of what the card stands for (its addresses, with the
+code and pad flag saved beside them), so the box refuses it if a later save changed any of them; the card reads the widget again when it mounts and after an answer, and
 folds to one `.pc-receipt` line: *Allowed*, *Not allowed · you said Don't*, *Kept as it was*
 (new sources declined on an approved widget), or *Replaced · a newer card asks about …*. Share
 pages withhold the card. A widget run's card is a `generated_image` labelled *drawn by a widget*.

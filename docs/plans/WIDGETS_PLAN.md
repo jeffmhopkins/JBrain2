@@ -133,7 +133,7 @@ loaded out in the path or query, and an allowlist of hosts doesn't help
 1. **The sandbox never gets a network.** The api fetches the sources before the code runs,
    through the `WebFetcher` direct path and its per-hop SSRF guard, the one `fetch_image`
    uses (W1 calls its `fetch_file` form, which also returns the final URL and whether the cap
-   cut the body). The direct tier only: no reader, byparr, Tavily or browser on a schedule. A redirect is
+   cut the body). A source whose redirects end on plain http stops the run. The direct tier only: no reader, byparr, Tavily or browser on a schedule. A redirect is
    fine: the remote server picks its target, nothing the run computed, and every hop is guarded;
    `meta.json` records the final URL.
 2. **URLs are literal and fixed at save.** No templating from the pad or a previous result;
@@ -147,9 +147,13 @@ loaded out in the path or query, and an allowlist of hosts doesn't help
    the common case, Dave fetching a feed and then saving the widget in the same turn, asks:
    one tap on a card that shows every address, which is the point. Each source also passes
    the `url_provenance` / `seen_sites` check `web_fetch` applies to a URL the model wrote.
-   The owner's answer is bound to the exact list the card showed (a digest of it): a later
-   save that changed the addresses makes the old card's Allow a 409, never an approval of
-   addresses the owner did not see. `widget` is in `position_gate.EGRESS_TOOLS`, so a save
+   The owner's answer is bound to what the card stood for (a digest of its addresses, the
+   code saved with them and the pad flag): a later save that changed any of them makes the old
+   card's Allow a 409, never an approval of something the owner did not see. A code-only save
+   leaves an open ask as it was; only the owner's answer, or his own clean turn setting new
+   sources, ends it. `widget run` and `widget list` mark the turn as having read outside text
+   (the loop counts `widget` as inside so a save is judged by what came before it), and a
+   replayed `widget` call seeds the next turns' taint (`OUTSIDE_TEXT_TOOLS`). `widget` is in `position_gate.EGRESS_TOOLS`, so a save
    whose sources hold the turn's own coordinates is refused before it runs.
    The owner's location is never put into a URL unless the owner typed it.
 4. **Bounded fetches.** JSON or text only, at most 2 MB a source, per-host throttling
@@ -256,21 +260,28 @@ All of it is in the PWA (CLAUDE.md non-negotiable 10):
 
 - **In the chat:** the widget card (section 5) and a small receipt when a watch is set ("Every
   2 min until 6:15 PM · pushes when a plane is inside 10 nm · Pause · Stop").
-- **Tasks page:** a *Watching* section beside *Upcoming* (`frontend/src/tasks/Upcoming.tsx`):
-  one row per watch with its chat, cadence, expiry, last run, pushes and wakes today, last
-  error, and Pause and Stop.
+- **The chat's Tasks tab:** the owner's call (2026-12-26): "session tasks should live in a tab
+  next to artifacts and settings and sub agents". A chat's watches and future tasks live in a
+  new **Tasks** tab of the chat panel, beside *Artifacts*, *Settings* and *Sub agents* (the
+  left-swipe panel's tabs, `archive/CHAT_PANEL_TABS_PLAN.md`): one row per watch with its
+  widget, cadence, expiry, last run, pushes and wakes today, last error, and Pause and Stop,
+  then the chat's future tasks. Its widgets' controls open in the bottom sheet (Controls C).
+- **Tasks page:** keeps only a compact *Watching* chip and filter for the box-wide view (how
+  many watches run across all chats, and which chats); the rows themselves live in each chat.
 - **Debug API:** `GET /api/debug/widgets` and `/watches` (read-only) so a session can see why a
   watch did or didn't fire without asking the owner.
 
 The mocks are `mocks/widgets/` (three card layouts, three controls layouts and three Tasks
-layouts to pick from, plus the stale card, the watch receipt, the approval card, the push and
-the woken turn). The owner picks before W2 starts.
+layouts, plus the stale card, the watch receipt, the approval card, the push and the woken
+turn). Card B and Controls C are picked (section 8, W0); the Tasks layouts there are superseded
+by the chat's Tasks tab, which gets its own mock first in W4.
 
 ## 8. Waves
 
 - **W0, owner picks the mocks.** Card A/B/C, Controls A/B/C and Tasks A/B/C in `mocks/widgets/`.
-  The owner picked card layout B (corner chip) on 2026-12-26; the controls and Tasks layouts
-  are still to pick.
+  Picked on 2026-12-26: card layout **B** (corner chip) and controls layout **C** (sheet). Tasks
+  A/B/C are superseded the same day by the owner's call to put a chat's tasks in a Tasks tab
+  of the chat panel (section 7).
 - **W1, the widget.** Migration for `chat_widgets` with its RLS policy and isolation test; the
   `widget` tool for jerv (`save`, `run`, `list`, `delete`; `save` from a non-owner turn returns
   an approval card, answered on `POST /api/sessions/{id}/widgets/{widget}/approve|decline`);
@@ -291,9 +302,11 @@ the woken turn). The owner picks before W2 starts.
   state machine with hold, re-arm, cooldown, caps and roll-up; push and wake (the wake through
   the camera-alerts runner pattern); the dead-man push; the chat receipt. Tests: every state
   transition, caps, expiry, restart, and a woken turn that cannot add sources.
-- **W4, Tasks and sign-off.** The *Watching* section to the chosen mock, the debug routes, and
-  an on-box run of a real watch (the airspace sweep, or whatever the owner is watching that
-  day) with the owner.
+- **W4, the chat's Tasks tab and sign-off.** A mock first: the chat panel's new **Tasks** tab
+  beside Artifacts, Settings and Sub agents, holding the chat's watches and future tasks
+  (section 7), and the compact *Watching* chip and filter on the Tasks page. Then both built to
+  the picked mock, the debug routes, and an on-box run of a real watch (the airspace sweep, or
+  whatever the owner is watching that day) with the owner.
 - **W5, the phone widget** (after the Android app's shell lands, `ANDROID_APP_PLAN.md`). A
   home-screen widget in the Android app that shows a chosen widget's newest picture and its
   *Data as of* line, and reruns it on tap through the same run route, with no LLM turn. The

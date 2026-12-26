@@ -13,7 +13,7 @@ from typing import Any, Literal, cast
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from jbrain.agent.widgets import StaleProposal, Widget, WidgetRepo, sources_digest
+from jbrain.agent.widgets import StaleProposal, Widget, WidgetRepo
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 
@@ -63,12 +63,13 @@ class WidgetOut(BaseModel):
             approved=w.approved,
             waiting=w.waiting,
             sources=[SourceOut(name=s.name, url=s.url) for s in shown],
-            digest=sources_digest(shown),
+            digest=w.digest,
         )
 
 
 class Answer(BaseModel):
-    # The digest the card was drawn with, so the answer is about those addresses only.
+    # The digest the card was drawn with, so the answer is about those addresses (and the code
+    # and pad flag beside them) only.
     digest: str = Field(min_length=64, max_length=64)
 
 

@@ -31,6 +31,7 @@ from urllib.parse import urlsplit
 
 import structlog
 from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent import url_provenance
@@ -101,10 +102,14 @@ class Source:
         return {"name": self.name, "url": self.url}
 
 
-def sources_digest(sources: Sequence[Source]) -> str:
-    """What the owner's Allow is bound to: the exact list the card showed, so a tap on an old
-    card can never approve addresses a later save put in its place."""
-    canon = json.dumps([s.as_json() for s in sources], separators=(",", ":"))
+def ask_digest(sources: Sequence[Source], code: str, pad: bool) -> str:
+    """What the owner's Allow is bound to: the exact addresses the card showed, with the code
+    and the pad flag that would run beside them, so a tap on an old card can never approve
+    addresses, code or pad access a later save put in their place."""
+    canon = json.dumps(
+        {"sources": [s.as_json() for s in sources], "code": code, "pad": pad},
+        separators=(",", ":"),
+    )
     return hashlib.sha256(canon.encode()).hexdigest()
 
 
@@ -150,6 +155,18 @@ class Widget:
     def asked_sources(self) -> tuple[Source, ...]:
         """The addresses the open ask would have it fetch."""
         return self.proposed_sources if self.proposed_sources is not None else self.sources
+
+    @property
+    def asked_code(self) -> str:
+        """The code that would run with them once allowed."""
+        if self.proposed_sources is not None and self.proposed_code is not None:
+            return self.proposed_code
+        return self.code
+
+    @property
+    def digest(self) -> str:
+        """The open ask's digest (or, with none open, the widget's own)."""
+        return ask_digest(self.asked_sources, self.asked_code, self.pad)
 
 
 def _widget(row: ChatWidget) -> Widget:
@@ -390,15 +407,25 @@ class WidgetRepo:
                     updated_at=now,
                 )
                 session.add(row)
-                await session.flush()
+                try:
+                    await session.flush()
+                except IntegrityError as exc:
+                    raise WidgetRefused(
+                        f"a widget named {name} was saved in this chat at the same moment;"
+                        " save again to change it."
+                    ) from exc
                 return Saved(_widget(row), "saved" if outright else "asked")
             before = _sources(row.sources) if row.approved_at is not None else ()
             row.pad, row.width, row.theme, row.updated_at = pad, width, theme, now
-            if row.approved_at is not None and (outright or tuple(before) == sources):
-                # The owner's own clean turn, or only the code changed: what leaves the box is
-                # what the owner already allowed, or he is the one saying so now.
-                if tuple(before) != sources:
-                    row.approved_at, row.approved_by = now, "owner_turn"
+            if row.approved_at is not None and tuple(before) == sources:
+                # Only the code changed: what leaves the box is what the owner already allowed.
+                # An open ask stays open as its card showed it; only the owner's answer ends it.
+                row.code = code
+                outcome = "saved"
+            elif row.approved_at is not None and outright:
+                # The owner's own clean turn sets new sources: his word now supersedes an ask
+                # still open about other ones.
+                row.approved_at, row.approved_by = now, "owner_turn"
                 row.sources, row.code = listed, code
                 row.proposed_sources = row.proposed_code = row.proposed_at = None
                 outcome = "saved"
@@ -427,7 +454,7 @@ class WidgetRepo:
             row = await self._row(session, session_id, widget_id=widget_id, lock=True)
             if row is None or row.proposed_at is None:
                 return None
-            if sources_digest(_widget(row).asked_sources) != digest:
+            if _widget(row).digest != digest:
                 raise StaleProposal(
                     "These addresses changed since this card. Answer the newer one."
                 )
@@ -447,7 +474,7 @@ class WidgetRepo:
             row = await self._row(session, session_id, widget_id=widget_id, lock=True)
             if row is None or row.proposed_at is None:
                 return None
-            if sources_digest(_widget(row).asked_sources) != digest:
+            if _widget(row).digest != digest:
                 raise StaleProposal(
                     "These addresses changed since this card. Answer the newer one."
                 )
@@ -521,6 +548,11 @@ async def fetch_sources(fetcher: Fetches, widget: Widget, now: datetime) -> list
             )
         except WebFetchError as exc:
             raise WidgetRefused(f"source {source.name} ({source.url}): {exc}") from exc
+        if urlsplit(got.final_url).scheme != "https":
+            raise WidgetRefused(
+                f"source {source.name} redirected to a plain http address ({got.final_url});"
+                " a widget fetches over https only."
+            )
         if got.truncated:
             raise WidgetRefused(
                 f"source {source.name} is over {MAX_SOURCE_BYTES // 1_000_000} MB; a widget reads"
@@ -614,12 +646,20 @@ def parse_result(stdout: str, files: dict[str, str] | None, *, truncated: bool) 
     return Result(html or None, values, as_of, alert)
 
 
-# One run per widget at a time, on this process (W2 coalesces taps behind the same lock).
+# One run per widget at a time. Held in this process only: the api is one process today, so
+# that is every run; a second worker would need a row claim instead (W3's watch lane). A run
+# that finds its widget's lock held is refused rather than queued, so nothing ever waits on a
+# lock and the entry goes as soon as its run ends.
 _RUNNING: dict[str, asyncio.Lock] = {}
 
 
 def run_lock(widget_id: str) -> asyncio.Lock:
     return _RUNNING.setdefault(widget_id, asyncio.Lock())
+
+
+def drop_lock(widget_id: str, lock: asyncio.Lock) -> None:
+    if _RUNNING.get(widget_id) is lock and not lock.locked():
+        del _RUNNING[widget_id]
 
 
 def with_files(files: dict[str, str] | None, keep: Callable[[str], bool]) -> dict[str, str] | None:

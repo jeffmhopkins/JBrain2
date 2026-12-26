@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from jbrain.agent.widgets import Source, StaleProposal, Widget, sources_digest
+from jbrain.agent.widgets import Source, StaleProposal, Widget
 from jbrain.db.session import SessionContext
 from tests.unit.test_agent_api import (  # noqa: F401
     FakeAgentSessions,
@@ -37,7 +37,7 @@ ASKED = Widget(
     code="print(1)",
     proposed_at=NOW,
 )
-DIGEST = sources_digest(ASKED.sources)
+DIGEST = ASKED.digest
 
 
 class FakeWidgets:
@@ -55,7 +55,7 @@ class FakeWidgets:
         row = self.row
         if row is None or widget_id != row.id or row.proposed_at is None:
             return None
-        if sources_digest(row.asked_sources) != digest:
+        if row.digest != digest:
             raise StaleProposal("These addresses changed since this card. Answer the newer one.")
         return row
 

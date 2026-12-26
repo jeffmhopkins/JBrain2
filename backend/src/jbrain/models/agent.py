@@ -442,6 +442,8 @@ class ChatWidget(Base):
     proposed_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     proposed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Who allowed the current sources: the owner's own clean turn, or his tap on the card. A
+    # later code-only save (from any turn) leaves it as is, since it changes no address.
     approved_by: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
