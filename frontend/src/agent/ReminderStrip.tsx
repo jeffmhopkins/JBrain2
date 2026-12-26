@@ -16,6 +16,7 @@ import {
 } from "react";
 import { type ChatReminder, api } from "../api/client";
 import { ChevronRightIcon, ClockIcon, PencilIcon, RepeatIcon } from "../components/icons";
+import { useSnapFloat } from "../components/snapFloat";
 import { ReminderEditSheet } from "./ReminderEditSheet";
 
 interface Props {
@@ -323,6 +324,33 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
     };
   }, [soonestAt, soonestDue, load]);
 
+  // The bell drags to another spot (one spot for every chat's bell), and dropped on the delete
+  // target cancels every timer in this chat (owner, 2026-12-26).
+  const snap = useSnapFloat(bellRef, {
+    storageKey: "jb.floatSpot.timer",
+    shown: tucked && !!soonest,
+    deleteLabel:
+      items.length > 1
+        ? `Let go to cancel all ${items.length} timers`
+        : "Let go to cancel the timer",
+    onDelete: () => {
+      const ids = items.map((r) => r.id);
+      setBusy((b) => new Set([...b, ...ids]));
+      void Promise.allSettled(ids.map((id) => api.cancelReminder(sessionId, id))).then(
+        async (out) => {
+          setBusy((b) => new Set([...b].filter((id) => !ids.includes(id))));
+          // The strip is where an error shows: open it (for now, not remembered) to say so.
+          if (out.some((o) => o.status === "rejected")) {
+            setError("Couldn't cancel every timer; try again");
+            setTucked(false);
+          }
+          await load();
+          onChanged?.();
+        },
+      );
+    },
+  });
+
   if (!soonest) return null;
 
   const settle = async (id: string) => {
@@ -381,26 +409,30 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   if (tucked) {
     const left = due(soonest) ? "going off now" : `next in ${countdown(soonest.fire_at, now)}`;
     return (
-      <button
-        ref={bellRef}
-        type="button"
-        className={`rem-tuck${due(soonest) ? " ringing" : ""}`}
-        aria-label={`Show reminders: ${items.length} set, ${left}`}
-        onClick={() => tuck(false)}
-      >
-        <Ring layout={ringStops(items, now)} />
-        <span className={`rem-bell${due(soonest) ? " ringing" : ""}`}>
-          <ClockIcon size={18} />
-        </span>
-        <span className="rem-badge" aria-hidden="true">
-          {items.length}
-        </span>
-        {due(soonest) ? (
-          <span className="rem-tip" aria-hidden="true">
-            {soonest.message} · going off
+      <>
+        <button
+          ref={bellRef}
+          type="button"
+          className={`rem-tuck${due(soonest) ? " ringing" : ""}`}
+          aria-label={`Show reminders: ${items.length} set, ${left}`}
+          onClick={() => tuck(false)}
+          {...snap.bind}
+        >
+          <Ring layout={ringStops(items, now)} />
+          <span className={`rem-bell${due(soonest) ? " ringing" : ""}`}>
+            <ClockIcon size={18} />
           </span>
-        ) : null}
-      </button>
+          <span className="rem-badge" aria-hidden="true">
+            {items.length}
+          </span>
+          {due(soonest) ? (
+            <span className="rem-tip" aria-hidden="true">
+              {soonest.message} · going off
+            </span>
+          ) : null}
+        </button>
+        {snap.tray}
+      </>
     );
   }
 

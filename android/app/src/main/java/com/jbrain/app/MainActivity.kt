@@ -543,6 +543,9 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     private var unlocking = false
     private var sheetDrawn = false
+    // Apart from [sheetDrawn], which the page's own word can set first: `assist.drawn` is kept for
+    // comparison with `assist.shown`.
+    private var drawnNoted = false
     private var statusTop = 0
     private var navBottom = 0
 
@@ -562,8 +565,9 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         // Every draw, not just the first: a sign-in again (the session lapsed, or the renderer
         // died) clears the page once more.
         box?.web?.alpha = 1f
-        if (sheetDrawn) return
         sheetDrawn = true
+        if (drawnNoted) return
+        drawnNoted = true
         // From the window opening to the sheet's page on screen (owner, 2026-12-26: "almost two
         // seconds"), beside `assist.in` for how much of it the sign-in took.
         Trail.of(this).note("assist.drawn", "ms" to SystemClock.elapsedRealtime() - opened)
@@ -630,6 +634,12 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     // or wait let it is what says where an opening's time went (owner, 2026-12-26).
     override fun assistShown(mount: Long, shot: Long, shown: Long, by: String) {
         if (!assistant) return
+        // The page's own word that the sheet is up came ~450 ms before [drawn] on build 338
+        // (`assist.shown` ~240 ms, `assist.drawn` ~700 ms after the window opened), and the page
+        // stayed clear all that while: the opening the owner felt was slower. The page says so a
+        // frame after the sheet first draws, and the start page before it paints nothing.
+        box?.web?.alpha = 1f
+        sheetDrawn = true
         Trail.of(this).note(
             "assist.shown",
             "ms" to SystemClock.elapsedRealtime() - opened,
@@ -736,9 +746,16 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     override fun pickFiles(params: WebChromeClient.FileChooserParams, done: (Array<Uri>?) -> Unit) {
         picked?.invoke(null)
         picked = done
-        val photo = params.acceptTypes.any { it.startsWith("image/") }
-        val camera = has(Manifest.permission.CAMERA)
-        val take = if (photo && camera) takePhoto() else null
+        if (!PhotoPick.takes(params.acceptTypes)) return choose(params, take = null)
+        // Pairing's scan is the only other ask, and an "Only this time" answer there is long gone by
+        // now; after two refusals Android answers at once, so a no doesn't cost a dialog each time.
+        ask(listOf(Manifest.permission.CAMERA)) { held ->
+            if (picked !== done) return@ask
+            choose(params, take = if (Manifest.permission.CAMERA in held) takePhoto() else null)
+        }
+    }
+
+    private fun choose(params: WebChromeClient.FileChooserParams, take: Intent?) {
         val choose = params.createIntent().apply {
             if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
@@ -752,8 +769,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         try {
             pickFile.launch(intent)
         } catch (_: ActivityNotFoundException) {
-            picked = null
-            done(null)
+            picked.also { picked = null }?.invoke(null)
         }
     }
 

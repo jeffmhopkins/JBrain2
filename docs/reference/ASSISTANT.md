@@ -331,16 +331,21 @@ approval tool (`plan`, `update_task`, `ask_owner`): anything it needs decided go
 and only jerv brings it to the owner. Three kinds run (`agent/crewroles.py`): a helper finds things
 out; a builder makes one big thing on the desk; a **reviewer** checks one piece of work jerv hands
 it and reports findings, changing nothing (it looks with `view_images`/`analyze_image` and only
-reads the desk). A task with no `role` is a helper, so one
-whose label or brief opening asks to review or check a desk file is refused until it names
-`reviewer`, or `helper` for web research: jerv once checked a desk page with a web-only helper
-that could not look at it. A child's loop knows whether its own model sees pictures, and the parent⊆child
+reads the desk). A task with no `role` is a helper, except one
+whose label or brief opening asks to review or check a desk file, which starts a reviewer when
+helpers run beside jerv (a blocking fan has no desk to check): jerv
+once checked a desk page with a web-only helper that could not look at it. A task with no
+`label` is named for its role ("Reviewer", "Helper 2") rather than refused. A child's loop knows whether its own model sees pictures, and the parent⊆child
 clamp counts those two look tools as one, so a child keeps whichever look its model can use even
 when jerv's turn holds only the other. jerv hands a child artifacts by `handover` (beside jerv only): a reviewer takes
 `img:`/`att:` keys, a builder every kind (`img:`, `att:`, `music:`, `genvideo:`, `narr:`), a plain
 helper none, and a refusal names the `role` that would take them; a document or report goes by the
 desk (`desk_share`) instead. A refused spawn is a plain result to the model but a failed step on
-the owner's screen. A finished child of the turn can be started again (`reopen` on a
+the owner's screen. An exact repeat of a call refused this turn is answered as a repeat with
+the first refusal's reason, and after two such repeats no more helpers start that turn. A
+call counts as a repeat only while the crew has started and finished the same helpers, so a
+reopen refused while its helper ran is a new call once it finishes: on
+2026-12-26 jerv re-sent one refused call 24 times in five minutes. A finished child of the turn can be started again (`reopen` on a
 spawn task): a new child in the same role whose brief is its earlier brief, what it handed back,
 and what jerv says changed, so a recheck after a fix keeps what the first pass found. A helper of
 an earlier turn of the chat restarts the same way (labelled "<label> restart N"), briefed from its
@@ -1519,11 +1524,15 @@ agent — often the caller — never evicts it mid-run). The design is the Rule 
   `browse(goal, start_url)` is refused with a tool error unless, earlier in the SAME turn,
   `web_fetch` of some page of the same registrable domain (eTLD+1; `www.`/subdomains match;
   after a redirect, the site it ended on) came back `gated`, as a JS shell, thin (whole page
-  under the fetcher's 200-character bar), or failed on a hard block (bot wall, challenge,
+  under the fetcher's 200-character bar), said outright near its top that the browser is not
+  supported for WebGL or JavaScript (`unsupported`: "does not support WebGL2", "requires
+  WebGL"; a generic "browser not supported" banner does not count), or failed on a hard block (bot wall, challenge,
   paywall, or a host on the 24h skip list). Only `start_url` is checked; later navigation is
   the browse policy's. web_fetch records that verdict from its own result flags on `ToolContext.browser_needed` (per turn);
   the model has no override. Trade-off accepted: a page that fetches fine but hides its data
-  behind a click is refused. The debug `/browse` route is not gated. **One browse per site
+  behind a click is refused. The refusal says both cases (not fetched yet, or fetched and
+  readable) because a bare "web_fetch it first" sent jerv back to re-fetch a page it had just
+  read. The debug `/browse` route is not gated. **One browse per site
   per turn:** once a run on a registrable domain came back (any outcome; recorded on
   `ToolContext.browsed` under the start site; a run that errored is not recorded), another on it is refused before
   anything runs, and jerv answers from what it returned. jerv's prompt (`agent-jerv-v58`) says

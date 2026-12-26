@@ -6721,6 +6721,18 @@ done and I can bring it down if I want to."*
   so it shows everywhere. It goes away with the last cast.
 - **Under the bell, never over it**: when the open chat's reminders are tucked, the bell keeps
   its spot and the cast button takes the next one down.
+- **Both floating buttons drag** (owner 2026-12-26: *"the timer and cast icons that float should
+  be draggable for their position, snapping into locations when released"*;
+  `components/snapFloat.tsx`). A press that travels 8 px is a drag, not a tap. Let go, the
+  button glides into the nearest of six spots: either side, at the top (its spot above, which
+  is kept as no spot so the bell rule still holds there), the middle, or just above the
+  omnibox. A spot another floating button holds is passed over. Each button's spot is kept on
+  the device (one for every chat's bell); a bell on the left opens its *going off* tip
+  rightward.
+- **While one is held, a round delete target** shows at the bottom middle, just above the
+  omnibox, its words under it (owner 2026-12-26: *"bottom middle should be a way to … release
+  and delete"*, *"this would stop an ongoing cast as well"*). Dropped on it, the cast button
+  stops every cast; the bell cancels every timer in that chat. The drop is the confirm.
 - **A tap drops a panel** from the top: *Casting to N TVs*, then one row per TV with the frame
   it was cast (a video's poster, a camera's still; *LIVE* on a camera), the title, the TV and
   who put it up (*from Cast*, *from Cameras*, *started by Jerv*, *rule: …*), how long it has
