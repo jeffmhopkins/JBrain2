@@ -411,17 +411,19 @@ def test_a_clip_that_is_mostly_pause_does_not_raise_its_hiss(stt: types.ModuleTy
     assert abs(_db(out[80000:83200]) - stt.LEVEL_TARGET_DB) < 2
     assert _db(out[:80000]) < stt.LEVEL_TARGET_DB - 20
     assert np.abs(out).max() <= stt.LEVEL_PEAK + 1e-6
-    # Only hiss, nothing over it: as it came.
+    # Only hiss, nothing over it: as it came, even behind digital silence (a capture starting).
     hiss = _room(5.0, -65)
     assert stt.level(hiss) is hiss
+    lead_in = np.concatenate([np.zeros(16000, np.float32), hiss])
+    assert stt.level(lead_in) is lead_in
 
 
 def test_the_lift_is_capped_peaks_kept_and_silence_left_alone(stt: types.ModuleType) -> None:
-    faint = np.concatenate([np.zeros(8000, np.float32), _tone(1.0, 10 ** (-100 / 20))])
+    faint = np.concatenate([_room(0.5, -85), _tone(1.0, 10 ** (-75 / 20))])
     assert _db(stt.level(faint)[8000:]) - _db(faint[8000:]) <= stt.LEVEL_MAX_GAIN_DB + 0.5
     silent = np.zeros(16000, np.float32)
     assert stt.level(silent) is silent
-    loud = np.concatenate([np.zeros(8000, np.float32), _tone(1.0, 1.0)])
+    loud = np.concatenate([_room(0.5, -60), _tone(1.0, 1.0)])
     assert np.abs(stt.level(loud)).max() <= stt.LEVEL_PEAK + 1e-6
 
 

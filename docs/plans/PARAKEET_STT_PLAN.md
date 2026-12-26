@@ -120,19 +120,25 @@ quietest mel bins meet the preprocessor's log floor. `stt_parakeet.level` now ru
 (dictation, the keyboard, voice notes, recordings), and `Ear.level` on the phrases the phone
 hears itself. No published settings exist for Parakeet or NeMo (NeMo documents only the
 per-feature normalization), so the numbers were measured on this model: 20 LibriSpeech clips
-(~400 words), int16 at the source as a phone sends them. Words wrong:
+(~400 words), int16 at the source as a phone sends them, the shipped leveller against the audio
+as sent. Words wrong:
 
-| Audio | As sent | Peak-normalized | Shipped leveller |
-|---|---|---|---|
-| Clean | 2.5% | — | 2.5% |
-| Uniformly quiet (-40 dB) | 4.2% | 2.9% | 2.5% |
-| Loud, then quiet (-28 dB) | 12.5% | 10.3% | 3.3% |
-| Quiet, in a hiss | 41.3% | 33.3% | 32.1% |
+| Audio | As sent | Levelled |
+|---|---|---|
+| Clean | 2.5% | 2.5% |
+| Fading 25 dB over the clip | 2.7% | 2.7% |
+| Uniformly quiet (-40 dB) | 4.5% | 2.9% |
+| Loud, then quiet (-28 dB) | 4.7% | 3.6% |
+| Quiet, in a hiss | 40.4% | 32.1% |
 
-The shipped shape: 10 ms windows, 3:1 above a threshold 18 dB under the clip's loud speech (its
-95th-percentile window) but never within 10 dB of its room (the 10th), ~15 ms attack, ~200 ms
-release, then make-up gain to put loud speech at -20 dBFS, at most +48 dB. Without the room floor
-the leveller squeezed soft speech toward a hiss it barely cleared (36.8% in the last row).
+The shipped shape: 10 ms windows. The room is the 10th-percentile window (digital silence left
+out), loud speech the 95th percentile of the windows 6 dB over it; a clip with nothing over its
+room is left as it came, so a pause or a hiss is never raised to speech level. 3:1 above a
+threshold 18 dB under loud speech but never within 10 dB of the room, ~15 ms attack, ~200 ms
+release, then make-up gain to put loud speech at -20 dBFS, at most +48 dB, with peaks scaled
+under -1 dBFS rather than clipped. Measured on the way: a threshold allowed down into the room
+squeezed soft speech toward a hiss it barely cleared (36.8% in the last row), and peak
+normalization alone did half as much for uneven speech.
 
 ## 4. Retiring whisper
 

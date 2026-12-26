@@ -164,8 +164,10 @@ export class PhraseCutter {
     // it mid-phrase would otherwise hold the phrase open until the creep below. Aimed at a gate
     // three times the level, so no step cuts speech sooner than another.
     else if (!voiced && this.phrase) {
+      // Up only: the pauses between words are the room, and on a higher step they would pull the
+      // gate under the multiple of the room that step asks for.
       const aim = (rms * 3) / this.rule.overRoom;
-      this.floor = this.floor * (1 - FLOOR_RISE_NEAR) + aim * FLOOR_RISE_NEAR;
+      if (aim > this.floor) this.floor += (aim - this.floor) * FLOOR_RISE_NEAR;
     }
     // A steady noise that starts loud (a fan switched on, a car) is "voiced" from its first
     // frame, so the quiet-frame update above never sees it. Inside a long phrase the floor
@@ -180,7 +182,9 @@ export class PhraseCutter {
     if (this.phrase) {
       this.phrase.push(copy);
       // Once open, a phrase keeps hearing at half the level that opened it: a soft word between
-      // louder ones is still speech, not the pause that ends the phrase.
+      // louder ones is still speech, not the pause that ends the phrase, and it counts toward
+      // minVoicedMs, which is what had soft phrases dropped as clicks. A soft stretch held for
+      // more than ~2 s does lift the floor above, and is split.
       if (rms >= gate * HOLD) {
         this.voicedMs += FRAME_MS;
         this.lastVoice = now;

@@ -263,7 +263,7 @@ class EarTest {
 
     @Test
     fun `the phone's own Parakeet hears quiet speech raised to the box's level`() {
-        val quiet = silence(500) + voice(2000, amp = 0.0045) + silence(500)
+        val quiet = room(500, 0.0001) + voice(2000, amp = 0.0045) + room(500, 0.0001)
         val out = Ear.level(quiet)
         assertEquals(quiet.size, out.size)
         assertEquals(-20.0, db(out, Ear.RATE / 2, Ear.RATE * 5 / 2), 1.0)
@@ -280,6 +280,9 @@ class EarTest {
         assertTrue(out.all { kotlin.math.abs(it) <= 0.892f })
         val hiss = room(5_000, 0.00056)
         assertTrue(Ear.level(hiss) === hiss)
+        // Nor behind digital silence, a capture starting.
+        val leadIn = silence(1000) + room(5_000, 0.00056)
+        assertTrue(Ear.level(leadIn) === leadIn)
     }
 
     @Test
@@ -292,6 +295,6 @@ class EarTest {
         assertTrue(after < before - 10)
         val silent = FloatArray(Ear.RATE)
         assertTrue(Ear.level(silent) === silent)
-        assertTrue(Ear.level(silence(500) + voice(1000, 1.0)).all { kotlin.math.abs(it) <= 0.892f })
+        assertTrue(Ear.level(room(500, 0.001) + voice(1000, 1.0)).all { kotlin.math.abs(it) <= 0.892f })
     }
 }

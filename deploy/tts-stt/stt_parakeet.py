@@ -90,6 +90,7 @@ LEVEL_BELOW_DB = 18.0
 LEVEL_OVER_ROOM_DB = 10.0
 # A window this far over the room counts as speech; a steady hiss never gets there.
 LEVEL_SPEECH_DB = 6.0
+LEVEL_SILENCE_DB = -90.0
 LEVEL_RATIO = 3.0
 LEVEL_ATTACK = 0.5
 LEVEL_RELEASE = 0.05
@@ -194,10 +195,13 @@ def level(wave: Any, rate: int = RATE) -> Any:
     if n < 3:
         return wave
     power = np.mean(wave[: n * win].reshape(n, win).astype(np.float64) ** 2, axis=1)
-    if not power.any():
-        return wave
     db = 10 * np.log10(power + 1e-12)
-    room = float(np.percentile(db, 10))
+    # Digital silence (a capture starting, a mic another app holds) is not the room: counted, it
+    # would put the room at -120 dB and every window of hiss over it would read as speech.
+    live = db[db > LEVEL_SILENCE_DB]
+    if len(live) < 3:
+        return wave
+    room = float(np.percentile(live, 10))
     # Loud speech is read from what stands over the room: a clip that is mostly pause would
     # otherwise take the room for its speech and raise the hiss to speech level, which is how
     # Parakeet invents words. A clip with nothing over its room is left as it came.

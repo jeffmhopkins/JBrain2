@@ -145,7 +145,10 @@ object Ear {
                 // Inside a phrase too, slowly: HOLD hears down to half the gate, so a noise that
                 // came up under it mid-phrase would otherwise hold the phrase open until the creep.
                 // Aimed at a gate three times the level, so no step cuts speech sooner than another.
-                floor = floor * (1 - RISE_NEAR) + rms * 3 / gate.overRoom * RISE_NEAR
+                // Up only: the pauses between words are the room, and on a higher step they would
+                // pull the gate under the multiple of the room that step asks for.
+                val aim = rms * 3 / gate.overRoom
+                if (aim > floor) floor += (aim - floor) * RISE_NEAR
             } else if (open != null && now - phraseStart > LONG_PHRASE_MS) {
                 // Aimed so the HOLD level sits at three times the level whatever the step, as the
                 // web app's, so a higher gate does not cut a long run of speech any sooner.
@@ -155,7 +158,9 @@ object Ear {
                 open += f
                 live?.audio(pcm16(listOf(f)))
                 // Once open, a phrase keeps hearing at half the level that opened it: a soft word
-                // between louder ones is still speech, not the pause that ends the phrase.
+                // between louder ones is still speech, not the pause that ends the phrase, and it
+                // counts toward minVoicedMs, which is what had soft phrases dropped as clicks. A
+                // soft stretch held for more than ~2 s does lift the floor above, and is split.
                 if (rms >= opens * HOLD) {
                     voicedMs += FRAME_MS
                     lastVoice = now
@@ -205,7 +210,10 @@ object Ear {
             for (i in w * win until (w + 1) * win) sum += wave[i].toDouble() * wave[i]
             10 * log10(sum / win + 1e-12)
         }
-        val room = percentile(db, 0.10)
+        // Digital silence (a capture starting, a mic another app holds) is not the room, as the box's.
+        val live = db.filter { it > LEVEL_SILENCE_DB }.toDoubleArray()
+        if (live.size < 3) return wave
+        val room = percentile(live, 0.10)
         // Loud speech is read from what stands over the room, as the box's: a phrase that is mostly
         // pause would otherwise raise its hiss to speech level. Nothing over the room: as it came.
         val speech = db.filter { it > room + LEVEL_SPEECH_DB }.toDoubleArray()
@@ -248,6 +256,7 @@ object Ear {
     private const val LEVEL_BELOW_DB = 18.0
     private const val LEVEL_OVER_ROOM_DB = 10.0
     private const val LEVEL_SPEECH_DB = 6.0
+    private const val LEVEL_SILENCE_DB = -90.0
     private const val LEVEL_RATIO = 3.0
     private const val LEVEL_ATTACK = 0.5
     private const val LEVEL_RELEASE = 0.05
