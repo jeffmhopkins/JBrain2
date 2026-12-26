@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ A17✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -78,6 +78,13 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   The WebView also stays clear (`alpha` 0, so its touch guard still holds) until `/assist`
   commits (`drawn`), so nothing of the start page shows. That was taken for the flicker; it was
   not (A16).
+- **A17 ✅ The box see-through for its first frames (owner, 2026-12-26: "Bottom of screen has a
+  box that flickers", a third recording on build 328):** no dark frame any more. As the box faded
+  in, for ~100 ms the app showed sharp through it, then the glass went dark: the page showed once
+  the screenshot had arrived, before the phone had decoded the full-screen JPEG under the glass.
+  It now waits for the picture's `load` and `decode()` (the 400 ms cap still holds). A Chromium
+  screencast at 8x CPU throttle shows the box's first frames short of the picture before, and
+  none after.
 - **A16 ✅ The dark frame, found and reproduced (owner, 2026-12-26: "Still flickering", with a
   second recording on build 325):** the dark frame is the app's own background, `#0e0f11`
   measured in both recordings, and it lands as `/assist` commits (`assist.drawn`), not as the
