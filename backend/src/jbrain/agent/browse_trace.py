@@ -56,6 +56,7 @@ GATE_BADGE = {
     browse_gate.GATED: "location picker",
     browse_gate.THIN: "thin page",
     browse_gate.BLOCKED: "blocked to a fetch",
+    browse_gate.UNSUPPORTED: "browser not supported",
 }
 # The lines `PageView.render` and `page_delta` lead a view with.
 _VIEW_HEAD = ("URL:", "Title:", "HTTP status:", "Page:", "[Same page;", "Changed or new:")
