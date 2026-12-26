@@ -245,15 +245,13 @@ async def cancel_capture(
     ctx = ctx_for(principal)
     capture = await food.capture(ctx, client_id)
     if capture is None:
-        info, created = await notes.create_note(
+        if await food.tombstone(
             ctx,
             client_id=client_id,
             domain=DOMAIN,
             destination=MEAL_DESTINATION,
             body=CANCELLED_BODY,
-        )
-        if created:
-            await notes.delete_note(ctx, info.id)
+        ):
             return Response(status_code=204)
         capture = await food.capture(ctx, client_id)
         assert capture is not None  # the note the client_id collided with

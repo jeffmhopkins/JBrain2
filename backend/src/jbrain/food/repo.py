@@ -239,7 +239,10 @@ class FoodRepo:
             if not _is_duplicate(exc, "food_meals_source_note_id_key"):
                 raise
         existing = await self.meal_for_note(ctx, note_id)
-        assert existing is not None  # the row the unique key collided with
+        if existing is None:
+            # The twin's meal was there for the unique key, then a cancel deleted the
+            # note and purged it before this read.
+            raise FoodConflict("this capture was deleted")
         return existing, False
 
     async def capture(self, ctx: SessionContext, client_id: str) -> Capture | None:
@@ -258,6 +261,33 @@ class FoodRepo:
                 destination=note.destination,
                 has_meal=has_meal,
             )
+
+    async def tombstone(
+        self, ctx: SessionContext, *, client_id: str, domain: str, destination: str, body: str
+    ) -> bool:
+        """Claim `client_id` with a note that is born deleted, so a capture still in flight
+        is refused when it lands. One insert, never a live note to delete afterwards: a
+        crash in between would otherwise leave the meal the owner cancelled on the log.
+        Nothing is derived from a note that never lived, so there is nothing to purge.
+
+        False when a note already holds the client_id (the capture landed first)."""
+        try:
+            async with scoped_session(self._maker, ctx) as session:
+                session.add(
+                    Note(
+                        client_id=client_id,
+                        domain_code=domain,
+                        destination=destination,
+                        body=body,
+                        deleted_at=datetime.now(UTC),
+                    )
+                )
+                await session.flush()
+                return True
+        except IntegrityError as exc:
+            if not _is_duplicate(exc, "notes_client_id_key"):
+                raise
+            return False
 
     async def _insert_meal(self, ctx: SessionContext, meal: FoodMeal) -> MealOut:
         async with scoped_session(self._maker, ctx) as session:

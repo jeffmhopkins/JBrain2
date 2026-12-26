@@ -3,6 +3,7 @@ capture, the estimate job, the owner's fixes, Today, weigh-ins, usuals, and that
 meal's or weigh-in's rows die with its note and move with its domain
 (docs/plans/FOOD_TRACKER_PLAN.md §3-5)."""
 
+import asyncio
 import io
 import json
 import uuid
@@ -16,6 +17,7 @@ from fastapi import Depends
 from fastapi.testclient import TestClient
 from PIL import Image
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -606,6 +608,113 @@ async def test_a_meal_never_lands_on_a_note_deleted_after_its_insert(
             tz_offset_minutes=0,
             note_text="x",
         )
+
+
+async def test_the_tombstone_is_born_deleted_and_yields_to_a_landed_capture(
+    maker: async_sessionmaker,
+) -> None:
+    repo = FoodRepo(maker)
+    cid = f"tomb-{uuid.uuid4()}"
+    claim = {"client_id": cid, "domain": "health", "destination": "Food", "body": "x"}
+    assert await repo.tombstone(OWNER, **claim)
+    capture = await repo.capture(OWNER, cid)
+    assert capture is not None and capture.deleted and not capture.has_meal
+    assert not await repo.tombstone(OWNER, **claim)
+
+
+async def test_cancel_deletes_a_capture_that_lands_between_its_lookup_and_tombstone(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The POST's note can land after the cancel looked and found nothing; the tombstone
+    then collides on the client_id, and the cancel must delete what landed instead."""
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        form = {"client_id": f"cancel-{uuid.uuid4()}", "note": "soup"}
+        meal = client.post("/api/food/meals", data=form).json()
+        real = FoodRepo.capture
+        looks: list[str] = []
+
+        async def blind_first(self: FoodRepo, ctx: Any, client_id: str) -> Any:
+            looks.append(client_id)
+            return None if len(looks) == 1 else await real(self, ctx, client_id)
+
+        monkeypatch.setattr(FoodRepo, "capture", blind_first)
+        assert client.delete(f"/api/food/meals/by-client/{form['client_id']}").status_code == 204
+        assert len(looks) == 2
+        assert client.get(f"/api/food/meals/{meal['id']}").status_code == 404
+        assert (
+            await _count(
+                maker,
+                "SELECT count(*) FROM app.notes WHERE client_id = :c AND deleted_at IS NOT NULL",
+                c=form["client_id"],
+            )
+            == 1
+        )
+    finally:
+        client.__exit__(None, None, None)
+
+
+async def test_a_twin_whose_meal_was_purged_before_its_read_is_refused(
+    maker: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes = SqlNotesRepo(maker)
+    info, _ = await notes.create_note(
+        OWNER, client_id=f"twin-{uuid.uuid4()}", domain="health", destination="Food", body="x"
+    )
+
+    class _Dup(Exception):
+        sqlstate = "23505"
+
+        def __str__(self) -> str:
+            return 'duplicate key value violates "food_meals_source_note_id_key"'
+
+    async def collide(self: FoodRepo, ctx: Any, meal: Any) -> Any:
+        raise IntegrityError("INSERT", {}, _Dup())
+
+    monkeypatch.setattr(FoodRepo, "_insert_meal", collide)
+    with pytest.raises(FoodConflict):
+        await FoodRepo(maker).create_meal(
+            OWNER,
+            note_id=info.id,
+            domain="health",
+            photo_attachment_id=None,
+            eaten_at=datetime.now(UTC),
+            tz_offset_minutes=0,
+            note_text="x",
+        )
+
+
+async def test_a_cancel_waits_for_the_meal_insert_then_purges_its_rows(
+    maker: async_sessionmaker,
+) -> None:
+    """The meal insert holds its note's row lock; a cancel's note delete queues behind it
+    and, once the insert commits, purges the meal it would otherwise have missed."""
+    notes = SqlNotesRepo(maker)
+    info, _ = await notes.create_note(
+        OWNER, client_id=f"order-{uuid.uuid4()}", domain="health", destination="Food", body="x"
+    )
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(text("SELECT id FROM app.notes WHERE id = :n FOR UPDATE"), {"n": info.id})
+        cancel = asyncio.create_task(notes.delete_note(OWNER, info.id))
+        await asyncio.sleep(0.5)
+        assert not cancel.done()
+        await s.execute(
+            text(
+                "INSERT INTO app.food_meals (source_note_id, eaten_at, meal_label)"
+                " VALUES (:n, now(), 'lunch')"
+            ),
+            {"n": info.id},
+        )
+    assert await asyncio.wait_for(cancel, timeout=10)
+    assert (
+        await _count(
+            maker, "SELECT count(*) FROM app.food_meals WHERE source_note_id = :n", n=info.id
+        )
+        == 0
+    )
 
 
 async def test_backfill_sweeps_a_deleted_notes_tracker_rows(maker: async_sessionmaker) -> None:
