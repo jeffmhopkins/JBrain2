@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -70,6 +70,11 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
 ## Waves
 
 - **A ✅ The peek sheet** (this plan's first PR): the sheet, the chat, Mark up.
+- **A13 ✅ A glow round the screen's edge (owner, 2026-12-25, after Google's circle-to-search
+  tint):** while the sheet is up, the app's own colours (steel, teal, amber, the chat lane's
+  blue) sweep round the frame and fade out a little way in (`.assist-glow`), over the
+  screenshot and under the box, which is unchanged. It pulses slowly (owner: "slowly
+  pulsing"), and holds still under reduced motion.
 - **A12 ✅ The screenshot in the full chat, mid-answer (owner, 2026-12-25):** *Open in JBrain*
   while the answer was still coming showed the owner's words without the screenshot sent with
   them: the transcript binds a turn's files to its message only once the turn ends. The live
