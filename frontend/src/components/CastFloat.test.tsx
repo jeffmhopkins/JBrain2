@@ -347,4 +347,36 @@ describe("CastFloat", () => {
     expect(op).toBe("jump");
     expect(by).toBeGreaterThanOrEqual(3570);
   });
+
+  it("stops every cast when the button is dragged onto the delete target", async () => {
+    castNow.mockResolvedValue([
+      row(),
+      row({ notice_id: "n2", tv_id: "kitchen", tv_name: "Kitchen" }),
+    ]);
+    render(<CastFloat />);
+    const button = await screen.findByRole("button", { name: /^Casting to 2 TVs/ });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const trash = this.classList.contains("snap-trash");
+      return {
+        left: trash ? 450 : 0,
+        right: trash ? 570 : 0,
+        top: trash ? 640 : 0,
+        bottom: trash ? 700 : 0,
+      } as DOMRect;
+    });
+    fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientX: 990, clientY: 80 });
+    fireEvent.pointerMove(button, { pointerId: 1, clientX: 700, clientY: 400 });
+    fireEvent.pointerMove(button, { pointerId: 1, clientX: 500, clientY: 660 });
+    expect(screen.getByText("Let go to stop all casts")).toBeInTheDocument();
+    fireEvent.pointerUp(button, { pointerId: 1, clientX: 500, clientY: 660 });
+    fireEvent.click(button);
+    await settle();
+    expect(castStop).toHaveBeenCalledWith("n1", ["parents"]);
+    expect(castStop).toHaveBeenCalledWith("n2", ["kitchen"]);
+    // The drag's own click doesn't open the panel.
+    expect(screen.queryByText("Casting to 2 TVs")).not.toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
 });
