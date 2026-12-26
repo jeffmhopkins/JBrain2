@@ -359,11 +359,12 @@ async def test_with_a_key_reddit_is_never_skip_listed_after_an_api_miss() -> Non
     assert skips.recorded == []
 
 
-async def test_with_a_key_a_skip_listed_reddit_still_reads_through_the_api() -> None:
+async def test_with_a_key_a_skip_listed_reddit_is_not_short_circuited() -> None:
+    """The API missed on a skip-listed Reddit: the model hears why, not "being skipped"."""
     skips = _Skips({"www.reddit.com", "reddit.com"})
-    fetch = _blocked_web_fetch(_reader(_Reddit()), skips)
+    fetch = _blocked_web_fetch(_reader(_Reddit(api_status=503)), skips)
     out = str(await fetch({"url": "https://www.reddit.com/r/flightradar24/new/"}, _ctx()))
-    assert "1. An aircraft flew into the TFR" in out
+    assert "Reddit API unavailable" in out and "being skipped" not in out
 
 
 async def test_without_a_key_reddit_is_skip_listed_like_any_site() -> None:
