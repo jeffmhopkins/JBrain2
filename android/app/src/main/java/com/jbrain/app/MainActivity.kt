@@ -23,6 +23,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.RoundedCorner
 import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -390,10 +391,9 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
             StartPage.Answer.IN -> if (assistant) {
                 Trail.of(this).note("assist.in", "ms" to SystemClock.elapsedRealtime() - opened)
                 val page = page()
-                // Laid out but unseen until /assist draws ([drawn]): until then it holds the start
-                // page, which the WebView paints solid dark (`color-scheme: dark`), the black
-                // frames before the sheet in the owner's recording (2026-12-26). Clear rather than
-                // INVISIBLE, so the touch guard below still catches a tap meanwhile.
+                // Laid out but unseen until /assist commits ([drawn]): nothing of the start page it
+                // still holds belongs on screen. Clear rather than INVISIBLE, so the touch guard
+                // below still catches a tap meanwhile.
                 page.web.alpha = 0f
                 // Until /assist draws, the see-through page would take every touch with nothing
                 // to show for it: a tap then closes the sheet, as the window's own tap does.
@@ -409,7 +409,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
                 AssistShot.afterShot(main, SHOT_WAIT_MS) {
                     if (box !== page || isFinishing) return@afterShot
                     show(page.web)
-                    page.web.doOnLayout { if (box === page) page.openAssist(css(statusTop), css(navBottom)) }
+                    page.web.doOnLayout { if (box === page) page.openAssist(css(statusTop), css(navBottom), css(screenCorner())) }
                 }
             } else {
                 pairing.confirmed = true
@@ -547,6 +547,15 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     private var navBottom = 0
 
     private fun css(px: Int) = (px / resources.displayMetrics.density).toInt()
+
+    // The screen's own corner, so the edge glow follows its curve (owner, 2026-12-26: "make sure
+    // the glow follows the rounded corners"). Asked of the phone, not looked up: no maker
+    // publishes it, and it differs by model.
+    private fun screenCorner(): Int {
+        val insets = window.decorView.rootWindowInsets ?: return 0
+        return listOf(RoundedCorner.POSITION_TOP_LEFT, RoundedCorner.POSITION_BOTTOM_LEFT)
+            .maxOf { insets.getRoundedCorner(it)?.radius ?: 0 }
+    }
 
     override fun drawn(path: String) {
         if (path != BoxWebView.ASSIST) return

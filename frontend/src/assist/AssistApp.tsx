@@ -50,8 +50,14 @@ export const isAssistPath = (): boolean => window.location.pathname === ASSIST_P
 
 /** A system bar's height, which the app passes as `?top=` / `?bottom=` (CSS px): the sheet
  * reaches under both bars, so `env(safe-area-inset-*)` reads 0 here. */
-export const barHeight = (side: "top" | "bottom"): number => {
-  const px = Number(new URLSearchParams(window.location.search).get(side));
+export const barHeight = (side: "top" | "bottom"): number => cssParam(side);
+
+/** The screen's corner radius, which the app reads off the phone (`?corner=`, CSS px): the edge
+ * glow follows its curve. 0, a square frame, where the app sent none. */
+export const screenCorner = (): number => cssParam("corner");
+
+const cssParam = (name: string): number => {
+  const px = Number(new URLSearchParams(window.location.search).get(name));
   return Number.isFinite(px) && px > 0 && px < 200 ? px : 0;
 };
 
@@ -205,6 +211,7 @@ export function AssistApp(): ReactNode {
     }
     // Also on the root for Mark up, which is portalled out of the sheet to the body.
     root.setProperty("--assist-top", `${barHeight("top")}px`);
+    root.setProperty("--assist-corner", `${screenCorner()}px`);
   }, []);
   useEffect(
     () => () => {

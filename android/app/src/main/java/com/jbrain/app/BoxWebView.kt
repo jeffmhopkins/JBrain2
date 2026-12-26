@@ -159,9 +159,9 @@ class BoxWebView(
      * [top] and [bottom] are the status and navigation bars' heights in CSS px: the sheet reaches
      * under both, so the page can't learn them from `env(safe-area-inset-*)`, which the app's own
      * padding zeroes. */
-    fun openAssist(top: Int, bottom: Int) {
+    fun openAssist(top: Int, bottom: Int, corner: Int) {
         opening = true
-        web.loadUrl("$OWNER_ORIGIN$ASSIST?top=$top&bottom=$bottom")
+        web.loadUrl("$OWNER_ORIGIN$ASSIST?top=$top&bottom=$bottom&corner=$corner")
     }
 
     private fun openCreature(url: String) {

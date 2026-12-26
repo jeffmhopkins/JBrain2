@@ -8,6 +8,12 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>JBrain</title>
+    <!-- The phone's assistant sheet (src/assist/AssistApp.tsx) is drawn see-through over the
+         screen. Its class is set here, before the first paint, not when React mounts: until then
+         the page painted the app's dark background, a dark frame before the sheet. -->
+    <script>
+      if (location.pathname === "/assist") document.documentElement.classList.add("assist-root");
+    </script>
   </head>
   <body>
     <div id="root"></div>

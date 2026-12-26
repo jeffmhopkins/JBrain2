@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -75,10 +75,20 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   screenshot: a still of the screen laid over the live one never quite matches it. It is now
   clipped to the sheet (`clip-path` from the sheet's `offsetTop`), where the glass blurs it;
   above, the app itself shows through the see-through window. The edge glow is half as wide.
-  The flicker itself, stepped through frame by frame in the owner's screen recording, was two
-  solid dark frames just before the sheet: the WebView on screen while it still held the start
-  page, which it paints opaque under `color-scheme: dark`. It stays clear (`alpha` 0, which
-  so the touch guard still holds) until `/assist` commits (`drawn`).
+  The WebView also stays clear (`alpha` 0, so its touch guard still holds) until `/assist`
+  commits (`drawn`), so nothing of the start page shows. That was taken for the flicker; it was
+  not (A16).
+- **A16 ✅ The dark frame, found and reproduced (owner, 2026-12-26: "Still flickering", with a
+  second recording on build 325):** the dark frame is the app's own background, `#0e0f11`
+  measured in both recordings, and it lands as `/assist` commits (`assist.drawn`), not as the
+  window opens. The page painted `body { background: var(--bg) }` until React mounted and set
+  `.assist-root`. Reproduced in Chromium with a see-through background and a screencast: the
+  first frame of `/assist` was opaque `#0e0f11`. `index.html` now sets the class in an inline
+  script before the first paint, and the same screencast shows no opaque frame.
+  In the same wave (owner: "make sure the glow follows the rounded corners… lower the max
+  brightness by half and reduce glow width by half"): no maker publishes the Pixel 10 Pro's
+  corner radius, so the app asks the phone (`RoundedCorner`, passed as `?corner=`) and the glow's
+  mask follows that curve; its peak is 48% (was 95%) and it fades out within 18px.
 - **A14 ✅ Quicker, no flicker (owner, 2026-12-26: "almost two seconds… a little flicker"):**
   the screenshot is ready ~20 ms after the hold (`assist.shot`), so the wait is the sheet's
   sign-in and page load. Its sign-in now skips the home-address lookup (`StartPage.QUICK`, a
