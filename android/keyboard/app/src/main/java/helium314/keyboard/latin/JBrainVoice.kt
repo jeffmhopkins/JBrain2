@@ -228,6 +228,10 @@ class JBrainVoice(private val ime: LatinIME) {
         startWhenBound = false
         micId++
         main.removeCallbacks(stillTaken)
+        if (note == ime.getString(R.string.jbrain_voice_mic_taken)) {
+            main.removeCallbacks(clearNote)
+            clearNote.run()
+        }
         if (state != State.OFF) {
             state = State.OFF
             level = 0f
@@ -282,7 +286,8 @@ class JBrainVoice(private val ime: LatinIME) {
         val bytes = ByteArray(FRAME * 2)
         var quietSince = SystemClock.elapsedRealtime()
         var shownAt = 0L
-        var checkedAt = 0L
+        // Not on the first frame: a capture can read as silenced for a moment as it starts.
+        var checkedAt = SystemClock.elapsedRealtime()
         var retook = false
         var muted = false
         try {
@@ -302,8 +307,9 @@ class JBrainVoice(private val ime: LatinIME) {
                     pipe.write(bytes, 0, n * 2)
                     val rms = sqrt(sum / n)
                     val now = SystemClock.elapsedRealtime()
-                    if (rms > QUIET) quietSince = now
-                    // A mic left on in a pocket is what this guards against.
+                    // A mic left on in a pocket is what this guards against; the silence of a mic another
+                    // app holds isn't that.
+                    if (rms > QUIET || muted) quietSince = now
                     if (now - quietSince > IDLE_OFF_MS) main.post { if (recording()) stop() }
                     if (now - checkedAt > SILENCED_CHECK_MS) {
                         checkedAt = now
@@ -315,8 +321,20 @@ class JBrainVoice(private val ime: LatinIME) {
                             retook = true
                             recorder.stop()
                             recorder.startRecording()
+                            // A start the mic refused leaves it stopped, and the next read would say the
+                            // mic gave out; it is held, not gone, so wait for it to let go.
+                            if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                                main.post { if (recording()) micTaken(true) }
+                                while (recording() && recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                                    Thread.sleep(SILENCED_CHECK_MS)
+                                    recorder.startRecording()
+                                }
+                                main.post { if (recording()) micTaken(false) }
+                                quietSince = SystemClock.elapsedRealtime()
+                            }
                         } else if (silenced != muted) {
                             muted = silenced
+                            if (!silenced) quietSince = now
                             main.post { if (recording()) micTaken(silenced) }
                         }
                     }
@@ -361,7 +379,12 @@ class JBrainVoice(private val ime: LatinIME) {
         }
     }
 
-    private val stillTaken: Runnable = Runnable { if (state == State.LISTENING) micTaken(true) }
+    // Re-shown only over its own words, so a note from the box isn't covered.
+    private val stillTaken: Runnable = Runnable {
+        val mine = note == null || note == ime.getString(R.string.jbrain_voice_mic_taken)
+        if (state != State.LISTENING) return@Runnable
+        if (mine) micTaken(true) else main.postDelayed(stillTaken, NOTE_MS / 2)
+    }
 
     private fun heard(mine: Int) = object : IHeard.Stub() {
         override fun phrase(text: String) {
