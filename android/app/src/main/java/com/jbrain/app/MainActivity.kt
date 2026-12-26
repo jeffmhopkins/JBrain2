@@ -736,9 +736,16 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     override fun pickFiles(params: WebChromeClient.FileChooserParams, done: (Array<Uri>?) -> Unit) {
         picked?.invoke(null)
         picked = done
-        val photo = params.acceptTypes.any { it.startsWith("image/") }
-        val camera = has(Manifest.permission.CAMERA)
-        val take = if (photo && camera) takePhoto() else null
+        if (!PhotoPick.takes(params.acceptTypes)) return choose(params, take = null)
+        // Pairing's scan is the only other ask, and an "Only this time" answer there is long gone by
+        // now; after two refusals Android answers at once, so a no doesn't cost a dialog each time.
+        ask(listOf(Manifest.permission.CAMERA)) { held ->
+            if (picked !== done) return@ask
+            choose(params, take = if (Manifest.permission.CAMERA in held) takePhoto() else null)
+        }
+    }
+
+    private fun choose(params: WebChromeClient.FileChooserParams, take: Intent?) {
         val choose = params.createIntent().apply {
             if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
@@ -752,8 +759,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         try {
             pickFile.launch(intent)
         } catch (_: ActivityNotFoundException) {
-            picked = null
-            done(null)
+            picked.also { picked = null }?.invoke(null)
         }
     }
 
