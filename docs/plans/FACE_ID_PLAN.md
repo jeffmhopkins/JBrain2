@@ -49,7 +49,8 @@ across a room are F2's field checks.
    case. Between 0.25 and the floor it is a maybe.
 3. **The line.** One text part is added after that message's own parts: *"the faces in your
    newest look: Jeff's face, one you know; a face that may be Quorra's (their photo is the next
-   picture) (the box's guess from the face alone, often wrong: a hunch, not a fact; if it matters, ask)"*. A maybe's newest photo follows it as a
+   picture) (the box's match by face: usually right when it names someone, sometimes wrong; a maybe is
+   less sure)"*. A maybe's newest photo follows it as a
    picture, which is the robot "requesting the profile picture to compare": the box hands it
    over exactly when the face alone can't settle it, and the vision model, now told whom to
    compare, judges the two side by side. Nothing ahead of that message changes, so the cached
