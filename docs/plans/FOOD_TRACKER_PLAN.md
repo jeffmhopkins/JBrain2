@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** F1◻️ F2◻️ F3◻️
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** F1✅ F2◻️ F3◻️
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -107,7 +107,8 @@ Photos are shown through the existing attachment blob route.
 
 ## 7. Waves
 
-- **F1 · Log it.** Migration (four tables + RLS) with the RLS isolation test and the catalog test
+- **F1 · Log it.** ✅ Built 2026-12-26 (migration `food_tracker`). The fix sheet replaces the estimate sheet rather than stacking on it (one sheet at a time, DESIGN.md), and the portion presets wait for per-food portion data (F3).
+  Scope: Migration (four tables + RLS) with the RLS isolation test and the catalog test
   passing; `vision.meal` task, prompt and `food_estimate` action; the `/api/food` routes above
   except trends; purge and domain-move carry; unit and integration tests (LLM faked). PWA: the
   *Food & weight* launcher card, Today, the camera flow, the estimate sheet, fix a line, the weight
