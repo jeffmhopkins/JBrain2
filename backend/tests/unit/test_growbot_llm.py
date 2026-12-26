@@ -816,3 +816,69 @@ def test_a_clip_turn_that_fails_for_another_reason_is_not_retried_or_refused(
     r = TestClient(app).post(_COMPLETIONS, json=_chat(content=[_clip()]), headers=auth)
     assert "gateway_error" in r.text and len(gw.sent) == 1
     assert not local_catalog.video_refused(_VL)
+
+
+def _page_clip(n: int = 4, eye: str = "your forward eye, the screen side") -> list[dict[str, Any]]:
+    """A clip as growbot-clip.js labels it in think(): a label and a picture per frame."""
+    parts: list[dict[str, Any]] = []
+    for k in range(n):
+        ended = ", ended now" if k == n - 1 else ""
+        at = f"{k * 0.25 * 3:.1f}"
+        label = f"[camera clip ({eye}) \u2014 frame {k + 1} of {n}, {at} s into 2.2 s{ended}]"
+        parts.append({"type": "text", "text": label})
+        parts.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,F{k}"}})
+    return parts
+
+
+def test_the_pages_clip_reaches_gufo_as_one_clip_part(tmp_path: Path) -> None:
+    app, auth, gw = _app(tmp_path, residency=_Residency())
+    content = [_IMAGE, *_page_clip(4), {"type": "text", "text": "what happened"}]
+    r = TestClient(app).post(_COMPLETIONS, json=_chat(content=content), headers=auth)
+    assert r.status_code == 200
+    sent = gw.sent[0]["json"]["messages"][0]["content"]
+    assert sent[0] == _IMAGE and sent[-1] == {"type": "text", "text": "what happened"}
+    assert sent[1] == {
+        "type": "text",
+        "text": "[camera clip (your forward eye, the screen side) \u2014 4 frames over 2.2 s,"
+        " oldest first, ended now]",
+    }
+    assert sent[2]["type"] == "input_video"
+    assert sent[2]["input_video"]["frames"] == [f"data:image/jpeg;base64,F{k}" for k in range(4)]
+    assert sent[2]["input_video"]["fps"] == round(3 / 2.2, 2)
+    assert len(sent) == 4
+
+
+@pytest.mark.parametrize(
+    "mangle",
+    [
+        lambda p: p[:-1],  # a frame's picture is missing
+        lambda p: [p[0], p[1], p[4], p[5], p[2], p[3], *p[6:]],  # out of order
+        lambda p: p[2:],  # starts mid-clip
+        lambda p: [{"type": "text", "text": "[camera (your forward eye) \u2014 now]"}, p[1]],
+    ],
+)
+def test_anything_but_a_whole_clip_in_order_stays_as_stills(tmp_path: Path, mangle: Any) -> None:
+    app, auth, gw = _app(tmp_path, residency=_Residency())
+    content = mangle(_page_clip(4))
+    TestClient(app).post(_COMPLETIONS, json=_chat(content=content), headers=auth)
+    sent = gw.sent[0]["json"]["messages"][0]["content"]
+    assert all(p["type"] != "input_video" for p in sent)
+    assert len(sent) == len(content)
+
+
+def test_the_pages_clip_stays_as_stills_for_an_engine_without_clips(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(growbot_llm.local_catalog, "supports_video", lambda _served: False)
+    app, auth, gw = _app(tmp_path, residency=_Residency())
+    content = _page_clip(4)
+    TestClient(app).post(_COMPLETIONS, json=_chat(content=content), headers=auth)
+    assert gw.sent[0]["json"]["messages"][0]["content"] == content
+
+
+def test_the_label_the_lane_reads_is_the_one_the_page_writes() -> None:
+    js = (
+        Path(__file__).resolve().parents[3] / "growbot" / "patches" / "growbot-clip.js"
+    ).read_text(encoding="utf-8")
+    assert '"[camera clip (" + eyeWord + ") \\u2014 frame " + (c.k + 1) + " of " + c.n' in js
+    assert '" s into " + len' in js and '", ended "' in js

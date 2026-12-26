@@ -6669,7 +6669,7 @@ DREAM_SHOW_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += DREAM_SHOW_PATCHES
 
-# Short clips (docs/plans/GROWBOT_CLIP_PLAN.md, owner 2026-12-25), growbot-clip.js: the camera
+# Short clips (docs/archive/GROWBOT_CLIP_PLAN.md, owner 2026-12-25), growbot-clip.js: the camera
 # tick feeds a few seconds of 320 px frames into a ring; motion while he is still, a person's
 # "watch this" or his own "watch" films a clip, which asks for a turn and rides it as frames in
 # place of the stills. One still of it stays in his looks; the frames are gone after the turn.

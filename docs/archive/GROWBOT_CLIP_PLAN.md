@@ -1,6 +1,6 @@
 # GrowBot clips: Dave watches a moment, not one picture of it
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** W1✅ W2✅ W3🟡
+> **Status:** Shipped 2026-12 · W1–W3 in #2907, #2911 and the PR that packs the page's clips · **Superseded-by:** —
 
 The owner's ask (2026-12-25): "Dave can see pictures, but maybe he needs to be able to capture
 low resolution video when he's interested in a dynamic event?" A still answers what is there; a
@@ -57,29 +57,47 @@ right), sent through the creature's lane (`debug-connect.sh growbot-replay`), ea
   writes each picture as its size, as for every picture; Gufo's prompt cache holds the turn
   for a while, as for every still.
 
-## W3 — native video in the creature lane 🟡
+## W3: native video in the creature lane
 
 Gufo's patch 0008 takes an `input_video` part as frames and pairs consecutive frames into one
 image's worth of tokens, the way Qwen's vision tower was trained to see motion
-(`GUFO_ENGINE_PLAN.md`, "Video input needs our patch"). That would halve a clip's tokens and
-give the model true time order.
+(`GUFO_ENGINE_PLAN.md`, "Video input needs our patch").
 
-**Built: the lane takes it** (`api/growbot_llm.py`). A part
-`{"type":"input_video","input_video":{"frames":[...],"fps":4}}` passes only as 2 to 24 inline
-`data:image/...;base64,` frames at 0.5 to 8 fps, each under the picture cap, with no other key:
-no container to decode and no URL the box would fetch. It is charged one picture per pair at
-that frame's size (`openai_slot_fit`), encoded at the creature's picture floor, and logged as
-its frame count and size (`growbot/calls.py` `redact_images`). On a model whose engine cannot
-take a clip (`local_catalog.supports_video` and `video_as_frames`), the lane sends the first
-frame of each pair as a picture after its time, as the adapter's own fallback does; the same
-happens to a turn admitted to such a model, and to a clip the engine refuses with a 400 (an
-image older than the patch), which goes once more as stills and records the refusal
-(`local_catalog.refuse_video`), so clips go as stills until it lapses.
+- **The lane takes the part** (`api/growbot_llm.py`, #2911). A part
+  `{"type":"input_video","input_video":{"frames":[...],"fps":4}}` passes only as 2 to 24 inline
+  `data:image/...;base64,` frames at 0.5 to 8 fps, each under the picture cap, with no other
+  key, so there is no container to decode and no URL the box would fetch. It is charged one
+  picture per pair at that frame's size (`openai_slot_fit`), encoded at the creature's picture
+  floor, and logged as its pair count and size (`growbot/calls.py` `redact_images`). Some
+  clips go as stills instead: on a model whose engine cannot take a clip
+  (`local_catalog.supports_video` and `video_as_frames`), on a turn admitted to such a model,
+  and on a turn the engine refuses with Gufo's own "text or image_url" 400. A refused turn
+  goes once more as stills, and the refusal stands for a while (`local_catalog.refuse_video`).
+- **The page's clips are packed on the box** (`_packed_clips`). The page still sends a clip as
+  a label and a picture per frame. Every other brain, and the page's blind-lane strip, depend
+  on `image_url` parts, so the page stays as it is. On an engine that takes clips, the lane
+  finds a whole clip in order by its labels and sends it as one label and one clip part, at
+  the clip's own rate. This runs after the face naming, which reads the clip's last frame as
+  it does any picture. Anything that is not a whole clip in order stays as stills.
 
-**Owed:** after an Ops → Update, `growbot-replay` the same real clips both ways (pairs, and
-separate labelled frames) for tokens, prefill and answers; that run is also patch 0008's own
-box check. The page keeps sending separate frames until the pairs are clearly better; then
-`growbot-clip.js` sends its clip as one part. Before that switch: the box's face naming
-(`growbot/faces.py`) reads only `image_url` parts, so it names no one from a clip part, and a
-pair whose two frames differ in size reaches Gufo, which refuses it (the page's frames are one
-size).
+### Measured (box, Gufo with patch 0008, 2026-12-26)
+
+The same synthetic clips through `growbot-replay`, each cold. Prefill is the engine's.
+
+| Clip | Sent as | Prompt tokens | Prefill | Answer |
+|---|---|---|---|---|
+| ball rolls right, 8 frames | clip part | 380 | 0.33 s | left to right, off the right |
+| same | 8 pictures | 800 | 0.46–0.53 s | left to right; once the hop |
+| same, 12 frames | clip part | 528 | 0.36 s | left to right, the hop, ended right |
+| same | 12 pictures | 1,179 | 0.72 s | the hop, off the right |
+| ball goes right and back, 12 frames | clip part | 528 | 0.38–0.41 s | "started on the left, moved to the right, rolled back toward the left" |
+| same | 12 pictures | 1,179 | 0.66–0.67 s | the same order |
+
+A clip part costs less than half the tokens and about 40% less prefill, and it answers as well,
+time order included. No `video_refused` was logged, which is also patch 0008's own box check.
+
+## Open after this plan
+
+- A field check on the real robot: a ball rolled past him, a "watch this".
+- A pair whose two frames differ in size reaches Gufo, which refuses it. The page's frames are
+  all one size.
