@@ -466,7 +466,7 @@ export function MarkupSheet({
   cancel.current = onCancel;
   useEffect(() => {
     const keys = (e: globalThis.KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
+      if (e.target instanceof HTMLInputElement || editRef.current) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       if (e.key === "Escape") cancel.current();
@@ -484,7 +484,9 @@ export function MarkupSheet({
   const textKeys = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") commitText();
     else if (e.key === "Escape") {
-      // Dropped, not kept: the blur that follows must not keep the words.
+      // Dropped, not kept: the blur that follows must not keep the words. Only the words: the
+      // sheets under Mark up close on Escape too.
+      e.stopPropagation();
       editRef.current = null;
       setEditing(null);
     }
@@ -555,6 +557,9 @@ export function MarkupSheet({
             onPointerMove={move}
             onPointerUp={up}
             onPointerCancel={cancelDrag}
+            // A backstop for a browser that still sends a touch's mousedown: it would take
+            // focus from the words being typed.
+            onMouseDown={(e) => e.preventDefault()}
           />
         )}
         {placed && area && editing && (
@@ -610,7 +615,7 @@ export function MarkupSheet({
                     style={{
                       width: 6 + i * 4,
                       height: 6 + i * 4,
-                      background: colors[marker],
+                      background: editing?.color ?? colors[marker],
                       opacity: marker === "highlighter" ? 0.6 : 1,
                     }}
                   />

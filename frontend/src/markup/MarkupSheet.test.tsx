@@ -178,7 +178,11 @@ describe("MarkupSheet", () => {
     fireEvent.pointerUp(canvas, { clientX: px(200), clientY: px(300), pointerId: 1 });
     const input = screen.getByRole("textbox", { name: "Text" });
     fireEvent.change(input, { target: { value: "gone" } });
+    const under = vi.fn();
+    window.addEventListener("keydown", under);
     fireEvent.keyDown(input, { key: "Escape" });
+    window.removeEventListener("keydown", under);
+    expect(under).not.toHaveBeenCalled();
     fireEvent.blur(input);
     expect(onCancel).not.toHaveBeenCalled();
     expect(button("Undo")).toBeDisabled();
