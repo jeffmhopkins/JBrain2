@@ -102,7 +102,8 @@ def test_list_arguments_stream_and_the_image_tests_the_parser_corpus() -> None:
     in the generation parser's corpus, which the image's test step must run."""
     text = (_PATCHES / "0009-stream-list-arguments.patch").read_text()
     assert "+pub fn partial_json(" in text
-    assert "if container_only(root, property)? =>" in text
+    # Only under a grammar: without one an unclosed list arrives as text (gufo #2456).
+    assert "if !unenforced && container_only(root, property)? =>" in text
     # A value the list's schema rejects streams nothing, not even its name.
     assert "+        || !value.trim_start().starts_with(['[', '{'])" in text
     assert _image_runs("generation_parse_test", "generation_parse_.*_test")
