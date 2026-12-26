@@ -1595,6 +1595,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             history=body.history,
             model=body.model,
             reasoning_effort=body.reasoning_effort,
+            # A voice surface's turn stays spoken, so the food logs keep refusing aloud.
+            spoken=body.spoken,
         )
     elif owner_spoke(request, body, session) and chat_search_api.may_ask(session):
         past_chats_on = True
