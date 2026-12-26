@@ -1,4 +1,4 @@
-"""Builds the recipes mock (docs/plans/RECIPES_PLAN.md): three layouts for a card a recipe drew,
+"""Builds the widgets mock (docs/plans/WIDGETS_PLAN.md): three layouts for a card a widget drew,
 three for the Watching section of the Tasks page, and the watch receipt, the approval card, the
 push and the woken turn. Over the real tokens (tokens.css). `render.js` screenshots each phone.
 Every detail is made up."""
@@ -253,6 +253,25 @@ EXTRA = """
 .seg div { flex: 1; height: 38px; display: grid; place-items: center; font-size: 14px; color: var(--text-2); }
 .seg div + div { border-left: 1px solid var(--border); }
 .seg .on { background: var(--steel-tint); color: var(--steel-text); font-weight: 600; }
+
+.ctl { padding: 10px 12px 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 9px; }
+.crow { display: flex; align-items: center; gap: 8px; }
+.clab { font-size: 13px; color: var(--text-3); width: 58px; flex: none; }
+.step { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; height: 36px; }
+.step span { min-width: 36px; height: 36px; display: grid; place-items: center; font-size: 14px; }
+.step span + span { border-left: 1px solid var(--border); }
+.step .v { min-width: 64px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.segs { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; height: 36px; }
+.segs span { padding: 0 11px; display: grid; place-items: center; font-size: 13px; color: var(--text-2); }
+.segs span + span { border-left: 1px solid var(--border); }
+.segs .on { background: var(--steel-tint); color: var(--steel-text); font-weight: 600; }
+.cbtns { display: flex; gap: 8px; }
+.cbtns .rbtn { flex: 1; }
+.rbtn.ask { background: var(--violet-tint); color: var(--violet-text); border-color: color-mix(in srgb, var(--violet) 40%, transparent); }
+.drawer { display: flex; align-items: center; justify-content: space-between; padding: 0 14px; min-height: 44px; border-top: 1px solid var(--border); font-size: 13.5px; color: var(--text-2); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); border-radius: 22px 22px 0 0; padding: 8px 14px 22px; box-shadow: 0 -12px 40px rgba(0,0,0,.5); }
+.grab { width: 40px; height: 4px; border-radius: 4px; background: var(--border); margin: 0 auto 12px; }
+.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.5); }
 .wdiv { color: var(--steel-text); }
 .wdiv::before, .wdiv::after { background: color-mix(in srgb, var(--steel) 45%, transparent); }
 """
@@ -371,7 +390,7 @@ def receipt() -> str:
 
 def approve() -> str:
     card = (
-        '<div class="fcard ask"><div class="fh"><span class="fht">Let this recipe fetch?</span><span class="flag amb">Needs you</span></div>'
+        '<div class="fcard ask"><div class="fh"><span class="fht">Let this widget fetch?</span><span class="flag amb">Needs you</span></div>'
         '<div class="fb">Dave wants to add a source to <span class="rname">airspace-sweep</span>. These exact addresses are '
         'all it will ever fetch:</div>'
         '<div class="urls">api.adsb.lol/v2/lat/34.63306/lon/-120.61306/dist/55<br>api.adsb.lol/v2/hex/a00517<br>'
@@ -407,6 +426,43 @@ def woken() -> str:
         '<div class="rfoot"><span class="ldot amb"></span><div class="um"><span class="ut">Data as of 3:47 PM</span>'
         '<span class="us">1 push, 1 wake today</span></div><span class="rbtn go">↻ Refresh</span></div></div></div>'
         f"{omni()}"
+    )
+
+
+def controls_inner(drawer: bool = False) -> str:
+    rows = (
+        '<div class="crow"><span class="clab">Radius</span><span class="step"><span>−</span><span class="v">30 nm</span><span>＋</span></span></div>'
+        '<div class="crow"><span class="clab">Show</span><span class="segs"><span class="on">All</span><span>Low only</span><span>In zone</span></span></div>'
+        '<div class="cbtns"><span class="rbtn go">↻ Refresh</span><span class="rbtn ask">Ask Dave</span></div>'
+    )
+    return f'<div class="ctl">{rows}</div>'
+
+
+def card_controls_a() -> str:
+    foot = ('<div class="rfoot"><span class="ldot"></span><div class="um"><span class="ut">Data as of 3:23 PM</span>'
+            '<span class="us">Watching every 2 min until 6:15 PM</span></div></div>')
+    return phone_chat(
+        f'<div class="rcard"><div class="rimg">{map_svg()}</div>{foot}{controls_inner()}</div>',
+        ask="Add a radius control and a button to ask you about the closest one",
+    )
+
+
+def card_controls_b() -> str:
+    foot = ('<div class="rfoot"><span class="ldot"></span><div class="um"><span class="ut">Data as of 3:23 PM</span>'
+            '<span class="us">Radius 30 nm · All</span></div><span class="rbtn go">↻ Refresh</span></div>')
+    return phone_chat(
+        f'<div class="rcard"><div class="rimg">{map_svg()}</div>{foot}'
+        '<div class="drawer"><span>Controls · 2 inputs, 1 button</span><span>⌄</span></div></div>',
+        ask="Add a radius control and a button to ask you about the closest one",
+    )
+
+
+def card_controls_c() -> str:
+    return (
+        f'{chat_top()}<div class="chat"><div class="rcard"><div class="rimg">{map_svg()}<span class="chipov">⚙ Controls</span></div></div></div>{omni()}'
+        '<div class="scrim"></div><div class="sheet"><div class="grab"></div>'
+        '<div class="fht" style="margin:0 2px 6px">Airspace sweep</div>'
+        f'{controls_inner()}</div>'
     )
 
 
@@ -479,7 +535,10 @@ def tasks_c() -> str:
 SCREENS = [
     ("card-a-footer", "<b>Card A · footer bar.</b> The time the data is from, the watch line, and a 44px Refresh, under the picture.", card_a),
     ("card-b-corner", "<b>Card B · corner chip.</b> Only the picture; tap the time chip to refresh. Least chrome, smallest target.", card_b),
-    ("card-c-header", "<b>Card C · header and values.</b> Recipe name, pause and refresh up top; the script’s values as chips below.", card_c),
+    ("card-c-header", "<b>Card C · header and values.</b> Widget name, pause and refresh up top; the script’s values as chips below.", card_c),
+    ("controls-a-inline", "<b>Controls A · inline.</b> Inputs and buttons always shown under the card. Ask Dave posts a message as you.", card_controls_a),
+    ("controls-b-drawer", "<b>Controls B · folded.</b> A Controls row that opens; the footer says the current values.", card_controls_b),
+    ("controls-c-sheet", "<b>Controls C · sheet.</b> A Controls chip on the picture opens a bottom sheet.", card_controls_c),
     ("card-stale", "<b>Stale and failing</b> (drawn on A). The picture greys, the line says stale, the error says why.", lambda: card_a(stale=True)),
     ("watch-receipt", "<b>Watch receipt.</b> What Dave set, in plain words: cadence, expiry, what pushes, what wakes him, fire-once rule.", receipt),
     ("approve-sources", "<b>Asks first.</b> A turn the owner didn’t start wants a new source. The card lists the exact addresses.", approve),
@@ -497,10 +556,10 @@ def page() -> str:
         for sid, cap, fn in SCREENS
     )
     return (
-        '<!doctype html><html><head><meta charset="utf-8"><title>Recipes</title>'
+        '<!doctype html><html><head><meta charset="utf-8"><title>Widgets</title>'
         f'<link rel="stylesheet" href="tokens.css"><style>{CSS}{EXTRA}</style></head><body>'
-        '<p class="dir">Recipes: refresh with one tap, watches that wake only on change</p>'
-        '<p class="dirsub">docs/plans/RECIPES_PLAN.md. Pick one card layout (A, B or C) and one Tasks layout (A, B or C).'
+        '<p class="dir">Widgets: refresh with one tap, watches that wake only on change</p>'
+        '<p class="dirsub">docs/plans/WIDGETS_PLAN.md. Pick one card layout, one controls layout and one Tasks layout (A, B or C each).'
         ' The stale card, receipt, approval, push and woken turn are drawn once. Made-up details throughout.</p>'
         f'<div class="row">{cols}</div></body></html>'
     )

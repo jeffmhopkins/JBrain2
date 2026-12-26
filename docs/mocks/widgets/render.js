@@ -1,5 +1,5 @@
 // Screenshots each phone in mock.html to <id>.png at a 390x844 phone, 2x. Run from anywhere:
-// node docs/mocks/recipes/render.js
+// node docs/mocks/widgets/render.js
 const path = require("path");
 const { chromium } = require("playwright");
 
