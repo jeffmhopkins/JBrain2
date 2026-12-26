@@ -314,12 +314,17 @@ export function AssistApp(): ReactNode {
     if (!settled) return;
     const { mount, shot, by } = timing.current;
     const ms = (t: number) => Math.round(t);
-    window.__jbrainAssist?.shown?.({
-      mount: ms(mount),
-      shot: ms(shot),
-      shown: ms(performance.now()),
-      by: by || "cap",
-    });
+    const at = performance.now();
+    // After a frame: the app shows the page on this word, so the sheet is drawn by then.
+    const frame = requestAnimationFrame(() =>
+      window.__jbrainAssist?.shown?.({
+        mount: ms(mount),
+        shot: ms(shot),
+        shown: ms(at),
+        by: by || "cap",
+      }),
+    );
+    return () => cancelAnimationFrame(frame);
   }, [settled]);
   // The screenshot shows only behind the sheet, where the glass blurs it. Above it the app
   // itself shows through the see-through window: a still of the screen laid over the live one
@@ -550,7 +555,13 @@ export function AssistApp(): ReactNode {
       setError("The camera has no picture yet. Try again.");
       return null;
     }
-    setBackdrop(URL.createObjectURL(still));
+    const url = URL.createObjectURL(still);
+    // Decoded before the held viewfinder gives way to it, or the swap shows a frame of nothing.
+    const img = new Image();
+    img.src = url;
+    // Optional only for jsdom, which has no decode(); every browser the sheet runs in does.
+    await img.decode?.().catch(() => undefined);
+    setBackdrop(url);
     setCamera(false);
     return still;
   };
