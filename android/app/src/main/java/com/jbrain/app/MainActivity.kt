@@ -736,7 +736,7 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     override fun pickFiles(params: WebChromeClient.FileChooserParams, done: (Array<Uri>?) -> Unit) {
         picked?.invoke(null)
         picked = done
-        val photo = params.acceptTypes.any { it.startsWith("image/") }
+        val photo = PhotoPick.takes(params.acceptTypes)
         val camera = has(Manifest.permission.CAMERA)
         val take = if (photo && camera) takePhoto() else null
         val choose = params.createIntent().apply {
