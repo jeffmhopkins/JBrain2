@@ -131,8 +131,8 @@ class _Repo:
         assert ctx is CTX
         return self.inp
 
-    async def set_status(self, ctx: SessionContext, meal_id: str, status: str) -> None:
-        self.statuses.append(status)
+    async def fail_estimate(self, ctx: SessionContext, meal_id: str) -> None:
+        self.statuses.append("failed")
 
     async def apply_estimate(
         self, ctx: SessionContext, meal_id: str, drafts: list[ItemDraft], model: str

@@ -202,6 +202,17 @@ class SqlNotesRepo:
                         .where(FoodMeal.source_note_id == note.id)
                         .values(domain_code=changes.domain)
                     )
+                    if changes.domain != "health":
+                        # The estimate runs narrowed to health and can no longer see the
+                        # meal; left `estimating` it would spin on the sheet for good.
+                        await session.execute(
+                            update(FoodMeal)
+                            .where(
+                                FoodMeal.source_note_id == note.id,
+                                FoodMeal.status == "estimating",
+                            )
+                            .values(status="failed")
+                        )
                     await session.execute(
                         update(WeightEntry)
                         .where(WeightEntry.source_note_id == note.id)

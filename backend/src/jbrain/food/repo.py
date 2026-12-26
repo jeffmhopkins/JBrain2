@@ -36,6 +36,13 @@ class FoodConflict(Exception):
     """The request is valid but this meal cannot take it; the API answers 409."""
 
 
+def _is_duplicate(exc: IntegrityError, constraint: str) -> bool:
+    """A unique violation on exactly `constraint`. The column name alone would also match
+    that column's foreign-key failure, which is a real error and must raise."""
+    orig = exc.orig
+    return getattr(orig, "sqlstate", None) == "23505" and constraint in str(orig)
+
+
 def _uuid(raw: str) -> uuid.UUID | None:
     try:
         return uuid.UUID(raw)
@@ -156,13 +163,24 @@ class FoodRepo:
     def __init__(self, maker: async_sessionmaker[AsyncSession]):
         self._maker = maker
 
-    async def _meal(self, session: AsyncSession, meal_id: str) -> FoodMeal | None:
+    async def _meal(
+        self, session: AsyncSession, meal_id: str, *, lock: bool = False
+    ) -> FoodMeal | None:
         mid = _uuid(meal_id)
         if mid is None:
             return None
-        return (
-            await session.execute(select(FoodMeal).where(FoodMeal.id == mid))
-        ).scalar_one_or_none()
+        query = select(FoodMeal).where(FoodMeal.id == mid)
+        if lock:
+            query = query.with_for_update()
+        return (await session.execute(query)).scalar_one_or_none()
+
+    async def _awaiting_estimate(self, session: AsyncSession, meal_id: str) -> FoodMeal | None:
+        """The meal, row-locked, if an estimate is still wanted. A duplicate or late job
+        (two re-estimate taps, a retried job) finds it already `ready` — perhaps with the
+        owner's fixes on it — and must leave it alone; the lock keeps two jobs from both
+        seeing `estimating`."""
+        meal = await self._meal(session, meal_id, lock=True)
+        return meal if meal is not None and meal.status == "estimating" else None
 
     async def get_meal(self, ctx: SessionContext, meal_id: str) -> MealOut | None:
         async with scoped_session(self._maker, ctx) as session:
@@ -208,7 +226,7 @@ class FoodRepo:
                 ),
             ), True
         except IntegrityError as exc:
-            if "source_note_id" not in str(exc.orig):
+            if not _is_duplicate(exc, "food_meals_source_note_id_key"):
                 raise
         existing = await self.meal_for_note(ctx, note_id)
         assert existing is not None  # the row the unique key collided with
@@ -221,12 +239,12 @@ class FoodRepo:
             await session.refresh(meal, ["items"])
             return meal_out(meal)
 
-    async def set_status(self, ctx: SessionContext, meal_id: str, status: str) -> MealOut | None:
+    async def fail_estimate(self, ctx: SessionContext, meal_id: str) -> MealOut | None:
         async with scoped_session(self._maker, ctx) as session:
-            meal = await self._meal(session, meal_id)
+            meal = await self._awaiting_estimate(session, meal_id)
             if meal is None:
                 return None
-            meal.status = status
+            meal.status = "failed"
             meal.updated_at = datetime.now(UTC)
             return meal_out(meal)
 
@@ -292,7 +310,7 @@ class FoodRepo:
         """Replace the meal's lines with the estimate's. A re-run replaces rather than
         appends, so retrying never doubles a plate."""
         async with scoped_session(self._maker, ctx) as session:
-            meal = await self._meal(session, meal_id)
+            meal = await self._awaiting_estimate(session, meal_id)
             if meal is None:
                 return None
             meal.items.clear()
@@ -490,7 +508,7 @@ class FoodRepo:
                 await session.flush()
                 return weight_out(row), True
         except IntegrityError as exc:
-            if "source_note_id" not in str(exc.orig):
+            if not _is_duplicate(exc, "weight_entries_source_note_id_key"):
                 raise
         existing = await self.weight_for_note(ctx, note_id)
         assert existing is not None
