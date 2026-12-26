@@ -78,7 +78,7 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   The flicker itself, stepped through frame by frame in the owner's screen recording, was two
   solid dark frames just before the sheet: the WebView on screen while it still held the start
   page, which it paints opaque under `color-scheme: dark`. It stays clear (`alpha` 0, which
-  unlike INVISIBLE keeps it rendering) until `/assist` commits (`drawn`).
+  so the touch guard still holds) until `/assist` commits (`drawn`).
 - **A14 ✅ Quicker, no flicker (owner, 2026-12-26: "almost two seconds… a little flicker"):**
   the screenshot is ready ~20 ms after the hold (`assist.shot`), so the wait is the sheet's
   sign-in and page load. Its sign-in now skips the home-address lookup (`StartPage.QUICK`, a

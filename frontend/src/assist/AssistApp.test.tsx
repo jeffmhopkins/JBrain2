@@ -433,6 +433,17 @@ describe("AssistApp", () => {
 
   it("shows the screenshot only behind the sheet, the live app above it", async () => {
     let at = 480;
+    const watchers: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          watchers.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
     const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (
       this: HTMLElement,
     ) {
@@ -450,6 +461,12 @@ describe("AssistApp", () => {
         window.dispatchEvent(new Event("resize"));
       });
       expect(img.style.clipPath).toBe("inset(198px 0 0 0)");
+      // The answer card growing the sheet upward is the sheet's own resize.
+      at = 120;
+      act(() => {
+        for (const watch of watchers) watch();
+      });
+      expect(img.style.clipPath).toBe("inset(118px 0 0 0)");
     } finally {
       top.mockRestore();
     }
