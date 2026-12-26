@@ -182,6 +182,17 @@ def _reads_as_a_check(label: str, brief: str) -> bool:
     return bool(_CHECK_WORDS.search(lead) and _DESK_FILE.search(lead))
 
 
+def _crew_stamp(crew: HelperCrew | None) -> tuple[int, int]:
+    """What a refused call's answer can turn on within a turn: the helpers started and those
+    finished. A reopen refused while its helper runs, or naming one not yet started, is a new
+    call once either moves. The rest a refusal reads (caps, spend, how helpers run on the
+    loaded engine) only grows or holds for the turn, so a resend is refused again anyway."""
+    if crew is None:
+        return (0, 0)
+    done = sum(crew.finished_result(cid) is not None for cid in crew.helpers)
+    return (len(crew.helpers), done)
+
+
 def _text(value: object) -> str:
     return value if isinstance(value, str) else ""
 
@@ -586,7 +597,6 @@ _REFUSED = "Spawn refused: "
 # Exact repeats of refused calls a turn may send before spawning closes for it. A repeat can
 # never succeed, but one or two let a model that misread the refusal read it again.
 _MAX_SPAWN_REPEATS = 2
-_FOR_NOW = "refused for now"
 
 
 def _refuse(reason: str) -> ToolOutput:
@@ -595,13 +605,6 @@ def _refuse(reason: str) -> ToolOutput:
     failed step: a ticked "Spawned sub-agents" over a launch that never happened read as
     a helper that started and then vanished."""
     return ToolOutput(f"{_REFUSED}{reason}", failed=True, result_brief="refused")
-
-
-def _refuse_for_now(reason: str) -> ToolOutput:
-    """A refusal that rests on the turn's state rather than the call alone (a helper still
-    running, how helpers run on the loaded engine), so the same call may start later and is
-    never answered as a repeat."""
-    return ToolOutput(f"{_REFUSED}{reason}", failed=True, result_brief=_FOR_NOW)
 
 
 class SpawnService:
@@ -640,7 +643,7 @@ class SpawnService:
                 " start this turn. Do the work yourself and tell the owner what you could not"
                 " hand off."
             )
-        key = json.dumps(args, sort_keys=True, default=str)
+        key = json.dumps([args, _crew_stamp(ctx.crew)], sort_keys=True, default=str)
         if (prior := tree.spawn_refusals.get(key)) is not None:
             tree.spawn_repeats += 1
             then = (
@@ -693,6 +696,9 @@ class SpawnService:
 
         # --- validate every child up front (persona + brief + effort), reject the
         #     fan on the first bad one so a malformed/injected persona never resolves -
+        # Whether helpers run beside jerv this turn: a builder or reviewer needs it (below), and
+        # a role-less check is taken as a reviewer only where one could start.
+        beside = ctx.crew is not None and await self._streams_together()
         plans: list[_ChildPlan] = []
         # The fan's own labels, so a made-up one never takes a name a later task gives.
         named = [
@@ -709,7 +715,7 @@ class SpawnService:
                 if again is None:
                     again = await self._reopened_earlier(ctx, task)
                 if isinstance(again, str):
-                    return _refuse_for_now(f"task {i}: {again}")
+                    return _refuse(f"task {i}: {again}")
                 task, reopen = again
             persona = task.get("persona")
             label = task.get("label")
@@ -717,14 +723,9 @@ class SpawnService:
             # `role` picks the kind (helper by default, so a brief written before builders
             # means what it did); `persona` alone still names one, and the two must agree.
             asked = task.get("role")
-            # Only with a crew: without one there is no desk, so a reviewer gains nothing and
-            # would be refused in words about a role jerv never asked for.
-            if (
-                asked is None
-                and persona is None
-                and ctx.crew is not None
-                and isinstance(brief_text, str)
-            ):
+            # Only beside jerv: elsewhere a reviewer cannot start, and would be refused in
+            # words about a role jerv never asked for.
+            if asked is None and persona is None and beside and isinstance(brief_text, str):
                 asked = "reviewer" if _reads_as_a_check(_text(label), brief_text) else None
             if asked is None:
                 asked = role_for(persona).name if persona in SUBAGENT_PERSONAS else "helper"
@@ -782,16 +783,15 @@ class SpawnService:
         wanted = Counter(role_for(p.persona).name for p in plans)
         # A builder makes its work on the desk, which only a crew beside jerv has: a blocking
         # child holds no pad, so a builder there could only fail its brief.
-        beside = ctx.crew is not None and await self._streams_together()
         if wanted.get("builder") and not beside:
-            return _refuse_for_now(
+            return _refuse(
                 "builders run only beside you, and this turn's helpers run one at a time; "
                 "make the thing yourself, or start helpers alone."
             )
         # A reviewer checks what it is handed and what is on the desk, neither of which a
         # blocking fan's child can reach: it would be a helper that cannot do its brief.
         if wanted.get("reviewer") and not beside:
-            return _refuse_for_now(
+            return _refuse(
                 "reviewers run only beside you, and this turn's helpers run one at a time; "
                 "check the work yourself (view_images), or start helpers alone."
             )
@@ -799,12 +799,12 @@ class SpawnService:
         # blocking fan's child has none of: the grant would reach nothing.
         # A plan is worked with `work_step`, a crew tool: a blocking fan's child has no crew.
         if with_plan and not beside:
-            return _refuse_for_now(
+            return _refuse(
                 "this turn's helpers run one at a time, and a plan is worked only beside you; "
                 "put the steps in the brief instead, or drop `plan`."
             )
         if handover and not beside:
-            return _refuse_for_now(
+            return _refuse(
                 "this turn's helpers run one at a time, and a helper reads pictures only "
                 "beside you; look at it yourself, or drop `handover`."
             )

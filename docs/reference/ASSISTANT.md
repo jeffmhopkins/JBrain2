@@ -343,8 +343,8 @@ helper none, and a refusal names the `role` that would take them; a document or 
 desk (`desk_share`) instead. A refused spawn is a plain result to the model but a failed step on
 the owner's screen. An exact repeat of a call refused this turn is answered as a repeat with
 the first refusal's reason, and after two such repeats no more helpers start that turn. A
-refusal that rests on the turn's state (a helper still running, helpers not running beside
-jerv) is never answered as a repeat, since the same call can start later: on
+call counts as a repeat only while the crew has started and finished the same helpers, so a
+reopen refused while its helper ran is a new call once it finishes: on
 2026-12-26 jerv re-sent one refused call 24 times in five minutes. A finished child of the turn can be started again (`reopen` on a
 spawn task): a new child in the same role whose brief is its earlier brief, what it handed back,
 and what jerv says changed, so a recheck after a fix keeps what the first pass found. A helper of

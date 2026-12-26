@@ -2113,24 +2113,32 @@ async def test_a_named_role_or_a_web_brief_is_not_second_guessed(
     assert "refused" not in out.lower()
 
 
-async def test_a_reopen_of_a_running_helper_is_never_answered_as_a_repeat(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_a_reopen_refused_while_its_helper_runs_starts_once_it_finishes(
+    service: SpawnService,
 ) -> None:
     """ "Not finished" holds only until the helper finishes, so the same call sent after a wait
-    must run, not come back as a repeat of a refusal."""
-    svc = _beside()
-    cid = await _reviewed(svc, _crew_ctx())
-    ctx = _crew_ctx(TreeState())
-    monkeypatch.setattr(spawn_mod, "AgentLoop", _CutLoop)
-    await svc.spawn_fan(ctx, {"tasks": [{"reopen": cid, "brief": "fixed the caption"}]})
-    await asyncio.sleep(0)
-    call = {"tasks": [{"reopen": cid, "brief": "again"}]}
-    for _ in range(3):
-        out = str(await svc.spawn_fan(ctx, copy.deepcopy(call)))
-        assert "has not finished" in out and "already refused" not in out
-    assert ctx.tree is not None and ctx.tree.spawn_refusals == {}
+    is a new call, never a repeat of the refusal."""
+    svc, ctx = _beside(), _crew_ctx(TreeState())
+    cid = await _reviewed(svc, ctx)
     assert ctx.crew is not None
-    await ctx.crew.aclose()
+    done = ctx.crew.helpers[cid].task.result()
+    running = asyncio.get_running_loop().create_future()
+    ctx.crew.helpers[cid].task = running  # type: ignore[assignment]
+    call = {"tasks": [{"reopen": cid, "brief": "fixed the caption"}]}
+    assert "has not finished" in str(await svc.spawn_fan(ctx, copy.deepcopy(call)))
+    assert "already refused" in str(await svc.spawn_fan(ctx, copy.deepcopy(call)))
+    running.set_result(done)
+    out = await _fan(svc, ctx, copy.deepcopy(call["tasks"]))
+    assert "refused" not in out.lower()
+
+
+async def test_a_serial_turn_with_a_crew_keeps_a_roleless_check_a_helper(
+    service: SpawnService,
+) -> None:
+    out = await _fan(
+        service, _crew_ctx(), [{"brief": "Check desk/page.html for overflow.", "label": "P"}]
+    )
+    assert "reviewer" not in out.lower()
 
 
 async def test_a_made_up_label_never_takes_one_a_later_task_gives(

@@ -131,7 +131,8 @@ its files on the desk. A child reads a picture by id only if the crew made it or
 over in the task's `handover`. To have something checked (proofread a render, compare a
 picture with its brief, check a page's source on the desk), start a reviewer (`role:
 reviewer`): hand it the picture, name the desk file, or both. It reports findings and changes
-nothing. A task with no role is a helper, which cannot do a check, unless it checks a desk file. A builder is for making.
+nothing. A task with no role is a helper, which cannot do a check, unless it checks a
+desk file. A builder is for making.
 Never start one for a single figure, a document you could write in a step, or a lookup. At
 most two builders run at once and four a turn, and only when helpers run beside you.
 
