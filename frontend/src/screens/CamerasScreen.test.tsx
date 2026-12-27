@@ -8,7 +8,8 @@ import {
   type MotionEvent,
   api,
 } from "../api/client";
-import { CamerasScreen } from "./CamerasScreen";
+import { clearLastValues, readLastValue, setLastValueOwner, writeLastValue } from "../lastValue";
+import { CamerasScreen, keptCameras } from "./CamerasScreen";
 
 function cam(over: Partial<CameraStatus> = {}): CameraStatus {
   return {
@@ -181,6 +182,89 @@ describe("the wall", () => {
     expect(within(living).getByText(/Pet check task looked/)).toBeTruthy();
     expect(api.cameraStill).toHaveBeenCalledWith("porch", expect.any(AbortSignal));
     expect(api.cameraStill).toHaveBeenCalledWith("living", expect.any(AbortSignal));
+  });
+
+  it("puts up the last visit's wall before the box answers, still checking each camera", async () => {
+    setLastValueOwner("owner-1");
+    writeLastValue("cameras.status", [cam({ id: "porch", name: "Porch", online: false })]);
+    vi.spyOn(api, "camerasStatus").mockImplementation(() => new Promise(() => {}));
+    try {
+      renderScreen();
+      const porch = screen.getByRole("region", { name: "Porch" });
+      // An old "not answering" is not today's: the dot says it is being checked.
+      expect(within(porch).getByRole("img", { name: "checking" })).toBeTruthy();
+      expect(within(porch).queryByText(/Not answering/)).toBeNull();
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
+  });
+
+  it("still says checking, not online, when the first read fails", async () => {
+    setLastValueOwner("owner-1");
+    writeLastValue("cameras.status", [cam({ id: "porch", name: "Porch", online: true })]);
+    vi.mocked(api.camerasStatus).mockRejectedValue(new Error("box away"));
+    try {
+      renderScreen();
+      await flush();
+      const porch = screen.getByRole("region", { name: "Porch" });
+      expect(within(porch).getByRole("img", { name: "checking" })).toBeTruthy();
+      expect(within(porch).queryByRole("img", { name: "online" })).toBeNull();
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
+  });
+
+  it("keeps a move made on the kept wall when the older read lands", async () => {
+    setLastValueOwner("owner-1");
+    writeLastValue("cameras.status", [
+      cam({ view: "Driveway", pan_pct: 92, tilt_pct: 45 }),
+      { ...(TWO[1] as CameraStatus), watch_view: null },
+    ]);
+    let answer: (c: CameraStatus[]) => void = () => {};
+    vi.mocked(api.camerasStatus)
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            answer = r;
+          }),
+      )
+      .mockResolvedValue([
+        cam({ view: "Gate", pan_pct: 46, tilt_pct: 20 }),
+        TWO[1] as CameraStatus,
+      ]);
+    vi.mocked(api.motionSettings).mockImplementation(async (id) => ({
+      camera_id: id,
+      settings: DETECT,
+      has_webhook: false,
+      detector_ready: true,
+    }));
+    vi.spyOn(api, "moveCamera").mockResolvedValue({
+      ok: true,
+      detail: "",
+      pan_pct: 46,
+      tilt_pct: 20,
+      view: "Gate",
+    });
+    try {
+      renderScreen();
+      const porch = screen.getByRole("region", { name: "Porch" });
+      fireEvent.click(await within(porch).findByRole("button", { name: "Go back now" }));
+      await flush();
+
+      // The read asked for before the move answers with the old aim.
+      await act(async () => answer([cam({ view: "Driveway", pan_pct: 92, tilt_pct: 45 })]));
+      await flush();
+
+      expect(within(porch).getByText("pan 46 · tilt 20")).toBeTruthy();
+      // The retired read is asked again, and its answer is what says the camera is up.
+      expect(api.camerasStatus).toHaveBeenCalledTimes(2);
+      expect(within(porch).getByRole("img", { name: "online" })).toBeTruthy();
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
   });
 
   it("looks again on a tap, and refreshes the stills while the wall is up", async () => {
@@ -974,5 +1058,28 @@ describe("the front door", () => {
     expect(await screen.findByText("From the door: a parcel for next door")).toBeTruthy();
     expect(api.doorTalk).toHaveBeenCalledWith("t9");
     expect(done).toHaveBeenCalled();
+  });
+});
+
+describe("the kept wall", () => {
+  it("keeps no camera's error text on the device", () => {
+    expect(keptCameras([cam({ online: false, detail: "timeout to 10.0.0.9" })])[0]?.detail).toBe(
+      "",
+    );
+  });
+
+  it("is written without the error text when the box answers", async () => {
+    setLastValueOwner("owner-1");
+    vi.mocked(api.camerasStatus).mockResolvedValue([cam({ online: false, detail: "timeout" })]);
+    try {
+      renderScreen();
+      await screen.findByRole("region", { name: "Porch" });
+      await waitFor(() =>
+        expect(readLastValue<CameraStatus[]>("cameras.status")?.value[0]?.detail).toBe(""),
+      );
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
   });
 });

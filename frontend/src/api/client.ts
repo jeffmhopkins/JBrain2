@@ -254,6 +254,23 @@ export interface WatchState {
   failing: boolean;
   last_error: string | null;
   last_run_at: string | null;
+  /** When it started counting toward its end, for the Tasks tab's bar. */
+  started_at?: string | null;
+  /** Its next run, while it runs (not while paused or asking). */
+  next_run_at?: string | null;
+}
+
+/** One open watch on the Tasks page's *Watching* view (api/widgets.py BoxWatchOut). */
+export interface BoxWatch {
+  id: string;
+  session_id: string;
+  chat_title: string;
+  agent: string;
+  name: string;
+  state: WatchStanding;
+  every_seconds: number;
+  expires_at: string;
+  failing: boolean;
 }
 
 export interface FutureTaskState {
@@ -11359,6 +11376,26 @@ export const api = {
     return (await (await request(path, { method: "POST" })).json()) as WidgetCardState;
   },
 
+  /** This chat's open watches with their stats, for its Tasks tab. */
+  async chatWatches(sessionId: string): Promise<WatchState[]> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/watches`;
+    return (await (await request(path)).json()) as WatchState[];
+  },
+
+  /** This chat's widgets as their cards show them, and the chat's cap, for its Tasks tab. */
+  async chatWidgets(sessionId: string): Promise<{ widgets: WidgetCardState[]; max: number }> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/widgets`;
+    return (await (await request(path)).json()) as { widgets: WidgetCardState[]; max: number };
+  },
+
+  /** Every chat's open watches and the box's cap, for the Tasks page's *Watching* chip. */
+  async boxWatches(): Promise<{ watches: BoxWatch[]; max: number }> {
+    return (await (await request("/api/agent/watches")).json()) as {
+      watches: BoxWatch[];
+      max: number;
+    };
+  },
+
   /** A watch as it stands now, for its receipt card. */
   async watch(id: string): Promise<WatchState> {
     const path = `/api/agent/watches/${encodeURIComponent(id)}`;
@@ -13199,6 +13236,28 @@ export const api = {
       // A controller, not `AbortSignal.timeout`, which Safari before 16 lacks.
       signal: abortAfter(25_000),
     });
+    return ((await response.json()) as { text: string }).text;
+  },
+
+  // One phrase streamed to the box while it is said (`liveDictation.ts`), tagged with its
+  // listening and number so the box's live words for it reach `/api/dictate/live`; the words
+  // come back on this request once the phrase ends. Rejects where the browser can't stream a
+  // request body (HTTP/1.1, an older engine), and the caller then sends the phrase whole.
+  async dictateStream(
+    listen: string,
+    n: number,
+    body: ReadableStream<Uint8Array>,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const init = {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body,
+      // Required to send a stream as a request body; not yet in TypeScript's RequestInit.
+      duplex: "half",
+      signal,
+    } as RequestInit;
+    const response = await request(`/api/dictate?listen=${listen}&n=${n}`, init);
     return ((await response.json()) as { text: string }).text;
   },
 

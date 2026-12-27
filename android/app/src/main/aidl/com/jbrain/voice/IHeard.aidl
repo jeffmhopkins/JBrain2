@@ -20,7 +20,8 @@ oneway interface IHeard {
     void working(int phrases);
 
     /** The words so far of the phrase being said, shown until its own words land through
-     * [phrase]; "" when nothing is to show. Only from a box whose live engine is chosen. Added
-     * last, so an older keyboard simply never hears it. */
+     * [phrase]; "" when nothing is to show. From a box whose live engine is chosen, or from
+     * the phone's own model glimpsing the phrase so far (the app's Glimpse). Added last, so an
+     * older keyboard simply never hears it. */
     void partial(String text);
 }

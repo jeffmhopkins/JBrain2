@@ -1,7 +1,8 @@
 // Future tasks in the chat (docs/plans/FUTURE_TASKS_PLAN.md §6, §8; mocks
 // docs/mocks/future-tasks/ E, F, G, H): the `future_task` card jerv's tool leaves where it booked,
-// asked or was refused, and the Future tasks section of the chat's Settings tab. The server holds
-// every limit; these only show its answers and send the owner's.
+// asked or was refused, the Future tasks row of the chat's Settings tab (who may book them), and
+// the list itself, which moved to the chat's Tasks tab (WIDGETS_PLAN.md §7, W4) beside its
+// watches. The server holds every limit; these only show its answers and send the owner's.
 
 import { type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { ApiError, type ChatReminder, type FutureTaskState, api } from "../api/client";
@@ -38,11 +39,11 @@ export function CalendarIcon({ size = 15 }: { size?: number }): ReactNode {
 
 const DAY_MS = 86_400_000;
 
-// A card's answer changes a booking its chat's Settings section lists, and both stay mounted
-// side by side, so the card tells the section to read its list again.
+// A card's answer changes a booking its chat's Tasks tab and Settings row list, and all stay
+// mounted side by side, so the card tells them to read the list again.
 const changes = new EventTarget();
 
-function bookingChanged(sessionId: string): void {
+export function bookingChanged(sessionId: string): void {
   changes.dispatchEvent(new CustomEvent<string>("change", { detail: sessionId }));
 }
 
@@ -284,7 +285,7 @@ export function FutureTaskCard({ data }: ViewProps): ReactNode {
   const card = parse(data);
   // Absent (a share page, a note thread), the card only reads.
   const chat = useContext(OpenChatContext);
-  const openSettings = chat?.settings;
+  const openList = chat?.tasks ?? chat?.settings;
   const ask = useContext(CoderAskContext);
   const { now, set } = useBooking(card);
   const [busy, setBusy] = useState(false);
@@ -334,10 +335,10 @@ export function FutureTaskCard({ data }: ViewProps): ReactNode {
       <div className="plan-card ft-card ft-refused">
         <Head title="Not scheduled" chip={chip} flag="amb" muted />
         <p className="ft-words">{words}</p>
-        {(openSettings || remind) && (
+        {(openList || remind) && (
           <div className="ft-acts">
-            {openSettings && (card.limit === "chat" || card.limit === "ask") && (
-              <button type="button" className="plan-mini" onClick={openSettings}>
+            {openList && (card.limit === "chat" || card.limit === "ask") && (
+              <button type="button" className="plan-mini" onClick={openList}>
                 {card.limit === "chat" ? `See this chat’s ${CHAT_MAX}` : "See this chat’s tasks"}
               </button>
             )}
@@ -607,7 +608,7 @@ export function FutureTaskCard({ data }: ViewProps): ReactNode {
   );
 }
 
-// --- the chat's Settings tab ------------------------------------------------------------------
+// --- the chat's Tasks tab and Settings row ---------------------------------------------------
 
 const POLICY_HINT: Record<FutureTasksPolicy, string> = {
   yes: "Yes: when you ask in this chat. A turn you didn’t start always asks first.",
@@ -633,21 +634,13 @@ function rowValue(list: ChatReminder[], policy: FutureTasksPolicy): string {
     .join(" · ");
 }
 
-/** The Settings tab's *Future tasks* row (mock G): its sheet holds this chat's future tasks with
- * cancel, who may book them, and whether they show on Tasks. Shown for jerv chats only. */
-export function FutureTasksSection({
-  chat,
-  setPolicy,
-}: {
-  chat: AgentSession;
-  setPolicy: ((id: string, policy: SessionPolicy) => void) | null;
-}): ReactNode {
+/** This chat's open future tasks, read on mount and again whenever a card or a cancel in the
+ * same chat changes one. Null until the first read. Jerv chats only: no other agent books. */
+export function useChatFutureTasks(
+  chatId: string,
+  jerv: boolean,
+): { rows: ChatReminder[] | null; reload: () => Promise<void> } {
   const [rows, setRows] = useState<ChatReminder[] | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(false);
-  const chatId = chat.id;
-  const jerv = chat.agent === "jerv";
   const reload = useCallback(async () => {
     if (!jerv) return;
     try {
@@ -660,15 +653,38 @@ export function FutureTasksSection({
     void reload();
   }, [reload]);
   useEffect(() => onBookingChanged(chatId, () => void reload()), [chatId, reload]);
-  if (!jerv) return null;
+  return { rows, reload };
+}
 
-  const policy = chat.future_tasks_policy ?? "yes";
-  const listed = chat.future_tasks_listed ?? true;
-  const list = rows ?? [];
+/** How long a first tap on Cancel stays armed before it disarms (the mock's tap-again). */
+export const ARM_MS = 2500;
+
+/** The Tasks tab's Upcoming rows: each future task with its day block and a Cancel that asks
+ * for a second tap, since a canceled repeat can't be put back from here. */
+export function UpcomingRows({
+  chatId,
+  rows,
+}: {
+  chatId: string;
+  rows: ChatReminder[];
+}): ReactNode {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [armed, setArmed] = useState<string | null>(null);
+  useEffect(() => {
+    if (armed === null) return;
+    const t = window.setTimeout(() => setArmed(null), ARM_MS);
+    return () => window.clearTimeout(t);
+  }, [armed]);
   const now = Date.now();
 
   async function cancel(id: string): Promise<void> {
     if (busy) return;
+    if (armed !== id) {
+      setArmed(id);
+      return;
+    }
+    setArmed(null);
     setBusy(true);
     setError("");
     try {
@@ -676,9 +692,74 @@ export function FutureTasksSection({
     } catch (err) {
       setError(ftError(err));
     }
-    await reload();
+    // The Settings row's count and any card of it read again too.
+    bookingChanged(chatId);
     setBusy(false);
   }
+
+  return (
+    <>
+      {rows.map((r) => {
+        const at = new Date(r.fire_at);
+        const runs =
+          r.every_minutes && r.repeat_count
+            ? `${cadence(r.every_minutes)} · ${r.repeat_count - (r.repeat_index ?? 0)} of ${r.repeat_count} left`
+            : null;
+        const name = r.title || r.message;
+        return (
+          <div key={r.id} className="ft-row">
+            <DateBlock iso={r.fire_at} now={now} />
+            <span className="ft-m">
+              <span className="ft-t">{name}</span>
+              <span className="ft-sub">
+                {runs && (
+                  <span className="ft-rg" aria-label="Repeats">
+                    ↻
+                  </span>
+                )}
+                {runs ? `${runs} · ${timeOf(at)}` : `${timeOf(at)} · one Dave turn in this chat`}
+                {r.awaiting_approval ? " · needs your OK" : ""}
+              </span>
+            </span>
+            <button
+              type="button"
+              className={`plan-mini ct-cancel${armed === r.id ? " armed" : ""}`}
+              aria-label={armed === r.id ? `Tap again to cancel ${name}` : `Cancel ${name}`}
+              disabled={busy}
+              onClick={() => void cancel(r.id)}
+            >
+              {armed === r.id ? "Tap again" : "Cancel"}
+            </button>
+          </div>
+        );
+      })}
+      {error && (
+        <p className="pc-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** The Settings tab's *Future tasks* row (mock G): its sheet holds who may book them here and
+ * whether they show on Tasks; the list itself is on the chat's Tasks tab. Jerv chats only. */
+export function FutureTasksSection({
+  chat,
+  setPolicy,
+}: {
+  chat: AgentSession;
+  setPolicy: ((id: string, policy: SessionPolicy) => void) | null;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const chatId = chat.id;
+  const jerv = chat.agent === "jerv";
+  const { rows } = useChatFutureTasks(chatId, jerv);
+  if (!jerv) return null;
+
+  const policy = chat.future_tasks_policy ?? "yes";
+  const listed = chat.future_tasks_listed ?? true;
+  const list = rows ?? [];
 
   return (
     <>
@@ -691,46 +772,9 @@ export function FutureTasksSection({
       {open && (
         <SettingSheet
           title="Future tasks"
-          hint={`${list.length} of ${CHAT_MAX} this chat can hold. Each run is one turn, in this chat. A repeat counts as one.`}
+          hint={`${list.length} of ${CHAT_MAX} this chat can hold. Each run is one turn, in this chat. A repeat counts as one. They’re listed, with Cancel, on this chat’s Tasks tab.`}
           onClose={() => setOpen(false)}
         >
-          {list.length > 0 && (
-            <div className="cp-group ft-set">
-              {list.map((r) => {
-                const at = new Date(r.fire_at);
-                const runs =
-                  r.every_minutes && r.repeat_count
-                    ? `${cadence(r.every_minutes)} · ${r.repeat_count - (r.repeat_index ?? 0)} of ${r.repeat_count} left`
-                    : null;
-                return (
-                  <div key={r.id} className="ft-row">
-                    <DateBlock iso={r.fire_at} now={now} />
-                    <span className="ft-m">
-                      <span className="ft-t">{r.title || r.message}</span>
-                      <span className="ft-sub">
-                        {runs && (
-                          <span className="ft-rg" aria-label="Repeats">
-                            ↻
-                          </span>
-                        )}
-                        {runs ? `${runs} · ${timeOf(at)}` : timeOf(at)}
-                        {r.awaiting_approval ? " · needs your OK" : ""}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      className="ft-x"
-                      aria-label={`Cancel ${r.title || "future task"}`}
-                      disabled={busy}
-                      onClick={() => void cancel(r.id)}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
           <p className="cp-sheet-label">Jerv can schedule work here</p>
           <PickOne<FutureTasksPolicy>
             label="Jerv can schedule work here"
@@ -765,11 +809,6 @@ export function FutureTasksSection({
               <span className="knob" />
             </button>
           </div>
-          {error && (
-            <p className="pc-error" role="alert">
-              {error}
-            </p>
-          )}
         </SettingSheet>
       )}
     </>

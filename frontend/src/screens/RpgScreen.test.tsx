@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asTravellerLists, mockSeatLinks, resetMockRpg, rpgRoute } from "../api/mockRpg";
+import { clearLastValues, setLastValueOwner } from "../lastValue";
 import { RpgScreen } from "./RpgScreen";
 
 // The screen runs against the dev:mock RPG routes, which fake the §11 contract's shapes, so
@@ -64,6 +65,42 @@ describe("RpgScreen", () => {
     expect(within(games).getByText("Dust and debts")).toBeTruthy();
     expect(within(games).getByText("Your seat")).toBeTruthy();
     expect(within(games).getByText("AI only")).toBeTruthy();
+  });
+
+  it("opens on the last visit's games while the box is slow to answer", async () => {
+    setLastValueOwner("owner-1");
+    try {
+      const first = render(<RpgScreen />);
+      await within(await screen.findByLabelText("Games")).findByText("The Lantern job");
+      first.unmount();
+
+      vi.stubGlobal("fetch", () => new Promise(() => {}));
+      render(<RpgScreen />);
+
+      // On the first paint, with nothing back from the box.
+      expect(within(screen.getByLabelText("Games")).getByText("The Lantern job")).toBeTruthy();
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
+  });
+
+  it("keeps the last games shown when a read fails", async () => {
+    setLastValueOwner("owner-1");
+    try {
+      const first = render(<RpgScreen />);
+      await within(await screen.findByLabelText("Games")).findByText("The Lantern job");
+      first.unmount();
+
+      vi.stubGlobal("fetch", async () => json({ detail: "The RPG is not on this box." }, 503));
+      render(<RpgScreen />);
+
+      expect(await screen.findByText("The RPG is not on this box.")).toBeTruthy();
+      expect(within(screen.getByLabelText("Games")).getByText("The Lantern job")).toBeTruthy();
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
   });
 
   it("shows an error when the games cannot be read", async () => {

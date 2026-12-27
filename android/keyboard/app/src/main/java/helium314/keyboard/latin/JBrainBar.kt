@@ -119,7 +119,10 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         tools.addView(round(R.drawable.sym_keyboard_settings_rounded, R.string.jbrain_settings) {
             ime.onCodeInput(KeyCode.SETTINGS, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
         })
-        preset(JBrainVoice.CLEAN_UP, R.drawable.jbrain_ic_clean, R.string.jbrain_clean_up).apply {
+        // Clean up sits just left of the mic, outside the buttons that scroll, under the thumb that
+        // works the mic (owner, 2026-12-27).
+        val pinned = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        preset(JBrainVoice.CLEAN_UP, R.drawable.jbrain_ic_clean, R.string.jbrain_clean_up, pinned).apply {
             // Held on or off by a long press, in place of its name's tooltip: on, it runs on its
             // own each time dictation stops, and wears the accent's ring while it does.
             tooltipText = null
@@ -147,6 +150,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         }, LayoutParams(MATCH_PARENT, MATCH_PARENT))
         middle.addView(toolNote, LayoutParams(MATCH_PARENT, MATCH_PARENT))
         tools.addView(middle, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
+        tools.addView(pinned)
         tools.addView(mic)
 
         addView(tools, LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -156,8 +160,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         draw()
     }
 
-    /** The suggestion strip has words to offer (a word is being typed): it shows instead, unless
-     * the mic is on. */
+    /** The suggestion strip has words to offer (a word is being typed, or the cursor put on one):
+     * it shows instead, the mic on or not (owner, 2026-12-27). */
     fun suggesting(now: Boolean) {
         suggesting = now
         draw()
@@ -173,8 +177,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
 
     fun draw() {
         val live = voice.state != JBrainVoice.State.OFF
-        // Words suggested while the Ask box is typed in would hide the box being typed in.
-        visibility = if (stripShown && (asking || live || !suggesting)) VISIBLE else GONE
+        // Suggestions take its place, mic on or not, except while the Ask box is typed in: they would hide it.
+        visibility = if (stripShown && (asking || !suggesting)) VISIBLE else GONE
         val note = voice.note
         toolNote.text = note
         toolNote.visibility = if (note != null) VISIBLE else GONE
@@ -334,10 +338,10 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         voice.rewrite(CUSTOM, said, ASK)
     }
 
-    private fun preset(key: String, icon: Int, name: Int): View {
+    private fun preset(key: String, icon: Int, name: Int, into: LinearLayout = chips): View {
         val button = icon(icon, name) { voice.rewrite(key) }
         presets[key] = button
-        chips.addView(button)
+        into.addView(button)
         return button
     }
 

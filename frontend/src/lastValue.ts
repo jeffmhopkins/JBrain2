@@ -21,6 +21,12 @@ const KEPT = {
   "ops.metrics": 1,
   /** The Music library's tracks (`GeneratedMusicOut[]`). */
   "music.library": 1,
+  /** The RPG home's games, campaigns and characters. */
+  "rpg.home": 1,
+  /** The camera wall's cameras: names, aim and whether each answered (`CameraStatus[]`). */
+  "cameras.status": 1,
+  /** Settings → Desk panels' fleet (`PanelStatusOut[]`). */
+  "panels.status": 1,
 } as const;
 
 export type LastValueKey = keyof typeof KEPT;
@@ -149,18 +155,23 @@ const asIs = <T>(value: T): T => value;
 export function useLastValue<T>(
   key: LastValueKey,
   keep: (value: T) => T = asIs,
-): [value: T | null, set: (next: T | ((prev: T | null) => T)) => void, keptAt: number | null] {
+): [
+  value: T | null,
+  set: (next: T | ((prev: T | null) => T | null)) => void,
+  keptAt: number | null,
+] {
   const [state, setState] = useState<{ value: T | null; keptAt: number | null }>(() => {
     const kept = readLastValue<T>(key);
     return kept ? { value: kept.value, keptAt: kept.at } : { value: null, keptAt: null };
   });
   const set = useCallback(
-    (next: T | ((prev: T | null) => T)) => {
+    (next: T | ((prev: T | null) => T | null)) => {
       setState((s) => {
-        const value = typeof next === "function" ? (next as (prev: T | null) => T)(s.value) : next;
-        // Handing back what is already shown (a failed read keeping the copy) is not a fresh
-        // value: the copy keeps its age and its stamp.
-        if (value === s.value) return s;
+        const value =
+          typeof next === "function" ? (next as (prev: T | null) => T | null)(s.value) : next;
+        // Handing back what is already shown (a failed read keeping the copy, an edit with
+        // nothing loaded to edit) is not a fresh value: the copy keeps its age and its stamp.
+        if (value === s.value || value === null) return s;
         writeLastValue(key, keep(value));
         return { value, keptAt: null };
       });

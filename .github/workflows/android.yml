@@ -71,6 +71,12 @@ jobs:
           done
         env:
           JBRAIN_VERSION_CODE: ${{ github.run_number }}
+      # FUTO Swipe's library (android/keyboard/futo-swipe/build.sh, run by the keyboard's Gradle
+      # build) generates ExecuTorch's kernels with a venv of its own. Built from source every run
+      # (about 3 minutes): the published build takes nothing from a cache.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       # JBrain Keyboard: its own Gradle build (GPL-3.0, android/keyboard/README.md), left unsigned
       # for the box like the apps above.
       - working-directory: android/keyboard

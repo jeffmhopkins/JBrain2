@@ -70,8 +70,11 @@ class VoiceService : Service() {
         val onPhone = PhoneEar.chosen(this)
         trail.note("keyboard.listen", "on_phone" to onPhone)
         if (onPhone) PhoneEar.warm(this)
-        // The words so far while a phrase is said, when the box's live engine is chosen; the
-        // phone's own model hears whole phrases only, so not there.
+        // The words so far while a phrase is said: from the box's live engine when it is chosen
+        // there, or glimpsed by the phone's own model for each phrase it hears ([Glimpse]).
+        val screen = Glimpse.Screen { words -> runCatching { heard.partial(words) } }
+        val pace = Glimpse.Pace()
+        val glimpse = { PhoneEar.glimpse(screen, pace) }
         val live = if (onPhone) null else LiveWords(
             open = { path ->
                 val answer = app.box.open(path, "text/event-stream", LiveWords.READ_MS)
@@ -110,7 +113,7 @@ class VoiceService : Service() {
         }
         val hearing = Hearing(
             box = if (onPhone) {
-                PhoneEar.Here(this, toBox) { trail.failed("keyboard.phone_ear_failed", it) }
+                PhoneEar.Here(this, toBox, glimpse) { trail.failed("keyboard.phone_ear_failed", it) }
             } else {
                 // Told once a listening: a strip note on each phrase would hide the words landing.
                 val told = AtomicBoolean(false)
@@ -129,6 +132,7 @@ class VoiceService : Service() {
                     phoneFailed = { trail.failed("keyboard.phone_ear_failed", it) },
                     warm = { PhoneEar.warm(this) },
                     down = BOX_DOWN,
+                    glimpse = glimpse,
                 )
             },
             heard = { words ->
@@ -136,6 +140,7 @@ class VoiceService : Service() {
             },
             trouble = { why ->
                 live?.clear()
+                screen.clear()
                 trail.note("keyboard.trouble", "why" to why.name)
                 runCatching { heard.status(why.name.lowercase()) }
             },
@@ -164,7 +169,9 @@ class VoiceService : Service() {
         cutter.flush()
         hearing.close()
         live?.stop()
+        screen.clear()
         live?.let { trail.note("keyboard.live", "open_ms" to it.openMs, "box_live" to it.boxLive, "shown" to it.shown) }
+        if (screen.shown > 0) trail.note("keyboard.glimpsed", "shown" to screen.shown)
         runCatching { heard.done() }
         trail.note("keyboard.listened")
     }

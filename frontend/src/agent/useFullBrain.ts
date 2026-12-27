@@ -47,7 +47,7 @@ const LATE_TITLE_MS = 6000;
 export type Panel = "none" | "sessions" | "artifacts";
 
 /** The tabs of a chat's left-swipe panel (`ChatPanel`), which the "artifacts" panel shows. */
-export type ChatPanelTab = "artifacts" | "settings" | "subagents";
+export type ChatPanelTab = "artifacts" | "settings" | "subagents" | "tasks";
 
 /** A per-conversation agent-model pick (the chat panel's Settings tab): the local
  * catalog `id` the turn runs on plus its `label` for the composer indicator. The
@@ -567,6 +567,9 @@ export interface FullBrain {
   /** Open the chat panel on its Settings tab, where the model and reasoning picks live (the
    * omnibox's long-press on a conversation tab). */
   openChatSettings: () => void;
+  /** Open the chat panel on its Tasks tab, where its watches and future tasks are listed (a
+   * future task's card points there for its list). */
+  openChatTasks: () => void;
   openProposal: string | null;
   setOpenProposal: (id: string | null) => void;
   messages: TranscriptMessage[];
@@ -2403,6 +2406,10 @@ export function useFullBrain(
     setChatTab("settings");
     setPanel("artifacts");
   }, [setChatTab]);
+  const openChatTasks = useCallback(() => {
+    setChatTab("tasks");
+    setPanel("artifacts");
+  }, [setChatTab]);
 
   // The active chat's model pick (or null for the default route); scoped to the open
   // session so switching chats shows each one's own pick.
@@ -2468,6 +2475,7 @@ export function useFullBrain(
     chatTab,
     setChatTab,
     openChatSettings,
+    openChatTasks,
     openProposal,
     setOpenProposal,
     messages,

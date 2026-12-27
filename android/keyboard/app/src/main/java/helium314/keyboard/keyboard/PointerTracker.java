@@ -242,11 +242,18 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         sListener = listener;
     }
 
+    // JBrain Keyboard: what KeyDetector adds to a touch to put it in the keys' coordinates. A swipe's
+    // points stay raw for the engines, and FUTO Swipe (JBrainFutoSwipe) needs them where the keys are.
+    public static volatile int sJBrainTouchCorrectionX = 0;
+    public static volatile int sJBrainTouchCorrectionY = 0;
+
     public static void setKeyDetector(final KeyDetector keyDetector) {
         final Keyboard keyboard = keyDetector.getKeyboard();
         if (keyboard == null) {
             return;
         }
+        sJBrainTouchCorrectionX = keyDetector.getTouchX(0);
+        sJBrainTouchCorrectionY = keyDetector.getTouchY(0);
         final int trackersSize = sTrackers.size();
         for (int i = 0; i < trackersSize; ++i) {
             final PointerTracker tracker = sTrackers.get(i);

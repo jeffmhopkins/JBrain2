@@ -3,7 +3,8 @@
 **Licence: GPL-3.0-only** (`LICENSE`), as HeliBoard is. This folder alone is under it: it is its own
 Gradle build and shares no code with the JBrain apps beside it, which talk to it only through Android
 (an input method's voice shortcut and one content provider). Some upstream assets carry their own
-licences (`LICENSE-Apache-2.0`, `LICENSE-CC-BY-SA-4.0`).
+licences (`LICENSE-Apache-2.0`, `LICENSE-CC-BY-SA-4.0`), and FUTO Swipe's models, which the build fetches, carry
+the FUTO Model Weights License 1.0 (see FUTO Swipe under Patches); CleverKeys' model is GPL-3.0.
 
 HeliBoard (https://github.com/HeliBorg/HeliBoard), imported at commit
 `106386356f0ff5b13ab6617bca4d1cea4d9513e6` (4.3-beta2), built as `com.jbrain.keyboard` so it sits
@@ -33,9 +34,9 @@ Each is marked `JBrain Keyboard` where it is made.
   take it back, then says another app is using the microphone for as long as that lasts;
   `JBrainBar.kt` (new) is the strip over the suggestions: settings, Clean up, Shorten and More
   formal as icons (`jbrain_ic_*`, a tooltip on a long press names one, except Clean up, whose long
-  press holds it on: ringed in the accent, it then runs on its own on what each listening typed
+  press holds it on, the ring its only sign: ringed in the accent, it then runs on its own on what each listening typed
   once the mic goes off, `JBrainAi.PREF_AUTO_CLEAN`), the owner's own buttons by their first
-  letters, Undo, and the mic, which lights while listening with a ring that grows with the voice
+  letters, Undo, and the mic, with Clean up pinned just left of it outside the buttons that scroll, which lights while listening with a ring that grows with the voice
   and turns amber while the box is still hearing what was said (`IHeard.working`, the watch's
   amber); a rewrite lights and pulses its own button until the text comes back;
   `JBrainAi.kt` and `JBrainAiScreen.kt` (new) are the keyboard's noise gate, its accent color (the
@@ -59,7 +60,7 @@ Each is marked `JBrain Keyboard` where it is made.
   Download row opens the app's keyboard setup screen (a signature permission of the app's), where the long
   download runs with that app in front. Hooked in at `LatinIME.java` (the mic key,
   the input view, start/finish), `SuggestionStripView.kt` (the bar gives way to suggestions while a
-  word is typed), `RichInputMethodManager.kt` (the mic key shows with the JBrain app installed) and
+  word is typed or the cursor sits on one, the mic on or not), `RichInputMethodManager.kt` (the mic key shows with the JBrain app installed) and
   the manifest (`RECORD_AUDIO`).
 - `PointerTracker.java` `onKeyRepeat`, `JBrainBackspace.kt` (new), `LatinIME.java` (a haptic tick
   per word): a tap on Backspace is one letter; held, it deletes whole words at once, slowly for the
@@ -73,6 +74,39 @@ Each is marked `JBrain Keyboard` where it is made.
 - `JBrainSwipe.kt` (new), `JniUtils.java`: with no swipe library yet, the keyboard takes it from the
   JBrain app's provider (`content://com.jbrain.app.swipe/library`) and keeps it only if it hashes to
   the checksum HeliBoard already expects. The keyboard still has no internet permission.
+- FUTO Swipe, the default swipe engine (Gesture typing → Swipe engine). Google's library was
+  dropped as a choice on 2026-12-27 (the owner: FUTO swipes better), and a phone still set to it
+  gets FUTO. Google's library still loads for typing, and swipes only in a build that carries
+  neither FUTO nor CleverKeys. `futo-swipe/build.sh` builds FUTO's GPL-3.0 swipe library (gitlab.futo.org/keyboard/swipe-library,
+  ExecuTorch underneath) for arm64 from a pinned commit, adds `futo-swipe/jbrain_trie_jni.cpp` to it,
+  and fetches its models by checksum from a pinned Hugging Face revision; the Gradle build runs it
+  (`futoSwipe`, before `preBuild`) and packs `futo-swipe/out/` into the APK. The models are under the
+  FUTO Model Weights License 1.0 (packed beside them as `futo_swipe/LICENSE.md`), which asks for a
+  visible "Powered by FUTO Swipe": a row under the engine picker and an About entry, which
+  links to the library's source. `org/futo/ml/inference/SwipeDecoder.kt` is the library's Kotlin
+  interface, unchanged. `JBrainFutoSwipe.kt` (new) feeds it the letter keys' centers and the swipe,
+  both scaled to the letter keys' box, and a trie of the main dictionary's and personal dictionary's
+  words for the language; the QWERTY decoder and the English context model are added for QWERTY
+  English; a letter the layout lacks is swiped as its base letter (café as cafe). Hooked in at
+  `Suggest.kt` (a swipe's suggestions; until FUTO's words are built, a few seconds after the first
+  swipe in a language, the dictionaries answer when Google's library is loaded and nothing does
+  otherwise, since the open engine has no gesture code and crashes on a batch lookup),
+  `JniUtils.java` (`sHaveGoogleGestureLib`), `PointerTracker.setKeyDetector` (the touch correction,
+  so a swipe's points sit where the keys are) and `proguard-rules.pro` (the classes the library's
+  native half builds). The build's codegen venv comes from pinned, checksummed wheels, since what it
+  runs ends up in the published APK.
+- CleverKeys' swipe model, the other choice in the same picker (CleverKeys under Swipe engine).
+  `tribixbite/cleverkeys/swipe` holds CleverKeys' (https://github.com/tribixbite/CleverKeys, GPL-3.0)
+  featurizer, emission model, trie and beam search, copied from a pinned commit (headers name it; two
+  marked edits drop references to its files not copied). Its encoder (`cleverkeys_swipe/ctc_swipe_encoder.onnx`,
+  GPL-3.0, trained by CleverKeys from scratch on MIT-licensed swipes) is fetched by checksum by
+  `futo-swipe/build.sh` and run with ONNX Runtime (`onnxruntime-android`, MIT). `JBrainCleverSwipe.kt`
+  (new) reuses FUTO Swipe's layout frame and words, and an About entry credits it; CleverKeys'
+  LICENSE and NOTICE and ONNX Runtime's licence are packed beside the model. Latin layouts only: the
+  model is CleverKeys' Latin encoder, so another script's layout gets no suggestions from it.
+  `JBrainCleverSwipeTest` runs the model on the JVM (`./gradlew testDebugUnitTest` here; no CI job
+  runs the keyboard's tests). On 581 of FUTO's test swipes with the same 32k-word list as FUTO
+  Swipe's check: 80% right first (FUTO Swipe 89%). The APK grows by about 9 MB (ONNX Runtime).
 - Removed: HeliBoard's gesture-data study (NLNet), which could record swipes into a local
   table for the owner to email to its researchers. Its screens, utilities, toolbar key, keyboard
   indicator, mail-attachment provider and test are gone, and `Database.kt` (version 4) drops the
@@ -85,5 +119,7 @@ Each is marked `JBrain Keyboard` where it is made.
 ## Building
 
 `ANDROID_HOME=… ./gradlew assembleRelease` here, with the NDK `android/setup-android-sdk.sh` installs.
+The first build also builds FUTO Swipe (`futo-swipe/build.sh`: about 3 minutes, python3-venv and cmake,
+and a few hundred MB of downloads into `futo-swipe/work`).
 The release build is unsigned; the box signs it (`backend/src/jbrain/owner_tunnel/app_release.py`).
 To take a newer HeliBoard, import it again over `app/` and reapply the patches above.

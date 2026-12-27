@@ -19,8 +19,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 function stage(...files: File[]) {
+  stageIn(true, ...files);
+}
+
+function stageIn(markupChips: boolean, ...files: File[]) {
   render(
     <Omnibox
+      markupChips={markupChips}
       seg={{ row: "main", mode: "fullbrain" }}
       onSegChange={vi.fn()}
       onSend={vi.fn()}
@@ -33,6 +38,12 @@ function stage(...files: File[]) {
 }
 
 describe("Omnibox Mark up", () => {
+  it("offers no Mark up in the app's own box, only the phone assistant's", () => {
+    stageIn(false, new File(["p"], "pic.png", { type: "image/png" }));
+    expect(screen.getByRole("button", { name: "Remove pic.png" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark up pic.png" })).not.toBeInTheDocument();
+  });
+
   it("offers Mark up on a staged picture only, and Escape leaves the picture staged", () => {
     stage(
       new File(["p"], "pic.png", { type: "image/png" }),
