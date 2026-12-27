@@ -46585,6 +46585,18 @@ input.markup-text {
 .photo-camera video.mirror {
   transform: scaleX(-1);
 }
+.photo-camera-top,
+.photo-camera-foot {
+  z-index: 1;
+}
+/* The global button padding (10px 16px) squeezes these fixed boxes, so the glyph sits off their
+   middle: every control here centers its own content. */
+.photo-camera button {
+  padding: 0;
+}
+.photo-camera .photo-camera-pill {
+  padding: 0 16px;
+}
 .photo-camera-top {
   position: absolute;
   top: calc(env(safe-area-inset-top, 0px) + 12px);
@@ -46607,7 +46619,6 @@ input.markup-text {
 }
 .photo-camera-pill {
   min-height: 44px;
-  padding: 0 16px;
   border: 0;
   border-radius: var(--r-pill);
   background: color-mix(in srgb, #000 55%, transparent);

@@ -3004,7 +3004,8 @@ viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always d
 2, 5, 10, where the browser lets a page zoom) over a 76px shutter, and Flip beside it. The system
 camera through `<input capture="environment">` opened Android's camera in its photo-for-an-app
 mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so it is now only the
-**Phone camera** hand-off and the fallback where the page can't open a camera.
+**Phone camera** hand-off and the fallback where the page can't open a camera. Send to Panel's
+**Take photo** opens the same viewfinder.
 
 - **No goal or target appears anywhere** — no line, ring or "remaining" figure. The owner set
   none (plan §8).

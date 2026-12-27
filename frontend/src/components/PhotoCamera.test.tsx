@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { StartCamera } from "../faceCam";
-import { PhotoCamera, zoomStops } from "./PhotoCamera";
+import { PhotoCamera, chip, zoomStops } from "./PhotoCamera";
 
 const still = { jpeg: new Blob(["x"], { type: "image/jpeg" }), width: 4, height: 3 };
 
@@ -26,7 +26,43 @@ describe("zoomStops", () => {
   });
 });
 
+describe("chip", () => {
+  it("shows a lens's float range to one decimal", () => {
+    expect(chip(0.6000000238418579)).toBe("0.6");
+    expect(chip(2)).toBe("2×");
+    expect(chip(5.000001)).toBe("5×");
+  });
+});
+
 describe("PhotoCamera", () => {
+  it("drops a still that finishes encoding after the camera closed", async () => {
+    let finish: (f: typeof still) => void = () => undefined;
+    const grab = vi.fn(
+      () =>
+        new Promise<typeof still>((r) => {
+          finish = r;
+        }),
+    );
+    const camera: StartCamera = async () => ({ stream: null, stop: vi.fn(), grab });
+    const onPhoto = vi.fn();
+    const { unmount } = render(
+      <PhotoCamera
+        camera={camera}
+        onPhoto={onPhoto}
+        onClose={() => undefined}
+        onPhoneCamera={vi.fn()}
+      />,
+    );
+    await act(async () => undefined);
+    const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
+    vi.spyOn(video, "pause").mockImplementation(() => undefined);
+    fireEvent.playing(video);
+    fireEvent.click(screen.getByRole("button", { name: "Take photo" }));
+    unmount();
+    await act(async () => finish(still));
+    expect(onPhoto).not.toHaveBeenCalled();
+  });
+
   it("takes a still once the viewfinder plays, and asks for zoom", async () => {
     const grab = vi.fn(async () => still);
     const camera = vi.fn<StartCamera>(async () => ({ stream: null, stop: vi.fn(), grab }));
@@ -40,7 +76,7 @@ describe("PhotoCamera", () => {
     fireEvent.playing(video);
     await act(async () => fireEvent.click(shutter));
     expect(onPhoto).toHaveBeenCalledTimes(1);
-    expect(onPhoto.mock.calls[0]?.[0].name).toBe("meal.jpg");
+    expect(onPhoto.mock.calls[0]?.[0].name).toBe("photo.jpg");
   });
 
   it("runs the viewfinder on when no frame came, rather than freezing on it", async () => {

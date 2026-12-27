@@ -5,6 +5,7 @@
 // edge, with the phone's camera one tap away for its extra lenses and night processing.
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useBackLayer } from "../backLayers";
 import { type Camera, type Facing, type StartCamera, type Zoom, startCamera } from "../faceCam";
 import { FlipIcon, XIcon } from "./icons";
@@ -20,8 +21,10 @@ export function zoomStops(z: Pick<Zoom, "min" | "max">): number[] {
   return [z.min, ...inside];
 }
 
-function chip(s: number): string {
-  return s < 1 ? String(s) : `${Math.round(s * 10) / 10}×`;
+/** A lens reports its range as camera floats (0.6000000238…), so a chip shows one decimal. */
+export function chip(s: number): string {
+  const r = Math.round(s * 10) / 10;
+  return s < 1 ? String(r) : `${r}×`;
 }
 
 interface Props {
@@ -46,6 +49,14 @@ export function PhotoCamera({
   const [level, setLevel] = useState(1);
   const cam = useRef<Camera | null>(null);
   const preview = useRef<HTMLVideoElement>(null);
+  // A still still encoding when the camera closes is dropped: the owner backed out of it.
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   useBackLayer(onClose);
 
   useEffect(() => {
@@ -87,15 +98,16 @@ export function PhotoCamera({
     v?.pause();
     try {
       const frame = await c.grab(v);
+      if (!mounted.current) return;
       if (frame) {
-        onPhoto(new File([frame.jpeg], "meal.jpg", { type: "image/jpeg" }));
+        onPhoto(new File([frame.jpeg], "photo.jpg", { type: "image/jpeg" }));
         return;
       }
       void v?.play().catch(() => undefined);
     } catch {
       void v?.play().catch(() => undefined);
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
 
@@ -104,7 +116,8 @@ export function PhotoCamera({
     void zoom?.set(s).catch(() => undefined);
   }
 
-  return (
+  // On the body, so no transformed sheet it opens from can trap its fixed, full-screen box.
+  return createPortal(
     <section className="photo-camera" aria-label="Camera">
       <video
         ref={preview}
@@ -171,6 +184,7 @@ export function PhotoCamera({
           </button>
         </div>
       </div>
-    </section>
+    </section>,
+    document.body,
   );
 }
