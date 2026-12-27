@@ -56,6 +56,7 @@ from jbrain.food.views import (
 )
 from jbrain.models.food import FOOD_DOMAIN
 from jbrain.notes.repo import SqlNotesRepo
+from jbrain.notes.service import ClarificationsAltered
 from jbrain.queue import JobEnqueuer
 from jbrain.storage import BlobStore
 
@@ -190,6 +191,45 @@ async def approve_meal(
         meal = await capture.approve(food, maker, ctx_for(principal), meal_id)
     except FoodConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
+    if meal is None:
+        raise HTTPException(status_code=404, detail="meal not found")
+    return meal
+
+
+class MealNote(BaseModel):
+    note: str = Field(max_length=4000)
+
+
+@router.put("/meals/{meal_id}/note")
+async def retext_meal(
+    meal_id: str,
+    body: MealNote,
+    principal: PrincipalDep,
+    notes: SqlNotesDep,
+    food: FoodRepoDep,
+    jobs: JobQueueDep,
+) -> MealOut:
+    """Retype a meal's description. One waiting for approval is counted again from the new
+    words; a logged one keeps its count (its lines are fixed one by one) and only the text
+    changes."""
+    try:
+        meal = await capture.retext_meal(
+            notes,
+            food,
+            jobs,
+            ctx_for(principal),
+            meal_id,
+            body.note.strip() or None,
+            principal_id=principal.id,
+        )
+    except capture.NoDescription as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except FoodConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except ClarificationsAltered:
+        raise HTTPException(
+            status_code=409, detail="this note's answers are not editable"
+        ) from None
     if meal is None:
         raise HTTPException(status_code=404, detail="meal not found")
     return meal

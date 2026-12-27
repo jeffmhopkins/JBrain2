@@ -14,7 +14,20 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import cast, column, delete, exists, func, select, table, text, update
+from sqlalchemy import (
+    ColumnElement,
+    and_,
+    cast,
+    column,
+    delete,
+    exists,
+    func,
+    or_,
+    select,
+    table,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
@@ -29,6 +42,8 @@ from jbrain.models.agent import AgentSession, AgentTurn, Run
 from jbrain.models.plan import AgentSessionPlan
 from jbrain.models.proposals import Proposal
 
+# How long a Just once on the health statistics card waits for the reply it starts.
+HEALTH_ONCE_WITHIN = "10 minutes"
 _PREVIEW_LEN = 140  # the resume hint on a chat card; longer is clamped in the UI too
 
 
@@ -141,6 +156,8 @@ class AgentSessionInfo:
     # this chat's rows show on the Tasks page.
     future_tasks_policy: str = "yes"
     future_tasks_listed: bool = True
+    # Health statistics: may this chat's turns read the tracker's statistics.
+    health_stats: bool = False
 
     @property
     def search_eligible(self) -> bool:
@@ -226,6 +243,7 @@ def _info(
         past_chats_never=row.past_chats_never,
         future_tasks_policy=row.future_tasks_policy,
         future_tasks_listed=row.future_tasks_listed,
+        health_stats=row.health_stats,
     )
 
 
@@ -273,6 +291,22 @@ _LAPSED = (
     "   WHERE r.session_id = app.agent_sessions.id"
     "     AND r.fired_at IS NULL AND r.canceled_at IS NULL)"
 )
+
+
+def _owners_own_chat() -> ColumnElement[bool]:
+    """A chat whose switch the owner may turn: a root chat outside the debug console. A helper
+    asks through its parent, and a debug chat's turns are the token holder's, not his."""
+    return and_(
+        AgentSession.parent_session_id.is_(None),
+        or_(AgentSession.origin.is_(None), AgentSession.origin != "debug"),
+    )
+
+
+def _uuid_or_none(value: str) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        return None
 
 
 class AgentSessionRepo:
@@ -666,6 +700,81 @@ class AgentSessionRepo:
                 .where(AgentSession.id == uuid.UUID(session_id))
                 .values(retention_days=days, retention_action=action, kept_from=func.now())
             )
+
+    async def set_health_stats(self, ctx: SessionContext, session_id: str, on: bool) -> bool:
+        """The chat's Health statistics switch. Off also drops a Just once not yet claimed, so
+        a pass given before the owner switched it off never reads after. False: no such chat, or a
+        helper or debug chat (`_owners_own_chat`)."""
+        sid = _uuid_or_none(session_id)
+        if sid is None:
+            return False
+        async with scoped_session(self._maker, ctx) as session:
+            done = await session.execute(
+                update(AgentSession)
+                .where(AgentSession.id == sid, _owners_own_chat())
+                .values(health_stats=on, health_once_at=None)
+                .returning(AgentSession.id)
+            )
+            return done.first() is not None
+
+    async def grant_health_once(self, ctx: SessionContext, session_id: str) -> bool:
+        """The owner's Just once: the next reply in this chat may read the statistics."""
+        sid = _uuid_or_none(session_id)
+        if sid is None:
+            return False
+        async with scoped_session(self._maker, ctx) as session:
+            done = await session.execute(
+                update(AgentSession)
+                .where(AgentSession.id == sid, _owners_own_chat())
+                .values(health_once_at=func.now())
+                .returning(AgentSession.id)
+            )
+            return done.first() is not None
+
+    async def drop_health_once(self, ctx: SessionContext, session_id: str) -> bool:
+        """A Just once whose reply never started (the chat was busy): cleared, so a later turn
+        doesn't read under a pass the owner gave for that reply."""
+        sid = _uuid_or_none(session_id)
+        if sid is None:
+            return False
+        async with scoped_session(self._maker, ctx) as session:
+            done = await session.execute(
+                update(AgentSession)
+                .where(AgentSession.id == sid, _owners_own_chat())
+                .values(health_once_at=None)
+                .returning(AgentSession.id)
+            )
+            return done.first() is not None
+
+    async def claim_health_once(self, ctx: SessionContext, session_id: str) -> bool:
+        """Spend a Just once on this turn: one write, so two turns can't share it. A pass
+        older than `HEALTH_ONCE_WITHIN` (the app closed before its reply) is cleared unused."""
+        if _uuid_or_none(session_id) is None:
+            return False
+        async with scoped_session(self._maker, ctx) as session:
+            # The old value, locked, then cleared in the same transaction: RETURNING would
+            # only give back the NULL just written.
+            fresh = (
+                await session.execute(
+                    text(
+                        "SELECT health_once_at > now() - interval"
+                        f" '{HEALTH_ONCE_WITHIN}' FROM app.agent_sessions"
+                        " WHERE id = CAST(:sid AS uuid) AND health_once_at IS NOT NULL"
+                        " FOR UPDATE"
+                    ),
+                    {"sid": session_id},
+                )
+            ).scalar_one_or_none()
+            if fresh is None:
+                return False
+            await session.execute(
+                text(
+                    "UPDATE app.agent_sessions SET health_once_at = NULL"
+                    " WHERE id = CAST(:sid AS uuid)"
+                ),
+                {"sid": session_id},
+            )
+            return bool(fresh)
 
     async def set_past_chats_never(self, ctx: SessionContext, session_id: str, on: bool) -> None:
         """Bar jerv from asking to search past chats here, or lift the bar. Barring also ends

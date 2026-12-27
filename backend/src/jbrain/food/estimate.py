@@ -178,8 +178,15 @@ class FoodEstimator:
             return
         except Exception as exc:  # noqa: BLE001 — any failure is the sheet's Try again, not a retry loop
             log.warning("food.estimate_failed", meal_id=meal_id, error=repr(exc))
-            await self._repo.fail_estimate(ctx, meal_id, trace.text, inp.run)
+            await self._repo.fail_estimate(ctx, meal_id, inp.note_text, trace.text, inp.run)
             return
+        # The words it counted from: a retext while the model ran makes this answer stale.
         await self._repo.apply_estimate(
-            ctx, meal_id, drafts, f"{provider}:{model}", analysis=trace.text, run=inp.run
+            ctx,
+            meal_id,
+            drafts,
+            f"{provider}:{model}",
+            inp.note_text,
+            analysis=trace.text,
+            run=inp.run,
         )

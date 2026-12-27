@@ -126,6 +126,8 @@ class _Repo:
         self.inp = inp
         self.statuses: list[str] = []
         self.applied: list[tuple[list[ItemDraft], str]] = []
+        # The words each job counted from, passed back so a retext can make it stale.
+        self.counted: list[object] = []
 
     async def estimate_input(self, ctx: SessionContext, meal_id: str) -> EstimateInput | None:
         assert ctx is CTX
@@ -135,10 +137,12 @@ class _Repo:
         self,
         ctx: SessionContext,
         meal_id: str,
+        counted: object,
         analysis: str | None = None,
         run: int | None = None,
     ) -> None:
         self.statuses.append("failed")
+        self.counted.append(counted)
 
     async def apply_estimate(
         self,
@@ -146,10 +150,12 @@ class _Repo:
         meal_id: str,
         drafts: list[ItemDraft],
         model: str,
+        counted: object,
         analysis: str | None = None,
         run: int | None = None,
     ) -> None:
         self.applied.append((list(drafts), model))
+        self.counted.append(counted)
 
 
 def _estimator(fake: FakeLlmClient, repo: _Repo, blobs: _Blobs) -> FoodEstimator:
@@ -165,6 +171,7 @@ async def test_handler_writes_the_estimate_and_the_model_it_ran_on() -> None:
     assert repo.statuses == []
     drafts, model = repo.applied[0]
     assert len(drafts) == 3 and model == "local:test-vision"
+    assert repo.counted == [_input().note_text]
 
 
 async def test_handler_marks_failed_when_the_model_answer_is_unusable() -> None:
@@ -172,6 +179,7 @@ async def test_handler_marks_failed_when_the_model_answer_is_unusable() -> None:
     payload: dict[str, Any] = {"meal_id": "m"}
     await _estimator(FakeLlmClient(['{"nope": 1}']), repo, _Blobs()).estimate(payload, CTX)
     assert repo.statuses == ["failed"] and repo.applied == []
+    assert repo.counted == [_input(photo=False).note_text]
 
 
 async def test_handler_marks_failed_when_the_call_raises() -> None:

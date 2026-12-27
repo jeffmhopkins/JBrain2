@@ -300,7 +300,7 @@ describe("FoodScreen F4: tabs and the Log", () => {
     expect(log.mock.calls[1]?.[1]).toMatchObject({ before: "2026-12-02" });
     expect(screen.queryByRole("button", { name: "Show older days" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Needs review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
     await waitFor(() => expect(log.mock.calls[2]?.[1]).toMatchObject({ kinds: ["review"] }));
     expect(await screen.findByText("Nothing is waiting for review.")).toBeInTheDocument();
 

@@ -146,6 +146,15 @@ def _proposed(p: Provenance | None) -> dict[str, Any]:
     }
 
 
+def _stuck(meal: FoodMeal) -> bool:
+    """A waiting meal moved out of the tracker's domain: its retext would need a recount,
+    and the estimate job, narrowed to that domain, cannot see it."""
+    return meal.approved_at is None and meal.domain_code != USUALS_DOMAIN
+
+
+RETEXT_STUCK = "this meal moved out of the food log, so it can't be counted again"
+
+
 def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
     """`analysis=False` for lists: a day's meals each carry up to 40,000 characters of
     account, which only the one meal's sheet reads (it fetches the meal)."""
@@ -179,6 +188,9 @@ def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
         ],
         approved_at=meal.approved_at,
         analysis=(meal.analysis or "") if analysis else None,
+        # Read only if loaded: touching an unloaded column_property would lazy-load, which an
+        # async session can't; a meal made in this session has no answers yet.
+        note_editable=not meal.__dict__.get("note_answered", False) and not _stuck(meal),
     )
 
 
@@ -288,6 +300,13 @@ async def _usual_by_name(session: AsyncSession, name: str, domain: str) -> FoodU
     ).scalar_one_or_none()
 
 
+class _Unset:
+    """No `counted` text given: the caller is not an estimate job racing a retext."""
+
+
+_UNSET = _Unset()
+
+
 class FoodRepo:
     def __init__(self, maker: async_sessionmaker[AsyncSession]):
         self._maker = maker
@@ -304,14 +323,21 @@ class FoodRepo:
         return (await session.execute(query)).scalar_one_or_none()
 
     async def _awaiting_estimate(
-        self, session: AsyncSession, meal_id: str, run: int | None = None
+        self,
+        session: AsyncSession,
+        meal_id: str,
+        counted: str | None | _Unset = _UNSET,
+        run: int | None = None,
     ) -> FoodMeal | None:
         """The meal, row-locked, if an estimate is still wanted. A duplicate or late job
         (two re-estimate taps, a retried job) finds it already `ready` — perhaps with the
         owner's fixes on it — and must leave it alone; the lock keeps two jobs from both
-        seeing `estimating`."""
+        seeing `estimating`. `counted` is the text the job counted from: once the owner
+        retyped the meal, that job's answer (or failure) is stale and the newer job's wins."""
         meal = await self._meal(session, meal_id, lock=True)
         if meal is None or meal.status != "estimating":
+            return None
+        if not isinstance(counted, _Unset) and counted != meal.note_text:
             return None
         # `run`: the estimate this job was started for. A Try again on a meal still estimating
         # starts another, and the first job's late writes must not land on the second's.
@@ -439,11 +465,12 @@ class FoodRepo:
         self,
         ctx: SessionContext,
         meal_id: str,
+        counted: str | None | _Unset = _UNSET,
         analysis: str | None = None,
         run: int | None = None,
     ) -> MealOut | None:
         async with scoped_session(self._maker, ctx) as session:
-            meal = await self._awaiting_estimate(session, meal_id, run)
+            meal = await self._awaiting_estimate(session, meal_id, counted, run)
             if meal is None:
                 return None
             meal.status = "failed"
@@ -477,11 +504,40 @@ class FoodRepo:
         """Write the estimate's running account while the meal still awaits this run of it.
         False once the meal is gone, counted, or asked again, so the writer stops."""
         async with scoped_session(self._maker, ctx) as session:
-            meal = await self._awaiting_estimate(session, meal_id, run)
+            meal = await self._awaiting_estimate(session, meal_id, run=run)
             if meal is None:
                 return False
             meal.analysis = _clean(analysis)
             return True
+
+    async def retext_meal(
+        self, ctx: SessionContext, meal_id: str, text: str | None
+    ) -> tuple[MealOut, bool] | None:
+        """The meal's own description, as the owner retyped it. A meal still waiting for
+        approval is counted again from it (True), its lines replaced by the new estimate; a
+        logged one keeps its lines and count, which the owner fixes line by line."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id, lock=True)
+            if meal is None:
+                return None
+            if _stuck(meal):
+                raise FoodConflict(RETEXT_STUCK)
+            meal.note_text = text
+            meal.updated_at = datetime.now(UTC)
+            recount = meal.approved_at is None
+            if recount:
+                meal.status = "estimating"
+                meal.analysis = ""
+                meal.estimate_run += 1
+            return meal_out(meal), recount
+
+    async def check_retext(self, ctx: SessionContext, meal_id: str) -> None:
+        """Refuse before the note changes: `retext_meal` runs after it, in its own
+        transaction, so refusing only there would leave the note retyped and the meal not."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id)
+            if meal is not None and _stuck(meal):
+                raise FoodConflict(RETEXT_STUCK)
 
     async def estimate_input(self, ctx: SessionContext, meal_id: str) -> EstimateInput | None:
         """None when the meal or its note is gone: a deleted meal is not estimated."""
@@ -530,13 +586,14 @@ class FoodRepo:
         meal_id: str,
         drafts: Sequence[ItemDraft],
         model: str,
+        counted: str | None | _Unset = _UNSET,
         analysis: str | None = None,
         run: int | None = None,
     ) -> MealOut | None:
         """Replace the meal's lines with the estimate's. A re-run replaces rather than
-        appends, so retrying never doubles a plate."""
+        appends, so retrying never doubles a plate. `counted`: see `_awaiting_estimate`."""
         async with scoped_session(self._maker, ctx) as session:
-            meal = await self._awaiting_estimate(session, meal_id, run)
+            meal = await self._awaiting_estimate(session, meal_id, counted, run)
             if meal is None:
                 return None
             meal.items.clear()

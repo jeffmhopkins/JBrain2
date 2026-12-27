@@ -40,6 +40,9 @@ export interface Meal {
    *  estimating and kept afterwards. Null in a list of meals, which leaves it out; empty for
    *  a meal counted before it existed. */
   analysis?: string | null;
+  /** False once its note carries clarification answers, or a waiting meal moved out of the
+   *  food log: the box refuses a retext (409), so the sheet offers none. */
+  note_editable?: boolean;
 }
 
 export interface WeightEntry {

@@ -95,11 +95,13 @@ class _Repo:
         self.writes.append(text)
         return self.keep
 
-    async def apply_estimate(self, ctx, meal_id, drafts, model, analysis=None, run=None) -> None:
+    async def apply_estimate(
+        self, ctx, meal_id, drafts, model, counted=None, analysis=None, run=None
+    ) -> None:
         assert run == self.inp.run
         self.applied.append((list(drafts), model, analysis))
 
-    async def fail_estimate(self, ctx, meal_id, analysis=None, run=None) -> None:
+    async def fail_estimate(self, ctx, meal_id, counted=None, analysis=None, run=None) -> None:
         self.failed.append(analysis)
 
 

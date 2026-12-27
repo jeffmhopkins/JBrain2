@@ -22,7 +22,7 @@ import { armUpdateChecks } from "./swUpdate";
 import { initTheme } from "./theme";
 import "./styles/tokens.css";
 import "./styles.css";
-// Food & weight on its own: styles.css sits at biome's 1 MiB file limit.
+// JHealth on its own: styles.css sits at biome's 1 MiB file limit.
 import "./styles/food.css";
 import "./styles/widget-tasks.css";
 

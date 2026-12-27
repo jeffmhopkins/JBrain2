@@ -15,15 +15,15 @@ estimated from the photo alone. Not a foreign key: the owner can remove or reimp
 and the line keeps saying what it was based on. No new table, so the meals' and items' own
 RLS policies cover every column.
 
-Revision ID: 0401
-Revises: 0400
+Revision ID: 0402
+Revises: 0401
 Create Date: 2026-12-27
 """
 
 from alembic import op
 
-revision = "0401"
-down_revision = "0400"
+revision = "0402"
+down_revision = "0401"
 branch_labels = None
 depends_on = None
 

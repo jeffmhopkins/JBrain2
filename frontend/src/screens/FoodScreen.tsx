@@ -1,4 +1,4 @@
-// Food & weight (docs/plans/FOOD_TRACKER_PLAN.md F1-F4; binding mocks docs/mocks/food-tracker/
+// JHealth (docs/plans/FOOD_TRACKER_PLAN.md F1-F4; binding mocks docs/mocks/food-tracker/
 // and its health-tabs/): three tabs, Today / Trends / Log, over the docked bar (Weight,
 // Favourites, Type, Photo). Today is F1's page (mock B with A's sheets). A photo or a typed
 // meal goes to the box at once and is counted there, but it is logged only when the owner
@@ -49,7 +49,7 @@ import type { Favourite, FoodDay, Meal, MealLabel, WeightUnit } from "../food/ty
 import type { SyncStatus } from "../notes/useNotes";
 import { FOOD_PHOTO_MAX, shrinkPhoto } from "../voicePhoto";
 
-/** The home-screen "Food" shortcut's address (vite.config.ts manifest `shortcuts`). */
+/** The home-screen "JHealth" shortcut's address (vite.config.ts manifest `shortcuts`). */
 export const FOOD_SHORTCUT_PATH = "/food/camera";
 
 export const POLL_MS = 2000;
@@ -110,7 +110,7 @@ interface FoodScreenProps {
   onOpenVitals?: (() => void) | undefined;
   /** Shrinks the photo before upload; swapped in tests, where jsdom has no canvas. */
   shrink?: ((f: Blob) => Promise<Blob>) | undefined;
-  /** Opened from the home-screen "Food" shortcut: go straight to the camera. */
+  /** Opened from the home-screen "JHealth" shortcut: go straight to the camera. */
   cameraCue?: boolean | undefined;
   /** The in-app viewfinder's camera; swapped in tests. */
   camera?: StartCamera | undefined;
@@ -485,6 +485,14 @@ export function FoodScreen({
     say({ text: `Saved "${name}" as a favourite` });
   }
 
+  /** The owner retyped what he had: a meal still waiting is counted again, so it polls anew. */
+  async function retext(id: string, text: string) {
+    const meal = await api.foodRetextMeal(id, text);
+    if (meal.status === "estimating") pollStart.current.set(id, Date.now());
+    putMeal(meal);
+    setLogged((n) => n + 1);
+  }
+
   async function retryEstimate(id: string) {
     let meal: Meal;
     try {
@@ -633,7 +641,7 @@ export function FoodScreen({
           {vitals}
         </div>
       </header>
-      <fieldset className="seg-row food-tabs" aria-label="Food & weight">
+      <fieldset className="seg-row food-tabs" aria-label="JHealth">
         {TABS.map((t) => (
           <button
             key={t.key}
@@ -686,6 +694,7 @@ export function FoodScreen({
                 sleep={shown.sleep ?? null}
                 restingBpm={shown.resting_bpm ?? null}
                 isToday={isToday}
+                onCheckAgain={health.held.includes("sleep") ? health.checkAgain : undefined}
                 onOpen={() => setNight(shown.date)}
               />
               {health.state === "ask" && (
@@ -876,6 +885,7 @@ export function FoodScreen({
           onFavourite={() => setSheet({ kind: "makeFav", mealId: openMeal.id })}
           onAddLine={() => addLine(openMeal)}
           onLogZero={() => logZero(openMeal)}
+          onRetext={(text) => retext(openMeal.id, text)}
         />
       )}
       {fixMeal && fixItem && (

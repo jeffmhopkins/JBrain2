@@ -1,4 +1,4 @@
-"""How a meal was worked out, against real Postgres (migration 0401; FOOD_TRACKER_PLAN.md
+"""How a meal was worked out, against real Postgres (migration 0402; FOOD_TRACKER_PLAN.md
 F8b): the running account lands on the meal and stays, a line keeps the table row it was
 based on, a rename drops that basis, and a new estimate starts the account over."""
 

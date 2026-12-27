@@ -1,4 +1,4 @@
-// Fixtures the Food & weight tests share.
+// Fixtures the JHealth tests share.
 
 import type { FoodDay, FoodItem, Meal } from "./types";
 

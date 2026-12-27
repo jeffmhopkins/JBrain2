@@ -9,7 +9,8 @@ read these two logs and nothing else in health (§6).
 
 ## 1. What it does
 
-- **Food & weight** is a launcher card that opens on **Today**: the day's running calories, this
+- **JHealth** (named *Food & weight* until the owner renamed it, 2026-12-27) is a launcher card
+  that opens on **Today**: the day's running calories, this
   morning's weight with its 7-day average, and the day's meals as photos (mock B). Since F4 it is
   the first of three tabs (Today, Trends, Log) over a docked bar of Weight, Favourites, Type and
   Photo.
@@ -130,6 +131,8 @@ Photos are shown through the existing attachment blob route.
 This is how it stood through F4. F5 moved the tracker to `general`, which ended the per-tool grant,
 the spoken refusal and the task opt-in described here (§7 F5): every owner turn with no read
 scopes of its own (Jerv's, a spoken one, a task run's) now reads the tracker under `general`.
+Since After F6's "Health statistics per chat", each chat (and each task) asks first: the
+four reads need the chat's switch, a *Just once* card answer, or the task's group.
 
 - The tables are fenced in Postgres like labs: a general-only or unscoped session sees nothing.
 - **Brain (`curator`)** holds every read tool, so it gets the two new tools automatically.
@@ -273,8 +276,9 @@ it and it saves it for easy addition later."*
   - Spans stay 1W to 1Y.
   - This replaces F2's two separate charts. `TrendCharts.tsx` gains a shared x-scale and the
     cursor; `InteractiveChart` stays out, for the reason F2 gave.
-- **Log** lists every entry grouped by day, newest first, under filter chips: All, Meals, Weight,
-  Needs review, and Sleep from F5.
+- **Log** lists every entry grouped by day, newest first, under a pick-one filter bar
+  (`PickOne`, 2026-12-27; it began as loose chips that showed no pick): All, Meals, Weight,
+  Review, and Sleep from F5.
   - It loads 14 days at a time as you scroll.
   - Tapping a meal opens its review/fix sheet; tapping a weigh-in opens the weight sheet to fix or
     delete it.
@@ -438,6 +442,7 @@ from the text below:
   rather than failing the whole sync; `UNREADABLE` answers a read that threw.
 - **Tasks.** `OPT_IN_GROUPS` is empty; a stored `tools_on: ["health"]` is dropped on load and a
   new one is refused by `validate`.
+  Superseded by "Health statistics per chat" (After F6): the group is back, off by default.
 - **Screens.** The sleep card is `food/SleepCard.tsx`; Trends' third row was
   `TrendCharts.SleepChart` until F7 redrew every row; a *Clear sleep* button sits beside *Clear
   calories burned*. F5 showed heart rate as Today's resting line only; F7 adds a Trends row.
@@ -594,7 +599,7 @@ Only what features use is copied to the box (the owner's "Only as features use i
 - **Jerv's reads**, everywhere: chat, the desk panel aloud, the watch, scheduled tasks and every
   other turn that runs as Jerv:
   - `read_sleep`: nights with asleep time, bed and wake, stage minutes, and the span's averages;
-    it draws a `bar_chart`.
+    it draws a `bar_chart`. (v2 after F6 adds wake-ups, the timeline and week against week.)
   - `read_heart_rate`: daily resting/min/avg/max with the span's average resting rate; it draws a
     `chart`.
   - Both are added to `JERV_TOOLS`, `panel_labels` (kept equal to `toolSummary.ts`), and sidecars
@@ -778,6 +783,71 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
 - the tool is absent for personas outside the allowlist;
 - `panel_labels` and `toolSummary.ts` stay equal.
 
+### After F6 · the owner's first morning (2026-12-27)
+
+- **Last night on Today.** A night is the local date its session ended (Android's
+  `HealthBridge.sessions`), and `/day` shows the night that ended on the day viewed. The night the
+  owner woke from is missing only until the watch hands it to Health Connect, some time after
+  waking. So an open, visible page syncs again every 10 minutes (`RESYNC_MS`), and Today says
+  last night isn't in yet, with *Check again*, instead of hiding the card, when the phone syncs
+  sleep.
+- **Retype a meal's words.** `PUT /api/food/meals/{id}/note` changes the meal's text and its
+  note's body; a held note stays held. A meal still waiting is counted again from the new words.
+  A logged one keeps its count and lines (fixed line by line), and its note is re-read for search.
+  The sheet's quoted words are a tap to edit; a photo-only meal offers *Add what you had*.
+  An estimate that counted the old words and finishes after the retext is dropped (it carries
+  the text it read). A note with clarification answers, or a waiting meal moved out of the food
+  log (its recount could not see it), is refused with 409, and `MealOut.note_editable` is false
+  so the sheet offers no edit.
+- **The year's history.** Health Connect on the owner's phone holds nothing before 2026-11-26:
+  the watch's older history lives in Google's own app, not in Health Connect. The box keeps
+  every day it has been sent, so the record grows from here.
+- **A short read never wipes the box.** A sync sends its window, which deletes the stored days
+  in it that the phone didn't send, only when the phone answered with at least one day, and the
+  window starts at the earliest day it returned. An empty answer (a permission dropped, Health
+  Connect still waking) sends nothing; burned, sleep and heart alike.
+- **Asleep is the watch's night.** Of overlapping sessions the box keeps the longest, a staged one
+  counted as 5/4 as long (`food/sleep.py` `_distinct`, `STAGED_SHARE`): it wins when it spans at
+  least 80% of a stage-less one. A stage-less session counts its whole span as asleep, so a
+  slightly longer bedtime guess from another app would otherwise win and read the watch's awake
+  stretches as sleep; a watch whose battery died at 2 AM still loses to the phone's whole night. Awake, out of bed and awake in bed never count as asleep.
+  The owner's 2026-12-26 night is the test: 5h 05m asleep, awake 32m.
+- **JHealth.** The owner renamed *Food & weight* to **JHealth**: the launcher tile, the tab bar's
+  name, the home-screen shortcut (*JHealth: log a meal*), the job label, the Android privacy text
+  and `read_food_log`'s description, which tells Jerv that "food and weight" still means these
+  logs. Routes (`/food`, `/api/food/*`), ids, the notes' `Food` destination and table names stay.
+- **Jerv recalls sleep as the screen shows it.** `read_sleep` v2 gives each night its time asleep
+  (the screen's own total), bed, fell asleep, woke and hours in bed, deep / light / REM / awake,
+  and the wake-ups: each awake run between two runs of sleep (`food/sleep.py` `timeline`,
+  `wake_ups`), so lying awake before sleep is none. Up to three nights add the stage timeline with
+  each wake-up's clock time. A span adds the most and least asleep, and 14 days or more the last 7
+  against the 7 before. Its sidecar maps "last night" to the night dated today (and says when it
+  isn't in yet rather than offering an older one), "how often did I wake" to the count, and "was
+  this week better" to a 14-day read. All of it stays inside the data frame as before.
+- **Health statistics per chat.** The owner, 2026-12-27: *"a toggle in session settings for
+  health statistics, default off, but if I ask about it, presents me with an approval card with
+  just once/all chat (include all health stat)"*. `read_food_log`, `read_weight`, `read_sleep`
+  and `read_heart_rate` (`agent/health_pass.HEALTH_TOOLS`) read only when the turn's
+  `HealthStatsPass` allows it; `log_food` keeps its own approval.
+  - **The switch** is `agent_sessions.health_stats` (migration `0401_chat_health_stats`, default
+    false), shown in the chat's settings sheet as *Health statistics* (*Asks first* · *On*) on a
+    root jerv or Brain chat, and set by `PATCH /api/sessions/{id}`.
+  - **The card.** While it is off, a read in a typed turn returns a `health_stats_ask` card and
+    holds the turn. *All chat* turns the switch on. *Just once* stamps `health_once_at`, and the
+    app sends *"Go ahead and read my health statistics, just this once."*; that turn claims the
+    stamp (within 10 minutes, cleared on use) and reads this turn only. Both go through
+    `POST /api/sessions/{id}/health-stats` `{answer: "once" | "chat"}`.
+  - **No card possible.** A spoken turn (the desk panel, the watch) gets a short refusal unless
+    the switch is on, and never spends a Just once; nor does a debug turn or a server-composed
+    one. A chat's own background turns (plan steps, reminders, watch wakes) read the chat's own
+    switch. A relay turn (another chat's message) reads none, so a chat switched on can't read
+    for one switched off. A helper is refused and told to let its parent ask; a helper or a
+    debug chat has no switch (`agent/session._owners_own_chat`: 404). A *Just once* whose reply
+    came back busy is taken back (`{answer: "drop"}`).
+  - **Tasks** have their own setting: the *Health statistics* group in a task's Tools
+    (`OPT_IN_GROUPS`, `tools_on: ["health"]`), off by default, so a default task offers 9 of 10
+    groups. With it off the four tools are hidden from the run.
+
 ### F7 · Trends redrawn as bands, and the night sheet
 
 The owner, 2026-12-27: *"Trends graphs should be better as far as pinch zoom and pan, we need better
@@ -950,7 +1020,6 @@ As built (`food/analyze.py`, migration `food_meal_analysis`):
 - A calorie or protein target, and whether to show one at all (none is shown until set).
 - Whether a scale should feed weigh-ins (F3).
 - Whether to scan barcodes against the Open Food Facts copy F8 downloads.
-- The card's title: still "Food & weight", or "Body" as the mocks have it, or something else (F4).
 - How long a meal can wait as *Needs review* (F4). Today it waits until he approves or discards
   it. A nudge after a day, or a discard after a week, are both easy.
 - Whether a favourite logged in one tap should still offer a quick review when its count is old
