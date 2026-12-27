@@ -493,6 +493,8 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
           // moved touch may never become a click, so a pointer is read on pointer-up and the
           // click is left to the keyboard and screen readers.
           onPointerDown={(e) => {
+            // A right-click opens the context menu; only the main button folds.
+            if (e.button !== 0) return;
             foldFrom.current = e.clientY;
             foldDone.current = false;
             e.currentTarget.setPointerCapture?.(e.pointerId);
