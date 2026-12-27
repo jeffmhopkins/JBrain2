@@ -18,6 +18,7 @@ export interface MealCardData {
   approved: boolean;
   loggedNow: boolean;
   label: string;
+  eatenAt: string;
   kcal: number;
   items: { id: string; name: string; grams: number; kcal: number }[];
 }
@@ -34,6 +35,7 @@ export function mealCard(data: Record<string, unknown>): MealCardData | null {
     approved: data.approved === true,
     loggedNow: data.logged_now === true,
     label: typeof data.meal_label === "string" ? data.meal_label : "Meal",
+    eatenAt: typeof data.eaten_at === "string" ? data.eaten_at : "",
     kcal: num(data.kcal),
     items: items.map((raw, i) => {
       const o = (raw ?? {}) as Record<string, unknown>;
@@ -54,6 +56,7 @@ function fromMeal(meal: Meal, loggedNow: boolean): MealCardData {
     approved: meal.approved_at !== null,
     loggedNow,
     label: meal.meal_label,
+    eatenAt: meal.eaten_at,
     kcal: meal.kcal ?? 0,
     items: meal.items.map((i) => ({
       id: i.id,
@@ -65,6 +68,13 @@ function fromMeal(meal: Meal, loggedNow: boolean): MealCardData {
 }
 
 const kcal = (v: number) => `${Math.round(v)} kcal`;
+
+/** Whether the meal was eaten today on this device's clock: Undo is for a log just made, and a
+ *  replayed card from an older day would delete a past meal. */
+function today(iso: string, now: Date = new Date()): boolean {
+  const at = new Date(iso);
+  return !Number.isNaN(at.getTime()) && at.toDateString() === now.toDateString();
+}
 
 function Fold({ children }: { children: ReactNode }): ReactNode {
   return (
@@ -83,7 +93,7 @@ export function MealCard({ data }: { data: Record<string, unknown> }): ReactNode
   const [error, setError] = useState("");
   const id = first?.id;
   const loggedNow = first?.loggedNow ?? false;
-  const counting = meal?.status === "estimating";
+  const counting = meal?.status === "estimating" && gone === null;
 
   const refresh = useCallback(async () => {
     if (!id) return;
@@ -146,7 +156,8 @@ export function MealCard({ data }: { data: Record<string, unknown> }): ReactNode
       </Fold>
     );
 
-  const ready = meal.status === "ready" && meal.items.length > 0;
+  // As the approve route: a failed count the owner filled in by hand is his to log.
+  const ready = meal.status !== "estimating" && meal.items.length > 0;
   const chip = meal.approved ? (
     <output className="ft-chip ok">Logged</output>
   ) : (
@@ -160,7 +171,7 @@ export function MealCard({ data }: { data: Record<string, unknown> }): ReactNode
       </div>
       {meal.status === "estimating" ? (
         <p className="ft-words">Counting calories…</p>
-      ) : meal.status === "failed" ? (
+      ) : meal.status === "failed" && meal.items.length === 0 ? (
         <p className="ft-words">Couldn’t count this one. Fix it on the Food page or discard it.</p>
       ) : (
         <ul className="meal-lines">
@@ -183,7 +194,8 @@ export function MealCard({ data }: { data: Record<string, unknown> }): ReactNode
         </p>
       )}
       {meal.approved ? (
-        meal.loggedNow && (
+        meal.loggedNow &&
+        today(meal.eatenAt) && (
           <div className="ft-ask-acts">
             <button
               type="button"

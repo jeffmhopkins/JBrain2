@@ -4810,10 +4810,12 @@ this view: `{meal_id, status, approved, logged_now, meal_label, eaten_at, note_t
 protein_g, carbs_g, fat_g, items:[{id, name, grams, kcal, source}]}`. It is the future-task ask
 card's frame (`plan-card ft-card`): the meal label and a *Needs review* (amber) or *Logged*
 (green) chip, then one row per line (name, grams, kcal, tabular figures) and a bold total, or
-*Counting calories…* while the estimate runs. *Approve and log* (disabled until there is a count)
+*Counting calories…* while the estimate runs. *Approve and log* (disabled while counting or with
+no lines; a failed count filled in by hand can be logged)
 and a two-tap *Discard* call `POST /api/food/meals/{id}/approve` and `DELETE /api/food/meals/{id}`
-as the owner, the Food page's own routes; a favourite logged at once shows *Undo* instead. The
-card re-reads the meal when it renders and polls while it is counting, so a replay shows it as it
+as the owner, the Food page's own routes; a favourite logged at once shows *Undo* instead, only on
+the day it was eaten. The card re-reads the meal when it renders and polls while it is counting
+(and stops once the meal is gone), so a replay shows it as it
 is now, folding to a one-line *Discarded* or *Undone* receipt. Names are a vision model's read of a
 photo and render as text only. Withheld from chat shares.
 

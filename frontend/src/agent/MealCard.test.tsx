@@ -87,9 +87,12 @@ describe("meal_card", () => {
     expect(screen.getByText("Counting calories…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve and log" })).toBeDisabled();
     cleanup();
-    vi.spyOn(api, "foodMeal").mockResolvedValue(meal({ approved_at: "2026-12-27T14:01:00Z" }));
     const del = vi.spyOn(api, "foodDeleteMeal").mockResolvedValue();
-    render(<ToolView payload={view({ ...CARD, approved: true, logged_now: true })} />);
+    const now = new Date().toISOString();
+    vi.spyOn(api, "foodMeal").mockResolvedValue(meal({ approved_at: now, eaten_at: now }));
+    render(
+      <ToolView payload={view({ ...CARD, approved: true, logged_now: true, eaten_at: now })} />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(del).toHaveBeenCalledWith("m1"));
     expect(await screen.findByText("Undone")).toBeInTheDocument();
@@ -106,5 +109,35 @@ describe("meal_card", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(await screen.findByText("Discarded")).toBeInTheDocument();
     expect(SHARE_WITHHELD_VIEWS.has("meal_card")).toBe(true);
+  });
+
+  it("offers no Undo for an older day's favourite, and logs a filled-in failed count", async () => {
+    const old = "2020-01-01T08:00:00Z";
+    vi.spyOn(api, "foodMeal").mockResolvedValue(meal({ approved_at: old, eaten_at: old }));
+    render(
+      <ToolView payload={view({ ...CARD, approved: true, logged_now: true, eaten_at: old })} />,
+    );
+    await screen.findByText("Logged");
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    cleanup();
+    vi.spyOn(api, "foodMeal").mockResolvedValue(meal({ status: "failed" }));
+    render(<ToolView payload={view({ ...CARD, status: "failed" })} />);
+    expect(await screen.findByText("fried eggs")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve and log" })).toBeEnabled();
+  });
+
+  it("stops polling once the meal is gone", async () => {
+    vi.useFakeTimers();
+    try {
+      const read = vi.spyOn(api, "foodMeal").mockRejectedValue(new ApiError(404, "meal not found"));
+      render(<ToolView payload={view({ ...CARD, status: "estimating", items: [] })} />);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(screen.getByText("Discarded")).toBeInTheDocument();
+      const calls = read.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(read.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -645,7 +645,8 @@ Only what features use is copied to the box (the owner's "Only as features use i
 
 ### F6 · Jerv logs food
 
-✅ **Built 2026-12-27** (migration `0396_food_meal_provenance`). As built, where it differs
+✅ **Built 2026-12-27** (migration `0396_food_meal_provenance`: `proposed_session_id`, `proposed_turn_id`,
+`proposed_by_owner`, `favourite_id`). As built, where it differs
 from the text below:
 
 - **One capture path.** `food/capture.py` holds the steps `/api/food`'s create, approve and
@@ -660,6 +661,19 @@ from the text below:
   an ask-back or a turn with no owner words (a task run) proposes it instead, under the same
   `SPOKEN_APPROVAL` flag as a spoken yes. A task run is offered `log_food` (it can only propose).
 - **Edits** take `{line, grams?, kcal?, name?, remove?}`; with no `line`, a named line is added.
+  An edit makes the meal that run's proposal, under the meal's lock in the same transaction that
+  refuses a logged meal or another chat's: a yes on the next turn logs the meal as edited, and an
+  edit and a yes in one turn log nothing.
+- **Tap-only meals.** A meal proposed on a turn without the owner's own words (a task run, a
+  relay, text alone) records `proposed_by_owner = false` and a typed yes never logs it. A run
+  proposes or changes at most three meals.
+- **Favourites by name** match the whole name, case-blind, and never after a "no", "not",
+  "don't", "never", "skip" or "without" ahead of it. A proposed favourite records its
+  `favourite_id` and counts a use when it is approved.
+- **Photos.** A chat that reads `health`, `finance` or `location` gives no photo at all, whatever
+  the file is stamped. A failed count the owner filled in with lines logs on yes, as the approve
+  route allows.
+- **Chat shares** drop a `log_food` step's args and any `meal_card` view.
 - **The card** (`meal_card`, `agent/MealCard.tsx`) re-reads the meal when it renders and polls
   while the count is coming, so a replayed chat shows the meal as it is now; Discard takes two
   taps; a favourite logged at once has Undo. It is withheld from chat shares.
