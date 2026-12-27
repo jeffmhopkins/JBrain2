@@ -11,7 +11,6 @@ function card(over: Partial<Parameters<typeof EnergyCard>[0]> = {}) {
     <EnergyCard
       eaten={80}
       burned={2001}
-      protein={2}
       meals={[80]}
       typicalEaten={eatenWeek}
       typicalBurned={burnedWeek}
@@ -32,11 +31,9 @@ describe("EnergyCard", () => {
     expect(within(c).getByText("more burned than eaten so far")).toBeInTheDocument();
     expect(c).toHaveTextContent("usual by 11:17a 274");
     expect(c).toHaveTextContent("usual by 11:17a 1,558");
-    // Burned per hour doesn't exist: the card says the burn's usual is scaled.
-    expect(c).toHaveTextContent(
-      "tick = your 7-day usual · shade = its range · burned scaled to the hour",
-    );
-    expect(c).toHaveTextContent("2 g protein");
+    // No footer: the legend and protein live in the sheet the card opens.
+    expect(c).not.toHaveTextContent("tick =");
+    expect(c).not.toHaveTextContent("protein");
     expect(c.querySelectorAll(".fe-range")).toHaveLength(2);
     expect(c.querySelectorAll(".fe-tick")).toHaveLength(2);
     // The gap between the bars, said in words.
@@ -74,7 +71,6 @@ describe("EnergyCard", () => {
     const c = card({
       eaten: 0,
       burned: 612,
-      protein: 0,
       meals: [],
       typicalEaten: { avg: 6, lo: 0, hi: 40, days: 7, scaled: false },
       typicalAt: "06:40",
@@ -83,7 +79,6 @@ describe("EnergyCard", () => {
     expect(within(c).getByText("burned, nothing eaten yet")).toBeInTheDocument();
     expect(c).toHaveTextContent("usually nothing yet");
     expect(c.querySelector(".fe-eaten .fe-fill")).toBeNull();
-    expect(c).not.toHaveTextContent("g protein");
   });
 
   it("compares a past day with whole days, and a surplus the other way", () => {
@@ -100,7 +95,6 @@ describe("EnergyCard", () => {
     expect(within(c).getByText("more eaten than burned that day")).toBeInTheDocument();
     expect(within(c).getByText("ate 210 more")).toBeInTheDocument();
     expect(c).toHaveTextContent("5-day avg 2,279");
-    expect(c).toHaveTextContent("tick = your 5-day usual · shade = its range");
     expect(c).not.toHaveTextContent("scaled");
   });
 
@@ -108,7 +102,6 @@ describe("EnergyCard", () => {
     const c = card({ burned: null, typicalEaten: null, typicalBurned: null });
     expect(within(c).getByText("not sent from Health Connect")).toBeInTheDocument();
     expect(c).toHaveTextContent("no week to compare yet");
-    expect(c).toHaveTextContent("Your own week shows here once there is one");
     expect(c.querySelectorAll(".fe-range, .fe-tick")).toHaveLength(0);
     expect(within(c).getByText("kcal eaten so far")).toBeInTheDocument();
     expect(within(c).queryByText("Health Connect · live")).toBeNull();

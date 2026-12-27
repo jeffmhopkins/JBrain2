@@ -102,7 +102,6 @@ function Bar({
 export function EnergyCard({
   eaten,
   burned,
-  protein,
   meals = [],
   typicalEaten,
   typicalBurned,
@@ -113,7 +112,6 @@ export function EnergyCard({
   eaten: number;
   /** Null with no Health Connect figure for the day: the burned bar stays empty, said so. */
   burned: number | null;
-  protein: number;
   /** Each counted meal's kcal in the order eaten, for the eaten bar's blocks. */
   meals?: number[];
   typicalEaten: Typical | null;
@@ -134,7 +132,6 @@ export function EnergyCard({
       1,
     ) * 1.04;
   const head = energyHeadline(eaten, burned, isToday);
-  const days = Math.max(typicalEaten?.days ?? 0, typicalBurned?.days ?? 0);
   const lo = Math.min(eaten, burned ?? 0);
   const hi = Math.max(eaten, burned ?? 0);
   // The overhang is only worth a bracket when both sides exist and it's wide enough to read.
@@ -195,14 +192,6 @@ export function EnergyCard({
             </span>
           </div>
         )}
-      </div>
-      <div className="fe-foot">
-        <span>
-          {days > 0
-            ? `tick = your ${days}-day usual · shade = its range${typicalBurned?.scaled ? " · burned scaled to the hour" : ""}`
-            : "Your own week shows here once there is one"}
-        </span>
-        {protein > 0 && <span>{Math.round(protein)} g protein</span>}
       </div>
     </section>
   );
