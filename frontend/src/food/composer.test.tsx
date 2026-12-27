@@ -1,8 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MealSheet } from "./MealSheet";
 import { TypeSheet } from "./TypeSheet";
-import { type DraftPhoto, MAX_MEAL_PHOTOS, draftTime } from "./draftPhotos";
+import { type DraftPhoto, MAX_MEAL_PHOTOS, draftTime, useDraft } from "./draftPhotos";
 import { LOG_NOW_AFTER_MS } from "./photoTime";
 import { lunch } from "./testMeals";
 
@@ -45,8 +45,9 @@ describe("draftTime", () => {
   });
 });
 
-function composer(photos: DraftPhoto[], text = "") {
+function composer(photos: DraftPhoto[], text = "", slot: "dinner" | null = null) {
   const props = {
+    onSlot: vi.fn(),
     onCount: vi.fn(async () => {}),
     onRemovePhoto: vi.fn(),
     onCamera: vi.fn(),
@@ -58,6 +59,7 @@ function composer(photos: DraftPhoto[], text = "") {
       favourites={[{ id: "f", name: "Morning coffee", kcal: 120 } as never]}
       text={text}
       onText={() => {}}
+      slot={slot}
       photos={photos}
       onClose={() => {}}
       onFavourite={async () => {}}
@@ -98,9 +100,53 @@ describe("the composer", () => {
     expect(screen.getByText(`${MAX_MEAL_PHOTOS} photos is the most`)).toBeInTheDocument();
   });
 
+  it("shows and sends the screen's slot, and hands a new pick back to it", () => {
+    const p = composer([], "soup", "dinner");
+    const pick = screen.getByRole("button", { name: /^Meal: Dinner/ });
+    fireEvent.click(pick);
+    expect(p.onSlot).toHaveBeenCalledWith("snack");
+    fireEvent.click(screen.getByRole("button", { name: "Count calories" }));
+    expect(p.onCount).toHaveBeenCalledWith("soup", "dinner");
+  });
+
   it("is not sent empty", () => {
     composer([]);
     expect(screen.getByRole("button", { name: "Count calories" })).toBeDisabled();
+  });
+});
+
+describe("the draft", () => {
+  it("lets go of pictures still shrinking when the screen goes, rather than keep them", async () => {
+    let done: (b: Blob) => void = () => {};
+    const shrink = vi.fn(
+      () =>
+        new Promise<Blob>((r) => {
+          done = r;
+        }),
+    );
+    // jsdom has no object URLs of its own.
+    const made = vi.fn(() => "blob:late");
+    const revoked = vi.fn();
+    URL.createObjectURL = made;
+    URL.revokeObjectURL = revoked;
+    const errors = vi.spyOn(console, "error");
+    const { result, unmount } = renderHook(() => useDraft(shrink));
+    const adding = result.current.add([new File(["x"], "a.jpg", { type: "image/jpeg" })], false);
+    await act(async () => undefined);
+    unmount();
+    done(new Blob(["y"]));
+    await adding;
+    expect(made).toHaveBeenCalledOnce();
+    expect(revoked).toHaveBeenCalledWith("blob:late");
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("forgets the picked slot with the rest when cleared", () => {
+    const { result } = renderHook(() => useDraft(async (f) => f));
+    act(() => result.current.setSlot("dinner"));
+    expect(result.current.slot).toBe("dinner");
+    act(() => result.current.clear());
+    expect(result.current.slot).toBeNull();
   });
 });
 

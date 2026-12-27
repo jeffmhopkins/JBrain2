@@ -966,20 +966,35 @@ help."*
   `food_meals.photo_attachment_id` (its time and its thumbnail on Today and the Log). The others
   are read with the meal (`FoodMeal.more_photo_ids`, a correlated `array_agg` of the note's image
   attachments, oldest first), and `MealOut.photo_attachment_ids` lists them all, the first first.
-  A retried capture attaches only the pictures the first try didn't; a raced twin's copies are
-  unlinked.
+  A retried capture attaches only the pictures the first try didn't, and two captures of one
+  `client_id` run one at a time (`FoodRepo.capture_lock`, a transaction-scoped advisory lock on
+  it), so a retry landing mid-upload can't attach a second set.
+- **The upload is held to the box's own caps** (`api/food.py`): 15 MiB a picture
+  (`FOOD_PHOTO_MAX_BYTES`; the phone sends a shrunk JPEG well under it), 40 MiB a meal
+  (`FOOD_UPLOAD_MAX_BYTES`), checked first against the declared `Content-Length` (411 with none,
+  413 past it) and then while each picture streams to the blob store, so four large files never sit
+  in memory. A picture is typed by its first bytes, not by what the phone says (JPEG, PNG, WebP via
+  `api/images.sniff_image_type`, and HEIC/HEIF by its `ftyp` brand); anything else is 415. A HEIC
+  is kept as sent, since the box can't redraw one for the vision model.
 - **The estimate sends them all** through the LLM adapter (`EstimateInput.photos`, each through
   `downscale_for_vision`), still `local_only`. `vision_meal` v2 and `vision_meal_tools` v2 say
   that several photos are of one meal, to count each food once and use what the note says a photo
   shows; the user text names how many there are. The output schema is unchanged, every property
   still required (#2970). Jerv's `log_food` sends its one chat photo the same way.
 - **The meal sheet shows every picture**: the first large, the rest in a strip under it.
+- **The draft keeps the owner's slot pick** with the words and pictures, so the composer's
+  camera, backed out of or shot, comes back to the composer as he left it; the screen remembers
+  that the composer opened the camera, so backing out of the dock's camera doesn't open it. A
+  picture still shrinking when the screen closes is let go, not added to a draft that is gone.
 - **Tests:** `test_food_estimate.py` (every photo sent in order, the several-photos words, the
   strict schema), `test_food_api_pg.py` (three pictures on one note, the retry adding none, the
-  estimate given three images, a list read carrying them, five refused), `composer.test.tsx`
-  (`draftTime`, the composer's tools, cap and remove, the meal sheet's strip) and
-  `FoodScreen.test.tsx` (picked and shot pictures gathered with words and sent once, a closed
-  composer dropping its draft, and the earlier photo tests now sending from the composer).
+  estimate given three images, a list read carrying them, five refused, a picture typed by its
+  bytes and held to each cap, two interleaved 3-photo captures of one `client_id` leaving three),
+  `test_food_photo_sniff.py`, `composer.test.tsx` (`draftTime`, the composer's tools, cap and
+  remove, the slot handed back, the draft's slot and a late picture after unmount, the meal
+  sheet's strip) and `FoodScreen.test.tsx` (picked and shot pictures gathered with words and sent
+  once, the slot kept through the composer's camera, the dock's camera not opening the composer, a
+  closed composer dropping its draft, and the earlier photo tests now sending from the composer).
 
 ### F7 · Trends redrawn as bands, and the night sheet
 

@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Taken } from "./MealSheet";
 import { LOG_NOW_AFTER_MS, type TakenAt, photoTakenAt } from "./photoTime";
+import type { MealLabel } from "./types";
 
 /** The box's cap (`food/logic.py` MAX_MEAL_PHOTOS): every picture is read by the on-box vision
  *  model, whose time grows with each one, and the review waits on it. Four covers a plate, a
@@ -41,12 +42,14 @@ export function draftTime(
 }
 
 /** The composer's draft, kept by the Food screen so it outlives the sheet while the viewfinder
- *  is up: the words and the pictures. */
+ *  is up: the words, the pictures, and the slot if the owner picked one. */
 export function useDraft(shrink: (f: Blob) => Promise<Blob>) {
   const [photos, setPhotos] = useState<DraftPhoto[]>([]);
   const [text, setText] = useState("");
+  const [slot, setSlot] = useState<MealLabel | null>(null);
   const live = useRef<DraftPhoto[]>([]);
   live.current = photos;
+  const mounted = useRef(true);
 
   const add = useCallback(
     async (files: readonly File[], chosen: boolean): Promise<void> => {
@@ -62,6 +65,11 @@ export function useDraft(shrink: (f: Blob) => Promise<Blob>) {
           // a picture this browser can't redraw still goes up as taken
         }
         made.push({ id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob), chosen, taken });
+      }
+      // The screen went while these were shrinking: no draft is left to hold them.
+      if (!mounted.current) {
+        for (const p of made) URL.revokeObjectURL(p.url);
+        return;
       }
       setPhotos((list) => {
         const kept = [...list, ...made].slice(0, MAX_MEAL_PHOTOS);
@@ -85,17 +93,29 @@ export function useDraft(shrink: (f: Blob) => Promise<Blob>) {
     if (!keepUrls) for (const p of live.current) URL.revokeObjectURL(p.url);
     setPhotos([]);
     setText("");
+    setSlot(null);
   }, []);
 
   // Leaving the screen drops whatever was never sent.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       for (const p of live.current) URL.revokeObjectURL(p.url);
-    },
-    [],
-  );
+    };
+  }, []);
 
-  return { photos, text, setText, add, remove, clear, full: photos.length >= MAX_MEAL_PHOTOS };
+  return {
+    photos,
+    text,
+    setText,
+    slot,
+    setSlot,
+    add,
+    remove,
+    clear,
+    full: photos.length >= MAX_MEAL_PHOTOS,
+  };
 }
 
 export type Draft = ReturnType<typeof useDraft>;

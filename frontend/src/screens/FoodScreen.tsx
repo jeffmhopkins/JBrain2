@@ -197,8 +197,9 @@ export function FoodScreen({
   // Meals from a picture chosen from the phone, by meal id, and where their time came from:
   // the review says so beside the time, which the owner may need to change.
   const [picked, setPicked] = useState<ReadonlyMap<string, Taken>>(new Map());
-  // Our own full-screen viewfinder where the page can open the camera, else the phone's app.
-  const [shooting, setShooting] = useState(false);
+  // Our own full-screen viewfinder where the page can open the camera, else the phone's app; and
+  // whether the composer opened it, which backing out of it returns to.
+  const [shooting, setShooting] = useState<null | "screen" | "composer">(null);
   const pendingPhotos = useRef(new Map<string, PendingPhoto>());
   // Photos deleted while still uploading: their meal is deleted again once the box answers.
   const cancelled = useRef(new Set<string>());
@@ -221,7 +222,7 @@ export function FoodScreen({
   useEffect(() => {
     if (!cameraCue) return;
     // A page needs no tap to open the camera itself, only to hand off to the phone's app.
-    if (cameraSupported()) return setShooting(true);
+    if (cameraSupported()) return setShooting("screen");
     const nav = navigator as Navigator & { userActivation?: { isActive: boolean } };
     if (nav.userActivation?.isActive) fileRef.current?.click();
     else setCue(true);
@@ -449,7 +450,7 @@ export function FoodScreen({
   function composeCamera() {
     if (!cameraSupported()) return fileRef.current?.click();
     setSheet(null);
-    setShooting(true);
+    setShooting("composer");
   }
 
   function say(next: Toast) {
@@ -616,7 +617,7 @@ export function FoodScreen({
 
   function takePhoto() {
     setCue(false);
-    if (cameraSupported()) setShooting(true);
+    if (cameraSupported()) setShooting("screen");
     // No viewfinder of our own, so no gallery slot beside its shutter: ask which, in one tap.
     else setSheet({ kind: "photoPick" });
   }
@@ -899,12 +900,12 @@ export function FoodScreen({
         <PhotoCamera
           camera={camera}
           onClose={() => {
-            setShooting(false);
-            // Backing out of a shot taken from the composer goes back to it, draft kept.
-            if (draft.photos.length > 0 || draft.text) setSheet({ kind: "type" });
+            setShooting(null);
+            // Backing out of the composer's camera goes back to it, draft and slot kept.
+            if (shooting === "composer") setSheet({ kind: "type" });
           }}
           onPhoto={(f) => {
-            setShooting(false);
+            setShooting(null);
             void addPhotos([f], false);
           }}
           // The camera closes itself once the page is back from the phone's camera.
@@ -979,6 +980,8 @@ export function FoodScreen({
           favourites={favourites}
           text={draft.text}
           onText={draft.setText}
+          slot={draft.slot}
+          onSlot={draft.setSlot}
           photos={draft.photos}
           onRemovePhoto={draft.remove}
           onCamera={composeCamera}

@@ -5,7 +5,8 @@ this module's."""
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -321,6 +322,18 @@ _UNSET = _Unset()
 class FoodRepo:
     def __init__(self, maker: async_sessionmaker[AsyncSession]):
         self._maker = maker
+
+    @asynccontextmanager
+    async def capture_lock(self, ctx: SessionContext, client_id: str) -> AsyncIterator[None]:
+        """One capture of a `client_id` at a time. A capture is several transactions (the note,
+        each picture, the meal), so two retries of one several-picture capture could each
+        attach their copies before either made the meal; the second now waits, then finds the
+        first's meal. The lock is held by a transaction open for the whole capture and goes
+        with it."""
+        async with scoped_session(self._maker, ctx) as session:
+            key = func.hashtextextended(f"food.capture:{client_id}", 0)
+            await session.execute(select(func.pg_advisory_xact_lock(key)))
+            yield
 
     async def _meal(
         self, session: AsyncSession, meal_id: str, *, lock: bool = False

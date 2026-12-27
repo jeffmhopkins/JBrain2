@@ -98,64 +98,65 @@ async def capture_meal(
     `client_id`. Every photo hangs on the one note, the first as the meal's own (its time and
     thumbnail). Raises CaptureDeleted when that capture was deleted, FoodConflict when a
     cancel raced it."""
-    info, created = await notes.create_note(
-        ctx,
-        client_id=client_id,
-        domain=FOOD_DOMAIN,
-        destination=MEAL_DESTINATION,
-        body=text or PHOTO_ONLY_BODY,
-        created_at=eaten_at,
-        tz_offset_minutes=tz_offset_minutes,
-        attachments_expected=len(photos),
-        held=True,
-    )
-    if not created:
-        await _alive(notes, ctx, info.id)
-        existing = await food.meal_for_note(ctx, info.id)
-        if existing is not None:
-            return existing
-    # A retry that finds the note without its meal resumes where the first try stopped.
-    attachment_ids = [a.id for a in info.attachments]
-    added: list[str] = []
-    for photo in photos[len(attachment_ids) :]:
-        attachment = await notes.add_attachment(
+    async with food.capture_lock(ctx, client_id):
+        info, created = await notes.create_note(
+            ctx,
+            client_id=client_id,
+            domain=FOOD_DOMAIN,
+            destination=MEAL_DESTINATION,
+            body=text or PHOTO_ONLY_BODY,
+            created_at=eaten_at,
+            tz_offset_minutes=tz_offset_minutes,
+            attachments_expected=len(photos),
+            held=True,
+        )
+        if not created:
+            await _alive(notes, ctx, info.id)
+            existing = await food.meal_for_note(ctx, info.id)
+            if existing is not None:
+                return existing
+        # A retry that finds the note without its meal resumes where the first try stopped.
+        attachment_ids = [a.id for a in info.attachments]
+        added: list[str] = []
+        for photo in photos[len(attachment_ids) :]:
+            attachment = await notes.add_attachment(
+                ctx,
+                note_id=info.id,
+                sha256=photo.sha256,
+                filename=photo.filename,
+                media_type=photo.media_type,
+                size_bytes=photo.size_bytes,
+            )
+            if attachment is not None:
+                attachment_ids.append(attachment.id)
+                added.append(attachment.id)
+        attachment_id = attachment_ids[0] if attachment_ids else None
+        meal, inserted = await food.create_meal(
             ctx,
             note_id=info.id,
-            sha256=photo.sha256,
-            filename=photo.filename,
-            media_type=photo.media_type,
-            size_bytes=photo.size_bytes,
+            domain=info.domain,
+            photo_attachment_id=attachment_id,
+            eaten_at=eaten_at,
+            tz_offset_minutes=tz_offset_minutes,
+            note_text=text,
+            proposed=proposed,
         )
-        if attachment is not None:
-            attachment_ids.append(attachment.id)
-            added.append(attachment.id)
-    attachment_id = attachment_ids[0] if attachment_ids else None
-    meal, inserted = await food.create_meal(
-        ctx,
-        note_id=info.id,
-        domain=info.domain,
-        photo_attachment_id=attachment_id,
-        eaten_at=eaten_at,
-        tz_offset_minutes=tz_offset_minutes,
-        note_text=text,
-        proposed=proposed,
-    )
-    # The note is held, so nothing announces it here: approval does, once.
-    if not inserted:
-        if added and meal.photo_attachment_id not in added:
-            # The twin attached its own copies of the photos first, and the meal points at
-            # those; these would be a second set of pictures of the same plate on the note.
-            # Unlinked the way DELETE /attachments does (the content-addressed blobs are the
-            # same bytes as the twin's, so they stay), and the note re-ingested without them.
-            for extra in added:
-                await notes.remove_attachment(ctx, extra)
-            # Ingest refuses a held note, so this only matters once the meal is logged.
-            await jobs.enqueue(ctx, "ingest_note", {"note_id": info.id})
-            return await food.get_meal(ctx, meal.id) or meal
-        return meal
-    await enqueue_estimate(jobs, ctx, principal_id, meal.id)
-    # Read back with every picture: the row made in this session has not read its others yet.
-    return (await food.get_meal(ctx, meal.id) or meal) if len(attachment_ids) > 1 else meal
+        # The note is held, so nothing announces it here: approval does, once.
+        if not inserted:
+            if added and meal.photo_attachment_id not in added:
+                # The twin attached its own copies of the photos first, and the meal points at
+                # those; these would be a second set of pictures of the same plate on the note.
+                # Unlinked the way DELETE /attachments does (the content-addressed blobs are the
+                # same bytes as the twin's, so they stay), and the note re-ingested without them.
+                for extra in added:
+                    await notes.remove_attachment(ctx, extra)
+                # Ingest refuses a held note, so this only matters once the meal is logged.
+                await jobs.enqueue(ctx, "ingest_note", {"note_id": info.id})
+                return await food.get_meal(ctx, meal.id) or meal
+            return meal
+        await enqueue_estimate(jobs, ctx, principal_id, meal.id)
+        # Read back with every picture: the row made in this session has not read its others yet.
+        return (await food.get_meal(ctx, meal.id) or meal) if len(attachment_ids) > 1 else meal
 
 
 async def approve(

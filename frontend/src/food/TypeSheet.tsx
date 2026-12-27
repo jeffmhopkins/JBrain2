@@ -47,6 +47,8 @@ export function TypeSheet({
   favourites,
   text,
   onText,
+  slot: chosenSlot,
+  onSlot,
   photos,
   onRemovePhoto,
   onCamera,
@@ -60,6 +62,10 @@ export function TypeSheet({
   /** Kept by the screen, with the pictures, so the draft outlives the viewfinder. */
   text: string;
   onText: (text: string) => void;
+  /** The owner's own pick of slot, null until he makes one: until then the slot follows the
+   *  pictures' time, which a photo chosen after the sheet opened can change. */
+  slot: MealLabel | null;
+  onSlot: (slot: MealLabel) => void;
   photos: readonly DraftPhoto[];
   onRemovePhoto: (id: string) => void;
   /** The in-app viewfinder, which comes back with the shot. */
@@ -70,9 +76,6 @@ export function TypeSheet({
   onCount: (text: string, slot: MealLabel) => Promise<void>;
   onFavourite: (favourite: Favourite) => Promise<void>;
 }) {
-  // Only the owner's own pick sticks: until then the slot follows the pictures' time, which a
-  // photo chosen after the sheet opened can change.
-  const [chosenSlot, setSlot] = useState<MealLabel | null>(null);
   const slot = chosenSlot ?? guessed;
   const full = photos.length >= MAX_MEAL_PHOTOS;
   const pictured = photos.length > 0;
@@ -100,7 +103,7 @@ export function TypeSheet({
             type="button"
             className="food-chip"
             aria-label={`Meal: ${mealLabel(slot)}, tap to change`}
-            onClick={() => setSlot(SLOTS[(SLOTS.indexOf(slot) + 1) % SLOTS.length] ?? slot)}
+            onClick={() => onSlot(SLOTS[(SLOTS.indexOf(slot) + 1) % SLOTS.length] ?? slot)}
           >
             {mealLabel(slot)}
             {slot === guessed ? " · now" : ""}

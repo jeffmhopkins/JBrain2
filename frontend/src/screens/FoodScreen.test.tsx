@@ -394,6 +394,75 @@ describe("FoodScreen", () => {
     }
   });
 
+  it("keeps the picked slot through the composer's camera, backed out of or shot", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: vi.fn() },
+      configurable: true,
+    });
+    try {
+      vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+      const create = vi
+        .spyOn(api, "foodCreateMeal")
+        .mockResolvedValue(lunch({ approved_at: null, id: "m-new" }));
+      const jpeg = new Blob(["x"], { type: "image/jpeg" });
+      const camera = vi.fn(async () => ({
+        stream: null,
+        stop: vi.fn(),
+        grab: vi.fn(async () => ({ jpeg, width: 4, height: 3 })),
+      }));
+      render(<FoodScreen onClose={() => {}} shrink={async (f) => f} camera={camera} />);
+      await screen.findByText(/Nothing logged yet/);
+      fireEvent.click(screen.getByRole("button", { name: "Type a meal" }));
+      let composer = await screen.findByRole("dialog", { name: "Log a meal" });
+      const slotButton = () => within(composer).getByRole("button", { name: /^Meal: / });
+      const first = slotButton().textContent;
+      fireEvent.click(slotButton());
+      const picked = slotButton().getAttribute("aria-label");
+      expect(slotButton().textContent).not.toBe(first);
+
+      // Backed out of with nothing in the draft, it still returns to the composer.
+      fireEvent.click(within(composer).getByRole("button", { name: "Camera" }));
+      await act(async () => undefined);
+      fireEvent.click(screen.getByRole("button", { name: "Close camera" }));
+      composer = await screen.findByRole("dialog", { name: "Log a meal" });
+      expect(slotButton()).toHaveAttribute("aria-label", picked);
+
+      fireEvent.click(within(composer).getByRole("button", { name: "Camera" }));
+      await act(async () => undefined);
+      const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
+      vi.spyOn(video, "pause").mockImplementation(() => undefined);
+      fireEvent.playing(video);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      composer = await screen.findByRole("dialog", { name: "Log a meal" });
+      await waitFor(() => expect(within(composer).getAllByRole("img")).toHaveLength(1));
+      expect(slotButton()).toHaveAttribute("aria-label", picked);
+      expect(create).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    }
+  });
+
+  it("doesn't open the composer when the screen's own camera is backed out of", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: vi.fn() },
+      configurable: true,
+    });
+    try {
+      vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+      const camera = vi.fn(async () => ({ stream: null, stop: vi.fn(), grab: vi.fn() }));
+      render(<FoodScreen onClose={() => {}} camera={camera} />);
+      await screen.findByText(/Nothing logged yet/);
+      fireEvent.click(screen.getByRole("button", { name: "Photograph a meal" }));
+      await act(async () => undefined);
+      fireEvent.click(screen.getByRole("button", { name: "Close camera" }));
+      await act(async () => undefined);
+      expect(screen.queryByRole("region", { name: "Camera" })).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "Log a meal" })).toBeNull();
+    } finally {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    }
+  });
+
   it("drops the composer's pictures when it is closed unsent", async () => {
     vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
     const create = vi.spyOn(api, "foodCreateMeal");
