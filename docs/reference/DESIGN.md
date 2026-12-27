@@ -5347,7 +5347,11 @@ The phone pairs in Device settings → Phones & watch, so the screen mints no pa
   place there and scrolls to the top of the page under the map. Tapping a row or a marker frames it and swaps the list for its card: the recent
   places it was heard and by what, a warning line when it was left behind, and a disabled
   *Ring · coming later*. *All Tiles* or a second tap goes back. The list is re-read every
-  minute while shown. Only the owner's own Tiles ever reach the box.
+  minute while shown. Only the owner's own Tiles ever reach the box. A sighting with no
+  position (the box hears a Tile before it knows its own place: *Near the box*) is listed but
+  stays off the map, which shows the Tile at its newest sighting that had one, if any. The
+  screen sits in a `ScreenErrorBoundary`: a drawing error says *The Location screen hit an
+  error* with the message and *Try again*, never a black screen.
 
 - **No app-open presence toast** (retired 2026-12-23, owner: *"I don't want the 'last known
   position' notification when I login, the location setting is enough"*). The L7b corner
