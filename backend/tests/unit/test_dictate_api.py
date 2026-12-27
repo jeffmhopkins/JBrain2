@@ -271,7 +271,7 @@ def test_a_live_engine_that_will_not_open_hands_over_too(
 def test_with_the_batch_engine_chosen_a_tagged_phrase_is_heard_as_ever(
     tts: _TtsStt, heard: list[dict[str, Any]]
 ) -> None:
-    client, _ = _live_app(engine=None)
+    client, _ = _live_app(engine=dictate_live.BATCH)
     r = client.post("/api/dictate?listen=listen-four&n=0", content=b"\x01\x00" * 800)
     assert r.json() == {"text": "Send."}
     assert tts.calls == []
@@ -306,7 +306,7 @@ def test_the_engines_and_the_choice_between_them(tts: _TtsStt) -> None:
     tts.health = {"stt_available": True, "stt_loaded": True, "stt_live_available": True}
     client, store = _live_app(engine=None)
     got = client.get("/api/dictate/engines").json()
-    assert got["active"] == "parakeet"
+    assert got["active"] == "parakeet-unified", "live words unless the owner picked otherwise"
     by_id = {e["id"]: e for e in got["engines"]}
     assert by_id["parakeet"]["available"] and by_id["parakeet"]["loaded"]
     assert by_id["parakeet-unified"] == by_id["parakeet-unified"] | {
@@ -314,15 +314,15 @@ def test_the_engines_and_the_choice_between_them(tts: _TtsStt) -> None:
         "available": True,
         "loaded": False,
     }
-    r = client.put("/api/dictate/engine", json={"id": "parakeet-unified"})
-    assert r.json()["active"] == "parakeet-unified"
-    assert store.rows[dictate_live.ENGINE_KEY] == "parakeet-unified"
+    r = client.put("/api/dictate/engine", json={"id": "parakeet"})
+    assert r.json()["active"] == "parakeet"
+    assert store.rows[dictate_live.ENGINE_KEY] == "parakeet"
     assert client.put("/api/dictate/engine", json={"id": "whisper"}).status_code == 422
 
 
-def test_a_stored_engine_this_box_does_not_know_reads_as_the_batch_one(tts: _TtsStt) -> None:
+def test_a_stored_engine_this_box_does_not_know_reads_as_the_default(tts: _TtsStt) -> None:
     client, _ = _live_app(engine="nemotron")
-    assert client.get("/api/dictate/engines").json()["active"] == "parakeet"
+    assert client.get("/api/dictate/engines").json()["active"] == "parakeet-unified"
 
 
 def test_a_box_whose_speech_service_does_not_answer_lists_both_unavailable(

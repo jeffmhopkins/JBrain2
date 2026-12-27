@@ -28,7 +28,7 @@ ENGINE_KEY = "dictation_engine"
 BATCH = "parakeet"
 LIVE = "parakeet-unified"
 ENGINES = (BATCH, LIVE)
-DEFAULT_ENGINE = BATCH
+DEFAULT_ENGINE = LIVE
 
 # Each call to tts-stt is a fraction of a second of audio; one that takes this long means the
 # model is wedged or the box is starved, and the phrase falls back to the batch engine.
@@ -196,6 +196,7 @@ class LivePhrase:
             # A model this far behind the speaker would make the phrase's words wait for all of
             # it; the batch engine hears the whole phrase in a fraction of that.
             log.info("dictate.live_behind", seconds=round(behind, 1))
+            self._report(None)
             await self.abandon()
             return None
         self._ending = True
@@ -206,6 +207,7 @@ class LivePhrase:
             return words
         except TimeoutError:
             log.info("dictate.live_slow_end", waited_s=FINISH_S)
+            self._report(None)
             await self.abandon()
             return None
         except asyncio.CancelledError:
