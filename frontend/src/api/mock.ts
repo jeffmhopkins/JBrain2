@@ -6590,6 +6590,62 @@ const MOCK_PLACES = [
   },
 ];
 
+// The owner's Tiles, made up: one the box hears now, one with the phone, one the phone left
+// at the office, one only Tile's network heard, and one never heard.
+function mockTiles() {
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const at = (
+    min: number,
+    by: "box" | "phone" | "network",
+    where: { lat: number; lon: number },
+    accuracy_m: number | null = 15,
+  ) => ({ at: ago(min), lat: where.lat, lon: where.lon, accuracy_m, by, place_name: null });
+  const home = { lat: 40.2105, lon: -74.7781 };
+  const office = { lat: 40.2206, lon: -74.7597 };
+  return [
+    {
+      id: "tile-keys",
+      name: "Keys",
+      archetype: "KEYS",
+      last_heard: at(1, "box", { lat: 40.2107, lon: -74.7778 }),
+      signal: { rssi: -54, at: ago(1), by: "box" },
+      recent: [at(1, "box", home), at(44, "phone", home), at(130, "phone", MOCK_GYM_CENTER)],
+    },
+    {
+      id: "tile-wallet",
+      name: "Wallet",
+      archetype: "WALLET",
+      last_heard: at(2, "phone", { lat: 40.2102, lon: -74.7786 }),
+      signal: { rssi: -68, at: ago(2), by: "phone" },
+      recent: [at(2, "phone", home), at(410, "phone", MOCK_LUNCH)],
+    },
+    {
+      id: "tile-backpack",
+      name: "Backpack",
+      archetype: "BACKPACK",
+      last_heard: at(148, "phone", office),
+      signal: null,
+      recent: [at(148, "phone", office), at(560, "phone", office), at(620, "box", home)],
+    },
+    {
+      id: "tile-gymbag",
+      name: "Gym bag",
+      archetype: "BAG",
+      last_heard: at(1500, "network", MOCK_GYM_CENTER, 60),
+      signal: null,
+      recent: [],
+    },
+    {
+      id: "tile-bike",
+      name: "Bike",
+      archetype: "BIKE",
+      last_heard: null,
+      signal: null,
+      recent: [],
+    },
+  ];
+}
+
 // A working day the replay screen can show: home overnight, a drive to the office, lunch on
 // a street with no saved place, a gym on the way home. Stops are 10-minute fixes, trips
 // 1-minute ones, for whatever window the screen asks for.
@@ -10109,6 +10165,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
     const until = new Date(url.searchParams.get("until") ?? Date.now()).getTime();
     return json(mockTrail(since, until));
   }
+  if (path === "/api/tile-trackers" && method === "GET") return json({ tiles: mockTiles() });
   if (path === "/api/locations/sharing" && method === "GET") return json(mockSharing);
   if (path === "/api/locations/sharing" && method === "PUT") {
     const body = JSON.parse(String(init?.body ?? "{}")) as {

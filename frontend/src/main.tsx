@@ -24,6 +24,7 @@ import "./styles/tokens.css";
 import "./styles.css";
 // JHealth on its own: styles.css sits at biome's 1 MiB file limit.
 import "./styles/food.css";
+import "./styles/location-tiles.css";
 import "./styles/widget-tasks.css";
 
 // A player's seat link carries the whole RPG table; loading it only on that path keeps it
