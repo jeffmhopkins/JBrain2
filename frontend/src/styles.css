@@ -1317,7 +1317,8 @@ button.chip-ask {
 .mic-btn {
   position: relative;
   isolation: isolate;
-  color: var(--bg);
+  /* Dark ink on the steel and amber discs in both themes: --bg is near white in light, ~2:1. */
+  color: #0e0f11;
 }
 
 .mic-btn::before {
@@ -1328,10 +1329,10 @@ button.chip-ask {
   border-radius: 50%;
   /* The keyboard's ring (JBrainBar.lit): drawn inside the disc, so it can breathe with the
      voice without spilling past the box, whose overflow clips the foot. 1px in silence, up to
-     7px when talking; --mic-level is the mic's 0..1 level, set on the button. */
+     6px when talking, short of the icon's edge; --mic-level is the 0..1 level, on the button. */
   --mic-ring: color-mix(in srgb, var(--steel) 55%, #000);
   background: var(--steel);
-  box-shadow: inset 0 0 0 calc(1px + 6px * var(--mic-level, 0)) var(--mic-ring);
+  box-shadow: inset 0 0 0 calc(1px + 5px * var(--mic-level, 0)) var(--mic-ring);
   transition: box-shadow 80ms linear, background-color 150ms ease-out;
   z-index: -1;
 }

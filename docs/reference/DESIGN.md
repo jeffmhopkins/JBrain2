@@ -2137,8 +2137,9 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   keyboard's does (owner, 2026-12-27: *"operate the same as my keyboard does. with the border
   that reacts to sound? and then we can remove that line that's above it"*). There is no strip
   over the box (the mock's seven-bar strip is superseded): the mic is a filled steel disc whose
-  darker ring, drawn inside it, grows with the voice, 1 px in silence up to 7 px when talking
-  (`--mic-level`, the mic's 0..1 level), and the disc turns amber while a phrase is out at the
+  darker ring, drawn inside it, grows with the voice, 1 px in silence up to 6 px when talking
+  (`--mic-level`, the level in decibels over -56 to -28 dBFS, as the keyboard reads it), with
+  dark ink on the disc in both themes, and the disc turns amber while a phrase is out at the
   box being heard. A strip shows only for a dictation error, with *Dismiss*. There is no Stop
   link. Send stays in its slot (owner, 2026-12-24: *"include a send button
   in the original spot"*), so a tap still sends and listening carries on (the send waits for

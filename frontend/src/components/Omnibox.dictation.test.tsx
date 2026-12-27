@@ -16,6 +16,7 @@ const fake = {
   pause: vi.fn(),
   resume: vi.fn(),
   settle: vi.fn(() => Promise.resolve()),
+  dismissError: vi.fn(),
 };
 vi.mock("../useDictation", () => ({
   useDictation: (h: typeof fake.handlers): Dictation => {
@@ -31,7 +32,7 @@ vi.mock("../useDictation", () => ({
       pause: fake.pause,
       resume: fake.resume,
       settle: fake.settle,
-      dismissError: vi.fn(),
+      dismissError: fake.dismissError,
     };
   },
 }));
@@ -74,6 +75,7 @@ beforeEach(() => {
   fake.stop.mockReset();
   fake.pause.mockReset();
   fake.resume.mockReset();
+  fake.dismissError.mockReset();
   fake.settle.mockClear();
 });
 afterEach(() => vi.useRealTimers());
@@ -297,13 +299,17 @@ describe("Omnibox hold-to-dictate", () => {
     expect(mic.style.getPropertyValue("--mic-level")).toBe("1");
   });
 
-  it("keeps the strip for an error, with a way to dismiss it", () => {
-    fake.state = "listening";
-    fake.error = "The box couldn't hear that.";
-    render(box());
-    expect(screen.getByText("The box couldn't hear that.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
-  });
+  it.each(["off", "listening", "paused"] as const)(
+    "keeps the strip for an error while %s, with a way to dismiss it",
+    (state) => {
+      fake.state = state;
+      fake.error = "The box couldn't hear that.";
+      render(box({ micAlways: true }));
+      expect(screen.getByText("The box couldn't hear that.")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(fake.dismissError).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("writes spoken command words down and offers no command hint", () => {
     fake.state = "listening";

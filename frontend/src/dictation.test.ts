@@ -8,6 +8,7 @@ import {
   type Phrase,
   PhraseCutter,
   RATE,
+  heardLevel,
   isGate,
   placePhrase,
 } from "./dictation";
@@ -293,5 +294,23 @@ describe("placePhrase", () => {
 
   it("counts an apostrophe as part of the word", () => {
     expect(placePhrase("it's here", 2, 2, "that's").text).toBe("that's here");
+  });
+});
+
+describe("heardLevel", () => {
+  // The cutter's level is RMS × 8; the ring reads it in dB over -56..-28 dBFS, as the keyboard.
+  const at = (dbfs: number) => 8 * 10 ** (dbfs / 20);
+  it("spans a quiet room to speech close up", () => {
+    expect(heardLevel(0)).toBe(0);
+    expect(heardLevel(at(-60))).toBe(0);
+    expect(heardLevel(at(-56))).toBeCloseTo(0, 5);
+    expect(heardLevel(at(-42))).toBeCloseTo(0.5, 5);
+    expect(heardLevel(at(-28))).toBeCloseTo(1, 5);
+    expect(heardLevel(1)).toBe(1);
+  });
+
+  it("moves ordinary speech most of the way, where the linear level moved it a third", () => {
+    // RMS 0.03 is ordinary speech at arm's length: 0.24 linear.
+    expect(heardLevel(0.24)).toBeGreaterThan(0.7);
   });
 });
