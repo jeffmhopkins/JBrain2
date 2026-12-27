@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { localDate, tzOffsetMinutes } from "../food/format";
-import type { Favourite, FoodDay, FoodLog, Meal } from "../food/types";
-import { mockFood } from "./mockFood";
+import type { Favourite, FoodDay, FoodLog, FoodTrends, Meal } from "../food/types";
+import { MAX_FAVOURITES, mockFood } from "./mockFood";
 
 // The F4 routes `npm run dev:mock` serves: the review flow, favourites and the Log read back
 // what the screen sends, so the mock build walks the whole owner flow without a box.
@@ -68,5 +68,83 @@ describe("mock food (F4)", () => {
       `/api/food/log?tz_offset_minutes=${tzOffsetMinutes()}&kinds=weight`,
     );
     expect(weights.days.every((d) => d.meals.length === 0)).toBe(true);
+  });
+});
+
+describe("mock food (F5, and F4's as-built rules)", () => {
+  it("adds a plain line as typed, never matched to a usual", async () => {
+    const [, day] = await call<FoodDay>(
+      `/api/food/day?date=${localDate()}&tz_offset_minutes=${tzOffsetMinutes()}`,
+    );
+    const meal = day.meals[0];
+    if (!meal) throw new Error("the mock seeds a meal");
+    const usual = meal.items.find((i) => i.source === "usual") ?? meal.items[0];
+    if (!usual) throw new Error("no line");
+    const [, matched] = await call<Meal>(`/api/food/meals/${meal.id}/items`, "POST", {
+      name: usual.name,
+    });
+    const [, plain] = await call<Meal>(`/api/food/meals/${meal.id}/items`, "POST", {
+      name: usual.name,
+      kcal: 0,
+      plain: true,
+    });
+    const last = plain.items.at(-1);
+    expect(last?.source).toBe("owner");
+    expect(last?.kcal).toBe(0);
+    expect(matched.items.length + 1).toBe(plain.items.length);
+  });
+
+  it("refuses a favourite past the box's cap", async () => {
+    const [, day] = await call<FoodDay>(
+      `/api/food/day?date=${localDate()}&tz_offset_minutes=${tzOffsetMinutes()}`,
+    );
+    const from = day.meals.find((m) => m.approved_at !== null);
+    if (!from) throw new Error("no logged meal");
+    const [, held] = await call<Favourite[]>("/api/food/favourites");
+    const made: string[] = [];
+    for (let i = held.length; i < MAX_FAVOURITES; i++) {
+      const [, f] = await call<Favourite>("/api/food/favourites", "POST", {
+        meal_id: from.id,
+        name: `Cap ${i}`,
+      });
+      made.push(f.id);
+    }
+    const [status, over] = await call<{ detail: string }>("/api/food/favourites", "POST", {
+      meal_id: from.id,
+      name: "One too many",
+    });
+    expect(status).toBe(409);
+    expect(over.detail).toMatch(/delete one first/);
+    for (const id of made) await call(`/api/food/favourites/${id}`, "DELETE");
+  });
+
+  it("carries last night and the resting rate on the day, the trends and the Log", async () => {
+    const today = localDate();
+    const [, day] = await call<FoodDay>(
+      `/api/food/day?date=${today}&tz_offset_minutes=${tzOffsetMinutes()}`,
+    );
+    expect(day.sleep?.asleep_min).toBeGreaterThan(0);
+    expect(day.sleep?.stages.length).toBeGreaterThan(0);
+    expect(typeof day.resting_bpm).toBe("number");
+    const [, trends] = await call<FoodTrends>(
+      `/api/food/trends?days=7&tz_offset_minutes=${tzOffsetMinutes()}`,
+    );
+    expect(trends.days.some((d) => (d.asleep_min ?? 0) > 0)).toBe(true);
+    const [, log] = await call<FoodLog>(
+      `/api/food/log?days=14&kinds=sleep&tz_offset_minutes=${tzOffsetMinutes()}`,
+    );
+    expect(log.days.length).toBeGreaterThan(0);
+    expect(log.days.every((d) => d.sleep && d.meals.length === 0)).toBe(true);
+
+    const [saved] = await call("/api/food/sleep", "PUT", {
+      sessions: [],
+      from: today,
+      to: today,
+    });
+    expect(saved).toBe(200);
+    const [, after] = await call<FoodDay>(
+      `/api/food/day?date=${today}&tz_offset_minutes=${tzOffsetMinutes()}`,
+    );
+    expect(after.sleep).toBeNull();
   });
 });

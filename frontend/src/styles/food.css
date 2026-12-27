@@ -1130,3 +1130,73 @@
 .ft-chart {
   touch-action: pan-y;
 }
+/* Sleep (F5): Today's last-night card and Trends' third row. One hue per band, the bar and its
+   key alike; asleep time reads in --violet, apart from eaten's amber and burned's green. */
+.food-sleep {
+  display: flex;
+  flex-direction: column;
+}
+.food-sleep > .food-resting:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.food-stages {
+  display: flex;
+  gap: 1px;
+  height: 10px;
+  margin: 8px 0 6px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.food-stage {
+  display: inline-block;
+  min-width: 1px;
+  height: 100%;
+}
+.food-stage-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.food-stage-key .food-stage {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+.food-stage-deep {
+  background: var(--violet);
+}
+.food-stage-light {
+  background: color-mix(in srgb, var(--violet) 45%, transparent);
+}
+.food-stage-rem {
+  background: var(--teal);
+}
+.food-stage-awake {
+  background: var(--amber);
+}
+.ft-sleep-bar {
+  fill: var(--violet);
+  opacity: 0.85;
+}
+.ft-sleep-ref {
+  stroke-dasharray: 3 3;
+}
+.ft-key-sleep {
+  background: var(--violet);
+}
+/* A night in the Log: a row like a weigh-in's, but read only, so no press state. */
+.food-log-night {
+  cursor: default;
+}
+.food-night-ico {
+  display: grid;
+  place-items: center;
+  background: var(--violet-tint);
+  color: var(--violet-text);
+}

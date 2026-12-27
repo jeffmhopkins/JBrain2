@@ -63,6 +63,13 @@ export function clockTime(iso: string): string {
   return new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
 
+/** Minutes as the house writes a duration: "7h 05m", or "45m" under an hour. */
+export function minutesText(min: number): string {
+  const m = Math.round(min);
+  const h = Math.floor(m / 60);
+  return h > 0 ? `${h}h ${String(m % 60).padStart(2, "0")}m` : `${m}m`;
+}
+
 export function kcalText(n: number | null): string {
   return n === null ? "–" : Math.round(n).toLocaleString("en-US");
 }

@@ -52,12 +52,14 @@ import type {
   FoodDay,
   FoodLog,
   FoodTrends,
+  HeartDay,
   ItemPatch,
   LogKind,
   Meal,
   NewItem,
   NewMeal,
   NewWeight,
+  SleepSession,
   WeightEntry,
   WeightPatch,
 } from "../food/types";
@@ -4429,7 +4431,7 @@ export interface TaskAllowances {
   task_pad?: boolean;
   /** Groups a run gets only once switched on, the reverse of `tools_off`: the food and
    * weight logs, health data an unattended run reads only where the owner asked. */
-  tools_on?: "health"[];
+  tools_on?: string[];
   tools_off: (
     | "web"
     | "cast"
@@ -14466,6 +14468,30 @@ export const api = {
   /** Every calories-burned day the box holds; the phone sends them again on its next sync. */
   async foodClearBurned(): Promise<void> {
     await request("/api/food/burned", { method: "DELETE" });
+  },
+
+  /** The phone's Health Connect sleep sessions (F5): each replaces the row its id names, and a
+   *  stored session whose night is inside `window` and is not among them is deleted. */
+  async foodPutSleep(
+    sessions: SleepSession[],
+    window?: { from: string; to: string },
+  ): Promise<number> {
+    const response = await request("/api/food/sleep", jsonInit("PUT", { sessions, ...window }));
+    return ((await response.json()) as { saved: number }).saved;
+  },
+
+  async foodClearSleep(): Promise<void> {
+    await request("/api/food/sleep", { method: "DELETE" });
+  },
+
+  /** The phone's per-day heart rate (F5), with the same window rule as calories burned. */
+  async foodPutHeart(days: HeartDay[], window?: { from: string; to: string }): Promise<number> {
+    const response = await request("/api/food/heart", jsonInit("PUT", { days, ...window }));
+    return ((await response.json()) as { saved: number }).saved;
+  },
+
+  async foodClearHeart(): Promise<void> {
+    await request("/api/food/heart", { method: "DELETE" });
   },
 
   async foodLogWeight(entry: NewWeight): Promise<WeightEntry> {
