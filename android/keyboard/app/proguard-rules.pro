@@ -12,3 +12,8 @@
 # after upgrading to gradle 8, stack traces contain "unknown source"
 -keepattributes SourceFile,LineNumberTable
 -dontobfuscate
+
+# JBrain Keyboard: FUTO Swipe's native half builds these and reads their fields by name, which R8
+# can't see (JBrainFutoSwipe.kt).
+-keep class org.futo.ml.inference.SwipeDecoder$Result { <init>(java.lang.String, float, float, float); *; }
+-keep class org.futo.ml.inference.SwipeDecoder$SwipeSeg { <fields>; }

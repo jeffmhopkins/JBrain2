@@ -85,4 +85,11 @@
     <string name="jbrain_nothing_to_undo">Nothing to undo.</string>
     <string name="jbrain_undo_moved">The text changed, so Undo can\'t put it back.</string>
     <string name="jbrain_mic_why">JBrain Keyboard needs the microphone for voice typing. What you say goes to your own box, through the JBrain app.</string>
+    <string name="jbrain_swipe_engine">Swipe engine</string>
+    <string name="jbrain_swipe_engine_google">Google\'s (the original)</string>
+    <string name="jbrain_swipe_engine_futo">FUTO Swipe</string>
+    <!-- The notice the FUTO Model Weights License asks to be shown; keep its wording. -->
+    <string name="jbrain_swipe_powered_by_futo">Powered by FUTO Swipe</string>
+    <string name="jbrain_swipe_futo_only">Powered by FUTO Swipe (Google\'s library isn\'t on this phone)</string>
+    <string name="jbrain_swipe_futo_credit">Swiping can use FUTO Swipe: models by FUTO under the FUTO Model Weights License 1.0, run by FUTO\'s swipe library (GPL-3.0).</string>
 </resources>

@@ -24,7 +24,8 @@ export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 log "accepting licenses + installing platform-37 / build-tools / platform-tools / NDK"
 # `yes` dies of SIGPIPE once sdkmanager stops reading, which pipefail would call a failure.
 yes 2>/dev/null | sdkmanager --licenses >/dev/null || true
-# The NDK is for JBrain Keyboard (android/keyboard) alone, whose typing engine is C++.
+# The NDK is for JBrain Keyboard (android/keyboard) alone, whose typing engine is C++; its FUTO Swipe
+# build (android/keyboard/futo-swipe/build.sh) also needs cmake and python3-venv from the system.
 sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.0.13004108" >/dev/null
 
 log "done. Build with:"

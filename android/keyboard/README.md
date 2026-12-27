@@ -3,7 +3,8 @@
 **Licence: GPL-3.0-only** (`LICENSE`), as HeliBoard is. This folder alone is under it: it is its own
 Gradle build and shares no code with the JBrain apps beside it, which talk to it only through Android
 (an input method's voice shortcut and one content provider). Some upstream assets carry their own
-licences (`LICENSE-Apache-2.0`, `LICENSE-CC-BY-SA-4.0`).
+licences (`LICENSE-Apache-2.0`, `LICENSE-CC-BY-SA-4.0`), and FUTO Swipe's models, which the build fetches, carry
+the FUTO Model Weights License 1.0 (see FUTO Swipe under Patches).
 
 HeliBoard (https://github.com/HeliBorg/HeliBoard), imported at commit
 `106386356f0ff5b13ab6617bca4d1cea4d9513e6` (4.3-beta2), built as `com.jbrain.keyboard` so it sits
@@ -73,6 +74,26 @@ Each is marked `JBrain Keyboard` where it is made.
 - `JBrainSwipe.kt` (new), `JniUtils.java`: with no swipe library yet, the keyboard takes it from the
   JBrain app's provider (`content://com.jbrain.app.swipe/library`) and keeps it only if it hashes to
   the checksum HeliBoard already expects. The keyboard still has no internet permission.
+- FUTO Swipe, a second swipe engine beside Google's library, chosen under Gesture typing → Swipe
+  engine (Google's stays the default; FUTO Swipe runs on its own where Google's library isn't on the
+  phone). `futo-swipe/build.sh` builds FUTO's GPL-3.0 swipe library (gitlab.futo.org/keyboard/swipe-library,
+  ExecuTorch underneath) for arm64 from a pinned commit, adds `futo-swipe/jbrain_trie_jni.cpp` to it,
+  and fetches its models by checksum from a pinned Hugging Face revision; the Gradle build runs it
+  (`futoSwipe`, before `preBuild`) and packs `futo-swipe/out/` into the APK. The models are under the
+  FUTO Model Weights License 1.0 (packed beside them as `futo_swipe/LICENSE.md`), which asks for a
+  visible "Powered by FUTO Swipe": it is the engine picker's dialog text and an About entry, which
+  links to the library's source. `org/futo/ml/inference/SwipeDecoder.kt` is the library's Kotlin
+  interface, unchanged. `JBrainFutoSwipe.kt` (new) feeds it the letter keys' centers and the swipe,
+  both scaled to the letter keys' box, and a trie of the main dictionary's and personal dictionary's
+  words for the language; the QWERTY decoder and the English context model are added for QWERTY
+  English; a letter the layout lacks is swiped as its base letter (café as cafe). Hooked in at
+  `Suggest.kt` (a swipe's suggestions; until FUTO's words are built, a few seconds after the first
+  swipe in a language, the dictionaries answer when Google's library is loaded and nothing does
+  otherwise, since the open engine has no gesture code and crashes on a batch lookup),
+  `JniUtils.java` (`sHaveGoogleGestureLib`), `PointerTracker.setKeyDetector` (the touch correction,
+  so a swipe's points sit where the keys are) and `proguard-rules.pro` (the classes the library's
+  native half builds). The build's codegen venv comes from pinned, checksummed wheels, since what it
+  runs ends up in the published APK.
 - Removed: HeliBoard's gesture-data study (NLNet), which could record swipes into a local
   table for the owner to email to its researchers. Its screens, utilities, toolbar key, keyboard
   indicator, mail-attachment provider and test are gone, and `Database.kt` (version 4) drops the
@@ -85,5 +106,7 @@ Each is marked `JBrain Keyboard` where it is made.
 ## Building
 
 `ANDROID_HOME=… ./gradlew assembleRelease` here, with the NDK `android/setup-android-sdk.sh` installs.
+The first build also builds FUTO Swipe (`futo-swipe/build.sh`: about 3 minutes, python3-venv and cmake,
+and a few hundred MB of downloads into `futo-swipe/work`).
 The release build is unsigned; the box signs it (`backend/src/jbrain/owner_tunnel/app_release.py`).
 To take a newer HeliBoard, import it again over `app/` and reapply the patches above.

@@ -45,6 +45,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import androidx.core.content.edit
 import helium314.keyboard.latin.utils.IntentUtils
+import helium314.keyboard.latin.utils.JBrainFutoSwipe
 import java.util.Locale
 
 @Composable
@@ -57,6 +58,7 @@ fun AboutScreen(
         SettingsWithoutKey.LICENSE,
         SettingsWithoutKey.HIDDEN_FEATURES,
         SettingsWithoutKey.GITHUB,
+        if (JBrainFutoSwipe.isBundled(LocalContext.current)) SettingsWithoutKey.FUTO_SWIPE else null,
         SettingsWithoutKey.SAVE_LOG,
     )
     SearchSettingsScreen(
@@ -143,6 +145,17 @@ fun createAboutSettings(context: Context) = listOf(
                 ctx.startActivity(intent)
             },
             icon = R.drawable.ic_settings_about_github
+        )
+    },
+    // JBrain Keyboard: the notice the FUTO Model Weights License asks for, and the library's source.
+    Setting(context, SettingsWithoutKey.FUTO_SWIPE, R.string.jbrain_swipe_powered_by_futo, R.string.jbrain_swipe_futo_credit) {
+        val ctx = LocalContext.current
+        Preference(
+            name = it.title,
+            description = it.description,
+            onClick = {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, "https://gitlab.futo.org/keyboard/swipe-library".toUri()))
+            },
         )
     },
     Setting(context, SettingsWithoutKey.SAVE_LOG, R.string.save_log) { setting ->

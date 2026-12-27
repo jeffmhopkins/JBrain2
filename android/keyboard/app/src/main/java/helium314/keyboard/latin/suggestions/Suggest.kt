@@ -10,6 +10,7 @@ import com.android.inputmethod.latin.utils.BinaryDictionaryUtils
 import helium314.keyboard.compat.CompatBreakIterator
 import helium314.keyboard.keyboard.Keyboard
 import helium314.keyboard.keyboard.internal.keyboard_parser.getEmojiDefaultVersion
+import helium314.keyboard.latin.App
 import helium314.keyboard.latin.CapsMode
 import helium314.keyboard.latin.DictionaryFacilitator
 import helium314.keyboard.latin.InputStyle
@@ -26,8 +27,11 @@ import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.utils.AutoCorrectionUtils
+import helium314.keyboard.latin.utils.JBrainFutoSwipe
+import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.TextAtCursor
+import helium314.keyboard.latin.utils.prefs
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -293,10 +297,18 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         settingsValuesForSuggestion: SettingsValuesForSuggestion,
         inputStyle: InputStyle, isCorrectionEnabled: Boolean, sequenceNumber: Int
     ): SuggestedWords {
-        val suggestionResults = mDictionaryFacilitator.getSuggestionResults(
-            wordComposer.composedDataSnapshot, ngramContext, keyboard,
-            settingsValuesForSuggestion, SESSION_ID_GESTURE, inputStyle
-        )
+        // JBrain Keyboard: FUTO Swipe when it is the engine that runs. Until it is ready the dictionaries
+        // answer, but only with Google's library loaded: the open engine has no gesture code, and
+        // its batch-mode lookup dereferences a missing traversal and takes the keyboard down.
+        val app = App.getApp()
+        val futo = app != null && JBrainFutoSwipe.usesFuto(app, app.prefs())
+        val suggestionResults = (if (futo) JBrainFutoSwipe.suggestions(app!!, wordComposer.composedDataSnapshot,
+                ngramContext, keyboard, mDictionaryFacilitator.mainLocale) else null)
+            ?: if (futo && !JniUtils.sHaveGoogleGestureLib) SuggestionResults(SuggestedWords.MAX_SUGGESTIONS, ngramContext, false)
+            else mDictionaryFacilitator.getSuggestionResults(
+                wordComposer.composedDataSnapshot, ngramContext, keyboard,
+                settingsValuesForSuggestion, SESSION_ID_GESTURE, inputStyle
+            )
 
         // For transforming words that don't come from a dictionary, because it's our best bet
         val locale = mDictionaryFacilitator.mainLocale

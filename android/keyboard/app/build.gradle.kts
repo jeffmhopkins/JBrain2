@@ -87,6 +87,10 @@ android {
     }
     ndkVersion = "28.0.13004108"
 
+    // JBrain Keyboard: FUTO Swipe's library and models, which futo-swipe/build.sh makes (task below).
+    sourceSets["main"].jniLibs.srcDir("../futo-swipe/out/jniLibs")
+    sourceSets["main"].assets.srcDir("../futo-swipe/out/assets")
+
     packaging {
         jniLibs {
             // shrinks APK by 3 MB, zipped size unchanged
@@ -147,3 +151,10 @@ dependencies {
     testImplementation("androidx.test:runner:1.7.0")
     testImplementation("androidx.test:core:1.7.0")
 }
+
+// JBrain Keyboard: FUTO Swipe, built before anything packs the APK. The script returns at once when
+// its output already matches its pins.
+val futoSwipe by tasks.registering(Exec::class) {
+    commandLine("bash", rootProject.file("futo-swipe/build.sh").path)
+}
+tasks.named("preBuild") { dependsOn(futoSwipe) }
