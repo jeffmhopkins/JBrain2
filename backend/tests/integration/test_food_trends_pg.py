@@ -24,6 +24,7 @@ from jbrain.agent.foodtools import (
     READ_WEIGHT,
     build_food_handlers,
 )
+from jbrain.agent.health_pass import HealthStatsPass
 from jbrain.agent.loop import AgentLoop, ToolContext
 from jbrain.agent.session import read_context
 from jbrain.agent.toolfile import load_tool
@@ -198,7 +199,10 @@ async def test_tracker_tools_read_general_for_any_owner_turn(maker: async_sessio
 
     # Jerv's, a spoken turn's and a task run's session: the owner with no scopes.
     jerv = ToolContext(
-        session=read_context(OWNER.principal_id, ()), scopes=(), persona_tools=JERV_TOOLS
+        session=read_context(OWNER.principal_id, ()),
+        scopes=(),
+        persona_tools=JERV_TOOLS,
+        health_stats=HealthStatsPass(allowed=True),
     )
     log = await handlers[READ_FOOD_LOG](window, jerv)
     assert "oatmeal" in log and "salad" in log and "estimate pending" in log
@@ -211,12 +215,18 @@ async def test_tracker_tools_read_general_for_any_owner_turn(maker: async_sessio
         assert (await s.execute(text("SELECT count(*) FROM app.food_meals"))).scalar_one() == 0
 
     general = ToolContext(
-        session=read_context(OWNER.principal_id, ("general",)), scopes=("general",)
+        session=read_context(OWNER.principal_id, ("general",)),
+        scopes=("general",),
+        health_stats=HealthStatsPass(allowed=True),
     )
     assert "oatmeal" in await handlers[READ_FOOD_LOG](window, general)
 
     # A chat narrowed to health reads as itself, never widened: none of the statistics.
-    health = ToolContext(session=read_context(OWNER.principal_id, ("health",)), scopes=("health",))
+    health = ToolContext(
+        session=read_context(OWNER.principal_id, ("health",)),
+        scopes=("health",),
+        health_stats=HealthStatsPass(allowed=True),
+    )
     assert "oatmeal" not in await handlers[READ_FOOD_LOG](window, health)
     assert "No weigh-ins" in await handlers[READ_WEIGHT](window, health)
     assert "No sleep" in await handlers[READ_SLEEP](window, health)
@@ -253,6 +263,7 @@ async def _loop_reads(
     *,
     tool: str = READ_FOOD_LOG,
     spoken: bool = False,
+    allowed: bool = True,
 ) -> str:
     """One fake-model turn that calls a tracker tool, through the real loop and sidecar, on
     the empty-scope owner session a non-KB persona's turn runs under. Returns what the tool
@@ -273,6 +284,7 @@ async def _loop_reads(
     )
     loop = AgentLoop(router, registry)
     loop.speak_aloud(spoken)
+    loop.allow_health_stats(HealthStatsPass(allowed=allowed, can_ask=not spoken))
     # The router logs each call through a process-wide writer; point it at this loop's engine.
     model_calls.configure(maker, source="test")
     try:
@@ -309,3 +321,6 @@ async def test_through_the_loop_every_owner_turn_reads_the_statistics_and_no_hea
     assert "oatmeal" in spoken and "health-lasagna" not in spoken
     assert "7h 30m" in await _loop_reads(maker, window, JERV_TOOLS, tool=READ_SLEEP, spoken=True)
     assert "58 bpm" in await _loop_reads(maker, window, JERV_TOOLS, tool=READ_HEART_RATE)
+    # The chat's Health statistics switch off, aloud: nobody can tap a card, so it says why.
+    off = await _loop_reads(maker, window, JERV_TOOLS, spoken=True, allowed=False)
+    assert "oatmeal" not in off and "Health statistics" in off

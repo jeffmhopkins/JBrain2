@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from jbrain.agent.health_pass import HEALTH_TOOLS, HealthStatsPass
 from jbrain.agent.loop import AgentResult
 from jbrain.agent.session import AgentSessionInfo
 from jbrain.db.session import SessionContext
@@ -396,9 +397,11 @@ class HiddenExecutor(FakeExecutor):
     def __init__(self) -> None:
         super().__init__()
         self.hidden: list[frozenset[str]] = []
+        self.health: list[object] = []
 
-    async def run_turn(self, *, hidden_tools=frozenset(), **kw):  # type: ignore[no-untyped-def]
+    async def run_turn(self, *, hidden_tools=frozenset(), health_stats=None, **kw):  # type: ignore[no-untyped-def]
         self.hidden.append(hidden_tools)
+        self.health.append(health_stats)
         return await super().run_turn(**kw)
 
 
@@ -422,7 +425,19 @@ async def test_allowances_become_grants_on_the_runs_own_chat_for_the_window() ->
     )
     await runner.run(OWNER, _allowing(), trigger="manual")
     assert grants.cast == [("sess-1", "kitchen", WINDOW_S), ("sess-1", "living", WINDOW_S)]
-    assert executor.hidden == [TOOL_GROUPS["radio"] | {"shared_pads"}]
+    # Health statistics stay off for a task until its group is switched on.
+    assert executor.hidden == [TOOL_GROUPS["radio"] | {"shared_pads"} | HEALTH_TOOLS]
+    assert executor.health == [HealthStatsPass(allowed=False, task=True)]
+
+
+@pytest.mark.asyncio
+async def test_a_task_with_health_statistics_on_reads_them() -> None:
+    executor = HiddenExecutor()
+    runner = _runner(executor=executor)
+    task = _task(allowances=TaskAllowances(tools_on=("health",)))
+    await runner.run(OWNER, task, trigger="manual")
+    assert not HEALTH_TOOLS & executor.hidden[0]
+    assert executor.health == [HealthStatsPass(allowed=True, task=True)]
 
 
 class FakeCameras:

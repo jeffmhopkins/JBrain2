@@ -904,10 +904,20 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   session: a device key, an intake link or the observer reads nothing. Brain reads them through
   its chat's own scopes. The handlers touch only the tracker's tables, so nothing else in
   `general` is reachable through them. Their sidecars say these are watch estimates, not medical
-  readings, to give no medical advice, and that the data never goes into a web query or URL. They
-  answer everywhere jerv runs: a turn read aloud (the desk panel, the watch) gets a short spoken
-  answer, and a task run always has them, with no opt-in group
-  (`../plans/FOOD_TRACKER_PLAN.md` §6). Jerv (and Brain, by its wildcard) also holds one
+  readings, to give no medical advice, and that the data never goes into a web query or URL. Each
+  chat asks first: `agent_sessions.health_stats` (the chat's *Health statistics* setting) is off
+  by default, and while it is off a read returns a `health_stats_ask` card (*Just once* · *All
+  chat*) and holds the turn (`agent/health_pass.py`, `foodtools.health_gate`). *All chat* turns
+  the switch on; *Just once* stamps `health_once_at`, which the chat's next owner turn within 10
+  minutes claims for that turn alone (`sessions.claim_health_once`). A turn read aloud (the desk
+  panel, the watch) can show no card, so it gets a short refusal unless the chat's switch is on,
+  and then a short spoken answer. A chat's own background turns (plan steps, reminders, watch
+  wakes) read that chat's switch; a relay turn reads none (another chat's words can't read
+  through this chat's switch); a helper is told to leave the read to its parent, and a helper or
+  debug chat has no switch to turn on. Only the owner's own typed turn spends a *Just once*. A
+  task run reads them only once its *Health statistics* group is on (`tasks/allowances.py`
+  `OPT_IN_GROUPS`, `tools_on: ["health"]`, off by default) (`../plans/FOOD_TRACKER_PLAN.md`
+  "Health statistics per chat"). `log_food` keeps its own approval and is not behind the switch. Jerv (and Brain, by its wildcard) also holds one
   tracker write, **`log_food`** (F6, `agent/foodlogtools.py`): a meal proposed from this chat's
   own `general` photo or the owner's words lands held and unapproved, stamped with the chat and
   run that proposed it, and shows as a `meal_card` whose buttons are the owner's routes. The

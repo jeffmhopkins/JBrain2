@@ -21,6 +21,7 @@ import type {
   ChatRequest,
   Decision,
   EnactResult,
+  HealthStatsAnswer,
   LinkedItem,
   LiveMeter,
   LiveRun,
@@ -11774,6 +11775,13 @@ export const api = {
     await request(`/api/sessions/${encodeURIComponent(id)}`, jsonInit("PATCH", policy));
   },
 
+  /** Just once (the next reply may read them) or All chat (the chat's switch on). */
+  /** "drop" takes back a Just once whose reply came back busy. */
+  async answerHealthStats(sessionId: string, answer: HealthStatsAnswer | "drop"): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/health-stats`;
+    await request(path, jsonInit("POST", { answer }));
+  },
+
   async pastChatAsk(id: string): Promise<PastChatAsk> {
     return (await request(`/api/chat-search/asks/${encodeURIComponent(id)}`)).json();
   },
@@ -14546,7 +14554,7 @@ export const api = {
     return (await response.json()) as GrowbotOverview;
   },
 
-  // --- Food & weight (docs/plans/FOOD_TRACKER_PLAN.md §5). Every meal and weigh-in is a health
+  // --- JHealth (docs/plans/FOOD_TRACKER_PLAN.md §5). Every meal and weigh-in is a health
   // note on the box; these read and correct the rows it keeps beside them.
 
   /** Save a meal at once (a photo, a few words, or both); the estimate follows on the box. */
@@ -14563,6 +14571,16 @@ export const api = {
 
   async foodMeal(id: string): Promise<Meal> {
     const response = await request(`/api/food/meals/${encodeURIComponent(id)}`);
+    return (await response.json()) as Meal;
+  },
+
+  /** Retype a meal's description: one waiting for approval is counted again from the words, a
+   *  logged one keeps its count. 422 when a meal with no photo would be left with no words. */
+  async foodRetextMeal(id: string, note: string): Promise<Meal> {
+    const response = await request(
+      `/api/food/meals/${encodeURIComponent(id)}/note`,
+      jsonInit("PUT", { note }),
+    );
     return (await response.json()) as Meal;
   },
 

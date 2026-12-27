@@ -33,6 +33,9 @@ export interface Meal {
   items: FoodItem[];
   /** Null while the meal waits for Approve and log (F4): it counts in no total until then. */
   approved_at: string | null;
+  /** False once its note carries clarification answers, or a waiting meal moved out of the
+   *  food log: the box refuses a retext (409), so the sheet offers none. */
+  note_editable?: boolean;
 }
 
 export interface WeightEntry {

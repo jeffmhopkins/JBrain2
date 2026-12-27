@@ -8,7 +8,9 @@ import pytest
 
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.chat_search_asks import TASK_WINDOW
+from jbrain.agent.health_pass import HEALTH_TOOLS
 from jbrain.tasks.allowances import (
+    HEALTH_GROUP,
     OPT_IN_GROUPS,
     TOOL_GROUPS,
     WINDOW_S,
@@ -21,17 +23,17 @@ from jbrain.tasks.allowances import (
 def test_the_empty_document_allows_nothing_and_hides_only_the_pad_tool() -> None:
     allow = parse({})
     assert allow == TaskAllowances()
-    assert allow.hidden_tools() == frozenset({"shared_pads"})
+    assert allow.hidden_tools() == frozenset({"shared_pads"}) | HEALTH_TOOLS
 
 
-def test_the_tracker_reads_are_always_offered_and_a_stored_health_switch_is_dropped() -> None:
-    # `general` since FOOD_TRACKER_PLAN F5: no opt-in group is left to switch on.
-    assert OPT_IN_GROUPS == {}
+def test_health_statistics_are_off_for_a_task_until_its_group_is_switched_on() -> None:
+    # The owner, 2026-12-27: health statistics off by default, per chat and per task.
     tracker = {"read_food_log", "read_weight", "read_sleep", "read_heart_rate"}
-    assert not tracker & TaskAllowances().hidden_tools()
-    assert parse({"tools_on": ["health"]}).tools_on == ()
-    with pytest.raises(ValueError, match="tools_on"):
-        validate({"tools_on": ["health"]})
+    assert OPT_IN_GROUPS == {HEALTH_GROUP: HEALTH_TOOLS} and tracker == HEALTH_TOOLS
+    assert tracker <= TaskAllowances().hidden_tools()
+    on = validate({"tools_on": ["health"]})
+    assert on.tools_on == ("health",) and not tracker & on.hidden_tools()
+    assert parse(on.to_json()) == on
 
 
 @pytest.mark.parametrize(
@@ -122,11 +124,6 @@ ALWAYS_OFFERED = frozenset(
         "pronunciation",
         "query_server_metrics",
         "read_artifact",
-        # The owner's statistics, `general` since FOOD_TRACKER_PLAN F5: always offered.
-        "read_food_log",
-        "read_heart_rate",
-        "read_sleep",
-        "read_weight",
         # A run can propose a meal into Needs review but never log one: approval takes the
         # owner's own message, which a task run has none of (FOOD_TRACKER_PLAN F6).
         "log_food",

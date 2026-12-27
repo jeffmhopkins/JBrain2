@@ -1,11 +1,12 @@
 // The Log tab (FOOD_TRACKER_PLAN.md F4; mock docs/mocks/food-tracker/health-tabs/dir-a-cards.html):
-// every entry by day, newest first, under filter chips, 14 days at a time. A meal opens its
+// every entry by day, newest first, under a pick-one filter bar, 14 days at a time. A meal opens its
 // review or fix sheet on its own day; a weigh-in opens the weight sheet to fix or delete it.
 // Calories burned rides the day's header, read-only: the watch is where it is corrected. Nights
 // (F5) are read-only rows for the same reason: the watch rewrites them on every sync.
 
 import { useEffect, useRef, useState } from "react";
 import { api, foodPhotoUrl } from "../api/client";
+import { PickOne, type PickOption } from "../components/PickOne";
 import { ImageIcon, MoonIcon, ScaleIcon } from "../components/icons";
 import { WeightSheet } from "./WeightSheet";
 import {
@@ -24,11 +25,12 @@ import type { FoodLog, LogDay, LogKind, Meal, Night, WeightEntry, WeightUnit } f
 
 type Filter = "all" | "meal" | "weight" | "review" | "sleep";
 
-const FILTERS: Array<{ key: Filter; label: string; kinds: LogKind[] }> = [
+// One filter at a time, so the house pick-one bar (DESIGN.md "Pick-one control"), not chips.
+const FILTERS: Array<PickOption<Filter> & { kinds: LogKind[] }> = [
   { key: "all", label: "All", kinds: ["meal", "weight", "review", "sleep"] },
   { key: "meal", label: "Meals", kinds: ["meal"] },
   { key: "weight", label: "Weight", kinds: ["weight"] },
-  { key: "review", label: "Needs review", kinds: ["review"] },
+  { key: "review", label: "Review", kinds: ["review"] },
   { key: "sleep", label: "Sleep", kinds: ["sleep"] },
 ];
 
@@ -110,19 +112,7 @@ export function LogTab({
 
   return (
     <>
-      <fieldset className="food-filters" aria-label="Show">
-        {FILTERS.map((f) => (
-          <button
-            key={f.key}
-            type="button"
-            aria-pressed={filter === f.key}
-            className={`food-chip${filter === f.key ? " food-chip-on" : ""}`}
-            onClick={() => setFilter(f.key)}
-          >
-            {f.label}
-          </button>
-        ))}
-      </fieldset>
+      <PickOne label="Show" options={FILTERS} value={filter} onPick={setFilter} />
       {error ? (
         <div className="food-card food-pad food-error" role="alert">
           <p>Couldn't load the log — {error}</p>

@@ -147,4 +147,50 @@ describe("mock food (F5, and F4's as-built rules)", () => {
     );
     expect(after.sleep).toBeNull();
   });
+  it("keeps the watch's staged night over a longer stage-less guess, as the box does", async () => {
+    const night = "2026-12-26";
+    const at = (hm: string) => `${night}T${hm}:00Z`;
+    const stages = [
+      { start: at("04:23"), end: at("04:31"), stage: "awake" },
+      { start: at("04:31"), end: at("07:00"), stage: "light" },
+      { start: at("07:00"), end: at("07:20"), stage: "out_of_bed" },
+      { start: at("07:20"), end: at("10:00"), stage: "deep" },
+    ];
+    await call("/api/food/sleep", "PUT", {
+      sessions: [
+        { id: "guess", night, start: at("04:14"), end: at("10:00"), stages: [] },
+        { id: "watch", night, start: at("04:23"), end: at("10:00"), stages, source: "watch" },
+      ],
+      from: night,
+      to: night,
+    });
+    const [, day] = await call<FoodDay>(`/api/food/day?date=${night}&tz_offset_minutes=0`);
+    expect(day.sleep).toMatchObject({
+      asleep_min: 149 + 160,
+      awake_min: 28,
+      sessions: 1,
+      source: "watch",
+    });
+  });
+  it("keeps a stage-less whole night over a watch that died early, as the box does", async () => {
+    const night = "2026-12-20";
+    const at = (hm: string) => `${night}T${hm}:00Z`;
+    await call("/api/food/sleep", "PUT", {
+      sessions: [
+        { id: "phone", night, start: at("04:00"), end: at("11:00"), stages: [], source: "phone" },
+        {
+          id: "dead",
+          night,
+          start: at("04:30"),
+          end: at("06:30"),
+          stages: [{ start: at("04:30"), end: at("06:30"), stage: "deep" }],
+          source: "watch",
+        },
+      ],
+      from: night,
+      to: night,
+    });
+    const [, day] = await call<FoodDay>(`/api/food/day?date=${night}&tz_offset_minutes=0`);
+    expect(day.sleep).toMatchObject({ asleep_min: 420, sessions: 1, source: "phone" });
+  });
 });

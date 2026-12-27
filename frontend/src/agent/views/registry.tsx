@@ -48,6 +48,7 @@ import { ChatMessageCard, ChatQuestionCard } from "../ChatMessage";
 import { CoderAskCard } from "../CoderAskCard";
 import { DeepestRunCard } from "../DeepResearchProgress";
 import { FutureTaskCard } from "../FutureTasks";
+import { HealthStatsAsk } from "../HealthStats";
 import { MealCard } from "../MealCard";
 import { PastChatsAsk, PastChatsFound } from "../PastChats";
 import { ReportPlayer, type ReportReadAloud } from "../ReportPlayer";
@@ -4690,6 +4691,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   plan_card: PlanCard,
   // Jerv's ask to search past chats: its approval, inline where it asked (PastChats.tsx).
   past_chats_ask: PastChatsAsk,
+  // Jerv's ask to read the owner's health statistics, off in this chat (HealthStats.tsx).
+  health_stats_ask: HealthStatsAsk,
   chat_message: ChatMessageCard,
   chat_question: ChatQuestionCard,
   past_chats_results: PastChatsFound,

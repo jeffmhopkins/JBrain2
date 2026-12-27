@@ -46,6 +46,8 @@ const SYNC: BurnedSync = {
   allowMore: async () => {},
   dismissMore: () => {},
   moreRefused: false,
+  held: [],
+  checkAgain: () => {},
 };
 
 /** jsdom lays nothing out, so a chart's touch surface gets the box a phone would. */

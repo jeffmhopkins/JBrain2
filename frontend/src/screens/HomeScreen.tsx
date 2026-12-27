@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FullBrainSurface, latestPlanWrite } from "../agent/FullBrainSurface";
+import { HealthStatsContext, useHealthStats } from "../agent/HealthStats";
 import { NoteConversation } from "../agent/NoteConversation";
 import { PastChatsContext, usePastChats } from "../agent/PastChats";
 import { PlanSheet } from "../agent/PlanSheet";
@@ -457,6 +458,7 @@ export function HomeScreen({
   }, [planSt.state]);
 
   const pastChats = usePastChats(fb, conversational);
+  const healthStats = useHealthStats(fb, conversational);
   // The theme's picture behind the open chat, the same one every time this chat opens.
   const backdrop = useChatBackdrop(conversational ? (fb.active?.id ?? null) : null);
 
@@ -536,50 +538,52 @@ export function HomeScreen({
         // The open chat's past-chat search: its approval card sits in the transcript where jerv
         // asked, and the Settings tab holds its grant.
         <PastChatsContext.Provider value={pastChats.shown ? pastChats : null}>
-          <FullBrainSurface
-            fb={fb}
-            backdrop={backdrop}
-            onAskChat={setPendingDraft}
-            onOpenNote={onOpenNoteById}
-            onOpenEntity={onOpenEntity}
-            // Enacting a correction creates a note out of band; refresh the stream
-            // now so it's already there when the owner flips back to entry mode.
-            onProposalEnacted={() => void notes.refresh()}
-            // Long-press a message for Copy, Quote, Edit and Read aloud. An edit answers again
-            // only in a chat of the owner's own: a note's thread files his words to the note, and
-            // a helper's chat belongs to its parent, so there an edit is a correction instead.
-            messageMenu={{ rerun: !noteOpen && !childOpen }}
-            // Read-aloud on: each settled answer gets a three-state play control by its
-            // copy button (play / pause / auto-play) that speaks that turn locally.
-            // Off/unavailable = no control.
-            readAloud={
-              readAloud.available
-                ? {
-                    playing: readAloud.playing,
-                    autoPlay: readAloud.autoPlay,
-                    onToggle: readAloud.toggle,
-                    onToggleAuto: readAloud.toggleAutoPlay,
-                    playSections: readAloud.playSections,
-                    progress: readAloud.progress,
-                  }
-                : undefined
-            }
-            // The between-steps countdown for the status line above the composer: shown only
-            // while a continuation is actually armed (in_work + a due window), and Stop holds it.
-            planWaiting={
-              planSt.countdownVisible
-                ? {
-                    countdown: planSt.countdown,
-                    onStop: planSt.stop,
-                    onContinue: planSt.continueNow,
-                  }
-                : undefined
-            }
-            // "Loading gpt-oss-120b… 43%" on the line above the composer while the weights
-            // come in. Without it that minute reads as "Thinking it through", which is the
-            // agent looking hung during the heaviest work the box does.
-            modelLoad={modelLoad}
-          />
+          <HealthStatsContext.Provider value={healthStats}>
+            <FullBrainSurface
+              fb={fb}
+              backdrop={backdrop}
+              onAskChat={setPendingDraft}
+              onOpenNote={onOpenNoteById}
+              onOpenEntity={onOpenEntity}
+              // Enacting a correction creates a note out of band; refresh the stream
+              // now so it's already there when the owner flips back to entry mode.
+              onProposalEnacted={() => void notes.refresh()}
+              // Long-press a message for Copy, Quote, Edit and Read aloud. An edit answers again
+              // only in a chat of the owner's own: a note's thread files his words to the note, and
+              // a helper's chat belongs to its parent, so there an edit is a correction instead.
+              messageMenu={{ rerun: !noteOpen && !childOpen }}
+              // Read-aloud on: each settled answer gets a three-state play control by its
+              // copy button (play / pause / auto-play) that speaks that turn locally.
+              // Off/unavailable = no control.
+              readAloud={
+                readAloud.available
+                  ? {
+                      playing: readAloud.playing,
+                      autoPlay: readAloud.autoPlay,
+                      onToggle: readAloud.toggle,
+                      onToggleAuto: readAloud.toggleAutoPlay,
+                      playSections: readAloud.playSections,
+                      progress: readAloud.progress,
+                    }
+                  : undefined
+              }
+              // The between-steps countdown for the status line above the composer: shown only
+              // while a continuation is actually armed (in_work + a due window), and Stop holds it.
+              planWaiting={
+                planSt.countdownVisible
+                  ? {
+                      countdown: planSt.countdown,
+                      onStop: planSt.stop,
+                      onContinue: planSt.continueNow,
+                    }
+                  : undefined
+              }
+              // "Loading gpt-oss-120b… 43%" on the line above the composer while the weights
+              // come in. Without it that minute reads as "Thinking it through", which is the
+              // agent looking hung during the heaviest work the box does.
+              modelLoad={modelLoad}
+            />
+          </HealthStatsContext.Provider>
         </PastChatsContext.Provider>
       ) : (
         <Stream

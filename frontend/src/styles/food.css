@@ -1,4 +1,4 @@
-/* ===== Food & weight (screens/FoodScreen.tsx, food/*) =====
+/* ===== JHealth (screens/FoodScreen.tsx, food/*) =====
    Binding mocks docs/mocks/food-tracker/: the Today page of log-b-today.html with the estimate
    and fix-a-line sheets of log-a-camera-first.html ("B with A", owner 2026-12-26); and
    health-tabs/ for F4: the Today / Trends / Log tabs and the docked bar (owner 2026-12-27). */
@@ -390,8 +390,7 @@
 .food-type-box {
   resize: none;
 }
-.food-type-favs,
-.food-filters {
+.food-type-favs {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -399,18 +398,12 @@
   margin: 0;
   padding: 0;
 }
-.food-type-favs .food-chip,
-.food-filters .food-chip {
+.food-type-favs .food-chip {
   min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--border);
   font: inherit;
   font-size: var(--fs-secondary);
-}
-.food-chip-on {
-  background: var(--steel-tint);
-  color: var(--steel-text);
-  border-color: transparent;
 }
 .food-search {
   display: flex;
@@ -909,7 +902,7 @@
   border-radius: 0;
 }
 
-/* Food & weight → Trends (food/TrendsView.tsx, food/TrendCharts.tsx); mock
+/* JHealth → Trends (food/TrendsView.tsx, food/TrendCharts.tsx); mock
    docs/mocks/food-tracker/trends.html. */
 .ft-body {
   padding-bottom: calc(24px + env(safe-area-inset-bottom));
@@ -1565,4 +1558,53 @@
   height: 10px;
   margin-right: 6px;
   vertical-align: middle;
+}
+
+/* Today before the watch has sent last night (food/SleepCard.tsx): one quiet line and a retry. */
+.food-sleep-wait {
+  margin: 4px 0 10px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.food-sleep .food-btn {
+  align-self: flex-start;
+}
+/* The meal's own words in its sheet: a tap retypes them (a waiting meal is counted again). */
+button.food-est-note {
+  display: block;
+  width: 100%;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.food-est-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.food-est-input {
+  width: 100%;
+  min-height: 72px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  resize: vertical;
+}
+.food-est-add {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
 }

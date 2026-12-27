@@ -24,8 +24,9 @@ class SleepStageOut(BaseModel):
 class NightOut(BaseModel):
     """One local night, the date the owner woke: every session ending that day summed (a nap
     counts on the day it ends, as one more of `sessions`). Overlapping sessions, the same sleep
-    written by two apps, count once: the longest is kept. Bed, wake, `stages` and `source` are
-    the longest session's, so an afternoon nap never reads as waking at 15:00."""
+    written by two apps, count once: the longest, a staged one counted as 5/4 as long.
+    Bed, wake, `stages` and `source` are the longest kept session's, so an afternoon nap never
+    reads as waking at 15:00."""
 
     night: date
     start_at: datetime
@@ -83,6 +84,9 @@ class MealOut(BaseModel):
     items: list[ItemOut]
     # None while the meal waits for the owner's Approve and log; it counts nowhere until set.
     approved_at: datetime | None = None
+    # False once its note carries clarification answers, or a waiting meal moved out of the
+    # food log (its recount could not see it): retyping it is refused (409).
+    note_editable: bool = True
 
 
 class WeightOut(BaseModel):
