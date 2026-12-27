@@ -29,6 +29,8 @@ describe("iconForName", () => {
     ["hot chocolate", "milk"],
     ["Corn Flakes", "cereal"],
     ["fish and chips", "fish"],
+    ["whiskey and coke", "cocktail"],
+    ["red pepper flakes", null],
     ["a cup of (green) tea", "tea"],
     ["strawberries", "berries"],
     ["blueberry", "berries"],

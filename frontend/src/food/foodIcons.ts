@@ -41,6 +41,9 @@ const WORDS: Record<FoodIconId, string[]> = {
   beer: ["beer", "ale", "lager", "ipa", "stout", "pilsner"],
   wine: ["wine", "champagne", "prosecco", "sangria"],
   cocktail: [
+    "rum and coke",
+    "and coke",
+    "and sprite",
     "cocktail",
     "margarita",
     "martini",
@@ -58,7 +61,8 @@ const WORDS: Record<FoodIconId, string[]> = {
   pancakes: ["pancake", "waffle", "crepe", "flapjack"],
   cereal: [
     "corn flakes",
-    "flakes",
+    "frosted flakes",
+    "bran flakes",
     "krispies",
     "cheerios",
     "cereal",
