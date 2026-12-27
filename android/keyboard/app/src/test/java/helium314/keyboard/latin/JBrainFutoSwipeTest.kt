@@ -132,4 +132,18 @@ class JBrainFutoSwipeTest {
         assertEquals(1f, freqs["a"])
         assertEquals(255f, freqs["b"])
     }
+
+    @Test
+    fun googleIsNoLongerAChoice() {
+        val f = JBrainFutoSwipe
+        // Someone still set to Google's, or set to nothing, gets FUTO Swipe.
+        assertEquals(f.ENGINE_FUTO, f.pick(f.ENGINE_GOOGLE, futo = true, clever = true))
+        assertEquals(f.ENGINE_FUTO, f.pick(null, futo = true, clever = true))
+        assertEquals(f.ENGINE_FUTO, f.DEFAULT_ENGINE)
+        assertEquals(f.ENGINE_CLEVERKEYS, f.pick(f.ENGINE_CLEVERKEYS, futo = true, clever = true))
+        // A choice this APK lacks falls to what it has; Google's only when it has neither.
+        assertEquals(f.ENGINE_FUTO, f.pick(f.ENGINE_CLEVERKEYS, futo = true, clever = false))
+        assertEquals(f.ENGINE_CLEVERKEYS, f.pick(f.ENGINE_FUTO, futo = false, clever = true))
+        assertEquals(f.ENGINE_GOOGLE, f.pick(f.ENGINE_FUTO, futo = false, clever = false))
+    }
 }
