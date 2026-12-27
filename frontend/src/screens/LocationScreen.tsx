@@ -482,6 +482,12 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
     return [{ lat: lat ?? 0, lon: lon ?? 0 }];
   }, [tileAt]);
 
+  // The card sits under the day, often below the fold of a long one; bring it up on a pick.
+  const tilesAt = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (tileSel) tilesAt.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [tileSel]);
+
   function pickTile(id: string): void {
     if (tileSel === id) {
       setTileSel(null);
@@ -533,14 +539,6 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
 
   return (
     <main className={`screen-body lr${folded ? " lr-folded" : ""}`}>
-      {hasTiles && (
-        <ShowFilters
-          you={showYou}
-          tiles={showTiles}
-          onYou={(on) => setShow({ you: on, tiles: showTiles })}
-          onTiles={(on) => setShow({ you: showYou, tiles: on })}
-        />
-      )}
       <div className="lr-top" hidden={!showYou}>
         <PickOne
           label="Span"
@@ -629,24 +627,6 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       </div>
 
       <div className="lr-below" id="lr-below" hidden={folded}>
-        {pickedTile ? (
-          <TileCard
-            tile={pickedTile}
-            places={places}
-            now={d.now()}
-            onBack={() => setTileSel(null)}
-          />
-        ) : (
-          showTiles && (
-            <TileList
-              tiles={tiles}
-              places={places}
-              now={d.now()}
-              heading={showYou}
-              onPick={pickTile}
-            />
-          )
-        )}
         {showYou && (
           <>
             {followed && phone && followed.id !== phone.id && (
@@ -709,6 +689,27 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
             )}
           </>
         )}
+        {/* Under the day (owner 2026-12-27): the timeline stays where it was, Tiles after it. */}
+        <div ref={tilesAt} className="lt-at">
+          {pickedTile ? (
+            <TileCard
+              tile={pickedTile}
+              places={places}
+              now={d.now()}
+              onBack={() => setTileSel(null)}
+            />
+          ) : (
+            showTiles && (
+              <TileList
+                tiles={tiles}
+                places={places}
+                now={d.now()}
+                heading={showYou}
+                onPick={pickTile}
+              />
+            )
+          )}
+        </div>
       </div>
 
       {sheet === "share" && sharing && (
@@ -743,18 +744,31 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       )}
       {sheet === "layers" && (
         <Sheet title="Map" onClose={() => setSheet(null)}>
-          <span className="lr-lab">Show</span>
-          <PickOne
-            label="Show"
-            options={[
-              { key: "trail" as const, label: "Trail" },
-              { key: "heat" as const, label: "Heat map" },
-            ]}
-            value={layer}
-            onPick={setLayer}
-          />
-          {layer === "heat" && (
-            <HeatSliders heat={heat} onInput={setHeat} onCommit={writeHeatTuning} />
+          {/* You and Tiles live here, not over the map (owner 2026-12-27). */}
+          {hasTiles && (
+            <ShowFilters
+              you={showYou}
+              tiles={showTiles}
+              onYou={(on) => setShow({ you: on, tiles: showTiles })}
+              onTiles={(on) => setShow({ you: showYou, tiles: on })}
+            />
+          )}
+          {showYou && (
+            <>
+              <span className="lr-lab">Show</span>
+              <PickOne
+                label="Show"
+                options={[
+                  { key: "trail" as const, label: "Trail" },
+                  { key: "heat" as const, label: "Heat map" },
+                ]}
+                value={layer}
+                onPick={setLayer}
+              />
+              {layer === "heat" && (
+                <HeatSliders heat={heat} onInput={setHeat} onCommit={writeHeatTuning} />
+              )}
+            </>
           )}
           <div className="lr-row lr-switch-row">
             <span className="lr-grow">Show saved places</span>

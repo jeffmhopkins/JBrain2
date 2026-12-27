@@ -1108,19 +1108,31 @@ const bag: TileTracker = {
 describe("LocationScreen, Tiles", () => {
   beforeEach(() => localStorage.removeItem("jbrain.location.show"));
 
+  /** You and Tiles live in the Map options sheet. */
+  async function openMapSheet() {
+    await screen.findByRole("region", { name: "Tiles" });
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+  }
+
   it("shows no filter until a Tile is linked", async () => {
     render(<LocationScreen deps={deps()} />);
     expect(await screen.findByText("Office")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
     expect(screen.queryByRole("button", { name: "Tiles" })).toBeNull();
     expect(lastMap().tiles).toEqual([]);
   });
 
-  it("shows the Tiles beside the day, on the map and in the list", async () => {
+  it("lists the Tiles under the day, draws them on the map, and filters in the Map sheet", async () => {
     render(<LocationScreen deps={deps({ listTiles: vi.fn(async () => [keys, bag]) })} />);
-    const filter = await screen.findByRole("button", { name: "Tiles" });
-    expect(filter).toHaveAttribute("aria-pressed", "true");
+    const list = await screen.findByRole("region", { name: "Tiles" });
+    // Nothing sits over the map: the filters wait in the sheet.
+    expect(screen.queryByRole("button", { name: "Tiles" })).toBeNull();
+    // Under the day's stops, not above them.
+    const stop = screen.getByText(/Since midnight/);
+    expect(stop.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    expect(screen.getByRole("button", { name: "Tiles" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "You" })).toHaveAttribute("aria-pressed", "true");
-    const list = screen.getByRole("region", { name: "Tiles" });
     expect(within(list).getByText("Right here")).toBeInTheDocument();
     expect(within(list).getByText("Left at Office")).toBeInTheDocument();
     await waitFor(() =>
@@ -1129,14 +1141,15 @@ describe("LocationScreen, Tiles", () => {
         ["b", "left"],
       ]),
     );
-    // The day is still there under the Tiles.
-    expect(screen.getByText(/Since midnight/)).toBeInTheDocument();
   });
 
   it("shows only the Tiles with You off, and keeps the pick for next time", async () => {
     render(<LocationScreen deps={deps({ listTiles: vi.fn(async () => [keys]) })} />);
-    fireEvent.click(await screen.findByRole("button", { name: "You" }));
+    await openMapSheet();
+    fireEvent.click(screen.getByRole("button", { name: "You" }));
     expect(screen.getByRole("button", { name: "You" })).toHaveAttribute("aria-pressed", "false");
+    // Trail and heat are about You, so they step aside too.
+    expect(screen.queryByRole("group", { name: "Show" })).toBeNull();
     await waitFor(() => expect(lastMap().fixes).toEqual([]));
     expect(lastMap().places).toEqual([]);
     expect(screen.queryByText(/Since midnight/)).toBeNull();
@@ -1149,7 +1162,8 @@ describe("LocationScreen, Tiles", () => {
 
   it("hides the Tiles with Tiles off", async () => {
     render(<LocationScreen deps={deps({ listTiles: vi.fn(async () => [keys]) })} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Tiles" }));
+    await openMapSheet();
+    fireEvent.click(screen.getByRole("button", { name: "Tiles" }));
     expect(screen.queryByRole("region", { name: "Tiles" })).toBeNull();
     await waitFor(() => expect(lastMap().tiles).toEqual([]));
   });
@@ -1175,7 +1189,7 @@ describe("LocationScreen, Tiles", () => {
     try {
       const listTiles = vi.fn(async () => [keys]);
       render(<LocationScreen deps={deps({ listTiles })} />);
-      await screen.findByRole("button", { name: "Tiles" });
+      await screen.findByRole("region", { name: "Tiles" });
       await act(async () => {
         vi.advanceTimersByTime(TILE_POLL_MS);
       });
@@ -1189,6 +1203,7 @@ describe("LocationScreen, Tiles", () => {
     render(<LocationScreen deps={deps({ listTiles: vi.fn(async () => [keys]) })} />);
     fireEvent.click(await screen.findByText("Office"));
     await waitFor(() => expect(lastMap().fitTo).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
     fireEvent.click(screen.getByRole("button", { name: "You" }));
     await waitFor(() => expect(lastMap().fitTo).toBeNull());
   });

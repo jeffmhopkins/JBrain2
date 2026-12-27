@@ -178,7 +178,7 @@ export function ShowFilters({
   );
   return (
     <fieldset className="lt-filters">
-      <legend className="lt-legend">Show</legend>
+      <legend className="lr-lab lt-legend">On the map</legend>
       {chip("You", you, tiles, onYou)}
       {chip("Tiles", tiles, you, onTiles)}
     </fieldset>
