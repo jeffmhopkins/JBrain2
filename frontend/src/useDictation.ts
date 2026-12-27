@@ -32,13 +32,14 @@ import {
   IDLE_OFF_MS,
   type Phrase,
   PhraseCutter,
+  heardLevel,
 } from "./dictation";
 import { getDictationGate } from "./dictationGate";
 
 export interface Dictation {
   supported: boolean;
   state: DictationState;
-  /** The mic's level now, 0..1, for the meter. */
+  /** The mic's level now, 0..1 over the voice's decibel span (`heardLevel`), for the mic's ring. */
   level: number;
   /** Phrases sent to the box and not yet back. */
   writing: number;
@@ -266,7 +267,7 @@ export function useDictation(handlers: Handlers): Dictation {
           }
           if (cutter.current !== c) return;
           for (const phrase of phrases) hear(phrase);
-          setLevel(Math.round(c.level * 20) / 20);
+          setLevel(Math.round(heardLevel(c.level) * 20) / 20);
           tick(c);
         };
         source.connect(tap);

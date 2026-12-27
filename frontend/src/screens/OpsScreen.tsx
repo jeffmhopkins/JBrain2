@@ -37,6 +37,7 @@ import { bucketWidth, serverMetricSeries } from "../components/serverMetricSerie
 import { clearEngineFocus, useEngineSnapshot } from "../engineState";
 import { useFootFollow, useStickToFoot } from "../footFollow";
 import { robotState } from "../growbot";
+import { useLastValue } from "../lastValue";
 import {
   type ConfirmSpec,
   MC_SERVICE,
@@ -317,11 +318,21 @@ function appVersion(): number | null {
   return found ? Number(found[1]) : null;
 }
 
-const TARGETS: { id: UpdateTarget; name: string; short: string; icon: string }[] = [
+/** A row of the card: the three switches, and the keyboard, which goes with the phone's. */
+type UpdateRow = UpdateTarget | "keyboard";
+
+const TARGETS: { id: UpdateRow; name: string; short: string; icon: string }[] = [
   { id: "server", name: "Server", short: "server", icon: "server" },
   { id: "phone", name: "Android app", short: "phone", icon: "phone" },
+  // Owner 2026-12-26: "Can we maybe list the keyboard app here then too?"
+  { id: "keyboard", name: "JBrain Keyboard", short: "keyboard", icon: "keyboard" },
   { id: "watch", name: "Pixel Watch", short: "watch", icon: "watch" },
 ];
+
+/** The rows this box reports: one from before the keyboard's row has none for it. */
+function rowsOf(u: BoxUpdates) {
+  return TARGETS.filter((t) => (u as Partial<BoxUpdates>)[t.id] !== undefined);
+}
 
 function TargetIcon({ kind }: { kind: string }) {
   return (
@@ -337,6 +348,12 @@ function TargetIcon({ kind }: { kind: string }) {
         <>
           <rect x="7" y="3" width="10" height="18" rx="2.5" />
           <path d="M11 18h2" />
+        </>
+      )}
+      {kind === "keyboard" && (
+        <>
+          <rect x="3" y="6" width="18" height="12" rx="2.5" />
+          <path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M8 14h8" />
         </>
       )}
       {kind === "watch" && (
@@ -364,7 +381,7 @@ function builtLabel(iso: string): string {
 /** Each row's two lines: what is new for it, and the versions behind that (owner 2026-12-24:
  *  "maybe also just show versions of things too"). */
 function targetLines(
-  id: UpdateTarget,
+  id: UpdateRow,
   u: BoxUpdates,
   running: boolean,
 ): { text: string; tone: "new" | "ok" | ""; versions: string } {
@@ -395,19 +412,21 @@ function targetLines(
 
 type Known = BoxUpdates | null | "failed";
 
-/** The targets whose switch is on; all three before the box has said. */
-function switchedOn(u: Known): UpdateTarget[] {
+/** The rows whose switch is on; all of them before the box has said. */
+function switchedOn(u: Known): UpdateRow[] {
   if (u === null || u === "failed") return TARGETS.map((t) => t.id);
-  return TARGETS.filter((t) => u[t.id].auto).map((t) => t.id);
+  return rowsOf(u)
+    .filter((t) => u[t.id].auto)
+    .map((t) => t.id);
 }
 
 /** "installs" for one target, "install" for two. */
-function verb(targets: UpdateTarget[], base: string): string {
+function verb(targets: UpdateRow[], base: string): string {
   return targets.length === 1 ? `${base}s` : base;
 }
 
 /** What Update now will do, for its button: the targets switched on, in the order it does them. */
-export function updateScope(on: UpdateTarget[]): string {
+export function updateScope(on: UpdateRow[]): string {
   const apps = TARGETS.filter((t) => t.id !== "server" && on.includes(t.id)).map(
     (t) => `the ${t.short}`,
   );
@@ -434,16 +453,19 @@ export function updatesSummary(
   if (u === null) return { text: "Checking…", tone: "" };
   if (u === "failed") return { text: "Couldn't check", tone: "" };
   // Only what will update counts as waiting; a target switched off is named as off.
-  const lines = TARGETS.map((t) => ({ t, on: u[t.id].auto, line: targetLines(t.id, u, false) }));
+  const lines = rowsOf(u).map((t) => ({ t, on: u[t.id].auto, line: targetLines(t.id, u, false) }));
   const on = lines.filter((l) => l.on);
-  const off = lines.filter((l) => !l.on).map((l) => l.t.short);
+  // The keyboard goes with the phone's switch, so the phone named as off says it.
+  const off = lines.filter((l) => !l.on && l.t.id !== "keyboard").map((l) => l.t.short);
   const offNote = off.length > 0 ? ` · ${listed(off)} off` : "";
   if (on.length === 0) return { text: "Every switch is off", tone: "" };
   const waiting = on.filter((l) => l.line.tone === "new").map((l) => l.t.short);
   if (waiting.length > 0) {
     return { text: `New for the ${listed(waiting)}${offNote}`, tone: "new" };
   }
-  if (on.every((l) => l.line.tone === "ok")) {
+  // A keyboard never put on (or a phone app too old to say) is no reason to doubt the rest.
+  const counted = on.filter((l) => !(l.t.id === "keyboard" && u.keyboard.running === null));
+  if (counted.every((l) => l.line.tone === "ok")) {
     return { text: off.length > 0 ? `Up to date${offNote}` : "All up to date", tone: "ok" };
   }
   return { text: `Nothing new found${offNote}`, tone: "" };
@@ -504,7 +526,22 @@ function UpdateWatch() {
   );
 }
 
-/** The three rows (owner 2026-12-24, mock docs/mocks/update-controls/ A): what is new for each.
+/** The keyboard's own screen in the phone app, whose Update asks Android when a quiet install
+ *  couldn't go in by itself. Only inside the app. */
+function UpdateKeyboard() {
+  if (typeof window.__jbrainKeyboard?.open !== "function") return null;
+  return (
+    <button
+      type="button"
+      className="ops-updates-fallback"
+      onClick={() => window.__jbrainKeyboard?.open()}
+    >
+      Update the keyboard
+    </button>
+  );
+}
+
+/** The rows (owner 2026-12-24, mock docs/mocks/update-controls/ A): what is new for each.
  *  Which of them Update now takes in is a standing choice, so its switches are Server settings →
  *  Updates (settings sweep W2). */
 function UpdateTargets({ u, running }: { u: Known; running: boolean }) {
@@ -514,7 +551,7 @@ function UpdateTargets({ u, running }: { u: Known; running: boolean }) {
   if (u === null) return null;
   return (
     <div className="ops-updates">
-      {TARGETS.map((t) => {
+      {rowsOf(u).map((t) => {
         const lines = targetLines(t.id, u, running);
         // Switched off, the row says so rather than offering what Update now won't install.
         const line = u[t.id].auto ? lines : { ...lines, text: "Left out of Update now", tone: "" };
@@ -532,6 +569,7 @@ function UpdateTargets({ u, running }: { u: Known; running: boolean }) {
               {t.id === "phone" && lines.tone === "new" && appVersion() !== null && (
                 <PhoneInstall />
               )}
+              {t.id === "keyboard" && lines.tone === "new" && <UpdateKeyboard />}
               {t.id === "watch" && <UpdateWatch />}
             </span>
           </div>
@@ -849,12 +887,31 @@ function UpdateControl() {
 
 // ===== Vitals — the current readings, always open at the top =====
 
+/** What of the metrics may stay on the device: not the process list, whose full command lines
+ *  can carry a token or a password in a URL. Without it the Memory page's first paint falls
+ *  back to per-container totals until the fresh read lands. */
+export function keptMetrics(m: OpsMetrics): OpsMetrics {
+  return { ...m, processes: [] };
+}
+
+/** "from 3 min ago" for a kept copy still on screen. */
+export function keptLabel(at: number, now = Date.now()): string {
+  const min = Math.floor((now - at) / 60_000);
+  if (min < 1) return "from just now";
+  if (min < 60) return `from ${min} min ago`;
+  const h = Math.floor(min / 60);
+  return `from ${h} h ago`;
+}
+
 function VitalsCard({
   metrics,
+  keptAt,
   onRefresh,
   busy,
 }: {
   metrics: OpsMetrics | null;
+  /** When the numbers on screen were read, while they are still the last visit's copy. */
+  keptAt: number | null;
   onRefresh: () => void;
   busy: boolean;
 }) {
@@ -938,6 +995,7 @@ function VitalsCard({
           {metrics.load_15m.toFixed(2)}
           {metrics.cpu_threads ? ` running or waiting, of ${metrics.cpu_threads} threads` : ""} · up{" "}
           {fmtUptime(metrics.uptime_seconds)}
+          {keptAt !== null ? ` · ${keptLabel(keptAt)}` : ""}
         </span>
         {refresh}
       </div>
@@ -1859,7 +1917,9 @@ export function OpsScreen({
   onOpenGrowbot,
 }: { onOpenMinecraft?: () => void; onOpenGrowbot?: () => void } = {}) {
   const [containers, setContainers] = useState<ContainerStatus[] | null>(null);
-  const [metrics, setMetrics] = useState<OpsMetrics | null>(null);
+  // Opens on the numbers the last visit read, so the cards are full at once and the fresh read
+  // replaces them; the vitals foot says how old they are until it does.
+  const [metrics, setMetrics, metricsKeptAt] = useLastValue<OpsMetrics>("ops.metrics", keptMetrics);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Bumped on every top-level refresh so self-fetching sub-cards (the History
@@ -1927,16 +1987,20 @@ export function OpsScreen({
     setError(null);
     setRefreshKey((k) => k + 1);
     try {
-      setContainers((await api.opsStatus()).containers);
+      // Both at once: the numbers no longer wait behind the service list.
       const n = ++metricsSeq.current;
-      const m = await api.opsMetrics();
-      if (n === metricsSeq.current) setMetrics(m);
+      await Promise.all([
+        api.opsStatus().then((r) => setContainers(r.containers)),
+        api.opsMetrics().then((m) => {
+          if (n === metricsSeq.current) setMetrics(m);
+        }),
+      ]);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [setMetrics]);
 
   useEffect(() => {
     void refresh();
@@ -1969,7 +2033,7 @@ export function OpsScreen({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [foreground, metricsVisible]);
+  }, [foreground, metricsVisible, setMetrics]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey is the "refresh everything" signal.
   useEffect(() => {
@@ -2211,7 +2275,12 @@ export function OpsScreen({
         </p>
       )}
 
-      <VitalsCard metrics={metrics} onRefresh={() => void refresh()} busy={busy} />
+      <VitalsCard
+        metrics={metrics}
+        keptAt={metricsKeptAt}
+        onRefresh={() => void refresh()}
+        busy={busy}
+      />
 
       {troubled.length > 0 && (
         <button

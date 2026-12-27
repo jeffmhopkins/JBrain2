@@ -1,9 +1,9 @@
-// The composer's dictation chrome (docs/mocks/hold-to-dictate/): the strip at the head of the
-// box that says the mic is on (and what it heard), and the hold on the send or Stop button
+// The composer's dictation chrome (docs/mocks/hold-to-dictate/): the listening mic's look, the
+// strip at the head of the box that carries a dictation error, and the hold on the send or Stop button
 // that turns it on and, held again, off (owner, 2026-12-24: *"the long press of the send
 // button turn off the dictation button again"*).
 
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type PointerEvent, useEffect, useRef, useState } from "react";
 import type { Dictation } from "../useDictation";
 
 /** How long send (or Stop) is held before listening latches on, or off. Long enough that a
@@ -103,57 +103,35 @@ export function useHoldToDictate(dictation: Dictation): Hold {
   };
 }
 
-const BARS = [0.35, 0.7, 1, 0.6, 0.85, 0.4, 0.25];
-
+/** The strip at the head of the box, now only for an error: the mic itself says it is on,
+ *  its ring growing with the voice like the keyboard's (owner, 2026-12-27: *"remove that line
+ *  that's above it"*). An error still needs words, and a way to dismiss them. */
 export function DictationStrip({ dictation }: { dictation: Dictation }) {
-  const { state, level, writing, error } = dictation;
-  // aria-live off: the meter and "writing…" change many times a second, and a screen reader
-  // re-reading the strip on each would drown everything else out.
-  if (state === "off") {
-    return error ? (
-      <output aria-live="off" className="dictate-strip dictate-error">
-        <span className="dictate-sp">{error}</span>
-        <button type="button" className="dictate-link" onClick={dictation.dismissError}>
-          Dismiss
-        </button>
-      </output>
-    ) : null;
-  }
-  if (state === "paused") {
-    return (
-      <output aria-live="off" className="dictate-strip dictate-paused">
-        <span className="dictate-dot" aria-hidden="true" />
-        <span className="dictate-sp">Paused · not writing anything down</span>
-        {error ? (
-          <span className="dictate-hint dictate-error-t">{error}</span>
-        ) : (
-          <span className="dictate-hint">tap the mic to resume</span>
-        )}
-      </output>
-    );
-  }
-  const bars = (
-    <span className="dictate-level" aria-hidden="true">
-      {BARS.map((w, i) => (
-        <i
-          // biome-ignore lint/suspicious/noArrayIndexKey: a fixed row of bars
-          key={i}
-          style={{ height: `${Math.max(3, Math.round(16 * Math.min(1, level * w * 1.6)))}px` }}
-        />
-      ))}
-    </span>
-  );
-  return (
-    <output aria-live="off" className="dictate-strip">
-      {bars}
-      <span className="dictate-sp">Listening{writing > 0 ? " · writing…" : ""}</span>
-      {error ? (
-        <span className="dictate-hint dictate-error-t">{error}</span>
-      ) : (
-        <span className="dictate-hint">hold send to turn off</span>
-      )}
+  const { error } = dictation;
+  // aria-live off, as the strip always was: it sits inside the composer being typed in.
+  return error ? (
+    <output aria-live="off" className="dictate-strip dictate-error">
+      <span className="dictate-sp">{error}</span>
+      <button type="button" className="dictate-link" onClick={dictation.dismissError}>
+        Dismiss
+      </button>
     </output>
-  );
+  ) : null;
+}
+
+/** The listening mic's look, the keyboard's (`JBrainBar.lit`): a filled disc whose ring
+ *  grows inward with the voice, thin in silence and wide when talking, and amber while a
+ *  phrase is still out at the box being heard. Paused is the plain icon. */
+export function micLook(dictation: Dictation): {
+  className: string;
+  style: CSSProperties;
+} {
+  const { state, level, writing } = dictation;
+  const cls = ["icon-btn", "mic-btn"];
+  if (state === "paused") cls.push("paused");
+  else if (writing > 0) cls.push("writing");
+  const heard = state === "listening" ? Math.max(0, Math.min(1, level)) : 0;
+  return { className: cls.join(" "), style: { "--mic-level": String(heard) } as CSSProperties };
 }
 
 export function DictatePill({

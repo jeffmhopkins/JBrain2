@@ -7,12 +7,16 @@ import type { Dictation } from "../useDictation";
 // drive what it hears and check what the composer does with it.
 const fake = {
   state: "off" as DictationState,
+  level: 0.5,
+  writing: 0,
+  error: "",
   handlers: null as null | { onText: (t: string) => void },
   start: vi.fn(),
   stop: vi.fn(),
   pause: vi.fn(),
   resume: vi.fn(),
   settle: vi.fn(() => Promise.resolve()),
+  dismissError: vi.fn(),
 };
 vi.mock("../useDictation", () => ({
   useDictation: (h: typeof fake.handlers): Dictation => {
@@ -20,15 +24,15 @@ vi.mock("../useDictation", () => ({
     return {
       supported: true,
       state: fake.state,
-      level: 0.5,
-      writing: 0,
-      error: "",
+      level: fake.level,
+      writing: fake.writing,
+      error: fake.error,
       start: fake.start,
       stop: fake.stop,
       pause: fake.pause,
       resume: fake.resume,
       settle: fake.settle,
-      dismissError: vi.fn(),
+      dismissError: fake.dismissError,
     };
   },
 }));
@@ -64,10 +68,14 @@ const hear = (t: string) => act(() => fake.handlers?.onText(t));
 beforeEach(() => {
   vi.useFakeTimers();
   fake.state = "off";
+  fake.level = 0.5;
+  fake.writing = 0;
+  fake.error = "";
   fake.start.mockReset();
   fake.stop.mockReset();
   fake.pause.mockReset();
   fake.resume.mockReset();
+  fake.dismissError.mockReset();
   fake.settle.mockClear();
 });
 afterEach(() => vi.useRealTimers());
@@ -273,8 +281,35 @@ describe("Omnibox hold-to-dictate", () => {
     expect(fake.pause).toHaveBeenCalled();
     expect(fake.stop).not.toHaveBeenCalled();
     expect(onStop).not.toHaveBeenCalled();
-    expect(screen.getByText(/Listening/)).toBeInTheDocument();
   });
+
+  it("says it is listening with the mic's ring, not a strip over the box", () => {
+    fake.state = "listening";
+    fake.level = 0.5;
+    const { container, rerender } = render(box());
+    const mic = screen.getByRole("button", { name: "Pause listening" });
+    expect(mic.style.getPropertyValue("--mic-level")).toBe("0.5");
+    expect(mic).not.toHaveClass("writing");
+    expect(container.querySelector(".dictate-strip")).toBeNull();
+    expect(screen.queryByText(/Listening/)).not.toBeInTheDocument();
+    fake.writing = 1;
+    fake.level = 1.4;
+    rerender(box());
+    expect(mic).toHaveClass("writing");
+    expect(mic.style.getPropertyValue("--mic-level")).toBe("1");
+  });
+
+  it.each(["off", "listening", "paused"] as const)(
+    "keeps the strip for an error while %s, with a way to dismiss it",
+    (state) => {
+      fake.state = state;
+      fake.error = "The box couldn't hear that.";
+      render(box({ micAlways: true }));
+      expect(screen.getByText("The box couldn't hear that.")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(fake.dismissError).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("writes spoken command words down and offers no command hint", () => {
     fake.state = "listening";
@@ -337,8 +372,12 @@ describe("Omnibox hold-to-dictate", () => {
 
   it("reads paused, with resume on the mic", () => {
     fake.state = "paused";
+    fake.writing = 1;
     render(box());
-    expect(screen.getByText(/Paused · not writing anything down/)).toBeInTheDocument();
+    const mic = screen.getByRole("button", { name: "Resume listening" });
+    expect(mic).toHaveClass("paused");
+    expect(mic).not.toHaveClass("writing");
+    expect(mic.style.getPropertyValue("--mic-level")).toBe("0");
     fireEvent.click(screen.getByRole("button", { name: "Resume listening" }));
     expect(fake.resume).toHaveBeenCalled();
   });

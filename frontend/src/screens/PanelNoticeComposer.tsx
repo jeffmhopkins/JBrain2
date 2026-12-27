@@ -29,8 +29,10 @@ import {
   panelNoticeImageUrl,
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
+import { PhotoCamera } from "../components/PhotoCamera";
 import { PickOne } from "../components/PickOne";
 import { ChevronLeftIcon, ImageIcon, SendIcon } from "../components/icons";
+import { cameraSupported } from "../faceCam";
 import {
   ANSWERS_MAX,
   ANSWER_MAX,
@@ -452,21 +454,56 @@ function Switch({ on, label, onFlip }: { on: boolean; label: string; onFlip: () 
 }
 
 function PhotoPickers({ onFile, again }: { onFile: (f: File) => void; again?: boolean }) {
+  const [shooting, setShooting] = useState(false);
+  const phone = useRef<HTMLInputElement>(null);
   const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     e.target.value = "";
     if (f) onFile(f);
   };
+  const cls = again ? "pn-btn" : "pn-pick";
+  const takeLabel = again ? "Retake" : "Take photo";
+  // Our own full-screen viewfinder where the page can open the camera: the phone's camera app,
+  // opened through `capture`, shows Android's cramped 4:3 capture mode (owner, 2026-12-27).
+  const inApp = cameraSupported();
   return (
     <>
-      <label className={again ? "pn-btn" : "pn-pick"}>
-        {again ? "Retake" : "Take photo"}
-        <input type="file" accept="image/*" capture="environment" onChange={pick} />
-      </label>
-      <label className={again ? "pn-btn" : "pn-pick"}>
+      {inApp ? (
+        <button type="button" className={cls} onClick={() => setShooting(true)}>
+          {takeLabel}
+        </button>
+      ) : (
+        <label className={cls}>
+          {takeLabel}
+          <input type="file" accept="image/*" capture="environment" onChange={pick} />
+        </label>
+      )}
+      <label className={cls}>
         {again ? "Choose another" : "Choose photo"}
         <input type="file" accept="image/*" onChange={pick} />
       </label>
+      {inApp && (
+        <input
+          ref={phone}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          data-testid="pn-phone-camera"
+          onChange={pick}
+        />
+      )}
+      {shooting && (
+        <PhotoCamera
+          onClose={() => setShooting(false)}
+          onPhoto={(f) => {
+            setShooting(false);
+            onFile(f);
+          }}
+          // The camera closes itself once the page is back from the phone's camera.
+          onPhoneCamera={() => phone.current?.click()}
+        />
+      )}
     </>
   );
 }

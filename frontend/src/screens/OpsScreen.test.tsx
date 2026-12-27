@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MetricsHistory, OpsMetrics, OpsStatus } from "../api/client";
 import { engineState } from "../components/engineFixtures";
 import { openEngineCard, resetEngineStore, setEngineState } from "../engineState";
-import { OpsScreen, VITALS_POLL_MS, updateScope } from "./OpsScreen";
+import { clearLastValues, readLastValue, setLastValueOwner, writeLastValue } from "../lastValue";
+import { OpsScreen, VITALS_POLL_MS, keptLabel, keptMetrics, updateScope } from "./OpsScreen";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -503,6 +504,40 @@ describe("OpsScreen", () => {
     expect(screen.queryByRole("group", { name: "Local engine" })).toBeNull();
   });
 
+  it("opens on the last visit's numbers, then swaps in the fresh read", async () => {
+    setLastValueOwner("owner-1");
+    writeLastValue("ops.metrics", { ...METRICS, gpu_busy_percent: 77 }, Date.now() - 3 * 60_000);
+    const pending: ((r: Response) => void)[] = [];
+    serve((path) => {
+      if (path !== "/api/ops/metrics") return null;
+      return new Promise<Response>((r) => {
+        pending.push(r);
+      }) as never;
+    });
+    try {
+      render(<OpsScreen />);
+
+      // Painted on the first render, before the box has answered, and labelled as old.
+      const vitals = screen.getByRole("region", { name: "Vitals" });
+      expect(vitals).toHaveTextContent("77%");
+      expect(vitals).toHaveTextContent("from 3 min ago");
+
+      await waitFor(() => expect(pending.length).toBeGreaterThan(0));
+      await act(async () => {
+        for (const r of pending) r(json(METRICS));
+      });
+      await waitFor(() => expect(vitals).toHaveTextContent("41%"));
+      expect(vitals).not.toHaveTextContent("min ago");
+      // The fresh read is kept for next time, without the process command lines.
+      const kept = readLastValue<typeof METRICS>("ops.metrics");
+      expect(kept?.value.gpu_busy_percent).toBe(41);
+      expect(kept?.value.processes).toEqual([]);
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
+  });
+
   it("shows whole-box CPU as a percent, and the load as threads, not a percent", async () => {
     serve((path) =>
       path === "/api/ops/metrics"
@@ -889,6 +924,40 @@ describe("OpsScreen", () => {
     // Which of them Update now takes in is Server settings → Updates (settings sweep W2).
     expect(within(card).queryByRole("switch")).toBeNull();
     expect(within(card).getByText(/The switches: Server settings → Updates\./)).toBeInTheDocument();
+  });
+
+  it("lists the keyboard with the phone's switch, and opens its screen to update it", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Chrome/155 JBrainOwner/152");
+    const open = vi.fn();
+    window.__jbrainKeyboard = { open };
+    let keyboard = { version: 314, running: 305, auto: true };
+    const updates = () => ({
+      server: { sha: "abc", describe: "v1", built: "2026-12-24T15:00:00Z", behind: 0, auto: true },
+      phone: { version: 152, running: 152, auto: true },
+      keyboard,
+      watch: { version: 163, running: 163, auto: true },
+      wanted: false,
+    });
+    serve((path) => (path === "/api/ops/updates" ? json(updates()) : null));
+    try {
+      const { unmount } = render(<OpsScreen />);
+      expect(await screen.findByText("New for the keyboard")).toBeInTheDocument();
+      await openUpdates();
+      const card = screen.getByRole("region", { name: "Updates" });
+      expect(within(card).getByText("JBrain Keyboard")).toBeInTheDocument();
+      expect(within(card).getByText("Running 305 · box has 314")).toBeInTheDocument();
+      expect(
+        within(card).getByText("The server, then the phone, the keyboard and the watch"),
+      ).toBeInTheDocument();
+      fireEvent.click(within(card).getByRole("button", { name: "Update the keyboard" }));
+      expect(open).toHaveBeenCalledOnce();
+      unmount();
+      keyboard = { version: 314, running: 314, auto: true };
+      render(<OpsScreen />);
+      expect(await screen.findByText("All up to date")).toBeInTheDocument();
+    } finally {
+      window.__jbrainKeyboard = undefined;
+    }
   });
 
   it("closed, says in one line what has an update waiting", async () => {
@@ -1331,5 +1400,19 @@ describe("OpsScreen engine", () => {
     act(() => openEngineCard());
     expect(await screen.findByText("Gufo · Qwen4 35B-A3B · 2M · q8_0")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back" })).toHaveTextContent("Engine");
+  });
+});
+
+describe("the kept Ops numbers", () => {
+  it("keep no process command lines on the device", () => {
+    expect(keptMetrics(METRICS).processes).toEqual([]);
+    expect(keptMetrics(METRICS).gpu_busy_percent).toBe(41);
+  });
+
+  it("say how old they are in minutes, then hours", () => {
+    const now = 10 * 3600_000;
+    expect(keptLabel(now - 20_000, now)).toBe("from just now");
+    expect(keptLabel(now - 5 * 60_000, now)).toBe("from 5 min ago");
+    expect(keptLabel(now - 3 * 3600_000, now)).toBe("from 3 h ago");
   });
 });

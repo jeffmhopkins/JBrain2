@@ -35,6 +35,14 @@ Components use **tokens only** — no raw hex values outside the token sheet.
 5. **Honest status, always visible.** Connectivity, sync, and server state are
    surfaced persistently (status dot + banner), never hidden behind a tap.
    The app must feel trustworthy about what it is and isn't doing.
+6. **Open on the last value, never on a blank.** A screen whose numbers come from
+   the box paints the last answer it got (`frontend/src/lastValue.ts`,
+   `useLastValue`) and swaps in the fresh read when it lands, saying how old the
+   copy is while it waits ("from 3 min ago"). A key is added to that file's
+   `KEPT` list deliberately: never for a firewalled domain (health, finance,
+   location), never for a state someone could act on as current (an update
+   running, a service up). Copies are per principal, at most a day old, and
+   cleared at sign-out.
 
 ## Theming
 
@@ -1185,9 +1193,9 @@ worth of scrolling). The pattern the old Settings grid used:
   exists only while a service is down or degraded, names the services, and opens Services;
   the **Updates** card, closed to one line (*Updates*, then what has an update waiting, *New for the server
   and phone*, *All up to date*, *Update running*, and a caret; owner 2026-12-24: "a collapsed one-liner unless I
-  open it"); open, a row each for the server, the phone app and the watch (what is new and the versions, or *Left out of Update now* for one switched off, and inside
-  the app *Install it now* and *Update the watch* for a build that didn't install itself; the *Include* switches, which only pick what Update now does, moved to Server settings → Updates in the settings sweep W2, and the card's note ends *The switches: Server settings → Updates.*) over the **one
-  Update now** (its caption names what it will do, *The server, then the phone and the watch*, and with every
+  open it"); open, a row each for the server, the phone app, the JBrain Keyboard and the watch (the keyboard has no switch of its own: the phone app installs it, so it goes with the phone's; what is new and the versions, or *Left out of Update now* for one switched off, and inside
+  the app *Install it now*, *Update the keyboard* (its setup screen) and *Update the watch* for a build that didn't install itself; the *Include* switches, which only pick what Update now does, moved to Server settings → Updates in the settings sweep W2, and the card's note ends *The switches: Server settings → Updates.*) over the **one
+  Update now** (its caption names what it will do, *The server, then the phone, the keyboard and the watch*, and with every
   switch off it is disabled; tap, *Tap again to update*, the log, *Reload app* — the only update control in the PWA; a
   server already on the latest main is left alone; it asks the box on every open and return to the foreground, so a
   running update is picked back up after the app was closed, and a result under an hour old
@@ -2133,12 +2141,19 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   2026-12-24). Send therefore stays live on an empty box wherever the browser can record
   (`aria-disabled` and dimmed, not `disabled`). While a turn streams, Stop takes the same hold:
   a tap still stops, a hold turns dictating on or off.
-- **Listening.** The box takes a steel edge and glow; a strip at its head shows a seven-bar
-  level meter, *Listening* (with *· writing…* while a phrase is out at the box) and *hold send
-  to turn off* in `--text-3` micro. There is no Stop link. Send stays in its slot (owner, 2026-12-24: *"include a send button
+- **Listening.** The box takes a steel edge and glow, and the mic says the rest, as the phone
+  keyboard's does (owner, 2026-12-27: *"operate the same as my keyboard does. with the border
+  that reacts to sound? and then we can remove that line that's above it"*). There is no strip
+  over the box (the mock's seven-bar strip is superseded): the mic is a filled steel disc whose
+  darker ring, drawn inside it, grows with the voice, 1 px in silence up to 6 px when talking
+  (`--mic-level`, the level in decibels over -56 to -28 dBFS, as the keyboard reads it), with
+  dark ink on the disc in both themes, and the disc turns amber while a phrase is out at the
+  box being heard. A strip shows only for a dictation error, with *Dismiss*. There is no Stop
+  link. Send stays in its slot (owner, 2026-12-24: *"include a send button
   in the original spot"*), so a tap still sends and listening carries on (the send waits for
-  the phrase being spoken and any still at the box, so the last words go with it); a filled steel mic
-  appears just to its left (to the left of Stop while a turn streams) as listening's switch.
+  the phrase being spoken and any still at the box, so the last words go with it); the filled
+  mic sits just to its left (to the left of Stop while a turn streams) as listening's switch,
+  and holding Send again turns listening off.
 - **Words land a phrase at a time, at the caret.** The phone cuts the mic at each ~0.7 s
   pause and the box transcribes each phrase (`POST /api/dictate`, Parakeet or whisper per
   Settings), so audio never leaves the box. A phrase goes where the caret is: a selection or a
@@ -2156,8 +2171,7 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
 - **The mic pauses and resumes.** A tap keeps the words so far (the phrase in progress
   included). Paused carries no color, never amber or steel (owner, 2026-12-24 and 2026-12-25):
   the box keeps its plain edge, the mic goes back to the plain `--text-2` icon, no ring or disc,
-  like the paperclip beside it (its focus outline gray too), and the strip reads *Paused · not writing anything down* in
-  `--text-2` with a gray dot and *tap the mic to resume*. Paused lets the microphone go
+  like the paperclip beside it (its focus outline gray too), with no strip over the box. Paused lets the microphone go
   (owner, 2026-12-25: dictation not active *"should also release the microphone"*), so the
   phone's mic-in-use light is off and nothing in the room is heard at all; another tap opens it
   again and resumes.
@@ -3009,9 +3023,14 @@ meals as cards under a micro uppercase *Lunch · 12:29 PM* line: a 56px photo th
 three lines' names as one sentence, a second line (*fixed by you* when the owner corrected a line,
 *remembered* when every line is a usual, else the protein), and the kcal. A meal still being
 estimated shows a pulsing bar and *Estimating…*. Two floating controls sit bottom-right: a
-**Weight** pill and a 64px steel-tint **camera** button, which opens the system camera through a
-hidden `<input capture="environment">` (a PWA cannot reach a custom viewfinder, so mock A's frame 1
-is not built).
+**Weight** pill and a 64px steel-tint **camera** button, which opens JBrain's own full-screen
+viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
+**Phone camera** pill across the top, the lens's zoom stops (from 1× or its widest, among 0.5, 1,
+2, 5, 10, where the browser lets a page zoom) over a 76px shutter, and Flip beside it. The system
+camera through `<input capture="environment">` opened Android's camera in its photo-for-an-app
+mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so it is now only the
+**Phone camera** hand-off and the fallback where the page can't open a camera. Send to Panel's
+**Take photo** opens the same viewfinder.
 
 - **No goal or target appears anywhere** — no line, ring or "remaining" figure. The owner set
   none (plan §8).

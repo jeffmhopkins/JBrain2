@@ -58,6 +58,7 @@ class KeyboardActivity : Activity() {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.let(::startActivity)
                 PackageInstaller.STATUS_SUCCESS -> {
                     trail.note("keyboard.installed")
+                    KeyboardUpdate.reported(application as App)
                     done(Step.INSTALL)
                 }
                 else -> {

@@ -4,6 +4,7 @@
 // none may hold up a sign-out.
 
 import { clearTranscripts, transcriptBytes, trimTranscripts } from "./agent/transcriptCache";
+import { clearLastValues } from "./lastValue";
 import {
   DEFAULT_LIMIT_BYTES,
   type Deps,
@@ -39,9 +40,10 @@ async function bounded(work: (d: NonNullable<ReturnType<typeof deps>>) => Promis
   ]);
 }
 
-/** Sign-out or an expired session: nothing the owner opened stays on this device, files or
- * chats. */
+/** Sign-out or an expired session: nothing the owner opened stays on this device, files,
+ * chats or the last values screens open on. */
 export async function clearMediaCache(): Promise<void> {
+  clearLastValues();
   await Promise.all([
     bounded(clearAll),
     Promise.race([clearTranscripts(), new Promise((r) => setTimeout(r, WITHIN_MS))]),
