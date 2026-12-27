@@ -1,6 +1,7 @@
 // The weigh-in (mock B frame 3): one number, already holding the last weigh-in, nudged in
 // 0.2 lb (0.1 kg) steps or typed, so most mornings it is two taps. No target is shown: the
-// owner set none.
+// owner set none. From the Log tab it fixes a weigh-in instead (F4): the same number, its
+// Save rewrites that entry, and Delete sits behind the house second tap.
 
 import { useRef, useState } from "react";
 import { Sheet } from "../components/Sheet";
@@ -33,11 +34,16 @@ interface WeightSheetProps {
   onClose: () => void;
   /** `clientId` is made once per opening, so a Save retried after a failure is one weigh-in. */
   onSave: (value: number, unit: WeightUnit, clientId: string) => Promise<void>;
+  /** Fixing this weigh-in rather than adding one. */
+  editing?: WeightEntry | undefined;
+  onDelete?: (() => Promise<void>) | undefined;
 }
 
-export function WeightSheet({ last, when, onClose, onSave }: WeightSheetProps) {
-  const [unit, setUnit] = useState<WeightUnit>(last?.unit ?? DEFAULT_WEIGHT.unit);
-  const [value, setValue] = useState(roundWeight(last?.value ?? DEFAULT_WEIGHT.value));
+export function WeightSheet({ last, when, onClose, onSave, editing, onDelete }: WeightSheetProps) {
+  const start = editing ?? last;
+  const [unit, setUnit] = useState<WeightUnit>(start?.unit ?? DEFAULT_WEIGHT.unit);
+  const [value, setValue] = useState(roundWeight(start?.value ?? DEFAULT_WEIGHT.value));
+  const [armed, setArmed] = useState(false);
   const [typing, setTyping] = useState<string | null>(null);
   const clientId = useRef<string | null>(null);
   // What the last failed Save sent: a retry of the same number keeps its client_id (one
@@ -80,10 +86,14 @@ export function WeightSheet({ last, when, onClose, onSave }: WeightSheetProps) {
     }
   }
 
-  const lastText = last === null ? null : `Last weighed ${lastWhen(last.measured_at)}`;
+  const lastText = editing
+    ? `Weighed ${lastWhen(editing.measured_at)}`
+    : last === null
+      ? null
+      : `Last weighed ${lastWhen(last.measured_at)}`;
 
   return (
-    <Sheet title="Weigh-in" onClose={onClose}>
+    <Sheet title={editing ? "Fix weigh-in" : "Weigh-in"} onClose={onClose}>
       <div className="food-wsheet">
         <div className="food-w-head">
           <span className="food-lab">Weight · {when}</span>
@@ -160,6 +170,27 @@ export function WeightSheet({ last, when, onClose, onSave }: WeightSheetProps) {
         >
           Save weight
         </button>
+        {onDelete && (
+          <button
+            type="button"
+            className={`sheet-action sheet-action-danger${armed ? " armed" : ""}`}
+            disabled={busy}
+            onBlur={() => setArmed(false)}
+            onClick={() => {
+              if (!armed) {
+                setArmed(true);
+                return;
+              }
+              setBusy(true);
+              onDelete().catch((e: unknown) => {
+                setError(e instanceof Error ? e.message : String(e));
+                setBusy(false);
+              });
+            }}
+          >
+            {armed ? "Tap again — deletes this weigh-in and its note" : "Delete weigh-in"}
+          </button>
+        )}
       </div>
     </Sheet>
   );

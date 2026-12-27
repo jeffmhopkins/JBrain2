@@ -6,21 +6,27 @@
 // `mockFood` answers a /api/food path or returns null. Calories burned (F3) are seeded for most
 // days; `?health=ask` adds a phone bridge whose Health Connect is not yet granted (the one-time
 // prompt), `?health=on` one already granted, `?health=partial` one holding calories but not the other types. Without it the page is a plain browser.
+// F4: a meal taken or typed here waits for Approve and log, today carries one meal already
+// waiting (Needs review), two favourites are saved, and the Log tab reads every day back.
 
 import { localDate, shiftDate } from "../food/format";
 import type {
   AveragePoint,
   BurnedDay,
+  Favourite,
   FoodDay,
   FoodItem,
+  FoodLog,
   FoodTrends,
   ItemPatch,
+  LogDay,
   Meal,
   MealLabel,
   NewItem,
   NewWeight,
   TrendDay,
   WeightEntry,
+  WeightPatch,
 } from "../food/types";
 import { keepMockFoodPhoto } from "./mockMedia";
 
@@ -41,6 +47,7 @@ interface Usual {
 
 let meals: Meal[] = [];
 let weights: WeightEntry[] = [];
+let favourites: Favourite[] = [];
 const usuals: Usual[] = [];
 // Meal notes deleted this page load: their client_id is refused again, as the box does.
 const deletedNotes = new Set<string>();
@@ -114,8 +121,39 @@ function meal(
     carbs_g: null,
     fat_g: null,
     items: items(id, lines, source),
+    approved_at: eatenAt,
     ...over,
   });
+}
+
+/** A typed meal's mock count: one line per thing named, as the box's model would split it. */
+function fromWords(text: string): Line[] {
+  return text
+    .split(/,| and | with /i)
+    .map((w) => w.trim())
+    .filter(Boolean)
+    .slice(0, 6)
+    .map((w): Line => [w.charAt(0).toUpperCase() + w.slice(1), 120, 180, 8, 18, 7]);
+}
+
+function favourite(id: string, name: string, lines: Line[], used: number): Favourite {
+  const list = lines.map(([n, grams, kcal, p, c, f], i) => ({
+    position: i,
+    name: n,
+    grams,
+    kcal,
+    protein_g: p,
+    carbs_g: c,
+    fat_g: f,
+  }));
+  return {
+    id,
+    name,
+    kcal: list.reduce((t, i) => t + i.kcal, 0),
+    times_used: used,
+    last_used_at: used ? at(-1, 7, 30) : null,
+    items: list,
+  };
 }
 
 function seed(): void {
@@ -135,7 +173,17 @@ function seed(): void {
       { photo_attachment_id: null, note_text: "latte" },
       "usual",
     ),
-    meal("m-lunch", at(0, 12, 29), "lunch", [], { status: "estimating" }),
+    meal("m-lunch", at(0, 12, 29), "lunch", [], { status: "estimating", approved_at: null }),
+    meal(
+      "m-review",
+      at(0, 15, 40),
+      "snack",
+      [
+        ["Banana", 120, 105, 1, 27, 0],
+        ["Peanut butter", 32, 190, 8, 6, 16],
+      ],
+      { photo_attachment_id: null, note_text: "banana and peanut butter", approved_at: null },
+    ),
     meal("m-y-breakfast", at(-1, 8, 5), "breakfast", [
       ["Greek yogurt", 200, 190, 18, 8, 10],
       ["Granola", 45, 210, 5, 30, 8],
@@ -151,6 +199,18 @@ function seed(): void {
     ]),
   ];
   pollsLeft.set("m-lunch", 3);
+  favourites = [
+    favourite(
+      "fav-coffee",
+      "Morning coffee",
+      [
+        ["Coffee", 350, 5, 0, 0, 0],
+        ["2% milk", 40, 20, 1, 2, 1],
+      ],
+      24,
+    ),
+    favourite("fav-latte", "Latte, 16 oz", [["Latte, 16 oz", 470, 190, 12, 18, 7]], 9),
+  ];
   const base = [185.0, 184.8, 184.9, 184.4, 184.6, 184.2, 184.0, 184.3, 183.8, 183.9, 183.6, 183.8];
   weights = base.map((value, i) => ({
     id: `w-${i}`,
@@ -213,7 +273,7 @@ function trends(count: number, tz: number): FoodTrends {
   const today = localDate();
   const dates = Array.from({ length: count }, (_, i) => shiftDate(today, i - count + 1));
   const days: TrendDay[] = dates.map((date) => {
-    const own = meals.filter((m) => localDay(m.eaten_at, tz) === date);
+    const own = meals.filter((m) => m.approved_at && localDay(m.eaten_at, tz) === date);
     const ready = own.filter((m) => m.status === "ready");
     const past = history.get(date);
     const burnedKcal = burned.get(date) ?? null;
@@ -282,15 +342,16 @@ function labelFor(iso: string): MealLabel {
 }
 
 function day(date: string, tz: number): FoodDay {
-  const own = meals
+  const that = meals
     .filter((m) => localDay(m.eaten_at, tz) === date)
     .sort((a, b) => a.eaten_at.localeCompare(b.eaten_at));
+  const own = that.filter((m) => m.approved_at);
   const total = (k: "kcal" | "protein_g" | "carbs_g" | "fat_g") =>
     own.reduce((s, m) => s + (m[k] ?? 0), 0);
   const upTo = weights
     .filter((w) => localDay(w.measured_at, tz) <= date)
     .sort((a, b) => a.measured_at.localeCompare(b.measured_at));
-  const that = upTo.filter((w) => localDay(w.measured_at, tz) === date).at(-1) ?? null;
+  const weighIn = upTo.filter((w) => localDay(w.measured_at, tz) === date).at(-1) ?? null;
   const week = upTo.slice(-7);
   const avg7 = week.length ? week.reduce((s, w) => s + w.value, 0) / week.length : null;
   const sorted = [...weights].sort((a, b) => a.measured_at.localeCompare(b.measured_at));
@@ -303,11 +364,51 @@ function day(date: string, tz: number): FoodDay {
       carbs_g: total("carbs_g"),
       fat_g: total("fat_g"),
     },
-    weight: that,
+    weight: weighIn,
     weight_avg7: avg7 === null ? null : Math.round(avg7 * 10) / 10,
     kcal_avg28: scenario() === "empty" ? null : 2230,
     last_weight: sorted.at(-1) ?? null,
     burned_kcal: burned.get(date) ?? null,
+    needs_review: that.filter((m) => !m.approved_at),
+  };
+}
+
+function log(before: string, count: number, tz: number, kinds: string[]): FoodLog {
+  const first = shiftDate(before, -count);
+  const inSpan = (iso: string) => {
+    const d = localDay(iso, tz);
+    return d >= first && d < before;
+  };
+  const byDay = new Map<string, LogDay>();
+  const bucket = (date: string) => {
+    let d = byDay.get(date);
+    if (!d) {
+      d = { date, meals: [], weights: [], burned_kcal: burned.get(date) ?? null };
+      byDay.set(date, d);
+    }
+    return d;
+  };
+  for (const m of meals) {
+    if (!inSpan(m.eaten_at)) continue;
+    const wanted = m.approved_at ? kinds.includes("meal") : kinds.includes("review");
+    if (wanted) bucket(localDay(m.eaten_at, tz)).meals.push(m);
+  }
+  if (kinds.includes("weight")) {
+    for (const w of weights)
+      if (inSpan(w.measured_at)) bucket(localDay(w.measured_at, tz)).weights.push(w);
+  }
+  for (const d of byDay.values()) {
+    d.meals.sort((a, b) => b.eaten_at.localeCompare(a.eaten_at));
+    d.weights.sort((a, b) => b.measured_at.localeCompare(a.measured_at));
+  }
+  const older = [...meals.map((m) => m.eaten_at), ...weights.map((w) => w.measured_at)]
+    .map((iso) => localDay(iso, tz))
+    .filter((d) => d < first)
+    .sort()
+    .at(-1);
+  return {
+    days: [...byDay.values()].sort((a, b) => b.date.localeCompare(a.date)),
+    next_before: older ? shiftDate(older, 1) : null,
   };
 }
 
@@ -381,6 +482,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
       status: "estimating",
       photo_attachment_id: photoId,
       note_text: note,
+      approved_at: null,
     });
     meals.push(made);
     pollsLeft.set(id, 3);
@@ -395,7 +497,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     return new Response(null, { status: 204 });
   }
 
-  const mealPath = path.match(/^\/api\/food\/meals\/([^/]+)(\/estimate|\/items)?$/);
+  const mealPath = path.match(/^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve)?$/);
   if (mealPath) {
     const id = decodeURIComponent(mealPath[1] ?? "");
     const found = meals.find((m) => m.id === id);
@@ -411,7 +513,15 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
       const left = (pollsLeft.get(id) ?? 0) - 1;
       pollsLeft.set(id, left);
       if (left > 0) return json(found);
-      return json(replace({ ...found, status: "ready", items: items(id, SAUSAGE) }));
+      const lines = found.photo_attachment_id ? SAUSAGE : fromWords(found.note_text ?? "");
+      return json(replace({ ...found, status: "ready", items: items(id, lines) }));
+    }
+    if (tail === "/approve" && method === "POST") {
+      if (found.approved_at) return json(found);
+      if (found.status === "estimating") return json({ detail: "still counting this meal" }, 409);
+      if (found.items.length === 0)
+        return json({ detail: "add a line before logging this meal" }, 409);
+      return json(replace({ ...found, status: "ready", approved_at: new Date().toISOString() }));
     }
     if (tail === "/estimate" && method === "POST") {
       if (found.status === "ready") return json({ detail: "meal is already estimated" }, 409);
@@ -460,6 +570,80 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     }
   }
 
+  if (path === "/api/food/log" && method === "GET") {
+    const tz = Number(url.searchParams.get("tz_offset_minutes") ?? 0);
+    const before = url.searchParams.get("before") ?? shiftDate(localDate(), 1);
+    const kinds = (url.searchParams.get("kinds") ?? "meal,weight,review").split(",");
+    return json(log(before, Number(url.searchParams.get("days") ?? 14), tz, kinds));
+  }
+
+  if (path === "/api/food/favourites" && method === "GET") {
+    return json(
+      [...favourites].sort((a, b) => b.times_used - a.times_used || a.name.localeCompare(b.name)),
+    );
+  }
+  if (path === "/api/food/favourites" && method === "POST") {
+    const { meal_id, name } = body as { meal_id: string; name: string };
+    const from = meals.find((m) => m.id === meal_id);
+    if (!from) return json({ detail: "meal not found" }, 404);
+    if (!from.approved_at)
+      return json({ detail: "log this meal before making it a favourite" }, 409);
+    if (favourites.some((f) => f.name.toLowerCase() === name.trim().toLowerCase()))
+      return json({ detail: "a favourite already has that name" }, 409);
+    const made = favourite(
+      `fav-${++seq}`,
+      name.trim(),
+      from.items.map(
+        (i): Line => [
+          i.name,
+          i.grams ?? 0,
+          i.kcal ?? 0,
+          i.protein_g ?? 0,
+          i.carbs_g ?? 0,
+          i.fat_g ?? 0,
+        ],
+      ),
+      0,
+    );
+    favourites.push(made);
+    return json(made);
+  }
+  const favPath = path.match(/^\/api\/food\/favourites\/([^/]+)(\/log)?$/);
+  if (favPath) {
+    const id = decodeURIComponent(favPath[1] ?? "");
+    const fav = favourites.find((f) => f.id === id);
+    if (!fav) return json({ detail: "favourite not found" }, 404);
+    if (!favPath[2] && method === "DELETE") {
+      favourites = favourites.filter((f) => f.id !== id);
+      return new Response(null, { status: 204 });
+    }
+    if (!favPath[2] && method === "PATCH") {
+      const { name } = body as { name: string };
+      if (favourites.some((f) => f.id !== id && f.name.toLowerCase() === name.trim().toLowerCase()))
+        return json({ detail: "a favourite already has that name" }, 409);
+      fav.name = name.trim();
+      return json(fav);
+    }
+    if (favPath[2] && method === "POST") {
+      const entry = body as { client_id: string; eaten_at?: string };
+      const again = meals.find((m) => m.note_id === `note-${entry.client_id}`);
+      if (again) return json(again);
+      const eatenAt = entry.eaten_at ?? new Date().toISOString();
+      fav.times_used += 1;
+      fav.last_used_at = new Date().toISOString();
+      const made = meal(
+        `m-new-${++seq}`,
+        eatenAt,
+        labelFor(eatenAt),
+        fav.items.map((i): Line => [i.name, i.grams, i.kcal, i.protein_g, i.carbs_g, i.fat_g]),
+        { note_id: `note-${entry.client_id}`, photo_attachment_id: null, approved_at: eatenAt },
+        "owner",
+      );
+      meals.push(made);
+      return json(made);
+    }
+  }
+
   if (path === "/api/food/burned" && method === "PUT") {
     const { days, from, to } = body as { days: BurnedDay[]; from?: string; to?: string };
     if (from && to) {
@@ -494,6 +678,12 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
   if (weightPath && method === "DELETE") {
     weights = weights.filter((w) => w.id !== decodeURIComponent(weightPath[1] ?? ""));
     return new Response(null, { status: 204 });
+  }
+  if (weightPath && method === "PATCH") {
+    const entry = weights.find((w) => w.id === decodeURIComponent(weightPath[1] ?? ""));
+    if (!entry) return json({ detail: "weight not found" }, 404);
+    Object.assign(entry, body as WeightPatch);
+    return json(entry);
   }
   return json({ detail: "Not Found" }, 404);
 }

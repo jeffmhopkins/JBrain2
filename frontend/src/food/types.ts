@@ -31,6 +31,8 @@ export interface Meal {
   carbs_g: number | null;
   fat_g: number | null;
   items: FoodItem[];
+  /** Null while the meal waits for Approve and log (F4): it counts in no total until then. */
+  approved_at: string | null;
 }
 
 export interface WeightEntry {
@@ -59,6 +61,8 @@ export interface FoodDay {
   /** Total calories burned that day (resting included), from Health Connect; null when the
    *  phone has sent none. */
   burned_kcal: number | null;
+  /** That day's meals still waiting for approval: shown as Needs review, in no total. */
+  needs_review: Meal[];
 }
 
 export interface NewMeal {
@@ -116,4 +120,45 @@ export interface FoodTrends {
 export interface BurnedDay {
   date: string;
   kcal: number;
+}
+
+export interface FavouriteItem {
+  position: number;
+  name: string;
+  grams: number;
+  kcal: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+}
+
+/** A whole named meal, logged again in one tap (F4). */
+export interface Favourite {
+  id: string;
+  name: string;
+  kcal: number;
+  times_used: number;
+  last_used_at: string | null;
+  items: FavouriteItem[];
+}
+
+export interface LogDay {
+  date: string;
+  meals: Meal[];
+  weights: WeightEntry[];
+  burned_kcal: number | null;
+}
+
+/** The Log tab's page: whole days, newest first; `next_before` reads further back. */
+export interface FoodLog {
+  days: LogDay[];
+  next_before: string | null;
+}
+
+export type LogKind = "meal" | "weight" | "review";
+
+export interface WeightPatch {
+  value?: number;
+  unit?: WeightUnit;
+  measured_at?: string;
 }

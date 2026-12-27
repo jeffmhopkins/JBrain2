@@ -35,6 +35,7 @@ export function lunch(over: Partial<Meal> = {}): Meal {
     carbs_g: 38,
     fat_g: 54,
     items,
+    approved_at: new Date(new Date().setHours(12, 30, 0, 0)).toISOString(),
     ...over,
   };
 }
@@ -49,6 +50,7 @@ export function foodDay(over: Partial<FoodDay> = {}): FoodDay {
     kcal_avg28: null,
     last_weight: null,
     burned_kcal: null,
+    needs_review: [],
     ...over,
   };
 }
