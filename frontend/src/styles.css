@@ -22825,7 +22825,7 @@ button.auto-sect[aria-expanded="true"] > svg {
   justify-content: center;
   gap: 6px;
   min-height: 44px;
-  margin: 0 0 -12px;
+  margin: 0;
   padding: 0;
   border: none;
   background: none;
@@ -22840,8 +22840,9 @@ button.auto-sect[aria-expanded="true"] > svg {
 .lr-folded .lr-map {
   flex: 1 1 auto;
 }
-.lr-folded .lr-fold {
-  margin-bottom: 0;
+/* The grabber's own 44px is the spacing; the stops scroll up under the opaque stick. */
+.lr-stick + .lr-below {
+  margin-top: -12px;
 }
 .lr-below[hidden] {
   display: none;
