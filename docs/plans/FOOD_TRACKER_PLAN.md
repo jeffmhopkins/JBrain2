@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5◻️ F6◻️
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6◻️
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -42,8 +42,8 @@ as the trustworthy numbers. The full write-up is the thread's Claude Doc.
 
 ## 3. Storage: notes stay the source
 
-Every meal and weigh-in is a **note** in the `health` domain (F5 moves the whole tracker to
-`general` on the owner's ruling, §7), destination `Food` or `Weight`, so it
+Every meal and weigh-in is a **note**, in the `health` domain through F4 and in `general` since
+F5 (the whole tracker moved on the owner's ruling, §7), destination `Food` or `Weight`, so it
 is searchable, cited and purged like any note. Four tables hold what the tracker reads off its notes (a fifth, F3's `energy_burned`, is below), all
 `domain_code text NOT NULL DEFAULT 'health' REFERENCES app.domains(code)`, ENABLE + FORCE RLS, one
 policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain_app` (the
@@ -116,13 +116,17 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `GET /trends?days=` (F2) | daily calorie totals and weigh-ins with 7-day averages; each day carries `burned_kcal` (F3) |
 | `PUT /burned` (F3) `{days: [{date, kcal}], from?, to?}` | the phone's Health Connect day totals: at most 400 days, 0-20000 kcal each, each day upserted (a repeated day in one sync: the last wins); with the window it read (`from`/`to`, both or neither, every day inside it), a stored day inside the window that was not sent is deleted, so a removed watch record disappears; returns `{saved}` |
 | `DELETE /burned` (F3) | clears every calories-burned day |
+| `PUT /sleep` (F5) `{sessions: [{id, night, start, end, stages, source?}], from?, to?}` | the phone's Health Connect sleep sessions: at most 2,000 sessions over 400 nights, each ending after it starts and within a day, at most 300 stages; each upserted by Health Connect's id; with the window, a stored session whose night is inside it and was not sent is deleted; returns `{saved}` |
+| `PUT /heart` (F5) `{days: [{date, resting?, min?, avg?, max?}], from?, to?}` | per-day heart rate, each figure 20-250 bpm, at most 400 days; window semantics as `/burned` |
+| `DELETE /sleep` · `DELETE /heart` (F5) | clears one type |
 
 Photos are shown through the existing attachment blob route.
 
 ## 6. Who can read it
 
-This is how it stands through F4. F5 moves the tracker to `general`, which ends the per-tool grant,
-the spoken refusal and the task opt-in described here (§7 F5).
+This is how it stood through F4. F5 moved the tracker to `general`, which ended the per-tool grant,
+the spoken refusal and the task opt-in described here (§7 F5): every owner turn with no read
+scopes of its own (Jerv's, a spoken one, a task run's) now reads the tracker under `general`.
 
 - The tables are fenced in Postgres like labs: a general-only or unscoped session sees nothing.
 - **Brain (`curator`)** holds every read tool, so it gets the two new tools automatically.
@@ -395,6 +399,36 @@ usuals rather than replace them:
   - both themes.
 
 ### F5 · Sleep and heart rate, out of the health domain, Jerv reads it all everywhere
+
+✅ **Built 2026-12-27** (migration `0395_food_general_sleep_heart`). As built, where it differs
+from the text below:
+
+- **The move's tables.** Beyond the plan's table, the abort set also holds `encounters` and
+  `lab_results` (a lab resting on a tracker note's fact aborts too), and a queued job is
+  re-stamped with the note's new domain: a `food_estimate` and an `ingest_note` for a tracker
+  note would otherwise wake narrowed to a domain that no longer holds it. Finished jobs keep the
+  domain they ran in. The cited articles' entities are marked unbuilt (`wiki_built = false`),
+  which is how the wiki marks a section to rebuild. An exclusion keyed by a deleted fact goes with
+  it by its cascade; a provisional entity a deleted fact leaves orphaned is left to the periodic
+  sweep. The catalog walk also follows `section_id` (for `wiki_index`, which is the wiki's own and
+  rebuilt with its article). The upgrade, the abort and the downgrade are tested in one rolled-back
+  transaction each, so the module's database stays at head.
+- **No `domains:` line on the sidecars.** A sidecar that declares a domain is hidden from a
+  session with no read scopes (`toolregistry._visible`), which is exactly Jerv's; the four tools
+  declare none and sit in `test_chat_share_sensitivity`'s untagged list with the reason.
+- **`night` comes from the phone**, the local date the session ended by its own offset, since
+  only the phone knows the owner's zone at the time; each session also carries `source` (Health
+  Connect's data origin), shown in `read_sleep`'s framed text.
+- **The bridge** keeps `health.v1`: an older app answers the new calls `UNKNOWN_CALL` and says
+  nothing of `types`, which the page reads as calories alone. A session or a figure the box would
+  refuse (no length, over a day, an id past 200, a bpm outside 20-250) is left out on the phone
+  rather than failing the whole sync; `UNREADABLE` answers a read that threw.
+- **Tasks.** `OPT_IN_GROUPS` is empty; a stored `tools_on: ["health"]` is dropped on load and a
+  new one is refused by `validate`.
+- **Screens.** The sleep card is `food/SleepCard.tsx`; Trends' third row is
+  `TrendCharts.SleepChart`; a *Clear sleep* button sits beside *Clear calories burned*. Heart rate
+  shows as Today's resting line only; Trends draws no heart row.
+- **`lastValue`'s `KEPT` list** gains no food key: this plan does not call for one.
 
 **Which domain.** The owner, 2026-12-27: *"this is just personal statistics and this will actually
 be available in the normal jerv … Health domain is reserved for like medical records and stuff."*
