@@ -782,6 +782,49 @@ describe("TasksScreen", () => {
     expect(body?.allowances?.tools_on).toContain("location");
   });
 
+  it("heads a Tile's place task with the Tile's name", async () => {
+    vi.spyOn(api, "listLocationPlaces").mockResolvedValue(PLACES);
+    vi.spyOn(api, "listTiles").mockResolvedValue([
+      { id: "t1", name: "Keys", last_heard: null, signal: null, recent: [] },
+    ]);
+    mount([
+      {
+        ...COMMAND_TASK,
+        name: "Keys home",
+        schedule_kind: "on_place",
+        command_word: null,
+        place_entity_id: HOME_ID,
+        place_transition: "exit",
+        place_tile_uuid: "t1",
+      },
+    ]);
+    expect(await screen.findByText("When Keys leaves Home")).toBeInTheDocument();
+  });
+
+  it("saves a place trigger about one of the owner's Tiles", async () => {
+    vi.spyOn(api, "listLocationPlaces").mockResolvedValue(PLACES);
+    vi.spyOn(api, "listTiles").mockResolvedValue([
+      { id: "t1", name: "Keys", last_heard: null, signal: null, recent: [] },
+    ]);
+    const createTask = vi.spyOn(api, "createTask").mockResolvedValue(COMMAND_TASK);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    fireEvent.change(screen.getByPlaceholderText(/Tell the agent/), {
+      target: { value: "Tell me the keys left." },
+    });
+    openRow("Schedule");
+    fireEvent.click(screen.getByRole("tab", { name: "Place" }));
+    fireEvent.change(await screen.findByLabelText("Place"), { target: { value: HOME_ID } });
+    fireEvent.change(await screen.findByLabelText("Who"), { target: { value: "t1" } });
+    fireEvent.click(screen.getByRole("button", { name: "It leaves" }));
+    fireEvent.click(screen.getByText("Save task"));
+
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    const body = createTask.mock.calls[0]?.[0];
+    expect(body?.place_tile_uuid).toBe("t1");
+    expect(body?.place_transition).toBe("exit");
+  });
+
   it("offers a place trigger only to the agents that can follow location", async () => {
     vi.spyOn(api, "listLocationPlaces").mockResolvedValue(PLACES);
     const createTask = vi.spyOn(api, "createTask").mockResolvedValue(COMMAND_TASK);

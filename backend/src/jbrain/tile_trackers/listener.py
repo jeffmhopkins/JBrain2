@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol, cast
 
 import httpx
@@ -19,6 +19,7 @@ import structlog
 
 from jbrain.db.session import SessionContext
 from jbrain.tile_trackers import ids
+from jbrain.tile_trackers.places import Spot
 from jbrain.tile_trackers.sightings import Heard, SqlSightings
 
 log = structlog.get_logger()
@@ -27,6 +28,8 @@ INTERVAL = 120.0
 SCAN_SECONDS = 12
 BOX_PLACE = "Near the box"
 NO_RADIO_REST = 30
+# A scan this long after the last one means the box stopped listening in between.
+LISTEN_GAP = timedelta(seconds=2 * INTERVAL + 60)
 
 
 class _Store(Protocol):
@@ -44,6 +47,7 @@ class BoxListener:
         owner_ctx: Callable[[], Awaitable[SessionContext | None]],
         allowed: Callable[[SessionContext, datetime], Awaitable[bool]],
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        spot: Callable[[SessionContext], Awaitable[Spot | None]] | None = None,
     ):
         self._store = store
         self._sightings = sightings
@@ -52,7 +56,12 @@ class BoxListener:
         self._owner_ctx = owner_ctx
         self._allowed = allowed
         self._now = now
+        self._spot = spot
         self._rest = 0
+        # When the scans last ran unbroken from: silence before it isn't evidence of a Tile
+        # leaving home (TilePlaces.box_silence). None until the first scan completes.
+        self._last_scan: datetime | None = None
+        self._listening_since: datetime | None = None
 
     async def tick(self) -> int:
         """One scan; how many of the owner's Tiles it recorded."""
@@ -77,7 +86,13 @@ class BoxListener:
         # An unlink during the scan forgets every sighting; this scan must not undo it.
         linked = await self._store.tile_trackers(ctx)
         at = self._now()
+        # Where the box is (Home), so its hearings land on the map; read once a scan.
+        spot = await self._spot(ctx) if self._spot is not None else None
+        if self._last_scan is None or at - self._last_scan > LISTEN_GAP:
+            self._listening_since = at
+        self._last_scan = at
         recorded = 0
+        heard: set[str] = set()
         for tile in cast(list[dict[str, Any]], scan.get("tiles") or []):
             feed = cast(dict[str, str], tile.get("service_data") or {}).get("feed", "")
             owned = ids.match(feed, linked) if feed else None
@@ -91,10 +106,17 @@ class BoxListener:
                     source="box",
                     at=at,
                     rssi=rssi if isinstance(rssi, int) else None,
+                    lat=spot.lat if spot else None,
+                    lon=spot.lon if spot else None,
+                    accuracy_m=spot.accuracy_m if spot else None,
                     place_name=BOX_PLACE,
                 ),
             )
             recorded += 1
+            heard.add(str(owned["tile_uuid"]))
+        await self._sightings.box_silence(
+            ctx, at, listening_since=self._listening_since or at, heard=frozenset(heard)
+        )
         return recorded
 
     async def _scan(self) -> dict[str, Any] | None:

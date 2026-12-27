@@ -101,7 +101,8 @@ class _Repo:
 
     async def claim_crossings(self, ctx: object, *, subjects: list[str]) -> list[Crossing]:
         self.asked.append(list(subjects))
-        return self.crossings
+        # As the real claim: with no device, only a Tile's task can have a crossing.
+        return [c for c in self.crossings if subjects or c.task.place_tile_uuid]
 
     async def mark_ran(self, ctx: object, task_id: str, *, at: datetime) -> None:
         self.ran.append(task_id)
@@ -165,5 +166,14 @@ async def test_no_device_reader_or_no_device_reads_no_crossing(
 
     assert await _tick(repo, runner, none) == []
     assert await _tick(repo, runner, broken) == []
-    # The cursors were never touched, so nothing was spent.
-    assert repo.asked == [] and runner.calls == []
+    # No phone crossing was read, so no phone task's cursor was spent; a Tile's task, which
+    # needs no device, is still asked after.
+    assert repo.asked == [[], []] and runner.calls == []
+
+
+def test_a_tile_crossing_says_which_tile_moved() -> None:
+    import dataclasses
+
+    crossing = dataclasses.replace(_crossing(ago=0), tile_name="Keys")
+    told = place_trigger.why(crossing)
+    assert 'the owner\'s Tile "Keys" arrived at Home' in told

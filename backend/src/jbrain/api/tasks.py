@@ -23,6 +23,7 @@ from jbrain.api.notes import ctx_for
 from jbrain.api.shared_pads import ensure_task_pad
 from jbrain.auth.service import PrincipalInfo
 from jbrain.sdr.command import MAX_FAILURES, key_to_text, new_key
+from jbrain.settings_store import SqlSettingsStore
 from jbrain.tasks.allowances import LOCATION_GROUP, TaskAllowances
 from jbrain.tasks.allowances import parse as parse_allowances
 from jbrain.tasks.allowances import validate as validate_allowances
@@ -99,6 +100,8 @@ class TaskBody(BaseModel):
     # (tasks/place_trigger.py).
     place_entity_id: uuid.UUID | None = None
     place_transition: Literal["enter", "exit"] | None = None
+    # Whose crossing: one of the owner's linked Tiles by its id, or none for their own phone.
+    place_tile_uuid: str | None = Field(default=None, min_length=1, max_length=64)
     # What its runs may do without a card, and which tool groups are off (tasks/allowances.py).
     # Absent on an edit keeps what the task has, and so does a key left out of it, so a client
     # that predates a key can't wipe it.
@@ -248,6 +251,7 @@ class TaskBody(BaseModel):
         if self.schedule_kind != "on_place":
             self.place_entity_id = None
             self.place_transition = None
+            self.place_tile_uuid = None
         return self
 
 
@@ -336,6 +340,7 @@ class TaskOut(BaseModel):
     command_last_at: datetime | None
     place_entity_id: str | None = None
     place_transition: str | None = None
+    place_tile_uuid: str | None = None
     allowances: dict[str, Any]
     next_run_at: datetime | None
     last_run_at: datetime | None
@@ -380,6 +385,7 @@ class TaskOut(BaseModel):
             command_last_at=t.command_last_at,
             place_entity_id=t.place_entity_id,
             place_transition=t.place_transition,
+            place_tile_uuid=t.place_tile_uuid,
             allowances=t.allowances.to_json(),
             next_run_at=t.next_run_at,
             last_run_at=t.last_run_at,
@@ -496,6 +502,21 @@ def _check_place(body: TaskBody, allowances: TaskAllowances) -> TaskAllowances:
     return allowances
 
 
+async def _checked_tile(
+    request: Request, principal: PrincipalInfo, body: TaskBody, kept: str | None = None
+) -> str | None:
+    """A Tile task names one of the owner's linked Tiles: an unknown id would never fire and
+    would look armed. An edit that keeps the Tile it had (`kept`) passes, so a Tile unlinked
+    since doesn't lock the task's name and prompt against change."""
+    if body.place_tile_uuid is None or body.place_tile_uuid == kept:
+        return body.place_tile_uuid
+    store = cast(SqlSettingsStore, request.app.state.settings_store)
+    linked = {t["tile_uuid"] for t in await store.tile_trackers(ctx_for(principal))}
+    if body.place_tile_uuid not in linked:
+        raise HTTPException(status_code=422, detail="That Tile isn't linked any more.")
+    return body.place_tile_uuid
+
+
 @router.post("/tasks", status_code=201)
 async def create_task(request: Request, principal: OwnerDep, body: TaskBody) -> TaskOut:
     # A command task gets its secret here, once, generated on the box. The owner reveals
@@ -526,6 +547,7 @@ async def create_task(request: Request, principal: OwnerDep, body: TaskBody) -> 
         allowances=_check_place(body, _allowances_for(body)),
         place_entity_id=str(body.place_entity_id) if body.place_entity_id else None,
         place_transition=body.place_transition,
+        place_tile_uuid=await _checked_tile(request, principal, body),
     )
     await _own_pad(request, principal, created)
     return TaskOut.of(created)
@@ -567,6 +589,7 @@ async def replace_task(
         command_once=body.command_once,
         place_entity_id=str(body.place_entity_id) if body.place_entity_id else None,
         place_transition=body.place_transition,
+        place_tile_uuid=await _checked_tile(request, principal, body, existing.place_tile_uuid),
         **({"allowances": allowances} if writes_allowances else {}),
         # An edit that turns an ordinary task INTO a command needs a key, and one that
         # already has a key keeps it — editing the window must not silently invalidate

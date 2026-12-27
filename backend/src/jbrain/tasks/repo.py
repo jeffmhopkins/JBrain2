@@ -70,6 +70,8 @@ class TaskInfo:
     # The place trigger, when `schedule_kind == "on_place"` (tasks/place_trigger.py).
     place_entity_id: str | None = None
     place_transition: str | None = None
+    # One of the owner's Tiles whose crossing fires it instead of their phone's (T6).
+    place_tile_uuid: str | None = None
 
 
 @dataclass(frozen=True)
@@ -123,6 +125,7 @@ def _info(row: Task) -> TaskInfo:
         allowances=parse(row.allowances),
         place_entity_id=str(row.place_entity_id) if row.place_entity_id is not None else None,
         place_transition=row.place_transition,
+        place_tile_uuid=row.place_tile_uuid,
     )
 
 
@@ -176,6 +179,8 @@ class Crossing:
     task: TaskInfo
     place_name: str
     at: datetime
+    # The Tile that crossed, by the name it had then; None for the owner's own phone.
+    tile_name: str | None = None
 
 
 # The newest crossing of this place, this way, by one of the owner's devices, since the cursor;
@@ -197,9 +202,31 @@ _CROSSING_SQL = text(
     " ORDER BY e.occurred_at DESC LIMIT 1"
 )
 
+# The same, for a task about one of the owner's Tiles (tile_trackers/places.py).
+_TILE_CROSSING_SQL = text(
+    "SELECT e.occurred_at AS newest,"
+    "   CAST(e.payload->>'captured_at' AS timestamptz) AS captured_at,"
+    "   e.payload->>'tile_name' AS tile_name,"
+    "   ent.canonical_name AS place_name"
+    " FROM app.events e"
+    " LEFT JOIN app.entities ent ON ent.id = CAST(:eid_uuid AS uuid)"
+    " WHERE e.type = 'location.tile_transition' AND e.domain_code = 'location'"
+    "   AND e.payload->>'place_entity_id' = :eid"
+    "   AND e.payload->>'transition' = :transition"
+    "   AND e.payload->>'tile_uuid' = :tile"
+    "   AND e.occurred_at > :seen"
+    " ORDER BY e.occurred_at DESC LIMIT 1"
+)
+
 
 def _place_aim(row: Task) -> tuple[object, ...]:
-    return (row.schedule_kind, row.place_entity_id, row.place_transition, row.enabled)
+    return (
+        row.schedule_kind,
+        row.place_entity_id,
+        row.place_transition,
+        row.place_tile_uuid,
+        row.enabled,
+    )
 
 
 class TaskGroupRepo:
@@ -290,6 +317,7 @@ class TaskRepo:
         allowances: TaskAllowances | None = None,
         place_entity_id: str | None = None,
         place_transition: str | None = None,
+        place_tile_uuid: str | None = None,
         now: datetime | None = None,
     ) -> TaskInfo:
         now = now or datetime.now(UTC)
@@ -318,6 +346,7 @@ class TaskRepo:
             allowances=(allowances or TaskAllowances()).to_json(),
             place_entity_id=uuid.UUID(place_entity_id) if place_entity_id else None,
             place_transition=place_transition,
+            place_tile_uuid=place_tile_uuid,
             # Crossings before the task existed are not its to read.
             place_seen_at=now if schedule_kind == "on_place" else None,
         )
@@ -412,6 +441,7 @@ class TaskRepo:
                 "allowances",
                 "place_entity_id",
                 "place_transition",
+                "place_tile_uuid",
             )
             if k in fields
         }
@@ -486,21 +516,22 @@ class TaskRepo:
                 .all()
             )
             for row in rows:
-                if row.place_entity_id is None or not subjects:
+                if row.place_entity_id is None:
                     continue
-                hit = (
-                    await session.execute(
-                        _CROSSING_SQL,
-                        {
-                            "eid": str(row.place_entity_id),
-                            "eid_uuid": row.place_entity_id,
-                            "transition": row.place_transition,
-                            "subjects": list(subjects),
-                            # A plain bound, so the index walk stops at the cursor.
-                            "seen": row.place_seen_at or _BEFORE_ANY,
-                        },
-                    )
-                ).first()
+                aim = {
+                    "eid": str(row.place_entity_id),
+                    "eid_uuid": row.place_entity_id,
+                    "transition": row.place_transition,
+                    # A plain bound, so the index walk stops at the cursor.
+                    "seen": row.place_seen_at or _BEFORE_ANY,
+                }
+                if row.place_tile_uuid is not None:
+                    sql, params = _TILE_CROSSING_SQL, {**aim, "tile": row.place_tile_uuid}
+                elif subjects:
+                    sql, params = _CROSSING_SQL, {**aim, "subjects": list(subjects)}
+                else:
+                    continue
+                hit = (await session.execute(sql, params)).first()
                 if hit is None:
                     continue
                 row.place_seen_at = hit.newest
@@ -511,6 +542,7 @@ class TaskRepo:
                         # The phone's own clock dates the fix; one set ahead would make any
                         # crossing look fresh, so the box's receipt time caps it.
                         at=min(hit.captured_at or hit.newest, hit.newest),
+                        tile_name=getattr(hit, "tile_name", None) if row.place_tile_uuid else None,
                     )
                 )
         return found

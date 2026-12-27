@@ -51,8 +51,9 @@ def why(crossing: Crossing) -> str:
         zone = ZoneInfo("UTC")
     at = crossing.at.astimezone(zone).strftime("%-I:%M %p")
     did = "arrived at" if task.place_transition == "enter" else "left"
+    who = "the owner" if crossing.tile_name is None else f'the owner\'s Tile "{crossing.tile_name}"'
     return (
-        f"This run started because the owner {did} {crossing.place_name} at {at}. That is"
+        f"This run started because {who} {did} {crossing.place_name} at {at}. That is"
         " what set it off; do what the task below asks."
     )
 
@@ -73,12 +74,11 @@ async def due_crossings(
     repo: TaskRepo, owner_ctx: SessionContext, subjects: OwnerSubjects, *, now: datetime
 ) -> list[Crossing]:
     """The crossings that run a task this tick. The owner's devices are read once a tick; a
-    failure to read them reads no crossing, so the cursors stay where they were."""
+    failure to read them reads no phone crossing, so those cursors stay where they were. A
+    task about a Tile needs no device and is read either way."""
     try:
         mine = list(await subjects(owner_ctx))
     except Exception as exc:  # noqa: BLE001 - a lookup blip only delays a place task a tick
         log.warning("task.place_subjects_failed", error=repr(exc))
-        return []
-    if not mine:
-        return []
+        mine = []
     return [c for c in await repo.claim_crossings(owner_ctx, subjects=mine) if fires(c, now=now)]
