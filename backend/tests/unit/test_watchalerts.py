@@ -107,7 +107,75 @@ def test_push_to_wake_escalates_once_and_wake_does_not_refire() -> None:
     assert run(_a("wake")).level == "none"
     # Falling back to push after a wake fires nothing.
     assert run(_a("push")).level == "none"
-    assert (run.counts.pushes, run.counts.wakes) == (2, 1)
+    # A wake counts toward the wake cap only.
+    assert (run.counts.pushes, run.counts.wakes) == (1, 1)
+
+
+def test_a_push_cooldown_never_holds_back_the_wake_of_the_same_key() -> None:
+    # The probe: a plane in the push band at t0 comes into the wake band a minute later, and
+    # the wake must fire then, not ten minutes on.
+    run = Run()
+    assert run(_a("push"), gap=timedelta(minutes=1)).level == "push"
+    woke = run(_a("wake"), gap=timedelta(minutes=2))
+    assert woke.level == "wake" and woke.fired[0].level == "wake"
+    assert run(_a("push")).level == "none"
+
+
+def test_a_wake_rearms_when_the_key_drops_to_the_push_band_and_wakes_again() -> None:
+    run = Run()
+    assert run(_a("wake"), gap=timedelta(minutes=2)).level == "wake"
+    run(_a("push"), gap=timedelta(minutes=2))
+    run(_a("push"), gap=timedelta(minutes=2))
+    assert run.state["N100DZ"]["fired"] == "push"  # type: ignore[index]
+    # Back in the wake band inside the wake's cooldown: held, not fired, and not pushed again.
+    held = run(_a("wake"), gap=timedelta(minutes=5))
+    assert held.level == "none" and held.suppressed == ("N100DZ",)
+    again = run(_a("wake"))
+    assert again.level == "wake" and run.counts.wakes == 2 and run.counts.pushes == 0
+
+
+def test_one_run_in_the_push_band_does_not_rearm_the_wake() -> None:
+    run = Run()
+    run(_a("wake"), gap=timedelta(minutes=11))
+    run(_a("push"), gap=timedelta(minutes=11))
+    assert run(_a("wake")).level == "none"
+
+
+def test_a_cooling_wake_pushes_if_the_key_has_not_pushed() -> None:
+    run = Run()
+    run(_a("wake"), gap=timedelta(minutes=1))
+    run(None, gap=timedelta(minutes=1))
+    run(None, gap=timedelta(minutes=1))
+    back = run(_a("wake"), gap=timedelta(minutes=8))
+    assert back.level == "push" and back.fired[0].level == "push"
+    assert run(_a("wake")).level == "wake"
+
+
+def test_the_push_cap_never_swallows_a_wake() -> None:
+    out = wa.step({}, _a("wake"), now=T0, today=DAY, counts=Counts(DAY, wa.MAX_PUSHES_PER_DAY, 0))
+    assert out.level == "wake"
+    assert out.counts == Counts(DAY, wa.MAX_PUSHES_PER_DAY, 1)
+    riding = wa.step(
+        {},
+        [_a("wake", "A"), _a("push", "B")],
+        now=T0,
+        today=DAY,
+        counts=Counts(DAY, wa.MAX_PUSHES_PER_DAY, 0),
+    )
+    assert [f.key for f in riding.fired] == ["A", "B"]
+
+
+def test_a_wake_past_its_cap_after_a_push_is_swallowed_as_fired() -> None:
+    pushed = wa.step({}, _a("push"), now=T0, today=DAY, counts=Counts())
+    out = wa.step(
+        pushed.state,
+        _a("wake"),
+        now=T0 + timedelta(minutes=1),
+        today=DAY,
+        counts=Counts(DAY, 1, wa.MAX_WAKES_PER_DAY),
+    )
+    assert out.level == "none" and out.suppressed == ("N100DZ",)
+    assert out.state["N100DZ"]["fired"] == "wake"
 
 
 def test_several_keys_crossing_in_one_run_roll_up_into_one_push() -> None:
@@ -115,7 +183,7 @@ def test_several_keys_crossing_in_one_run_roll_up_into_one_push() -> None:
     out = run([_a("push", "A"), _a("wake", "B"), _a("push", "C")])
     assert out.level == "wake"
     assert [f.key for f in out.fired] == ["B", "A", "C"]  # the highest first
-    assert (out.counts.pushes, out.counts.wakes) == (1, 1)
+    assert (out.counts.pushes, out.counts.wakes) == (0, 1)
     two_wakes = Run()
     both = two_wakes([_a("wake", "A"), _a("wake", "B")])
     assert both.level == "wake" and two_wakes.counts.wakes == 1
@@ -193,7 +261,7 @@ def test_state_survives_garbage_and_stays_bounded() -> None:
     assert set(out.state) <= {"A", "B"}
     out = wa.step("junk", _a("push"), now=T0, today=DAY, counts=Counts())
     assert out.level == "push"
-    bad_stamp = {"N100DZ": {"fired": "none", "last_fire": "yesterday"}}
+    bad_stamp = {"N100DZ": {"fired": "none", "last_push": "yesterday"}}
     assert wa.step(bad_stamp, _a("push"), now=T0, today=DAY, counts=Counts()).level == "push"
     run = Run()
     for i in range(60):

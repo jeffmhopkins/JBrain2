@@ -76,27 +76,44 @@ export function watchLine(watch: WidgetWatchLine): string {
   return `Watching every ${cadence(watch.every_seconds)} until ${until}${tail}`;
 }
 
-/** Ping the box while the card is on screen, so a watch run draws its picture (§5). Without
- * IntersectionObserver (an old browser, the tests' DOM) the card never pings, and a watch run
- * draws on the next tap instead. */
-function useSeen(id: string | null, ready: boolean): (el: HTMLDivElement | null) => void {
+/** Ping the box while the card is on screen, so a watch run draws its picture (§5), and while
+ * it is watched fetch the card again on the watch's cadence, so the new picture shows as it
+ * lands rather than on the next ping. A hidden tab (screen off, another app) is not seen.
+ * Without IntersectionObserver (an old browser, the tests' DOM) the card never pings, and a
+ * watch run draws on the next tap instead. */
+function useSeen(
+  id: string | null,
+  ready: boolean,
+  everyMs: number | null,
+): (el: HTMLDivElement | null) => void {
   const node = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!id || !ready || typeof IntersectionObserver === "undefined" || !node.current) return;
     let visible = false;
+    const looking = () => visible && document.visibilityState !== "hidden";
+    const ping = () => {
+      if (looking()) void viewedLiveWidget(id);
+    };
     const seen = new IntersectionObserver((entries) => {
       visible = entries.some((e) => e.isIntersecting);
-      if (visible) void viewedLiveWidget(id);
+      ping();
     });
     seen.observe(node.current);
-    const t = window.setInterval(() => {
-      if (visible) void viewedLiveWidget(id);
-    }, VIEW_PING_MS);
+    const t = window.setInterval(ping, VIEW_PING_MS);
+    const fresh =
+      everyMs !== null
+        ? window.setInterval(() => {
+            if (looking()) void loadLiveWidget(id);
+          }, everyMs)
+        : undefined;
+    document.addEventListener("visibilitychange", ping);
     return () => {
       seen.disconnect();
       window.clearInterval(t);
+      if (fresh !== undefined) window.clearInterval(fresh);
+      document.removeEventListener("visibilitychange", ping);
     };
-  }, [id, ready]);
+  }, [id, ready, everyMs]);
   return (el) => {
     node.current = el;
   };
@@ -176,7 +193,10 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
   }, [id, elsewhere]);
   const [sheet, setSheet] = useState(false);
   const [zoom, setZoom] = useState(false);
-  const seenRef = useSeen(id, live !== undefined);
+  const watching = live?.state.watch?.state === "watching";
+  const everyMs =
+    watching && live ? Math.max(60, live.state.watch?.every_seconds ?? 0) * 1000 : null;
+  const seenRef = useSeen(id, live !== undefined, everyMs);
   if (!id || !live) return null;
   const { state } = live;
   const at = dataTime(state);

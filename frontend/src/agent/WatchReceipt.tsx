@@ -70,25 +70,35 @@ export function WatchReceiptCard({ data }: ViewProps): ReactNode {
   const [watch, setWatch] = useState<WatchState | null>(first);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // The newest state couldn't be read (offline, the box restarting): say so, not "Not watching".
+  const [unread, setUnread] = useState(false);
   const id = first?.id;
   const reason = str(data.reason);
+
+  const read = useCallback(async (watchId: string, live: () => boolean = () => true) => {
+    try {
+      const w = await api.watch(watchId);
+      if (!live()) return;
+      setWatch(w);
+      setUnread(false);
+    } catch (err) {
+      if (!live()) return;
+      if (err instanceof ApiError && err.status === 404) {
+        // A watch whose widget was deleted is gone with it: the receipt reads as ended.
+        setWatch((w) => (w ? { ...w, state: "ended" } : w));
+        setUnread(false);
+      } else setUnread(true);
+    }
+  }, []);
 
   useEffect(() => {
     if (!id) return;
     let live = true;
-    api.watch(id).then(
-      (w) => {
-        if (live) setWatch(w);
-      },
-      () => {
-        // A watch whose widget was deleted is gone with it: the receipt reads as ended.
-        if (live) setWatch((w) => (w ? { ...w, state: "ended" } : w));
-      },
-    );
+    void read(id, () => live);
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, read]);
 
   const act = useCallback(
     async (go: () => Promise<WatchState>) => {
@@ -109,6 +119,17 @@ export function WatchReceiptCard({ data }: ViewProps): ReactNode {
   );
 
   if (!first || !watch) return null;
+  if (unread)
+    return (
+      <div className="pc-receipt ft-receipt wr-unread">
+        <span className="pc-receipt-txt" role="alert">
+          Couldn’t read where the <b>{watch.name}</b> watch stands.
+        </span>
+        <button type="button" className="wr-retry" onClick={() => id && void read(id)}>
+          Try again
+        </button>
+      </div>
+    );
   const digest = first.digest;
   if (watch.state === "ended")
     return (

@@ -33,7 +33,7 @@ from jbrain.agent.watches import (
     WatchRefused,
     WatchRepo,
 )
-from jbrain.agent.widgets import Source, WidgetRepo
+from jbrain.agent.widgets import Source, StaleProposal, WidgetRepo
 from jbrain.db.session import SessionContext, scoped_session
 from tests.conftest import docker_available
 from tests.integration.test_chat_widgets_pg import _chat, _owner, _save
@@ -572,6 +572,80 @@ async def test_the_alert_words_wait_with_an_ask_and_change_the_digest(
     assert kept.proposed_alert_template is None
     # The owner's own clean turn sets new words outright.
     assert (await save("{tail}", True)).widget.alert_template == "{tail}"
+
+
+async def test_a_watched_widgets_code_or_hold_changes_only_from_the_owners_turn(
+    widgets: WidgetRepo,
+    watches: WatchRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, scoped, domain = await _chat(widgets, sessions, owner, ("general",))
+
+    async def save(code: str, hold: int, outright: bool):  # type: ignore[no-untyped-def]
+        return await widgets.save(
+            scoped,
+            session_id,
+            domain_code=domain,
+            name="airspace-sweep",
+            sources=NEAR,
+            code=code,
+            pad=False,
+            width=720,
+            theme="dark",
+            outright=outright,
+            now=_now(),
+            alert_hold=hold,
+        )
+
+    w = (await save("print(1)", 1, True)).widget
+    # Unwatched, a code change from any turn saves: it can't change what leaves the box.
+    assert (await save("print(2)", 1, False)).outcome == "saved"
+    made = await _set(watches, scoped, session_id, domain, w.id)
+    # Watched, the code decides when the phone is woken: from any other turn it is an ask.
+    asked = await save("print('wake')", 1, False)
+    assert asked.outcome == "asked" and asked.widget.code == "print(2)"
+    assert asked.widget.asked_code == "print('wake')"
+    held = await save("print(2)", 3, False)
+    assert held.outcome == "asked" and held.widget.alert_hold == 1
+    assert held.widget.asked_alert_hold == 3
+    # The answer is bound to the hold too: the code-only card's digest no longer answers.
+    with pytest.raises(StaleProposal):
+        await widgets.approve(scoped, session_id, w.id, digest=asked.widget.digest, now=_now())
+    done = await widgets.approve(scoped, session_id, w.id, digest=held.widget.digest, now=_now())
+    assert done is not None and done.alert_hold == 3 and done.proposed_alert_hold is None
+    # The same code and hold again is no change, and no ask.
+    assert (await save("print(2)", 3, False)).outcome == "saved"
+    # The owner's own clean turn changes both outright.
+    mine = await save("print(3)", 2, True)
+    assert mine.outcome == "saved" and mine.widget.code == "print(3)"
+    assert mine.widget.alert_hold == 2
+    # Once the watch is stopped, code saves again from any turn.
+    await watches.stop(scoped, session_id, made.id, now=_now())
+    assert (await save("print(4)", 2, False)).outcome == "saved"
+    # A decline drops a waiting hold with the rest.
+    await _set(watches, scoped, session_id, domain, w.id)
+    asked = await save("print(4)", 1, False)
+    assert await widgets.decline(scoped, session_id, w.id, digest=asked.widget.digest) == "kept"
+    kept = await widgets.get(scoped, session_id, w.id)
+    assert kept is not None and kept.alert_hold == 2 and kept.proposed_alert_hold is None
+
+
+async def test_a_run_with_no_html_clears_a_picture_left_undrawn(
+    widgets: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, scoped, _, w = await _widget_in(widgets, sessions, owner)
+    now = _now()
+    await widgets.record_run(scoped, w.id, now=now, error=None, result={}, pending_html="<b>a</b>")
+    # A failed run keeps it: the last good run's picture still waits.
+    await widgets.record_run(scoped, w.id, now=now, error="boom")
+    assert (await widgets.get(scoped, session_id, w.id)).pending  # type: ignore[union-attr]
+    await widgets.record_run(scoped, w.id, now=now, error=None, result={})
+    assert not (await widgets.get(scoped, session_id, w.id)).pending  # type: ignore[union-attr]
 
 
 _MIGRATION = Path(__file__).parents[2] / "migrations" / "versions" / "0392_widget_watches.py"

@@ -4486,7 +4486,10 @@ word for word in quotes; *Dave wants to change the controls of …* when only th
 *Dave wants to let this chat's pad files into …* with *Each run also reads and saves this
 chat's pad.* when the ask turns the pad on. From W3 a widget with alert words shows *A watch's
 push says "…", each {slot} filled from the feed as letters and numbers only.*, and *Dave wants
-to change what a watch's push says for …* when only they changed.
+to change what a watch's push says for …* when only they changed. On a watched widget, whose code
+decides when it pushes and wakes, a code-only ask reads *Dave wants to change the code of a
+watched widget, which decides when it pushes and wakes him, …* and a hold-only one *Dave wants a
+watch's alert to last 3 runs in a row before it pushes, on …*.
 
 ### `widget_card` tool-view (plan: `docs/plans/WIDGETS_PLAN.md` §5, §5b — binding mocks: `docs/mocks/widgets/card-b-corner.png`, `card-stale.png`, `controls-c-sheet.png`)
 
@@ -4517,8 +4520,10 @@ From W3 a watched widget's card shows its watch under the picture (`.wg-watch`, 
 8px dot: `--green` watching, `--amber` paused or asking): *Watching every 2 min until 6:15 PM ·
 1 push, 1 wake today*, *Watch paused · until 6:15 PM*, or *Watch waits for your OK*; the same
 line heads its controls sheet. It goes stale after twice the watch's cadence rather than 15
-minutes. While on screen the card pings the box (`viewed`) about every 4 minutes, so a watch run
-draws its picture; a picture a watch run left undrawn comes back with the ping.
+minutes. While on screen in a visible tab the card pings the box (`viewed`) about every 4
+minutes (and again when the tab comes back), so a watch run draws its picture; a picture a watch
+run left undrawn comes back with the ping. While its watch runs, the card also fetches its newest
+state on the watch's cadence, so each new picture shows as it lands; a hidden tab does neither.
 
 ### `watch_receipt` tool-view (plan: `docs/plans/WIDGETS_PLAN.md` §6, §7 — binding mock: `docs/mocks/widgets/watch-receipt.png`)
 
@@ -4534,7 +4539,9 @@ start*, or *after Dave read outside text*), and **Allow** (green) / **Don't** (r
 cadence, end and rules the card showed; a newer ask disables them with *A newer card asks about
 this watch.* A failing watch adds a `--danger-tint` line, *Its last runs failed; it keeps trying
 every 5 min.* with the box's error. The card reads the watch on mount and after every tap, and a
-stopped, declined or expired one folds to *Not watching · airspace-sweep* (`.pc-receipt`). Share
+stopped, declined or expired one (or one the box no longer has) folds to *Not watching ·
+airspace-sweep* (`.pc-receipt`); one it couldn't read (offline, the box restarting) says
+*Couldn't read where the airspace-sweep watch stands.* with a 44px **Try again**. Share
 pages withhold it. The turn a wake started has the hairline *Watch woke Dave · N100DZ 4.1 nm from
 the pad* (`fb-watch-woke`, `--steel-text`) above it (`woken-turn.png`).
 

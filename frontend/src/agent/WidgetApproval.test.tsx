@@ -199,3 +199,17 @@ describe("widget_approval card, the alert words (W3)", () => {
     expect(screen.getByText("{tail} {dist_nm} nm out")).toBeTruthy();
   });
 });
+
+describe("widget_approval card, a watched widget's code and hold (W3)", () => {
+  it("names a code change as deciding its pushes and wakes", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    render(<ToolView payload={view({ ...base, change: "code" })} />);
+    expect(screen.getByText(/change the code of a watched widget/)).toBeTruthy();
+  });
+
+  it("names a hold change with its runs", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    render(<ToolView payload={view({ ...base, change: "hold", alert_hold: 3 })} />);
+    expect(screen.getByText(/alert to last 3 runs in a/)).toBeTruthy();
+  });
+});

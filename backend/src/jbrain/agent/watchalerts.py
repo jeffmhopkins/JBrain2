@@ -9,9 +9,14 @@ alerting's, which converge on the same few rules:
 - **Fire on the crossing.** A key fires when it rises above the level it last fired at (none to
   push or wake, or push to wake); staying there fires nothing more.
 - **Hold** for the widget's 1-3 runs in a row before firing, so one noisy reading never pings.
-- **Re-arm** after the key reads clear (absent or `none`) for 2 runs in a row.
-- **Cooldown** of 10 minutes per key between fires, and daily caps per watch (12 pushes, 4
-  wakes): a wake past its cap goes out as a push, a push past its cap is swallowed.
+- **Re-arm per level** after the key reads below a level for 2 runs in a row: a wake that drops
+  to the push band re-arms the wake (not the push), so the same plane coming close again wakes
+  Dave again; reading clear (absent or `none`) re-arms both.
+- **Cooldown** of 10 minutes per key and per level between fires: a push's cooldown never holds
+  back a wake, so a push band crossed into the wake band a minute later still wakes.
+- **Daily caps** per watch, each counted on its own: 12 push-only runs and 4 wakes. A wake past
+  its cap goes out as a push if the key has not pushed; a push past its cap is swallowed; a
+  wake is never swallowed by the push cap, and never counts toward it.
 - **Roll-up**: several keys firing in one run are one push (and at most one wake).
 
 The words that reach the phone are the widget's own `alert_template` with `{field}` slots, never
@@ -126,16 +131,19 @@ def readings(raw: object) -> list[Reading]:
 
 @dataclass
 class KeyState:
-    """One key's place in the rules. `fired` is the level it last fired at since it re-armed;
-    `held` counts runs in a row above that level, at no less than `held_level`; `clear` counts
-    runs in a row it read clear."""
+    """One key's place in the rules. `fired` is the highest level it fired at that has not
+    re-armed; `held` counts runs in a row above it, at no less than `held_level`; `clear`
+    counts runs in a row it read below `fired`, the highest of them `low`. Each level keeps its
+    own last fire, so its own cooldown."""
 
     fired: Level = "none"
     held: int = 0
     held_level: Level = "none"
     clear: int = 0
+    low: Level = "none"
     since: str | None = None
-    last_fire: str | None = None
+    last_push: str | None = None
+    last_wake: str | None = None
     cleared: int = 0
 
     def stored(self) -> dict[str, Any]:
@@ -144,10 +152,18 @@ class KeyState:
             "held": self.held,
             "held_level": self.held_level,
             "clear": self.clear,
+            "low": self.low,
             "since": self.since,
-            "last_fire": self.last_fire,
+            "last_push": self.last_push,
+            "last_wake": self.last_wake,
             "cleared": self.cleared,
         }
+
+    def last(self, level: Level) -> str | None:
+        return self.last_wake if level == "wake" else self.last_push
+
+    def latest(self) -> str | None:
+        return max((s for s in (self.last_push, self.last_wake) if s), default=None)
 
     @classmethod
     def of(cls, raw: object) -> KeyState:
@@ -171,8 +187,10 @@ class KeyState:
             held=count("held"),
             held_level=level("held_level"),
             clear=count("clear"),
+            low=level("low"),
             since=stamp("since"),
-            last_fire=stamp("last_fire"),
+            last_push=stamp("last_push"),
+            last_wake=stamp("last_wake"),
             cleared=count("cleared"),
         )
 
@@ -239,60 +257,75 @@ def step(
     counts = counts.on(today)
     seen = {r.key: r for r in readings(alert)}
     candidates: list[tuple[Reading, KeyState]] = []
-    for key, reading in seen.items():
-        st = keys.setdefault(key, KeyState())
-        if reading.level == "none":
-            continue
-        st.clear = 0
-        if _RANK[reading.level] <= _RANK[st.fired]:
-            st.held, st.held_level = 0, "none"
-            continue
-        if st.held == 0:
-            st.held_level = reading.level
-            st.since = st.since if st.fired != "none" else now.isoformat()
-        elif _RANK[reading.level] < _RANK[st.held_level]:
-            # A hold fires at the level every run in it reached: one wake reading between
-            # pushes is not a held wake.
-            st.held_level = reading.level
-        st.held += 1
-        if st.held >= hold:
-            candidates.append((reading, st))
+    for key in seen:
+        keys.setdefault(key, KeyState())
     for key, st in keys.items():
-        if key in seen and seen[key].level != "none":
+        reading = seen.get(key)
+        now_level: Level = reading.level if reading is not None else "none"
+        if _RANK[now_level] > _RANK[st.fired]:
+            st.clear, st.low = 0, "none"
+            if st.held == 0:
+                st.held_level = now_level
+                st.since = st.since if st.fired != "none" else now.isoformat()
+            elif _RANK[now_level] < _RANK[st.held_level]:
+                # A hold fires at the level every run in it reached: one wake reading between
+                # pushes is not a held wake.
+                st.held_level = now_level
+            st.held += 1
+            if st.held >= hold and reading is not None:
+                candidates.append((reading, st))
             continue
         st.held, st.held_level = 0, "none"
+        if now_level == st.fired:
+            st.clear, st.low = 0, "none"
+            continue
+        # Below the level it fired at: that level (and any above the reading) re-arms after
+        # two runs in a row there, so the same thing coming back fires again.
         st.clear += 1
-        if st.fired != "none" and st.clear >= REARM_CLEAR_RUNS:
-            st.fired, st.since = "none", None
+        st.low = now_level if _RANK[now_level] > _RANK[st.low] else st.low
+        if st.clear >= REARM_CLEAR_RUNS:
+            st.fired, st.clear, st.low = st.low, 0, "none"
+            st.since = st.since if st.fired != "none" else None
             st.cleared += 1
     fired: list[Fired] = []
     suppressed: list[str] = []
-    pushes, wakes = counts.pushes, counts.wakes
-    level: Level = "none"
+    wanted: list[tuple[Reading, KeyState, Level]] = []
     for reading, st in sorted(candidates, key=lambda c: -_RANK[c[1].held_level]):
-        last = _when(st.last_fire)
-        if last is not None and now - last < COOLDOWN:
-            # Still held: it fires once the cooldown is over, if it still reads the same.
-            suppressed.append(reading.key)
-            continue
         want: Level = st.held_level
-        if want == "wake" and (wakes >= MAX_WAKES_PER_DAY or level == "wake"):
-            # One wake per run; past the day's wakes it still pushes.
-            want = "push" if wakes >= MAX_WAKES_PER_DAY else "wake"
-        if level == "none" and pushes >= MAX_PUSHES_PER_DAY:
-            # Past the day's pushes: swallowed, and marked fired so it does not ping the moment
-            # the day turns over while the same thing is still there.
-            st.fired, st.held, st.held_level = st.held_level, 0, "none"
+        if want == "wake" and (counts.wakes >= MAX_WAKES_PER_DAY or _cooling(st, "wake", now)):
+            if counts.wakes >= MAX_WAKES_PER_DAY and st.fired == "push":
+                # Past the day's wakes, already pushed: swallowed, and marked fired so it does
+                # not wake the moment the day turns over while the same thing is still there.
+                st.fired, st.held, st.held_level = "wake", 0, "none"
+                suppressed.append(reading.key)
+                continue
+            # A wake it can't have now still pushes, if it hasn't; a wake still cooling stays
+            # held, and wakes once the cooldown is over if it still reads the same.
+            want = "push" if st.fired == "none" else "none"
+        if want == "none" or (want == "push" and _cooling(st, "push", now)):
             suppressed.append(reading.key)
             continue
-        if want == "wake" and level != "wake":
-            level = "wake"
-        elif level == "none":
-            level = "push"
-        st.fired, st.held, st.held_level = st.held_level, 0, "none"
-        st.last_fire = now.isoformat()
+        wanted.append((reading, st, want))
+    level: Level = "wake" if any(w == "wake" for _r, _s, w in wanted) else "none"
+    if level == "none" and wanted:
+        level = "push"
+    pushes, wakes = counts.pushes, counts.wakes
+    if level == "push" and pushes >= MAX_PUSHES_PER_DAY:
+        # Past the day's pushes, and no wake to ride along: swallowed, and marked fired. A
+        # wake is never swallowed here: it counts only toward the wake cap.
+        for reading, st, want in wanted:
+            st.fired, st.held, st.held_level = want, 0, "none"
+            suppressed.append(reading.key)
+        wanted, level = [], "none"
+    for reading, st, want in wanted:
+        st.fired, st.held = want, 0
+        st.held_level = "none"
+        if want == "wake":
+            st.last_wake = now.isoformat()
+        else:
+            st.last_push = now.isoformat()
         fired.append(Fired(reading.key, want, reading.fields))
-    if level != "none":
+    if level == "push":
         pushes += 1
     if level == "wake":
         wakes += 1
@@ -305,17 +338,23 @@ def step(
     )
 
 
+def _cooling(st: KeyState, level: Level, now: datetime) -> bool:
+    """Whether `level` fired for this key within the cooldown. Each level has its own, so a
+    push a minute ago never holds back the wake of the same thing coming closer."""
+    last = _when(st.last(level))
+    return last is not None and now - last < COOLDOWN
+
+
 def _trim(keys: dict[str, KeyState], now: datetime) -> dict[str, dict[str, Any]]:
     """Drop keys with nothing left to remember (re-armed, not holding, cooldown over), then the
     oldest past `MAX_KEYS`."""
     kept: dict[str, KeyState] = {}
     for key, st in keys.items():
-        last = _when(st.last_fire)
         idle = st.fired == "none" and st.held == 0
-        if idle and (last is None or now - last >= COOLDOWN) and st.clear >= REARM_CLEAR_RUNS:
+        if idle and not _cooling(st, "push", now) and not _cooling(st, "wake", now):
             continue
         kept[key] = st
-    ordered = sorted(kept.items(), key=lambda kv: kv[1].last_fire or kv[1].since or "")
+    ordered = sorted(kept.items(), key=lambda kv: kv[1].latest() or kv[1].since or "")
     return {k: st.stored() for k, st in ordered[-MAX_KEYS:]}
 
 

@@ -42710,6 +42710,21 @@ button.lyc-pill {
   opacity: 0.6;
   cursor: default;
 }
+.wr-unread {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wr-retry {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
 .fb-shell .tool-view:has(.wr-card) {
   border: 0;
   padding: 0;

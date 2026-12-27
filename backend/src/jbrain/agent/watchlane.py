@@ -114,8 +114,10 @@ class SharedFetches:
     gap_seconds: float = HOST_GAP_SECONDS
     backoff_seconds: float = HOST_BACKOFF_SECONDS
     clock: Callable[[], float] = time.monotonic
-    _cache: dict[str, _Cached] = field(default_factory=dict)
-    _inflight: dict[str, asyncio.Future[FetchedFile]] = field(default_factory=dict)
+    # Keyed by the limits too: a body cut short for one widget's small cap must not be handed
+    # to another that asked for more.
+    _cache: dict[tuple[str, int, int], _Cached] = field(default_factory=dict)
+    _inflight: dict[tuple[str, int, int], asyncio.Future[FetchedFile]] = field(default_factory=dict)
     _host_locks: dict[str, asyncio.Lock] = field(default_factory=dict)
     _host_last: dict[str, float] = field(default_factory=dict)
     _host_until: dict[str, float] = field(default_factory=dict)
@@ -123,13 +125,14 @@ class SharedFetches:
     async def fetch_file(self, url: str, *, max_bytes: int, page_bytes: int) -> FetchedFile:
         now = self.clock()
         self._prune(now)
-        hit = self._cache.get(url)
+        key = (url, max_bytes, page_bytes)
+        hit = self._cache.get(key)
         if hit is not None and now - hit.at < self.cache_seconds:
             return hit.got
-        if (pending := self._inflight.get(url)) is not None:
+        if (pending := self._inflight.get(key)) is not None:
             return await asyncio.shield(pending)
         future: asyncio.Future[FetchedFile] = asyncio.get_running_loop().create_future()
-        self._inflight[url] = future
+        self._inflight[key] = future
         try:
             got = await self._fetch(url, max_bytes=max_bytes, page_bytes=page_bytes)
         except BaseException as exc:
@@ -139,10 +142,10 @@ class SharedFetches:
             raise
         else:
             future.set_result(got)
-            self._cache[url] = _Cached(self.clock(), got)
+            self._cache[key] = _Cached(self.clock(), got)
             return got
         finally:
-            self._inflight.pop(url, None)
+            self._inflight.pop(key, None)
 
     async def _fetch(self, url: str, *, max_bytes: int, page_bytes: int) -> FetchedFile:
         host = (urlsplit(url).hostname or "").lower()
@@ -166,8 +169,8 @@ class SharedFetches:
                 raise
 
     def _prune(self, now: float) -> None:
-        for url in [u for u, c in self._cache.items() if now - c.at >= self.cache_seconds]:
-            del self._cache[url]
+        for key in [k for k, c in self._cache.items() if now - c.at >= self.cache_seconds]:
+            del self._cache[key]
 
 
 # --- words ----------------------------------------------------------------------------------
@@ -208,7 +211,8 @@ def _zone(tz: str | None) -> ZoneInfo:
         return ZoneInfo("UTC")
 
 
-def _today(now: datetime, tz: str | None) -> date:
+def owner_today(now: datetime, tz: str | None) -> date:
+    """The owner's calendar day: the one a watch's daily caps are counted on."""
     return now.astimezone(_zone(tz)).date()
 
 
@@ -311,7 +315,7 @@ class WatchWakeRunner:
             if getattr(lt, "session_id", None) == session_id and not getattr(lt, "done", True):
                 return True
         begun = self.turn_starting.get(session_id)
-        return begun is not None and (time.monotonic() - begun) < TURN_STARTING_TTL_S
+        return begun is not None and (self.clock() - begun) < TURN_STARTING_TTL_S
 
     def _at_global_cap(self) -> bool:
         live = sum(1 for lt in self.live_turns.values() if counts_toward_agent_cap(lt))
@@ -326,7 +330,7 @@ class WatchWakeRunner:
             if info is None:
                 raise LookupError("the watch's chat is gone")
             profile = watch_wake_profile()
-            tz = await _timezone(self.settings_store, ctx)
+            tz = await owner_zone(self.settings_store, ctx)
             run_id = await self.runlog.start(
                 ctx, session_id=job.session_id, prompt_version=profile.version
             )
@@ -417,7 +421,7 @@ class WatchWakeRunner:
             await asyncio.gather(*self._turns, return_exceptions=True)
 
 
-async def _timezone(store: SqlSettingsStore | None, ctx: SessionContext) -> str | None:
+async def owner_zone(store: SqlSettingsStore | None, ctx: SessionContext) -> str | None:
     if store is None:
         return None
     try:
@@ -450,7 +454,7 @@ class WatchLane:
             return 0
         ctx = SessionContext(principal_id=str(raw), principal_kind="owner")
         now = now or datetime.now(UTC)
-        tz = await _timezone(self.settings_store, ctx)
+        tz = await owner_zone(self.settings_store, ctx)
         for ended in await self.repo.end_expired(ctx, now=now, late=LATE_END):
             if ended.told:
                 await self._tell_ended(ctx, ended.watch, now, tz)
@@ -512,9 +516,16 @@ class WatchLane:
             watch.alert_state,
             _alerts_of(alert),
             now=now,
-            today=_today(now, tz),
+            today=owner_today(now, tz),
             counts=watch.counts,
             hold=widget.alert_hold,
+        )
+        # The new state is saved before anything is sent: if the save fails nothing goes out and
+        # the next run decides again, where a push sent first and then unsaved would go again.
+        await self.repo.record(
+            ctx,
+            watch.id,
+            RunOutcome(error=None, alert_state=decided.state, counts=decided.counts),
         )
         if decided.level != "none":
             if ran.pending_html is not None:
@@ -522,11 +533,7 @@ class WatchLane:
                 fresh = await self.widgets.get(scoped, watch.session_id, watch.widget_id)
                 if fresh is not None:
                     await self.runner.render_pending(tool_ctx, scoped, fresh)
-            line = watchalerts.line(
-                widget.alert_template,
-                _siteless(decided.fired),
-                f"{widget.name} crossed its alert line",
-            )
+            line = _push_line(widget, decided.fired)
             self._push(watch, widget, line, wake=decided.level == "wake")
             if decided.level == "wake" and self.wakes is not None:
                 self.wakes.request(
@@ -541,11 +548,6 @@ class WatchLane:
                         queued_at=self.wakes.clock(),
                     )
                 )
-        await self.repo.record(
-            ctx,
-            watch.id,
-            RunOutcome(error=None, alert_state=decided.state, counts=decided.counts),
-        )
         await self._log(ctx, watch, widget, started, ok=True, reason=f"alert:{decided.level}")
         return decided.level if decided.level != "none" else "quiet"
 
@@ -653,6 +655,17 @@ class WatchLane:
             await asyncio.gather(*self._running.values(), return_exceptions=True)
         if self.wakes is not None:
             await self.wakes.drain()
+
+
+def _push_line(widget: Widget, fired: tuple[watchalerts.Fired, ...]) -> str:
+    """The words a push carries. Each field is blanked when it reads as a site, and then the
+    whole filled line is checked again: two clean slots can still spell one (`{a}.{b}` with
+    evil and com), and then the box's own plain words go instead."""
+    plain = f"{widget.name} crossed its alert line"
+    line = watchalerts.line(widget.alert_template, _siteless(fired), plain)
+    if names_a_site(line):
+        return watchalerts.line(None, fired, plain)
+    return line
 
 
 def _siteless(fired: tuple[watchalerts.Fired, ...]) -> tuple[watchalerts.Fired, ...]:

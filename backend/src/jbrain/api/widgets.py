@@ -17,7 +17,7 @@ Stop, and Allow or Don't on an ask, bound to the cadence, end and rules the card
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 
 from jbrain.agent.loop import ToolContext
 from jbrain.agent.watches import StaleWatch, Watch, WatchRefused, WatchRepo
+from jbrain.agent.watchlane import owner_today, owner_zone
 from jbrain.agent.widgetcontrols import ask_of, fill_message
 from jbrain.agent.widgets import (
     StaleProposal,
@@ -167,16 +168,18 @@ class WatchLine(BaseModel):
     wakes_today: int
 
     @classmethod
-    def of(cls, w: Watch) -> "WatchLine":
+    def of(cls, w: Watch, today: date | None = None) -> "WatchLine":
+        """`today` is the owner's calendar day, the one the lane counts the caps on: a count
+        from yesterday in his zone reads 0, even where it is still that day in UTC."""
         now = datetime.now(UTC)
-        today = w.alert_day == now.date()
+        counted = w.alert_day == (today or now.date())
         return cls(
             id=w.id,
             state=w.state(now),
             every_seconds=w.every_seconds,
             expires_at=w.expires_at.isoformat(),
-            pushes_today=w.pushes_today if today else 0,
-            wakes_today=w.wakes_today if today else 0,
+            pushes_today=w.pushes_today if counted else 0,
+            wakes_today=w.wakes_today if counted else 0,
         )
 
 
@@ -202,7 +205,13 @@ class CardOut(BaseModel):
     watch: WatchLine | None = None
 
     @classmethod
-    def of(cls, w: Widget, ran: WidgetRun | None = None, watch: Watch | None = None) -> "CardOut":
+    def of(
+        cls,
+        w: Widget,
+        ran: WidgetRun | None = None,
+        watch: Watch | None = None,
+        today: date | None = None,
+    ) -> "CardOut":
         last = w.last_result or {}
         result = ran.result if ran is not None else None
         ask = ask_of(w.controls)
@@ -224,7 +233,7 @@ class CardOut(BaseModel):
             controls=list(w.controls),
             values=values,
             ask=fill_message(ask["message"], values) if ask is not None else None,
-            watch=WatchLine.of(watch) if watch is not None and watch.open else None,
+            watch=WatchLine.of(watch, today) if watch is not None and watch.open else None,
         )
 
 
@@ -257,6 +266,12 @@ async def _watch_of(request: Request, scoped: SessionContext, widget: Widget) ->
     return await repo.for_widget(scoped, widget.id) if repo is not None else None
 
 
+async def _today(request: Request, ctx: SessionContext) -> date:
+    """The owner's calendar day, in the zone the watch lane counts its caps in."""
+    store = getattr(request.app.state, "settings_store", None)
+    return owner_today(datetime.now(UTC), await owner_zone(store, ctx))
+
+
 def _run_ctx(scoped: SessionContext, widget: Widget) -> ToolContext:
     # The run's own context: the chat's narrowed scope, and the pad as the chat's root turn
     # holds it, since a pad widget reads and writes the same pad its turns do.
@@ -271,7 +286,9 @@ def _run_ctx(scoped: SessionContext, widget: Widget) -> ToolContext:
 @cards.get("/{widget_id}")
 async def widget_card(request: Request, principal: PrincipalDep, widget_id: str) -> CardOut:
     scoped, widget = await _card(request, principal, widget_id)
-    return CardOut.of(widget, watch=await _watch_of(request, scoped, widget))
+    return CardOut.of(
+        widget, watch=await _watch_of(request, scoped, widget), today=await _today(request, scoped)
+    )
 
 
 @cards.post("/{widget_id}/viewed")
@@ -285,7 +302,9 @@ async def widget_viewed(request: Request, principal: PrincipalDep, widget_id: st
     if runner is not None and widget.pending:
         await runner.render_pending(_run_ctx(scoped, widget), scoped, widget)
         widget = await repo.get(scoped, widget.session_id, widget.id) or widget
-    return CardOut.of(widget, watch=await _watch_of(request, scoped, widget))
+    return CardOut.of(
+        widget, watch=await _watch_of(request, scoped, widget), today=await _today(request, scoped)
+    )
 
 
 @cards.post("/{widget_id}/run")
@@ -308,7 +327,12 @@ async def run_widget(
         status = 422 if action is not None and widget.approved else 409
         raise HTTPException(status_code=status, detail=str(exc)) from exc
     fresh = await _repo(request).get(scoped, widget.session_id, widget.id)
-    return CardOut.of(fresh or widget, ran, await _watch_of(request, scoped, widget))
+    return CardOut.of(
+        fresh or widget,
+        ran,
+        await _watch_of(request, scoped, widget),
+        await _today(request, scoped),
+    )
 
 
 @cards.put("/{widget_id}/controls")
@@ -353,9 +377,9 @@ class WatchOut(BaseModel):
     last_run_at: str | None
 
     @classmethod
-    def of(cls, w: Watch, widget: Widget | None) -> "WatchOut":
+    def of(cls, w: Watch, widget: Widget | None, today: date | None = None) -> "WatchOut":
         now = datetime.now(UTC)
-        line = WatchLine.of(w)
+        line = WatchLine.of(w, today)
         return cls(
             id=w.id,
             session_id=w.session_id,
@@ -403,8 +427,8 @@ async def _watch(
 
 @watches.get("/{watch_id}")
 async def get_watch(request: Request, principal: PrincipalDep, watch_id: str) -> WatchOut:
-    _, watch, widget = await _watch(request, principal, watch_id)
-    return WatchOut.of(watch, widget)
+    scoped, watch, widget = await _watch(request, principal, watch_id)
+    return WatchOut.of(watch, widget, await _today(request, scoped))
 
 
 @watches.post("/{watch_id}/{verb}")
@@ -427,7 +451,7 @@ async def change_watch(
         done = await repo.resume(scoped, watch.session_id, watch.id, now=now)
     if done is None:
         raise HTTPException(status_code=409, detail="This watch has ended or isn't running.")
-    return WatchOut.of(done, widget)
+    return WatchOut.of(done, widget, await _today(request, scoped))
 
 
 @watches.post("/{watch_id}/answer/{verb}")
@@ -458,4 +482,4 @@ async def answer_watch(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if done is None:
         raise HTTPException(status_code=404, detail="no watch waiting for you")
-    return WatchOut.of(done, widget)
+    return WatchOut.of(done, widget, await _today(request, scoped))

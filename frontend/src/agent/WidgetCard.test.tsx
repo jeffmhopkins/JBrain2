@@ -410,6 +410,48 @@ describe("widget_card, its watch (W3)", () => {
     vi.unstubAllGlobals();
   });
 
+  it("skips pings while the tab is hidden and fetches a watched card on its cadence", async () => {
+    const observers: ((entries: { isIntersecting: boolean }[]) => void)[] = [];
+    class FakeObserver {
+      constructor(cb: (entries: { isIntersecting: boolean }[]) => void) {
+        observers.push(cb);
+      }
+      observe(): void {}
+      disconnect(): void {}
+    }
+    vi.stubGlobal("IntersectionObserver", FakeObserver);
+    let hidden = true;
+    const vis = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => (hidden ? "hidden" : "visible"));
+    const card = vi
+      .spyOn(api, "widgetCard")
+      .mockResolvedValue(state({ watch: watch({ every_seconds: 120 }) }));
+    const viewed = vi.spyOn(api, "widgetViewed").mockResolvedValue(state({ watch: watch() }));
+    render(<ToolView payload={view(payload)} />);
+    await waitFor(() => expect(observers.length).toBeGreaterThan(0));
+    const cb = observers[observers.length - 1];
+    act(() => cb?.([{ isIntersecting: true }]));
+    expect(viewed).not.toHaveBeenCalled();
+    const before = card.mock.calls.length;
+    await act(async () => {
+      vi.advanceTimersByTime(121_000);
+    });
+    // Hidden: no fetch on the cadence either.
+    expect(card.mock.calls.length).toBe(before);
+    hidden = false;
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(viewed).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      vi.advanceTimersByTime(121_000);
+    });
+    await waitFor(() => expect(card.mock.calls.length).toBeGreaterThan(before));
+    vis.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it("a failed ping is quiet", async () => {
     const { viewedLiveWidget } = await import("./views/liveWidget");
     vi.spyOn(api, "widgetViewed").mockRejectedValue(new Error("offline"));

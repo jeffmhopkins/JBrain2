@@ -112,14 +112,8 @@ def approval_view(
     change = "new"
     if widget.approved:
         change = "sources" if asked != widget.sources else "controls"
-        if change == "controls" and controls == widget.controls and widget.asked_pad != widget.pad:
-            change = "pad"
-        elif (
-            change == "controls"
-            and controls == widget.controls
-            and widget.asked_alert_template != widget.alert_template
-        ):
-            change = "alert"
+        if change == "controls" and controls == widget.controls:
+            change = _narrow_change(widget)
     return ViewPayload(
         view=APPROVAL_VIEW,
         data={
@@ -143,11 +137,26 @@ def approval_view(
             "pad": widget.asked_pad,
             # The words a watch would push to the owner's phone, slots and all: in the digest.
             "alert_template": widget.asked_alert_template,
+            "alert_hold": widget.asked_alert_hold,
             "digest": widget.digest,
             "reason": reason,
             **({"outside": outside} if outside else {}),
         },
     )
+
+
+def _narrow_change(widget: Widget) -> str:
+    """What an ask on an approved widget with the same addresses and controls is about. Code
+    and hold ask only on a watched widget, whose runs push and wake on their own."""
+    if widget.asked_pad != widget.pad:
+        return "pad"
+    if widget.asked_alert_template != widget.alert_template:
+        return "alert"
+    if widget.asked_code != widget.code:
+        return "code"
+    if widget.asked_alert_hold != widget.alert_hold:
+        return "hold"
+    return "controls"
 
 
 @dataclass(frozen=True)

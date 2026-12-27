@@ -482,6 +482,7 @@ class ChatWidget(Base):
     # a watch run's picture left undrawn because nobody had the card open.
     proposed_alert_template: Mapped[str | None] = mapped_column(Text, nullable=True)
     alert_hold: Mapped[int] = mapped_column(SmallInteger, default=1, server_default="1")
+    proposed_alert_hold: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     pending_html: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

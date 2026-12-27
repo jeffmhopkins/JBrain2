@@ -28,8 +28,10 @@ interface CardData {
   sessionId: string;
   widgetId: string;
   name: string;
-  change: "new" | "sources" | "controls" | "pad" | "alert";
+  change: "new" | "sources" | "controls" | "pad" | "alert" | "code" | "hold";
   pad: boolean;
+  /** How many runs in a row an alert must last before a watch pushes, 1 to 3. */
+  alertHold: number;
   /** The one line a watch would push to the owner's phone, `{field}` slots and all. */
   alertTemplate: string;
   sources: Source[];
@@ -142,10 +144,13 @@ function parse(data: Record<string, unknown>): CardData | null {
       data.change === "sources" ||
       data.change === "controls" ||
       data.change === "pad" ||
-      data.change === "alert"
+      data.change === "alert" ||
+      data.change === "code" ||
+      data.change === "hold"
         ? data.change
         : "new",
     pad: data.pad === true,
+    alertHold: typeof data.alert_hold === "number" ? data.alert_hold : 1,
     alertTemplate: str(data.alert_template),
     sources,
     controls,
@@ -287,7 +292,17 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
         <output className="ft-chip amb">Needs you</output>
       </div>
       <p className="ft-words wg-words">
-        {card.change === "alert" ? (
+        {card.change === "code" ? (
+          <>
+            Dave wants to change the code of a watched widget, which decides when it pushes and
+            wakes him,{" "}
+          </>
+        ) : card.change === "hold" ? (
+          <>
+            Dave wants a watch’s alert to last {card.alertHold} run{card.alertHold === 1 ? "" : "s"}{" "}
+            in a row before it pushes, on{" "}
+          </>
+        ) : card.change === "alert" ? (
           <>Dave wants to change what a watch’s push says for </>
         ) : card.change === "pad" ? (
           <>Dave wants to let this chat’s pad files into </>

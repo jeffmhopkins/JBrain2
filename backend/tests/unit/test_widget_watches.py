@@ -987,8 +987,11 @@ async def test_a_wake_waits_for_its_chat_and_the_box() -> None:
     runner.request(_job())
     assert await runner.tick() == 0
     runner.live_turns.clear()
-    runner.turn_starting[SID] = __import__("time").monotonic()
+    # The runner's own clock tells a turn just starting from one that never got going.
+    runner.turn_starting[SID] = 10.0
     assert await runner.tick() == 0
+    runner.turn_starting[SID] = 10.0 - watchlane.TURN_STARTING_TTL_S - 1
+    assert not runner._session_busy(SID)
     runner.turn_starting.clear()
     runner.max_concurrent = 0
     assert await runner.tick() == 0
@@ -1095,12 +1098,12 @@ async def test_the_owners_timezone_sets_the_day_and_a_bad_one_reads_as_utc() -> 
                 raise self.tz
             return self.tz  # type: ignore[return-value]
 
-    assert await watchlane._timezone(Store("America/Los_Angeles"), CTX) == "America/Los_Angeles"  # type: ignore[arg-type]
-    assert await watchlane._timezone(Store(RuntimeError("db")), CTX) is None  # type: ignore[arg-type]
-    assert await watchlane._timezone(None, CTX) is None
+    assert await watchlane.owner_zone(Store("America/Los_Angeles"), CTX) == "America/Los_Angeles"  # type: ignore[arg-type]
+    assert await watchlane.owner_zone(Store(RuntimeError("db")), CTX) is None  # type: ignore[arg-type]
+    assert await watchlane.owner_zone(None, CTX) is None
     late = datetime(2026, 12, 27, 3, 0, tzinfo=UTC)
-    assert watchlane._today(late, "America/Los_Angeles") == date(2026, 12, 26)
-    assert watchlane._today(late, "Not/AZone") == date(2026, 12, 27)
+    assert watchlane.owner_today(late, "America/Los_Angeles") == date(2026, 12, 26)
+    assert watchlane.owner_today(late, "Not/AZone") == date(2026, 12, 27)
 
 
 async def test_a_wake_stopped_by_the_owner_is_closed_as_stopped() -> None:
@@ -1125,3 +1128,126 @@ async def test_a_cancelled_lane_run_is_not_swallowed() -> None:
     t.lane.run_one = cancelled  # type: ignore[method-assign]
     with pytest.raises(asyncio.CancelledError):
         await t.lane._run_safe(CTX, _watch(), NOW, None)
+
+
+# --- review fixes: the push line, the order of save and send, the cache key, the day ----------
+
+
+async def test_a_filled_line_that_spells_a_site_falls_back_to_the_box_words(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    import json
+
+    stdout = json.dumps(
+        {
+            "html": "<b>x</b>",
+            "values": {},
+            "alert": {"level": "push", "key": "K", "fields": {"a": "evil", "b": "com"}},
+        }
+    )
+    t = _lane(stdout)
+    t.widgets.widgets["airspace-sweep"] = replace(
+        t.widgets.widgets["airspace-sweep"], alert_template="{a}.{b}"
+    )
+    assert await t.lane.run_one(CTX, _watch(), now=NOW) == "push"
+    [note] = t.bus.notes
+    assert note.body == "airspace-sweep crossed its alert line"
+    assert not names_a_site(note.body)
+
+
+async def test_the_new_state_is_saved_before_the_push_goes_out(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    t = _lane(_alert_stdout("push"))
+    order: list[str] = []
+    publish = t.bus.publish
+
+    async def record(ctx, watch_id, outcome):  # type: ignore[no-untyped-def]
+        order.append("record")
+
+    def sent(note: Notification) -> None:
+        order.append("push")
+        publish(note)
+
+    t.repo.record = record  # type: ignore[method-assign]
+    t.bus.publish = sent  # type: ignore[method-assign]
+    await t.lane.run_one(CTX, _watch(), now=NOW)
+    assert order == ["record", "push"]
+
+
+async def test_a_failed_save_sends_nothing_so_nothing_goes_twice(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    t = _lane(_alert_stdout("wake"))
+
+    async def broken(ctx, watch_id, outcome):  # type: ignore[no-untyped-def]
+        raise RuntimeError("db down")
+
+    t.repo.record = broken  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError):
+        await t.lane.run_one(CTX, _watch(), now=NOW)
+    assert t.bus.notes == [] and t.wakes == []
+
+
+async def test_the_fetch_cache_keeps_bodies_of_different_limits_apart() -> None:
+    class Sized:
+        def __init__(self) -> None:
+            self.asked: list[int] = []
+
+        async def fetch_file(self, url: str, *, max_bytes: int, page_bytes: int) -> Any:
+            self.asked.append(max_bytes)
+            return object()
+
+    inner = Sized()
+    shared = SharedFetches(inner, clock=Clock(), gap_seconds=0)
+    await shared.fetch_file(FEED, max_bytes=1000, page_bytes=1000)
+    await shared.fetch_file(FEED, max_bytes=2_000_000, page_bytes=2_000_000)
+    await shared.fetch_file(FEED, max_bytes=1000, page_bytes=1000)
+    assert inner.asked == [1000, 2_000_000]
+
+
+def test_the_cards_watch_counts_are_the_owners_day_not_utcs() -> None:
+    from jbrain.api.widgets import WatchLine
+
+    # 7 PM on the 26th in Los Angeles is already the 27th in UTC: the counts are tonight's.
+    late = datetime(2026, 12, 27, 3, 0, tzinfo=UTC)
+    la = watchlane.owner_today(late, "America/Los_Angeles")
+    assert la == date(2026, 12, 26)
+    w = _watch(alert_day=date(2026, 12, 26), pushes_today=3, wakes_today=1)
+    line = WatchLine.of(w, la)
+    assert (line.pushes_today, line.wakes_today) == (3, 1)
+    # Just past his midnight, yesterday's counts read 0.
+    after = watchlane.owner_today(datetime(2026, 12, 27, 8, 1, tzinfo=UTC), "America/Los_Angeles")
+    assert WatchLine.of(w, after).pushes_today == 0
+
+
+def test_the_digest_binds_a_hold_and_keeps_the_default_digest() -> None:
+    plain = ask_digest((), "print(1)", False)
+    assert ask_digest((), "print(1)", False, (), None, 1) == plain
+    assert ask_digest((), "print(1)", False, (), None, 2) != plain
+    w = _widget(alert_hold=1, proposed_sources=(), proposed_alert_hold=3)
+    assert w.asked_alert_hold == 3
+    assert _widget(alert_hold=2).asked_alert_hold == 2
+
+
+@pytest.mark.parametrize(
+    ("change", "kind"),
+    [
+        ({"proposed_code": "print(2)"}, "code"),
+        ({"proposed_alert_hold": 3}, "hold"),
+        ({}, "controls"),
+    ],
+)
+def test_a_watched_widgets_code_or_hold_ask_names_its_change(
+    change: dict[str, Any], kind: str
+) -> None:
+    w = _widget(
+        proposed_at=NOW,
+        proposed_sources=_widget().sources,
+        proposed_controls=(),
+        proposed_code=change.get("proposed_code", "print('{}')"),
+        proposed_alert_hold=change.get("proposed_alert_hold"),
+    )
+    view = approval_view(w, before=w.sources, reason="not_owner")
+    assert view.data["change"] == kind
+    assert view.data["alert_hold"] == w.asked_alert_hold

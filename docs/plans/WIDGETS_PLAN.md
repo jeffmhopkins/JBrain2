@@ -296,8 +296,8 @@ the box owns, the pattern Home Assistant (`numeric_state`) and Grafana alerting 
   fire again.
 - **Hold for N runs** (default 1, Dave may set 2 or 3) before firing, so one noisy reading
   doesn't ping.
-- **Re-arm after it clears** for 2 runs in a row.
-- **Cooldown** of 10 minutes per key, and daily caps per watch: 12 pushes, 4 wakes.
+- **Re-arm after it clears** for 2 runs in a row (per level, as built: below a level re-arms it).
+- **Cooldown** of 10 minutes per key and level, and daily caps per watch: 12 pushes, 4 wakes.
 - **Roll-up**: several keys crossing in one run are one push.
 
 Two levels:
@@ -331,17 +331,40 @@ the next tick; one whose `expires_at` passed while down ends with one push sayin
   2 minutes.
 - **The alert.** A run's `alert` is one `{level, key, fields}` object or `{"alerts": [...]}`
   for several keys (at most 20). Hold fires at the lowest level every held run reached; a key
-  held through a cooldown fires once it ends if it still reads the same; a wake past the day's 4
-  goes out as a push, and a push past the day's 12 is swallowed and counted as fired, so it does
-  not ping when the day turns over. The day is the owner's calendar day.
+  held through a cooldown fires once it ends if it still reads the same. The point is never to
+  miss a plane coming close, so each level is its own:
+  - **Cooldown per level.** A push's 10 minutes never hold back a wake: a key pushed at 8:00
+    that reads in the wake band at 8:01 wakes at 8:01.
+  - **Re-arm per level** (the lead's call). A key that reads below a level for 2 runs in a row
+    re-arms that level: a wake that drops to the push band and comes back to the wake band
+    wakes again once its own 10-minute cooldown has passed, within the day's caps; reading
+    clear re-arms both. A wake still cooling stays held (and pushes instead if the key has not
+    pushed since it re-armed).
+  - **Caps counted apart.** 12 push-only runs and 4 wakes a day. A wake counts only toward the
+    wake cap, and the push cap never swallows one (a push riding on a wake is free); a wake
+    past its cap goes out as a push if the key has not pushed, and a push past its cap is
+    swallowed and counted as fired, so it does not ping when the day turns over. The day is the
+    owner's calendar day, on the lane and on the card's counts alike.
+  - **Saved before sent.** The run's new alert state is recorded before the push goes out, so a
+    failed save sends nothing and the next run decides again: a push is never sent twice.
 - **The push.** The widget's `alert_template` (one line, 160 characters, `{field}` slots, no
   site, checked at save and in the digest) filled from the first key that fired, with *(+N
   more)* for the rest; a field still reading as a site after cleaning is left empty, since
-  cleaning keeps dots. With no template, the box's own *‹name› crossed its alert line*. Kind
+  cleaning keeps dots, and the filled line is checked again, since two clean slots can spell
+  one (`{a}.{b}` with *evil* and *com*): then the box's own words go instead. With no template, the box's own *‹name› crossed its alert line*. Kind
   `widget_alert` (channel `reminders`; a wake's on `needs_you`, ending *Dave is looking.*),
   opening the chat. The dead-man and the late-expiry words are kind `widget_watch` (`health`),
   built from the error's kind (*source near.json answered 503*, *its code failed*), never its
-  text.
+  text. A push from a health or finance chat carries the widget's name and its cleaned values
+  to the phone's lock screen, the same as a reminder from such a chat carries its words: the
+  owner chose to watch it there.
+- **The code of a watched widget.** Unwatched, a code-only re-save of an approved widget saves
+  from any turn (it can't change what leaves the box). Watched, the code decides each run's
+  level and fields, so a hostile page read by an unattended turn could otherwise make every
+  run a wake: a code or `alert_hold` change to a widget with an open watch (asked for or
+  running) saves outright only from the owner's own clean turn, and otherwise waits as an ask
+  (`proposed_code`, `proposed_alert_hold`) bound to the digest, which now covers the hold when
+  it is not the default. The card names the change (*code* or *hold*).
 - **The wake.** `WatchWakeRunner`: one wake turn at a time box-wide, under the box-wide turn
   cap, a 5-minute wall clock, dropped after waiting 5 minutes (the push already went), a newer
   alert replacing one not yet run. The profile is jerv on `agents.WATCH_WAKE_TOOLS` = `widget`

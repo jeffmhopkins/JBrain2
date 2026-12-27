@@ -131,6 +131,19 @@ describe("watch_receipt card", () => {
     await screen.findByText("Not watching");
   });
 
+  it("a receipt it couldn't read says so and tries again, not Not watching", async () => {
+    const got = vi
+      .spyOn(api, "watch")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(state());
+    render(<ToolView payload={view(base)} />);
+    expect(await screen.findByText(/Couldn’t read where the/)).toBeTruthy();
+    expect(screen.queryByText("Not watching")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(got).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(/Couldn’t read/)).toBeNull());
+  });
+
   it("draws nothing for a payload without a watch", () => {
     const { container } = render(<ToolView payload={view({ name: "x" })} />);
     expect(container.querySelector(".wr-card")).toBeNull();

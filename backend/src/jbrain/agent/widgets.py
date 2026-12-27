@@ -12,7 +12,9 @@ own URL could carry what it loaded out in the path. So the sandbox never gets a 
 are the literal strings in the row, and only a clean owner turn saves new ones outright
 (`may_save`, the rule `futuretasktools.may_schedule` uses); any other save is an ask card listing
 every address, and the widget does not run until the owner allows it. Changing only the code of
-an approved widget saves outright: code can't change what leaves the box.
+an approved widget saves outright: code can't change what leaves the box. A watched widget is
+the exception (W3): its code decides when the owner's phone is pushed or Dave is woken, so on a
+watched widget a code or `alert_hold` change from any but a clean owner turn is an ask too.
 """
 
 from __future__ import annotations
@@ -52,7 +54,7 @@ from jbrain.agent.widgetcontrols import (
     inputs_of,
 )
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.agent import ChatWidget
+from jbrain.models.agent import ChatReminder, ChatWidget
 from jbrain.pysandbox import Ran
 from jbrain.web.fetch import FetchedFile, WebFetchError, guard_public_host
 from jbrain.web.netguard import is_public_ip
@@ -123,15 +125,19 @@ def ask_digest(
     pad: bool,
     controls: Sequence[Control] = (),
     alert_template: str | None = None,
+    alert_hold: int = 1,
 ) -> str:
     """What the owner's Allow is bound to: the exact addresses the card showed, with the code,
     the pad flag, the controls (their ranges bound the slots) and the alert words (they reach
     his phone) that would run beside them, so a tap on an old card can never approve what a
     later save put in their place. A widget with no controls and no alert words hashes as it
-    did before they existed, so a card drawn then still answers."""
+    did before they existed, so a card drawn then still answers. The hold (how many runs an
+    alert must last) is bound only when it is not the default, for the same reason."""
     body: dict[str, Any] = {"sources": [s.as_json() for s in sources], "code": code, "pad": pad}
     if alert_template:
         body["alert"] = alert_template
+    if alert_hold != watchalerts.DEFAULT_HOLD:
+        body["hold"] = alert_hold
     if controls:
         # Keys sorted: the row comes back from jsonb in Postgres's own key order, and the
         # card's digest and the answer's must be the same string.
@@ -198,6 +204,7 @@ class Widget:
     alert_template: str | None = None
     proposed_alert_template: str | None = None
     alert_hold: int = 1
+    proposed_alert_hold: int | None = None
     viewed_at: datetime | None = None
     pending: bool = False
 
@@ -244,6 +251,13 @@ class Widget:
         return self.alert_template
 
     @property
+    def asked_alert_hold(self) -> int:
+        """The hold the open ask would give it."""
+        if self.proposed_sources is not None and self.proposed_alert_hold is not None:
+            return self.proposed_alert_hold
+        return self.alert_hold
+
+    @property
     def digest(self) -> str:
         """The open ask's digest (or, with none open, the widget's own)."""
         return ask_digest(
@@ -252,6 +266,7 @@ class Widget:
             self.asked_pad,
             self.asked_controls,
             self.asked_alert_template,
+            self.asked_alert_hold,
         )
 
     @property
@@ -292,6 +307,7 @@ def _widget(row: ChatWidget) -> Widget:
         alert_template=row.alert_template,
         proposed_alert_template=row.proposed_alert_template,
         alert_hold=row.alert_hold,
+        proposed_alert_hold=row.proposed_alert_hold,
         viewed_at=row.viewed_at,
         pending=row.pending_html is not None,
     )
@@ -502,6 +518,23 @@ class WidgetRepo:
             query = query.with_for_update()
         return (await session.scalars(query)).first()
 
+    @staticmethod
+    async def _watched(session: AsyncSession, widget_id: uuid.UUID, now: datetime) -> bool:
+        """Whether a watch on the widget is open, asked for or running: one still asked for
+        counts, since the owner's Allow on it would start running the code as it stands then."""
+        found = await session.scalar(
+            select(ChatReminder.id)
+            .where(
+                ChatReminder.widget_id == widget_id,
+                ChatReminder.kind == "watch",
+                ChatReminder.fired_at.is_(None),
+                ChatReminder.canceled_at.is_(None),
+                ChatReminder.expires_at > now,
+            )
+            .limit(1)
+        )
+        return found is not None
+
     async def save(
         self,
         ctx: SessionContext,
@@ -578,20 +611,29 @@ class WidgetRepo:
                 and row.alert_template == alert_template
             )
             row.width, row.theme, row.updated_at = width, theme, now
-            row.alert_hold = alert_hold
-            if row.approved_at is not None and tuple(before) == sources and same:
+            # A watched widget's code and hold decide when the owner's phone is pushed and Dave
+            # woken, so only his own clean turn changes them without asking: a page an unattended
+            # turn read could otherwise turn every run into a wake.
+            guarded = (
+                row.approved_at is not None
+                and not outright
+                and (row.code != code or row.alert_hold != alert_hold)
+                and await self._watched(session, row.id, now)
+            )
+            if row.approved_at is not None and tuple(before) == sources and same and not guarded:
                 # Only the code changed: what leaves the box is what the owner already allowed.
                 # An open ask stays open as its card showed it; only the owner's answer ends it.
-                row.code = code
+                row.code, row.alert_hold = code, alert_hold
                 outcome = "saved"
             elif row.approved_at is not None and outright:
                 # The owner's own clean turn sets new sources: his word now supersedes an ask
                 # still open about other ones.
                 row.approved_at, row.approved_by = now, "owner_turn"
                 row.sources, row.code, row.controls, row.pad = listed, code, declared, pad
-                row.alert_template = alert_template
+                row.alert_template, row.alert_hold = alert_template, alert_hold
                 row.proposed_sources = row.proposed_code = row.proposed_at = None
                 row.proposed_controls = row.proposed_pad = row.proposed_alert_template = None
+                row.proposed_alert_hold = None
                 outcome = "saved"
             elif row.approved_at is not None:
                 # The pad flag waits with the rest: a run with the pad reads the chat's files,
@@ -599,13 +641,13 @@ class WidgetRepo:
                 # So do the alert words: they reach the owner's phone, so he allows them too.
                 row.proposed_sources, row.proposed_code, row.proposed_at = listed, code, now
                 row.proposed_controls, row.proposed_pad = declared, pad
-                row.proposed_alert_template = alert_template
+                row.proposed_alert_template, row.proposed_alert_hold = alert_template, alert_hold
                 outcome = "asked"
             else:
                 row.sources, row.code, row.controls, row.pad = listed, code, declared, pad
-                row.alert_template = alert_template
+                row.alert_template, row.alert_hold = alert_template, alert_hold
                 row.proposed_sources = row.proposed_code = row.proposed_controls = None
-                row.proposed_pad = row.proposed_alert_template = None
+                row.proposed_pad = row.proposed_alert_template = row.proposed_alert_hold = None
                 if outright:
                     row.approved_at, row.approved_by, row.proposed_at = now, "owner_turn", None
                     outcome = "saved"
@@ -636,8 +678,11 @@ class WidgetRepo:
                 if row.proposed_pad is not None:
                     row.pad = row.proposed_pad
                 row.alert_template = row.proposed_alert_template
+                if row.proposed_alert_hold is not None:
+                    row.alert_hold = row.proposed_alert_hold
             row.proposed_sources = row.proposed_code = row.proposed_at = None
             row.proposed_controls = row.proposed_pad = row.proposed_alert_template = None
+            row.proposed_alert_hold = None
             row.approved_at, row.approved_by, row.updated_at = now, "owner_card", now
             await session.flush()
             return _widget(row)
@@ -660,6 +705,7 @@ class WidgetRepo:
                 return "declined"
             row.proposed_sources = row.proposed_code = row.proposed_at = None
             row.proposed_controls = row.proposed_pad = row.proposed_alert_template = None
+            row.proposed_alert_hold = None
             return "kept"
 
     async def locate(self, ctx: SessionContext, widget_id: str) -> str | None:
@@ -718,7 +764,7 @@ class WidgetRepo:
         """The newest run on the row: a failure keeps the last good result and picture. A run
         that drew (or reused) a picture clears any left undrawn; one that skipped its render
         (a watch run nobody was looking at) leaves its HTML in `pending_html` for the next
-        view."""
+        view; one with no HTML at all clears it."""
         values: dict[str, Any] = {"last_run_at": now, "last_error": error}
         if error is None:
             values |= {"last_ok_at": now, "last_result": result}
@@ -726,7 +772,9 @@ class WidgetRepo:
                 values["last_image_id"] = uuid.UUID(image_id)
                 values["last_html_sha"] = html_sha
                 values["pending_html"] = None
-            elif pending_html is not None:
+            else:
+                # A run with no HTML leaves nothing to draw: an older run's undrawn HTML would
+                # otherwise be drawn on the next view as if it were current.
                 values["pending_html"] = pending_html
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
