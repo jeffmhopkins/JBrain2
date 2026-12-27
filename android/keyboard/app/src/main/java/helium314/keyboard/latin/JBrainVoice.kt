@@ -139,6 +139,11 @@ class JBrainVoice(private val ime: LatinIME) {
         ime.packageManager.getServiceInfo(SERVICE, PackageManager.GET_META_DATA).metaData?.getBoolean(LISTEN_WITH) == true
     }.getOrDefault(false)
 
+    /** The JBrain app passes on how the text was written (IVoice.rewriteHow). */
+    private fun rewritesHow(): Boolean = runCatching {
+        ime.packageManager.getServiceInfo(SERVICE, PackageManager.GET_META_DATA).metaData?.getBoolean(REWRITE_HOW) == true
+    }.getOrDefault(false)
+
     /** A callback from the JBrain app itself, not from whatever else got hold of the binder. */
     private fun fromApp(): Boolean = runCatching {
         ime.packageManager.checkSignatures(Process.myUid(), Binder.getCallingUid()) == PackageManager.SIGNATURE_MATCH
@@ -159,6 +164,7 @@ class JBrainVoice(private val ime: LatinIME) {
      * for what was said land only if they would land in the same place, which they can't now. */
     fun hidden() {
         clearLive()
+        held = null
         livePaused = false
         stop()
         session++
@@ -167,6 +173,8 @@ class JBrainVoice(private val ime: LatinIME) {
         lastRewrite = null
         lastTyped = null
         placed.clear()
+        said.clear()
+        swipedWords.clear()
         lastTypedEnd = -1
         if (rewriting != null) {
             rewriting = null
@@ -186,6 +194,7 @@ class JBrainVoice(private val ime: LatinIME) {
      * coming for what was said are dropped, never landing on the other side. */
     fun crossing() {
         clearLive()
+        held = null
         livePaused = false
         stop()
         session++
@@ -452,7 +461,7 @@ class JBrainVoice(private val ime: LatinIME) {
                 if (mine == session) {
                     clearLive()
                     livePaused = false
-                    type(text)
+                    type(withHeld(text))
                 }
             }
         }
@@ -461,6 +470,7 @@ class JBrainVoice(private val ime: LatinIME) {
             if (fromApp()) main.post {
                 if (mine == session) {
                     clearLive()
+                    typeHeld()
                     trouble(what)
                 }
             }
@@ -472,6 +482,7 @@ class JBrainVoice(private val ime: LatinIME) {
                 if (mine == session) {
                     clearLive()
                     livePaused = false
+                    typeHeld()
                     heardAll(0)
                     if (cleanWhenDone == listen) {
                         cleanWhenDone = -1
@@ -581,9 +592,52 @@ class JBrainVoice(private val ime: LatinIME) {
         placed(liveStart)
     }
 
+    // Punctuation pressed while a phrase's words were still coming in: it goes at that phrase's end,
+    // where it was meant, not before words already said (owner, 2026-12-27).
+    // With the live words it was pressed over, so an earlier phrase landing first doesn't take it,
+    // and how many phrases have landed since: a second one takes it even if its words changed.
+    private var held: String? = null
+    private var heldOver = ""
+    private var heldPassed = 0
+
+    /** A punctuation key while live words show: held for the end of their phrase, so the key
+     * isn't typed now. So is a space just after it: typed now, it would put the mark down first. */
+    fun holds(code: Int): Boolean {
+        if (!liveShown) return false
+        val now = held
+        if (code == ' '.code && now != null) {
+            if (!now.endsWith(' ')) held = "$now "
+            return true
+        }
+        if (code !in HELD_KEYS) return false
+        val mark = String(Character.toChars(code))
+        if (now == null) {
+            heldOver = liveText
+            heldPassed = 0
+        }
+        held = now?.trimEnd()?.plus(mark) ?: mark
+        return true
+    }
+
+    private fun withHeld(text: String): String {
+        val mark = held ?: return text
+        if (!samePhrase(heldOver, text) && heldPassed++ == 0) return text
+        held = null
+        return endWith(text, mark)
+    }
+
+    // A phrase dropped or never sent: the key still lands, now.
+    private fun typeHeld() {
+        val mark = held ?: return
+        held = null
+        val connection = ime.mInputLogic.mConnection
+        if (connection.isConnected) connection.commitText(mark, 1)
+    }
+
     /** A key was pressed: live words step aside so the key lands where the owner meant. */
     fun typing() {
         clearLive()
+        typeHeld()
         if (state != State.OFF || transcribing > 0) livePaused = true
     }
 
@@ -651,6 +705,15 @@ class JBrainVoice(private val ime: LatinIME) {
     // The listening whose words are cleaned once its last ones land; -1 for none.
     private var cleanWhenDone = -1
 
+    // What this field was given by voice and by swipe, so Clean up knows which slips to look for
+    // where (owner, 2026-12-27). Matched against the text when it is sent, so whatever was since
+    // deleted or retyped simply isn't found.
+    private val said = Recent()
+    private val swipedWords = Recent()
+
+    /** A swiped word went into the field. */
+    fun swiped(word: String) = swipedWords.keep(word.trim())
+
     /** A cursor the keyboard set, and when. */
     class Placed(val at: Int, val ms: Long)
 
@@ -699,6 +762,7 @@ class JBrainVoice(private val ime: LatinIME) {
         if (runStart < 0 || landed < runStart || runMoved) runStart = landed
         runMoved = false
         lastTyped = place.text
+        said.keep(place.text.trim())
         lastTypedEnd = at - place.deleteBefore + place.text.length
         placed(lastTypedEnd)
         ime.jbrainClearSuggestions()
@@ -711,7 +775,7 @@ class JBrainVoice(private val ime: LatinIME) {
 
     /** The selection if there is one, else the whole field, rewritten by the box's model: with a
      * preset, or as the owner's own button's [instruction] asks. */
-    fun rewrite(preset: String, instruction: String? = null, key: String = preset) {
+    fun rewrite(preset: String, instruction: String? = null, key: String = preset, writes: Boolean = false) {
         // The app's field, even with the Ask box open: that is the text being rewritten.
         val ic = ime.jbrainAppConnection() ?: return
         val editor = ime.currentInputEditorInfo
@@ -720,8 +784,15 @@ class JBrainVoice(private val ime: LatinIME) {
         val voice = service ?: return show(ime.getString(R.string.jbrain_voice_no_app)).also { shown() }
         ime.mInputLogic.finishInput()
         val selected = ic.getSelectedText(0)?.toString().orEmpty()
-        val whole = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString().orEmpty()
+        val read = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
+        val whole = read.orEmpty()
         val text = selected.ifEmpty { whole }
+        // Ask in an empty box writes what it asks for, where there is nothing to rewrite (owner,
+        // 2026-12-27); the box is told of no text at all, not of stray spaces. Only a box read as
+        // empty: a field that can't say what it holds, or a blank highlight, is not one.
+        if (writes && instruction != null && selected.isEmpty() && whole.isBlank() &&
+            (read != null || (ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true)))
+            return send(voice, "", preset, instruction, key) { out -> replace(whole, out, wasSelection = false) }
         if (text.isBlank()) return show(ime.getString(R.string.jbrain_rewrite_empty))
         if (text.length > MAX_REWRITE) return show(ime.getString(R.string.jbrain_rewrite_long))
         send(voice, text, preset, instruction, key) { out -> replace(text, out, wasSelection = selected.isNotEmpty()) }
@@ -784,7 +855,15 @@ class JBrainVoice(private val ime: LatinIME) {
             override fun partial(text: String) = Unit
         }
         try {
-            if (instruction != null) voice.rewriteAs(text, instruction, answer) else voice.rewrite(text, preset, answer)
+            // As JSON for the box: {"said": [...], "swiped": [...]}.
+            val how = how(text, said.all(), swipedWords.all())?.let { (s, w) ->
+                org.json.JSONObject().put("said", org.json.JSONArray(s)).put("swiped", org.json.JSONArray(w)).toString()
+            }
+            when {
+                how != null && rewritesHow() -> voice.rewriteHow(text, preset, instruction, how, answer)
+                instruction != null -> voice.rewriteAs(text, instruction, answer)
+                else -> voice.rewrite(text, preset, answer)
+            }
         } catch (e: Exception) {
             rewriting = null
             show(ime.getString(R.string.jbrain_voice_no_app))
@@ -796,7 +875,7 @@ class JBrainVoice(private val ime: LatinIME) {
         placed.clear() // the field's word of this edit is a move the typing engine must hear
         ic.beginBatchEdit()
         if (!wasSelection) {
-            val now = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
+            val now = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString() ?: ""
             // Changed while the box was thinking: replacing it all would throw that away.
             if (now != original) {
                 ic.endBatchEdit()
@@ -871,6 +950,51 @@ class JBrainVoice(private val ime: LatinIME) {
         private const val TAG = "JBrainVoice"
         val SERVICE = ComponentName("com.jbrain.app", "com.jbrain.app.dictate.VoiceService")
         private const val LISTEN_WITH = "com.jbrain.voice.LISTEN_WITH"
+        private const val REWRITE_HOW = "com.jbrain.voice.REWRITE_HOW"
+        private val HELD_KEYS = setOf('.'.code, ','.code, '?'.code, '!'.code)
+
+        /** The phrase landing is the one whose live words showed: their first words begin alike
+         * (the final hearing may change the rest, "gonna" to "Going"). */
+        fun samePhrase(live: String, landing: String): Boolean {
+            fun first(t: String) = t.trim().takeWhile { it.isLetterOrDigit() || it == '\'' }.lowercase()
+            // Live words that start with no word ("$5", a quote) can't be told apart: taken as these.
+            return first(live).isEmpty() || first(live).take(2) == first(landing).take(2)
+        }
+
+        /** [text] ending in [mark] in place of the recognizer's own punctuation at its end: "is
+         * this working." and "?" make "is this working?". */
+        fun endWith(text: String, mark: String): String {
+            val words = text.trimEnd()
+            val bare = words.trimEnd('.', ',', '?', '!', ';', ':')
+            // A space held after the mark stands for the phrase's own trailing space.
+            val tail = text.substring(words.length).ifEmpty { if (mark.endsWith(' ')) " " else "" }
+            return (if (bare.isEmpty()) words else bare) + mark.trimEnd() + tail
+        }
+        // Enough for a message's worth of phrases and swiped words.
+        private const val RECENT = 60
+
+        /** The last [RECENT] pieces of text, oldest first. */
+        class Recent {
+            private val items = ArrayDeque<String>()
+            fun keep(piece: String) {
+                if (piece.isEmpty()) return
+                items.addLast(piece)
+                if (items.size > RECENT) items.removeFirst()
+            }
+            fun all(): List<String> = items.toList()
+            fun clear() = items.clear()
+        }
+
+        /** How [text] was written: the phrases said and the words swiped that still stand in it,
+         * once each; null when none do (all typed, or written before this keyboard came up). */
+        fun how(text: String, said: List<String>, swiped: List<String>): Pair<List<String>, List<String>>? {
+            val inSaid = said.filter { it.isNotBlank() && text.contains(it) }.distinct()
+            val inSwiped = swiped.filter { w ->
+                w.isNotBlank() && Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(w) + "(?![\\p{L}\\p{N}])").containsMatchIn(text)
+            }.distinct()
+            if (inSaid.isEmpty() && inSwiped.isEmpty()) return null
+            return inSaid to inSwiped
+        }
         private const val RATE = 16_000
         private const val FRAME = RATE * 20 / 1000
         private const val METER_MS = 50L

@@ -22,4 +22,11 @@ oneway interface IVoice {
      * in its manifest (`com.jbrain.voice.LISTEN_WITH` on the service), as a oneway call to an app
      * without it would be dropped unheard. */
     void listenWith(in ParcelFileDescriptor audio, String gate, IHeard heard);
+
+    /** [rewrite] or [rewriteAs] ([instruction] null for a preset), told [how] the text was written:
+     * JSON {"said": [phrases dictated], "swiped": [words swiped]}, the rest typed key by key, so
+     * Clean up looks for each kind's own slips where they are. [text] may be empty for an ask
+     * that writes into an empty box. An app that has it says so in its manifest
+     * (`com.jbrain.voice.REWRITE_HOW`), as for [listenWith]. */
+    void rewriteHow(String text, String preset, String instruction, String how, IHeard heard);
 }
