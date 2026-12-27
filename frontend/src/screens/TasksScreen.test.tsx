@@ -419,14 +419,26 @@ describe("TasksScreen", () => {
       "Casts to Kitchen",
     );
 
-    openRow("Tools");
-    // Health statistics are off for a task until switched on (owner, 2026-12-27).
+    // Your own data is a task's standing permission, off until switched on in Without asking
+    // (owner, 2026-12-27), and never among the Tools.
+    openRow("Without asking");
     const health = screen.getByRole("switch", { name: "Health statistics" });
+    const location = screen.getByRole("switch", { name: "My location history" });
     expect(health).toHaveAttribute("aria-checked", "false");
+    expect(location).toHaveAttribute("aria-checked", "false");
     fireEvent.click(health);
+    fireEvent.click(location);
+    expect(screen.getByText(/can reach a web search/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: /^Without asking/ })).toHaveTextContent(
+      "Casts to Kitchen, reads your location and health statistics",
+    );
+
+    openRow("Tools");
+    expect(screen.queryByRole("switch", { name: "Health statistics" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch", { name: "Radio" }));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.getByRole("button", { name: /^Tools/ })).toHaveTextContent("9 of 10 groups");
+    expect(screen.getByRole("button", { name: /^Tools/ })).toHaveTextContent("8 of 9 groups");
 
     fireEvent.click(screen.getByText("Save changes"));
     await waitFor(() => expect(replace).toHaveBeenCalled());
@@ -434,7 +446,7 @@ describe("TasksScreen", () => {
       cast_tvs: ["kitchen"],
       search_chats: false,
       tools_off: ["radio"],
-      tools_on: ["health"],
+      tools_on: ["health", "location"],
       shared_pads: {},
       task_pad: false,
     });
@@ -615,6 +627,21 @@ describe("TasksScreen", () => {
     fireEvent.click(screen.getByText("Save changes"));
     await waitFor(() => expect(replace).toHaveBeenCalled());
     expect(replace.mock.calls[0]?.[1].allowances?.search_chats).toBe(true);
+  });
+
+  it("says on the card that a task reads your location on every run", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
+    const allowed = {
+      ...GROUPED,
+      allowances: { cast_tvs: ["kitchen"], tools_off: [], tools_on: ["location"] },
+    };
+    mount([allowed]);
+    fireEvent.click(await screen.findByText("Morning brief"));
+    expect(
+      await screen.findByText(
+        "Casts to 1 TV without asking, for 30 minutes from each run's start. Reads your location on every run.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("hides the past-chats switch when past chats are off in Tools", async () => {

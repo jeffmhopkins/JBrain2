@@ -105,11 +105,16 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
 # The groups a task gets only once the owner switches them ON (`tools_on`), the reverse of
 # TOOL_GROUPS: a task saved before such a group existed stays without it.
 HEALTH_GROUP = "health"
+LOCATION_GROUP = "location"
 OPT_IN_GROUPS: dict[str, frozenset[str]] = {
     # The owner's health statistics, off unless switched on, like a chat's own Health
     # statistics switch (agent/health_pass.py). The group's old name, so a task saved with it
     # on before F5 reads it on again.
     HEALTH_GROUP: HEALTH_TOOLS,
+    # The owner's own location history, the task's copy of a chat's Location switch
+    # (agent/location_pass.py; owner, 2026-12-27: standing permissions like location belong in
+    # the task's own screen). The owner turns it on there; jerv can never grant it itself.
+    LOCATION_GROUP: LOCATION_TOOLS,
 }
 
 # A TV id is the cast sidecar's own short id; the cap keeps a junk document small.
@@ -143,9 +148,6 @@ class TaskAllowances:
         for group, tools in OPT_IN_GROUPS.items():
             if group not in self.tools_on:
                 hidden |= tools
-        # Jerv's location reads are a chat's switch and card, never a task's: unoffered, and
-        # the run's own pass refuses them too (agent/location_pass.py).
-        hidden |= LOCATION_TOOLS
         # Without a pad to reach, the shared pads tool would only ever refuse.
         if not self.uses_pads():
             hidden.add("shared_pads")

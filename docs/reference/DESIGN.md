@@ -3247,8 +3247,8 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
   rate, from JHealth.* and the note *They're off in this chat until you allow them.* Only the
   newest waiting card carries the buttons: **Just once** (`plan-approve`, *This reply only*) and
   **All chat** (`plan-mini`, which turns the chat's switch on); its chip reads *Needs your OK*,
-  then *Asked*, or *On in this chat*. A shared transcript withholds it. A task's Tools gain the
-  *Health statistics* opt-in group, off by default.
+  then *Asked*, or *On in this chat*. A shared transcript withholds it. A task's *Without
+  asking* carries its own *Health statistics* switch, off by default.
 - **Asking before Jerv reads your location** (`location_access_ask`, `agent/LocationAccess.tsx`):
   the health card's twin with a map pin in the badge, titled *Read your location history?*, the
   body *Where your phone has been: your stops, how long, and when you were at a place.* and the
@@ -5446,10 +5446,16 @@ showing its current value and opening the shared `Sheet` with that setting's con
   Kitchen* (or *Casts to 2 TVs*, *Searches past chats*, or both) in `--ok-text`, or *Nothing,
   asks first*. A group switched off in Tools replaces its control with a line saying so. An amber note says the limits: only the task's own runs, only 30
   minutes from a run's start, and a scheduled run that starts more than 30 minutes late asks.
+  Above that note, *Your data* (owner, 2026-12-27: standing permissions belong in the task's own
+  screen) holds a switch each for *My location history* and *Health statistics*, both off by
+  default; on, every run reads them with no card until switched off here, and with Web on a
+  hint says what it reads can reach a web search. The value then adds *reads your location
+  and health statistics*, and the task's card a line *Reads your location on every run.*
   Below, *Always asks* lists deleting things and sending details off the box, locked.
 - **Tools** (jerv only) — a switch per tool group (web, casting, past chats, making, reminders,
-  radio, PC, helpers), shown as *All tools* or *7 of 8 groups*. A group that's off is never
-  offered to that task's runs.
+  radio, PC, cameras, helpers), shown as *All tools* or *8 of 9 groups*. A group that's off is
+  never offered to that task's runs. Your own data is not here: it is switched on in *Without
+  asking*.
 - **Pads** (jerv only; `docs/archive/SHARED_PADS_PLAN.md` S4) — first an *Its own pad* switch
   (a pad only this task's runs write, kept from one run to the next), with *Open <name>*
   once the pad exists, opening the shared-pads sheet on it without its Chats tab; a switch on
