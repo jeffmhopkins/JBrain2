@@ -1,5 +1,6 @@
 """The image's build check for the analysis libraries: a snippet that uses each one for real
-(pandas.read_csv, a soundfile round trip, Pillow, a scipy filter, an OpenCV video decode) run
+(pandas.read_csv, a soundfile round trip, Pillow, a scipy filter, an OpenCV video decode, an
+SGP4 propagation of a real ISS element set, a sympy integral) run
 through `server._execute`, so it meets the same rlimits, thread caps and guards a chat's run
 does. Run as the serving user by the Dockerfile; exits non-zero with the run's error."""
 
@@ -30,9 +31,19 @@ n = 0
 while cap.read()[0]:
     n += 1
 b, a = scipy.signal.butter(2, 0.1)
-(int(df.b.sum()), len(y), im.size, n, len(scipy.signal.lfilter(b, a, x)))
+from sgp4.api import Satrec, jday
+import sympy
+iss = Satrec.twoline2rv(
+    "1 25544U 98067A   26360.66968306  .00005637  00000+0  10664-3 0  9991",
+    "2 25544  51.6322  67.3895 0006566 170.3643 189.7473 15.50007816601599",
+)
+err, r, _ = iss.sgp4(*jday(2026, 12, 27, 14, 7, 9))
+s = sympy.symbols("s")
+radius = round(sum(c * c for c in r) ** 0.5) if err == 0 else err
+area = sympy.integrate(s**2, (s, 0, 3))
+(int(df.b.sum()), len(y), im.size, n, len(scipy.signal.lfilter(b, a, x)), radius, area)
 """
-EXPECTED = "(2, 8000, (4, 2), 20, 8000)"
+EXPECTED = "(2, 8000, (4, 2), 20, 8000, 6787, 9)"
 
 
 def _wav() -> bytes:

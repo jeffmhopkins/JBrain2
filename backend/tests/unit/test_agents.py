@@ -992,9 +992,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v2: the time, sums and reminders as reply tags the box fills in.
         # v3: no square brackets inside a tag; "tomorrow 9:00" and "in half an hour".
         # v4: a timer is a reminder tag, never "a timer isn't something I can do".
+        # v5: a whole formula in one calc tag, and a days tag for date spans.
         "jerv_light": (
-            "agent-jerv-light-v4",
-            "39a63b64b6396723078f71937daaa3c18ea1de522ea9093f076d373be982958f",
+            "agent-jerv-light-v5",
+            "0780a770eaa865b0b0f60e4df2724e2f48b3e64d0f3cc02fd4738f6cfad52cfd",
         ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (
