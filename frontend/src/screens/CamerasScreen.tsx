@@ -242,7 +242,14 @@ export function CamerasScreen({
   const [detection, setDetection] = useState<Record<string, DetectionSettings>>({});
   const [going, setGoing] = useState<string | null>(null);
   // Opens on the wall the last visit read, so the tiles are up at once and the stills fill in.
-  const [cameras, setCameras] = useLastValue<CameraStatus[]>("cameras.status");
+  const [cameras, setCameras, camerasKeptAt] = useLastValue<CameraStatus[]>(
+    "cameras.status",
+    keptCameras,
+  );
+  // Only the newest read lands, and an aim or a move made on the wall retires every read
+  // already out, so an older answer can't put the camera back where it was.
+  const cameraReads = useRef(0);
+  const cameraReadOut = useRef(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activity, setActivity] = useState<CameraActivity[] | null>(null);
   const [more, setMore] = useState(false);
@@ -258,11 +265,17 @@ export function CamerasScreen({
 
   const loadCameras = useCallback(
     async (fresh = false) => {
+      const n = ++cameraReads.current;
+      cameraReadOut.current = true;
       try {
-        setCameras(await api.camerasStatus(fresh));
+        const got = await api.camerasStatus(fresh);
+        if (n !== cameraReads.current) return;
+        setCameras(got);
         setLoadError(null);
       } catch (e) {
-        setLoadError(errorText(e));
+        if (n === cameraReads.current) setLoadError(errorText(e));
+      } finally {
+        if (n === cameraReads.current) cameraReadOut.current = false;
       }
     },
     [setCameras],
@@ -483,7 +496,12 @@ export function CamerasScreen({
   }
 
   function placed(id: string, at: Partial<CameraStatus>) {
+    const retired = cameraReadOut.current;
+    cameraReads.current += 1;
+    cameraReadOut.current = false;
     setCameras((cs) => cs?.map((c) => (c.id === id ? { ...c, ...at } : c)) ?? cs);
+    // The read it retired was still to say which cameras answer: ask again, now after the move.
+    if (retired) void loadCameras();
   }
 
   const aimCam = cameras?.find((c) => c.id === aimId) ?? null;
@@ -677,6 +695,7 @@ export function CamerasScreen({
       {tab === "cameras" ? (
         <Wall
           cameras={cameras}
+          checking={camerasKeptAt !== null}
           loadError={loadError}
           activity={activity ?? []}
           stills={stills}
@@ -731,12 +750,18 @@ export function CamerasScreen({
   );
 }
 
-function Dot({ online }: { online: boolean }) {
+/** What of the wall stays on the device: not a camera's error text, which can name its host. */
+export function keptCameras(cs: CameraStatus[]): CameraStatus[] {
+  return cs.map((c) => ({ ...c, detail: "" }));
+}
+
+function Dot({ online, checking = false }: { online: boolean; checking?: boolean }) {
+  // Checking: the wall is the last visit's copy, so whether each camera answers is not known yet.
   return (
     <span
-      className={`cam-dot ${online ? "ok" : "off"}`}
+      className={`cam-dot ${!checking && online ? "ok" : "off"}`}
       role="img"
-      aria-label={online ? "online" : "not answering"}
+      aria-label={checking ? "checking" : online ? "online" : "not answering"}
     />
   );
 }
@@ -797,8 +822,11 @@ function Wall({
   onMenu,
   onGoWatch,
   onOpenSettings,
+  checking,
 }: {
   cameras: CameraStatus[] | null;
+  /** The cameras are the last visit's copy: whether each one answers is still being read. */
+  checking: boolean;
   loadError: string | null;
   activity: CameraActivity[];
   stills: Record<string, Still>;
@@ -864,12 +892,12 @@ function Wall({
             <div className="cam-card-foot">
               <div className="cam-grow">
                 <div className="cam-name">
-                  {c.name} <Dot online={c.online && !why} />
+                  {c.name} <Dot online={c.online && !why} checking={checking && !why} />
                 </div>
                 <div className="cam-sub">
                   {onTv ? (
                     liveLine(onTv, now)
-                  ) : !c.online || why ? (
+                  ) : (!c.online && !checking) || why ? (
                     <span className="cam-warn">Not answering · {why || c.detail}</span>
                   ) : (
                     (line ?? (c.view ? `At ${c.view}` : "\u00a0"))
