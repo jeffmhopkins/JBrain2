@@ -56,7 +56,7 @@ export const POLL_MS = 2000;
 // polling a job that is not coming back.
 export const POLL_GIVE_UP_MS = 120_000;
 const PENDING = "pending-";
-// A held press on a logged meal opens Make a favourite, as its star does.
+// A held press on a logged meal opens Make a favourite; MealsCard owns the timing.
 export { LONG_PRESS_MS } from "../food/MealsCard";
 export const TOAST_MS = 6000;
 

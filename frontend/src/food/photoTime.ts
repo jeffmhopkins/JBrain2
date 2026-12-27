@@ -84,6 +84,17 @@ export function exifInstant(stamp: string, offset: string | null): Date | null {
     s > 60
   )
     return null;
+  // Feb 30 passes the field checks and Date quietly makes it Mar 2. Checked on the UTC
+  // calendar so a local clock's spring-forward hour is not mistaken for a bad date.
+  const cal = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+  if (
+    cal.getUTCFullYear() !== y ||
+    cal.getUTCMonth() !== mo - 1 ||
+    cal.getUTCDate() !== d ||
+    cal.getUTCHours() !== h ||
+    cal.getUTCMinutes() !== mi
+  )
+    return null;
   const off = offset ? /^([+-])(\d{2}):(\d{2})$/.exec(offset.trim()) : null;
   if (off) {
     const sign = off[1] === "-" ? -1 : 1;

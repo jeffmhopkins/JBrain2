@@ -277,6 +277,7 @@ export function MealSheet({
                 type="datetime-local"
                 aria-label="When you ate it"
                 value={when}
+                min={localInput(new Date(Date.now() - RETIME_BACK_MS))}
                 max={localInput(new Date())}
                 onChange={(e) => setWhen(e.target.value)}
               />

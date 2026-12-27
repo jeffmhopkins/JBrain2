@@ -20,6 +20,10 @@ TYPICAL_DAYS = 7
 DAY_MINUTES = 24 * 60
 
 
+# Known limit, as kcal_avg28 and the trends: every day in the window is read on the viewed day's
+# one offset, so across a DST change the week's hours sit an hour off.
+
+
 def window(day: date) -> tuple[date, date]:
     """The 7 complete local days before `day`, first and last."""
     return day - timedelta(days=TYPICAL_DAYS), day - timedelta(days=1)

@@ -77,12 +77,17 @@ describe("photoTime", () => {
       "0000:00:00 00:00:00",
       "2026:13:01 08:00:00",
       "2026:12:32 08:00:00",
+      "2026:02:30 08:00:00",
+      "2025:02:29 08:00:00",
+      "2026:04:31 08:00:00",
       "2026:12:26 24:00:00",
       "2026:12:26 08:60:00",
       "2026:12:26 08:00:61",
     ]) {
       expect(exifInstant(bad, null)).toBeNull();
+      expect(exifInstant(bad, "+02:00")).toBeNull();
     }
+    expect(exifInstant("2028:02:29 08:00:00", null)).toEqual(new Date(2028, 1, 29, 8, 0, 0));
   });
 
   it("uses the file's date when the picture has none, and nothing later than now", async () => {

@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import Insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import defer
 
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.food import typical
@@ -1156,7 +1157,10 @@ class FoodRepo:
         async with scoped_session(self._maker, ctx) as session:
             rows = (
                 await session.execute(
-                    select(HeartDaily).where(
+                    select(HeartDaily)
+                    # The day's samples (up to 1,440 pairs) are the night sheet's alone.
+                    .options(defer(HeartDaily.samples))
+                    .where(
                         HeartDaily.domain_code == FOOD_DOMAIN,
                         HeartDaily.day >= first,
                         HeartDaily.day <= last,

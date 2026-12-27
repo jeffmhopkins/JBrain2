@@ -885,6 +885,8 @@ though, just nor sure on the cards"*. Three directions were mocked
   of a day's burn, accrues evenly, which is why the scaling is fair; an hourly read from the phone
   would replace it. `asleep_avg7` and `resting_avg7` are the 7 nights and resting rates before the
   day, beside the sleep card's figures, and each meal gains `favourite` (logged from one).
+  Known limit, as with the 4-week average and the trends: the whole window is read on the viewed
+  day's one offset, so across a DST change that week's hours sit an hour off.
 - **Sleep** keeps its stage bar unchanged, gains a *vs 7-day* chip and bed and wake under the bar,
   and the resting line reads *Resting heart rate N bpm · 7-day N*.
 - **Weight** is a slim row (`food/WeightRow.tsx`) and **meals** one card (`food/MealsCard.tsx`): a

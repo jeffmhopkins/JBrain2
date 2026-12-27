@@ -37,7 +37,14 @@ from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
 from jbrain.food import capture, refs
 from jbrain.food.capture import MEAL_DESTINATION, CaptureDeleted, StoredPhoto
-from jbrain.food.logic import MAX_GRAMS, MAX_KCAL, MAX_WEIGHT, MIN_WEIGHT, weight_body
+from jbrain.food.logic import (
+    MAX_GRAMS,
+    MAX_KCAL,
+    MAX_WEIGHT,
+    MIN_WEIGHT,
+    meal_time_refusal,
+    weight_body,
+)
 from jbrain.food.repo import FoodConflict, FoodRepo
 from jbrain.food.sleep import MAX_STAGES, SessionIn
 from jbrain.food.trends import local_day
@@ -82,12 +89,6 @@ def get_sql_notes(request: Request) -> SqlNotesRepo:
 SqlNotesDep = Annotated[SqlNotesRepo, Depends(get_sql_notes)]
 
 
-# A meal time before this, or further back than `OLDEST_BACK`, is a broken clock or a typo,
-# not a meal: refused rather than filed under a day nobody will ever look at.
-EARLIEST_MEAL = datetime(2000, 1, 1, tzinfo=UTC)
-OLDEST_BACK = timedelta(days=366)
-
-
 def _instant(raw: str | None, tz_offset_minutes: int) -> datetime:
     """A client time as an aware instant. A bare local time is read on the client's own
     clock, which is what a phone that drops the offset meant."""
@@ -103,8 +104,8 @@ def _instant(raw: str | None, tz_offset_minutes: int) -> datetime:
     except (ValueError, OverflowError):
         # OverflowError: year 1 or 9999 shifted by its offset runs off the calendar.
         raise HTTPException(status_code=422, detail="eaten_at is not an ISO time") from None
-    if at < EARLIEST_MEAL or at < datetime.now(UTC) - OLDEST_BACK:
-        raise HTTPException(status_code=422, detail="eaten_at is more than a year ago")
+    if (refused := meal_time_refusal(at)) is not None:
+        raise HTTPException(status_code=422, detail=refused)
     return at
 
 
