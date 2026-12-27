@@ -1477,17 +1477,17 @@ public class LatinIME extends InputMethodService implements
         return false;
     }
 
-    // This will first try showing a clipboard suggestion. On success, the toolbar will be hidden
-    // if the "Auto hide toolbar" is enabled. Otherwise, an empty suggestion strip (if prediction
-    // is enabled) or punctuation suggestions (if it's disabled) will be set.
-    // Then, the toolbar will be shown automatically if the relevant setting is enabled
-    // and there is a selection of text or it's the start of a line.
     /** JBrain Keyboard: suggestions taken down for dictation, with no clipboard chip or punctuation
      * in their place, either of which would hide JBrain's bar and its mic. */
     public void jbrainClearSuggestions() {
         setSuggestedWords(SuggestedWords.getEmptyInstance());
     }
 
+    // This will first try showing a clipboard suggestion. On success, the toolbar will be hidden
+    // if the "Auto hide toolbar" is enabled. Otherwise, an empty suggestion strip (if prediction
+    // is enabled) or punctuation suggestions (if it's disabled) will be set.
+    // Then, the toolbar will be shown automatically if the relevant setting is enabled
+    // and there is a selection of text or it's the start of a line.
     @Override
     public void setNeutralSuggestionStrip() {
         final SettingsValues currentSettings = mSettings.getCurrent();

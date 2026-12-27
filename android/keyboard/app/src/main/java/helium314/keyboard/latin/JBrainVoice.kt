@@ -502,6 +502,9 @@ class JBrainVoice(private val ime: LatinIME) {
         if (liveShown && !stillShown()) return forgetLive()
         if (!liveShown) {
             ime.mInputLogic.finishInput()
+            // Suggestions for a word the cursor sat on would stay up over the bar for a word no
+            // longer being composed, and one picked would land beside it.
+            ime.jbrainClearSuggestions()
             // A selection or a cursor inside a word: the phrase replaces it when it lands, and
             // showing it beside what it will replace would only mislead.
             if (connection.hasSelection()) return
@@ -513,9 +516,6 @@ class JBrainVoice(private val ime: LatinIME) {
         if (place.deleteBefore > 0 || place.deleteAfter > 0) return
         liveText = place.text.trimEnd()
         connection.setComposingText(liveText, 1)
-        // Suggestions for a word the cursor sat on would stay up over the bar, for a word no
-        // longer being looked at. Once a phrase, as its words first show.
-        if (!liveShown) ime.jbrainClearSuggestions()
         liveShown = true
     }
 
