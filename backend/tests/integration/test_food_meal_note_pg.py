@@ -164,3 +164,31 @@ async def test_a_meal_whose_note_has_answers_is_not_editable_and_retext_is_refus
         assert client.get(f"/api/food/meals/{meal['id']}").json()["note_text"] == "a sandwich"
     finally:
         client.__exit__(None, None, None)
+
+
+async def test_a_waiting_meal_moved_out_of_the_food_log_refuses_a_retext(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """Its recount would run narrowed to the food log and never see it, so it is refused before
+    the note changes, and the sheet offers no edit."""
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        meal = _typed(client, "a bagel")
+        await _run_estimates(maker, tmp_path, ANSWER)
+        async with scoped_session(maker, OWNER) as s:
+            await s.execute(
+                text(
+                    "UPDATE app.food_meals SET domain_code = 'health' WHERE id = CAST(:m AS uuid)"
+                ),
+                {"m": meal["id"]},
+            )
+        got = client.get(f"/api/food/meals/{meal['id']}")
+        assert got.status_code == 200 and got.json()["note_editable"] is False
+        out = client.put(f"/api/food/meals/{meal['id']}/note", json={"note": "two bagels"})
+        assert out.status_code == 409 and "moved out of the food log" in out.json()["detail"]
+        assert await _note(maker, meal["note_id"]) == ("a bagel", "held")
+        assert await _estimates(maker, meal["id"]) == 0
+    finally:
+        client.__exit__(None, None, None)

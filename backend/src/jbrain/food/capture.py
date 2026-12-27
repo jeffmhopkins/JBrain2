@@ -243,6 +243,7 @@ async def retext_meal(
         return None
     if text is None and meal.photo_attachment_id is None:
         raise NoDescription("a meal needs a photo or a note")
+    await food.check_retext(ctx, meal_id)
     info = await notes.update_note(ctx, meal.note_id, NoteUpdate(body=text or PHOTO_ONLY_BODY))
     if info is None:
         return None

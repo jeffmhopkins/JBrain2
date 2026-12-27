@@ -138,6 +138,15 @@ def _proposed(p: Provenance | None) -> dict[str, Any]:
     }
 
 
+def _stuck(meal: FoodMeal) -> bool:
+    """A waiting meal moved out of the tracker's domain: its retext would need a recount,
+    and the estimate job, narrowed to that domain, cannot see it."""
+    return meal.approved_at is None and meal.domain_code != USUALS_DOMAIN
+
+
+RETEXT_STUCK = "this meal moved out of the food log, so it can't be counted again"
+
+
 def meal_out(meal: FoodMeal) -> MealOut:
     return MealOut(
         id=str(meal.id),
@@ -168,7 +177,7 @@ def meal_out(meal: FoodMeal) -> MealOut:
         approved_at=meal.approved_at,
         # Read only if loaded: touching an unloaded column_property would lazy-load, which an
         # async session can't; a meal made in this session has no answers yet.
-        note_editable=not meal.__dict__.get("note_answered", False),
+        note_editable=not meal.__dict__.get("note_answered", False) and not _stuck(meal),
     )
 
 
@@ -468,12 +477,22 @@ class FoodRepo:
             meal = await self._meal(session, meal_id, lock=True)
             if meal is None:
                 return None
+            if _stuck(meal):
+                raise FoodConflict(RETEXT_STUCK)
             meal.note_text = text
             meal.updated_at = datetime.now(UTC)
-            recount = meal.approved_at is None and meal.domain_code == USUALS_DOMAIN
+            recount = meal.approved_at is None
             if recount:
                 meal.status = "estimating"
             return meal_out(meal), recount
+
+    async def check_retext(self, ctx: SessionContext, meal_id: str) -> None:
+        """Refuse before the note changes: `retext_meal` runs after it, in its own
+        transaction, so refusing only there would leave the note retyped and the meal not."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id)
+            if meal is not None and _stuck(meal):
+                raise FoodConflict(RETEXT_STUCK)
 
     async def estimate_input(self, ctx: SessionContext, meal_id: str) -> EstimateInput | None:
         """None when the meal or its note is gone: a deleted meal is not estimated."""

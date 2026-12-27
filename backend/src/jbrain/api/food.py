@@ -223,6 +223,8 @@ async def retext_meal(
         )
     except capture.NoDescription as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+    except FoodConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     except ClarificationsAltered:
         raise HTTPException(
             status_code=409, detail="this note's answers are not editable"

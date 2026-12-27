@@ -787,6 +787,10 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
   note's body; a held note stays held. A meal still waiting is counted again from the new words.
   A logged one keeps its count and lines (fixed line by line), and its note is re-read for search.
   The sheet's quoted words are a tap to edit; a photo-only meal offers *Add what you had*.
+  An estimate that counted the old words and finishes after the retext is dropped (it carries
+  the text it read). A note with clarification answers, or a waiting meal moved out of the food
+  log (its recount could not see it), is refused with 409, and `MealOut.note_editable` is false
+  so the sheet offers no edit.
 - **The year's history.** Health Connect on the owner's phone holds nothing before 2026-11-26:
   the watch's older history lives in Google's own app, not in Health Connect. The box keeps
   every day it has been sent, so the record grows from here.
