@@ -211,9 +211,6 @@ async def test_tracker_tools_read_general_for_any_owner_turn(maker: async_sessio
     words = await handlers[READ_SLEEP](window, jerv)
     assert isinstance(words, ToolOutput) and "7h 30m" in words
     assert words.view is None  # no card unless Jerv asks for one
-    carded = await handlers[READ_SLEEP]({**window, "card": True}, jerv)
-    assert isinstance(carded, ToolOutput) and carded.view is not None
-    assert carded.view.view == "bar_chart"
     assert "58 bpm" in await handlers[READ_HEART_RATE](window, jerv)
     # The widening lives in the handlers: the turn's own session still reads nothing.
     async with scoped_session(maker, jerv.session) as s:

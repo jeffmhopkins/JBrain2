@@ -20,6 +20,7 @@ from jbrain.agent.foodtools import (
     food_log_text,
     heart_chart_view,
     heart_text,
+    sleep_card,
     sleep_chart_view,
     sleep_text,
     weight_chart_view,
@@ -259,6 +260,16 @@ def test_sleep_text_and_chart() -> None:
     assert view.data["domain"] == "general" and view.data["series"][0]["values"] == [7.0, 6.5]
     assert sleep_chart_view(nights[:1]) is None
     assert "No sleep is recorded" in sleep_text([], UTC, date(2026, 12, 1), date(2026, 12, 2))
+
+
+def test_the_sleep_card_shows_only_when_asked_for() -> None:
+    nights = [_night(20, 420), _night(21, 390)]
+    assert sleep_card(nights, {}) is None
+    assert sleep_card(nights, {"card": False}) is None
+    assert sleep_card(nights, {"card": "no"}) is None
+    for asked in (True, "true", "Yes"):
+        view = sleep_card(nights, {"card": asked})
+        assert view is not None and view.view == "bar_chart"
 
 
 def test_a_longer_newest_night_reads_as_more_than_the_others_average() -> None:

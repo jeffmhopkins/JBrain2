@@ -346,7 +346,7 @@ def _wake_up_spans(runs: list[Stretch], zone: tzinfo) -> str:
         return ""
     inner = runs[asleep[0] : asleep[-1] + 1]
     return ", ".join(
-        f"{_clock(r.start, zone)}-{_clock(r.start + timedelta(minutes=r.minutes), zone)}"
+        f"{_clock(r.start, zone)}-{_clock(r.end or r.start + timedelta(minutes=r.minutes), zone)}"
         f" ({r.minutes}m)"
         for r in inner
         if r.band == "awake"
@@ -456,6 +456,18 @@ def sleep_chart_view(nights: list[NightOut]) -> ViewPayload | None:
             ],
         },
     )
+
+
+def _flag(value: object) -> bool:
+    """A model-supplied boolean, accepting the string form a model often emits."""
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "1", "yes")
+    return value is True
+
+
+def sleep_card(nights: list[NightOut], arguments: dict) -> ViewPayload | None:
+    """The chart only when Jerv asks for one: most sleep questions are answered in words."""
+    return sleep_chart_view(nights) if _flag(arguments.get("card")) else None
 
 
 def heart_text(days: list[HeartDayOut], first: date, last: date) -> str:
@@ -629,8 +641,7 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         text = sleep_text(rows, _zone(ctx.timezone), first, last, today) + note
         n = len(rows)
         brief = f"{n} night{'' if n == 1 else 's'}" if n else "none on record"
-        # The card only when Jerv asks for one: most sleep questions are answered in words.
-        view = sleep_chart_view(rows) if arguments.get("card") is True else None
+        view = sleep_card(rows, arguments)
         if view is not None:
             return ToolOutput(text, view=view, result_brief=brief)
         return ToolOutput(text, result_brief=brief)
