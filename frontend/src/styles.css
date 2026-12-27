@@ -26172,6 +26172,14 @@ button.task-band:active {
 .ted-delivrow.fixed {
   opacity: 0.85;
 }
+/* A part of the switch above it (the Food log under Health statistics). */
+.ted-delivrow.sub {
+  padding-left: 30px;
+}
+.ted-delivrow .task-sw:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
 .ted-dm {
   flex: 1;
   min-width: 0;
@@ -42556,6 +42564,13 @@ button.lyc-pill {
 .fb-shell .cp-sheet > .settings-switch-row {
   margin: 0;
   padding: calc(4px * var(--font-scale)) 0;
+}
+/* A part of the switch above it (the Food log under Health statistics): indented on a rule. */
+.settings-switch-row.settings-subswitch,
+.fb-shell .cp-sheet > .settings-switch-row.settings-subswitch {
+  margin-left: 6px;
+  padding-left: 14px;
+  border-left: 2px solid var(--border);
 }
 .cp-sheet > .plan-mini {
   align-self: flex-start;

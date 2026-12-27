@@ -938,7 +938,14 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   task run reads them only once its *Health statistics* switch is on (the task's *Without
   asking*, *Your data*; `tasks/allowances.py` `OPT_IN_GROUPS`, `tools_on: ["health"]`, off by
   default) (`../plans/FOOD_TRACKER_PLAN.md`
-  "Health statistics per chat"). `log_food` keeps its own approval and is not behind the switch.
+  "Health statistics per chat"). **The food log** is a part with its own switch (owner, 2026-12-27: *"a separate toggle … a
+  subsetting of health, meaning if health is allowed then all food is allowed … default to on
+  all the time"*): `agent_sessions.food_log` (migration 0410, default true, existing chats
+  included) lets `read_food_log` alone read while the rest stays off (`HealthStatsPass.food`,
+  `reads(tool)`). Health statistics on covers it whatever it says. A helper or debug chat reads
+  none by it (`owners_own_chat`), and a relay none at all. A Jerv task has the same switch,
+  `allowances.food_log`, on unless switched off. `log_food` keeps its own approval and is not
+  behind either switch.
   **The owner's own location history** sits behind the same kind of switch (owner, 2026-12-27,
   `agent/location_pass.py`): `agent_sessions.location_access` (a Jerv chat's *Location history*
   setting, migration 0404) is off by default, and while it is off a read of `where_was_i`,

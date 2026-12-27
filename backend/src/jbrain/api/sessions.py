@@ -150,6 +150,9 @@ class SessionOut(BaseModel):
     # Health statistics: may this chat's turns read the tracker's food, weight, sleep and heart
     # rate (agent/health_pass.py). Off by default; the Settings switch and the card's All chat.
     health_stats: bool = False
+    # Food log: may this chat read the food log while Health statistics are off. On by default;
+    # Health statistics on covers it.
+    food_log: bool = True
     # Location for Jerv: may this chat's turns read the owner's own location history
     # (agent/location_pass.py). Off by default; the Settings switch and the card's All chat.
     location_access: bool = False
@@ -202,6 +205,7 @@ def session_out(info: AgentSessionInfo) -> SessionOut:
         future_tasks_policy=cast(Literal["ask", "yes", "never"], info.future_tasks_policy),
         future_tasks_listed=info.future_tasks_listed,
         health_stats=info.health_stats,
+        food_log=info.food_log,
         location_access=info.location_access,
         origin=info.origin,
         from_assistant=info.from_assistant,
@@ -263,6 +267,7 @@ class SessionPatch(BaseModel):
     future_tasks_policy: Literal["ask", "yes", "never"] | None = None
     future_tasks_listed: bool | None = None
     health_stats: bool | None = None
+    food_log: bool | None = None
     location_access: bool | None = None
 
 
@@ -275,11 +280,13 @@ async def update_session(
     renames nothing."""
     ctx = ctx_for(principal)
     repo = get_agent_sessions(request)
-    # A helper or a debug chat has no switch of its own (`_owners_own_chat`): 404, nothing else
+    # A helper or a debug chat has no switch of its own (`owners_own_chat`): 404, nothing else
     # changed.
     if body.health_stats is not None and not await repo.set_health_stats(
         ctx, session_id, body.health_stats
     ):
+        raise HTTPException(status_code=404, detail="no such chat")
+    if body.food_log is not None and not await repo.set_food_log(ctx, session_id, body.food_log):
         raise HTTPException(status_code=404, detail="no such chat")
     if body.location_access is not None and not await repo.set_location_access(
         ctx, session_id, body.location_access

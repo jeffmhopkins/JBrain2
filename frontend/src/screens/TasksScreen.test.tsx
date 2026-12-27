@@ -429,6 +429,10 @@ describe("TasksScreen", () => {
     fireEvent.click(health);
     fireEvent.click(location);
     expect(screen.getByText(/can reach a web search/)).toBeInTheDocument();
+    // The food log is on by default, and covered while health statistics are on.
+    const food = screen.getByRole("switch", { name: "Food log" });
+    expect(food).toHaveAttribute("aria-checked", "true");
+    expect(food).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByRole("button", { name: /^Without asking/ })).toHaveTextContent(
       "Casts to Kitchen, reads your location and health statistics",
@@ -449,6 +453,7 @@ describe("TasksScreen", () => {
       tools_on: ["health", "location"],
       shared_pads: {},
       task_pad: false,
+      food_log: true,
     });
   });
 
@@ -610,6 +615,24 @@ describe("TasksScreen", () => {
     openRow("Without asking");
     expect(screen.queryByRole("button", { name: "Kitchen" })).not.toBeInTheDocument();
     expect(screen.getByText(/TV casting is switched off in Tools/)).toBeInTheDocument();
+  });
+
+  it("turns a task's food log off on its own, and back on under health", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
+    const replace = vi.spyOn(api, "replaceTask").mockResolvedValue(GROUPED);
+    mount();
+    fireEvent.click(await screen.findByText("Morning brief"));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    openRow("Without asking");
+    const food = screen.getByRole("switch", { name: "Food log" });
+    expect(food).toHaveAttribute("aria-checked", "true");
+    expect(food).not.toBeDisabled();
+    fireEvent.click(food);
+    expect(food).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByText("Save changes"));
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    expect(replace.mock.calls[0]?.[1].allowances?.food_log).toBe(false);
   });
 
   it("lets a jerv task search past chats without asking, unless past chats are off", async () => {

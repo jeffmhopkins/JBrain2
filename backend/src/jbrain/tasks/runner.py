@@ -631,7 +631,11 @@ class TaskRunner:
                         chat_search=searches,
                         shared_pads=pads,
                         health_stats=HealthStatsPass(
-                            allowed=HEALTH_GROUP in task.allowances.tools_on, task=True
+                            allowed=HEALTH_GROUP in task.allowances.tools_on,
+                            task=True,
+                            # Jerv's alone, like location: another agent's task is stored with
+                            # no allowances, which read the food log's default on.
+                            food=task.agent == "jerv" and task.allowances.reads_food(),
                         ),
                         # Only jerv reads location by this pass; a stale document on
                         # another agent's task opens nothing.

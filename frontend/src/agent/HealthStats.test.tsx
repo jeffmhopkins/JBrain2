@@ -166,6 +166,33 @@ describe("HealthStatsSection", () => {
     expect(setPolicy).toHaveBeenCalledWith("s1", { health_stats: true });
   });
 
+  it("has a Food log switch under it, on by default and covered while health is on", () => {
+    const setPolicy = vi.fn();
+    const { unmount } = render(<HealthStatsSection chat={CHAT} setPolicy={setPolicy} />);
+    expect(screen.getByText("Food log only")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Health statistics/ }));
+    const food = screen.getByRole("switch", { name: "Read the food log in this chat" });
+    expect(food).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(food);
+    expect(setPolicy).toHaveBeenCalledWith("s1", { food_log: false });
+    unmount();
+    render(
+      <HealthStatsSection
+        chat={{ ...CHAT, health_stats: true, food_log: false }}
+        setPolicy={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Health statistics/ }));
+    const covered = screen.getByRole("switch", { name: "Read the food log in this chat" });
+    expect(covered).toHaveAttribute("aria-checked", "true");
+    expect(covered).toBeDisabled();
+  });
+
+  it("reads Asks first with the food log switched off too", () => {
+    render(<HealthStatsSection chat={{ ...CHAT, food_log: false }} setPolicy={vi.fn()} />);
+    expect(screen.getByText("Asks first")).toBeInTheDocument();
+  });
+
   it("reads On when the chat's switch is on, and is not drawn for a helper's chat", () => {
     const { unmount } = render(
       <HealthStatsSection chat={{ ...CHAT, health_stats: true }} setPolicy={vi.fn()} />,

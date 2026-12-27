@@ -28,7 +28,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from jbrain.agent.health_pass import HEALTH_TOOLS
+from jbrain.agent.health_pass import FOOD_LOG_TOOL, HEALTH_TOOLS
 from jbrain.agent.location_pass import LOCATION_TOOLS
 
 # How long a run's allowances last from its start: long enough for a slow morning run to reach
@@ -123,7 +123,15 @@ _MAX_ID = 64
 # As many as there can be live pads (models/shared_pads.MAX_PADS).
 _MAX_PADS = 12
 _PAD_MODES = ("read", "edit")
-_KEYS = {"cast_tvs", "search_chats", "tools_off", "tools_on", "shared_pads", "task_pad"}
+_KEYS = {
+    "cast_tvs",
+    "search_chats",
+    "tools_off",
+    "tools_on",
+    "shared_pads",
+    "task_pad",
+    "food_log",
+}
 
 
 @dataclass(frozen=True)
@@ -137,6 +145,12 @@ class TaskAllowances:
     shared_pads: tuple[tuple[str, str], ...] = ()
     # The task's own pad, carried between its runs; off until the owner turns it on.
     task_pad: bool = False
+    # The food log alone, with Health statistics off: on unless the owner turns it off, a task
+    # saved before it existed included (owner, 2026-12-27: "default to on all the time").
+    food_log: bool = True
+
+    def reads_food(self) -> bool:
+        return self.food_log or HEALTH_GROUP in self.tools_on
 
     def uses_pads(self) -> bool:
         return bool(self.shared_pads) or self.task_pad
@@ -148,6 +162,8 @@ class TaskAllowances:
         for group, tools in OPT_IN_GROUPS.items():
             if group not in self.tools_on:
                 hidden |= tools
+        if self.reads_food():
+            hidden.discard(FOOD_LOG_TOOL)
         # Without a pad to reach, the shared pads tool would only ever refuse.
         if not self.uses_pads():
             hidden.add("shared_pads")
@@ -161,6 +177,7 @@ class TaskAllowances:
             "tools_on": list(self.tools_on),
             "shared_pads": dict(self.shared_pads),
             "task_pad": self.task_pad,
+            "food_log": self.food_log,
         }
 
 
@@ -183,6 +200,8 @@ def parse(raw: object) -> TaskAllowances:
         ),
         shared_pads=_pads(doc.get("shared_pads")),
         task_pad=doc.get("task_pad") is True,
+        # Missing reads on, the default; junk reads off, as everywhere else here.
+        food_log=doc.get("food_log", True) is True,
     )
 
 
@@ -227,6 +246,8 @@ def validate(raw: Mapping[str, Any]) -> TaskAllowances:
         raise ValueError("shared_pads maps pad ids to read or edit")
     if not isinstance(raw.get("task_pad", False), bool):
         raise ValueError("task_pad must be true or false")
+    if not isinstance(raw.get("food_log", True), bool):
+        raise ValueError("food_log must be true or false")
     return parse(raw)
 
 
