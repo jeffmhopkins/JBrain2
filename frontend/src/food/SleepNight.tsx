@@ -2,13 +2,15 @@
 // mocks/food-tracker/trends-graphs "Sleep", owner's pick 2026-12-27): a lane per stage, awake on
 // top and deep at the bottom, each stretch a block in its lane and a thin line joining it to the
 // next, so the night reads as the climb in and out of deep sleep. Pinch into the night, hold to
-// read a stretch. Under it the night's numbers and each stage against the last 30 nights. Health
-// Connect has no restlessness record, so there is no lane for it.
+// read a stretch. Under it the heart rate through the night on the same clock, then the night's
+// numbers and each stage against the last 30 nights. Health Connect has no restlessness record,
+// so there is no lane for it.
 
 import { useEffect, useId, useMemo, useState } from "react";
 import { api } from "../api/client";
 import { Sheet } from "../components/Sheet";
 import { BAND } from "./SleepCard";
+import { type Pt, smoothPath } from "./bands";
 import { useChartWindow, useGestures, useWidth } from "./chartWindow";
 import {
   clockTime,
@@ -19,7 +21,7 @@ import {
   tzOffsetFor,
   tzOffsetMinutes,
 } from "./format";
-import type { Night, TrendDay } from "./types";
+import type { HeartSample, Night, TrendDay } from "./types";
 
 type Lane = "awake" | "rem" | "light" | "deep";
 /** The comparison's nights: the 30 before the one shown, read with room for gaps. */
@@ -88,6 +90,7 @@ export function SleepNight({
   const today = localDate();
   const [date, setDate] = useState(initial);
   const [night, setNight] = useState<Night | null | undefined>(undefined);
+  const [heart, setHeart] = useState<HeartSample[]>([]);
   // Opened from Today there is no year at hand: read the recent nights for the comparison.
   const [own, setOwn] = useState<TrendDay[] | undefined>(undefined);
   useEffect(() => {
@@ -104,11 +107,13 @@ export function SleepNight({
   useEffect(() => {
     let gone = false;
     setNight(undefined);
+    setHeart([]);
     api
       .foodDay(date, tzOffsetFor(date))
       .then((d) => {
         if (gone) return;
         setNight(d.sleep ?? null);
+        setHeart(d.heart_samples ?? []);
       })
       .catch(() => !gone && setNight(null));
     return () => {
@@ -156,14 +161,22 @@ export function SleepNight({
           </button>
         </div>
         {night && night.stages.length > 0 && (
-          <NightBody key={night.night} night={night} recent={recent ?? own} />
+          <NightBody key={night.night} night={night} heart={heart} recent={recent ?? own} />
         )}
       </div>
     </Sheet>
   );
 }
 
-function NightBody({ night, recent }: { night: Night; recent: TrendDay[] | undefined }) {
+function NightBody({
+  night,
+  heart,
+  recent,
+}: {
+  night: Night;
+  heart: HeartSample[];
+  recent: TrendDay[] | undefined;
+}) {
   const list = useMemo(() => stretches(night), [night]);
   const facts = nightFacts(list);
   const total = Math.max(1, facts.inBed);
@@ -174,6 +187,7 @@ function NightBody({ night, recent }: { night: Night; recent: TrendDay[] | undef
   return (
     <>
       <Lanes list={list} ctl={ctl} t0={t0} cursor={cursor} onCursor={setCursor} night={night} />
+      <NightHeart heart={heart} t0={t0} ctl={ctl} cursor={cursor} />
       <p className="ft-readout-hint">Pinch to zoom into the night · hold to read a stage</p>
       <div className="sn-stats">
         <div className="ft-stat">
@@ -195,6 +209,78 @@ function NightBody({ night, recent }: { night: Night; recent: TrendDay[] | undef
       </div>
       {recent && <Against night={night} recent={recent} />}
     </>
+  );
+}
+
+const HEART_H = 64;
+
+/** Heart rate through the night on the lanes' clock and window: lowest in deep sleep, up in REM.
+ *  Held, it reads the slice under the finger beside its label. */
+function NightHeart({
+  heart,
+  t0,
+  ctl,
+  cursor,
+}: {
+  heart: HeartSample[];
+  t0: number;
+  ctl: ReturnType<typeof useChartWindow>;
+  cursor: number | null;
+}) {
+  const [box, width] = useWidth<HTMLDivElement>();
+  const { a, b } = ctl.w;
+  const all = heart.map((h) => ({ m: (Date.parse(h.at) - t0) / 60000, v: h.bpm }));
+  // One slice either side of the window, so the line runs to both edges.
+  const pts = all.filter((p) => p.m >= a - 10 && p.m <= b + 10);
+  if (pts.length < 2 || width === 0) return null;
+  const lo = Math.min(...pts.map((p) => p.v)) - 2;
+  const hi = Math.max(...pts.map((p) => p.v)) + 2;
+  const X = (m: number) => ((m - a) / (b - a)) * width;
+  const Y = (v: number) => 6 + (1 - (v - lo) / (hi - lo)) * (HEART_H - 18);
+  const line: Pt[] = pts.map((p) => [X(p.m), Y(p.v)]);
+  const low = pts.reduce((m, p) => (p.v < m.v ? p : m));
+  const near =
+    cursor === null
+      ? undefined
+      : all.reduce<(typeof all)[number] | undefined>(
+          (m, p) =>
+            Math.abs(p.m - cursor) <= 5 && (!m || Math.abs(p.m - cursor) < Math.abs(m.m - cursor))
+              ? p
+              : m,
+          undefined,
+        );
+  const path = smoothPath(line);
+  return (
+    <div className="sn-heart" ref={box}>
+      <span className="food-lab">
+        Heart rate overnight
+        {near && <b data-testid="sn-heart-held"> · {near.v} bpm</b>}
+      </span>
+      <svg
+        width={width}
+        height={HEART_H}
+        viewBox={`0 0 ${width} ${HEART_H}`}
+        role="img"
+        aria-label={`Heart rate overnight, lowest ${low.v} bpm`}
+      >
+        <path
+          className="sn-heart-area"
+          d={`${path}L${line.at(-1)?.[0] ?? width},${HEART_H}L${line[0]?.[0] ?? 0},${HEART_H}Z`}
+        />
+        <path className="sn-heart-line" data-testid="sn-heart-line" d={path} />
+        <text
+          className="fb-axis sn-heart-low"
+          x={Math.max(30, Math.min(width - 30, X(low.m)))}
+          y={Math.min(HEART_H - 2, Y(low.v) + 12)}
+          textAnchor="middle"
+        >
+          ▼ {low.v} bpm
+        </text>
+        {cursor !== null && (
+          <line className="fb-cursor" x1={X(cursor)} x2={X(cursor)} y1={0} y2={HEART_H} />
+        )}
+      </svg>
+    </div>
   );
 }
 

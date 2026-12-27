@@ -50,7 +50,9 @@ class HealthBridge(
         fun sleep(from: LocalDate, to: LocalDate): List<Sleep>
 
         /** Each local day from [from] to [to] with heart-rate figures, by whichever of resting and
-         * all-day heart rate the owner has granted; a day with no reading is absent. */
+         * all-day heart rate the owner has granted; a day with no reading is absent. With all-day
+         * heart rate held, each of the last [SAMPLE_DAYS] days ending [to] also carries its
+         * [SAMPLE_MINUTES]-minute averages, which draw the night sheet's line. */
         fun heart(from: LocalDate, to: LocalDate): Map<LocalDate, Heart>
     }
 
@@ -66,8 +68,19 @@ class HealthBridge(
 
     data class Stage(val start: Instant, val end: Instant, val type: Int)
 
-    /** A day's beats per minute: the resting average and the all-day low, average and high. */
-    data class Heart(val resting: Double?, val min: Double?, val avg: Double?, val max: Double?)
+    /** A day's beats per minute: the resting average and the all-day low, average and high. `samples`
+     * is null when the day's slices were not read, so the box keeps the ones it has (a backfill
+     * chunk reads none), and empty when they were read and the watch had none. */
+    data class Heart(
+        val resting: Double?,
+        val min: Double?,
+        val avg: Double?,
+        val max: Double?,
+        val samples: List<Sample>? = null,
+    )
+
+    /** The average of one slice of the day, stamped with the slice's start. */
+    data class Sample(val at: Instant, val bpm: Double)
 
     /** A total-calories record as far as day filtering needs it. */
     data class Start(val origin: String, val at: Instant, val offset: ZoneOffset?)
@@ -147,10 +160,12 @@ class HealthBridge(
                     if (day < from || day > to) return@forEach
                     val figures = listOf("resting" to heart.resting, "min" to heart.min, "avg" to heart.avg, "max" to heart.max)
                         .mapNotNull { (k, v) -> bpm(v)?.let { k to it } }
+                    val samples = heart.samples?.let(::samples)
                     // A day with nothing a body could beat at is left out, never sent as a padded day.
-                    if (figures.isEmpty()) return@forEach
+                    if (figures.isEmpty() && (samples == null || samples.length() == 0)) return@forEach
                     val o = JSONObject().put("date", day.toString())
                     figures.forEach { (k, v) -> o.put(k, v) }
+                    if (samples != null) o.put("samples", samples)
                     days.put(o)
                 }
                 ok().put("days", days)
@@ -210,6 +225,17 @@ class HealthBridge(
                 .put("start", s.start.toString()).put("end", s.end.toString()).put("stages", stages)
             if (s.origin.isNotBlank() && s.origin.length <= MAX_TEXT) session.put("source", s.origin)
             out.put(session)
+        }
+        return out
+    }
+
+    /** A day's slices as `[epoch second, bpm]` pairs, in time order, each slice once: a slice no
+     * heart beats at is dropped, and past the box's [MAX_SAMPLES] the rest are. */
+    private fun samples(read: List<Sample>): JSONArray {
+        val out = JSONArray()
+        read.distinctBy { it.at }.sortedBy { it.at }.forEach { s ->
+            val v = bpm(s.bpm) ?: return@forEach
+            if (out.length() < MAX_SAMPLES) out.put(JSONArray().put(s.at.epochSecond).put(v.roundToLong()))
         }
         return out
     }
@@ -285,5 +311,10 @@ class HealthBridge(
         val MAX_SESSION: java.time.Duration = java.time.Duration.ofHours(24)
         const val MIN_BPM = 20.0
         const val MAX_BPM = 250.0
+        /** The night sheet's line: slices this long, on this many recent days (a backfill's older
+         * days read none), and no more slices on a day than a day of minutes. */
+        const val SAMPLE_MINUTES = 5L
+        const val SAMPLE_DAYS = 31L
+        const val MAX_SAMPLES = 1440
     }
 }

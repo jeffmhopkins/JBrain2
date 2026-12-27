@@ -8,7 +8,7 @@ A photo or typed meal waits for the owner's approval (F4): its note is created `
 nothing ingests it, and it is announced only when `POST /meals/{id}/approve` logs it.
 """
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, cast
 
 from fastapi import (
@@ -401,6 +401,10 @@ async def delete_burned(principal: PrincipalDep, food: FoodRepoDep) -> Response:
 MAX_SLEEP_NIGHTS = 400
 MAX_SLEEP_SESSIONS = 2000
 MAX_HEART_DAYS = 400
+# A day's slices: a day of minutes at most (the phone sends five-minute ones), and across one
+# request no more than two months of them, since only the recent days carry any.
+MAX_HEART_SAMPLES = 1440
+MAX_HEART_SAMPLES_TOTAL = 62 * 288
 # Stages across one /sleep request: each session is capped at MAX_STAGES, but 2,000 sessions
 # of 300 would still be 600,000 rows of JSON to sum in one request.
 MAX_SLEEP_STAGES = 50_000
@@ -475,6 +479,19 @@ class HeartDayIn(BaseModel):
     min: float | None = Field(default=None, ge=20, le=250)
     avg: float | None = Field(default=None, ge=20, le=250)
     max: float | None = Field(default=None, ge=20, le=250)
+    # `[epoch second, bpm]` slices; None when the phone read none, which keeps what is stored.
+    samples: list[tuple[int, Annotated[int, Field(ge=20, le=250)]]] | None = Field(
+        default=None, max_length=MAX_HEART_SAMPLES
+    )
+
+    @model_validator(mode="after")
+    def _samples_in_day(self) -> "HeartDayIn":
+        # Within a day either side of the date's UTC span, which covers every zone's local day.
+        start = datetime.combine(self.day, time(), UTC) - timedelta(days=1)
+        lo, hi = start.timestamp(), (start + timedelta(days=3)).timestamp()
+        if any(not lo <= at < hi for at, _ in self.samples or []):
+            raise ValueError("a heart-rate slice lies outside its day")
+        return self
 
 
 class HeartSync(BaseModel):
@@ -485,6 +502,8 @@ class HeartSync(BaseModel):
     @model_validator(mode="after")
     def _window(self) -> "HeartSync":
         _check_window(self.first, self.last, [d.day for d in self.days], MAX_HEART_DAYS)
+        if sum(len(d.samples or []) for d in self.days) > MAX_HEART_SAMPLES_TOTAL:
+            raise ValueError("too many heart-rate slices in one sync")
         return self
 
 
@@ -535,7 +554,8 @@ async def put_heart(body: HeartSync, principal: PrincipalDep, food: FoodRepoDep)
         )
         for d in body.days
     ]
-    saved = await food.save_heart(ctx_for(principal), days, window=window)
+    samples = {d.day: sorted(dict(d.samples).items()) for d in body.days if d.samples is not None}
+    saved = await food.save_heart(ctx_for(principal), days, window=window, samples=samples)
     return BurnedSaved(saved=saved)
 
 
