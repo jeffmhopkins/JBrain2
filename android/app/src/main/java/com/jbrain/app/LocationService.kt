@@ -92,6 +92,7 @@ class LocationService : Service() {
         when (intent?.action) {
             PAUSE -> change(Sharing(Sharing.PAUSED, now + PAUSE_MS))
             RESUME -> change(Sharing(Sharing.ON))
+            TILES -> restartTiles = true
         }
         apply()
         flushNow()
@@ -101,6 +102,7 @@ class LocationService : Service() {
     override fun onDestroy() {
         running = false
         stopListening()
+        TileScan.stop(this)
         main.removeCallbacksAndMessages(null)
         work.shutdownNow()
         super.onDestroy()
@@ -120,16 +122,22 @@ class LocationService : Service() {
         main.removeCallbacks(wake)
         val now = System.currentTimeMillis()
         val sharing = state.sharing
-        if (!allowed(this)) return stopSelf()
+        if (!allowed(this)) {
+            tiles(false)
+            return stopSelf()
+        }
         if (sharing.state == Sharing.OFF && state.pending == null) {
             // The box must say it is on again; the app checks when it is next opened.
             stopListening()
+            tiles(false)
             return stopSelf()
         }
         if (sharing.recording(now)) {
             if (listening == null) listen(policy.params())
+            tiles(true)
         } else {
             stopListening()
+            tiles(false)
             sharing.untilMs?.let { main.postDelayed(wake, (it - now).coerceAtLeast(0) + 1_000) }
         }
         notifications().notify(NOTE, note())
@@ -162,6 +170,19 @@ class LocationService : Service() {
             // No such provider on this phone; nothing to listen to.
             stopSelf()
         }
+    }
+
+    /** The Tile scan follows the switch, as the fixes do. A leave to scan given from the page
+     * while this runs starts it again ([restartTiles]). */
+    private var scanningTiles = false
+    private var restartTiles = false
+
+    private fun tiles(on: Boolean) {
+        val want = on && TileScan.permitted(this)
+        if (want == scanningTiles && !restartTiles) return
+        restartTiles = false
+        // A scan that didn't start (Bluetooth off) is tried again at the next apply.
+        scanningTiles = if (want) TileScan.start(this) else false.also { TileScan.stop(this) }
     }
 
     private fun stopListening() {
@@ -223,7 +244,7 @@ class LocationService : Service() {
         try {
             work.execute {
                 val outcome = try {
-                    Uplink.flush(queue, state, ::status, site::call)
+                    Uplink.flush(queue, state, ::status, TileScan.queue(this), site::call)
                 } catch (_: Exception) {
                     Uplink.Outcome.LATER
                 }
@@ -324,6 +345,7 @@ class LocationService : Service() {
         internal const val PREFS = "location"
         private const val PAUSE = "com.jbrain.app.location.PAUSE"
         private const val RESUME = "com.jbrain.app.location.RESUME"
+        private const val TILES = "com.jbrain.app.location.TILES"
         private const val PAUSE_MS = 60 * 60_000L
 
         private fun granted(context: Context, permission: String) =
@@ -347,9 +369,18 @@ class LocationService : Service() {
             runCatching { context.startForegroundService(Intent(context, LocationService::class.java)) }
         }
 
+        /** The leave to scan for Tiles was just given: a running tracker starts the scan now. */
+        fun tilesAllowed(context: Context) {
+            if (!allowed(context)) return
+            runCatching {
+                context.startForegroundService(Intent(context, LocationService::class.java).setAction(TILES))
+            }
+        }
+
         /** A pairing ended: nothing recorded for that box may go to the next one. */
         fun forget(context: Context) {
             context.stopService(Intent(context, LocationService::class.java))
+            TileScan.forget(context)
             File(context.filesDir, QUEUE).delete()
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { clear() }
         }
