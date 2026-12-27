@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from fractions import Fraction
 
 from jbrain.food.views import NightOut, SleepStageOut
 
@@ -76,22 +77,43 @@ class SessionRow:
     source: str | None
 
 
+def _staged(r: SessionRow) -> bool:
+    return any(st.stage in _ASLEEP or st.stage in _AWAKE for st in r.stages)
+
+
+# A staged session wins an overlap with a stage-less one when it spans at least this share
+# of it: near the same night, the watch's stages are the better record; much shorter (its
+# battery died at 2 AM), the stage-less night is the truer total.
+STAGED_SHARE = Fraction(4, 5)
+
+
+def _rank(r: SessionRow) -> tuple[Fraction, bool]:
+    # Exact, so a session at exactly the share ties and the staged one wins the tie.
+    span = Fraction(int((r.end_at - r.start_at).total_seconds()))
+    return (span / STAGED_SHARE if _staged(r) else span), _staged(r)
+
+
 def _distinct(rows: Sequence[SessionRow]) -> list[SessionRow]:
     """The sessions that recorded different sleep. Two apps (the watch's and a phone's own
-    tracker) can both write the same night; summed, it would read as twice the sleep. So the
-    longest of any overlapping sessions is kept and the rest dropped, longest first."""
+    tracker) can both write the same night; summed, it would read as twice the sleep. So of
+    any overlapping sessions one is kept, the longest, a staged one counted as if
+    1/STAGED_SHARE as long: a stage-less session counts its whole span as asleep, so a
+    phone's bedtime guess a few minutes longer than the watch's night must not win and read
+    the watch's awake stretches as sleep."""
     kept: list[SessionRow] = []
-    for r in sorted(rows, key=lambda r: (r.end_at - r.start_at, r.end_at), reverse=True):
+    for r in sorted(rows, key=lambda r: (*_rank(r), r.end_at), reverse=True):
         if all(r.end_at <= k.start_at or r.start_at >= k.end_at for k in kept):
             kept.append(r)
     return kept
 
 
 def night_of(rows: Sequence[SessionRow]) -> NightOut:
-    """The sessions that ended on one local day, overlaps collapsed (`_distinct`), summed."""
+    """The sessions that ended on one local day, overlaps collapsed (`_distinct`), summed. Bed,
+    wake and stages are the main sleep's, the longest kept, so a staged nap never stands in
+    for a night only a stage-less session recorded."""
     assert rows, "a night has at least one session"
     kept = _distinct(rows)
-    longest = kept[0]
+    longest = max(kept, key=lambda r: (r.end_at - r.start_at, r.end_at))
     return NightOut(
         night=longest.night,
         start_at=longest.start_at,
@@ -105,6 +127,52 @@ def night_of(rows: Sequence[SessionRow]) -> NightOut:
         stages=longest.stages,
         source=longest.source,
     )
+
+
+@dataclass(frozen=True)
+class Stretch:
+    """A run of one kind in a night's timeline: consecutive stages of the same band merged."""
+
+    start: datetime
+    minutes: int
+    band: str
+
+
+def _band(stage: str) -> str:
+    # Folded as the screen's stage bar folds them (SleepCard.tsx BAND), so the timeline Jerv
+    # reads is the bar the owner sees: plain `sleeping` and `unknown` draw as light.
+    if stage in _AWAKE:
+        return "awake"
+    return stage if stage in ("deep", "rem") else "light"
+
+
+def timeline(stages: Sequence[SleepStageOut]) -> list[Stretch]:
+    """The night's stages as runs of awake / light / deep / REM, in order, a run of one band
+    merged across stage records."""
+    runs: list[tuple[datetime, datetime, str]] = []
+    for st in sorted(stages[:MAX_STAGES], key=lambda x: x.start):
+        band = _band(st.stage)
+        if st.end <= st.start:
+            continue
+        if runs and runs[-1][2] == band:
+            runs[-1] = (runs[-1][0], max(runs[-1][1], st.end), band)
+        else:
+            runs.append((st.start, st.end, band))
+    return [Stretch(a, round(_minutes(a, b)), band) for a, b, band in runs]
+
+
+def wake_ups(stretches: Sequence[Stretch]) -> int:
+    """How often the owner woke in the night: each awake run between two runs of sleep. Lying
+    awake before first falling asleep, or after the last sleep, is no wake-up."""
+    asleep = [i for i, s in enumerate(stretches) if s.band != "awake"]
+    if not asleep:
+        return 0
+    inner = stretches[asleep[0] : asleep[-1] + 1]
+    return sum(1 for s in inner if s.band == "awake")
+
+
+def fell_asleep(stretches: Sequence[Stretch]) -> datetime | None:
+    return next((s.start for s in stretches if s.band != "awake"), None)
 
 
 @dataclass(frozen=True)

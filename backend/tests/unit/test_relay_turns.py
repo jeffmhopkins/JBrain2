@@ -9,6 +9,7 @@ from typing import Any
 
 from jbrain.agent.briefs import FEED_TAG
 from jbrain.agent.chat_relays import Relay
+from jbrain.agent.health_pass import HealthStatsPass
 from jbrain.agent.live_turn import _LiveTurn
 from jbrain.agent.owner_notes import MARKER
 from jbrain.agent.relay_notes import HEADER, defang_relay_header
@@ -191,6 +192,14 @@ async def test_it_runs_once_in_its_chat_and_is_recorded_answer_only() -> None:
     [answer] = transcript.answers
     assert answer["assistant_text"] == "Made it." and "relay" in answer["continuation"]
     assert relays.settled == [("m1", True)]
+
+
+async def test_a_relay_turn_reads_no_health_statistics_whatever_its_chats_switch() -> None:
+    runner, executor, _ = _runner(Relays([_relay()]))
+    assert await runner.tick() == 1
+    await _settle(runner)
+    [call] = executor.calls
+    assert call["health_stats"] == HealthStatsPass(allowed=False)
 
 
 async def test_a_busy_chat_waits_and_one_chat_takes_one_at_a_time() -> None:

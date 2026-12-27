@@ -1,4 +1,4 @@
-// The Food & weight screen's arithmetic and words, kept pure so the tests can hold them.
+// The JHealth screen's arithmetic and words, kept pure so the tests can hold them.
 
 import type { FoodItem, Meal, MealLabel, WeightUnit } from "./types";
 

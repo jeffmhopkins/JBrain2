@@ -2647,7 +2647,9 @@ meter's figure over a thin accent bar). Then, under sentence-case headings (`.cp
 *N set · 1 needs your OK · When you ask*; its sheet holds who may book and the Tasks-page switch,
 the list itself is on the Tasks tab), **Reasoning** ("Per-conversation reasoning pick"), **Search your past chats**
 ("Past chats in the chat"; *Ask each time · Always allow · Never* wherever jerv could ask), on a
-root jerv chat **Shared pads** ("Shared pads") and, once it has any and isn't archived, **Cameras**
+root jerv chat **Shared pads** ("Shared pads"), on a root jerv or Brain chat **Health
+statistics** (*Asks first* · *On*; its sheet holds the switch "Read health statistics in this
+chat"; `agent/HealthStats.tsx`) and, once it has any and isn't archived, **Cameras**
 (*1 of 2 on*, or *Mic on · 38 min left* while it holds a camera's mic and speaker), and **Can read**
 (the read-scope sheet, only for an agent that reads the knowledge base); **Who can see it**:
 **Public link** (the share sheet, which says a link stops the chat searching past chats) and
@@ -3099,9 +3101,10 @@ to show at the top"), so the bar shows no timers and the open chat's are on its 
 on `GET /api/sessions`, counts and times only, never the words), which re-reads when any run
 starts or ends and after a move or cancel on the strip.
 
-## Food & weight — the Today page (owner's pick "B with A", 2026-12-26 — binding mocks: `docs/mocks/food-tracker/log-b-today.html` for Today and the weight sheet, `docs/mocks/food-tracker/log-a-camera-first.html` frames 2 and 3 for the estimate and fix-a-line sheets; plan `docs/plans/FOOD_TRACKER_PLAN.md`)
+## JHealth (was Food & weight) — the Today page (owner's pick "B with A", 2026-12-26 — binding mocks: `docs/mocks/food-tracker/log-b-today.html` for Today and the weight sheet, `docs/mocks/food-tracker/log-a-camera-first.html` frames 2 and 3 for the estimate and fix-a-line sheets; plan `docs/plans/FOOD_TRACKER_PLAN.md`)
 
-A launcher card (**Food & weight**) that opens on one local day. It brings its own top bar
+A launcher card (**JHealth**; the owner renamed *Food & weight* on 2026-12-27, and the home-screen
+shortcut, the tabs' group name and the job label say JHealth too) that opens on one local day. It brings its own top bar
 (`screens/FoodScreen.tsx`): the back chevron carries the day as its title (*Today*, *Yesterday*,
 else *Wed, Dec 23*), and previous/next chevrons step the day (next is disabled on today), beside
 the house vitals readout. Below it, in order: the **Eaten** card (the day's kcal at 40px/300, then
@@ -3151,7 +3154,8 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
   a tap logs one now, with no review, and a toast at the foot (`--surface-2`, above the bar)
   offers **Undo** for 6s, which deletes that meal. Each row's ⋯ button opens Rename and Delete
   (two-tap) in place of the mock's swipe, which has no keyboard or screen-reader path.
-- **Log** (F4): filter chips *All / Meals / Weight / Needs review* (and *Sleep*, F5), then each day newest first
+- **Log** (F4): a `PickOne` filter bar *All / Meals / Weight / Review / Sleep* (one at a time, so
+  the house pick-one bar, the picked one tinted and `aria-pressed`), then each day newest first
   under a header *Today · 1,840 eaten · 2,480 burned* (burned read-only: the watch is where it is
   corrected), entries newest first. A meal opens on its own day in Today, where its sheet's fixes
   and approval land; a weigh-in opens the weight sheet as *Fix weigh-in* with **Delete weigh-in**
@@ -3233,6 +3237,14 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
   moon on `--violet-tint`, *Sleep*, *bed → wake · Health Connect*, the asleep time): the watch
   rewrites a night on every sync, so a fix here would be overwritten. A type turned off on
   Health Connect's screen is skipped, never synced empty. No sleep goal appears either.
+- **Asking before Jerv reads it** (`health_stats_ask`, `agent/HealthStats.tsx`): while a chat's
+  *Health statistics* is off, a read shows a plan card (`plan-card pc-card`, a heart in the
+  `plan-kb` badge) titled *Read your health statistics?* with *Food, weight, sleep and heart
+  rate, from JHealth.* and the note *They're off in this chat until you allow them.* Only the
+  newest waiting card carries the buttons: **Just once** (`plan-approve`, *This reply only*) and
+  **All chat** (`plan-mini`, which turns the chat's switch on); its chip reads *Needs your OK*,
+  then *Asked*, or *On in this chat*. A shared transcript withholds it. A task's Tools gain the
+  *Health statistics* opt-in group, off by default.
 - Mock fixtures: `api/mockFood.ts` (`?food=empty`, `?food=error`, `?food=trends-error`;
   `?health=ask` / `?health=on` / `?health=partial` add a phone bridge with Health Connect not yet
   granted / granted / calories only; a year of nights and resting rates is seeded).

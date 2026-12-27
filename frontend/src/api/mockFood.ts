@@ -1,4 +1,4 @@
-// `npm run dev:mock` fixtures for Food & weight (docs/plans/FOOD_TRACKER_PLAN.md F1): today
+// `npm run dev:mock` fixtures for JHealth (docs/plans/FOOD_TRACKER_PLAN.md F1): today
 // with breakfast, a remembered latte and a lunch still being estimated (mock B's first frame),
 // a fuller yesterday, and two weeks of weigh-ins. A photo taken in mock dev is estimated after a
 // few polls as the sausage plate of mock A. `?food=empty` opens on an empty day and
@@ -407,16 +407,39 @@ function mockNight(
 const ASLEEP = new Set<SleepStage>(["sleeping", "light", "deep", "rem"]);
 const AWAKE = new Set<SleepStage>(["awake", "out_of_bed", "awake_in_bed"]);
 
-/** What the box's night_of makes of the sessions ending on `date` (the mock's never overlap). */
+const mins = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 60_000);
+const staged = (s: SleepSession) =>
+  s.stages.some((st) => ASLEEP.has(st.stage) || AWAKE.has(st.stage));
+
+/** The box's overlap rank (food/sleep.py `_rank`): a staged session counts as 5/4 as long, so
+ *  it wins only when it spans at least 80% of a stage-less one. Integer, so a tie is exact. */
+const rank = (s: SleepSession) => mins(s.start, s.end) * (staged(s) ? 5 : 4);
+
+/** What the box's night_of makes of the sessions ending on `date`: of overlapping sessions the
+ *  best-ranked is kept; the rest are summed. */
 function night(date: string): Night | null {
-  const own = [...sleeps.values()].filter((s) => s.night === date);
+  const ranked = [...sleeps.values()]
+    .filter((s) => s.night === date)
+    .sort(
+      (a, b) =>
+        rank(b) - rank(a) ||
+        Number(staged(b)) - Number(staged(a)) ||
+        Date.parse(b.end) - Date.parse(a.end),
+    );
+  const own: SleepSession[] = [];
+  for (const s of ranked)
+    if (
+      own.every(
+        (k) => Date.parse(s.end) <= Date.parse(k.start) || Date.parse(s.start) >= Date.parse(k.end),
+      )
+    )
+      own.push(s);
   if (own.length === 0) return null;
-  const mins = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 60_000);
   const by = (pick: (st: SleepStage) => boolean) =>
     own.reduce(
       (n, s) =>
         n +
-        (s.stages.length === 0
+        (!staged(s)
           ? pick("sleeping")
             ? mins(s.start, s.end)
             : 0
@@ -708,7 +731,9 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     return new Response(null, { status: 204 });
   }
 
-  const mealPath = path.match(/^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve)?$/);
+  const mealPath = path.match(
+    /^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve|\/note)?$/,
+  );
   if (mealPath) {
     const id = decodeURIComponent(mealPath[1] ?? "");
     const found = meals.find((m) => m.id === id);
@@ -733,6 +758,14 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
       if (found.items.length === 0)
         return json({ detail: "add a line before logging this meal" }, 409);
       return json(replace({ ...found, status: "ready", approved_at: new Date().toISOString() }));
+    }
+    if (tail === "/note" && method === "PUT") {
+      const note = String((body as { note?: unknown }).note ?? "").trim() || null;
+      if (!note && !found.photo_attachment_id)
+        return json({ detail: "a meal needs a photo or a note" }, 422);
+      if (found.approved_at) return json(replace({ ...found, note_text: note }));
+      pollsLeft.set(id, 2);
+      return json(replace({ ...found, note_text: note, status: "estimating", items: [] }));
     }
     if (tail === "/estimate" && method === "POST") {
       if (found.status === "ready") return json({ detail: "meal is already estimated" }, 409);

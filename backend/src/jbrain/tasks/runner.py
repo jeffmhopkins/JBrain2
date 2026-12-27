@@ -26,6 +26,7 @@ from jbrain.agent.chat_message_pass import AskBackPass
 from jbrain.agent.chat_search_pass import ChatSearchPass
 from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import ChatEvent, UsageEvent
+from jbrain.agent.health_pass import HealthStatsPass
 from jbrain.agent.loop import AgentLoop, AgentResult, guardrails_for_effort
 from jbrain.agent.owner_notes import OwnerInbox
 from jbrain.agent.readtools import canvas_hidden_tools, compose_hidden_tools
@@ -48,7 +49,7 @@ from jbrain.llm import LlmRouter, UserMessage
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.locations.turnposition import OwnerTurnPosition
 from jbrain.notify import Notification, NotifyBus, notify_owner
-from jbrain.tasks.allowances import WINDOW_S
+from jbrain.tasks.allowances import HEALTH_GROUP, WINDOW_S
 from jbrain.tasks.attachments import RunAttachments, RunFiles
 from jbrain.tasks.repo import TaskInfo, TaskRunInfo, TaskRunRepo
 
@@ -117,6 +118,7 @@ class TurnExecutor(Protocol):
         reveal: Collection[str] = (),
         chat_search: ChatSearchPass | None = None,
         shared_pads: SharedPadPass | None = None,
+        health_stats: HealthStatsPass | None = None,
         owner_notes: OwnerInbox | None = None,
         outside_seed: Sequence[str] = (),
     ) -> ExecutedTurn: ...
@@ -203,6 +205,7 @@ class LoopTurnExecutor:
         shared_pads: SharedPadPass | None = None,
         owner_notes: OwnerInbox | None = None,
         outside_seed: Sequence[str] = (),
+        health_stats: HealthStatsPass | None = None,
     ) -> ExecutedTurn:
         effort = await self.router.effective_reasoning_effort("agent.turn")
         # The context window the turn runs against — the meter's denominator, resolved exactly
@@ -256,6 +259,10 @@ class LoopTurnExecutor:
         # none, and a `shared:` name refuses there.
         if shared_pads is not None:
             loop.allow_shared_pads(shared_pads)
+        # A task run's health statistics pass (its Health statistics group). Every other
+        # background turn leaves it None, and the tools read the chat's own switch.
+        if health_stats is not None:
+            loop.allow_health_stats(health_stats)
         takes_video = sees and await self.router.supports_video("agent.turn")
         watches = sees and await self.router.watches_video("agent.turn")
         loop.see_tool_videos(takes_video, stills=watches and not takes_video)
@@ -607,6 +614,9 @@ class TaskRunner:
                         hidden_tools=hidden,
                         chat_search=searches,
                         shared_pads=pads,
+                        health_stats=HealthStatsPass(
+                            allowed=HEALTH_GROUP in task.allowances.tools_on, task=True
+                        ),
                     )
                 )
             self._active.setdefault(task.id, []).append(turn)

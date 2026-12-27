@@ -2493,10 +2493,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # rules the data needs read with: estimates are rough per meal and closer over a week,
         # no target exists unless the owner states one, burned is never a deficit to act on.
         # v3/v2 (F5): personal statistics, not medical readings, with a spoken-answer hint.
+        # read_food_log v4: the tracker is JHealth, once "Food & weight", and both names mean it.
         "read_food_log.tool": (
             "read_food_log",
-            3,
-            "e1f06360624d2321e77b146d1f95c6022e6b53321709f60859f2d8a1c6feb298",
+            4,
+            "f14ccb2500a3ec65d097926a9fd039410ff04c24bc8698780518f8b611013889",
         ),
         "read_weight.tool": (
             "read_weight",
@@ -2504,11 +2505,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "54e9658f989d7a59bb1a84174334b4fb158e711421420556c70bb9d14bc541f5",
         ),
         # F5: the watch's sleep and heart rate through Health Connect, watch estimates and
-        # no medical advice, one spoken sentence.
+        # no medical advice, one spoken sentence. v2: wake-ups, fell asleep, the timeline, the
+        # best and worst night and week against week, and which night answers which question.
         "read_sleep.tool": (
             "read_sleep",
-            1,
-            "2dbd4678762cc4bb9acf64535ba6ecefa5b897f07d8c42684672d59dbd4f8fbf",
+            2,
+            "f4580609c9535a95e29908943904da484a818b8d4c788002f396f5456f7b17a5",
         ),
         "read_heart_rate.tool": (
             "read_heart_rate",

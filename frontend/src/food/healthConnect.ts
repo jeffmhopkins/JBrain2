@@ -188,7 +188,10 @@ export function heldTypes(answer: Record<string, unknown>): HealthType[] {
   return HEALTH_TYPES.filter((k) => t[k] === true);
 }
 
-/** `prune` sends the window too, so the box drops the rows in it the phone no longer has. */
+/** `prune` sends a window too, so the box drops the rows in it the phone no longer has. The
+ *  window is only as old as the oldest day the phone answered with, and there is none when it
+ *  answered with nothing: a phone whose permission was revoked, a new phone or a wiped Health
+ *  Connect reads empty or short, and the box's saved days are not the phone's to unsay. */
 async function send(
   b: NativeBridge,
   type: HealthType,
@@ -200,7 +203,10 @@ async function send(
   const answer = await b.call(spec.call, { from, to });
   if (!answer.ok) return null;
   const rows = spec.read(answer).filter((r) => spec.day(r) >= from && spec.day(r) <= to);
-  return prune ? spec.put(rows, { from, to }) : spec.put(rows);
+  if (rows.length === 0) return 0;
+  if (!prune) return spec.put(rows);
+  const oldest = rows.map(spec.day).reduce((a, d) => (d < a ? d : a));
+  return spec.put(rows, { from: oldest, to });
 }
 
 /** Reads `type`'s last SYNC_DAYS ending `today` and sends them to the box with that window, so a
@@ -325,6 +331,10 @@ export type MoreState = "none" | "ask" | "off";
 
 /** How often an open page looks whether the local day has turned over. */
 export const DAY_CHECK_MS = 60_000;
+/** How often an open, visible page syncs again: the watch hands Health Connect last night's
+ *  sleep some time after waking, so a page opened first thing would otherwise wait for the
+ *  owner to leave and come back before it showed. */
+export const RESYNC_MS = 10 * 60_000;
 
 /** Syncs on opening, on coming back to the screen, and whenever the local day turns over;
  *  `onSynced` hears of each sync the box took, so the screen reads its days again. */
@@ -332,6 +342,9 @@ export function useBurnedSync(onSynced: () => void) {
   const [state, setState] = useState<HealthState>("none");
   const [more, setMore] = useState<MoreState>("none");
   const [today, setToday] = useState(localDate);
+  // The types the phone holds the reads for, as its last status said.
+  const [held, setHeld] = useState<HealthType[]>([]);
+
   // A sync per return to the screen, since the watch may have synced meanwhile.
   const [visits, setVisits] = useState(0);
   const told = useRef(onSynced);
@@ -395,9 +408,13 @@ export function useBurnedSync(onSynced: () => void) {
       setVisits((v) => v + 1);
     };
     const timer = setInterval(look, DAY_CHECK_MS);
+    const again = setInterval(() => {
+      if (document.visibilityState === "visible") setVisits((v) => v + 1);
+    }, RESYNC_MS);
     document.addEventListener("visibilitychange", back);
     return () => {
       clearInterval(timer);
+      clearInterval(again);
       document.removeEventListener("visibilitychange", back);
     };
   }, []);
@@ -411,6 +428,7 @@ export function useBurnedSync(onSynced: () => void) {
       if (!b) return;
       const status = await b.call("health.status").catch(() => null);
       if (gone || !status?.ok || status.available !== "ready") return;
+      setHeld(heldTypes(status));
       if (!status.granted) {
         setState(dismissed() ? "off" : "ask");
         // Calories off is not everything off: sleep or heart rate still held still syncs.
@@ -497,7 +515,21 @@ export function useBurnedSync(onSynced: () => void) {
     setMore("off");
   }, []);
 
-  return { state, connect, dismiss, refused, more, allowMore, dismissMore, moreRefused };
+  /** Today's "Check again": the same sync a return to the screen makes. */
+  const checkAgain = useCallback(() => setVisits((v) => v + 1), []);
+
+  return {
+    state,
+    connect,
+    dismiss,
+    refused,
+    more,
+    allowMore,
+    dismissMore,
+    moreRefused,
+    held,
+    checkAgain,
+  };
 }
 
 export type BurnedSync = ReturnType<typeof useBurnedSync>;

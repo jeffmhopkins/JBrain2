@@ -132,3 +132,42 @@ describe("Log sleep (F5)", () => {
     expect(read.mock.calls[0]?.[1]).toEqual({ kinds: ["meal", "weight", "review", "sleep"] });
   });
 });
+
+describe("Log filter bar", () => {
+  it("is the house pick-one bar, the picked filter pressed and tinted", async () => {
+    vi.spyOn(api, "foodLog").mockResolvedValue({ days: [], next_before: null });
+    render(<LogTab onOpenMeal={() => {}} />);
+    const bar = screen.getByRole("group", { name: "Show" });
+    expect(bar).toHaveClass("seg-row", "pick-one");
+    const all = within(bar).getByRole("button", { name: "All" });
+    const review = within(bar).getByRole("button", { name: "Review" });
+    expect(all).toHaveAttribute("aria-pressed", "true");
+    expect(all).toHaveClass("seg", "seg-on");
+    expect(review).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(review);
+    expect(review).toHaveAttribute("aria-pressed", "true");
+    expect(review).toHaveClass("seg-on");
+    expect(all).not.toHaveClass("seg-on");
+    expect(await screen.findByText("Nothing is waiting for review.")).toBeInTheDocument();
+  });
+});
+
+describe("SleepCard waiting for last night", () => {
+  it("says last night isn't in yet on today, with Check again, when the phone syncs sleep", () => {
+    const check = vi.fn();
+    render(<SleepCard sleep={null} restingBpm={null} isToday onCheckAgain={check} />);
+    const card = screen.getByRole("region", { name: "Sleep and heart rate" });
+    expect(card).toHaveTextContent("Not in from your watch yet");
+    fireEvent.click(within(card).getByRole("button", { name: "Check again" }));
+    expect(check).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays hidden on another day, or when the phone doesn't sync sleep", () => {
+    const { container } = render(
+      <SleepCard sleep={null} restingBpm={null} isToday={false} onCheckAgain={() => {}} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+    const plain = render(<SleepCard sleep={null} restingBpm={null} isToday />);
+    expect(plain.container).toBeEmptyDOMElement();
+  });
+});

@@ -33,6 +33,8 @@ interface MealSheetProps {
   onAddLine?: (() => Promise<void>) | undefined;
   /** Approve a meal that counted nothing (water, black coffee) as one 0 kcal line. */
   onLogZero?: (() => Promise<void>) | undefined;
+  /** Save a retyped description: a meal still waiting is counted again from it. */
+  onRetext?: ((text: string) => Promise<void>) | undefined;
 }
 
 function grams(n: number | null): string {
@@ -54,8 +56,13 @@ export function MealSheet({
   onFavourite,
   onAddLine,
   onLogZero,
+  onRetext,
 }: MealSheetProps) {
   const [armed, setArmed] = useState(false);
+  // The description being retyped, or null while it is shown as said.
+  const [draft, setDraft] = useState<string | null>(null);
+  // A note with clarification answers on it can't be retyped without dropping them.
+  const retextable = onRetext !== undefined && meal.note_editable !== false;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -123,7 +130,69 @@ export function MealSheet({
           </div>
         )}
 
-        {meal.note_text?.trim() && <p className="food-est-note">"{meal.note_text.trim()}"</p>}
+        {draft !== null ? (
+          <div className="food-est-edit">
+            <textarea
+              className="food-est-input"
+              aria-label="What you had"
+              value={draft}
+              maxLength={4000}
+              rows={3}
+              // biome-ignore lint/a11y/noAutofocus: the owner just tapped the words to change them.
+              autoFocus
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <p className="food-hint">
+              {logged
+                ? "The count stays as logged; fix a line below to change it."
+                : "Saving counts it again from these words."}
+            </p>
+            <div className="food-hc-row">
+              <button
+                type="button"
+                className="food-btn"
+                disabled={busy}
+                onClick={() => setDraft(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="food-btn food-btn-primary"
+                disabled={busy || (draft.trim() === "" && !meal.photo_attachment_id)}
+                onClick={() =>
+                  run(async () => {
+                    await onRetext?.(draft.trim());
+                    setDraft(null);
+                  })
+                }
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        ) : meal.note_text?.trim() ? (
+          retextable && !saving && !unsaved ? (
+            <button
+              type="button"
+              className="food-est-note"
+              aria-label={`Edit what you had: ${meal.note_text.trim()}`}
+              onClick={() => setDraft(meal.note_text?.trim() ?? "")}
+            >
+              "{meal.note_text.trim()}"
+            </button>
+          ) : (
+            <p className="food-est-note">"{meal.note_text.trim()}"</p>
+          )
+        ) : (
+          retextable &&
+          !saving &&
+          !unsaved && (
+            <button type="button" className="food-est-add" onClick={() => setDraft("")}>
+              Add what you had
+            </button>
+          )
+        )}
 
         {refusal !== null && meal.status !== "ready" ? (
           <p className="food-hint" aria-live="polite">

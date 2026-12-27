@@ -21,6 +21,7 @@ import { ChatTasks, useChatTasks } from "./ChatTasks";
 import { ChatTvsSection } from "./ChatTvs";
 import { ConversationModel } from "./ConversationModel";
 import { FutureTasksSection } from "./FutureTasks";
+import { HealthStatsSection } from "./HealthStats";
 import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats";
 import { ScopeSheet, agentById, scopeKind } from "./SessionsPanel";
 import { SettingRow, SettingSheet } from "./SettingRow";
@@ -332,6 +333,7 @@ function ChatSettings({
       <p className="cp-sec">What {agent.label} can do here</p>
       <div className="cp-group">
         <FutureTasksSection chat={chat} setPolicy={setPolicy} />
+        <HealthStatsSection chat={chat} setPolicy={setPolicy} />
         <ConversationModel effort={fb.effortOverride} onChooseEffort={fb.setEffortOverride} />
         {showSearch && (
           <SettingRow

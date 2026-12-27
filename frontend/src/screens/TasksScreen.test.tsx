@@ -420,11 +420,13 @@ describe("TasksScreen", () => {
     );
 
     openRow("Tools");
-    // The tracker's statistics are `general` since F5: no switch, always offered.
-    expect(screen.queryByRole("switch", { name: "Food & weight logs" })).toBeNull();
+    // Health statistics are off for a task until switched on (owner, 2026-12-27).
+    const health = screen.getByRole("switch", { name: "Health statistics" });
+    expect(health).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(health);
     fireEvent.click(screen.getByRole("switch", { name: "Radio" }));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.getByRole("button", { name: /^Tools/ })).toHaveTextContent("8 of 9 groups");
+    expect(screen.getByRole("button", { name: /^Tools/ })).toHaveTextContent("9 of 10 groups");
 
     fireEvent.click(screen.getByText("Save changes"));
     await waitFor(() => expect(replace).toHaveBeenCalled());
@@ -432,7 +434,7 @@ describe("TasksScreen", () => {
       cast_tvs: ["kitchen"],
       search_chats: false,
       tools_off: ["radio"],
-      tools_on: [],
+      tools_on: ["health"],
       shared_pads: {},
       task_pad: false,
     });
