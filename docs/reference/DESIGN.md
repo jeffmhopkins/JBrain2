@@ -3126,7 +3126,18 @@ approve* in `--warn-text` on a dashed border, and a logged one carries a ★ but
 camera through `<input capture="environment">` opened Android's camera in its photo-for-an-app
 mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so it is now only the
 **Phone camera** hand-off and the fallback where the page can't open a camera. Send to Panel's
-**Take photo** opens the same viewfinder.
+**Take photo** opens the same viewfinder. On Food the slot left of the shutter, where a phone
+camera keeps its gallery, is **Choose from phone** (`ImageIcon` in a 48px `photo-camera-btn`; also
+a pill under *Use the phone camera* when the lens fails): an `<input accept="image/*">` with no
+`capture`, so Android opens its photo picker, handed off like the phone's camera. Photo still opens
+the camera in one tap, and the shortcut's `/food/camera` still lands on it. A chosen picture's meal
+is at its taken time (EXIF DateTimeOriginal with OffsetTimeOriginal, read on the phone by
+`food/photoTime.ts`, else the file's date, never later than now), and Today moves to that day.
+The review sheet carries an **Eaten** line under the words (*Eaten Yesterday 8:10 AM* in
+`--text-2`, *Change* in `--steel-text`, 44px tall): a tap opens a `datetime-local` with Cancel and
+Save (`PUT /meals/{id}/time`). Under it, for a chosen picture only, a `food-hint` says where the
+time came from (*From when the photo was taken.*, *From the picture's file date. Check it's
+right.*, or *The picture had no time on it. Set when you ate it.*).
 
 - **No goal or target appears anywhere** — no line, ring or "remaining" figure. The owner set
   none (plan §8).

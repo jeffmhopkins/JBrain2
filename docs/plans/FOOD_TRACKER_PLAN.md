@@ -847,6 +847,17 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
   - **Tasks** have their own setting: the *Health statistics* group in a task's Tools
     (`OPT_IN_GROUPS`, `tools_on: ["health"]`), off by default, so a default task offers 9 of 10
     groups. With it off the four tools are hidden from the run.
+- **A picture already on the phone.** The owner, 2026-12-27: Photo went straight to the camera,
+  with no way to attach a picture already taken. The viewfinder's gallery slot (left of the
+  shutter) is *Choose from phone*, an `accept="image/*"` input without `capture`; Photo and the
+  `/food/camera` shortcut still open the camera. The picked picture's meal is at its taken time:
+  EXIF DateTimeOriginal plus OffsetTimeOriginal read on the phone before the picture is shrunk
+  (which drops EXIF), a time with no offset read on the phone's clock, else the file's date; one
+  later than now is logged now. The review sheet's *Eaten* line changes it for any meal:
+  `PUT /api/food/meals/{id}/time` `{eaten_at, tz_offset_minutes}` moves the meal and recomputes
+  its label from the new time; the count and lines stay, a time more than 5 minutes ahead is 422,
+  and the meal's note keeps the time it was captured at. Where the page can't open a camera,
+  Photo is still the phone's camera alone.
 
 ### F7 · Trends redrawn as bands, and the night sheet
 

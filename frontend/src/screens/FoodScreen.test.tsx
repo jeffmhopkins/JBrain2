@@ -220,6 +220,74 @@ describe("FoodScreen", () => {
     expect(screen.getByText("0 entries · 1 to review")).toBeInTheDocument();
   });
 
+  it("logs a picture chosen from the phone at its own time, and the review can change it", async () => {
+    vi.spyOn(api, "foodDay").mockImplementation(async (date) => foodDay({ date }));
+    const taken = new Date(new Date().setHours(8, 10, 0, 0) - 86_400_000);
+    const saved = lunch({
+      approved_at: null,
+      id: "m-picked",
+      eaten_at: taken.toISOString(),
+      meal_label: "breakfast",
+    });
+    const create = vi.spyOn(api, "foodCreateMeal").mockResolvedValue(saved);
+    vi.spyOn(api, "foodMeal").mockResolvedValue(saved);
+    const moved = { ...saved, eaten_at: at(19, 30), meal_label: "dinner" as const };
+    const retime = vi.spyOn(api, "foodRetimeMeal").mockResolvedValue(moved);
+    render(<FoodScreen onClose={() => {}} shrink={async (f) => f} />);
+    await screen.findByText(/Nothing logged yet/);
+
+    // A PNG carries no EXIF, so its file date is its time.
+    const photo = new File(["png"], "plate.png", {
+      type: "image/png",
+      lastModified: taken.getTime(),
+    });
+    fireEvent.change(screen.getByTestId("food-library"), { target: { files: [photo] } });
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ photo, eatenAt: taken.toISOString() }),
+      ),
+    );
+    const sheet = await screen.findByRole("dialog");
+    // Today follows the meal back to the day it was eaten.
+    expect(screen.getByText("Yesterday")).toBeInTheDocument();
+    expect(within(sheet).getByText(/From the picture's file date/)).toBeInTheDocument();
+    fireEvent.click(
+      within(sheet).getByRole("button", { name: /Change when you ate it: Yesterday/ }),
+    );
+    const input = within(sheet).getByLabelText("When you ate it");
+    const evening = new Date(new Date().setHours(19, 30, 0, 0));
+    const pad = (n: number) => String(n).padStart(2, "0");
+    fireEvent.change(input, {
+      target: {
+        value: `${evening.getFullYear()}-${pad(evening.getMonth() + 1)}-${pad(evening.getDate())}T19:30`,
+      },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(retime).toHaveBeenCalledWith("m-picked", evening.toISOString(), expect.any(Number)),
+    );
+    await waitFor(() =>
+      expect(within(screen.getByRole("dialog")).getByText(/Eaten Today 7:30/)).toBeInTheDocument(),
+    );
+    expect(within(screen.getByRole("dialog")).queryByText(/file date/)).toBeNull();
+  });
+
+  it("logs a photo taken here at the moment it was taken", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    const create = vi
+      .spyOn(api, "foodCreateMeal")
+      .mockResolvedValue(lunch({ approved_at: null, id: "m-new" }));
+    render(<FoodScreen onClose={() => {}} shrink={async (f) => f} />);
+    await screen.findByText(/Nothing logged yet/);
+    const old = new File(["x"], "p.jpg", { type: "image/jpeg", lastModified: 1_000_000 });
+    const before = Date.now();
+    fireEvent.change(screen.getByTestId("food-camera"), { target: { files: [old] } });
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    const sent = Date.parse(create.mock.calls[0]?.[0].eatenAt ?? "");
+    expect(sent).toBeGreaterThanOrEqual(before - 1000);
+    expect(within(await screen.findByRole("dialog")).queryByText(/From /)).toBeNull();
+  });
+
   it("keeps an unsaved photo and sends it again on Try again", async () => {
     vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
     const create = vi

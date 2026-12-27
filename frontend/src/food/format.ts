@@ -59,6 +59,12 @@ export function noonOf(date: string): string {
   return parseDate(date).toISOString();
 }
 
+/** A time as a `datetime-local` value on this device's clock, to the minute. */
+export function localInput(at: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
+}
+
 export function clockTime(iso: string): string {
   return new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }

@@ -531,6 +531,22 @@ class FoodRepo:
                 meal.estimate_run += 1
             return meal_out(meal), recount
 
+    async def retime_meal(
+        self, ctx: SessionContext, meal_id: str, eaten_at: datetime, tz_offset_minutes: int
+    ) -> MealOut | None:
+        """When the meal was eaten, as the owner set it (a picture chosen from the phone carries
+        the time it was taken, which may be wrong). Its label follows the new time, as it did
+        at capture; its count and lines stay. The note keeps the time it was captured at."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id, lock=True)
+            if meal is None:
+                return None
+            meal.eaten_at = eaten_at
+            meal.tz_offset_minutes = tz_offset_minutes
+            meal.meal_label = meal_label(eaten_at, tz_offset_minutes)
+            meal.updated_at = datetime.now(UTC)
+            return meal_out(meal)
+
     async def check_retext(self, ctx: SessionContext, meal_id: str) -> None:
         """Refuse before the note changes: `retext_meal` runs after it, in its own
         transaction, so refusing only there would leave the note retyped and the meal not."""

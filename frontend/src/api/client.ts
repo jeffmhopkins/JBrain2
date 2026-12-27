@@ -14613,6 +14613,15 @@ export const api = {
     return (await response.json()) as Meal;
   },
 
+  /** Move a meal to when it was eaten: its count stays, its label follows the time. */
+  async foodRetimeMeal(id: string, eatenAt: string, tzOffsetMinutes: number): Promise<Meal> {
+    const response = await request(
+      `/api/food/meals/${encodeURIComponent(id)}/time`,
+      jsonInit("PUT", { eaten_at: eatenAt, tz_offset_minutes: tzOffsetMinutes }),
+    );
+    return (await response.json()) as Meal;
+  },
+
   /** Estimate again, after one failed or never came back. */
   async foodEstimate(id: string): Promise<Meal> {
     const response = await request(`/api/food/meals/${encodeURIComponent(id)}/estimate`, {

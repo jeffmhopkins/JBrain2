@@ -745,7 +745,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
   }
 
   const mealPath = path.match(
-    /^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve|\/note)?$/,
+    /^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve|\/note|\/time)?$/,
   );
   if (mealPath) {
     const id = decodeURIComponent(mealPath[1] ?? "");
@@ -786,6 +786,15 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
       if (found.approved_at) return json(replace({ ...found, note_text: note }));
       pollsLeft.set(id, 2);
       return json(replace({ ...found, note_text: note, status: "estimating", items: [] }));
+    }
+    if (tail === "/time" && method === "PUT") {
+      const at = new Date(String((body as { eaten_at?: unknown }).eaten_at ?? ""));
+      if (Number.isNaN(at.getTime())) return json({ detail: "eaten_at is not an ISO time" }, 422);
+      if (at.getTime() > Date.now() + 5 * 60_000)
+        return json({ detail: "a meal can't be eaten in the future" }, 422);
+      return json(
+        replace({ ...found, eaten_at: at.toISOString(), meal_label: labelFor(at.toISOString()) }),
+      );
     }
     if (tail === "/estimate" && method === "POST") {
       if (found.status === "ready") return json({ detail: "meal is already estimated" }, 409);

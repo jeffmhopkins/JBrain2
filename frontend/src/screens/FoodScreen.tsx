@@ -45,6 +45,7 @@ import {
   weightText,
 } from "../food/format";
 import { useBurnedSync } from "../food/healthConnect";
+import { type TakenAt, photoTakenAt } from "../food/photoTime";
 import type { Favourite, FoodDay, Meal, MealLabel, WeightUnit } from "../food/types";
 import type { SyncStatus } from "../notes/useNotes";
 import { FOOD_PHOTO_MAX, shrinkPhoto } from "../voicePhoto";
@@ -187,6 +188,11 @@ export function FoodScreen({
   const [night, setNight] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
+  // The phone's photo picker, for a picture taken earlier: no `capture`, so it opens the gallery.
+  const libraryRef = useRef<HTMLInputElement>(null);
+  // Meals from a picture chosen from the phone, by meal id, and where their time came from:
+  // the review says so beside the time, which the owner may need to change.
+  const [picked, setPicked] = useState<ReadonlyMap<string, TakenAt["from"] | "now">>(new Map());
   // Our own full-screen viewfinder where the page can open the camera, else the phone's app.
   const [shooting, setShooting] = useState(false);
   const pendingPhotos = useRef(new Map<string, PendingPhoto>());
@@ -375,10 +381,19 @@ export function FoodScreen({
       return url ? { ...rest, [meal.id]: url } : p;
     });
     setLocal((list) => list.map((m) => (m.id === pid ? meal : m)));
+    setPicked((m) => {
+      const from = m.get(pid);
+      if (from === undefined) return m;
+      const next = new Map(m);
+      next.delete(pid);
+      return next.set(meal.id, from);
+    });
     setSheet((s) => (s?.kind === "meal" && s.id === pid ? { kind: "meal", id: meal.id } : s));
   }
 
-  async function onPhoto(file: File) {
+  async function onPhoto(file: File, chosen = false) {
+    // Read before shrinking: a redrawn picture has lost its EXIF.
+    const taken = chosen ? await photoTakenAt(file) : null;
     let blob: Blob = file;
     try {
       blob = await shrink(file);
@@ -387,14 +402,15 @@ export function FoodScreen({
     }
     const clientId = crypto.randomUUID();
     const pid = `${PENDING}${clientId}`;
-    const now = new Date();
-    const eatenAt = now.toISOString();
+    const at = taken?.at ?? new Date();
+    const eatenAt = at.toISOString();
     const url = URL.createObjectURL(blob);
     objectUrls.current.add(url);
     pendingPhotos.current.set(pid, { clientId, blob, eatenAt });
     setPhotos((p) => ({ ...p, [pid]: url }));
-    setLocal((list) => [...list, { ...blankMeal(pid, eatenAt), meal_label: guessLabel(now) }]);
-    setDate(localDate(now));
+    if (chosen) setPicked((m) => new Map(m).set(pid, taken?.from ?? "now"));
+    setLocal((list) => [...list, { ...blankMeal(pid, eatenAt), meal_label: guessLabel(at) }]);
+    setDate(localDate(at));
     setSheet({ kind: "meal", id: pid });
     await save(pid);
   }
@@ -486,6 +502,21 @@ export function FoodScreen({
   }
 
   /** The owner retyped what he had: a meal still waiting is counted again, so it polls anew. */
+  /** Move a meal to when it was eaten; Today follows it to that day. */
+  async function retime(id: string, eatenAt: string) {
+    const meal = await api.foodRetimeMeal(id, eatenAt, tzOffsetMinutes(new Date(eatenAt)));
+    putMeal(meal);
+    setPicked((m) => {
+      if (!m.has(id)) return m;
+      const next = new Map(m);
+      next.delete(id);
+      return next;
+    });
+    setDate(localDate(new Date(meal.eaten_at)));
+    setReloads((n) => n + 1);
+    setLogged((n) => n + 1);
+  }
+
   async function retext(id: string, text: string) {
     const meal = await api.foodRetextMeal(id, text);
     if (meal.status === "estimating") pollStart.current.set(id, Date.now());
@@ -835,6 +866,18 @@ export function FoodScreen({
           if (f) void onPhoto(f);
         }}
       />
+      <input
+        ref={libraryRef}
+        className="food-file"
+        type="file"
+        accept="image/*"
+        data-testid="food-library"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void onPhoto(f, true);
+        }}
+      />
       {toast && (
         <output className="food-toast">
           <span className="food-grow">{toast.text}</span>
@@ -864,6 +907,7 @@ export function FoodScreen({
           }}
           // The camera closes itself once the page is back from the phone's camera.
           onPhoneCamera={() => fileRef.current?.click()}
+          onLibrary={() => libraryRef.current?.click()}
         />
       )}
 
@@ -886,6 +930,8 @@ export function FoodScreen({
           onAddLine={() => addLine(openMeal)}
           onLogZero={() => logZero(openMeal)}
           onRetext={(text) => retext(openMeal.id, text)}
+          onRetime={(at) => retime(openMeal.id, at)}
+          takenFrom={picked.get(openMeal.id)}
         />
       )}
       {fixMeal && fixItem && (

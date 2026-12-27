@@ -1645,3 +1645,39 @@ button.food-est-note {
   font-size: var(--fs-secondary);
   cursor: pointer;
 }
+/* When the meal was eaten: a quiet line under the words, a tap to change it (a picture chosen
+   from the phone lands at its taken time, which can be off). */
+.food-est-when {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.food-est-when-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.food-est-when-change {
+  color: var(--steel-text);
+}
+.food-est-when-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+}
