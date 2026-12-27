@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MetricsHistory, OpsMetrics, OpsStatus } from "../api/client";
 import { engineState } from "../components/engineFixtures";
 import { openEngineCard, resetEngineStore, setEngineState } from "../engineState";
+import { clearLastValues, setLastValueOwner, writeLastValue } from "../lastValue";
 import { OpsScreen, VITALS_POLL_MS, updateScope } from "./OpsScreen";
 
 function json(body: unknown, status = 200): Response {
@@ -503,6 +504,36 @@ describe("OpsScreen", () => {
     expect(screen.queryByRole("group", { name: "Local engine" })).toBeNull();
   });
 
+  it("opens on the last visit's numbers, then swaps in the fresh read", async () => {
+    setLastValueOwner("owner-1");
+    writeLastValue("ops.metrics", { ...METRICS, gpu_busy_percent: 77 }, Date.now() - 3 * 60_000);
+    const pending: ((r: Response) => void)[] = [];
+    serve((path) => {
+      if (path !== "/api/ops/metrics") return null;
+      return new Promise<Response>((r) => {
+        pending.push(r);
+      }) as never;
+    });
+    try {
+      render(<OpsScreen />);
+
+      // Painted on the first render, before the box has answered, and labelled as old.
+      const vitals = screen.getByRole("region", { name: "Vitals" });
+      expect(vitals).toHaveTextContent("77%");
+      expect(vitals).toHaveTextContent("from 3 min ago");
+
+      await waitFor(() => expect(pending.length).toBeGreaterThan(0));
+      await act(async () => {
+        for (const r of pending) r(json(METRICS));
+      });
+      await waitFor(() => expect(vitals).toHaveTextContent("41%"));
+      expect(vitals).not.toHaveTextContent("min ago");
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
+  });
+
   it("shows whole-box CPU as a percent, and the load as threads, not a percent", async () => {
     serve((path) =>
       path === "/api/ops/metrics"
@@ -537,6 +568,7 @@ describe("OpsScreen", () => {
     let gpu = 41;
     let reads = 0;
     serve((path) => {
+      console.log("FETCH", path);
       if (path !== "/api/ops/metrics") return null;
       reads += 1;
       return json({ ...METRICS, gpu_busy_percent: gpu });
