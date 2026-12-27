@@ -379,6 +379,11 @@ opening prompt at 230k characters (persona plus tool text; ~219k at ship), so a 
 in the tail or the cap is raised on purpose. Re-run the eval after the box updates, `mode: full`
 beside the default, before changing `CORE`.
 
+After the box updated (2026-12-27) the keeper's prime measured 61,241 tokens. The persona
+prompt was then cut from 49.5k to 33.3k characters (`agent-jerv-v130`), mostly where it
+repeated the tools' own descriptions (web, browse, helpers, media, the pad); the compute and
+citation rules were left as they were.
+
 T4 (the tail's schemas behind a fixed `use_tool`) would take the prefix to about 42k but sends
 arguments the model cannot see a schema for; it waits until growth puts the prefix back near
 79k.
