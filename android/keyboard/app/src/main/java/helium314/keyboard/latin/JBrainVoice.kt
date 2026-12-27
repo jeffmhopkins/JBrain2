@@ -600,13 +600,23 @@ class JBrainVoice(private val ime: LatinIME) {
     private var heldOver = ""
     private var heldPassed = 0
 
-    /** A punctuation key while live words show: held for the end of their phrase, so the key
-     * isn't typed now. So is a space just after it: typed now, it would put the mark down first. */
+    /** A punctuation key or a space while live words show: held for the end of their phrase, so
+     * the key isn't typed now. Typed now, a space put the cursor before the words still coming,
+     * took the live words away, and the phrase landed after it (owner, 2026-12-27). Two spaces
+     * are a period and a space, as the keyboard's own double-space does. */
     fun holds(code: Int): Boolean {
         if (!liveShown) return false
         val now = held
-        if (code == ' '.code && now != null) {
-            if (!now.endsWith(' ')) held = "$now "
+        if (code == ' '.code) {
+            when {
+                now == null -> {
+                    heldOver = liveText
+                    heldPassed = 0
+                    held = " "
+                }
+                now == " " -> held = ". "
+                !now.endsWith(' ') -> held = "$now "
+            }
             return true
         }
         if (code !in HELD_KEYS) return false
@@ -965,6 +975,8 @@ class JBrainVoice(private val ime: LatinIME) {
          * this working." and "?" make "is this working?". */
         fun endWith(text: String, mark: String): String {
             val words = text.trimEnd()
+            // A space alone: after the phrase, its own punctuation kept.
+            if (mark.isBlank()) return "$words "
             val bare = words.trimEnd('.', ',', '?', '!', ';', ':')
             // A space held after the mark stands for the phrase's own trailing space.
             val tail = text.substring(words.length).ifEmpty { if (mark.endsWith(' ')) " " else "" }

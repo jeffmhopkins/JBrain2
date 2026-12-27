@@ -26,6 +26,8 @@ class JBrainWrittenTest {
         assertEquals("Is this working, ", JBrainVoice.endWith("Is this working ", ","))
         assertEquals("Hi!", JBrainVoice.endWith("Hi", "!"))
         assertEquals("Really?! ", JBrainVoice.endWith("Really.", "?! "))
+        assertEquals("Testing 123. ", JBrainVoice.endWith("Testing 123.", " "))
+        assertEquals("Testing 123. ", JBrainVoice.endWith("Testing 123", ". "))
     }
 
     @Test fun anAskSaidTwiceButForItsPunctuationIsOne() {
