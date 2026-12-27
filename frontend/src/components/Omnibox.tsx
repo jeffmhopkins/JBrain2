@@ -201,6 +201,9 @@ interface OmniboxProps {
   /** Opens Mark up on a staged picture, a new object for each ask (the same file twice still
    *  opens): the assistant's long press on the screen above it. */
   markup?: { file: File } | null | undefined;
+  /** A *Mark up* chip beside each staged picture: the phone assistant's alone (owner,
+   *  2026-12-27: "I don't want the markup on there. As an option in the regular Omni box"). */
+  markupChips?: boolean;
   /** The staged files, each time they change, for a host that tracks one of its own in there. */
   onFilesChange?: ((files: File[]) => void) | undefined;
   /** Mark up's Done swapped `marked` in for `from`. */
@@ -247,6 +250,7 @@ export function Omnibox({
   onCamera,
   withdraw,
   markup,
+  markupChips = false,
   onFilesChange,
   onMarked,
 }: OmniboxProps) {
@@ -792,7 +796,7 @@ export function Omnibox({
                     >
                       <FileGlyph size={12} /> {file.name} ×
                     </button>
-                    {kind === "img" && (
+                    {markupChips && kind === "img" && (
                       <button
                         type="button"
                         className="chip-markup"

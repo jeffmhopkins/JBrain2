@@ -2261,8 +2261,11 @@ whatever is on screen, not the app.
   left behind draws nothing until it lifts. The zoom resets when Crop is entered or left (they
   show different pictures). Every change is one undo step, and anything new ends redo. Escape leaves; Ctrl/⌘-Z and
   Shift-Z or Y undo and redo. Save with nothing marked hands back the picture untouched.
-- **In the app's composer,** a staged picture gets a *Mark up* chip beside its own, in a 44px hit
-  area; Done swaps the marked copy in for it.
+- **Only in the assistant's box** does a staged picture get a *Mark up* chip beside its own, in a
+  44px hit area; Done swaps the marked copy in for it. The app's own composer has no Mark up and
+  keeps its attachment row as it was before the assistant (owner, 2026-12-27: *"I don't want the
+  markup on there. As an option in the regular Omni box"*): the `markupChips` prop is the
+  assistant's alone, and so is the row's centring for the chip's tall hit area.
 
 ## Navigation: the card launcher (no bottom nav)
 

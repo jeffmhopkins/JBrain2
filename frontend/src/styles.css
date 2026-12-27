@@ -1205,8 +1205,6 @@ button.chip-ask {
 .staged-files {
   display: flex;
   flex-wrap: wrap;
-  /* Mark up's 44px hit area would otherwise stretch its picture's chip to a tall slab. */
-  align-items: center;
   gap: calc(6px * var(--font-scale));
   padding: calc(6px * var(--font-scale)) calc(6px * var(--font-scale)) 0;
   flex: none;
@@ -45417,6 +45415,8 @@ button.msgref:focus-visible,
 }
 
 .assist-box .omnibox-body > .staged-files {
+  /* Mark up's 44px hit area would otherwise stretch its picture's chip to a tall slab. */
+  align-items: center;
   flex: 1 1 0;
   min-width: 0;
   padding-top: calc(8px * var(--font-scale));
