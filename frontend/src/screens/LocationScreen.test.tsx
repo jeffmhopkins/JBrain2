@@ -1213,6 +1213,27 @@ describe("LocationScreen, Tiles", () => {
     expect(screen.getByRole("group", { name: "Show" })).toBeInTheDocument();
   });
 
+  it("opens with real box sightings that carry no position", async () => {
+    const near = {
+      ...keys,
+      last_heard: {
+        ...(keys.last_heard as NonNullable<TileTracker["last_heard"]>),
+        lat: null,
+        lon: null,
+        place_name: "Near the box",
+      },
+    };
+    near.recent = [near.last_heard];
+    render(<LocationScreen deps={deps({ listTiles: vi.fn(async () => [near]) })} />);
+    const list = await screen.findByRole("region", { name: "Tiles" });
+    expect(within(list).getByText("Near the box")).toBeInTheDocument();
+    await waitFor(() => expect(lastMap().tiles).toEqual([]));
+    fireEvent.click(within(list).getByText("Keys"));
+    expect(screen.getByRole("region", { name: "Keys" })).toBeInTheDocument();
+    // Nothing to frame, so the map keeps its view.
+    expect(lastMap().fitTo).toBeNull();
+  });
+
   it("reads the Tiles again while they're shown", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

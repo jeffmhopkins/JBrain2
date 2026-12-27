@@ -87,6 +87,24 @@ describe("the Tile helpers", () => {
     ]);
   });
 
+  it("keeps a Tile heard with no position off the map, or at its last spot that had one", () => {
+    // The box's real sightings before it knows its own place: "Near the box", no lat/lon.
+    const near = seen(1, "box", {
+      lat: null,
+      lon: null,
+      accuracy_m: null,
+      place_name: "Near the box",
+    });
+    expect(toMapTiles([tile({ last_heard: near, recent: [near] })], places, null, NOW)).toEqual([]);
+    const earlier = seen(90, "phone", { lat: 40.02, accuracy_m: 30 });
+    expect(
+      toMapTiles([tile({ last_heard: near, recent: [near, earlier] })], places, null, NOW),
+    ).toMatchObject([{ lat: 40.02, lon: -74, accuracyM: 30 }]);
+    expect(tileStatus(tile({ last_heard: near }), places, NOW).where).toBe("Near the box");
+    const bare = seen(1, "box", { lat: null, lon: null, place_name: null });
+    expect(tileStatus(tile({ last_heard: bare }), places, NOW).where).toBe("an unnamed spot");
+  });
+
   it("says how long ago in words", () => {
     expect(ago(iso(0), NOW)).toBe("just now");
     expect(ago(iso(5), NOW)).toBe("5 min ago");

@@ -51,7 +51,16 @@ export function signalWord(rssi: number): { word: string; bars: number } {
 }
 
 export function placeOf(s: TileSighting, places: PlaceGeofence[]): string | null {
-  return s.place_name ?? placeContaining(s.lat, s.lon, places)?.name ?? null;
+  if (s.place_name) return s.place_name;
+  if (s.lat === null || s.lon === null) return null;
+  return placeContaining(s.lat, s.lon, places)?.name ?? null;
+}
+
+/** Where a sighting can be drawn, or null for one heard with no position. */
+export function spotOf(s: TileSighting | null): { lat: number; lon: number } | null {
+  if (!s || s.lat === null || s.lon === null) return null;
+  if (!Number.isFinite(s.lat) || !Number.isFinite(s.lon)) return null;
+  return { lat: s.lat, lon: s.lon };
 }
 
 export function tileStatus(t: TileTracker, places: PlaceGeofence[], now: number): TileStatus {
@@ -76,21 +85,24 @@ export function toMapTiles(
   selected: string | null,
   now: number,
 ): MapTile[] {
-  return tiles.flatMap((t) =>
-    t.last_heard
-      ? [
-          {
-            id: t.id,
-            name: t.name,
-            lat: t.last_heard.lat,
-            lon: t.last_heard.lon,
-            accuracyM: t.last_heard.accuracy_m,
-            state: tileStatus(t, places, now).state,
-            selected: t.id === selected,
-          },
-        ]
-      : [],
-  );
+  return tiles.flatMap((t) => {
+    // The newest sighting with a position: one heard "near the box" with none still says
+    // where the Tile was last put on the map.
+    const seen = [t.last_heard, ...t.recent].find((x) => spotOf(x) !== null) ?? null;
+    const at = spotOf(seen);
+    if (!seen || !at) return [];
+    return [
+      {
+        id: t.id,
+        name: t.name,
+        lat: at.lat,
+        lon: at.lon,
+        accuracyM: seen.accuracy_m,
+        state: tileStatus(t, places, now).state,
+        selected: t.id === selected,
+      },
+    ];
+  });
 }
 
 export function ago(iso: string, now: number): string {

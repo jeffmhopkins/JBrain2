@@ -930,8 +930,10 @@ export interface LocationSharing {
  * by Tile's own network of other people's phones. */
 export interface TileSighting {
   at: string;
-  lat: number;
-  lon: number;
+  // Null when the hearer had no position to give: the box hears a Tile but knows no place of
+  // its own ("Near the box"), so such a sighting is listed but can't go on the map.
+  lat: number | null;
+  lon: number | null;
   accuracy_m: number | null;
   by: "box" | "phone" | "network";
   place_name: string | null;
