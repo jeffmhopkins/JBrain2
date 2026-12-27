@@ -121,6 +121,7 @@ from jbrain.agent.watchlane import SharedFetches, WatchLane, WatchWakeRunner, ru
 from jbrain.agent.weatherhistorytools import build_weather_history_handlers
 from jbrain.agent.weathertools import build_weather_handlers, build_weather_umbrella
 from jbrain.agent.webtools import build_web_handlers
+from jbrain.agent.widgetlibrary import LibraryRepo, WidgetLibrary
 from jbrain.agent.widgets import WidgetRepo
 from jbrain.agent.widgettools import WidgetRunner, build_widget_handlers
 from jbrain.agent.wikiwritetools import build_wiki_write_handlers
@@ -273,6 +274,7 @@ from jbrain.api import (
 )
 from jbrain.api import tavily_settings as tavily_settings_api
 from jbrain.api import themes as themes_api
+from jbrain.api import widget_library as widget_library_api
 from jbrain.api import widgets as widgets_api
 from jbrain.api.debug_activity import DebugActivity
 from jbrain.api.research_service import ResearchLibrary
@@ -1945,9 +1947,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if app.state.pysandbox.configured
             else None
         )
+        # The box-wide widget library (WIDGETS_PLAN.md "Widget library"): its own copies of a
+        # saved widget's files and picture, through the same blob store.
+        app.state.widget_library = WidgetLibrary(
+            LibraryRepo(maker),
+            app.state.widgets,
+            maker,
+            app.state.blob_store,
+            app.state.agent_image_repo,
+            app.state.turn_attachments,
+        )
         widget_handlers = (
             build_widget_handlers(
-                app.state.widgets, app.state.widget_runner, watches=app.state.watches
+                app.state.widgets,
+                app.state.widget_runner,
+                watches=app.state.watches,
+                library=app.state.widget_library,
             )
             if app.state.widget_runner is not None
             else None
@@ -3428,6 +3443,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(widgets_api.router, prefix="/api")
     app.include_router(widgets_api.cards, prefix="/api")
     app.include_router(widgets_api.watches, prefix="/api")
+    app.include_router(widget_library_api.router, prefix="/api")
     app.include_router(shared_pads_api.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")
     app.include_router(chat_search_api.router, prefix="/api")

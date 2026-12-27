@@ -1728,3 +1728,79 @@ async def test_a_file_ref_that_is_neither_a_string_nor_an_object_is_refused() ->
     for bad in ([7], ["att:" + "z" * 36], ["att:aaaaaaaa" + "-" * 28]):
         with pytest.raises(WidgetRefused):
             await runner.resolve_files(owner, SID, bad, taken=set())
+
+
+# --- the widget library's actions (WIDGETS_PLAN.md "Widget library") -------------------------
+
+
+class FakeLibraryRepo:
+    def __init__(self) -> None:
+        self.found: list[tuple[Any, int]] = []
+        self.named_calls: list[tuple[str, str]] = []
+
+    async def list(self, ctx, *, query="", topic="", limit=200):  # type: ignore[no-untyped-def]
+        return self.found
+
+    async def find(self, ctx, ref):  # type: ignore[no-untyped-def]
+        return None
+
+    async def named(self, ctx, domain_code, name):  # type: ignore[no-untyped-def]
+        self.named_calls.append((domain_code, name))
+        return None
+
+
+class FakeLibrary:
+    def __init__(self) -> None:
+        self.repo = FakeLibraryRepo()
+
+    async def pad_names(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        return ["home.json"]
+
+
+def _lib_tool(repo: FakeRepo, library: FakeLibrary | None):  # type: ignore[no-untyped-def]
+    return build_widget_handlers(
+        repo,  # type: ignore[arg-type]
+        _runner(repo),
+        host_check=public,
+        library=library,  # type: ignore[arg-type]
+    )["widget"]
+
+
+async def test_library_save_only_shows_a_card_and_says_the_pad_stays() -> None:
+    repo, library = FakeRepo(), FakeLibrary()
+    repo.widgets["airspace-sweep"] = _widget(pad=True, title="Airspace sweep")
+    out = await _lib_tool(repo, library)(
+        {"action": "library_save", "name": "airspace-sweep", "topic": "flights"}, _ctx()
+    )
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert out.view.view == "widget_library_save" and "Nothing is saved" in out
+    assert out.view.data["title"] == "Airspace sweep" and out.view.data["topic"] == "Flights"
+    assert out.view.data["goes"]["pad_files"] == ["home.json"] and "pad is left out" in out
+    assert library.repo.named_calls == [("general", "airspace-sweep")]
+    assert repo.saved == []
+
+
+async def test_library_actions_refuse_what_they_cannot_do() -> None:
+    repo = FakeRepo()
+    repo.widgets["airspace-sweep"] = _widget(approved_at=None, proposed_at=NOW)
+    none = await _lib_tool(repo, None)({"action": "library_find"}, _ctx())
+    assert "isn't available" in none
+    tool = _lib_tool(repo, FakeLibrary())
+    waiting = await tool({"action": "library_save", "name": "airspace-sweep"}, _ctx())
+    assert "waits for the owner's OK" in waiting
+    missing = await tool({"action": "library_save", "name": "nope"}, _ctx())
+    assert "No widget" in missing
+    assert "No library widget" in await tool({"action": "library_add", "id": "zz"}, _ctx())
+    assert "No library widget" in await tool({"action": "library_add"}, _ctx())
+    empty = await tool({"action": "library_find"}, _ctx())
+    assert "empty for this chat" in empty
+    assert "No widget in the library matches" in await tool(
+        {"action": "library_find", "query": "tides"}, _ctx()
+    )
+    # A watch's wake turn only reruns its widget: nothing goes into or out of the library.
+    token = widgets.watch_wake.set(WID)
+    try:
+        woke = await tool({"action": "library_find"}, _ctx())
+    finally:
+        widgets.watch_wake.reset(token)
+    assert "only widget run" in woke

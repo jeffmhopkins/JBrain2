@@ -271,6 +271,31 @@ class AgentTranscript:
             if outside or steps_read_outside(tools):
                 await _mark_outside(session, uuid.UUID(session_id))
 
+    async def record_shown(
+        self,
+        ctx: SessionContext,
+        *,
+        session_id: str,
+        steps: Sequence[dict[str, Any]],
+        continuation: dict[str, Any],
+    ) -> None:
+        """Append a card the box posted in the chat with no turn behind it (a widget the owner
+        added from the library): an assistant row holding only `shown_only` steps and its
+        marker, which no replay hands the model (`history_replay.box_card`). Its steps read
+        nothing from outside, so it doesn't mark the chat."""
+        async with scoped_session(self._maker, ctx) as session:
+            session.add(
+                AgentTurn(
+                    session_id=uuid.UUID(session_id),
+                    run_id=None,
+                    role="assistant",
+                    content="",
+                    tools=[{**s, "shown_only": True} for s in steps],
+                    reasoning="",
+                    continuation=continuation,
+                )
+            )
+
     async def recent_image_turns(
         self, ctx: SessionContext, session_id: str
     ) -> list[tuple[str, list[AttachmentInfo]]]:

@@ -20,6 +20,7 @@ import {
 } from "../api/client";
 import { ARM_MS, UpcomingRows, useChatFutureTasks } from "./FutureTasks";
 import { ControlsSheet, type WidgetAsk, WidgetAskContext, dataTime, useLive } from "./WidgetCard";
+import { LibrarySheet } from "./WidgetLibrary";
 import { loadLiveWidget, putLiveWidget, runLiveWidget } from "./views/liveWidget";
 import {
   type WatchLike,
@@ -45,6 +46,8 @@ export interface ChatTasksData {
   upcoming: ChatReminder[];
   /** Watches and future tasks: what runs on its own, the tab's count. */
   count: number;
+  /** A Dave chat, the only kind that holds widgets (and so can add one from the library). */
+  jerv: boolean;
   reload: () => void;
 }
 
@@ -108,6 +111,7 @@ export function useChatTasks(
     widgetsMax: mine?.max ?? null,
     upcoming,
     count: watches.length + upcoming.length,
+    jerv,
     reload,
   };
 }
@@ -331,16 +335,43 @@ export function ChatTasks({
   data,
   ask,
   onJump,
+  onAdded,
 }: {
   chatId: string | null;
   data: ChatTasksData;
   ask: WidgetAsk | null;
   /** Opens the chat at the turn that set a watch. */
   onJump?: ((watch: WatchState) => void) | undefined;
+  /** A widget came in from the library: its card is in the chat now. */
+  onAdded?: (() => void) | undefined;
 }): ReactNode {
   const [open, setOpen] = useState<string | null>(null);
+  const [library, setLibrary] = useState(false);
+  const [added, setAdded] = useState("");
   const live = useLive(open);
   const { watches, widgets, upcoming } = data;
+  const sheet =
+    library && chatId ? (
+      <LibrarySheet
+        chatId={chatId}
+        onClose={() => setLibrary(false)}
+        onAdded={(title) => {
+          setLibrary(false);
+          setAdded(title);
+          data.reload();
+          onAdded?.();
+        }}
+      />
+    ) : null;
+  const fromLibrary =
+    data.jerv && chatId ? (
+      <div className="ct-lib">
+        <button type="button" className="plan-mini ct-libbtn" onClick={() => setLibrary(true)}>
+          Add from library
+        </button>
+        {added && <span className="ct-sub">Added {added}. Its card is in the chat.</span>}
+      </div>
+    ) : null;
   if (!chatId || (watches.length === 0 && upcoming.length === 0 && widgets.length === 0)) {
     return (
       <div className="panel-body">
@@ -348,6 +379,8 @@ export function ChatTasks({
           Nothing runs on its own here yet. When Dave sets a watch, books a future task or saves a
           widget in this chat, it shows here.
         </div>
+        {fromLibrary}
+        {sheet}
       </div>
     );
   }
@@ -392,11 +425,13 @@ export function ChatTasks({
             </div>
           </>
         )}
+        {fromLibrary}
         <p className="cp-note">
           {watches.length > 0 ? "Tap a watch to jump to where you set it up in the chat. " : ""}
           Everything this chat runs on its own. The Tasks page lists watches from every chat.
         </p>
         {open !== null && live && <ControlsSheet live={live} onClose={() => setOpen(null)} />}
+        {sheet}
       </div>
     </WidgetAskContext.Provider>
   );

@@ -64,3 +64,12 @@ async def test_no_repo_no_chat_or_a_bad_zone_degrade_quietly() -> None:
     repo = Repo([Answered("w", "allowed", "new", AT)])
     [block] = await _widget_answer_blocks(_request(repo), OWNER, SESSION, "Not/AZone")
     assert "at 4:30 PM" in getattr(block, "text", "")
+
+
+async def test_a_widget_added_from_the_library_is_told_as_added() -> None:
+    repo = Repo([Answered("wheres-the-iss", "added", "library", AT)])
+    [block] = await _widget_answer_blocks(_request(repo), OWNER, SESSION, None)
+    assert (
+        "- wheres-the-iss (library): at 4:30 PM the owner added it to this chat from the widget"
+        " library, allowed as it was saved there." in getattr(block, "text", "")
+    )

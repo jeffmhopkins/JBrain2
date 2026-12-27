@@ -176,3 +176,14 @@ describe("watch woke divider", () => {
     expect(screen.getByText("Watch woke Dave · N100DZ 4.1 nm from the pad")).toBeTruthy();
   });
 });
+
+describe("widget added divider", () => {
+  it("says the card under it came from the library, not from Dave", () => {
+    render(
+      <TurnDivider
+        marker={{ widget_added: "Where's the ISS", widget_id: "w9", at: new Date().toISOString() }}
+      />,
+    );
+    expect(screen.getByText(/^Added from the widget library · Where's the ISS · /)).toBeTruthy();
+  });
+});

@@ -2691,7 +2691,9 @@ Cancel; **Widgets** (*2 of 5*), titled **Widgets not watched** while any watch s
 widgets no watch runs, so a watched one shows once, each a 64-wide thumbnail, *Data as of …* and
 **↻ Run**, the row opening the card's controls sheet. The footnote starts *Tap a watch to jump to where
 you set it up in the chat.* when a watch shows. The Tasks page gets a green **Watching N** chip whose
-filter draws the same cards, each with *in <chat>*, and the same jump. A chat not yet saved shows a
+filter draws the same cards, each with *in <chat>*, and the same jump. The Widgets group ends with **Add from library**, the C sheet
+of the widget library (`widget_library_save` section below), and the Tasks page has a *Widget
+library* row that opens Library B. A chat not yet saved shows a
 one-line empty state in Settings.
 
 **Artifacts panel** (`agent/ArtifactsPanel`, `.art-*`). Per conversation: it is
@@ -4784,6 +4786,40 @@ airspace-sweep* (`.pc-receipt`); one it couldn't read (offline, the box restarti
 *Couldn't read where the airspace-sweep watch stands.* with a 44px **Try again**. Share
 pages withhold it. The turn a wake started has the hairline *Watch woke Dave · N100DZ 4.1 nm from
 the pad* (`fb-watch-woke`, `--steel-text`) above it (`woken-turn.png`).
+
+### `widget_library_save` tool-view and the widget library (plan: `docs/plans/WIDGETS_PLAN.md` §7b — binding mock: `docs/mocks/widgets/library.html`, the owner's picks Library B and the C sheet)
+
+**The save card** (`agent/WidgetLibrarySave.tsx`, `.wl-save`): jerv's `widget library_save` leaves
+it; nothing is saved until the owner's tap. A steel layers glyph and **Save to the widget
+library**, the widget's newest picture, editable **Name**, **Description** and **Topic** (`.wl-fl`,
+`--bg` fields), then an uppercase *What goes with it* list (`.wl-pk`, a green check per line, the
+right-hand note in `--text-3`): *Its code* (its size), *Fetches <host>* (*allowed already*), each
+file by name (its size), *Controls: none* or *1 input, 2 buttons* (*defaults, not your settings*),
+and, when the widget reads the pad, an amber warning line *Its pad holds home-location.json* ·
+*left out* with a footnote that a widget relying on its pad may need edits. *A copy goes in the
+library. This chat keeps its own widget and watch.* Then **Save to library** (steel) and **Not
+now**; when the name is the library's already, an amber line and **Replace it** / **Save as new**.
+Answered, it folds to a receipt line: *Saved to the library · Where's the ISS. Every chat can add
+it from Tasks.* or *Not saved · … stays in this chat only*; a stale card's 409 shows its words.
+
+**Library B** (`agent/WidgetLibrary.tsx`, `.wl-*`, a `runs-screen` over the Tasks page, opened by
+its *Widget library* row, `.task-libline`): back, *Widget library*, *N saved*; a search field
+(`.wl-srch`), topic chips (the Tasks page's `.task-chip`), and one card of rows (`.wl-row`): a
+64-wide thumbnail of the widget's last picture, the title with a steel topic pill, the description,
+and small print (*1 address · world-land.txt · used in 2 chats*, *not in a chat now*), with a steel
+**Add** on the right that opens the shared `Sheet` *Add “…” to a chat* listing the owner's Dave
+chats. A row opens **the widget's page**: its picture, the description, a key/value card (*Saved*
+*Dec 27 from "ISS Position Tracking"*, *Fetches*, *Files* with sizes, *Inputs*, *In chats*), **Add
+to a chat…** and a rose **Remove** that takes a second tap (*Tap again*), and *Removing it from the
+library leaves the copies already in chats.* After an add, a toast *Added to "…"* with **Open
+chat**.
+
+**The C sheet** (`LibrarySheet`, the shared `Sheet`): the chat Tasks tab's **Add from library**
+button (under Widgets, and under the empty state) opens *Add a widget to this chat* · *from the box
+library*, a *Find one* search and compact rows (no topic, no small print) whose **Add** puts the
+widget in this chat; the footnote reads *Dave can also find one: "use the ISS widget here".* The
+chat then shows the widget's card under a steel hairline *Added from the widget library · Where's
+the ISS · 3:12 PM* (`.fb-widget-added`), a box card rather than a turn of Dave's.
 
 ### `plan_card` tool-view (build plan `docs/archive/JERV_PLANNING_TOOL_PLAN.md` — binding mock: `docs/mocks/jerv-planning-mock.html`)
 

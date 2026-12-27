@@ -168,6 +168,7 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
               onClose();
               requestWatchJump(w.session_id, w.id);
             }}
+            onAdded={fb.reloadTranscript}
           />
         </div>
       )}

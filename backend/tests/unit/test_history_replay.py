@@ -825,3 +825,23 @@ def test_a_stored_ask_dave_turn_replays_marked_outside() -> None:
     ]
     entries = hr.build(turns, floor=0)
     assert [e.outside for e in entries] == [True, False, False]
+
+
+def test_a_box_card_is_never_replayed_to_the_model() -> None:
+    """A widget the owner added from the library is a card the box posted, not a turn: Dave
+    never said it, so no replay hands it to him (he hears of it in a system note instead)."""
+    card = TurnRecord(
+        role="assistant",
+        content="",
+        tools=[{"id": "shown_1", "name": "widget", "ok": True, "shown_only": True}],
+        continuation={"widget_added": "Where's the ISS", "widget_id": "w", "at": "now"},
+        seq=3,
+    )
+    turns = [
+        TurnRecord(role="user", content="q", seq=1),
+        TurnRecord(role="assistant", content="a", seq=2),
+        card,
+        TurnRecord(role="user", content="q2", seq=4),
+    ]
+    assert hr.box_card(card) and not hr.box_card(turns[1])
+    assert [e.text for e in hr.build(turns, 0)] == ["q", "a", "q2"]

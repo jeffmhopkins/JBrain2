@@ -1,5 +1,5 @@
-"""`GET /api/debug/widgets` and `GET /api/debug/watches`: a chat's widgets and their watches, for
-a debug token (WIDGETS_PLAN.md §7, W4).
+"""`GET /api/debug/widgets`, `/watches` and `/widget-library`: a chat's widgets and their
+watches, and the box's widget library, for a debug token (WIDGETS_PLAN.md §7, W4).
 
 The owner has no terminal (CLAUDE.md #10), so "my watch never pinged" is diagnosed here: each
 watch's cadence, next and last run, failing streak, the alert state per key with its cooldowns,
@@ -28,6 +28,7 @@ from jbrain.agent.watches import (
     WatchRepo,
 )
 from jbrain.agent.watchlane import owner_today, owner_zone
+from jbrain.agent.widgetlibrary import MAX_ITEMS as MAX_LIBRARY_ITEMS
 from jbrain.agent.widgets import MAX_WIDGETS_PER_CHAT, Widget, WidgetRepo
 from jbrain.api.deps import DebugDep
 from jbrain.auth.owner import owner_principal_id
@@ -260,4 +261,45 @@ async def debug_watches(
             "dead_after": DEAD_AFTER,
         },
         "watches": [_watch(r, now, today) for r in rows],
+    }
+
+
+@router.get("/widget-library")
+async def debug_widget_library(
+    request: Request,
+    _p: DebugDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> dict[str, Any]:
+    """The box-wide widget library (WIDGETS_PLAN.md "Widget library"), newest first: each
+    item's title, topic, domain, the hosts it fetches (never the addresses), its files by name
+    and size, and how many chats use it. Read only, under the owner's whole context; no code,
+    no description, nothing a run computed."""
+    owner = await _owner(request)
+    library = getattr(request.app.state, "widget_library", None)
+    if library is None:
+        raise HTTPException(status_code=503, detail="the widget library isn't wired on this box")
+    request.state.debug_detail = "widget-library"
+    rows = await library.repo.list(owner, limit=limit)
+    return {
+        "status": "ok",
+        "max": MAX_LIBRARY_ITEMS,
+        "items": [
+            {
+                "id": item.id,
+                "name": item.name,
+                "title": item.title,
+                "topic": item.topic,
+                "domain": item.domain_code,
+                "hosts": item.hosts,
+                "files": [{"name": f.name, "size": f.size} for f in item.files],
+                "controls": len(item.controls),
+                "alert_template": item.alert_template is not None,
+                "has_preview": item.preview_sha256 is not None,
+                "used_in": used,
+                "saved_from_chat": item.source_session_id,
+                "created_at": _iso(item.created_at),
+                "updated_at": _iso(item.updated_at),
+            }
+            for item, used in rows
+        ],
     }

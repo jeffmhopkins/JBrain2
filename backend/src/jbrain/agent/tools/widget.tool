@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 5
+version: 6
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -15,17 +15,20 @@ params:
         its sources, runs its code and shows its card; list shows this chat's widgets; delete
         removes one. watch reruns it on a schedule with no turn of yours, pushing the owner's
         phone when its alert crosses; unwatch stops that; pause and resume hold and restart it.
+        library_save offers to save this chat's widget to the box's widget library (the owner
+        taps Save on the card); library_find searches the library; library_add adds a library
+        widget to this chat by its id.
     name:
       type: string
       description: >-
         The widget's short name in this chat: lowercase letters, digits and dashes, e.g.
-        "airspace-sweep". Needed for every action but list.
+        "airspace-sweep". Needed for every action but list, library_find and library_add.
     title:
       type: string
       description: >-
         For save, optional: the name the owner reads on the card, the Tasks tab and a watch's
         push, e.g. "Where's the ISS" (60 characters at most, no site or address). Saving again
-        without one keeps it.
+        without one keeps it. For library_save, the name it gets in the library.
     sources:
       type: array
       items:
@@ -103,6 +106,22 @@ params:
       description: >-
         For save, optional: how many runs in a row an alert must hold before it fires, 1
         (default) to 3, so one noisy reading doesn't ping.
+    description:
+      type: string
+      description: >-
+        For library_save: one line on what the widget shows, e.g. "The space station's spot on
+        a world map, with day and night" (200 characters at most, no site or address).
+    topic:
+      type: string
+      description: >-
+        For library_save: one short word the library groups it under, e.g. Space, Weather,
+        Flights or Sky. For library_find, optional: only widgets of that topic.
+    query:
+      type: string
+      description: For library_find, optional words to search titles and descriptions for.
+    id:
+      type: string
+      description: For library_add, the library widget's id as library_find lists it.
     every_minutes:
       type: number
       description: For watch, how often it runs, 1 to 60 minutes.
@@ -132,6 +151,9 @@ examples:
   - {action: watch, name: "airspace-sweep", every_minutes: 2, until: "2026-12-26T18:15:00-08:00", push_when: "a plane inside 10 nm of SLC-4E", wake_when: "a plane inside 5 nm, under 8,000 ft"}
   - {action: unwatch, name: "airspace-sweep"}
   - {action: list}
+  - {action: library_save, name: "wheres-the-iss", title: "Where's the ISS", description: "The space station's spot on a world map, with day and night", topic: "Space"}
+  - {action: library_find, query: "launch"}
+  - {action: library_add, id: "3f2a9c1e"}
   - {action: delete, name: "airspace-sweep"}
 ---
 Save a fetch-compute-draw loop once, then rerun it in one step. When the owner wants a card
@@ -172,3 +194,13 @@ here holding only `widget run` on that widget, the clock and the pad: say what y
 failed runs in a row tell the owner it stopped. A chat holds 3 watches, the box 10, one per
 widget. In the owner's own clean turn a watch starts at once; otherwise the owner gets a
 receipt card to allow it.
+
+The box keeps a **widget library** every chat can add from. When a widget works and the owner
+may want it elsewhere, or asks to keep it, `widget library_save` it with a title, a one-line
+description and a one-word topic: the owner gets a card showing the name, the description and
+exactly what goes with it (its code, its addresses, its files; its pad and his control settings
+never go), and only his Save on it saves. When the owner asks for a widget the box may already
+have ("use the ISS widget here"), `widget library_find` it and `widget library_add` the one he
+means: in his own turn before anything outside was read it is added at once, since its addresses
+were allowed when it was saved; otherwise he gets the usual card to allow it. Adding respects the
+chat's 5 widgets. A copy in a chat is its own: changing it never changes the library's.

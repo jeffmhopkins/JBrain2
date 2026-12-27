@@ -14,6 +14,7 @@ export const SHARE_WITHHELD_VIEWS: ReadonlyMap<string, string> = new Map([
   ["health_stats_ask", "Health statistics not included in shared chats"],
   ["widget_approval", "Widget approval not included in shared chats"],
   ["widget_card", "Widget not included in shared chats"],
+  ["widget_library_save", "Widget library not included in shared chats"],
   ["watch_receipt", "Watch not included in shared chats"],
   ["shared_pad_receipt", "Shared pads not included in shared chats"],
   ["chat_message", "Messages to other chats not included in shared chats"],

@@ -145,6 +145,7 @@ import type {
   ViewPayload,
   WatchWoke,
   WebSource,
+  WidgetAdded,
 } from "./types";
 import { type FullBrain, MAX_LIVE_TURNS } from "./useFullBrain";
 import { PREVIEW_BLUR_FLOOR, STEP_VIEWS, ToolView, isShelfOnly } from "./views/registry";
@@ -1239,6 +1240,7 @@ export function ProposalSheet({
 export function TurnDivider({ marker }: { marker: TurnMarker }): ReactNode {
   if ("talk_began" in marker) return <WatchTalkDivider began={marker.talk_began} />;
   if ("watch_woke" in marker) return <WatchWokeDivider marker={marker} />;
+  if ("widget_added" in marker) return <WidgetAddedDivider marker={marker} />;
   if ("relay" in marker) return <RelayBubble marker={marker} />;
   if ("relay_reply" in marker) return <ReplyBubble marker={marker} />;
   if ("relay_question" in marker) return <QuestionBubble marker={marker} />;
@@ -1274,6 +1276,18 @@ export function WatchWokeDivider({ marker }: { marker: WatchWoke }): ReactNode {
     <div className="fb-plan-continue fb-watch-woke">
       <span className="fb-plan-continue-lab">
         Watch woke Dave · {marker.line || marker.watch_woke}
+      </span>
+    </div>
+  );
+}
+
+/** The hairline above a widget the owner added from the library: the card under it is the box's,
+ * not a turn of Dave's, so the line says where it came from. */
+export function WidgetAddedDivider({ marker }: { marker: WidgetAdded }): ReactNode {
+  return (
+    <div className="fb-plan-continue fb-widget-added">
+      <span className="fb-plan-continue-lab">
+        Added from the widget library · {marker.widget_added} · {clock(marker.at, Date.now())}
       </span>
     </div>
   );

@@ -225,6 +225,56 @@ export interface WidgetCardState {
   watch?: WidgetWatchLine | null;
 }
 
+/** A widget in the box-wide library as its row shows it (api/widget_library.py ItemOut). */
+export interface LibraryItem {
+  id: string;
+  name: string;
+  title: string;
+  description: string;
+  /** One short word it is grouped under (Space, Weather), or "". */
+  topic: string;
+  /** The firewall domain of the chat it was saved from; only chats that see it may hold it. */
+  domain: string;
+  hosts: string[];
+  sources: number;
+  files: { name: string; filename: string; size: number }[];
+  inputs: number;
+  buttons: number;
+  alert: boolean;
+  has_preview: boolean;
+  used_in: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A library widget's page: its row, the chats that use it and the chat it came from. */
+export interface LibraryDetail extends LibraryItem {
+  chats: { id: string; title: string }[];
+  saved_from: { id: string; title: string } | null;
+  input_labels: string[];
+}
+
+/** The save card's Save: saved, or the name the library holds already (`taken`). */
+export interface LibrarySaveResult {
+  item: LibraryItem | null;
+  taken?: { id: string; title: string } | null;
+}
+
+/** A library widget added to a chat: the new chat widget, and whether its first run drew. */
+export interface LibraryAdded {
+  widget_id: string;
+  session_id: string;
+  name: string;
+  title: string;
+  ran: boolean;
+  error: string | null;
+}
+
+/** A library widget's own copy of its newest picture. */
+export function libraryPreviewUrl(id: string): string {
+  return `/api/agent/widget-library/${encodeURIComponent(id)}/preview`;
+}
+
 /** A widget's watch as its card shows it (api/widgets.py WatchLine). */
 export interface WidgetWatchLine {
   id: string;
@@ -11526,6 +11576,65 @@ export const api = {
   async chatWidgets(sessionId: string): Promise<{ widgets: WidgetCardState[]; max: number }> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/widgets`;
     return (await (await request(path)).json()) as { widgets: WidgetCardState[]; max: number };
+  },
+
+  /** The box-wide widget library; with `sessionId`, only what that chat may hold. */
+  async widgetLibrary(
+    params: { sessionId?: string; q?: string; topic?: string } = {},
+  ): Promise<{ items: LibraryItem[]; topics: string[]; max: number }> {
+    const query = new URLSearchParams();
+    if (params.sessionId) query.set("session_id", params.sessionId);
+    if (params.q) query.set("q", params.q);
+    if (params.topic) query.set("topic", params.topic);
+    const tail = query.toString();
+    const path = `/api/agent/widget-library${tail ? `?${tail}` : ""}`;
+    return (await (await request(path)).json()) as {
+      items: LibraryItem[];
+      topics: string[];
+      max: number;
+    };
+  },
+
+  /** A library widget's page. */
+  async widgetLibraryItem(id: string): Promise<LibraryDetail> {
+    const path = `/api/agent/widget-library/${encodeURIComponent(id)}`;
+    return (await (await request(path)).json()) as LibraryDetail;
+  },
+
+  /** The library copy last saved from a chat widget, for its save card's state. */
+  async librarySavedFrom(
+    widgetId: string,
+  ): Promise<{ item: LibraryItem | null; digest: string | null }> {
+    const path = `/api/agent/widget-library/from-widget/${encodeURIComponent(widgetId)}`;
+    return (await (await request(path)).json()) as {
+      item: LibraryItem | null;
+      digest: string | null;
+    };
+  },
+
+  /** The save card's Save, bound to the widget as the card showed it. */
+  async saveToLibrary(body: {
+    widget_id: string;
+    digest: string;
+    title: string;
+    description: string;
+    topic: string;
+    replace_id?: string | null;
+  }): Promise<LibrarySaveResult> {
+    const response = await request("/api/agent/widget-library", jsonInit("POST", body));
+    return (await response.json()) as LibrarySaveResult;
+  },
+
+  /** Add a library widget to a chat: the owner's tap allows it. */
+  async addFromLibrary(id: string, sessionId: string): Promise<LibraryAdded> {
+    const path = `/api/agent/widget-library/${encodeURIComponent(id)}/add`;
+    const response = await request(path, jsonInit("POST", { session_id: sessionId }));
+    return (await response.json()) as LibraryAdded;
+  },
+
+  /** Take a widget out of the library; the chats' copies stay. */
+  async removeFromLibrary(id: string): Promise<void> {
+    await request(`/api/agent/widget-library/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   /** Every chat's open watches and the box's cap, for the Tasks page's *Watching* chip. */

@@ -255,10 +255,55 @@ describe("the chat's Tasks tab", () => {
     expect(screen.getByText("Waits for your OK on its card")).toBeTruthy();
   });
 
+  it("adds a widget from the library through the C sheet, even with none here yet", async () => {
+    const calls = stub([], []);
+    vi.spyOn(api, "widgetLibrary").mockResolvedValue({
+      items: [
+        {
+          id: "lib-1",
+          name: "wheres-the-iss",
+          title: "Where's the ISS",
+          description: "The station on a map.",
+          topic: "Space",
+          domain: "general",
+          hosts: ["api.wheretheiss.at"],
+          sources: 1,
+          files: [],
+          inputs: 0,
+          buttons: 0,
+          alert: false,
+          has_preview: false,
+          used_in: 0,
+          created_at: "2026-12-27T18:00:00Z",
+          updated_at: "2026-12-27T18:00:00Z",
+        },
+      ],
+      topics: ["Space"],
+      max: 200,
+    });
+    const add = vi.spyOn(api, "addFromLibrary").mockResolvedValue({
+      widget_id: "w9",
+      session_id: "s1",
+      name: "wheres-the-iss",
+      title: "Where's the ISS",
+      ran: true,
+      error: null,
+    });
+    render(<Tab />);
+    await waitFor(() => expect(calls.widgets).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Add from library" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add Where's the ISS" }));
+    await waitFor(() => expect(add).toHaveBeenCalledWith("lib-1", "s1"));
+    expect(await screen.findByText(/Its card is in the chat/)).toBeTruthy();
+    // The tab reads its widgets again, so the new one shows.
+    await waitFor(() => expect(calls.widgets).toHaveBeenCalledTimes(2));
+  });
+
   it("reads nothing for a chat no agent but jerv works in", async () => {
     const calls = stub([watch()], [widget()]);
     render(<Tab agent="curator" />);
     expect(screen.getByText(/Nothing runs on its own here yet/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add from library" })).toBeNull();
     expect(calls.watches).not.toHaveBeenCalled();
     expect(calls.tasks).not.toHaveBeenCalled();
   });
