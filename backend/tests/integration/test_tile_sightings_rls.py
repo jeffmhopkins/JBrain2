@@ -7,10 +7,11 @@ here too, since both are SQL.
 """
 
 import uuid
+from typing import Any, cast
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import CursorResult, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -51,8 +52,15 @@ async def test_only_a_full_owner_sees_or_writes_sightings(
         assert await store.recent(ctx, [tile]) == {}, ctx
         with pytest.raises(DBAPIError):
             await store.record(ctx, _heard(uuid.uuid4().hex))
-        # Their forget is a no-op, not a wipe of the owner's history.
+        # Their forget, update or delete is a no-op, not a change to the owner's history.
         await store.forget(ctx)
+        async with scoped_session(maker, ctx) as s:
+            for sql in (
+                "UPDATE app.tile_sightings SET heard = 99 WHERE tile_uuid = :t",
+                "DELETE FROM app.tile_sightings WHERE tile_uuid = :t",
+            ):
+                done = cast(CursorResult[Any], await s.execute(text(sql), {"t": tile}))
+                assert done.rowcount == 0, (ctx, sql)
     assert tile in await store.recent(OWNER, [tile])
 
 
@@ -75,10 +83,15 @@ async def test_a_visit_merges_and_a_gap_starts_a_new_one(
     assert merged.best_rssi == -60 and merged.last_rssi == -75
 
 
-async def test_forget_clears_every_sighting(maker: async_sessionmaker) -> None:  # noqa: F811
+async def test_forget_keeps_only_the_tiles_still_linked(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
     store = SqlSightings(maker)
-    tile = uuid.uuid4().hex
+    tile, kept = uuid.uuid4().hex, uuid.uuid4().hex
     await store.record(OWNER, _heard(tile))
+    await store.record(OWNER, _heard(kept))
+    await store.forget(OWNER, keep=[kept])
+    assert list(await store.recent(OWNER, [tile, kept])) == [kept]
     await store.forget(OWNER)
     assert await store.recent(OWNER, [tile]) == {}
     async with scoped_session(maker, OWNER) as s:

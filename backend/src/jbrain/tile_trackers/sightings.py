@@ -65,6 +65,12 @@ class SqlSightings:
 
     async def record(self, ctx: SessionContext, heard: Heard) -> None:
         async with scoped_session(self._maker, ctx) as s:
+            # FOR UPDATE locks nothing before a Tile's first row, so the box and the phone
+            # hearing it at once would both open a visit; this serializes them per source.
+            await s.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext('tile_sightings:' || :t || :s))"),
+                {"t": heard.tile_uuid, "s": heard.source},
+            )
             row = (
                 await s.execute(
                     text(
@@ -127,10 +133,14 @@ class SqlSightings:
             out.setdefault(r.tile_uuid, []).append(r)
         return out
 
-    async def forget(self, ctx: SessionContext) -> None:
-        """Every sighting, for an unlink: a Tile no longer linked is no longer the owner's."""
+    async def forget(self, ctx: SessionContext, keep: list[str] | None = None) -> None:
+        """Every sighting but those of the Tiles in `keep`: a Tile no longer linked is no
+        longer known to be the owner's, so its history goes on an unlink or a relink."""
         async with scoped_session(self._maker, ctx) as s:
-            await s.execute(text("DELETE FROM app.tile_sightings"))
+            await s.execute(
+                text("DELETE FROM app.tile_sightings WHERE NOT (tile_uuid = ANY(:keep))"),
+                {"keep": keep or []},
+            )
 
 
 def place_out(row: Any) -> dict[str, object]:

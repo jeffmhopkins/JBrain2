@@ -34,7 +34,7 @@ router = APIRouter()
 class _Sightings(Protocol):
     async def recent(self, ctx: SessionContext, tile_uuids: list[str]) -> dict[str, list[Any]]: ...
 
-    async def forget(self, ctx: SessionContext) -> None: ...
+    async def forget(self, ctx: SessionContext, keep: list[str] | None = None) -> None: ...
 
 
 def _sightings(request: Request) -> _Sightings:
@@ -103,6 +103,7 @@ async def link_tiles(
         raise HTTPException(400, "Signed in, but that account has no Tiles the box can use.")
     await store.set_tile_credentials(ctx, email, password)
     await store.set_tile_trackers(ctx, [t.as_row() for t in tiles])
+    await _sightings(request).forget(ctx, keep=[t.tile_uuid for t in tiles])
     return await _status(principal, store)
 
 
@@ -149,9 +150,10 @@ async def list_tiles(request: Request, principal: OwnerDep, store: SettingsStore
 @router.delete("/settings/tiles")
 async def unlink_tiles(request: Request, principal: OwnerDep, store: SettingsStoreDep) -> TilesOut:
     ctx = ctx_for(principal)
+    # History first, so a failure part-way leaves the Tiles linked rather than a history
+    # with nothing linked to it.
+    await _sightings(request).forget(ctx)
     await store.set_tile_credentials(ctx, "", "")
     await store.set_tile_trackers(ctx, [])
-    # Their history goes with them: an unlinked Tile is no longer known to be the owner's.
-    await _sightings(request).forget(ctx)
     tile_ids.private_ids.cache_clear()
     return await _status(principal, store)

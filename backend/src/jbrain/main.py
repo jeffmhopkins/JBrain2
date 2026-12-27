@@ -3028,9 +3028,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             pid = await owner_principal_id(maker)
             return None if pid is None else SessionContext(principal_id=pid, principal_kind="owner")
 
-        async def _tile_allowed(now: dt.datetime) -> bool:
-            ctx = await _tile_owner()
-            return ctx is not None and (await SqlAppSource(maker).sharing(ctx, now)).allows(now)
+        async def _tile_allowed(ctx: SessionContext, now: dt.datetime) -> bool:
+            return (await app.state.location_app_source.sharing(ctx, now)).allows(now)
 
         tile_listener_task = asyncio.create_task(
             run_tile_listener_loop(
@@ -3046,7 +3045,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         coder_tasks = _start_coder_tasks(app, settings, api_reservations)
         yield
+        # Drained, so a tick inside `record` never opens a session on a disposed engine.
         tile_listener_task.cancel()
+        with suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(
+                asyncio.gather(tile_listener_task, return_exceptions=True), timeout=5.0
+            )
         for coder_task in coder_tasks:
             coder_task.cancel()
         coder_web = getattr(app.state, "coder_web", None)

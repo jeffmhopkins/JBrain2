@@ -61,7 +61,7 @@ def _listener(
     async def owner_ctx() -> SessionContext | None:
         return owner
 
-    async def allow(_at: datetime) -> bool:
+    async def allow(_ctx: SessionContext, _at: datetime) -> bool:
         return allowed
 
     lst = BoxListener(
@@ -120,6 +120,32 @@ async def test_no_scan_runs_before_a_tile_is_linked_or_with_the_switch_off() -> 
     for lst, _, seen in (_listener(rows=[]), _listener(allowed=False)):
         await lst.tick()
         assert seen == []
+
+
+async def test_a_box_with_no_radio_rests_instead_of_scanning_every_tick() -> None:
+    lst, _, seen = _listener(body={"ok": False, "error": "no adapter"})
+    await lst.tick()
+    for _ in range(listener_mod.NO_RADIO_REST):
+        await lst.tick()
+    assert len(seen) == 1
+    await lst.tick()
+    assert len(seen) == 2
+
+
+async def test_an_unlink_during_the_scan_records_nothing() -> None:
+    lst, sightings, _ = _listener(body=_scan(_advert(4)))
+    store = lst._store  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    calls = 0
+    real = store.tile_trackers
+
+    async def unlinked_after_first(ctx: SessionContext) -> list[dict[str, str]]:
+        nonlocal calls
+        calls += 1
+        return await real(ctx) if calls == 1 else []
+
+    store.tile_trackers = unlinked_after_first  # pyright: ignore[reportAttributeAccessIssue]
+    assert await lst.tick() == 0
+    assert sightings.heard == []
 
 
 async def test_an_unreachable_supervisor_is_a_quiet_miss() -> None:

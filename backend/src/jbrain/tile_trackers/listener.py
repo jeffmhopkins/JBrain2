@@ -26,6 +26,7 @@ log = structlog.get_logger()
 INTERVAL = 120.0
 SCAN_SECONDS = 12
 BOX_PLACE = "Near the box"
+NO_RADIO_REST = 30
 
 
 class _Store(Protocol):
@@ -41,7 +42,7 @@ class BoxListener:
         supervisor: Callable[[], httpx.AsyncClient],
         token: str,
         owner_ctx: Callable[[], Awaitable[SessionContext | None]],
-        allowed: Callable[[datetime], Awaitable[bool]],
+        allowed: Callable[[SessionContext, datetime], Awaitable[bool]],
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ):
         self._store = store
@@ -51,18 +52,30 @@ class BoxListener:
         self._owner_ctx = owner_ctx
         self._allowed = allowed
         self._now = now
+        self._rest = 0
 
     async def tick(self) -> int:
         """One scan; how many of the owner's Tiles it recorded."""
         ctx = await self._owner_ctx()
         if ctx is None:
             return 0
+        if self._rest:
+            self._rest -= 1
+            return 0
         linked = await self._store.tile_trackers(ctx)
-        if not linked or not await self._allowed(self._now()):
+        if not linked or not await self._allowed(ctx, self._now()):
             return 0
         scan = await self._scan()
         if scan is None:
             return 0
+        if scan.get("ok") is False:
+            # No adapter, or it would not start: a helper container every two minutes would
+            # find the same, so rest for an hour before looking again.
+            log.info("tile_listener.no_radio", error=str(scan.get("error", ""))[:200])
+            self._rest = NO_RADIO_REST
+            return 0
+        # An unlink during the scan forgets every sighting; this scan must not undo it.
+        linked = await self._store.tile_trackers(ctx)
         at = self._now()
         recorded = 0
         for tile in cast(list[dict[str, Any]], scan.get("tiles") or []):

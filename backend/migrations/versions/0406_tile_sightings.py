@@ -6,8 +6,8 @@ Tile there and closed by a gap or a move. A widget or a watch reads a Tile's new
 arrive or leave alert is a row opening or closing. Only the owner's own Tiles reach it (an
 advert is matched against their keys before anything is written).
 
-Location data, so the `location_sharing` firewall: only a full owner holding the location
-scope reads or writes it, and an agent reads it only through the location approval.
+Location data, so the location firewall: only a full owner reads or writes it. No narrowed
+session, an agent's included, sees a row; an agent reader is a later, deliberate change.
 
 Revision ID: 0406
 Revises: 0405

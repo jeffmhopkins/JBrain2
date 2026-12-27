@@ -138,9 +138,10 @@ class FakeSightings:
     async def recent(self, ctx: object, tile_uuids: list[str]) -> dict[str, list[Any]]:
         return {t: self.rows[t] for t in tile_uuids if t in self.rows}
 
-    async def forget(self, ctx: object) -> None:
-        self.forgotten = True
-        self.rows = {}
+    async def forget(self, ctx: object, keep: list[str] | None = None) -> None:
+        self.forgotten = keep is None
+        self.kept = keep
+        self.rows = {t: r for t, r in self.rows.items() if t in (keep or [])}
 
 
 def _settings(**kw: Any) -> Settings:
@@ -199,6 +200,7 @@ def test_linking_keeps_keys_never_the_password_and_never_echoes_a_key(
     assert KEY not in resp.text and '"pw"' not in resp.text
     assert store.values[TILE_TRACKERS_KEY] == [ROW]
     assert store.values["tile_password"] == "pw"
+    assert app.state.tile_sightings.kept == [UUID]  # a relink drops the old Tiles' history
     # A refresh signs in again with the stored pair.
     store.values[TILE_TRACKERS_KEY] = []
     assert test_client.post("/api/settings/tiles/link", json={}).json()["linked"] is True
