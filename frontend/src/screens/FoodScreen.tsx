@@ -132,7 +132,12 @@ export function FoodScreen({
   const polling = useRef(false);
   const objectUrls = useRef(new Set<string>());
   // Calories burned from the phone's Health Connect: a sync that saved something reads the day again.
-  const health = useBurnedSync(() => setReloads((r) => r + 1));
+  // Trends reads again after each sync too, so a figure just sent is drawn.
+  const [burnedSyncs, setBurnedSyncs] = useState(0);
+  const health = useBurnedSync(() => {
+    setReloads((r) => r + 1);
+    setBurnedSyncs((n) => n + 1);
+  });
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the opening counts.
   useEffect(() => {
@@ -404,7 +409,7 @@ export function FoodScreen({
           <div className="food-top-right">{vitals}</div>
         </header>
         <main className="food-body ft-body">
-          <TrendsView onBack={() => setView("today")} health={health} />
+          <TrendsView onBack={() => setView("today")} health={health} refresh={burnedSyncs} />
         </main>
       </section>
     );

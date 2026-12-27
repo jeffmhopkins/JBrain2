@@ -2,7 +2,10 @@ package com.jbrain.app.health
 
 import com.jbrain.app.NativeBridge
 import com.jbrain.app.health.HealthBridge.Availability
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +22,7 @@ class HealthBridgeTest {
         var asked: Pair<LocalDate, LocalDate>? = null
         var days: Map<LocalDate, Double> = emptyMap()
         var worn: Set<LocalDate>? = null
+        var unreadable = false
 
         override fun availability() = available
         override fun granted() = granted
@@ -31,7 +35,10 @@ class HealthBridgeTest {
             asked = from to to
             return days
         }
-        override fun recorded(from: LocalDate, to: LocalDate) = worn ?: days.keys
+        override fun recorded(from: LocalDate, to: LocalDate): Set<LocalDate> {
+            if (unreadable) throw SecurityException("no read")
+            return worn ?: days.keys
+        }
     }
 
     private val today = LocalDate.of(2026, 12, 26)
@@ -107,6 +114,33 @@ class HealthBridgeTest {
         assertEquals(listOf("2026-12-25", "2026-12-26"), (0 until days.length()).map { days.getJSONObject(it).getString("date") })
         fake.worn = emptySet()
         assertEquals(0, bridge.handle("health.daily", range("2026-12-20", "2026-12-26")).getJSONArray("days").length())
+    }
+
+    @Test
+    fun `a sync that cannot read the records sends nothing rather than unverified days`() {
+        fake.granted = true
+        fake.days = mapOf(LocalDate.of(2026, 12, 25) to 2480.0)
+        fake.unreadable = true
+        val answer = bridge.handle("health.daily", range("2026-12-20", "2026-12-26"))
+        assertFalse(answer.getBoolean("ok"))
+        assertEquals(HealthBridge.UNVERIFIED, answer.getString("fix"))
+    }
+
+    @Test
+    fun `records are bucketed by their own local start day, the app's and the platform's left out`() {
+        val utc = ZoneId.of("UTC")
+        val la = ZoneOffset.ofHours(-8)
+        val starts = listOf(
+            // 23:30 in Los Angeles on the 24th is the 25th in UTC: its own offset decides.
+            HealthBridge.Start("com.google.android.apps.fitness", Instant.parse("2026-12-25T07:30:00Z"), la),
+            HealthBridge.Start("com.google.android.apps.fitness", Instant.parse("2026-12-26T10:00:00Z"), null),
+            HealthBridge.Start("android", Instant.parse("2026-12-23T10:00:00Z"), null),
+            HealthBridge.Start("com.jbrain.app", Instant.parse("2026-12-22T10:00:00Z"), null),
+        )
+        assertEquals(
+            setOf(LocalDate.of(2026, 12, 24), LocalDate.of(2026, 12, 26)),
+            HealthBridge.wornDays(starts, setOf("android", "com.jbrain.app"), utc),
+        )
     }
 
     @Test

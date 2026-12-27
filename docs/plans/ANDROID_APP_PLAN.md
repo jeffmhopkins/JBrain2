@@ -206,7 +206,8 @@ any owner session can fetch it.
    calories burned per local day for the Food page: `health.status`, `health.request` (Health Connect's own
    permission screen, the one permission `READ_TOTAL_CALORIES_BURNED`) and `health.daily` (`from`/`to`, at most
    400 days, `AggregateGroupByPeriodRequest` over local days, kept only on days with at least one record an app
-   wrote, since the aggregate pads an unworn day with Health Connect's resting estimate). It runs on its own thread,
+   wrote, found by one paged read bucketed by each record's local start day, since the aggregate pads an unworn day
+   with Health Connect's resting estimate; if that read fails the call answers `UNVERIFIED` and nothing is sent). It runs on its own thread,
    so the permission screen never holds up the watch's calls. It reads nothing else and writes nothing; the page
    sends the days to the box. Health Connect lists the app only because it has a privacy screen
    (`health/HealthPrivacy.kt`, the Android 13 rationale filter and Android 14's `VIEW_PERMISSION_USAGE` alias).

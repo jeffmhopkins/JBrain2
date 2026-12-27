@@ -13,6 +13,7 @@ import androidx.health.connect.client.time.TimeRangeFilter
 import com.jbrain.app.Trail
 import java.time.LocalDate
 import java.time.Period
+import java.time.ZoneId
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
@@ -63,20 +64,25 @@ class HealthConnectSource(
     }
 
     override fun recorded(from: LocalDate, to: LocalDate): Set<LocalDate> {
-        val days = mutableSetOf<LocalDate>()
-        var day = from
-        while (day <= to) {
-            // One small read a day: a watch writes many short records, and one is enough to know.
+        val starts = mutableListOf<HealthBridge.Start>()
+        var token: String? = null
+        var pages = 0
+        // One paged read over the whole span: a watch writes many short records a day.
+        do {
             val request = ReadRecordsRequest(
                 TotalCaloriesBurnedRecord::class,
-                TimeRangeFilter.between(day.atStartOfDay(), day.plusDays(1).atStartOfDay()),
-                pageSize = RECORDS_A_DAY,
+                TimeRangeFilter.between(from.atStartOfDay(), to.plusDays(1).atStartOfDay()),
+                pageSize = PAGE_SIZE,
+                pageToken = token,
             )
-            val records = runBlocking { client.readRecords(request) }.records
-            if (records.any { it.metadata.dataOrigin.packageName !in notWorn }) days += day
-            day = day.plusDays(1)
-        }
-        return days
+            val page = runBlocking { client.readRecords(request) }
+            page.records.mapTo(starts) { HealthBridge.Start(it.metadata.dataOrigin.packageName, it.startTime, it.startZoneOffset) }
+            token = page.pageToken?.takeIf { it.isNotEmpty() }
+            // A span this long holds far fewer pages; past it something is wrong, and the days so far
+            // would be a partial answer passed off as whole.
+            check(++pages <= MAX_PAGES) { "too many pages of calories records" }
+        } while (token != null)
+        return HealthBridge.wornDays(starts, notWorn, ZoneId.systemDefault())
     }
 
     /** Origins that are no watch: this app (it writes nothing, but would not count) and the platform. */
@@ -97,7 +103,8 @@ class HealthConnectSource(
         @Volatile private var pendingSince = 0L
         private const val SETTLE_AFTER_MS = 2_000L
 
-        private const val RECORDS_A_DAY = 5
+        private const val PAGE_SIZE = 1000
+        private const val MAX_PAGES = 500
         val PERMISSIONS = setOf(HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class))
         /** Health Connect's screen is the owner's to answer; a phone left on it stops waiting. */
         private const val ANSWER_MINUTES = 5L

@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import Insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -650,14 +651,48 @@ class FoodRepo:
             ).scalars()
             return [weight_out(r) for r in rows]
 
-    async def save_burned(self, ctx: SessionContext, days: Sequence[tuple[date, float]]) -> int:
+    async def save_burned(
+        self,
+        ctx: SessionContext,
+        days: Sequence[tuple[date, float]],
+        *,
+        window: tuple[date, date] | None = None,
+    ) -> int:
         """Upsert each day's total. A later sync of the same day replaces it: today's is a
-        running total, and a past day's moves when the watch syncs late."""
+        running total, and a past day's moves when the watch syncs late. With `window`, a
+        stored day inside it that was not sent is gone from the phone too, and is deleted in
+        the same transaction."""
         latest: dict[date, float] = {}
         for day, kcal in days:
             latest[day] = round(kcal, 1)
+        if window is not None:
+            async with scoped_session(self._maker, ctx) as session:
+                await self._drop_unsent(session, window, set(latest))
+                if latest:
+                    await session.execute(self._upsert(latest))
+            return len(latest)
         if not latest:
             return 0
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(self._upsert(latest))
+        return len(latest)
+
+    @staticmethod
+    async def _drop_unsent(
+        session: AsyncSession, window: tuple[date, date], sent: set[date]
+    ) -> None:
+        first, last = window
+        stmt = delete(EnergyBurned).where(
+            EnergyBurned.domain_code == BURNED_DOMAIN,
+            EnergyBurned.day >= first,
+            EnergyBurned.day <= last,
+        )
+        if sent:
+            stmt = stmt.where(EnergyBurned.day.not_in(sent))
+        await session.execute(stmt)
+
+    @staticmethod
+    def _upsert(latest: dict[date, float]) -> Insert:
         rows = [
             {"day": d, "kcal": k, "source": BURNED_SOURCE, "domain_code": BURNED_DOMAIN}
             for d, k in sorted(latest.items())
@@ -671,9 +706,7 @@ class FoodRepo:
                 "updated_at": func.now(),
             },
         )
-        async with scoped_session(self._maker, ctx) as session:
-            await session.execute(stmt)
-        return len(rows)
+        return stmt
 
     async def burned_between(
         self, ctx: SessionContext, first: date, last: date

@@ -40,17 +40,15 @@ export function parseDays(raw: unknown): BurnedDay[] {
   });
 }
 
-/** Reads the last SYNC_DAYS ending `today` and sends them to the box: how many it saved, or
- *  null when the phone gave nothing to send. */
+/** Reads the last SYNC_DAYS ending `today` and sends them to the box with that window, so a day
+ *  whose watch records were removed goes from the box too: how many it saved, or null when the
+ *  phone answered nothing it could vouch for (then nothing is sent, and nothing deleted). */
 export async function syncBurned(b: NativeBridge, today: string): Promise<number | null> {
-  const answer = await b.call("health.daily", {
-    from: shiftDate(today, -(SYNC_DAYS - 1)),
-    to: today,
-  });
+  const window = { from: shiftDate(today, -(SYNC_DAYS - 1)), to: today };
+  const answer = await b.call("health.daily", window);
   if (!answer.ok) return null;
-  const days = parseDays(answer.days);
-  if (days.length === 0) return 0;
-  return api.foodPutBurned(days);
+  const days = parseDays(answer.days).filter((d) => d.date >= window.from && d.date <= window.to);
+  return api.foodPutBurned(days, window);
 }
 
 /** `none`: nothing to show (no bridge, or no Health Connect). `ask`: the prompt on Today.
@@ -73,6 +71,14 @@ function putAway(): void {
   }
 }
 
+function forgetRefusals(): void {
+  try {
+    localStorage.removeItem(REFUSED_KEY);
+  } catch {
+    // Private mode kept no count either.
+  }
+}
+
 /** Counts a refusal; true once Android has had its two asks. */
 function refusedTwice(): boolean {
   try {
@@ -88,7 +94,7 @@ function refusedTwice(): boolean {
 export const DAY_CHECK_MS = 60_000;
 
 /** Syncs on opening, on coming back to the screen, and whenever the local day turns over;
- *  `onSynced` hears of a sync that saved something, so the screen reads its day again. */
+ *  `onSynced` hears of each sync the box took, so the screen reads its days again. */
 export function useBurnedSync(onSynced: () => void) {
   const [state, setState] = useState<HealthState>("none");
   const [today, setToday] = useState(localDate);
@@ -99,7 +105,7 @@ export function useBurnedSync(onSynced: () => void) {
 
   const sync = useCallback(async (b: NativeBridge, day: string) => {
     const saved = await syncBurned(b, day).catch(() => null);
-    if (saved) told.current();
+    if (saved !== null) told.current();
   }, []);
 
   useEffect(() => {
@@ -145,6 +151,7 @@ export function useBurnedSync(onSynced: () => void) {
     if (!b) return;
     const answer = await b.call("health.request").catch(() => null);
     if (answer?.ok && answer.granted) {
+      forgetRefusals();
       setRefused(false);
       setState("on");
       await sync(b, today);

@@ -102,7 +102,7 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `GET /weight?days=` · `DELETE /weight/{id}` | the series; delete removes the note |
 | `GET /usuals` · `DELETE /usuals/{id}` | the remembered foods |
 | `GET /trends?days=` (F2) | daily calorie totals and weigh-ins with 7-day averages; each day carries `burned_kcal` (F3) |
-| `PUT /burned` (F3) `{days: [{date, kcal}]}` | the phone's Health Connect day totals: at most 400 days, 0-20000 kcal each, each day upserted (a repeated day in one sync: the last wins); returns `{saved}` |
+| `PUT /burned` (F3) `{days: [{date, kcal}], from?, to?}` | the phone's Health Connect day totals: at most 400 days, 0-20000 kcal each, each day upserted (a repeated day in one sync: the last wins); with the window it read (`from`/`to`, both or neither, every day inside it), a stored day inside the window that was not sent is deleted, so a removed watch record disappears; returns `{saved}` |
 | `DELETE /burned` (F3) | clears every calories-burned day |
 
 Photos are shown through the existing attachment blob route.
@@ -158,7 +158,10 @@ Photos are shown through the existing attachment blob route.
   screen and when the local day turns over, offers *Connect Health Connect* on Today (and on Trends once
   put away), and does nothing in a plain browser. Health Connect's daily total pads a day with its
   own resting-energy estimate when nothing covers it, so the app sends only days that hold at
-  least one total-calories record from an app (the watch's, through Google Health). It needs the phone app's next build (Ops → Update signs it; the app installs it)
+  least one total-calories record from an app (the watch's, through Google Health), found by one
+  paged read of the span's records bucketed by each record's local start day; if that read fails,
+  the sync is skipped rather than sending days it can't vouch for. Each sync sends its 30-day window,
+  and Trends reads again after it. It needs the phone app's next build (Ops → Update signs it; the app installs it)
   and one tap on Health Connect's permission screen. Then: USDA FoodData Central on the box so calories come from grams × a public
   table rather than the model's figure; barcode scanning in the phone app (ZXing is already there)
   against a local Open Food Facts copy; Android Health Connect weigh-ins if the owner has a scale.

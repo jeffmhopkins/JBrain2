@@ -18,7 +18,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import (
@@ -363,6 +363,21 @@ class BurnedDay(BaseModel):
 
 class BurnedSync(BaseModel):
     days: list[BurnedDay] = Field(max_length=MAX_BURNED_DAYS)
+    # The window the phone read: a stored day inside it that the phone no longer reports (its
+    # watch records were removed) is deleted. Absent, the sync only upserts.
+    first: date | None = Field(default=None, alias="from")
+    last: date | None = Field(default=None, alias="to")
+
+    @model_validator(mode="after")
+    def _window(self) -> "BurnedSync":
+        if (self.first is None) != (self.last is None):
+            raise ValueError("from and to come together")
+        if self.first is not None and self.last is not None:
+            if self.last < self.first or (self.last - self.first).days >= MAX_BURNED_DAYS:
+                raise ValueError(f"the window is at most {MAX_BURNED_DAYS} days, from before to")
+            if any(not self.first <= d.day <= self.last for d in self.days):
+                raise ValueError("every day sent lies inside the window")
+        return self
 
 
 class BurnedSaved(BaseModel):
@@ -373,7 +388,10 @@ class BurnedSaved(BaseModel):
 async def put_burned(body: BurnedSync, principal: PrincipalDep, food: FoodRepoDep) -> BurnedSaved:
     """The phone's Health Connect day totals, sent by the PWA: each day replaces what was
     there. No note per day: this is the watch's telemetry, not something the owner said."""
-    saved = await food.save_burned(ctx_for(principal), [(d.day, d.kcal) for d in body.days])
+    window = (body.first, body.last) if body.first and body.last else None
+    saved = await food.save_burned(
+        ctx_for(principal), [(d.day, d.kcal) for d in body.days], window=window
+    )
     return BurnedSaved(saved=saved)
 
 

@@ -119,6 +119,23 @@ describe("TrendsView", () => {
     expect(screen.queryByRole("button", { name: "Connect Health Connect" })).toBeNull();
   });
 
+  it("reads the span again after a sync and when Health Connect turns on", async () => {
+    const read = vi.spyOn(api, "foodTrends").mockResolvedValue(trends(42));
+    const off = {
+      state: "off" as const,
+      connect: async () => {},
+      dismiss: () => {},
+      refused: false,
+    };
+    const { rerender } = render(<TrendsView onBack={() => {}} health={off} refresh={0} />);
+    await screen.findByRole("region", { name: "Weight" });
+    expect(read).toHaveBeenCalledTimes(1);
+    rerender(<TrendsView onBack={() => {}} health={{ ...off, state: "on" }} refresh={0} />);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    rerender(<TrendsView onBack={() => {}} health={{ ...off, state: "on" }} refresh={1} />);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+  });
+
   it("says when the box won't answer, and tries again", async () => {
     const read = vi
       .spyOn(api, "foodTrends")

@@ -1,6 +1,9 @@
 package com.jbrain.app.health
 
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
 import kotlin.math.roundToLong
@@ -30,6 +33,9 @@ class HealthBridge(private val source: Source, private val today: () -> LocalDat
         fun recorded(from: LocalDate, to: LocalDate): Set<LocalDate>
     }
 
+    /** A total-calories record as far as day filtering needs it. */
+    data class Start(val origin: String, val at: Instant, val offset: ZoneOffset?)
+
     enum class Availability(val wire: String) {
         READY("ready"),
         NOT_INSTALLED("not_installed"),
@@ -54,7 +60,8 @@ class HealthBridge(private val source: Source, private val today: () -> LocalDat
                 val days = JSONArray()
                 // A day the watch wrote nothing for is Health Connect's resting estimate alone: shown
                 // as "burned", it would read as a day measured. Left out, the page shows no figure.
-                val worn = source.recorded(from, to)
+                // Unverified days are not sent: a sync that can't tell watch from estimate waits.
+                val worn = runCatching { source.recorded(from, to) }.getOrElse { return failed(UNVERIFIED) }
                 source.daily(from, to).filterKeys { it in worn }.toSortedMap().forEach { (day, kcal) ->
                     // A stray reading outside the range asked for, or a figure no body burns, is
                     // left here rather than handed to a box that would refuse the whole sync.
@@ -93,6 +100,12 @@ class HealthBridge(private val source: Source, private val today: () -> LocalDat
         const val UNKNOWN = "UNKNOWN_CALL"
         const val BAD_RANGE = "BAD_RANGE"
         const val NOT_GRANTED = "NOT_GRANTED"
+        const val UNVERIFIED = "UNVERIFIED"
+
+        /** The local day each app-written record starts on, by its own offset when it has one. */
+        fun wornDays(starts: List<Start>, notWorn: Set<String>, zone: ZoneId): Set<LocalDate> =
+            starts.filter { it.origin !in notWorn }
+                .mapTo(mutableSetOf()) { it.at.atOffset(it.offset ?: zone.rules.getOffset(it.at)).toLocalDate() }
         /** The box keeps at most this many days in one sync, and no more than this per day. */
         const val MAX_DAYS = 400L
         const val MAX_KCAL = 20_000.0

@@ -104,6 +104,76 @@ async def test_sync_shows_on_today_and_trends_and_clears(
         client.__exit__(None, None, None)
 
 
+async def test_a_windowed_sync_drops_days_the_phone_no_longer_reports(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        days = {f"2026-12-{d}": 2000 + d for d in (20, 21, 22, 23)}
+        first = client.put(
+            "/api/food/burned",
+            json={"days": [{"date": k, "kcal": v} for k, v in days.items()]},
+        )
+        assert first.json() == {"saved": 4}
+        # The watch's record for the 21st was deleted; the 23rd lies outside this window.
+        again = client.put(
+            "/api/food/burned",
+            json={
+                "from": "2026-12-20",
+                "to": "2026-12-22",
+                "days": [
+                    {"date": "2026-12-20", "kcal": 2100},
+                    {"date": "2026-12-22", "kcal": 2022},
+                ],
+            },
+        )
+        assert again.status_code == 200, again.text
+        assert again.json() == {"saved": 2}
+        left = await FoodRepo(maker).burned_between(OWNER, date(2026, 12, 1), date(2026, 12, 31))
+        assert left == {
+            date(2026, 12, 20): 2100.0,
+            date(2026, 12, 22): 2022.0,
+            date(2026, 12, 23): 2023.0,
+        }
+        # An empty sync over a window says the phone holds nothing there.
+        empty = client.put(
+            "/api/food/burned", json={"from": "2026-12-22", "to": "2026-12-23", "days": []}
+        )
+        assert empty.json() == {"saved": 0}
+        left = await FoodRepo(maker).burned_between(OWNER, date(2026, 12, 1), date(2026, 12, 31))
+        assert left == {date(2026, 12, 20): 2100.0}
+    finally:
+        client.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"from": "2026-12-20", "days": []},
+        {"to": "2026-12-20", "days": []},
+        {"from": "2026-12-22", "to": "2026-12-20", "days": []},
+        {"from": "2025-01-01", "to": "2026-12-20", "days": []},
+        {"from": "2026-12-20", "to": "2026-12-21", "days": [{"date": "2026-12-25", "kcal": 1}]},
+    ],
+)
+async def test_a_bad_window_is_refused_and_deletes_nothing(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+    body: dict[str, object],
+) -> None:
+    await FoodRepo(maker).save_burned(OWNER, [(date(2026, 12, 20), 2000.0)])
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        assert client.put("/api/food/burned", json=body).status_code == 422
+        left = await FoodRepo(maker).burned_between(OWNER, date(2026, 12, 1), date(2026, 12, 31))
+        assert left == {date(2026, 12, 20): 2000.0}
+    finally:
+        client.__exit__(None, None, None)
+
+
 @pytest.mark.parametrize(
     "days",
     [

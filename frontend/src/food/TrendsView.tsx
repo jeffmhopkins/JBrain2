@@ -24,8 +24,11 @@ import type { FoodTrends } from "./types";
 export function TrendsView({
   onBack,
   health,
+  refresh = 0,
 }: {
   onBack: () => void;
+  /** Bumped by each Health Connect sync the box took: the span is read again. */
+  refresh?: number | undefined;
   /** The phone's Health Connect sync, so a prompt put away on Today can still be taken up here. */
   health?: BurnedSync | undefined;
 }) {
@@ -34,8 +37,10 @@ export function TrendsView({
   const [data, setData] = useState<{ days: number; trends: FoodTrends } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
+  // Turning Health Connect on brings days the last read didn't have.
+  const healthOn = health?.state === "on";
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `reloads` asks for the same span again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reloads`, `refresh` and `healthOn` ask for the same span again.
   useEffect(() => {
     let gone = false;
     setError(null);
@@ -50,7 +55,7 @@ export function TrendsView({
     return () => {
       gone = true;
     };
-  }, [span, reloads]);
+  }, [span, reloads, refresh, healthOn]);
 
   const today = localDate();
   const t = data?.days === span.days ? data.trends : null;

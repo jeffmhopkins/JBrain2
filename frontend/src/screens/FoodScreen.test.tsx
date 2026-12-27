@@ -103,7 +103,9 @@ describe("FoodScreen", () => {
       render(<FoodScreen onClose={() => {}} />);
       const prompt = await screen.findByRole("region", { name: "Health Connect" });
       fireEvent.click(within(prompt).getByRole("button", { name: "Connect Health Connect" }));
-      await waitFor(() => expect(put).toHaveBeenCalledWith(days));
+      await waitFor(() =>
+        expect(put).toHaveBeenCalledWith(days, expect.objectContaining({ to: localDate() })),
+      );
       expect(await screen.findByText("1,200")).toBeInTheDocument();
       expect(read).toHaveBeenCalledTimes(2);
       expect(screen.queryByRole("region", { name: "Health Connect" })).toBeNull();

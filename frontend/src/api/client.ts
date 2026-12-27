@@ -14355,9 +14355,10 @@ export const api = {
     return (await response.json()) as FoodTrends;
   },
 
-  /** The phone's Health Connect day totals (F3): each day replaces what the box held. */
-  async foodPutBurned(days: BurnedDay[]): Promise<number> {
-    const response = await request("/api/food/burned", jsonInit("PUT", { days }));
+  /** The phone's Health Connect day totals (F3): each day replaces what the box held, and a
+   *  stored day inside `window` that is not among them is deleted. */
+  async foodPutBurned(days: BurnedDay[], window?: { from: string; to: string }): Promise<number> {
+    const response = await request("/api/food/burned", jsonInit("PUT", { days, ...window }));
     return ((await response.json()) as { saved: number }).saved;
   },
 

@@ -461,7 +461,10 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
   }
 
   if (path === "/api/food/burned" && method === "PUT") {
-    const days = (body as { days: BurnedDay[] }).days;
+    const { days, from, to } = body as { days: BurnedDay[]; from?: string; to?: string };
+    if (from && to) {
+      for (const date of [...burned.keys()]) if (date >= from && date <= to) burned.delete(date);
+    }
     for (const d of days) burned.set(d.date, d.kcal);
     return json({ saved: new Set(days.map((d) => d.date)).size });
   }
