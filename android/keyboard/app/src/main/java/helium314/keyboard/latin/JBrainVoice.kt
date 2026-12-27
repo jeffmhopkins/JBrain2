@@ -791,7 +791,7 @@ class JBrainVoice(private val ime: LatinIME) {
         // 2026-12-27); the box is told of no text at all, not of stray spaces. Only a box read as
         // empty: a field that can't say what it holds, or a blank highlight, is not one.
         if (writes && instruction != null && selected.isEmpty() && whole.isBlank() &&
-            (read != null || (ic.getTextBeforeCursor(1, 0).isNullOrEmpty() && ic.getTextAfterCursor(1, 0).isNullOrEmpty())))
+            (read != null || (ic.getTextBeforeCursor(1, 0)?.isEmpty() == true && ic.getTextAfterCursor(1, 0)?.isEmpty() == true)))
             return send(voice, "", preset, instruction, key) { out -> replace(whole, out, wasSelection = false) }
         if (text.isBlank()) return show(ime.getString(R.string.jbrain_rewrite_empty))
         if (text.length > MAX_REWRITE) return show(ime.getString(R.string.jbrain_rewrite_long))
@@ -953,12 +953,12 @@ class JBrainVoice(private val ime: LatinIME) {
         private const val REWRITE_HOW = "com.jbrain.voice.REWRITE_HOW"
         private val HELD_KEYS = setOf('.'.code, ','.code, '?'.code, '!'.code)
 
-        /** The phrase landing is the one whose live words showed: they begin with the same word
-         * (the final hearing may change a later one). */
+        /** The phrase landing is the one whose live words showed: their first words begin alike
+         * (the final hearing may change the rest, "gonna" to "Going"). */
         fun samePhrase(live: String, landing: String): Boolean {
             fun first(t: String) = t.trim().takeWhile { it.isLetterOrDigit() || it == '\'' }.lowercase()
             // Live words that start with no word ("$5", a quote) can't be told apart: taken as these.
-            return first(live).isEmpty() || first(live) == first(landing)
+            return first(live).isEmpty() || first(live).take(2) == first(landing).take(2)
         }
 
         /** [text] ending in [mark] in place of the recognizer's own punctuation at its end: "is
