@@ -2649,7 +2649,7 @@ buffer is small, and a fetch that fails or stalls past 20 s is dropped (never de
 retried on the next look. A file over 10 MB (an upload's checked before the fetch) or one it can't
 decode keeps the plain card. A rendered
 page or canvas carries a *page* / *canvas* tag, top-left, in the plain scrim. A tap opens or plays the thing where
-it stands: a still in the `Lightbox`, which pages through the shelf's other stills in the panel's order (a sideways swipe at fit scale, the side buttons or the arrow keys; no wrap; a `2 / 5` counter at the top; zoomed in, one finger pans instead), and a swipe down closes the viewer and nothing beneath it, as on every `Lightbox`. a document in full on its own card, under
+it stands: a still in the `Lightbox`, which pages through the shelf's other stills in the panel's order (a sideways swipe at fit scale, the side buttons or the arrow keys; no wrap; a `2 / 5` counter at the top; zoomed in, one finger pans instead), and a swipe down or the platform back gesture closes the viewer and nothing beneath it, as on every `Lightbox` (it registers as the topmost back layer while open, owner 2026-12-27). a document in full on its own card, under
 labelled **Share** (the phone's share sheet: the `.md` file where the browser shares that kind,
 else its text, else a copy), **Download** (`<title>.md`) and **Copy** buttons (⟲ owner,
 2026-12-16: *"if that's expanded from the artifacts view, it should have things like share and
