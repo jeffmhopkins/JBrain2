@@ -2406,6 +2406,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.task_runner,
                 # Yield the box to jmolt's night: defer owner tasks while the night hold is set.
                 settings_store=app.state.settings_store,
+                # The owner's own devices, whose arrivals and departures fire place tasks.
+                subjects=app.state.device_repo.owner_device_subjects,
             )
         )
         # The box updating itself at five when its Ops → Updates switch is on (box_updates).

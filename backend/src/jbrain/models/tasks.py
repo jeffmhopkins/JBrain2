@@ -107,6 +107,11 @@ class Task(Base):
     # same statement that burns the counter, so a duplicate of that transmission cannot
     # find it still armed.
     command_once: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # The saved place and the crossing that fire this task, when `schedule_kind == "on_place"`
+    # (migration 0407), and the newest crossing it has read, so each is read once.
+    place_entity_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    place_transition: Mapped[str | None] = mapped_column(Text, nullable=True)
+    place_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

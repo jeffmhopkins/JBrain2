@@ -66,6 +66,7 @@ _TRIGGER_PURPOSE = {
     "schedule": "Running on its schedule",
     "manual": "Running because you asked",
     "command": "Running on a radio command",
+    "place": "Running because you arrived or left",
 }
 
 
@@ -507,10 +508,13 @@ class TaskRunner:
             log.warning("task.attachments_failed", task_id=task.id, exc_info=True)
             return None
 
-    async def run(self, owner_ctx: SessionContext, task: TaskInfo, *, trigger: str) -> TaskRunInfo:
+    async def run(
+        self, owner_ctx: SessionContext, task: TaskInfo, *, trigger: str, why: str | None = None
+    ) -> TaskRunInfo:
         """Execute one run of `task`. `owner_ctx` must carry the owner's principal id
         (the session/run/transcript are owner-only). Returns the finished run record;
-        never raises for an agent failure — that lands as an `error` run."""
+        never raises for an agent failure — that lands as an `error` run. `why` is what set
+        it off when the prompt can't know (a place crossing), read just before the prompt."""
         profile = agent_for(task.agent)
         # A non-KB agent (jerv/teacher) runs with empty read scopes: the firewall, not
         # a flag, so even a mis-scoped task touches no owner data.
@@ -528,7 +532,7 @@ class TaskRunner:
         )
         self._chats.add(session.id)
         try:
-            return await self._run_in(session, owner_ctx, task, profile, read_scopes, trigger)
+            return await self._run_in(session, owner_ctx, task, profile, read_scopes, trigger, why)
         finally:
             self._chats.discard(session.id)
             if self._pads is not None and task.agent == "jerv" and task.allowances.uses_pads():
@@ -557,6 +561,7 @@ class TaskRunner:
         profile: AgentProfile,
         read_scopes: tuple[str, ...],
         trigger: str,
+        why: str | None = None,
     ) -> TaskRunInfo:
         run_id = await self._runlog.start(
             owner_ctx, session_id=session.id, prompt_version=profile.version
@@ -579,7 +584,10 @@ class TaskRunner:
         read_ctx = read_context(owner_ctx.principal_id, read_scopes)
         # Ground the turn in the current date/time (the same data-framed message /chat
         # prepends) so "today"/"this week" resolve without a tool call.
-        conversation = [UserMessage(text=now_block(task.timezone)), UserMessage(text=task.prompt)]
+        conversation = [UserMessage(text=now_block(task.timezone))]
+        if why:
+            conversation.append(UserMessage(text=why))
+        conversation.append(UserMessage(text=task.prompt))
         files = await self._hand_files(owner_ctx, task, session.id)
         if files is not None and files.message:
             conversation.append(UserMessage(text=files.message))

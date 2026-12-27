@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
@@ -67,6 +67,9 @@ class TaskInfo:
     command_failures: int = 0
     command_last_at: datetime | None = None
     allowances: TaskAllowances = TaskAllowances()
+    # The place trigger, when `schedule_kind == "on_place"` (tasks/place_trigger.py).
+    place_entity_id: str | None = None
+    place_transition: str | None = None
 
 
 @dataclass(frozen=True)
@@ -118,6 +121,8 @@ def _info(row: Task) -> TaskInfo:
         command_failures=int(row.command_failures or 0),
         command_last_at=row.command_last_at,
         allowances=parse(row.allowances),
+        place_entity_id=str(row.place_entity_id) if row.place_entity_id is not None else None,
+        place_transition=row.place_transition,
     )
 
 
@@ -162,6 +167,39 @@ async def _next_position(session: AsyncSession, principal_id: str, group_id: str
     cond = Task.group_id.is_(None) if gid is None else (Task.group_id == gid)
     top = (await session.execute(select(func.max(Task.position)).where(cond))).scalar()
     return 0 if top is None else int(top) + 1
+
+
+@dataclass(frozen=True)
+class Crossing:
+    """A place task's newest unread crossing: where, and when the fix that made it was taken."""
+
+    task: TaskInfo
+    place_name: str
+    at: datetime
+
+
+# The newest crossing of this place, this way, by one of the owner's devices, since the cursor;
+# `newest` is the event's own time, which is what the cursor moves to.
+_BEFORE_ANY = datetime(1970, 1, 1, tzinfo=UTC)
+_CROSSING_SQL = text(
+    "SELECT e.occurred_at AS newest,"
+    "   CAST(e.payload->>'captured_at' AS timestamptz) AS captured_at,"
+    "   ent.canonical_name AS place_name"
+    " FROM app.events e"
+    # Two parameters for the one id: Postgres types a parameter by its first use, so a shared
+    # one would be a uuid against the payload's text.
+    " LEFT JOIN app.entities ent ON ent.id = CAST(:eid_uuid AS uuid)"
+    " WHERE e.type = 'location.geofence_transition' AND e.domain_code = 'location'"
+    "   AND e.payload->>'place_entity_id' = :eid"
+    "   AND e.payload->>'transition' = :transition"
+    "   AND e.payload->>'subject_id' = ANY(:subjects)"
+    "   AND e.occurred_at > :seen"
+    " ORDER BY e.occurred_at DESC LIMIT 1"
+)
+
+
+def _place_aim(row: Task) -> tuple[object, ...]:
+    return (row.schedule_kind, row.place_entity_id, row.place_transition, row.enabled)
 
 
 class TaskGroupRepo:
@@ -250,6 +288,8 @@ class TaskRepo:
         command_until: str | None = None,
         command_once: bool = False,
         allowances: TaskAllowances | None = None,
+        place_entity_id: str | None = None,
+        place_transition: str | None = None,
         now: datetime | None = None,
     ) -> TaskInfo:
         now = now or datetime.now(UTC)
@@ -276,6 +316,10 @@ class TaskRepo:
             command_until=command_until,
             command_once=command_once,
             allowances=(allowances or TaskAllowances()).to_json(),
+            place_entity_id=uuid.UUID(place_entity_id) if place_entity_id else None,
+            place_transition=place_transition,
+            # Crossings before the task existed are not its to read.
+            place_seen_at=now if schedule_kind == "on_place" else None,
         )
         row.next_run_at = _compute_next(_info(row), now=now) if enabled else None
         async with scoped_session(self._maker, ctx) as session:
@@ -366,18 +410,27 @@ class TaskRepo:
                 "command_counter",
                 "command_failures",
                 "allowances",
+                "place_entity_id",
+                "place_transition",
             )
             if k in fields
         }
         allow = cols.get("allowances")
         if isinstance(allow, TaskAllowances):
             cols["allowances"] = allow.to_json()
+        if isinstance(cols.get("place_entity_id"), str):
+            cols["place_entity_id"] = uuid.UUID(str(cols["place_entity_id"]))
         async with scoped_session(self._maker, ctx) as session:
             row = await session.get(Task, uuid.UUID(task_id))
             if row is None:
                 return None
+            was = _place_aim(row)
             for k, v in cols.items():
                 setattr(row, k, list(v) if isinstance(v, (list, tuple)) else v)
+            # A place trigger newly armed, re-aimed or switched back on reads from now: a
+            # crossing made before the owner pointed it there is not its to fire on.
+            if row.schedule_kind == "on_place" and _place_aim(row) != was:
+                row.place_seen_at = now
             row.updated_at = now
             row.next_run_at = _compute_next(_info(row), now=now)
             await session.flush()
@@ -410,6 +463,57 @@ class TaskRepo:
             for r in rows:
                 r.next_run_at = _compute_next(_info(r), now=now)
             return claimed
+
+    async def claim_crossings(
+        self, ctx: SessionContext, *, subjects: Sequence[str]
+    ) -> list[Crossing]:
+        """Every enabled place task with a crossing it hasn't read yet, by one of `subjects`
+        (the owner's own devices): its newest such crossing, and the task's cursor moved past
+        every one it read, before the lock is released, so a re-entrant tick can't read one
+        twice. Whether a crossing still fires (fresh enough, not just fired, allowed to follow
+        location) is `place_trigger`'s call; a read one is spent either way."""
+        found: list[Crossing] = []
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                (
+                    await session.execute(
+                        select(Task)
+                        .where(Task.enabled.is_(True), Task.schedule_kind == "on_place")
+                        .with_for_update(skip_locked=True)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for row in rows:
+                if row.place_entity_id is None or not subjects:
+                    continue
+                hit = (
+                    await session.execute(
+                        _CROSSING_SQL,
+                        {
+                            "eid": str(row.place_entity_id),
+                            "eid_uuid": row.place_entity_id,
+                            "transition": row.place_transition,
+                            "subjects": list(subjects),
+                            # A plain bound, so the index walk stops at the cursor.
+                            "seen": row.place_seen_at or _BEFORE_ANY,
+                        },
+                    )
+                ).first()
+                if hit is None:
+                    continue
+                row.place_seen_at = hit.newest
+                found.append(
+                    Crossing(
+                        task=_info(row),
+                        place_name=hit.place_name or "a saved place",
+                        # The phone's own clock dates the fix; one set ahead would make any
+                        # crossing look fresh, so the box's receipt time caps it.
+                        at=min(hit.captured_at or hit.newest, hit.newest),
+                    )
+                )
+        return found
 
     async def mark_ran(self, ctx: SessionContext, task_id: str, *, at: datetime) -> None:
         async with scoped_session(self._maker, ctx) as session:

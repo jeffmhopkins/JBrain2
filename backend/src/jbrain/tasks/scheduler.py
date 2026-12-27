@@ -19,6 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.auth.owner import owner_principal_id
 from jbrain.db.session import SessionContext
 from jbrain.settings_store import SqlSettingsStore
+from jbrain.tasks.place_trigger import TRIGGER as PLACE_TRIGGER
+from jbrain.tasks.place_trigger import OwnerSubjects, due_crossings, why
 from jbrain.tasks.repo import TaskRepo
 from jbrain.tasks.runner import TaskRunner
 
@@ -44,6 +46,7 @@ async def tasks_tick(
     runner: TaskRunner,
     *,
     settings_store: SqlSettingsStore | None = None,
+    subjects: OwnerSubjects | None = None,
     now: datetime | None = None,
 ) -> list[str]:
     """Claim and run every task due at `now`. Returns the ids of the runs started —
@@ -68,6 +71,18 @@ async def tasks_tick(
         info = await runner.run(task_owner, task, trigger="schedule")
         await repo.mark_ran(task_owner, task.id, at=now)
         started.append(info.id)
+    # Arriving at or leaving a saved place (tasks/place_trigger.py): `subjects` reads the
+    # owner's own devices, and without it no place task fires.
+    if subjects is not None:
+        for crossing in await due_crossings(repo, owner_ctx, subjects, now=now):
+            task_owner = SessionContext(
+                principal_id=crossing.task.principal_id, principal_kind="owner"
+            )
+            info = await runner.run(
+                task_owner, crossing.task, trigger=PLACE_TRIGGER, why=why(crossing)
+            )
+            await repo.mark_ran(task_owner, crossing.task.id, at=now)
+            started.append(info.id)
     return started
 
 
@@ -77,13 +92,14 @@ async def run_tasks_loop(
     runner: TaskRunner,
     *,
     settings_store: SqlSettingsStore | None = None,
+    subjects: OwnerSubjects | None = None,
     interval: float = TICK_INTERVAL_SECONDS,
 ) -> None:
     """Drive `tasks_tick` forever on `interval`. A tick blip is logged and swallowed
     so a transient DB/LLM hiccup never kills the loop (mirrors the worker's tolerance)."""
     while True:
         try:
-            await tasks_tick(maker, repo, runner, settings_store=settings_store)
+            await tasks_tick(maker, repo, runner, settings_store=settings_store, subjects=subjects)
         except Exception as exc:  # noqa: BLE001 — the tick must not kill the loop
             log.warning("tasks.tick_error", error=repr(exc))
         await asyncio.sleep(interval)
