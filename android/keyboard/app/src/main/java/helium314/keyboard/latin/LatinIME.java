@@ -1042,6 +1042,7 @@ public class LatinIME extends InputMethodService implements
             super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
         // JBrain Keyboard: the owner moved the cursor while live words showed. They are taken out
         // before anything here can commit them as text, and that move makes the next update.
+        mJBrainVoice.selectionReported(newSelStart, newSelEnd);
         if (!mInputLogic.mConnection.isBelatedExpectedUpdate(oldSelStart, newSelStart, oldSelEnd, newSelEnd,
                 composingSpanStart, composingSpanEnd)
                 && mJBrainVoice.cursorMoved(newSelStart, newSelEnd, composingSpanStart, composingSpanEnd)) return;
@@ -1474,6 +1475,12 @@ public class LatinIME extends InputMethodService implements
             return true;
         }
         return false;
+    }
+
+    /** JBrain Keyboard: suggestions taken down for dictation, with no clipboard chip or punctuation
+     * in their place, either of which would hide JBrain's bar and its mic. */
+    public void jbrainClearSuggestions() {
+        setSuggestedWords(SuggestedWords.getEmptyInstance());
     }
 
     // This will first try showing a clipboard suggestion. On success, the toolbar will be hidden
