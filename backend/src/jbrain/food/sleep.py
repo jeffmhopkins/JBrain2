@@ -139,18 +139,20 @@ class Stretch:
 
 
 def _band(stage: str) -> str:
+    # Folded as the screen's stage bar folds them (SleepCard.tsx BAND), so the timeline Jerv
+    # reads is the bar the owner sees: plain `sleeping` and `unknown` draw as light.
     if stage in _AWAKE:
         return "awake"
-    return stage if stage in ("light", "deep", "rem") else "asleep" if stage == "sleeping" else ""
+    return stage if stage in ("deep", "rem") else "light"
 
 
 def timeline(stages: Sequence[SleepStageOut]) -> list[Stretch]:
     """The night's stages as runs of awake / light / deep / REM, in order, a run of one band
-    merged across stage records. An `unknown` stage breaks no run and starts none."""
+    merged across stage records."""
     runs: list[tuple[datetime, datetime, str]] = []
     for st in sorted(stages[:MAX_STAGES], key=lambda x: x.start):
         band = _band(st.stage)
-        if not band or st.end <= st.start:
+        if st.end <= st.start:
             continue
         if runs and runs[-1][2] == band:
             runs[-1] = (runs[-1][0], max(runs[-1][1], st.end), band)

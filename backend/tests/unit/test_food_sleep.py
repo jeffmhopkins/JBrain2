@@ -174,3 +174,24 @@ def test_the_staged_share_is_the_boundary() -> None:
     short = _session(_utc("03:00"), _utc("06:59"), [_st_utc("03:00", "06:59", "light")], "w")
     assert night_of([phone, near]).source == "w"  # 240 = 80% of 300
     assert night_of([phone, short]).source == "phone"
+
+
+def test_the_timeline_folds_stages_as_the_screens_bar_does() -> None:
+    from jbrain.food.sleep import timeline
+
+    runs = timeline(
+        [
+            _st_utc("03:00", "03:10", "awake_in_bed"),
+            _st_utc("03:10", "03:40", "sleeping"),
+            _st_utc("03:40", "04:00", "unknown"),
+            _st_utc("04:00", "04:30", "light"),
+            _st_utc("04:30", "05:00", "deep"),
+            _st_utc("05:00", "05:05", "out_of_bed"),
+        ]
+    )
+    assert [(r.band, r.minutes) for r in runs] == [
+        ("awake", 10),
+        ("light", 80),
+        ("deep", 30),
+        ("awake", 5),
+    ]
