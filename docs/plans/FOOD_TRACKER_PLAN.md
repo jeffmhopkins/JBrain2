@@ -772,6 +772,21 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
 - the tool is absent for personas outside the allowlist;
 - `panel_labels` and `toolSummary.ts` stay equal.
 
+### After F6 · the owner's first morning (2026-12-27)
+
+- **Last night on Today.** A night is the local date its session ended (Android's
+  `HealthBridge.sessions`), and `/day` shows the night that ended on the day viewed. The night the
+  owner woke from is missing only until the watch hands it to Health Connect, some time after
+  waking. So an open, visible page syncs again every 10 minutes (`RESYNC_MS`), and Today says
+  last night isn't in yet, with *Check again*, instead of hiding the card, when the phone syncs
+  sleep.
+- **Retype a meal's words.** `PUT /api/food/meals/{id}/note` changes the meal's text and its
+  note's body; a held note stays held. A meal still waiting is counted again from the new words.
+  A logged one keeps its count and lines (fixed line by line), and its note is re-read for search.
+  The sheet's quoted words are a tap to edit; a photo-only meal offers *Add what you had*.
+- **Read the past year again.** On Trends, beside Clear, for every type the phone holds: it
+  forgets each type's backfill mark and tries, reads the year now, and says what came back.
+
 ## 8. Open choices for the owner
 
 - A calorie or protein target, and whether to show one at all (none is shown until set).
