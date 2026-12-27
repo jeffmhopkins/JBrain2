@@ -454,14 +454,17 @@ export function updatesSummary(
   // Only what will update counts as waiting; a target switched off is named as off.
   const lines = rowsOf(u).map((t) => ({ t, on: u[t.id].auto, line: targetLines(t.id, u, false) }));
   const on = lines.filter((l) => l.on);
-  const off = lines.filter((l) => !l.on).map((l) => l.t.short);
+  // The keyboard goes with the phone's switch, so the phone named as off says it.
+  const off = lines.filter((l) => !l.on && l.t.id !== "keyboard").map((l) => l.t.short);
   const offNote = off.length > 0 ? ` · ${listed(off)} off` : "";
   if (on.length === 0) return { text: "Every switch is off", tone: "" };
   const waiting = on.filter((l) => l.line.tone === "new").map((l) => l.t.short);
   if (waiting.length > 0) {
     return { text: `New for the ${listed(waiting)}${offNote}`, tone: "new" };
   }
-  if (on.every((l) => l.line.tone === "ok")) {
+  // A keyboard never put on (or a phone app too old to say) is no reason to doubt the rest.
+  const counted = on.filter((l) => !(l.t.id === "keyboard" && u.keyboard.running === null));
+  if (counted.every((l) => l.line.tone === "ok")) {
     return { text: off.length > 0 ? `Up to date${offNote}` : "All up to date", tone: "ok" };
   }
   return { text: `Nothing new found${offNote}`, tone: "" };

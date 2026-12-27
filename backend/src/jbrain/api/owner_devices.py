@@ -286,9 +286,11 @@ async def keyboard_app_offered(
     one: asked by the phone app, which installs and updates it. Only an enrolled device may ask.
     The phone app's own switch holds it too: the keyboard updates as part of the phone's app."""
     _device_only(request)
-    # `have`: the keyboard installed on the phone asking, for its row in Ops → Updates.
+    # `have`: the keyboard installed on the phone asking, for its row in Ops → Updates; 0 for none.
     if have is not None and have > 0:
         await box_updates.saw_version(_store(request), "keyboard", have, datetime.now(UTC))
+    elif have == 0:
+        await box_updates.forget_version(_store(request), "keyboard")
     release = app_release.current(_key_files(settings), app_release.KEYBOARD)
     if release is None:
         return None

@@ -51,6 +51,10 @@ object Keyboard {
         if (!p.keyboardDefault) add(Step.PICK)
     }
 
+    /** What the offer check tells the box is installed, for the keyboard's row in Ops → Updates:
+     * 0 for none of ours, so the box forgets one since removed. */
+    fun haveQuery(installed: Long?, genuine: Boolean): String = "?have=${if (installed != null && genuine) installed else 0}"
+
     /** A box build to put on: none installed, someone else's, or an older one of ours. */
     fun wanted(offeredVersion: Int?, p: Phone): Boolean =
         offeredVersion != null && (p.installed == null || !p.genuine || offeredVersion > p.installed)

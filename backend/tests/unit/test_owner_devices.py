@@ -891,6 +891,9 @@ def test_the_keyboard_goes_to_enrolled_devices_alone(
     # The phone app's check says which keyboard is installed; the box keeps it for Ops → Updates.
     client.get("/api/owner-devices/app/keyboard?have=11", headers=_site(PHONE))
     assert asyncio.run(box_updates.seen_version(store, "keyboard")) == 11
+    # Uninstalled (or replaced by someone else's), the row must not say an update waits forever.
+    client.get("/api/owner-devices/app/keyboard?have=0", headers=_site(PHONE))
+    assert asyncio.run(box_updates.seen_version(store, "keyboard")) is None
 
     # The phone app's switch holds the keyboard too: it updates as part of the phone's app.
     client.cookies.set(_COOKIE, _owner_login(repo)[1])
