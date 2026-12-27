@@ -24,7 +24,7 @@ import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.Executors
 
-/** FUTO Swipe, the second swipe engine: open models (FUTO Model Weights License 1.0, which asks for
+/** FUTO Swipe, the second swipe engine (CleverKeys' is the third, [JBrainCleverSwipe]): open models (FUTO Model Weights License 1.0, which asks for
  * the "Powered by FUTO Swipe" line under Gesture typing) run by FUTO's GPL-3.0 library, both packed
  * in this APK by futo-swipe/build.sh. It reads a swipe as letters and walks a trie of the keyboard's
  * own dictionary words, so it knows what typing knows; Google's library stays the other choice.
@@ -33,6 +33,7 @@ object JBrainFutoSwipe {
     const val PREF_ENGINE = "jbrain_swipe_engine"
     const val ENGINE_GOOGLE = "google"
     const val ENGINE_FUTO = "futo"
+    const val ENGINE_CLEVERKEYS = "cleverkeys" // JBrainCleverSwipe
     const val DEFAULT_ENGINE = ENGINE_GOOGLE
 
     private const val TAG = "JBrainFutoSwipe"
@@ -61,12 +62,19 @@ object JBrainFutoSwipe {
         context.assets.list(ASSETS)?.contains(ENCODER.substringBefore('/')) == true
     }.getOrDefault(false).also { bundled = it }
 
-    /** The engine that runs: the owner's choice, or FUTO whenever Google's library isn't on the phone. */
+    /** The engine that runs: the owner's choice where this APK has it, and FUTO Swipe (else
+     * CleverKeys') in place of Google's when Google's library isn't on the phone. */
     @JvmStatic
-    fun usesFuto(context: Context, prefs: SharedPreferences): Boolean {
-        if (!isBundled(context)) return false
-        if (!JniUtils.sHaveGoogleGestureLib) return true
-        return prefs.getString(PREF_ENGINE, DEFAULT_ENGINE) == ENGINE_FUTO
+    fun engine(context: Context, prefs: SharedPreferences): String {
+        val chosen = prefs.getString(PREF_ENGINE, DEFAULT_ENGINE)
+        if (chosen == ENGINE_FUTO && isBundled(context)) return ENGINE_FUTO
+        if (chosen == ENGINE_CLEVERKEYS && JBrainCleverSwipe.isBundled(context)) return ENGINE_CLEVERKEYS
+        if (JniUtils.sHaveGoogleGestureLib) return ENGINE_GOOGLE
+        return when {
+            isBundled(context) -> ENGINE_FUTO
+            JBrainCleverSwipe.isBundled(context) -> ENGINE_CLEVERKEYS
+            else -> ENGINE_GOOGLE
+        }
     }
 
     /** Keys as the engine wants them: the layout's letters, lowercase, in codepoint order (the
@@ -292,7 +300,8 @@ object JBrainFutoSwipe {
     }
 
     /** The main dictionary typing uses for [locale]: the owner's own if they added one. */
-    private fun mainWords(context: Context, locale: Locale): Sequence<Pair<String, Int>> {
+    @JvmStatic
+    fun mainWords(context: Context, locale: Locale): Sequence<Pair<String, Int>> {
         val (extracted, inAssets) = DictionaryFactory.getAvailableDictsForLocale(locale, context, false)
         val file = extracted.filter { it.name.substringBefore("_").substringBefore(".") == Dictionary.TYPE_MAIN }
             .sortedBy { !it.name.endsWith(DictionaryInfoUtils.USER_DICTIONARY_SUFFIX) }.firstOrNull()
@@ -318,7 +327,8 @@ object JBrainFutoSwipe {
     }
 
     /** The personal dictionary's words, which the owner added on purpose, so offered as common words. */
-    private fun personalWords(context: Context, locale: Locale): Sequence<Pair<String, Int>> = runCatching {
+    @JvmStatic
+    fun personalWords(context: Context, locale: Locale): Sequence<Pair<String, Int>> = runCatching {
         val out = ArrayList<Pair<String, Int>>()
         context.contentResolver.query(UserDictionary.Words.CONTENT_URI,
             arrayOf(UserDictionary.Words.WORD, UserDictionary.Words.LOCALE), null, null, null)?.use { c ->

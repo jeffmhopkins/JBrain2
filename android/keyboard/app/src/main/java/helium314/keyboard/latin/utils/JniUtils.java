@@ -118,7 +118,7 @@ public final class JniUtils {
             }
         }
         sHaveGoogleGestureLib = sHaveGestureLib;
-        if (app != null && JBrainFutoSwipe.isBundled(app))
+        if (app != null && (JBrainFutoSwipe.isBundled(app) || JBrainCleverSwipe.isBundled(app)))
             sHaveGestureLib = true;
     }
 

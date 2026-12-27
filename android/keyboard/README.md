@@ -4,7 +4,7 @@
 Gradle build and shares no code with the JBrain apps beside it, which talk to it only through Android
 (an input method's voice shortcut and one content provider). Some upstream assets carry their own
 licences (`LICENSE-Apache-2.0`, `LICENSE-CC-BY-SA-4.0`), and FUTO Swipe's models, which the build fetches, carry
-the FUTO Model Weights License 1.0 (see FUTO Swipe under Patches).
+the FUTO Model Weights License 1.0 (see FUTO Swipe under Patches); CleverKeys' model is GPL-3.0.
 
 HeliBoard (https://github.com/HeliBorg/HeliBoard), imported at commit
 `106386356f0ff5b13ab6617bca4d1cea4d9513e6` (4.3-beta2), built as `com.jbrain.keyboard` so it sits
@@ -94,6 +94,15 @@ Each is marked `JBrain Keyboard` where it is made.
   so a swipe's points sit where the keys are) and `proguard-rules.pro` (the classes the library's
   native half builds). The build's codegen venv comes from pinned, checksummed wheels, since what it
   runs ends up in the published APK.
+- CleverKeys' swipe model, a third engine in the same picker (CleverKeys under Swipe engine).
+  `tribixbite/cleverkeys/swipe` holds CleverKeys' (https://github.com/tribixbite/CleverKeys, GPL-3.0)
+  featurizer, emission model, trie and beam search, copied from a pinned commit (headers name it; two
+  marked edits drop references to its files not copied). Its encoder (`cleverkeys_swipe/ctc_swipe_encoder.onnx`,
+  GPL-3.0, trained by CleverKeys from scratch on MIT-licensed swipes) is fetched by checksum by
+  `futo-swipe/build.sh` and run with ONNX Runtime (`onnxruntime-android`, MIT). `JBrainCleverSwipe.kt`
+  (new) reuses FUTO Swipe's layout frame and words, and an About entry credits it.
+  `JBrainCleverSwipeTest` runs the model on the JVM. On 581 of FUTO's test swipes with the same
+  32k-word list as FUTO Swipe's check: 80% right first (FUTO Swipe 89%).
 - Removed: HeliBoard's gesture-data study (NLNet), which could record swipes into a local
   table for the owner to email to its researchers. Its screens, utilities, toolbar key, keyboard
   indicator, mail-attachment provider and test are gone, and `Database.kt` (version 4) drops the
