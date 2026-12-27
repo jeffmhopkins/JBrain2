@@ -119,6 +119,8 @@ async def test_sleep_sync_shows_on_today_trends_and_the_log_and_clears(
         {"sessions": [{**_night("x", TODAY), "end": _at(TODAY - timedelta(days=1), 22)}]},
         {"sessions": [{**_night("x", TODAY), "start": _at(TODAY - timedelta(days=2), 6)}]},
         {"sessions": [{**_night("x", TODAY), "id": ""}]},
+        # Whitespace alone is no id: a 422, not the table's not-blank CHECK as a 500.
+        {"sessions": [{**_night("x", TODAY), "id": "   "}]},
         {"sessions": [{**_night("x", TODAY), "id": "x" * 201}]},
         {
             "sessions": [
@@ -164,6 +166,10 @@ async def test_too_many_sessions_or_nights_are_refused(
     try:
         assert client.put("/api/food/sleep", json={"sessions": nights}).status_code == 422
         assert client.put("/api/food/sleep", json={"sessions": many}).status_code == 422
+        # Under both caps, but past the request's total of stages.
+        stages = _night("x", TODAY)["stages"][:1] * 300
+        heavy = [{**_night(f"h{i}", TODAY), "stages": stages} for i in range(170)]
+        assert client.put("/api/food/sleep", json={"sessions": heavy}).status_code == 422
     finally:
         client.__exit__(None, None, None)
 

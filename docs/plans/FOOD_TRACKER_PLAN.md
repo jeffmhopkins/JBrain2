@@ -416,6 +416,13 @@ from the text below:
 - **No `domains:` line on the sidecars.** A sidecar that declares a domain is hidden from a
   session with no read scopes (`toolregistry._visible`), which is exactly Jerv's; the four tools
   declare none and sit in `test_chat_share_sensitivity`'s untagged list with the reason.
+- **A night's sums** (`food/sleep.py`): each stage is clipped to its session and a stretch two
+  stages claim counts once; a session with no known stage counts whole as asleep. Sessions that
+  overlap (the same sleep written by two apps) count once, the longest kept. Bed, wake and the
+  stages bar are the longest session's, so a nap adds its minutes and a session but never reads
+  as the wake time. `read_sleep` writes each time in the owner's zone at that instant.
+- **The page's syncer** runs one sync at a time (a return mid-sync queues one more), counts a
+  failed year once a visit, and syncs whatever types are held even with calories off.
 - **`night` comes from the phone**, the local date the session ended by its own offset, since
   only the phone knows the owner's zone at the time; each session also carries `source` (Health
   Connect's data origin), shown in `read_sleep`'s framed text.

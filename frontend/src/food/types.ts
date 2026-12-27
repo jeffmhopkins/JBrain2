@@ -86,8 +86,9 @@ export interface StageSpan {
   stage: SleepStage;
 }
 
-/** One local night, the date the owner woke: every session that ended that day summed. Bed and
- *  wake are the first start and the last end; `stages` is the longest session's. */
+/** One local night, the date the owner woke: every session that ended that day summed, a nap as
+ *  one more session, the same sleep from two apps once. Bed, wake and `stages` are the longest
+ *  session's. */
 export interface Night {
   night: string;
   start_at: string;

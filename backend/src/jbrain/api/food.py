@@ -22,7 +22,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import (
@@ -456,6 +456,9 @@ async def delete_burned(principal: PrincipalDep, food: FoodRepoDep) -> Response:
 MAX_SLEEP_NIGHTS = 400
 MAX_SLEEP_SESSIONS = 2000
 MAX_HEART_DAYS = 400
+# Stages across one /sleep request: each session is capped at MAX_STAGES, but 2,000 sessions
+# of 300 would still be 600,000 rows of JSON to sum in one request.
+MAX_SLEEP_STAGES = 50_000
 # A sleep session longer than a day is a recording left running, not a night.
 MAX_SESSION = timedelta(hours=24)
 
@@ -486,7 +489,11 @@ class SleepStageIn(BaseModel):
 
 
 class SleepSessionIn(BaseModel):
-    hc_id: str = Field(alias="id", min_length=1, max_length=200)
+    # Stripped before the length check, so a blank id is a 422 and never reaches the table's
+    # not-blank CHECK as a 500.
+    hc_id: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ] = Field(alias="id")
     # The local date the session ended on the phone, the night it belongs to.
     night: date
     start: datetime
@@ -511,6 +518,8 @@ class SleepSync(BaseModel):
     def _window(self) -> "SleepSync":
         if len({s.night for s in self.sessions}) > MAX_SLEEP_NIGHTS:
             raise ValueError(f"at most {MAX_SLEEP_NIGHTS} nights a sync")
+        if sum(len(s.stages) for s in self.sessions) > MAX_SLEEP_STAGES:
+            raise ValueError(f"at most {MAX_SLEEP_STAGES} stages a sync")
         _check_window(self.first, self.last, [s.night for s in self.sessions], MAX_SLEEP_NIGHTS)
         return self
 

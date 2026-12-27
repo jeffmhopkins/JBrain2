@@ -570,4 +570,62 @@ describe("sleep and heart rate (F5)", () => {
     expect(localStorage.getItem(backfilledKey("heart"))).toBeNull();
     expect(localStorage.getItem(backfillTriesKey("sleep"))).toBeNull();
   });
+
+  it("syncs the types still held when calories was turned off", async () => {
+    const call = bridge({
+      "health.status": {
+        ok: true,
+        available: "ready",
+        granted: false,
+        types: { burned: false, sleep: true, heart: false },
+      },
+      "health.sleep": { ok: true, sessions: [] },
+    });
+    const sleep = vi.spyOn(api, "foodPutSleep").mockResolvedValue(0);
+    const { result } = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(sleep).toHaveBeenCalledTimes(1));
+    expect(result.current.state).toBe("ask");
+    expect(call.mock.calls.some(([n]) => n === "health.daily")).toBe(false);
+  });
+
+  it("runs one sync at a time, and counts a failed year once a visit", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let inFlight = 0;
+    let most = 0;
+    const call = vi.fn(async (name: string, args?: Record<string, unknown>) => {
+      if (name === "health.status")
+        return {
+          ok: true,
+          available: "ready",
+          granted: true,
+          history: true,
+          types: { burned: true, sleep: false, heart: false },
+        };
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await gate;
+      inFlight -= 1;
+      // The recent window reads; every older chunk fails.
+      return (args?.to as string) === localDate() ? { ok: true, days: [] } : { ok: false };
+    });
+    window.__jbrainNative = { version: 1, capabilities: () => ["health.v1"], call };
+    vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(inFlight).toBe(1));
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    release();
+    await waitFor(() => expect(localStorage.getItem(backfillTriesKey("burned"))).toBe("1"));
+    // The queued pass ran after the first, never beside it, and did not try the year again.
+    await waitFor(() =>
+      expect(call.mock.calls.filter(([n]) => n === "health.daily").length).toBeGreaterThan(2),
+    );
+    expect(most).toBe(1);
+    expect(localStorage.getItem(backfillTriesKey("burned"))).toBe("1");
+  });
 });

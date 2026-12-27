@@ -397,7 +397,7 @@ function mockNight(
 const ASLEEP = new Set<SleepStage>(["sleeping", "light", "deep", "rem"]);
 const AWAKE = new Set<SleepStage>(["awake", "out_of_bed", "awake_in_bed"]);
 
-/** What the box's night_of makes of the sessions ending on `date`. */
+/** What the box's night_of makes of the sessions ending on `date` (the mock's never overlap). */
 function night(date: string): Night | null {
   const own = [...sleeps.values()].filter((s) => s.night === date);
   if (own.length === 0) return null;
@@ -418,12 +418,8 @@ function night(date: string): Night | null {
   const longest = [...own].sort((a, b) => mins(b.start, b.end) - mins(a.start, a.end))[0];
   return {
     night: date,
-    start_at: own.map((s) => s.start).sort()[0] ?? "",
-    end_at:
-      own
-        .map((s) => s.end)
-        .sort()
-        .at(-1) ?? "",
+    start_at: longest?.start ?? "",
+    end_at: longest?.end ?? "",
     asleep_min: by((st) => ASLEEP.has(st)),
     awake_min: by((st) => AWAKE.has(st)),
     light_min: by((st) => st === "light"),

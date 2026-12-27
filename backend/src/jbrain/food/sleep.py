@@ -32,21 +32,30 @@ def _minutes(start: datetime, end: datetime) -> float:
 
 
 def stage_minutes(start: datetime, end: datetime, stages: Sequence[SleepStageOut]) -> StageMinutes:
-    """A session's minutes by kind. With no stages (a watch that records only the session),
-    the whole session counts as asleep. Each figure is clamped to a day, the column's bound."""
-    if not stages:
-        whole = round(_minutes(start, end))
-        return StageMinutes(min(whole, DAY_MIN), 0, 0, 0, 0)
+    """A session's minutes by kind. Each stage is clipped to the session, and a stretch two
+    stages both claim counts once, for the one that began first. With no stage of a known
+    kind (a watch that records only the session, or only `unknown` stages) the whole session
+    counts as asleep. Each figure is clamped to a day, the column's bound."""
     by: dict[str, float] = {}
-    for st in stages[:MAX_STAGES]:
-        by[st.stage] = by.get(st.stage, 0.0) + _minutes(st.start, st.end)
+    covered = start
+    for st in sorted(stages[:MAX_STAGES], key=lambda x: x.start):
+        lo = max(st.start, start, covered)
+        hi = min(st.end, end)
+        if hi <= lo:
+            continue
+        by[st.stage] = by.get(st.stage, 0.0) + _minutes(lo, hi)
+        covered = hi
 
     def clamp(v: float) -> int:
         return min(round(v), DAY_MIN)
 
+    asleep = sum(v for k, v in by.items() if k in _ASLEEP)
+    awake = sum(v for k, v in by.items() if k in _AWAKE)
+    if asleep + awake <= 0:
+        return StageMinutes(clamp(_minutes(start, end)), 0, 0, 0, 0)
     return StageMinutes(
-        asleep=clamp(sum(v for k, v in by.items() if k in _ASLEEP)),
-        awake=clamp(sum(v for k, v in by.items() if k in _AWAKE)),
+        asleep=clamp(asleep),
+        awake=clamp(awake),
         light=clamp(by.get("light", 0.0)),
         deep=clamp(by.get("deep", 0.0)),
         rem=clamp(by.get("rem", 0.0)),
@@ -67,20 +76,32 @@ class SessionRow:
     source: str | None
 
 
+def _distinct(rows: Sequence[SessionRow]) -> list[SessionRow]:
+    """The sessions that recorded different sleep. Two apps (the watch's and a phone's own
+    tracker) can both write the same night; summed, it would read as twice the sleep. So the
+    longest of any overlapping sessions is kept and the rest dropped, longest first."""
+    kept: list[SessionRow] = []
+    for r in sorted(rows, key=lambda r: (r.end_at - r.start_at, r.end_at), reverse=True):
+        if all(r.end_at <= k.start_at or r.start_at >= k.end_at for k in kept):
+            kept.append(r)
+    return kept
+
+
 def night_of(rows: Sequence[SessionRow]) -> NightOut:
-    """The sessions that ended on one local day, summed."""
+    """The sessions that ended on one local day, overlaps collapsed (`_distinct`), summed."""
     assert rows, "a night has at least one session"
-    longest = max(rows, key=lambda r: r.end_at - r.start_at)
+    kept = _distinct(rows)
+    longest = kept[0]
     return NightOut(
-        night=rows[0].night,
-        start_at=min(r.start_at for r in rows),
-        end_at=max(r.end_at for r in rows),
-        asleep_min=sum(r.asleep_min for r in rows),
-        awake_min=sum(r.awake_min for r in rows),
-        light_min=sum(r.light_min for r in rows),
-        deep_min=sum(r.deep_min for r in rows),
-        rem_min=sum(r.rem_min for r in rows),
-        sessions=len(rows),
+        night=longest.night,
+        start_at=longest.start_at,
+        end_at=longest.end_at,
+        asleep_min=sum(r.asleep_min for r in kept),
+        awake_min=sum(r.awake_min for r in kept),
+        light_min=sum(r.light_min for r in kept),
+        deep_min=sum(r.deep_min for r in kept),
+        rem_min=sum(r.rem_min for r in kept),
+        sessions=len(kept),
         stages=longest.stages,
         source=longest.source,
     )

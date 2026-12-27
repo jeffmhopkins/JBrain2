@@ -263,6 +263,13 @@ function outOfTries(type: HealthType): boolean {
   }
 }
 
+interface SyncArgs {
+  b: NativeBridge;
+  day: string;
+  history: boolean;
+  types: HealthType[];
+}
+
 /** `none`: nothing to show (no bridge, or no Health Connect). `ask`: the prompt on Today.
  *  `off`: not granted and the prompt put away (Trends still offers Connect). `on`: granted. */
 export type HealthState = "none" | "ask" | "off" | "on";
@@ -322,25 +329,52 @@ export function useBurnedSync(onSynced: () => void) {
 
   /** The last 30 days every time, first so Today's figure is fresh soonest; then, once, the rest
    *  of the year when Health Connect gives its history. */
+  // One sync at a time: a return to the screen while one runs asks for one more after it,
+  // with the latest day and types, instead of a second pass racing the first's PUTs.
+  const running = useRef(false);
+  const queued = useRef<SyncArgs | null>(null);
+  // A type whose year failed this visit waits for the next visit, so a visit counts as one of
+  // its BACKFILL_TRIES however often the screen comes back.
+  const failedThisVisit = useRef(new Set<HealthType>());
+
+  const runOnce = useCallback(async ({ b, day, history, types }: SyncArgs) => {
+    // A type turned off on Health Connect's screen is skipped, never synced empty, which
+    // would clear the box's copy of it.
+    for (const type of types) {
+      const saved = await syncType(b, type, day).catch(() => null);
+      if (saved !== null) told.current();
+    }
+    if (!history) return;
+    for (const type of types) {
+      if (backfilled(type) || failedThisVisit.current.has(type)) continue;
+      const older = await backfillType(b, type, day);
+      // A chunk that failed leaves the year to the next visit, a few times, then as far as
+      // it got.
+      if (older === null) failedThisVisit.current.add(type);
+      if (older !== null || outOfTries(type)) markBackfilled(type, day);
+      told.current();
+    }
+  }, []);
+
   const sync = useCallback(
     async (b: NativeBridge, day: string, history: boolean, types: HealthType[]) => {
-      // A type turned off on Health Connect's screen is skipped, never synced empty, which
-      // would clear the box's copy of it.
-      for (const type of types) {
-        const saved = await syncType(b, type, day).catch(() => null);
-        if (saved !== null) told.current();
+      if (running.current) {
+        queued.current = { b, day, history, types };
+        return;
       }
-      if (!history) return;
-      for (const type of types) {
-        if (backfilled(type)) continue;
-        const older = await backfillType(b, type, day);
-        // A chunk that failed leaves the year to the next visit, a few times, then as far as
-        // it got.
-        if (older !== null || outOfTries(type)) markBackfilled(type, day);
-        told.current();
+      running.current = true;
+      try {
+        let next: SyncArgs | null = { b, day, history, types };
+        while (next) {
+          queued.current = null;
+          await runOnce(next);
+          next = queued.current;
+        }
+      } finally {
+        running.current = false;
       }
     },
-    [],
+    [runOnce],
   );
 
   useEffect(() => {
@@ -369,6 +403,9 @@ export function useBurnedSync(onSynced: () => void) {
       if (gone || !status?.ok || status.available !== "ready") return;
       if (!status.granted) {
         setState(dismissed() ? "off" : "ask");
+        // Calories off is not everything off: sleep or heart rate still held still syncs.
+        const held = heldTypes(status);
+        if (held.length > 0) await sync(b, today, status.history === true, held);
         return;
       }
       setState("on");

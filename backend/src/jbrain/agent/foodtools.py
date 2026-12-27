@@ -12,7 +12,7 @@ only the tracker's own tables, so that context reaches the statistics and nothin
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -68,12 +68,15 @@ def _framed(source: str, intro: str, lines: list[str]) -> list[str]:
     ]
 
 
-def _offset_minutes(tz: str | None, at: datetime) -> int:
+def _zone(tz: str | None) -> tzinfo:
     try:
-        zone = ZoneInfo(tz) if tz else UTC
+        return ZoneInfo(tz) if tz else UTC
     except (ZoneInfoNotFoundError, ValueError):
-        zone = UTC
-    offset = at.astimezone(zone).utcoffset()
+        return UTC
+
+
+def _offset_minutes(tz: str | None, at: datetime) -> int:
+    offset = at.astimezone(_zone(tz)).utcoffset()
     return int(offset.total_seconds() // 60) if offset is not None else 0
 
 
@@ -272,11 +275,13 @@ def _hm(minutes: int) -> str:
     return f"{minutes // 60}h {minutes % 60:02d}m"
 
 
-def _clock(at: datetime, tz: int) -> str:
-    return (at.astimezone(UTC) + timedelta(minutes=tz)).strftime("%H:%M")
+def _clock(at: datetime, zone: tzinfo) -> str:
+    # Each time in the owner's zone at that instant: a span that crosses a clock change keeps
+    # every bedtime right, where one offset for the span would shift half of them an hour.
+    return at.astimezone(zone).strftime("%H:%M")
 
 
-def sleep_text(nights: list[NightOut], tz: int, first: date, last: date) -> str:
+def sleep_text(nights: list[NightOut], zone: tzinfo, first: date, last: date) -> str:
     if not nights:
         return f"No sleep is recorded from {first} to {last} (or none is in the current scope)."
     lines = []
@@ -289,8 +294,8 @@ def sleep_text(nights: list[NightOut], tz: int, first: date, last: date) -> str:
         naps = f" · {n.sessions} sessions" if n.sessions > 1 else ""
         source = f" · from {n.source}" if n.source else ""
         lines.append(
-            f"{n.night}: asleep {_hm(n.asleep_min)}, bed {_clock(n.start_at, tz)},"
-            f" woke {_clock(n.end_at, tz)}, awake {_hm(n.awake_min)}{stages}{naps}{source}"
+            f"{n.night}: asleep {_hm(n.asleep_min)}, bed {_clock(n.start_at, zone)},"
+            f" woke {_clock(n.end_at, zone)}, awake {_hm(n.awake_min)}{stages}{naps}{source}"
         )
     out = [
         f"Sleep {first} to {last}, by the night that ended each day (the watch's estimate).",
@@ -413,10 +418,10 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         return ToolOutput(text, result_brief=brief)
 
     async def read_sleep_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
-        first, last, tz, note, _ = _range(arguments, ctx, SLEEP_DEFAULT_DAYS)
+        first, last, _, note, _ = _range(arguments, ctx, SLEEP_DEFAULT_DAYS)
         nights = await repo.nights_between(_food_session(ctx), first, last)
         rows = [nights[d] for d in sorted(nights)]
-        text = sleep_text(rows, tz, first, last) + note
+        text = sleep_text(rows, _zone(ctx.timezone), first, last) + note
         n = len(rows)
         brief = f"{n} night{'' if n == 1 else 's'}" if n else "none on record"
         view = sleep_chart_view(rows)
