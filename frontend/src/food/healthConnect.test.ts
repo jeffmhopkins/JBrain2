@@ -5,7 +5,8 @@ import type { NativeBridge } from "../watchWalk";
 import { localDate, shiftDate } from "./format";
 import {
   BACKFILLED_KEY,
-  BACKFILL_CHUNK_DAYS,
+  BACKFILL_TRIES,
+  BACKFILL_TRIES_KEY,
   DAY_CHECK_MS,
   MORE_DISMISSED_KEY,
   MORE_REFUSED_KEY,
@@ -243,7 +244,7 @@ describe("useBurnedSync", () => {
     expect(result.current.more).toBe("none");
   });
 
-  it("reads a year in windowed chunks once history is allowed, then goes back to 30 days", async () => {
+  it("reads the year once history is allowed: recent days windowed, older ones add-only", async () => {
     const call = bridge({
       "health.status": { ok: true, available: "ready", granted: true, scope: "all", history: true },
       "health.daily": { ok: true, days: [] },
@@ -252,17 +253,18 @@ describe("useBurnedSync", () => {
     const synced = vi.fn();
     renderHook(() => useBurnedSync(synced));
     await waitFor(() => expect(localStorage.getItem(BACKFILLED_KEY)).not.toBeNull());
-    const windows = put.mock.calls.map(([, w]) => w as { from: string; to: string });
-    expect(windows).toHaveLength(Math.ceil(365 / BACKFILL_CHUNK_DAYS));
     const today = localDate();
-    expect(windows[0]?.from).toBe(shiftDate(today, -364));
-    expect(windows.at(-1)?.to).toBe(today);
-    // Back to back, no gap and no overlap, each within the box's limit.
-    for (let i = 1; i < windows.length; i++) {
-      expect(windows[i]?.from).toBe(shiftDate(windows[i - 1]?.to ?? "", 1));
+    const reads = call.mock.calls
+      .filter(([n]) => n === "health.daily")
+      .map(([, w]) => w as { from: string; to: string });
+    // The recent 30 first, the only window the box may prune; then back through the year.
+    expect(put.mock.calls[0]?.[1]).toEqual({ from: shiftDate(today, -29), to: today });
+    expect(reads[0]).toEqual({ from: shiftDate(today, -29), to: today });
+    expect(put.mock.calls.slice(1).every(([, w]) => w === undefined)).toBe(true);
+    expect(reads.at(-1)?.from).toBe(shiftDate(today, -364));
+    for (let i = 1; i < reads.length; i++) {
+      expect(reads[i]?.to).toBe(shiftDate(reads[i - 1]?.from ?? "", -1));
     }
-    const daily = call.mock.calls.filter(([n]) => n === "health.daily");
-    expect(daily.map(([, w]) => w)).toEqual(windows);
     expect(synced).toHaveBeenCalled();
 
     put.mockClear();
@@ -271,7 +273,7 @@ describe("useBurnedSync", () => {
     expect(put.mock.calls[0]?.[1]).toEqual({ from: shiftDate(today, -29), to: today });
   });
 
-  it("tries the year again next visit when a chunk fails midway, and never backfills without history", async () => {
+  it("keeps the recent days fresh when an older chunk fails, and tries the year again next visit", async () => {
     let calls = 0;
     const call = vi.fn(async (name: string) => {
       if (name === "health.status")
@@ -281,14 +283,20 @@ describe("useBurnedSync", () => {
     });
     window.__jbrainNative = { version: 1, capabilities: () => ["health.v1"], call };
     const put = vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
-    const first = renderHook(() => useBurnedSync(() => {}));
+    const synced = vi.fn();
+    const first = renderHook(() => useBurnedSync(synced));
     await waitFor(() => expect(calls).toBe(3));
     await act(async () => {});
+    // The recent window and the first older chunk went; the failed one sent nothing.
     expect(put).toHaveBeenCalledTimes(2);
+    expect(put.mock.calls[0]?.[1]).toEqual({ from: shiftDate(localDate(), -29), to: localDate() });
+    expect(synced).toHaveBeenCalled();
     expect(localStorage.getItem(BACKFILLED_KEY)).toBeNull();
+    expect(localStorage.getItem(BACKFILL_TRIES_KEY)).toBe("1");
     first.unmount();
     renderHook(() => useBurnedSync(() => {}));
     await waitFor(() => expect(localStorage.getItem(BACKFILLED_KEY)).toBe(localDate()));
+    expect(localStorage.getItem(BACKFILL_TRIES_KEY)).toBeNull();
 
     localStorage.clear();
     put.mockClear();
@@ -307,15 +315,59 @@ describe("useBurnedSync", () => {
     expect(localStorage.getItem(BACKFILLED_KEY)).toBeNull();
   });
 
-  it("chunks exactly the year, the last chunk ending today", async () => {
-    bridge({ "health.daily": { ok: true, days: [{ date: "2026-12-27", kcal: 900 }] } });
+  it("leaves the year as far as it got after its tries", async () => {
+    const call = vi.fn(async (name: string, args?: Record<string, unknown>) => {
+      if (name === "health.status")
+        return { ok: true, available: "ready", granted: true, scope: "all", history: true };
+      // The recent window reads; every older chunk fails.
+      return args?.to === localDate() ? { ok: true, days: [] } : { ok: false, fix: "UNVERIFIED" };
+    });
+    window.__jbrainNative = { version: 1, capabilities: () => ["health.v1"], call };
+    vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    for (let visit = 1; visit <= BACKFILL_TRIES; visit++) {
+      const hook = renderHook(() => useBurnedSync(() => {}));
+      await waitFor(() =>
+        expect(
+          visit < BACKFILL_TRIES
+            ? localStorage.getItem(BACKFILL_TRIES_KEY)
+            : localStorage.getItem(BACKFILLED_KEY),
+        ).toBe(visit < BACKFILL_TRIES ? String(visit) : localDate()),
+      );
+      hook.unmount();
+    }
+    call.mockClear();
+    renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() =>
+      expect(call.mock.calls.filter(([n]) => n === "health.daily")).toHaveLength(1),
+    );
+    await act(async () => {});
+    expect(call.mock.calls.filter(([n]) => n === "health.daily")).toHaveLength(1);
+  });
+
+  it("chunks the year before the recent 30 days, newest first, with no window", async () => {
+    const call = bridge({
+      "health.daily": {
+        ok: true,
+        days: [
+          { date: "2026-11-27", kcal: 900 },
+          { date: "2026-11-28", kcal: 800 },
+        ],
+      },
+    });
     const put = vi.spyOn(api, "foodPutBurned").mockResolvedValue(1);
-    expect(await backfillBurned(healthBridge() as NativeBridge, "2026-12-27")).toBe(7);
-    expect(put.mock.calls[0]?.[1]).toEqual({ from: "2025-12-28", to: "2026-02-25" });
-    expect(put.mock.calls.at(-1)?.[1]).toEqual({ from: "2026-12-23", to: "2026-12-27" });
-    // A day outside a chunk's window never rides along in it.
-    expect(put.mock.calls[0]?.[0]).toEqual([]);
-    expect(put.mock.calls.at(-1)?.[0]).toEqual([{ date: "2026-12-27", kcal: 900 }]);
+    expect(await backfillBurned(healthBridge() as NativeBridge, "2026-12-27")).toBe(6);
+    expect(call.mock.calls.map(([, w]) => w)).toEqual([
+      { from: "2026-09-29", to: "2026-11-27" },
+      { from: "2026-07-31", to: "2026-09-28" },
+      { from: "2026-06-01", to: "2026-07-30" },
+      { from: "2026-04-02", to: "2026-05-31" },
+      { from: "2026-02-01", to: "2026-04-01" },
+      { from: "2025-12-28", to: "2026-01-31" },
+    ]);
+    expect(put.mock.calls.every(([, w]) => w === undefined)).toBe(true);
+    // A day outside a chunk's read never rides along in it: the 28th belongs to the recent sync.
+    expect(put.mock.calls[0]?.[0]).toEqual([{ date: "2026-11-27", kcal: 900 }]);
+    expect(put.mock.calls.at(-1)?.[0]).toEqual([]);
   });
 
   it("counts a connect that left other types off as the first ask for the rest", async () => {
@@ -348,6 +400,24 @@ describe("useBurnedSync", () => {
     });
     expect(result.current.state).toBe("off");
     expect(result.current.more).toBe("none");
+  });
+
+  it("counts no refusal when the bridge fails on Allow more", async () => {
+    bridge({
+      "health.status": { ok: true, available: "ready", granted: true, scope: "partial" },
+      "health.request": { ok: false, fix: "BUSY" },
+      "health.daily": { ok: true, days: [] },
+    });
+    vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    const { result } = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(result.current.more).toBe("ask"));
+    await act(async () => {
+      await result.current.allowMore();
+    });
+    expect(localStorage.getItem(MORE_REFUSED_KEY)).toBeNull();
+    expect(result.current.more).toBe("ask");
+    expect(result.current.moreRefused).toBe(false);
+    expect(result.current.state).toBe("on");
   });
 
   it("forgets an earlier refusal once the owner grants it", async () => {

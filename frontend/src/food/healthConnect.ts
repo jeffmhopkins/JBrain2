@@ -26,6 +26,9 @@ export const BACKFILL_DAYS = 365;
 /** One bridge call and one PUT per chunk, well under the box's 400-day limit and small enough
  *  that each read of the watch's records stays a few pages. */
 export const BACKFILL_CHUNK_DAYS = 60;
+/** Visits whose backfill failed so far; after BACKFILL_TRIES the year is left as it got. */
+export const BACKFILL_TRIES_KEY = "jbrain.food.burned.backfillTries";
+export const BACKFILL_TRIES = 3;
 
 /** The phone's bridge, when it can read Health Connect. */
 export function healthBridge(): NativeBridge | null {
@@ -54,28 +57,36 @@ export function parseDays(raw: unknown): BurnedDay[] {
  *  whose watch records were removed goes from the box too: how many it saved, or null when the
  *  phone answered nothing it could vouch for (then nothing is sent, and nothing deleted). */
 export async function syncBurned(b: NativeBridge, today: string): Promise<number | null> {
-  return syncWindow(b, shiftDate(today, -(SYNC_DAYS - 1)), today);
+  return sendDays(b, shiftDate(today, -(SYNC_DAYS - 1)), today, true);
 }
 
-async function syncWindow(b: NativeBridge, from: string, to: string): Promise<number | null> {
-  const window = { from, to };
-  const answer = await b.call("health.daily", window);
+/** `prune` sends the window too, so the box drops the days in it the phone no longer has. */
+async function sendDays(
+  b: NativeBridge,
+  from: string,
+  to: string,
+  prune: boolean,
+): Promise<number | null> {
+  const answer = await b.call("health.daily", { from, to });
   if (!answer.ok) return null;
-  const days = parseDays(answer.days).filter((d) => d.date >= window.from && d.date <= window.to);
-  return api.foodPutBurned(days, window);
+  const days = parseDays(answer.days).filter((d) => d.date >= from && d.date <= to);
+  return prune ? api.foodPutBurned(days, { from, to }) : api.foodPutBurned(days);
 }
 
-/** The year ending `today` in BACKFILL_CHUNK_DAYS windows, oldest first, each read and sent with
- *  its own from/to, so the box's delete-what-wasn't-sent stays inside the window it was read for.
- *  How many days it saved, or null when a chunk failed (the next visit tries the year again). */
+/** The year's days before the recent SYNC_DAYS, in BACKFILL_CHUNK_DAYS chunks newest first, sent
+ *  add-only: Health Connect deletes old records on its own schedule and a new phone starts
+ *  empty, so a day the phone no longer holds is not a day the watch never counted. How many days
+ *  it saved, or null when a chunk failed (the chunks before it are kept). */
 export async function backfillBurned(b: NativeBridge, today: string): Promise<number | null> {
   const first = shiftDate(today, -(BACKFILL_DAYS - 1));
   let saved = 0;
-  for (let from = first; from <= today; from = shiftDate(from, BACKFILL_CHUNK_DAYS)) {
-    const end = shiftDate(from, BACKFILL_CHUNK_DAYS - 1);
-    const got = await syncWindow(b, from, end < today ? end : today).catch(() => null);
+  for (let to = shiftDate(today, -SYNC_DAYS); to >= first; ) {
+    const start = shiftDate(to, -(BACKFILL_CHUNK_DAYS - 1));
+    const from = start > first ? start : first;
+    const got = await sendDays(b, from, to, false).catch(() => null);
     if (got === null) return null;
     saved += got;
+    to = shiftDate(from, -1);
   }
   return saved;
 }
@@ -91,8 +102,20 @@ function backfilled(): boolean {
 function markBackfilled(today: string): void {
   try {
     localStorage.setItem(BACKFILLED_KEY, today);
+    localStorage.removeItem(BACKFILL_TRIES_KEY);
   } catch {
     // Private mode: the year is read again next visit, which costs only time.
+  }
+}
+
+/** Counts a failed backfill; true once it has had its BACKFILL_TRIES. */
+function outOfTries(): boolean {
+  try {
+    const n = Number(localStorage.getItem(BACKFILL_TRIES_KEY) ?? 0) + 1;
+    localStorage.setItem(BACKFILL_TRIES_KEY, String(n));
+    return n >= BACKFILL_TRIES;
+  } catch {
+    return false;
   }
 }
 
@@ -153,17 +176,16 @@ export function useBurnedSync(onSynced: () => void) {
   const told = useRef(onSynced);
   told.current = onSynced;
 
-  /** The year once when Health Connect gives its history, the last 30 days otherwise. */
+  /** The last 30 days every time, first so Today's figure is fresh soonest; then, once, the rest
+   *  of the year when Health Connect gives its history. */
   const sync = useCallback(async (b: NativeBridge, day: string, history: boolean) => {
-    if (history && !backfilled()) {
-      const saved = await backfillBurned(b, day);
-      if (saved !== null) markBackfilled(day);
-      // A chunk that failed leaves the year to the next visit; the chunks before it still drew.
-      told.current();
-      return;
-    }
     const saved = await syncBurned(b, day).catch(() => null);
     if (saved !== null) told.current();
+    if (!history || backfilled()) return;
+    const older = await backfillBurned(b, day);
+    // A chunk that failed leaves the year to the next visit, a few times, then as far as it got.
+    if (older !== null || outOfTries()) markBackfilled(day);
+    told.current();
   }, []);
 
   useEffect(() => {
@@ -246,13 +268,15 @@ export function useBurnedSync(onSynced: () => void) {
     const b = healthBridge();
     if (!b) return;
     const answer = await b.call("health.request").catch(() => null);
-    if (answer?.ok && !answer.granted) {
+    // The bridge failed, not the owner: nothing was refused, so nothing is counted.
+    if (!answer?.ok) return;
+    if (!answer.granted) {
       // Calories was turned off on that screen: back to Connect, as a refused connect leaves it.
       setMore("none");
       setState("off");
       return;
     }
-    if (answer?.ok && answer.scope === "all") {
+    if (answer.scope === "all") {
       forgetRefusals(MORE_REFUSED_KEY);
       setMoreRefused(false);
       setMore("none");
@@ -263,7 +287,7 @@ export function useBurnedSync(onSynced: () => void) {
     if (refusedTwice(MORE_REFUSED_KEY)) putAway(MORE_DISMISSED_KEY);
     setMoreRefused(true);
     setMore("off");
-    if (answer?.ok && answer.history === true) await sync(b, today, true);
+    if (answer.history === true) await sync(b, today, true);
   }, [today, sync]);
 
   const dismissMore = useCallback(() => {

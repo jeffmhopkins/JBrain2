@@ -144,6 +144,14 @@ async def test_a_windowed_sync_drops_days_the_phone_no_longer_reports(
         assert empty.json() == {"saved": 0}
         left = await FoodRepo(maker).burned_between(OWNER, date(2026, 12, 1), date(2026, 12, 31))
         assert left == {date(2026, 12, 20): 2100.0}
+        # Without a window the sync only adds: the PWA's backfill of old days relies on it, since
+        # a day Health Connect has since aged out is still a day the watch counted.
+        old = {"days": [{"date": "2026-11-02", "kcal": 1900}]}
+        added = client.put("/api/food/burned", json=old)
+        assert added.json() == {"saved": 1}
+        assert client.put("/api/food/burned", json={"days": []}).json() == {"saved": 0}
+        left = await FoodRepo(maker).burned_between(OWNER, date(2026, 11, 1), date(2026, 12, 31))
+        assert left == {date(2026, 11, 2): 1900.0, date(2026, 12, 20): 2100.0}
     finally:
         client.__exit__(None, None, None)
 
