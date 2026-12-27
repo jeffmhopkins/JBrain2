@@ -399,7 +399,10 @@ function ScheduleCard({ nights }: { nights: CardNight[] }) {
   const L = 46;
   const R = 46;
   const lo = Math.floor(Math.min(...nights.map((n) => clockMin(n.start))) / 60) * 60;
-  const hi = Math.ceil(Math.max(...nights.map((n) => clockMin(n.end))) / 60) * 60;
+  // A sleep ending past 3 PM still ends after it began: carried a day on, not folded back.
+  const endOf = (n: CardNight) =>
+    clockMin(n.end) + (clockMin(n.end) < clockMin(n.start) ? 1440 : 0);
+  const hi = Math.ceil(Math.max(...nights.map(endOf)) / 60) * 60;
   const x = (m: number) => L + ((m - lo) / Math.max(60, hi - lo)) * (W - L - R);
   const H = nights.length * ROW;
   const step = hi - lo > 8 * 60 ? 180 : 120;
@@ -439,7 +442,7 @@ function ScheduleCard({ nights }: { nights: CardNight[] }) {
         {nights.map((n, i) => {
           const y = i * ROW + 3;
           const a = x(clockMin(n.start));
-          const b = x(clockMin(n.end));
+          const b = x(endOf(n));
           const span = n.end - n.start;
           const newest = i === nights.length - 1;
           return (

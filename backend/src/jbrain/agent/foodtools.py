@@ -491,6 +491,10 @@ def _card_week(nights: list[NightOut], first: date, last: date) -> dict[str, Any
     }
 
 
+def _off(value: str) -> bool:
+    return value.strip().lower() in ("false", "0", "no", "none", "off")
+
+
 def _card_kind(raw: object, count: int) -> str | None:
     if isinstance(raw, str) and raw.strip().lower() in SLEEP_CARDS:
         return raw.strip().lower()
@@ -501,11 +505,16 @@ def _card_kind(raw: object, count: int) -> str | None:
 
 
 def sleep_card(
-    nights: list[NightOut], arguments: dict, last: date
+    nights: list[NightOut], arguments: dict, first: date, last: date
 ) -> tuple[ViewPayload | None, str]:
     """The card Jerv asked for, or none; the second value says why none, for Jerv to read."""
-    kind = _card_kind(arguments.get("card"), len(nights))
+    raw = arguments.get("card")
+    kind = _card_kind(raw, len(nights))
     if kind is None:
+        if isinstance(raw, str) and raw.strip() and not _off(raw):
+            # Said, so Jerv doesn't tell the owner about a card that was never drawn.
+            shown = neutralize_boundary(repr(raw.strip()[:40]))
+            return None, f"No card: {shown} is not one; pick {', '.join(SLEEP_CARDS)}."
         return None, ""
     if not nights:
         return None, "No card: there is no night to show."
@@ -532,9 +541,15 @@ def sleep_card(
         this = _card_week(nights, this_first, last)
         prior = _card_week(nights, this_first - timedelta(days=7), this_first - timedelta(days=1))
         if this is None or prior is None:
-            return None, (
-                "No card: compare needs nights in both weeks; read from 13 days before the last"
-                " night to it."
+            if (last - first).days < 13:
+                return None, (
+                    "No card: compare needs nights in both weeks; read from 13 days before the"
+                    " last night to it."
+                )
+            empty = "this week" if this is None else "the week before"
+            return (
+                None,
+                f"No card: no nights are recorded in {empty}, so there is nothing to compare.",
             )
         data["weeks"] = {"this": this, "prior": prior}
     return ViewPayload(view="sleep_card", surface="inline", data=data), ""
@@ -711,7 +726,7 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         text = sleep_text(rows, _zone(ctx.timezone), first, last, today) + note
         n = len(rows)
         brief = f"{n} night{'' if n == 1 else 's'}" if n else "none on record"
-        view, no_card = sleep_card(rows, arguments, last)
+        view, no_card = sleep_card(rows, arguments, first, last)
         if no_card:
             text += f"\n{no_card}"
         if view is not None:

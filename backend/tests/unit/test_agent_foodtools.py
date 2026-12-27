@@ -259,55 +259,60 @@ def test_sleep_text_and_chart() -> None:
 
 def test_the_sleep_card_shows_only_when_asked_for() -> None:
     nights = [_night(20, 420), _night(21, 390)]
-    last = date(2026, 12, 21)
-    for none in ({}, {"card": False}, {"card": "no"}, {"card": "pie"}):
-        assert sleep_card(nights, none, last) == (None, "")
+    first, last = date(2026, 12, 20), date(2026, 12, 21)
+    for none in ({}, {"card": False}, {"card": "no"}, {"card": "none"}):
+        assert sleep_card(nights, none, first, last) == (None, "")
+    view, why = sleep_card(nights, {"card": "pie"}, first, last)
+    assert view is None and why.startswith("No card: 'pie' is not one; pick night,")
     for asked, kind in ((True, "nights"), ("true", "nights"), ("Trend", "trend")):
-        view, why = sleep_card(nights, {"card": asked}, last)
+        view, why = sleep_card(nights, {"card": asked}, first, last)
         assert view is not None and why == ""
         assert view.view == "sleep_card" and view.data["kind"] == kind
         assert view.data["domain"] == "general"
-    one, _ = sleep_card(nights[:1], {"card": True}, last)
+    one, _ = sleep_card(nights[:1], {"card": True}, first, last)
     assert one is not None and one.data["kind"] == "night"
 
 
 def test_each_sleep_card_carries_what_it_draws() -> None:
     real = _real_night()
     nights = [_night(25, 438), real.model_copy(update={"night": date(2026, 12, 26)})]
-    last = date(2026, 12, 26)
+    first, last = date(2026, 12, 25), date(2026, 12, 26)
 
-    night, _ = sleep_card(nights, {"card": "night"}, last)
+    night, _ = sleep_card(nights, {"card": "night"}, first, last)
     assert night is not None
     shown = night.data["nights"]
     assert len(shown) == 1 and shown[0]["night"] == "2026-12-26" and shown[0]["wake_ups"] == 3
     assert shown[0]["runs"][0]["band"] == "awake" and "end" in shown[0]["runs"][0]
     assert night.data["others"] == {"count": 1, "asleep_min": 438}
 
-    wakes, _ = sleep_card(nights, {"card": "wakeups"}, last)
+    wakes, _ = sleep_card(nights, {"card": "wakeups"}, first, last)
     assert wakes is not None and wakes.data["nights"][0]["runs"]
-    bare, why = sleep_card(nights[:1], {"card": "wakeups"}, date(2026, 12, 25))
+    bare, why = sleep_card(nights[:1], {"card": "wakeups"}, first, first)
     assert bare is None and "no stage timeline" in why
 
-    rows, _ = sleep_card(nights, {"card": "nights"}, last)
+    rows, _ = sleep_card(nights, {"card": "nights"}, first, last)
     assert rows is not None and [n["night"] for n in rows.data["nights"]] == [
         "2026-12-25",
         "2026-12-26",
     ]
-    trend, _ = sleep_card(nights, {"card": "trend"}, last)
+    trend, _ = sleep_card(nights, {"card": "trend"}, first, last)
     assert trend is not None and "runs" not in trend.data["nights"][0]
-    solo, why = sleep_card(nights[:1], {"card": "trend"}, date(2026, 12, 25))
+    solo, why = sleep_card(nights[:1], {"card": "trend"}, first, first)
     assert solo is None and "two nights or more" in why
 
 
 def test_the_compare_card_needs_both_weeks() -> None:
     nights = [_night(d, 360 + 10 * (d - 10), None) for d in range(10, 24)]
-    view, _ = sleep_card(nights, {"card": "compare"}, date(2026, 12, 23))
+    view, _ = sleep_card(nights, {"card": "compare"}, date(2026, 12, 10), date(2026, 12, 23))
     assert view is not None
     weeks = view.data["weeks"]
     assert weeks["this"]["first"] == "2026-12-17" and weeks["this"]["asleep_min"] == 460
     assert weeks["prior"]["last"] == "2026-12-16" and weeks["prior"]["asleep_min"] == 390
-    short, why = sleep_card(nights[-7:], {"card": "compare"}, date(2026, 12, 23))
+    week = date(2026, 12, 17)
+    short, why = sleep_card(nights[-7:], {"card": "compare"}, week, date(2026, 12, 23))
     assert short is None and "13 days before" in why
+    gap, why = sleep_card(nights[-7:], {"card": "compare"}, date(2026, 12, 10), date(2026, 12, 23))
+    assert gap is None and "no nights are recorded in the week before" in why
 
 
 def test_a_longer_newest_night_reads_as_more_than_the_others_average() -> None:
