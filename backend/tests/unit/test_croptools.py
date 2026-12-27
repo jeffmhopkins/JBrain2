@@ -16,7 +16,7 @@ import pytest
 from PIL import Image
 
 from jbrain.agent.croptools import MAX_CROPS, MIN_CROP_PX, PROVENANCE_CROP, build_crop_handlers
-from jbrain.agent.loop import ToolContext
+from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.db.session import SessionContext
 
 
@@ -126,6 +126,15 @@ async def test_crops_each_grounded_region(monkeypatch) -> None:
     assert len(persisted) == 2
     assert all(p["provenance"] == PROVENANCE_CROP for p in persisted)
     assert "Cut 2 crop(s)" in out
+    assert isinstance(out, ToolOutput) and out.view is not None
+
+
+async def test_show_false_crops_without_a_card(monkeypatch) -> None:
+    router = _Router(_boxes_json([(100, 100, 300, 300)]))
+    crop, persisted = _build(monkeypatch, source=_photo(), router=router)
+    out = await crop({"source_attachment_id": "att-1", "target": "face", "show": False}, _ctx())
+    assert len(persisted) == 1 and "Cut 1 crop(s)" in out
+    assert isinstance(out, ToolOutput) and out.view is None
 
 
 @pytest.mark.asyncio

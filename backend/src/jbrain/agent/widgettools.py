@@ -843,7 +843,11 @@ def build_widget_handlers(
                 )
                 return ToolOutput(
                     _ran_text(widget, ran),
-                    view=card_view(widget, ran, ran_at),
+                    view=(
+                        card_view(widget, ran, ran_at)
+                        if arguments.get("show", True) is not False
+                        else None
+                    ),
                     result_brief=_brief(ran),
                 )
             return await _save(arguments, ctx, scoped, session_id, domain, name)

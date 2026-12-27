@@ -217,7 +217,9 @@ def build_crop_handlers(
             summary.append(note)
         return ToolOutput(
             " ".join(summary),
-            view=ViewPayload(
+            view=None
+            if arguments.get("show", True) is False
+            else ViewPayload(
                 view="image_set",
                 data={
                     "source_kind": "attachment" if attachment_id else "image",

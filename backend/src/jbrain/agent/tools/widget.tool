@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 5
+version: 6
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -8,6 +8,9 @@ side_effecting: true
 params:
   type: object
   properties:
+    show:
+      type: boolean
+      description: For run, default true posts the card; false returns only the result to you.
     action:
       type: string
       description: >-

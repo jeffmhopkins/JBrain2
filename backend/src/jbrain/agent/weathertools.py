@@ -72,7 +72,9 @@ def build_weather_handlers(
         alert = _alert_slot(alerts if isinstance(alerts, tuple) else ())
         return ToolOutput(
             _summarize(forecast_r, alert),
-            view=weather_view(forecast_r, alert),
+            view=weather_view(forecast_r, alert)
+            if arguments.get("show", True) is not False
+            else None,
             # An ACTIVE ALERT is the one weather answer that must not need a tap to find.
             result_brief=(
                 str(alert["event"]) if alert else f"{forecast_r.temp_f}° {forecast_r.label}"

@@ -1721,8 +1721,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "transcribe.tool": (
             "transcribe",
-            4,
-            "449460d004f2be5ec26c070bdecfa9daa5e354f8bfdb2c256abafe09e483d00b",
+            5,
+            "a07a9bca2069bda38385dbc3ca780346d5b0def2e82259c56c20d07de92c009f",
         ),
         "analyze_video.tool": (
             "analyze_video",
@@ -1826,8 +1826,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # look v2 / move v3: the camera setup path named is Device settings → Cameras.
         "camera_look.tool": (
             "camera_look",
-            2,
-            "a11738c8623799c73cd7e24fbd0806ef3c4a462ab6cad65b75f23e6550883979",
+            3,
+            "29a3c902f6d9572ba3e9d308375deaed2375e4b4bdfaf635ebb746b86415b2ea",
         ),
         # W3g: the motion the cameras recorded in a window, and a few of its stills.
         "camera_events.tool": (
@@ -1838,8 +1838,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2 (W3a): saved views — `view` goes to one by name, `save_view` names where it points.
         "camera_move.tool": (
             "camera_move",
-            3,
-            "0e251a3b3a8bb304a53117bb22b39587eb1b490db5b0bbe440fffbd3457af816",
+            4,
+            "cb46cb2a3f02e17341205b5fe3dd04b4f1df1ae74f873828df02ecf9a98918d3",
         ),
         # DOOR_TALK_PLAN.md A1: speaking and hearing through a camera, on a timed card.
         "camera_say.tool": (
@@ -1891,8 +1891,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v5 takes weather_history and hurricane as `when: past|storm` (TOOL_CATALOG_PLAN.md T1).
         "weather.tool": (
             "weather",
-            5,
-            "c49616eea4516f6e5e3f119b0629a6d311738b224b09034734160665dfda5194",
+            6,
+            "4d98f9c92c3f9353f24773c5cc06b6d1555e0fd07e4a6b0aaae576e04699f549",
         ),
         "gmail_search.tool": (
             "gmail_search",
@@ -2112,8 +2112,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # owner reads on the card, the Tasks tab and the push.
         "widget.tool": (
             "widget",
-            5,
-            "4309065dd3aa9cbd4e1bf53b56d752b4f28bd63cbe40e8256fd6565c322e6d24",
+            6,
+            "9d10fc581601f4a47e61173b1e77df0886eea6bb69a03316f520aad2eae3f675",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
@@ -2132,8 +2132,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "crop_regions.tool": (
             "crop_regions",
-            5,
-            "a1135600b57db9fe19bb8425dedd0864683a88f8bda8475e80bf2ef78e8eec2b",
+            6,
+            "28dda25b86f4d7967d342d00ca274d0b8b1a6cd1fa23b8865c2d62b60af3f944",
         ),
         "prefs_read.tool": (
             "prefs_read",
@@ -2500,13 +2500,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # read_food_log v4: the tracker is JHealth, once "Food & weight", and both names mean it.
         "read_food_log.tool": (
             "read_food_log",
-            4,
-            "f14ccb2500a3ec65d097926a9fd039410ff04c24bc8698780518f8b611013889",
+            5,
+            "1881d7a904cfe4647e40ef8ccd48c140a715fe365d1c6bdc5b2f9e7f7a69aa57",
         ),
         "read_weight.tool": (
             "read_weight",
-            2,
-            "54e9658f989d7a59bb1a84174334b4fb158e711421420556c70bb9d14bc541f5",
+            3,
+            "355b54c96cd5ee259f722b806f95339b0197604833261265b2f1d77f9f6af618",
         ),
         # F5: the watch's sleep and heart rate through Health Connect, watch estimates and
         # no medical advice, one spoken sentence. v2: wake-ups, fell asleep, the timeline, the
@@ -2521,8 +2521,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "read_heart_rate.tool": (
             "read_heart_rate",
-            1,
-            "173caa59ab686da60a53cb21997a4572170d3f22c8901efba02ab834f001d0c6",
+            2,
+            "5a8c2482776395201986e1d60d2223cfa3c8f77b312c4de34135b2be195c7b6f",
         ),
         # A meal from the chat (F6): proposed with a card, approved only by the owner.
         "log_food.tool": (

@@ -453,6 +453,16 @@ one-line description; `tool_explain(name)` returns the full text as a tool resul
 holds `tool_explain`, so other personas keep full descriptions. The list is the same on every
 call and never changes mid-chat, which keeps the warm prefix (`PROMPT_CACHE.md`) valid.
 
+**A tool that gets data and also shows a card offers the data alone** (owner, 2026-12-27).
+The agent often reads a forecast, a transcript, a chart's numbers or a widget's result as one
+step toward something else, and a card for each step buries the answer. So such a tool takes a
+boolean `show`, whose default stays what the tool did before. `show: false` returns the same
+text, images and ids to the model with `view=None`. Keep its description to one short line, since every
+parameter is in the warm prefix. A tool that picks between several cards takes a card-kind
+string instead (`read_sleep`'s `card`), and leaving it out means data only. An umbrella that
+already has a `show` action (`external_video`, `research_report`, `search_chats`) needs
+nothing more. Each such tool has a test that `show: false` leaves the view out.
+
 **Every tool ships its "Worked"-strip polish — a requirement, not a nicety.** The
 PWA renders each call as a collapsible step row: a friendly label plus, inline to
 the right, the call's one human-readable target (the searched query, fetched url,

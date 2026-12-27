@@ -1,11 +1,14 @@
 ---
 name: transcribe
-version: 4
+version: 5
 permission: web
 cost_class: expensive
 params:
   type: object
   properties:
+    show:
+      type: boolean
+      description: Default true posts the transcript card; false returns only the text to you.
     source_attachment_id:
       type: string
       description: The id of an audio or video file the owner attached this chat to transcribe.

@@ -1,12 +1,15 @@
 ---
 name: crop_regions
-version: 5
+version: 6
 permission: web
 side_effecting: true
 cost_class: standard
 params:
   type: object
   properties:
+    show:
+      type: boolean
+      description: Default true posts the crops; false returns only their image ids to you.
     source_attachment_id:
       type: string
       description: The image the owner attached this chat to cut regions out of (its id from the "[attached image ...]" line). Give this OR source_image_id.

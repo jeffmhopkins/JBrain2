@@ -367,6 +367,15 @@ async def test_handlers_read_under_the_granted_context(monkeypatch: pytest.Monke
     assert isinstance(out, ToolOutput) and out.result_brief == "2 nights"
     out = await handlers[READ_HEART_RATE]({"from": "2026-12-20", "to": "2026-12-21"}, ctx)
     assert isinstance(out, ToolOutput) and out.result_brief == "2 days"
+    # `show: false` reads the same numbers with no chart in the chat.
+    for name, span in (
+        (READ_FOOD_LOG, ("2026-12-20", "2026-12-21")),
+        (READ_WEIGHT, ("2026-12-01", "2026-12-08")),
+        (READ_HEART_RATE, ("2026-12-20", "2026-12-21")),
+    ):
+        quiet = await handlers[name]({"from": span[0], "to": span[1], "show": False}, ctx)
+        assert isinstance(quiet, ToolOutput) and quiet.view is None, name
+        assert quiet.result_brief and len(quiet) > 0
     assert all(tuple(s.domain_scopes) == ("general",) for _, s in repo.calls)  # type: ignore[attr-defined]
 
 

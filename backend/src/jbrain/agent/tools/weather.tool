@@ -1,10 +1,13 @@
 ---
 name: weather
-version: 5
+version: 6
 permission: web
 params:
   type: object
   properties:
+    show:
+      type: boolean
+      description: Default true posts the forecast or storm card; false returns only the text to you.
     location:
       type: string
       description: The place, as a plain name — a city, "city, state", "city, country" or a landmark (e.g. "Cocoa, FL", "Nassau, Bahamas"). No ZIP codes, coordinates or street addresses. Omit it to use the owner's current location (resolved to the nearest city).

@@ -1,10 +1,13 @@
 ---
 name: read_heart_rate
-version: 1
+version: 2
 permission: read
 params:
   type: object
   properties:
+    show:
+      type: boolean
+      description: Default true posts the chart; false returns only the numbers to you.
     from:
       type: string
       description: ISO date (YYYY-MM-DD), the first day to read, on the owner's clock. Optional; defaults to 13 days before `to`.

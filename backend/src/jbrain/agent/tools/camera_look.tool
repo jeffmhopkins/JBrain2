@@ -1,11 +1,14 @@
 ---
 name: camera_look
-version: 2
+version: 3
 permission: web
 cost_class: standard
 params:
   type: object
   properties:
+    show:
+      type: boolean
+      description: Default true posts the still; false shows it only to you.
     camera:
       type: string
       description: The camera, by the name the owner gave it in Settings ("Porch", "Garage"). Omit it when there is only one; with several, omitting it lists them.

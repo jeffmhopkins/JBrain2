@@ -1,12 +1,15 @@
 ---
 name: camera_move
-version: 3
+version: 4
 permission: web
 side_effecting: true
 cost_class: standard
 params:
   type: object
   properties:
+    show:
+      type: boolean
+      description: With look_after, default true posts the still; false shows it only to you.
     camera:
       type: string
       description: The camera, by the name the owner gave it in Settings. Omit it when there is only one; with several, omitting it lists them.

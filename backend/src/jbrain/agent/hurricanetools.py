@@ -125,7 +125,11 @@ def build_hurricane_handlers(
         detail = await _gather_detail(gis_client, nws_client, surge_client, nearest, hit)
         return ToolOutput(
             _summarize(hit, nearest, distance, bearing, len(storms), detail),
-            view=hurricane_view(hit, nearest, distance, bearing, len(storms), detail),
+            view=(
+                hurricane_view(hit, nearest, distance, bearing, len(storms), detail)
+                if arguments.get("show", True) is not False
+                else None
+            ),
             result_brief=f"{nearest.name} {round(distance)} mi",
         )
 
