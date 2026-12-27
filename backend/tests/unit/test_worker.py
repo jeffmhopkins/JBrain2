@@ -803,7 +803,7 @@ async def test_run_registers_all_job_handlers(
         "review_tool_use",
         "write_tool_review_report",
         # The chat's nightly background pictures (theme_backgrounds.py) — in-code only;
-        # migration 0398 seeds its schedule.
+        # migration 0400 seeds its schedule.
         "refresh_theme_backgrounds",
     }
 

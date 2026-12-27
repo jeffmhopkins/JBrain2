@@ -10,8 +10,8 @@ nightly theme's set, so a theme with nightly off is never touched.
 The action is not in the `app.actions` seed (its RLS test asserts the exact shipped set), so
 like 0318 this references it by name only; the action ships in the same PR.
 
-Revision ID: 0398
-Revises: 0397
+Revision ID: 0400
+Revises: 0399
 Create Date: 2026-12-27
 """
 
@@ -19,8 +19,8 @@ import json
 
 from alembic import op
 
-revision = "0398"
-down_revision = "0397"
+revision = "0400"
+down_revision = "0399"
 branch_labels = None
 depends_on = None
 

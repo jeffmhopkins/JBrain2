@@ -15,15 +15,15 @@ Nothing in the table is private: it is the two public downloads, row for row. Wr
 `food_ref_sources` is the import's own state, one row per source, shown on the PWA's Food
 references sheet: owner-only to read, full owner to write.
 
-Revision ID: 0397
-Revises: 0396
+Revision ID: 0399
+Revises: 0398
 Create Date: 2026-12-27
 """
 
 from alembic import op
 
-revision = "0398"
-down_revision = "0397"
+revision = "0399"
+down_revision = "0398"
 branch_labels = None
 depends_on = None
 

@@ -643,7 +643,7 @@ async def test_seeded_nightly_sweeps_exist_and_are_fireable(maker: async_session
         "nightly_reembed_stale",
         "nightly_tag_consolidate",
         "nightly_tool_review",  # 0318
-        "nightly_theme_backgrounds",  # 0398
+        "nightly_theme_backgrounds",  # 0400
     }
     # EVERY seeded nightly trigger resolves + enqueues against the worker-equivalent
     # registry Ops fires against — the lockstep guard that no in-code action is left out
@@ -901,7 +901,7 @@ async def test_the_tool_review_automations_are_seeded_and_fireable(
 async def test_the_nightly_theme_backgrounds_are_seeded_and_fireable(
     maker: async_sessionmaker,
 ) -> None:
-    """Migration 0398: the chat's background pictures refresh daily at 02:30 owner-local,
+    """Migration 0400: the chat's background pictures refresh daily at 02:30 owner-local,
     07:30 UTC with no zone set, and run-now fires them."""
     async with scoped_session(maker, queue.SYSTEM_CTX) as s:
         row = (

@@ -1380,6 +1380,8 @@
 }
 .food-ref-actions .sheet-action {
   margin-left: auto;
+}
+
 /* Last night opens the night (food/SleepNight.tsx): the whole card is the target. */
 .food-sleep {
   position: relative;

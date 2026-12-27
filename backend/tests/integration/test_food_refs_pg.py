@@ -1,4 +1,4 @@
-"""Food references against real Postgres (migration 0398; FOOD_TRACKER_PLAN.md F7a).
+"""Food references against real Postgres (migration 0399; FOOD_TRACKER_PLAN.md F7a).
 
 RLS (CLAUDE.md rule 3): the food rows are the two public downloads, readable by any session (an
 owner-only read policy cost the search its index); only a full owner writes them. The import's

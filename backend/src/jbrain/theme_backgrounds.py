@@ -52,7 +52,7 @@ JOBS_KEY: Final = "theme_bg_jobs"
 NIGHTLY_DUE_KEY: Final = "theme_bg_nightly_due"
 NIGHTLY_DONE_KEY: Final = "theme_bg_nightly_done"
 NIGHTLY_ACTION: Final = "refresh_theme_backgrounds"
-# Migration 0398's seeded trigger (the 02:30 schedule's), for run-now and its tests.
+# Migration 0400's seeded trigger (the 02:30 schedule's), for run-now and its tests.
 NIGHTLY_TRIGGER_ID: Final = "00000000-0000-0000-0000-000000130002"
 NIGHTLY_SPEC: Final = ActionSpec(
     name=NIGHTLY_ACTION,
