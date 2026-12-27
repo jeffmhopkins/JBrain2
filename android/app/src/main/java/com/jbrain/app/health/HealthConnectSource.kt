@@ -5,7 +5,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.health.connect.client.HealthConnectClient
-import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.HealthConnectFeatures
+import androidx.health.connect.client.feature.ExperimentalMindfulnessSessionApi
+import androidx.health.connect.client.feature.ExperimentalPersonalHealthRecordApi
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -18,9 +20,9 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 
-/** [HealthBridge.Source] on the phone's own Health Connect. Read only, and only total calories
- * burned: the one permission the manifest names. Called on the bridge's worker thread, so its
- * suspending calls are waited on there. */
+/** [HealthBridge.Source] on the phone's own Health Connect. Read only: it may ask for every type
+ * ([HealthBridge.ALL_READS]), but reads only total calories burned. Called on the bridge's health
+ * thread, so its suspending calls are waited on there. */
 class HealthConnectSource(
     context: Context,
     /** Shows Health Connect's permission screen from the activity and hands back what it granted. */
@@ -36,18 +38,37 @@ class HealthConnectSource(
         else -> HealthBridge.Availability.NOT_INSTALLED
     }
 
-    override fun granted() = runBlocking { client.permissionController.getGrantedPermissions() }.containsAll(PERMISSIONS)
+    override fun granted(): Set<String> = runBlocking { client.permissionController.getGrantedPermissions() }
 
-    override fun request(): Boolean {
+    @OptIn(ExperimentalMindfulnessSessionApi::class, ExperimentalPersonalHealthRecordApi::class)
+    override fun offered(): Set<String> {
+        val features = client.features
+        fun has(feature: Int) = features.getFeatureStatus(feature) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+        val gated = mapOf(
+            HealthBridge.Gated.SKIN_TEMPERATURE to HealthConnectFeatures.FEATURE_SKIN_TEMPERATURE,
+            HealthBridge.Gated.PLANNED_EXERCISE to HealthConnectFeatures.FEATURE_PLANNED_EXERCISE,
+            HealthBridge.Gated.MINDFULNESS to HealthConnectFeatures.FEATURE_MINDFULNESS_SESSION,
+            HealthBridge.Gated.DATA_HISTORY to HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY,
+            HealthBridge.Gated.HEALTH_RECORDS to HealthConnectFeatures.FEATURE_PERSONAL_HEALTH_RECORD,
+        )
+        return HealthBridge.CORE_READS.toSet() + gated.filterValues(::has).keys.flatMap { it.reads }
+    }
+
+    override fun request(permissions: Set<String>) {
         val answer = CompletableFuture<Set<String>>()
         pending = answer
         pendingSince = SystemClock.elapsedRealtime()
-        main.post { ask(PERMISSIONS) { answer.complete(it) } }
-        val got = runCatching { answer.get(ANSWER_MINUTES, TimeUnit.MINUTES) }.getOrDefault(emptySet())
+        main.post { ask(permissions) { answer.complete(it) } }
+        runCatching { answer.get(ANSWER_MINUTES, TimeUnit.MINUTES) }
         if (pending === answer) pending = null
-        val granted = got.containsAll(PERMISSIONS) || granted()
-        Trail.of(context).note("health.request", "granted" to granted)
-        return granted
+        // What the screen said is read back from Health Connect, which holds the answer either way.
+        val held = granted()
+        Trail.of(context).note(
+            "health.request",
+            "calories" to (HealthBridge.CALORIES in held),
+            "held" to held.count { it in HealthBridge.ALL_READS },
+            "asked" to permissions.size,
+        )
     }
 
     override fun daily(from: LocalDate, to: LocalDate): Map<LocalDate, Double> {
@@ -105,7 +126,6 @@ class HealthConnectSource(
 
         private const val PAGE_SIZE = 1000
         private const val MAX_PAGES = 500
-        val PERMISSIONS = setOf(HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class))
         /** Health Connect's screen is the owner's to answer; a phone left on it stops waiting. */
         private const val ANSWER_MINUTES = 5L
     }

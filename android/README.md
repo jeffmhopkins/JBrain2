@@ -31,8 +31,9 @@ list) and the Keystore key (`DeviceKey`).
   tracker.
 - **Calories burned.** The versioned bridge's `health.v1` (`health/HealthBridge.kt`, `HealthConnectSource`) lets the
   box's Food page read Health Connect's total calories burned for each local day, which the owner's watch fills through
-  the Google Health app, and nothing else: one read permission, asked on Health Connect's own screen when the page's
-  *Connect Health Connect* is tapped. Health Connect shows `health/HealthPrivacy` as the app's privacy screen. The page
+  the Google Health app, and reads nothing else. It asks, on Health Connect's own screen when the page's *Connect
+  Health Connect* or *Allow more health data* is tapped, for every Health Connect read type (`HealthBridge.ALL_READS`,
+  for later integration; never a write or a background read), and needs only calories burned. Health Connect shows `health/HealthPrivacy` as the app's privacy screen. The page
   sends the days to the box (`PUT /api/food/burned`); the app sends nothing itself.
 - **Attaching.** A page's file picker opens the phone's chooser with the camera beside the files whenever the picker
   takes pictures or names no type at all, as the omnibox's paperclip does (`PhotoPick`), asking for the camera first if

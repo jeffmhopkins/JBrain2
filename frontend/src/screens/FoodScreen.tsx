@@ -481,8 +481,9 @@ export function FoodScreen({
               <section className="food-card food-pad food-hc" aria-label="Health Connect">
                 <span className="food-lab">Calories burned</span>
                 <p className="food-hc-text">
-                  Show what your watch says you burned each day beside what you ate. JBrain reads
-                  only total calories burned from Health Connect, and keeps it on your box.
+                  Show what your watch says you burned each day beside what you ate. Health Connect
+                  asks about every type it holds; calories burned is all JBrain needs, and the only
+                  one it sends to your box today.
                 </p>
                 <div className="food-hc-row">
                   <button
@@ -493,6 +494,28 @@ export function FoodScreen({
                     Connect Health Connect
                   </button>
                   <button type="button" className="food-btn" onClick={health.dismiss}>
+                    Not now
+                  </button>
+                </div>
+              </section>
+            )}
+            {health.state === "on" && health.more === "ask" && (
+              <section className="food-card food-pad food-hc" aria-label="More health data">
+                <span className="food-lab">More health data</span>
+                <p className="food-hc-text">
+                  Calories burned is connected. Allow the rest of what Health Connect holds (sleep,
+                  steps, heart rate and more) so it can be used later; it stays on this phone until
+                  a feature uses it.
+                </p>
+                <div className="food-hc-row">
+                  <button
+                    type="button"
+                    className="food-btn food-btn-primary"
+                    onClick={() => void health.allowMore()}
+                  >
+                    Allow more health data
+                  </button>
+                  <button type="button" className="food-btn" onClick={health.dismissMore}>
                     Not now
                   </button>
                 </div>

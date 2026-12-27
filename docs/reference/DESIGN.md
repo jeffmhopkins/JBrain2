@@ -3072,13 +3072,19 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
   refusal brings it back once on the next visit. While it is away, Trends offers **Connect Health
   Connect** at the bottom, with *If nothing opens, allow it in Health Connect → App permissions →
   JBrain* after a refusal. A day the watch wrote no record for shows no figure (Health Connect would
-  fill it with its own resting estimate). A plain browser shows no card and syncs nothing. Trends' Calories card draws burned as a 2px `--green` line over the bars (weekly
+  fill it with its own resting estimate). The app asks Health Connect for every type it holds;
+  with calories allowed and some other type not, Today shows a *More health data* card (one
+  sentence: the rest stays on the phone until a feature uses it; **Allow more health data** and
+  *Not now*), on the same rules (`jbrain.food.healthMorePrompt`, two refusals), and Trends keeps a
+  quiet **Allow more health data** at the bottom with the same hint after a refusal. A plain
+  browser shows no card and syncs nothing. Trends' Calories card draws burned as a 2px `--green` line over the bars (weekly
   averages past 90 days; today's running total is left off; a lone day is a dot), with a
   *Burned · Health Connect* legend key and *Burned N kcal · daily avg* under the headline; below
   the stats, a quiet *Clear calories burned* text button behind the two-tap arm. No deficit,
   surplus or net figure appears: the owner set no target.
 - Mock fixtures: `api/mockFood.ts` (`?food=empty`, `?food=error`, `?food=trends-error`;
-  `?health=ask` / `?health=on` add a phone bridge with Health Connect not yet granted / granted).
+  `?health=ask` / `?health=on` / `?health=partial` add a phone bridge with Health Connect not yet
+  granted / granted / calories only).
 
 ## The image launcher — standalone generate/edit screen (settled in a four-way mock review; chosen **B + gallery shortcut**, reference mock `docs/mocks/image-launcher/launcher-b-gallery.html`; rivals A "composer-dock studio", C "pinboard gallery", D "render console / darkroom" retained in `docs/mocks/image-launcher/README.md`)
 

@@ -163,7 +163,18 @@ Photos are shown through the existing attachment blob route.
   least one total-calories record from an app (the watch's, through Google Health), found by one
   paged read of the span's records bucketed by each record's local start day; if that read fails,
   the sync is skipped rather than sending days it can't vouch for. Each sync sends its 30-day window,
-  and Trends reads again after it. It needs the phone app's next build (Ops → Update signs it; the app installs it)
+  and Trends reads again after it. On 2026-12-27 the owner asked that the app request every Health
+  Connect read type, so other data can be integrated later: it now does (`ANDROID_APP_PLAN.md`
+  design change 11 lists them), but the box sync stays calories-only; copying any other type to the
+  box is a later decision of the owner's. With calories held and some types not, Today offers
+  *Allow more health data* once and Trends keeps it. Health Connect gives a new app only the 30
+  days before its first grant; with `READ_HEALTH_DATA_HISTORY` held (`history` in the bridge's
+  answers) the page, after the usual 30-day sync, reads the rest of the watch's last 365 days
+  once, in 60-day chunks newest first, sent add-only with no `from`/`to`: only the recent 30-day
+  window may delete a day on the box, since an old day missing from the phone (Health Connect's own
+  clean-up, a new phone) was still counted. It marks the year done
+  (`jbrain.food.burned.backfilled`) and returns to the 30-day sync; a chunk that fails leaves the
+  rest of the year to the next visit, three visits at most (`jbrain.food.burned.backfillTries`). It needs the phone app's next build (Ops → Update signs it; the app installs it)
   and one tap on Health Connect's permission screen. Then: USDA FoodData Central on the box so calories come from grams × a public
   table rather than the model's figure; barcode scanning in the phone app (ZXing is already there)
   against a local Open Food Facts copy; Android Health Connect weigh-ins if the owner has a scale.

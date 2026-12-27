@@ -16,20 +16,29 @@ import org.junit.Test
 class HealthBridgeTest {
     private class Fake : HealthBridge.Source {
         var available = Availability.READY
-        var granted = false
-        var grants = true
+        val held = mutableSetOf<String>()
+        var offered: Set<String> = HealthBridge.CORE_READS.toSet()
+        /** What the owner allows of what Health Connect's screen asks. */
+        var allows: (Set<String>) -> Set<String> = { it }
         var requests = 0
+        var lastAsk: Set<String> = emptySet()
+        var granted: Boolean
+            get() = HealthBridge.CALORIES in held
+            set(v) {
+                if (v) held += HealthBridge.CALORIES else held -= HealthBridge.CALORIES
+            }
         var asked: Pair<LocalDate, LocalDate>? = null
         var days: Map<LocalDate, Double> = emptyMap()
         var worn: Set<LocalDate>? = null
         var unreadable = false
 
         override fun availability() = available
-        override fun granted() = granted
-        override fun request(): Boolean {
+        override fun granted(): Set<String> = held.toSet()
+        override fun offered() = offered
+        override fun request(permissions: Set<String>) {
             requests++
-            granted = grants
-            return grants
+            lastAsk = permissions
+            held += allows(permissions)
         }
         override fun daily(from: LocalDate, to: LocalDate): Map<LocalDate, Double> {
             asked = from to to
@@ -62,13 +71,84 @@ class HealthBridgeTest {
     }
 
     @Test
-    fun `request asks once and not again when already granted`() {
-        assertTrue(bridge.handle("health.request", JSONObject()).getBoolean("granted"))
+    fun `request asks for every type offered, and not again once all is held`() {
+        val first = bridge.handle("health.request", JSONObject())
+        assertTrue(first.getBoolean("granted"))
+        assertEquals(HealthBridge.ALL, first.getString("scope"))
+        assertEquals(HealthBridge.CORE_READS.toSet(), fake.lastAsk)
         assertTrue(bridge.handle("health.request", JSONObject()).getBoolean("granted"))
         assertEquals(1, fake.requests)
-        fake.granted = false
-        fake.grants = false
-        assertFalse(bridge.handle("health.request", JSONObject()).getBoolean("granted"))
+        fake.held.clear()
+        fake.allows = { emptySet() }
+        val refused = bridge.handle("health.request", JSONObject())
+        assertFalse(refused.getBoolean("granted"))
+        assertEquals(HealthBridge.NONE, refused.getString("scope"))
+    }
+
+    @Test
+    fun `calories alone is partial, and allowing more asks for the whole set again`() {
+        fake.granted = true
+        val status = bridge.handle("health.status", JSONObject())
+        assertTrue(status.getBoolean("granted"))
+        assertEquals(HealthBridge.PARTIAL, status.getString("scope"))
+        // The owner allows sleep and steps but not the rest: still partial, calories still enough.
+        fake.allows = { asked -> asked.filter { it.endsWith("_SLEEP") || it.endsWith("_STEPS") }.toSet() }
+        val more = bridge.handle("health.request", JSONObject())
+        assertEquals(1, fake.requests)
+        assertEquals(HealthBridge.CORE_READS.toSet(), fake.lastAsk)
+        assertEquals(HealthBridge.PARTIAL, more.getString("scope"))
+        assertEquals(3, fake.held.size)
+        fake.days = mapOf(LocalDate.of(2026, 12, 25) to 2480.0)
+        assertTrue(bridge.handle("health.daily", range("2026-12-20", "2026-12-26")).getBoolean("ok"))
+    }
+
+    @Test
+    fun `history says whether the watch's older days can be read`() {
+        fake.granted = true
+        assertFalse(bridge.handle("health.status", JSONObject()).getBoolean("history"))
+        fake.offered = HealthBridge.CORE_READS.toSet() + HealthBridge.HISTORY
+        val asked = bridge.handle("health.request", JSONObject())
+        assertTrue(HealthBridge.HISTORY in fake.lastAsk)
+        assertTrue(asked.getBoolean("history"))
+        assertTrue(bridge.handle("health.status", JSONObject()).getBoolean("history"))
+        fake.available = Availability.NOT_INSTALLED
+        assertFalse(bridge.handle("health.status", JSONObject()).getBoolean("history"))
+    }
+
+    @Test
+    fun `a year read in the page's chunks is within the bridge's range`() {
+        fake.granted = true
+        assertTrue(bridge.handle("health.daily", range("2025-12-27", "2026-02-24")).getBoolean("ok"))
+        assertTrue(bridge.handle("health.daily", range("2025-12-27", "2026-12-26")).getBoolean("ok"))
+    }
+
+    @Test
+    fun `a type the phone does not offer never keeps it partial`() {
+        fake.offered = setOf(HealthBridge.CALORIES, "android.permission.health.READ_STEPS")
+        fake.held += fake.offered
+        assertEquals(HealthBridge.ALL, bridge.handle("health.status", JSONObject()).getString("scope"))
+    }
+
+    @Test
+    fun `other types without calories is no grant for the Food page`() {
+        fake.held += "android.permission.health.READ_SLEEP"
+        val status = bridge.handle("health.status", JSONObject())
+        assertFalse(status.getBoolean("granted"))
+        assertEquals(HealthBridge.NONE, status.getString("scope"))
+        assertEquals(HealthBridge.NOT_GRANTED, bridge.handle("health.daily", range("2026-12-20", "2026-12-26")).getString("fix"))
+    }
+
+    @Test
+    fun `the full set holds reads only, every one of them in the manifest`() {
+        assertTrue(HealthBridge.ALL_READS.all { it.startsWith("android.permission.health.READ_") })
+        assertFalse(HealthBridge.ALL_READS.any { it.endsWith("_IN_BACKGROUND") })
+        assertTrue(HealthBridge.HISTORY in HealthBridge.ALL_READS)
+        assertTrue(HealthBridge.CALORIES in HealthBridge.CORE_READS)
+        val manifest = java.io.File("src/main/AndroidManifest.xml").readText()
+        val declared = Regex("android:name=\"(android\\.permission\\.health\\.[A-Z0-9_]+)\"")
+            .findAll(manifest).map { it.groupValues[1] }.toSet()
+        assertEquals(HealthBridge.ALL_READS, declared)
+        assertEquals(51, declared.size)
     }
 
     @Test
