@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// JBrain Keyboard: from CleverKeys (https://github.com/tribixbite/CleverKeys, GPL-3.0, commit 3714ec9b),
-// src/main/kotlin/tribixbite/cleverkeys/swipe/, unchanged but where marked. Its KDoc refers to the
-// rest of CleverKeys, which is not here.
+// Copyright (C) tribixbite and contributors (CleverKeys, https://github.com/tribixbite/CleverKeys)
+// JBrain Keyboard: copied from CleverKeys at commit 3714ec9b, src/main/kotlin/tribixbite/cleverkeys/swipe/,
+// on 2026-12-27, unchanged but where marked "JBrain Keyboard". Its KDoc refers to the rest of
+// CleverKeys, which is not here.
 package tribixbite.cleverkeys.swipe.ctc
 
 import kotlin.math.ln

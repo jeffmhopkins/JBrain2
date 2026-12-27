@@ -2,6 +2,7 @@
 package helium314.keyboard.settings.screens
 
 import android.content.Context
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -22,6 +23,7 @@ import helium314.keyboard.settings.Setting
 import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.settings.SettingsActivity
 import helium314.keyboard.settings.preferences.ListPreference
+import helium314.keyboard.settings.preferences.Preference
 import helium314.keyboard.settings.preferences.SliderPreference
 import helium314.keyboard.settings.preferences.SwitchPreference
 import helium314.keyboard.latin.utils.Theme
@@ -78,13 +80,16 @@ fun createGestureTypingSettings(context: Context) = listOf(
             if (JBrainFutoSwipe.isBundled(ctx)) ctx.getString(R.string.jbrain_swipe_engine_futo) to JBrainFutoSwipe.ENGINE_FUTO else null,
             if (JBrainCleverSwipe.isBundled(ctx)) ctx.getString(R.string.jbrain_swipe_engine_cleverkeys) to JBrainFutoSwipe.ENGINE_CLEVERKEYS else null,
         )
-        ListPreference(
-            def,
-            engines,
-            JBrainFutoSwipe.engine(ctx, ctx.prefs()),
-            // The license's notice (About carries it too).
-            description = ctx.getString(R.string.jbrain_swipe_powered_by_futo),
-        )
+        // A stored engine this phone or APK lacks (a restored backup) would leave nothing marked.
+        val stored = ctx.prefs().getString(def.key, null)
+        if (stored != null && engines.none { it.second == stored }) ctx.prefs().edit { remove(def.key) }
+        // One setting drawing two rows needs a column (the screen stacks a setting's children).
+        Column {
+            ListPreference(def, engines, JBrainFutoSwipe.engine(ctx, ctx.prefs()))
+            // The notice FUTO Swipe's model license asks for, shown with the engines (About too).
+            if (JBrainFutoSwipe.isBundled(ctx))
+                Preference(name = stringResource(R.string.jbrain_swipe_powered_by_futo), onClick = {})
+        }
     },
     Setting(context, Settings.PREF_GESTURE_PREVIEW_TRAIL, R.string.gesture_preview_trail) {
         SwitchPreference(it, Defaults.PREF_GESTURE_PREVIEW_TRAIL)

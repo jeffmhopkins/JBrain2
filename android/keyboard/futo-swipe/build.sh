@@ -59,6 +59,15 @@ curl -sSfL --retry 4 -o "$out/assets/cleverkeys_swipe/ctc_swipe_encoder.onnx" \
     "https://raw.githubusercontent.com/tribixbite/CleverKeys/3714ec9b86f2212692f1e8aa30874349904ce7c4/src/main/assets/models/ctc_swipe_encoder.onnx"
 echo "84718e6ebc8020176f27b9668e50922a765c96838307b640a8db9ab0549e88e5  $out/assets/cleverkeys_swipe/ctc_swipe_encoder.onnx" \
     | sha256sum -c --quiet -
+# Its licence and notice (crediting the MIT swipe data it was trained on), and ONNX Runtime's (MIT),
+# which runs it, packed beside it.
+for f in "LICENSE 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986 https://raw.githubusercontent.com/tribixbite/CleverKeys/3714ec9b86f2212692f1e8aa30874349904ce7c4/LICENSE" \
+    "NOTICE 797e391de7b687625a87b85f24cd527057e1de561d894067c74aa07b206417ab https://raw.githubusercontent.com/tribixbite/CleverKeys/3714ec9b86f2212692f1e8aa30874349904ce7c4/NOTICE" \
+    "LICENSE-onnxruntime 2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c https://raw.githubusercontent.com/microsoft/onnxruntime/v1.21.1/LICENSE"; do
+    set -- $f
+    curl -sSfL --retry 4 -o "$out/assets/cleverkeys_swipe/$1" "$3"
+    echo "$2  $out/assets/cleverkeys_swipe/$1" | sha256sum -c --quiet -
+done
 
 ANDROID_HOME="${ANDROID_HOME:-$HOME/android-sdk}"
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"

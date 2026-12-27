@@ -100,9 +100,12 @@ Each is marked `JBrain Keyboard` where it is made.
   marked edits drop references to its files not copied). Its encoder (`cleverkeys_swipe/ctc_swipe_encoder.onnx`,
   GPL-3.0, trained by CleverKeys from scratch on MIT-licensed swipes) is fetched by checksum by
   `futo-swipe/build.sh` and run with ONNX Runtime (`onnxruntime-android`, MIT). `JBrainCleverSwipe.kt`
-  (new) reuses FUTO Swipe's layout frame and words, and an About entry credits it.
-  `JBrainCleverSwipeTest` runs the model on the JVM. On 581 of FUTO's test swipes with the same
-  32k-word list as FUTO Swipe's check: 80% right first (FUTO Swipe 89%).
+  (new) reuses FUTO Swipe's layout frame and words, and an About entry credits it; CleverKeys'
+  LICENSE and NOTICE and ONNX Runtime's licence are packed beside the model. Latin layouts only: the
+  model is CleverKeys' Latin encoder, so another script's layout gets no suggestions from it.
+  `JBrainCleverSwipeTest` runs the model on the JVM (`./gradlew testDebugUnitTest` here; no CI job
+  runs the keyboard's tests). On 581 of FUTO's test swipes with the same 32k-word list as FUTO
+  Swipe's check: 80% right first (FUTO Swipe 89%). The APK grows by about 9 MB (ONNX Runtime).
 - Removed: HeliBoard's gesture-data study (NLNet), which could record swipes into a local
   table for the owner to email to its researchers. Its screens, utilities, toolbar key, keyboard
   indicator, mail-attachment provider and test are gone, and `Database.kt` (version 4) drops the

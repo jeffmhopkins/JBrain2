@@ -97,11 +97,14 @@ object JBrainCleverSwipe {
     }
 
     /** The model's alphabet is one UTF-16 unit a letter, so a layout with a letter outside the
-     * basic plane (none of the keyboard's own) isn't offered. */
+     * basic plane (none of the keyboard's own) isn't offered. Nor is a non-Latin one: this is
+     * CleverKeys' Latin encoder, and its other scripts' encoders aren't here, so such a layout
+     * gets no suggestions rather than confident nonsense. */
     private fun layoutOf(keyboard: Keyboard, locale: Locale): Pair<JBrainFutoSwipe.Layout, CtcFeaturizer.PaddedLayout>? {
         val layout = JBrainFutoSwipe.layoutOf(
             keyboard.sortedKeys.map { JBrainFutoSwipe.Key(it.code, it.x, it.y, it.width, it.height) }, locale) ?: return null
         if (layout.letters.length != layout.cx.size) return null
+        if (!layout.letters.codePoints().allMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.LATIN }) return null
         val ctc = runCatching { CtcLayout(layout.letters.toCharArray(), layout.cx, layout.cy) }.getOrNull() ?: return null
         return layout to CtcFeaturizer.buildPaddedLayout(ctc)
     }
