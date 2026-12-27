@@ -61,7 +61,7 @@ class BoxWebView(
         fun drawn(path: String) = Unit
     }
 
-    private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack, ::openAddWatch)
+    private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack, ::openAddWatch, ::askForTiles)
 
     /** The power button's sheet has no watch to walk, so only the app proper offers it. */
     private val native = if (assistant) null else NativeBridge(web, app, host::askHealth)
@@ -237,6 +237,13 @@ class BoxWebView(
                     }
                 }
             }
+        }
+    }
+
+    /** Nearby devices, for the Tile scan; the tracker then starts it, and keeps it with the switch. */
+    private fun askForTiles() {
+        host.ask(listOf(android.Manifest.permission.BLUETOOTH_SCAN)) { granted ->
+            if (granted.isNotEmpty()) LocationService.tilesAllowed(app)
         }
     }
 

@@ -14,7 +14,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** What the box's pages may ask of the phone: say how signing in went, open the share sheet, save
- * a file, offer a held picture's menu, open GrowBot's creature in the page's place, start (or recheck) location tracking, open Add a watch or Update the watch, open the phone keyboard's setup, and set its noise gate.
+ * a file, offer a held picture's menu, open GrowBot's creature in the page's place, start (or recheck) location tracking, listen for the owner's Tiles, open Add a watch or Update the watch, open the phone keyboard's setup, and set its noise gate.
  * Only the box's own origin, and only its main frame; anything else is dropped. */
 class PageBridge(
     private val web: WebView,
@@ -23,6 +23,8 @@ class PageBridge(
     private val trackLocation: () -> Unit,
     /** Add a watch, or with `true` Update the watch. */
     private val addWatch: (update: Boolean) -> Unit,
+    /** Ask for leave to hear the owner's Tiles over Bluetooth, then start listening. */
+    private val listenForTiles: () -> Unit = {},
 ) {
     interface Host {
         fun started(answer: StartPage.Answer, homeAddress: String?, awayUrl: String?)
@@ -132,6 +134,7 @@ class PageBridge(
                 o.optLong("mount"), o.optLong("shot"), o.optLong("shown"), o.optString("by").take(8),
             )
             "location" -> trackLocation()
+            "tiles" -> listenForTiles()
             "watch" -> addWatch(false)
             "watch_update" -> addWatch(true)
             "keyboard" -> host.keyboard()
@@ -241,6 +244,7 @@ class PageBridge(
                 last = last.then(() => save(url, null, "", to === "download" ? undefined : to));
               };
               window.__jbrainTrackLocation = () => tell({ do: "location" });
+              window.__jbrainListenTiles = () => tell({ do: "tiles" });
               window.__jbrainAddWatch = () => tell({ do: "watch" });
               window.__jbrainUpdateWatch = () => tell({ do: "watch_update" });
               window.__jbrainKeyboard = {

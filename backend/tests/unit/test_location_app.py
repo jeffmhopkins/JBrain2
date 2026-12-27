@@ -321,3 +321,85 @@ def test_sharing_rules() -> None:
     assert DEFAULT_SHARING.allows(t)
     off = Sharing("off", None, t, last_pause_from=None)
     assert not off.allows(t - timedelta(days=1))
+
+
+# ---- Tiles the phone heard --------------------------------------------------------------
+
+
+class FakeSightings:
+    def __init__(self) -> None:
+        self.heard: list[Any] = []
+
+    async def record(self, ctx: Any, heard: Any) -> None:
+        self.heard.append(heard)
+
+
+@pytest.fixture
+def tile_client(client: TestClient, owner_key: str) -> Iterator[tuple[TestClient, FakeSightings]]:
+    from tests.unit.fakes import FakeSettingsStore
+    from tests.unit.test_tile_trackers import ROW
+
+    store = FakeSettingsStore()
+    store.values["tile_trackers"] = [ROW]
+    sightings = FakeSightings()
+    app: Any = client.app
+    app.state.settings_store = store
+    app.state.tile_sightings = sightings
+    yield client, sightings
+
+
+def _heard(feed: str, at: datetime, **extra: Any) -> dict[str, Any]:
+    return {"service_data": feed, "rssi": -70, "tst": int(at.timestamp()), **extra}
+
+
+def test_the_phone_posts_tiles_and_only_the_owners_are_kept(
+    tile_client: tuple[TestClient, FakeSightings],
+) -> None:
+    from tests.unit.test_tile_trackers import UUID, _advert
+
+    client, sightings = tile_client
+    fix_at = int((NOW - timedelta(minutes=1)).timestamp())
+    place = {"lat": 35.2, "lon": -80.8, "accuracy_m": 9.0, "fix_tst": fix_at}
+    stale = {"lat": 1.0, "lon": 1.0, "fix_tst": fix_at - 7200}
+    body = {
+        "heard": [
+            _heard(_advert(4), NOW, **place),
+            _heard("02" + "00" * 9, NOW),  # someone else's Tile
+            _heard(_advert(4), NOW - timedelta(minutes=50), **stale),
+        ]
+    }
+    resp = client.post("/api/locations/app/tiles", json=body, headers=_site(PHONE))
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"stored": 2, "dropped": 1}
+    old, new = sightings.heard
+    assert new.tile_uuid == UUID and new.source == "phone" and new.lat == 35.2
+    assert new.place_name is None and new.rssi == -70
+    # A fix far from the hearing says nothing about where it was: kept, without a place.
+    assert old.lat is None and old.place_name == "Near your phone"
+
+
+def test_tiles_heard_while_sharing_was_off_are_dropped(
+    tile_client: tuple[TestClient, FakeSightings], source: FakeAppSource
+) -> None:
+    from tests.unit.test_tile_trackers import _advert
+
+    client, sightings = tile_client
+    source.state = Sharing(state="off", until=None, changed_at=NOW, last_pause_from=None)
+    body = {"heard": [_heard(_advert(4), NOW)]}
+    resp = client.post("/api/locations/app/tiles", json=body, headers=_site(PHONE))
+    assert resp.json() == {"stored": 0, "dropped": 1}
+    assert sightings.heard == []
+
+
+def test_the_tiles_route_is_the_trackers_alone(
+    tile_client: tuple[TestClient, FakeSightings], owner_key: str
+) -> None:
+    client, _ = tile_client
+    body = {"heard": []}
+    assert client.post("/api/locations/app/tiles", json=body).status_code == 403
+    page = {**_site(PHONE), "origin": "https://example.com"}
+    assert client.post("/api/locations/app/tiles", json=body, headers=page).status_code == 403
+    bad = {"heard": [{"service_data": "zz", "tst": 1}]}
+    assert (
+        client.post("/api/locations/app/tiles", json=bad, headers=_site(PHONE)).status_code == 422
+    )

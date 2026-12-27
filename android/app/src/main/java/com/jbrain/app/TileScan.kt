@@ -1,0 +1,114 @@
+package com.jbrain.app
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.PendingIntent
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.BluetoothLeScanner
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.os.ParcelUuid
+import java.io.File
+
+/** The phone listening for Tiles while the location tracker runs (TILE_TRACKERS_PLAN.md T3).
+ * The scan is the system's, filtered in the radio to Tile's service data and delivered by
+ * PendingIntent, so Android wakes the app only when a Tile is heard and the app needs no
+ * process of its own to keep listening. It follows the tracker: on while the owner's switch
+ * is on, off with it. */
+object TileScan {
+    private const val REQUEST = 0x7e1e
+
+    fun permitted(context: Context): Boolean =
+        context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+
+    private fun scanner(context: Context): BluetoothLeScanner? =
+        context.getSystemService(BluetoothManager::class.java)?.adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner
+
+    private fun intent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        REQUEST,
+        Intent(context, TileScanReceiver::class.java),
+        // The system writes the results into it, so it must stay mutable; it names one receiver
+        // of this app's alone, so nothing else can take it.
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+    )
+
+    @SuppressLint("MissingPermission")
+    fun start(context: Context) {
+        if (!permitted(context)) return
+        val scanner = scanner(context) ?: return
+        val filter = ScanFilter.Builder()
+            .setServiceData(ParcelUuid.fromString(TileHearing.FEED), ByteArray(0), ByteArray(0))
+            .build()
+        val settings = ScanSettings.Builder()
+            .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
+            .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+            .setReportDelay(REPORT_DELAY_MS)
+            .build()
+        runCatching { scanner.stopScan(intent(context)) }
+        runCatching { scanner.startScan(listOf(filter), settings, intent(context)) }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun stop(context: Context) {
+        if (!permitted(context)) return
+        val scanner = scanner(context) ?: return
+        runCatching { scanner.stopScan(intent(context)) }
+    }
+
+    /** Batched in the radio where it can: one wake a minute rather than one an advert. */
+    private const val REPORT_DELAY_MS = 60_000L
+
+    internal val throttle = TileThrottle()
+
+    fun queue(context: Context) = TileQueue(File(context.filesDir, TileQueue.NAME))
+
+    /** A pairing ended: nothing heard for that box goes to the next. */
+    fun forget(context: Context) {
+        stop(context)
+        queue(context).clear()
+    }
+}
+
+class TileScanReceiver : BroadcastReceiver() {
+    @SuppressLint("MissingPermission")
+    override fun onReceive(context: Context, intent: Intent) {
+        val results = intent.getParcelableArrayListExtra(
+            BluetoothLeScanner.EXTRA_LIST_SCAN_RESULT,
+            ScanResult::class.java,
+        ) ?: return
+        // The switch as the tracker last knew it: a pause or an off keeps nothing heard either.
+        if (!PrefsTrackState(context).sharing.recording(System.currentTimeMillis())) return
+        val places = context.getSystemService(LocationManager::class.java)
+        val fix = runCatching {
+            places.getLastKnownLocation(LocationManager.FUSED_PROVIDER)
+                ?: places.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+        }.getOrNull()
+        val uuid = ParcelUuid.fromString(TileHearing.FEED)
+        val queue = TileScan.queue(context)
+        val bootMs = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
+        for (r in results) {
+            val data = r.scanRecord?.getServiceData(uuid) ?: continue
+            val serviceData = TileHearing.hex(data)
+            val tst = (bootMs + r.timestampNanos / 1_000_000) / 1000
+            if (!TileScan.throttle.keep(serviceData, tst)) continue
+            queue.add(
+                TileHearing(
+                    serviceData = serviceData,
+                    rssi = r.rssi,
+                    tst = tst,
+                    lat = fix?.latitude,
+                    lon = fix?.longitude,
+                    accuracyM = fix?.takeIf { it.hasAccuracy() }?.accuracy?.toDouble(),
+                    fixTst = fix?.time?.div(1000),
+                ),
+            )
+        }
+    }
+}

@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from jbrain.api.deps import AuthRepoDep, OwnerDep
 from jbrain.api.notes import ctx_for
+from jbrain.api.settings import SettingsStoreDep
 from jbrain.db.session import SessionContext
 from jbrain.locations import SqlLocationRepo
 from jbrain.locations.appsource import Sharing, SqlAppSource
@@ -29,6 +30,8 @@ from jbrain.locations.ingest import OwnTracksLocation, ingest_location
 from jbrain.locations.ratelimit import TokenBucket
 from jbrain.owner_tunnel.devices import OwnerDeviceInfo
 from jbrain.owner_tunnel.guard import STATE_KEY
+from jbrain.tile_trackers import ids as tile_ids
+from jbrain.tile_trackers.sightings import Heard, SqlSightings
 
 log = structlog.get_logger()
 
@@ -248,3 +251,93 @@ async def phone_fixes(request: Request, phone: PhoneDep, source: AppSourceDep) -
     dropped = len(body.fixes) - len(kept)
     log.info("location.app_fixes", device=device.id, stored=stored, dropped=dropped)
     return FixesOut(sharing=SharingOut.of(sharing), stored=stored, dropped=dropped)
+
+
+# ---- Tiles the phone heard (docs/plans/TILE_TRACKERS_PLAN.md T3) ------------------------
+
+MAX_HEARD = 100
+# A phone's last fix older than this says little about where it heard a Tile: the hearing is
+# kept (the Tile was near the phone) but without a place.
+FIX_FRESH = timedelta(minutes=15)
+PHONE_PLACE = "Near your phone"
+
+
+class TileHeardIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    service_data: str = Field(max_length=64, pattern=r"^[0-9a-fA-F]*$")
+    rssi: int | None = Field(default=None, ge=-127, le=20)
+    tst: int = Field(ge=0)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    accuracy_m: float | None = Field(default=None, ge=0, le=100_000)
+    fix_tst: int | None = Field(default=None, ge=0)
+
+
+class TilesHeardIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    heard: list[TileHeardIn] = Field(default_factory=list, max_length=MAX_HEARD)
+
+
+class TilesHeardOut(BaseModel):
+    stored: int
+    dropped: int
+
+
+def _phone_heard(item: TileHeardIn, tile_uuid: str, now: datetime) -> Heard:
+    at = min(datetime.fromtimestamp(item.tst, UTC), now)
+    fix_at = datetime.fromtimestamp(item.fix_tst, UTC) if item.fix_tst is not None else None
+    placed = (
+        item.lat is not None
+        and item.lon is not None
+        and fix_at is not None
+        and abs(at - fix_at) <= FIX_FRESH
+    )
+    return Heard(
+        tile_uuid=tile_uuid,
+        source="phone",
+        at=at,
+        rssi=item.rssi,
+        lat=item.lat if placed else None,
+        lon=item.lon if placed else None,
+        accuracy_m=item.accuracy_m if placed else None,
+        place_name=None if placed else PHONE_PLACE,
+    )
+
+
+@phone_router.post("/tiles")
+async def phone_tiles(
+    request: Request, phone: PhoneDep, source: AppSourceDep, store: SettingsStoreDep
+) -> TilesHeardOut:
+    """Tile adverts the phone heard, each with the phone's fix at the time. Only the owner's
+    own Tiles are kept: each advert is matched against their keys here and the rest dropped,
+    so the phone never needs a key and no one else's Tile is stored. A hearing from while the
+    location switch was not on is dropped, as a fix is."""
+    device, owner_id = phone
+    limiter = cast(TokenBucket, request.app.state.location_rate_limiter)
+    if not limiter.allow(f"app:{device.id}"):
+        raise HTTPException(status_code=429, detail="rate limited")
+    from_the_tracker(request)
+    raw = await capped_body(request, limit=64 * 1024)
+    try:
+        body = TilesHeardIn.model_validate_json(raw)
+    except (ValueError, ValidationError) as exc:
+        raise HTTPException(status_code=422, detail="invalid batch") from exc
+    ctx = _owner_ctx(owner_id)
+    now = datetime.now(UTC)
+    sharing = await source.sharing(ctx, now)
+    linked = await store.tile_trackers(ctx)
+    sightings = cast(SqlSightings, request.app.state.tile_sightings)
+    stored = 0
+    for item in sorted(body.heard, key=lambda h: h.tst):
+        if not sharing.allows(datetime.fromtimestamp(item.tst, UTC)):
+            continue
+        owned = tile_ids.match(item.service_data, linked) if linked else None
+        if owned is None:
+            continue
+        await sightings.record(ctx, _phone_heard(item, str(owned["tile_uuid"]), now))
+        stored += 1
+    dropped = len(body.heard) - stored
+    log.info("location.app_tiles", device=device.id, stored=stored, dropped=dropped)
+    return TilesHeardOut(stored=stored, dropped=dropped)

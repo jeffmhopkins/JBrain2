@@ -82,4 +82,24 @@ describe("TileLine", () => {
       expect(screen.getByLabelText("Tile status")).toHaveTextContent("Not linked"),
     );
   });
+
+  it("offers the phone's listening only inside the app, once Tiles are linked", async () => {
+    vi.spyOn(api, "getTileSettings").mockResolvedValue(LINKED);
+    const listen = vi.fn();
+    window.__jbrainListenTiles = listen;
+    try {
+      openLine();
+      fireEvent.click(await screen.findByRole("button", { name: "Listen with this phone too" }));
+      expect(listen).toHaveBeenCalledOnce();
+    } finally {
+      window.__jbrainListenTiles = undefined;
+    }
+  });
+
+  it("shows no phone button in a browser", async () => {
+    vi.spyOn(api, "getTileSettings").mockResolvedValue(LINKED);
+    openLine();
+    await screen.findByLabelText("Linked Tiles");
+    expect(screen.queryByRole("button", { name: "Listen with this phone too" })).toBeNull();
+  });
 });
