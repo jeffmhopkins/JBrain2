@@ -64,16 +64,26 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         voice.toggle()
     }
 
-    // ---- Ask: its box, laid over the bar while open ----
+    // ---- Ask: a panel above the keys while open, as tall as it needs ----
 
+    // Owner 2026-12-26, beside Gboard's Writing Tools: squeezed into the bar's one row, the box and
+    // the recent asks were "really hard to see". The panel grows the strip above the keys instead.
     private var asking = false
-    private val askRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    private var stripHeight = 0
+    private val askPanel = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(8f), dp(4f), dp(8f), dp(10f))
+    }
+    private val askAbout = TextView(context).apply {
+        setTextColor(ColorUtils.setAlphaComponent(ink, 0xB3))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+    }
     private val recent = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-    // A share of the row, not what the chips want: wrapped, they would squeeze the box to nothing.
     private val recentScroll = HorizontalScrollView(context).apply {
         isHorizontalScrollBarEnabled = false
         addView(recent)
-        layoutParams = LinearLayout.LayoutParams(0, MATCH_PARENT, 0.8f)
     }
     private val askMic = round(R.drawable.sym_keyboard_voice_rounded, R.string.jbrain_mic) {
         AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(this, HapticEvent.KEY_PRESS)
@@ -82,18 +92,11 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     private val field = JBrainAskField(context, ime) { said -> if (asking) ask(said) }.apply {
         setTextColor(ink)
         setHintTextColor(ColorUtils.setAlphaComponent(ink, 0x99))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
-        minHeight = dp(34f)
-        background = chipBackground()
-        addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            // The recent ones are a shortcut for an empty box: typing gives the box their room.
-            override fun afterTextChanged(s: android.text.Editable?) {
-                recentScroll.visibility = if (s.isNullOrEmpty() && recent.childCount > 0) VISIBLE else GONE
-            }
-        })
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        setPadding(dp(18f), dp(12f), dp(18f), dp(12f))
+        minHeight = dp(56f)
+        hint = context.getString(R.string.jbrain_ask_hint)
+        background = chipBackground(radius = 26f)
     }
 
     init {
@@ -126,13 +129,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         tools.addView(mic)
 
         addView(tools, LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        askRow.visibility = GONE
-        askRow.addView(icon(R.drawable.ic_close_rounded, R.string.jbrain_ask_close, plain = true) { closeAsk() })
-        askRow.addView(field, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(2f) })
-        askRow.addView(recentScroll)
-        askRow.addView(askMic)
-        askRow.addView(icon(R.drawable.sym_keyboard_send_rounded, R.string.jbrain_ask_send) { field.onEditorAction(EditorInfo.IME_ACTION_SEND) })
-        addView(askRow, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        buildAskPanel()
         voice.asking = ::closeAsk
         voice.changed = ::draw
         draw()
@@ -170,27 +167,88 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
 
     // ---- Ask ----
 
+    private fun buildAskPanel() {
+        val head = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(round(R.drawable.ic_arrow_left_rounded, R.string.jbrain_ask_close) { closeAsk() }.apply {
+            background = chipBackground(radius = 20f)
+        })
+        val titles = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12f), 0, dp(8f), 0)
+        }
+        titles.addView(TextView(context).apply {
+            text = context.getString(R.string.jbrain_ask_title)
+            setTextColor(ink)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        titles.addView(askAbout)
+        head.addView(titles, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        askPanel.addView(head, LinearLayout.LayoutParams(MATCH_PARENT, dp(52f)))
+
+        val box = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        box.addView(field, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        box.addView(askMic)
+        box.addView(round(R.drawable.sym_keyboard_send_rounded, R.string.jbrain_ask_send) {
+            field.onEditorAction(EditorInfo.IME_ACTION_SEND)
+        }.apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(accent.fill) }
+            setColorFilter(accent.icon)
+            layoutParams = LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginStart = dp(4f) }
+        })
+        askPanel.addView(box, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6f) })
+        askPanel.addView(recentScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10f) })
+        askPanel.visibility = GONE
+        addView(askPanel, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    }
+
+    /** A recent ask, on its own row and in full up to [RECENT_CHARS]: a tap sends it again. */
+    private fun recentChip(said: String) = TextView(context).apply {
+        text = said.take(RECENT_CHARS).let { if (it.length < said.length) "$it…" else it }
+        contentDescription = said
+        setTextColor(ink)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        gravity = Gravity.CENTER
+        maxLines = 1
+        setPadding(dp(16f), 0, dp(16f), 0)
+        background = GradientDrawable().apply {
+            cornerRadius = dp(20f).toFloat()
+            setStroke(dp(1f), ColorUtils.setAlphaComponent(ink, 0x55))
+        }
+        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, dp(40f)).apply { marginEnd = dp(8f) }
+        setOnClickListener { ask(said) }
+    }
+
+    /** The strip above the keys at its own height, or as tall as the panel needs. Android is told
+     * the new top of the keyboard from the strip's height (KeyboardSwitcher.updateInsets), so the
+     * app above moves up for the panel. */
+    private fun tall(on: Boolean) {
+        val strip = parent as? View ?: return
+        if (on) stripHeight = strip.layoutParams.height
+        strip.layoutParams = strip.layoutParams.apply { height = if (on) WRAP_CONTENT else stripHeight }
+        layoutParams = layoutParams?.apply { height = if (on) WRAP_CONTENT else MATCH_PARENT }
+    }
+
     private fun openAsk() {
         if (voice.rewriting != null || asking || voice.refusesHere()) return
         val app = ime.jbrainAppConnection() ?: return
         val selected = app.getSelectedText(0)?.toString().orEmpty()
         val lines = selected.trimEnd('\n').count { it == '\n' } + 1
-        field.hint = when {
-            selected.isEmpty() -> context.getString(R.string.jbrain_ask_hint_all)
-            lines > 1 -> context.getString(R.string.jbrain_ask_hint_lines, lines)
-            else -> context.getString(R.string.jbrain_ask_hint_selection)
+        askAbout.text = when {
+            selected.isEmpty() -> context.getString(R.string.jbrain_ask_about_all)
+            lines > 1 -> context.getString(R.string.jbrain_ask_about_lines, lines)
+            else -> context.getString(R.string.jbrain_ask_about_selection)
         }
         field.text.clear()
         recent.removeAllViews()
-        JBrainAskRecent.all(context.prefs()).forEach { said ->
-            recent.addView(chip(said.take(RECENT_CHARS).let { if (it.length < said.length) "$it…" else it }) { ask(said) })
-        }
+        JBrainAskRecent.all(context.prefs()).forEach { recent.addView(recentChip(it)) }
         recentScroll.visibility = if (recent.childCount > 0) VISIBLE else GONE
         // A phrase still coming would land in the box, not where it was said.
         voice.crossing()
         asking = true
         tools.visibility = GONE
-        askRow.visibility = VISIBLE
+        askPanel.visibility = VISIBLE
+        tall(true)
         field.requestFocus()
         ime.jbrainAskInto(field.connection(), 0, 0)
         draw()
@@ -201,8 +259,9 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         asking = false
         voice.crossing()
         ime.jbrainAskInto(null, 0, 0)
-        askRow.visibility = GONE
+        askPanel.visibility = GONE
         tools.visibility = VISIBLE
+        tall(false)
         draw()
     }
 
@@ -291,8 +350,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         ellipsize = TextUtils.TruncateAt.END
     }
 
-    private fun chipBackground(fill: Int = chipColor) = GradientDrawable().apply {
-        cornerRadius = dp(7f).toFloat() // the keys' own corner
+    private fun chipBackground(fill: Int = chipColor, radius: Float = 7f) = GradientDrawable().apply {
+        cornerRadius = dp(radius).toFloat() // 7: the keys' own corner
         setColor(fill)
     }
 
@@ -338,7 +397,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     private companion object {
         const val CUSTOM = "custom"
         const val ASK = "ask"
-        const val RECENT_CHARS = 18
+        const val RECENT_CHARS = 40
 
         /** A short name as it is; a longer one as its first two letters ("Spanish": "SP"), counted
          * as the eye counts them, so a flag or an emoji is never cut in half. */
