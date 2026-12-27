@@ -1,6 +1,6 @@
 # New Android app: the PWA in a phone shell, paired by a scanned code, direct at home (scheduled)
 
-> **Status:** Scheduled · **Last verified:** 2026-12-26 · **Waves:** H◻️ T✅ N✅ L◻️
+> **Status:** Scheduled · **Last verified:** 2026-12-27 · **Waves:** H◻️ T✅ N✅ L◻️
 
 The owner, 2026-12-22: delete the current Android app and build a new one that embeds the PWA;
 show a pairing code and scan it; a direct connection on the home network, a
@@ -204,11 +204,19 @@ any owner session can fetch it.
    before it is wiped or has an app removed. A new ability is a new capability, so an older page never misreads it.
    The second, `health.v1` (`health/HealthBridge.kt`, FOOD_TRACKER_PLAN.md F3), reads Health Connect's total
    calories burned per local day for the Food page: `health.status`, `health.request` (Health Connect's own
-   permission screen, the one permission `READ_TOTAL_CALORIES_BURNED`) and `health.daily` (`from`/`to`, at most
+   permission screen) and `health.daily` (`from`/`to`, at most
    400 days, `AggregateGroupByPeriodRequest` over local days, kept only on days with at least one record an app
    wrote, found by one paged read bucketed by each record's local start day, since the aggregate pads an unworn day
    with Health Connect's resting estimate; if that read fails the call answers `UNVERIFIED` and nothing is sent). It runs on its own thread,
-   so the permission screen never holds up the watch's calls. It reads nothing else and writes nothing; the page
+   so the permission screen never holds up the watch's calls. Since 2026-12-27 (owner: "ask for all the data so we can
+   integrate it") the app declares and asks for every Health Connect read connect-client 1.1.0 has, 51 permissions
+   (`HealthBridge.ALL_READS`, held to the manifest by a test): the 35 record-type reads, the four Health Connect
+   offers only with a feature of its own (skin temperature, planned exercise, mindfulness, `READ_HEALTH_DATA_HISTORY`)
+   and the 12 health-records (`READ_MEDICAL_DATA_*`) reads, each feature-gated one asked only where the phone's Health
+   Connect has it. No `WRITE_*` and no `READ_HEALTH_DATA_IN_BACKGROUND`. Exercise routes have no read permission in
+   this library (they are a per-session consent), so none is declared. `health.status` and `health.request` answer
+   `granted` (calories, all the Food page needs) and `scope` (`all`, `partial` when calories is held but some offered
+   type is not, `none`); calories alone keeps the sync working. It reads nothing but calories and writes nothing; the page
    sends the days to the box. Health Connect lists the app only because it has a privacy screen
    (`health/HealthPrivacy.kt`, the Android 13 rationale filter and Android 14's `VIEW_PERMISSION_USAGE` alias).
 

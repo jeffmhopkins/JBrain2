@@ -114,6 +114,30 @@ describe("FoodScreen", () => {
     }
   });
 
+  it("offers more health data once on Today when only calories is allowed", async () => {
+    const call = vi.fn(async (name: string) => {
+      if (name === "health.status")
+        return { ok: true, available: "ready", granted: true, scope: "partial" };
+      if (name === "health.request") return { ok: true, granted: true, scope: "all" };
+      return { ok: true, days: [] };
+    });
+    window.__jbrainNative = { version: 1, capabilities: () => ["health.v1"], call };
+    try {
+      vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+      vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+      render(<FoodScreen onClose={() => {}} />);
+      const card = await screen.findByRole("region", { name: "More health data" });
+      expect(screen.queryByRole("region", { name: "Health Connect" })).toBeNull();
+      fireEvent.click(within(card).getByRole("button", { name: "Allow more health data" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("region", { name: "More health data" })).toBeNull(),
+      );
+      expect(call).toHaveBeenCalledWith("health.request");
+    } finally {
+      window.__jbrainNative = undefined;
+    }
+  });
+
   it("says when there is no weigh-in and walks back a day", async () => {
     const day = vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
     render(<FoodScreen onClose={() => {}} />);

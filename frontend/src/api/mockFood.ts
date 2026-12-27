@@ -5,7 +5,7 @@
 // `?food=error` on a box that won't answer (`?food=trends-error`: only Trends fails). Kept out of mock.ts, which is long enough;
 // `mockFood` answers a /api/food path or returns null. Calories burned (F3) are seeded for most
 // days; `?health=ask` adds a phone bridge whose Health Connect is not yet granted (the one-time
-// prompt), `?health=on` one already granted. Without it the page is a plain browser.
+// prompt), `?health=on` one already granted, `?health=partial` one holding calories but not the other types. Without it the page is a plain browser.
 
 import { localDate, shiftDate } from "../food/format";
 import type {
@@ -501,16 +501,19 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
 /** `?health=ask|on`: a phone bridge with Health Connect, as android HealthBridge.kt answers. */
 export function installMockHealth(): void {
   const mode = new URLSearchParams(globalThis.location?.search ?? "").get("health");
-  if ((mode !== "ask" && mode !== "on") || window.__jbrainNative) return;
-  let granted = mode === "on";
+  if ((mode !== "ask" && mode !== "on" && mode !== "partial") || window.__jbrainNative) return;
+  let granted = mode !== "ask";
+  // `partial`: calories held, the other types not yet; a request allows them all.
+  let scope = mode === "on" ? "all" : mode === "partial" ? "partial" : "none";
   window.__jbrainNative = {
     version: 1,
     capabilities: () => ["watch.v1", "health.v1"],
     call: async (name, args = {}) => {
-      if (name === "health.status") return { ok: true, available: "ready", granted };
+      if (name === "health.status") return { ok: true, available: "ready", granted, scope };
       if (name === "health.request") {
         granted = true;
-        return { ok: true, granted };
+        scope = "all";
+        return { ok: true, granted, scope };
       }
       if (name === "health.daily") {
         if (!granted) return { ok: false, fix: "NOT_GRANTED" };
