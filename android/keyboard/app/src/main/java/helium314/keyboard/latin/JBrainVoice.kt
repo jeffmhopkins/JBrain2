@@ -253,6 +253,7 @@ class JBrainVoice(private val ime: LatinIME) {
         runStart = -1
         runMoved = false
         cleanWhenDone = -1
+        placed.clear()
         listening++
         val pipe = try {
             ParcelFileDescriptor.createPipe()
@@ -510,6 +511,7 @@ class JBrainVoice(private val ime: LatinIME) {
         if (place.deleteBefore > 0 || place.deleteAfter > 0) return
         liveText = place.text.trimEnd()
         connection.setComposingText(liveText, 1)
+        placed(liveStart + liveText.length)
         liveShown = true
     }
 
@@ -531,6 +533,7 @@ class JBrainVoice(private val ime: LatinIME) {
         liveShown = false
         connection.setComposingText("", 1)
         connection.finishComposingText()
+        placed(liveStart)
     }
 
     /** A key was pressed: live words step aside so the key lands where the owner meant. */
@@ -552,6 +555,13 @@ class JBrainVoice(private val ime: LatinIME) {
         // Checked with no live words showing too: the field's late word of the last live set can
         // arrive after its phrase has landed, and is no move. Handled here only while they show.
         if (ownUpdate(liveStart, selStart, selEnd, composingStart, composingEnd)) return liveShown
+        // The field telling, late, of a cursor the keyboard itself set (a phrase typed, live words
+        // cleared) while it still sits where the keyboard last put it. Read as a move it stopped
+        // Clean up held on, and the typing engine, told of it, took up the last word again and
+        // offered suggestions for it, only on the times the field answered late (owner,
+        // 2026-12-27). Swallowed, so neither happens.
+        if (lateOwn(placed, ime.mInputLogic.mConnection.expectedSelectionStart, selStart, selEnd, composingStart, composingEnd))
+            return true
         // Anything else moved the cursor (a tap, an arrow, the app): the next phrase starts a run of
         // its own, and what was said before the move is not cleaned from wherever it now is.
         runMoved = true
@@ -593,6 +603,15 @@ class JBrainVoice(private val ime: LatinIME) {
     // The listening whose words are cleaned once its last ones land; -1 for none.
     private var cleanWhenDone = -1
 
+    // Cursors the keyboard set this listening, oldest first, the last one where it stands now.
+    private val placed = ArrayList<Int>()
+
+    private fun placed(at: Int) {
+        if (placed.lastOrNull() == at) return
+        placed += at
+        if (placed.size > MAX_PLACED) placed.removeAt(0)
+    }
+
     private fun type(text: String) {
         val connection = ime.mInputLogic.mConnection
         if (!connection.isConnected || keepsOut(ime.currentInputEditorInfo?.inputType ?: 0)) return
@@ -606,7 +625,7 @@ class JBrainVoice(private val ime: LatinIME) {
         val place = place(before, after, selected, text, ime::jbrainKnowsWord)
         connection.beginBatchEdit()
         // Through the cache-keeping connection, so where the cursor is stays known to it.
-        if (place.deleteBefore > 0) connection.deleteTextBeforeCursor(place.deleteBefore)
+        if (place.deleteBefore > 0) connection.deleteTextBeforeCursor(place.deleteBefore).also { placed(at - place.deleteBefore) }
         if (place.deleteAfter > 0) ime.jbrainTypingConnection()?.deleteSurroundingText(0, place.deleteAfter)
         connection.commitText(place.text, 1)
         connection.endBatchEdit()
@@ -615,6 +634,7 @@ class JBrainVoice(private val ime: LatinIME) {
         runMoved = false
         lastTyped = place.text
         lastTypedEnd = at - place.deleteBefore + place.text.length
+        placed(lastTypedEnd)
         lastRewrite = null
     }
 
@@ -747,11 +767,11 @@ class JBrainVoice(private val ime: LatinIME) {
         changed()
     }
 
-    /** Clean up held on or off (a long press on it), said on the bar. */
+    /** Clean up held on or off (a long press on it). Only its ring says so: a note would cover
+     * the bar's buttons (owner, 2026-12-27). */
     fun toggleAutoClean() {
-        val on = !JBrainAi.autoClean(ime.prefs())
-        JBrainAi.setAutoClean(ime.prefs(), on)
-        show(ime.getString(if (on) R.string.jbrain_auto_clean_on else R.string.jbrain_auto_clean_off))
+        JBrainAi.setAutoClean(ime.prefs(), !JBrainAi.autoClean(ime.prefs()))
+        changed()
     }
 
     fun undo() {
@@ -794,6 +814,7 @@ class JBrainVoice(private val ime: LatinIME) {
         private const val NOTE_MS = 4_000L
         private const val CONTEXT = 64
         private const val MAX_REWRITE = 4000
+        private const val MAX_PLACED = 8
         const val CLEAN_UP = "clean_up"
 
         /** The app the mic permission was asked for in, and when: granted, listening starts as the
@@ -807,6 +828,18 @@ class JBrainVoice(private val ime: LatinIME) {
         fun ownUpdate(liveStart: Int, selStart: Int, selEnd: Int, composingStart: Int, composingEnd: Int): Boolean =
             liveStart >= 0 && composingStart == liveStart && composingEnd > composingStart &&
                 selStart == selEnd && selEnd == composingEnd
+
+        /** A field's late word of a cursor the keyboard set: a bare cursor (no composing span) at
+         * one of [placed], while the cursor is still at the last of them. Updates come in order, so
+         * that one and those before it are taken off: a later tap there is the owner's own. */
+        fun lateOwn(placed: MutableList<Int>, expected: Int, selStart: Int, selEnd: Int, composingStart: Int, composingEnd: Int): Boolean {
+            if (selStart != selEnd || (composingStart >= 0 && composingEnd > composingStart)) return false
+            if (placed.lastOrNull() != expected) return false
+            val i = placed.indexOf(selStart)
+            if (i < 0 || i == placed.size - 1) return false
+            repeat(i + 1) { placed.removeAt(0) }
+            return true
+        }
 
         fun place(before: String, after: String, selected: Boolean, phrase: String, knows: (String) -> Boolean = { false }): Place {
             var cutBefore = 0

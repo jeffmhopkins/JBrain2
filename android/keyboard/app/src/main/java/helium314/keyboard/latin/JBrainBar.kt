@@ -156,8 +156,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         draw()
     }
 
-    /** The suggestion strip has words to offer (a word is being typed): it shows instead, unless
-     * the mic is on. */
+    /** The suggestion strip has words to offer (a word is being typed, or the cursor put on one):
+     * it shows instead, the mic on or not (owner, 2026-12-27). */
     fun suggesting(now: Boolean) {
         suggesting = now
         draw()
@@ -173,8 +173,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
 
     fun draw() {
         val live = voice.state != JBrainVoice.State.OFF
-        // Words suggested while the Ask box is typed in would hide the box being typed in.
-        visibility = if (stripShown && (asking || live || !suggesting)) VISIBLE else GONE
+        // Suggestions take its place, mic on or not, except while the Ask box is typed in: they would hide it.
+        visibility = if (stripShown && (asking || !suggesting)) VISIBLE else GONE
         val note = voice.note
         toolNote.text = note
         toolNote.visibility = if (note != null) VISIBLE else GONE
