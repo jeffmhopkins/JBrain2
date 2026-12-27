@@ -53,13 +53,12 @@ def test_someone_elses_tile_and_junk_match_nothing() -> None:
     assert ids.match(_advert(5), [{**ROW, "auth_key": "!!notbase64"}]) is None
 
 
-def test_an_old_tile_carries_its_id_in_the_clear() -> None:
-    assert ids.match("00" + UUID + "00", [ROW]) is ROW
+def test_an_old_unhashed_tile_is_never_guessed_at() -> None:
+    assert ids.match("00" + UUID + "00", [ROW]) is None
 
 
 def test_the_keys_and_the_password_are_secrets() -> None:
-    assert {TILE_TRACKERS_KEY, "tile_password"} <= SECRET_SETTING_KEYS
-    assert "tile_email" not in SECRET_SETTING_KEYS
+    assert {TILE_TRACKERS_KEY, "tile_password", "tile_email"} <= SECRET_SETTING_KEYS
 
 
 def _tile_api(password: str = "pw", *, details: dict[str, Any] | None = None):
@@ -192,6 +191,18 @@ def test_linking_keeps_keys_never_the_password_and_never_echoes_a_key(
     assert test_client.post("/api/settings/tiles/link", json={}).status_code == 400
 
 
+def test_a_new_email_never_borrows_the_saved_password(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore],
+) -> None:
+    test_client, _, store = client
+    store.values["tile_email"], store.values["tile_password"] = "me@example.com", "pw"
+    resp = test_client.post("/api/settings/tiles/link", json={"email": "other@example.com"})
+    assert resp.status_code == 400 and "Enter your Tile" in resp.json()["detail"]
+    assert test_client.post("/api/settings/tiles/link", json={"email": "me@example.com"}).json()[
+        "linked"
+    ]
+
+
 def test_a_wrong_password_says_so_and_keeps_what_was_linked(
     client: tuple[TestClient, FastAPI, FakeSettingsStore],
 ) -> None:
@@ -244,9 +255,11 @@ def _scan(*feeds: str) -> dict[str, Any]:
     }
 
 
-def test_an_unlinked_scan_is_passed_through() -> None:
-    scan = _scan(_advert(3))
-    assert name_owner_tiles(scan, []) == {**scan, "linked": False}
+def test_an_unlinked_scan_names_nobody() -> None:
+    out = name_owner_tiles(_scan(_advert(3)), [])
+    assert out["linked"] is False and out["tiles"] == []
+    assert out["other_tiles"] == [{"rssi_max": -60, "rssi_median": -61, "heard": 3}]
+    assert "AA:0" not in repr(out)
 
 
 def test_a_linked_scan_names_mine_and_strips_identity_from_the_rest() -> None:

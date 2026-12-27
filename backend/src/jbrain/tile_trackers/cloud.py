@@ -82,7 +82,8 @@ async def fetch_tiles(
         for tile_id in ids:
             try:
                 raw = cast(dict[str, Any], (await _call(c, "GET", f"/tiles/{tile_id}"))["result"])
-            except (TileRequestError, KeyError, TypeError):
+            except (TileAuthError, TileRequestError, KeyError, TypeError):
+                # One Tile's details refused (one shared from another account): skip it.
                 continue
             key = raw.get("auth_key")
             if not isinstance(key, str) or not key:

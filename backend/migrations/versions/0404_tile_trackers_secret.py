@@ -1,9 +1,9 @@
-"""Hide the owner's Tile keys and Tile password from read-only transactions too.
+"""Hide the owner's Tile keys and Tile sign-in from read-only transactions too.
 
 `tile_trackers` holds each linked Tile's auth key (jbrain.tile_trackers), which both decodes
-the Tile's rotating broadcast ID and commands it, and `tile_password` is the Tile (Life360)
-account password, so both join 0242's credential rows and the debug SQL console can never
-read them. The policy is recreated with the key added; the list is frozen
+the Tile's rotating broadcast ID and commands it, and `tile_email` / `tile_password` are the
+Tile (Life360) account sign-in, so all three join 0242's credential rows and the debug SQL
+console can never read them. The policy is recreated with the keys added; the list is frozen
 here for the reason 0242 gives, and `tests/integration/test_debug_sql_secrets_pg.py` walks
 `settings_store.SECRET_SETTING_KEYS` against it.
 
@@ -32,7 +32,7 @@ BEFORE = (
     "cameras",
     "reddit_client_secret",
 )
-AFTER = (*BEFORE, "tile_trackers", "tile_password")
+AFTER = (*BEFORE, "tile_trackers", "tile_password", "tile_email")
 
 
 def _policy(keys: tuple[str, ...]) -> None:

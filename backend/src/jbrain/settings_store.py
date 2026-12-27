@@ -328,8 +328,9 @@ CAMERAS_KEY = "cameras"
 TILE_TRACKERS_KEY = "tile_trackers"
 # The Tile (Life360) account sign-in, kept like the other stored credentials so the box can
 # sign in again (refresh the list, later read Tile's crowd-sourced last locations) with no
-# retyping. The password is never echoed back on read; the email is shown so the owner can
-# see which account is linked.
+# retyping. The password is never echoed back on read; the email is shown to the owner so
+# they can see which account is linked, but it is an account identifier, so both are secret
+# rows the debug SQL console cannot read.
 TILE_EMAIL_KEY = "tile_email"
 TILE_PASSWORD_KEY = "tile_password"
 
@@ -353,6 +354,7 @@ SECRET_SETTING_KEYS = frozenset(
         REDDIT_CLIENT_SECRET_KEY,
         TILE_TRACKERS_KEY,
         TILE_PASSWORD_KEY,
+        TILE_EMAIL_KEY,
     }
 )
 MOLTBOOK_DISCLOSURE_KEY = "moltbook_disclosure"

@@ -22,6 +22,7 @@ from jbrain.api.deps import OwnerDep, PrincipalInfo
 from jbrain.api.notes import ctx_for
 from jbrain.api.settings import SettingsStoreDep
 from jbrain.settings_store import SqlSettingsStore
+from jbrain.tile_trackers import ids as tile_ids
 from jbrain.tile_trackers.cloud import TileAuthError, TileRequestError, fetch_tiles
 
 router = APIRouter()
@@ -69,8 +70,10 @@ async def link_tiles(
 ) -> TilesOut:
     ctx = ctx_for(principal)
     stored_email, stored_password = await store.tile_credentials(ctx)
-    email = (body.email or "").strip() or stored_email
-    password = body.password or stored_password
+    typed = (body.email or "").strip()
+    email = typed or stored_email
+    # The saved password belongs to the saved email: a new account needs its own.
+    password = body.password or (stored_password if email == stored_email else "")
     if not email or not password:
         raise HTTPException(400, "Enter your Tile email and password.")
     transport = cast(
@@ -95,4 +98,5 @@ async def unlink_tiles(principal: OwnerDep, store: SettingsStoreDep) -> TilesOut
     ctx = ctx_for(principal)
     await store.set_tile_credentials(ctx, "", "")
     await store.set_tile_trackers(ctx, [])
+    tile_ids.private_ids.cache_clear()
     return await _status(principal, store)

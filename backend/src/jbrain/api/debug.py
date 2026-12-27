@@ -3152,22 +3152,26 @@ async def ble_scan(
 def name_owner_tiles(scan: dict[str, Any], linked: list[dict[str, str]]) -> dict[str, Any]:
     """Name the owner's Tiles in a scan and strip identity from everyone else's.
 
-    Unlinked, every Tile is reported as heard, since nothing yet says whose it is. Once the
-    owner has linked theirs, a Tile that matches none of their keys is someone else's: it
-    keeps only its signal, never its address or broadcast ID, so a neighbor's Tile cannot be
-    told apart across scans from here."""
+    A Tile that matches none of the owner's keys, and every Tile before any are linked, keeps
+    only its signal, never its address or broadcast ID, so nobody else's Tile can be told
+    apart across scans from here."""
     if not linked:
-        return {**scan, "linked": False}
+        bare = [_signal_only(t) for t in cast(list[dict[str, Any]], scan.get("tiles") or [])]
+        return {**scan, "linked": False, "tiles": [], "other_tiles": bare}
     mine: list[dict[str, Any]] = []
     others: list[dict[str, Any]] = []
     for tile in cast(list[dict[str, Any]], scan.get("tiles") or []):
         data = cast(dict[str, str], tile.get("service_data") or {}).get("feed", "")
         owned = tile_ids.match(data, linked) if data else None
         if owned is None:
-            others.append({k: tile.get(k) for k in ("rssi_max", "rssi_median", "heard")})
+            others.append(_signal_only(tile))
         else:
             mine.append({**tile, "name": owned["name"], "archetype": owned["archetype"]})
     return {**scan, "linked": True, "tiles": mine, "other_tiles": others}
+
+
+def _signal_only(tile: dict[str, Any]) -> dict[str, Any]:
+    return {k: tile.get(k) for k in ("rssi_max", "rssi_median", "heard")}
 
 
 def _supervisor_detail(resp: httpx.Response) -> str:

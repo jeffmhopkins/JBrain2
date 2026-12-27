@@ -43,7 +43,13 @@ async def test_passes_the_scan_through_and_sizes_the_timeout_to_it() -> None:
 
     out = await debug.ble_scan(debug.BleScanIn(seconds=20), req, _Settings(), None)  # type: ignore[arg-type]
 
-    assert out == {"ok": True, "tiles": [], "other_devices": 4, "linked": False}
+    assert out == {
+        "ok": True,
+        "tiles": [],
+        "other_devices": 4,
+        "linked": False,
+        "other_tiles": [],
+    }
     (call,) = calls
     assert call["path"] == "/ble/scan"
     assert call["json"] == {"seconds": 20}

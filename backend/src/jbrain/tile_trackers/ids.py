@@ -8,8 +8,9 @@ reverse-engineered and verified live by tile-ble-ha (MIT, github.com/jose1711/ti
     seed      = HMAC-SHA256(auth_key, pad32(tile_id[8] || b"identity"))[:16]
     privateId = HMAC-SHA256(seed, pad32(uint32_le(ctr)))[:8],  ctr = 0..8640
 
-Service data is [version][flags][privateId 8 B]. A version-0 (older) Tile puts its tile id
-in the service data directly.
+Service data is [version][flags][privateId 8 B]. Older Tiles (version 0) carry their tile id
+instead, in a layout nobody has verified, so they are not matched: an unaligned guess could
+name a stranger's Tile as the owner's.
 """
 
 from __future__ import annotations
@@ -46,15 +47,15 @@ def match(
         data = bytes.fromhex(service_data_hex)
     except ValueError:
         return None
+    if len(data) < 10 or data[0] != VERSION_HASHED:
+        return None
+    heard = bytes(data[2:10])
     for tile in tiles:
         uuid, key = tile.get("tile_uuid"), tile.get("auth_key")
         if not isinstance(uuid, str) or not isinstance(key, str):
             continue
         try:
-            if len(data) >= 10 and data[0] == VERSION_HASHED:
-                if bytes(data[2:10]) in private_ids(key, uuid):
-                    return tile
-            elif uuid.lower() in data.hex():
+            if heard in private_ids(key, uuid):
                 return tile
         except (ValueError, binascii.Error):
             continue

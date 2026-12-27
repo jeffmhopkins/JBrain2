@@ -24,10 +24,12 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   First run on the box, 2026-12-27: 4 Tiles heard in 30 s, at −66, −69, −83 and −87 dBm, plus 7 other
   devices that were only counted.
 - **T1 🟡 Link the owner's Tiles.** Server settings → Connections → Tile: the Tile (Life360) email and
-  password, stored like the box's other credentials (`tile_email`; `tile_password` and each Tile's key
-  in `tile_trackers` are secret rows the debug SQL console cannot read, migration 0404). Stored only
-  after Tile accepts the pair. A scan then names the owner's Tiles and strips address and broadcast ID
-  from every other Tile. A Google-sign-in account sets a password first (Forgot password on
+  password, stored like the box's other credentials (`tile_email`, `tile_password` and each Tile's
+  key in `tile_trackers` are secret rows the debug SQL console cannot read, migration 0404). Stored
+  only after Tile accepts the pair, and the saved password is only ever sent with the saved email. A
+  scan then names the owner's Tiles; every other Tile, and every Tile before any are linked, is
+  reported by signal alone, with no address or broadcast ID. Only version-2 (hashed) adverts are
+  matched. A Google-sign-in account sets a password first (Forgot password on
   life360.com). Built; on-box sign-in pending.
 - **T2 ◻️ Sightings.** A `tile_sightings` table in the `location` domain (RLS, isolation test): one
   row per Tile per place visit, holding tile id, source (`box` / `phone` / `tile_cloud`), place

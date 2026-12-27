@@ -36,6 +36,7 @@ describe("TileLine", () => {
       expect(screen.getByLabelText("Tile status")).toHaveTextContent("Not linked"),
     );
     const button = screen.getByRole("button", { name: "Link Tiles" });
+    expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "new-password");
     expect(button).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: " me@example.com " } });
@@ -55,8 +56,7 @@ describe("TileLine", () => {
       .spyOn(api, "linkTiles")
       .mockRejectedValue(new ApiError(400, "Tile didn't accept that email and password"));
     openLine();
-    const button = await screen.findByRole("button", { name: "Link Tiles" });
-    await waitFor(() => expect(button).toHaveTextContent("Refresh Tiles"));
+    const button = await screen.findByRole("button", { name: "Refresh Tiles" });
     fireEvent.click(button);
     expect(link).toHaveBeenCalledWith({});
     expect(await screen.findByRole("alert")).toHaveTextContent("didn't accept");

@@ -67,7 +67,11 @@ export function TileLine({ t }: { t: Tiles }): ReactNode {
   const count = tiles?.tiles.length ?? 0;
   const status =
     tiles === null ? "…" : tiles.linked ? `${count} Tile${count === 1 ? "" : "s"}` : "Not linked";
-  const canLink = Boolean((email.trim() || tiles?.email) && (password || tiles?.password_present));
+  // The saved password goes only with the saved email.
+  const sameAccount = !email.trim() || email.trim() === tiles?.email;
+  const canLink = Boolean(
+    (email.trim() || tiles?.email) && (password || (sameAccount && tiles?.password_present)),
+  );
   return (
     <SettingLine
       id="tiles"
@@ -89,20 +93,15 @@ export function TileLine({ t }: { t: Tiles }): ReactNode {
         Password
         <input
           type="password"
-          autoComplete="off"
+          // Not this box's own sign-in, so the browser must not fill one in.
+          autoComplete="new-password"
           placeholder={tiles?.password_present ? "•••••• (saved)" : "Your Tile or Life360 password"}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
       </label>
       <div className="settings-actions">
-        <button
-          type="button"
-          className="seg"
-          aria-label="Link Tiles"
-          disabled={busy || !canLink}
-          onClick={link}
-        >
+        <button type="button" className="seg" disabled={busy || !canLink} onClick={link}>
           {busy ? "Signing in…" : tiles?.linked && !password ? "Refresh Tiles" : "Link Tiles"}
         </button>
         <button
