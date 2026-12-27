@@ -4,6 +4,7 @@ will or won't run next. Its SQL and firewall are tests/integration/test_widget_t
 
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -217,6 +218,11 @@ def test_an_error_names_hosts_not_addresses_and_drops_the_stderr_tail(
             "the code failed: line 4: ValueError: hr=SECRET\nstderr: SECRET",
             "the code failed (ValueError)",
         ),
+        (
+            "the code failed: StopIteration: PatientHIVError (line 3)",
+            "the code failed (StopIteration)",
+        ),
+        ("the code failed: exit 1", "the code failed"),
         ("stdout is not JSON: 'SECRET'. Print one JSON object.", "stdout is not JSON"),
     ],
 )
@@ -224,3 +230,10 @@ def test_the_redaction_keeps_where_it_failed_and_drops_the_data(error: str, want
     got = debug_widgets._redact(error)
     assert got == want
     assert got is not None and "SECRET" not in got
+
+
+def test_a_long_hostile_address_is_cut_before_the_patterns_run() -> None:
+    started = time.monotonic()
+    got = debug_widgets._redact("redirected to http://h/" + ")" * 30000 + "a); SECRET")
+    assert time.monotonic() - started < 0.5
+    assert got is not None and got.startswith("redirected to h)") and "SECRET" not in got

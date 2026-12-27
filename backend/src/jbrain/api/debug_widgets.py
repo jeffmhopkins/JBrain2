@@ -41,9 +41,11 @@ CLIP = 200
 # malformed one (an unclosed `[`) can't raise and take the whole listing down.
 _URL = re.compile(r"(?i)\bhttps?://\S+")
 _HOST = re.compile(r"(?i)https?://(?:[^/?#\s@]*@)?(\[[^\]/?#\s]*\]|[^/?#\s:@\[\]()<>,;'\"]*)")
-_TRAIL = re.compile(r"[)\]>,;:.'\"]*$")
+_TRAIL = ")]>,;:.'\""
 _CODE_FAILED = "the code failed: "
-_ERROR_TYPE = re.compile(r"\b([A-Z]\w*(?:Error|Exception|Exit|Interrupt))\b")
+# Anchored: only the error's own type, so a type the pattern misses never falls through to a
+# capitalised word from its message.
+_ERROR_TYPE = re.compile(r"^(?:line \d+: )?([A-Z][\w.]*)(?::|\s|$)")
 _NOT_JSON = re.compile(r"^(.{0,80}? is not JSON):.*", re.DOTALL)
 
 
@@ -55,8 +57,7 @@ def _address_to_host(match: re.Match[str]) -> str:
     token = match.group(0)
     found = _HOST.match(token)
     host = found.group(1) if found and found.group(1) else "<address>"
-    trail = _TRAIL.search(token)
-    return host + (trail.group(0) if trail else "")
+    return host + token[len(token.rstrip(_TRAIL)) :]
 
 
 def _redact(error: str | None) -> str | None:
@@ -69,9 +70,11 @@ def _redact(error: str | None) -> str | None:
     if error is None:
         return None
     if error.startswith(_CODE_FAILED):
-        kind = _ERROR_TYPE.search(error.split("\nstderr:", 1)[0])
+        kind = _ERROR_TYPE.match(error[len(_CODE_FAILED) :].split("\nstderr:", 1)[0])
         return _CODE_FAILED.rstrip(": ") + (f" ({kind.group(1)})" if kind else "")
-    error = _NOT_JSON.sub(r"\1", error)
+    # Cut before the patterns run: a widget's error is stored uncapped, and a hostile
+    # redirect's address can be long.
+    error = _NOT_JSON.sub(r"\1", error[:2000])
     return _clip(_URL.sub(_address_to_host, error))
 
 
