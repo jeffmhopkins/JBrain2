@@ -72,6 +72,15 @@ Known gaps, for L2 on a real device:
   `dictate.live_behind` and `dictate.live_failed` lines. If phrases fall behind, swap to the
   1120 ms encoder graph (or more threads), and record the box's real-time factor here.
 - The owner's verdict on live words and the live finals against Parakeet TDT.
+- First use (2026-12-27): live words worked once the keyboard itself was on the new build, but
+  some listenings showed none and gave each phrase whole. No fallback line was logged, so the box
+  kept up. Two changes to find out why: each live phrase now logs `dictate.live_phrase` (live
+  words made, how soon the first came, the slowest call, and `readers`, whether a phone was
+  reading the stream), and the app's trail logs `keyboard.live` once a listening (`open_ms`,
+  `box_live`, `shown`, the live words passed on to the keyboard). A miss with live words made and
+  shown is the keyboard's; one with none made is the box's. The likely keyboard cause is fixed:
+  a field telling late of an earlier, shorter set of live words read as the owner moving the
+  cursor, which stopped live words for the rest of the phrase (`JBrainVoice.ownUpdate`).
 
 ### L3: after the owner's verdict ◻️
 

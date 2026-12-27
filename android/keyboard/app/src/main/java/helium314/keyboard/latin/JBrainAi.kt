@@ -31,6 +31,13 @@ object JBrainAi {
     fun gate(prefs: SharedPreferences): String =
         prefs.getString(PREF_GATE, DEFAULT_GATE)!!.takeIf { it in GATES } ?: DEFAULT_GATE
 
+    /** Clean up held on (a long press on it): each listening's words are cleaned as it ends. */
+    const val PREF_AUTO_CLEAN = "jbrain_auto_clean"
+
+    fun autoClean(prefs: SharedPreferences): Boolean = prefs.getBoolean(PREF_AUTO_CLEAN, false)
+
+    fun setAutoClean(prefs: SharedPreferences, on: Boolean) = prefs.edit { putBoolean(PREF_AUTO_CLEAN, on) }
+
     /** The one accent the owner picks for the swipe trail and the lit mic (and a rewrite's busy
      * button): pale tones, so the dark keyboard stays quiet around them. Each has its mic's ring
      * (the same hue, darker) and the icon drawn on it (nearly black in that hue). */

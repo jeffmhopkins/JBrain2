@@ -29,6 +29,16 @@ class LiveWords(
     @Volatile private var line: Closeable? = null
     @Volatile private var stopped = false
 
+    // For the trail's one line a listening (keyboard.live): whether the stream opened and how
+    // soon, whether the box hears live, and how many words it sent and were passed on to show.
+    private val began = System.currentTimeMillis()
+    @Volatile var openMs: Long? = null
+        private set
+    @Volatile var boxLive: Boolean? = null
+        private set
+    @Volatile var shown = 0
+        private set
+
     /** A phrase's own number, for its upload's [tag] and its [landed]. */
     fun next(): Int = count.getAndIncrement()
 
@@ -68,6 +78,7 @@ class LiveWords(
     private fun read() {
         try {
             val (input, closing) = open("$PATH?listen=$id")
+            openMs = System.currentTimeMillis() - began
             line = closing
             if (stopped) return closing.close()
             closing.use {
@@ -85,7 +96,7 @@ class LiveWords(
     /** One event from the box; false once the stream has nothing more to say. */
     internal fun heard(data: String): Boolean {
         val event = runCatching { JSONObject(data) }.getOrNull() ?: return true
-        if (event.has("live")) return event.optBoolean("live")
+        if (event.has("live")) return event.optBoolean("live").also { boxLive = it }
         val n = event.optInt("n", -1).takeIf { it >= 0 } ?: return true
         synchronized(lock) {
             if (event.optBoolean("done")) {
@@ -98,6 +109,7 @@ class LiveWords(
                 val text = event.optString("text")
                 if (text.isNotEmpty()) {
                     showing = n
+                    shown++
                     show(text)
                 }
             }

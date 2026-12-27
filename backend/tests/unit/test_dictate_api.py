@@ -11,6 +11,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from structlog.testing import capture_logs
 
 from jbrain import dictate_live
 from jbrain.api import dictate
@@ -230,8 +231,13 @@ def test_a_live_phrase_shows_its_words_and_ends_on_the_live_engines_own(
 
     monkeypatch.setattr(Request, "stream", said)
     client, _ = _live_app()
-    r = client.post("/api/dictate?listen=listen-one&n=3", content=b"x")
+    with capture_logs() as logs:
+        r = client.post("/api/dictate?listen=listen-one&n=3", content=b"x")
     assert r.json() == {"text": "Hello there."}
+    line = next(e for e in logs if e["event"] == "dictate.live_phrase")
+    assert line["ok"] and line["n"] == 3 and line["audio_s"] == 0.6
+    assert line["partials"] >= 1 and line["first_partial_s"] is not None
+    assert line["readers"] == 0, "no phone was reading this listening's stream"
     assert heard == [], "the batch engine is not asked when the live one answered"
     events = _drain("listen-one")
     assert {"n": 3, "text": "Hello"} in events
