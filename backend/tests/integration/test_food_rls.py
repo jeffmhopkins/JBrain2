@@ -50,8 +50,9 @@ async def seed_tracker(maker: async_sessionmaker) -> dict[str, str]:
             "heart",
         )
     }
-    # heart_daily holds one row a day; a random far-off day keeps reseeds apart.
-    day = date(2000, 1, 1) + timedelta(days=uuid.UUID(ids["heart"]).int % 30000)
+    # heart_daily holds one row a day; a random day over most of the calendar keeps reseeds
+    # apart (30,000 days let two of a run's ~50 seeds collide a few percent of the time).
+    day = date(1, 1, 1) + timedelta(days=uuid.UUID(ids["heart"]).int % 3_600_000)
     async with scoped_session(maker, OWNER) as s:
         for key, body in (("meal_note", "2 eggs"), ("weight_note", "Weight 183.4 lb")):
             await s.execute(
