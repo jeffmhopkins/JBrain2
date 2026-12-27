@@ -20,6 +20,7 @@ from sqlalchemy.orm import defer
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.food import typical
 from jbrain.food.logic import (
+    MAX_MEAL_PHOTOS,
     ItemDraft,
     Line,
     UsualRef,
@@ -157,6 +158,12 @@ def _stuck(meal: FoodMeal) -> bool:
 RETEXT_STUCK = "this meal moved out of the food log, so it can't be counted again"
 
 
+def _photo_ids(meal: FoodMeal) -> list[str]:
+    """The first picture, then the rest: read only if loaded, as `note_answered` is."""
+    first = [str(meal.photo_attachment_id)] if meal.photo_attachment_id else []
+    return first + [str(i) for i in meal.__dict__.get("more_photo_ids") or []]
+
+
 def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
     """`analysis=False` for lists: a day's meals each carry up to 40,000 characters of
     account, which only the one meal's sheet reads (it fetches the meal)."""
@@ -168,6 +175,7 @@ def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
         note_text=meal.note_text,
         status=meal.status,  # type: ignore[arg-type]  # the column's CHECK holds it to the three
         photo_attachment_id=str(meal.photo_attachment_id) if meal.photo_attachment_id else None,
+        photo_attachment_ids=_photo_ids(meal),
         kcal=meal.kcal,
         protein_g=meal.protein_g,
         carbs_g=meal.carbs_g,
@@ -283,8 +291,8 @@ class EstimateInput:
     note_text: str | None
     eaten_at: datetime
     tz_offset_minutes: int
-    photo_sha256: str | None
-    photo_media_type: str | None
+    # Each picture's (sha256, media type), the first first; empty for a typed meal.
+    photos: list[tuple[str, str]]
     usuals: list[UsualRef]
     # Which estimate of the meal this is (`food_meals.estimate_run`).
     run: int | None = None
@@ -569,13 +577,14 @@ class FoodRepo:
             ).scalar_one_or_none()
             if note is None or note.deleted_at is not None:
                 return None
-            photo = None
-            if meal.photo_attachment_id is not None:
-                photo = (
-                    await session.execute(
-                        select(Attachment).where(Attachment.id == meal.photo_attachment_id)
-                    )
-                ).scalar_one_or_none()
+            ids = [uuid.UUID(i) for i in _photo_ids(meal)][:MAX_MEAL_PHOTOS]
+            found = (
+                (await session.execute(select(Attachment).where(Attachment.id.in_(ids))))
+                .scalars()
+                .all()
+            )
+            by_id = {a.id: a for a in found}
+            photos = [(by_id[i].sha256, by_id[i].media_type) for i in ids if i in by_id]
             usuals = (
                 (
                     await session.execute(
@@ -593,8 +602,7 @@ class FoodRepo:
                 note_text=meal.note_text,
                 eaten_at=meal.eaten_at,
                 tz_offset_minutes=meal.tz_offset_minutes,
-                photo_sha256=photo.sha256 if photo else None,
-                photo_media_type=photo.media_type if photo else None,
+                photos=photos,
                 usuals=[usual_ref(u) for u in usuals],
                 run=meal.estimate_run,
             )

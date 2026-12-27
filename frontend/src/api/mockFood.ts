@@ -770,18 +770,22 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     if (again) return json(again);
     if (deletedNotes.has(`note-${clientId}`)) return json({ detail: "meal was deleted" }, 409);
     const id = `m-new-${++seq}`;
-    const photo = form.get("photo");
-    let photoId: string | null = null;
-    if (photo instanceof Blob) {
-      photoId = `att-${id}`;
-      keepMockFoodPhoto(photoId, URL.createObjectURL(photo));
-    }
+    const photoIds = form
+      .getAll("photo")
+      .filter((p): p is File => p instanceof Blob)
+      .map((photo, i) => {
+        const photoId = i === 0 ? `att-${id}` : `att-${id}-${i + 1}`;
+        keepMockFoodPhoto(photoId, URL.createObjectURL(photo));
+        return photoId;
+      });
+    const photoId = photoIds[0] ?? null;
     const eatenAt = String(form.get("eaten_at") ?? "") || new Date().toISOString();
     const note = String(form.get("note") ?? "") || null;
     const made = meal(id, eatenAt, labelFor(eatenAt), [], {
       note_id: `note-${clientId}`,
       status: "estimating",
       photo_attachment_id: photoId,
+      photo_attachment_ids: photoIds,
       note_text: note,
       approved_at: null,
     });

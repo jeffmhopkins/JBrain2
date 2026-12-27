@@ -23,13 +23,15 @@ from sqlalchemy import (
     UniqueConstraint,
     exists,
     func,
+    or_,
+    select,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID, aggregate_order_by
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from jbrain.models.core import Base
-from jbrain.models.notes import NoteClarification
+from jbrain.models.notes import Attachment, NoteClarification
 
 # The tracker's domain since F5 (migration 0395; the owner, 2026-12-27: "this is just personal
 # statistics … Health domain is reserved for like medical records"). Every tracker row and the
@@ -119,6 +121,23 @@ class FoodMeal(Base):
     note_answered: Mapped[bool] = column_property(
         exists().where(NoteClarification.note_id == source_note_id),
         # Kept across a flush of the meal's own columns: an answer is never added through it.
+        expire_on_flush=False,
+    )
+    # The meal's other pictures, oldest first: the composer sends up to MAX_MEAL_PHOTOS, all on
+    # the one note, and `photo_attachment_id` stays the first (its time and its thumbnail), so
+    # no column was needed. NULL with none. Read with every SELECT; one made in this session
+    # has not been read back yet.
+    more_photo_ids: Mapped[list[uuid.UUID] | None] = column_property(
+        select(
+            func.array_agg(aggregate_order_by(Attachment.id, Attachment.created_at, Attachment.id))
+        )
+        .where(
+            Attachment.note_id == source_note_id,
+            Attachment.media_type.like("image/%"),
+            or_(photo_attachment_id.is_(None), Attachment.id != photo_attachment_id),
+        )
+        .correlate_except(Attachment)
+        .scalar_subquery(),
         expire_on_flush=False,
     )
 

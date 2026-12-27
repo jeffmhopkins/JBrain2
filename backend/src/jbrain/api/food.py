@@ -14,6 +14,7 @@ from typing import Annotated, cast
 from fastapi import (
     APIRouter,
     Depends,
+    File,
     Form,
     HTTPException,
     Path,
@@ -40,6 +41,7 @@ from jbrain.food.capture import MEAL_DESTINATION, CaptureDeleted, StoredPhoto
 from jbrain.food.logic import (
     MAX_GRAMS,
     MAX_KCAL,
+    MAX_MEAL_PHOTOS,
     MAX_WEIGHT,
     MIN_WEIGHT,
     meal_time_refusal,
@@ -128,35 +130,39 @@ async def create_meal(
     jobs: JobQueueDep,
     maker: SessionMakerDep,
     client_id: Annotated[str, Form(min_length=1, max_length=128)],
-    photo: UploadFile | None = None,
+    photo: Annotated[list[UploadFile] | None, File()] = None,
     note: Annotated[str | None, Form()] = None,
     eaten_at: Annotated[str | None, Form()] = None,
     tz_offset_minutes: Annotated[int, Form(ge=-1080, le=1080)] = 0,
 ) -> MealOut:
+    """`photo` may repeat: the composer sends up to MAX_MEAL_PHOTOS pictures of one meal, the
+    first the meal's own (its time and thumbnail)."""
     ctx = ctx_for(principal)
     text = (note or "").strip() or None
-    data: bytes | None = None
-    if photo is not None:
-        if not (photo.content_type or "").startswith("image/"):
+    uploads = photo or []
+    if len(uploads) > MAX_MEAL_PHOTOS:
+        raise HTTPException(status_code=422, detail=f"at most {MAX_MEAL_PHOTOS} photos a meal")
+    pictures: list[tuple[UploadFile, bytes]] = []
+    for upload in uploads:
+        if not (upload.content_type or "").startswith("image/"):
             raise HTTPException(status_code=415, detail="photo must be an image")
-        data = await photo.read(MAX_ATTACHMENT_BYTES + 1)
+        data = await upload.read(MAX_ATTACHMENT_BYTES + 1)
         if len(data) > MAX_ATTACHMENT_BYTES:
             raise HTTPException(status_code=413, detail="photo too large")
-        if not data:
-            data = None
-    if data is None and text is None:
+        if data:
+            pictures.append((upload, data))
+    if not pictures and text is None:
         raise HTTPException(status_code=422, detail="a meal needs a photo or a note")
     at = _instant(eaten_at, tz_offset_minutes)
-    stored = (
+    stored = [
         StoredPhoto(
             sha256=await blobs.put(data),
-            filename=(photo.filename if photo is not None else None) or "meal.jpg",
-            media_type=(photo.content_type if photo is not None else None) or "image/jpeg",
+            filename=upload.filename or "meal.jpg",
+            media_type=upload.content_type or "image/jpeg",
             size_bytes=len(data),
         )
-        if data is not None
-        else None
-    )
+        for upload, data in pictures
+    ]
     try:
         return await capture.capture_meal(
             notes,
@@ -166,7 +172,7 @@ async def create_meal(
             principal_id=principal.id,
             client_id=client_id,
             text=text,
-            photo=stored,
+            photos=stored,
             eaten_at=at,
             tz_offset_minutes=tz_offset_minutes,
         )

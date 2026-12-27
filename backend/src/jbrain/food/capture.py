@@ -8,6 +8,7 @@ as Needs review, approved by the same call.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -88,13 +89,14 @@ async def capture_meal(
     principal_id: str,
     client_id: str,
     text: str | None,
-    photo: StoredPhoto | None,
+    photos: Sequence[StoredPhoto],
     eaten_at: datetime,
     tz_offset_minutes: int,
     proposed: Provenance | None = None,
 ) -> MealOut:
     """A held note and an unapproved meal with its estimate queued; idempotent on
-    `client_id`. Raises CaptureDeleted when that capture was deleted, FoodConflict when a
+    `client_id`. Every photo hangs on the one note, the first as the meal's own (its time and
+    thumbnail). Raises CaptureDeleted when that capture was deleted, FoodConflict when a
     cancel raced it."""
     info, created = await notes.create_note(
         ctx,
@@ -104,7 +106,7 @@ async def capture_meal(
         body=text or PHOTO_ONLY_BODY,
         created_at=eaten_at,
         tz_offset_minutes=tz_offset_minutes,
-        attachments_expected=1 if photo is not None else 0,
+        attachments_expected=len(photos),
         held=True,
     )
     if not created:
@@ -113,9 +115,9 @@ async def capture_meal(
         if existing is not None:
             return existing
     # A retry that finds the note without its meal resumes where the first try stopped.
-    attachment_id = info.attachments[0].id if info.attachments else None
-    added_attachment = False
-    if attachment_id is None and photo is not None:
+    attachment_ids = [a.id for a in info.attachments]
+    added: list[str] = []
+    for photo in photos[len(attachment_ids) :]:
         attachment = await notes.add_attachment(
             ctx,
             note_id=info.id,
@@ -124,8 +126,10 @@ async def capture_meal(
             media_type=photo.media_type,
             size_bytes=photo.size_bytes,
         )
-        attachment_id = attachment.id if attachment is not None else None
-        added_attachment = attachment is not None
+        if attachment is not None:
+            attachment_ids.append(attachment.id)
+            added.append(attachment.id)
+    attachment_id = attachment_ids[0] if attachment_ids else None
     meal, inserted = await food.create_meal(
         ctx,
         note_id=info.id,
@@ -138,18 +142,20 @@ async def capture_meal(
     )
     # The note is held, so nothing announces it here: approval does, once.
     if not inserted:
-        if added_attachment and attachment_id != meal.photo_attachment_id:
-            # The twin attached its own copy of the photo first, and the meal points at
-            # that one; this copy would be a second picture of the same plate on the note.
-            # Unlinked the way DELETE /attachments does (the content-addressed blob is the
-            # same bytes as the twin's, so it stays), and the note re-ingested without it.
-            assert attachment_id is not None
-            await notes.remove_attachment(ctx, attachment_id)
+        if added and meal.photo_attachment_id not in added:
+            # The twin attached its own copies of the photos first, and the meal points at
+            # those; these would be a second set of pictures of the same plate on the note.
+            # Unlinked the way DELETE /attachments does (the content-addressed blobs are the
+            # same bytes as the twin's, so they stay), and the note re-ingested without them.
+            for extra in added:
+                await notes.remove_attachment(ctx, extra)
             # Ingest refuses a held note, so this only matters once the meal is logged.
             await jobs.enqueue(ctx, "ingest_note", {"note_id": info.id})
+            return await food.get_meal(ctx, meal.id) or meal
         return meal
     await enqueue_estimate(jobs, ctx, principal_id, meal.id)
-    return meal
+    # Read back with every picture: the row made in this session has not read its others yet.
+    return (await food.get_meal(ctx, meal.id) or meal) if len(attachment_ids) > 1 else meal
 
 
 async def approve(

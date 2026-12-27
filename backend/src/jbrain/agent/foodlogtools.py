@@ -360,7 +360,7 @@ def build_food_log_handlers(
                 principal_id=session.principal_id,
                 client_id=_client_id("meal", ctx, f"{photo_raw or ''}|{text}"),
                 text=text or None,
-                photo=stored,
+                photos=[stored] if stored is not None else [],
                 eaten_at=at,
                 tz_offset_minutes=tz,
                 proposed=_provenance(ctx),

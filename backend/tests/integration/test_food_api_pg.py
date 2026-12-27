@@ -316,6 +316,73 @@ async def test_photo_meal_round_trip(
         client.__exit__(None, None, None)
 
 
+def _jpeg_of(colour: str) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (16, 16), colour).save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+async def test_a_meal_of_several_photos_sends_them_all(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        form = {
+            "client_id": f"meal-{uuid.uuid4()}",
+            "tz_offset_minutes": "-360",
+            "eaten_at": f"{SHOWN}T12:15:00-06:00",
+            "note": "the pasta and the label of the sauce",
+        }
+        colours = ["red", "green", "blue"]
+        files = [("photo", (f"{c}.jpg", _jpeg_of(c), "image/jpeg")) for c in colours]
+        created = client.post("/api/food/meals", data=form, files=files)
+        assert created.status_code == 201, created.text
+        meal = created.json()
+        ids = meal["photo_attachment_ids"]
+        assert len(ids) == 3 and ids[0] == meal["photo_attachment_id"]
+        async with scoped_session(maker, OWNER) as s:
+            names = (
+                await s.execute(
+                    text(
+                        "SELECT a.id::text, a.filename FROM app.attachments a"
+                        " WHERE a.note_id = :i ORDER BY a.created_at, a.id"
+                    ),
+                    {"i": meal["note_id"]},
+                )
+            ).all()
+            expected = (
+                await s.execute(
+                    text("SELECT attachments_expected FROM app.notes WHERE id = :i"),
+                    {"i": meal["note_id"]},
+                )
+            ).scalar_one()
+        assert {n.id for n in names} == set(ids) and expected == 3
+        by_id = {n.id: n.filename for n in names}
+        assert by_id[ids[0]] == "red.jpg"
+
+        # The outbox retrying it gets the same meal, with no second set of pictures.
+        again = client.post("/api/food/meals", data=form, files=files).json()
+        assert again["id"] == meal["id"] and sorted(again["photo_attachment_ids"]) == sorted(ids)
+
+        fake = await _run_estimates(maker, tmp_path, ANSWER)
+        assert len(fake.calls) == 1 and len(fake.calls[0]["images"]) == 3
+        assert "3 photos of this one meal" in fake.calls[0]["user_text"]
+        # A list read carries every picture too, not only the meal's own GET.
+        day = client.get("/api/food/day", params={"date": SHOWN, "tz_offset_minutes": -360}).json()
+        [listed] = [m for m in day["needs_review"] if m["id"] == meal["id"]]
+        assert listed["photo_attachment_ids"] == ids
+
+        too_many = [("photo", (f"{i}.jpg", _jpeg(), "image/jpeg")) for i in range(5)]
+        refused = client.post(
+            "/api/food/meals", data={**form, "client_id": f"m-{uuid.uuid4()}"}, files=too_many
+        )
+        assert refused.status_code == 422
+    finally:
+        client.__exit__(None, None, None)
+
+
 async def client_reestimate(client: TestClient, meal_id: str) -> None:
     out = client.post(f"/api/food/meals/{meal_id}/estimate")
     assert out.status_code == 200 and out.json()["status"] == "estimating"

@@ -14770,7 +14770,8 @@ export const api = {
   async foodCreateMeal(meal: NewMeal): Promise<Meal> {
     const form = new FormData();
     form.append("client_id", meal.clientId);
-    if (meal.photo) form.append("photo", meal.photo, "meal.jpg");
+    // The field repeats, one per picture, in the composer's order.
+    (meal.photos ?? []).forEach((photo, i) => form.append("photo", photo, `meal-${i + 1}.jpg`));
     if (meal.note) form.append("note", meal.note);
     if (meal.eatenAt) form.append("eaten_at", meal.eatenAt);
     form.append("tz_offset_minutes", String(meal.tzOffsetMinutes));

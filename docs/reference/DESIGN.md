@@ -3166,7 +3166,8 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
 camera keeps its gallery, is **Choose from phone** (`ImageIcon` in a 48px `photo-camera-btn`; also
 a pill under *Use the phone camera* when the lens fails): an `<input accept="image/*">` with no
 `capture`, so Android opens its photo picker, handed off like the phone's camera. Photo still opens
-the camera in one tap, and the shortcut's `/food/camera` still lands on it. A chosen picture's meal
+the camera in one tap, and the shortcut's `/food/camera` still lands on it; the shot, or the
+pictures picked, then wait in the composer (*Log a meal*, below) rather than being counted. A chosen picture's meal
 is at its taken time (EXIF DateTimeOriginal with OffsetTimeOriginal, read on the phone by
 `food/photoTime.ts`, else the file's date, never later than now), and Today moves to that day;
 one taken more than 3 days ago is logged now, and its hint reads *Photo taken Dec 19, logged now ·
@@ -3199,10 +3200,22 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   failed or found nothing offers **Add a line** and **Log as 0 kcal** (one 0 kcal line named from
   the meal's words), since an approved meal must count something. A toast confirms *Logged · N
   kcal*.
-- **Type a meal** (F4): a sheet with a meal-slot chip (from the hour, a tap cycles it), a
-  sentence box, the favourites as chips, the hint *Amounts help the count most*, and **Count
-  calories**, which saves it like a photo with no picture. Typing a favourite's name offers it
-  above the button, starred, *favourite · logs it now*.
+- **The composer, *Log a meal*** (F4's *Type a meal*, one sheet for Photo and Type since
+  2026-12-27; owner: *"attach the image to the text input … pull up the camera … more than one
+  picture"*): a meal-slot chip (from the hour, or the first picture's time; a tap cycles it and
+  then sticks), the pictures as a row of square thumbnails (four columns, `--r-input` corners,
+  each with a dark disc ✕ in a 44px corner target), the sentence box, then **Camera** and
+  **Choose from phone** as 44px pill tools (`--surface-2`, hairline border, their icons) with a
+  quiet *2 of 4* on the right (*4 photos is the most* once full, and the tools disabled), the
+  favourites as chips while there are no pictures, the hint, and **Count calories**. A shot or a
+  picked picture lands here and counts nothing until Count calories, which sends the pictures and
+  the words as one meal; a picture alone, or words alone, is enough. Camera opens the viewfinder
+  and comes back to the composer with the shot, the words kept; Choose from phone takes several
+  at once. With pictures the box's placeholder asks *Say what it is, if it helps* and the hint
+  says nothing is counted until it's sent. Closing it unsent drops the draft. Typing a
+  favourite's name offers it above the button, starred, *favourite · logs it now*. The meal
+  sheet shows every picture: the first large, and with more a strip of 52px thumbnails under it
+  (the shown one ringed in `--steel`) whose tap shows that one large.
 - **Favourites** (F4): the ★ on a logged meal, or a long press on it (550ms, or Android's own
   long press / a right-click), opens *Make a favourite*: its lines, a Name field prefilled from the
   meal, **Save favourite**. The **Favourites** sheet lists them most used first with a search box;
