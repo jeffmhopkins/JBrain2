@@ -1,0 +1,169 @@
+"""Tasks fired by arriving at or leaving a saved place (tasks/place_trigger.py): which crossings
+run a task (fresh, not just fired, allowed to follow the owner's location), what the run is
+told, and the tick that runs them. Pure: the repo, runner and device lookup are faked."""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from jbrain.tasks import place_trigger, scheduler
+from jbrain.tasks.allowances import LOCATION_GROUP, TaskAllowances
+from jbrain.tasks.repo import Crossing, TaskInfo
+
+NOW = datetime(2026, 12, 27, 22, 40, tzinfo=UTC)
+
+
+def _task(**over: object) -> TaskInfo:
+    base: dict[str, object] = dict(
+        id="task-1",
+        principal_id="owner-1",
+        group_id=None,
+        position=0,
+        name="Dad's home",
+        prompt="Cast 'Dad's home' to the living room TV.",
+        agent="jerv",
+        domain_scopes=(),
+        schedule_kind="on_place",
+        schedule_freq=None,
+        schedule_days=(),
+        schedule_time=None,
+        run_at=None,
+        timezone="America/New_York",
+        enabled=True,
+        notify_push=True,
+        home_card=True,
+        next_run_at=None,
+        last_run_at=None,
+        created_at=NOW - timedelta(days=1),
+        updated_at=NOW - timedelta(days=1),
+        allowances=TaskAllowances(tools_on=(LOCATION_GROUP,)),
+        place_entity_id="11111111-1111-4111-8111-111111111111",
+        place_transition="enter",
+    )
+    base.update(over)
+    return TaskInfo(**base)  # type: ignore[arg-type]
+
+
+def _crossing(task: TaskInfo | None = None, *, ago: float = 60.0) -> Crossing:
+    return Crossing(task=task or _task(), place_name="Home", at=NOW - timedelta(seconds=ago))
+
+
+def test_a_fresh_crossing_of_an_allowed_task_fires() -> None:
+    assert place_trigger.fires(_crossing(), now=NOW)
+
+
+def test_a_stale_crossing_never_announces_an_old_arrival() -> None:
+    # A phone uploading a backlog, or the box back from an outage.
+    late = place_trigger.FRESH_S + 1
+    assert not place_trigger.fires(_crossing(ago=late), now=NOW)
+
+
+def test_a_task_that_just_ran_does_not_fire_twice() -> None:
+    # Two devices crossing together, or a quick in-out-in at the door.
+    just = _task(last_run_at=NOW - timedelta(seconds=place_trigger.COOLDOWN_S - 5))
+    assert not place_trigger.fires(_crossing(just), now=NOW)
+    long_ago = _task(last_run_at=NOW - timedelta(seconds=place_trigger.COOLDOWN_S + 5))
+    assert place_trigger.fires(_crossing(long_ago), now=NOW)
+
+
+@pytest.mark.parametrize(
+    ("task", "allowed"),
+    [
+        (_task(), True),
+        (_task(allowances=TaskAllowances()), False),
+        (_task(agent="curator", allowances=TaskAllowances(), domain_scopes=("location",)), True),
+        (_task(agent="curator", allowances=TaskAllowances(), domain_scopes=("general",)), False),
+        (_task(agent="teacher", allowances=TaskAllowances(tools_on=(LOCATION_GROUP,))), False),
+    ],
+)
+def test_only_a_task_allowed_to_follow_location_fires(task: TaskInfo, allowed: bool) -> None:
+    assert place_trigger.follows_location(task) is allowed
+    assert place_trigger.fires(_crossing(task), now=NOW) is allowed
+
+
+def test_the_run_is_told_what_set_it_off_on_the_owners_clock() -> None:
+    told = place_trigger.why(_crossing(ago=0))
+    assert "arrived at Home at 5:40 PM" in told
+    left = place_trigger.why(_crossing(_task(place_transition="exit"), ago=0))
+    assert "left Home at 5:40 PM" in left
+    utc = place_trigger.why(_crossing(_task(timezone="Not/AZone"), ago=0))
+    assert "10:40 PM" in utc
+
+
+class _Repo:
+    def __init__(self, crossings: list[Crossing]) -> None:
+        self.crossings = crossings
+        self.asked: list[list[str]] = []
+        self.ran: list[str] = []
+
+    async def claim_due(self, ctx: object, *, now: object) -> list:
+        return []
+
+    async def claim_crossings(self, ctx: object, *, subjects: list[str]) -> list[Crossing]:
+        self.asked.append(list(subjects))
+        return self.crossings
+
+    async def mark_ran(self, ctx: object, task_id: str, *, at: datetime) -> None:
+        self.ran.append(task_id)
+
+
+class _Runner:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def run(self, ctx, task, *, trigger, why=None):  # type: ignore[no-untyped-def]
+        self.calls.append({"task": task.id, "trigger": trigger, "why": why})
+
+        class Info:
+            id = f"run-{task.id}"
+
+        return Info()
+
+
+async def _owner(_maker: object) -> str:
+    return "owner-1"
+
+
+async def _tick(repo: _Repo, runner: _Runner, subjects=None) -> list[str]:  # type: ignore[no-untyped-def]
+    return await scheduler.tasks_tick(
+        maker=None,  # type: ignore[arg-type]
+        repo=repo,  # type: ignore[arg-type]
+        runner=runner,  # type: ignore[arg-type]
+        subjects=subjects,
+        now=NOW,
+    )
+
+
+async def test_the_tick_runs_each_firing_crossing_once_with_its_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scheduler, "_owner_principal_id", _owner)
+    stale = _crossing(_task(id="task-2"), ago=place_trigger.FRESH_S + 60)
+    repo, runner = _Repo([_crossing(), stale]), _Runner()
+
+    async def mine(ctx: object) -> list[str]:
+        return ["phone-1"]
+
+    assert await _tick(repo, runner, mine) == ["run-task-1"]
+    assert repo.asked == [["phone-1"]] and repo.ran == ["task-1"]
+    (call,) = runner.calls
+    assert call["trigger"] == "place" and "arrived at Home" in call["why"]
+
+
+async def test_no_device_reader_or_no_device_reads_no_crossing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scheduler, "_owner_principal_id", _owner)
+    repo, runner = _Repo([_crossing()]), _Runner()
+    assert await _tick(repo, runner) == []
+
+    async def none(ctx: object) -> list[str]:
+        return []
+
+    async def broken(ctx: object) -> list[str]:
+        raise RuntimeError("db down")
+
+    assert await _tick(repo, runner, none) == []
+    assert await _tick(repo, runner, broken) == []
+    # The cursors were never touched, so nothing was spent.
+    assert repo.asked == [] and runner.calls == []

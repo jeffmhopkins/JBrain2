@@ -9,8 +9,9 @@ Validation pins the persona/schedule sets (and a curator's domain scopes) at the
 edge; the DB CHECKs are the backstop. The next-fire time is computed in the repo.
 """
 
+import uuid
 from datetime import datetime
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -22,7 +23,7 @@ from jbrain.api.notes import ctx_for
 from jbrain.api.shared_pads import ensure_task_pad
 from jbrain.auth.service import PrincipalInfo
 from jbrain.sdr.command import MAX_FAILURES, key_to_text, new_key
-from jbrain.tasks.allowances import TaskAllowances
+from jbrain.tasks.allowances import LOCATION_GROUP, TaskAllowances
 from jbrain.tasks.allowances import parse as parse_allowances
 from jbrain.tasks.allowances import validate as validate_allowances
 from jbrain.tasks.repo import (
@@ -94,6 +95,10 @@ class TaskBody(BaseModel):
     # Disarm after firing once — the delivery-driver command (the mock's third arming
     # mode, `docs/mocks/aprs/b-trigger-editor.html`).
     command_once: bool = False
+    # Arriving at ("enter") or leaving ("exit") a saved place, by its Place entity's id
+    # (tasks/place_trigger.py).
+    place_entity_id: uuid.UUID | None = None
+    place_transition: Literal["enter", "exit"] | None = None
     # What its runs may do without a card, and which tool groups are off (tasks/allowances.py).
     # Absent on an edit keeps what the task has, and so does a key left out of it, so a client
     # that predates a key can't wipe it.
@@ -199,6 +204,16 @@ class TaskBody(BaseModel):
         elif self.schedule_kind == "once":
             if self.run_at is None:
                 raise ValueError("once needs a run_at instant")
+        elif self.schedule_kind == "on_place":
+            if self.place_entity_id is None or self.place_transition is None:
+                raise ValueError("a place trigger needs a place and arrive or leave")
+            # Only these two can hold the owner's yes to follow his location.
+            if self.agent not in ("jerv", "curator"):
+                raise ValueError("a place trigger runs only as Jerv or Curator")
+            self.schedule_freq = None
+            self.schedule_time = None
+            self.run_at = None
+            self.schedule_days = []
         elif self.schedule_kind == "on_command":
             if not self.command_word:
                 raise ValueError("a radio command needs a word")
@@ -230,6 +245,9 @@ class TaskBody(BaseModel):
             self.command_from = None
             self.command_until = None
             self.command_once = False
+        if self.schedule_kind != "on_place":
+            self.place_entity_id = None
+            self.place_transition = None
         return self
 
 
@@ -316,6 +334,8 @@ class TaskOut(BaseModel):
     command_failures: int
     command_locked: bool
     command_last_at: datetime | None
+    place_entity_id: str | None = None
+    place_transition: str | None = None
     allowances: dict[str, Any]
     next_run_at: datetime | None
     last_run_at: datetime | None
@@ -358,6 +378,8 @@ class TaskOut(BaseModel):
             command_failures=t.command_failures,
             command_locked=t.command_failures >= MAX_FAILURES,
             command_last_at=t.command_last_at,
+            place_entity_id=t.place_entity_id,
+            place_transition=t.place_transition,
             allowances=t.allowances.to_json(),
             next_run_at=t.next_run_at,
             last_run_at=t.last_run_at,
@@ -456,6 +478,24 @@ def _allowances_for(body: TaskBody, existing: TaskInfo | None = None) -> TaskAll
     return parse_allowances({**kept, **(body.allowances or {})})
 
 
+def _check_place(body: TaskBody, allowances: TaskAllowances) -> TaskAllowances:
+    """A place task's runs read where the owner went, so it needs his standing yes to follow
+    his location: a Jerv task's "My location history" group, a Brain task's location scope."""
+    if body.schedule_kind != "on_place":
+        return allowances
+    if body.agent == "jerv":
+        if LOCATION_GROUP not in allowances.tools_on:
+            raise HTTPException(
+                status_code=422,
+                detail="A place trigger needs My location history turned on in Without asking.",
+            )
+    elif "location" not in body.domain_scopes:
+        raise HTTPException(
+            status_code=422, detail="A place trigger needs the location scope turned on."
+        )
+    return allowances
+
+
 @router.post("/tasks", status_code=201)
 async def create_task(request: Request, principal: OwnerDep, body: TaskBody) -> TaskOut:
     # A command task gets its secret here, once, generated on the box. The owner reveals
@@ -483,7 +523,9 @@ async def create_task(request: Request, principal: OwnerDep, body: TaskBody) -> 
         command_from=body.command_from,
         command_until=body.command_until,
         command_once=body.command_once,
-        allowances=_allowances_for(body),
+        allowances=_check_place(body, _allowances_for(body)),
+        place_entity_id=str(body.place_entity_id) if body.place_entity_id else None,
+        place_transition=body.place_transition,
     )
     await _own_pad(request, principal, created)
     return TaskOut.of(created)
@@ -497,6 +539,10 @@ async def replace_task(
     existing = await get_task_repo(request).get(ctx, task_id)
     if existing is None:
         raise HTTPException(status_code=404, detail="no such task")
+    writes_allowances = body.allowances is not None or body.agent != "jerv"
+    allowances = _check_place(
+        body, _allowances_for(body, existing) if writes_allowances else existing.allowances
+    )
     updated = await get_task_repo(request).update(
         ctx,
         task_id,
@@ -519,11 +565,9 @@ async def replace_task(
         command_from=body.command_from,
         command_until=body.command_until,
         command_once=body.command_once,
-        **(
-            {"allowances": _allowances_for(body, existing)}
-            if body.allowances is not None or body.agent != "jerv"
-            else {}
-        ),
+        place_entity_id=str(body.place_entity_id) if body.place_entity_id else None,
+        place_transition=body.place_transition,
+        **({"allowances": allowances} if writes_allowances else {}),
         # An edit that turns an ordinary task INTO a command needs a key, and one that
         # already has a key keeps it — editing the window must not silently invalidate
         # the sender the owner set up months ago.

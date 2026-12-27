@@ -15,15 +15,15 @@ a domain only, so a general save never learns a health item's name by colliding 
 chats"); removing the item leaves the chat's copy and clears the link. Only Dave adds one, in
 a turn of his own, so nothing about an add waits for his next turn.
 
-Revision ID: 0407
-Revises: 0406
+Revision ID: 0408
+Revises: 0407
 Create Date: 2026-12-27
 """
 
 from alembic import op
 
-revision = "0407"
-down_revision = "0406"
+revision = "0408"
+down_revision = "0407"
 branch_labels = None
 depends_on = None
 

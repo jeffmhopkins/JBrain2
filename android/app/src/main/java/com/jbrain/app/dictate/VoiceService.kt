@@ -9,6 +9,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import com.jbrain.app.App
 import com.jbrain.app.Trail
+import com.jbrain.app.notify.BoxSession
 import com.jbrain.voice.IHeard
 import com.jbrain.voice.IVoice
 import java.io.DataInputStream
@@ -116,8 +117,7 @@ class VoiceService : Service() {
 
             override fun whole(pcm: ByteArray) = app.box.post(PATH, TYPE, pcm, TIMEOUT_MS)
         }
-        val hearing = Hearing(
-            box = if (onPhone) {
+        val hearBox: Hearing.Box = if (onPhone) {
                 PhoneEar.Here(this, toBox, glimpse) { trail.failed("keyboard.phone_ear_failed", it) }
             } else {
                 // Told once a listening: a strip note on each phrase would hide the words landing.
@@ -139,7 +139,9 @@ class VoiceService : Service() {
                     down = BOX_DOWN,
                     glimpse = glimpse,
                 )
-            },
+            }
+        val hearing = Hearing(
+            box = hearBox,
             heard = { words ->
                 Spoken.apply(words).takeIf { it.isNotEmpty() }?.let { runCatching { heard.phrase(it) } }
             },
@@ -151,7 +153,8 @@ class VoiceService : Service() {
             },
             waiting = { phrases -> runCatching { heard.working(phrases) } },
         )
-        val cutter = Ear.Cutter(gate = gate, live = hearing, lift = LIFT)
+        val rescue = Rescue()
+        val cutter = Ear.Cutter(gate = gate, live = rescue.counting(hearing), lift = LIFT)
         val frame = ByteArray(Ear.FRAME * 2)
         val samples = FloatArray(Ear.FRAME)
         val order = ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN)
@@ -174,6 +177,7 @@ class VoiceService : Service() {
                         samples[i] = order.short / 32768f
                         loudest = maxOf(loudest, kotlin.math.abs(samples[i]))
                     }
+                    rescue.frame(frame, samples)
                     if (firstSound < 0 && loudest > 0f) firstSound = frames
                     peak = maxOf(peak, loudest)
                     frames++
@@ -185,6 +189,12 @@ class VoiceService : Service() {
         }
         cutter.flush()
         hearing.close()
+        if (rescue.needed) {
+            sendWhole(hearBox, rescue, heard)
+        } else if (rescue.kept == 0 && firstSound >= 0 && frames * FRAME_MS >= NOTHING_MS) {
+            // A mic that gave only silence has had its own note from the keyboard already.
+            runCatching { heard.status(NOTHING_HEARD) }
+        }
         live?.stop()
         screen.clear()
         live?.let { trail.note("keyboard.live", "open_ms" to it.openMs, "box_live" to it.boxLive, "shown" to it.shown) }
@@ -195,7 +205,43 @@ class VoiceService : Service() {
             "audio_ms" to frames * FRAME_MS,
             "silent_ms" to (if (firstSound < 0) frames else firstSound) * FRAME_MS,
             "peak_db" to if (peak > 0f) (20 * kotlin.math.log10(peak)).toInt() else null,
+            "loud_ms" to rescue.loudMs,
+            "phrases" to rescue.begun,
+            "kept" to rescue.kept,
         )
+    }
+
+    /** A listening with speech in it whose gate kept no phrase: all of it goes to the box as one,
+     * so what was said lands, or the keyboard says nothing was heard. */
+    private fun sendWhole(box: Hearing.Box, rescue: Rescue, heard: IHeard) {
+        val pcm = rescue.pcm()
+        runCatching { heard.working(1) }
+        val answer = runCatching { box.whole(pcm) }
+        val status = answer.getOrNull()?.first
+        val words = answer.getOrNull()?.takeIf { it.first == 200 }
+            ?.let { runCatching { JSONObject(it.second).optString("text") }.getOrNull() }
+            ?.let { Spoken.apply(it) }.orEmpty()
+        trail.note(
+            "keyboard.rescued",
+            "loud_ms" to rescue.loudMs,
+            "audio_ms" to pcm.size / 32,
+            "status" to status,
+            "chars" to words.length,
+        )
+        runCatching { heard.working(0) }
+        val trouble = when {
+            words.isNotEmpty() -> null
+            status == null -> when (val e = answer.exceptionOrNull()) {
+                is Hearing.Lost -> e.why.name.lowercase()
+                is BoxSession.Refused -> "refused"
+                else -> "unreachable"
+            }
+            status == 401 || status == 403 -> "refused"
+            status == 503 -> "no_stt"
+            status != 200 -> "failed"
+            else -> NOTHING_HEARD
+        }
+        runCatching { if (trouble == null) heard.phrase(words) else heard.status(trouble) }
     }
 
     private fun rewriteNow(text: String, preset: String, heard: IHeard, instruction: String? = null, how: String? = null) {
@@ -242,6 +288,9 @@ class VoiceService : Service() {
         val KEYBOARD_GATE = Ear.Gate.LOW
         // One of the keyboard's frames ([Ear.FRAME] samples at 16 kHz).
         private const val FRAME_MS = 20
+        // A listening this long that heard nothing says so.
+        private const val NOTHING_MS = 2_000
+        const val NOTHING_HEARD = "nothing_heard"
         // The keyboard's raw mic against the browser's, with its automatic gain (+12 dB).
         const val LIFT = 4.0
     }
