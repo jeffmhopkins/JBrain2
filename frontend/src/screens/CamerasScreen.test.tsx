@@ -200,6 +200,22 @@ describe("the wall", () => {
     }
   });
 
+  it("still says checking, not online, when the first read fails", async () => {
+    setLastValueOwner("owner-1");
+    writeLastValue("cameras.status", [cam({ id: "porch", name: "Porch", online: true })]);
+    vi.mocked(api.camerasStatus).mockRejectedValue(new Error("box away"));
+    try {
+      renderScreen();
+      await flush();
+      const porch = screen.getByRole("region", { name: "Porch" });
+      expect(within(porch).getByRole("img", { name: "checking" })).toBeTruthy();
+      expect(within(porch).queryByRole("img", { name: "online" })).toBeNull();
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
+  });
+
   it("keeps a move made on the kept wall when the older read lands", async () => {
     setLastValueOwner("owner-1");
     writeLastValue("cameras.status", [
@@ -242,7 +258,9 @@ describe("the wall", () => {
       await flush();
 
       expect(within(porch).getByText("pan 46 · tilt 20")).toBeTruthy();
+      // The retired read is asked again, and its answer is what says the camera is up.
       expect(api.camerasStatus).toHaveBeenCalledTimes(2);
+      expect(within(porch).getByRole("img", { name: "online" })).toBeTruthy();
     } finally {
       clearLastValues();
       setLastValueOwner(null);
