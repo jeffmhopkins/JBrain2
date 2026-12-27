@@ -20,21 +20,33 @@ class Spare(
     private val canHear: () -> Boolean,
     private val hear: (ByteArray) -> String,
     private val fellOver: (why: Why, cause: Throwable?) -> Unit,
-    /** Called as the box goes down, so the model's load (seconds) overlaps the rest of the speech. */
+    /** The phone couldn't hear a phrase it stood in for (the model won't load, or decode). */
+    private val phoneFailed: (Throwable) -> Unit = {},
+    /** Called as the box first falters, so the model's load (seconds) overlaps the box's retry. */
     private val warm: () -> Unit = {},
+    /** Shared by every listening: one is built per mic tap, and the box being down outlasts it. */
+    private val down: Down = Down(),
     private val clock: () -> Long = System::currentTimeMillis,
 ) : Hearing.Box {
     enum class Why { UNREACHABLE, BOX_FAILED }
 
-    // After the box fails, the next phrases go straight to the phone for a while: each would
-    // otherwise wait out its own dial (up to the 25 s read) before falling over.
-    @Volatile private var downUntil = 0L
-    @Volatile private var downWhy = Why.UNREACHABLE
-    @Volatile private var downCause: Throwable? = null
+    /** After the box fails, the next phrases go straight to the phone for a while: each would
+     * otherwise wait out its own dial (up to the 25 s read) before falling over. */
+    class Down {
+        @Volatile internal var until = 0L
+        @Volatile internal var why = Why.UNREACHABLE
+        @Volatile internal var cause: Throwable? = null
+    }
 
-    private fun down() = clock() < downUntil && canHear()
+    // Hearing dials and then sends the phrase whole on one thread: a dial that just failed here is
+    // not tried again from [whole] if the phone can't hear it either.
+    private val dialFailed = ThreadLocal<Boolean>()
+
+    private fun down() = clock() < down.until && canHear()
 
     override fun open(): Hearing.Line {
+        // Left over from a phrase that was dropped before it was sent whole.
+        dialFailed.remove()
         // Thrown, so Hearing hands the whole phrase to [whole] once it is said, which hears it here.
         if (down()) throw IOException("box down")
         val line = try {
@@ -43,22 +55,38 @@ class Spare(
             throw e
         } catch (e: Exception) {
             // A dial that failed would only fail again from [whole], after the same wait.
-            if (canHear()) failed(Why.UNREACHABLE, e)
+            if (canHear()) {
+                failed(Why.UNREACHABLE, e)
+                dialFailed.set(true)
+            }
             throw e
         }
         if (!canHear()) return line
         return object : Hearing.Line by line {
             override fun finish(): Pair<Int, String> {
-                val answer = line.finish()
+                val answer = try {
+                    line.finish()
+                } catch (e: Exception) {
+                    if (e !is BoxSession.Refused) warm()
+                    throw e
+                }
                 // As an IOException, so Hearing asks the box once more whole before the phone hears.
-                if (answer.first >= 500) throw IOException("box answered ${answer.first}")
+                if (answer.first >= 500) {
+                    warm()
+                    throw IOException("box answered ${answer.first}")
+                }
                 return answer
             }
         }
     }
 
     override fun whole(pcm: ByteArray): Pair<Int, String> {
-        if (down()) return heardHere(pcm, downWhy, downCause) { toBox.whole(pcm) }
+        val justFailed = dialFailed.get() == true
+        dialFailed.remove()
+        if (down()) {
+            val cause = down.cause
+            return heardHere(pcm, down.why, cause) { if (justFailed) throw cause ?: IOException("box down") else toBox.whole(pcm) }
+        }
         val answer = try {
             toBox.whole(pcm)
         } catch (e: BoxSession.Refused) {
@@ -76,11 +104,10 @@ class Spare(
     }
 
     private fun failed(why: Why, cause: Throwable?) {
-        val wasDown = clock() < downUntil
-        downWhy = why
-        downCause = cause
-        downUntil = clock() + DOWN_MS
-        if (!wasDown) warm()
+        down.why = why
+        down.cause = cause
+        down.until = clock() + DOWN_MS
+        warm()
     }
 
     /** The phone's words, or [otherwise] if the phone can't hear it either: the box (in the skip
@@ -88,11 +115,13 @@ class Spare(
     private fun heardHere(pcm: ByteArray, why: Why, cause: Throwable?, otherwise: () -> Pair<Int, String>): Pair<Int, String> {
         val words = try {
             hear(pcm)
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
             // Throwable: a model that won't load is an Error.
+            phoneFailed(e)
             return otherwise()
         }
-        fellOver(why, cause)
+        // Nothing heard is nothing typed: the strip saying the phone heard it would mislead.
+        if (words.isNotBlank()) fellOver(why, cause)
         return 200 to JSONObject().put("text", words).toString()
     }
 

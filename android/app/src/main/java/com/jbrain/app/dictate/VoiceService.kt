@@ -103,7 +103,9 @@ class VoiceService : Service() {
                             runCatching { heard.status(status) }
                         }
                     },
+                    phoneFailed = { trail.failed("keyboard.phone_ear_failed", it) },
                     warm = { PhoneEar.warm(this) },
+                    down = BOX_DOWN,
                 )
             },
             heard = { words -> Spoken.apply(words).takeIf { it.isNotEmpty() }?.let { runCatching { heard.phrase(it) } } },
@@ -172,6 +174,8 @@ class VoiceService : Service() {
          * unreachable, or reached but its speech-to-text failing. */
         const val FELL_OVER = "on_phone"
         const val FELL_OVER_BOX_FAILED = "on_phone_box_failed"
+        // Each mic tap is its own listening; the box being down outlasts one.
+        val BOX_DOWN = Spare.Down()
         val KEYBOARD_GATE = Ear.Gate.LOW
         // The keyboard's raw mic against the browser's, with its automatic gain (+12 dB).
         const val LIFT = 4.0
