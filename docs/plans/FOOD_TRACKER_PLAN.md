@@ -935,7 +935,8 @@ though, just nor sure on the cards"*. Three directions were mocked
   and the resting line reads *Resting heart rate N bpm · 7-day N*.
 - **Weight** is a slim row (`food/WeightRow.tsx`) and **meals** one card (`food/MealsCard.tsx`): a
   strip of when he ate, one heading per slot with its time range and (with more than one) its total,
-  a thumbnail only for a photo, the second line always the protein, *fixed* a pencil mark and a
+  the photo as a thumbnail or, with none, a food icon picked from the meal's words (DESIGN.md "Food
+  icons"; the Log tab's rows too), the second line always the protein, *fixed* a pencil mark and a
   favourite a star. The ★ button beside each meal went with the old rows; a held press or the sheet's
   *Make a favourite* make one. The docked bar is unchanged, Choose from phone included.
 
