@@ -805,6 +805,17 @@ def _ref_source(source: str) -> refs.RefSource:
     return found
 
 
+def _shown_state(stored: str, busy: bool) -> str:
+    running = stored in ("downloading", "importing")
+    if busy:
+        # Started a moment ago: the task's first write may not have landed yet, and a sheet
+        # that read the old state would not know to follow it.
+        return stored if running else "downloading"
+    # A row left mid-download by a task that is gone (a restart the boot sweep has not reached)
+    # is not running; only this process's own task is.
+    return "failed" if running else stored
+
+
 async def _refs_out(
     maker: SessionMakerDep, ctx: SessionContext, imports: refs.Imports
 ) -> list[RefSourceOut]:
@@ -812,8 +823,6 @@ async def _refs_out(
     out = []
     for src in refs.BY_ID.values():
         s = states[src.id]
-        # A row left mid-download by a task that is gone (a restart the boot sweep has not
-        # reached) is not running; only this process's own task is.
         busy = imports.busy(src.id)
         out.append(
             RefSourceOut(
@@ -821,7 +830,7 @@ async def _refs_out(
                 title=src.title,
                 licence=src.licence,
                 size_bytes=src.expected,
-                state=s.state if busy or s.state not in ("downloading", "importing") else "failed",
+                state=_shown_state(s.state, busy),
                 bytes_done=s.bytes_done,
                 bytes_total=s.bytes_total,
                 rows=s.rows,

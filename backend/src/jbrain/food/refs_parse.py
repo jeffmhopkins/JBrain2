@@ -32,6 +32,12 @@ MAX_KCAL_100G = 900.0
 MAX_MACROS_100G = 105.0
 
 _PROGRESS_EVERY_S = 1.0
+# Bounds on a download as it unpacks. Open Food Facts' longest real line is a few kB and the
+# whole file about 10 GB with 5 million rows (2026-12-27); these leave it years of room and stop
+# a broken or hostile file before it fills the box's memory or disk.
+MAX_LINE = 1 << 20
+MAX_TEXT = 40_000_000_000
+MAX_ROWS = 20_000_000
 
 
 def field(value: object) -> str:
@@ -86,13 +92,36 @@ class _Counted(io.RawIOBase):
         return n
 
 
+class TooLarge(Exception):
+    """A download unpacked to more than any real release does: a broken or hostile file."""
+
+
+def _lines(text: IO[str]) -> Iterator[str]:
+    """The file's lines, none longer than MAX_LINE: a longer one (a runaway field, or a file with
+    no newlines at all) is skipped in pieces rather than read whole into memory. Stops the file
+    past MAX_TEXT characters in all."""
+    total = 0
+    while chunk := text.readline(MAX_LINE):
+        total += len(chunk)
+        if total > MAX_TEXT:
+            raise TooLarge(f"unpacked past {MAX_TEXT:,} characters")
+        if len(chunk) == MAX_LINE and not chunk.endswith("\n"):
+            while (rest := text.readline(MAX_LINE)) and not rest.endswith("\n"):
+                total += len(rest)
+                if total > MAX_TEXT:
+                    raise TooLarge(f"unpacked past {MAX_TEXT:,} characters")
+            continue
+        yield chunk
+
+
 def _reader(stream: IO[bytes] | io.BufferedIOBase, delimiter: str) -> Iterator[dict[str, str]]:
     text = io.TextIOWrapper(cast(IO[bytes], stream), encoding="utf-8", errors="replace", newline="")
+    csv.field_size_limit(MAX_LINE)
     if delimiter == "\t":
         # Open Food Facts writes no quoting at all: a stray quote in a name is a character.
-        rows = csv.reader(text, delimiter="\t", quoting=csv.QUOTE_NONE)
+        rows = csv.reader(_lines(text), delimiter="\t", quoting=csv.QUOTE_NONE)
     else:
-        rows = csv.reader(text)
+        rows = csv.reader(_lines(text))
     header = next(rows, None)
     if header is None:
         return
@@ -252,6 +281,8 @@ def run(
                 for row in off_rows(_reader(gz, "\t")):
                     out.write(line(row))
                     count += 1
+                    if count > MAX_ROWS:
+                        raise TooLarge(f"more than {MAX_ROWS:,} rows")
                     if count % 5000 == 0:
                         tick(counted.count, total)
         progress(total, total)
@@ -274,6 +305,8 @@ def run(
             for row in parsed:
                 out.write(line(row))
                 count += 1
+                if count > MAX_ROWS * 3:  # food_nutrient keeps a few rows per food
+                    raise TooLarge(f"more than {MAX_ROWS * 3:,} rows")
                 if count % 5000 == 0:
                     tick(counted.count, member.file_size)
         progress(member.file_size, member.file_size)

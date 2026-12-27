@@ -197,3 +197,29 @@ def test_main_writes_rows_and_progress(
     captured = capsysbinary.readouterr()
     assert captured.out == b"12345678\tBar\t\t400.0\t\\N\t\\N\t\\N\t\n"
     assert captured.err.startswith(b"P ")
+
+
+def test_a_runaway_line_is_skipped_and_a_huge_file_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rp, "MAX_LINE", 64)
+    header = "code\tproduct_name\tenergy-kcal_100g\n"
+    body = header + "11111111\t" + "x" * 500 + "\t400\n" + "22222222\tBar\t400\n"
+    gpath = tmp_path / "off.csv.gz"
+    gpath.write_bytes(gzip.compress(body.encode()))
+    out = io.StringIO()
+    assert rp.run("off", str(gpath), "", out, lambda d, t: None) == 1
+    assert out.getvalue().startswith("22222222\tBar")
+
+    monkeypatch.setattr(rp, "MAX_TEXT", 40)
+    with pytest.raises(rp.TooLarge):
+        rp.run("off", str(gpath), "", io.StringIO(), lambda d, t: None)
+
+
+def test_too_many_rows_stops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rp, "MAX_ROWS", 2)
+    rows = "".join(f"{10000000 + i}\tBar\t400\n" for i in range(5))
+    gpath = tmp_path / "off.csv.gz"
+    gpath.write_bytes(gzip.compress(("code\tproduct_name\tenergy-kcal_100g\n" + rows).encode()))
+    with pytest.raises(rp.TooLarge):
+        rp.run("off", str(gpath), "", io.StringIO(), lambda d, t: None)

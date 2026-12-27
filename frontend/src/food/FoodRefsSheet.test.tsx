@@ -88,5 +88,15 @@ describe("FoodRefsSheet", () => {
     render(<FoodRefsSheet onClose={() => {}} />);
     expect(await screen.findByText("Needs 4 GB free on the box, has 1 GB.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+  });
+
+  it("keeps an unfinished update's reason under a copy that still answers", async () => {
+    vi.spyOn(api, "foodRefs").mockResolvedValue([
+      source({ state: "ready", rows: 5, error: "The box restarted during the download." }),
+    ]);
+    render(<FoodRefsSheet onClose={() => {}} />);
+    expect(await screen.findByText("The box restarted during the download.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
   });
 });

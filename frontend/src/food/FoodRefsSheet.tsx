@@ -57,6 +57,8 @@ function RefRow({
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const has = source.rows > 0;
+  // A failed first download has no rows, but its error is cleared by removing it too.
+  const removable = has || source.state === "failed";
   const frac = progress(source);
 
   async function act(fn: () => Promise<void>) {
@@ -79,6 +81,10 @@ function RefRow({
       <p className={`food-ref-status${source.state === "failed" ? " food-error-line" : ""}`}>
         {status(source)}
       </p>
+      {source.state === "ready" && source.error && (
+        // An update that did not finish: the old copy still answers, and this says why.
+        <p className="food-ref-status food-error-line">{source.error}</p>
+      )}
       {running(source) && (
         <progress
           className="food-ref-bar"
@@ -101,7 +107,7 @@ function RefRow({
                 ? "Try again"
                 : `Download ${size(source.size_bytes)}`}
           </button>
-          {has && (
+          {removable && (
             <button
               type="button"
               className={`sheet-action sheet-action-danger${armed ? " armed" : ""}`}

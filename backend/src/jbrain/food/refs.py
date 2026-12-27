@@ -245,6 +245,13 @@ async def _ranked(
     return found[:limit]
 
 
+def _barcodes(code: str) -> list[str]:
+    """Every way the two tables write one code: USDA pads a UPC to a 14-digit GTIN, Open Food
+    Facts mostly to a 13-digit EAN, and a scanner reads it at its own length."""
+    bare = code.lstrip("0") or "0"
+    return sorted({code, bare, *(bare.zfill(n) for n in (12, 13, 14))})
+
+
 async def lookup(
     maker: async_sessionmaker[AsyncSession],
     ctx: SessionContext,
@@ -262,11 +269,11 @@ async def lookup(
         if query.isdigit() and len(query) >= 8:
             rows = await session.execute(
                 text(
-                    f"SELECT {_COLUMNS} FROM app.food_refs WHERE barcode IN (:b, :z)"
+                    f"SELECT {_COLUMNS} FROM app.food_refs WHERE barcode = ANY(:codes)"
                     " ORDER BY source DESC LIMIT :limit"
                 ),
                 # USDA pads a UPC to 14 digits (a GTIN); a scanner reads 12 or 13.
-                {"b": query, "z": query.zfill(14), "limit": branded_limit},
+                {"codes": _barcodes(query), "limit": branded_limit},
             )
             return [_ref(r) for r in rows]
         strict = (
@@ -371,6 +378,14 @@ async def mark_interrupted(maker: async_sessionmaker[AsyncSession], ctx: Session
                 " WHERE state IN ('downloading', 'importing')"
             )
         )
+
+
+def clear_spool(blobs: Any) -> None:
+    """At boot: a download is spooled only while it is read in, so whatever the namespace holds
+    now is left from an import the process never finished (a restart, a kill). Left there, a few
+    of those would fill the room the next Download checks for."""
+    with contextlib.suppress(Exception):
+        blobs.namespace(BLOB_NAMESPACE).clear()
 
 
 async def remove(
@@ -520,6 +535,8 @@ async def _copy_from_child(
     """Run one `refs_parse` child and copy its stdout into the temp table `stage`."""
     proc = await asyncio.create_subprocess_exec(
         sys.executable,
+        # Not the working directory on the child's path: only the installed package runs.
+        "-P",
         "-m",
         "jbrain.food.refs_parse",
         *args,
@@ -552,11 +569,16 @@ async def _copy_from_child(
         await driver.copy_to_table(stage, source=chunks(), columns=columns, format="text")
         code = await proc.wait()
         await progress_task
-    except BaseException:
+    except BaseException as exc:
         with contextlib.suppress(ProcessLookupError):
             proc.kill()
-        await proc.wait()
-        progress_task.cancel()
+        failed = await proc.wait()
+        with contextlib.suppress(BaseException):
+            await progress_task
+        # A child that died mid-row tears the COPY's last line, which is what raised here; the
+        # child's own last words say why it died, which is what the owner needs to see.
+        if failed not in (0, -9) and tail and isinstance(exc, Exception):
+            raise RuntimeError(f"Reading the download failed: {' | '.join(tail)}") from exc
         raise
     if code != 0:
         raise RuntimeError(f"Reading the download failed: {' | '.join(tail) or code}")

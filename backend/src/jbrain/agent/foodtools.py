@@ -388,11 +388,13 @@ def lookup_text(query: str, found: list[refs.FoodRef], installed: bool) -> str:
                 " owner can download USDA FoodData Central and Open Food Facts from Food references"
                 " on the Food page. Estimate from your own knowledge meanwhile, and say so."
             )
-        return f"No match for {query!r} in the food tables. Estimate it yourself, and say so."
+        shown = neutralize_boundary(repr(query))
+        return f"No match for {shown} in the food tables. Estimate it yourself, and say so."
     return "\n".join(
         _framed(
             "food tables",
-            f"Matches for {query!r}, closest first (references, not the answer):",
+            f"Matches for {neutralize_boundary(repr(query))}, closest first (references, not the"
+            " answer):",
             [refs.describe(r) for r in found],
         )
     )

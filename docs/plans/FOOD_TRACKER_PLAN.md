@@ -835,7 +835,9 @@ The box keeps its copy private, so nothing is owed beyond credit: the PWA names 
   `DELETE` + `INSERT … SELECT` per source in one transaction, so lookups keep reading the old copy
   until the new one commits. A restart
   mid-import is reported at boot (`mark_interrupted`): the source shows the reason and keeps its
-  old rows.
+  old rows, and the spool namespace is emptied (`clear_spool`), so a killed download never
+  holds disk. The parser caps a line at 1 MB, a file at 40 G characters and its rows, so a broken
+  or hostile Open Food Facts file stops instead of filling memory or disk.
 - **API** (`/api/food/refs`, owner): `GET` lists both sources with their state and progress;
   `POST /{source}` downloads or refreshes it; `DELETE /{source}` removes its rows (409 while it
   downloads); `GET /lookup?q=` searches.
@@ -844,11 +846,13 @@ The box keeps its copy private, so nothing is owed beyond credit: the PWA names 
   progress bar while it downloads and imports, polled every 2 s), *Download* or *Update*, and
   *Remove* behind a second tap.
 - **Search** (`food/refs.py` `lookup`): the query is the food's plain name. Generic USDA rows come
-  first, then branded rows from either source; each kind is ranked by `ts_rank_cd` over an AND
-  query, falling back to OR when AND finds fewer than three. A barcode looks up exactly. Results
+  first, then branded rows from either source; each kind is an AND query, widened to OR when AND
+  finds fewer than three, ranked by a query word in the row's head first, then `ts_rank`, then the
+  shorter name, with repeats of one product (same name, brand and calories) folded. Branded
+  candidates are capped at 4,000 before ranking. A barcode looks up exactly. Results
   carry the source and its id so a line can say what it was based on.
-- **`lookup_food`** for Jerv and Brain: `{query, limit?}` returns matches per 100 g with portions,
-  framed as data. Read-only, `general`-free (reference data), allowlisted with `log_food`.
+- **`lookup_food`** for Jerv and Brain: `{query}` returns up to four plain and four branded
+  matches per 100 g with portions, framed as data. Read-only, `general`-free (reference data), allowlisted with `log_food`.
 
 #### F7b · The estimate looks foods up, may search the web twice, and shows its reasoning
 

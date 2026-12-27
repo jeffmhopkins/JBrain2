@@ -96,6 +96,15 @@ class FsBlobStore:
     def path_for(self, sha256: str) -> Path:
         return self._root / sha256[:2] / sha256[2:4] / sha256
 
+    def clear(self) -> None:
+        """Delete everything this store holds. Only for a namespace whose blobs are scratch by
+        design (`ns-food-refs`: a download lives there only while it is read in); refused on a
+        store that is not a namespace, which is where attachments live."""
+        if not self._root.name.startswith("ns-"):
+            raise ValueError("only a namespace can be cleared")
+        if self._root.exists():
+            shutil.rmtree(self._root)
+
     async def put(self, data: bytes) -> str:
         digest = hashlib.sha256(data).hexdigest()
         target = self.path_for(digest)

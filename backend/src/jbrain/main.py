@@ -898,6 +898,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.lists_repo = SqlListsRepo(maker)
         app.state.appointments_repo = SqlAppointmentsRepo(maker)
         app.state.blob_store = FsBlobStore(settings.blob_dir)
+        food_refs.clear_spool(app.state.blob_store)
         # Small versions of photos (api/small_versions.py), beside the blobs they come from,
         # where `FsBlobStore.delete` removes them with their blob.
         app.state.derived_store = FsDerivedStore(Path(settings.blob_dir) / DERIVED_DIR)
