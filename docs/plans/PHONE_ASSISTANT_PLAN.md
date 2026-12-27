@@ -58,7 +58,7 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   Save on top; Crop (rounded corners on the picture), Pen, Highlighter, Eraser and Text, each
   marking tool with a colour and a size. It works in the picture's own
   pixels and burns the marks into a new JPEG. The same screen opens from a **Mark up** chip on
-  any picture staged in the app's own composer (`Omnibox`).
+  a picture staged in the sheet's box (the app's own composer has none since A23).
 - **Locked phone.** The sheet asks Android to unlock first (`requestDismissKeyguard`) and loads
   nothing until it has; cancelled, or the screen going off meanwhile, it closes. Android gives no
   screenshot on the lock screen.
@@ -187,7 +187,7 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   since Android's window animation moved the screenshot laid under the glass with it; the sheet's
   window now comes and goes with no animation and the box alone rises in (`assist-rise`). The
   box starts at one line, not the chat's two-line floor, and a picture's chip no longer
-  stretches to Mark up's 44px hit area (`.staged-files` centres its chips, everywhere).
+  stretches to Mark up's 44px hit area (`.staged-files` centres its chips; the assistant's box only, since A23).
 - **A6 ✅ The accessibility switch:** build 274 asked through the service 427 ms after the sheet
   resumed and still got flags 0, so Android won't hand a power-button assistant the screen however
   it asks. `AssistScreen` is an accessibility service that can do one thing, take the screen
