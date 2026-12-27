@@ -15,15 +15,18 @@ import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
+import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.jbrain.app.Trail
 import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.Period
 import java.time.ZoneId
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToLong
 import kotlinx.coroutines.runBlocking
 
 /** [HealthBridge.Source] on the phone's own Health Connect. Read only: it may ask for every type
@@ -78,17 +81,74 @@ class HealthConnectSource(
     }
 
     override fun daily(from: LocalDate, to: LocalDate): Map<LocalDate, Double> {
-        // Local times, so Health Connect cuts the days on the phone's own clock, as the page does.
-        val request = AggregateGroupByPeriodRequest(
-            metrics = setOf(TotalCaloriesBurnedRecord.ENERGY_TOTAL),
-            timeRangeFilter = TimeRangeFilter.between(from.atStartOfDay(), to.plusDays(1).atStartOfDay()),
-            timeRangeSlicer = Period.ofDays(1),
-        )
-        val groups = runBlocking { client.aggregateGroupByPeriod(request) }
-        return groups.mapNotNull { group ->
-            group.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.let { group.startTime.toLocalDate() to it.inKilocalories }
-        }.toMap()
+        val zone = ZoneId.systemDefault()
+        // Health Connect's aggregate, whose basal fill of a watch's gaps Google Health counts too,
+        // but never past now: today's range ending at midnight counted the evening's resting burn
+        // by afternoon (2026-12-27, ~460 kcal over the watch). Local times throughout, so Health
+        // Connect cuts the days on the phone's own clock, as the page does.
+        val spans = HealthBridge.spans(from, to, LocalDateTime.now(zone))
+        val out = mutableMapOf<LocalDate, Double>()
+        spans.days?.let { (first, last) ->
+            val request = AggregateGroupByPeriodRequest(
+                metrics = setOf(TotalCaloriesBurnedRecord.ENERGY_TOTAL),
+                timeRangeFilter = TimeRangeFilter.between(first.atStartOfDay(), last.plusDays(1).atStartOfDay()),
+                timeRangeSlicer = Period.ofDays(1),
+            )
+            runBlocking { client.aggregateGroupByPeriod(request) }.forEach { group ->
+                group.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.let { out[group.startTime.toLocalDate()] = it.inKilocalories }
+            }
+        }
+        spans.today?.let { (midnight, now) ->
+            val toNow = total(TimeRangeFilter.between(midnight, now))
+            if (toNow != null) out[midnight.toLocalDate()] = toNow
+            // Never the reason a sync fails: it only explains the figure.
+            runCatching { trace(midnight, now, toNow, zone) }
+                .onFailure { Trail.of(context).failed("health.burned", it) }
+        }
+        return out
     }
+
+    private fun total(filter: TimeRangeFilter): Double? = runBlocking {
+        client.aggregate(AggregateRequest(setOf(TotalCaloriesBurnedRecord.ENERGY_TOTAL), filter))
+    }[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories
+
+    /** A `health.burned` line for today: the figure sent (the aggregate to now), the aggregate to
+     * midnight that was sent before, and each app's own records so far, so the fix can be checked
+     * against the watch from `GET /api/debug/phone-logs`. */
+    private fun trace(midnight: LocalDateTime, now: LocalDateTime, toNow: Double?, zone: ZoneId) {
+        val start = midnight.atZone(zone).toInstant()
+        val end = now.atZone(zone).toInstant()
+        val burns = mutableListOf<HealthBridge.Burn>()
+        var token: String? = null
+        var pages = 0
+        do {
+            val request = ReadRecordsRequest(
+                TotalCaloriesBurnedRecord::class,
+                TimeRangeFilter.between(start, end),
+                pageSize = PAGE_SIZE,
+                pageToken = token,
+            )
+            val page = runBlocking { client.readRecords(request) }
+            page.records.mapTo(burns) {
+                HealthBridge.Burn(it.metadata.dataOrigin.packageName, it.startTime, it.endTime, it.energy.inKilocalories)
+            }
+            token = page.pageToken?.takeIf { it.isNotEmpty() }
+            check(++pages <= MAX_PAGES) { "too many pages of calories records" }
+        } while (token != null)
+        val toMidnight = total(TimeRangeFilter.between(midnight, midnight.plusDays(1)))
+        val origins = HealthBridge.originKcal(burns, start, end)
+        Trail.of(context).note(
+            "health.burned",
+            "day" to midnight.toLocalDate().toString(),
+            "aggregate_to_now" to toNow?.let(::tenth),
+            "aggregate_to_midnight" to toMidnight?.let(::tenth),
+            "origins" to origins.size,
+            *origins.entries.take(MAX_TRAIL_ORIGINS)
+                .map { (o, kcal) -> HealthBridge.originKey(o) to tenth(kcal) }.toTypedArray(),
+        )
+    }
+
+    private fun tenth(kcal: Double) = (kcal * 10).roundToLong() / 10.0
 
     override fun recorded(from: LocalDate, to: LocalDate): Set<LocalDate> {
         val starts = mutableListOf<HealthBridge.Start>()
@@ -225,6 +285,8 @@ class HealthConnectSource(
         private const val SETTLE_AFTER_MS = 2_000L
 
         private const val PAGE_SIZE = 1000
+        /** Origins named in the daily Trail line; the Trail keeps 16 fields a line. */
+        private const val MAX_TRAIL_ORIGINS = 8
         private const val MAX_PAGES = 500
         /** Health Connect's screen is the owner's to answer; a phone left on it stops waiting. */
         private const val ANSWER_MINUTES = 5L

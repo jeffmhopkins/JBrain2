@@ -4,6 +4,7 @@ import com.jbrain.app.NativeBridge
 import com.jbrain.app.health.HealthBridge.Availability
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import org.json.JSONObject
@@ -31,6 +32,7 @@ class HealthBridgeTest {
         var days: Map<LocalDate, Double> = emptyMap()
         var worn: Set<LocalDate>? = null
         var unreadable = false
+        var dailyFails = false
         var nights: List<HealthBridge.Sleep> = emptyList()
         var heart: Map<LocalDate, HealthBridge.Heart> = emptyMap()
         var sleepAsked: Pair<LocalDate, LocalDate>? = null
@@ -45,6 +47,7 @@ class HealthBridgeTest {
         }
         override fun daily(from: LocalDate, to: LocalDate): Map<LocalDate, Double> {
             asked = from to to
+            if (dailyFails) throw SecurityException("no read")
             return days
         }
         override fun recorded(from: LocalDate, to: LocalDate): Set<LocalDate> {
@@ -410,5 +413,83 @@ class HealthBridgeTest {
     @Test
     fun `the bridge advertises it beside the watch`() {
         assertTrue(HealthBridge.CAPABILITY in NativeBridge.CAPABILITIES)
+    }
+
+    private val watch = "com.google.android.apps.fitness"
+    private val dec26 = LocalDate.of(2026, 12, 26)
+    private val dec27 = LocalDate.of(2026, 12, 27)
+    private val at1608 = LocalDateTime.of(2026, 12, 27, 16, 8)
+
+    private fun burn(origin: String, start: String, end: String, kcal: Double) =
+        HealthBridge.Burn(origin, Instant.parse(start), Instant.parse(end), kcal)
+
+    @Test
+    fun `today is read to now and the days before it whole`() {
+        val spans = HealthBridge.spans(LocalDate.of(2026, 11, 28), dec27, at1608)
+        assertEquals(LocalDate.of(2026, 11, 28) to dec26, spans.days)
+        assertEquals(dec27.atStartOfDay() to at1608, spans.today)
+    }
+
+    @Test
+    fun `a span of past days has no today, and a span of today alone no past days`() {
+        val past = HealthBridge.spans(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 11, 29), at1608)
+        assertEquals(LocalDate.of(2026, 10, 1) to LocalDate.of(2026, 11, 29), past.days)
+        assertNull(past.today)
+        val todayOnly = HealthBridge.spans(dec27, dec27, at1608)
+        assertNull(todayOnly.days)
+        assertEquals(dec27.atStartOfDay() to at1608, todayOnly.today)
+    }
+
+    @Test
+    fun `tomorrow is never asked, being padding alone`() {
+        val spans = HealthBridge.spans(dec26, dec27.plusDays(1), at1608)
+        assertEquals(dec26 to dec26, spans.days)
+        assertEquals(dec27.atStartOfDay() to at1608, spans.today)
+        val ahead = HealthBridge.spans(dec27.plusDays(1), dec27.plusDays(1), at1608)
+        assertNull(ahead.days)
+        assertNull(ahead.today)
+    }
+
+    @Test
+    fun `at midnight the new day has nothing to read and yesterday is whole`() {
+        // A read that began on the 26th and is cut after midnight: one now decides both requests.
+        val spans = HealthBridge.spans(dec26, dec27, dec27.atStartOfDay())
+        assertEquals(dec26 to dec26, spans.days)
+        assertNull(spans.today)
+        val justAfter = HealthBridge.spans(dec26, dec27, dec27.atStartOfDay().plusSeconds(1))
+        assertEquals(dec26 to dec26, justAfter.days)
+        assertEquals(dec27.atStartOfDay() to dec27.atStartOfDay().plusSeconds(1), justAfter.today)
+    }
+
+    @Test
+    fun `each origin's records so far count by their time inside the span`() {
+        val start = Instant.parse("2026-12-27T06:00:00Z")
+        val end = Instant.parse("2026-12-27T22:08:00Z")
+        val records = listOf(
+            // From 22:00 the night before to 02:00: half of it is today.
+            burn(watch, "2026-12-27T04:00:00Z", "2026-12-27T08:00:00Z", 100.0),
+            burn(watch, "2026-12-27T08:00:00Z", "2026-12-27T22:00:00Z", 1855.0),
+            burn("com.fitbit.FitbitMobile", "2026-12-27T12:00:00Z", "2026-12-27T12:00:00Z", 30.0),
+            burn(watch, "2026-12-27T13:00:00Z", "2026-12-27T14:00:00Z", Double.NaN),
+            burn(watch, "2026-12-28T01:00:00Z", "2026-12-28T02:00:00Z", 70.0),
+        )
+        val kcal = HealthBridge.originKcal(records, start, end)
+        assertEquals(1905.0, kcal.getValue(watch), 1e-9)
+        assertEquals(30.0, kcal.getValue("com.fitbit.FitbitMobile"), 1e-9)
+        assertEquals(2, kcal.size)
+    }
+
+    @Test
+    fun `an origin's Trail name carries no dot for the box's host scrub to take`() {
+        assertEquals("o:com:google:android:apps:fitness", HealthBridge.originKey(watch))
+    }
+
+    @Test
+    fun `a daily read that fails answers UNREADABLE`() {
+        fake.granted = true
+        fake.dailyFails = true
+        val answer = bridge.handle("health.daily", range("2026-12-20", "2026-12-26"))
+        assertFalse(answer.getBoolean("ok"))
+        assertEquals(HealthBridge.UNREADABLE, answer.getString("fix"))
     }
 }

@@ -189,7 +189,19 @@ four reads need the chat's switch, a *Just once* card answer, or the task's grou
   least one total-calories record from an app (the watch's, through Google Health), found by one
   paged read of the span's records bucketed by each record's local start day; if that read fails,
   the sync is skipped rather than sending days it can't vouch for. Each sync sends its 30-day window,
-  and Trends reads again after it. On 2026-12-27 the owner asked that the app request every Health
+  and Trends reads again after it. **Today is read only up to now** (2026-12-27; the owner's watch read
+  1,905 and Today 2,369): Health Connect's `ENERGY_TOTAL` fills every stretch of its range that
+  no record covers with resting energy it derives from basal rate and active calories (AOSP
+  `TotalCaloriesBurnedRecordHelper.deriveAggregate`, `MergeDataHelper.getEmptyIntervals`), and
+  today's range ran to midnight, so by afternoon it had already counted the evening's burn. Past
+  days stay the aggregate by local day: its fill of a watch's gaps (charging, off overnight) is
+  burn Google Health counts too, and summing the watch's records instead read hundreds under it.
+  Today is a second request from local midnight to now; one `now` cuts both, and a day after today
+  is never asked (`HealthBridge.spans`). A read that fails answers `UNREADABLE`. Each read of today
+  leaves a `health.burned` Trail line with `aggregate_to_now` (sent), `aggregate_to_midnight` (what
+  was sent before) and each app's own record kcal so far as `o:<package, dots as colons>` (the
+  box's scrub turns a dotted name into `<host>`), read with `GET /api/debug/phone-logs`. The page's
+  30-day resend corrects the stored days on the first sync after the update. On 2026-12-27 the owner asked that the app request every Health
   Connect read type, so other data can be integrated later: it now does (`ANDROID_APP_PLAN.md`
   design change 11 lists them), but the box sync stays calories-only; copying any other type to the
   box is a later decision of the owner's. With calories held and some types not, Today offers
