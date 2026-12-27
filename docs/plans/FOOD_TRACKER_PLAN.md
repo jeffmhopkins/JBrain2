@@ -830,6 +830,17 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
   to three also gets a *wake-ups* line with every wake-up's clock start and end, and a span of two
   nights or more says how the newest compares with the others' average, so Jerv quotes the
   direction instead of working it out (it once called a longer night "short of" the average).
+- **Sleep cards in chat.** The owner, 2026-12-27: *"something that matches our aesthetic but is
+  also compact and dedicated to what kind of card that the agent actually wants to show"*, and
+  of the five mocked (`../mocks/food-tracker/sleep-chat-cards/`): *"Those all look amazing"*.
+  `read_sleep` v4's `card` names one: `night` (the newest night's stage bar, its stage minutes,
+  wake-ups and the others' average), `wakeups` (that night's wake-ups lit on its timeline, those
+  within 20 minutes grouped into one line), `nights` (a row per night, bed to wake on one clock,
+  in stages; plain bars past 14 nights), `trend` (Trends' Glow line of time asleep) and `compare`
+  (the last 7 days against the 7 before). Left out, the tool returns data only, the owner's rule
+  for every tool that both reads and shows. A card it can't draw (too few nights, no stages)
+  is named after the data so Jerv answers anyway. `agent/SleepChatCard.tsx` draws them, in the
+  Today tab's stage colours, every duration in h m, with no tabs.
 - **Health statistics per chat.** The owner, 2026-12-27: *"a toggle in session settings for
   health statistics, default off, but if I ask about it, presents me with an approval card with
   just once/all chat (include all health stat)"*. `read_food_log`, `read_weight`, `read_sleep`
