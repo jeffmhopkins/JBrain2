@@ -9,7 +9,7 @@ Open `index.html`: frame 1 of each direction side by side, with a picker for all
 Shared rules across all three:
 - No goals or targets. Every comparison is against the owner's own last 7 days. On a live day that means the same hour on each of those days ("usual by 11:17a").
 - Meals in the same slot sit under one heading, with the time range and the slot total.
-- A thumbnail shows only when the entry has a photo.
+- A thumbnail shows only when the entry has a photo. (Since built: an entry with no photo shows a food icon in its place, DESIGN.md "Food icons".)
 - The second line under a meal always means protein. "Fixed by you" is now a pencil mark, not a different subtitle.
 - Sleep uses the app's current stage bar exactly as `SleepCard.tsx` and `food.css` draw it: every stage segment (nothing merged), the same colours, and the key with minutes. That follows owner feedback: "I like the sleep bar".
 

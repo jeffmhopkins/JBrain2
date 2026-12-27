@@ -914,7 +914,7 @@ though, just nor sure on the cards"*. Three directions were mocked
   clock; a day with nothing logged is unknown and left out, as the 4-week average leaves it out.
   **Burned is an honest stand-in, not an hourly figure**: Health Connect sends the box one total a
   day, so a past day's burn by now is its whole-day total scaled by the share of the day gone
-  (`scaled: true`), and the hero's footnote says *burned scaled to the hour*. Resting energy, most
+  (`scaled: true`), and the Energy today sheet's key says the usual burn is scaled to the hour (the card's footnote did until the footer was dropped). Resting energy, most
   of a day's burn, accrues evenly, which is why the scaling is fair; an hourly read from the phone
   would replace it. `asleep_avg7` and `resting_avg7` are the 7 nights and resting rates before the
   day, beside the sleep card's figures, and each meal gains `favourite` (logged from one).
@@ -928,12 +928,15 @@ though, just nor sure on the cards"*. Three directions were mocked
   `food/EnergyDay.tsx`, the day since midnight: eaten as a step at each meal, burned as a straight
   climb to its running total (one total, not when it was burned, and the sheet says so), the gap
   tinted by who's ahead, and on a live day burned's usual rest of the day dashed to where his days
-  usually end (the scaled usual unscaled back to whole days). No payload change.
+  usually end (the scaled usual unscaled back to whole days). No payload change. The owner then dropped the
+  card's footer (*"doesn't need that bottom gray line"*); the legend went with it and the protein
+  is in the sheet.
 - **Sleep** keeps its stage bar unchanged, gains a *vs 7-day* chip and bed and wake under the bar,
   and the resting line reads *Resting heart rate N bpm · 7-day N*.
 - **Weight** is a slim row (`food/WeightRow.tsx`) and **meals** one card (`food/MealsCard.tsx`): a
   strip of when he ate, one heading per slot with its time range and (with more than one) its total,
-  a thumbnail only for a photo, the second line always the protein, *fixed* a pencil mark and a
+  the photo as a thumbnail or, with none, a food icon picked from the meal's words (DESIGN.md "Food
+  icons"; the Log tab's rows too), the second line always the protein, *fixed* a pencil mark and a
   favourite a star. The ★ button beside each meal went with the old rows; a held press or the sheet's
   *Make a favourite* make one. The docked bar is unchanged, Choose from phone included.
 

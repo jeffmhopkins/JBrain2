@@ -149,6 +149,17 @@ describe("the owner's Tiles on the map", () => {
       tiles: [
         { id: "k", name: "Keys", lat: 40, lon: -74, accuracyM: 20, state: "near", selected: true },
         {
+          id: "n",
+          name: "None",
+          // biome-ignore lint/suspicious/noExplicitAny: what a sighting with no position sends
+          lat: null as any,
+          // biome-ignore lint/suspicious/noExplicitAny: as above
+          lon: null as any,
+          accuracyM: null,
+          state: "near",
+          selected: false,
+        },
+        {
           id: "b",
           name: "<Bag>",
           lat: 40.01,

@@ -1943,6 +1943,17 @@ tinted by the type's accent (see "Entity-type accents") on entity rows and the
 entity hub header. The glyph carries the *type*; the row's dot still carries the
 *domain*.
 
+**Food icons** — the stand-in for a meal photo on JHealth's Today and Log (`food/FoodIcon.tsx`,
+owner's pick 2026-12-27 of three styles: "outline on a tinted tile"). 49 outline glyphs
+(`food/foodIconArt.ts`): Lucide's food icons plus a dozen drawn in the same idiom for foods Lucide
+lacks (taco, wrap, fries, pasta…). Each sits in one of five families whose tint fills the tile and
+whose `-text` token draws the glyph, the entity-disc pattern: drinks steel, breakfast and dairy
+violet, meals rose, snacks and sweets amber, fruit and veg green. `food/foodIcons.ts` picks the
+glyph in the browser from the meal's words (first item in title order, else the typed note, else
+the plain plate), by whole word, with the last match before the first *with* or comma winning
+(else the last anywhere), so *shrimp enchiladas with cheese sauce* is a wrap. A real photo always wins. Nothing is
+stored, so meals logged before the icons existed have one too.
+
 ## Voice & microcopy
 
 Terse, factual, lowercase-calm with em-dashes; say what the system is doing
@@ -3131,8 +3142,8 @@ the owner's own last-7-days range at this hour shaded behind it (the bar's colou
 with a 1px gap. Above each bar its figure and its usual line (*usual by 11:17a **274***, *N-day
 avg* looking back, *usually nothing yet*, *no week to compare yet*, *not sent from Health
 Connect*). Under the bars a bracket spans the longer bar's overhang with *burned 330 more* (*ate
-… more*). A hairline foot: *tick = your N-day usual · shade = its range · burned scaled to the
-hour* and the day's protein. The whole card is one tap target and opens **Energy today**
+… more*). The card has no footer (owner, 2026-12-27: *"doesn't need that bottom gray line"*): the
+legend is gone and the day's protein is in the sheet. The whole card is one tap target and opens **Energy today**
 (`food/EnergyDay.tsx`), a sheet with the same headline and figures over a since-midnight chart:
 12a/6a/noon/6p/12a on dashed hairlines, eaten as an `--amber` step at each meal (a dot per meal),
 burned as a straight `--green` climb to its running total, both 2.6px over a blurred copy, the
@@ -3140,7 +3151,8 @@ gap between them tinted by whichever leads, and a range bar and tick on the midn
 where the owner's days usually end. On a live day the chart ends at the box's read (`typical_at`),
 with a *now* line carrying ticks at the usual by then and burned's usual rest of the day dashed to
 the edge. Its
-key says burned is drawn as a steady climb because Health Connect sends one running total. The
+key says burned is drawn as a steady climb because Health Connect sends one running total, and
+that the usual burn by now is past days' totals scaled to the hour. The
 difference is the day's own arithmetic, never a deficit to act on: no goal or target appears.
 Then **Last night** (below), **weight** as a slim row (`food/WeightRow.tsx`: *Weight · 11:13a*,
 the weigh-in at 20px, *7-day avg 255.8 · level* or *· +0.3* on the right; *not weighed yet* at
@@ -5348,7 +5360,11 @@ The phone pairs in Device settings → Phones & watch, so the screen mints no pa
   place there and scrolls to the top of the page under the map. Tapping a row or a marker frames it and swaps the list for its card: the recent
   places it was heard and by what, a warning line when it was left behind, and a disabled
   *Ring · coming later*. *All Tiles* or a second tap goes back. The list is re-read every
-  minute while shown. Only the owner's own Tiles ever reach the box.
+  minute while shown. Only the owner's own Tiles ever reach the box. A sighting with no
+  position (the box hears a Tile before it knows its own place: *Near the box*) is listed but
+  stays off the map, which shows the Tile at its newest sighting that had one, if any. The
+  screen sits in a `ScreenErrorBoundary`: a drawing error says *The Location screen hit an
+  error* with the message and *Try again*, never a black screen.
 
 - **No app-open presence toast** (retired 2026-12-23, owner: *"I don't want the 'last known
   position' notification when I login, the location setting is enough"*). The L7b corner

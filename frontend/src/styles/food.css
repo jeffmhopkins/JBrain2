@@ -130,11 +130,6 @@
   margin: 0 0 12px;
   color: var(--text-2);
 }
-.food-thumb-none {
-  display: grid;
-  place-items: center;
-  color: var(--text-3);
-}
 .food-meal-t {
   flex: 1;
   min-width: 0;
@@ -2123,19 +2118,6 @@ button.food-est-note {
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
-.fe-foot {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-}
-.fe-foot span:last-child:not(:first-child) {
-  white-space: nowrap;
-}
 
 /* The day since midnight (EnergyDay): eaten as steps, burned as a climb, the gap tinted. */
 .ed {
@@ -2470,4 +2452,33 @@ button.food-est-note {
   color: var(--steel-text);
   font: inherit;
   cursor: pointer;
+}
+
+/* The stand-in for a meal photo (FoodIcon): the glyph in its family's word colour on that
+   family's tint, so a drink reads apart from a meal before the name does. Last in the file so
+   it overrides the photo boxes' neutral background. */
+.food-ico {
+  display: grid;
+  place-items: center;
+  object-fit: initial;
+}
+.food-ico-drink {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.food-ico-breakfast {
+  background: var(--violet-tint);
+  color: var(--violet-text);
+}
+.food-ico-meal {
+  background: var(--rose-tint);
+  color: var(--danger-text);
+}
+.food-ico-sweet {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.food-ico-produce {
+  background: var(--green-tint);
+  color: var(--ok-text);
 }

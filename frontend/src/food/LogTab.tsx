@@ -7,8 +7,10 @@
 import { useEffect, useRef, useState } from "react";
 import { api, foodPhotoUrl } from "../api/client";
 import { PickOne, type PickOption } from "../components/PickOne";
-import { ImageIcon, MoonIcon, ScaleIcon } from "../components/icons";
+import { MoonIcon, ScaleIcon } from "../components/icons";
+import { FoodIcon } from "./FoodIcon";
 import { WeightSheet } from "./WeightSheet";
+import { iconForMeal } from "./foodIcons";
 import {
   clockTime,
   dayTitle,
@@ -156,9 +158,7 @@ export function LogTab({
                         alt=""
                       />
                     ) : (
-                      <span className="food-log-ico food-thumb-none" aria-hidden="true">
-                        <ImageIcon />
-                      </span>
+                      <FoodIcon id={iconForMeal(e.meal)} className="food-log-ico" />
                     )}
                     <span className="food-meal-t">
                       <span className="food-ell">{mealTitle(e.meal)}</span>

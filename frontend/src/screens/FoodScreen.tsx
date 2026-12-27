@@ -749,7 +749,6 @@ export function FoodScreen({
               <EnergyCard
                 eaten={eatenKcal}
                 burned={shown.burned_kcal ?? null}
-                protein={eatenProtein}
                 meals={counted.map((m) => m.kcal ?? 0)}
                 typicalEaten={shown.typical_eaten ?? null}
                 typicalBurned={shown.typical_burned ?? null}

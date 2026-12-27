@@ -270,6 +270,9 @@ export function EnergyDay({
           {live && (typicalBurned || typicalEaten)
             ? "Ticks on the now line: your usual by now. "
             : ""}
+          {live && typicalBurned?.scaled
+            ? "Your usual burn by now is each past day's total scaled to the hour. "
+            : ""}
           Health Connect sends one running total for burned, not when you burned it, so it's drawn
           as a steady climb.
         </p>

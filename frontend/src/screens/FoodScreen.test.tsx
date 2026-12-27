@@ -79,7 +79,7 @@ describe("FoodScreen", () => {
     expect(screen.getByText("Today", { selector: ".screen-title" })).toBeInTheDocument();
     // With no burn sent, the middle is what was eaten, and burned says it isn't in.
     expect(within(energy).getByText("not sent from Health Connect")).toBeInTheDocument();
-    expect(within(energy).getByText("42 g protein")).toBeInTheDocument();
+    expect(within(energy).queryByText("42 g protein")).toBeNull();
     const meals = screen.getByRole("region", { name: "Meals" });
     expect(within(meals).getByText("1 entry · 1 estimating · 610 kcal")).toBeInTheDocument();
     expect(screen.getByText("183.4")).toBeInTheDocument();

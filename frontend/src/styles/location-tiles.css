@@ -253,3 +253,21 @@
 .lt-at:empty {
   display: none;
 }
+/* ScreenErrorBoundary: a screen that failed to draw says so instead of going black. */
+.screen-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 24px 16px;
+  color: var(--text);
+}
+.screen-error p {
+  margin: 0;
+}
+.screen-error-detail {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  word-break: break-word;
+}

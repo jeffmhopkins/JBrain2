@@ -82,6 +82,7 @@ describe("EnergyDay", () => {
     expect(within(s).getByText("now 4:17p")).toBeInTheDocument();
     expect(s).toHaveTextContent("Right edge: where your 7-day usual ends");
     expect(s).toHaveTextContent("55 g protein");
+    expect(s).toHaveTextContent("scaled to the hour");
   });
 
   it("draws a finished day whole, with no now and nothing dashed ahead", () => {
