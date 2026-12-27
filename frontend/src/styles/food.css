@@ -1,4 +1,4 @@
-/* ===== Food & weight (screens/FoodScreen.tsx, food/*) =====
+/* ===== JHealth (screens/FoodScreen.tsx, food/*) =====
    Binding mocks docs/mocks/food-tracker/: the Today page of log-b-today.html with the estimate
    and fix-a-line sheets of log-a-camera-first.html ("B with A", owner 2026-12-26); and
    health-tabs/ for F4: the Today / Trends / Log tabs and the docked bar (owner 2026-12-27). */
@@ -902,7 +902,7 @@
   border-radius: 0;
 }
 
-/* Food & weight → Trends (food/TrendsView.tsx, food/TrendCharts.tsx); mock
+/* JHealth → Trends (food/TrendsView.tsx, food/TrendCharts.tsx); mock
    docs/mocks/food-tracker/trends.html. */
 .ft-body {
   padding-bottom: calc(24px + env(safe-area-inset-bottom));

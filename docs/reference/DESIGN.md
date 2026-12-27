@@ -3025,9 +3025,10 @@ to show at the top"), so the bar shows no timers and the open chat's are on its 
 on `GET /api/sessions`, counts and times only, never the words), which re-reads when any run
 starts or ends and after a move or cancel on the strip.
 
-## Food & weight — the Today page (owner's pick "B with A", 2026-12-26 — binding mocks: `docs/mocks/food-tracker/log-b-today.html` for Today and the weight sheet, `docs/mocks/food-tracker/log-a-camera-first.html` frames 2 and 3 for the estimate and fix-a-line sheets; plan `docs/plans/FOOD_TRACKER_PLAN.md`)
+## JHealth (was Food & weight) — the Today page (owner's pick "B with A", 2026-12-26 — binding mocks: `docs/mocks/food-tracker/log-b-today.html` for Today and the weight sheet, `docs/mocks/food-tracker/log-a-camera-first.html` frames 2 and 3 for the estimate and fix-a-line sheets; plan `docs/plans/FOOD_TRACKER_PLAN.md`)
 
-A launcher card (**Food & weight**) that opens on one local day. It brings its own top bar
+A launcher card (**JHealth**; the owner renamed *Food & weight* on 2026-12-27, and the home-screen
+shortcut, the tabs' group name and the job label say JHealth too) that opens on one local day. It brings its own top bar
 (`screens/FoodScreen.tsx`): the back chevron carries the day as its title (*Today*, *Yesterday*,
 else *Wed, Dec 23*), and previous/next chevrons step the day (next is disabled on today), beside
 the house vitals readout. Below it, in order: the **Eaten** card (the day's kcal at 40px/300, then

@@ -341,3 +341,12 @@ def test_sleep_times_read_in_the_owners_zone_at_each_instant() -> None:
     )
     # 22:00 both nights: CDT (-5) before the change on Nov 1, CST (-6) after it.
     assert text.count("bed 22:00") == 2
+
+
+def test_jerv_knows_the_tracker_by_both_names() -> None:
+    """The owner renamed the screen "JHealth" (2026-12-27) but still says "food and weight"."""
+    from jbrain.agent.readtools import TOOLS_DIR
+    from jbrain.agent.toolfile import load_tool
+
+    body = " ".join((load_tool(TOOLS_DIR / "read_food_log.tool").description or "").split())
+    assert "JHealth" in body and '"food and weight"' in body

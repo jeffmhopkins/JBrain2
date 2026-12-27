@@ -9,7 +9,8 @@ read these two logs and nothing else in health (§6).
 
 ## 1. What it does
 
-- **Food & weight** is a launcher card that opens on **Today**: the day's running calories, this
+- **JHealth** (named *Food & weight* until the owner renamed it, 2026-12-27) is a launcher card
+  that opens on **Today**: the day's running calories, this
   morning's weight with its 7-day average, and the day's meals as photos (mock B). Since F4 it is
   the first of three tabs (Today, Trends, Log) over a docked bar of Weight, Favourites, Type and
   Photo.
@@ -797,13 +798,16 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
   whole span as asleep, so a longer bedtime guess from another app would otherwise win and read
   the watch's awake stretches as sleep. Awake, out of bed and awake in bed never count as asleep.
   The owner's 2026-12-26 night is the test: 5h 05m asleep, awake 32m.
+- **JHealth.** The owner renamed *Food & weight* to **JHealth**: the launcher tile, the tab bar's
+  name, the home-screen shortcut (*JHealth: log a meal*), the job label, the Android privacy text
+  and `read_food_log`'s description, which tells Jerv that "food and weight" still means these
+  logs. Routes (`/food`, `/api/food/*`), ids, the notes' `Food` destination and table names stay.
 
 ## 8. Open choices for the owner
 
 - A calorie or protein target, and whether to show one at all (none is shown until set).
 - Whether a scale should feed weigh-ins (F3).
 - Whether barcodes are worth a local Open Food Facts download (F3).
-- The card's title: still "Food & weight", or "Body" as the mocks have it, or something else (F4).
 - How long a meal can wait as *Needs review* (F4). Today it waits until he approves or discards
   it. A nudge after a day, or a discard after a week, are both easy.
 - Whether a favourite logged in one tap should still offer a quick review when its count is old

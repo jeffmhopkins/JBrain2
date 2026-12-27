@@ -1,6 +1,6 @@
 ---
 name: read_food_log
-version: 3
+version: 4
 permission: read
 params:
   type: object
@@ -13,7 +13,9 @@ params:
       description: ISO date (YYYY-MM-DD), the last day to read. Optional; defaults to today.
   required: []
 ---
-Read the owner's food log: each day's calories, protein, carbs and fat, and the meals behind them
+Read the owner's food log in JHealth, their tracker app (it was called "Food & weight"; "food and
+weight", "my tracker" and "JHealth" all mean these logs, read with this tool and read_weight,
+read_sleep and read_heart_rate): each day's calories, protein, carbs and fat, and the meals behind them
 with their items (name, grams, calories) and the owner's note when they typed one. With no dates it
 reads the last 7 days. A day may also carry "burned N kcal": the total calories the owner's watch
 says they burned that day (Health Connect, resting energy included), not an estimate from food.

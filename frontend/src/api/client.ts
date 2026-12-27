@@ -14436,7 +14436,7 @@ export const api = {
     return (await response.json()) as GrowbotOverview;
   },
 
-  // --- Food & weight (docs/plans/FOOD_TRACKER_PLAN.md §5). Every meal and weigh-in is a health
+  // --- JHealth (docs/plans/FOOD_TRACKER_PLAN.md §5). Every meal and weigh-in is a health
   // note on the box; these read and correct the rows it keeps beside them.
 
   /** Save a meal at once (a photo, a few words, or both); the estimate follows on the box. */

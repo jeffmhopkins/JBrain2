@@ -2489,10 +2489,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # rules the data needs read with: estimates are rough per meal and closer over a week,
         # no target exists unless the owner states one, burned is never a deficit to act on.
         # v3/v2 (F5): personal statistics, not medical readings, with a spoken-answer hint.
+        # read_food_log v4: the tracker is JHealth, once "Food & weight", and both names mean it.
         "read_food_log.tool": (
             "read_food_log",
-            3,
-            "e1f06360624d2321e77b146d1f95c6022e6b53321709f60859f2d8a1c6feb298",
+            4,
+            "f14ccb2500a3ec65d097926a9fd039410ff04c24bc8698780518f8b611013889",
         ),
         "read_weight.tool": (
             "read_weight",

@@ -207,7 +207,7 @@ export function App() {
       ? { shared: new URLSearchParams(window.location.search).has("shared") }
       : undefined,
   );
-  // `/food/camera` — the home-screen "Food" shortcut — opens Food & weight ready to photograph.
+  // `/food/camera` — the home-screen "JHealth" shortcut — opens JHealth ready to photograph.
   const [foodCue, setFoodCue] = useState(() => window.location.pathname === FOOD_SHORTCUT_PATH);
   const [card, setCard] = useState<Card | null>(panelSend ? "jpanel" : foodCue ? "food" : null);
   // The cards a card was opened from (Ops → Minecraft, Drills → LLM Settings, any card's
@@ -1057,7 +1057,7 @@ export function App() {
           />
         </Settle>
       )}
-      {/* Food & weight carries its own top bar: its title is the day shown, beside the
+      {/* JHealth carries its own top bar: its title is the day shown, beside the
           previous/next day control. */}
       {card === "food" && (
         <Settle className="settle-layer">

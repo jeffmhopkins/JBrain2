@@ -1133,7 +1133,7 @@ export const TextIcon = (p: IconProps) => (
   </Icon>
 );
 
-// A bathroom scale with its dial: the weigh-in, on the Food & weight screen.
+// A bathroom scale with its dial: the weigh-in, on the JHealth screen.
 export const ScaleIcon = (p: IconProps) => (
   <Icon {...p}>
     <rect x="4" y="4" width="16" height="16" rx="4" />
@@ -1148,14 +1148,14 @@ export const MoonIcon = (p: IconProps) => (
   </Icon>
 );
 
-// Fork and knife: the Food & weight launcher tile.
+// Fork and knife: the JHealth launcher tile.
 export const UtensilsIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M3 2v7a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6a2 2 0 0 0 2 2h3zm0 0v7" />
   </Icon>
 );
 
-// Three rising bars on a baseline: the Food & weight screen's way into Trends.
+// Three rising bars on a baseline: the JHealth screen's way into Trends.
 export const BarChartIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M4 19h16M7 16v-5M12 16V7M17 16v-8" />

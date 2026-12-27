@@ -1,4 +1,4 @@
-// `npm run dev:mock` fixtures for Food & weight (docs/plans/FOOD_TRACKER_PLAN.md F1): today
+// `npm run dev:mock` fixtures for JHealth (docs/plans/FOOD_TRACKER_PLAN.md F1): today
 // with breakfast, a remembered latte and a lunch still being estimated (mock B's first frame),
 // a fuller yesterday, and two weeks of weigh-ins. A photo taken in mock dev is estimated after a
 // few polls as the sausage plate of mock A. `?food=empty` opens on an empty day and
