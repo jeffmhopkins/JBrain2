@@ -861,9 +861,9 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
     for one switched off. A helper is refused and told to let its parent ask; a helper or a
     debug chat has no switch (`agent/session._owners_own_chat`: 404). A *Just once* whose reply
     came back busy is taken back (`{answer: "drop"}`).
-  - **Tasks** have their own setting: the *Health statistics* group in a task's Tools
-    (`OPT_IN_GROUPS`, `tools_on: ["health"]`), off by default, so a default task offers 9 of 10
-    groups. With it off the four tools are hidden from the run.
+  - **Tasks** have their own setting: a *Health statistics* switch in the task's *Without
+    asking*, under *Your data* (`OPT_IN_GROUPS`, `tools_on: ["health"]`; moved out of Tools on
+    2026-12-27), off by default. With it off the four tools are hidden from the run.
 
 ### F7 · Trends redrawn as bands, and the night sheet
 

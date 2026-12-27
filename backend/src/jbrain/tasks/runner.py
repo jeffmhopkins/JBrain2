@@ -262,12 +262,13 @@ class LoopTurnExecutor:
         # none, and a `shared:` name refuses there.
         if shared_pads is not None:
             loop.allow_shared_pads(shared_pads)
-        # A task run's health statistics pass (its Health statistics group). Every other
+        # A task run's health statistics pass (its Without asking switch). Every other
         # background turn leaves it None, and the tools read the chat's own switch.
         if health_stats is not None:
             loop.allow_health_stats(health_stats)
-        # A task run or a relay never reads location; every other background turn leaves it
-        # None, and the tools read the chat's own switch.
+        # A task run reads location only by its own Without asking switch, and a relay never
+        # does; every other background turn leaves it None, and the tools read the chat's own
+        # switch.
         if location_access is not None:
             loop.allow_location_access(location_access)
         takes_video = sees and await self.router.supports_video("agent.turn")

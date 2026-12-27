@@ -633,7 +633,7 @@ describe("TasksScreen", () => {
     vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
     const allowed = {
       ...GROUPED,
-      allowances: { cast_tvs: ["kitchen"], tools_off: [], tools_on: ["location"] },
+      allowances: { cast_tvs: ["kitchen"], tools_off: [], tools_on: ["location" as const] },
     };
     mount([allowed]);
     fireEvent.click(await screen.findByText("Morning brief"));

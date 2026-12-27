@@ -683,15 +683,16 @@ const OPT_IN_GROUPS: { id: OptInGroup; title: string; desc: string; reads: strin
     id: "health",
     title: "Health statistics",
     desc: "Your food, weight, sleep and heart rate from JHealth.",
-    reads: "health statistics",
+    reads: "your health statistics",
   },
 ];
 
 /** "your location and health statistics", in the order the sheet lists them. */
 function readsPhrase(on: readonly string[]): string {
-  return OPT_IN_GROUPS.filter((g) => on.includes(g.id))
-    .map((g) => g.reads)
-    .join(" and ");
+  const picked = OPT_IN_GROUPS.filter((g) => on.includes(g.id));
+  // Both on: one "your" for the pair.
+  if (picked.length === 2) return "your location and health statistics";
+  return picked.map((g) => g.reads).join(" and ");
 }
 
 function agentSummary(d: Draft): string {

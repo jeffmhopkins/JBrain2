@@ -51,7 +51,7 @@ OFF = (
 )
 OFF_TASK = (
     "Not read: this task isn't allowed the owner's location history. Say the task can't read it"
-    " until the owner turns on Location history in the task's Without asking."
+    " until the owner turns on My location history in the task's Without asking."
 )
 OWNER_ONLY = (
     "Refused: in this chat you may read only the owner's own location, never another person's"
@@ -63,7 +63,7 @@ OWNER_ONLY = (
 class LocationPass:
     """`allowed`: the chat's switch is on, or this turn claimed a Just once. `can_ask`: an owner
     reads this turn on a screen, where the card can be tapped. `task`: a task run, allowed only
-    by its own Location history switch (tasks/allowances.py), with nobody to ask."""
+    by its own My location history switch (tasks/allowances.py), with nobody to ask."""
 
     allowed: bool
     can_ask: bool = False
