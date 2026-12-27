@@ -515,6 +515,7 @@ class JBrainVoice(private val ime: LatinIME) {
             "unreachable" -> R.string.jbrain_voice_unreachable
             "on_phone" -> R.string.jbrain_voice_on_phone
             "on_phone_box_failed" -> R.string.jbrain_voice_on_phone_box_failed
+            "nothing_heard" -> R.string.jbrain_voice_nothing_heard
             else -> R.string.jbrain_voice_failed
         }
         show(ime.getString(words))
