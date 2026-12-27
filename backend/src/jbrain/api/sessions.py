@@ -150,6 +150,9 @@ class SessionOut(BaseModel):
     # Health statistics: may this chat's turns read the tracker's food, weight, sleep and heart
     # rate (agent/health_pass.py). Off by default; the Settings switch and the card's All chat.
     health_stats: bool = False
+    # Location for Jerv: may this chat's turns read the owner's own location history
+    # (agent/location_pass.py). Off by default; the Settings switch and the card's All chat.
+    location_access: bool = False
     # Who started the chat (pwa | panel | watch | task | camera_alert | tool_review | debug, or
     # null for old rows): the Chats row marks the ones the box began, not the owner.
     origin: str | None = None
@@ -199,6 +202,7 @@ def session_out(info: AgentSessionInfo) -> SessionOut:
         future_tasks_policy=cast(Literal["ask", "yes", "never"], info.future_tasks_policy),
         future_tasks_listed=info.future_tasks_listed,
         health_stats=info.health_stats,
+        location_access=info.location_access,
         origin=info.origin,
         from_assistant=info.from_assistant,
     )
@@ -259,6 +263,7 @@ class SessionPatch(BaseModel):
     future_tasks_policy: Literal["ask", "yes", "never"] | None = None
     future_tasks_listed: bool | None = None
     health_stats: bool | None = None
+    location_access: bool | None = None
 
 
 @router.patch("/{session_id}")
@@ -266,7 +271,7 @@ async def update_session(
     request: Request, principal: PrincipalDep, session_id: str, body: SessionPatch
 ) -> Response:
     """Rename a chat, or let later chats search it or not. The switches go first: a refused one
-    (404 for health statistics off a root chat, 422 for a chat no other may ever search)
+    (404 for health statistics or location off a root chat, 422 for a chat no other may ever search)
     renames nothing."""
     ctx = ctx_for(principal)
     repo = get_agent_sessions(request)
@@ -274,6 +279,10 @@ async def update_session(
     # changed.
     if body.health_stats is not None and not await repo.set_health_stats(
         ctx, session_id, body.health_stats
+    ):
+        raise HTTPException(status_code=404, detail="no such chat")
+    if body.location_access is not None and not await repo.set_location_access(
+        ctx, session_id, body.location_access
     ):
         raise HTTPException(status_code=404, detail="no such chat")
     if body.searchable is not None:
@@ -328,6 +337,25 @@ async def answer_health_stats(
         done = await repo.drop_health_once(ctx, sid)
     else:
         done = await repo.grant_health_once(ctx, sid)
+    if not done:
+        raise HTTPException(status_code=404, detail="no such chat")
+
+
+@router.post("/{session_id}/location-access", status_code=204)
+async def answer_location_access(
+    request: Request, principal: OwnerDep, session_id: str, body: HealthStatsAnswer
+) -> None:
+    """The owner's tap on Jerv's location card, the health card's twin: Just once lets the next
+    reply read his location history, All chat turns the chat's switch on, and drop takes back a
+    Just once whose reply never started. Owner-only: the tap is his approval."""
+    repo = get_agent_sessions(request)
+    ctx = ctx_for(principal)
+    if body.answer == "chat":
+        done = await repo.set_location_access(ctx, session_id, True)
+    elif body.answer == "drop":
+        done = await repo.drop_location_once(ctx, session_id)
+    else:
+        done = await repo.grant_location_once(ctx, session_id)
     if not done:
         raise HTTPException(status_code=404, detail="no such chat")
 

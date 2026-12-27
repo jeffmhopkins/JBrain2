@@ -20,18 +20,33 @@ inside the repo query and only the resulting place names + distances come back.
 
 import re
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.contracts import ProposalRef, ViewPayload
+from jbrain.agent.health_pass import HELPERS_FIRST
+from jbrain.agent.location_pass import (
+    ASK_VIEW,
+    ASKED,
+    LOCATION_TOOLS,
+    NAME_SCOPES,
+    OFF,
+    OFF_TASK,
+    OWNER_ONLY,
+    PRIVATE_PLACE,
+    LocationPass,
+)
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.proposals import NodeSpec, ProposalSpec
-from jbrain.db.session import SessionContext
+from jbrain.db.session import SessionContext, scoped_session
 from jbrain.devices.repo import SqlDeviceRepo
 from jbrain.locations import (
     DeviceActivity,
@@ -48,6 +63,8 @@ from jbrain.locations import (
 from jbrain.locations.appsource import ReadsSharing, switch_note
 from jbrain.locations.trail import build_trail, trail_view_data
 from jbrain.locations.visits import Stay, name_stays, segment, usable
+from jbrain.models.agent import AgentSession
+from jbrain.models.note_conversation import AWAITING_OWNER
 
 if TYPE_CHECKING:
     from jbrain.citygeocode import CityGeocoder
@@ -411,6 +428,18 @@ async def _name_stops(
     return named
 
 
+async def _stay_fences(locations: SqlLocationRepo, ctx: ToolContext) -> list[PlaceGeofence]:
+    """The fences a stay is named by. A closed-list persona (Jerv, which has the internet)
+    also gets the fences its scopes hide, renamed `PRIVATE_PLACE`: unnamed, such a stay would
+    fall through to the map's shop beside it and name the clinic the firewall hides."""
+    shown = await locations.places(ctx.session)
+    if ctx.persona_tools is None:
+        return shown
+    every = await locations.places(replace(ctx.session, domain_scopes=()))
+    kept = {p.place_entity_id for p in shown}
+    return [p if p.place_entity_id in kept else replace(p, name=PRIVATE_PLACE) for p in every]
+
+
 async def _map_place(
     stay: Stay, places: NearestPlaces | None, session: SessionContext
 ) -> str | None:
@@ -753,11 +782,14 @@ def build_location_handlers(
     sharing: ReadsSharing | None = None,
     cities: "CityGeocoder | None" = None,
     map_places: NearestPlaces | None = None,
+    chat_switch: "ChatSwitch | None" = None,
 ) -> dict[str, ToolHandler]:
     """The location read tools, each bound with the registration-time owner wrapper
     (`_owner_only`), so a non-owner session or one without the `location` scope is refused
     BEFORE any location read runs — the un-forgettable primary barrier the weak-table reads
-    (`app.events`, `place_geofence`) depend on."""
+    (`app.events`, `place_geofence`) depend on. `chat_switch` reads a chat's Location switch
+    for a Jerv turn that carries no pass of its own (agent/location_pass.py); without it such
+    a turn reads nothing."""
 
     async def where_is_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         name = str(arguments.get("subject", "")).strip()
@@ -864,7 +896,7 @@ def build_location_handlers(
         data = trail_view_data(trail, timezone=ctx.timezone)
         summary = _format_trail_summary(label, data, ctx.timezone)
         if not trail.is_empty:
-            visits = name_stays(segment(fixes), await locations.places(ctx.session))
+            visits = name_stays(segment(fixes), await _stay_fences(locations, ctx))
             stays = [v for v in visits if isinstance(v, Stay)]
             named = await _name_stops(stays, cities, map_places, ctx.session)
             told, data["stops"] = _stops_told(named, len(stays), fixes, since, ctx.timezone)
@@ -1123,7 +1155,9 @@ def build_location_handlers(
         "save_place": save_place_tool,
     }
     return {
-        name: _owner_only(_paused_now(handler, sharing) if name in _NOW_TOOLS else handler)
+        name: _owner_only(
+            name, _paused_now(handler, sharing) if name in _NOW_TOOLS else handler, chat_switch
+        )
         for name, handler in handlers.items()
     }
 
@@ -1149,10 +1183,11 @@ def _paused_now(handler: ToolHandler, sharing: ReadsSharing | None) -> ToolHandl
     return held
 
 
-def _owner_only(handler: ToolHandler) -> ToolHandler:
+def _owner_only(name: str, handler: ToolHandler, chat_switch: "ChatSwitch | None") -> ToolHandler:
     """Wrap a location handler so it runs only for the owner in a chat that holds the
-    `location` scope, and refuses everything else BEFORE any read — the registration-time
-    gate that makes the barrier un-forgettable.
+    `location` scope, or for Jerv behind its chat's Location switch (`_jerv_gate`), and
+    refuses everything else BEFORE any read — the registration-time gate that makes the
+    barrier un-forgettable.
 
     A chat turn never runs as a full owner: `session.read_context` always narrows it with
     `owner_scoped`, and the location repo (rightly) refuses a narrowed session. So the scope
@@ -1168,12 +1203,82 @@ def _owner_only(handler: ToolHandler) -> ToolHandler:
     through the other location tools for an answer none of them can give."""
 
     async def gated(arguments: dict, ctx: ToolContext) -> str:
+        # Checked first: a persona that names the tool on its closed list is held to the
+        # switch whatever its scopes, so a scope widened later can't skip the owner's card.
+        if name in LOCATION_TOOLS and ctx.persona_tools is not None and name in ctx.persona_tools:
+            return await _jerv_gate(handler, arguments, ctx, chat_switch)
         owner = _location_owner(ctx.session)
         if owner is None:
             return ToolOutput(_REFUSAL, result_brief="not in this chat", failed=True)
         return await handler(arguments, replace(ctx, session=owner, chat_session=ctx.session))
 
     return gated
+
+
+ChatSwitch = Callable[[ToolContext], Awaitable[bool]]
+
+
+async def _jerv_gate(
+    handler: ToolHandler, arguments: dict, ctx: ToolContext, chat_switch: ChatSwitch | None
+) -> str:
+    """A Jerv read: the owner's own device only, and only once this turn's pass allows it.
+    Off, a screen turn gets the Just once / All chat card and ends; any other is told why not.
+    Allowed, it reads as the full owner with place names held to `NAME_SCOPES`."""
+    if ctx.session.principal_kind != "owner":
+        return ToolOutput(_REFUSAL, result_brief="not in this chat", failed=True)
+    raw = arguments.get("subject")
+    if raw is not None and not isinstance(raw, str):
+        return ToolOutput(OWNER_ONLY, result_brief="yours only", failed=True)
+    if (raw or "").strip().lower() not in ("", "me", "i", "you"):
+        return ToolOutput(OWNER_ONLY, result_brief="yours only", failed=True)
+    # The handler reads the owner's own device by default; nothing it parses differently from
+    # this check (a 0 it would turn into "0") is left for it to look up.
+    arguments = {k: v for k, v in arguments.items() if k != "subject"}
+    granted = ctx.location_access
+    if granted is None:
+        granted = LocationPass(allowed=chat_switch is not None and await chat_switch(ctx))
+    if not granted.allowed:
+        return _location_refusal(ctx, granted)
+    owner = replace(ctx.session, owner_scoped=False, domain_scopes=NAME_SCOPES)
+    require_full_owner(owner)
+    return await handler(arguments, replace(ctx, session=owner, chat_session=ctx.session))
+
+
+def _location_refusal(ctx: ToolContext, granted: LocationPass) -> ToolOutput:
+    if granted.can_ask and ctx.agent_session_id is not None:
+        if ctx.crew is not None and ctx.crew.uncollected():
+            return ToolOutput(HELPERS_FIRST, failed=True)
+        return ToolOutput(
+            ASKED,
+            halt=AWAITING_OWNER,
+            hold_round=True,
+            # `ask_id` tells this card from an earlier one: only the newest offers its buttons.
+            view=ViewPayload(
+                view=ASK_VIEW,
+                data={"session_id": ctx.agent_session_id, "ask_id": str(uuid.uuid4())},
+            ),
+            result_brief="asked you",
+        )
+    return ToolOutput(OFF_TASK if granted.task else OFF, failed=True)
+
+
+def chat_location_switch(maker: async_sessionmaker[AsyncSession]) -> ChatSwitch:
+    """A background Jerv turn's pass (a plan step, a reminder, a future task): its chat's own
+    switch, with nobody to ask. Read as the turn's own owner context; any other reads none."""
+
+    async def read(ctx: ToolContext) -> bool:
+        session = ctx.chat_session or ctx.session
+        if ctx.agent_session_id is None or session.principal_kind != "owner":
+            return False
+        try:
+            sid = uuid.UUID(ctx.agent_session_id)
+        except ValueError:
+            return False
+        async with scoped_session(maker, session) as s:
+            on = await s.execute(select(AgentSession.location_access).where(AgentSession.id == sid))
+            return bool(on.scalar_one_or_none())
+
+    return read
 
 
 _REFUSAL = (

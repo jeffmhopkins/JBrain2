@@ -21,12 +21,15 @@ export const HEALTH_REPLY: Record<HealthStatsAnswer, string> = {
 };
 
 /** The newest card in the chat, if the owner hasn't written since it was raised. */
-export function waitingAsk(messages: readonly TranscriptMessage[]): string | null {
+export function waitingAsk(
+  messages: readonly TranscriptMessage[],
+  askView: string = HEALTH_ASK_VIEW,
+): string | null {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const m = messages[i];
     if (!m) continue;
     if (m.role === "user") return null;
-    const view = m.views.findLast((v) => v.view === HEALTH_ASK_VIEW);
+    const view = m.views.findLast((v) => v.view === askView);
     if (view) return typeof view.data.ask_id === "string" ? view.data.ask_id : null;
   }
   return null;
