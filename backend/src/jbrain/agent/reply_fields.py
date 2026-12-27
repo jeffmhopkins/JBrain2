@@ -8,6 +8,7 @@ before the reply is filed or spoken:
     [[time]]                      the box's clock in the owner's zone: "6:42 PM"
     [[calc: 17*23]]               the `calculate` tool's own grammar (agent/mathtools.py): "391"
     [[remind: 18:00 | call Mum]]  a reminder, through the `reminder` tool's own set: "at 6 PM"
+    [[days: 1980-03-19]]          whole days from a date to today in the owner's zone: "17,081"
 
 "It's [[time]]." is spoken "It's 6:42 PM." A tag that can't be filled in (a sum the grammar
 refuses, a reminder a limit refuses) takes its whole sentence with it, and the box says why in
@@ -35,7 +36,7 @@ import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Final
 
@@ -203,6 +204,19 @@ async def _sum(expression: str) -> str | None:
     return rendered.decimal
 
 
+def _days(arg: str, today: date) -> str | None:
+    """Whole days from the first date to the second ("1980-03-19 | 2026-12-24"), or to today
+    when there is one: the date span the watch kept working out by hand (2026-12-24), which
+    `calculate` cannot do because it knows no calendar."""
+    first, _, second = arg.partition("|")
+    try:
+        start = date.fromisoformat(first.strip())
+        end = date.fromisoformat(second.strip()) if second.strip() else today
+    except ValueError:
+        return None
+    return f"{abs((end - start).days):,}"
+
+
 def _about(value: Decimal) -> str:
     """ "about 1.18 times 10 to the 21": words Kokoro says as they are written, where
     "1.18e+21" has no spoken form at all."""
@@ -261,6 +275,18 @@ async def fill(
                 out.steps.append(
                     FieldStep(
                         "calculate", {"expression": arg}, value is not None, value or COULD_NOT_SUM
+                    )
+                )
+            elif kind == "days":
+                value = _days(arg, now.astimezone(zone).date())
+                if value is None:
+                    failure = failure or COULD_NOT_SUM
+                out.steps.append(
+                    FieldStep(
+                        "calculate",
+                        {"expression": f"days: {arg}"},
+                        value is not None,
+                        value or COULD_NOT_SUM,
                     )
                 )
             elif kind == "remind":

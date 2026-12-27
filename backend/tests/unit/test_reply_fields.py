@@ -57,6 +57,20 @@ async def test_a_sum_is_worked_out_by_calculate() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_date_span_is_counted_by_the_calendar() -> None:
+    # The two watch answers of 2026-12-24 that were worked out by hand, leap days and all.
+    assert (await _fill("It's been [[days: 1980-03-19 | 2026-12-24]] days.")).text == (
+        "It's been 17,081 days."
+    )
+    # No second date: today, in the owner's zone (Dec 19 at NOW).
+    got = await _fill("That's [[days: 1990-03-19]] days.")
+    assert got.text == "That's 13,424 days."
+    assert got.steps[0].name == "calculate"
+    bad = await _fill("Ages ago. It's been [[days: March 19th]] days.")
+    assert bad.text == f"Ages ago. {reply_fields.COULD_NOT_SUM}"
+
+
+@pytest.mark.asyncio
 async def test_a_big_or_tiny_sum_is_said_about_and_never_fails() -> None:
     # A whole number past what a listener holds, and a rounded one that would sound exact.
     assert (await _fill("It's [[calc: 2**70]].")).text == "It's about 1.18 times 10 to the 21."
