@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** F1✅ F2✅ F3◻️
+> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅)
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -39,7 +39,7 @@ as the trustworthy numbers. The full write-up is the thread's Claude Doc.
 ## 3. Storage: notes stay the source
 
 Every meal and weigh-in is a **note** in the `health` domain, destination `Food` or `Weight`, so it
-is searchable, cited and purged like any note. Four tables hold what the tracker reads, all
+is searchable, cited and purged like any note. Four tables hold what the tracker reads off its notes (a fifth, F3's `energy_burned`, is below), all
 `domain_code text NOT NULL DEFAULT 'health' REFERENCES app.domains(code)`, ENABLE + FORCE RLS, one
 policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain_app` (the
 `lab_results` block, migration 0116):
@@ -50,7 +50,15 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `app.food_items` | the lines of a meal | `meal_id` → food_meals ON DELETE CASCADE, `position`, `name`, `grams`, `kcal`, macros, `source` (`model`/`usual`/`owner`), `usual_id` |
 | `app.food_usuals` | the owner's remembered foods | `name` (unique on `lower(name)`), `grams`, `kcal`, macros, `times_used` |
 | `app.weight_entries` | one row per weigh-in note | `source_note_id` UNIQUE → notes, `measured_at`, `value numeric`, `unit` (`lb`/`kg`) |
+| `app.energy_burned` (F3) | one row per local day of calories burned | `day` (UNIQUE with `domain_code`), `kcal numeric` (0-20000), `source` (`health_connect`) |
 
+- **`energy_burned` is the one tracker table with no note behind it.** Its rows are device
+  telemetry the watch wrote to Health Connect, not something the owner said or photographed: a day's
+  figure is a running total replaced on every sync, and a note per day would put 365 machine notes a
+  year into search, ingest and integration for a number that is not knowledge. So it is fenced like
+  the rest (its own `domain_code`, the same RLS) but kept and cleared on its own: `DELETE
+  /api/food/burned` clears every day (Trends' *Clear calories burned*), and the phone sends the last
+  30 days again on its next sync unless Health Connect's permission for JBrain is turned off.
 - The estimate and the owner's fixes are annotations on the note, not facts: they are not
   re-derived by a graph rebuild (`keep_pinned=True` leaves them alone) and they die with the note.
 - **Note delete** (`analysis/purge.py` `purge_note_artifacts`, non-rebuild path) deletes the
@@ -89,11 +97,13 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `PATCH /items/{id}` (`grams?`, `name?`, `kcal?`, `remember?`) | owner fix: grams rescale kcal and macros by the line's own density; sets `source=owner`; `remember` upserts a usual; totals recomputed |
 | `DELETE /items/{id}` | removes a line; totals recomputed |
 | `POST /meals/{id}/items` (`name`, `grams?`, `kcal?`) | adds a line the model missed (a usual's numbers when the name matches) |
-| `GET /day?date=&tz_offset_minutes=` | Today: meals with items, totals, that day's latest weigh-in, the 7-day weight average, the 28-day daily calorie average |
+| `GET /day?date=&tz_offset_minutes=` | Today: meals with items, totals, that day's latest weigh-in, the 7-day weight average, the 28-day daily calorie average, and that day's `burned_kcal` (F3, null when none) |
 | `POST /weight` (`client_id`, `value`, `unit`, `measured_at?`) | creates the health note (destination `Weight`, body e.g. `Weight 183.4 lb`) and the row |
 | `GET /weight?days=` · `DELETE /weight/{id}` | the series; delete removes the note |
 | `GET /usuals` · `DELETE /usuals/{id}` | the remembered foods |
-| `GET /trends?days=` (F2) | daily calorie totals and weigh-ins with 7-day averages |
+| `GET /trends?days=` (F2) | daily calorie totals and weigh-ins with 7-day averages; each day carries `burned_kcal` (F3) |
+| `PUT /burned` (F3) `{days: [{date, kcal}]}` | the phone's Health Connect day totals: at most 400 days, 0-20000 kcal each, each day upserted (a repeated day in one sync: the last wins); returns `{saved}` |
+| `DELETE /burned` (F3) | clears every calories-burned day |
 
 Photos are shown through the existing attachment blob route.
 
@@ -116,7 +126,12 @@ Photos are shown through the existing attachment blob route.
   a room hears what a phone screen keeps to its holder. Item, meal and note text reaches the
   model framed as data (`untrusted_external_data`), since a photo's text is the model's read
   of whatever was in the picture. The sidecars keep the data off the web.
+- `read_food_log` (sidecar v2) carries each day's calories burned on its day line and their
+  average over finished days, under the same grant; the sidecar tells the model never to call
+  eaten minus burned a deficit to act on.
 - Nothing leaves the box: the vision model is local, and no nutrition or barcode service is called.
+  Calories burned go phone → box only: the phone app reads Health Connect and the page sends the
+  days to the box; no Google or Fitbit service is called.
 
 ## 7. Waves
 
@@ -133,7 +148,18 @@ Photos are shown through the existing attachment blob route.
   (`date`, `kcal`/macros null on a day with no finished estimate, `meals`), `weights` in the
   newest weigh-in's unit, `weight_avg7` (the trailing 7-day mean on every day whose window
   holds a weigh-in) and `unit`; the two tools render a `bar_chart` and a `chart` view.
-- **F3 · Calories burned and sharpening.** First: total calories burned from Android Health Connect, which the owner's Pixel Watch fills through the Google Health app (it writes total calories burned; the owner granted it on 2026-12-26), read by the phone app and shown beside calories eaten on Today and Trends. Then: USDA FoodData Central on the box so calories come from grams × a public
+- **F3 · Calories burned and sharpening.** First, **calories burned ✅ built 2026-12-26** (migration
+  `energy_burned`): total calories burned from Android Health Connect, which the owner's Pixel Watch
+  fills through the Google Health app (it writes total calories burned; the owner granted it on
+  2026-12-26), read by the phone app and shown beside calories eaten on Today and Trends. The phone
+  app's versioned bridge gained `health.v1` (`android/app/.../health/`, `ANDROID_APP_PLAN.md` design
+  change 11) rather than a `@JavascriptInterface`: that bridge is the app's one async, origin-checked
+  call path. The PWA (`food/healthConnect.ts`) syncs the last 30 days on opening, on returning to the
+  screen and when the local day turns over, offers *Connect Health Connect* on Today (and on Trends once
+  put away), and does nothing in a plain browser. Health Connect's daily total pads a day with its
+  own resting-energy estimate when nothing covers it, so the app sends only days that hold at
+  least one total-calories record from an app (the watch's, through Google Health). It needs the phone app's next build (Ops → Update signs it; the app installs it)
+  and one tap on Health Connect's permission screen. Then: USDA FoodData Central on the box so calories come from grams × a public
   table rather than the model's figure; barcode scanning in the phone app (ZXing is already there)
   against a local Open Food Facts copy; Android Health Connect weigh-ins if the owner has a scale.
   Each is installed from the PWA, never a shell step.

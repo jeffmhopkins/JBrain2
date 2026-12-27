@@ -1,6 +1,6 @@
 # New Android app: the PWA in a phone shell, paired by a scanned code, direct at home (scheduled)
 
-> **Status:** Scheduled · **Last verified:** 2026-12-24 · **Waves:** H◻️ T✅ N✅ L◻️
+> **Status:** Scheduled · **Last verified:** 2026-12-26 · **Waves:** H◻️ T✅ N✅ L◻️
 
 The owner, 2026-12-22: delete the current Android app and build a new one that embeds the PWA;
 show a pairing code and scan it; a direct connection on the home network, a
@@ -202,6 +202,14 @@ any owner session can fetch it.
    screen, which shares the same steps (`watch/WatchWork.kt`). Which device is the watch stays the phone's: the host
    the pairing proved, kept in the app; a typed address only supplies its port, and a device must say it is a watch
    before it is wiped or has an app removed. A new ability is a new capability, so an older page never misreads it.
+   The second, `health.v1` (`health/HealthBridge.kt`, FOOD_TRACKER_PLAN.md F3), reads Health Connect's total
+   calories burned per local day for the Food page: `health.status`, `health.request` (Health Connect's own
+   permission screen, the one permission `READ_TOTAL_CALORIES_BURNED`) and `health.daily` (`from`/`to`, at most
+   400 days, `AggregateGroupByPeriodRequest` over local days, kept only on days with at least one record an app
+   wrote, since the aggregate pads an unworn day with Health Connect's resting estimate). It runs on its own thread,
+   so the permission screen never holds up the watch's calls. It reads nothing else and writes nothing; the page
+   sends the days to the box. Health Connect lists the app only because it has a privacy screen
+   (`health/HealthPrivacy.kt`, the Android 13 rationale filter and Android 14's `VIEW_PERMISSION_USAGE` alias).
 
 ## Android facts checked 2026-12-22 (developer.android.com)
 - targetSdk 37 needs the `ACCESS_LOCAL_NETWORK` runtime permission for any LAN connection, `.local` lookups included;

@@ -1,14 +1,16 @@
-"""Food and weight tracker ORM models (migration 0390, docs/plans/FOOD_TRACKER_PLAN.md §3).
+"""Food and weight tracker ORM models (migrations 0390, 0392; docs/plans/FOOD_TRACKER_PLAN.md §3).
 
 Every row hangs off a health note: the note is the source, these are the tracker's
 reading of it. Each row carries its own `domain_code` so RLS can fence it without a
-join, and a note's domain move carries it along (notes/repo.py).
+join, and a note's domain move carries it along (notes/repo.py). The one exception is
+`EnergyBurned`, the watch's daily totals, which no note stands behind.
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -16,6 +18,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -116,3 +119,19 @@ class WeightEntry(Base):
     unit: Mapped[str] = mapped_column(Text)
     domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"), default="health")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EnergyBurned(Base):
+    """A local day's total calories burned, synced from Health Connect (migration 0392).
+    Device telemetry with no note behind it: replaced on every sync."""
+
+    __tablename__ = "energy_burned"
+    __table_args__ = (UniqueConstraint("domain_code", "day"), {"schema": "app"})
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    day: Mapped[date] = mapped_column(Date)
+    kcal: Mapped[float] = mapped_column(Numeric(7, 1, asdecimal=False))
+    source: Mapped[str] = mapped_column(Text, default="health_connect")
+    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"), default="health")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

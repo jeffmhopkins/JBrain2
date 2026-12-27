@@ -3043,7 +3043,23 @@ is not built).
   on Today. A browser opens the file picker only inside a tap and a shortcut launch is not one,
   so the camera button pulses (a steel ring; a static outline under reduced motion) until it is
   tapped; it opens the picker directly only when the launch still carries user activation.
-- Mock fixtures: `api/mockFood.ts` (`?food=empty`, `?food=error`, `?food=trends-error`).
+- **Calories burned** (F3, from Android Health Connect through the phone app's `health.v1`
+  bridge; `food/healthConnect.ts`): the Eaten card gains a hairline-separated line *Burned
+  **2,480*** with a `--text-3` micro note *Health Connect, resting included* (*so far ·* on today),
+  shown only on a day the box holds a figure for. On a phone whose Health Connect has not granted
+  it, Today shows a one-time card under Eaten (*Calories burned*, one sentence on what is read and
+  where it goes, **Connect Health Connect** in steel tint and *Not now*); *Not now*, or a second
+  refusal on Android's screen (Android asks twice), puts it away (`jbrain.food.healthPrompt`); one
+  refusal brings it back once on the next visit. While it is away, Trends offers **Connect Health
+  Connect** at the bottom, with *If nothing opens, allow it in Health Connect → App permissions →
+  JBrain* after a refusal. A day the watch wrote no record for shows no figure (Health Connect would
+  fill it with its own resting estimate). A plain browser shows no card and syncs nothing. Trends' Calories card draws burned as a 2px `--green` line over the bars (weekly
+  averages past 90 days; today's running total is left off; a lone day is a dot), with a
+  *Burned · Health Connect* legend key and *Burned N kcal · daily avg* under the headline; below
+  the stats, a quiet *Clear calories burned* text button behind the two-tap arm. No deficit,
+  surplus or net figure appears: the owner set no target.
+- Mock fixtures: `api/mockFood.ts` (`?food=empty`, `?food=error`, `?food=trends-error`;
+  `?health=ask` / `?health=on` add a phone bridge with Health Connect not yet granted / granted).
 
 ## The image launcher — standalone generate/edit screen (settled in a four-way mock review; chosen **B + gallery shortcut**, reference mock `docs/mocks/image-launcher/launcher-b-gallery.html`; rivals A "composer-dock studio", C "pinboard gallery", D "render console / darkroom" retained in `docs/mocks/image-launcher/README.md`)
 

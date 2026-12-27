@@ -3,11 +3,14 @@
 // a fuller yesterday, and two weeks of weigh-ins. A photo taken in mock dev is estimated after a
 // few polls as the sausage plate of mock A. `?food=empty` opens on an empty day and
 // `?food=error` on a box that won't answer (`?food=trends-error`: only Trends fails). Kept out of mock.ts, which is long enough;
-// `mockFood` answers a /api/food path or returns null.
+// `mockFood` answers a /api/food path or returns null. Calories burned (F3) are seeded for most
+// days; `?health=ask` adds a phone bridge whose Health Connect is not yet granted (the one-time
+// prompt), `?health=on` one already granted. Without it the page is a plain browser.
 
 import { localDate, shiftDate } from "../food/format";
 import type {
   AveragePoint,
+  BurnedDay,
   FoodDay,
   FoodItem,
   FoodTrends,
@@ -43,6 +46,8 @@ const usuals: Usual[] = [];
 const deletedNotes = new Set<string>();
 // Days before yesterday, for Trends: what a year of logging looks like, without seeding meals.
 const history = new Map<string, { kcal: number; protein: number }>();
+// Calories burned per local day, as the box holds them after the phone's syncs.
+const burned = new Map<string, number>();
 // GETs a meal answers as still estimating, so the sheet's poll is visible.
 const pollsLeft = new Map<string, number>();
 let seq = 0;
@@ -184,6 +189,12 @@ function seedHistory(): void {
     const kcal = Math.round(2050 + (r() - 0.5) * 900 + (weekend ? 250 : 0) + (holiday ? 800 : 0));
     history.set(date, { kcal, protein: Math.round(80 + r() * 40) });
   }
+  const b = rng(23);
+  for (let back = 400; back >= 0; back--) {
+    if (b() < 0.05) continue;
+    const date = shiftDate(today, -back);
+    burned.set(date, back === 0 ? 1430 : Math.round(2350 + (b() - 0.5) * 700));
+  }
   const w = rng(5);
   for (let back = 400; back >= 13; back--) {
     if (w() < 0.25) continue;
@@ -205,6 +216,7 @@ function trends(count: number, tz: number): FoodTrends {
     const own = meals.filter((m) => localDay(m.eaten_at, tz) === date);
     const ready = own.filter((m) => m.status === "ready");
     const past = history.get(date);
+    const burnedKcal = burned.get(date) ?? null;
     if (own.length === 0 && past) {
       return {
         date,
@@ -213,6 +225,7 @@ function trends(count: number, tz: number): FoodTrends {
         protein_g: past.protein,
         carbs_g: null,
         fat_g: null,
+        burned_kcal: burnedKcal,
       };
     }
     const sum = (k: "kcal" | "protein_g" | "carbs_g" | "fat_g") =>
@@ -224,6 +237,7 @@ function trends(count: number, tz: number): FoodTrends {
       protein_g: sum("protein_g"),
       carbs_g: sum("carbs_g"),
       fat_g: sum("fat_g"),
+      burned_kcal: burnedKcal,
     };
   });
   const first = dates[0] ?? today;
@@ -293,6 +307,7 @@ function day(date: string, tz: number): FoodDay {
     weight_avg7: avg7 === null ? null : Math.round(avg7 * 10) / 10,
     kcal_avg28: scenario() === "empty" ? null : 2230,
     last_weight: sorted.at(-1) ?? null,
+    burned_kcal: burned.get(date) ?? null,
   };
 }
 
@@ -445,6 +460,16 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     }
   }
 
+  if (path === "/api/food/burned" && method === "PUT") {
+    const days = (body as { days: BurnedDay[] }).days;
+    for (const d of days) burned.set(d.date, d.kcal);
+    return json({ saved: new Set(days.map((d) => d.date)).size });
+  }
+  if (path === "/api/food/burned" && method === "DELETE") {
+    burned.clear();
+    return new Response(null, { status: 204 });
+  }
+
   if (path === "/api/food/weight" && method === "POST") {
     const add = body as NewWeight;
     const entry: WeightEntry = {
@@ -468,4 +493,32 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     return new Response(null, { status: 204 });
   }
   return json({ detail: "Not Found" }, 404);
+}
+
+/** `?health=ask|on`: a phone bridge with Health Connect, as android HealthBridge.kt answers. */
+export function installMockHealth(): void {
+  const mode = new URLSearchParams(globalThis.location?.search ?? "").get("health");
+  if ((mode !== "ask" && mode !== "on") || window.__jbrainNative) return;
+  let granted = mode === "on";
+  window.__jbrainNative = {
+    version: 1,
+    capabilities: () => ["watch.v1", "health.v1"],
+    call: async (name, args = {}) => {
+      if (name === "health.status") return { ok: true, available: "ready", granted };
+      if (name === "health.request") {
+        granted = true;
+        return { ok: true, granted };
+      }
+      if (name === "health.daily") {
+        if (!granted) return { ok: false, fix: "NOT_GRANTED" };
+        const to = String(args.to);
+        const days = Array.from({ length: 30 }, (_, i) => shiftDate(to, -i)).map((date) => ({
+          date,
+          kcal: date === to ? 1520 : 2300 + ((date.charCodeAt(9) * 37) % 400),
+        }));
+        return { ok: true, days };
+      }
+      return { ok: false, fix: "UNKNOWN_CALL" };
+    },
+  };
 }

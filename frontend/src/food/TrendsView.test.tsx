@@ -19,6 +19,7 @@ function trends(count: number): FoodTrends {
       protein_g: kcal === null ? null : 90,
       carbs_g: null,
       fat_g: null,
+      burned_kcal: null,
     };
   });
   const first = days[0]?.date ?? today;
@@ -78,6 +79,44 @@ describe("TrendsView", () => {
     expect(screen.getByText("No meals estimated in this span")).toBeInTheDocument();
     expect(screen.getByText("0 of 7")).toBeInTheDocument();
     expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("draws calories burned as a line over the bars, and clears it behind a second tap", async () => {
+    const t = trends(42);
+    const today = t.days.at(-1)?.date;
+    const withBurned = {
+      ...t,
+      days: t.days.map((d) => ({ ...d, burned_kcal: d.date === today ? 900 : 2500 })),
+    };
+    const read = vi.spyOn(api, "foodTrends").mockResolvedValueOnce(withBurned).mockResolvedValue(t);
+    const clear = vi.spyOn(api, "foodClearBurned").mockResolvedValue();
+    render(<TrendsView onBack={() => {}} />);
+    const calories = await screen.findByRole("region", { name: "Calories" });
+    // Today's running total is left out of the average.
+    expect(within(calories).getByText("Burned 2,500 kcal · daily avg")).toBeInTheDocument();
+    expect(within(calories).getByText("Burned · Health Connect")).toBeInTheDocument();
+    const line = within(calories).getByTestId("ft-burned").getAttribute("d") ?? "";
+    expect(line.match(/[ML]/g)).toHaveLength(41);
+    const button = screen.getByRole("button", { name: "Clear calories burned" });
+    fireEvent.click(button);
+    expect(clear).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Tap again/ }));
+    await waitFor(() => expect(clear).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId("ft-burned")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Clear calories burned" })).toBeNull();
+  });
+
+  it("offers Connect Health Connect again once Today's prompt was put away", async () => {
+    vi.spyOn(api, "foodTrends").mockResolvedValue(trends(42));
+    const connect = vi.fn(async () => {});
+    const health = { state: "off" as const, connect, dismiss: () => {}, refused: true };
+    const { rerender } = render(<TrendsView onBack={() => {}} health={health} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect Health Connect" }));
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Health Connect → App permissions → JBrain/)).toBeInTheDocument();
+    rerender(<TrendsView onBack={() => {}} health={{ ...health, state: "on" }} />);
+    expect(screen.queryByRole("button", { name: "Connect Health Connect" })).toBeNull();
   });
 
   it("says when the box won't answer, and tries again", async () => {

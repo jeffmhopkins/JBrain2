@@ -25,6 +25,15 @@ export function kcalAverage(days: TrendDay[], today: string): number | null {
   return mean(days.filter((d) => d.date !== today && d.kcal !== null).map((d) => d.kcal as number));
 }
 
+/** The daily average of Health Connect's calories burned over the finished days that have one. */
+export function burnedAverage(days: TrendDay[], today: string): number | null {
+  return mean(
+    days
+      .filter((d) => d.date !== today && d.burned_kcal !== null)
+      .map((d) => d.burned_kcal as number),
+  );
+}
+
 export function proteinAverage(days: TrendDay[], today: string): number | null {
   return mean(
     days.filter((d) => d.date !== today && d.protein_g !== null).map((d) => d.protein_g as number),
@@ -49,6 +58,8 @@ export interface Week {
   length: number;
   /** Average of the week's finished days with an estimate; null when it has none. */
   avg: number | null;
+  /** The same for calories burned. */
+  burned: number | null;
 }
 
 /** The span cut into weeks that end on today, so the last week is the current one. */
@@ -56,7 +67,13 @@ export function weeks(days: TrendDay[], today: string): Week[] {
   const out: Week[] = [];
   for (let end = days.length; end > 0; end -= 7) {
     const start = Math.max(0, end - 7);
-    out.unshift({ start, length: end - start, avg: kcalAverage(days.slice(start, end), today) });
+    const week = days.slice(start, end);
+    out.unshift({
+      start,
+      length: end - start,
+      avg: kcalAverage(week, today),
+      burned: burnedAverage(week, today),
+    });
   }
   return out;
 }

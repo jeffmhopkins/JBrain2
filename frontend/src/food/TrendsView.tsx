@@ -7,10 +7,12 @@ import { api } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { CaloriesChart, WeightChart } from "./TrendCharts";
 import { kcalText, localDate, tzOffsetMinutes, weightText } from "./format";
+import type { BurnedSync } from "./healthConnect";
 import {
   DAILY_BARS_MAX,
   SPANS,
   type Span,
+  burnedAverage,
   daysLogged,
   kcalAverage,
   proteinAverage,
@@ -19,7 +21,14 @@ import {
 } from "./trends";
 import type { FoodTrends } from "./types";
 
-export function TrendsView({ onBack }: { onBack: () => void }) {
+export function TrendsView({
+  onBack,
+  health,
+}: {
+  onBack: () => void;
+  /** The phone's Health Connect sync, so a prompt put away on Today can still be taken up here. */
+  health?: BurnedSync | undefined;
+}) {
   useBackLayer(onBack);
   const [span, setSpan] = useState<Span>(SPANS[2]);
   const [data, setData] = useState<{ days: number; trends: FoodTrends } | null>(null);
@@ -69,13 +78,33 @@ export function TrendsView({ onBack }: { onBack: () => void }) {
           </button>
         </div>
       ) : t ? (
-        <Body trends={t} span={span} today={today} />
+        <Body
+          trends={t}
+          span={span}
+          today={today}
+          onCleared={() => setReloads((n) => n + 1)}
+          health={health}
+        />
       ) : null}
     </>
   );
 }
 
-function Body({ trends, span, today }: { trends: FoodTrends; span: Span; today: string }) {
+function Body({
+  trends,
+  span,
+  today,
+  onCleared,
+  health,
+}: {
+  trends: FoodTrends;
+  span: Span;
+  today: string;
+  onCleared: () => void;
+  health: BurnedSync | undefined;
+}) {
+  const burned = burnedAverage(trends.days, today);
+  const anyBurned = trends.days.some((d) => d.burned_kcal != null);
   const dates = trends.days.map((d) => d.date);
   const last = trends.weight_avg7.at(-1);
   const change = weightChange(trends.weight_avg7);
@@ -136,9 +165,12 @@ function Body({ trends, span, today }: { trends: FoodTrends; span: Span; today: 
             ) : (
               <span className="food-weight-none">No meals estimated in this span</span>
             )}
+            {burned !== null && (
+              <span className="ft-sub">Burned {kcalText(burned)} kcal · daily avg</span>
+            )}
           </div>
         </div>
-        {kcal !== null && (
+        {(kcal !== null || anyBurned) && (
           <>
             <CaloriesChart days={trends.days} today={today} />
             <div className="ft-legend">
@@ -154,6 +186,12 @@ function Body({ trends, span, today }: { trends: FoodTrends; span: Span; today: 
                   </span>
                   <span className="ft-faded">Today so far is faded</span>
                 </>
+              )}
+              {anyBurned && (
+                <span>
+                  <i className="ft-key ft-key-burned" />
+                  Burned · Health Connect
+                </span>
               )}
             </div>
           </>
@@ -172,6 +210,55 @@ function Body({ trends, span, today }: { trends: FoodTrends; span: Span; today: 
           <span>days logged</span>
         </div>
       </div>
+      {health?.state === "off" && (
+        <div className="ft-hc">
+          <button
+            type="button"
+            className="food-btn food-btn-primary"
+            onClick={() => void health.connect()}
+          >
+            Connect Health Connect
+          </button>
+          {health.refused && (
+            <p className="ft-hc-hint">
+              If nothing opens, allow it in Health Connect → App permissions → JBrain.
+            </p>
+          )}
+        </div>
+      )}
+      {anyBurned && <ClearBurned onCleared={onCleared} />}
     </>
+  );
+}
+
+/** Every calories-burned day the box holds, behind the house two-tap arm. The phone sends the
+ *  last 30 days again on its next sync unless Health Connect's permission is turned off. */
+function ClearBurned({ onCleared }: { onCleared: () => void }) {
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className={`ft-clear${armed ? " armed" : ""}`}
+      disabled={busy}
+      onBlur={() => setArmed(false)}
+      onClick={() => {
+        if (!armed) {
+          setArmed(true);
+          return;
+        }
+        setBusy(true);
+        api
+          .foodClearBurned()
+          .then(onCleared)
+          .catch(() => undefined)
+          .finally(() => {
+            setBusy(false);
+            setArmed(false);
+          });
+      }}
+    >
+      {armed ? "Tap again — clears every day from the box" : "Clear calories burned"}
+    </button>
   );
 }

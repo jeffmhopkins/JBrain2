@@ -6,8 +6,9 @@ health sees nothing. Jerv reads no health data at all — except these two logs,
 the owner granted it by name on 2026-12-26. Jerv's turns run with no read scopes, so
 for a persona whose closed allowlist names the tool, the handler reads under the
 owner narrowed to health alone (`_food_session`). Only these handlers ever hold that
-context, and they query only the four tracker tables, so the grant reaches the food
-and weight logs and nothing else in health.
+context, and they query only the tracker's own tables (meals, their items, weigh-ins and
+the watch's daily calories burned), so the grant reaches the food and weight logs and
+nothing else in health.
 """
 
 from __future__ import annotations
@@ -123,12 +124,18 @@ def _meal_line(meal: MealOut, tz: int) -> str:
 
 
 def _day_line(row: TrendDayOut) -> str:
+    burned = (
+        ""
+        if row.burned_kcal is None
+        else f" · burned {_n(row.burned_kcal)} kcal (watch, resting included)"
+    )
     if row.kcal is None:
-        return f"{row.date}: {'nothing logged' if not row.meals else 'no finished estimate'}"
+        eaten = "nothing logged" if not row.meals else "no finished estimate"
+        return f"{row.date}: {eaten}{burned}"
     meals = f"{row.meals} meal{'' if row.meals == 1 else 's'}"
     return (
         f"{row.date}: {_n(row.kcal)} kcal · protein {_n(row.protein_g or 0)} g"
-        f" · carbs {_n(row.carbs_g or 0)} g · fat {_n(row.fat_g or 0)} g · {meals}"
+        f" · carbs {_n(row.carbs_g or 0)} g · fat {_n(row.fat_g or 0)} g · {meals}{burned}"
     )
 
 
@@ -140,7 +147,7 @@ def food_log_text(
     last: date,
     today: date,
 ) -> str:
-    if not meals:
+    if not meals and not any(r.burned_kcal is not None for r in rows):
         return f"No meals are logged from {first} to {last} (or none are in the current scope)."
     by_day: dict[date, list[MealOut]] = {}
     for meal in meals:
@@ -167,6 +174,13 @@ def food_log_text(
             f"Average {_n(round(sum(counted) / len(counted), 1))} kcal/day over the"
             f" {len(counted)} day{'' if len(counted) == 1 else 's'} with a finished estimate"
             + (" (today left out, it isn't over)." if last >= today else ".")
+        )
+    spent = [r.burned_kcal for r in rows if r.burned_kcal is not None and r.date != today]
+    if spent:
+        out.append(
+            f"Average burned {_n(round(sum(spent) / len(spent), 1))} kcal/day over the"
+            f" {len(spent)} day{'' if len(spent) == 1 else 's'} the watch reported"
+            + (" (today left out)." if last >= today else ".")
         )
     return "\n".join(out)
 
@@ -262,7 +276,8 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         meals = await repo.meals_between(
             session, day_start(first, tz), day_start(last + timedelta(days=1), tz)
         )
-        rows = daily_totals(meals, first, last, tz)
+        burned = await repo.burned_between(session, first, last)
+        rows = daily_totals(meals, first, last, tz, burned)
         text = food_log_text(rows, meals, tz, first, last, today) + note
         n = len(meals)
         brief = f"{n} meal{'' if n == 1 else 's'}" if n else "none logged"

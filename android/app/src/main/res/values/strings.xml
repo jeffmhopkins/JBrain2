@@ -241,4 +241,7 @@
     <string name="dictate_private">A private field. Tap the mic to talk.</string>
     <string name="dictate_private_rewrite">This field is private, so nothing in it goes to your box.</string>
     <string name="dictate_finishing">Finishing what you said…</string>
+    <!-- Health Connect's privacy screen (health/HealthPrivacy.kt). -->
+    <string name="health_privacy_title">JBrain and Health Connect</string>
+    <string name="health_privacy_text">JBrain reads one thing from Health Connect: the total calories you burned each day, which your watch puts there. It reads it only while you have the Food page open, and only to show it beside the calories you ate.\n\nThose daily totals go to your own JBrain box at home and nowhere else. No one else, and no other company, gets them. JBrain writes nothing to Health Connect.\n\nTo stop, first turn off JBrain under Health Connect\'s app permissions: while it is on, the phone sends the last 30 days again each time you open the Food page. Then, to remove what your box already holds, tap Clear calories burned at the bottom of the Food page\'s Trends.</string>
 </resources>

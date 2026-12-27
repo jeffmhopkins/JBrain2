@@ -33,6 +33,7 @@ import {
   tzOffsetMinutes,
   weightText,
 } from "../food/format";
+import { useBurnedSync } from "../food/healthConnect";
 import type { FoodDay, Meal, WeightUnit } from "../food/types";
 import type { SyncStatus } from "../notes/useNotes";
 import { FOOD_PHOTO_MAX, shrinkPhoto } from "../voicePhoto";
@@ -130,6 +131,8 @@ export function FoodScreen({
   const pollStart = useRef(new Map<string, number>());
   const polling = useRef(false);
   const objectUrls = useRef(new Set<string>());
+  // Calories burned from the phone's Health Connect: a sync that saved something reads the day again.
+  const health = useBurnedSync(() => setReloads((r) => r + 1));
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the opening counts.
   useEffect(() => {
@@ -401,7 +404,7 @@ export function FoodScreen({
           <div className="food-top-right">{vitals}</div>
         </header>
         <main className="food-body ft-body">
-          <TrendsView onBack={() => setView("today")} />
+          <TrendsView onBack={() => setView("today")} health={health} />
         </main>
       </section>
     );
@@ -454,7 +457,33 @@ export function FoodScreen({
           </div>
         ) : shown ? (
           <>
-            <EatenCard meals={meals} avg28={shown.kcal_avg28} isToday={isToday} />
+            <EatenCard
+              meals={meals}
+              avg28={shown.kcal_avg28}
+              burned={shown.burned_kcal ?? null}
+              isToday={isToday}
+            />
+            {health.state === "ask" && (
+              <section className="food-card food-pad food-hc" aria-label="Health Connect">
+                <span className="food-lab">Calories burned</span>
+                <p className="food-hc-text">
+                  Show what your watch says you burned each day beside what you ate. JBrain reads
+                  only total calories burned from Health Connect, and keeps it on your box.
+                </p>
+                <div className="food-hc-row">
+                  <button
+                    type="button"
+                    className="food-btn food-btn-primary"
+                    onClick={() => void health.connect()}
+                  >
+                    Connect Health Connect
+                  </button>
+                  <button type="button" className="food-btn" onClick={health.dismiss}>
+                    Not now
+                  </button>
+                </div>
+              </section>
+            )}
             <button
               type="button"
               className="food-card food-pad food-weight-card"
@@ -587,10 +616,12 @@ export function FoodScreen({
 function EatenCard({
   meals,
   avg28,
+  burned,
   isToday,
 }: {
   meals: Meal[];
   avg28: number | null;
+  burned: number | null;
   isToday: boolean;
 }) {
   const total = meals.reduce((s, m) => s + (m.status === "ready" ? (m.kcal ?? 0) : 0), 0);
@@ -609,6 +640,12 @@ function EatenCard({
         <small>kcal</small>
       </span>
       <span className="food-eaten-sub">{parts.join(" · ")}</span>
+      {burned !== null && (
+        <span className="food-burned">
+          Burned <b>{kcalText(burned)}</b>
+          <small>{isToday ? "so far · " : ""}Health Connect, resting included</small>
+        </span>
+      )}
     </div>
   );
 }

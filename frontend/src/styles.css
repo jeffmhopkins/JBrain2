@@ -46246,6 +46246,38 @@ input.markup-text {
   color: var(--text-2);
   font-size: var(--fs-secondary);
 }
+/* Calories burned from Health Connect (F3): one line under the Eaten figure, the kcal in the
+   same --green the Trends line uses. */
+.food-burned {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.food-burned b {
+  font-weight: 500;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.food-burned small {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.food-hc-text {
+  margin: 4px 0 10px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.food-hc-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .food-weight-card {
   display: flex;
   align-items: center;
@@ -46772,6 +46804,50 @@ input.markup-text {
 }
 .ft-key-step {
   background: var(--text-2);
+}
+.ft-burned {
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ft-burned-dot {
+  fill: var(--green);
+}
+.ft-key-burned {
+  background: var(--green);
+}
+.ft-sub {
+  display: block;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.ft-hc {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.ft-hc-hint {
+  margin: 0;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  text-align: center;
+}
+.ft-clear {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-micro);
+}
+.ft-clear.armed {
+  color: var(--danger-text);
 }
 .ft-faded {
   color: var(--text-3);

@@ -54,6 +54,9 @@ class BoxWebView(
         fun openAppSettings()
         fun fullscreen(view: View?)
 
+        /** Health Connect's own permission screen for [permissions]; [done] hears what it granted. */
+        fun askHealth(permissions: Set<String>, done: (Set<String>) -> Unit) = done(emptySet())
+
         /** A page of the box's has drawn its first frame. */
         fun drawn(path: String) = Unit
     }
@@ -61,7 +64,7 @@ class BoxWebView(
     private val bridge = PageBridge(web, host, ::openCreature, ::askToTrack, ::openAddWatch)
 
     /** The power button's sheet has no watch to walk, so only the app proper offers it. */
-    private val native = if (assistant) null else NativeBridge(web, app)
+    private val native = if (assistant) null else NativeBridge(web, app, host::askHealth)
 
     /** GrowBot's creature, which the box page asked to show in its place: the one other origin the
      * page may become, until the box's page is back. It needs the camera and microphone, which a

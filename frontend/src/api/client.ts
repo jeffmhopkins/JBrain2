@@ -47,6 +47,7 @@ import type {
 } from "../coder/types";
 import type { ExternalMint, ExternalSession } from "../externalLlm";
 import type {
+  BurnedDay,
   FoodDay,
   FoodTrends,
   ItemPatch,
@@ -14352,6 +14353,17 @@ export const api = {
     });
     const response = await request(`/api/food/trends?${q}`);
     return (await response.json()) as FoodTrends;
+  },
+
+  /** The phone's Health Connect day totals (F3): each day replaces what the box held. */
+  async foodPutBurned(days: BurnedDay[]): Promise<number> {
+    const response = await request("/api/food/burned", jsonInit("PUT", { days }));
+    return ((await response.json()) as { saved: number }).saved;
+  },
+
+  /** Every calories-burned day the box holds; the phone sends them again on its next sync. */
+  async foodClearBurned(): Promise<void> {
+    await request("/api/food/burned", { method: "DELETE" });
   },
 
   async foodLogWeight(entry: NewWeight): Promise<WeightEntry> {

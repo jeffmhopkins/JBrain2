@@ -352,6 +352,37 @@ async def get_trends(
     return await food.trends(ctx_for(principal), today, days, tz_offset_minutes)
 
 
+MAX_BURNED_KCAL = 20000
+MAX_BURNED_DAYS = 400
+
+
+class BurnedDay(BaseModel):
+    day: date = Field(alias="date")
+    kcal: float = Field(ge=0, le=MAX_BURNED_KCAL)
+
+
+class BurnedSync(BaseModel):
+    days: list[BurnedDay] = Field(max_length=MAX_BURNED_DAYS)
+
+
+class BurnedSaved(BaseModel):
+    saved: int
+
+
+@router.put("/burned")
+async def put_burned(body: BurnedSync, principal: PrincipalDep, food: FoodRepoDep) -> BurnedSaved:
+    """The phone's Health Connect day totals, sent by the PWA: each day replaces what was
+    there. No note per day: this is the watch's telemetry, not something the owner said."""
+    saved = await food.save_burned(ctx_for(principal), [(d.day, d.kcal) for d in body.days])
+    return BurnedSaved(saved=saved)
+
+
+@router.delete("/burned", status_code=204)
+async def delete_burned(principal: PrincipalDep, food: FoodRepoDep) -> Response:
+    await food.clear_burned(ctx_for(principal))
+    return Response(status_code=204)
+
+
 class WeightCreate(BaseModel):
     client_id: str = Field(min_length=1, max_length=128)
     value: float = Field(ge=MIN_WEIGHT, le=MAX_WEIGHT)
