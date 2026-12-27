@@ -1,19 +1,23 @@
-"""/api/themes: the owner's own themes, stored whole in one app.settings key."""
+"""/api/themes: the owner's own themes and their chat backgrounds."""
 
 import asyncio
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from jbrain.api.themes import COLOR_KEYS, MAX_THEMES
+from jbrain.api.themes import get_theme_store
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
+from jbrain.db.session import SessionContext
 from jbrain.main import create_app
 from jbrain.settings_store import THEMES_KEY
+from jbrain.theme_backgrounds import BackgroundPainter
+from jbrain.theme_store import COLOR_KEYS, MAX_THEMES
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
+from tests.unit.test_theme_backgrounds import FakeRenderer, FakeRows, _png
 
 COLORS = {k: "#123456" for k in COLOR_KEYS}
 
@@ -117,3 +121,119 @@ def test_a_bad_stored_entry_drops_alone(client: Box) -> None:
     ]
     store.values[THEMES_KEY] = {"not": "a list"}
     assert test_client.get("/api/themes").json() == {"themes": []}
+
+
+# ---- backgrounds ----
+
+
+def _painter(app_client: TestClient, store: FakeSettingsStore, renderer: Any) -> Any:
+
+    app = cast(FastAPI, app_client.app)
+    themes = get_theme_store(cast(Any, type("R", (), {"app": app})()))
+    rows = FakeRows()
+    painter = BackgroundPainter(
+        themes,
+        lambda: store,
+        lambda: renderer,
+        rows,
+        SessionContext(principal_id="worker", principal_kind="owner"),
+    )
+    app.state.theme_painter = painter
+    return painter, rows
+
+
+def test_background_settings_save_but_its_pictures_are_the_boxs(client: Box) -> None:
+    test_client, store = client
+    bg = {
+        "dim": 40,
+        "idea": "tide  pools",
+        "count": 4,
+        "nightly": True,
+        "size": {"w": 1080, "h": 2400},
+    }
+    saved = _put(test_client, _theme(background=bg)).json()["themes"][0]["background"]
+    assert saved["idea"] == "tide pools" and saved["images"] == [] and saved["next"] == 0
+    for bad in (
+        {**bg, "images": ["x"]},
+        {**bg, "dim": 95},
+        {**bg, "count": 11},
+        {**bg, "size": {"w": 10, "h": 10}},
+    ):
+        assert _put(test_client, _theme(background=bad)).status_code == 422
+
+
+def test_making_pictures_needs_an_image_model_and_the_theme(client: Box) -> None:
+    test_client, store = client
+    body = {"idea": "tide pools", "count": 2}
+    app = cast(FastAPI, test_client.app)
+    app.state.theme_painter = None
+    assert test_client.post("/api/themes/mine-a/background/generate", json=body).status_code == 503
+    _painter(test_client, store, None)
+    _put(test_client, _theme())
+    assert test_client.post("/api/themes/mine-a/background/generate", json=body).status_code == 409
+    got = test_client.get("/api/themes/backgrounds/jobs").json()
+    assert got == {"available": False, "jobs": []}
+
+
+def test_making_pictures_starts_a_job_the_phone_can_follow(client: Box) -> None:
+    test_client, store = client
+    _painter(test_client, store, FakeRenderer())
+    body = {"idea": "tide pools", "count": 2, "size": {"w": 1080, "h": 2400}}
+    assert test_client.post("/api/themes/mine-a/background/generate", json=body).status_code == 404
+    _put(test_client, _theme())
+    resp = test_client.post("/api/themes/mine-a/background/generate", json=body)
+    assert resp.status_code == 202
+    [job] = resp.json()["jobs"]
+    assert (job["theme_id"], job["count"], job["made"], job["nightly"]) == ("mine-a", 2, 0, False)
+    busy = test_client.post("/api/themes/mine-a/background/generate", json=body)
+    assert busy.status_code == 409 and "already" in busy.json()["detail"]
+    files = {"file": ("x.png", _png(), "image/png")}
+    url = "/api/themes/mine-gone/background/photo"
+    assert test_client.post(url, files=files).status_code == 404
+    for bad in ({**body, "count": 0}, {**body, "idea": ""}, {**body, "extra": 1}):
+        assert (
+            test_client.post("/api/themes/mine-a/background/generate", json=bad).status_code == 422
+        )
+
+
+def test_a_photo_is_sniffed_fitted_and_removable(client: Box) -> None:
+    test_client, store = client
+    _, rows = _painter(test_client, store, None)
+    _put(test_client, _theme())
+    url = "/api/themes/mine-a/background/photo"
+    files = {"file": ("x.png", b"<html>not a photo</html>", "image/png")}
+    assert test_client.post(url, files=files).status_code == 415
+    files = {"file": ("x.png", _png(800, 600), "image/png")}
+    assert test_client.post(url, params={"w": 5, "h": 5}, files=files).status_code == 422
+    image_id = test_client.post(url, params={"w": 720, "h": 1600}, files=files).json()["id"]
+    assert image_id in rows.rows
+    pick = test_client.post("/api/themes/mine-a/background/pick", json={"session_id": "s1"})
+    assert pick.json() == {"image_id": image_id}
+    assert test_client.get("/api/themes/backgrounds/picks").json() == {"mine-a/s1": image_id}
+    gone = test_client.delete(f"/api/themes/mine-a/background/{image_id}")
+    assert gone.status_code == 200 and gone.json()["themes"][0]["background"]["images"] == []
+    assert image_id not in rows.rows
+    assert test_client.delete("/api/themes/mine-a/background/nope").status_code == 422
+    assert (
+        test_client.post(
+            "/api/themes/mine-a/background/pick", json={"session_id": "../x"}
+        ).status_code
+        == 422
+    )
+
+
+def test_removing_the_background_takes_its_pictures_and_picks(client: Box) -> None:
+    test_client, store = client
+    _, rows = _painter(test_client, store, None)
+    _put(test_client, _theme(background={"dim": 40}))
+    url = "/api/themes/mine-a/background/photo"
+    image_id = test_client.post(url, files={"file": ("x.png", _png(), "image/png")}).json()["id"]
+    test_client.post("/api/themes/mine-a/background/pick", json={"session_id": "s1"})
+    resp = test_client.delete("/api/themes/mine-a/background")
+    assert resp.status_code == 200 and resp.json()["themes"][0]["background"] is None
+    assert image_id not in rows.rows
+    assert test_client.get("/api/themes/backgrounds/picks").json() == {}
+    # The phone's next save without a background leaves it gone.
+    _put(test_client, _theme())
+    assert test_client.get("/api/themes").json()["themes"][0]["background"] is None
+    assert test_client.delete("/api/themes/mine-gone/background").status_code == 200

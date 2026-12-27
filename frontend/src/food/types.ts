@@ -242,3 +242,18 @@ export interface WeightPatch {
   unit?: WeightUnit;
   measured_at?: string;
 }
+
+/** One of the box's public food tables (F7a) and where its download stands. */
+export interface FoodRefSource {
+  id: "usda" | "off";
+  title: string;
+  licence: string;
+  size_bytes: number;
+  state: "idle" | "downloading" | "importing" | "ready" | "failed";
+  bytes_done: number;
+  bytes_total: number;
+  rows: number;
+  release: string;
+  error: string;
+  finished_at: string | null;
+}

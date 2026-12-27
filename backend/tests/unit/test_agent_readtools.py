@@ -994,6 +994,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "read_weight",
         "read_sleep",
         "read_heart_rate",
+        "lookup_food",
         "recall",
         "memory_read",
         "memory_edit",
@@ -1414,10 +1415,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v4: `audio`, music tracks as WAVs under audio/ (owner, 2026-12-20).
         # v5: `artifacts`, any of the chat's artifacts under artifacts/, and the analysis
         # libraries (numpy, scipy, pandas, Pillow, soundfile, OpenCV) in the sandbox.
+        # v6: sympy and sgp4 in the sandbox, and never an orbit model rebuilt by hand.
         "run_python.tool": (
             "run_python",
-            5,
-            "631fe5edf648ab29dfedb9ade40ffdab3b86f34422b7c259da6772be058dcd15",
+            6,
+            "cf4e2d523b6d1cf7e662d0f373222113f6b3679a10dd759c4482729c41d632e2",
         ),
         # The chat's pad (agent/padtools.py): text files kept, read by line, edited in
         # place and versioned, so long work is never retyped from memory.
@@ -2101,11 +2103,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "1ddbdbb4dbe59c00484195918811400ebc05a24925ee2d787ff792155f6718f8",
         ),
         # A fetch-compute-draw loop saved once and rerun in one step (WIDGETS_PLAN.md W1); v2:
-        # the card's controls (W2); v3: watches, the alert words and hold (W3).
+        # the card's controls (W2); v3: watches, the alert words and hold (W3); v4: `files`,
+        # the try before a save, and the code cap being for code.
         "widget.tool": (
             "widget",
-            3,
-            "b2c4cb59744bb63eafbb4491c2b620d719bf7c223301e54efbf07fa84578d67c",
+            4,
+            "edbab8b85cbce59f820b7d7b0f41cacfc45db8be4c788c59909b88ada948cc8b",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
@@ -2516,6 +2519,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "log_food",
             1,
             "287a0f76f599af0e085d6a51b5b9cfca07717c11f11b21f066e8cfe80e527628",
+        ),
+        # The box's food tables (F7a): reference data, read-only.
+        "lookup_food.tool": (
+            "lookup_food",
+            1,
+            "0f8831e4021e280053d80d372609d134aede164e49a85e6a7cfd5b049014998e",
         ),
     }
     # Every shipped sidecar must appear above — a new `.tool` cannot slip in

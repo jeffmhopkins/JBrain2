@@ -19,6 +19,7 @@ import { useNoteSession } from "../agent/useNoteSession";
 import { sealedLength, useReadAloud } from "../agent/useReadAloud";
 import { usePlanState } from "../agent/views/registry";
 import type { NoteThreadOut } from "../api/client";
+import { useChatBackdrop } from "../chatBackdrop";
 import { Omnibox } from "../components/Omnibox";
 import { SdrRadiosSheet } from "../components/SdrRadiosSheet";
 import { Stream } from "../components/Stream";
@@ -456,6 +457,8 @@ export function HomeScreen({
   }, [planSt.state]);
 
   const pastChats = usePastChats(fb, conversational);
+  // The theme's picture behind the open chat, the same one every time this chat opens.
+  const backdrop = useChatBackdrop(conversational ? (fb.active?.id ?? null) : null);
 
   // The Research tab reads "Teacher" while a Teacher chat is open — still the
   // research slot, just renamed; every other tab keeps the mode's own label.
@@ -535,6 +538,7 @@ export function HomeScreen({
         <PastChatsContext.Provider value={pastChats.shown ? pastChats : null}>
           <FullBrainSurface
             fb={fb}
+            backdrop={backdrop}
             onAskChat={setPendingDraft}
             onOpenNote={onOpenNoteById}
             onOpenEntity={onOpenEntity}

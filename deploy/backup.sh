@@ -183,8 +183,10 @@ paths="$out/.blobs-$stamp.paths.tmp"
 cd "$src"
 # The api writes an upload under a .tmp name and renames it into place: not an attachment yet.
 # A find error must fail the backup: a short list would restore as a short volume.
-# ns-phone-models holds the phone speech model, 660 MB the box can fetch again from its pin.
-find . -path ./ns-phone-models -prune -o -type f ! -name "*.tmp" -print > "$out/.blobs-$stamp.raw.tmp"
+# ns-phone-models holds the phone speech model, 660 MB the box can fetch again from its pin;
+# ns-food-refs only ever holds a food table download while it is read in (FOOD_TRACKER F7a).
+find . \( -path ./ns-phone-models -o -path ./ns-food-refs \) -prune -o -type f ! -name "*.tmp" \
+  -print > "$out/.blobs-$stamp.raw.tmp"
 LC_ALL=C sort "$out/.blobs-$stamp.raw.tmp" > "$out/.blobs-$stamp.sorting.tmp"
 mv "$out/.blobs-$stamp.sorting.tmp" "$paths"
 rm -f "$out/.blobs-$stamp.raw.tmp"
@@ -350,7 +352,10 @@ trap 'rm -f "$DUMP_TMP" "$LIST_TMP" "$KEYS_TMP" backups/.blobs-"$STAMP".*.tmp' E
 # Before writing, too: on a full disk, this is what makes room for the dump.
 prune_backups backups "$(date +%s)" "$KEEP_DAYS"
 
-docker compose exec -T db pg_dump -U jbrain -Fc jbrain > "$DUMP_TMP"
+# The food tables (USDA and Open Food Facts, a few GB) are public data the box downloads again
+# from the Food page: their rows stay out of every dump, so a restore shows them not downloaded.
+docker compose exec -T db pg_dump -U jbrain -Fc \
+  --exclude-table-data=app.food_refs --exclude-table-data=app.food_ref_sources jbrain > "$DUMP_TMP"
 
 # Blob volume lands in Phase 1; archive it once it exists. "none" records a dump
 # with no blob volume, which restore leaves alone.

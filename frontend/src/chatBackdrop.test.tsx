@@ -1,0 +1,100 @@
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { phoneSize, useChatBackdrop } from "./chatBackdrop";
+import { setOwnThemes, setThemePref } from "./theme";
+import { BUILTIN_THEMES, type Colors, type Theme } from "./themeColors";
+
+const DARK = BUILTIN_THEMES[0]?.colors as Colors;
+const PIC = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
+
+function withPictures(images: string[], dim = 40): Theme {
+  return {
+    id: "mine-a",
+    name: "Night",
+    colors: { ...DARK },
+    background: { dim, idea: "", count: 4, nightly: false, images },
+  };
+}
+
+function box(answer: (session: string) => string | null) {
+  const asked: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (_input, init) => {
+      const session = (JSON.parse(String(init?.body)) as { session_id: string }).session_id;
+      asked.push(session);
+      return new Response(JSON.stringify({ image_id: answer(session) }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }),
+  );
+  return asked;
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("useChatBackdrop", () => {
+  it("is nothing under a theme without pictures", () => {
+    const asked = box(() => null);
+    setThemePref("dark");
+    expect(renderHook(() => useChatBackdrop("s1")).result.current).toBeNull();
+    setOwnThemes([withPictures([])]);
+    setThemePref("mine-a");
+    expect(renderHook(() => useChatBackdrop("s1")).result.current).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it("asks the box once for each chat's picture, then keeps it", async () => {
+    const asked = box((s) => (s === "s1" ? PIC(2) : PIC(1)));
+    setOwnThemes([withPictures([PIC(1), PIC(2)], 65)]);
+    setThemePref("mine-a");
+    const { result, rerender } = renderHook(({ id }) => useChatBackdrop(id), {
+      initialProps: { id: "s1" as string | null },
+    });
+    // The set's first stands in until the box answers.
+    expect(result.current).toEqual({ url: `/api/images/generated/${PIC(1)}`, dim: 65 });
+    await waitFor(() => expect(result.current?.url).toContain(PIC(2)));
+    rerender({ id: "s2" });
+    await waitFor(() => expect(asked).toEqual(["s1", "s2"]));
+    rerender({ id: "s1" });
+    expect(result.current?.url).toContain(PIC(2));
+    expect(asked).toEqual(["s1", "s2"]); // cached
+    // A chat not saved yet shows the set's first and asks nothing.
+    rerender({ id: null });
+    expect(result.current?.url).toContain(PIC(1));
+    expect(asked).toHaveLength(2);
+  });
+
+  it("asks again when a chat's picture left the set, and follows a theme switch", async () => {
+    const asked = box(() => PIC(3));
+    localStorage.setItem("jbrain.theme.picks", JSON.stringify({ "mine-a/s1": PIC(1) }));
+    setOwnThemes([withPictures([PIC(3)])]);
+    setThemePref("mine-a");
+    const { result } = renderHook(() => useChatBackdrop("s1"));
+    await waitFor(() => expect(result.current?.url).toContain(PIC(3)));
+    expect(asked).toEqual(["s1"]);
+    act(() => setThemePref("dark"));
+    expect(result.current).toBeNull();
+  });
+
+  it("reads the phone's screen in device pixels, portrait", () => {
+    vi.stubGlobal("screen", { width: 915, height: 412 });
+    vi.stubGlobal("devicePixelRatio", 2.625);
+    expect(phoneSize()).toEqual({ w: 1082, h: 2402 });
+    vi.stubGlobal("screen", { width: 100, height: 100 });
+    vi.stubGlobal("devicePixelRatio", 1);
+    expect(phoneSize()).toEqual({ w: 320, h: 480 });
+  });
+});

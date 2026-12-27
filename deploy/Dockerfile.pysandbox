@@ -11,7 +11,9 @@
 # PYTHON AND A FIXED SET OF ANALYSIS LIBRARIES, NOTHING ELSE. It was stock Python until the
 # owner asked for "whatever libraries we would need for image or video or text or audio
 # analysis" over the chat's artifacts (2026-12-20): numpy, scipy and pandas for numbers and
-# signals, Pillow for pictures, soundfile for audio, OpenCV (headless) for video frames. No
+# signals, Pillow for pictures, soundfile for audio, OpenCV (headless) for video frames; then
+# sgp4 and sympy (2026-12-27), after jerv spent a minute recalling SGP4's constants from memory
+# and hand-built a propagator 20 km off, because the standard one wasn't here to import. No
 # requests, no network client: every package is a deliberate, pinned line here, reviewed as
 # one, and none of them reaches past the egress-free network.
 FROM python:3.13-slim
@@ -29,6 +31,9 @@ RUN pip install --no-cache-dir \
       "soundfile==0.14.0" \
       "opencv-python-headless==5.1.0.95" \
       "python-dateutil==4.0.0" \
+      "sgp4==2.27" \
+      "sympy==1.14.0" \
+      "mpmath==1.3.0" \
       "tzdata==2026.6" \
       "cffi==2.1.1" \
       "pycparser==3.12"

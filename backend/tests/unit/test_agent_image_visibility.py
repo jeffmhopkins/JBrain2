@@ -136,7 +136,9 @@ def test_main_hands_the_agents_only_the_hidden_reader() -> None:
     from jbrain import main
 
     src = inspect.getsource(main)
-    assert src.count("app.state.generated_image_repo") == 2  # its creation + the render service
+    # Its creation, the render service, and the theme pictures' rows (owner-side, no agent).
+    assert src.count("app.state.generated_image_repo") == 3
+    assert "SqlPictureRows(app.state.blob_store, app.state.generated_image_repo" in src
     assert "app.state.agent_image_repo = GeneratedImageRepo(" in src
 
 

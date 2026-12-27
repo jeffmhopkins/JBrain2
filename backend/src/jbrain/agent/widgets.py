@@ -15,6 +15,11 @@ every address, and the widget does not run until the owner allows it. Changing o
 an approved widget saves outright: code can't change what leaves the box. A watched widget is
 the exception (W3): its code decides when the owner's phone is pushed or Dave is woken, so on a
 watched widget a code or `alert_hold` change from any but a clean owner turn is an ask too.
+
+A widget may also name a few of the chat's own files (`files`), handed to every run beside the
+fetched bodies. Like the pad they can't change what leaves the box, but they are the chat's data,
+so adding or changing them from any but a clean owner turn asks, as turning the pad on does. The
+owner's answer on an ask card is kept (`chat_widget_answers`) until Dave's next turn reads it.
 """
 
 from __future__ import annotations
@@ -54,7 +59,7 @@ from jbrain.agent.widgetcontrols import (
     inputs_of,
 )
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.agent import AgentSession, ChatReminder, ChatWidget
+from jbrain.models.agent import AgentSession, ChatReminder, ChatWidget, ChatWidgetAnswer
 from jbrain.pysandbox import Ran
 from jbrain.web.fetch import FetchedFile, WebFetchError, guard_public_host
 from jbrain.web.netguard import is_public_ip
@@ -83,10 +88,16 @@ RESULT_FILE: Final = "widget.json"
 MAX_VALUES_CHARS: Final = 8_000
 MAX_ALERT_CHARS: Final = 2_000
 MAX_AS_OF_CHARS: Final = 64
+# A widget's own data from the chat (a TLE set, a coastline), not a library: the code cap is for
+# code, and five small files hold what a card needs.
+MAX_FILES: Final = 5
+MAX_FILES_BYTES: Final = 2_000_000
 
 NAME_RE: Final = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 # The sandbox's own rule for a file under artifacts/ (deploy/pysandbox/server.py), shorter.
 SOURCE_NAME_RE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}(\.[A-Za-z0-9]{1,8})?")
+# A file's name under artifacts/: the sandbox's own rule, so a run never sends a name it refuses.
+FILE_NAME_RE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}(\.[A-Za-z0-9]{1,8})?")
 # Names an owner gives a box on his own network: never a widget's source, which runs unwatched.
 _PRIVATE_SUFFIXES: Final = (
     "localhost",
@@ -119,6 +130,40 @@ class Source:
         return {"name": self.name, "url": self.url}
 
 
+@dataclass(frozen=True)
+class WidgetFile:
+    """One of the chat's files a widget reads: the name its code opens under artifacts/, the
+    attachment it is, and that attachment's own filename and size for the card."""
+
+    name: str
+    attachment_id: str
+    filename: str = ""
+    size: int = 0
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "attachment_id": self.attachment_id,
+            "filename": self.filename,
+            "size": self.size,
+        }
+
+
+def _files(raw: object) -> tuple[WidgetFile, ...]:
+    if not isinstance(raw, list):
+        return ()
+    return tuple(
+        WidgetFile(
+            str(f.get("name", "")),
+            str(f.get("attachment_id", "")),
+            str(f.get("filename", "")),
+            int(f.get("size") or 0),
+        )
+        for f in raw
+        if isinstance(f, dict)
+    )
+
+
 def ask_digest(
     sources: Sequence[Source],
     code: str,
@@ -126,14 +171,18 @@ def ask_digest(
     controls: Sequence[Control] = (),
     alert_template: str | None = None,
     alert_hold: int = 1,
+    files: Sequence[WidgetFile] = (),
 ) -> str:
     """What the owner's Allow is bound to: the exact addresses the card showed, with the code,
     the pad flag, the controls (their ranges bound the slots) and the alert words (they reach
     his phone) that would run beside them, so a tap on an old card can never approve what a
     later save put in their place. A widget with no controls and no alert words hashes as it
     did before they existed, so a card drawn then still answers. The hold (how many runs an
-    alert must last) is bound only when it is not the default, for the same reason."""
+    alert must last) is bound only when it is not the default, for the same reason. The chat's
+    files a run reads are bound by name and attachment, and only when there are some."""
     body: dict[str, Any] = {"sources": [s.as_json() for s in sources], "code": code, "pad": pad}
+    if files:
+        body["files"] = [[f.name, f.attachment_id] for f in files]
     if alert_template:
         body["alert"] = alert_template
     if alert_hold != watchalerts.DEFAULT_HOLD:
@@ -212,6 +261,8 @@ class Widget:
     code_by_owner: bool = True
     viewed_at: datetime | None = None
     pending: bool = False
+    files: tuple[WidgetFile, ...] = ()
+    proposed_files: tuple[WidgetFile, ...] | None = None
 
     @property
     def approved(self) -> bool:
@@ -263,6 +314,13 @@ class Widget:
         return self.alert_hold
 
     @property
+    def asked_files(self) -> tuple[WidgetFile, ...]:
+        """The chat's files the open ask would have each run read."""
+        if self.proposed_sources is not None and self.proposed_files is not None:
+            return self.proposed_files
+        return self.files
+
+    @property
     def digest(self) -> str:
         """The open ask's digest (or, with none open, the widget's own)."""
         return ask_digest(
@@ -272,6 +330,7 @@ class Widget:
             self.asked_controls,
             self.asked_alert_template,
             self.asked_alert_hold,
+            self.asked_files,
         )
 
     @property
@@ -322,6 +381,8 @@ def _widget(row: ChatWidget) -> Widget:
         code_by_owner=row.code_by_owner,
         viewed_at=row.viewed_at,
         pending=row.pending_html is not None,
+        files=_files(row.files),
+        proposed_files=_files(row.proposed_files) if row.proposed_files is not None else None,
     )
 
 
@@ -478,6 +539,68 @@ class Saved:
     before: tuple[Source, ...] = ()
 
 
+def _same_files(a: Sequence[WidgetFile], b: Sequence[WidgetFile]) -> bool:
+    """Whether two file lists read the same files under the same names (a filename shown on the
+    card is no part of what a run reads)."""
+    return [(f.name, f.attachment_id) for f in a] == [(f.name, f.attachment_id) for f in b]
+
+
+def _clear_ask(row: ChatWidget) -> None:
+    row.proposed_sources = row.proposed_code = row.proposed_at = None
+    row.proposed_controls = row.proposed_pad = row.proposed_alert_template = None
+    row.proposed_alert_hold = None
+    row.proposed_files = None
+
+
+def change_of(widget: Widget) -> str:
+    """What an open ask was about, in the approval card's words (`widgettools.approval_view`)."""
+    if not widget.approved:
+        return "new"
+    if widget.asked_sources != widget.sources:
+        return "sources"
+    if widget.asked_controls != widget.controls:
+        return "controls"
+    if not _same_files(widget.asked_files, widget.files):
+        return "files"
+    if widget.asked_pad != widget.pad:
+        return "pad"
+    if widget.asked_alert_template != widget.alert_template:
+        return "alert"
+    if widget.asked_code != widget.code:
+        return "code"
+    if widget.asked_alert_hold != widget.alert_hold:
+        return "hold"
+    return "controls"
+
+
+def _note_answer(
+    session: AsyncSession, row: ChatWidget, answer: str, change: str, now: datetime
+) -> None:
+    """The owner's tap on an ask card, kept for Dave's next turn (`WidgetRepo.take_answers`),
+    in the same transaction as the answer itself."""
+    session.add(
+        ChatWidgetAnswer(
+            id=uuid.uuid4(),
+            session_id=row.session_id,
+            domain_code=row.domain_code,
+            widget_name=row.name,
+            answer=answer,
+            change=change,
+            answered_at=now,
+        )
+    )
+
+
+@dataclass(frozen=True)
+class Answered:
+    """An ask card the owner answered that Dave has not been told about yet."""
+
+    name: str
+    answer: str  # allowed | declined | kept
+    change: str
+    at: datetime
+
+
 class WidgetRepo:
     """A chat's widgets, read and written on the chat's own RLS-narrowed session."""
 
@@ -580,12 +703,14 @@ class WidgetRepo:
         controls: tuple[Control, ...] = (),
         alert_template: str | None = None,
         alert_hold: int = 1,
+        files: tuple[WidgetFile, ...] = (),
     ) -> Saved:
         """Create or re-save the chat's widget `name`. New sources save outright only when
         `outright`; otherwise they become the open ask. The per-chat cap is counted under the
         chat's lock, so two saves can't both take the last place."""
         listed = [s.as_json() for s in sources]
         declared = list(controls)
+        kept_files = [f.as_json() for f in files]
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
@@ -611,6 +736,7 @@ class WidgetRepo:
                     sources=listed,
                     controls=declared,
                     control_values={},
+                    files=kept_files,
                     code=code,
                     pad=pad,
                     width=width,
@@ -638,6 +764,7 @@ class WidgetRepo:
                 _controls(row.controls) == controls
                 and row.pad == pad
                 and row.alert_template == alert_template
+                and _same_files(_files(row.files), files)
             )
             row.width, row.theme, row.updated_at = width, theme, now
             # A watched widget's code and hold decide when the owner's phone is pushed and Dave
@@ -662,26 +789,29 @@ class WidgetRepo:
                 # still open about other ones.
                 row.approved_at, row.approved_by = now, "owner_turn"
                 row.sources, row.code, row.controls, row.pad = listed, code, declared, pad
+                row.files = kept_files
                 row.code_by_owner = True
                 row.alert_template, row.alert_hold = alert_template, alert_hold
-                row.proposed_sources = row.proposed_code = row.proposed_at = None
-                row.proposed_controls = row.proposed_pad = row.proposed_alert_template = None
-                row.proposed_alert_hold = None
+                _clear_ask(row)
                 outcome = "saved"
             elif row.approved_at is not None:
                 # The pad flag waits with the rest: a run with the pad reads the chat's files,
                 # so turning it on is the owner's to allow, like a new address.
                 # So do the alert words: they reach the owner's phone, so he allows them too.
+                # And the chat's files: a run reads them, so naming them is his to allow.
                 row.proposed_sources, row.proposed_code, row.proposed_at = listed, code, now
                 row.proposed_controls, row.proposed_pad = declared, pad
                 row.proposed_alert_template, row.proposed_alert_hold = alert_template, alert_hold
+                row.proposed_files = kept_files
                 outcome = "asked"
             else:
                 row.sources, row.code, row.controls, row.pad = listed, code, declared, pad
+                row.files = kept_files
                 row.code_by_owner = outright
                 row.alert_template, row.alert_hold = alert_template, alert_hold
                 row.proposed_sources = row.proposed_code = row.proposed_controls = None
                 row.proposed_pad = row.proposed_alert_template = row.proposed_alert_hold = None
+                row.proposed_files = None
                 if outright:
                     row.approved_at, row.approved_by, row.proposed_at = now, "owner_turn", None
                     outcome = "saved"
@@ -705,6 +835,7 @@ class WidgetRepo:
                 raise StaleProposal(
                     "These addresses changed since this card. Answer the newer one."
                 )
+            change = change_of(_widget(row))
             if row.proposed_sources is not None:
                 row.sources, row.code = row.proposed_sources, row.proposed_code or row.code
                 row.code_by_owner = True
@@ -715,10 +846,11 @@ class WidgetRepo:
                 row.alert_template = row.proposed_alert_template
                 if row.proposed_alert_hold is not None:
                     row.alert_hold = row.proposed_alert_hold
-            row.proposed_sources = row.proposed_code = row.proposed_at = None
-            row.proposed_controls = row.proposed_pad = row.proposed_alert_template = None
-            row.proposed_alert_hold = None
+                if row.proposed_files is not None:
+                    row.files = row.proposed_files
+            _clear_ask(row)
             row.approved_at, row.approved_by, row.updated_at = now, "owner_card", now
+            _note_answer(session, row, "allowed", change, now)
             await session.flush()
             return _widget(row)
 
@@ -735,13 +867,44 @@ class WidgetRepo:
                 raise StaleProposal(
                     "These addresses changed since this card. Answer the newer one."
                 )
+            change = change_of(_widget(row))
+            # Kept past the row: Dave's next turn learns a new widget was turned down even
+            # though the widget itself is gone.
+            now = utcnow()
             if row.approved_at is None:
+                _note_answer(session, row, "declined", change, now)
                 await session.delete(row)
                 return "declined"
-            row.proposed_sources = row.proposed_code = row.proposed_at = None
-            row.proposed_controls = row.proposed_pad = row.proposed_alert_template = None
-            row.proposed_alert_hold = None
+            _clear_ask(row)
+            _note_answer(session, row, "kept", change, now)
             return "kept"
+
+    async def take_answers(self, ctx: SessionContext, session_id: str) -> list[Answered]:
+        """The ask cards the owner answered since Dave was last told, marked told in the same
+        statement, so two turns starting at once can't both tell him. Best-effort: an answer is
+        marked when it is taken, not when the turn that carries it is recorded, so a turn that
+        fails after this read loses the line (the card itself still shows the answer)."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                await session.execute(
+                    update(ChatWidgetAnswer)
+                    .where(
+                        ChatWidgetAnswer.session_id == uuid.UUID(session_id),
+                        ChatWidgetAnswer.told_at.is_(None),
+                    )
+                    .values(told_at=func.now())
+                    .returning(
+                        ChatWidgetAnswer.widget_name,
+                        ChatWidgetAnswer.answer,
+                        ChatWidgetAnswer.change,
+                        ChatWidgetAnswer.answered_at,
+                    )
+                )
+            ).all()
+        return sorted(
+            (Answered(name, answer, change, at) for name, answer, change, at in rows),
+            key=lambda a: a.at,
+        )
 
     async def locate(self, ctx: SessionContext, widget_id: str) -> str | None:
         """The chat a widget belongs to, as far as `ctx` can see it: the card's routes know

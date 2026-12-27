@@ -18,6 +18,7 @@ import type {
   FoodDay,
   FoodItem,
   FoodLog,
+  FoodRefSource,
   FoodTrends,
   HeartDay,
   HeartSample,
@@ -599,12 +600,67 @@ function patchItem(item: FoodItem, patch: ItemPatch): FoodItem {
   return next;
 }
 
+// The food tables (F7a): a download walks downloading, importing, ready over a few polls.
+const REF_INFO: Record<
+  FoodRefSource["id"],
+  Pick<FoodRefSource, "title" | "licence" | "size_bytes">
+> = {
+  usda: { title: "USDA FoodData Central", licence: "Public domain (CC0)", size_bytes: 465564421 },
+  off: {
+    title: "Open Food Facts",
+    licence: "Open Database License (ODbL)",
+    size_bytes: 1579102303,
+  },
+};
+const refState: Record<FoodRefSource["id"], { state: FoodRefSource["state"]; polls: number }> = {
+  usda: { state: "ready", polls: 0 },
+  off: { state: "idle", polls: 0 },
+};
+
+function refSources(): FoodRefSource[] {
+  return (["usda", "off"] as const).map((id) => {
+    const s = refState[id];
+    if (s.state === "downloading" || s.state === "importing") {
+      s.polls += 1;
+      if (s.polls === 3) s.state = "importing";
+      if (s.polls >= 5) s.state = "ready";
+    }
+    const info = REF_INFO[id];
+    const running = s.state === "downloading" || s.state === "importing";
+    return {
+      id,
+      ...info,
+      state: s.state,
+      bytes_done: running ? Math.round((info.size_bytes * Math.min(s.polls, 2)) / 3) : 0,
+      bytes_total: running ? info.size_bytes : 0,
+      rows: s.state === "ready" ? (id === "usda" ? 1972114 : 3540289) : 0,
+      release: s.state === "ready" ? (id === "usda" ? "Branded 2026-10" : "2026-12-27") : "",
+      error: "",
+      finished_at: s.state === "ready" ? "2026-12-27T13:00:00Z" : null,
+    };
+  });
+}
+
 export function mockFood(url: URL, method: string, init?: RequestInit): Response | null {
   const path = url.pathname;
   if (!path.startsWith("/api/food/")) return null;
   if (!seeded) seed();
   if (scenario() === "error") return json({ detail: "food log unreachable" }, 503);
   const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null;
+
+  if (path === "/api/food/refs" && method === "GET") return json(refSources());
+  const ref = /^\/api\/food\/refs\/(usda|off)$/.exec(path);
+  if (ref) {
+    const id = ref[1] as FoodRefSource["id"];
+    if (method === "POST") {
+      refState[id] = { state: "downloading", polls: 0 };
+      return json(refSources(), 202);
+    }
+    if (method === "DELETE") {
+      refState[id] = { state: "idle", polls: 0 };
+      return new Response(null, { status: 204 });
+    }
+  }
 
   if (path === "/api/food/day" && method === "GET") {
     const date = url.searchParams.get("date") ?? "";

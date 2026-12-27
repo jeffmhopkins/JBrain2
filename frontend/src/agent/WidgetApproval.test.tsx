@@ -187,6 +187,44 @@ describe("widget_approval card, the pad", () => {
   });
 });
 
+describe("widget_approval card, the chat's files", () => {
+  it("lists each file a run would read and names a change to them", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    render(
+      <ToolView
+        payload={view({
+          ...base,
+          change: "files",
+          files: [
+            {
+              name: "att-aaaaaaaa-iss-tle.txt",
+              filename: "iss tle.txt",
+              attachment_id: "aaaaaaaa-1111-4000-8000-000000000001",
+              size: 1200,
+            },
+            {
+              name: "coast.json",
+              filename: "coast.json",
+              attachment_id: "bbbbbbbb-1111-4000-8000-000000000002",
+              size: 1_500_000,
+            },
+          ],
+        })}
+      />,
+    );
+    expect(
+      screen.getByText(/Dave wants to change which of this chat’s files go into/),
+    ).toBeTruthy();
+    const list = screen.getByRole("list", { name: "Files it will read" });
+    expect(list.textContent).toContain(
+      "iss tle.txtatt:aaaaaaaa · 1 KB · as att-aaaaaaaa-iss-tle.txt",
+    );
+    // Two lookalike names still differ by id and size; one opened by its own name says no "as".
+    expect(list.textContent).toContain("coast.jsonatt:bbbbbbbb · 1.5 MB");
+    expect(list.textContent).not.toContain("as coast.json");
+  });
+});
+
 describe("widget_approval card, the alert words (W3)", () => {
   it("shows a watch's push line word for word and names a change to it", async () => {
     vi.spyOn(api, "widget").mockResolvedValue(state());

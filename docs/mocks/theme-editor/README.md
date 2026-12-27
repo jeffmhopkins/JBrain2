@@ -1,6 +1,6 @@
 # Theme presets, custom colors and chat backgrounds: three directions
 
-> **Status:** Picked: A, Gallery and color list (owner, 2026-12-27) · **Last verified:** 2026-12-27
+> **Status:** Picked: A, Gallery and color list (owner, 2026-12-27); built, colors and backgrounds · **Last verified:** 2026-12-27
 
 Every theme becomes a preset: today's Dark, Dark+ and Light, three new starters (Black,
 Midnight, Paper) and your own. A theme is twelve colors (Background, Cards, Raised, Lines,
@@ -15,6 +15,10 @@ picture. Add your own photo, or generate from one idea with a count of 1, 4 or 1
 box at the phone's screen size, filling in while you keep chatting). *New pictures every
 night* keeps the idea and a count on the theme and makes a fresh set from a 2 AM workflow.
 Chats already opened keep their picture, and a failed night keeps today's set.
+
+As built (`docs/reference/DESIGN.md` "Theming"), the Background sheet unfolds in place under
+the theme (settings never open a sheet), and the nightly run is at 2:30 AM rather than 2 AM, to
+stay clear of the 2:13 wiki jobs.
 
 - `a-gallery.html`: **A · Gallery and color list.** Theme cards with a live slice of the app,
   then the chat background, then the twelve colors as a grouped list; each opens the picker.

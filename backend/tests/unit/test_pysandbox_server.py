@@ -819,7 +819,15 @@ def test_the_image_checks_the_libraries_real_uses_as_the_serving_user() -> None:
     dockerfile = (_DEPLOY / "Dockerfile.pysandbox").read_text()
     assert dockerfile.index("USER pysbx") < dockerfile.index("RUN python libcheck.py")
     check = (_SANDBOX / "libcheck.py").read_text()
-    for use in ("pd.read_csv", "sf.write", "Image.open", "cv2.VideoCapture", "server._execute"):
+    for use in (
+        "pd.read_csv",
+        "sf.write",
+        "Image.open",
+        "cv2.VideoCapture",
+        "twoline2rv",
+        "sympy.integrate",
+        "server._execute",
+    ):
         assert use in check
 
 
