@@ -761,6 +761,18 @@ describe("MusicScreen", () => {
     await waitFor(() => expect(listCalls()).toBe(2));
   });
 
+  it("a quiet re-check that overtakes the opening read still says music is off", async () => {
+    stubFetch({ generate: () => new Response("gateway timeout", { status: 524 }) });
+    vi.spyOn(api, "listGeneratedMusic")
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockRejectedValue(new ApiError(404, "no music"));
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "Combat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+
+    expect(await screen.findByText("music is off on this box")).toBeInTheDocument();
+  });
+
   it("shows the no-room refusal's detail verbatim, with a retry", async () => {
     const detail =
       "Not enough free memory to render beside the loaded language model: 2.4 GB free above " +

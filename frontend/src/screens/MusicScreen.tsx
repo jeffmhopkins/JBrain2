@@ -506,9 +506,14 @@ export function MusicScreen({
   // Every read takes a number and only the newest may land, so a slow older answer can't paint
   // over a newer one; closing the screen moves the number on, which retires every read out.
   const libraryReads = useRef(0);
+  // A quiet read that retires a loud one takes over its loudness, so the failure or the "no
+  // music on this box" answer the owner is waiting for still shows.
+  const loudPending = useRef(false);
 
   // `quiet`: a background re-check that keeps what is shown when it fails.
-  function loadLibrary(quiet = false): () => void {
+  function loadLibrary(quietAsked = false): () => void {
+    const quiet = quietAsked && !loudPending.current;
+    loudPending.current = !quiet;
     const n = ++libraryReads.current;
     if (!quiet) setLibraryError(false);
     const edits = libraryEdits.current;
@@ -520,11 +525,14 @@ export function MusicScreen({
           loadLibrary(quiet);
           return;
         }
+        loudPending.current = false;
         setLibrary(list);
         setGate((g) => (g === "disabled" ? "ready" : g));
       })
       .catch((err: unknown) => {
-        if (n !== libraryReads.current || quiet) return;
+        if (n !== libraryReads.current) return;
+        loudPending.current = false;
+        if (quiet) return;
         // The routes 404 on a box without music; any other failure is a load error.
         if (err instanceof ApiError && err.status === 404) {
           setGate("disabled");
