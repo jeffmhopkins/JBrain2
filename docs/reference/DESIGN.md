@@ -3249,6 +3249,14 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
   **All chat** (`plan-mini`, which turns the chat's switch on); its chip reads *Needs your OK*,
   then *Asked*, or *On in this chat*. A shared transcript withholds it. A task's Tools gain the
   *Health statistics* opt-in group, off by default.
+- **Asking before Jerv reads your location** (`location_access_ask`, `agent/LocationAccess.tsx`):
+  the health card's twin with a map pin in the badge, titled *Read your location history?*, the
+  body *Where your phone has been: your stops, how long, and when you were at a place.* and the
+  note *Off in this chat until you allow it. Jerv can search the web with what it reads.* The
+  same **Just once** / **All chat** buttons and chips. A Jerv chat's Settings carries a
+  *Location history* row (*Asks first* / *On*) whose sheet says it covers only the owner's own
+  phone and that a stop's name or address can reach a web search, never the coordinates. Brain
+  and helper chats have no row. A shared transcript withholds the card.
 - Mock fixtures: `api/mockFood.ts` (`?food=empty`, `?food=error`, `?food=trends-error`;
   `?health=ask` / `?health=on` / `?health=partial` add a phone bridge with Health Connect not yet
   granted / granted / calories only; a year of nights and resting rates is seeded).

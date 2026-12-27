@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from jbrain.agent.health_pass import HEALTH_TOOLS
+from jbrain.agent.location_pass import LOCATION_TOOLS
 
 # How long a run's allowances last from its start: long enough for a slow morning run to reach
 # its casts, short enough that a chat reopened later is back to asking.
@@ -142,6 +143,9 @@ class TaskAllowances:
         for group, tools in OPT_IN_GROUPS.items():
             if group not in self.tools_on:
                 hidden |= tools
+        # Jerv's location reads are a chat's switch and card, never a task's: unoffered, and
+        # the run's own pass refuses them too (agent/location_pass.py).
+        hidden |= LOCATION_TOOLS
         # Without a pad to reach, the shared pads tool would only ever refuse.
         if not self.uses_pads():
             hidden.add("shared_pads")

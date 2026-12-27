@@ -421,8 +421,14 @@ describe("the chat panel's Settings tab", () => {
     const tab = await panelTab("Settings");
     openRow(tab, /^Search your past chats/);
     fireEvent.click(within(tab).getByRole("button", { name: "Stop", hidden: true }));
+    // The search row's own value: other rows (Location history) read "Asks first" too.
     await waitFor(() =>
-      expect(within(tab).getByText("Asks first", { selector: ".cp-line-v" })).toBeInTheDocument(),
+      expect(
+        within(tab).getByRole("button", {
+          name: /^Search your past chats\s*Asks first/,
+          hidden: true,
+        }),
+      ).toBeInTheDocument(),
     );
     expect(b.stop).toHaveBeenCalledWith("s1");
     expect(await receipt(/then stopped/)).toBeInTheDocument();

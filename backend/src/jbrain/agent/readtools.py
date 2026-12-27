@@ -56,7 +56,7 @@ from jbrain.agent.jmoltscratchtools import build_jmolt_scratch_handlers
 from jbrain.agent.jmolttimetools import build_jmolt_time_handlers
 from jbrain.agent.labtools import build_lab_handlers
 from jbrain.agent.listtools import build_list_handlers
-from jbrain.agent.locationtools import build_location_handlers
+from jbrain.agent.locationtools import build_location_handlers, chat_location_switch
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.mathtools import build_math_handlers
 from jbrain.agent.memory import MemoryService
@@ -1363,6 +1363,7 @@ def build_registry(
                 SqlAppSource(maker),
                 city_geocoder,
                 SqlMapPlaces(maker),
+                chat_location_switch(maker),
             ),
             # jerv's owner-approved, jerv-only location read (a `web`-gated, opt-in
             # tool, never offered to the curator). It names the live PWA fix the turn

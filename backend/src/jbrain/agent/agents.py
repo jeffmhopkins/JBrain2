@@ -19,7 +19,9 @@ call, and whether it reads the owner's knowledge base:
   of the empty-context sandbox so jerv can answer "near me" / local questions — it
   returns a place name only, never a coordinate, and jerv's prompt forbids
   volunteering it or sending it to the web. jerv still calls no knowledge-base tool
-  and reads no note/entity/list/appointment.
+  and reads no note/entity/list/appointment. Its own location history is the second
+  relaxation, behind each chat's Location switch and its Just once / All chat card
+  (agent/location_pass.py).
 - `jerv_light` — jerv on the owner's watch (docs/plans/WATCH_APP_PLAN.md): answers in one to
   three spoken sentences under its own quick router task (`agent.voice_turn`), with only the
   web look-up and `pass_to_jerv`, which starts a new jerv chat for anything bigger, and the
@@ -54,6 +56,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from jbrain.agent.crew import JERV_CREW_TOOLS
+from jbrain.agent.location_pass import LOCATION_TOOLS
 from jbrain.llm.promptfile import load_prompt
 
 _PROMPTS = Path(__file__).parent / "prompts"
@@ -165,6 +168,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # WIDGETS_PLAN.md): the api fetches its literal sources, the sandbox runs its code.
         "widget",
         "current_location",
+        # The owner's own location history behind the chat's Location switch, asked for with a
+        # Just once / All chat card while it is off (owner, 2026-12-27; agent/location_pass.py).
+        *LOCATION_TOOLS,
         # Businesses and amenities near the owner from OpenStreetMap, in one step, so
         # "nearest gas station" is not a minute of map-site scraping (owner, 2026-12-23).
         "nearby_places",

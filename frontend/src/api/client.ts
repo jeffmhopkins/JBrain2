@@ -11837,6 +11837,12 @@ export const api = {
     await request(path, jsonInit("POST", { answer }));
   },
 
+  /** The location card's twin of `answerHealthStats`. */
+  async answerLocationAccess(sessionId: string, answer: HealthStatsAnswer | "drop"): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/location-access`;
+    await request(path, jsonInit("POST", { answer }));
+  },
+
   async pastChatAsk(id: string): Promise<PastChatAsk> {
     return (await request(`/api/chat-search/asks/${encodeURIComponent(id)}`)).json();
   },
