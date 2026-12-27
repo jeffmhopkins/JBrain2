@@ -5270,18 +5270,20 @@ The phone pairs in Device settings → Phones & watch, so the screen mints no pa
 - **Your Tiles** (owner 2026-12-27: mock A of `docs/mocks/location-tiles/`, "instead of a
   radio tab, it's more like a filter. So it can show my location or the tiles or both").
   Once a Tile is linked (`GET /api/tile-trackers` lists any; none, an older box, or a failed
-  read shows nothing new), a **Show: You · Tiles** row sits above the span bar. These are
+  read shows nothing new), the Map options sheet opens with **On the map: You · Tiles**
+  (owner 2026-12-27: moved there from above the span bar, so nothing new sits over the map). These are
   two filters that switch on and off on their own, not a pick-one: on is a steel-tinted chip
   with a steel outline and a ticked box, off an empty outline and an empty box
   (`aria-pressed`), so the state can't be missed. The last one on can't be switched off.
   The pick is kept on the device. With You off, the span bar, sharing chip, trail, saved places
-  and day are hidden. With Tiles on, each heard Tile is a solid square marker
+  and day are hidden, and so are the sheet's Trail · Heat map and saved-places switch. With Tiles on, each heard Tile is a solid square marker
   with its name. Its edge says green, heard now by the box or phone (`signal` under five minutes
   old), steel, heard earlier, dashed amber, *Left at …* (the phone last heard it ten minutes or
   more ago), or dashed gray, old (Tile's network, or a day or more). The fold lists every Tile
   (name, where, *Heard by the box / your phone / Tile's network · 2 min ago*, and *Right here ·
-  Nearby · In range · Faint* with bars while near), under a *Tiles* label above the day when You
-  is on too. Tapping a row or a marker frames it and swaps the list for its card: the recent
+  Nearby · In range · Faint* with bars while near), under a *Tiles* label below the day's time
+  bar and stops when You is on too (owner 2026-12-27); a picked Tile's card takes the list's
+  place there and scrolls to the top of the page under the map. Tapping a row or a marker frames it and swaps the list for its card: the recent
   places it was heard and by what, a warning line when it was left behind, and a disabled
   *Ring · coming later*. *All Tiles* or a second tap goes back. The list is re-read every
   minute while shown. Only the owner's own Tiles ever reach the box.
