@@ -38,6 +38,7 @@ function state(over: Partial<WatchState> = {}): WatchState {
     wake_when: base.wake_when,
     hold: 1,
     digest: DIGEST,
+    code_changed: false,
     pushes_today: 0,
     wakes_today: 0,
     failing: false,
@@ -142,6 +143,12 @@ describe("watch_receipt card", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(got).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByText(/Couldn’t read/)).toBeNull());
+  });
+
+  it("an ask says when its widget's code changed since the owner approved it", async () => {
+    vi.spyOn(api, "watch").mockResolvedValue(state({ state: "asking", code_changed: true }));
+    render(<ToolView payload={view({ ...base, state: "asking", code_changed: true })} />);
+    expect(await screen.findByText(/code changed since you last approved it/)).toBeTruthy();
   });
 
   it("draws nothing for a payload without a watch", () => {

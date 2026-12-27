@@ -44,10 +44,16 @@ from jbrain.agent.widgets import (
     ask_digest,
     check_alert_template,
     check_hold,
+    code_key,
     may_save,
     watch_wake,
 )
-from jbrain.agent.widgettools import WidgetRun, approval_view, build_widget_handlers
+from jbrain.agent.widgettools import (
+    WidgetRun,
+    approval_view,
+    build_widget_handlers,
+    receipt_view,
+)
 from jbrain.db.session import SessionContext
 from jbrain.notify import Notification
 from jbrain.pysandbox import Ran
@@ -400,6 +406,17 @@ def test_the_watch_digest_covers_cadence_end_and_rules() -> None:
     assert _watch(every_seconds=60).digest != w.digest
     assert _watch(push_when="x").digest != w.digest
     assert _watch(expires_at=NOW + timedelta(hours=3)).digest != w.digest
+    # The widget's code and hold are bound too: a re-save after the ask stales the card.
+    coded = _watch(code_key=code_key("print(1)", 1))
+    assert coded.digest != w.digest
+    assert _watch(code_key=code_key("print(2)", 1)).digest != coded.digest
+    assert _watch(code_key=code_key("print(1)", 2)).digest != coded.digest
+
+
+def test_the_receipt_says_when_a_turn_not_the_owners_set_the_code() -> None:
+    w = _widget()
+    assert receipt_view(_watch(), w, now=NOW).data["code_changed"] is False
+    assert receipt_view(_watch(code_changed=True), w, now=NOW).data["code_changed"] is True
 
 
 def test_a_watchs_state() -> None:

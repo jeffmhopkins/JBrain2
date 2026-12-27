@@ -4537,7 +4537,9 @@ buttons: **Pause** (or **Resume**) on `--surface-2` and a rose-outlined **Stop**
 asked for reads *Watch airspace-sweep?* with an amber border, the why line (*a run you didn't
 start*, or *after Dave read outside text*), and **Allow** (green) / **Don't** (rose), bound to the
 cadence, end and rules the card showed; a newer ask disables them with *A newer card asks about
-this watch.* A failing watch adds a `--danger-tint` line, *Its last runs failed; it keeps trying
+this watch.* An ask whose widget's code was last saved by a run the owner didn't start adds a
+`--danger-tint` line, *Its code changed since you last approved it: a run you didn't start saved
+it.* A failing watch adds a `--danger-tint` line, *Its last runs failed; it keeps trying
 every 5 min.* with the box's error. The card reads the watch on mount and after every tap, and a
 stopped, declined or expired one (or one the box no longer has) folds to *Not watching ·
 airspace-sweep* (`.pc-receipt`); one it couldn't read (offline, the box restarting) says

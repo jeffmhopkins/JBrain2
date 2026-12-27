@@ -238,6 +238,8 @@ export interface WatchState {
   hold: number;
   /** What an answer to an ask is bound to: the cadence, end and rules the card showed. */
   digest: string;
+  /** The widget's code was last set by a turn other than the owner's clean one. */
+  code_changed: boolean;
   pushes_today: number;
   wakes_today: number;
   /** Three runs in a row failed; it keeps trying at the slower pace. */

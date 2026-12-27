@@ -364,7 +364,11 @@ the next tick; one whose `expires_at` passed while down ends with one push sayin
   run a wake: a code or `alert_hold` change to a widget with an open watch (asked for or
   running) saves outright only from the owner's own clean turn, and otherwise waits as an ask
   (`proposed_code`, `proposed_alert_hold`) bound to the digest, which now covers the hold when
-  it is not the default. The card names the change (*code* or *hold*).
+  it is not the default. The card names the change (*code* or *hold*). A watch ask's own digest
+binds the widget's code and hold as they stood (`widgets.code_key`), so a turn that re-saves
+the code while nothing watches it and then asks for a watch can't have an older card start new
+code; and `chat_widgets.code_by_owner` records whether the code was last set by the owner's clean
+turn or his Allow, so the watch card says *Its code changed since you last approved it* when not.
 - **The wake.** `WatchWakeRunner`: one wake turn at a time box-wide, under the box-wide turn
   cap, a 5-minute wall clock, dropped after waiting 5 minutes (the push already went), a newer
   alert replacing one not yet run. The profile is jerv on `agents.WATCH_WAKE_TOOLS` = `widget`

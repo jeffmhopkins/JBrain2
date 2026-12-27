@@ -271,6 +271,42 @@ async def test_an_ask_runs_only_once_allowed_as_the_card_showed(
     assert claimed.id == asked.id
 
 
+async def test_a_code_resave_after_a_watch_ask_stales_its_card_and_the_card_says_so(
+    widgets: WidgetRepo,
+    watches: WatchRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, scoped, domain, w = await _widget_in(widgets, sessions, owner)
+    asked = await _set(watches, scoped, session_id, domain, w.id, propose=True)
+    assert not asked.code_changed and asked.code_key
+    # The tainted path: with nothing running, a turn's code-only re-save goes through, and
+    # the ask's old card no longer answers.
+    await watches.stop(scoped, session_id, asked.id, now=_now())
+    asked = await _set(watches, scoped, session_id, domain, w.id, propose=True)
+    await watches.stop(scoped, session_id, asked.id, now=_now())
+    saved = await _save(widgets, scoped, session_id, domain, code="print('x')", outright=False)
+    assert saved.outcome == "saved" and not saved.widget.code_by_owner
+    again = await _set(watches, scoped, session_id, domain, w.id, propose=True)
+    assert again.code_changed and again.digest != asked.digest
+    # While the ask waits, a turn's re-save only asks (the widget is watched) ...
+    held = await _save(widgets, scoped, session_id, domain, code="print('y')", outright=False)
+    assert held.outcome == "asked"
+    assert (await watches.get(scoped, again.id)).digest == again.digest  # type: ignore[union-attr]
+    # ... and any code that does land after the ask stales its card: Allow and Don't refused.
+    await _save(widgets, scoped, session_id, domain, code="print('z')", outright=True)
+    with pytest.raises(StaleWatch):
+        await watches.approve(scoped, session_id, again.id, digest=again.digest, now=_now())
+    with pytest.raises(StaleWatch):
+        await watches.decline(scoped, session_id, again.id, digest=again.digest, now=_now())
+    # The owner's own clean turn set it: the flag clears.
+    mine = await watches.get(scoped, again.id)
+    assert mine is not None and not mine.code_changed
+    done = await watches.approve(scoped, session_id, again.id, digest=mine.digest, now=_now())
+    assert done is not None and done.state(_now()) == "watching"
+
+
 async def test_an_ask_whose_end_passed_or_whose_widget_waits_is_refused_and_dont_ends_it(
     widgets: WidgetRepo,
     watches: WatchRepo,

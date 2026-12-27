@@ -30,6 +30,7 @@ function seed(data: Record<string, unknown>): WatchState | null {
     wake_when: str(data.wake_when),
     hold: Number(data.hold) || 1,
     digest: str(data.digest),
+    code_changed: data.code_changed === true,
     pushes_today: 0,
     wakes_today: 0,
     failing: false,
@@ -174,6 +175,11 @@ export function WatchReceiptCard({ data }: ViewProps): ReactNode {
         <p className="wg-err" role="alert">
           Its last runs failed; it keeps trying every 5 min.
           {watch.last_error ? ` ${watch.last_error}` : ""}
+        </p>
+      )}
+      {asking && watch.code_changed && !stale && (
+        <p className="wg-err" role="note">
+          Its code changed since you last approved it: a run you didn’t start saved it.
         </p>
       )}
       {asking && (

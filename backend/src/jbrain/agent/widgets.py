@@ -146,6 +146,10 @@ def ask_digest(
     return hashlib.sha256(canon.encode()).hexdigest()
 
 
+def code_key(code: str, alert_hold: int) -> str:
+    return hashlib.sha256(f"{alert_hold}|{code}".encode()).hexdigest()
+
+
 def _canon(value: Any) -> Any:
     """A number in one spelling, so 30 and 30.0 (as jsonb may hand either back) hash alike."""
     if isinstance(value, bool):
@@ -205,6 +209,7 @@ class Widget:
     proposed_alert_template: str | None = None
     alert_hold: int = 1
     proposed_alert_hold: int | None = None
+    code_by_owner: bool = True
     viewed_at: datetime | None = None
     pending: bool = False
 
@@ -270,6 +275,12 @@ class Widget:
         )
 
     @property
+    def code_key(self) -> str:
+        """What a watch's Allow is bound to of the widget: the code that decides each run's
+        alert, and how long an alert must hold."""
+        return code_key(self.code, self.alert_hold)
+
+    @property
     def values(self) -> dict[str, Any]:
         """The value each approved input runs with now."""
         return effective_values(self.controls, self.control_values)
@@ -308,6 +319,7 @@ def _widget(row: ChatWidget) -> Widget:
         proposed_alert_template=row.proposed_alert_template,
         alert_hold=row.alert_hold,
         proposed_alert_hold=row.proposed_alert_hold,
+        code_by_owner=row.code_by_owner,
         viewed_at=row.viewed_at,
         pending=row.pending_html is not None,
     )
@@ -589,6 +601,7 @@ class WidgetRepo:
                     theme=theme,
                     alert_template=alert_template,
                     alert_hold=alert_hold,
+                    code_by_owner=outright,
                     approved_at=now if outright else None,
                     approved_by="owner_turn" if outright else None,
                     proposed_at=None if outright else now,
@@ -623,6 +636,9 @@ class WidgetRepo:
             if row.approved_at is not None and tuple(before) == sources and same and not guarded:
                 # Only the code changed: what leaves the box is what the owner already allowed.
                 # An open ask stays open as its card showed it; only the owner's answer ends it.
+                if row.code != code:
+                    # A watch card says so when a turn not the owner's last set the code.
+                    row.code_by_owner = outright
                 row.code, row.alert_hold = code, alert_hold
                 outcome = "saved"
             elif row.approved_at is not None and outright:
@@ -630,6 +646,7 @@ class WidgetRepo:
                 # still open about other ones.
                 row.approved_at, row.approved_by = now, "owner_turn"
                 row.sources, row.code, row.controls, row.pad = listed, code, declared, pad
+                row.code_by_owner = True
                 row.alert_template, row.alert_hold = alert_template, alert_hold
                 row.proposed_sources = row.proposed_code = row.proposed_at = None
                 row.proposed_controls = row.proposed_pad = row.proposed_alert_template = None
@@ -645,6 +662,7 @@ class WidgetRepo:
                 outcome = "asked"
             else:
                 row.sources, row.code, row.controls, row.pad = listed, code, declared, pad
+                row.code_by_owner = outright
                 row.alert_template, row.alert_hold = alert_template, alert_hold
                 row.proposed_sources = row.proposed_code = row.proposed_controls = None
                 row.proposed_pad = row.proposed_alert_template = row.proposed_alert_hold = None
@@ -673,6 +691,7 @@ class WidgetRepo:
                 )
             if row.proposed_sources is not None:
                 row.sources, row.code = row.proposed_sources, row.proposed_code or row.code
+                row.code_by_owner = True
                 if row.proposed_controls is not None:
                     row.controls = row.proposed_controls
                 if row.proposed_pad is not None:

@@ -14,8 +14,9 @@ On `chat_widgets`: `proposed_alert_template` waits beside `proposed_sources` whi
 open (the template is in the digest: its words reach the owner's phone), `alert_hold` is how many
 runs in a row an alert must hold before it fires (a change to it waits in `proposed_alert_hold`
 while the widget is watched, as it decides when the owner's phone is woken), `viewed_at` is the
-card's last "seen" ping and `pending_html` a scheduled run's picture left undrawn because nobody
-was looking.
+card's last "seen" ping, `code_by_owner` whether the code was last set by the owner's clean turn
+or his Allow (a watch ask says when it wasn't), and `pending_html` a scheduled run's picture left
+undrawn because nobody was looking.
 
 The run log's `kind` admits `widget` (last widened by 0280): a watch run has no LLM and so no
 `prompt_version`, which only kind `agent` requires.
@@ -86,6 +87,7 @@ def upgrade() -> None:
             ADD COLUMN alert_hold smallint NOT NULL DEFAULT 1 CHECK (alert_hold BETWEEN 1 AND 3),
             ADD COLUMN proposed_alert_hold smallint
                 CHECK (proposed_alert_hold BETWEEN 1 AND 3),
+            ADD COLUMN code_by_owner boolean NOT NULL DEFAULT true,
             ADD COLUMN viewed_at timestamptz,
             ADD COLUMN pending_html text
         """
@@ -101,6 +103,7 @@ def downgrade() -> None:
         ALTER TABLE app.chat_widgets
             DROP COLUMN pending_html,
             DROP COLUMN viewed_at,
+            DROP COLUMN code_by_owner,
             DROP COLUMN proposed_alert_hold,
             DROP COLUMN alert_hold,
             DROP COLUMN proposed_alert_template

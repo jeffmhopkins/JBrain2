@@ -370,6 +370,7 @@ class WatchOut(BaseModel):
     wake_when: str
     hold: int
     digest: str
+    code_changed: bool
     pushes_today: int
     wakes_today: int
     failing: bool
@@ -392,6 +393,7 @@ class WatchOut(BaseModel):
             wake_when=w.wake_when,
             hold=widget.alert_hold if widget is not None else 1,
             digest=w.digest,
+            code_changed=w.code_changed,
             pushes_today=line.pushes_today,
             wakes_today=line.wakes_today,
             failing=w.dead,

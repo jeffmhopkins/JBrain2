@@ -464,6 +464,9 @@ def receipt_view(
             "hold": widget.alert_hold,
             "state": watch.state(now),
             "digest": watch.digest,
+            # The owner allows running code he may not have set: say so when a turn not his
+            # last changed it.
+            "code_changed": watch.code_changed,
             **({"reason": reason} if reason else {}),
             **({"outside": outside} if outside else {}),
         },

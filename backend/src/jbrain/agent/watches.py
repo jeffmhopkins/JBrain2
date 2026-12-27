@@ -20,7 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Final
 
@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.agent.futuretasktools import owner_wide
 from jbrain.agent.url_provenance import names_a_site
 from jbrain.agent.watchalerts import Counts
+from jbrain.agent.widgets import code_key
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.agent import ChatReminder, ChatWidget
 
@@ -55,11 +56,22 @@ class StaleWatch(WatchRefused):
     """The receipt card's answer is about a watch ask that changed since it was drawn."""
 
 
+_STALE: Final = "This watch or its widget's code changed since this card. Answer the newer one."
+
+
 def watch_digest(
-    widget_id: str, every_seconds: int, expires_at: datetime, push_when: str, wake_when: str
+    widget_id: str,
+    every_seconds: int,
+    expires_at: datetime,
+    push_when: str,
+    wake_when: str,
+    code: str = "",
 ) -> str:
     """What the owner's Allow on a watch ask is bound to: the widget, the cadence, the end and
-    the two rules the card showed. The widget's own alert words are bound by its approval."""
+    the two rules the card showed, and the widget's code and hold as they stood then (`code`,
+    `widgets.code_key`). Unwatched, a turn may re-save the code outright; without the code in
+    here a tainted turn could re-save it after the ask and the old card would still start it.
+    The widget's own alert words are bound by its approval."""
     body = {
         "widget": widget_id,
         "every": every_seconds,
@@ -67,6 +79,8 @@ def watch_digest(
         "push": push_when,
         "wake": wake_when,
     }
+    if code:
+        body["code"] = code
     return hashlib.sha256(json.dumps(body, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -141,6 +155,10 @@ class Watch:
     last_watch_run_at: datetime | None = None
     dead_told_at: datetime | None = None
     last_error: str | None = None
+    # The widget's code and hold as the repo read them with the watch, for the digest.
+    code_key: str = ""
+    # Its code was last set by a turn other than the owner's clean one, nor allowed since.
+    code_changed: bool = False
 
     @property
     def open(self) -> bool:
@@ -161,7 +179,12 @@ class Watch:
     @property
     def digest(self) -> str:
         return watch_digest(
-            self.widget_id, self.every_seconds, self.expires_at, self.push_when, self.wake_when
+            self.widget_id,
+            self.every_seconds,
+            self.expires_at,
+            self.push_when,
+            self.wake_when,
+            self.code_key,
         )
 
     @property
@@ -344,7 +367,20 @@ class WatchRepo:
             row.dead_told_at = None
             await session.flush()
             await session.refresh(row)
-            return _watch(row)
+            return await self._bound(session, row)
+
+    @staticmethod
+    async def _bound(session: AsyncSession, row: ChatReminder) -> Watch:
+        """The watch with its widget's code read beside it: the card's digest binds it."""
+        watch = _watch(row)
+        widget = await session.get(ChatWidget, row.widget_id)
+        if widget is None:
+            return watch
+        return replace(
+            watch,
+            code_key=code_key(widget.code, widget.alert_hold),
+            code_changed=not widget.code_by_owner,
+        )
 
     async def _row(
         self, session: AsyncSession, watch_id: str, session_id: str | None = None
@@ -359,7 +395,7 @@ class WatchRepo:
             row = await session.scalar(
                 select(ChatReminder).where(ChatReminder.id == uuid.UUID(watch_id), *_kind())
             )
-            return _watch(row) if row is not None else None
+            return await self._bound(session, row) if row is not None else None
 
     async def for_widget(self, ctx: SessionContext, widget_id: str) -> Watch | None:
         """The widget's open watch (asking, running or paused), if any."""
@@ -372,7 +408,7 @@ class WatchRepo:
                     ChatReminder.canceled_at.is_(None),
                 )
             )
-            return _watch(row) if row is not None else None
+            return await self._bound(session, row) if row is not None else None
 
     async def chat(self, ctx: SessionContext, session_id: str) -> list[Watch]:
         async with scoped_session(self._maker, ctx) as session:
@@ -386,7 +422,7 @@ class WatchRepo:
                 )
                 .order_by(ChatReminder.created_at)
             )
-            return [_watch(r) for r in rows]
+            return [await self._bound(session, r) for r in rows]
 
     async def approve(
         self, ctx: SessionContext, session_id: str, watch_id: str, *, digest: str, now: datetime
@@ -398,8 +434,8 @@ class WatchRepo:
             row = await self._row(session, watch_id, session_id)
             if row is None or not _watch(row).asking:
                 return None
-            if _watch(row).digest != digest:
-                raise StaleWatch("This watch changed since this card. Answer the newer one.")
+            if (await self._bound(session, row)).digest != digest:
+                raise StaleWatch(_STALE)
             if row.expires_at is not None and row.expires_at <= now:
                 raise WatchRefused("Its end passed before you answered.")
             widget = await session.get(ChatWidget, row.widget_id)
@@ -407,7 +443,7 @@ class WatchRepo:
                 raise WatchRefused("Its widget waits for your OK first.")
             row.approved_at, row.fire_at = now, now
             await session.flush()
-            return _watch(row)
+            return await self._bound(session, row)
 
     async def decline(
         self, ctx: SessionContext, session_id: str, watch_id: str, *, digest: str, now: datetime
@@ -416,8 +452,8 @@ class WatchRepo:
             row = await self._row(session, watch_id, session_id)
             if row is None or not _watch(row).asking:
                 return False
-            if _watch(row).digest != digest:
-                raise StaleWatch("This watch changed since this card. Answer the newer one.")
+            if (await self._bound(session, row)).digest != digest:
+                raise StaleWatch(_STALE)
             row.canceled_at, row.outcome = now, "skipped"
             return True
 
@@ -445,7 +481,7 @@ class WatchRepo:
                 row.paused_at, row.fire_at = None, now
                 row.failures_in_row, row.dead_told_at = 0, None
             await session.flush()
-            return _watch(row)
+            return await self._bound(session, row)
 
     async def stop(
         self, ctx: SessionContext, session_id: str, watch_id: str, *, now: datetime
@@ -456,7 +492,7 @@ class WatchRepo:
                 return None
             row.canceled_at, row.outcome = now, "skipped"
             await session.flush()
-            return _watch(row)
+            return await self._bound(session, row)
 
     # --- the lane --------------------------------------------------------------------------
 
