@@ -194,5 +194,33 @@ def test_an_error_names_hosts_not_addresses_and_drops_the_stderr_tail(
     assert got == "source near.json (api.x): 403"
     assert "SECRET" not in got and "/v1" not in got
     wrow = client.get("/api/debug/widgets", headers=_auth(key)).json()["widgets"][0]
-    assert wrow["last_error"] == "the code failed: exit 1"
+    assert wrow["last_error"] == "the code failed"
     assert debug_widgets._redact(None) is None
+
+
+@pytest.mark.parametrize(
+    ("error", "want"),
+    [
+        (
+            "source a (https://api.weather.gov/points/34.6,-118.1?key=SECRET): 403",
+            "source a (api.weather.gov): 403",
+        ),
+        ("source a (https://h.io/x;jsessionid=SECRET?k=1): 500", "source a (h.io): 500"),
+        ("source a (https://h.io/a[0]?key=SECRET): 404", "source a (h.io): 404"),
+        ("source a (https://h.io/s?q=(x)&key=SECRET): 404", "source a (h.io): 404"),
+        ("source a (https://h.io/s?q=it's&key=SECRET): 404", "source a (h.io): 404"),
+        ("source a (HTTPS://H.io/p?key=SECRET): 404", "source a (H.io): 404"),
+        ("source a (https://u:SECRET@h.io/p): 404", "source a (h.io): 404"),
+        ("redirected to http://[::1]:8/p?key=SECRET", "redirected to [::1]"),
+        ("redirected to https://[::1/p?key=SECRET", "redirected to <address>"),
+        (
+            "the code failed: line 4: ValueError: hr=SECRET\nstderr: SECRET",
+            "the code failed (ValueError)",
+        ),
+        ("stdout is not JSON: 'SECRET'. Print one JSON object.", "stdout is not JSON"),
+    ],
+)
+def test_the_redaction_keeps_where_it_failed_and_drops_the_data(error: str, want: str) -> None:
+    got = debug_widgets._redact(error)
+    assert got == want
+    assert got is not None and "SECRET" not in got

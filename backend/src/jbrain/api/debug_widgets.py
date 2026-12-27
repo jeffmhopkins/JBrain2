@@ -4,8 +4,9 @@ a debug token (WIDGETS_PLAN.md §7, W4).
 The owner has no terminal (CLAUDE.md #10), so "my watch never pinged" is diagnosed here: each
 watch's cadence, next and last run, failing streak, the alert state per key with its cooldowns,
 and the day's caps used, all read under the owner's whole context. Read only: nothing here runs a
-widget or moves a watch. Errors are clipped, and a widget's sources show as names and hosts, not
-full addresses: this is for where a watch stands, and the owner reads the values in the chats.
+widget or moves a watch. Errors are cut to where a run failed (hosts, an exception's type), and a
+widget's sources show as names and hosts, not full addresses: this is for where a watch stands,
+and the owner reads the values in the chats.
 """
 
 from __future__ import annotations
@@ -35,24 +36,43 @@ from jbrain.db.session import SessionContext
 router = APIRouter(prefix="/debug")
 
 CLIP = 200
-_URL = re.compile(r"https?://[^\s)\]>,;'\"]+")
+# Greedy to the next space: an address keeps `,` `;` `(` `[` `'` raw (only slot values are
+# encoded), so stopping at punctuation leaves the query behind. The host is read by hand so a
+# malformed one (an unclosed `[`) can't raise and take the whole listing down.
+_URL = re.compile(r"(?i)\bhttps?://\S+")
+_HOST = re.compile(r"(?i)https?://(?:[^/?#\s@]*@)?(\[[^\]/?#\s]*\]|[^/?#\s:@\[\]()<>,;'\"]*)")
+_TRAIL = re.compile(r"[)\]>,;:.'\"]*$")
+_CODE_FAILED = "the code failed: "
+_ERROR_TYPE = re.compile(r"\b([A-Z]\w*(?:Error|Exception|Exit|Interrupt))\b")
+_NOT_JSON = re.compile(r"^(.{0,80}? is not JSON):.*", re.DOTALL)
 
 
-def _clip(text: str | None) -> str | None:
-    if text is None:
-        return None
+def _clip(text: str) -> str:
     return text if len(text) <= CLIP else text[:CLIP] + "…"
 
 
+def _address_to_host(match: re.Match[str]) -> str:
+    token = match.group(0)
+    found = _HOST.match(token)
+    host = found.group(1) if found and found.group(1) else "<address>"
+    trail = _TRAIL.search(token)
+    return host + (trail.group(0) if trail else "")
+
+
 def _redact(error: str | None) -> str | None:
-    """A run's error as the debug view may show it. A fetch error names the full address it
-    asked for, with the owner's control values and maybe a key in the query, so each address
-    goes down to its host; a failed run's stderr tail can echo firewalled data, so it is
-    dropped. Then clipped."""
+    """A run's error as the debug view may show it: where it failed, never what the data said.
+    The debug view reads every domain, and three kinds of error carry a chat's data. A fetch
+    error names the full address, with the owner's control values and maybe a key in the query,
+    so each address goes down to its host. A code failure's message and stderr tail are the
+    widget's own words about its values, so only the exception's type is kept. A not-JSON
+    refusal quotes what the code printed, so the quote goes. Then clipped."""
     if error is None:
         return None
-    head = error.split("\nstderr:", 1)[0]
-    return _clip(_URL.sub(lambda m: urlsplit(m.group(0)).hostname or "", head))
+    if error.startswith(_CODE_FAILED):
+        kind = _ERROR_TYPE.search(error.split("\nstderr:", 1)[0])
+        return _CODE_FAILED.rstrip(": ") + (f" ({kind.group(1)})" if kind else "")
+    error = _NOT_JSON.sub(r"\1", error)
+    return _clip(_URL.sub(_address_to_host, error))
 
 
 def _iso(at: datetime | None) -> str | None:
