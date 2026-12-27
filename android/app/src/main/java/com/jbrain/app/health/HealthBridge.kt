@@ -1,5 +1,6 @@
 package com.jbrain.app.health
 
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -37,8 +38,9 @@ class HealthBridge(
         /** Shows Health Connect's own question for [permissions] and waits for the owner's answer. */
         fun request(permissions: Set<String>)
 
-        /** Each local day from [from] to [to] that has a total, in kcal. Health Connect pads a
-         * day with its own resting-energy estimate, so a day with no watch on still has one. */
+        /** Each local day from [from] to [to] that has a total, in kcal: the watch's own records
+         * ([burnByOrigin], [burnedDays]), else Health Connect's aggregate, which pads every gap
+         * with its own resting-energy estimate (so a day with no watch on still has one). */
         fun daily(from: LocalDate, to: LocalDate): Map<LocalDate, Double>
 
         /** The days from [from] to [to] that hold at least one total-calories record an app
@@ -81,6 +83,9 @@ class HealthBridge(
 
     /** The average of one slice of the day, stamped with the slice's start. */
     data class Sample(val at: Instant, val bpm: Double)
+
+    /** A total-calories record as the day sums need it. */
+    data class Burn(val origin: String, val start: Instant, val end: Instant, val kcal: Double)
 
     /** A total-calories record as far as day filtering needs it. */
     data class Start(val origin: String, val at: Instant, val offset: ZoneOffset?)
@@ -302,13 +307,55 @@ class HealthBridge(
         fun wornDays(starts: List<Start>, notWorn: Set<String>, zone: ZoneId): Set<LocalDate> =
             starts.filter { it.origin !in notWorn }
                 .mapTo(mutableSetOf()) { it.at.atOffset(it.offset ?: zone.rules.getOffset(it.at)).toLocalDate() }
+        /** Each local day from [from] to [to], by origin, of every record not [notWorn]'s, in kcal. A
+         * record across midnight counts on each day by its share of time there; one with no length
+         * counts whole on the day it starts. Days are cut in [zone], as the aggregate request is. */
+        fun burnByOrigin(
+            records: List<Burn>,
+            notWorn: Set<String>,
+            zone: ZoneId,
+            from: LocalDate,
+            to: LocalDate,
+        ): Map<LocalDate, Map<String, Double>> {
+            val out = sortedMapOf<LocalDate, MutableMap<String, Double>>()
+            fun add(day: LocalDate, origin: String, kcal: Double) {
+                if (day < from || day > to) return
+                val byOrigin = out.getOrPut(day) { sortedMapOf() }
+                byOrigin[origin] = (byOrigin[origin] ?: 0.0) + kcal
+            }
+            records.forEach { r ->
+                if (r.origin in notWorn || !r.kcal.isFinite() || r.kcal < 0) return@forEach
+                val first = r.start.atZone(zone).toLocalDate()
+                if (!r.end.isAfter(r.start)) return@forEach add(first, r.origin, r.kcal)
+                val last = r.end.minusNanos(1).atZone(zone).toLocalDate()
+                val span = Duration.between(r.start, r.end).toNanos().toDouble()
+                // Only the days asked for are walked, so a record spanning years costs no more.
+                var day = maxOf(first, from)
+                while (day <= minOf(last, to)) {
+                    val dayStart = maxOf(r.start, day.atStartOfDay(zone).toInstant())
+                    val dayEnd = minOf(r.end, day.plusDays(1).atStartOfDay(zone).toInstant())
+                    val share = Duration.between(dayStart, dayEnd).toNanos() / span
+                    if (share > 0) add(day, r.origin, r.kcal * share)
+                    day = day.plusDays(1)
+                }
+            }
+            return out
+        }
+
+        /** Each day's figure from [burnByOrigin]: the origin that wrote the most. The watch's app
+         * writes the whole day, basal included, so a second app writing the same hours (Fitbit and
+         * Google Health both, say) would double the day if summed, and Health Connect's own
+         * priority order, which the aggregate dedupes by, is not readable by an app. */
+        fun burnedDays(byOrigin: Map<LocalDate, Map<String, Double>>): Map<LocalDate, Double> =
+            byOrigin.mapNotNull { (day, origins) -> origins.values.maxOrNull()?.let { day to it } }.toMap()
+
         /** The box keeps at most this many days in one sync, and no more than this per day. */
         const val MAX_DAYS = 400L
         const val MAX_KCAL = 20_000.0
         /** The box's bounds on a sleep session and a heart-rate figure (`api/food.py`). */
         const val MAX_STAGES = 300
         const val MAX_TEXT = 200
-        val MAX_SESSION: java.time.Duration = java.time.Duration.ofHours(24)
+        val MAX_SESSION: Duration = Duration.ofHours(24)
         const val MIN_BPM = 20.0
         const val MAX_BPM = 250.0
         /** The night sheet's line: slices this long, on this many recent days (a backfill's older

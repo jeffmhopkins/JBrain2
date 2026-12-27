@@ -411,4 +411,69 @@ class HealthBridgeTest {
     fun `the bridge advertises it beside the watch`() {
         assertTrue(HealthBridge.CAPABILITY in NativeBridge.CAPABILITIES)
     }
+
+    private val watch = "com.google.android.apps.fitness"
+    private val notWorn = setOf("android", "com.jbrain.app")
+    private val chicago = ZoneId.of("America/Chicago")
+    private val dec26 = LocalDate.of(2026, 12, 26)
+    private val dec27 = LocalDate.of(2026, 12, 27)
+
+    private fun burn(origin: String, start: String, end: String, kcal: Double) =
+        HealthBridge.Burn(origin, Instant.parse(start), Instant.parse(end), kcal)
+
+    @Test
+    fun `a day is the watch's own records, with no padding to midnight and no platform estimate`() {
+        val records = listOf(
+            // Two watch records today in Chicago (UTC-6), up to 16:00 local.
+            burn(watch, "2026-12-27T06:00:00Z", "2026-12-27T18:00:00Z", 1200.0),
+            burn(watch, "2026-12-27T18:00:00Z", "2026-12-27T22:00:00Z", 705.0),
+            // Health Connect's own and ours: never a watch day.
+            burn("android", "2026-12-27T22:00:00Z", "2026-12-28T06:00:00Z", 460.0),
+            burn("com.jbrain.app", "2026-12-27T10:00:00Z", "2026-12-27T11:00:00Z", 99.0),
+        )
+        val byOrigin = HealthBridge.burnByOrigin(records, notWorn, chicago, dec26, dec27)
+        assertEquals(mapOf(dec27 to mapOf(watch to 1905.0)), byOrigin)
+        assertEquals(mapOf(dec27 to 1905.0), HealthBridge.burnedDays(byOrigin))
+    }
+
+    @Test
+    fun `a record across local midnight is split by its time on each side`() {
+        // 22:00 to 02:00 Chicago time: half on the 26th, half on the 27th.
+        val records = listOf(burn(watch, "2026-12-27T04:00:00Z", "2026-12-27T08:00:00Z", 100.0))
+        val days = HealthBridge.burnedDays(HealthBridge.burnByOrigin(records, notWorn, chicago, dec26, dec27))
+        assertEquals(50.0, days.getValue(dec26), 1e-9)
+        assertEquals(50.0, days.getValue(dec27), 1e-9)
+        // Asked for the 27th alone, the 26th's share is left out rather than moved onto it.
+        val alone = HealthBridge.burnedDays(HealthBridge.burnByOrigin(records, notWorn, chicago, dec27, dec27))
+        assertEquals(mapOf(dec27 to 50.0), alone)
+    }
+
+    @Test
+    fun `a record with no length counts whole on its day, and a bad figure counts nowhere`() {
+        val records = listOf(
+            burn(watch, "2026-12-27T12:00:00Z", "2026-12-27T12:00:00Z", 30.0),
+            burn(watch, "2026-12-27T13:00:00Z", "2026-12-27T14:00:00Z", Double.NaN),
+            burn(watch, "2026-12-27T13:00:00Z", "2026-12-27T14:00:00Z", -5.0),
+        )
+        val days = HealthBridge.burnedDays(HealthBridge.burnByOrigin(records, notWorn, chicago, dec26, dec27))
+        assertEquals(mapOf(dec27 to 30.0), days)
+    }
+
+    @Test
+    fun `two apps writing the same day count once, as the one that wrote the most`() {
+        val records = listOf(
+            burn(watch, "2026-12-27T06:00:00Z", "2026-12-27T22:00:00Z", 1905.0),
+            burn("com.fitbit.FitbitMobile", "2026-12-27T06:00:00Z", "2026-12-27T22:00:00Z", 1880.0),
+        )
+        val byOrigin = HealthBridge.burnByOrigin(records, notWorn, chicago, dec26, dec27)
+        assertEquals(2, byOrigin.getValue(dec27).size)
+        assertEquals(mapOf(dec27 to 1905.0), HealthBridge.burnedDays(byOrigin))
+    }
+
+    @Test
+    fun `a record spanning years walks only the days asked for`() {
+        val records = listOf(burn(watch, "2000-01-01T06:00:00Z", "2030-01-01T06:00:00Z", 1_000_000.0))
+        val days = HealthBridge.burnByOrigin(records, notWorn, chicago, dec26, dec27)
+        assertEquals(setOf(dec26, dec27), days.keys)
+    }
 }

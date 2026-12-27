@@ -189,7 +189,20 @@ four reads need the chat's switch, a *Just once* card answer, or the task's grou
   least one total-calories record from an app (the watch's, through Google Health), found by one
   paged read of the span's records bucketed by each record's local start day; if that read fails,
   the sync is skipped rather than sending days it can't vouch for. Each sync sends its 30-day window,
-  and Trends reads again after it. On 2026-12-27 the owner asked that the app request every Health
+  and Trends reads again after it. **A day's figure is the watch's own records, not the aggregate**
+  (2026-12-27; the owner's watch read 1,905 and Today 2,369): Health Connect's `ENERGY_TOTAL`
+  fills every stretch of a bucket that no record covers with energy it derives from basal rate and
+  active calories (AOSP `TotalCaloriesBurnedRecordHelper.deriveAggregate`, `MergeDataHelper.
+  getEmptyIntervals`), and today's bucket runs to midnight, so by afternoon it had already counted
+  the evening's resting burn. The app now sums each origin's records per local day (a record across
+  midnight split by its time on each side; the platform's and the app's own left out) and takes the
+  origin that wrote the most, since two apps writing the same hours would double if summed and
+  Health Connect's priority order isn't readable by an app (`HealthBridge.burnByOrigin`,
+  `burnedDays`); the aggregate is only a fallback for a day no app wrote, which the bridge doesn't
+  send. Each read of today leaves a `health.burned` Trail line with each origin's kcal, the figure
+  used and the aggregate, read with `GET /api/debug/phone-logs`. The page's 30-day resend corrects
+  the last 30 stored days on the first sync after the update; older backfilled days keep their
+  padded figures. On 2026-12-27 the owner asked that the app request every Health
   Connect read type, so other data can be integrated later: it now does (`ANDROID_APP_PLAN.md`
   design change 11 lists them), but the box sync stays calories-only; copying any other type to the
   box is a later decision of the owner's. With calories held and some types not, Today offers

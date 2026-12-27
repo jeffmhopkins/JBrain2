@@ -24,6 +24,7 @@ import java.time.Period
 import java.time.ZoneId
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToLong
 import kotlinx.coroutines.runBlocking
 
 /** [HealthBridge.Source] on the phone's own Health Connect. Read only: it may ask for every type
@@ -78,16 +79,56 @@ class HealthConnectSource(
     }
 
     override fun daily(from: LocalDate, to: LocalDate): Map<LocalDate, Double> {
+        val zone = ZoneId.systemDefault()
+        // The watch's own records, summed. Health Connect's ENERGY_TOTAL fills every stretch of the
+        // bucket that no record covers with energy it derives from basal rate and active calories
+        // (AOSP TotalCaloriesBurnedRecordHelper.deriveAggregate), and today's bucket runs to
+        // midnight: at 16:00 it already counted the evening's resting burn, ~460 kcal over the watch.
+        val burns = mutableListOf<HealthBridge.Burn>()
+        var token: String? = null
+        var pages = 0
+        do {
+            // From the day before: a record that began before midnight counts on [from] by its share.
+            val request = ReadRecordsRequest(
+                TotalCaloriesBurnedRecord::class,
+                TimeRangeFilter.between(from.minusDays(1).atStartOfDay(), to.plusDays(1).atStartOfDay()),
+                pageSize = PAGE_SIZE,
+                pageToken = token,
+            )
+            val page = runBlocking { client.readRecords(request) }
+            page.records.mapTo(burns) {
+                HealthBridge.Burn(it.metadata.dataOrigin.packageName, it.startTime, it.endTime, it.energy.inKilocalories)
+            }
+            token = page.pageToken?.takeIf { it.isNotEmpty() }
+            check(++pages <= MAX_PAGES) { "too many pages of calories records" }
+        } while (token != null)
+        val byOrigin = HealthBridge.burnByOrigin(burns, notWorn, zone, from, to)
+        val worn = HealthBridge.burnedDays(byOrigin)
         // Local times, so Health Connect cuts the days on the phone's own clock, as the page does.
         val request = AggregateGroupByPeriodRequest(
             metrics = setOf(TotalCaloriesBurnedRecord.ENERGY_TOTAL),
             timeRangeFilter = TimeRangeFilter.between(from.atStartOfDay(), to.plusDays(1).atStartOfDay()),
             timeRangeSlicer = Period.ofDays(1),
         )
-        val groups = runBlocking { client.aggregateGroupByPeriod(request) }
-        return groups.mapNotNull { group ->
+        val padded = runBlocking { client.aggregateGroupByPeriod(request) }.mapNotNull { group ->
             group.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.let { group.startTime.toLocalDate() to it.inKilocalories }
         }.toMap()
+        val today = LocalDate.now(zone)
+        if (today in from..to) {
+            // Each origin's records against the aggregate, so a wrong total can be traced from the box.
+            val origins = byOrigin[today].orEmpty().entries.take(MAX_TRAIL_ORIGINS)
+            Trail.of(context).note(
+                "health.burned",
+                "day" to today.toString(),
+                "used" to worn[today],
+                "aggregate" to padded[today],
+                "origins" to byOrigin[today].orEmpty().size,
+                *origins.map { (o, kcal) -> "o:$o" to (kcal * 10).roundToLong() / 10.0 }.toTypedArray(),
+            )
+        }
+        // The aggregate only where no watch wrote: the bridge sends no such day, but a caller that
+        // asks gets Health Connect's figure rather than nothing.
+        return padded + worn
     }
 
     override fun recorded(from: LocalDate, to: LocalDate): Set<LocalDate> {
@@ -225,6 +266,8 @@ class HealthConnectSource(
         private const val SETTLE_AFTER_MS = 2_000L
 
         private const val PAGE_SIZE = 1000
+        /** Origins named in the daily Trail line; the Trail keeps 16 fields a line. */
+        private const val MAX_TRAIL_ORIGINS = 8
         private const val MAX_PAGES = 500
         /** Health Connect's screen is the owner's to answer; a phone left on it stops waiting. */
         private const val ANSWER_MINUTES = 5L
