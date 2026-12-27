@@ -19,8 +19,9 @@ class LiveWordsTest {
     fun `each phrase's upload is tagged with the listening and its own number`() {
         val live = words()
         assertTrue(live.id.matches(Regex("[0-9a-f]{32}")))
-        assertEquals("listen=${live.id}&n=0", live.tag())
-        assertEquals("listen=${live.id}&n=1", live.tag())
+        assertEquals(0, live.next())
+        assertEquals(1, live.next())
+        assertEquals("listen=${live.id}&n=1", live.tag(1))
     }
 
     @Test
@@ -98,27 +99,14 @@ class LiveWordsTest {
     }
 
     @Test
-    fun `a phrase whose words landed shows no late live words`() {
+    fun `a phrase whose upload ended shows no late live words, and no other phrase is touched`() {
         val live = words()
-        live.tag()
-        live.tag()
-        live.heard("""{"n": 0, "text": "first"}""")
-        live.landed()
-        live.heard("""{"n": 0, "text": "first late"}""")
         live.heard("""{"n": 1, "text": "second"}""")
-        live.landed()
-        live.landed() // nothing left to land: no harm
-        assertEquals(listOf("first", "", "second", ""), shown)
-    }
-
-    @Test
-    fun `a phrase the box already finished is passed over when the next one lands`() {
-        val live = words()
-        live.tag()
-        live.tag()
-        live.heard("""{"n": 0, "done": true}""")
-        live.heard("""{"n": 1, "text": "kept"}""")
-        live.landed()
-        assertEquals(listOf("kept", ""), shown)
+        live.landed(0)
+        live.heard("""{"n": 0, "text": "first late"}""")
+        live.landed(1)
+        live.landed(1) // twice: no harm
+        live.heard("""{"n": 1, "text": "second late"}""")
+        assertEquals(listOf("second", ""), shown)
     }
 }

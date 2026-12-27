@@ -498,10 +498,11 @@ class JBrainVoice(private val ime: LatinIME) {
         liveShown = true
     }
 
-    // The live words still sit just before the cursor; anything else (a swiped word took the
-    // composing region, the app rewrote the field) means they are no longer the keyboard's to touch.
+    // The live words still sit just before the cursor; anything else (the app rewrote the field)
+    // means they are no longer the keyboard's to touch. Asked of the field itself: the typing
+    // engine's cache always ends with what the keyboard set.
     private fun stillShown(): Boolean =
-        ime.mInputLogic.mConnection.getTextBeforeCursor(liveText.length, 0)?.toString() == liveText
+        ime.jbrainTypingConnection()?.getTextBeforeCursor(liveText.length, 0)?.toString() == liveText
 
     private fun forgetLive() {
         liveShown = false
@@ -532,15 +533,22 @@ class JBrainVoice(private val ime: LatinIME) {
         if (!liveShown) return false
         liveShown = false
         livePaused = true
+        val connection = ime.mInputLogic.mConnection
         val ic = ime.jbrainTypingConnection() ?: return false
-        // Only a composing span that is still exactly the live words is taken out.
-        if (composingStart < 0 || composingEnd - composingStart != liveText.length) return false
+        // Only a composing span that is still exactly the live words is taken out. Anything else
+        // is let go as it stands, so the next key can't replace it.
+        if (composingStart < 0 || composingEnd - composingStart != liveText.length) {
+            connection.finishComposingText()
+            return false
+        }
         val cut = liveText.length
         fun after(at: Int) = if (at >= composingEnd) at - cut else if (at > composingStart) composingStart else at
         ic.beginBatchEdit()
         ic.setComposingText("", 1)
         ic.setSelection(after(selStart), after(selEnd))
         ic.endBatchEdit()
+        // Edited past the typing engine's cache, which still holds the live words: read afresh.
+        connection.resetCachesUponCursorMoveAndReturnSuccess(after(selStart), after(selEnd), false)
         return true
     }
 

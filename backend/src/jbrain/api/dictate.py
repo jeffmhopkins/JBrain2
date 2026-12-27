@@ -16,6 +16,7 @@ listening's event stream; the final words still come back here.
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Literal, cast
 
 import structlog
@@ -45,6 +46,9 @@ MAX_PHRASE_BYTES = PANEL_RATE * 2 * (MAX_PHRASE_MS + 1_000) // 1000
 # A phrase is a few seconds of speech, so a stalled engine must not hold the composer: past this
 # the phrase is reported unheard and the phone moves on to the next one.
 TIMEOUT_S = 20.0
+# The phone gives up on a phrase at 25 s and sends it again; a phrase the live engine held first
+# gets only what is left of this for its batch decode, so the two never pass it together.
+PHRASE_BUDGET_S = 23.0
 
 
 # The phone's own id for a listening (a UUID's hex), so the stream and its uploads find each other.
@@ -174,6 +178,7 @@ async def dictate(
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > 2 * MAX_PHRASE_BYTES:
         raise HTTPException(status_code=413, detail="phrase too long")
+    started = time.monotonic()
     live: dictate_live.LivePhrase | None = None
     channel: dictate_live.Channel | None = None
     if (
@@ -205,7 +210,10 @@ async def dictate(
         if channel is not None:
             # However the phrase ended, the phone stops showing its live words.
             dictate_live.done(channel, n)
-    client = SttClient(settings.stt_url, timeout=min(settings.stt_timeout, TIMEOUT_S))
+    left = PHRASE_BUDGET_S - (time.monotonic() - started) if channel is not None else TIMEOUT_S
+    client = SttClient(
+        settings.stt_url, timeout=max(1.0, min(settings.stt_timeout, TIMEOUT_S, left))
+    )
     try:
         result = await client.transcribe(
             _wav(pcm),

@@ -37,6 +37,7 @@ CALL_TIMEOUT_S = 8.0
 # gives up on a phrase at 25 s and sends it again, so the live wait and the batch decode (up to
 # `dictate.TIMEOUT_S`) must both fit under that.
 FINISH_S = 4.0
+DELETE_TIMEOUT_S = 1.0
 # Audio is passed on at least this much at a time: the model's chunk is 0.16 s, and fewer, larger
 # calls cost less than many tiny ones. While a call is out, everything that arrives waits for the
 # next, so a model slower than speech falls behind without queueing calls.
@@ -206,13 +207,14 @@ class LivePhrase:
     async def abandon(self) -> None:
         self._ending = True
         self._failed = True
-        # Not waited out: a call in flight is what made it worth abandoning.
+        # Not waited out: a call in flight is what made it worth abandoning. Waited on with
+        # `wait`, which neither raises the pump's own cancel nor swallows one of the caller's.
         self._pump.cancel()
-        with contextlib.suppress(BaseException):
-            await self._pump
+        await asyncio.wait({self._pump})
         if self._id is not None:
             with contextlib.suppress(Exception):
-                await self._client.delete(f"{self._base}/{self._id}")
+                # Short: the phrase's words wait behind it, and tts-stt reaps the session anyway.
+                await self._client.delete(f"{self._base}/{self._id}", timeout=DELETE_TIMEOUT_S)
             self._id = None
         await self._client.aclose()
 

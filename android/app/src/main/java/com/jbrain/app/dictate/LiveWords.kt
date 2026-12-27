@@ -29,8 +29,11 @@ class LiveWords(
     @Volatile private var line: Closeable? = null
     @Volatile private var stopped = false
 
-    /** The query a phrase's upload carries: this listening, and the phrase's own number. */
-    fun tag(): String = "listen=$id&n=${count.getAndIncrement()}"
+    /** A phrase's own number, for its upload's [tag] and its [landed]. */
+    fun next(): Int = count.getAndIncrement()
+
+    /** The query phrase [n]'s upload carries: this listening, and the phrase's own number. */
+    fun tag(n: Int): String = "listen=$id&n=$n"
 
     fun start(): LiveWords {
         Thread({ read() }, "live-words").apply { isDaemon = true }.start()
@@ -44,11 +47,9 @@ class LiveWords(
         clear()
     }
 
-    /** A phrase's words landed from its upload. Phrases land in the order said, so it is the
-     * earliest one not yet done: marked done here too, so a live update for it that the stream
-     * delivers after its words can't show again beside them. */
-    fun landed() = synchronized(lock) {
-        val n = (0 until count.get()).firstOrNull { it !in done } ?: return@synchronized
+    /** Phrase [n]'s upload has ended, however it ended: it is done here too, so a live update
+     * for it that the stream delivers late can't show again beside its words. */
+    fun landed(n: Int) = synchronized(lock) {
         done += n
         if (showing == n) {
             showing = null

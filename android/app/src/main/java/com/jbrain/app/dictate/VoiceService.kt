@@ -85,16 +85,24 @@ class VoiceService : Service() {
         ).start()
         val toBox = object : Hearing.Box {
             override fun open(): Hearing.Line {
-                val path = live?.let { "$PATH?${it.tag()}" } ?: PATH
+                val n = live?.next()
+                val path = if (live != null && n != null) "$PATH?${live.tag(n)}" else PATH
                 val (session, upload) = app.box.upload(app.link, path, TYPE, TIMEOUT_MS)
                 return object : Hearing.Line {
                     override fun write(pcm: ByteArray) = upload.write(pcm)
-                    override fun finish(): Pair<Int, String> = upload.finish().use {
-                        // Lapsed: the whole phrase goes again, and signs in afresh first.
-                        if (it.status == 401) app.box.lapsed(session)
-                        it.status to it.body.readNBytes(MAX_ANSWER).decodeToString()
+                    override fun finish(): Pair<Int, String> = try {
+                        upload.finish().use {
+                            // Lapsed: the whole phrase goes again, and signs in afresh first.
+                            if (it.status == 401) app.box.lapsed(session)
+                            it.status to it.body.readNBytes(MAX_ANSWER).decodeToString()
+                        }
+                    } finally {
+                        if (n != null) live?.landed(n)
                     }
-                    override fun cancel() = upload.close()
+                    override fun cancel() {
+                        if (n != null) live?.landed(n)
+                        upload.close()
+                    }
                 }
             }
 
@@ -124,7 +132,6 @@ class VoiceService : Service() {
                 )
             },
             heard = { words ->
-                live?.landed()
                 Spoken.apply(words).takeIf { it.isNotEmpty() }?.let { runCatching { heard.phrase(it) } }
             },
             trouble = { why ->
