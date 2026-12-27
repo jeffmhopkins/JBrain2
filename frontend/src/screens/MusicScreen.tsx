@@ -503,24 +503,28 @@ export function MusicScreen({
     [],
   );
 
+  // Every read takes a number and only the newest may land, so a slow older answer can't paint
+  // over a newer one; closing the screen moves the number on, which retires every read out.
+  const libraryReads = useRef(0);
+
   // `quiet`: a background re-check that keeps what is shown when it fails.
   function loadLibrary(quiet = false): () => void {
-    let stale = false;
+    const n = ++libraryReads.current;
     if (!quiet) setLibraryError(false);
     const edits = libraryEdits.current;
     api
       .listGeneratedMusic()
       .then((list) => {
-        if (stale) return;
+        if (n !== libraryReads.current) return;
         if (edits !== libraryEdits.current) {
-          loadLibrary(true);
+          loadLibrary(quiet);
           return;
         }
         setLibrary(list);
         setGate((g) => (g === "disabled" ? "ready" : g));
       })
       .catch((err: unknown) => {
-        if (stale || quiet) return;
+        if (n !== libraryReads.current || quiet) return;
         // The routes 404 on a box without music; any other failure is a load error.
         if (err instanceof ApiError && err.status === 404) {
           setGate("disabled");
@@ -532,7 +536,7 @@ export function MusicScreen({
         }
       });
     return () => {
-      stale = true;
+      libraryReads.current += 1;
     };
   }
 

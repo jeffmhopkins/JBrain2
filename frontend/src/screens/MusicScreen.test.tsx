@@ -864,7 +864,29 @@ describe("MusicScreen", () => {
       await act(async () => first([keep, doomed]));
 
       await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+      await waitFor(() =>
+        expect(readLastValue<{ id: string }[]>("music.library")?.value.map((t) => t.id)).toEqual([
+          "keep",
+        ]),
+      );
       expect(screen.getByRole("tab", { name: /^Songs\s*1$/ })).toBeInTheDocument();
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
+  });
+
+  it("a failed read keeps the kept shelf and says it didn't refresh", async () => {
+    setLastValueOwner("owner-1");
+    writeLastValue("music.library", [track({ id: "kept", title: "Kept Song" })]);
+    stubFetch({});
+    vi.spyOn(api, "listGeneratedMusic").mockRejectedValue(new ApiError(500, "down"));
+    try {
+      render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+      fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
+
+      expect(await screen.findByText(/didn't refresh; this is the last list/)).toBeInTheDocument();
+      expect(screen.getByText("Kept Song")).toBeInTheDocument();
     } finally {
       clearLastValues();
       setLastValueOwner(null);
