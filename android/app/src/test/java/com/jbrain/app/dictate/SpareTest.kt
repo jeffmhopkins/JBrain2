@@ -249,4 +249,18 @@ class SpareTest {
         assertTrue(glimpses.isEmpty())
         assertTrue(shown.isEmpty())
     }
+
+    @Test fun in_the_window_a_lapsed_sign_in_on_a_live_phrase_is_told_not_resent() {
+        val box = Box(fail = "dial")
+        listen(spare(box))
+        box.fail = null
+        box.status = 401
+        var tries = 0
+        val fails: (ByteArray) -> String = { tries++; throw OutOfMemoryError() }
+        val (heard, trouble) = listenLong(spare(box, glimpse = glimpser(), hear = fails))
+        assertTrue(heard.isEmpty())
+        assertEquals(listOf(Hearing.Trouble.REFUSED), trouble)
+        assertEquals(1, tries)
+        assertEquals(listOf(Glimpse.STEP_BYTES), box.wholes)
+    }
 }

@@ -50,7 +50,12 @@ class Spare(
     override fun open(): Hearing.Line {
         // Left over from a phrase that was dropped before it was sent whole.
         dialFailed.remove()
-        if (down()) return glimpse?.let { heardHereLive(it()) }
+        if (down()) return glimpse?.let {
+            // The model may have been freed since the window opened: loaded now, glimpses can
+            // start partway through this phrase rather than waiting for its end.
+            warm()
+            heardHereLive(it())
+        }
             // Thrown, so Hearing hands the whole phrase to [whole] once it is said, which hears it here.
             ?: throw IOException("box down")
         val line = try {
@@ -96,7 +101,11 @@ class Spare(
         }
 
         override fun finish(): Pair<Int, String> = try {
-            whole(pcm.toByteArray())
+            live.seal()
+            // A lapsed sign-in is told, not resent: Hearing would send it whole, so heard twice.
+            whole(pcm.toByteArray()).also { if (it.first == 401) throw Hearing.Lost(Hearing.Trouble.REFUSED) }
+        } catch (e: Hearing.Lost) {
+            throw e
         } catch (e: BoxSession.Refused) {
             throw Hearing.Lost(Hearing.Trouble.REFUSED)
         } catch (e: Exception) {

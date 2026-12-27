@@ -82,7 +82,8 @@ class GlimpseTest {
         assertEquals(listOf("words at ${Glimpse.STEP_BYTES}", ""), shown)
         g.write(step)
         runAll()
-        assertEquals(2, asked.size)
+        // The glimpse queued before the stop never asked the model, nor did anything after.
+        assertEquals(1, asked.size)
     }
 
     @Test fun a_phrase_ending_leaves_the_next_phrases_words_alone() {
@@ -117,5 +118,21 @@ class GlimpseTest {
         g.write(step)
         runAll()
         assertEquals(listOf("ok"), shown)
+    }
+
+    @Test fun a_sealed_phrase_starts_no_glimpse_but_keeps_its_words_up() {
+        val g = glimpse()
+        g.write(step)
+        runAll()
+        g.write(step)
+        g.seal()
+        runAll()
+        g.write(step)
+        runAll()
+        // The queued glimpse saw the seal and never asked the model.
+        assertEquals(1, asked.size)
+        assertEquals(listOf("words at ${Glimpse.STEP_BYTES}"), shown)
+        g.stop()
+        assertEquals(listOf("words at ${Glimpse.STEP_BYTES}", ""), shown)
     }
 }

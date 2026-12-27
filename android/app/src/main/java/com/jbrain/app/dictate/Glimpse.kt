@@ -60,18 +60,21 @@ class Glimpse(
     private val pcm = ByteArrayOutputStream()
     private var glimpsedAt = 0
     @Volatile internal var over = false
+    @Volatile private var sealed = false
 
     /** More of the phrase: glimpsed now if enough is new and the model is free. */
     fun write(bytes: ByteArray) {
         val sofar = synchronized(pcm) {
             pcm.write(bytes)
-            if (over || pcm.size() - glimpsedAt < STEP_BYTES || clock() < pace.restUntil) return
+            if (over || sealed || pcm.size() - glimpsedAt < STEP_BYTES || clock() < pace.restUntil) return
             if (!pace.busy.compareAndSet(false, true)) return
             glimpsedAt = pcm.size()
             pcm.toByteArray()
         }
         runner.execute {
             try {
+                // Sealed while it waited: the phrase's own words want the model now.
+                if (sealed || over) return@execute
                 val began = clock()
                 val words = runCatching { glance(sofar) }.getOrNull()
                 val ended = clock()
@@ -81,6 +84,12 @@ class Glimpse(
                 pace.busy.set(false)
             }
         }
+    }
+
+    /** The phrase has ended and its own words are about to be heard: no glimpse starts after
+     * this, so none holds up that decode, but what shows stays until those words replace it. */
+    fun seal() {
+        sealed = true
     }
 
     /** The phrase's words have landed (or it was dropped): its live words go, and no late glimpse

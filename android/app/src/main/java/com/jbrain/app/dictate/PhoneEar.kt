@@ -303,6 +303,7 @@ object PhoneEar {
                 live?.write(pcm)
             }
             override fun finish(): Pair<Int, String> = try {
+                live?.seal()
                 whole(pcm.toByteArray())
             } finally {
                 live?.stop()
