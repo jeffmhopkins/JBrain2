@@ -57,6 +57,11 @@ export const POLL_MS = 2000;
 // polling a job that is not coming back.
 export const POLL_GIVE_UP_MS = 120_000;
 const PENDING = "pending-";
+/** Sends of one meal turned away because an earlier send of it is still saving: past this it
+ *  is left Not saved, to retry by hand. */
+const BUSY_RETRIES = 5;
+/** What the box refuses for what was sent rather than for being unreachable. */
+const REFUSED_SEND = new Set([413, 415, 422]);
 // A held press on a logged meal opens Make a favourite; MealsCard owns the timing.
 export { LONG_PRESS_MS } from "../food/MealsCard";
 export const TOAST_MS = 6000;
@@ -203,6 +208,14 @@ export function FoodScreen({
   const pendingPhotos = useRef(new Map<string, PendingPhoto>());
   // Photos deleted while still uploading: their meal is deleted again once the box answers.
   const cancelled = useRef(new Set<string>());
+  const busyTries = useRef(new Map<string, number>());
+  const busyTimers = useRef(new Set<number>());
+  useEffect(
+    () => () => {
+      for (const timer of busyTimers.current) window.clearTimeout(timer);
+    },
+    [],
+  );
   const pollStart = useRef(new Map<string, number>());
   // The last account seen per meal: while it keeps growing the box is still working the
   // meal out, so the give-up clock starts over rather than calling a busy estimate stale.
@@ -259,8 +272,9 @@ export function FoodScreen({
         if (gone) return;
         // A meal waiting for approval sits on the day's list too, marked Needs review.
         setDay({ ...d, date, meals: [...d.meals, ...(d.needs_review ?? [])] });
-        // A fresh read is the box's current word, so an earlier refusal no longer stands.
-        setRefused(new Map());
+        // A fresh read is the box's current word, so an earlier refusal no longer stands; a
+        // meal it refused to take is only here, and keeps its refusal.
+        setRefused((r) => new Map([...r].filter(([id]) => id.startsWith(PENDING))));
         flush();
         const seen = new Set([...d.meals, ...(d.needs_review ?? [])].map((m) => m.id));
         setLocal((list) => list.filter((m) => !seen.has(m.id)));
@@ -367,16 +381,41 @@ export function FoodScreen({
         tzOffsetMinutes: tzOffsetMinutes(new Date(job.eatenAt)),
       });
     } catch (e) {
+      // A 409 with Retry-After: the box is still saving an earlier send of this same meal (a
+      // retry that overlapped a slow upload). Sent again shortly, it finds that meal.
+      const tries = busyTries.current.get(pid) ?? 0;
+      if (
+        e instanceof ApiError &&
+        e.status === 409 &&
+        e.retryAfterMs !== null &&
+        tries < BUSY_RETRIES &&
+        !cancelled.current.has(pid)
+      ) {
+        busyTries.current.set(pid, tries + 1);
+        const timer = window.setTimeout(() => {
+          busyTimers.current.delete(timer);
+          void save(pid);
+        }, e.retryAfterMs);
+        busyTimers.current.add(timer);
+        return;
+      }
+      busyTries.current.delete(pid);
       const gone = cancelled.current.delete(pid);
-      // 409: that client_id's meal was deleted — nothing to keep.
-      if (e instanceof ApiError && e.status === 409) {
+      if (e instanceof ApiError && e.status === 409 && e.retryAfterMs === null) {
+        // That client_id's meal was deleted — nothing to keep.
         forget(pid);
         dropPhoto(pid);
       } else if (!gone) {
         setUnsaved((s) => new Set(s).add(pid));
+        // Refused for what was sent (a photo the box can't read, too large): sending it
+        // again won't help, so the sheet says why, in the box's words, and offers no retry.
+        if (e instanceof ApiError && REFUSED_SEND.has(e.status)) {
+          setRefused((r) => new Map(r).set(pid, e.message));
+        }
       }
       return;
     }
+    busyTries.current.delete(pid);
     pendingPhotos.current.delete(pid);
     // Deleted while uploading: the by-client delete in the queue removes it on the box.
     if (cancelled.current.delete(pid)) {

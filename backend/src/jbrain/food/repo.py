@@ -324,16 +324,20 @@ class FoodRepo:
         self._maker = maker
 
     @asynccontextmanager
-    async def capture_lock(self, ctx: SessionContext, client_id: str) -> AsyncIterator[None]:
-        """One capture of a `client_id` at a time. A capture is several transactions (the note,
-        each picture, the meal), so two retries of one several-picture capture could each
-        attach their copies before either made the meal; the second now waits, then finds the
-        first's meal. The lock is held by a transaction open for the whole capture and goes
-        with it."""
+    async def capture_lock(
+        self, ctx: SessionContext, principal_id: str, client_id: str
+    ) -> AsyncIterator[bool]:
+        """One capture of a principal's `client_id` at a time; yields False when another holds
+        it. A capture is several transactions (the note, each picture, the meal), so two
+        retries of one several-picture capture could each attach their copies before either
+        made the meal. The second is turned away rather than made to wait: a waiter would sit
+        on a pooled connection for as long as the first's uploads take, and a few of them
+        would drain the pool. The lock is a transaction's, open for the whole capture, so it
+        goes with it however the capture ends."""
         async with scoped_session(self._maker, ctx) as session:
-            key = func.hashtextextended(f"food.capture:{client_id}", 0)
-            await session.execute(select(func.pg_advisory_xact_lock(key)))
-            yield
+            key = func.hashtextextended(f"food.capture:{principal_id}:{client_id}", 0)
+            held = await session.scalar(select(func.pg_try_advisory_xact_lock(key)))
+            yield bool(held)
 
     async def _meal(
         self, session: AsyncSession, meal_id: str, *, lock: bool = False

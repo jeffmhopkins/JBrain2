@@ -416,6 +416,34 @@ async def test_a_photo_is_typed_by_its_bytes_and_held_to_its_caps(
             files={"photo": ("p.jpg", b"<html><script>x</script>", "image/jpeg")},
         )
         assert fake.status_code == 415
+        # Nothing the estimate can't read gets in: a HEIC (no HEIF plugin, no vision API takes
+        # it) or a GIF is said so on the phone.
+        for head in (b"\0\0\0\x18ftypheic\0\0\0\0", b"GIF89a" + b"\0" * 10):
+            odd = client.post(
+                "/api/food/meals",
+                data=form(),
+                files={"photo": ("p.heic", head + b"\0" * 64, "image/jpeg")},
+            )
+            assert odd.status_code == 415 and "JPEG, PNG or WebP" in odd.json()["detail"]
+        # A photo part with no filename parses as text: refused, not silently dropped.
+        textual = client.post(
+            "/api/food/meals", data={**form(), "photo": "not a file", "note": "toast"}
+        )
+        assert textual.status_code == 422 and textual.json()["detail"] == "photo must be a file"
+
+        # Every picture is checked before any is stored: a good one beside a bad one leaves
+        # no blob behind.
+        def blob_files() -> set[Path]:
+            return {f for f in tmp_path.rglob("*") if f.is_file()}
+
+        before = blob_files()
+        good = b"\xff\xd8\xff" + uuid.uuid4().bytes * 8
+        mixed = [
+            ("photo", ("a.jpg", good, "image/jpeg")),
+            ("photo", ("b.gif", b"GIF89a" + b"\0" * 64, "image/jpeg")),
+        ]
+        assert client.post("/api/food/meals", data=form(), files=mixed).status_code == 415
+        assert blob_files() == before
 
         monkeypatch.setattr(food_api, "FOOD_PHOTO_MAX_BYTES", 1024)
         big = client.post(
@@ -431,6 +459,7 @@ async def test_a_photo_is_typed_by_its_bytes_and_held_to_its_caps(
             ("photo", (f"{i}.jpg", b"\xff\xd8\xff" + b"\0" * 3000, "image/jpeg")) for i in range(3)
         ]
         assert client.post("/api/food/meals", data=form(), files=many).status_code == 413
+        assert blob_files() == before
         # A declared length past the cap is refused before the body is read.
         monkeypatch.setattr(food_api, "FOOD_UPLOAD_MAX_BYTES", 0)
         monkeypatch.setattr(food_api, "_FORM_SLACK", 100)
@@ -487,10 +516,15 @@ async def test_two_captures_of_one_client_id_leave_one_set_of_pictures(
         )
         return meal.id
 
-    # The retry starts once the first has attached one picture, and runs ahead of it: unlocked,
-    # it attached its own two, made the meal, and the first kept all three of its own.
-    first, second = await asyncio.gather(one(_SlowNotes(maker), 0), one(SqlNotesRepo(maker), 0.3))
-    assert first == second
+    # The retry starts once the first has attached one picture: unlocked, it attached its own
+    # two and made the meal, and the first kept all three of its own. Locked, it is turned
+    # away at once, holding no connection while it waits; sent again later, it finds the meal.
+    first, second = await asyncio.gather(
+        one(_SlowNotes(maker), 0), one(SqlNotesRepo(maker), 0.3), return_exceptions=True
+    )
+    assert isinstance(second, capture.CaptureBusy), second
+    assert isinstance(first, str)
+    assert await one(SqlNotesRepo(maker), 0) == first
     async with scoped_session(maker, OWNER) as s:
         n = (
             await s.execute(
@@ -503,6 +537,28 @@ async def test_two_captures_of_one_client_id_leave_one_set_of_pictures(
         ).scalar_one()
     assert n == 3
     assert jobs.kinds.count("food_estimate") == 1
+
+
+async def test_a_busy_capture_is_a_409_to_try_again(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.food import capture
+
+    async def busy(*_a, **_k):  # noqa: ANN002, ANN003, ANN202
+        raise capture.CaptureBusy("this meal is still being saved")
+
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        monkeypatch.setattr(capture, "capture_meal", busy)
+        out = client.post("/api/food/meals", data={"client_id": "c-busy", "note": "toast"})
+        assert out.status_code == 409
+        # The header is what tells the phone this 409 is "again shortly", not "gone".
+        assert out.headers["retry-after"] == food_api.CAPTURE_RETRY_AFTER
+    finally:
+        client.__exit__(None, None, None)
 
 
 async def client_reestimate(client: TestClient, meal_id: str) -> None:

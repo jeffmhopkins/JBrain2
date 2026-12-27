@@ -966,16 +966,25 @@ help."*
   `food_meals.photo_attachment_id` (its time and its thumbnail on Today and the Log). The others
   are read with the meal (`FoodMeal.more_photo_ids`, a correlated `array_agg` of the note's image
   attachments, oldest first), and `MealOut.photo_attachment_ids` lists them all, the first first.
-  A retried capture attaches only the pictures the first try didn't, and two captures of one
-  `client_id` run one at a time (`FoodRepo.capture_lock`, a transaction-scoped advisory lock on
-  it), so a retry landing mid-upload can't attach a second set.
+  A retried capture attaches only the pictures the first try didn't, and only one capture of a
+  principal's `client_id` runs at a time (`FoodRepo.capture_lock`, `pg_try_advisory_xact_lock`
+  on the principal and the `client_id`, held by a transaction open for the whole capture), so a
+  retry landing mid-upload can't attach a second set. The second is turned away at once, not made
+  to wait on a pooled connection: **409 with `Retry-After: 2`**, which the phone reads (as
+  `ApiError.retryAfterMs`) as "send it again shortly", up to five times, where every other 409
+  on this path stays final (the capture was deleted). Jerv's `log_food` says it couldn't.
 - **The upload is held to the box's own caps** (`api/food.py`): 15 MiB a picture
   (`FOOD_PHOTO_MAX_BYTES`; the phone sends a shrunk JPEG well under it), 40 MiB a meal
   (`FOOD_UPLOAD_MAX_BYTES`), checked first against the declared `Content-Length` (411 with none,
-  413 past it) and then while each picture streams to the blob store, so four large files never sit
-  in memory. A picture is typed by its first bytes, not by what the phone says (JPEG, PNG, WebP via
-  `api/images.sniff_image_type`, and HEIC/HEIF by its `ftyp` brand); anything else is 415. A HEIC
-  is kept as sent, since the box can't redraw one for the vision model.
+  413 past it, before any of the body is read). The form parser spools each picture to a
+  temporary file (in memory only up to 1 MiB); every picture is then typed and sized, and only if
+  all pass are they copied into the blob store, a chunk at a time, so a 413 or 415 leaves no blob
+  behind. A picture is typed by its first bytes, not by what the phone says: only what the
+  estimate can read, JPEG, PNG and WebP (`api/images.sniff_image_type`). **HEIC is 415**, as is a
+  GIF or anything else: the estimate's Pillow has no HEIF plugin and no vision API takes it, so it
+  is refused at the door rather than failing the count later. The phone shows the box's words on
+  the meal, marked Not saved and with no Try again (a 413, 415 or 422 is about what was sent),
+  kept until he deletes it. A `photo` part with no filename (text, not a file) is 422.
 - **The estimate sends them all** through the LLM adapter (`EstimateInput.photos`, each through
   `downscale_for_vision`), still `local_only`. `vision_meal` v2 and `vision_meal_tools` v2 say
   that several photos are of one meal, to count each food once and use what the note says a photo
@@ -989,11 +998,14 @@ help."*
 - **Tests:** `test_food_estimate.py` (every photo sent in order, the several-photos words, the
   strict schema), `test_food_api_pg.py` (three pictures on one note, the retry adding none, the
   estimate given three images, a list read carrying them, five refused, a picture typed by its
-  bytes and held to each cap, two interleaved 3-photo captures of one `client_id` leaving three),
+  bytes and held to each cap, HEIC and GIF 415, a text `photo` 422, a refused meal leaving no
+  blob, two interleaved 3-photo captures of one `client_id` leaving three, the second turned
+  away and then finding the meal, a busy capture's 409 carrying `Retry-After`),
   `test_food_photo_sniff.py`, `composer.test.tsx` (`draftTime`, the composer's tools, cap and
   remove, the slot handed back, the draft's slot and a late picture after unmount, the meal
   sheet's strip) and `FoodScreen.test.tsx` (picked and shot pictures gathered with words and sent
-  once, the slot kept through the composer's camera, the dock's camera not opening the composer, a
+  once, a busy 409 sent again with the same `client_id`, a 415's words shown with no retry, the
+  slot kept through the composer's camera, the dock's camera not opening the composer, a
   closed composer dropping its draft, and the earlier photo tests now sending from the composer).
 
 ### F7 · Trends redrawn as bands, and the night sheet

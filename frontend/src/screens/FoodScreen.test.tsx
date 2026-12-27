@@ -700,6 +700,41 @@ describe("FoodScreen", () => {
     expect(screen.queryByText("Not saved")).toBeNull();
   });
 
+  it("sends a meal again shortly when the box is still saving an earlier send of it", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    const create = vi
+      .spyOn(api, "foodCreateMeal")
+      .mockRejectedValueOnce(new ApiError(409, "this meal is still being saved", 5))
+      .mockResolvedValueOnce(lunch({ approved_at: null, id: "m-new" }));
+    render(<FoodScreen onClose={() => {}} shrink={async (f) => f} />);
+    await screen.findByText(/Nothing logged yet/);
+    fireEvent.change(screen.getByTestId("food-camera"), {
+      target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
+    });
+    await send();
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    const [a, b] = create.mock.calls.map((c) => c[0].clientId);
+    expect(b).toBe(a);
+    expect(screen.queryByText("Not saved")).toBeNull();
+  });
+
+  it("says why the box refused a meal's photo, and keeps it, with no retry", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    const said = "That photo's format can't be read: send it as a JPEG, PNG or WebP";
+    const create = vi.spyOn(api, "foodCreateMeal").mockRejectedValue(new ApiError(415, said));
+    render(<FoodScreen onClose={() => {}} shrink={async (f) => f} />);
+    await screen.findByText(/Nothing logged yet/);
+    fireEvent.change(screen.getByTestId("food-camera"), {
+      target: { files: [new File(["x"], "p.heic", { type: "image/heic" })] },
+    });
+    await send();
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText(said)).toBeInTheDocument();
+    expect(within(sheet).getByText("Not saved")).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: /Try again/ })).toBeNull();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it("sends one client_id for a weigh-in retried after a failure", async () => {
     vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
     const log = vi

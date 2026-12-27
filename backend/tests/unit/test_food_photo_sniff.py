@@ -11,17 +11,19 @@ from jbrain.api.food import sniff_meal_photo
         (b"\xff\xd8\xff\xe1" + b"\0" * 12, "image/jpeg"),
         (b"\x89PNG\r\n\x1a\n" + b"\0" * 8, "image/png"),
         (b"RIFF\0\0\0\0WEBPVP8 ", "image/webp"),
-        (b"\0\0\0\x18ftypheic\0\0\0\0", "image/heic"),
-        (b"\0\0\0\x18ftypmif1\0\0\0\0", "image/heic"),
     ],
 )
-def test_a_cameras_picture_is_known_by_its_bytes(head: bytes, kind: str) -> None:
+def test_a_picture_the_estimate_reads_is_known_by_its_bytes(head: bytes, kind: str) -> None:
     assert sniff_meal_photo(head) == kind
 
 
 @pytest.mark.parametrize(
     "head",
     [
+        # The estimate's Pillow has no HEIF plugin and the vision models take none: refused.
+        b"\0\0\0\x18ftypheic\0\0\0\0",
+        b"\0\0\0\x18ftypmif1\0\0\0\0",
+        b"\0\0\0\x1cftypavif\0\0\0\0",
         b"GIF89a" + b"\0" * 10,
         b"<svg xmlns='http://",
         b"%PDF-1.7\n" + b"\0" * 7,

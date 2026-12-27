@@ -32,6 +32,11 @@ class CaptureDeleted(Exception):
     """The client_id names a capture that was deleted: replaying it makes nothing."""
 
 
+class CaptureBusy(Exception):
+    """Another capture of this client_id is still running: try again shortly, when this one
+    will find its meal."""
+
+
 @dataclass(frozen=True)
 class StoredPhoto:
     """A photo already in the blob store (content-addressed), to hang on the meal's note."""
@@ -97,8 +102,10 @@ async def capture_meal(
     """A held note and an unapproved meal with its estimate queued; idempotent on
     `client_id`. Every photo hangs on the one note, the first as the meal's own (its time and
     thumbnail). Raises CaptureDeleted when that capture was deleted, FoodConflict when a
-    cancel raced it."""
-    async with food.capture_lock(ctx, client_id):
+    cancel raced it, CaptureBusy while another capture of it runs."""
+    async with food.capture_lock(ctx, principal_id, client_id) as held:
+        if not held:
+            raise CaptureBusy("this meal is still being saved")
         info, created = await notes.create_note(
             ctx,
             client_id=client_id,

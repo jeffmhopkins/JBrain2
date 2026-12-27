@@ -365,7 +365,7 @@ def build_food_log_handlers(
                 tz_offset_minutes=tz,
                 proposed=_provenance(ctx),
             )
-        except (FoodConflict, capture.CaptureDeleted) as exc:
+        except (FoodConflict, capture.CaptureDeleted, capture.CaptureBusy) as exc:
             return ToolOutput(f"Couldn't propose the meal: {exc}.")
         meal = await wait_estimate(meal, ctx, session)
         return _card(meal, _waiting_lead(meal, ctx.spoken), spoken=ctx.spoken)

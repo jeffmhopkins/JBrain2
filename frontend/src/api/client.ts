@@ -5136,12 +5136,22 @@ export interface MapPlaces {
 
 export class ApiError extends Error {
   readonly status: number;
+  /** The box's `Retry-After`, in ms, when it says to send the same request again shortly. */
+  readonly retryAfterMs: number | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, retryAfterMs: number | null = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
+}
+
+/** `Retry-After` in seconds (the only form the box sends), else null. */
+function retryAfterMs(response: Response): number | null {
+  const said = response.headers?.get?.("retry-after");
+  const seconds = said ? Number(said) : Number.NaN;
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
 }
 
 type UnauthorizedHandler = () => void;
@@ -5208,7 +5218,7 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
     // Surface the backend's actionable message (FastAPI's `{detail}`) instead of a
     // bare status — e.g. "the FLUX.2 [klein] image model isn't installed…". Falls back
     // to the status when the body isn't a JSON detail.
-    throw new ApiError(response.status, await errorDetail(response));
+    throw new ApiError(response.status, await errorDetail(response), retryAfterMs(response));
   }
   return response;
 }
