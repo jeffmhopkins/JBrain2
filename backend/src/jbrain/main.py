@@ -332,6 +332,7 @@ from jbrain.doortalk.store import DoorTalkRepo
 from jbrain.drill.runner import DrillRunner, web_searcher
 from jbrain.drill.store import SqlDrillRuns
 from jbrain.embed import TeiEmbedClient
+from jbrain.food import refs as food_refs
 from jbrain.geocode import NominatimReverseClient
 from jbrain.gmail import GmailClientProvider
 from jbrain.gmail.triage import TRIAGE_INBOX_SPEC
@@ -785,6 +786,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Every model call this process makes, for the same surface (jbrain.model_calls).
         model_calls.configure(maker, source="api")
         await model_calls.settle_orphans()
+        # A food-table download dies with the process that ran it (jbrain.food.refs).
+        with suppress(Exception):
+            await food_refs.mark_interrupted(maker, SYSTEM_CTX)
         # Every call to an outside service, so "how often do we use X" has an answer that
         # outlives the container log (jbrain.external_calls).
         external_calls.configure(maker, source="api")
@@ -895,6 +899,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.lists_repo = SqlListsRepo(maker)
         app.state.appointments_repo = SqlAppointmentsRepo(maker)
         app.state.blob_store = FsBlobStore(settings.blob_dir)
+        food_refs.clear_spool(app.state.blob_store)
         # Small versions of photos (api/small_versions.py), beside the blobs they come from,
         # where `FsBlobStore.delete` removes them with their blob.
         app.state.derived_store = FsDerivedStore(Path(settings.blob_dir) / DERIVED_DIR)

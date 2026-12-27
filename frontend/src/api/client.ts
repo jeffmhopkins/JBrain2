@@ -51,6 +51,7 @@ import type {
   Favourite,
   FoodDay,
   FoodLog,
+  FoodRefSource,
   FoodTrends,
   HeartDay,
   ItemPatch,
@@ -14588,6 +14589,24 @@ export const api = {
   async foodWeights(days: number): Promise<WeightEntry[]> {
     const response = await request(`/api/food/weight?days=${days}`);
     return (await response.json()) as WeightEntry[];
+  },
+
+  /** The box's food tables (F7a): USDA FoodData Central and Open Food Facts. */
+  async foodRefs(): Promise<FoodRefSource[]> {
+    const response = await request("/api/food/refs");
+    return (await response.json()) as FoodRefSource[];
+  },
+
+  /** Download a food table, or fetch it again; it runs on the box, and `foodRefs` shows it. */
+  async foodInstallRef(id: FoodRefSource["id"]): Promise<FoodRefSource[]> {
+    const response = await request(`/api/food/refs/${encodeURIComponent(id)}`, {
+      method: "POST",
+    });
+    return (await response.json()) as FoodRefSource[];
+  },
+
+  async foodRemoveRef(id: FoodRefSource["id"]): Promise<void> {
+    await request(`/api/food/refs/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   async foodDeleteWeight(id: string): Promise<void> {

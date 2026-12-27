@@ -101,6 +101,7 @@ STEP_LABELS: dict[str, str] = {
     "read_sleep": "Read sleep",
     "read_heart_rate": "Read heart rate",
     "log_food": "Logged food",
+    "lookup_food": "Looked up a food",
     "chart_measurements": "Charted measurements",
     "make_intake_link": "Made an intake link",
     "create_list": "Created a list",

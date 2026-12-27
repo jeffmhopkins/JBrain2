@@ -19,12 +19,15 @@ mkdir -p "$WORK"
 trap 'rm -rf "$WORK"' EXIT
 
 echo "[export] dumping database"
-docker compose exec -T db pg_dump -U jbrain -Fc jbrain > "$WORK/db.dump"
+# Not the food tables' rows (FOOD_TRACKER F7a): public data the box downloads again.
+docker compose exec -T db pg_dump -U jbrain -Fc \
+  --exclude-table-data=app.food_refs --exclude-table-data=app.food_ref_sources jbrain > "$WORK/db.dump"
 
 echo "[export] archiving blobs"
 # Not the phone's speech model (ns-phone-models): 660 MB the box fetches again from its pin.
+# Nor a food table's download mid-import (ns-food-refs).
 docker run --rm -v jbrain_blobs:/blobs:ro -v "$(pwd)/$WORK:/out" alpine \
-  tar czf /out/blobs.tar.gz --exclude=./ns-phone-models -C /blobs .
+  tar czf /out/blobs.tar.gz --exclude=./ns-phone-models --exclude=./ns-food-refs -C /blobs .
 
 SCHEMA="$(docker compose exec -T db psql -U jbrain -d jbrain -tA \
   -c 'SELECT version_num FROM alembic_version')"

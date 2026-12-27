@@ -35,7 +35,7 @@ from jbrain.api.notes import (
 )
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
-from jbrain.food import capture
+from jbrain.food import capture, refs
 from jbrain.food.capture import MEAL_DESTINATION, CaptureDeleted, StoredPhoto
 from jbrain.food.logic import MAX_GRAMS, MAX_KCAL, MAX_WEIGHT, MIN_WEIGHT, weight_body
 from jbrain.food.repo import FoodConflict, FoodRepo
@@ -57,6 +57,7 @@ from jbrain.food.views import (
 from jbrain.models.food import FOOD_DOMAIN
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.queue import JobEnqueuer
+from jbrain.storage import BlobStore
 
 router = APIRouter(prefix="/food", dependencies=[Depends(owner_only)])
 
@@ -781,3 +782,139 @@ async def delete_usual(usual_id: str, principal: PrincipalDep, food: FoodRepoDep
     if not await food.delete_usual(ctx_for(principal), usual_id):
         raise HTTPException(status_code=404, detail="usual not found")
     return Response(status_code=204)
+
+
+# --- Food references (F7a): the box's copy of USDA FoodData Central and Open Food Facts ---------
+
+
+class RefSourceOut(BaseModel):
+    id: str
+    title: str
+    licence: str
+    size_bytes: int
+    state: str
+    bytes_done: int
+    bytes_total: int
+    rows: int
+    release: str
+    error: str
+    finished_at: str | None
+
+
+class FoodRefOut(BaseModel):
+    source: str
+    id: str
+    kind: str
+    name: str
+    brand: str
+    barcode: str | None
+    kcal: float
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+    portions: str
+
+
+def _ref_imports(request: Request) -> refs.Imports:
+    state = request.app.state
+    if not hasattr(state, "food_ref_imports"):
+        state.food_ref_imports = refs.Imports()
+    return cast(refs.Imports, state.food_ref_imports)
+
+
+def _ref_source(source: str) -> refs.RefSource:
+    found = refs.BY_ID.get(source)
+    if found is None:
+        raise HTTPException(status_code=404, detail="no such food reference")
+    return found
+
+
+def _shown_state(stored: str, busy: bool) -> str:
+    running = stored in ("downloading", "importing")
+    if busy:
+        # Started a moment ago: the task's first write may not have landed yet, and a sheet
+        # that read the old state would not know to follow it.
+        return stored if running else "downloading"
+    # A row left mid-download by a task that is gone (a restart the boot sweep has not reached)
+    # is not running; only this process's own task is.
+    return "failed" if running else stored
+
+
+async def _refs_out(
+    maker: SessionMakerDep, ctx: SessionContext, imports: refs.Imports
+) -> list[RefSourceOut]:
+    states = await refs.states(maker, ctx)
+    out = []
+    for src in refs.BY_ID.values():
+        s = states[src.id]
+        busy = imports.busy(src.id)
+        out.append(
+            RefSourceOut(
+                id=src.id,
+                title=src.title,
+                licence=src.licence,
+                size_bytes=src.expected,
+                state=_shown_state(s.state, busy),
+                bytes_done=s.bytes_done,
+                bytes_total=s.bytes_total,
+                rows=s.rows,
+                release=s.release,
+                error=s.error,
+                finished_at=s.finished_at,
+            )
+        )
+    return out
+
+
+@router.get("/refs")
+async def list_refs(
+    request: Request, principal: PrincipalDep, maker: SessionMakerDep
+) -> list[RefSourceOut]:
+    return await _refs_out(maker, ctx_for(principal), _ref_imports(request))
+
+
+@router.post("/refs/{source}", status_code=202)
+async def install_ref(
+    source: str, request: Request, principal: PrincipalDep, maker: SessionMakerDep
+) -> list[RefSourceOut]:
+    src = _ref_source(source)
+    imports = _ref_imports(request)
+    blobs = cast(BlobStore, request.app.state.blob_store.namespace(refs.BLOB_NAMESPACE))
+    imports.start(maker, ctx_for(principal), blobs, src.id)
+    return await _refs_out(maker, ctx_for(principal), imports)
+
+
+@router.delete("/refs/{source}", status_code=204)
+async def remove_ref(
+    source: str, request: Request, principal: PrincipalDep, maker: SessionMakerDep
+) -> Response:
+    src = _ref_source(source)
+    if _ref_imports(request).busy(src.id):
+        raise HTTPException(status_code=409, detail="that download is still running")
+    await refs.remove(maker, ctx_for(principal), src.id)
+    return Response(status_code=204)
+
+
+@router.get("/refs/lookup")
+async def lookup_refs(
+    principal: PrincipalDep,
+    maker: SessionMakerDep,
+    q: Annotated[str, Query(min_length=1, max_length=200)],
+) -> list[FoodRefOut]:
+    found = await refs.lookup(maker, ctx_for(principal), q)
+    return [
+        FoodRefOut(
+            source=r.source,
+            id=r.source_id,
+            kind=r.kind,
+            name=r.name,
+            brand=r.brand,
+            barcode=r.barcode,
+            kcal=r.kcal,
+            protein_g=r.protein_g,
+            carbs_g=r.carbs_g,
+            fat_g=r.fat_g,
+            portions=r.portions,
+        )
+        for r in found
+    ]
