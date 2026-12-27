@@ -1645,3 +1645,194 @@ button.food-est-note {
   font-size: var(--fs-secondary);
   cursor: pointer;
 }
+/* Jerv's sleep cards in chat (SleepChatCard.tsx): one compact card per question, in the Today
+   tab's stage colours with Trends' Glow. */
+.slc {
+  padding: 12px 14px;
+  margin: 4px 0;
+}
+.slc-lab {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.slc-lab span:last-child {
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 400;
+  text-align: right;
+}
+.slc-big {
+  font-size: var(--fs-hero);
+  font-weight: 600;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.slc-big small {
+  font-size: var(--fs-secondary);
+  font-weight: 400;
+  color: var(--text-2);
+  margin-left: 6px;
+}
+.slc-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 6px;
+  overflow: visible;
+}
+.slc-axis {
+  font-size: 10px;
+  fill: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.slc-now,
+.slc-val {
+  fill: var(--text-2);
+}
+.slc-deep {
+  fill: var(--violet);
+  background: var(--violet);
+}
+.slc-light {
+  fill: color-mix(in srgb, var(--violet) 45%, transparent);
+  background: color-mix(in srgb, var(--violet) 45%, transparent);
+}
+.slc-rem {
+  fill: var(--teal);
+  background: var(--teal);
+}
+.slc-awake {
+  fill: var(--amber);
+  background: var(--amber);
+}
+.slc-track {
+  fill: var(--surface-2);
+}
+.slc-dim {
+  fill: color-mix(in srgb, var(--violet) 20%, transparent);
+}
+.slc-tick {
+  stroke: var(--text-3);
+}
+.slc-grid {
+  stroke: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.slc-avg {
+  stroke: color-mix(in srgb, var(--violet) 40%, transparent);
+  stroke-dasharray: 2 3;
+}
+.slc-line {
+  fill: none;
+  stroke: var(--violet);
+  stroke-width: 2.2;
+}
+.slc-fill-top {
+  stop-color: color-mix(in srgb, var(--violet) 28%, transparent);
+}
+.slc-fill-bottom {
+  stop-color: color-mix(in srgb, var(--violet) 0%, transparent);
+}
+.slc-dot {
+  fill: var(--violet);
+}
+.slc-dot-now {
+  fill: var(--text);
+  stroke: var(--violet);
+  stroke-width: 1.5;
+}
+.slc-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 8px;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.slc-key i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  margin-right: 5px;
+}
+.slc-key i.slc-tickmark {
+  width: 2px;
+  border-radius: 1px;
+  background: var(--text);
+}
+.slc-note {
+  margin-top: 6px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.slc-more {
+  color: var(--ok-text);
+}
+.slc-less {
+  color: var(--warn-text);
+}
+.slc-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: var(--fs-secondary);
+}
+.slc-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+}
+.slc-list b {
+  color: var(--text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.slc-cmp {
+  margin-top: 8px;
+  display: grid;
+  gap: 7px;
+}
+.slc-cmp-row {
+  display: grid;
+  grid-template-columns: 64px 1fr 72px;
+  gap: 10px;
+  align-items: center;
+  font-size: var(--fs-secondary);
+}
+.slc-cmp-n {
+  color: var(--text-2);
+}
+.slc-cmp-t {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+.slc-cmp-t b {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+  max-width: 100%;
+}
+.slc-cmp-t em {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 14px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text);
+}
+.slc-cmp-v {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

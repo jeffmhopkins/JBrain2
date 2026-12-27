@@ -1,6 +1,6 @@
 ---
 name: read_sleep
-version: 3
+version: 4
 permission: read
 params:
   type: object
@@ -12,8 +12,9 @@ params:
       type: string
       description: ISO date (YYYY-MM-DD), the last night to read. Optional; defaults to today.
     card:
-      type: boolean
-      description: true to also show the nights as a chart card in the chat. Optional; leave it off and answer in words, which suits most questions.
+      type: string
+      enum: [night, wakeups, nights, trend, compare]
+      description: A card to show in the chat with the answer. Optional; leave it out to read the data only, which suits most questions and any turn that uses the numbers for something else.
   required: []
 ---
 Read the owner's sleep in JHealth, as their watch recorded it through Health Connect. Each night
@@ -38,8 +39,18 @@ A night is dated the day the owner WOKE, not the evening they went to bed:
   week-against-week line, comparing time asleep first (deep, REM and wake-ups after).
 - "How have I been sleeping?": the default 7 nights, the average and the best and worst night.
 
-Answer in words first. Set card when seeing the nights helps more than reading them: several
-nights to compare at a glance, or the owner asks to see them. Leave it off when a sentence answers.
+Answer in words first. Add a card when seeing it helps more than a sentence, or the owner asks to
+see it, and pick the one made for the question:
+- night: the newest night's stage bar, bed to wake, the stage minutes and how it compares with the
+  other nights read. "How did I sleep last night?" when the owner wants to see it.
+- wakeups: the newest night's wake-ups lit on its timeline, close ones grouped, with their times.
+  "When was I waking up?"
+- nights: a row per night from bed to wake on one clock, in stages. For bedtimes, wake times and
+  how the nights were shaped. Two nights or more.
+- trend: the nightly time asleep as a line. For whether sleep is going up or down over a span.
+  Two nights or more.
+- compare: the last 7 days against the 7 before. Read from 13 days before the last night.
+If the card can't be drawn the result says why after the data; answer from the data regardless.
 
 These are the watch's estimates, not medical readings: stage minutes in particular are rough. Give
 no medical advice and do not judge a night as good or bad unless the owner asks; the owner has set

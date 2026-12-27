@@ -2512,11 +2512,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # no medical advice, one spoken sentence. v2: wake-ups, fell asleep, the timeline, the
         # best and worst night and week against week, and which night answers which question.
         # v3: the chart card only when asked for, each wake-up's clock times, and the newest
-        # night against the others' average worked out by the tool.
+        # night against the others' average worked out by the tool. v4: card picks one of five
+        # cards, each made for one question (SleepChatCard.tsx).
         "read_sleep.tool": (
             "read_sleep",
-            3,
-            "8ff9c2a51a8897130505ed902bcba1e301f9042b1f59f3b9c428cbc186ebdbdf",
+            4,
+            "1eec3d25262c60adb89faec0a1a99870db51823889bc9cf68349d61d5e84eb20",
         ),
         "read_heart_rate.tool": (
             "read_heart_rate",
