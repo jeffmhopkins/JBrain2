@@ -115,7 +115,8 @@ export function TileLine({ t }: { t: Tiles }): ReactNode {
         </button>
       </div>
       <p className="settings-meta">
-        Signed in with Google? Set a password with Forgot password at life360.com first.
+        This is your Tile app account, which is separate from Life360. Signed in to Tile with
+        Google? Set a Tile password first with Forgot password on the Tile app's sign-in screen.
       </p>
       {tiles?.linked && (
         <ul className="settings-meta" aria-label="Linked Tiles">
