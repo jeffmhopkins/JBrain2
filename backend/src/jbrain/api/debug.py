@@ -42,6 +42,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain import box_events, cache_verdict, external_calls, media, model_calls
+from jbrain.agent import tool_catalog
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.attachments import is_allowed_media_type, is_video_media_type
 from jbrain.agent.browse import BrowseAgent, render_for_caller
@@ -1876,7 +1877,8 @@ async def _run_tool_eval(
     system, base, _hidden = await prime_inputs(
         registry, served, body.persona, full=body.mode != "today"
     )
-    tools = tool_selection.build_tools(base, body.mode, frozenset(body.hot))
+    explain = registry.get(tool_catalog.EXPLAIN).as_llm_tool() if body.mode == "b" else None
+    tools = tool_selection.build_tools(base, body.mode, frozenset(body.hot), explain)
     offered = {t.name for t in tools}
     wanted = set(body.cases)
     cases = [c for c in tool_selection.load_cases(body.persona) if not wanted or c.name in wanted]

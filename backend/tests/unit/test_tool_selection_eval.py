@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import json
 from collections.abc import AsyncIterator, Iterator, Sequence
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -97,16 +98,28 @@ def test_mode_b_shortens_only_descriptions_outside_the_hot_core() -> None:
         _tool("weather", long),
         _tool("zzz_unlisted", long),
     ]
-    out = ts.build_tools(base, "b", frozenset({"web_search"}))
+    out = ts.build_tools(base, "b", frozenset({"web_search"}), _tool("tool_explain"))
 
     by_name = {t.name: t for t in out}
     assert by_name["web_search"].description == long
     assert by_name["analyze_stream"].description == long  # its prose carries a constraint
     assert by_name["weather"].description == AUTHORED["weather"]
     assert by_name["zzz_unlisted"].description == "First sentence here."
-    # Every tool stays callable with its exact schema, in the same order, plus the explainer.
-    assert [t.name for t in out] == [*[t.name for t in base], "tool_explain"]
-    assert all(t.input_schema == {"type": "object"} for t in out[:-1])
+    # Every tool stays callable with its exact schema, in the same order, with the explainer
+    # where the live list sorts it.
+    # (before the first name that sorts after it: this base is not in the registry's order).
+    assert [t.name for t in out] == ["tool_explain", *[t.name for t in base]]
+    assert all(t.input_schema == {"type": "object"} for t in out)
+
+
+def test_mode_b_with_the_core_is_the_live_catalog() -> None:
+    from jbrain.agent import tool_catalog as tc
+
+    long = "First sentence here. " + "More detail. " * 20
+    full = [_tool(n, long) for n in ("analyze_image", "canvas", "weather")]
+    explain = _tool("tool_explain")
+    live = tc.catalog([*full[:2], explain, full[2]])
+    assert ts.build_tools(full, "b", tc.CORE, explain) == live
 
 
 def test_first_pick_skips_bookkeeping_and_reads_a_plain_answer_as_no_tool() -> None:
@@ -198,12 +211,17 @@ class _Router:
         )
 
 
+class _Registry:
+    def get(self, name: str) -> Any:
+        return SimpleNamespace(as_llm_tool=lambda: _tool(name))
+
+
 def _request(router: _Router) -> Request:
     app = FastAPI()
     app.state.debug_jobs = {}
     app.state.debug_job_tasks = set()
     app.state.llm_router = router
-    app.state.agent_registry = object()
+    app.state.agent_registry = _Registry()
     return Request({"type": "http", "app": app, "headers": [], "method": "POST", "path": "/"})
 
 

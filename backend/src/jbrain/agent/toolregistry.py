@@ -92,6 +92,9 @@ NEVER_DEFAULT: frozenset[str] = frozenset(
         "ask_owner",
         "correct_fact",
         "merge_entities",
+        # Holding it is what briefs a list (agent/tool_catalog.py), and the catalog's core is
+        # jerv's, so a wildcard persona (curator, the wiki editor) must not pick it up.
+        "tool_explain",
     }
 )
 

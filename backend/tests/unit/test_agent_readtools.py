@@ -1076,6 +1076,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "resolve_entity",
         "assert_fact",
         "close_reading",
+        # The catalog trigger: on a wildcard list it would brief curator's tools to one line.
+        "tool_explain",
     }
     # The web tools are the opt-in `web` class: never offered to the default
     # knowledge agent (allow=None), regardless of scope — only jerv allowlists them.

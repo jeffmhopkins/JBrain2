@@ -49,7 +49,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from jbrain import model_calls
-from jbrain.agent.tool_catalog import CONSTRAINT_CARRIERS, summarize
+from jbrain.agent.tool_catalog import EXPLAIN, catalog
+from jbrain.agent.toolregistry import ON_REQUEST
 from jbrain.llm.types import LlmTool
 
 CASES_DIR = Path(__file__).parent / "tool_selection_cases"
@@ -61,24 +62,6 @@ HelperMode = Literal["beside", "serial"]
 MODES: tuple[Mode, ...] = ("today", "full", "b")
 
 DEFAULT_HOT: frozenset[str] = frozenset({"web_search", "web_fetch"})
-
-EXPLAIN_TOOL = LlmTool(
-    name="tool_explain",
-    description=(
-        "Read the full use-guide for one tool: what it does, when to reach for it, its "
-        "parameters with an example, and its pitfalls. The tool list gives each tool a "
-        "one-line summary and its exact parameters; call this when the summary is not enough "
-        "to be sure this is the right tool or to fill its arguments correctly. It reads a "
-        "guide only: it never runs the tool."
-    ),
-    input_schema={
-        "type": "object",
-        "properties": {
-            "name": {"type": "string", "description": "The tool name, exactly as listed."}
-        },
-        "required": ["name"],
-    },
-)
 
 
 @dataclass(frozen=True)
@@ -116,20 +99,27 @@ def load_cases(persona: str = "jerv") -> list[SelectionCase]:
     ]
 
 
-def build_tools(base: Sequence[LlmTool], mode: Mode, hot: Collection[str]) -> list[LlmTool]:
+def build_tools(
+    base: Sequence[LlmTool],
+    mode: Mode,
+    hot: Collection[str],
+    explain: LlmTool | None = None,
+) -> list[LlmTool]:
     """The tool list for `mode`, from `base`: the live list for `today`, the full one
-    (`prime_inputs(full=True)`) otherwise. The order is kept, since the template renders tools
-    in order and a reordering would be a second variable."""
+    (`prime_inputs(full=True)`) otherwise. For `b`, `explain` (the registry's own
+    `tool_explain`) goes back where the live list sorts it, and `hot` stands in for `CORE`,
+    so `b` with `hot=CORE` is `today` byte for byte and a trial core is the only change."""
     if mode != "b":
         return list(base)
-    out = [
-        tool
-        if tool.name in hot or tool.name in CONSTRAINT_CARRIERS
-        else LlmTool(name=tool.name, description=summarize(tool), input_schema=tool.input_schema)
-        for tool in base
-    ]
-    out.append(EXPLAIN_TOOL)
-    return out
+    tools = list(base)
+    if explain is not None and all(t.name != explain.name for t in tools):
+        key = (explain.name in ON_REQUEST, explain.name)
+        at = next(
+            (n for n, t in enumerate(tools) if (t.name in ON_REQUEST, t.name) > key),
+            len(tools),
+        )
+        tools.insert(at, explain)
+    return catalog(tools, keep=hot)
 
 
 def tool_chars(tools: Sequence[LlmTool]) -> int:
@@ -151,7 +141,7 @@ def first_pick(calls: Sequence[tuple[str, dict[str, Any]]]) -> tuple[str, bool]:
     if not chosen:
         return NO_TOOL, False
     name, args = chosen[0]
-    if name == EXPLAIN_TOOL.name:
+    if name == EXPLAIN:
         asked = args.get("name") if isinstance(args, dict) else None
         return (asked if isinstance(asked, str) and asked else name), True
     return name, False

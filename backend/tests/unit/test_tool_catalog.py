@@ -77,6 +77,16 @@ def test_a_persona_without_the_explainer_keeps_every_description() -> None:
     assert all(t.description == registry.get(t.name).as_llm_tool().description for t in full)
 
 
+def test_a_wildcard_persona_never_gets_the_catalog() -> None:
+    registry = _registry()
+    curator = agent_for_owner_reply("curator")
+    assert curator.tools is None
+    for scopes in ((), ("general", "health", "finance", "location")):
+        tools = registry.schemas_for(scopes, None, curator.extra_tools)
+        assert tc.EXPLAIN not in {t.name for t in tools}
+        assert all(t.description == registry.get(t.name).as_llm_tool().description for t in tools)
+
+
 def test_the_catalog_is_built_the_same_on_every_call() -> None:
     # The keeper's prime, a re-read and the turn all build the list here; a byte of
     # difference costs the whole prefix on a recurrent model.
