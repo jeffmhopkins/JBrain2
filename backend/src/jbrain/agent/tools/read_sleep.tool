@@ -1,6 +1,6 @@
 ---
 name: read_sleep
-version: 2
+version: 3
 permission: read
 params:
   type: object
@@ -11,26 +11,35 @@ params:
     to:
       type: string
       description: ISO date (YYYY-MM-DD), the last night to read. Optional; defaults to today.
+    card:
+      type: boolean
+      description: true to also show the nights as a chart card in the chat. Optional; leave it off and answer in words, which suits most questions.
   required: []
 ---
 Read the owner's sleep in JHealth, as their watch recorded it through Health Connect. Each night
 gives the time asleep (light + deep + REM; awake never counts), bed, when they fell asleep and
 woke, hours in bed, the deep, light, REM and awake minutes, and how many times they woke up in the
 night (each awake stretch between two stretches of sleep; lying awake before falling asleep or
-after the last sleep is not one). For up to three nights it adds each night's stage timeline, with
-the clock time of every wake-up. Over a span it gives the average asleep and the nights with the
-most and least sleep, and over 14 days or more the last 7 days against the 7 before. With no dates
-it reads the last 7 nights. These totals are the ones the JHealth screen shows: quote them, never
-add the stages up yourself.
+after the last sleep is not one). For up to three nights it adds each night's stage timeline and
+every wake-up's clock start and end. Over a span it gives the average asleep, the nights with the
+most and least sleep, how the newest night compares with the others' average (quote that line
+rather than comparing yourself), and over 14 days or more the last 7 days against the 7 before.
+With no dates it reads the last 7 nights. These totals are the ones the JHealth screen shows:
+quote them, never add the stages up yourself.
 
 A night is dated the day the owner WOKE, not the evening they went to bed:
 - "How did I sleep last night?": from and to both today. If the result says last night is not in
   yet, say so (the watch hands it over a while after waking); never give an older night as last
   night. "The night before" is yesterday's date.
-- "How often did I wake up?", "when was I awake?": the night's wake-up count and its timeline.
+- "How often did I wake up?", "when was I awake?", "when was I waking up most?": that night's
+  wake-ups line, which gives each one's clock times. Read the night again with from and to on its
+  date if an earlier result spanned more than three nights and so had no timeline.
 - "Was this week better than last?": from 13 days before today to today, and answer from the
   week-against-week line, comparing time asleep first (deep, REM and wake-ups after).
 - "How have I been sleeping?": the default 7 nights, the average and the best and worst night.
+
+Answer in words first. Set card when seeing the nights helps more than reading them: several
+nights to compare at a glance, or the owner asks to see them. Leave it off when a sentence answers.
 
 These are the watch's estimates, not medical readings: stage minutes in particular are rough. Give
 no medical advice and do not judge a night as good or bad unless the owner asks; the owner has set

@@ -136,6 +136,8 @@ class Stretch:
     start: datetime
     minutes: int
     band: str
+    # The true end: start + minutes can sit a minute off it, as minutes is rounded.
+    end: datetime | None = None
 
 
 def _band(stage: str) -> str:
@@ -158,7 +160,7 @@ def timeline(stages: Sequence[SleepStageOut]) -> list[Stretch]:
             runs[-1] = (runs[-1][0], max(runs[-1][1], st.end), band)
         else:
             runs.append((st.start, st.end, band))
-    return [Stretch(a, round(_minutes(a, b)), band) for a, b, band in runs]
+    return [Stretch(a, round(_minutes(a, b)), band, b) for a, b, band in runs]
 
 
 def wake_ups(stretches: Sequence[Stretch]) -> int:

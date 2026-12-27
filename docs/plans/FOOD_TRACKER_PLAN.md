@@ -824,6 +824,12 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
   against the 7 before. Its sidecar maps "last night" to the night dated today (and says when it
   isn't in yet rather than offering an older one), "how often did I wake" to the count, and "was
   this week better" to a 14-day read. All of it stays inside the data frame as before.
+- **The sleep card on request.** The owner, 2026-12-27: *"Make sure that calling the sleep
+  component is optional by the agent."* `read_sleep` v3 attaches its chart only when Jerv passes
+  `card: true`, which it sets when seeing the nights helps more than a sentence. Each staged night of up
+  to three also gets a *wake-ups* line with every wake-up's clock start and end, and a span of two
+  nights or more says how the newest compares with the others' average, so Jerv quotes the
+  direction instead of working it out (it once called a longer night "short of" the average).
 - **Health statistics per chat.** The owner, 2026-12-27: *"a toggle in session settings for
   health statistics, default off, but if I ask about it, presents me with an approval card with
   just once/all chat (include all health stat)"*. `read_food_log`, `read_weight`, `read_sleep`
