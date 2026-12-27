@@ -75,6 +75,9 @@ from jbrain.schema import get_registry
 from jbrain.sdr import aprslog
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import FsBlobStore
+from jbrain.theme_backgrounds import NIGHTLY_ACTION as THEME_BACKGROUNDS_ACTION
+from jbrain.theme_backgrounds import NIGHTLY_SPEC as THEME_BACKGROUNDS_SPEC
+from jbrain.theme_backgrounds import nightly_handler as theme_backgrounds_nightly
 from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
 from jbrain.toolreview.nightly import REVIEW_SPEC as TOOL_REVIEW_SPEC
 from jbrain.toolreview.nightly import ToolReviewRunner, load_tool_docs, tool_review_handlers
@@ -129,6 +132,7 @@ _JOB_ABOUT: dict[str, tuple[str, str]] = {
     "wiki_lint": ("Wiki", "Checking the wiki's health"),
     "review_tool_use": ("Tool-use review", "Reviewing a conversation's tool calls"),
     "write_tool_review_report": ("Tool-use review", "Writing the weekly tool-use report"),
+    "refresh_theme_backgrounds": ("Chat backgrounds", "Asking for tonight's pictures"),
 }
 
 
@@ -1105,6 +1109,12 @@ async def run() -> None:
         # agent conversation for tool-calling mistakes, and the weekly report it writes into a
         # chat. In-code only (not in the app.actions seed); migration 0318 seeds the nightly
         # schedule and the report's manual trigger.
+        # The chat's nightly background pictures (theme_backgrounds.py): the render core lives
+        # in the api process, so this only marks the night due for its painter. In-code only;
+        # a migration seeds the 02:30 schedule.
+        THEME_BACKGROUNDS_ACTION: theme_backgrounds_nightly(
+            lambda: worker_settings_store, queue.SYSTEM_CTX
+        ),
         **tool_review_handlers(
             ToolReviewRunner(
                 maker=maker,
@@ -1153,6 +1163,7 @@ async def run() -> None:
             NOTE_CONVERSE_SPEC,
             TOOL_REVIEW_SPEC,
             TOOL_REVIEW_REPORT_SPEC,
+            THEME_BACKGROUNDS_SPEC,
         )
     )
     handlers = registry.dispatch_table(impls)

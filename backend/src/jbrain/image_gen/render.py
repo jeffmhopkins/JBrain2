@@ -165,6 +165,9 @@ _ASPECTS: dict[str, tuple[float, float]] = {
     "landscape": (1.0, 0.75),
     "tall": (0.5625, 1.0),
     "wide": (1.0, 0.5625),
+    # A phone's own shape (9:20) for the chat's background pictures (theme_backgrounds.py);
+    # not offered on the Images screen or to jerv, which keep the five above.
+    "phone": (0.45, 1.0),
 }
 _DEFAULT_ASPECT = "square"
 

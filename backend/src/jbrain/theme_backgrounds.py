@@ -1,0 +1,467 @@
+"""Chat background pictures for the owner's themes: made on the box, or from a photo.
+
+**Making them.** One idea and a count become that many pictures, each a different take on the
+idea, rendered one after another through the shared render core (`ImageRenderService`): the
+same co-load budget as every other picture, so a set never evicts the language model, and a
+set of ten waits its turn behind a chat's own picture rather than in front of it. Nothing
+here blocks a chat: a job is a task in the api process that the phone checks on.
+
+**The phone's shape.** The model draws tall pictures well up to its own size, not at a phone's
+2400 pixels. So each picture is drawn at the core's `phone` aspect (9:20, the shape of a
+modern phone) at its largest size, then scaled, never stretched, to cover the phone's own
+screen (`Size`, sent by the phone) and centre-cropped, and stored as a JPEG. The prompt asks
+for the busy part of the picture to stay out of the lower half, where the omnibox and the
+chat's words sit.
+
+**Every night.** The `refresh_theme_backgrounds` workflow action (worker, on a schedule the
+owner sets on Ops → Automations; 02:30 owner-local by default) only marks the night due: the
+render core lives in this process. The painter's loop sees the mark and makes each nightly
+theme a fresh set of its count from its idea. The new set replaces the old only once at least
+one new picture is made, so a failed night keeps yesterday's. A replaced picture is deleted
+unless a conversation still wears it.
+
+Jobs are kept in app.settings so a restart resumes them where they stopped.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import io
+import secrets
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any, Final, Protocol, cast
+
+import structlog
+from PIL import Image, ImageOps
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from jbrain.db.session import SessionContext, scoped_session
+from jbrain.models.images import GeneratedImage, GeneratedImageRepo
+from jbrain.storage import BlobStore
+from jbrain.theme_store import COUNT_MAX, KeyValueStore, NoSuchTheme, Size, ThemeStore
+from jbrain.workflow.registry import ActionSpec
+
+log = structlog.get_logger(__name__)
+
+JOBS_KEY: Final = "theme_bg_jobs"
+NIGHTLY_DUE_KEY: Final = "theme_bg_nightly_due"
+NIGHTLY_DONE_KEY: Final = "theme_bg_nightly_done"
+NIGHTLY_ACTION: Final = "refresh_theme_backgrounds"
+# Migration 0398's seeded trigger (the 02:30 schedule's), for run-now and its tests.
+NIGHTLY_TRIGGER_ID: Final = "00000000-0000-0000-0000-000000130002"
+NIGHTLY_SPEC: Final = ActionSpec(
+    name=NIGHTLY_ACTION,
+    version=1,
+    handler=NIGHTLY_ACTION,
+    domain_optional=True,
+    mutating=True,
+    cost_class="cheap",  # only marks the night due; the api process paints
+    description="Make a fresh set of chat background pictures for every theme that asks for "
+    "one each night.",
+    category="maintenance",
+)
+
+# Provenance marks the rows as theme pictures, which keeps them out of the Images gallery.
+PROVENANCE_MADE: Final = "theme_background"
+PROVENANCE_PHOTO: Final = "theme_photo"
+# The core's aspect for a phone, drawn at its largest size.
+ASPECT: Final = "phone"
+RESOLUTION: Final = "large"
+DEFAULT_SIZE: Final = Size(w=1080, h=2400)
+JPEG_QUALITY: Final = 88
+PHOTO_MAX_BYTES: Final = 20 * 1024 * 1024
+PHOTO_MAX_PIXELS: Final = 60_000_000  # a 48 MP phone camera fits; a decompression bomb doesn't
+# A job that fails this many pictures in a row stops: the model is off, or there is no room.
+FAILS_IN_ROW: Final = 2
+POLL_S: Final = 60.0
+JOBS_KEPT: Final = 10
+
+# Each picture of a set leans a different way, so ten from one idea aren't ten near-copies.
+_TAKES: Final = (
+    "in soft early-morning light",
+    "at dusk with a warm glow",
+    "under a clear night sky",
+    "wrapped in gentle mist",
+    "seen from high above",
+    "close up and intimate",
+    "wide, open and calm",
+    "in muted, quiet colors",
+    "in deep, rich colors",
+    "with light falling in soft rays",
+)
+_FRAME: Final = (
+    "A tall phone wallpaper. Keep the lower half and the center calm and simple, with little "
+    "detail, so text and a message box stay readable over it. No text, no letters, no words, "
+    "no watermark, no frame, no people looking at the camera."
+)
+
+
+def prompt_for(idea: str, n: int) -> str:
+    take = _TAKES[n % len(_TAKES)]
+    return f"{idea.strip().rstrip('.')}, {take}. {_FRAME}"
+
+
+def fit(data: bytes, size: Size) -> bytes:
+    """Scale a picture to cover `size` without stretching, centre-crop it, and store it as a
+    JPEG. A photo is turned upright first and leaves its EXIF (where it was taken) behind.
+    A CMYK or palette file is turned to RGB; one too many pixels to decode raises ValueError."""
+    with Image.open(io.BytesIO(data)) as raw:
+        # Checked before the pixels are decoded: a small file can claim a huge canvas.
+        if raw.width * raw.height > PHOTO_MAX_PIXELS:
+            raise ValueError("picture too large")
+        # A phone photo's color profile (Display P3) rides along, or its colors go flat.
+        icc = raw.info.get("icc_profile")
+        img = ImageOps.exif_transpose(raw).convert("RGB")
+    out = ImageOps.fit(img, (size.w, size.h), Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+    buf = io.BytesIO()
+    extra = {"icc_profile": icc} if isinstance(icc, bytes) else {}
+    out.save(buf, "JPEG", quality=JPEG_QUALITY, progressive=True, **extra)
+    return buf.getvalue()
+
+
+class Renderer(Protocol):
+    async def render_generate(
+        self, *, prompt: str, aspect: str | None, resolution: str | None, seed: object = None
+    ) -> tuple[bytes, Any, Any]: ...
+
+
+@dataclass
+class Job:
+    id: str
+    theme_id: str
+    idea: str
+    count: int
+    size: Size
+    replace: bool
+    made: list[str]
+    failed: int = 0
+    state: str = "waiting"  # waiting | making | done | failed
+    error: str = ""
+    started_at: str = ""
+
+    def out(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "theme_id": self.theme_id,
+            "idea": self.idea,
+            "count": self.count,
+            "size": self.size.model_dump(),
+            "replace": self.replace,
+            "made": self.made,
+            "failed": self.failed,
+            "state": self.state,
+            "error": self.error,
+            "started_at": self.started_at,
+        }
+
+    @classmethod
+    def of(cls, raw: Any) -> Job | None:
+        try:
+            d = cast(dict[str, Any], raw)
+            return cls(
+                id=str(d["id"]),
+                theme_id=str(d["theme_id"]),
+                idea=str(d["idea"]),
+                count=max(1, min(COUNT_MAX, int(d["count"]))),
+                size=Size.model_validate(d["size"]),
+                replace=bool(d.get("replace")),
+                made=[str(i) for i in d.get("made", [])],
+                failed=int(d.get("failed", 0)),
+                state=str(d.get("state", "waiting")),
+                error=str(d.get("error", "")),
+                started_at=str(d.get("started_at", "")),
+            )
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    @property
+    def open(self) -> bool:
+        return self.state in ("waiting", "making")
+
+
+class PictureRows(Protocol):
+    """Where the pictures are kept: a blob and a `generated_images` row each."""
+
+    async def add(self, jpeg: bytes, prompt: str, provenance: str, size: Size) -> str: ...
+
+    async def delete(self, image_ids: list[str]) -> int: ...
+
+    async def older_than(self, cutoff: datetime) -> list[str]: ...
+
+
+class SqlPictureRows:
+    def __init__(
+        self,
+        blobs: BlobStore,
+        images: GeneratedImageRepo,
+        maker: async_sessionmaker[AsyncSession],
+        ctx: SessionContext,
+    ) -> None:
+        self._blobs = blobs
+        self._images = images
+        self._maker = maker
+        self._ctx = ctx
+
+    async def add(self, jpeg: bytes, prompt: str, provenance: str, size: Size) -> str:
+        sha = await self._blobs.put(jpeg)
+        async with scoped_session(self._maker, self._ctx) as session:
+            row = await self._images.insert(
+                session,
+                blob_sha256=sha,
+                kind="generate",
+                model="photo" if provenance == PROVENANCE_PHOTO else "theme",
+                prompt=prompt,
+                source_sha256=None,
+                width=size.w,
+                height=size.h,
+                steps=0,
+                seed=0,
+                provenance=provenance,
+            )
+        return str(row.id)
+
+    async def delete(self, image_ids: list[str]) -> int:
+        # The blob stays either way: blobs are content-addressed and keep-all (models/images.py).
+        if not image_ids:
+            return 0
+        gone = 0
+        async with scoped_session(self._maker, self._ctx) as session:
+            for image_id in image_ids:
+                gone += await self._images.delete(session, image_id)
+        return gone
+
+    async def older_than(self, cutoff: datetime) -> list[str]:
+        async with scoped_session(self._maker, self._ctx) as session:
+            rows = await session.execute(
+                select(GeneratedImage.id).where(
+                    GeneratedImage.provenance.in_((PROVENANCE_MADE, PROVENANCE_PHOTO)),
+                    GeneratedImage.created_at < cutoff,
+                )
+            )
+            return [str(r) for (r,) in rows.all()]
+
+
+class NotAvailable(Exception):
+    """The box has no image model, so nothing can be made."""
+
+
+class BackgroundPainter:
+    def __init__(
+        self,
+        themes: ThemeStore,
+        settings: Callable[[], KeyValueStore],
+        renderer: Callable[[], Renderer | None],
+        rows: PictureRows,
+        ctx: SessionContext,
+        *,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._themes = themes
+        self._settings = settings
+        self._renderer = renderer
+        self._rows = rows
+        # The painter works for the owner alone: every row and setting it touches is theirs.
+        self._ctx = ctx
+        self._now = now
+        self._wake = asyncio.Event()
+        self._jobs_lock = asyncio.Lock()
+
+    def available(self) -> bool:
+        return self._renderer() is not None
+
+    # ---- jobs ----
+
+    async def jobs(self) -> list[Job]:
+        raw = await self._settings().get(self._ctx, JOBS_KEY, [])
+        out = [Job.of(r) for r in cast(list[Any], raw)] if isinstance(raw, list) else []
+        return [j for j in out if j is not None]
+
+    async def _save_job(self, job: Job) -> None:
+        async with self._jobs_lock:
+            jobs = [j for j in await self.jobs() if j.id != job.id]
+            jobs.append(job)
+            # Finished jobs are kept a while for the phone to read, then dropped.
+            done = [j for j in jobs if not j.open]
+            keep = {j.id for j in done[-JOBS_KEPT:]} | {j.id for j in jobs if j.open}
+            await self._settings().upsert(
+                self._ctx, JOBS_KEY, [j.out() for j in jobs if j.id in keep]
+            )
+
+    async def start(
+        self, theme_id: str, idea: str, count: int, size: Size | None, *, replace: bool = False
+    ) -> Job:
+        if not self.available():
+            raise NotAvailable
+        job = Job(
+            id=uuid.uuid4().hex[:12],
+            theme_id=theme_id,
+            idea=idea,
+            count=max(1, min(COUNT_MAX, count)),
+            size=size or DEFAULT_SIZE,
+            replace=replace,
+            made=[],
+            started_at=self._now().isoformat(),
+        )
+        await self._save_job(job)
+        self._wake.set()
+        return job
+
+    # ---- the loop ----
+
+    async def run(self) -> None:
+        """The api's background loop: works through jobs one at a time, and turns a night
+        the workflow marked due into one replacing job per nightly theme."""
+        while True:
+            # Cleared before the pass, so a job started during it wakes the next one at once.
+            self._wake.clear()
+            try:
+                await self._nightly()
+                for job in await self.jobs():
+                    if job.open:
+                        await self._work(job)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - one bad pass must not end the loop
+                log.warning("theme_backgrounds.pass_failed", exc_info=True)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._wake.wait(), POLL_S)
+
+    async def _nightly(self) -> None:
+        due = await self._settings().get(self._ctx, NIGHTLY_DUE_KEY)
+        done = await self._settings().get(self._ctx, NIGHTLY_DONE_KEY)
+        if not isinstance(due, str) or due == done:
+            return
+        await self._settings().upsert(self._ctx, NIGHTLY_DONE_KEY, due)
+        await self.sweep()
+        if not self.available():
+            log.info("theme_backgrounds.nightly_skipped", reason="no image model")
+            return
+        open_themes = {j.theme_id for j in await self.jobs() if j.open}
+        for theme in await self._themes.themes(self._ctx):
+            bg = theme.background
+            if bg and bg.nightly and bg.idea and theme.id not in open_themes:
+                await self.start(theme.id, bg.idea, bg.count, bg.size, replace=True)
+
+    async def _work(self, job: Job) -> None:
+        renderer = self._renderer()
+        if renderer is None:
+            job.state, job.error = "failed", "The image model isn't on this box."
+            await self._save_job(job)
+            return
+        job.state = "making"
+        await self._save_job(job)
+        in_row = 0
+        while len(job.made) + job.failed < job.count:
+            n = len(job.made) + job.failed
+            try:
+                png, _spec, _stats = await renderer.render_generate(
+                    prompt=prompt_for(job.idea, n),
+                    aspect=ASPECT,
+                    resolution=RESOLUTION,
+                    seed=secrets.randbits(62),
+                )
+                image_id = await self._store(
+                    fit(png, job.size), prompt_for(job.idea, n), PROVENANCE_MADE, job.size
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001 - the render core's typed refusals and faults
+                log.warning("theme_backgrounds.render_failed", job=job.id, exc_info=True)
+                job.failed += 1
+                job.error = str(e) or type(e).__name__
+                in_row += 1
+                await self._save_job(job)
+                if in_row >= FAILS_IN_ROW:
+                    break
+                continue
+            in_row = 0
+            job.made.append(image_id)
+            if not job.replace:
+                # Shown as each one lands, so the phone fills in while the rest are made.
+                try:
+                    await self._add(job.theme_id, [image_id])
+                except NoSuchTheme:
+                    job.state, job.error = "failed", "The theme was deleted."
+                    await self._save_job(job)
+                    await self._clean([image_id])
+                    return
+            await self._save_job(job)
+        if job.replace and job.made:
+            try:
+                _themes, left = await self._themes.change_pictures(
+                    self._ctx, job.theme_id, lambda _old: list(job.made)
+                )
+                await self._clean(left)
+            except NoSuchTheme:
+                await self._clean(job.made)
+        job.state = "done" if job.made else "failed"
+        await self._save_job(job)
+
+    # ---- pictures ----
+
+    async def _store(self, jpeg: bytes, prompt: str, provenance: str, size: Size) -> str:
+        return await self._rows.add(jpeg, prompt, provenance, size)
+
+    async def _add(self, theme_id: str, image_ids: list[str]) -> None:
+        await self._themes.change_pictures(
+            self._ctx, theme_id, lambda old: [*old, *[i for i in image_ids if i not in old]]
+        )
+
+    async def add_photo(self, theme_id: str, data: bytes, size: Size | None) -> str:
+        """A photo of the owner's own, fitted to the phone and added to the theme's set."""
+        jpeg = await asyncio.to_thread(fit, data, size or DEFAULT_SIZE)
+        image_id = await self._store(jpeg, "A photo", PROVENANCE_PHOTO, size or DEFAULT_SIZE)
+        try:
+            await self._add(theme_id, [image_id])
+        except NoSuchTheme:
+            await self._clean([image_id])
+            raise
+        return image_id
+
+    async def remove(self, theme_id: str, image_id: str) -> None:
+        _themes, left = await self._themes.change_pictures(
+            self._ctx, theme_id, lambda old: [i for i in old if i != image_id]
+        )
+        await self._themes.drop_picks(self._ctx, image_id)
+        await self._clean(left)
+
+    async def sweep(self) -> int:
+        """Delete theme pictures nothing holds any more: ones a conversation wore until its
+        pick aged out of the capped list. A day's grace spares a picture just stored and
+        not yet added to its set."""
+        used = await self._themes.in_use(self._ctx)
+        stale = await self._rows.older_than(self._now() - timedelta(days=1))
+        gone = await self._rows.delete([i for i in stale if i not in used])
+        return gone
+
+    async def forget(self, image_ids: list[str]) -> None:
+        """Pictures a deleted theme held."""
+        await self._clean(image_ids)
+
+    async def _clean(self, image_ids: list[str]) -> None:
+        # A picture a conversation still wears stays; its blob is kept either way (blobs are
+        # content-addressed and keep-all, models/images.py).
+        if not image_ids:
+            return
+        used = await self._themes.in_use(self._ctx)
+        await self._rows.delete([i for i in image_ids if i not in used])
+
+
+def nightly_handler(
+    settings: Callable[[], KeyValueStore],
+    ctx: SessionContext,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> Callable[[dict[str, Any]], Awaitable[object]]:
+    """The worker's side of the nightly run: mark the night due for the api's painter."""
+
+    async def handle(_payload: dict[str, Any]) -> object:
+        stamp = now().isoformat()
+        await settings().upsert(ctx, NIGHTLY_DUE_KEY, stamp)
+        return {"due": stamp}
+
+    return handle

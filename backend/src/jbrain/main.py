@@ -454,6 +454,9 @@ from jbrain.tasks.attachments import ArtifactCopier, RunFiles, TaskAttachmentRep
 from jbrain.tasks.repo import TaskGroupRepo, TaskRepo, TaskRunRepo
 from jbrain.tasks.runner import LoopTurnExecutor, TaskRunner
 from jbrain.tasks.scheduler import _owner_principal_id, run_tasks_loop
+from jbrain.theme_backgrounds import NIGHTLY_SPEC as THEME_BACKGROUNDS_SPEC
+from jbrain.theme_backgrounds import BackgroundPainter, SqlPictureRows
+from jbrain.theme_store import ThemeStore
 from jbrain.tiles import FsTileCache, HttpTileFetcher, TileService, TileSet, tile_cache_namespace
 from jbrain.toolreview.announce import run_announce_loop
 from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
@@ -555,6 +558,7 @@ API_ACTION_SPECS = (
     NOTE_CONVERSE_SPEC,
     TOOL_REVIEW_SPEC,
     TOOL_REVIEW_REPORT_SPEC,
+    THEME_BACKGROUNDS_SPEC,
 )
 
 
@@ -1568,6 +1572,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.lyric_checker = None
         # The creature's dream pictures paint through the render core, or not at all.
         app.state.growbot_dream_art = DreamArt(app.state.image_render)
+        # The chat's background pictures (theme_backgrounds.py): made on the render core in
+        # this process, one at a time behind every other picture; the nightly workflow only
+        # marks the night due. The store's lock is shared with the /themes routes.
+        app.state.theme_store = ThemeStore(lambda: app.state.settings_store)
+        app.state.theme_painter = BackgroundPainter(
+            app.state.theme_store,
+            lambda: app.state.settings_store,
+            lambda: getattr(app.state, "image_render", None),
+            SqlPictureRows(app.state.blob_store, app.state.generated_image_repo, maker, SYSTEM_CTX),
+            SYSTEM_CTX,
+        )
+        theme_painter_task = asyncio.create_task(app.state.theme_painter.run())
         # analyze_image needs the vision router and the attachment store, NOT ComfyUI, so
         # it is wired unconditionally (generate/edit join it below on the ComfyUI gate):
         # every box with a vision route can analyze an attached image, and the chat
@@ -3050,6 +3066,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await app.state.door_talks.close()
         chat_retention_task.cancel()
         tool_review_task.cancel()
+        theme_painter_task.cancel()
         reminder_task.cancel()
         await app.state.reminder_runner.drain()
         if watch_task is not None and watch_lane is not None:
