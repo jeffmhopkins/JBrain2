@@ -928,7 +928,9 @@ though, just nor sure on the cards"*. Three directions were mocked
   `food/EnergyDay.tsx`, the day since midnight: eaten as a step at each meal, burned as a straight
   climb to its running total (one total, not when it was burned, and the sheet says so), the gap
   tinted by who's ahead, and on a live day burned's usual rest of the day dashed to where his days
-  usually end (the scaled usual unscaled back to whole days). No payload change.
+  usually end (the scaled usual unscaled back to whole days). No payload change. The owner then dropped the
+  card's footer (*"doesn't need that bottom gray line"*); its legend and the protein moved to the
+  sheet.
 - **Sleep** keeps its stage bar unchanged, gains a *vs 7-day* chip and bed and wake under the bar,
   and the resting line reads *Resting heart rate N bpm · 7-day N*.
 - **Weight** is a slim row (`food/WeightRow.tsx`) and **meals** one card (`food/MealsCard.tsx`): a

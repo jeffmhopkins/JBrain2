@@ -3131,8 +3131,8 @@ the owner's own last-7-days range at this hour shaded behind it (the bar's colou
 with a 1px gap. Above each bar its figure and its usual line (*usual by 11:17a **274***, *N-day
 avg* looking back, *usually nothing yet*, *no week to compare yet*, *not sent from Health
 Connect*). Under the bars a bracket spans the longer bar's overhang with *burned 330 more* (*ate
-… more*). A hairline foot: *tick = your N-day usual · shade = its range · burned scaled to the
-hour* and the day's protein. The whole card is one tap target and opens **Energy today**
+… more*). The card has no footer (owner, 2026-12-27: *"doesn't need that bottom gray line"*): the
+legend and the day's protein are in the sheet. The whole card is one tap target and opens **Energy today**
 (`food/EnergyDay.tsx`), a sheet with the same headline and figures over a since-midnight chart:
 12a/6a/noon/6p/12a on dashed hairlines, eaten as an `--amber` step at each meal (a dot per meal),
 burned as a straight `--green` climb to its running total, both 2.6px over a blurred copy, the
@@ -3140,7 +3140,8 @@ gap between them tinted by whichever leads, and a range bar and tick on the midn
 where the owner's days usually end. On a live day the chart ends at the box's read (`typical_at`),
 with a *now* line carrying ticks at the usual by then and burned's usual rest of the day dashed to
 the edge. Its
-key says burned is drawn as a steady climb because Health Connect sends one running total. The
+key says burned is drawn as a steady climb because Health Connect sends one running total, and
+that the usual burn by now is past days' totals scaled to the hour. The
 difference is the day's own arithmetic, never a deficit to act on: no goal or target appears.
 Then **Last night** (below), **weight** as a slim row (`food/WeightRow.tsx`: *Weight · 11:13a*,
 the weigh-in at 20px, *7-day avg 255.8 · level* or *· +0.3* on the right; *not weighed yet* at

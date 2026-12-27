@@ -2023,19 +2023,6 @@ button.food-est-note {
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
-.fe-foot {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-}
-.fe-foot span:last-child:not(:first-child) {
-  white-space: nowrap;
-}
 
 /* The day since midnight (EnergyDay): eaten as steps, burned as a climb, the gap tinted. */
 .ed {
