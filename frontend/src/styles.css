@@ -22714,10 +22714,19 @@ button.auto-sect[aria-expanded="true"] > svg {
 .lr-dot-off {
   background: var(--text-3);
 }
-.lr-map {
+/* The map and its grabber stick together, so the grabber stays in reach on a long,
+   scrolled day. */
+.lr-stick {
   position: sticky;
   top: 0;
   z-index: 2;
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  background: var(--bg);
+}
+.lr-map {
+  position: relative;
   /* The map takes whatever height the controls and stays below it leave (owner
      2026-12-23), and never less than this floor, so a long day scrolls under it. */
   flex: 1 0 max(240px, 38vh);
@@ -22808,15 +22817,15 @@ button.auto-sect[aria-expanded="true"] > svg {
   color: var(--text-2);
   font-size: var(--fs-micro);
 }
-/* The grabber between the map and the stops: tap or swipe down folds the stops away and
-   the map fills the screen; tap or swipe up brings them back (owner 2026-12-27). */
+/* The grabber under the map: tap or swipe down folds the stops away and the map fills
+   the screen; tap or swipe up brings them back (owner 2026-12-27). */
 .lr-fold {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 28px;
-  margin: -8px 0 -4px;
+  min-height: 44px;
+  margin: 0 0 -12px;
   padding: 0;
   border: none;
   background: none;
@@ -22825,9 +22834,9 @@ button.auto-sect[aria-expanded="true"] > svg {
   touch-action: none;
 }
 .lr-folded {
-  height: 100%;
   padding-bottom: calc(4px + env(safe-area-inset-bottom));
 }
+.lr-folded .lr-stick,
 .lr-folded .lr-map {
   flex: 1 1 auto;
 }

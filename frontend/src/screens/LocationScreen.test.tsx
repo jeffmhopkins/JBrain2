@@ -355,32 +355,37 @@ describe("LocationScreen, day", () => {
     );
   });
 
-  it("folds the stops away for a full map, and back, by tap or swipe", async () => {
+  it("folds the stops away for a full map, and back, by tap, swipe or keyboard", async () => {
     const { container } = render(<LocationScreen deps={deps()} />);
     await screen.findByRole("button", { name: /Office/ });
     const below = container.querySelector(".lr-below") as HTMLElement;
-    const grab = screen.getByRole("button", { name: "Hide stops, full map" });
+    const grab = screen.getByRole("button", { name: "Stops" });
+    const tap = (y0: number, y1: number, click = true) => {
+      fireEvent.pointerDown(grab, { pointerId: 1, clientY: y0 });
+      fireEvent.pointerUp(grab, { pointerId: 1, clientY: y1 });
+      if (click) fireEvent.click(grab, { detail: 1 });
+    };
 
-    fireEvent.click(grab);
+    // A tap acts on pointer-up, and its click doesn't toggle it back.
+    tap(100, 100);
     expect(container.querySelector(".lr")).toHaveClass("lr-folded");
     expect(below).not.toBeVisible();
-
-    fireEvent.click(screen.getByRole("button", { name: "Show stops" }));
+    expect(grab).toHaveAttribute("aria-expanded", "false");
+    // A drift short of a swipe, with no click after it, is still a tap.
+    tap(100, 115, false);
     expect(below).toBeVisible();
 
-    // A swipe acts on pointer-up, and the click that may follow doesn't undo it.
-    fireEvent.pointerDown(grab, { pointerId: 1, clientY: 100 });
-    fireEvent.pointerUp(grab, { pointerId: 1, clientY: 160 });
-    fireEvent.click(grab);
+    // A swipe goes the way the finger went, whatever the state.
+    tap(100, 160);
     expect(below).not.toBeVisible();
-    // Swiping down again leaves it folded; swiping up opens it.
-    fireEvent.pointerDown(grab, { pointerId: 1, clientY: 100 });
-    fireEvent.pointerUp(grab, { pointerId: 1, clientY: 160 });
+    tap(100, 160, false);
     expect(below).not.toBeVisible();
-    fireEvent.pointerDown(grab, { pointerId: 1, clientY: 160 });
-    fireEvent.pointerUp(grab, { pointerId: 1, clientY: 100 });
+    // The keyboard (or a screen reader) clicks with no pointer, even right after a swipe.
+    fireEvent.click(grab, { detail: 0 });
     expect(below).toBeVisible();
-    expect(grab).toHaveAttribute("aria-expanded", "true");
+    tap(160, 100);
+    expect(below).toBeVisible();
+    expect(grab).toHaveAttribute("aria-controls", "lr-below");
   });
 
   it("says so when the day has no fixes", async () => {

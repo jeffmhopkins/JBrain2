@@ -225,6 +225,8 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   // Folding the stops down lets the map take the whole screen below the span bar.
   const [folded, setFolded] = useState(false);
   const foldFrom = useRef<number | null>(null);
+  // Set when pointer-up already acted, so the click that may follow doesn't act twice.
+  const foldDone = useRef(false);
   const geocoded = useRef(new Set<string>());
 
   useEffect(() => {
@@ -426,6 +428,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   }
 
   function fold(next: boolean, el: HTMLElement) {
+    if (next === folded) return;
     setFolded(next);
     // A folded page has nothing to scroll, so a page left scrolled down would hide the map.
     const page = el.closest(".screen-body");
@@ -459,59 +462,65 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
         )}
       </div>
 
-      <div className="lr-map">
-        <LeafletMap
-          mode={layer}
-          fixes={fixes}
-          places={shownPlaces}
-          tileScheme={tileScheme}
-          selected={dot}
-          fitTo={frame}
-          heat={heat}
-        />
+      <div className="lr-stick">
+        <div className="lr-map">
+          <LeafletMap
+            mode={layer}
+            fixes={fixes}
+            places={shownPlaces}
+            tileScheme={tileScheme}
+            selected={dot}
+            fitTo={frame}
+            heat={heat}
+          />
+          <button
+            type="button"
+            className="lr-mbtn"
+            aria-label="Map options"
+            onClick={() => setSheet("layers")}
+          >
+            <LayersIcon size={20} />
+          </button>
+        </div>
+
         <button
           type="button"
-          className="lr-mbtn"
-          aria-label="Map options"
-          onClick={() => setSheet("layers")}
+          className="lr-fold"
+          aria-label="Stops"
+          aria-expanded={!folded}
+          aria-controls="lr-below"
+          // A tap toggles; a swipe goes the way the finger went, like a sheet's grabber. A
+          // moved touch may never become a click, so a pointer is read on pointer-up and the
+          // click is left to the keyboard and screen readers.
+          onPointerDown={(e) => {
+            foldFrom.current = e.clientY;
+            foldDone.current = false;
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+          }}
+          onPointerUp={(e) => {
+            const from = foldFrom.current;
+            foldFrom.current = null;
+            if (from === null) return;
+            const dy = e.clientY - from;
+            foldDone.current = true;
+            fold(Math.abs(dy) < 24 ? !folded : dy > 0, e.currentTarget);
+          }}
+          onPointerCancel={() => {
+            foldFrom.current = null;
+            foldDone.current = false;
+          }}
+          onClick={(e) => {
+            const done = foldDone.current;
+            foldDone.current = false;
+            if (!done || e.detail === 0) fold(!folded, e.currentTarget);
+          }}
         >
-          <LayersIcon size={20} />
+          <span className="sheet-handle" aria-hidden="true" />
+          {folded && <ChevronUpIcon size={16} />}
         </button>
       </div>
 
-      <button
-        type="button"
-        className="lr-fold"
-        aria-label={folded ? "Show stops" : "Hide stops, full map"}
-        aria-expanded={!folded}
-        // A tap toggles; a swipe goes the way the finger went, like a sheet's grabber. A
-        // moved touch may never become a click, so the swipe is read on pointer-up.
-        onPointerDown={(e) => {
-          foldFrom.current = e.clientY;
-          e.currentTarget.setPointerCapture?.(e.pointerId);
-        }}
-        onPointerUp={(e) => {
-          const from = foldFrom.current;
-          if (from === null) return;
-          const dy = e.clientY - from;
-          if (Math.abs(dy) < 24) return;
-          foldFrom.current = SWIPED;
-          if (dy > 0 !== folded) fold(dy > 0, e.currentTarget);
-        }}
-        onPointerCancel={() => {
-          foldFrom.current = null;
-        }}
-        onClick={(e) => {
-          const swiped = foldFrom.current === SWIPED;
-          foldFrom.current = null;
-          if (!swiped) fold(!folded, e.currentTarget);
-        }}
-      >
-        <span className="sheet-handle" aria-hidden="true" />
-        {folded && <ChevronUpIcon size={16} />}
-      </button>
-
-      <div className="lr-below" hidden={folded}>
+      <div className="lr-below" id="lr-below" hidden={folded}>
         {followed && phone && followed.id !== phone.id && (
           <div className="lr-row lr-follow">
             <span className="lr-grow">Replaying {followed.label}</span>
@@ -1487,9 +1496,6 @@ export function HeatSliders({
     </div>
   );
 }
-
-// The grabber's pointer-up already acted on a swipe; the click that may follow is skipped.
-const SWIPED = Number.NEGATIVE_INFINITY;
 
 // --- the map --------------------------------------------------------------
 
