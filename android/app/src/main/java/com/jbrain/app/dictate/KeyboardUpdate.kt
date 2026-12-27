@@ -25,10 +25,18 @@ object KeyboardUpdate {
     private const val VERSION = "version"
 
     fun offered(app: App): AutoUpdate.Offered? {
-        val (status, body) = app.box.call("GET", Keyboard.OFFERED)
+        // Says which of ours is installed, for the keyboard's row in Ops → Updates.
+        val (version, genuine) = installed(app)
+        val have = if (version != null && genuine) "?have=$version" else ""
+        val (status, body) = app.box.call("GET", Keyboard.OFFERED + have)
         // Not "no keyboard yet": the setup screen tells the owner the box is out of reach instead.
         if (status != 200) throw IOException("box answered $status")
         return AutoUpdate.offered(status, body)
+    }
+
+    /** After an install, so Ops → Updates shows the new keyboard now, not at the next update check. */
+    fun reported(app: App) {
+        Thread({ runCatching { offered(app) } }, "keyboard-reported").start()
     }
 
     /** The installed keyboard's version code and whether this app's key signed it. */
@@ -134,7 +142,7 @@ object KeyboardUpdate {
             val version = intent.getIntExtra(VERSION, 0)
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             when (status) {
-                PackageInstaller.STATUS_SUCCESS -> Unit
+                PackageInstaller.STATUS_SUCCESS -> reported(context.applicationContext as App)
                 PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                     // Nobody is there to answer it: the setup screen's Update asks instead.
                     prefs.edit { putInt(ASKED, version) }

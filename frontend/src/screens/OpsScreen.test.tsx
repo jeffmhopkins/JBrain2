@@ -891,6 +891,40 @@ describe("OpsScreen", () => {
     expect(within(card).getByText(/The switches: Server settings → Updates\./)).toBeInTheDocument();
   });
 
+  it("lists the keyboard with the phone's switch, and opens its screen to update it", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Chrome/155 JBrainOwner/152");
+    const open = vi.fn();
+    window.__jbrainKeyboard = { open };
+    let keyboard = { version: 314, running: 305, auto: true };
+    const updates = () => ({
+      server: { sha: "abc", describe: "v1", built: "2026-12-24T15:00:00Z", behind: 0, auto: true },
+      phone: { version: 152, running: 152, auto: true },
+      keyboard,
+      watch: { version: 163, running: 163, auto: true },
+      wanted: false,
+    });
+    serve((path) => (path === "/api/ops/updates" ? json(updates()) : null));
+    try {
+      const { unmount } = render(<OpsScreen />);
+      expect(await screen.findByText("New for the keyboard")).toBeInTheDocument();
+      await openUpdates();
+      const card = screen.getByRole("region", { name: "Updates" });
+      expect(within(card).getByText("JBrain Keyboard")).toBeInTheDocument();
+      expect(within(card).getByText("Running 305 · box has 314")).toBeInTheDocument();
+      expect(
+        within(card).getByText("The server, then the phone, the keyboard and the watch"),
+      ).toBeInTheDocument();
+      fireEvent.click(within(card).getByRole("button", { name: "Update the keyboard" }));
+      expect(open).toHaveBeenCalledOnce();
+      unmount();
+      keyboard = { version: 314, running: 314, auto: true };
+      render(<OpsScreen />);
+      expect(await screen.findByText("All up to date")).toBeInTheDocument();
+    } finally {
+      window.__jbrainKeyboard = undefined;
+    }
+  });
+
   it("closed, says in one line what has an update waiting", async () => {
     const updates = (behind: number, phone: number, watchOn = true) => ({
       server: { sha: "abc", describe: "v1", built: "2026-12-24T15:00:00Z", behind, auto: true },

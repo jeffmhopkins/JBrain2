@@ -51,7 +51,11 @@ APPS_UPDATE_WANTED_KEY = "apps_update_wanted"
 AUTO_UPDATE_SERVER_LAST_KEY = "auto_update_server_last"
 # The version each app last said it runs ({"version", "at"}), sent with its update check, for
 # Ops → Updates to show beside the box's build. One key an app, so two checks never race one write.
-APP_VERSION_SEEN_KEYS = {"phone": "app_version_seen_phone", "watch": "app_version_seen_watch"}
+APP_VERSION_SEEN_KEYS = {
+    "phone": "app_version_seen_phone",
+    "watch": "app_version_seen_watch",
+    "keyboard": "app_version_seen_keyboard",
+}
 
 # The secret in the read-only appointments ICS feed URL. Absent/null = no feed
 # (disabled); rotating it instantly invalidates the old subscribe URL.

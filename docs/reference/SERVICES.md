@@ -1,6 +1,6 @@
 # JBrain2 — Services & components map
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-27
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/SERVICES.md`; later ones are in git.
 
@@ -286,7 +286,8 @@ shows, then loads the owner site in a WebView through a proxy inside the app. Th
 whenever the box is on the phone's network, and otherwise reaches the same port through Cloudflare and
 `/api/owner-tunnel`, its own TLS running end to end inside. The system back button drives the page's own layers through `window.__jbrainBack()`
 and does nothing when nothing is open. CI builds it unsigned; every update signs the latest with the box's
-own key, and Device settings → Phones & watch offers it for download, and Ops → Updates, inside the app, as an update. The same roads carry its
+own key, and Device settings → Phones & watch offers it for download, and Ops → Updates, inside the app, as an update. Ops → Updates also lists the JBrain Keyboard, which the app installs
+and updates under the phone's switch; the app tells the box which keyboard is installed. The same roads carry its
 notifications and location reports. No Google Play Services, no Firebase.
 
 It replaced JBrain360, the family location app; its code and the family map are deleted. A phone that still has the old app
