@@ -351,20 +351,64 @@ async def test_reimport_swaps_and_remove_clears(maker: async_sessionmaker, tmp_p
 
 
 async def test_a_file_that_does_not_match_its_pin_fails(
-    maker: async_sessionmaker, tmp_path: Path
+    maker: async_sessionmaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(refs, "RETRY_WAIT_S", 0.0)
     await _import(maker, tmp_path)
     blobs = FsBlobStore(tmp_path / "blobs2").namespace(refs.BLOB_NAMESPACE)
     files = _usda_files()
     usda = _source("usda", files, pin=True)
     tampered = {usda.files[0].url: files[0][:-1] + b"x", usda.files[1].url: files[1]}
-    await refs.run_import(maker, OWNER, blobs, usda, _getter(tampered))
+    asked: list[str] = []
+    serve = _getter(tampered)
+
+    def counting(url: str) -> AsyncGenerator[bytes]:
+        asked.append(url)
+        return serve(url)
+
+    await refs.run_import(maker, OWNER, blobs, usda, counting)
     state = (await refs.states(maker, OWNER))["usda"]
     assert state.state == "failed"
-    assert "got" in state.error
+    assert asked == [usda.files[0].url] * refs.FILE_ATTEMPTS
+    # A sentence for the owner: no URL, no digest.
+    assert state.error.startswith("usda kept sending a different copy of its files")
+    assert "https://" not in state.error and "got" not in state.error
     # The old copy still answers.
     assert (await refs.lookup(maker, OWNER, "scrambled eggs"))[0].source == "usda"
     assert not [p for p in (tmp_path / "blobs2").rglob("*") if p.is_file()]
+
+
+async def test_an_older_copy_from_one_server_is_fetched_again(
+    maker: async_sessionmaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """USDA's servers out of step (2026-12-27): the first two answers are an older file, the
+    third the pinned one, and the import goes through with the bar never past the whole."""
+    monkeypatch.setattr(refs, "RETRY_WAIT_S", 0.0)
+    blobs = FsBlobStore(tmp_path / "blobs").namespace(refs.BLOB_NAMESPACE)
+    files = _usda_files()
+    usda = _source("usda", files, pin=True)
+    good = _getter({f.url: b for f, b in zip(usda.files, files, strict=True)})
+    stale = _getter({usda.files[0].url: files[0][: len(files[0]) // 2]})
+    tries = {"n": 0}
+
+    def flaky(url: str) -> AsyncGenerator[bytes]:
+        if url == usda.files[0].url and tries["n"] < 2:
+            tries["n"] += 1
+            return stale(url)
+        return good(url)
+
+    seen: list[tuple[int, int]] = []
+    real = refs._Progress.__call__
+
+    async def watch(self, done: int, total: int, *, force: bool = False) -> None:
+        seen.append((done, total))
+        await real(self, done, total, force=True)
+
+    monkeypatch.setattr(refs._Progress, "__call__", watch)
+    await refs.run_import(maker, OWNER, blobs, usda, flaky)
+    assert (await refs.states(maker, OWNER))["usda"].state == "ready"
+    assert tries["n"] == 2
+    assert all(0 <= done <= usda.expected for done, _ in seen)
 
 
 async def test_too_little_room_refuses_before_downloading(
