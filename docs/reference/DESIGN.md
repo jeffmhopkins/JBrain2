@@ -3017,15 +3017,15 @@ A launcher card (**Food & weight**) that opens on one local day. It brings its o
 (`screens/FoodScreen.tsx`): the back chevron carries the day as its title (*Today*, *Yesterday*,
 else *Wed, Dec 23*), and previous/next chevrons step the day (next is disabled on today), beside
 the house vitals readout. Below it, in order: the **Eaten** card (the day's kcal at 40px/300, then
-*N entries · N estimating · N not estimated · 4-week average N*, each part shown only when it
-has something to count), the **weight** card (that day's weigh-in with its
+*N entries · N estimating · N not estimated · N to review · 4-week average N*, each part shown
+only when it has something to count; only approved meals count), the **weight** card (that day's weigh-in with its
 time and the 7-day average, or *No weigh-in yet*; the whole card opens the weight sheet), and the
 meals as cards under a micro uppercase *Lunch · 12:29 PM* line: a 56px photo thumb, the first
 three lines' names as one sentence, a second line (*fixed by you* when the owner corrected a line,
 *remembered* when every line is a usual, else the protein), and the kcal. A meal still being
-estimated shows a pulsing bar and *Estimating…*. Two floating controls sit bottom-right: a
-**Weight** pill and a 64px steel-tint **camera** button, which opens JBrain's own full-screen
-viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
+estimated shows a pulsing bar and *Estimating…*; one not yet approved reads *Needs review · tap to
+approve* in `--warn-text` on a dashed border, and a logged one carries a ★ button beside it. The
+**Photo** column of the docked bar (below) opens JBrain's own full-screen viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
 **Phone camera** pill across the top, the lens's zoom stops (from 1× or its widest, among 0.5, 1,
 2, 5, 10, where the browser lets a page zoom) over a 76px shutter, and Flip beside it. The system
 camera through `<input capture="environment">` opened Android's camera in its photo-for-an-app
@@ -3035,8 +3035,41 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
 
 - **No goal or target appears anywhere** — no line, ring or "remaining" figure. The owner set
   none (plan §8).
+- **Three tabs** (F4; binding mocks `docs/mocks/food-tracker/health-tabs/`, direction A with C's
+  Trends cursor): *Today / Trends / Log* as the house segmented control under the top bar, not a
+  bottom nav. The tab rides the address (`?tab=trends`, `?tab=log`; Today has none), so Back and a
+  reload land on it. The title reads the day on Today, else the tab's name; the day chevrons show
+  on Today only.
+- **The docked bar** (F4, frame 3 of the logging flow, the owner's pick 2026-12-27): a full-width
+  glass bar (`--surface` at 80% under a 24px blur, a hairline top) with four labelled columns in
+  the mock's order, **Weight**, **Favourites**, **Type** and **Photo**, the last the primary
+  (steel-text label over a steel-tint 52×34 pill). It keeps 24px clear of the gesture handle; the
+  list fades into `--bg` behind it and is padded so the last entry scrolls clear. It shows on
+  Today and Log, not Trends. It replaced F1's camera button and floating Weight pill.
+- **Approve before log** (F4): a photo or a typed meal is saved to the box at once but is not
+  logged until the owner taps **Approve and log** (*Counting…*, disabled, while the box counts).
+  Closing the sheet keeps it on the box as *Needs review*, shown on Today and the Log, and out of
+  every total, trend and Jerv read. **Discard** (two-tap) deletes it and its photo. A count that
+  failed or found nothing offers **Add a line** and **Log as 0 kcal** (one 0 kcal line named from
+  the meal's words), since an approved meal must count something. A toast confirms *Logged · N
+  kcal*.
+- **Type a meal** (F4): a sheet with a meal-slot chip (from the hour, a tap cycles it), a
+  sentence box, the favourites as chips, the hint *Amounts help the count most*, and **Count
+  calories**, which saves it like a photo with no picture. Typing a favourite's name offers it
+  above the button, starred, *favourite · logs it now*.
+- **Favourites** (F4): the ★ on a logged meal, or a long press on it (550ms, or Android's own
+  long press / a right-click), opens *Make a favourite*: its lines, a Name field prefilled from the
+  meal, **Save favourite**. The **Favourites** sheet lists them most used first with a search box;
+  a tap logs one now, with no review, and a toast at the foot (`--surface-2`, above the bar)
+  offers **Undo** for 6s, which deletes that meal. Each row's ⋯ button opens Rename and Delete
+  (two-tap) in place of the mock's swipe, which has no keyboard or screen-reader path.
+- **Log** (F4): filter chips *All / Meals / Weight / Needs review*, then each day newest first
+  under a header *Today · 1,840 eaten · 2,480 burned* (burned read-only: the watch is where it is
+  corrected), entries newest first. A meal opens on its own day in Today, where its sheet's fixes
+  and approval land; a weigh-in opens the weight sheet as *Fix weigh-in* with **Delete weigh-in**
+  behind the two-tap arm. **Show older days** reads the next 14 days.
 - **A photo is a saved meal at once.** The row and the estimate sheet appear before the upload
-  answers (*Saving…*, then *Saved*); the sheet fills in as the screen polls the meal every 2s, and
+  answers (*Saving…*, then *Needs review*); the sheet fills in as the screen polls the meal every 2s, and
   after 2 minutes it stops and offers **Try again**. An upload that fails keeps the photo on the
   phone as *Not saved* with Try again, re-sent under the same `client_id`; deleting a row the box hasn't confirmed (*Saving…* or
   *Not saved*) drops it at once and deletes by `client_id`, a request kept on the phone
@@ -3047,9 +3080,10 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
   stacking it as mock A frame 3 draws (Modal system: never nested); closing the fix sheet returns
   to the estimate sheet.
 - **Estimate sheet:** title *Lunch · 12:29 PM*, the photo inside the sheet (220px max, cover)
-  rather than full-bleed behind it, the kcal with a green *Saved* chip, protein/carbs/fat tiles,
-  the note's words, the lines (name, *~130 g*, kcal, chevron), the *Tap a line to fix it · about
-  ±30%…* hint, and **Delete meal** behind the house two-tap arm (`sheet-action-danger`).
+  rather than full-bleed behind it, the kcal with an amber *Needs review* or green *Logged* chip,
+  protein/carbs/fat tiles, the note's words, the lines (name, *~130 g*, kcal, chevron), the *Tap a
+  line to fix it · about ±30%…* hint, **Approve and log** (or *Make a favourite* once logged), and
+  **Discard** / **Delete meal** behind the house two-tap arm (`sheet-action-danger`).
 - **Fix a line:** the new kcal shown live by the line's own density, a stepper of 5 g (1 g at or
   under 20 g) with *was ~35 g*, a rename field, *Remember "…" as my usual*, and **Remove line** /
   **Save · meal now N kcal**. Mock A's portion presets (*10 almonds*, *A handful*) wait for
@@ -3057,9 +3091,11 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
 - **Weight sheet:** prefilled with the last weigh-in (180 lb when there is none), ±0.2 lb or
   ±0.1 kg, a tap on the 64px number turns it into a field, an lb/kg segment that converts the
   number, and *Save weight*. Viewing a past day logs the weigh-in at that day's noon.
-- **Trends** (F2; binding mock `docs/mocks/food-tracker/trends.html`): a bar-chart button in
-  Today's top bar swaps the screen to *Trends* (back, chevron or gesture, returns to Today with its
-  day and sheets as they were; the camera and Weight buttons are not shown there). Under a
+- **Trends** (F2, the Trends tab since F4; binding mock `docs/mocks/food-tracker/trends.html`):
+  the docked bar is not shown there. Both charts share one time axis, a day per equal slot; a tap
+  or drag on either sets a dashed `--steel` cursor across both and a readout above them (*Day ·
+  Eaten N · burned N · Weight N lb*, the day's own weigh-in or else its 7-day average), with *Tap
+  a chart to read one day* until then. Under a
   1W/1M/6W/3M/1Y segment (6W first): a **Weight** card (the 7-day average as the headline, its
   move across the span with *since <date>* on the right, weigh-ins as `--text-3` dots under the
   average as a `--steel` line ending in a dot), a **Calories** card (the daily average over

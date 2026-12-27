@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4◻️ F5◻️ F6◻️
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5◻️ F6◻️
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -10,15 +10,17 @@ read these two logs and nothing else in health (§6).
 ## 1. What it does
 
 - **Food & weight** is a launcher card that opens on **Today**: the day's running calories, this
-  morning's weight with its 7-day average, and the day's meals as photos (mock B). A camera button
-  and a Weight button sit in the corner.
+  morning's weight with its 7-day average, and the day's meals as photos (mock B). Since F4 it is
+  the first of three tabs (Today, Trends, Log) over a docked bar of Weight, Favourites, Type and
+  Photo.
 - **Camera** opens JBrain's own full-screen viewfinder straight away (`getUserMedia`, with zoom
   stops and Flip). It was first the system camera through `<input capture="environment">`, but
   Android opens that in a cramped 4:3 capture mode (owner, 2026-12-27), so the system camera is now
   a **Phone camera** button on the viewfinder and the fallback where a page can't open a camera.
   The shot is saved at once as a meal and appears on Today as *Estimating…*.
 - The **estimate sheet** (mock A frame 2) shows the items, grams, calories and protein, carbs and
-  fat once the box's vision model answers. It is already saved; nothing needs confirming.
+  fat once the box's vision model answers. Since F4 it is saved but not logged until the owner
+  taps *Approve and log*; until then it waits as *Needs review* and counts nowhere.
 - **Fix a line** (mock A frame 3): change the grams with a stepper, rename the item, remove it,
   and tick *Remember as my usual*. A remembered usual is offered to the vision model on every later
   estimate and wins over its guess when the model names it.
@@ -53,6 +55,8 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `app.food_items` | the lines of a meal | `meal_id` → food_meals ON DELETE CASCADE, `position`, `name`, `grams`, `kcal`, macros, `source` (`model`/`usual`/`owner`), `usual_id` |
 | `app.food_usuals` | the owner's remembered foods | `name` (unique on `lower(name)`), `grams`, `kcal`, macros, `times_used` |
 | `app.weight_entries` | one row per weigh-in note | `source_note_id` UNIQUE → notes, `measured_at`, `value numeric`, `unit` (`lb`/`kg`) |
+| `app.food_favourites` (F4) | the owner's named meals to log again in one tap | `name` (unique on `lower(name)` within the domain, 1-80 chars), `times_used`, `last_used_at`; no note behind it, like a usual |
+| `app.food_favourite_items` (F4) | a favourite's lines | `(favourite_id, domain_code)` → food_favourites ON UPDATE/DELETE CASCADE, `position`, `name`, `grams`, `kcal`, macros |
 | `app.energy_burned` (F3) | one row per local day of calories burned | `day` (UNIQUE with `domain_code`), `kcal numeric` (0-20000), `source` (`health_connect`) |
 
 - **`energy_burned` is the one tracker table with no note behind it.** Its rows are device
@@ -92,7 +96,7 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 
 | Route | Does |
 |---|---|
-| `POST /meals` (multipart: `client_id`, optional `photo`, `note`, `eaten_at`, `tz_offset_minutes`) | creates the health note (destination `Food`), the attachment, the meal row (`estimating`), enqueues `ingest_note` and `food_estimate`; idempotent on `client_id`; returns the meal |
+| `POST /meals` (multipart: `client_id`, optional `photo`, `note`, `eaten_at`, `tz_offset_minutes`) | creates the health note (destination `Food`; `held` since F4, so not ingested until approved), the attachment, the meal row (`estimating`), enqueues `food_estimate`; idempotent on `client_id`; returns the meal |
 | `GET /meals/{id}` | one meal with items (the sheet polls this while `estimating`) |
 | `POST /meals/{id}/estimate` | re-run the estimate (after `failed`) |
 | `DELETE /meals/{id}` | deletes the meal's note, which purges the rows |
@@ -100,10 +104,15 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `PATCH /items/{id}` (`grams?`, `name?`, `kcal?`, `remember?`) | owner fix: grams rescale kcal and macros by the line's own density; sets `source=owner`; `remember` upserts a usual; totals recomputed |
 | `DELETE /items/{id}` | removes a line; totals recomputed |
 | `POST /meals/{id}/items` (`name`, `grams?`, `kcal?`) | adds a line the model missed (a usual's numbers when the name matches) |
-| `GET /day?date=&tz_offset_minutes=` | Today: meals with items, totals, that day's latest weigh-in, the 7-day weight average, the 28-day daily calorie average, and that day's `burned_kcal` (F3, null when none) |
+| `GET /day?date=&tz_offset_minutes=` | Today: approved meals with items (and, since F4, the waiting ones as `needs_review`), totals, that day's latest weigh-in, the 7-day weight average, the 28-day daily calorie average, and that day's `burned_kcal` (F3, null when none) |
 | `POST /weight` (`client_id`, `value`, `unit`, `measured_at?`) | creates the health note (destination `Weight`, body e.g. `Weight 183.4 lb`) and the row |
 | `GET /weight?days=` · `DELETE /weight/{id}` | the series; delete removes the note |
 | `GET /usuals` · `DELETE /usuals/{id}` | the remembered foods |
+| `POST /meals/{id}/approve` (F4) | logs a meal: sets `approved_at`, flips its note from `held` to `pending` and announces it once; 409 while `estimating` or with no lines (a failed count with lines the owner added can be logged); idempotent |
+| `PATCH /weight/{id}` (F4) (`value?`, `unit?`, `measured_at?`) | fixes a weigh-in: the row and the note's body together, re-ingested; 409 once the note has clarifications |
+| `GET /log?before=&days=14&kinds=meal,weight,review&tz_offset_minutes=` (F4) | the Log tab: up to 62 days before `before`, newest first, each with its meals (approved and waiting), weigh-ins and burned; `next_before` pages back |
+| `GET /favourites` · `POST /favourites` (`meal_id`, `name`) · `PATCH /favourites/{id}` (`name`) · `DELETE /favourites/{id}` (F4) | the favourites, most used first; POST copies a logged meal's lines and remembers each as a usual; a name used already (case-blind) is 409 |
+| `POST /favourites/{id}/log` (F4) (`client_id`, `eaten_at?`, `tz_offset_minutes`) | logs it as an approved, ready meal with its own note, idempotent on `client_id`; returns the meal, whose id Undo deletes |
 | `GET /trends?days=` (F2) | daily calorie totals and weigh-ins with 7-day averages; each day carries `burned_kcal` (F3) |
 | `PUT /burned` (F3) `{days: [{date, kcal}], from?, to?}` | the phone's Health Connect day totals: at most 400 days, 0-20000 kcal each, each day upserted (a repeated day in one sync: the last wins); with the window it read (`from`/`to`, both or neither, every day inside it), a stored day inside the window that was not sent is deleted, so a removed watch record disappears; returns `{saved}` |
 | `DELETE /burned` (F3) | clears every calories-burned day |
@@ -192,6 +201,31 @@ weight**; heart rate is there for Jerv to read, plus one line on Today. No goal 
 anywhere. Each wave below is one PR, or one backend and one PWA PR that land together.
 
 ### F4 · Three tabs, the docked bar, approve before log, typed meals, favourites
+
+✅ **Built 2026-12-27** (migration `0394_food_approve_favourites`). As built, where it differs
+from the text below:
+
+- **Files.** Today stays in `FoodScreen.tsx` rather than a `food/TodayTab`; Trends is F2's
+  `food/TrendsView.tsx` as the tab. New: `food/DockedBar.tsx`, `food/TypeSheet.tsx`,
+  `food/FavouriteSheets.tsx`, `food/LogTab.tsx`. The food styles moved to `styles/food.css`,
+  because `styles.css` reached biome's 1 MiB file limit.
+- **The dock's order** follows the mock (Weight, Favourites, Type, Photo), not the list below.
+- **The Today cards.** The eaten-against-burned card is F1's Eaten card with F3's burned line,
+  counting approved meals only, plus *N to review*. The sleep card and the heart-rate line come
+  with F5's data.
+- **Trends' readout** is Day / Eaten · burned / Weight; Slept joins in F5. The charts moved to
+  one equal-slot x-axis so a cursor lines up across them.
+- **Log** pages back with a *Show older days* button rather than on scroll, and a meal opens on
+  its own day in the Today tab, where its sheet's fixes and approval land.
+- **Favourites' Rename and Delete** sit behind a ⋯ button on each row rather than a swipe, which
+  has no keyboard or screen-reader path.
+- **The announce** on approval runs just after the approval's transaction commits, not inside
+  it. A crash between the two leaves the note `pending` with no event, and the pending sweep
+  (`backfill_pending_notes`) ingests it, so the gap costs minutes, never the meal.
+- **`held` is a keyword of `SqlNotesRepo.create_note` only**, not of the `NotesRepo` protocol,
+  since only `/api/food` creates held notes. The ingest handler refuses a held note as a last
+  guard, in addition to the sweep's and the dispatcher's `pending`-only rule.
+- **A failed or empty count** offers *Add a line* and *Log as 0 kcal* in the review sheet.
 
 The owner's flow, in his words: *"I would either take a picture or type what the food is. It would
 count the calories and present it to me. If I approve, I can log it. Once it's logged, I can hit
