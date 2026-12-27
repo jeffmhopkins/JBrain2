@@ -5643,7 +5643,10 @@ def test_a_heard_turn_names_its_speaker_where_the_creature_answers() -> None:
         pytest.skip("node is not installed")
     start = page.index("  var _who=(!_ty&&")
     code = page[start : page.index("\n", page.index("  var _asked=_humanReq, _answer", start))]
+    w = page.index("function gbWhoLine(txt){")
+    who = page[w : page.index("}", page.index("hold that loosely.", w)) + 1]
     script = (
+        f"{who} function ownerTok(){{ return 'Jeff'; }}"
         "var out=[]; function think(m){ out.push(m); } var _humanReq={}, _also='';"
         "function turn(t,_ty,_gbSpeaker){"
         f"{code}\n"
