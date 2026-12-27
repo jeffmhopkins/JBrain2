@@ -318,7 +318,8 @@ fi
 # (android/app/build.gradle.kts); an --offline build needs that done once with the network on.
 # The keyboard's first build also builds FUTO Swipe (android/keyboard/futo-swipe/build.sh: cmake,
 # python3-venv with Python 3.12 or 3.13, ~4 minutes and a few hundred MB of pinned, checksummed
-# downloads), likewise once with the network on.
+# downloads), and fetches CleverKeys' swipe model, beside the ONNX Runtime AAR Gradle fetches,
+# likewise once with the network on.
 # Mentioned here per the dev-setup single-source-of-truth rule; a no-op in dev.
 
 # --- Local-network access / mDNS (production host only, NOT bootstrapped here) ---

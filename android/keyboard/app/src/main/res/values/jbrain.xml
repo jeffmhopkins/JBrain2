@@ -90,6 +90,8 @@
     <string name="jbrain_swipe_engine_futo">FUTO Swipe</string>
     <!-- The notice the FUTO Model Weights License asks to be shown; keep its wording. -->
     <string name="jbrain_swipe_powered_by_futo">Powered by FUTO Swipe</string>
-    <string name="jbrain_swipe_futo_only">Powered by FUTO Swipe (Google\'s library isn\'t on this phone)</string>
+    <string name="jbrain_swipe_engine_cleverkeys">CleverKeys</string>
+    <string name="jbrain_swipe_cleverkeys">CleverKeys swipe model</string>
+    <string name="jbrain_swipe_cleverkeys_credit">Swiping can use CleverKeys\' swipe model and decoder, by the CleverKeys project (GPL-3.0), run with ONNX Runtime.</string>
     <string name="jbrain_swipe_futo_credit">Swiping can use FUTO Swipe: models by FUTO under the FUTO Model Weights License 1.0, run by FUTO\'s swipe library (GPL-3.0).</string>
 </resources>

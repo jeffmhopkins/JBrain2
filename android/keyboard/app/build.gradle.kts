@@ -141,6 +141,8 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.9.8")
     implementation("sh.calvin.reorderable:reorderable:3.1.0") // for easier re-ordering
     implementation("com.github.skydoves:colorpicker-compose:1.1.3") // for user-defined colors, newer requires minSdk 23
+    // JBrain Keyboard: runs CleverKeys' swipe model (JBrainCleverSwipe); the version CleverKeys pins.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.21.1")
 
     // test
     testImplementation(kotlin("test"))
@@ -150,6 +152,8 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("androidx.test:runner:1.7.0")
     testImplementation("androidx.test:core:1.7.0")
+    // JBrain Keyboard: the JVM build of the same ONNX Runtime, for JBrainCleverSwipeTest.
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.21.1")
 }
 
 // JBrain Keyboard: FUTO Swipe, built before anything packs the APK. The script returns at once when

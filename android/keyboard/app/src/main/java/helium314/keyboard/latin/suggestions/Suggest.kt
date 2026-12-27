@@ -27,6 +27,7 @@ import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.utils.AutoCorrectionUtils
+import helium314.keyboard.latin.utils.JBrainCleverSwipe
 import helium314.keyboard.latin.utils.JBrainFutoSwipe
 import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.latin.utils.Log
@@ -297,14 +298,21 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         settingsValuesForSuggestion: SettingsValuesForSuggestion,
         inputStyle: InputStyle, isCorrectionEnabled: Boolean, sequenceNumber: Int
     ): SuggestedWords {
-        // JBrain Keyboard: FUTO Swipe when it is the engine that runs. Until it is ready the dictionaries
-        // answer, but only with Google's library loaded: the open engine has no gesture code, and
-        // its batch-mode lookup dereferences a missing traversal and takes the keyboard down.
+        // JBrain Keyboard: FUTO Swipe or CleverKeys' model when it is the engine that runs. Until it
+        // is ready the dictionaries answer, but only with Google's library loaded: the open engine
+        // has no gesture code, and its batch-mode lookup dereferences a missing traversal and takes
+        // the keyboard down.
         val app = App.getApp()
-        val futo = app != null && JBrainFutoSwipe.usesFuto(app, app.prefs())
-        val suggestionResults = (if (futo) JBrainFutoSwipe.suggestions(app!!, wordComposer.composedDataSnapshot,
-                ngramContext, keyboard, mDictionaryFacilitator.mainLocale) else null)
-            ?: if (futo && !JniUtils.sHaveGoogleGestureLib) SuggestionResults(SuggestedWords.MAX_SUGGESTIONS, ngramContext, false)
+        val engine = app?.let { JBrainFutoSwipe.engine(it, it.prefs()) } ?: JBrainFutoSwipe.ENGINE_GOOGLE
+        val ours = engine != JBrainFutoSwipe.ENGINE_GOOGLE
+        val suggestionResults = (when (engine) {
+                JBrainFutoSwipe.ENGINE_FUTO -> JBrainFutoSwipe.suggestions(app!!, wordComposer.composedDataSnapshot,
+                    ngramContext, keyboard, mDictionaryFacilitator.mainLocale)
+                JBrainFutoSwipe.ENGINE_CLEVERKEYS -> JBrainCleverSwipe.suggestions(app!!, wordComposer.composedDataSnapshot,
+                    ngramContext, keyboard, mDictionaryFacilitator.mainLocale)
+                else -> null
+            })
+            ?: if (ours && !JniUtils.sHaveGoogleGestureLib) SuggestionResults(SuggestedWords.MAX_SUGGESTIONS, ngramContext, false)
             else mDictionaryFacilitator.getSuggestionResults(
                 wordComposer.composedDataSnapshot, ngramContext, keyboard,
                 settingsValuesForSuggestion, SESSION_ID_GESTURE, inputStyle

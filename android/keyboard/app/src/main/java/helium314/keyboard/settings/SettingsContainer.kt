@@ -76,6 +76,7 @@ object SettingsWithoutKey {
     const val HIDDEN_FEATURES = "hidden_features"
     const val GITHUB = "github"
     const val FUTO_SWIPE = "futo_swipe" // JBrain Keyboard
+    const val CLEVERKEYS_SWIPE = "cleverkeys_swipe" // JBrain Keyboard
     const val GITHUB_WIKI = "github_wiki"
     const val COMMUNITY_LINKS = "community_links"
     const val SAVE_LOG = "save_log"

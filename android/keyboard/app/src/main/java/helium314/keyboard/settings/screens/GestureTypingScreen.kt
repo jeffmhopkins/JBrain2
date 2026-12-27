@@ -2,6 +2,7 @@
 package helium314.keyboard.settings.screens
 
 import android.content.Context
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -12,6 +13,7 @@ import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.JBrainCleverSwipe
 import helium314.keyboard.latin.utils.JBrainFutoSwipe
 import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.latin.utils.Log
@@ -43,7 +45,8 @@ fun GestureTypingScreen(
     val items = listOf(
         Settings.PREF_GESTURE_INPUT,
         // JBrain Keyboard: which engine reads a swipe.
-        if (gestureEnabled && JBrainFutoSwipe.isBundled(ctx)) JBrainFutoSwipe.PREF_ENGINE else null,
+        if (gestureEnabled && (JBrainFutoSwipe.isBundled(ctx) || JBrainCleverSwipe.isBundled(ctx)))
+            JBrainFutoSwipe.PREF_ENGINE else null,
         if (gestureEnabled)
             Settings.PREF_GESTURE_PREVIEW_TRAIL else null,
         if (gestureEnabled)
@@ -71,20 +74,22 @@ fun createGestureTypingSettings(context: Context) = listOf(
     },
     Setting(context, JBrainFutoSwipe.PREF_ENGINE, R.string.jbrain_swipe_engine) { def ->
         val ctx = LocalContext.current
-        if (!JniUtils.sHaveGoogleGestureLib) {
-            Preference(name = def.title, description = stringResource(R.string.jbrain_swipe_futo_only), onClick = {})
-            return@Setting
-        }
-        ListPreference(
-            def,
-            listOf(
-                ctx.getString(R.string.jbrain_swipe_engine_google) to JBrainFutoSwipe.ENGINE_GOOGLE,
-                ctx.getString(R.string.jbrain_swipe_engine_futo) to JBrainFutoSwipe.ENGINE_FUTO,
-            ),
-            JBrainFutoSwipe.DEFAULT_ENGINE,
-            // The license's notice (About carries it too).
-            description = ctx.getString(R.string.jbrain_swipe_powered_by_futo),
+        // Only the engines this phone and this APK have.
+        val engines = listOfNotNull(
+            if (JniUtils.sHaveGoogleGestureLib) ctx.getString(R.string.jbrain_swipe_engine_google) to JBrainFutoSwipe.ENGINE_GOOGLE else null,
+            if (JBrainFutoSwipe.isBundled(ctx)) ctx.getString(R.string.jbrain_swipe_engine_futo) to JBrainFutoSwipe.ENGINE_FUTO else null,
+            if (JBrainCleverSwipe.isBundled(ctx)) ctx.getString(R.string.jbrain_swipe_engine_cleverkeys) to JBrainFutoSwipe.ENGINE_CLEVERKEYS else null,
         )
+        // A stored engine this phone or APK lacks (a restored backup) would leave nothing marked.
+        val stored = ctx.prefs().getString(def.key, null)
+        if (stored != null && engines.none { it.second == stored }) ctx.prefs().edit { remove(def.key) }
+        // One setting drawing two rows needs a column (the screen stacks a setting's children).
+        Column {
+            ListPreference(def, engines, JBrainFutoSwipe.engine(ctx, ctx.prefs()))
+            // The notice FUTO Swipe's model license asks for, shown with the engines (About too).
+            if (JBrainFutoSwipe.isBundled(ctx))
+                Preference(name = stringResource(R.string.jbrain_swipe_powered_by_futo), onClick = {})
+        }
     },
     Setting(context, Settings.PREF_GESTURE_PREVIEW_TRAIL, R.string.gesture_preview_trail) {
         SwitchPreference(it, Defaults.PREF_GESTURE_PREVIEW_TRAIL)

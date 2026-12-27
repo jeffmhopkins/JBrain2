@@ -45,6 +45,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import androidx.core.content.edit
 import helium314.keyboard.latin.utils.IntentUtils
+import helium314.keyboard.latin.utils.JBrainCleverSwipe
 import helium314.keyboard.latin.utils.JBrainFutoSwipe
 import java.util.Locale
 
@@ -59,6 +60,7 @@ fun AboutScreen(
         SettingsWithoutKey.HIDDEN_FEATURES,
         SettingsWithoutKey.GITHUB,
         if (JBrainFutoSwipe.isBundled(LocalContext.current)) SettingsWithoutKey.FUTO_SWIPE else null,
+        if (JBrainCleverSwipe.isBundled(LocalContext.current)) SettingsWithoutKey.CLEVERKEYS_SWIPE else null,
         SettingsWithoutKey.SAVE_LOG,
     )
     SearchSettingsScreen(
@@ -156,6 +158,14 @@ fun createAboutSettings(context: Context) = listOf(
             onClick = {
                 ctx.startActivity(Intent(Intent.ACTION_VIEW, "https://gitlab.futo.org/keyboard/swipe-library".toUri()))
             },
+        )
+    },
+    Setting(context, SettingsWithoutKey.CLEVERKEYS_SWIPE, R.string.jbrain_swipe_cleverkeys, R.string.jbrain_swipe_cleverkeys_credit) {
+        val ctx = LocalContext.current
+        Preference(
+            name = it.title,
+            description = it.description,
+            onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/tribixbite/CleverKeys".toUri())) },
         )
     },
     Setting(context, SettingsWithoutKey.SAVE_LOG, R.string.save_log) { setting ->
