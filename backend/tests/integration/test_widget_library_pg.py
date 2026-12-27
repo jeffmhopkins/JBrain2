@@ -4,7 +4,7 @@ where health is), the save bound to the card's digest, the pad and the owner's v
 packed, the files copied as the library's own (so deleting the chat it came from keeps them),
 an add that makes an approved copy with its files as the chat's attachments, the cap, the name
 held per domain with Replace, Remove that keeps the chats' copies, and the tool's three actions
-end to end (a tainted add asks; a clean owner turn adds outright).
+end to end (find from loose words; a tainted add asks; a clean owner turn adds outright).
 """
 
 import io
@@ -25,7 +25,6 @@ from jbrain.agent.chat_images import persist_chat_image
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.remindertools import owner_turn
 from jbrain.agent.session import AgentSessionRepo, read_context
-from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.agent.widgetcontrols import parse_controls
 from jbrain.agent.widgetlibrary import LibraryRefused, LibraryRepo, NameTaken, WidgetLibrary
 from jbrain.agent.widgets import (
@@ -314,10 +313,10 @@ async def test_files_are_the_librarys_own_and_outlive_the_chat(box: Box) -> None
     # Added to a new chat, its file is that chat's own attachment and its picture that chat's.
     target, target_ctx, target_domain = await box.chat(owner, ())
     added = await box.library.add(
-        owner, kept, target, target_ctx, target_domain, approved_by="owner_card"
+        owner, kept, target, target_ctx, target_domain, approved_by="owner_turn"
     )
     copy = added.widget
-    assert copy.approved and copy.approved_by == "owner_card" and copy.library_id == item.id
+    assert copy.approved and copy.approved_by == "owner_turn" and copy.library_id == item.id
     assert not copy.pad and copy.control_values == {} and copy.values == {"zoom": 1}
     assert copy.title == "Where's the ISS" and copy.alert_hold == 2
     [f] = copy.files
@@ -327,9 +326,8 @@ async def test_files_are_the_librarys_own_and_outlive_the_chat(box: Box) -> None
     assert info is not None and info.session_id == target and info.shelved
     assert await box.blobs.get(info.sha256) == b"0 0 coast\n"
     assert copy.last_image_id is not None
-    # The owner's tap starts no turn, so Dave hears of it on his next.
-    [told] = await box.widgets.take_answers(target_ctx, target)
-    assert (told.name, told.answer, told.change) == (copy.name, "added", "library")
+    # Dave added it in his own turn, so nothing waits to tell him at his next.
+    assert await box.widgets.take_answers(target_ctx, target) == []
 
 
 async def test_an_add_respects_the_cap_takes_a_free_name_and_remove_keeps_the_copies(
@@ -340,13 +338,13 @@ async def test_an_add_respects_the_cap_takes_a_free_name_and_remove_keeps_the_co
     widget = await box.widget(owner, session_id, scoped, domain)
     item = await _save(box, owner, widget)
     # Added to the chat it came from, it doesn't overwrite the widget there.
-    again = await box.library.add(owner, item, session_id, scoped, domain, approved_by="owner_card")
+    again = await box.library.add(owner, item, session_id, scoped, domain, approved_by="owner_turn")
     assert again.widget.name == "wheres-the-iss-2"
     for _ in range(MAX_WIDGETS_PER_CHAT - 2):
-        await box.library.add(owner, item, session_id, scoped, domain, approved_by="owner_card")
+        await box.library.add(owner, item, session_id, scoped, domain, approved_by="owner_turn")
     before = await box.attachments.list_for_session(scoped, session_id)
     with pytest.raises(LibraryRefused, match="already holds"):
-        await box.library.add(owner, item, session_id, scoped, domain, approved_by="owner_card")
+        await box.library.add(owner, item, session_id, scoped, domain, approved_by="owner_turn")
     # The refused add copied no file in.
     assert len(await box.attachments.list_for_session(scoped, session_id)) == len(before)
     assert [c for c, _ in await box.repo.chats(owner, item.id)] == [session_id]
@@ -439,9 +437,12 @@ async def test_the_tools_library_actions(box: Box, owners_turn: None) -> None:
     assert "site" in str(refused)
 
     item = await _save(box, owner, widget)
-    found = await tool({"action": "library_find", "query": "world map"}, ctx())
+    # The owner's loose words, a typo in them, find it, and say what matched.
+    found = await tool({"action": "library_find", "query": "the statoin's maps"}, ctx())
     assert isinstance(found, ToolOutput) and item.id[:8] in found
-    assert "api.wheretheiss.at" in found
+    assert "api.wheretheiss.at" in found and "matched statoin, map (description)" in found
+    every = await tool({"action": "library_find"}, ctx())
+    assert item.id[:8] in every and "newest first" in every
     nothing = await tool({"action": "library_find", "query": "tides"}, ctx())
     assert "No widget" in str(nothing)
 
@@ -465,30 +466,3 @@ async def test_the_tools_library_actions(box: Box, owners_turn: None) -> None:
     missing = await tool({"action": "library_add", "id": hitem.id}, ctx(target))
     assert "No library widget" in str(missing)
     assert pid
-
-
-async def test_a_library_card_is_shown_in_the_chat_and_never_replayed(box: Box) -> None:
-    from jbrain.agent import history_replay
-
-    _, owner = await box.owner()
-    session_id, _, _ = await box.chat(owner, ())
-    transcript = AgentTranscript(box.maker, box.attachments)
-    await transcript.record_exchange(
-        owner, session_id=session_id, run_id=None, user_text="hi", assistant_text="hello", tools=[]
-    )
-    await transcript.record_shown(
-        owner,
-        session_id=session_id,
-        steps=[{"id": "shown_1", "name": "widget", "ok": True, "summary": "Added"}],
-        continuation={"widget_added": "Where's the ISS", "widget_id": "w", "at": NOW.isoformat()},
-    )
-    turns = await transcript.load(owner, session_id)
-    assert turns[-1].continuation is not None and turns[-1].tools[0]["shown_only"]
-    replayed = history_replay.build(turns, 0)
-    assert [e.text for e in replayed] == ["hi", "hello"]
-    async with scoped_session(box.maker, owner) as session:
-        outside = await session.scalar(
-            text("SELECT outside_text_at FROM app.agent_sessions WHERE id = :id"),
-            {"id": session_id},
-        )
-    assert outside is None

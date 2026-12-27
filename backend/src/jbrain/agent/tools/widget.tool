@@ -16,8 +16,8 @@ params:
         removes one. watch reruns it on a schedule with no turn of yours, pushing the owner's
         phone when its alert crosses; unwatch stops that; pause and resume hold and restart it.
         library_save offers to save this chat's widget to the box's widget library (the owner
-        taps Save on the card); library_find searches the library; library_add adds a library
-        widget to this chat by its id.
+        taps Save on the card); library_find finds library widgets from loose words; library_add
+        adds one to this chat by its id. You are the one who adds: the owner asks you.
     name:
       type: string
       description: >-
@@ -118,7 +118,9 @@ params:
         Flights or Sky. For library_find, optional: only widgets of that topic.
     query:
       type: string
-      description: For library_find, optional words to search titles and descriptions for.
+      description: >-
+        For library_find, the owner's own loose words for the widget, e.g. "space station map"
+        or "planes near the pad"; leave it out to list the whole library.
     id:
       type: string
       description: For library_add, the library widget's id as library_find lists it.
@@ -152,7 +154,7 @@ examples:
   - {action: unwatch, name: "airspace-sweep"}
   - {action: list}
   - {action: library_save, name: "wheres-the-iss", title: "Where's the ISS", description: "The space station's spot on a world map, with day and night", topic: "Space"}
-  - {action: library_find, query: "launch"}
+  - {action: library_find, query: "space station map"}
   - {action: library_add, id: "3f2a9c1e"}
   - {action: delete, name: "airspace-sweep"}
 ---
@@ -199,8 +201,11 @@ The box keeps a **widget library** every chat can add from. When a widget works 
 may want it elsewhere, or asks to keep it, `widget library_save` it with a title, a one-line
 description and a one-word topic: the owner gets a card showing the name, the description and
 exactly what goes with it (its code, its addresses, its files; its pad and his control settings
-never go), and only his Save on it saves. When the owner asks for a widget the box may already
-have ("use the ISS widget here"), `widget library_find` it and `widget library_add` the one he
-means: in his own turn before anything outside was read it is added at once, since its addresses
-were allowed when it was saved; otherwise he gets the usual card to allow it. Adding respects the
+never go), and only his Save on it saves. Adding is yours: the owner's library page only browses,
+so when he asks for a widget the box may already have ("put the space station map here"),
+`widget library_find` with his words as he said them (it matches loosely, typos too, and says
+what matched; no query lists everything), then `widget library_add` the one he means, asking him
+when two fit. In his own turn before anything outside was read it is added at once, since its
+addresses were allowed when it was saved; otherwise he gets the usual card to allow it. Run it
+after adding so its card draws. Adding respects the
 chat's 5 widgets. A copy in a chat is its own: changing it never changes the library's.

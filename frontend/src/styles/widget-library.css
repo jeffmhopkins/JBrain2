@@ -1,7 +1,6 @@
-/* The box-wide widget library (docs/plans/WIDGETS_PLAN.md "Widget library"; the owner's picks in
+/* The box-wide widget library (docs/plans/WIDGETS_PLAN.md "Widget library"; the owner's pick in
    docs/mocks/widgets/library.html): Library B's page and a widget's page (agent/WidgetLibrary.tsx,
-   over the Tasks page), the C sheet inside a chat, and Dave's save card
-   (agent/WidgetLibrarySave.tsx). Steel is the library's accent, as in the mock. */
+   over the Tasks page), and Dave's save card (agent/WidgetLibrarySave.tsx). Steel is the library's accent, as in the mock. */
 
 .wl-page .runs-body {
   display: flex;
@@ -45,9 +44,6 @@
   border: 1px solid var(--border);
   border-radius: 14px;
   overflow: hidden;
-}
-.wl-card.flat {
-  background: var(--bg);
 }
 .wl-row {
   display: flex;
@@ -130,10 +126,6 @@
   font-weight: 600;
   cursor: pointer;
 }
-.wl-btn.sm {
-  min-height: 36px;
-  padding: 0 calc(12px * var(--font-scale));
-}
 .wl-btn.go {
   background: var(--steel-tint);
   border-color: var(--steel);
@@ -150,14 +142,17 @@
   opacity: 0.55;
   cursor: default;
 }
-.wl-add {
-  flex: none;
-}
 .wl-acts {
   display: flex;
   flex-wrap: wrap;
   gap: calc(8px * var(--font-scale));
   margin-top: calc(10px * var(--font-scale));
+}
+/* "Ask Dave to add one": the page has no Add, since Dave adds (owner, 2026-12-27). */
+.wl-ask {
+  margin: calc(4px * var(--font-scale)) calc(2px * var(--font-scale));
+  font-size: var(--fs-secondary);
+  color: var(--steel-text);
 }
 .wl-fn {
   margin: calc(8px * var(--font-scale)) calc(2px * var(--font-scale));
@@ -201,54 +196,6 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.wl-toast-go {
-  background: none;
-  border: 0;
-  color: var(--steel-text);
-  font-weight: 600;
-  cursor: pointer;
-  padding: calc(2px * var(--font-scale)) calc(4px * var(--font-scale));
-}
-
-/* Inside the shared Sheet: the C sheet in a chat and "Add to a chat…". */
-.wl-sheet {
-  display: flex;
-  flex-direction: column;
-  gap: calc(8px * var(--font-scale));
-}
-.wl-sh-h {
-  margin: 0;
-  font-size: var(--fs-secondary);
-  color: var(--text-3);
-}
-.wl-chat {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: 48px;
-  gap: calc(10px * var(--font-scale));
-  padding: 0 calc(12px * var(--font-scale));
-  background: none;
-  border: 0;
-  border-top: 1px solid var(--border);
-  color: var(--text);
-  font-size: var(--fs-note);
-  text-align: left;
-  cursor: pointer;
-}
-.wl-chat:first-child {
-  border-top: 0;
-}
-.wl-chat small {
-  margin-left: auto;
-  color: var(--steel-text);
-  font-size: var(--fs-secondary);
-}
-.wl-close {
-  width: 100%;
-  margin-top: calc(10px * var(--font-scale));
-}
-
 /* The save card. */
 .wl-save {
   padding: calc(12px * var(--font-scale)) calc(14px * var(--font-scale));
@@ -325,7 +272,7 @@
   color: var(--warn-text);
 }
 
-/* The Tasks page's way in, and the chat Tasks tab's "Add from library". */
+/* The Tasks page's way in. */
 .task-libline {
   display: flex;
   align-items: center;
@@ -349,17 +296,4 @@
   margin-left: auto;
   color: var(--text-3);
   font-size: var(--fs-secondary);
-}
-.ct-lib {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: calc(6px * var(--font-scale));
-  margin: calc(10px * var(--font-scale)) calc(4px * var(--font-scale));
-}
-.ct-libbtn {
-  min-height: 44px;
-}
-.fb-widget-added .fb-plan-continue-lab {
-  color: var(--steel-text);
 }

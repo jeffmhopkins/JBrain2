@@ -260,16 +260,6 @@ export interface LibrarySaveResult {
   taken?: { id: string; title: string } | null;
 }
 
-/** A library widget added to a chat: the new chat widget, and whether its first run drew. */
-export interface LibraryAdded {
-  widget_id: string;
-  session_id: string;
-  name: string;
-  title: string;
-  ran: boolean;
-  error: string | null;
-}
-
 /** A library widget's own copy of its newest picture. */
 export function libraryPreviewUrl(id: string): string {
   return `/api/agent/widget-library/${encodeURIComponent(id)}/preview`;
@@ -11580,10 +11570,9 @@ export const api = {
 
   /** The box-wide widget library; with `sessionId`, only what that chat may hold. */
   async widgetLibrary(
-    params: { sessionId?: string; q?: string; topic?: string } = {},
+    params: { q?: string; topic?: string } = {},
   ): Promise<{ items: LibraryItem[]; topics: string[]; max: number }> {
     const query = new URLSearchParams();
-    if (params.sessionId) query.set("session_id", params.sessionId);
     if (params.q) query.set("q", params.q);
     if (params.topic) query.set("topic", params.topic);
     const tail = query.toString();
@@ -11623,13 +11612,6 @@ export const api = {
   }): Promise<LibrarySaveResult> {
     const response = await request("/api/agent/widget-library", jsonInit("POST", body));
     return (await response.json()) as LibrarySaveResult;
-  },
-
-  /** Add a library widget to a chat: the owner's tap allows it. */
-  async addFromLibrary(id: string, sessionId: string): Promise<LibraryAdded> {
-    const path = `/api/agent/widget-library/${encodeURIComponent(id)}/add`;
-    const response = await request(path, jsonInit("POST", { session_id: sessionId }));
-    return (await response.json()) as LibraryAdded;
   },
 
   /** Take a widget out of the library; the chats' copies stay. */

@@ -1,9 +1,9 @@
 """The widget library's routes (WIDGETS_PLAN.md, "Widget library") with the library, the chat's
 widgets and the runner faked: owner-only, the save card's Save (stale is 409, a name the library
-holds is `taken`), an add that reads the item under the target chat's context (a firewalled item
-is a plain 409), only into a Dave chat, runs once and posts its card as a box card, Remove, the
-preview, the debug token's read-only list, and the library's small rules (description, topic,
-name, the save card's data). Its SQL and firewall are tests/integration/test_widget_library_pg.py.
+holds is `taken`), no add route (Dave adds), the page's search ranked as `library_find` ranks,
+Remove, the preview, the debug token's read-only list, and the library's small rules
+(description, topic, name, the save card's data, the loose-words ranking). Its SQL and
+firewall are tests/integration/test_widget_library_pg.py.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from jbrain.agent.widgetlibrary import (
     NameTaken,
     check_description,
     check_topic,
+    rank,
     save_card,
     slug,
     what_goes,
@@ -37,7 +38,6 @@ from jbrain.agent.widgets import (
     free_name,
     library_digest,
 )
-from jbrain.agent.widgettools import WidgetRun
 from jbrain.api import debug_widgets
 from tests.unit.test_agent_api import (  # noqa: F401
     FakeAgentSessions,
@@ -108,6 +108,14 @@ ITEM = LibraryItem(
     created_at=NOW,
     updated_at=NOW,
 )
+AIRSPACE = replace(
+    ITEM,
+    id="b",
+    name="airspace-sweep",
+    title="Airspace sweep",
+    topic="Radio",
+    description="Planes overhead near the pad, by flight and height.",
+)
 
 
 class FakeWidgets:
@@ -130,12 +138,9 @@ class FakeRepo:
         self.items: dict[str, LibraryItem] = {LID: ITEM}
         self.calls: list[tuple[Any, ...]] = []
 
-    async def list(self, ctx: Any, *, query: str = "", topic: str = "", limit: int = 200):  # type: ignore[no-untyped-def]
-        self.calls.append(("list", ctx, query, topic))
-        rows = [
-            (i, 2) for i in self.items.values() if not isinstance(ctx, str) or i.domain_code in ctx
-        ]
-        return [r for r in rows if query.lower() in r[0].title.lower()]
+    async def list(self, ctx: Any, *, topic: str = ""):  # type: ignore[no-untyped-def]
+        self.calls.append(("list", ctx, topic))
+        return [(i, 2) for i in self.items.values() if not topic or i.topic == topic]
 
     async def get(self, ctx: Any, item_id: str) -> LibraryItem | None:
         item = self.items.get(item_id)
@@ -161,7 +166,6 @@ class FakeLibrary:
     def __init__(self) -> None:
         self.repo = FakeRepo()
         self.saved: list[dict[str, Any]] = []
-        self.added: list[tuple[str, str | None, Any]] = []
         self.refuse: Exception | None = None
 
     async def save(self, owner: Any, widget_id: str, **kw: Any) -> LibraryItem:
@@ -172,42 +176,8 @@ class FakeLibrary:
             raise StaleProposal("This widget changed since this card.")
         return replace(ITEM, title=kw["title"])
 
-    async def add(self, owner, item, session_id, scoped, domain, *, approved_by):  # type: ignore[no-untyped-def]
-        self.added.append((session_id, approved_by, scoped))
-        if self.refuse is not None:
-            raise self.refuse
-        widget = replace(
-            WIDGET, id="w-new", session_id=session_id, library_id=item.id, pad=False, files=()
-        )
-
-        class Added:
-            pass
-
-        out = Added()
-        out.widget = widget  # type: ignore[attr-defined]
-        out.files = ()  # type: ignore[attr-defined]
-        return out
-
     async def preview(self, ctx: Any, item_id: str) -> bytes | None:
         return b"\x89PNG" if item_id == LID else None
-
-
-class FakeRunner:
-    def __init__(self) -> None:
-        self.runs: list[str] = []
-
-    async def run(self, ctx: Any, scoped: Any, widget: Widget, **kw: Any) -> WidgetRun:
-        self.runs.append(widget.id)
-        return WidgetRun(image_id="img-2", fetched_at=NOW.isoformat())
-
-
-class ShownTranscript(FakeTranscript):
-    def __init__(self) -> None:
-        super().__init__()
-        self.shown: list[dict[str, Any]] = []
-
-    async def record_shown(self, ctx: Any, **kw: Any) -> None:
-        self.shown.append(kw)
 
 
 @pytest.fixture
@@ -216,8 +186,6 @@ def library(client: TestClient, sessions_store: FakeAgentSessions) -> FakeLibrar
     state = client.app.state  # type: ignore[attr-defined]
     state.widget_library = fake
     state.widgets = FakeWidgets()
-    state.widget_runner = FakeRunner()
-    state.agent_transcript = ShownTranscript()
     for sid, agent, scopes in (
         (SID, "jerv", ()),
         (HEALTH_SID, "jerv", ("health",)),
@@ -250,15 +218,14 @@ def test_the_library_routes_require_the_owner(
         ("post", BASE),
         ("get", f"{BASE}/{LID}"),
         ("get", f"{BASE}/{LID}/preview"),
-        ("post", f"{BASE}/{LID}/add"),
         ("delete", f"{BASE}/{LID}"),
         ("get", f"{BASE}/from-widget/{WID}"),
     ):
         assert getattr(client, method)(path).status_code == 401, path
-    assert library.saved == [] and library.added == []
+    assert library.saved == []
 
 
-def test_the_list_reads_the_owners_whole_library_or_a_chats_own(
+def test_the_list_is_the_owners_whole_library_searched_as_dave_searches(
     client: TestClient,  # noqa: F811
     repo: FakeAuthRepo,  # noqa: F811
     library: FakeLibrary,
@@ -270,10 +237,26 @@ def test_the_list_reads_the_owners_whole_library_or_a_chats_own(
     assert row["files"] == [{"name": "land.txt", "filename": "world-land.txt", "size": 11000}]
     assert (row["inputs"], row["buttons"], row["used_in"]) == (1, 1, 2)
     assert body["topics"] == ["Space"] and body["max"] == 200
-    # A chat's sheet reads under that chat's own context.
-    client.get(BASE, params={"session_id": SID, "q": "iss"})
-    assert library.repo.calls[-2][1:] == (GENERAL, "iss", "")
-    assert client.get(BASE, params={"session_id": "nope"}).status_code == 404
+    assert library.repo.calls[-1][0::2] == ("list", "")
+    library.repo.items["b"] = AIRSPACE
+    found = client.get(BASE, params={"q": "space statoin"}).json()
+    assert [i["title"] for i in found["items"]][0] == "Where's the ISS"
+    assert [i["title"] for i in client.get(BASE, params={"q": "planes"}).json()["items"]] == [
+        "Airspace sweep"
+    ]
+    # A topic chip narrows the rows; the chips stay every topic.
+    radio = client.get(BASE, params={"topic": "Radio"}).json()
+    assert [i["title"] for i in radio["items"]] == ["Airspace sweep"]
+    assert radio["topics"] == ["Radio", "Space"]
+
+
+def test_there_is_no_owner_add_dave_adds(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    library: FakeLibrary,
+) -> None:
+    login(client, repo)
+    assert client.post(f"{BASE}/{LID}/add", json={"session_id": SID}).status_code in (404, 405)
 
 
 def test_save_is_bound_to_the_card_and_a_taken_name_offers_replace(
@@ -319,53 +302,6 @@ def test_a_save_cards_state_and_a_widgets_page(
     pic = client.get(f"{BASE}/{LID}/preview")
     assert pic.status_code == 200 and pic.headers["content-type"] == "image/png"
     assert client.get(f"{BASE}/{WID}/preview").status_code == 404
-
-
-def test_an_add_is_the_owners_approval_runs_once_and_posts_its_card(
-    client: TestClient,  # noqa: F811
-    repo: FakeAuthRepo,  # noqa: F811
-    library: FakeLibrary,
-) -> None:
-    login(client, repo)
-    got = client.post(f"{BASE}/{LID}/add", json={"session_id": SID})
-    assert got.status_code == 200
-    assert got.json() == {
-        "widget_id": "w-new",
-        "session_id": SID,
-        "name": "wheres-the-iss",
-        "title": "Where's the ISS",
-        "ran": True,
-        "error": None,
-    }
-    assert library.added == [(SID, "owner_card", GENERAL)]
-    state = client.app.state  # type: ignore[attr-defined]
-    assert state.widget_runner.runs == ["w-new"]
-    [shown] = state.agent_transcript.shown
-    assert shown["session_id"] == SID
-    assert shown["continuation"]["widget_added"] == "Where's the ISS"
-    [step] = shown["steps"]
-    assert step["view"]["view"] == "widget_card" and step["view"]["data"]["image_id"] == "img-2"
-
-
-def test_an_add_is_refused_across_a_firewall_outside_a_dave_chat_and_past_the_cap(
-    client: TestClient,  # noqa: F811
-    repo: FakeAuthRepo,  # noqa: F811
-    library: FakeLibrary,
-) -> None:
-    login(client, repo)
-    library.repo.items[LID] = replace(ITEM, domain_code="health")
-    walled = client.post(f"{BASE}/{LID}/add", json={"session_id": SID})
-    assert walled.status_code == 409 and "health chat" in walled.json()["detail"]
-    assert library.added == []
-    assert client.post(f"{BASE}/{LID}/add", json={"session_id": HEALTH_SID}).status_code == 200
-    coder = client.post(f"{BASE}/{LID}/add", json={"session_id": CODER_SID})
-    assert coder.status_code == 422
-    assert client.post(f"{BASE}/{WID}/add", json={"session_id": SID}).status_code == 404
-    other = "6f1c1f9e-0000-4000-8000-000000000009"
-    assert client.post(f"{BASE}/{LID}/add", json={"session_id": other}).status_code == 404
-    library.refuse = LibraryRefused(f"this chat already holds {MAX_WIDGETS_PER_CHAT} widgets")
-    capped = client.post(f"{BASE}/{LID}/add", json={"session_id": HEALTH_SID})
-    assert capped.status_code == 409 and "already holds" in capped.json()["detail"]
 
 
 def test_remove_is_owner_only_and_says_when_nothing_was_there(
@@ -474,3 +410,55 @@ def test_the_save_card_shows_what_goes_and_binds_the_widget_as_it_is() -> None:
     assert library_digest(replace(WIDGET, pad=False)) != library_digest(WIDGET)
     assert library_digest(replace(WIDGET, width=800)) != library_digest(WIDGET)
     assert library_digest(replace(WIDGET, control_values={"z": 1})) == library_digest(WIDGET)
+
+
+# --- library_find's loose words ---------------------------------------------------------------
+
+ISS = replace(
+    ITEM, description="The International Space Station's place now, drawn on a world map."
+)
+TIDES = replace(
+    ITEM,
+    id="c",
+    name="tide-times",
+    title="Tide times",
+    topic="Weather",
+    description="High and low water at the harbour this week.",
+)
+SHELF = [(ISS, 1), (AIRSPACE, 0), (TIDES, 3)]
+
+
+def _top(query: str) -> list[str]:
+    return [m.item.title for m in rank(SHELF, query)]
+
+
+def test_the_owners_loose_words_find_the_widget_he_means() -> None:
+    assert _top("space station map")[0] == "Where's the ISS"
+    assert _top("planes near the pad") == ["Airspace sweep"]
+    assert _top("Where's the ISS?") == ["Where's the ISS"]
+    # Case, punctuation and plurals don't stop a match, nor does a typo.
+    assert _top("TIDE") == ["Tide times"]
+    assert _top("airspce sweap") == ["Airspace sweep"]
+    assert _top("the space staton")[0] == "Where's the ISS"
+    # One word starting another is a match ("harb" for harbour).
+    assert _top("harb") == ["Tide times"]
+
+
+def test_a_match_says_why_and_noise_is_left_out() -> None:
+    [found] = rank(SHELF, "planes near the pad")
+    assert found.reason == "plane, near, pad (description)" and found.used_in == 0
+    assert rank(SHELF, "the cat's thing") == []
+    assert rank(SHELF, "zzzz qqqq") == []
+
+
+def test_no_words_lists_the_whole_library_as_given() -> None:
+    assert [m.item.title for m in rank(SHELF, "")] == [
+        "Where's the ISS",
+        "Airspace sweep",
+        "Tide times",
+    ]
+    assert [m.item.title for m in rank(SHELF, "the", limit=2)] == [
+        "Where's the ISS",
+        "Airspace sweep",
+    ]
+    assert all(m.reason == "" for m in rank(SHELF, ""))

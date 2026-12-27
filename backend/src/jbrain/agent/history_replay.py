@@ -164,21 +164,6 @@ class Entry:
     outside: bool = False
 
 
-# The marker of a card the box posted with no turn behind it (`AgentTranscript.record_shown`).
-BOX_CARD_MARKERS = frozenset({"widget_added"})
-
-
-def box_card(turn: TurnRecord) -> bool:
-    """A row the box posted in the chat for the owner to see, not a turn: Dave never said it,
-    so it is not replayed to him (what it means reaches him as a system note instead)."""
-    marker = turn.continuation
-    return (
-        turn.role == "assistant"
-        and isinstance(marker, dict)
-        and bool(BOX_CARD_MARKERS & marker.keys())
-    )
-
-
 def _replayable(step: dict[str, Any]) -> bool:
     # A shown-only step (jerv light's reply tags) is the box's work, not a call the model made.
     return bool(step.get("id")) and bool(step.get("name")) and not step.get("shown_only")
@@ -758,7 +743,6 @@ def build(
     route cannot see).
     Off, every turn replays from its prose."""
     entries: list[Entry] = []
-    turns = [t for t in turns if not box_card(t)]
     for index, turn in enumerate(turns):
         nxt = turns[index + 1] if index + 1 < len(turns) else None
         if turn.role == "user":

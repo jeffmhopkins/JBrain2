@@ -12,9 +12,11 @@ reads the pad reads none, and the save card says so.
 turn only puts a save card in the chat (`widget library_save`); the item is written by his Save
 on it (`api/widget_library.py`), bound to the widget as the card showed it (`library_digest`).
 
-**Adding is approval enough when the owner does it.** The sources were allowed in the chat the
-widget was saved from and again by the owner's Save, so his Add tap, or his own clean turn
-asking Dave, makes an approved copy outright; any other turn gets the usual ask card.
+**Dave adds; the owner asks him to** (owner, 2026-12-27: "Agent should be the one to add"). The
+sources were allowed in the chat the widget was saved from and again by the owner's Save, so the
+owner's own clean turn asking Dave makes an approved copy outright; any other turn gets the
+usual ask card. `library_find` takes the owner's loose words ("the space station map"), not a
+name, and ranks the library against them (`rank`).
 
 **The firewall holds.** An item carries the domain of the chat it was saved from, under the
 `has_domain_scope` policy `chat_widgets` uses. Each chat reads the library under its own narrowed
@@ -28,11 +30,12 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlsplit
 
 import structlog
-from sqlalchemy import Text, cast, delete, func, or_, select
+from sqlalchemy import Text, cast, delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from jbrain.agent import url_provenance
@@ -73,7 +76,9 @@ SAVE_VIEW: Final = "widget_library_save"
 MAX_ITEMS: Final = 200
 MAX_DESCRIPTION_CHARS: Final = 200
 MAX_TOPIC_CHARS: Final = 16
-FIND_LIMIT: Final = 10
+FIND_LIMIT: Final = 5
+# An empty `library_find` lists the whole library up to this; a description narrows it.
+LIST_LIMIT: Final = 40
 _TOPIC_RE: Final = re.compile(r"[A-Za-z][A-Za-z0-9 &-]*")
 
 
@@ -213,8 +218,135 @@ def slug(title: str, fallback: str) -> str:
     return words if NAME_RE.fullmatch(words) else fallback
 
 
-def _like(word: str) -> str:
-    return "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+# Words that say nothing about which widget is meant ("show me the widget for ...").
+_STOP: Final = frozenset(
+    [
+        "a",
+        "an",
+        "the",
+        "of",
+        "to",
+        "in",
+        "on",
+        "at",
+        "for",
+        "and",
+        "or",
+        "my",
+        "our",
+        "me",
+        "is",
+        "it",
+        "its",
+        "this",
+        "that",
+        "with",
+        "from",
+        "by",
+        "show",
+        "widget",
+        "widgets",
+        "one",
+        "some",
+        "please",
+        "can",
+        "you",
+        "find",
+        "add",
+        "put",
+        "use",
+        "here",
+        "thing",
+        "things",
+        "chat",
+    ]
+)
+# Where a word matched, weighed: the title is what the owner named it.
+_FIELDS: Final = (("title", 3.0), ("name", 2.0), ("topic", 2.0), ("description", 1.0))
+# Past this share of the best item's score an item is noise, not a second candidate; under the
+# floor a match is one weak word, not the widget meant.
+_KEEP_SHARE: Final = 0.34
+_MIN_SCORE: Final = 0.15
+
+
+@dataclass(frozen=True)
+class Match:
+    item: LibraryItem
+    used_in: int
+    score: float
+    # What matched, for Dave to say why he picked it: "space, station (description)".
+    reason: str
+
+
+def _words(text: str) -> list[str]:
+    return re.sub(r"[^a-z0-9]+", " ", text.lower().replace("'", "")).split()
+
+
+def _stem(word: str) -> str:
+    """Plurals and the commonest endings off, so "planes" meets "plane" and "tracking"
+    meets "tracker" at their shared start."""
+    for end, put in (("ies", "y"), ("ing", ""), ("ers", ""), ("er", ""), ("ed", "")):
+        if word.endswith(end) and len(word) - len(end) >= 3:
+            return word[: -len(end)] + put
+    if re.search(r"(ss|x|z|ch|sh)es$", word):
+        return word[:-2]
+    if word.endswith("s") and not word.endswith("ss") and len(word) > 3:
+        return word[:-1]
+    return word
+
+
+def _fit(term: str, word: str) -> float:
+    """How well one query word fits one of an item's words: the same stem, a start of it
+    (cut short), inside it, or a near miss (a typo)."""
+    if term == word:
+        return 1.0
+    short, long_ = sorted((term, word), key=len)
+    if len(short) >= 3 and long_.startswith(short):
+        return 0.75
+    if len(short) >= 5 and short in long_:
+        return 0.5
+    if len(short) >= 4 and SequenceMatcher(None, term, word).ratio() >= 0.8:
+        return 0.6
+    return 0.0
+
+
+def rank(
+    rows: Sequence[tuple[LibraryItem, int]], query: str, *, limit: int = FIND_LIMIT
+) -> list[Match]:
+    """The library is small (at most `MAX_ITEMS`), so it is ranked here rather than in SQL: each
+    query word's best fit across the title, name, topic and description, weighed by where it
+    fit. Case, punctuation, word endings and a typo don't stop a match."""
+    terms = [_stem(w) for w in _words(query) if w not in _STOP][:8]
+    if not terms:
+        return [Match(item, used, 0.0, "") for item, used in rows][:limit]
+    scored: list[Match] = []
+    for item, used in rows:
+        fields = {
+            "title": item.title,
+            "name": item.name.replace("-", " "),
+            "topic": item.topic,
+            "description": item.description,
+        }
+        stems = {f: [_stem(w) for w in _words(fields[f])] for f, _ in _FIELDS}
+        total = 0.0
+        hits: dict[str, list[str]] = {}
+        for term in terms:
+            best, where = 0.0, ""
+            for field, weight in _FIELDS:
+                fit = max((_fit(term, w) for w in stems[field]), default=0.0) * weight
+                if fit > best:
+                    best, where = fit, field
+            if best:
+                total += best
+                hits.setdefault(where, []).append(term)
+        if total:
+            reason = "; ".join(f"{', '.join(t)} ({f})" for f, t in hits.items())
+            scored.append(Match(item, used, total / (3.0 * len(terms)), reason))
+    scored.sort(key=lambda m: (-m.score, -m.item.created_at.timestamp()))
+    if not scored:
+        return []
+    floor = max(scored[0].score * _KEEP_SHARE, _MIN_SCORE)
+    return [m for m in scored if m.score >= floor][:limit]
 
 
 class LibraryRepo:
@@ -224,16 +356,8 @@ class LibraryRepo:
     def __init__(self, maker: async_sessionmaker[AsyncSession]) -> None:
         self._maker = maker
 
-    async def list(
-        self,
-        ctx: SessionContext,
-        *,
-        query: str = "",
-        topic: str = "",
-        limit: int = MAX_ITEMS,
-    ) -> list[tuple[LibraryItem, int]]:
-        """Items `ctx` can see, newest first, each with how many chats it sees use it. `query`
-        matches every word against the title, description, topic and name."""
+    async def list(self, ctx: SessionContext, *, topic: str = "") -> list[tuple[LibraryItem, int]]:
+        """Items `ctx` can see, newest first, each with how many chats it sees use it."""
         used = (
             select(func.count())
             .select_from(ChatWidget)
@@ -241,22 +365,20 @@ class LibraryRepo:
             .scalar_subquery()
         )
         stmt = select(WidgetLibraryItem, used)
-        for word in query.split()[:6]:
-            pattern = _like(word)
-            stmt = stmt.where(
-                or_(
-                    WidgetLibraryItem.title.ilike(pattern, escape="\\"),
-                    WidgetLibraryItem.description.ilike(pattern, escape="\\"),
-                    WidgetLibraryItem.topic.ilike(pattern, escape="\\"),
-                    WidgetLibraryItem.name.ilike(pattern, escape="\\"),
-                )
-            )
         if topic:
             stmt = stmt.where(func.lower(WidgetLibraryItem.topic) == topic.lower())
-        stmt = stmt.order_by(WidgetLibraryItem.created_at.desc()).limit(limit)
+        stmt = stmt.order_by(WidgetLibraryItem.created_at.desc()).limit(MAX_ITEMS)
         async with scoped_session(self._maker, ctx) as session:
             rows = (await session.execute(stmt)).all()
             return [(_item(r), int(n or 0)) for r, n in rows]
+
+    async def search(
+        self, ctx: SessionContext, query: str, *, topic: str = "", limit: int = FIND_LIMIT
+    ) -> list[Match]:
+        """The items `ctx` sees that best fit a loose description, best first; every item,
+        newest first, for an empty one."""
+        rows = await self.list(ctx, topic=topic)
+        return rank(rows, query, limit=limit)
 
     async def get(self, ctx: SessionContext, item_id: str) -> LibraryItem | None:
         try:

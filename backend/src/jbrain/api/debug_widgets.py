@@ -279,7 +279,7 @@ async def debug_widget_library(
     if library is None:
         raise HTTPException(status_code=503, detail="the widget library isn't wired on this box")
     request.state.debug_detail = "widget-library"
-    rows = await library.repo.list(owner, limit=limit)
+    rows = (await library.repo.list(owner))[:limit]
     return {
         "status": "ok",
         "max": MAX_LIBRARY_ITEMS,

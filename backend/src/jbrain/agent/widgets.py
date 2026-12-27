@@ -690,7 +690,7 @@ class Answered:
     """An ask card the owner answered that Dave has not been told about yet."""
 
     name: str
-    answer: str  # allowed | declined | kept | added
+    answer: str  # allowed | declined | kept
     change: str
     at: datetime
 
@@ -946,9 +946,9 @@ class WidgetRepo:
         last_image_id: str | None = None,
     ) -> Widget:
         """A new widget copied from the library, never over one the chat holds: the name gets
-        a number when it is taken. `approved_by` is who allowed it (the owner's tap, or his own
-        clean turn); None leaves it an ask for his card, as any other new widget from a turn
-        that may not save outright. Counted against the chat's cap under the chat's lock."""
+        a number when it is taken. `approved_by` is "owner_turn" when the owner's own clean turn
+        asked Dave to add it; None leaves it an ask for his card, as any other new widget from
+        a turn that may not save outright. Counted against the chat's cap under the chat's lock."""
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
@@ -990,9 +990,6 @@ class WidgetRepo:
                 updated_at=now,
             )
             session.add(row)
-            if approved_by == "owner_card":
-                # The owner's tap starts no turn: Dave hears of it at the start of his next.
-                _note_answer(session, row, "added", "library", now)
             await session.flush()
             return _widget(row)
 

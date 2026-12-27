@@ -1089,8 +1089,6 @@ _WIDGET_ANSWERS = {
     "allowed": "tapped Allow: it now runs as asked",
     "declined": "tapped Don't: the new widget was removed",
     "kept": "tapped Don't: it keeps running what was allowed before, and the ask is gone",
-    # A widget the owner added from the box's widget library; its card is in the chat.
-    "added": "added it to this chat from the widget library, allowed as it was saved there",
 }
 
 

@@ -666,18 +666,9 @@ export interface WatchWoke {
   at: string;
 }
 
-/** A widget the owner added to this chat from the box's widget library (WIDGETS_PLAN.md
- * "Widget library"): a card the box posted, with no turn of Dave's behind it. */
-export interface WidgetAdded {
-  widget_added: string;
-  widget_id: string;
-  at: string;
-}
-
 export type TurnMarker =
   | WatchTalkBegan
   | WatchWoke
-  | WidgetAdded
   | PlanContinuation
   | ReminderChanged
   | ReminderWentOff

@@ -140,7 +140,7 @@ export function WidgetLibrarySaveCard({ data }: ViewProps): ReactNode {
     return (
       <div className="pc-receipt ft-receipt">
         <span className="pc-receipt-txt">
-          <b>Saved to the library</b> · {savedAs || title}. Every chat can add it from Tasks.
+          <b>Saved to the library</b> · {savedAs || title}. Ask Dave in any chat to add it.
         </span>
       </div>
     );

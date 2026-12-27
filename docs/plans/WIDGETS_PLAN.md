@@ -524,7 +524,9 @@ The owner's ask (2026-12-27): a widget that works in one chat should be usable i
 Dave writing it again. Clickable mock `mocks/widgets/library.html` (built by `gen_library.py`),
 three ways to browse plus the save card and a widget's page; the owner picked **Library B** (a list
 with search, topic chips and Add on every row) and the **C sheet** (the same rows inside a chat).
-As built in W6 (`agent/widgetlibrary.py`, `api/widget_library.py`,
+The same day he changed it: *"Agent should be the one to add."* So the C sheet and every Add
+button in the mock (each row's, the widget page's **Add to a chat…** and its chat picker) were
+dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`agent/widgetlibrary.py`, `api/widget_library.py`,
 `frontend/src/agent/WidgetLibrary.tsx` and `WidgetLibrarySave.tsx`):
 
 - **A self-contained copy.** `widget_library` (its own migration) holds the widget's code, its
@@ -539,10 +541,8 @@ As built in W6 (`agent/widgetlibrary.py`, `api/widget_library.py`,
   and that a widget relying on its pad may need edits.
 - **The firewall.** An item carries the domain stamped from its chat, under the `has_domain_scope`
   policy `chat_widgets` uses (and its RLS isolation test). The library page reads under the
-  owner's whole context; a chat (its C sheet, Dave's `library_find` and `library_add`, an add from
-  the page) reads under that chat's narrowed context, so a health chat's widget is never found by,
-  or added to, a general chat (the page's Add says so: *It was saved from a health chat, so it goes
-  only in a chat that sees health*).
+  owner's whole context; Dave's `library_find` and `library_add` read under his chat's narrowed
+  context, so a health chat's widget is never found by, or added to, a general chat.
 - **Saving is always the owner's tap.** `widget library_save` (the chat widget's name, a title, a
   description, a topic) only posts the save card (`widget_library_save`), even in the owner's own
   clean turn, since the library is box-wide: the picture, editable Name, Description and Topic,
@@ -555,28 +555,29 @@ As built in W6 (`agent/widgetlibrary.py`, `api/widget_library.py`,
   new name. Description and title name no site (`url_provenance.names_a_site`), as they are read
   by other chats' Dave. A reopened card reads *Saved to the library* when the newest copy saved
   from that widget is of the version it showed (`GET .../from-widget/{id}`).
-- **Adding.** The owner's Add on a row of Library B or on a widget's page picks a Dave chat; Add in
-  a chat's C sheet (the Tasks tab's **Add from library** under Widgets) uses that chat. Owner-only
-  `POST /api/agent/widget-library/{id}/add` makes a new chat widget, approved by the tap
-  (`owner_card`), with `library_id` set and a free name (`wheres-the-iss-2` beside one already
-  there), counted against the chat's 5 under its lock; the files are copied in as the chat's own
-  shelved attachments, so `files` reads them as any widget's; the picture is copied in as the
-  chat's image, so the card has one before it runs. It then runs once, and its card is posted in
-  the chat as a **box card**: an assistant row with only a `shown_only` step and a
-  `widget_added` marker (`AgentTranscript.record_shown`), drawn under *Added from the widget
-  library · Where's the ISS*, never replayed to Dave (`history_replay.box_card`) and never marking
-  the chat as having read outside text. Dave hears of it at his next turn through
-  `chat_widget_answers` (answer `added`, *added it to this chat from the widget library*).
-  Dave's `widget library_find` (words and a topic; titles, topics, descriptions, hosts and ids as
-  fenced data) and `library_add id=…` add outright from the owner's own clean turn, since the
-  sources were allowed when it was saved; any other turn gets the usual approval card.
+- **Adding is Dave's.** The owner asks in a chat, in his own words (*put the space station map
+  here*); there is no owner add route. `widget library_find` takes those loose words and ranks the
+  library against them in Python (`widgetlibrary.rank`; the library is at most 200 items and the
+  box has no `pg_trgm`): each word's best fit across the title, name, topic and description,
+  weighed in that order, case, punctuation and plural-insensitive, a word's start or a typo
+  counting less than an exact word, the top five with *matched space, station (description)*.
+  No query lists the whole library, newest first (up to 40). The results are fenced data (titles,
+  topics, descriptions, hosts and ids, all written by the owner on save cards) and mark no outside
+  read. `library_add id=…` makes a new chat widget with `library_id` set and a free name
+  (`wheres-the-iss-2` beside one already there), counted against the chat's 5 under its lock; its
+  files are copied in as the chat's own shelved attachments, so `files` reads them as any
+  widget's, and its picture as the chat's image, so the card has one before it runs. From the
+  owner's own clean turn it is approved outright (`owner_turn`), since the sources were allowed
+  when it was saved, and Dave's tool result carries its card; any other turn gets the usual
+  approval card. The Library page's search runs the same ranking, so it finds what Dave would.
 - **Copies are independent.** A chat's widget changed later never changes the library's copy, and a
   Replace never changes a chat's. A widget's page lists the chats using it (by `library_id`).
   **Remove** (owner-only `DELETE`, tap twice) takes the item out; the chats keep their copies and
   their `library_id` clears.
-- **Where.** The Tasks page has a *Widget library* row under its chips (the page opens over it); a
-  widget's page shows its picture, *Saved … from "<chat>"*, *Fetches*, *Files*, *Inputs*, *In
-  chats*, **Add to a chat…** and **Remove**. Debug: `GET /api/debug/widget-library`
+- **Where.** The Tasks page has a *Widget library* row under its chips (the page opens over it,
+  ending *Ask Dave to add one to a chat*); a widget's page shows its picture, *Saved … from
+  "<chat>"*, *Fetches*, *Files*, *Inputs*, *In chats*, *Ask Dave to add it to a chat* and
+  **Remove**. Debug: `GET /api/debug/widget-library`
   (`runbooks/DEBUG_ACCESS.md`). `widget.tool` v6 documents the three actions.
 
 ## 8. Waves
@@ -625,14 +626,16 @@ As built in W6 (`agent/widgetlibrary.py`, `api/widget_library.py`,
   widgets on its own schedule (no faster than every 30 minutes), so a watch's change pushes a
   redraw. Its own mocks first.
 
-- **W6 ✅, the widget library** (section 7b; the owner's picks Library B and the C sheet of
-  `mocks/widgets/library.html`). The `widget_library` table with its RLS policy and isolation test,
-  `chat_widgets.library_id`, the save card and its owner-only routes, add from the page, a
-  widget's page and a chat's sheet, Dave's `library_save`, `library_find` and `library_add`, the
-  box card, and the debug route. Tests: a health chat's save invisible to a general context, a
-  stale card, the pad and the owner's values never packed, files that outlive their chat, an add
-  that makes an approved copy with its files, a tainted `library_add` that asks, the cap, and
-  Remove that keeps the copies.
+- **W6 ✅, the widget library** (section 7b; the owner's pick Library B of
+  `mocks/widgets/library.html`, without its Add buttons and C sheet, which he dropped the same day:
+  Dave adds). The `widget_library` table with its RLS policy and isolation test,
+  `chat_widgets.library_id`, the save card and its owner-only routes, the page and a widget's page
+  (browse, search, Remove), Dave's `library_save`, `library_find` from loose words and
+  `library_add`, and the debug route. Tests: a health chat's save invisible to a general context,
+  a stale card, the pad and the owner's values never packed, files that outlive their chat, an add
+  that makes an approved copy with its files, a tainted `library_add` that asks, the cap, Remove
+  that keeps the copies, and loose words finding the widget meant (*space station map*, *planes
+  near the pad*, a typo).
 
 ### Fixes after the first real use (2026-12-27)
 

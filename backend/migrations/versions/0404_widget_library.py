@@ -11,8 +11,8 @@ context holding health, so a general chat can neither find nor add it. The name 
 a domain only, so a general save never learns a health item's name by colliding with it.
 
 `chat_widgets.library_id` names the library item a chat's widget was added from ("used in N
-chats"); removing the item leaves the chat's copy and clears the link. `chat_widget_answers`
-takes `added`, the line Dave's next turn reads when the owner adds a widget from the library.
+chats"); removing the item leaves the chat's copy and clears the link. Only Dave adds one, in
+a turn of his own, so nothing about an add waits for his next turn.
 
 Revision ID: 0404
 Revises: 0403
@@ -84,26 +84,9 @@ def upgrade() -> None:
         "CREATE INDEX chat_widgets_library ON app.chat_widgets (library_id)"
         " WHERE library_id IS NOT NULL"
     )
-    op.execute(
-        """
-        ALTER TABLE app.chat_widget_answers
-            DROP CONSTRAINT chat_widget_answers_answer,
-            ADD CONSTRAINT chat_widget_answers_answer
-                CHECK (answer IN ('allowed', 'declined', 'kept', 'added'))
-        """
-    )
 
 
 def downgrade() -> None:
-    op.execute("DELETE FROM app.chat_widget_answers WHERE answer = 'added'")
-    op.execute(
-        """
-        ALTER TABLE app.chat_widget_answers
-            DROP CONSTRAINT chat_widget_answers_answer,
-            ADD CONSTRAINT chat_widget_answers_answer
-                CHECK (answer IN ('allowed', 'declined', 'kept'))
-        """
-    )
     op.execute("DROP INDEX app.chat_widgets_library")
     op.execute("ALTER TABLE app.chat_widgets DROP COLUMN library_id")
     op.execute("DROP TABLE app.widget_library")

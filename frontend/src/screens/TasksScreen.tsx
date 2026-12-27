@@ -2165,7 +2165,7 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
           <button type="button" className="task-libline" onClick={() => setLibrary(true)}>
             <LayersIcon size={16} />
             <span>Widget library</span>
-            <small>Saved widgets any chat can add</small>
+            <small>Saved widgets Dave can add to any chat</small>
             <ChevronRightIcon size={16} />
           </button>
         )}
@@ -2240,12 +2240,7 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
         <CommandKeySheet keyed={keyReveal} onClose={() => setKeyReveal(null)} />
       )}
 
-      {library && (
-        <WidgetLibraryPage
-          onClose={() => setLibrary(false)}
-          onOpenChat={(sid) => onOpenSession(sid, "jerv")}
-        />
-      )}
+      {library && <WidgetLibraryPage onClose={() => setLibrary(false)} />}
 
       {moveFor !== null && (
         <MoveTaskSheet
