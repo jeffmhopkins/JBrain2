@@ -1,6 +1,6 @@
 ---
 name: read_food_log
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -15,7 +15,10 @@ params:
 ---
 Read the owner's food log: each day's calories, protein, carbs and fat, and the meals behind them
 with their items (name, grams, calories) and the owner's note when they typed one. With no dates it
-reads the last 7 days.
+reads the last 7 days. A day may also carry "burned N kcal": the total calories the owner's watch
+says they burned that day (Health Connect, resting energy included), not an estimate from food.
+Today's burned figure is a running total that grows through the day. Report eaten and burned side by
+side when asked; do not call their difference a deficit or surplus the owner should act on.
 
 The numbers are ESTIMATES from a photo and a note, made by the box's vision model. One meal's
 estimate is rough (often off by a quarter or more); a week's total is much closer, so prefer daily

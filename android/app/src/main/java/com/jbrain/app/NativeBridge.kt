@@ -11,6 +11,8 @@ import android.os.Looper
 import android.webkit.WebView
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
+import com.jbrain.app.health.HealthBridge
+import com.jbrain.app.health.HealthConnectSource
 import com.jbrain.app.watch.WatchBridge
 import com.jbrain.app.watch.WatchWork
 import com.jbrain.boxlink.OWNER_HOST
@@ -24,13 +26,21 @@ import org.json.JSONObject
  * [VERSION], `capabilities()` and `call(name, args, onProgress)`, which resolves with `{ok, …}`.
  * Only the box's own origin and main frame are heard. [PageBridge]'s older one-way hooks stay as they
  * are beside it. */
-class NativeBridge(private val web: WebView, context: Context) {
+class NativeBridge(
+    private val web: WebView,
+    context: Context,
+    /** Health Connect's permission screen, which only the activity can show. */
+    askHealth: (Set<String>, (Set<String>) -> Unit) -> Unit,
+) {
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val work = Executors.newSingleThreadExecutor { Thread(it, "native-bridge").apply { isDaemon = true } }
+    // Health Connect's permission screen can hold a call for minutes; the watch's walk never waits on it.
+    private val healthWork = Executors.newSingleThreadExecutor { Thread(it, "native-health").apply { isDaemon = true } }
     private val made = lazy { WatchWork(this.context) }
     private val steps by made
     private val watch by lazy { WatchBridge(steps, Pins(this.context)) }
+    private val health by lazy { HealthBridge(HealthConnectSource(this.context, askHealth)) }
 
     /** Bumped when the page goes, so an answer for the old one is never posted to the new. */
     @Volatile private var page = 0
@@ -53,6 +63,7 @@ class NativeBridge(private val web: WebView, context: Context) {
     fun close() {
         reset()
         work.shutdown()
+        healthWork.shutdown()
     }
 
     private fun isBox(origin: Uri) = origin.scheme == "https" && origin.host == OWNER_HOST && origin.port in setOf(-1, 443)
@@ -64,15 +75,18 @@ class NativeBridge(private val web: WebView, context: Context) {
             return
         }
         val id = o.optInt("id", -1).takeIf { it >= 0 } ?: return
-        val call = o.optString("call").takeIf { it in WatchBridge.CALLS }
+        val call = o.optString("call").takeIf { it in WatchBridge.CALLS || it in HealthBridge.CALLS }
         val args = o.optJSONObject("args") ?: JSONObject()
         val asOf = page
-        if (call != null) askForNearby(asOf)
-        work.execute {
+        // Only the watch's walk looks for anything on the Wi-Fi.
+        if (call != null && call in WatchBridge.CALLS) askForNearby(asOf)
+        val on = if (call != null && call in HealthBridge.CALLS) healthWork else work
+        on.execute {
             // A page that has gone has its waiting calls dropped, not only their answers.
             if (asOf != page) return@execute
             val answer = runCatching {
                 if (call == null) JSONObject().put("ok", false).put("fix", WatchBridge.UNKNOWN)
+                else if (call in HealthBridge.CALLS) health.handle(call, args)
                 else watch.handle(call, args) { tell(asOf, reply, JSONObject().put("id", id).put("progress", it)) }
             }.getOrElse {
                 Trail.of(context).failed("bridge.failed", it, "call" to call)
@@ -120,7 +134,7 @@ class NativeBridge(private val web: WebView, context: Context) {
         private val HOST_FORM = Regex("[0-9A-Za-z.:%-]{1,253}")
 
         /** What this build can do, each named with its own version. */
-        val CAPABILITIES = listOf(WatchBridge.CAPABILITY)
+        val CAPABILITIES = listOf(WatchBridge.CAPABILITY, HealthBridge.CAPABILITY)
 
         private val SCRIPT = """
             (() => {

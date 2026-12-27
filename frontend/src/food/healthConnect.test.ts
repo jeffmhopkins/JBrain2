@@ -1,0 +1,218 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api/client";
+import type { NativeBridge } from "../watchWalk";
+import {
+  DAY_CHECK_MS,
+  PROMPT_DISMISSED_KEY,
+  REFUSED_KEY,
+  healthBridge,
+  parseDays,
+  syncBurned,
+  useBurnedSync,
+} from "./healthConnect";
+
+type Answer = Record<string, unknown> & { ok: boolean };
+
+function bridge(answers: Record<string, Answer>, caps = ["watch.v1", "health.v1"]) {
+  const call = vi.fn(
+    async (name: string, _args?: Record<string, unknown>) =>
+      answers[name] ?? { ok: false, fix: "UNKNOWN_CALL" },
+  );
+  const b: NativeBridge = { version: 1, capabilities: () => caps, call };
+  window.__jbrainNative = b;
+  return call;
+}
+
+const DAYS = [
+  { date: "2026-12-25", kcal: 2480.4 },
+  { date: "2026-12-26", kcal: 900 },
+];
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  window.__jbrainNative = undefined;
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe("Health Connect bridge", () => {
+  it("is found only on a phone app that offers health.v1", () => {
+    expect(healthBridge()).toBeNull();
+    bridge({}, ["watch.v1"]);
+    expect(healthBridge()).toBeNull();
+    bridge({});
+    expect(healthBridge()).not.toBeNull();
+    window.__jbrainNative = {
+      version: 1,
+      capabilities: () => {
+        throw new Error("gone");
+      },
+      call: vi.fn(),
+    };
+    expect(healthBridge()).toBeNull();
+  });
+
+  it("keeps only well-formed days", () => {
+    expect(parseDays("nope")).toEqual([]);
+    expect(
+      parseDays([
+        ...DAYS,
+        null,
+        { date: "Dec 24", kcal: 100 },
+        { date: "2026-12-23", kcal: -5 },
+        { date: "2026-12-22", kcal: 25000 },
+        { date: "2026-12-21", kcal: "2000" },
+      ]),
+    ).toEqual(DAYS);
+  });
+
+  it("syncs the last 30 days and sends them to the box", async () => {
+    const call = bridge({ "health.daily": { ok: true, days: DAYS } });
+    const put = vi.spyOn(api, "foodPutBurned").mockResolvedValue(2);
+    const b = healthBridge() as NativeBridge;
+    expect(await syncBurned(b, "2026-12-26")).toBe(2);
+    const window = { from: "2026-11-27", to: "2026-12-26" };
+    expect(call).toHaveBeenCalledWith("health.daily", window);
+    expect(put).toHaveBeenCalledWith(DAYS, window);
+    // A day outside the window asked for is never sent (the box would refuse the whole sync).
+    bridge({ "health.daily": { ok: true, days: [...DAYS, { date: "2026-12-27", kcal: 5 }] } });
+    await syncBurned(healthBridge() as NativeBridge, "2026-12-26");
+    expect(put).toHaveBeenLastCalledWith(DAYS, window);
+  });
+
+  it("sends an empty window when the phone holds nothing, and nothing when it can't vouch", async () => {
+    const put = vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    bridge({ "health.daily": { ok: true, days: [] } });
+    expect(await syncBurned(healthBridge() as NativeBridge, "2026-12-26")).toBe(0);
+    // The box then drops days whose watch records were removed.
+    expect(put).toHaveBeenCalledWith([], { from: "2026-11-27", to: "2026-12-26" });
+    put.mockClear();
+    for (const fix of ["NOT_GRANTED", "UNVERIFIED"]) {
+      bridge({ "health.daily": { ok: false, fix } });
+      expect(await syncBurned(healthBridge() as NativeBridge, "2026-12-26")).toBeNull();
+    }
+    expect(put).not.toHaveBeenCalled();
+  });
+});
+
+describe("useBurnedSync", () => {
+  it("shows nothing and calls nothing in a plain browser", async () => {
+    const put = vi.spyOn(api, "foodPutBurned");
+    const { result } = renderHook(() => useBurnedSync(() => {}));
+    await act(async () => {});
+    expect(result.current.state).toBe("none");
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("shows nothing when Health Connect is missing", async () => {
+    bridge({ "health.status": { ok: true, available: "not_installed", granted: false } });
+    const { result } = renderHook(() => useBurnedSync(() => {}));
+    await act(async () => {});
+    expect(result.current.state).toBe("none");
+  });
+
+  it("syncs on opening when granted, and tells the screen", async () => {
+    const call = bridge({
+      "health.status": { ok: true, available: "ready", granted: true },
+      "health.daily": { ok: true, days: DAYS },
+    });
+    vi.spyOn(api, "foodPutBurned").mockResolvedValue(2);
+    const synced = vi.fn();
+    const { result } = renderHook(() => useBurnedSync(synced));
+    await waitFor(() => expect(synced).toHaveBeenCalledTimes(1));
+    expect(result.current.state).toBe("on");
+    expect(call).toHaveBeenCalledWith("health.daily", expect.any(Object));
+  });
+
+  it("syncs again when the screen comes back and when the day turns over", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2026, 11, 26, 23, 59, 30));
+    const call = bridge({
+      "health.status": { ok: true, available: "ready", granted: true },
+      "health.daily": { ok: true, days: [] },
+    });
+    renderHook(() => useBurnedSync(() => {}));
+    const daily = () => call.mock.calls.filter(([n]) => n === "health.daily");
+    await waitFor(() => expect(daily()).toHaveLength(1));
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(daily()).toHaveLength(2));
+    await act(async () => {
+      vi.advanceTimersByTime(DAY_CHECK_MS);
+    });
+    await waitFor(() => expect(daily()).toHaveLength(3));
+    expect(daily().at(-1)?.[1]).toEqual({ from: "2026-11-28", to: "2026-12-27" });
+  });
+
+  it("asks once: Connect grants and syncs, Not now puts the prompt away for good", async () => {
+    bridge({
+      "health.status": { ok: true, available: "ready", granted: false },
+      "health.request": { ok: true, granted: true },
+      "health.daily": { ok: true, days: DAYS },
+    });
+    const put = vi.spyOn(api, "foodPutBurned").mockResolvedValue(2);
+    const { result } = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(result.current.state).toBe("ask"));
+    await act(async () => {
+      await result.current.connect();
+    });
+    expect(result.current.state).toBe("on");
+    expect(put).toHaveBeenCalledWith(
+      expect.any(Array),
+      expect.objectContaining({ to: expect.any(String) }),
+    );
+
+    const again = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(again.result.current.state).toBe("ask"));
+    act(() => again.result.current.dismiss());
+    expect(again.result.current.state).toBe("off");
+    expect(localStorage.getItem(PROMPT_DISMISSED_KEY)).toBe("1");
+    const later = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(later.result.current.state).toBe("off"));
+  });
+
+  it("forgets an earlier refusal once the owner grants it", async () => {
+    localStorage.setItem(REFUSED_KEY, "1");
+    bridge({
+      "health.status": { ok: true, available: "ready", granted: false },
+      "health.request": { ok: true, granted: true },
+      "health.daily": { ok: true, days: [] },
+    });
+    vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    const { result } = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(result.current.state).toBe("ask"));
+    await act(async () => {
+      await result.current.connect();
+    });
+    expect(localStorage.getItem(REFUSED_KEY)).toBeNull();
+  });
+
+  it("offers Today's prompt once more after one no, and puts it away after the second", async () => {
+    bridge({
+      "health.status": { ok: true, available: "ready", granted: false },
+      "health.request": { ok: true, granted: false },
+    });
+    const first = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(first.result.current.state).toBe("ask"));
+    await act(async () => {
+      await first.result.current.connect();
+    });
+    expect(first.result.current.state).toBe("off");
+    expect(first.result.current.refused).toBe(true);
+    expect(localStorage.getItem(PROMPT_DISMISSED_KEY)).toBeNull();
+    const second = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(second.result.current.state).toBe("ask"));
+    await act(async () => {
+      await second.result.current.connect();
+    });
+    expect(localStorage.getItem(REFUSED_KEY)).toBe("2");
+    expect(localStorage.getItem(PROMPT_DISMISSED_KEY)).toBe("1");
+    const later = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(later.result.current.state).toBe("off"));
+  });
+});

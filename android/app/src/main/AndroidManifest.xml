@@ -25,12 +25,17 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- Calories burned from Health Connect, for the Food page (health/HealthBridge.kt): read only. -->
+    <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" />
+
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- The keyboard setup (dictate/KeyboardActivity.kt) reads whether JBrain Keyboard is
          installed and its signer; package visibility hides it otherwise. -->
     <queries>
         <package android:name="com.jbrain.keyboard" />
+        <!-- Health Connect as an app of its own, on Android 13. -->
+        <package android:name="com.google.android.apps.healthdata" />
     </queries>
 
     <!-- Held by JBrain Keyboard alone (the same signer), to open the keyboard setup screen from its
@@ -249,6 +254,28 @@
             android:name=".dictate.HearingChoice"
             android:authorities="com.jbrain.app.hearing"
             android:exported="true" />
+
+        <!-- Why the app asks for calories burned: Health Connect lists no health permission for an app
+             without it. The first filter is Android 13's Health Connect app; the alias is Android 14's,
+             which only the system may start. -->
+        <activity
+            android:name=".health.HealthPrivacy"
+            android:exported="true"
+            android:label="@string/health_privacy_title">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity>
+        <activity-alias
+            android:name=".health.ViewPermissionUsage"
+            android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            android:targetActivity=".health.HealthPrivacy">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Hands the camera app a place to put a photo for a page's file picker. -->
         <provider

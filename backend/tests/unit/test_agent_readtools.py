@@ -2475,11 +2475,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # The food and weight logs (FOOD_TRACKER_PLAN.md §6). Their prose carries the two
         # rules the owner's data needs read with: estimates are rough per meal and closer
-        # over a week, and no target exists unless the owner states one.
+        # over a week, and no target exists unless the owner states one. v2: a day's
+        # calories burned from the watch (F3), never framed as a deficit to act on.
         "read_food_log.tool": (
             "read_food_log",
-            1,
-            "6aec633746bc9b19bedfde492bfa22b8994c10e16c766046a7713949c312222a",
+            2,
+            "b406167cf79b1d8ed8b2e130e4077afbf19a85868842b6f6a711bdac726d1572",
         ),
         "read_weight.tool": (
             "read_weight",

@@ -29,6 +29,11 @@ list) and the Keystore key (`DeviceKey`).
   Copy, Download and Share image menu (`Pictures`; only the box's own pictures, and only where the page has no hold menu
   of its own), and `window.__jbrainTrackLocation()`, which asks for location leave (then "all the time") and starts the
   tracker.
+- **Calories burned.** The versioned bridge's `health.v1` (`health/HealthBridge.kt`, `HealthConnectSource`) lets the
+  box's Food page read Health Connect's total calories burned for each local day, which the owner's watch fills through
+  the Google Health app, and nothing else: one read permission, asked on Health Connect's own screen when the page's
+  *Connect Health Connect* is tapped. Health Connect shows `health/HealthPrivacy` as the app's privacy screen. The page
+  sends the days to the box (`PUT /api/food/burned`); the app sends nothing itself.
 - **Attaching.** A page's file picker opens the phone's chooser with the camera beside the files whenever the picker
   takes pictures or names no type at all, as the omnibox's paperclip does (`PhotoPick`), asking for the camera first if
   it isn't held; `capture` goes straight to the camera.
