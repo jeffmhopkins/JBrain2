@@ -536,6 +536,59 @@ describe("FoodScreen", () => {
     expect(cam).not.toHaveClass("food-fab-cue");
   });
 
+  it("opens its own full-screen camera where the page can, and logs the still it takes", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: vi.fn() },
+      configurable: true,
+    });
+    try {
+      vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+      const create = vi
+        .spyOn(api, "foodCreateMeal")
+        .mockResolvedValue(lunch({ id: "m-new", status: "estimating", items: [] }));
+      const jpeg = new Blob(["x"], { type: "image/jpeg" });
+      const camera = vi.fn(async () => ({
+        stream: null,
+        stop: vi.fn(),
+        grab: vi.fn(async () => ({ jpeg, width: 4, height: 3 })),
+      }));
+      const click = vi.spyOn(HTMLInputElement.prototype, "click");
+      render(<FoodScreen onClose={() => {}} shrink={async (f) => f} camera={camera} />);
+      await screen.findByText(/Nothing logged yet/);
+      fireEvent.click(screen.getByRole("button", { name: "Photograph a meal" }));
+      expect(click).not.toHaveBeenCalled();
+      await act(async () => undefined);
+      const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
+      vi.spyOn(video, "pause").mockImplementation(() => undefined);
+      fireEvent.playing(video);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+      expect(screen.queryByLabelText("Viewfinder")).toBeNull();
+    } finally {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    }
+  });
+
+  it("hands off to the phone's camera from its own", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: vi.fn() },
+      configurable: true,
+    });
+    try {
+      vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+      const camera = vi.fn(async () => ({ stream: null, stop: vi.fn(), grab: vi.fn() }));
+      const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+      render(<FoodScreen onClose={() => {}} camera={camera} cameraCue />);
+      await screen.findByText(/Nothing logged yet/);
+      await act(async () => undefined);
+      fireEvent.click(screen.getByRole("button", { name: "Phone camera" }));
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(screen.queryByLabelText("Viewfinder")).toBeNull();
+    } finally {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    }
+  });
+
   it("flushes the queue when a deleted photo's upload lands after all", async () => {
     vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
     let answer: (m: Meal) => void = () => {};

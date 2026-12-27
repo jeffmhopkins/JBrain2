@@ -1,0 +1,176 @@
+// A full-screen camera for taking one photo (Food's meal shots). A file input with `capture`
+// hands off to the phone's own camera app, and Android's opens that in its "photo for another
+// app" mode: a 4:3 box between black bars, which no page can restyle (owner, 2026-12-27: "the
+// camera looks like this instead of the full screen"). So the viewfinder is our own, edge to
+// edge, with the phone's camera one tap away for its extra lenses and night processing.
+
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useBackLayer } from "../backLayers";
+import { type Camera, type Facing, type StartCamera, type Zoom, startCamera } from "../faceCam";
+import { FlipIcon, XIcon } from "./icons";
+
+/** The photo's long side: the screen that takes it shrinks it again to what it keeps. */
+export const CAMERA_PHOTO_MAX = 1920;
+
+const ZOOM_STOPS = [0.5, 1, 2, 5, 10];
+
+/** The zoom chips a lens offers: the usual stops inside its range, and its widest always. */
+export function zoomStops(z: Pick<Zoom, "min" | "max">): number[] {
+  const inside = ZOOM_STOPS.filter((s) => s > z.min && s <= z.max);
+  return [z.min, ...inside];
+}
+
+function chip(s: number): string {
+  return s < 1 ? String(s) : `${Math.round(s * 10) / 10}×`;
+}
+
+interface Props {
+  onPhoto: (file: File) => void;
+  onClose: () => void;
+  /** Hands off to the phone's own camera app instead. */
+  onPhoneCamera: () => void;
+  camera?: StartCamera;
+}
+
+export function PhotoCamera({
+  onPhoto,
+  onClose,
+  onPhoneCamera,
+  camera = startCamera,
+}: Props): ReactNode {
+  const [facing, setFacing] = useState<Facing>("environment");
+  const [playing, setPlaying] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [zoom, setZoom] = useState<Zoom | null>(null);
+  const [level, setLevel] = useState(1);
+  const cam = useRef<Camera | null>(null);
+  const preview = useRef<HTMLVideoElement>(null);
+  useBackLayer(onClose);
+
+  useEffect(() => {
+    let live = true;
+    setPlaying(false);
+    setFailed(false);
+    setZoom(null);
+    camera(facing, () => live && setFailed(true), CAMERA_PHOTO_MAX, { zoom: true })
+      .then((c) => {
+        if (!live) return c.stop();
+        cam.current = c;
+        const v = preview.current;
+        if (v && c.stream) v.srcObject = c.stream;
+        if (c.zoom) {
+          setZoom(c.zoom);
+          setLevel(c.zoom.min <= 1 ? 1 : c.zoom.min);
+          // A lens whose widest is below 1× opens at 1×, as the phone's own camera does.
+          if (c.zoom.min < 1) void c.zoom.set(1).catch(() => undefined);
+        }
+      })
+      .catch(() => {
+        if (live) setFailed(true);
+      });
+    return () => {
+      live = false;
+      cam.current?.stop();
+      cam.current = null;
+      const v = preview.current;
+      if (v) v.srcObject = null;
+    };
+  }, [camera, facing]);
+
+  async function shoot() {
+    const c = cam.current;
+    if (!c || busy) return;
+    setBusy(true);
+    const v = preview.current;
+    // Held on the frame it takes, so the viewfinder never runs on past the tap while it encodes.
+    v?.pause();
+    try {
+      const frame = await c.grab(v);
+      if (frame) {
+        onPhoto(new File([frame.jpeg], "meal.jpg", { type: "image/jpeg" }));
+        return;
+      }
+      void v?.play().catch(() => undefined);
+    } catch {
+      void v?.play().catch(() => undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function zoomTo(s: number) {
+    setLevel(s);
+    void zoom?.set(s).catch(() => undefined);
+  }
+
+  return (
+    <section className="photo-camera" aria-label="Camera">
+      <video
+        ref={preview}
+        className={[facing === "user" && "mirror", playing && "on"].filter(Boolean).join(" ")}
+        onPlaying={() => setPlaying(true)}
+        autoPlay
+        muted
+        playsInline
+        aria-label="Viewfinder"
+      />
+      <div className="photo-camera-top">
+        <button
+          type="button"
+          className="photo-camera-btn"
+          aria-label="Close camera"
+          onClick={onClose}
+        >
+          <XIcon size={20} />
+        </button>
+        <button type="button" className="photo-camera-pill" onClick={onPhoneCamera}>
+          Phone camera
+        </button>
+      </div>
+      {failed && (
+        <div className="photo-camera-fail" role="alert">
+          <p>Couldn’t open the camera here.</p>
+          <button type="button" className="photo-camera-pill" onClick={onPhoneCamera}>
+            Use the phone camera
+          </button>
+        </div>
+      )}
+      <div className="photo-camera-foot">
+        {zoom && (
+          <fieldset className="photo-camera-zoom" aria-label="Zoom">
+            {zoomStops(zoom).map((s) => (
+              <button
+                key={s}
+                type="button"
+                className={s === level ? "on" : undefined}
+                aria-pressed={s === level}
+                onClick={() => zoomTo(s)}
+              >
+                {chip(s)}
+              </button>
+            ))}
+          </fieldset>
+        )}
+        <div className="photo-camera-row">
+          <span />
+          <button
+            type="button"
+            className="photo-camera-shutter"
+            aria-label="Take photo"
+            disabled={!playing || busy || failed}
+            onClick={() => void shoot()}
+          />
+          <button
+            type="button"
+            className="photo-camera-btn"
+            aria-label="Flip camera"
+            onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}
+          >
+            <FlipIcon size={22} />
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}

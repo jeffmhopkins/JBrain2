@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, foodPhotoUrl } from "../api/client";
+import { PhotoCamera } from "../components/PhotoCamera";
 import { TopBarVitals } from "../components/TopBarVitals";
 import {
   BarChartIcon,
@@ -14,6 +15,7 @@ import {
   ImageIcon,
   ScaleIcon,
 } from "../components/icons";
+import { type StartCamera, cameraSupported, startCamera } from "../faceCam";
 import { FixLineSheet } from "../food/FixLineSheet";
 import { MealSheet } from "../food/MealSheet";
 import { TrendsView } from "../food/TrendsView";
@@ -67,6 +69,8 @@ interface FoodScreenProps {
   shrink?: ((f: Blob) => Promise<Blob>) | undefined;
   /** Opened from the home-screen "Food" shortcut: go straight to the camera. */
   cameraCue?: boolean | undefined;
+  /** The in-app viewfinder's camera; swapped in tests. */
+  camera?: StartCamera | undefined;
 }
 
 function blankMeal(id: string, eatenAt: string): Meal {
@@ -102,6 +106,7 @@ export function FoodScreen({
   onOpenVitals,
   shrink = (f) => shrinkPhoto(f, FOOD_PHOTO_MAX),
   cameraCue = false,
+  camera = startCamera,
 }: FoodScreenProps) {
   const today = localDate();
   const [view, setView] = useState<"today" | "trends">("today");
@@ -125,6 +130,8 @@ export function FoodScreen({
   const [sheet, setSheet] = useState<SheetState>(null);
   const [tick, setTick] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
+  // Our own full-screen viewfinder where the page can open the camera, else the phone's app.
+  const [shooting, setShooting] = useState(false);
   const pendingPhotos = useRef(new Map<string, PendingPhoto>());
   // Photos deleted while still uploading: their meal is deleted again once the box answers.
   const cancelled = useRef(new Set<string>());
@@ -142,6 +149,8 @@ export function FoodScreen({
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the opening counts.
   useEffect(() => {
     if (!cameraCue) return;
+    // A page needs no tap to open the camera itself, only to hand off to the phone's app.
+    if (cameraSupported()) return setShooting(true);
     const nav = navigator as Navigator & { userActivation?: { isActive: boolean } };
     if (nav.userActivation?.isActive) fileRef.current?.click();
     else setCue(true);
@@ -559,7 +568,8 @@ export function FoodScreen({
           aria-label="Photograph a meal"
           onClick={() => {
             setCue(false);
-            fileRef.current?.click();
+            if (cameraSupported()) setShooting(true);
+            else fileRef.current?.click();
           }}
         >
           <CameraIcon size={28} />
@@ -578,6 +588,21 @@ export function FoodScreen({
           }}
         />
       </div>
+
+      {shooting && (
+        <PhotoCamera
+          camera={camera}
+          onClose={() => setShooting(false)}
+          onPhoto={(f) => {
+            setShooting(false);
+            void onPhoto(f);
+          }}
+          onPhoneCamera={() => {
+            setShooting(false);
+            fileRef.current?.click();
+          }}
+        />
+      )}
 
       {openMeal && (
         <MealSheet

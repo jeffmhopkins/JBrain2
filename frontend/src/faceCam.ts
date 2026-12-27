@@ -21,10 +21,24 @@ export interface Camera {
    *  read first: a phone may never paint frames into a video that isn't on the page. */
   grab: (from?: HTMLVideoElement | null) => Promise<Frame | null>;
   stop: () => void;
+  /** The lens's own zoom range, when the camera lets a page set it (Chrome on Android does,
+   *  once asked for with `zoom`); absent everywhere else. */
+  zoom?: Zoom;
+}
+
+export interface Zoom {
+  min: number;
+  max: number;
+  set: (z: number) => Promise<void>;
 }
 
 /** `max` is the long side of a grabbed frame: a face needs FRAME_MAX, a photo to ask about more. */
-export type StartCamera = (facing: Facing, onLost: () => void, max?: number) => Promise<Camera>;
+export type StartCamera = (
+  facing: Facing,
+  onLost: () => void,
+  max?: number,
+  opts?: { zoom?: boolean },
+) => Promise<Camera>;
 
 export function cameraSupported(): boolean {
   return typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
@@ -39,14 +53,17 @@ export function frameSize(w: number, h: number, max = FRAME_MAX): { w: number; h
 }
 
 /** Opens the camera. Rejects when it is blocked or there is none. */
-export const startCamera: StartCamera = async (facing, onLost, max = FRAME_MAX) => {
+export const startCamera: StartCamera = async (facing, onLost, maxSide, opts) => {
+  const max = maxSide ?? FRAME_MAX;
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: false,
     video: {
       facingMode: facing,
       width: { ideal: max > 1280 ? 1920 : 1280 },
       height: { ideal: max > 1280 ? 1440 : 720 },
-    },
+      // Only a hint: where the zoom permission is refused or unknown, the camera still opens.
+      ...(opts?.zoom ? { zoom: true } : {}),
+    } as MediaTrackConstraints,
   });
   // A video element of its own, off the page, so a grab never depends on the preview's state.
   const video = document.createElement("video");
@@ -65,6 +82,7 @@ export const startCamera: StartCamera = async (facing, onLost, max = FRAME_MAX) 
   const canvas = document.createElement("canvas");
   return {
     stream,
+    ...(opts?.zoom ? zoomOf(stream) : {}),
     grab: async (from) => {
       // Only the preview when there is one: a fallback to the off-page video would send black
       // frames, and the sheet could never say the camera gives no picture.
@@ -88,3 +106,16 @@ export const startCamera: StartCamera = async (facing, onLost, max = FRAME_MAX) 
     },
   };
 };
+
+function zoomOf(stream: MediaStream): { zoom?: Zoom } {
+  const track = stream.getVideoTracks()[0];
+  const caps = track?.getCapabilities?.() as { zoom?: { min: number; max: number } } | undefined;
+  if (!track || !caps?.zoom || !(caps.zoom.max > caps.zoom.min)) return {};
+  return {
+    zoom: {
+      min: caps.zoom.min,
+      max: caps.zoom.max,
+      set: (z) => track.applyConstraints({ advanced: [{ zoom: z } as MediaTrackConstraintSet] }),
+    },
+  };
+}

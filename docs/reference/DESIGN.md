@@ -2998,9 +2998,13 @@ meals as cards under a micro uppercase *Lunch · 12:29 PM* line: a 56px photo th
 three lines' names as one sentence, a second line (*fixed by you* when the owner corrected a line,
 *remembered* when every line is a usual, else the protein), and the kcal. A meal still being
 estimated shows a pulsing bar and *Estimating…*. Two floating controls sit bottom-right: a
-**Weight** pill and a 64px steel-tint **camera** button, which opens the system camera through a
-hidden `<input capture="environment">` (a PWA cannot reach a custom viewfinder, so mock A's frame 1
-is not built).
+**Weight** pill and a 64px steel-tint **camera** button, which opens JBrain's own full-screen
+viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
+**Phone camera** pill across the top, the lens's zoom stops (from 1× or its widest, among 0.5, 1,
+2, 5, 10, where the browser lets a page zoom) over a 76px shutter, and Flip beside it. The system
+camera through `<input capture="environment">` opened Android's camera in its photo-for-an-app
+mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so it is now only the
+**Phone camera** hand-off and the fallback where the page can't open a camera.
 
 - **No goal or target appears anywhere** — no line, ring or "remaining" figure. The owner set
   none (plan §8).
