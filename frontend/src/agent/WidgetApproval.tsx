@@ -28,6 +28,14 @@ interface Source {
 interface ChatFile {
   name: string;
   filename: string;
+  /** The attachment's id, shown short so two files named alike can be told apart. */
+  id: string;
+  size: number;
+}
+
+function fileSize(bytes: number): string {
+  if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1000))} KB`;
 }
 
 interface CardData {
@@ -146,7 +154,16 @@ function parse(data: Record<string, unknown>): CardData | null {
   const files = (Array.isArray(data.files) ? data.files : []).flatMap((f): ChatFile[] => {
     if (!f || typeof f !== "object") return [];
     const row = f as Record<string, unknown>;
-    return str(row.name) ? [{ name: str(row.name), filename: str(row.filename) }] : [];
+    return str(row.name)
+      ? [
+          {
+            name: str(row.name),
+            filename: str(row.filename),
+            id: str(row.attachment_id),
+            size: typeof row.size === "number" ? row.size : 0,
+          },
+        ]
+      : [];
   });
   return {
     sessionId: str(data.session_id),
@@ -378,9 +395,15 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
             {card.files.map((f) => (
               <li key={f.name}>
                 {f.filename || f.name}
-                {f.filename && f.filename !== f.name && (
-                  <span className="wg-slot">as {f.name}</span>
-                )}
+                <span className="wg-slot">
+                  {[
+                    f.id ? `att:${f.id.slice(0, 8)}` : "",
+                    f.size ? fileSize(f.size) : "",
+                    f.filename && f.filename !== f.name ? `as ${f.name}` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
               </li>
             ))}
           </ul>

@@ -1304,8 +1304,30 @@ async def test_the_try_never_turns_a_clean_owner_save_into_an_ask(owners_turn: N
         ctx,
     )
     assert repo.saved[0]["outright"] is True
-    # Its output came from a feed, so what follows in the turn is judged as after outside text.
-    assert "widget" in ctx.outside_reads
+    # A clean try hands the model nothing from its feeds, so "save it and watch it" in the same
+    # clean owner turn still starts the watch outright.
+    assert "widget" not in ctx.outside_reads
+    assert may_save(ctx)
+
+
+async def test_a_failed_try_marks_the_turn_since_its_error_came_from_the_feeds(
+    owners_turn: None,
+) -> None:
+    repo = FakeRepo()
+    repo.widgets["airspace-sweep"] = _widget()
+    ctx = _ctx()
+    broken = FakeSandbox(Ran(ok=False, error="KeyError: 'ac'"))
+    await _tool(repo, _runner(repo, sandbox=broken))(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": FEED}],
+            "code": "v2",
+        },
+        ctx,
+    )
+    assert repo.saved == [] and "widget" in ctx.outside_reads
+    assert not may_save(ctx)
 
 
 async def test_the_try_loads_the_pad_and_never_writes_it(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1590,6 +1612,31 @@ async def test_an_ask_says_dave_hears_the_answer_next_turn() -> None:
         _ctx(),
     )
     assert "start of your next turn" in out
+    assert "the widget feed's sources" in out
+
+
+async def test_an_ask_about_files_says_so_and_names_their_paths() -> None:
+    repo, atts, blobs = _with_files()
+    repo.widgets["iss"] = _widget(name="iss", sources=())
+
+    async def save(ctx, session_id, *, outright, now, **kw):  # type: ignore[no-untyped-def]
+        w = _widget(
+            name="iss",
+            sources=(),
+            proposed_sources=(),
+            proposed_code="c",
+            proposed_files=kw["files"],
+            proposed_at=NOW,
+        )
+        return Saved(w, "asked", ())
+
+    repo.save = save  # type: ignore[method-assign]
+    out = await _tool(repo, _runner(repo, attachments=atts, blobs=blobs))(
+        {"action": "save", "name": "iss", "sources": [], "code": "c", "files": [ATT]}, _ctx()
+    )
+    assert "iss's new files from this chat" in out
+    assert "each run is handed artifacts/att-aaaaaaaa-iss-tle.txt" in out
+    assert "every address and file" in out
 
 
 @pytest.mark.parametrize(

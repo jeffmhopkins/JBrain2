@@ -1112,6 +1112,9 @@ async def _widget_answer_blocks(
         zone: tzinfo = ZoneInfo(owner_tz) if owner_tz else UTC
     except (ZoneInfoNotFoundError, ValueError):
         zone = UTC
+    # Not fenced: a widget's name is held to lowercase letters, digits and dashes at save
+    # (`widgets.check_name`), and the change and answer are the box's own words, so nothing in a
+    # line can read as an instruction.
     lines = [
         f"- {a.name} ({a.change}): at {a.at.astimezone(zone):%-I:%M %p} the owner"
         f" {_WIDGET_ANSWERS.get(a.answer, a.answer)}."

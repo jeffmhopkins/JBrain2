@@ -154,6 +154,24 @@ describe("widget_card", () => {
     expect(alert.querySelector(".wg-err-text")).toBeNull();
   });
 
+  it("dates the last good picture by its successful run when the data has no time", async () => {
+    const good = new Date(NOW.getTime() - 30 * 60_000);
+    vi.spyOn(api, "widgetCard").mockResolvedValue(
+      state({
+        as_of: "1767",
+        fetched_at: null,
+        ok_at: good.toISOString(),
+        error: "the code failed: boom",
+      }),
+    );
+    render(<ToolView payload={view({ ...payload, as_of: "1767", fetched_at: null })} />);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        `Showing the last good picture, from ${clock(good)}.`,
+      ),
+    );
+  });
+
   it("with no good picture it says the widget didn't run", async () => {
     vi.spyOn(api, "widgetCard").mockResolvedValue(
       state({ image_id: null, error: "the site answered 503" }),

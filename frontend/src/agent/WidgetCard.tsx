@@ -137,6 +137,18 @@ export function dataTime(state: WidgetCardState): Date | null {
   return null;
 }
 
+/** When the picture still shown was made: its data's own time, else when its run succeeded.
+ * Never `ran_at`, which after a failure is the failed run's time. */
+export function goodTime(state: WidgetCardState): Date | null {
+  for (const raw of [state.as_of, state.fetched_at, state.ok_at]) {
+    if (raw && /^\d{4}-\d{2}-\d{2}T/.test(raw)) {
+      const at = new Date(raw);
+      if (!Number.isNaN(at.getTime())) return at;
+    }
+  }
+  return null;
+}
+
 function clock(at: Date): string {
   return at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
@@ -280,7 +292,7 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
           {watchLine(state.watch)}
         </p>
       )}
-      {failed && <FailedLine error={failed} shownAt={state.image_id ? at : null} />}
+      {failed && <FailedLine error={failed} shownAt={state.image_id ? goodTime(state) : null} />}
       {refused && (
         <p className="wg-err" role="alert">
           {refused}

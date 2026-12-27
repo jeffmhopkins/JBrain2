@@ -116,6 +116,9 @@ def _base_type(content_type: str) -> str:
 
 
 def _is_svg(data: bytes, declared: str) -> bool:
+    # A page that opens with inline SVG is a page to list, not a file to keep.
+    if "html" in declared:
+        return False
     if declared == "image/svg+xml":
         return True
     head = data[:1024].lstrip().lower()

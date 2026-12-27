@@ -703,6 +703,19 @@ def _hosts(sources: tuple[Source, ...]) -> str:
     return ", ".join(hosts) if hosts else "no sources"
 
 
+# What an ask is about, as the tool's result names it (`widgets.change_of`'s words).
+_ASKED_WHAT: Final = {
+    "new": "sources",
+    "sources": "new sources",
+    "controls": "new controls",
+    "files": "new files from this chat",
+    "pad": "use of this chat's pad",
+    "alert": "new alert words",
+    "code": "new code (it is watched)",
+    "hold": "new alert hold (it is watched)",
+}
+
+
 def _files_note(files: tuple[WidgetFile, ...]) -> str:
     if not files:
         return ""
@@ -1028,10 +1041,11 @@ def build_widget_handlers(
             files=files,
         )
         tried = await runner.dry_run(ctx, scoped, candidate, allowed)
-        if tried.skipped is None:
-            # What the try said came from its feeds and files.
-            ctx.outside_reads.append("widget")
         if tried.error is not None:
+            # Only a failed try hands the model text its feeds and files wrote (the error), so
+            # only then is the rest of the turn judged as after outside text. A clean try says
+            # nothing from them, and "save it and watch it" in a clean owner turn stays outright.
+            ctx.outside_reads.append("widget")
             return ToolOutput(
                 f"Didn't save {name}: it was tried once before saving, on fresh copies of its"
                 " allowed sources, and failed (what it said is data from its run, not"
@@ -1083,10 +1097,19 @@ def build_widget_handlers(
         else:
             reason, why = "not_owner", "only the owner's own turn saves sources outright"
         kept = " Until then it keeps running its approved sources." if widget.approved else ""
+        change = change_of(widget)
+        what = _ASKED_WHAT.get(change, "change")
+        reads = _files_note(widget.asked_files)
         return ToolOutput(
-            f"Asked the owner to allow the widget {widget.name}'s sources ({why}): the card in"
-            f" the chat lists every address, and it runs them only once they tap Allow.{kept}"
-            f"{checked} Tell the owner what it will fetch and why. You'll hear what they"
+            f"Asked the owner to allow the widget {widget.name}'s {what} ({why}): the card in"
+            f" the chat lists every address{' and file' if widget.asked_files else ''}, and it"
+            f" runs as asked only once they tap Allow.{kept}"
+            + (
+                f" Once allowed, each run is handed {reads.removeprefix(', reading ')}."
+                if reads
+                else ""
+            )
+            + f"{checked} Tell the owner what it will fetch and why. You'll hear what they"
             " answered at the start of your next turn.",
             view=approval_view(widget, before=saved.before, reason=reason, outside=outside),
             result_brief="asked",

@@ -196,8 +196,18 @@ describe("widget_approval card, the chat's files", () => {
           ...base,
           change: "files",
           files: [
-            { name: "att-aaaaaaaa-iss-tle.txt", filename: "iss tle.txt", attachment_id: "a" },
-            { name: "coast.json", filename: "coast.json", attachment_id: "b" },
+            {
+              name: "att-aaaaaaaa-iss-tle.txt",
+              filename: "iss tle.txt",
+              attachment_id: "aaaaaaaa-1111-4000-8000-000000000001",
+              size: 1200,
+            },
+            {
+              name: "coast.json",
+              filename: "coast.json",
+              attachment_id: "bbbbbbbb-1111-4000-8000-000000000002",
+              size: 1_500_000,
+            },
           ],
         })}
       />,
@@ -206,8 +216,11 @@ describe("widget_approval card, the chat's files", () => {
       screen.getByText(/Dave wants to change which of this chat’s files go into/),
     ).toBeTruthy();
     const list = screen.getByRole("list", { name: "Files it will read" });
-    expect(list.textContent).toContain("iss tle.txtas att-aaaaaaaa-iss-tle.txt");
-    expect(list.textContent).toContain("coast.json");
+    expect(list.textContent).toContain(
+      "iss tle.txtatt:aaaaaaaa · 1 KB · as att-aaaaaaaa-iss-tle.txt",
+    );
+    // Two lookalike names still differ by id and size; one opened by its own name says no "as".
+    expect(list.textContent).toContain("coast.jsonatt:bbbbbbbb · 1.5 MB");
     expect(list.textContent).not.toContain("as coast.json");
   });
 });

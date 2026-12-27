@@ -526,7 +526,9 @@ picture's corner. Fixed:
    asks nothing; the error goes back to Dave to fix. A feed that is down, or the sandbox, does
    not block the save. The try draws no picture, leaves the run stamps alone and loads the pad
    without ever writing it back. Whether the save may go through outright is decided before the
-   try, whose output counts as outside text for the rest of the turn.
+   try. A failed try hands Dave its error, text the feeds and files shaped, so the rest of that
+   turn counts as having read outside text; a clean try hands him nothing from them, so "save it
+   and watch it" in the owner's clean turn still saves and watches outright.
 2. **The card says a failure plainly**: *This version didn't run. Showing the last good picture,
    from 8:30 AM.* (or *The widget didn't run.*), the error behind *Details*, wrapped inside its
    padded box. Python's warning lines are dropped from the kept stderr tail.
@@ -534,10 +536,12 @@ picture's corner. Fixed:
 4. **`save_file` keeps an SVG as text** (`text/plain`, `.txt`), never as a picture the app would
    draw, since an SVG can carry script.
 5. **`files`**: a widget reads up to 5 of the chat's own files (2 MB in all), section 3 and
-   section 4 item 7.
+   section 4 item 7. The tool takes `"att:<id>"` or `{"ref": "att:<id>", "name": "tle.txt"}`; the
+   ask card shows each file's short id (`att:<id8>`) and size, so two files named alike differ.
 6. **Dave hears the card's answer.** An Allow or Don't is kept (`chat_widget_answers`) and his
    next turn in the chat starts with a data-framed line per answer, told once and recorded with
-   the turn; no turn is started for it.
+   the turn; no turn is started for it. Best-effort: an answer is marked told when that turn
+   reads it, so a turn that fails right after loses the line (the card still shows the answer).
 7. **The tool says so** (`widget.tool` v4): the code cap is for code (data goes in `files` or the
    pad), and every save is tried first.
 

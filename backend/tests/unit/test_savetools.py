@@ -82,6 +82,8 @@ def test_sniff_reads_the_real_type(data: bytes, declared: str, expected: str) ->
         (b"nul\x00inside", "text/plain"),
         (b"<svg>\x00</svg>", "image/svg+xml"),
         (b"<svg>\xff\xfe</svg>", "image/svg+xml"),
+        # A page that opens with inline SVG is a page, not a file to keep.
+        (b"<svg></svg><p>hi</p>", "text/html; charset=utf-8"),
     ],
 )
 def test_sniff_refuses_what_a_chat_file_may_not_hold(data: bytes, declared: str) -> None:

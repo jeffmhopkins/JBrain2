@@ -4621,7 +4621,8 @@ word for word in quotes; *Dave wants to change the controls of …* when only th
 *Dave wants to let this chat's pad files into …* with *Each run also reads and saves this
 chat's pad.* when the ask turns the pad on. A widget that reads the chat's own files lists them
 under *Each run also reads these files from this chat:* in the same mono box, each by its
-filename with *as tle.txt* under it when the code opens it by another name, and *Dave wants to
+filename with a gray line under it: its short id and size (*att:3f2a91c0 · 12 KB*), then
+*· as tle.txt* when the code opens it by another name, so two files named alike differ, and *Dave wants to
 change which of this chat's files go into …* when only they changed. From W3 a widget with alert words shows *A watch's
 push says "…", each {slot} filled from the feed as letters and numbers only.*, and *Dave wants
 to change what a watch's push says for …* when only they changed. On a watched widget, whose code

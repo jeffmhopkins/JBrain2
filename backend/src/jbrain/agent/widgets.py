@@ -881,7 +881,9 @@ class WidgetRepo:
 
     async def take_answers(self, ctx: SessionContext, session_id: str) -> list[Answered]:
         """The ask cards the owner answered since Dave was last told, marked told in the same
-        statement, so two turns starting at once can't both tell him."""
+        statement, so two turns starting at once can't both tell him. Best-effort: an answer is
+        marked when it is taken, not when the turn that carries it is recorded, so a turn that
+        fails after this read loses the line (the card itself still shows the answer)."""
         async with scoped_session(self._maker, ctx) as session:
             rows = (
                 await session.execute(
