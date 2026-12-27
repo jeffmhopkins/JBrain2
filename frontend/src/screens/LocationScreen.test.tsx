@@ -355,6 +355,34 @@ describe("LocationScreen, day", () => {
     );
   });
 
+  it("folds the stops away for a full map, and back, by tap or swipe", async () => {
+    const { container } = render(<LocationScreen deps={deps()} />);
+    await screen.findByRole("button", { name: /Office/ });
+    const below = container.querySelector(".lr-below") as HTMLElement;
+    const grab = screen.getByRole("button", { name: "Hide stops, full map" });
+
+    fireEvent.click(grab);
+    expect(container.querySelector(".lr")).toHaveClass("lr-folded");
+    expect(below).not.toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show stops" }));
+    expect(below).toBeVisible();
+
+    // A swipe acts on pointer-up, and the click that may follow doesn't undo it.
+    fireEvent.pointerDown(grab, { pointerId: 1, clientY: 100 });
+    fireEvent.pointerUp(grab, { pointerId: 1, clientY: 160 });
+    fireEvent.click(grab);
+    expect(below).not.toBeVisible();
+    // Swiping down again leaves it folded; swiping up opens it.
+    fireEvent.pointerDown(grab, { pointerId: 1, clientY: 100 });
+    fireEvent.pointerUp(grab, { pointerId: 1, clientY: 160 });
+    expect(below).not.toBeVisible();
+    fireEvent.pointerDown(grab, { pointerId: 1, clientY: 160 });
+    fireEvent.pointerUp(grab, { pointerId: 1, clientY: 100 });
+    expect(below).toBeVisible();
+    expect(grab).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("says so when the day has no fixes", async () => {
     render(<LocationScreen deps={deps({ listFixes: vi.fn(async () => []) })} />);
     expect(await screen.findByText("No fixes on this day.")).toBeInTheDocument();

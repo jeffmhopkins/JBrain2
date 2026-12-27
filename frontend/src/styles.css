@@ -22808,6 +22808,35 @@ button.auto-sect[aria-expanded="true"] > svg {
   color: var(--text-2);
   font-size: var(--fs-micro);
 }
+/* The grabber between the map and the stops: tap or swipe down folds the stops away and
+   the map fills the screen; tap or swipe up brings them back (owner 2026-12-27). */
+.lr-fold {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  margin: -8px 0 -4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+  touch-action: none;
+}
+.lr-folded {
+  height: 100%;
+  padding-bottom: calc(4px + env(safe-area-inset-bottom));
+}
+.lr-folded .lr-map {
+  flex: 1 1 auto;
+}
+.lr-folded .lr-fold {
+  margin-bottom: 0;
+}
+.lr-below[hidden] {
+  display: none;
+}
 .lr-below {
   display: flex;
   flex-direction: column;

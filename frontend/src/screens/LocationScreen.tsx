@@ -29,6 +29,7 @@ import {
   CalendarIcon,
   CheckIcon,
   ChevronRightIcon,
+  ChevronUpIcon,
   LayersIcon,
   PinIcon,
   SmartphoneIcon,
@@ -221,6 +222,9 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   const [followId, setFollowId] = useState<string | null>(null);
   // A tapped stop or trip stays framed while the slider moves through it.
   const [frame, setFrame] = useState<{ lat: number; lon: number }[] | null>(null);
+  // Folding the stops down lets the map take the whole screen below the span bar.
+  const [folded, setFolded] = useState(false);
+  const foldFrom = useRef<number | null>(null);
   const geocoded = useRef(new Set<string>());
 
   useEffect(() => {
@@ -421,8 +425,15 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
     );
   }
 
+  function fold(next: boolean, el: HTMLElement) {
+    setFolded(next);
+    // A folded page has nothing to scroll, so a page left scrolled down would hide the map.
+    const page = el.closest(".screen-body");
+    if (next && page) page.scrollTop = 0;
+  }
+
   return (
-    <main className="screen-body lr">
+    <main className={`screen-body lr${folded ? " lr-folded" : ""}`}>
       <div className="lr-top">
         <PickOne
           label="Span"
@@ -468,7 +479,39 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
         </button>
       </div>
 
-      <div className="lr-below">
+      <button
+        type="button"
+        className="lr-fold"
+        aria-label={folded ? "Show stops" : "Hide stops, full map"}
+        aria-expanded={!folded}
+        // A tap toggles; a swipe goes the way the finger went, like a sheet's grabber. A
+        // moved touch may never become a click, so the swipe is read on pointer-up.
+        onPointerDown={(e) => {
+          foldFrom.current = e.clientY;
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        }}
+        onPointerUp={(e) => {
+          const from = foldFrom.current;
+          if (from === null) return;
+          const dy = e.clientY - from;
+          if (Math.abs(dy) < 24) return;
+          foldFrom.current = SWIPED;
+          if (dy > 0 !== folded) fold(dy > 0, e.currentTarget);
+        }}
+        onPointerCancel={() => {
+          foldFrom.current = null;
+        }}
+        onClick={(e) => {
+          const swiped = foldFrom.current === SWIPED;
+          foldFrom.current = null;
+          if (!swiped) fold(!folded, e.currentTarget);
+        }}
+      >
+        <span className="sheet-handle" aria-hidden="true" />
+        {folded && <ChevronUpIcon size={16} />}
+      </button>
+
+      <div className="lr-below" hidden={folded}>
         {followed && phone && followed.id !== phone.id && (
           <div className="lr-row lr-follow">
             <span className="lr-grow">Replaying {followed.label}</span>
@@ -1444,6 +1487,9 @@ export function HeatSliders({
     </div>
   );
 }
+
+// The grabber's pointer-up already acted on a swipe; the click that may follow is skipped.
+const SWIPED = Number.NEGATIVE_INFINITY;
 
 // --- the map --------------------------------------------------------------
 
