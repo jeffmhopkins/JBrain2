@@ -468,7 +468,7 @@ on-box run of a real watch with the owner is still to do, so W4 stays open):
 `mocks/widgets/watch-layouts.html`, built by `gen_watch_layouts.py`; picked: Rows A, the bubble
 f1-f3 and the chats pill cl):
 
-- **A widget's title.** `chat_widgets.title` (migration `0402_widget_title_watch_push`, at most 60
+- **A widget's title.** `chat_widgets.title` (migration `0403_widget_title_watch_push`, at most 60
   characters, covered by the widget's own RLS policy): the name the owner reads, *Where's the ISS*
   where the slug *wheres-the-iss* was shown. `widget.tool` v5 takes `title` on save (a plain
   string, no site in it, since it is a push's title; control, line-break, bidi and zero-width
