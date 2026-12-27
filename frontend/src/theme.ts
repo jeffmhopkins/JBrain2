@@ -12,7 +12,7 @@ import {
   type Colors,
   STYLESHEET_THEMES,
   type Theme,
-  asColors,
+  asTheme,
   isLightColors,
   themeVars,
 } from "./themeColors";
@@ -45,11 +45,8 @@ export function getOwnThemes(): Theme[] {
   if (!Array.isArray(raw)) return [];
   const out: Theme[] = [];
   for (const t of raw as unknown[]) {
-    if (!t || typeof t !== "object") continue;
-    const { id, name } = t as Record<string, unknown>;
-    const colors = asColors((t as Record<string, unknown>).colors);
-    if (typeof id === "string" && typeof name === "string" && colors)
-      out.push({ id, name, colors });
+    const theme = asTheme(t);
+    if (theme) out.push(theme);
   }
   return out;
 }
@@ -96,7 +93,10 @@ export function resolveTheme(pref: ThemePref, systemDark: boolean): ResolvedThem
 }
 
 function systemPrefersDark(): boolean {
-  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+  // Absent only off a real browser (a test's DOM): dark, the app's own default.
+  return typeof window.matchMedia !== "function"
+    ? true
+    : window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
 // The inline properties last set, so switching back to a stylesheet theme clears them all.
@@ -127,7 +127,12 @@ function setMeta(bg: string): void {
   meta.content = bg;
 }
 
+/** Fired on window whenever the painted theme may have changed, so the chat's picture
+ *  (useChatBackdrop) follows a switch, an edit or another phone's sync. */
+export const THEME_EVENT = "jbrain:theme";
+
 function apply(id: ResolvedTheme): void {
+  window.dispatchEvent(new Event(THEME_EVENT));
   const theme = themeById(id) ?? (BUILTIN_THEMES[0] as Theme);
   if (STYLESHEET_THEMES.has(theme.id)) {
     clearInline();

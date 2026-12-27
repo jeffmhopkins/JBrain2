@@ -35,6 +35,8 @@ def test_api_registry_carries_every_ops_fireable_sweep() -> None:
         # 0318: the tool-use review's nightly run and its report rewrite.
         "review_tool_use",
         "write_tool_review_report",
+        # 0398: the chat's nightly background pictures.
+        "refresh_theme_backgrounds",
     }
     missing = required - names
     assert not missing, f"Ops-fireable actions missing from the API registry: {sorted(missing)}"

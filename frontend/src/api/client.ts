@@ -2043,6 +2043,32 @@ export interface ThemeOut {
   id: string;
   name: string;
   colors: Record<string, string>;
+  background?: {
+    dim: number;
+    idea: string;
+    count: number;
+    nightly: boolean;
+    size?: { w: number; h: number };
+    images: string[];
+  };
+}
+
+/** A set of background pictures being made on the box (api/themes.py). */
+export interface ThemeBackgroundJob {
+  id: string;
+  theme_id: string;
+  count: number;
+  made: number;
+  failed: number;
+  state: "waiting" | "making" | "done" | "failed";
+  error: string;
+  nightly: boolean;
+}
+
+export interface ThemeBackgroundJobs {
+  /** Whether this box has an image model to make pictures with. */
+  available: boolean;
+  jobs: ThemeBackgroundJob[];
 }
 
 /** Server-synced user settings (extensible object). */
@@ -8426,7 +8452,9 @@ export const api = {
 
   /** Add or replace one of the owner's themes; the box answers with the whole list. */
   async putTheme(theme: ThemeOut): Promise<ThemeOut[]> {
-    const { id, ...body } = theme;
+    const { id, background, ...rest } = theme;
+    // The pictures are the box's to change (their own routes below); a save never sends them.
+    const body = background ? { ...rest, background: { ...background, images: undefined } } : rest;
     const response = await request(`/api/themes/${encodeURIComponent(id)}`, jsonInit("PUT", body));
     return ((await response.json()) as { themes: ThemeOut[] }).themes;
   },
@@ -8435,6 +8463,60 @@ export const api = {
   async deleteTheme(id: string): Promise<ThemeOut[]> {
     const response = await request(`/api/themes/${encodeURIComponent(id)}`, { method: "DELETE" });
     return ((await response.json()) as { themes: ThemeOut[] }).themes;
+  },
+
+  /** Start making `count` background pictures from `idea`; they join the set as each lands. */
+  async generateThemeBackground(
+    id: string,
+    body: { idea: string; count: number; size?: { w: number; h: number } },
+  ): Promise<ThemeBackgroundJobs> {
+    const response = await request(
+      `/api/themes/${encodeURIComponent(id)}/background/generate`,
+      jsonInit("POST", body),
+    );
+    return (await response.json()) as ThemeBackgroundJobs;
+  },
+
+  async themeBackgroundJobs(): Promise<ThemeBackgroundJobs> {
+    const response = await request("/api/themes/backgrounds/jobs");
+    return (await response.json()) as ThemeBackgroundJobs;
+  },
+
+  /** Add one of the owner's photos to a theme's set, fitted to this phone's screen. */
+  async addThemePhoto(id: string, file: Blob, size?: { w: number; h: number }): Promise<string> {
+    const form = new FormData();
+    form.append("file", file, "photo");
+    const q = size ? `?w=${size.w}&h=${size.h}` : "";
+    const response = await request(`/api/themes/${encodeURIComponent(id)}/background/photo${q}`, {
+      method: "POST",
+      body: form,
+    });
+    return ((await response.json()) as { id: string }).id;
+  },
+
+  /** Back to the plain background color: the settings and every picture go. */
+  async removeThemeBackground(id: string): Promise<ThemeOut[]> {
+    const response = await request(`/api/themes/${encodeURIComponent(id)}/background`, {
+      method: "DELETE",
+    });
+    return ((await response.json()) as { themes: ThemeOut[] }).themes;
+  },
+
+  async removeThemePicture(id: string, imageId: string): Promise<ThemeOut[]> {
+    const response = await request(
+      `/api/themes/${encodeURIComponent(id)}/background/${encodeURIComponent(imageId)}`,
+      { method: "DELETE" },
+    );
+    return ((await response.json()) as { themes: ThemeOut[] }).themes;
+  },
+
+  /** The picture a conversation wears under a theme: the one it has, or the set's next. */
+  async pickThemePicture(id: string, sessionId: string): Promise<string | null> {
+    const response = await request(
+      `/api/themes/${encodeURIComponent(id)}/background/pick`,
+      jsonInit("POST", { session_id: sessionId }),
+    );
+    return ((await response.json()) as { image_id: string | null }).image_id;
   },
 
   // The Kokoro voice ids installed on the box ("kokoro-<voice>"), proxied through the api from

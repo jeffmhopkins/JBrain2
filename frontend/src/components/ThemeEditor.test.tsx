@@ -48,7 +48,9 @@ function mount() {
   return onLabel;
 }
 
-const color = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name} `) });
+// A color's row, not the "Background picture" row above them.
+const color = (name: string) =>
+  screen.getByRole("button", { name: new RegExp(`^${name} (?!picture)`) });
 
 beforeEach(() => {
   localStorage.clear();

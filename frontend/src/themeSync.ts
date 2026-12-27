@@ -10,7 +10,7 @@
 
 import { ApiError, api } from "./api/client";
 import { getOwnThemes, setOwnThemes } from "./theme";
-import { type Theme, asColors } from "./themeColors";
+import { type Theme, asTheme } from "./themeColors";
 
 const PENDING_KEY = "jbrain.themes.pending";
 
@@ -40,10 +40,9 @@ function readPending(): Pending {
     const out: Pending = {};
     for (const [id, t] of Object.entries(raw as Record<string, unknown>)) {
       if (t === null) out[id] = null;
-      else if (t && typeof t === "object") {
-        const colors = asColors((t as Record<string, unknown>).colors);
-        const name = (t as Record<string, unknown>).name;
-        if (colors && typeof name === "string") out[id] = { id, name, colors };
+      else {
+        const theme = asTheme(t, id);
+        if (theme) out[id] = theme;
       }
     }
     return out;
@@ -62,13 +61,20 @@ export function hasUnsavedThemes(): boolean {
   return Object.keys(readPending()).length > 0;
 }
 
-function fromBox(list: { id: string; name: string; colors: Record<string, string> }[]): Theme[] {
+function fromBox(list: unknown[]): Theme[] {
   const out: Theme[] = [];
   for (const t of list) {
-    const colors = asColors(t.colors);
-    if (colors) out.push({ id: t.id, name: t.name, colors });
+    const theme = asTheme(t);
+    if (theme) out.push(theme);
   }
   return out;
+}
+
+// A pending save carries the phone's copy of the pictures, which may be stale: the box alone
+// adds and removes them, so its set wins.
+function withBoxPictures(p: Theme, box: Theme): Theme {
+  if (!p.background) return box.background ? { ...p, background: box.background } : p;
+  return { ...p, background: { ...p.background, images: box.background?.images ?? [] } };
 }
 
 function overlay(box: Theme[], pending: Pending): Theme[] {
@@ -76,7 +82,7 @@ function overlay(box: Theme[], pending: Pending): Theme[] {
   for (const t of box) {
     const p = pending[t.id];
     if (p === undefined) out.push(t);
-    else if (p) out.push(p);
+    else if (p) out.push(withBoxPictures(p, t));
   }
   for (const [id, p] of Object.entries(pending)) {
     if (p && !box.some((t) => t.id === id)) out.push(p);
