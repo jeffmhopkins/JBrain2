@@ -116,4 +116,25 @@ describe("themeSync", () => {
     await vi.waitFor(() => expect(hasUnsavedThemes()).toBe(false));
     stop();
   });
+
+  it("keeps the box's pictures under a pending save made from an older copy", async () => {
+    const bg = { dim: 40, idea: "", count: 4, nightly: false };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (_input, init) =>
+        (init?.method ?? "GET") === "GET"
+          ? new Response(
+              JSON.stringify({
+                themes: [{ ...theme("mine-a"), background: { ...bg, images: ["p2", "p3"] } }],
+              }),
+              { headers: { "Content-Type": "application/json" } },
+            )
+          : new Response(JSON.stringify({ detail: "down" }), { status: 503 }),
+      ),
+    );
+    keepTheme("mine-a", { ...theme("mine-a"), background: { ...bg, dim: 80, images: ["p1"] } });
+    const [got] = await syncOwnThemes();
+    expect(got?.background).toEqual({ ...bg, dim: 80, images: ["p2", "p3"] });
+    expect(hasUnsavedThemes()).toBe(true);
+  });
 });

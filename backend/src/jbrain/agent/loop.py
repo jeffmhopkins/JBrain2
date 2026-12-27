@@ -48,6 +48,8 @@ from jbrain.agent.contracts import (
     WebSource,
 )
 from jbrain.agent.crew import WAIT_TOOL, HelperCrew, HelperLink
+from jbrain.agent.head_math import MAX_NUDGES
+from jbrain.agent.head_math import nudge as head_math_nudge
 from jbrain.agent.health_pass import HealthStatsPass
 from jbrain.agent.outside_text import reads_outside
 from jbrain.agent.owner_notes import (
@@ -2103,6 +2105,7 @@ class AgentLoop:
         cost = 0
         consecutive_errors = 0
         idx = 0
+        head_math_nudges = 0
         # Reflexion's evidence for the tail verdict: the streamed answer, the source
         # snippets tools surfaced, and whether any tool staged/declared a mutation.
         answer_parts: list[str] = []
@@ -2727,6 +2730,20 @@ class AgentLoop:
                             for c in came
                         ],
                     )
+            if another_round and head_math_nudges < MAX_NUDGES:
+                # Arithmetic worked out in this step's thinking with no compute call: the
+                # reminder rides this round's newest result, recorded like the notes above.
+                # A tool round's text is thinking too (no answer rides a tool call), and on
+                # some routes it never reaches `reasoning`.
+                reminder = head_math_nudge(
+                    f"{turn.reasoning}\n{turn.text}", (c.name for c in turn.tool_calls), allowed
+                )
+                if reminder:
+                    head_math_nudges += 1
+                    last = results[-1].tool_call_id
+                    results[-1] = _with_note(results[-1], reminder)
+                    suffixes[last] = suffixes.get(last, "") + _note_text(reminder)
+                    log.info("agent.head_math_nudge", run_id=run_id, step=_step)
             messages.append(ToolResultMessage(results=results))
             if on_round is not None:
                 on_round(RoundRecord.of(turn, suffixes, images, videos))

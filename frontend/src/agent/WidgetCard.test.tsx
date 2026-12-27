@@ -134,13 +134,74 @@ describe("widget_card", () => {
     );
   });
 
-  it("a failed run shows its error under the card; a refused tap says why", async () => {
-    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ error: "the site answered 503" }));
+  it("a failed run says so plainly over the last good picture, the error behind Details", async () => {
+    const error = "the code failed: TypeError: not enough arguments for format string (line 46)";
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ error }));
+    const { container } = render(<ToolView payload={view(payload)} />);
+    const alert = await screen.findByRole("alert");
+    await waitFor(() =>
+      expect(alert.textContent).toContain(
+        `This version didn’t run. Showing the last good picture, from ${clock(NOW)}.`,
+      ),
+    );
+    expect(alert.textContent).not.toContain("TypeError");
+    expect(container.querySelector("img")?.getAttribute("src")).toContain("img-1");
+    const details = within(alert).getByRole("button", { name: "Details" });
+    expect(details.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(details);
+    expect(alert.querySelector(".wg-err-text")?.textContent).toBe(error);
+    fireEvent.click(within(alert).getByRole("button", { name: "Hide details" }));
+    expect(alert.querySelector(".wg-err-text")).toBeNull();
+  });
+
+  it("dates the last good picture by its successful run when the data has no time", async () => {
+    const good = new Date(NOW.getTime() - 30 * 60_000);
+    vi.spyOn(api, "widgetCard").mockResolvedValue(
+      state({
+        as_of: "1767",
+        fetched_at: null,
+        ok_at: good.toISOString(),
+        error: "the code failed: boom",
+      }),
+    );
+    render(<ToolView payload={view({ ...payload, as_of: "1767", fetched_at: null })} />);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        `Showing the last good picture, from ${clock(good)}.`,
+      ),
+    );
+  });
+
+  it("with no good picture it says the widget didn't run", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(
+      state({ image_id: null, error: "the site answered 503" }),
+    );
+    render(<ToolView payload={view({ ...payload, image_id: null })} />);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("The widget didn’t run."),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByRole("alert").textContent).toContain("503");
+  });
+
+  it("a refused tap says why in the box's own words", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state());
     render(<ToolView payload={view(payload)} />);
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("503"));
+    await waitFor(() => expect(api.widgetCard).toHaveBeenCalled());
     vi.spyOn(api, "runWidget").mockRejectedValue(new ApiError(409, "already running"));
     fireEvent.click(screen.getByRole("button", { name: /Refresh/ }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("already running"));
+  });
+
+  it("puts the time chip and Controls in a row under the picture, never on it", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ controls: CONTROLS }));
+    const { container } = render(<ToolView payload={view({ ...payload, controls: true })} />);
+    await screen.findByRole("button", { name: /Controls/ });
+    const pic = container.querySelector(".wg-pic");
+    const bar = container.querySelector(".wg-bar");
+    expect(pic?.querySelector(".wg-chip")).toBeNull();
+    expect(bar?.querySelectorAll(".wg-chip")).toHaveLength(2);
+    expect(bar?.lastElementChild?.className).toContain("wg-time");
   });
 });
 
@@ -360,6 +421,18 @@ describe("widget_card, its watch (W3)", () => {
     expect(await screen.findByText(line)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Controls/ }));
     expect(screen.getAllByText(line)).toHaveLength(2);
+  });
+
+  it("puts the watch line on the chips' row, between Controls and the time chip", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ watch: watch(), controls: CONTROLS }));
+    const { container } = render(<ToolView payload={view(payload)} />);
+    await screen.findByRole("button", { name: /Controls/ });
+    const bar = container.querySelector(".wg-bar");
+    const kids = Array.from(bar?.children ?? []).map((el) => el.className);
+    expect(kids).toEqual(["wg-chip", "wg-watch", expect.stringContaining("wg-time")]);
+    // The full line rides its title, since a narrow phone truncates it.
+    expect(bar?.querySelector(".wg-watch")?.getAttribute("title")).toMatch(/^Watching every/);
+    expect(container.querySelectorAll(".wg-watch")).toHaveLength(1);
   });
 
   it("a paused or asking watch says so", async () => {

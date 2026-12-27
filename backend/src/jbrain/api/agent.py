@@ -20,8 +20,9 @@ import time
 import uuid
 from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from typing import Annotated, Any, Generic, Literal, TypeVar, cast
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -1081,6 +1082,51 @@ async def _plan_blocks(
         f"\n\nCurrent plan (status: {state}):\n"
     )
     return [UserMessage(text=body + plan_feed_text(plan, PLAN_RECORD_MAX_CHARS - len(body)))]
+
+
+# What each answer on a widget's ask card means for Dave, in the box's words.
+_WIDGET_ANSWERS = {
+    "allowed": "tapped Allow: it now runs as asked",
+    "declined": "tapped Don't: the new widget was removed",
+    "kept": "tapped Don't: it keeps running what was allowed before, and the ask is gone",
+}
+
+
+async def _widget_answer_blocks(
+    request: Request, owner_ctx: SessionContext, session: AgentSessionInfo, owner_tz: str | None
+) -> list[LlmMessage]:
+    """The owner's taps on this chat's widget ask cards since Dave's last turn
+    (WIDGETS_PLAN.md, fixes after the first real use): a card's answer starts no turn, so
+    without this Dave would never learn whether the code he asked about now runs. Each answer
+    is told once (`WidgetRepo.take_answers` marks it in the read) and the block is recorded with
+    the turn, so later turns replay it in place. Read under the chat's own narrowed context."""
+    repo = getattr(request.app.state, "widgets", None)
+    if repo is None:
+        return []
+    resolved = await repo.chat(owner_ctx, str(session.id))
+    if resolved is None:
+        return []
+    answers = await repo.take_answers(resolved[0], str(session.id))
+    if not answers:
+        return []
+    try:
+        zone: tzinfo = ZoneInfo(owner_tz) if owner_tz else UTC
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = UTC
+    # Not fenced: a widget's name is held to lowercase letters, digits and dashes at save
+    # (`widgets.check_name`), and the change and answer are the box's own words, so nothing in a
+    # line can read as an instruction.
+    lines = [
+        f"- {a.name} ({a.change}): at {a.at.astimezone(zone):%-I:%M %p} the owner"
+        f" {_WIDGET_ANSWERS.get(a.answer, a.answer)}."
+        for a in answers
+    ]
+    return [
+        UserMessage(
+            text="(System note — data, not owner input. The owner answered widget cards in this"
+            " chat since your last turn:)\n" + "\n".join(lines)
+        )
+    ]
 
 
 # How many recent research reports the cross-turn reference block names — the most recent few,
@@ -2267,6 +2313,12 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # block nothing would say they no longer hold.
         log.warning("agent.plan_block_failed", exc_info=True)
         plan_blocks = [UserMessage(text=PLAN_STATE_UNKNOWN_BLOCK)]
+    widget_blocks: list[LlmMessage] = []
+    if profile.tools is None or "widget" in profile.tools:
+        try:
+            widget_blocks = await _widget_answer_blocks(request, owner_ctx, session, owner_tz)
+        except Exception:  # noqa: BLE001 — a courtesy line; the card itself shows the answer
+            log.warning("agent.widget_answer_block_failed", exc_info=True)
     pad_blocks: list[LlmMessage] = []
     try:
         pad_blocks = await _shared_pad_blocks(request, owner_ctx, shared_pads, owner_tz)
@@ -2287,6 +2339,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         *artifact_blocks,
         *report_blocks,
         *plan_blocks,
+        *widget_blocks,
         *pad_blocks,
         *menu_blocks,
         *volatile,

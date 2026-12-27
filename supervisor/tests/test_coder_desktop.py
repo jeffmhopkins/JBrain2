@@ -221,7 +221,7 @@ class FakeDesktopDocker:
 
     def __init__(self) -> None:
         self.info: dict[str, Any] | Exception = dict(GOOD_INFO)
-        self.size: int | None | Exception = 1_500_000_000
+        self.size: int | Exception | None = 1_500_000_000
         self.run: DesktopRun | BaseException = DesktopRun(
             0, _line(RESULT), False, "", 3 * 10**8, 8.1
         )

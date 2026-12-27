@@ -12,6 +12,7 @@ import { TopBarVitals } from "../components/TopBarVitals";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
+  DatabaseIcon,
   ImageIcon,
   ScaleIcon,
   StarIcon,
@@ -20,6 +21,7 @@ import { type StartCamera, cameraSupported, startCamera } from "../faceCam";
 import { DockedBar } from "../food/DockedBar";
 import { FavouritesSheet, MakeFavouriteSheet } from "../food/FavouriteSheets";
 import { FixLineSheet } from "../food/FixLineSheet";
+import { FoodRefsSheet } from "../food/FoodRefsSheet";
 import { LogTab } from "../food/LogTab";
 import { MealSheet } from "../food/MealSheet";
 import { SleepCard } from "../food/SleepCard";
@@ -86,6 +88,7 @@ type SheetState =
   | { kind: "type" }
   | { kind: "favourites" }
   | { kind: "makeFav"; mealId: string }
+  | { kind: "refs" }
   | null;
 
 interface Toast {
@@ -592,6 +595,14 @@ export function FoodScreen({
               </button>
             </>
           )}
+          <button
+            type="button"
+            className="food-day-btn"
+            aria-label="Food references"
+            onClick={() => setSheet({ kind: "refs" })}
+          >
+            <DatabaseIcon />
+          </button>
           {vitals}
         </div>
       </header>
@@ -871,6 +882,7 @@ export function FoodScreen({
           onFavourite={logFavourite}
         />
       )}
+      {sheet?.kind === "refs" && <FoodRefsSheet onClose={() => setSheet(null)} />}
       {sheet?.kind === "favourites" && (
         <FavouritesSheet
           favourites={favourites}

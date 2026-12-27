@@ -332,6 +332,7 @@ from jbrain.doortalk.store import DoorTalkRepo
 from jbrain.drill.runner import DrillRunner, web_searcher
 from jbrain.drill.store import SqlDrillRuns
 from jbrain.embed import TeiEmbedClient
+from jbrain.food import refs as food_refs
 from jbrain.geocode import NominatimReverseClient
 from jbrain.gmail import GmailClientProvider
 from jbrain.gmail.triage import TRIAGE_INBOX_SPEC
@@ -454,6 +455,9 @@ from jbrain.tasks.attachments import ArtifactCopier, RunFiles, TaskAttachmentRep
 from jbrain.tasks.repo import TaskGroupRepo, TaskRepo, TaskRunRepo
 from jbrain.tasks.runner import LoopTurnExecutor, TaskRunner
 from jbrain.tasks.scheduler import _owner_principal_id, run_tasks_loop
+from jbrain.theme_backgrounds import NIGHTLY_SPEC as THEME_BACKGROUNDS_SPEC
+from jbrain.theme_backgrounds import BackgroundPainter, SqlPictureRows
+from jbrain.theme_store import ThemeStore
 from jbrain.tiles import FsTileCache, HttpTileFetcher, TileService, TileSet, tile_cache_namespace
 from jbrain.toolreview.announce import run_announce_loop
 from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
@@ -555,6 +559,7 @@ API_ACTION_SPECS = (
     NOTE_CONVERSE_SPEC,
     TOOL_REVIEW_SPEC,
     TOOL_REVIEW_REPORT_SPEC,
+    THEME_BACKGROUNDS_SPEC,
 )
 
 
@@ -785,6 +790,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Every model call this process makes, for the same surface (jbrain.model_calls).
         model_calls.configure(maker, source="api")
         await model_calls.settle_orphans()
+        # A food-table download dies with the process that ran it (jbrain.food.refs).
+        with suppress(Exception):
+            await food_refs.mark_interrupted(maker, SYSTEM_CTX)
         # Every call to an outside service, so "how often do we use X" has an answer that
         # outlives the container log (jbrain.external_calls).
         external_calls.configure(maker, source="api")
@@ -895,6 +903,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.lists_repo = SqlListsRepo(maker)
         app.state.appointments_repo = SqlAppointmentsRepo(maker)
         app.state.blob_store = FsBlobStore(settings.blob_dir)
+        food_refs.clear_spool(app.state.blob_store)
         # Small versions of photos (api/small_versions.py), beside the blobs they come from,
         # where `FsBlobStore.delete` removes them with their blob.
         app.state.derived_store = FsDerivedStore(Path(settings.blob_dir) / DERIVED_DIR)
@@ -1568,6 +1577,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.lyric_checker = None
         # The creature's dream pictures paint through the render core, or not at all.
         app.state.growbot_dream_art = DreamArt(app.state.image_render)
+        # The chat's background pictures (theme_backgrounds.py): made on the render core in
+        # this process, one at a time behind every other picture; the nightly workflow only
+        # marks the night due. The store's lock is shared with the /themes routes.
+        app.state.theme_store = ThemeStore(lambda: app.state.settings_store)
+        app.state.theme_painter = BackgroundPainter(
+            app.state.theme_store,
+            lambda: app.state.settings_store,
+            lambda: getattr(app.state, "image_render", None),
+            SqlPictureRows(app.state.blob_store, app.state.generated_image_repo, maker, SYSTEM_CTX),
+            SYSTEM_CTX,
+        )
+        theme_painter_task = asyncio.create_task(app.state.theme_painter.run())
         # analyze_image needs the vision router and the attachment store, NOT ComfyUI, so
         # it is wired unconditionally (generate/edit join it below on the ComfyUI gate):
         # every box with a vision route can analyze an attached image, and the chat
@@ -1919,6 +1940,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 maker,
                 app.state.blob_store,
                 app.state.agent_image_repo,
+                attachments=app.state.turn_attachments,
             )
             if app.state.pysandbox.configured
             else None
@@ -2643,6 +2665,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     maker,
                     app.state.blob_store,
                     app.state.agent_image_repo,
+                    attachments=app.state.turn_attachments,
                 ),
                 runlog=app.state.agent_runlog,
                 owner_principal_id=lambda: _owner_principal_id(maker),
@@ -3050,6 +3073,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await app.state.door_talks.close()
         chat_retention_task.cancel()
         tool_review_task.cancel()
+        theme_painter_task.cancel()
         reminder_task.cancel()
         await app.state.reminder_runner.drain()
         if watch_task is not None and watch_lane is not None:

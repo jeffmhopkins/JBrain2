@@ -4,7 +4,14 @@
 // picker in place. A built-in theme is never changed: an edit to one is a draft until it is
 // saved as a new theme of the owner's own, which then changes in place and syncs to the box.
 
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type SystemPair,
   getOwnThemes,
@@ -32,6 +39,7 @@ import {
 import { flushThemes, hasUnsavedThemes, keepTheme, syncOwnThemes } from "../themeSync";
 import { PickOne } from "./PickOne";
 import { ConfirmButton } from "./SettingsControls";
+import { ThemeBackground } from "./ThemeBackground";
 
 const SAVE_AFTER_MS = 700;
 // The box keeps at most this many (api/themes.py MAX_THEMES).
@@ -254,6 +262,11 @@ export function ThemeEditor({ onLabel }: { onLabel: (label: string) => void }): 
   const colors = draft && draft.baseId === view.id ? draft.colors : view.colors;
   const builtinBase = BUILTIN_THEMES.find((t) => t.id === view.id) ?? null;
 
+  // The box changed a set of pictures (made, added, removed): read its list back.
+  const resync = useCallback(async () => {
+    setOwn(await syncOwnThemes());
+  }, []);
+
   useEffect(() => {
     let live = true;
     void syncOwnThemes().then((list) => {
@@ -337,7 +350,9 @@ export function ThemeEditor({ onLabel }: { onLabel: (label: string) => void }): 
   }
 
   function saveAsNew(name: string) {
-    const theme: Theme = { id: newId(), name, colors };
+    // A copy takes the background's settings; its pictures are the original's alone.
+    const background = view.background ? { ...view.background, images: [] } : undefined;
+    const theme: Theme = { id: newId(), name, colors, ...(background ? { background } : {}) };
     persist(theme.id, theme, true);
     setNaming(null);
     pick(theme.id);
@@ -507,6 +522,22 @@ export function ThemeEditor({ onLabel }: { onLabel: (label: string) => void }): 
         </span>
       )}
       {error && <p className="sl-warn">{error}</p>}
+
+      <p className="th-lab">Chat background · {view.name}</p>
+      <div className="th-colors">
+        <ThemeBackground
+          // A different theme starts with its own form and progress.
+          key={view.id}
+          theme={view}
+          builtin={!!builtinBase}
+          onCopy={() => setNaming({ mode: "save", name: `${view.name} (mine)` })}
+          onSynced={resync}
+          onSave={(background, now) => {
+            const { background: _old, ...rest } = view;
+            persist(view.id, background ? { ...rest, background } : rest, now);
+          }}
+        />
+      </div>
 
       <p className="th-lab">Colors · {view.name}</p>
       {(["Surfaces", "Text", "Accents"] as const).map((group) => (

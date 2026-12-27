@@ -115,6 +115,16 @@ def _base_type(content_type: str) -> str:
     return content_type.split(";", 1)[0].strip().lower()
 
 
+def _is_svg(data: bytes, declared: str) -> bool:
+    # A page that opens with inline SVG is a page to list, not a file to keep.
+    if "html" in declared:
+        return False
+    if declared == "image/svg+xml":
+        return True
+    head = data[:1024].lstrip().lower()
+    return head.startswith(b"<svg") or (head.startswith(b"<?xml") and b"<svg" in head)
+
+
 def sniff_file_type(data: bytes, content_type: str) -> str | None:
     """The media type `data` really is, from its leading bytes, or None when it is nothing a
     chat attachment may hold. The server's content type only settles what the bytes leave
@@ -147,6 +157,10 @@ def sniff_file_type(data: bytes, content_type: str) -> str | None:
     if data[:4] in (b"\x00\x00\x01\xba", b"\x00\x00\x01\xb3"):
         return "video/mpeg"
     text_type = _TEXT_TYPES.get(declared)
+    if _is_svg(data, declared):
+        # An SVG can carry script, so it is never kept as a picture the app would draw: it is
+        # kept as the text it is, which a widget or run_python can still read.
+        text_type = "text/plain"
     if text_type is None or b"\x00" in data:
         return None
     try:

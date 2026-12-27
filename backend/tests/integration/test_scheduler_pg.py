@@ -22,6 +22,8 @@ from jbrain.analysis.rebuild import GRAPH_REBUILD_SPEC
 from jbrain.analysis.reembed import REEMBED_SPEC
 from jbrain.analysis.tagconsolidate import TAG_CONSOLIDATE_SPEC
 from jbrain.db.session import scoped_session
+from jbrain.theme_backgrounds import NIGHTLY_SPEC as THEME_BACKGROUNDS_SPEC
+from jbrain.theme_backgrounds import NIGHTLY_TRIGGER_ID as THEME_BACKGROUNDS_TRIGGER_ID
 from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
 from jbrain.toolreview.nightly import REPORT_TRIGGER_ID, REVIEW_ACTION, REVIEW_TRIGGER_ID
 from jbrain.toolreview.nightly import REVIEW_SPEC as TOOL_REVIEW_SPEC
@@ -70,6 +72,7 @@ def _registry():  # noqa: ANN202
             GRAPH_REBUILD_SPEC,
             TOOL_REVIEW_SPEC,
             TOOL_REVIEW_REPORT_SPEC,
+            THEME_BACKGROUNDS_SPEC,
         )
     )
 
@@ -640,6 +643,7 @@ async def test_seeded_nightly_sweeps_exist_and_are_fireable(maker: async_session
         "nightly_reembed_stale",
         "nightly_tag_consolidate",
         "nightly_tool_review",  # 0318
+        "nightly_theme_backgrounds",  # 0400
     }
     # EVERY seeded nightly trigger resolves + enqueues against the worker-equivalent
     # registry Ops fires against — the lockstep guard that no in-code action is left out
@@ -892,6 +896,33 @@ async def test_the_tool_review_automations_are_seeded_and_fireable(
     for trigger in (REVIEW_TRIGGER_ID, REPORT_TRIGGER_ID):
         fired = await fire_trigger(maker, _registry(), trigger, require_manual=True)
         assert len(fired.job_ids) == 1
+
+
+async def test_the_nightly_theme_backgrounds_are_seeded_and_fireable(
+    maker: async_sessionmaker,
+) -> None:
+    """Migration 0400: the chat's background pictures refresh daily at 02:30 owner-local,
+    07:30 UTC with no zone set, and run-now fires them."""
+    async with scoped_session(maker, queue.SYSTEM_CTX) as s:
+        row = (
+            await s.execute(
+                text(
+                    "SELECT t.pipeline, t.manual, t.enabled, s.schedule_kind, s.schedule_freq,"
+                    " s.schedule_time, s.timezone, s.next_run_at"
+                    " FROM app.triggers t JOIN app.schedules s ON s.id = t.on_schedule_id"
+                    " WHERE t.id = cast(:id AS uuid)"
+                ),
+                {"id": THEME_BACKGROUNDS_TRIGGER_ID},
+            )
+        ).one()
+    assert row.pipeline == "nightly_theme_backgrounds" and row.manual and row.enabled
+    assert (row.schedule_kind, row.schedule_freq) == ("repeat", "daily")
+    assert (row.schedule_time, row.timezone) == ("07:30", "UTC")
+    assert row.next_run_at is not None
+    fired = await fire_trigger(
+        maker, _registry(), THEME_BACKGROUNDS_TRIGGER_ID, require_manual=True
+    )
+    assert len(fired.job_ids) == 1
 
 
 async def test_a_continuation_joins_its_run_and_keeps_it_open(maker: async_sessionmaker) -> None:

@@ -1,6 +1,6 @@
 ---
 name: run_python
-version: 5
+version: 6
 permission: web
 params:
   type: object
@@ -69,7 +69,9 @@ check. If the code ends in a statement there is simply no final value, which is 
 you printed what mattered.
 
 It is a sealed workbench: the standard library plus numpy, scipy, pandas, Pillow (PIL),
-soundfile and OpenCV (cv2, headless), and **no network, no files outside its working folder,
+soundfile, OpenCV (cv2, headless), sympy (symbolic algebra, exact fractions, solving and
+calculus) and sgp4 (the standard satellite propagator: `Satrec.twoline2rv(line1, line2)`
+then `.sgp4(jd, fr)` gives a TLE's position, so never rebuild an orbit model by hand), and **no network, no files outside its working folder,
 and no other programs**: `import requests`, `open("/etc/passwd")` and `os.system(...)` are
 all refused, immediately and by name. It cannot read the owner's notes, the web, or anything
 else; the only data it has is what you type into the snippet, and your pad, tracks and

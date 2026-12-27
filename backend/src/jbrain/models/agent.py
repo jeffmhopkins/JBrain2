@@ -85,7 +85,7 @@ class AgentSession(Base):
     # never), and whether this chat's rows show on the Tasks page. Hidden rows still run.
     future_tasks_policy: Mapped[str] = mapped_column(Text, default="yes", server_default="yes")
     future_tasks_listed: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
-    # Health statistics (migration 0398): whether this chat's turns may read the tracker's food,
+    # Health statistics (migration 0401): whether this chat's turns may read the tracker's food,
     # weight, sleep and heart rate, and a Just once tapped and not yet claimed by a reply.
     health_stats: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     health_once_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -490,8 +490,34 @@ class ChatWidget(Base):
     code_by_owner: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     pending_html: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The chat's own files every run reads (attachment ids and the names the code opens them
+    # by); a change from any but the owner's clean turn waits in `proposed_files`.
+    files: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    proposed_files: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ChatWidgetAnswer(Base):
+    """The owner's Allow or Don't on a widget's ask card, kept until Dave's next turn in the chat
+    is told (`told_at`). Its own table, not a column of the widget, since a declined new widget
+    is deleted. Domain stamped like the widget's."""
+
+    __tablename__ = "chat_widget_answers"
+    __table_args__ = {"schema": "app"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.agent_sessions.id", ondelete="CASCADE")
+    )
+    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"))
+    widget_name: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    change: Mapped[str] = mapped_column(Text)
+    answered_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    told_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AgentMemory(Base):

@@ -1,4 +1,4 @@
-"""Migration 0398 against real Postgres: a chat's Health statistics switch and the card's Just
+"""Migration 0401 against real Postgres: a chat's Health statistics switch and the card's Just
 once (docs/plans/FOOD_TRACKER_PLAN.md, "Health statistics per chat").
 
 Off for every chat; a Just once is spent by one turn and goes stale after ten minutes; turning

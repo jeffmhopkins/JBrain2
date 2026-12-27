@@ -33,6 +33,7 @@ from jbrain.agent.health_pass import (
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.food import refs
 from jbrain.food.repo import FoodRepo
 from jbrain.food.sleep import fell_asleep, timeline, wake_ups
 from jbrain.food.trends import (
@@ -52,6 +53,7 @@ READ_FOOD_LOG = "read_food_log"
 READ_WEIGHT = "read_weight"
 READ_SLEEP = "read_sleep"
 READ_HEART_RATE = "read_heart_rate"
+LOOKUP_FOOD = "lookup_food"
 FOOD_LOG_DEFAULT_DAYS = 7
 WEIGHT_DEFAULT_DAYS = 30
 SLEEP_DEFAULT_DAYS = 7
@@ -509,6 +511,26 @@ async def _chat_switch(maker: async_sessionmaker[AsyncSession], ctx: ToolContext
         return bool(on.scalar_one_or_none())
 
 
+def lookup_text(query: str, found: list[refs.FoodRef], installed: bool) -> str:
+    if not found:
+        if not installed:
+            return (
+                "No food table is downloaded on the box yet, so there is nothing to look up. The"
+                " owner can download USDA FoodData Central and Open Food Facts from Food references"
+                " on the Food page. Estimate from your own knowledge meanwhile, and say so."
+            )
+        shown = neutralize_boundary(repr(query))
+        return f"No match for {shown} in the food tables. Estimate it yourself, and say so."
+    return "\n".join(
+        _framed(
+            "food tables",
+            f"Matches for {neutralize_boundary(repr(query))}, closest first (references, not the"
+            " answer):",
+            [refs.describe(r) for r in found],
+        )
+    )
+
+
 def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, ToolHandler]:
     repo = FoodRepo(maker)
 
@@ -517,6 +539,18 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         if granted is None:
             granted = HealthStatsPass(allowed=await _chat_switch(maker, ctx))
         return health_gate(ctx, granted)
+
+    async def lookup_food_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
+        query = str(arguments.get("query") or "").strip()[:200]
+        if not query:
+            return ToolOutput("Give the food's name to look up.")
+        # Public reference data with no domain: the chat's own session reads it, whatever its
+        # scopes (migration 0397).
+        found = await refs.lookup(maker, ctx.session, query)
+        installed = bool(found) or await refs.installed(maker, ctx.session)
+        n = len(found)
+        brief = f"{n} match{'' if n == 1 else 'es'}" if n else "no match"
+        return ToolOutput(lookup_text(query, found, installed), result_brief=brief)
 
     async def read_food_log_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         if (refused := await gate(ctx)) is not None:
@@ -591,4 +625,5 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         READ_WEIGHT: read_weight_tool,
         READ_SLEEP: read_sleep_tool,
         READ_HEART_RATE: read_heart_rate_tool,
+        LOOKUP_FOOD: lookup_food_tool,
     }

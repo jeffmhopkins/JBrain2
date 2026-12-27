@@ -8,15 +8,15 @@ chat's switch: on, its turns may read the tracker's food, weight, sleep and hear
 reply the app starts claims it (clears it) and reads, and a pass nobody claims within ten minutes
 is ignored. Columns on the chat's own row, so its existing RLS policy and grant cover both.
 
-Revision ID: 0398
-Revises: 0397
+Revision ID: 0401
+Revises: 0400
 Create Date: 2026-12-27
 """
 
 from alembic import op
 
-revision = "0398"
-down_revision = "0397"
+revision = "0401"
+down_revision = "0400"
 branch_labels = None
 depends_on = None
 

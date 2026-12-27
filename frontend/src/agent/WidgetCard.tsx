@@ -1,7 +1,11 @@
 // The widget card (docs/plans/WIDGETS_PLAN.md §5, §5b; owner's picks: card B,
 // docs/mocks/widgets/card-b-corner.png and card-stale.png, and controls C, controls-c-sheet.png).
-// The picture a widget run drew, with a time chip in its corner that is also its refresh, and,
-// when the widget declares controls, a Controls chip that opens them in a bottom sheet. Every
+// The picture a widget run drew, with a time chip at its bottom-right that is also its refresh,
+// and, when the widget declares controls, a Controls chip that opens them in a bottom sheet. The
+// chips sit in one row under the picture with the watch line between them, card B's corner kept
+// but off the picture, so they never cover what it shows (owner, 2026-12-27); on a narrow phone
+// the watch line gives way with an ellipsis and the chips keep their size. A failed run says so in one plain
+// line, with the error behind *Details*. Every
 // card of a widget shows its newest run (liveWidget.ts), so an old turn's card is never a stale
 // copy pretending to be current. The server holds every rule: values are checked there, and the
 // Ask Dave message is the one it filled. A card on screen pings the box (`viewed`) so a watch
@@ -134,6 +138,18 @@ export function dataTime(state: WidgetCardState): Date | null {
   return null;
 }
 
+/** When the picture still shown was made: its data's own time, else when its run succeeded.
+ * Never `ran_at`, which after a failure is the failed run's time. */
+export function goodTime(state: WidgetCardState): Date | null {
+  for (const raw of [state.as_of, state.fetched_at, state.ok_at]) {
+    if (raw && /^\d{4}-\d{2}-\d{2}T/.test(raw)) {
+      const at = new Date(raw);
+      if (!Number.isNaN(at.getTime())) return at;
+    }
+  }
+  return null;
+}
+
 function clock(at: Date): string {
   return at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
@@ -174,6 +190,31 @@ export function useLive(id: string | null): LiveWidget | undefined {
   return useSyncExternalStore(subscribeLiveWidgets, () => (id ? getLiveWidget(id) : undefined));
 }
 
+/** What a failed run says on the card: a plain line, and the error itself behind Details. With
+ * a good picture still shown, the line says how old it is. */
+export function FailedLine({ error, shownAt }: { error: string; shownAt: Date | null }): ReactNode {
+  const [open, setOpen] = useState(false);
+  const line = shownAt
+    ? `This version didn’t run. Showing the last good picture, from ${clock(shownAt)}.`
+    : "The widget didn’t run.";
+  return (
+    <div className="wg-err" role="alert">
+      <p className="wg-err-line">
+        {line}{" "}
+        <button
+          type="button"
+          className="wg-err-more"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? "Hide details" : "Details"}
+        </button>
+      </p>
+      {open && <pre className="wg-err-text">{error}</pre>}
+    </div>
+  );
+}
+
 /** jerv's `widget_card` view. */
 export function WidgetCardView({ data }: ViewProps): ReactNode {
   const first = seed(data);
@@ -205,7 +246,9 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
   const refresh = () => void runLiveWidget(id);
   const time = at ? clock(at) : "now";
   const chipText = running ? "…" : stale ? "stale" : time;
-  const error = live.error || state.error;
+  // A refused tap is the box's own words; a failed run is the code's, shown behind Details.
+  const refused = live.error;
+  const failed = refused ? null : state.error;
   const alt = `${state.name}, data as of ${time}`;
   return (
     <div className={`wg-card${stale ? " stale" : ""}`} ref={seenRef}>
@@ -222,14 +265,22 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
         ) : (
           <div className="wg-none">No picture yet</div>
         )}
+      </div>
+      <div className="wg-bar">
         {state.controls.length > 0 && (
-          <button type="button" className="wg-chip left" onClick={() => setSheet(true)}>
+          <button type="button" className="wg-chip" onClick={() => setSheet(true)}>
             <span aria-hidden="true">⚙</span> Controls
           </button>
         )}
+        {state.watch && (
+          <p className="wg-watch" title={watchLine(state.watch)}>
+            <span className={`wg-dot ${state.watch.state}`} aria-hidden="true" />
+            <span className="wg-watch-text">{watchLine(state.watch)}</span>
+          </p>
+        )}
         <button
           type="button"
-          className={`wg-chip${stale && !running ? " stale" : ""}${running ? " spin" : ""}`}
+          className={`wg-chip wg-time${stale && !running ? " stale" : ""}${running ? " spin" : ""}`}
           aria-label={
             running
               ? `Refreshing ${state.name}`
@@ -242,15 +293,10 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
         </button>
       </div>
       {stale && at && <p className="wg-foot">Stale · data as of {time}</p>}
-      {state.watch && (
-        <p className="wg-watch">
-          <span className={`wg-dot ${state.watch.state}`} aria-hidden="true" />
-          {watchLine(state.watch)}
-        </p>
-      )}
-      {error && (
+      {failed && <FailedLine error={failed} shownAt={state.image_id ? goodTime(state) : null} />}
+      {refused && (
         <p className="wg-err" role="alert">
-          {error}
+          {refused}
         </p>
       )}
       {sheet && <ControlsSheet live={live} onClose={() => setSheet(false)} />}

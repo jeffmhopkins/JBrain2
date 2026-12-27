@@ -100,6 +100,15 @@ turning the pad on asks too, since a pad run reads the chat's files), `control_v
 a default moves it for every input he never touched) and `last_html_sha` (the hash of the last
 drawn HTML with its width and theme, so an unchanged run reuses `last_image_id`).
 
+After the first real use (2026-12-27, its own migration): `files` (the chat's own attachments
+every run reads, at most 5 and 2 MB in all, each `{name, attachment_id, filename, size}`) and
+`proposed_files` (beside `proposed_sources` while an ask is open: naming files asks like turning
+the pad on, and they are in the digest by name and attachment, only when there are some, so an
+older card still answers). A new table, `chat_widget_answers` (RLS `has_domain_scope` on the
+chat's stamped domain, cascading with the chat), keeps each Allow or Don't on an ask card until
+Dave's next turn is told (`told_at`); it is a table, not a column, because a declined new widget
+is deleted.
+
 A watch is a `chat_reminders` row with `kind = 'watch'`: `widget_id`, `every_seconds` (floor
 60), `expires_at`, and the alert state (`alert_state`, `alert_since`, `last_push_at`,
 `last_wake_at`, pushes and wakes today, failures in a row). Each run writes a line to the run
@@ -139,7 +148,11 @@ working folder (never saved into the pad):
 `html` is drawn as the card's picture. `as_of` is the data's own time (from the feed), never the
 render time; without it the card shows the oldest `fetched_at`. From W2 a run also gets
 `artifacts/controls.json`, `{"inputs": {...}, "action": "zoom-in"}` (the owner's current values
-and the pressed button, or `null`), and the stored result keeps `fetched_at` and `action`. `alert.level` is `none`,
+and the pressed button, or `null`), and the stored result keeps `fetched_at` and `action`. A widget
+with `files` also gets each one as `artifacts/<name>` (`att-<id8>-<stem>.<ext>` by default, the
+names `run_python`'s `artifacts` uses; the sidecar takes flat names only, so not a `files/`
+folder), read again under the chat's own attachment context on every run; a file deleted since
+the save fails the run with *its file tle.txt (iss tle.txt) is no longer in this chat*. `alert.level` is `none`,
 `push` or `wake`; `key` names the thing that crossed (one plane, one product), so two planes
 crossing are two alerts and one plane staying close is one.
 
@@ -190,6 +203,21 @@ loaded out in the path or query, and an allowlist of hosts doesn't help
    `reminder` or widget saves. Dave says what he saw; anything more waits for the owner.
 6. **Firewalls stay put.** No RLS-scoped domain data is loaded into a widget from a chat that
    can't see it; the row carries the chat's domain; `chat_widgets` gets its RLS isolation test.
+7. **A widget may read the chat's own files** (`files`, added 2026-12-27), by the argument that
+   already lets it load the pad: the sandbox is offline, the URLs are literal and fixed at save,
+   and a slot is filled only from the owner's own control values, so nothing a file holds can
+   change what leaves the box. A file must be this chat's own (an upload or a `save_file`
+   download whose row names this chat; another chat's file of the same domain is a miss), and
+   is read under the chat's attachment context, so a domain it can't see stays out. Naming or
+   changing the files is in the digest and asks from any but a clean owner turn, as the pad
+   does. Checked against the other ways a run's output travels: the **Ask Dave** message is
+   refilled on the box from the stored template and the owner's `control_values` only (set by
+   his `PUT`, never by a run), and still passes `names_a_site`; a **watch push** is the alert
+   template with each field cleaned to `[A-Za-z0-9.-_ ]`, 40 characters, a field still reading
+   as a site emptied and the filled line checked again, so file text reaches the phone only as
+   those cleaned words; a **wake** sees the values fenced as data on `WATCH_WAKE_TOOLS`, which
+   hold no fetch and no save. None of them can carry a file-derived value into a URL or around
+   `names_a_site`.
 
 ## 5. Refresh
 
@@ -218,7 +246,9 @@ the owner to the card. A watched card goes stale after twice the watch's cadence
 *Watching every 2 min until 6:15 PM · 1 push, 1 wake today* under the picture and in its sheet.
 
 **As built in W2.** Card **B**: the time chip ("↻ 3:23 PM", from `as_of` when it is an ISO time,
-else `fetched_at`) sits on the picture's corner and is the refresh; there is no separate button
+else `fetched_at`) sits at the card's bottom-right and is the refresh (on the picture's corner
+until 2026-12-27, when it moved to a row under the picture because it covered what the picture
+showed); there is no separate button
 or "Data as of" line until the card is stale, when the chip turns amber and reads "stale", the
 picture greys and a "Stale · data as of 3:01 PM" line shows under it (`card-stale.png`). A failed
 run keeps the last good picture and shows its error under the card. The route is owner-only
@@ -479,6 +509,43 @@ on-box run of a real watch with the owner is still to do, so W4 stays open):
   app's paired device key reads only widgets the owner pinned. Android redraws home-screen
   widgets on its own schedule (no faster than every 30 minutes), so a watch's change pushes a
   redraw. Its own mocks first.
+
+### Fixes after the first real use (2026-12-27)
+
+The owner's first real widget, an ISS tracker Dave built, went wrong in ways the waves missed:
+Dave changed only its code in a turn that had read pages, the save became an ask card (right by
+design), the owner tapped Allow, and the new code failed (*TypeError: not enough arguments for
+format string (line 46)*) with a DeprecationWarning tail, shown raw under the old picture. Dave
+never tried the code first. `save_file` also refused an SVG, and the time chip covered the
+picture's corner. Fixed:
+
+1. **A save is tried once before it is kept or asked about** (`WidgetRunner.dry_run`): against
+   fresh copies of sources the owner already allowed (the same literal address, its slots filled
+   from his values for the approved controls), never a new one, so a save that adds an address
+   is not tried and says so. A code error or a result the contract refuses saves nothing and
+   asks nothing; the error goes back to Dave to fix. A feed that is down, or the sandbox, does
+   not block the save. The try draws no picture, leaves the run stamps alone and loads the pad
+   without ever writing it back. Whether the save may go through outright is decided before the
+   try. A failed try hands Dave its error, text the feeds and files shaped, so the rest of that
+   turn counts as having read outside text; a clean try hands him nothing from them, so "save it
+   and watch it" in the owner's clean turn still saves and watches outright.
+2. **The card says a failure plainly**: *This version didn't run. Showing the last good picture,
+   from 8:30 AM.* (or *The widget didn't run.*), the error behind *Details*, wrapped inside its
+   padded box. Python's warning lines are dropped from the kept stderr tail.
+3. **The time chip and Controls moved to a row under the picture**, card B's bottom-right kept;
+   a watched card's watch line sits on that same row between them and truncates first.
+4. **`save_file` keeps an SVG as text** (`text/plain`, `.txt`), never as a picture the app would
+   draw, since an SVG can carry script.
+5. **`files`**: a widget reads up to 5 of the chat's own files (2 MB in all), section 3 and
+   section 4 item 7. The tool takes `"att:<id>"` or `"att:<id> as tle.txt"` to pick the name (a plain string, since
+   jerv's local grammar path is unproven with a union in a tool schema); the
+   ask card shows each file's short id (`att:<id8>`) and size, so two files named alike differ.
+6. **Dave hears the card's answer.** An Allow or Don't is kept (`chat_widget_answers`) and his
+   next turn in the chat starts with a data-framed line per answer, told once and recorded with
+   the turn; no turn is started for it. Best-effort: an answer is marked told when that turn
+   reads it, so a turn that fails right after loses the line (the card still shows the answer).
+7. **The tool says so** (`widget.tool` v4): the code cap is for code (data goes in `files` or the
+   pad), and every save is tried first.
 
 ## 9. Open questions for the owner
 

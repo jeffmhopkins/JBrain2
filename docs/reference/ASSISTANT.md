@@ -168,6 +168,16 @@ execution in the agent**.
 > calls outside a fixed table, and is not code execution by any reading. The decision
 > record, including the two costs `JERV_CONTEXT_BUDGET_PLAN.md` §5 priced and how
 > each is paid, is `docs/archive/EXACT_MATH_TOOLS_PLAN.md`.
+>
+> **Using them.** The sandbox's libraries are pinned in `deploy/Dockerfile.pysandbox` and each
+> is run for real at build (`deploy/pysandbox/libcheck.py`); sgp4 and sympy joined numpy,
+> scipy, pandas, Pillow, soundfile and OpenCV on 2026-12-27 (`run_python` v6). Since Qwen 4 the
+> model reads the arithmetic rule on a fresh question but drifts from it deep in a long build
+> turn, placing pixels and timings by hand in its thinking. So on `run_stream`, a step whose
+> thinking works out `head_math.MIN_WORKED` multi-digit products or quotients and calls no
+> compute tool gets a reminder on its newest tool result, at most `MAX_NUDGES` a turn and only
+> when another round follows, so a one-step answer is never touched (`agent/head_math.py`,
+> logged as `agent.head_math_nudge`).
 
 **Lean litmus test for any agent feature:** does it reuse the LLM adapter, the
 storage abstraction, RLS-scoped Postgres, and the existing job queue / review
@@ -820,7 +830,11 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   `calculate`'s own restricted grammar (`agent/mathtools.py` `evaluate`, off the event loop under
   its timeout) and said rounded to six digits, a whole number under a quadrillion exactly and
   anything bigger (or under a thousandth) as "about 1.18 times 10 to the 21", a result that
-  isn't real (`sqrt(-4)`) refused; `[[remind: 18:00 | call Mum]]` sets a one-off
+  isn't real (`sqrt(-4)`) refused, and the prompt asks for the whole formula in one tag, never
+  a part worked out first or a big number said in words (2026-12-27: a black-hole answer worked
+  in its thinking came out spoken 10¹² too big); `[[days: 1980-03-19]]` is whole days from a date
+  to today in the owner's zone, or between two (`a | b`), since `calculate` knows no calendar;
+  `[[remind: 18:00 | call Mum]]` sets a one-off
   reminder in the Watch chat through the **`reminder` tool's own set**
   (`remindertools.set_reminder`, which the tool now calls too), every guard of it included (30
   days ahead, 20 waiting, 24 reminder turns a day, the chain depth, the chat's RLS-narrowed
@@ -874,7 +888,10 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   owner's own clean turn and otherwise asked on a receipt card: the box's alert rules push the
   widget's own alert words with cleaned fields, and a wake gives jerv one turn narrowed to
   `agents.WATCH_WAKE_TOOLS` (`widget run` on that widget only, `current_time`, `pad_read`),
-  seeded as having read outside text; `chat_widgets`, `../plans/WIDGETS_PLAN.md`), and
+  seeded as having read outside text; every save is first tried once on fresh copies of the
+  sources already allowed and refused if its code fails; a widget may read up to 5 of the
+  chat's own files (`files`, asked like the pad); the owner's answer on an ask card reaches
+  jerv's next turn as a data-framed line; `chat_widgets`, `../plans/WIDGETS_PLAN.md`), and
   the owner-approved `current_location`, and **no knowledge-base tools** — it runs with empty read
   scopes and writes no episodic memory, so it calls no knowledge
   tool and reads no note, entity, list, appointment, lab or record. The one exception is the
@@ -1200,7 +1217,8 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   (unless `show: false`, below), so `video_assets` `pictures` and every image tool take its image_id; any other file
   becomes a chat attachment of that chat, filed exactly as an upload is (the upload
   allowlist, the session's firewall domain, `TurnAttachmentRepo.session_write_context`), its
-  type read from its bytes, never from the server's word alone, and shown as the `saved_file`
+  type read from its bytes, never from the server's word alone (an SVG is kept as `text/plain`,
+  never as a picture the app would draw, since it can carry script), and shown as the `saved_file`
   card, so `video_assets` `audio` / `clips`, `transcribe`, `watch_video` and `grab_frame` take
   its attachment_id. The shelf and jerv's artifact fold key it `att:<id>` with origin `web`,
   `name_artifact` finds one saved earlier in the same turn, and a turn's plan claims it as its
