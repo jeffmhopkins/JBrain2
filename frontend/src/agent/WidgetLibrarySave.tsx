@@ -169,6 +169,7 @@ export function WidgetLibrarySaveCard({ data }: ViewProps): ReactNode {
         description,
         topic,
         replace_id: replace && taken ? taken.id : null,
+        image_id: card.imageId,
       });
       if (got.item) {
         setSavedAs(got.item.title);
@@ -197,7 +198,19 @@ export function WidgetLibrarySaveCard({ data }: ViewProps): ReactNode {
       )}
       <label className="wl-fl">
         Name
-        <input value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} />
+        <input
+          value={title}
+          maxLength={60}
+          onChange={(e) => {
+            setTitle(e.target.value);
+            // A new name is a new item: the one it clashed with is no longer what Replace
+            // would write over, and the server says again if this name is taken too.
+            if (taken) {
+              setTaken(null);
+              setError("");
+            }
+          }}
+        />
       </label>
       <label className="wl-fl">
         Description

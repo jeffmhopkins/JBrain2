@@ -64,6 +64,7 @@ from jbrain.agent.widgetlibrary import (
     WidgetLibrary,
     check_description,
     check_topic,
+    query_terms,
     save_card,
     slug,
 )
@@ -907,9 +908,16 @@ def build_widget_handlers(
             return "The widget library isn't available on this box."
         if action == "library_find":
             query = " ".join(str(arguments.get("query") or "").split())[:120]
+            # Only filler ("the widget", "one") asks for no particular widget: list them all.
+            if not query_terms(query):
+                query = ""
             topic = " ".join(str(arguments.get("topic") or "").split())[:40]
             found = await library.repo.search(
-                scoped, query, topic=topic, limit=FIND_LIMIT if query else LIST_LIMIT
+                scoped,
+                query,
+                topic=topic,
+                domain=domain,
+                limit=FIND_LIMIT if query else LIST_LIMIT,
             )
             if not found:
                 return ToolOutput(
@@ -938,7 +946,7 @@ def build_widget_handlers(
             )
         if action == "library_add":
             ref = str(arguments.get("id") or "").strip()
-            item = await library.repo.find(scoped, ref) if ref else None
+            item = await library.repo.find(scoped, ref, domain=domain) if ref else None
             if item is None:
                 return (
                     f"No library widget {ref!r} that this chat can use; widget"
@@ -947,7 +955,7 @@ def build_widget_handlers(
             # The sources were allowed when the owner saved it; his own clean turn adds it
             # outright, any other gets his card, as a new widget would.
             outright = may_save(ctx)
-            added = await library.add(
+            widget = await library.add(
                 ctx.session,
                 item,
                 session_id,
@@ -955,7 +963,6 @@ def build_widget_handlers(
                 domain,
                 approved_by="owner_turn" if outright else None,
             )
-            widget = added.widget
             reads = _files_note(widget.files)
             if outright:
                 return ToolOutput(

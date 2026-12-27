@@ -939,11 +939,10 @@ class WidgetRepo:
         theme: str,
         alert_template: str | None,
         alert_hold: int,
-        files: tuple[WidgetFile, ...],
         library_id: str,
         approved_by: str | None,
+        code_by_owner: bool,
         now: datetime,
-        last_image_id: str | None = None,
     ) -> Widget:
         """A new widget copied from the library, never over one the chat holds: the name gets
         a number when it is taken. `approved_by` is "owner_turn" when the owner's own clean turn
@@ -973,23 +972,43 @@ class WidgetRepo:
                 sources=[s.as_json() for s in sources],
                 controls=list(controls),
                 control_values={},
-                files=[f.as_json() for f in files],
+                files=[],
                 code=code,
                 pad=False,
                 width=width,
                 theme=theme,
                 alert_template=alert_template,
                 alert_hold=alert_hold,
-                code_by_owner=approved_by is not None,
+                code_by_owner=code_by_owner,
                 approved_at=now if approved_by is not None else None,
                 approved_by=approved_by,
                 proposed_at=None if approved_by is not None else now,
                 library_id=uuid.UUID(library_id),
-                last_image_id=uuid.UUID(last_image_id) if last_image_id else None,
                 created_at=now,
                 updated_at=now,
             )
             session.add(row)
+            await session.flush()
+            return _widget(row)
+
+    async def fill_copy(
+        self,
+        ctx: SessionContext,
+        session_id: str,
+        widget_id: str,
+        *,
+        files: tuple[WidgetFile, ...],
+        last_image_id: str | None,
+    ) -> Widget:
+        """A library copy's files and picture, copied into its chat once the copy was written.
+        Before any ask card is shown, so the card's digest covers the files."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = await self._row(session, session_id, widget_id=widget_id, lock=True)
+            if row is None:
+                raise WidgetRefused("the widget went while it was being added.")
+            row.files = [f.as_json() for f in files]
+            if last_image_id is not None:
+                row.last_image_id = uuid.UUID(last_image_id)
             await session.flush()
             return _widget(row)
 

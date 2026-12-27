@@ -102,6 +102,7 @@ ITEM = LibraryItem(
     alert_hold=1,
     files=(LibraryFile("land.txt", "ab" * 32, "world-land.txt", 11_000, "text/plain"),),
     preview_sha256="cd" * 32,
+    code_by_owner=True,
     source_session_id=SID,
     source_widget_id=WID,
     source_digest=library_digest(WIDGET),
@@ -138,7 +139,7 @@ class FakeRepo:
         self.items: dict[str, LibraryItem] = {LID: ITEM}
         self.calls: list[tuple[Any, ...]] = []
 
-    async def list(self, ctx: Any, *, topic: str = ""):  # type: ignore[no-untyped-def]
+    async def list(self, ctx: Any, *, topic: str = "", domain: str | None = None):  # type: ignore[no-untyped-def]
         self.calls.append(("list", ctx, topic))
         return [(i, 2) for i in self.items.values() if not topic or i.topic == topic]
 

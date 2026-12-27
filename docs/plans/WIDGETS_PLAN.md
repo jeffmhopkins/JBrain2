@@ -542,7 +542,11 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
 - **The firewall.** An item carries the domain stamped from its chat, under the `has_domain_scope`
   policy `chat_widgets` uses (and its RLS isolation test). The library page reads under the
   owner's whole context; Dave's `library_find` and `library_add` read under his chat's narrowed
-  context, so a health chat's widget is never found by, or added to, a general chat.
+  context, so a health chat's widget is never found by, or added to, a general chat. RLS alone is
+  not enough for a chat that sees several domains (health and finance): it is stamped one, and a
+  copy in it, its files, and any save back out would carry that stamp. So a chat finds and adds
+  only items of its own stamped domain, and `WidgetLibrary.add` refuses any other (*It was saved
+  from a health chat, so it goes only in a health chat*).
 - **Saving is always the owner's tap.** `widget library_save` (the chat widget's name, a title, a
   description, a topic) only posts the save card (`widget_library_save`), even in the owner's own
   clean turn, since the library is box-wide: the picture, editable Name, Description and Topic,
@@ -550,9 +554,14 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   left out, the controls by count, *defaults, not your settings*), and Save / Not now. The Save
   (owner-only `POST /api/agent/widget-library`) is bound to the widget as the card showed it
   (`widgets.library_digest`: its approved sources, code, controls, files, alert words and hold,
-  title, width, theme and pad flag), so a re-save in between is a 409. A name the library holds in
-  that domain comes back `taken`, and the card offers **Replace it** (writes over that item) or a
-  new name. Description and title name no site (`url_provenance.names_a_site`), as they are read
+  title, width, theme and pad flag), so a re-save in between is a 409. The picture packed is the
+  one the card showed (the card sends its `image_id`; only a picture of that widget's chat is
+  taken), not part of the digest, since a watched widget redraws every few minutes. The item keeps
+  the widget's `code_by_owner`. A name the library holds in that domain comes back `taken`, and
+  the card offers **Replace it** (writes over that item; the server refuses a Replace of an item of
+  another domain or another name) or a new name, and a changed name forgets the clash. The
+  library holds at most 200 items across the whole box, counted under the owner's context, so
+  his list is never cut short; the description and topic are checked before anything is copied. Description and title name no site (`url_provenance.names_a_site`), as they are read
   by other chats' Dave. A reopened card reads *Saved to the library* when the newest copy saved
   from that widget is of the version it showed (`GET .../from-widget/{id}`).
 - **Adding is Dave's.** The owner asks in a chat, in his own words (*put the space station map
@@ -564,14 +573,18 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   No query lists the whole library, newest first (up to 40). The results are fenced data (titles,
   topics, descriptions, hosts and ids, all written by the owner on save cards) and mark no outside
   read. `library_add id=…` makes a new chat widget with `library_id` set and a free name
-  (`wheres-the-iss-2` beside one already there), counted against the chat's 5 under its lock; its
-  files are copied in as the chat's own shelved attachments, so `files` reads them as any
-  widget's, and its picture as the chat's image, so the card has one before it runs. From the
-  owner's own clean turn it is approved outright (`owner_turn`), since the sources were allowed
-  when it was saved, and Dave's tool result carries its card; any other turn gets the usual
-  approval card. The Library page's search runs the same ranking, so it finds what Dave would.
+  (`wheres-the-iss-2` beside one already there), counted against the chat's 5 under its lock.
+  Only then are its files copied in as the chat's own shelved attachments, so `files` reads them
+  as any widget's, and its picture as the chat's image, so the card has one before it runs; a
+  refused add leaves nothing in the chat, and a failed copy takes the new widget back out. From
+  the owner's own clean turn it is approved outright (`owner_turn`), keeping the item's
+  `code_by_owner`, since the sources were allowed when it was saved, and Dave's tool result
+  carries its card; any other turn gets the usual approval card. A query of filler words only
+  (*the widget*) lists everything. Known gap: the owner's Don't on that card removes the copy but
+  leaves its copied files shelved in the chat's Artifacts, where he can delete them. The Library page's search runs the same ranking, so it finds what Dave would.
 - **Copies are independent.** A chat's widget changed later never changes the library's copy, and a
-  Replace never changes a chat's. A widget's page lists the chats using it (by `library_id`).
+  Replace never changes a chat's. A widget's page lists the chats using it (by `library_id`), and
+  *used in N chats* counts chats, not copies.
   **Remove** (owner-only `DELETE`, tap twice) takes the item out; the chats keep their copies and
   their `library_id` clears.
 - **Where.** The Tasks page has a *Widget library* row under its chips (the page opens over it,

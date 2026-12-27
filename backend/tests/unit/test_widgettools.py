@@ -1738,14 +1738,14 @@ async def test_a_file_ref_that_is_neither_a_string_nor_an_object_is_refused() ->
 class FakeLibraryRepo:
     def __init__(self) -> None:
         self.found: list[Any] = []
-        self.searched: list[tuple[str, str, int]] = []
+        self.searched: list[tuple[Any, ...]] = []
         self.named_calls: list[tuple[str, str]] = []
 
-    async def search(self, ctx, query, *, topic="", limit=5):  # type: ignore[no-untyped-def]
-        self.searched.append((query, topic, limit))
+    async def search(self, ctx, query, *, topic="", domain=None, limit=5):  # type: ignore[no-untyped-def]
+        self.searched.append((query, topic, domain, limit))
         return self.found
 
-    async def find(self, ctx, ref):  # type: ignore[no-untyped-def]
+    async def find(self, ctx, ref, *, domain=None):  # type: ignore[no-untyped-def]
         return None
 
     async def named(self, ctx, domain_code, name):  # type: ignore[no-untyped-def]
@@ -1825,10 +1825,14 @@ async def test_library_find_passes_the_owners_words_and_says_what_matched() -> N
     ctx = _ctx()
     tool = _lib_tool(FakeRepo(), library)
     out = await tool({"action": "library_find", "query": "  space   station map "}, ctx)
-    assert library.repo.searched == [("space station map", "", FIND_LIMIT)]
+    # Read for the chat's own domain only (a multi-domain chat never sees another's items).
+    assert library.repo.searched == [("space station map", "", "general", FIND_LIMIT)]
     assert "best fit that" in out and "id 3f2a9c1e" in out
     assert "matched space, station (description)" in out and "library_add id=" in out
     # The library's words were the owner's on his save cards: no outside read.
     assert ctx.outside_reads == []
     every = await tool({"action": "library_find"}, ctx)
-    assert library.repo.searched[-1] == ("", "", LIST_LIMIT) and "newest first" in every
+    assert library.repo.searched[-1] == ("", "", "general", LIST_LIMIT) and "newest first" in every
+    # Filler only asks for no widget in particular: the whole list.
+    filler = await tool({"action": "library_find", "query": "the widget"}, ctx)
+    assert library.repo.searched[-1] == ("", "", "general", LIST_LIMIT) and "newest first" in filler

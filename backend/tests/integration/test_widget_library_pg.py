@@ -32,6 +32,7 @@ from jbrain.agent.widgets import (
     Source,
     StaleProposal,
     WidgetFile,
+    WidgetRefused,
     WidgetRepo,
     library_digest,
 )
@@ -176,8 +177,18 @@ async def _save(box: Box, owner: SessionContext, widget, **kw: Any):  # type: ig
         description=kw.pop("description", "The station on a world map."),
         topic=kw.pop("topic", "space"),
         replace_id=kw.pop("replace_id", None),
+        image_id=kw.pop("image_id", None),
         now=NOW,
     )
+
+
+async def _images_in(box: Box, scoped: SessionContext, session_id: str) -> int:
+    async with scoped_session(box.maker, scoped) as session:
+        n = await session.scalar(
+            text("SELECT count(*) FROM app.generated_images WHERE agent_session_id = :id"),
+            {"id": session_id},
+        )
+        return int(n or 0)
 
 
 async def test_a_health_chats_library_widget_stays_behind_the_health_firewall(box: Box) -> None:
@@ -312,11 +323,12 @@ async def test_files_are_the_librarys_own_and_outlive_the_chat(box: Box) -> None
 
     # Added to a new chat, its file is that chat's own attachment and its picture that chat's.
     target, target_ctx, target_domain = await box.chat(owner, ())
-    added = await box.library.add(
+    copy = await box.library.add(
         owner, kept, target, target_ctx, target_domain, approved_by="owner_turn"
     )
-    copy = added.widget
     assert copy.approved and copy.approved_by == "owner_turn" and copy.library_id == item.id
+    # The saved widget's code was the owner's, and so is the copy's, added outright.
+    assert kept.code_by_owner and copy.code_by_owner
     assert not copy.pad and copy.control_values == {} and copy.values == {"zoom": 1}
     assert copy.title == "Where's the ISS" and copy.alert_hold == 2
     [f] = copy.files
@@ -339,17 +351,24 @@ async def test_an_add_respects_the_cap_takes_a_free_name_and_remove_keeps_the_co
     item = await _save(box, owner, widget)
     # Added to the chat it came from, it doesn't overwrite the widget there.
     again = await box.library.add(owner, item, session_id, scoped, domain, approved_by="owner_turn")
-    assert again.widget.name == "wheres-the-iss-2"
+    assert again.name == "wheres-the-iss-2"
     for _ in range(MAX_WIDGETS_PER_CHAT - 2):
         await box.library.add(owner, item, session_id, scoped, domain, approved_by="owner_turn")
     before = await box.attachments.list_for_session(scoped, session_id)
-    with pytest.raises(LibraryRefused, match="already holds"):
+    images_before = await _images_in(box, scoped, session_id)
+    with pytest.raises(WidgetRefused, match="already holds"):
         await box.library.add(owner, item, session_id, scoped, domain, approved_by="owner_turn")
-    # The refused add copied no file in.
+    # The refused add copied no file and no picture in: they go in only after the widget.
     assert len(await box.attachments.list_for_session(scoped, session_id)) == len(before)
+    assert await _images_in(box, scoped, session_id) == images_before
     assert [c for c, _ in await box.repo.chats(owner, item.id)] == [session_id]
+    # Four copies in one chat are used in one chat, not four.
     [(_, used)] = await box.repo.list(owner)
-    assert used == MAX_WIDGETS_PER_CHAT - 1
+    assert used == 1
+    other, other_ctx, other_domain = await box.chat(owner, ())
+    await box.library.add(owner, item, other, other_ctx, other_domain, approved_by=None)
+    [(_, used)] = await box.repo.list(owner)
+    assert used == 2
 
     assert await box.repo.remove(owner, item.id)
     left = await box.widgets.list(scoped, session_id)
@@ -371,8 +390,17 @@ async def test_a_name_is_held_per_domain_and_replace_writes_over_it(box: Box) ->
     # The same name from a health chat is its own item: a general save never meets it.
     hid, health, hdomain = await box.chat(owner, ("health",))
     hwidget = await box.widget(owner, hid, health, hdomain)
-    assert (await _save(box, owner, hwidget)).name == "wheres-the-iss"
+    hitem = await _save(box, owner, hwidget)
+    assert hitem.name == "wheres-the-iss"
     assert await box.repo.from_widget(scoped, widget.id) is not None
+    # Replace writes only over the item of that name in that domain: never another name's,
+    # and never across the firewall.
+    with pytest.raises(LibraryRefused, match="isn't the library widget"):
+        await _save(box, owner, widget, title="Something else", replace_id=first.id)
+    with pytest.raises(LibraryRefused):
+        await _save(box, owner, widget, replace_id=hitem.id)
+    kept = await box.repo.get(owner, hitem.id)
+    assert kept is not None and kept.domain_code == "health"
 
 
 @pytest.fixture
@@ -466,3 +494,95 @@ async def test_the_tools_library_actions(box: Box, owners_turn: None) -> None:
     missing = await tool({"action": "library_add", "id": hitem.id}, ctx(target))
     assert "No library widget" in str(missing)
     assert pid
+
+
+async def test_a_chat_seeing_several_domains_gets_only_its_own_stamps_items(
+    box: Box, owners_turn: None
+) -> None:
+    pid, owner = await box.owner()
+    hid, health, hdomain = await box.chat(owner, ("health",))
+    hitem = await _save(box, owner, await box.widget(owner, hid, health, hdomain))
+    assert hitem.domain_code == "health"
+    # A chat that sees health and finance is stamped one domain; its widgets, files and any
+    # save back out carry that stamp, so a health item must not go in unless it is health.
+    mid, mixed, mdomain = await box.chat(owner, ("health", "finance"))
+    assert mdomain != "health"
+    assert await box.repo.get(mixed, hitem.id) is not None  # RLS alone would let it through
+    assert await box.repo.search(mixed, "", domain=mdomain) == []
+    assert await box.repo.find(mixed, hitem.id[:8], domain=mdomain) is None
+    with pytest.raises(LibraryRefused, match="saved from a health chat"):
+        await box.library.add(owner, hitem, mid, mixed, mdomain, approved_by="owner_turn")
+    assert await box.widgets.list(mixed, mid) == []
+    tool = build_widget_handlers(box.widgets, None, library=box.library)["widget"]  # type: ignore[arg-type]
+    ctx = ToolContext(
+        session=owner, scopes=(), agent_session_id=mid, agent_tools=frozenset({"widget"})
+    )
+    found = await tool({"action": "library_find"}, ctx)
+    assert hitem.id[:8] not in found and "empty for this chat" in found
+    assert "No library widget" in await tool({"action": "library_add", "id": hitem.id}, ctx)
+    # The health chat itself finds and adds it.
+    assert [m.item.id for m in await box.repo.search(health, "", domain=hdomain)] == [hitem.id]
+    assert pid
+
+
+async def test_the_save_packs_the_picture_the_card_showed(box: Box) -> None:
+    _, owner = await box.owner()
+    session_id, scoped, domain = await box.chat(owner, ())
+    widget = await box.widget(owner, session_id, scoped, domain)
+    shown = widget.last_image_id
+    assert shown is not None
+    # A later run (a watch, every few minutes) draws a new picture between card and tap.
+    newer = Image.new("RGB", (8, 4), "white")
+    out = io.BytesIO()
+    newer.save(out, format="PNG")
+    later = await persist_chat_image(
+        box.maker,
+        scoped,
+        box.blobs,
+        box.images,
+        data=out.getvalue(),
+        provenance="widget",
+        model="htmlrender",
+        prompt="widget",
+        agent_session_id=session_id,
+    )
+    await box.widgets.record_run(
+        scoped, widget.id, now=NOW, error=None, result={}, image_id=str(later.id)
+    )
+    item = await _save(box, owner, widget, image_id=shown)
+    assert await box.library.preview(owner, item.id) == _png()
+    # A picture from another chat is never packed, whatever id the card sends.
+    oid, other, odomain = await box.chat(owner, ())
+    foreign = await persist_chat_image(
+        box.maker,
+        other,
+        box.blobs,
+        box.images,
+        data=out.getvalue(),
+        provenance="widget",
+        model="htmlrender",
+        prompt="widget",
+        agent_session_id=oid,
+    )
+    again = await _save(box, owner, widget, title="ISS two", image_id=str(foreign.id))
+    assert again.preview_sha256 is None and odomain
+
+
+async def test_the_box_wide_cap_counts_every_domain(
+    box: Box, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jbrain.agent import widgetlibrary
+
+    _, owner = await box.owner()
+    monkeypatch.setattr(widgetlibrary, "MAX_ITEMS", 1)
+    hid, health, hdomain = await box.chat(owner, ("health",))
+    await _save(box, owner, await box.widget(owner, hid, health, hdomain))
+    gid, general, gdomain = await box.chat(owner, ())
+    gwidget = await box.widget(owner, gid, general, gdomain)
+    # The general chat sees none of the health item, but the box is full.
+    assert await box.repo.list(general) == []
+    with pytest.raises(LibraryRefused, match="holds 1 widgets"):
+        await _save(box, owner, gwidget)
+    # A refused description copies nothing either.
+    with pytest.raises(LibraryRefused, match="site"):
+        await _save(box, owner, gwidget, description="from https://x.example")

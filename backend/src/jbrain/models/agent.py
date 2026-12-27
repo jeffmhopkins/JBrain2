@@ -533,6 +533,9 @@ class WidgetLibraryItem(Base):
     theme: Mapped[str] = mapped_column(Text, default="dark", server_default="dark")
     alert_template: Mapped[str | None] = mapped_column(Text, nullable=True)
     alert_hold: Mapped[int] = mapped_column(SmallInteger, default=1, server_default="1")
+    # The saved widget's: whether its code was set by the owner's clean turn or allowed since,
+    # so a copy added outright keeps what a watch on it may push without asking.
+    code_by_owner: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     # Each `{name, sha256, filename, size, media_type}`: digests the library holds itself.
     files: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     preview_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)

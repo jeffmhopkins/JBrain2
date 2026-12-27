@@ -11568,7 +11568,7 @@ export const api = {
     return (await (await request(path)).json()) as { widgets: WidgetCardState[]; max: number };
   },
 
-  /** The box-wide widget library; with `sessionId`, only what that chat may hold. */
+  /** The box-wide widget library, searched as Dave's `library_find` searches it. */
   async widgetLibrary(
     params: { q?: string; topic?: string } = {},
   ): Promise<{ items: LibraryItem[]; topics: string[]; max: number }> {
@@ -11609,6 +11609,8 @@ export const api = {
     description: string;
     topic: string;
     replace_id?: string | null;
+    /** The picture the card showed, packed rather than one drawn since. */
+    image_id?: string | null;
   }): Promise<LibrarySaveResult> {
     const response = await request("/api/agent/widget-library", jsonInit("POST", body));
     return (await response.json()) as LibrarySaveResult;

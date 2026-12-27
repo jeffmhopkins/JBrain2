@@ -2,7 +2,8 @@
 
 `widget_library` keeps a self-contained copy of a widget the owner saved from a chat: its code,
 its approved sources, its controls (definitions and defaults, never the owner's values), its alert
-words and hold, its card's width and theme, and its files as the library's own blob digests, so a
+words and hold, whether its code was the owner's own (`code_by_owner`, which a watch's push
+reads), its card's width and theme, and its files as the library's own blob digests, so a
 deleted chat never takes a saved widget's files or picture with it. The pad is never copied.
 
 A copy carries the domain stamped from the chat it was saved from, and the same
@@ -44,6 +45,7 @@ def upgrade() -> None:
             theme text NOT NULL DEFAULT 'dark',
             alert_template text,
             alert_hold smallint NOT NULL DEFAULT 1,
+            code_by_owner boolean NOT NULL DEFAULT true,
             files jsonb NOT NULL DEFAULT '[]'::jsonb,
             preview_sha256 text,
             source_session_id uuid REFERENCES app.agent_sessions(id) ON DELETE SET NULL,

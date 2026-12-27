@@ -171,6 +171,8 @@ class SaveIn(BaseModel):
     topic: str = Field(default="", max_length=60)
     # The item to write over, when the owner picked Replace for a name already in the library.
     replace_id: str | None = None
+    # The picture the card showed, packed rather than whatever the widget drew since.
+    image_id: str | None = Field(default=None, max_length=64)
 
 
 class SaveOut(BaseModel):
@@ -194,6 +196,7 @@ async def save_to_library(request: Request, principal: PrincipalDep, body: SaveI
             description=body.description,
             topic=body.topic,
             replace_id=_key(body.replace_id, "library widget") if body.replace_id else None,
+            image_id=body.image_id,
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -240,7 +243,9 @@ async def library_preview(request: Request, principal: PrincipalDep, item_id: st
     data = await _library(request).preview(ctx_for(principal), _key(item_id, "library widget"))
     if data is None:
         raise HTTPException(status_code=404, detail="no picture")
-    return Response(content=data, media_type="image/png", headers={"Cache-Control": "private"})
+    return Response(
+        content=data, media_type="image/png", headers={"Cache-Control": "private, no-cache"}
+    )
 
 
 @router.delete("/{item_id}")

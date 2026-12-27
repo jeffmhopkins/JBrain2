@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlsplit
 
 import structlog
-from sqlalchemy import Text, cast, delete, func, select
+from sqlalchemy import Text, cast, delete, distinct, func, select
 from sqlalchemy.exc import IntegrityError
 
 from jbrain.agent import url_provenance
@@ -43,7 +43,6 @@ from jbrain.agent.chat_images import ImageTooLarge, UndecodableImage, persist_ch
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.widgetcontrols import Control, actions_of, inputs_of
 from jbrain.agent.widgets import (
-    MAX_WIDGETS_PER_CHAT,
     NAME_RE,
     Source,
     StaleProposal,
@@ -148,6 +147,7 @@ class LibraryItem:
     alert_hold: int
     files: tuple[LibraryFile, ...]
     preview_sha256: str | None
+    code_by_owner: bool
     source_session_id: str | None
     source_widget_id: str | None
     source_digest: str | None
@@ -176,6 +176,7 @@ def _item(row: WidgetLibraryItem) -> LibraryItem:
         alert_hold=row.alert_hold,
         files=_lib_files(row.files),
         preview_sha256=row.preview_sha256,
+        code_by_owner=row.code_by_owner,
         source_session_id=str(row.source_session_id) if row.source_session_id else None,
         source_widget_id=str(row.source_widget_id) if row.source_widget_id else None,
         source_digest=row.source_digest,
@@ -310,13 +311,18 @@ def _fit(term: str, word: str) -> float:
     return 0.0
 
 
+def query_terms(query: str) -> list[str]:
+    """The words of a query that say which widget is meant, stemmed; none for filler only."""
+    return [_stem(w) for w in _words(query) if w not in _STOP][:8]
+
+
 def rank(
     rows: Sequence[tuple[LibraryItem, int]], query: str, *, limit: int = FIND_LIMIT
 ) -> list[Match]:
     """The library is small (at most `MAX_ITEMS`), so it is ranked here rather than in SQL: each
     query word's best fit across the title, name, topic and description, weighed by where it
     fit. Case, punctuation, word endings and a typo don't stop a match."""
-    terms = [_stem(w) for w in _words(query) if w not in _STOP][:8]
+    terms = query_terms(query)
     if not terms:
         return [Match(item, used, 0.0, "") for item, used in rows][:limit]
     scored: list[Match] = []
@@ -356,10 +362,14 @@ class LibraryRepo:
     def __init__(self, maker: async_sessionmaker[AsyncSession]) -> None:
         self._maker = maker
 
-    async def list(self, ctx: SessionContext, *, topic: str = "") -> list[tuple[LibraryItem, int]]:
-        """Items `ctx` can see, newest first, each with how many chats it sees use it."""
+    async def list(
+        self, ctx: SessionContext, *, topic: str = "", domain: str | None = None
+    ) -> list[tuple[LibraryItem, int]]:
+        """Items `ctx` can see, newest first, each with how many chats it sees use it (chats,
+        not copies: two copies in one chat count once). Not cut short: `MAX_ITEMS` caps the
+        whole box at save, so the owner's list is always all of it."""
         used = (
-            select(func.count())
+            select(func.count(distinct(ChatWidget.session_id)))
             .select_from(ChatWidget)
             .where(ChatWidget.library_id == WidgetLibraryItem.id)
             .scalar_subquery()
@@ -367,17 +377,27 @@ class LibraryRepo:
         stmt = select(WidgetLibraryItem, used)
         if topic:
             stmt = stmt.where(func.lower(WidgetLibraryItem.topic) == topic.lower())
-        stmt = stmt.order_by(WidgetLibraryItem.created_at.desc()).limit(MAX_ITEMS)
+        if domain is not None:
+            stmt = stmt.where(WidgetLibraryItem.domain_code == domain)
+        stmt = stmt.order_by(WidgetLibraryItem.created_at.desc())
         async with scoped_session(self._maker, ctx) as session:
             rows = (await session.execute(stmt)).all()
             return [(_item(r), int(n or 0)) for r, n in rows]
 
     async def search(
-        self, ctx: SessionContext, query: str, *, topic: str = "", limit: int = FIND_LIMIT
+        self,
+        ctx: SessionContext,
+        query: str,
+        *,
+        topic: str = "",
+        domain: str | None = None,
+        limit: int = FIND_LIMIT,
     ) -> list[Match]:
         """The items `ctx` sees that best fit a loose description, best first; every item,
-        newest first, for an empty one."""
-        rows = await self.list(ctx, topic=topic)
+        newest first, for an empty one. A chat passes its own `domain`: a chat that sees more
+        than one (health and finance, stamped one of them) still gets only its stamp's items,
+        since a copy in it would be stamped that domain and could be saved back out under it."""
+        rows = await self.list(ctx, topic=topic, domain=domain)
         return rank(rows, query, limit=limit)
 
     async def get(self, ctx: SessionContext, item_id: str) -> LibraryItem | None:
@@ -389,23 +409,32 @@ class LibraryRepo:
             row = await session.get(WidgetLibraryItem, key)
             return _item(row) if row is not None else None
 
-    async def find(self, ctx: SessionContext, ref: str) -> LibraryItem | None:
+    async def find(
+        self, ctx: SessionContext, ref: str, *, domain: str | None = None
+    ) -> LibraryItem | None:
         """An item by its whole id or the 8-character start `library_find` shows, when only one
-        item `ctx` sees starts so."""
+        item `ctx` sees (of `domain`, for a chat) starts so."""
         ref = ref.strip().lower()
-        if len(ref) == 36:
-            return await self.get(ctx, ref)
-        if not re.fullmatch(r"[0-9a-f]{8,35}", ref):
+        if not re.fullmatch(r"[0-9a-f]{8,35}|[0-9a-f-]{36}", ref):
             return None
+        stmt = select(WidgetLibraryItem)
+        if len(ref) == 36:
+            try:
+                stmt = stmt.where(WidgetLibraryItem.id == uuid.UUID(ref))
+            except ValueError:
+                return None
+        else:
+            stmt = stmt.where(cast(WidgetLibraryItem.id, Text).like(ref + "%"))
+        if domain is not None:
+            stmt = stmt.where(WidgetLibraryItem.domain_code == domain)
         async with scoped_session(self._maker, ctx) as session:
-            rows = (
-                await session.scalars(
-                    select(WidgetLibraryItem)
-                    .where(cast(WidgetLibraryItem.id, Text).like(ref + "%"))
-                    .limit(2)
-                )
-            ).all()
+            rows = (await session.scalars(stmt.limit(2))).all()
             return _item(rows[0]) if len(rows) == 1 else None
+
+    async def count(self, ctx: SessionContext) -> int:
+        async with scoped_session(self._maker, ctx) as session:
+            n = await session.scalar(select(func.count()).select_from(WidgetLibraryItem))
+            return int(n or 0)
 
     async def named(self, ctx: SessionContext, domain_code: str, name: str) -> LibraryItem | None:
         async with scoped_session(self._maker, ctx) as session:
@@ -481,6 +510,7 @@ class LibraryRepo:
             "alert_hold": widget.alert_hold,
             "files": [f.as_json() for f in files],
             "preview_sha256": preview_sha256,
+            "code_by_owner": widget.code_by_owner,
             "source_session_id": uuid.UUID(widget.session_id),
             "source_widget_id": uuid.UUID(widget.id),
             "source_digest": library_digest(widget),
@@ -493,6 +523,12 @@ class LibraryRepo:
                 )
                 if row is None:
                     raise LibraryRefused("That library widget is gone; save it as a new one.")
+                # Replace writes over the item the card named as taken: same domain, same name.
+                # Anything else would move an item across the firewall or rename another.
+                if row.domain_code != domain_code or row.name != name:
+                    raise LibraryRefused(
+                        "That isn't the library widget of this name here; save it as a new one."
+                    )
                 for key, value in values.items():
                     setattr(row, key, value)
                 try:
@@ -502,11 +538,6 @@ class LibraryRepo:
                         "Another library widget already has that name; pick another."
                     ) from exc
                 return _item(row)
-            count = await session.scalar(select(func.count()).select_from(WidgetLibraryItem))
-            if int(count or 0) >= MAX_ITEMS:
-                raise LibraryRefused(
-                    f"The library holds {MAX_ITEMS} widgets; remove one before saving another."
-                )
             existing = await session.scalar(
                 select(WidgetLibraryItem).where(
                     WidgetLibraryItem.domain_code == domain_code, WidgetLibraryItem.name == name
@@ -537,12 +568,6 @@ class LibraryRepo:
                 delete(WidgetLibraryItem).where(WidgetLibraryItem.id == key)
             )
             return bool(done.rowcount)  # type: ignore[attr-defined]
-
-
-@dataclass(frozen=True)
-class Added:
-    widget: Widget
-    files: tuple[WidgetFile, ...]
 
 
 class WidgetLibrary:
@@ -599,12 +624,18 @@ class WidgetLibrary:
             out.append(LibraryFile(f.name, sha, info.filename, len(data), info.media_type))
         return tuple(out)
 
-    async def _pack_preview(self, scoped: SessionContext, widget: Widget) -> str | None:
-        if widget.last_image_id is None:
+    async def _pack_preview(
+        self, scoped: SessionContext, widget: Widget, image_id: str | None
+    ) -> str | None:
+        """The card's picture, when it is one this widget's chat drew; else its newest."""
+        wanted = image_id or widget.last_image_id
+        if wanted is None:
             return None
         async with scoped_session(self._maker, scoped) as session:
-            row = await self._images.get(session, widget.last_image_id)
-            sha = row.blob_sha256 if row is not None else None
+            row = await self._images.get(session, wanted)
+            if row is None or str(row.agent_session_id) != widget.session_id:
+                return None
+            sha = row.blob_sha256
         if sha is None:
             return None
         try:
@@ -622,10 +653,13 @@ class WidgetLibrary:
         description: object,
         topic: object,
         replace_id: str | None,
+        image_id: str | None = None,
         now: datetime | None = None,
     ) -> LibraryItem:
         """The save card's Save: the widget as the card showed it, copied into the library under
-        its chat's own context and domain. StaleProposal (from `widgets`) when it changed."""
+        its chat's own context and domain. StaleProposal (from `widgets`) when it changed.
+        `image_id` is the picture the card showed, packed rather than whatever ran since (a
+        watched widget redraws every few minutes, so it can't be part of the digest)."""
         session_id = await self._widgets.locate(owner, widget_id)
         resolved = await self._widgets.chat(owner, session_id) if session_id else None
         if session_id is None or resolved is None:
@@ -641,15 +675,24 @@ class WidgetLibrary:
         shown = check_title(title)
         if shown is None:
             raise LibraryRefused("Give it a name.")
+        # Checked before any blob is copied, so a refused save leaves nothing behind.
+        line = check_description(description)
+        group = check_topic(topic)
+        # The cap is the whole box's, counted under the owner's context (a chat's would miss
+        # what other domains hold), so the owner's list is never cut short.
+        if replace_id is None and await self.repo.count(owner) >= MAX_ITEMS:
+            raise LibraryRefused(
+                f"The library holds {MAX_ITEMS} widgets; remove one before saving another."
+            )
         files = await self._pack_files(owner, widget)
-        preview = await self._pack_preview(scoped, widget)
+        preview = await self._pack_preview(scoped, widget, image_id)
         return await self.repo.save(
             scoped,
             domain_code=domain,
             name=slug(shown, widget.name),
             title=shown,
-            description=check_description(description),
-            topic=check_topic(topic),
+            description=line,
+            topic=group,
             widget=widget,
             files=files,
             preview_sha256=preview,
@@ -667,18 +710,19 @@ class WidgetLibrary:
         *,
         approved_by: str | None,
         now: datetime | None = None,
-    ) -> Added:
+    ) -> Widget:
         """A new widget in the chat copied from `item` (already read under the chat's own
         context): its files copied in as the chat's own attachments, so `files` reads them as
-        any widget's, and its newest picture as the chat's, so its card has one before it runs."""
-        # Checked before any file is copied in, and again under the chat's lock by the write.
-        existing = await self._widgets.list(scoped, session_id)
-        if len(existing) >= MAX_WIDGETS_PER_CHAT:
+        any widget's, and its newest picture as the chat's, so its card has one before it runs.
+        The files and picture go in only once the widget is written, so a refused add (the cap,
+        a name race) leaves nothing in the chat."""
+        if item.domain_code != domain:
+            # A chat that sees several domains is stamped one; a copy of another domain's item
+            # in it would be stamped this one and could be saved back out under it.
             raise LibraryRefused(
-                f"this chat already holds {MAX_WIDGETS_PER_CHAT} widgets; delete one first."
+                f"It was saved from a {item.domain_code} chat, so it goes only in a"
+                f" {item.domain_code} chat."
             )
-        files = await self._unpack_files(owner, session_id, item)
-        image_id = await self._unpack_preview(scoped, session_id, item)
         widget = await self._widgets.add_copy(
             scoped,
             session_id,
@@ -692,13 +736,22 @@ class WidgetLibrary:
             theme=item.theme,
             alert_template=item.alert_template,
             alert_hold=item.alert_hold,
-            files=files,
             library_id=item.id,
             approved_by=approved_by,
+            code_by_owner=item.code_by_owner and approved_by is not None,
             now=now or utcnow(),
-            last_image_id=image_id,
         )
-        return Added(widget, files)
+        try:
+            files = await self._unpack_files(owner, session_id, item)
+            image_id = await self._unpack_preview(scoped, session_id, item)
+        except BaseException:
+            await self._widgets.delete(scoped, session_id, widget.name)
+            raise
+        if not files and image_id is None:
+            return widget
+        return await self._widgets.fill_copy(
+            scoped, session_id, widget.id, files=files, last_image_id=image_id
+        )
 
     async def _unpack_files(
         self, owner: SessionContext, session_id: str, item: LibraryItem

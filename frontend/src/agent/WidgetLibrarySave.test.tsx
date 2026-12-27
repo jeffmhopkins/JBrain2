@@ -79,6 +79,7 @@ describe("the save card", () => {
         description: "The space station on a world map.",
         topic: "Sky",
         replace_id: null,
+        image_id: "img-1",
       }),
     );
     expect(await screen.findByText("Saved to the library")).toBeTruthy();
@@ -98,6 +99,26 @@ describe("the save card", () => {
       expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ replace_id: "lib-1" })),
     );
     expect(await screen.findByText("Saved to the library")).toBeTruthy();
+  });
+
+  it("forgets the clash once the name changes, so Save makes a new one", async () => {
+    notSaved();
+    const save = vi.spyOn(api, "saveToLibrary").mockResolvedValue({ item: SAVED });
+    render(
+      <WidgetLibrarySaveCard
+        data={data({ existing: { id: "lib-1", title: "Where's the ISS" } })}
+        refs={[]}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Replace it" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ISS at night" } });
+    expect(screen.queryByRole("button", { name: "Replace it" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save to library" }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "ISS at night", replace_id: null }),
+      ),
+    );
   });
 
   it("shows a stale card's refusal and Not now saves nothing", async () => {
