@@ -16,6 +16,7 @@ import java.io.EOFException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 /** JBrain Keyboard's way to the box (`IVoice`): the keyboard records, as the input method on screen
@@ -88,7 +89,24 @@ class VoiceService : Service() {
             box = if (onPhone) {
                 PhoneEar.Here(this, toBox) { trail.failed("keyboard.phone_ear_failed", it) }
             } else {
-                toBox
+                // Told once a listening: a strip note on each phrase would hide the words landing.
+                val told = AtomicBoolean(false)
+                Spare(
+                    toBox,
+                    canHear = { PhoneEar.ready(this) && !PhoneEar.broken },
+                    hear = { PhoneEar.hear(this, it) },
+                    fellOver = { why, cause ->
+                        if (told.compareAndSet(false, true)) {
+                            val reason = "why" to why.name
+                            if (cause != null) trail.failed("keyboard.fell_over", cause, reason) else trail.note("keyboard.fell_over", reason)
+                            val status = if (why == Spare.Why.BOX_FAILED) FELL_OVER_BOX_FAILED else FELL_OVER
+                            runCatching { heard.status(status) }
+                        }
+                    },
+                    phoneFailed = { trail.failed("keyboard.phone_ear_failed", it) },
+                    warm = { PhoneEar.warm(this) },
+                    down = BOX_DOWN,
+                )
             },
             heard = { words -> Spoken.apply(words).takeIf { it.isNotEmpty() }?.let { runCatching { heard.phrase(it) } } },
             trouble = { why ->
@@ -152,6 +170,12 @@ class VoiceService : Service() {
         const val MAX_REWRITE = DictateIme.MAX_REWRITE
         const val MAX_ANSWER = 64 * 1024
         const val CUSTOM = "custom"
+        /** Told to the keyboard (`IHeard.status`) when the phone heard what the box couldn't:
+         * unreachable, or reached but its speech-to-text failing. */
+        const val FELL_OVER = "on_phone"
+        const val FELL_OVER_BOX_FAILED = "on_phone_box_failed"
+        // Each mic tap is its own listening; the box being down outlasts one.
+        val BOX_DOWN = Spare.Down()
         val KEYBOARD_GATE = Ear.Gate.LOW
         // The keyboard's raw mic against the browser's, with its automatic gain (+12 dB).
         const val LIFT = 4.0

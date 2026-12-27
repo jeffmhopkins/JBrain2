@@ -2089,11 +2089,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "1ddbdbb4dbe59c00484195918811400ebc05a24925ee2d787ff792155f6718f8",
         ),
         # A fetch-compute-draw loop saved once and rerun in one step (WIDGETS_PLAN.md W1); v2:
-        # the card's controls (W2).
+        # the card's controls (W2); v3: watches, the alert words and hold (W3).
         "widget.tool": (
             "widget",
-            2,
-            "85fb561ffc9cc85f7c93106673fa8b11537e28193ff9406da1714e2345131774",
+            3,
+            "b2c4cb59744bb63eafbb4491c2b620d719bf7c223301e54efbf07fa84578d67c",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
@@ -2475,11 +2475,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # The food and weight logs (FOOD_TRACKER_PLAN.md §6). Their prose carries the two
         # rules the owner's data needs read with: estimates are rough per meal and closer
-        # over a week, and no target exists unless the owner states one.
+        # over a week, and no target exists unless the owner states one. v2: a day's
+        # calories burned from the watch (F3), never framed as a deficit to act on.
         "read_food_log.tool": (
             "read_food_log",
-            1,
-            "6aec633746bc9b19bedfde492bfa22b8994c10e16c766046a7713949c312222a",
+            2,
+            "b406167cf79b1d8ed8b2e130e4077afbf19a85868842b6f6a711bdac726d1572",
         ),
         "read_weight.tool": (
             "read_weight",

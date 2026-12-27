@@ -1,7 +1,8 @@
 // The two Trends charts, drawn as small SVGs (mock docs/mocks/food-tracker/trends.html). Not
 // InteractiveChart: that is a 300px zoom-and-pan line for one series, and these need dots under
 // an average line and bars under a weekly step, at card height, with nothing to pan. No goal
-// line: the owner set no target.
+// line: the owner set no target. Calories burned (F3, Health Connect) ride the calorie bars as a
+// line, so eaten and burned read on one scale.
 
 import { localDate } from "./format";
 import { DAILY_BARS_MAX, shortDate, weeks } from "./trends";
@@ -91,17 +92,41 @@ export function WeightChart({
   );
 }
 
+/** Calories burned as one line over the bars, broken where a day has none. Today's running
+ *  total is left off: it would dip the line every morning. */
+function burnedPath(
+  points: Array<number | null>,
+  x: (i: number) => number,
+  y: (k: number) => number,
+) {
+  let path = "";
+  let joined = false;
+  points.forEach((v, i) => {
+    if (v === null) {
+      joined = false;
+      return;
+    }
+    path += `${joined ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+    joined = true;
+  });
+  return path;
+}
+
 export function CaloriesChart({ days, today }: { days: TrendDay[]; today: string }) {
   const H = 150;
   const daily = days.length <= DAILY_BARS_MAX;
   const wk = weeks(days, today);
   const values = daily ? days.map((d) => d.kcal) : wk.map((w) => w.avg);
-  const top = Math.max(3400, ...values.map((v) => (v ?? 0) * 1.08));
+  const burned = daily
+    ? days.map((d) => (d.date === today ? null : d.burned_kcal))
+    : wk.map((w) => w.burned);
+  const top = Math.max(3400, ...[...values, ...burned].map((v) => (v ?? 0) * 1.08));
   const y = (k: number) => 8 + (1 - k / top) * (H - 30);
   const n = values.length;
   const bw = (W - L - R) / n;
   const gap = Math.min(3, bw * 0.25);
   const ticks = [1000, 2000, 3000, 4000, 5000].filter((k) => k < top);
+  const burnedLine = burnedPath(burned, (i) => L + (i + 0.5) * bw, y);
   return (
     <svg
       className="ft-chart"
@@ -145,6 +170,20 @@ export function CaloriesChart({ days, today }: { days: TrendDay[]; today: string
             />
           ),
         )}
+      {burnedLine && <path className="ft-burned" d={burnedLine} data-testid="ft-burned" />}
+      {burned.map((v, i) =>
+        v === null || burned[i - 1] != null || burned[i + 1] != null ? null : (
+          // A day with no neighbour draws no line, so it is a dot.
+          <circle
+            // biome-ignore lint/suspicious/noArrayIndexKey: one point per position in a fixed span.
+            key={i}
+            className="ft-burned-dot"
+            cx={L + (i + 0.5) * bw}
+            cy={y(v)}
+            r={2.5}
+          />
+        ),
+      )}
       <text className="ft-axis" x={L} y={H - 4}>
         {days[0] ? shortDate(days[0].date) : ""}
       </text>

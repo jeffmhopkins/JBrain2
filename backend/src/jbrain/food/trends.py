@@ -4,7 +4,7 @@ callers (GET /api/food/trends and the agent's read tools) fetch the rows."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 
 from jbrain.food.logic import to_unit
@@ -28,10 +28,16 @@ def span(first: date, last: date) -> list[date]:
 
 
 def daily_totals(
-    meals: Sequence[MealOut], first: date, last: date, tz_offset_minutes: int
+    meals: Sequence[MealOut],
+    first: date,
+    last: date,
+    tz_offset_minutes: int,
+    burned: Mapping[date, float] | None = None,
 ) -> list[TrendDayOut]:
     """One row per local day. Only a finished estimate counts toward the sums: a meal
-    still estimating, or whose estimate failed, has calories nobody knows yet."""
+    still estimating, or whose estimate failed, has calories nobody knows yet. `burned`
+    is Health Connect's total per day, already keyed by the phone's local day."""
+    burned = burned or {}
     logged: dict[date, int] = {}
     sums: dict[date, list[float]] = {}
     for meal in meals:
@@ -54,6 +60,7 @@ def daily_totals(
                 protein_g=protein,
                 carbs_g=carbs,
                 fat_g=fat,
+                burned_kcal=burned.get(day),
             )
         )
     return rows

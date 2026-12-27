@@ -19,7 +19,7 @@
     <string name="jbrain_hearing_no_app">Your box. The choice needs the JBrain app.</string>
     <string name="jbrain_hearing_broken">Your box: the phone\'s model wouldn\'t load, so the box hears until the JBrain app restarts</string>
     <string name="jbrain_hearing_get">Download the phone\'s speech model</string>
-    <string name="jbrain_hearing_get_summary">%1$d MB, from your box, in the JBrain app\'s keyboard setup. Then this phone transcribes on its own.</string>
+    <string name="jbrain_hearing_get_summary">%1$d MB, from your box, in the JBrain app\'s keyboard setup. Then this phone can transcribe on its own, and takes over whenever your box can\'t be reached.</string>
     <string name="jbrain_hearing_getting">Downloading: %1$d%%</string>
     <string name="jbrain_hearing_open_app">Open the JBrain app\'s keyboard setup to download it.</string>
     <string name="jbrain_hearing_last">Last phrase: %1$.1f s of speech in %2$.1f s</string>
@@ -71,6 +71,8 @@
     <string name="jbrain_voice_no_stt">Your box has no speech recognition set up.</string>
     <string name="jbrain_voice_refused">Your box didn\'t let this phone in. Open JBrain.</string>
     <string name="jbrain_voice_unreachable">Couldn\'t reach your box.</string>
+    <string name="jbrain_voice_on_phone">Couldn\'t reach your box, so this phone is hearing you.</string>
+    <string name="jbrain_voice_on_phone_box_failed">Your box\'s speech recognition isn\'t working, so this phone is hearing you.</string>
     <string name="jbrain_voice_failed">Your box couldn\'t hear that. Say it again.</string>
     <string name="jbrain_rewrite_private">Not in a private field.</string>
     <string name="jbrain_rewrite_empty">Nothing to rewrite.</string>

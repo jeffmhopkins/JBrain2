@@ -75,6 +75,45 @@ describe("FoodScreen", () => {
     expect(screen.getByRole("button", { name: "Next day" })).toBeDisabled();
   });
 
+  it("shows calories burned under Eaten, and nothing of Health Connect in a plain browser", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue({ ...today(), burned_kcal: 1430 });
+    vi.spyOn(api, "foodMeal").mockResolvedValue(lunch({ id: "m-est", status: "estimating" }));
+    const put = vi.spyOn(api, "foodPutBurned");
+    render(<FoodScreen onClose={() => {}} />);
+    expect(await screen.findByText("1,430")).toBeInTheDocument();
+    expect(screen.getByText(/so far · Health Connect, resting included/)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Health Connect" })).toBeNull();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("offers Health Connect once on a phone that hasn't granted it, and syncs after", async () => {
+    const days = [{ date: localDate(), kcal: 1200 }];
+    const call = vi.fn(async (name: string) => {
+      if (name === "health.status") return { ok: true, available: "ready", granted: false };
+      if (name === "health.request") return { ok: true, granted: true };
+      return { ok: true, days };
+    });
+    window.__jbrainNative = { version: 1, capabilities: () => ["health.v1"], call };
+    try {
+      const read = vi
+        .spyOn(api, "foodDay")
+        .mockResolvedValueOnce(foodDay({ date: localDate() }))
+        .mockResolvedValue(foodDay({ date: localDate(), burned_kcal: 1200 }));
+      const put = vi.spyOn(api, "foodPutBurned").mockResolvedValue(1);
+      render(<FoodScreen onClose={() => {}} />);
+      const prompt = await screen.findByRole("region", { name: "Health Connect" });
+      fireEvent.click(within(prompt).getByRole("button", { name: "Connect Health Connect" }));
+      await waitFor(() =>
+        expect(put).toHaveBeenCalledWith(days, expect.objectContaining({ to: localDate() })),
+      );
+      expect(await screen.findByText("1,200")).toBeInTheDocument();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("region", { name: "Health Connect" })).toBeNull();
+    } finally {
+      window.__jbrainNative = undefined;
+    }
+  });
+
   it("says when there is no weigh-in and walks back a day", async () => {
     const day = vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
     render(<FoodScreen onClose={() => {}} />);

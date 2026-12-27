@@ -48,6 +48,7 @@ export function foodDay(over: Partial<FoodDay> = {}): FoodDay {
     weight_avg7: null,
     kcal_avg28: null,
     last_weight: null,
+    burned_kcal: null,
     ...over,
   };
 }
