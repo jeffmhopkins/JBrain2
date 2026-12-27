@@ -30,7 +30,8 @@ from jbrain.db.session import SessionContext
 from jbrain.settings_store import THEMES_KEY
 
 # Which picture each conversation wears under each theme ({"<theme id>/<session id>": image
-# id}), so a chat keeps the picture it was given, on every phone. Oldest first; capped.
+# id}), so a chat keeps the picture it was given, on every phone. Stored as [key, id] pairs,
+# oldest first, since a jsonb object sorts its keys and the cap must drop the oldest.
 PICKS_KEY = "theme_bg_picks"
 PICKS_MAX = 2000
 
@@ -137,9 +138,16 @@ def _theme(item: Any) -> Theme | None:
     try:
         raw = cast(dict[str, Any], item)
         body = ThemeBody.model_validate({k: raw[k] for k in ("name", "colors") if k in raw})
-        bg = Background.model_validate(raw["background"]) if raw.get("background") else None
-        return Theme(id=raw["id"], name=body.name, colors=body.colors, background=bg)
+        return Theme(id=raw["id"], name=body.name, colors=body.colors, background=_background(raw))
     except (ValidationError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def _background(raw: dict[str, Any]) -> Background | None:
+    # A bad background drops alone: the next write must not take the whole theme with it.
+    try:
+        return Background.model_validate(raw["background"]) if raw.get("background") else None
+    except ValidationError:
         return None
 
 
@@ -216,8 +224,17 @@ class ThemeStore:
             gone = [t for t in themes if t.id == theme_id]
             kept = [t for t in themes if t.id != theme_id]
             await self._save(ctx, kept)
+            await self._drop_theme_picks(ctx, theme_id)
             held = gone[0].background.images if gone and gone[0].background else []
             return kept, list(held)
+
+    async def _drop_theme_picks(self, ctx: SessionContext, theme_id: str) -> None:
+        # Held under the caller's lock. A chat's pick under a theme that lost its pictures
+        # would otherwise keep them from ever being cleaned up.
+        picks = await self.picks(ctx)
+        kept = {k: v for k, v in picks.items() if not k.startswith(f"{theme_id}/")}
+        if len(kept) != len(picks):
+            await self._save_picks(ctx, kept)
 
     async def clear_background(self, ctx: SessionContext, theme_id: str) -> list[str]:
         """Take the theme's background away, settings and pictures; returns the pictures."""
@@ -229,10 +246,7 @@ class ThemeStore:
             held = list(theme.background.images)
             theme.background = None
             await self._save(ctx, themes)
-            picks = await self.picks(ctx)
-            kept = {k: v for k, v in picks.items() if not k.startswith(f"{theme_id}/")}
-            if len(kept) != len(picks):
-                await self._settings().upsert(ctx, PICKS_KEY, kept)
+            await self._drop_theme_picks(ctx, theme_id)
             return held
 
     async def change_pictures(
@@ -240,13 +254,17 @@ class ThemeStore:
         ctx: SessionContext,
         theme_id: str,
         change: Callable[[list[str]], list[str]],
+        *,
+        create: bool = True,
     ) -> tuple[list[Theme], list[str]]:
         """Apply `change` to one theme's set of pictures. Returns the list and the pictures
-        that left the set. A theme gone meanwhile raises NoSuchTheme."""
+        that left the set. A theme gone meanwhile raises NoSuchTheme; so does one whose
+        background was removed, unless `create` (a photo starts one): a set still being made
+        must not bring back a background the owner just took away."""
         async with self._lock:
             themes = await self.themes(ctx)
             theme = next((t for t in themes if t.id == theme_id), None)
-            if theme is None:
+            if theme is None or (theme.background is None and not create):
                 raise NoSuchTheme
             bg = theme.background or Background()
             before = list(bg.images)
@@ -272,9 +290,7 @@ class ThemeStore:
             theme.background = bg.model_copy(update={"next": (bg.next + 1) % len(bg.images)})
             await self._save(ctx, themes)
             picks[key] = image
-            while len(picks) > PICKS_MAX:
-                picks.pop(next(iter(picks)))
-            await self._settings().upsert(ctx, PICKS_KEY, picks)
+            await self._save_picks(ctx, picks)
             return image
 
     async def drop_picks(self, ctx: SessionContext, image_id: str) -> None:
@@ -283,13 +299,22 @@ class ThemeStore:
             picks = await self.picks(ctx)
             kept = {k: v for k, v in picks.items() if v != image_id}
             if len(kept) != len(picks):
-                await self._settings().upsert(ctx, PICKS_KEY, kept)
+                await self._save_picks(ctx, kept)
+
+    async def _save_picks(self, ctx: SessionContext, picks: dict[str, str]) -> None:
+        pairs = [[k, v] for k, v in picks.items()][-PICKS_MAX:]
+        await self._settings().upsert(ctx, PICKS_KEY, pairs)
 
     async def picks(self, ctx: SessionContext) -> dict[str, str]:
-        raw = await self._settings().get(ctx, PICKS_KEY, {})
-        if not isinstance(raw, dict):
-            return {}
-        return {str(k): v for k, v in cast(dict[str, Any], raw).items() if isinstance(v, str)}
+        """{"<theme id>/<session id>": image id}, oldest first."""
+        raw = await self._settings().get(ctx, PICKS_KEY, [])
+        out: dict[str, str] = {}
+        for pair in cast(list[Any], raw) if isinstance(raw, list) else []:
+            if isinstance(pair, list) and len(cast(list[Any], pair)) == 2:
+                k, v = cast(list[Any], pair)
+                if isinstance(k, str) and isinstance(v, str):
+                    out[k] = v
+        return out
 
     async def in_use(self, ctx: SessionContext) -> set[str]:
         """Every picture a theme's set or a conversation still holds: never deleted."""

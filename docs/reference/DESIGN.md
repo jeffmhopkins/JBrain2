@@ -106,7 +106,9 @@ Dual theme, dark-first. Implementation:
   Ops; clear of the 01:00 tool review, the 02:13 wiki jobs and the tasks from 03:00); a set
   replaces the old only once one picture is made, so a failed night keeps today's, and a
   replaced picture a chat still wears is kept for that chat. Removing a picture by hand
-  takes it off its chats too.
+  takes it off its chats too; removing the background or deleting the theme stops any set
+  being made and takes every picture it held. One set is made per theme at a time (three in
+  all), and a photo is refused past 20 MB or 40 MP.
 - **Readability checks** (`checks`): text on background and secondary text on cards at 4.5:1,
   accent words on cards at 3:1, faint text at 2.2:1, lines against cards at 1.15:1. A failing
   check warns; it never blocks a save.

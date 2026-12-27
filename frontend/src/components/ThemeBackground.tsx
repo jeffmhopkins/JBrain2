@@ -52,7 +52,7 @@ export function ThemeBackground({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const photo = useRef<HTMLInputElement>(null);
-  const seen = useRef(0);
+  const seen = useRef("");
 
   useEffect(() => setDim(bg?.dim ?? DEFAULTS.dim), [bg?.dim]);
 
@@ -74,9 +74,10 @@ export function ThemeBackground({
         setJobs(got.jobs);
         setAvailable(got.available);
         const ours = got.jobs.filter((j) => j.theme_id === theme.id);
-        const made = ours.reduce((n, j) => n + j.made, 0);
-        if (made !== seen.current) {
-          seen.current = made;
+        // A picture landing, or a set ending (a nightly set swaps in only at its end).
+        const mark = ours.map((j) => `${j.id}:${j.made}:${j.state}`).join(",");
+        if (mark !== seen.current) {
+          seen.current = mark;
           await onSynced();
         }
         if (ours.some((j) => j.state === "waiting" || j.state === "making"))

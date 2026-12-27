@@ -11,8 +11,10 @@ from jbrain.db.session import SessionContext
 from jbrain.settings_store import THEMES_KEY
 from jbrain.theme_backgrounds import (
     JOBS_KEY,
+    NIGHTLY_DONE_KEY,
     NIGHTLY_DUE_KEY,
     BackgroundPainter,
+    Busy,
     NotAvailable,
     fit,
     nightly_handler,
@@ -148,11 +150,11 @@ async def test_each_conversation_keeps_its_picture_and_new_ones_take_turns(
     first = [await store.pick(CTX, "mine-a", s) for s in ("s1", "s2", "s3")]
     assert first == [_uuid(1), _uuid(2), _uuid(1)]
     assert await store.pick(CTX, "mine-a", "s2") == _uuid(2)  # kept, not the next
-    assert settings.values[PICKS_KEY] == {
-        "mine-a/s1": _uuid(1),
-        "mine-a/s2": _uuid(2),
-        "mine-a/s3": _uuid(1),
-    }
+    assert settings.values[PICKS_KEY] == [
+        ["mine-a/s1", _uuid(1)],
+        ["mine-a/s2", _uuid(2)],
+        ["mine-a/s3", _uuid(1)],
+    ]
     await store.drop_picks(CTX, _uuid(1))
     assert await store.picks(CTX) == {"mine-a/s2": _uuid(2)}
     assert await store.in_use(CTX) == {_uuid(1), _uuid(2)}  # still in the set
@@ -163,13 +165,26 @@ async def test_changing_a_gone_themes_pictures_says_so(store: ThemeStore) -> Non
         await store.change_pictures(CTX, "mine-a", lambda old: old)
 
 
-async def test_a_bad_background_drops_the_theme_alone(
+async def test_a_bad_background_drops_alone_and_keeps_its_theme(
     store: ThemeStore, settings: FakeSettingsStore
 ) -> None:
     good = {"id": "mine-a", "name": "A", "colors": COLORS, "background": {"dim": 40}}
     bad = {"id": "mine-b", "name": "B", "colors": COLORS, "background": {"dim": 5}}
-    settings.values[THEMES_KEY] = [good, bad]
-    assert [t.id for t in await store.themes(CTX)] == ["mine-a"]
+    settings.values[THEMES_KEY] = [good, bad, {"id": "mine-c", "name": "C"}]
+    themes = await store.themes(CTX)
+    assert [t.id for t in themes] == ["mine-a", "mine-b"]
+    assert themes[0].background is not None and themes[1].background is None
+
+
+async def test_the_picks_cap_lets_the_oldest_go(
+    store: ThemeStore, settings: FakeSettingsStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("jbrain.theme_store.PICKS_MAX", 3)
+    await store.put(CTX, "mine-a", _body(dim=40))
+    await store.change_pictures(CTX, "mine-a", lambda _: [_uuid(1)])
+    for s in ("z", "y", "x", "w"):  # keys a sorted object would put in another order
+        await store.pick(CTX, "mine-a", s)
+    assert list(await store.picks(CTX)) == ["mine-a/y", "mine-a/x", "mine-a/w"]
 
 
 # ---- making pictures ----
@@ -257,7 +272,7 @@ async def test_a_theme_deleted_mid_job_takes_its_new_picture_with_it(
     await painter.start("mine-gone", "x", 2, None)
     await _work_all(painter)
     [done] = await painter.jobs()
-    assert done.state == "failed" and "deleted" in done.error
+    assert done.state == "failed" and "removed" in done.error
     assert rows.rows == {}
 
 
@@ -279,7 +294,7 @@ async def test_removing_a_picture_takes_it_off_its_chats_too(
     assert await store.pick(CTX, "mine-a", "s1") == two  # the chat moves on
 
 
-async def test_deleting_a_theme_spares_a_picture_a_chat_still_wears(
+async def test_deleting_a_theme_takes_every_picture_it_held(
     store: ThemeStore, settings: FakeSettingsStore
 ) -> None:
     rows = FakeRows()
@@ -291,7 +306,57 @@ async def test_deleting_a_theme_spares_a_picture_a_chat_still_wears(
     await store.pick(CTX, "mine-a", "s1")
     _themes, held = await store.delete(CTX, "mine-a")
     await painter.forget(held)
-    assert one in rows.rows and two not in rows.rows
+    # Its chats' picks went with it, so nothing keeps a picture of a theme that's gone.
+    assert one not in rows.rows and two not in rows.rows
+    assert await store.picks(CTX) == {}
+
+
+async def test_removing_the_background_mid_set_stops_it_and_never_brings_it_back(
+    store: ThemeStore, settings: FakeSettingsStore
+) -> None:
+    rows = FakeRows()
+    painter = _painter(store, settings, rows, FakeRenderer())
+    await store.put(CTX, "mine-a", _body(dim=40, idea="x", nightly=True))
+    for replace in (False, True):
+        job = await painter.start("mine-a", "x", 3, PHONE, replace=replace)
+        await store.clear_background(CTX, "mine-a")
+        await painter.stop("mine-a")
+        await painter._work(job)  # noqa: SLF001 - the painter had already picked it up
+        assert (await store.themes(CTX))[0].background is None
+        assert rows.rows == {}
+        await store.put(CTX, "mine-a", _body(dim=40))
+
+
+async def test_a_stopped_set_stays_stopped_while_its_picture_finishes(
+    store: ThemeStore, settings: FakeSettingsStore
+) -> None:
+    rows = FakeRows()
+    painter = _painter(store, settings, rows, FakeRenderer())
+    await store.put(CTX, "mine-a", _body(dim=40))
+
+    class StopsMidway(FakeRenderer):
+        async def render_generate(self, **kw: Any) -> tuple[bytes, Any, Any]:
+            await painter.stop("mine-a")
+            return await super().render_generate(**kw)
+
+    painter._renderer = lambda: StopsMidway()  # noqa: SLF001
+    job = await painter.start("mine-a", "x", 3, PHONE, replace=True)
+    await painter._work(job)  # noqa: SLF001
+    [done] = await painter.jobs()
+    assert done.state == "failed" and len(rows.rows) == 0
+
+
+async def test_one_set_per_theme_and_a_few_in_all(
+    store: ThemeStore, settings: FakeSettingsStore
+) -> None:
+    painter = _painter(store, settings, FakeRows(), FakeRenderer())
+    await painter.start("mine-a", "x", 1, None)
+    with pytest.raises(Busy):
+        await painter.start("mine-a", "x", 1, None)
+    await painter.start("mine-b", "x", 1, None)
+    await painter.start("mine-c", "x", 1, None)
+    with pytest.raises(Busy):
+        await painter.start("mine-d", "x", 1, None)
 
 
 async def test_a_photo_joins_the_set(store: ThemeStore, settings: FakeSettingsStore) -> None:
@@ -383,7 +448,7 @@ async def test_jobs_survive_a_restart_and_old_ones_are_let_go(
     painter = _painter(store, settings, FakeRows(), FakeRenderer())
     for _ in range(14):
         await painter.start("mine-gone", "x", 1, None)
-    await _work_all(painter)
+        await _work_all(painter)
     assert len(settings.values[JOBS_KEY]) == 10  # type: ignore[arg-type]
     settings.values[JOBS_KEY] = [*settings.values[JOBS_KEY], {"id": "junk"}]  # type: ignore[misc]
     again = _painter(store, settings, FakeRows(), FakeRenderer())
@@ -402,3 +467,48 @@ def test_a_photos_color_profile_rides_along() -> None:
     Image.new("RGB", (300, 600), "red").save(buf, "JPEG", icc_profile=b"fake-p3-profile")
     out = Image.open(io.BytesIO(fit(buf.getvalue(), Size(w=320, h=640))))
     assert out.info.get("icc_profile") == b"fake-p3-profile"
+
+
+def test_a_bomb_past_pillows_own_ceiling_is_refused_the_same_way(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+    with pytest.raises(ValueError, match="too large"):
+        fit(_png(100, 100), PHONE)
+
+
+async def test_a_night_is_marked_done_only_once_its_sets_are_queued(
+    store: ThemeStore, settings: FakeSettingsStore
+) -> None:
+    painter = _painter(store, settings, FakeRows(), FakeRenderer())
+    await store.put(CTX, "mine-a", _body(dim=40, idea="x", nightly=True))
+    await nightly_handler(lambda: settings, CTX)({})
+
+    async def boom(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError("restart")
+
+    real = painter.start
+    painter.start = boom  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError):
+        await painter._nightly()  # noqa: SLF001
+    assert NIGHTLY_DONE_KEY not in settings.values
+    painter.start = real  # type: ignore[method-assign]
+    await painter._nightly()  # noqa: SLF001
+    assert settings.values[NIGHTLY_DONE_KEY] == settings.values[NIGHTLY_DUE_KEY]
+    assert [j.replace for j in await painter.jobs()] == [True]
+
+
+async def test_the_sweep_spares_a_replacing_set_still_being_made(
+    store: ThemeStore, settings: FakeSettingsStore
+) -> None:
+    rows = FakeRows()
+    now = datetime(2026, 12, 29, 7, 30, tzinfo=UTC)
+    painter = _painter(store, settings, rows, FakeRenderer(), now=now)
+    await store.put(CTX, "mine-a", _body(dim=40))
+    job = await painter.start("mine-a", "x", 3, PHONE, replace=True)
+    rows.rows[_uuid(500)] = (b"", "", "theme_background", now - timedelta(days=2))
+    job.made.append(_uuid(500))
+    job.state = "making"
+    await painter._save_job(job)  # noqa: SLF001
+    await painter.sweep()
+    assert _uuid(500) in rows.rows

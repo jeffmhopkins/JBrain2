@@ -1105,16 +1105,16 @@ async def run() -> None:
             router=router,
             settings=worker_settings_store,
         ),
-        # The tool-use review (docs/reference/TOOL_USE_REVIEW.md): a local-model read of every
-        # agent conversation for tool-calling mistakes, and the weekly report it writes into a
-        # chat. In-code only (not in the app.actions seed); migration 0318 seeds the nightly
-        # schedule and the report's manual trigger.
         # The chat's nightly background pictures (theme_backgrounds.py): the render core lives
         # in the api process, so this only marks the night due for its painter. In-code only;
         # a migration seeds the 02:30 schedule.
         THEME_BACKGROUNDS_ACTION: theme_backgrounds_nightly(
             lambda: worker_settings_store, queue.SYSTEM_CTX
         ),
+        # The tool-use review (docs/reference/TOOL_USE_REVIEW.md): a local-model read of every
+        # agent conversation for tool-calling mistakes, and the weekly report it writes into a
+        # chat. In-code only (not in the app.actions seed); migration 0318 seeds the nightly
+        # schedule and the report's manual trigger.
         **tool_review_handlers(
             ToolReviewRunner(
                 maker=maker,

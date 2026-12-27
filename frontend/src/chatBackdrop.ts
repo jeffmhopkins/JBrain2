@@ -10,6 +10,8 @@ import type { Theme } from "./themeColors";
 
 const PICKS_KEY = "jbrain.theme.picks";
 const PICKS_KEPT = 500;
+// Picks the box has answered this run, so an older set's picture isn't asked about again.
+const confirmed = new Set<string>();
 
 export interface Backdrop {
   url: string;
@@ -67,9 +69,10 @@ export function useChatBackdrop(sessionId: string | null): Backdrop | null {
   const images = bg?.images ?? [];
   const key = theme && sessionId ? `${theme.id}/${sessionId}` : null;
   const cached = key ? readPicks()[key] : undefined;
-  // A cached pick outside the set is asked about again: a removed picture moves the chat on,
-  // while one from an older nightly set it still wears comes back the same.
-  const stale = !cached || !images.includes(cached);
+  // A cached pick outside the set is asked about once more: a removed picture moves the chat
+  // on, while one from an older nightly set it still wears comes back the same, and is then
+  // trusted for as long as the app is open.
+  const stale = !cached || (!images.includes(cached) && !confirmed.has(`${key}:${cached}`));
 
   useEffect(() => {
     if (!theme || !key || !sessionId || images.length === 0 || !stale) return;
@@ -78,6 +81,7 @@ export function useChatBackdrop(sessionId: string | null): Backdrop | null {
       .pickThemePicture(theme.id, sessionId)
       .then((imageId) => {
         keepPick(key, imageId);
+        if (imageId) confirmed.add(`${key}:${imageId}`);
         if (live) bump((n) => n + 1);
       })
       .catch(() => {

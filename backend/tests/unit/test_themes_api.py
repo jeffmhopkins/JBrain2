@@ -185,6 +185,11 @@ def test_making_pictures_starts_a_job_the_phone_can_follow(client: Box) -> None:
     assert resp.status_code == 202
     [job] = resp.json()["jobs"]
     assert (job["theme_id"], job["count"], job["made"], job["nightly"]) == ("mine-a", 2, 0, False)
+    busy = test_client.post("/api/themes/mine-a/background/generate", json=body)
+    assert busy.status_code == 409 and "already" in busy.json()["detail"]
+    files = {"file": ("x.png", _png(), "image/png")}
+    url = "/api/themes/mine-gone/background/photo"
+    assert test_client.post(url, files=files).status_code == 404
     for bad in ({**body, "count": 0}, {**body, "idea": ""}, {**body, "extra": 1}):
         assert (
             test_client.post("/api/themes/mine-a/background/generate", json=bad).status_code == 422

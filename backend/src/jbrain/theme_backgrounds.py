@@ -75,7 +75,12 @@ RESOLUTION: Final = "large"
 DEFAULT_SIZE: Final = Size(w=1080, h=2400)
 JPEG_QUALITY: Final = 88
 PHOTO_MAX_BYTES: Final = 20 * 1024 * 1024
-PHOTO_MAX_PIXELS: Final = 60_000_000  # a 48 MP phone camera fits; a decompression bomb doesn't
+# A 12-48 MP phone photo fits (48 MP sensors save 12 MP by default); a decompression bomb
+# doesn't. The same ceiling as a chat's images (agent/chat_images.py).
+PHOTO_MAX_PIXELS: Final = 40_000_000
+# Jobs open at once: one per theme, and a few in all, so a double tap or a retry loop can't
+# queue hours of renders.
+OPEN_JOBS_MAX: Final = 3
 # A job that fails this many pictures in a row stops: the model is off, or there is no room.
 FAILS_IN_ROW: Final = 2
 POLL_S: Final = 60.0
@@ -110,7 +115,12 @@ def fit(data: bytes, size: Size) -> bytes:
     """Scale a picture to cover `size` without stretching, centre-crop it, and store it as a
     JPEG. A photo is turned upright first and leaves its EXIF (where it was taken) behind.
     A CMYK or palette file is turned to RGB; one too many pixels to decode raises ValueError."""
-    with Image.open(io.BytesIO(data)) as raw:
+    try:
+        opened = Image.open(io.BytesIO(data))
+    except Image.DecompressionBombError as e:
+        # Pillow's own, far higher ceiling; not an OSError, so said the same way as ours.
+        raise ValueError("picture too large") from e
+    with opened as raw:
         # Checked before the pixels are decoded: a small file can claim a huge canvas.
         if raw.width * raw.height > PHOTO_MAX_PIXELS:
             raise ValueError("picture too large")
@@ -250,6 +260,10 @@ class NotAvailable(Exception):
     """The box has no image model, so nothing can be made."""
 
 
+class Busy(Exception):
+    """A set is already being made for this theme, or as many as the box takes at once."""
+
+
 class BackgroundPainter:
     def __init__(
         self,
@@ -270,6 +284,7 @@ class BackgroundPainter:
         self._now = now
         self._wake = asyncio.Event()
         self._jobs_lock = asyncio.Lock()
+        self._photo_slot = asyncio.Semaphore(1)
 
     def available(self) -> bool:
         return self._renderer() is not None
@@ -283,7 +298,12 @@ class BackgroundPainter:
 
     async def _save_job(self, job: Job) -> None:
         async with self._jobs_lock:
-            jobs = [j for j in await self.jobs() if j.id != job.id]
+            stored = await self.jobs()
+            prev = next((j for j in stored if j.id == job.id), None)
+            if prev is not None and not prev.open and job.open:
+                # Stopped while a picture was being made: the painter's copy can't reopen it.
+                job.state, job.error = prev.state, prev.error
+            jobs = [j for j in stored if j.id != job.id]
             jobs.append(job)
             # Finished jobs are kept a while for the phone to read, then dropped.
             done = [j for j in jobs if not j.open]
@@ -297,6 +317,9 @@ class BackgroundPainter:
     ) -> Job:
         if not self.available():
             raise NotAvailable
+        open_jobs = [j for j in await self.jobs() if j.open]
+        if len(open_jobs) >= OPEN_JOBS_MAX or any(j.theme_id == theme_id for j in open_jobs):
+            raise Busy
         job = Job(
             id=uuid.uuid4().hex[:12],
             theme_id=theme_id,
@@ -336,16 +359,21 @@ class BackgroundPainter:
         done = await self._settings().get(self._ctx, NIGHTLY_DONE_KEY)
         if not isinstance(due, str) or due == done:
             return
-        await self._settings().upsert(self._ctx, NIGHTLY_DONE_KEY, due)
         await self.sweep()
-        if not self.available():
+        if self.available():
+            # Marked done only after the jobs are queued, so a restart in between still makes
+            # the night; a theme with a set already open is passed over, so a re-run is safe.
+            open_themes = {j.theme_id for j in await self.jobs() if j.open}
+            for theme in await self._themes.themes(self._ctx):
+                bg = theme.background
+                if bg and bg.nightly and bg.idea and theme.id not in open_themes:
+                    try:
+                        await self.start(theme.id, bg.idea, bg.count, bg.size, replace=True)
+                    except Busy:
+                        log.info("theme_backgrounds.nightly_deferred", theme=theme.id)
+        else:
             log.info("theme_backgrounds.nightly_skipped", reason="no image model")
-            return
-        open_themes = {j.theme_id for j in await self.jobs() if j.open}
-        for theme in await self._themes.themes(self._ctx):
-            bg = theme.background
-            if bg and bg.nightly and bg.idea and theme.id not in open_themes:
-                await self.start(theme.id, bg.idea, bg.count, bg.size, replace=True)
+        await self._settings().upsert(self._ctx, NIGHTLY_DONE_KEY, due)
 
     async def _work(self, job: Job) -> None:
         renderer = self._renderer()
@@ -357,6 +385,10 @@ class BackgroundPainter:
         await self._save_job(job)
         in_row = 0
         while len(job.made) + job.failed < job.count:
+            if await self._stopped(job.id):
+                # The theme or its background went meanwhile (stop()); what was made goes too.
+                await self._clean(job.made)
+                return
             n = len(job.made) + job.failed
             try:
                 png, _spec, _stats = await renderer.render_generate(
@@ -365,8 +397,10 @@ class BackgroundPainter:
                     resolution=RESOLUTION,
                     seed=secrets.randbits(62),
                 )
+                # Off the event loop: a decode, resize and encode would stall every request.
+                jpeg = await asyncio.to_thread(fit, png, job.size)
                 image_id = await self._store(
-                    fit(png, job.size), prompt_for(job.idea, n), PROVENANCE_MADE, job.size
+                    jpeg, prompt_for(job.idea, n), PROVENANCE_MADE, job.size
                 )
             except asyncio.CancelledError:
                 raise
@@ -386,7 +420,7 @@ class BackgroundPainter:
                 try:
                     await self._add(job.theme_id, [image_id])
                 except NoSuchTheme:
-                    job.state, job.error = "failed", "The theme was deleted."
+                    job.state, job.error = "failed", "The theme or its background was removed."
                     await self._save_job(job)
                     await self._clean([image_id])
                     return
@@ -394,7 +428,7 @@ class BackgroundPainter:
         if job.replace and job.made:
             try:
                 _themes, left = await self._themes.change_pictures(
-                    self._ctx, job.theme_id, lambda _old: list(job.made)
+                    self._ctx, job.theme_id, lambda _old: list(job.made), create=False
                 )
                 await self._clean(left)
             except NoSuchTheme:
@@ -407,17 +441,35 @@ class BackgroundPainter:
     async def _store(self, jpeg: bytes, prompt: str, provenance: str, size: Size) -> str:
         return await self._rows.add(jpeg, prompt, provenance, size)
 
-    async def _add(self, theme_id: str, image_ids: list[str]) -> None:
+    async def _add(self, theme_id: str, image_ids: list[str], *, create: bool = False) -> None:
         await self._themes.change_pictures(
-            self._ctx, theme_id, lambda old: [*old, *[i for i in image_ids if i not in old]]
+            self._ctx,
+            theme_id,
+            lambda old: [*old, *[i for i in image_ids if i not in old]],
+            create=create,
         )
 
+    async def _stopped(self, job_id: str) -> bool:
+        return not any(j.id == job_id and j.open for j in await self.jobs())
+
+    async def stop(self, theme_id: str) -> None:
+        """End the theme's open sets: it, or its background, was just removed."""
+        for job in await self.jobs():
+            if job.theme_id == theme_id and job.open:
+                job.state, job.error = "failed", "The theme or its background was removed."
+                await self._save_job(job)
+
     async def add_photo(self, theme_id: str, data: bytes, size: Size | None) -> str:
-        """A photo of the owner's own, fitted to the phone and added to the theme's set."""
-        jpeg = await asyncio.to_thread(fit, data, size or DEFAULT_SIZE)
+        """A photo of the owner's own, fitted to the phone and added to the theme's set (a
+        theme with no background yet starts one)."""
+        if all(t.id != theme_id for t in await self._themes.themes(self._ctx)):
+            raise NoSuchTheme
+        # One at a time: a 40 MP decode holds a few hundred MB while it's resized.
+        async with self._photo_slot:
+            jpeg = await asyncio.to_thread(fit, data, size or DEFAULT_SIZE)
         image_id = await self._store(jpeg, "A photo", PROVENANCE_PHOTO, size or DEFAULT_SIZE)
         try:
-            await self._add(theme_id, [image_id])
+            await self._add(theme_id, [image_id], create=True)
         except NoSuchTheme:
             await self._clean([image_id])
             raise
@@ -435,6 +487,10 @@ class BackgroundPainter:
         pick aged out of the capped list. A day's grace spares a picture just stored and
         not yet added to its set."""
         used = await self._themes.in_use(self._ctx)
+        # A replacing set still being made holds its pictures outside any theme until it ends.
+        for job in await self.jobs():
+            if job.open:
+                used.update(job.made)
         stale = await self._rows.older_than(self._now() - timedelta(days=1))
         gone = await self._rows.delete([i for i in stale if i not in used])
         return gone

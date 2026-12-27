@@ -14,8 +14,9 @@ added and removed by their own routes here (theme_store.py says why).
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.images import sniff_image_type
@@ -23,6 +24,7 @@ from jbrain.api.notes import ctx_for
 from jbrain.theme_backgrounds import (
     PHOTO_MAX_BYTES,
     BackgroundPainter,
+    Busy,
     NotAvailable,
 )
 from jbrain.theme_store import (
@@ -40,6 +42,8 @@ from jbrain.theme_store import (
 )
 
 router = APIRouter(dependencies=[Depends(owner_only)])
+# The multipart framing around the photo itself.
+_FORM_SLACK = 64 * 1024
 
 
 def get_theme_store(request: Request) -> ThemeStore:
@@ -92,6 +96,7 @@ async def delete_theme(
     """Remove one theme. Removing one that is already gone succeeds: another phone got there."""
     themes, held = await store.delete(ctx_for(principal), theme_id)
     if painter is not None:
+        await painter.stop(theme_id)
         await painter.forget(held)
     return Themes(themes=themes)
 
@@ -105,6 +110,7 @@ async def remove_background(
     ctx = ctx_for(principal)
     held = await store.clear_background(ctx, theme_id)
     if painter is not None:
+        await painter.stop(theme_id)
         await painter.forget(held)
     return Themes(themes=await store.themes(ctx))
 
@@ -179,35 +185,55 @@ async def generate(
         raise HTTPException(
             status_code=409, detail="This box has no image model to make pictures with."
         ) from None
+    except Busy:
+        raise HTTPException(
+            status_code=409,
+            detail="A set is already being made. Try again once it's done.",
+        ) from None
     return await _jobs(p)
 
 
 @router.post("/themes/{theme_id}/background/photo")
 async def add_photo(
     theme_id: ThemeId,
-    file: UploadFile,
+    request: Request,
+    principal: PrincipalDep,
+    store: ThemeStoreDep,
     painter: PainterDep,
     w: int | None = None,
     h: int | None = None,
 ) -> dict[str, str]:
-    """Add one of the owner's photos to the theme's set, fitted to the phone (`w`×`h`)."""
+    """Add one of the owner's photos to the theme's set, fitted to the phone (`w`×`h`). The
+    form is read here, after the length and the theme are checked, so an oversized or stray
+    upload is turned away before it is spooled to disk."""
     p = _painter(painter)
-    data = await file.read(PHOTO_MAX_BYTES + 1)
+    try:
+        size = Size(w=w, h=h) if w and h else None
+    except ValueError:
+        raise HTTPException(status_code=422, detail="bad screen size") from None
+    declared = request.headers.get("content-length")
+    if declared is None or not declared.isdigit():
+        raise HTTPException(status_code=411, detail="a length is required")
+    if int(declared) > PHOTO_MAX_BYTES + _FORM_SLACK:
+        raise HTTPException(status_code=413, detail="photo too large")
+    if all(t.id != theme_id for t in await store.themes(ctx_for(principal))):
+        raise HTTPException(status_code=404, detail="no such theme")
+    async with request.form(max_files=1, max_fields=1) as form:
+        file = form.get("file")
+        if not isinstance(file, StarletteUploadFile):
+            raise HTTPException(status_code=422, detail="no file")
+        data = await file.read(PHOTO_MAX_BYTES + 1)
     if len(data) > PHOTO_MAX_BYTES:
         raise HTTPException(status_code=413, detail="photo too large")
     # Sniffed from the bytes: the client's Content-Type is not trusted.
     if sniff_image_type(data[:16]) is None:
         raise HTTPException(status_code=415, detail="that isn't a photo")
     try:
-        size = Size(w=w, h=h) if w and h else None
-    except ValueError:
-        raise HTTPException(status_code=422, detail="bad screen size") from None
-    try:
         image_id = await p.add_photo(theme_id, data, size)
     except NoSuchTheme:
         raise HTTPException(status_code=404, detail="no such theme") from None
     except (OSError, ValueError) as e:
-        # Pillow refuses a broken or bomb-sized file with one of these.
+        # Pillow refuses a broken file with OSError; too many pixels is ValueError (fit()).
         raise HTTPException(status_code=415, detail="couldn't read that photo") from e
     return {"id": image_id}
 
