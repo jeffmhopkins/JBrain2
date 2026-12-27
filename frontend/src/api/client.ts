@@ -2717,6 +2717,15 @@ export interface RedditPatch {
   secret?: string;
 }
 
+/** The Tile (Life360) sign-in and the Tiles it linked (GET /api/settings/tiles). The
+ * password and each Tile's key never come back; `email` shows which account is linked. */
+export interface TileSettings {
+  email: string;
+  password_present: boolean;
+  linked: boolean;
+  tiles: { name: string; archetype: string }[];
+}
+
 /** Result of POST /api/settings/reddit/test: a token fetched and one post read. */
 export interface RedditTestResult {
   ok: boolean;
@@ -8890,6 +8899,23 @@ export const api = {
   async testRedditSettings(): Promise<RedditTestResult> {
     const response = await request("/api/settings/reddit/test", { method: "POST" });
     return (await response.json()) as RedditTestResult;
+  },
+
+  // The owner's Tiles. Link signs in to Tile and stores the pair only once Tile accepts it;
+  // an empty body signs in again with the stored pair. Unlink forgets the sign-in and keys.
+  async getTileSettings(): Promise<TileSettings> {
+    const response = await request("/api/settings/tiles");
+    return (await response.json()) as TileSettings;
+  },
+
+  async linkTiles(creds: { email?: string; password?: string }): Promise<TileSettings> {
+    const response = await request("/api/settings/tiles/link", jsonInit("POST", creds));
+    return (await response.json()) as TileSettings;
+  },
+
+  async unlinkTiles(): Promise<TileSettings> {
+    const response = await request("/api/settings/tiles", { method: "DELETE" });
+    return (await response.json()) as TileSettings;
   },
 
   // jmolt's Moltbook account + switches. Status hides the key (key_set boolean only);

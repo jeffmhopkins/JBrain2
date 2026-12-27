@@ -1,0 +1,136 @@
+// The Tile line in Server settings → Connections: the owner's Tile (Life360) sign-in, kept on
+// the box like the other stored credentials, and the Tiles it linked. The box uses each Tile's
+// key to recognize it over Bluetooth; the password lets it sign in again without asking.
+
+import { type ReactNode, useEffect, useState } from "react";
+import { type TileSettings, api } from "../api/client";
+import { SettingLine } from "../components/SettingsList";
+
+export interface Tiles {
+  tiles: TileSettings | null;
+  setTiles: (t: TileSettings) => void;
+}
+
+const NOT_LINKED: TileSettings = { email: "", password_present: false, linked: false, tiles: [] };
+
+// An older box answers this route with its SPA page or a 404 body: read it as not linked.
+function shaped(t: TileSettings): TileSettings {
+  return t && Array.isArray(t.tiles) ? t : NOT_LINKED;
+}
+
+export function useTiles(): Tiles {
+  const [tiles, setTiles] = useState<TileSettings | null>(null);
+  useEffect(() => {
+    let stale = false;
+    api
+      .getTileSettings()
+      .then((t) => {
+        if (!stale) setTiles(shaped(t));
+      })
+      .catch(() => {
+        if (!stale) setTiles(NOT_LINKED);
+      });
+    return () => {
+      stale = true;
+    };
+  }, []);
+  return { tiles, setTiles };
+}
+
+export function TileLine({ t }: { t: Tiles }): ReactNode {
+  const { tiles } = t;
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function run(work: Promise<TileSettings>) {
+    setError(null);
+    setBusy(true);
+    void work
+      .then((next) => {
+        t.setTiles(shaped(next));
+        setPassword("");
+        setEmail("");
+      })
+      .catch((err: unknown) =>
+        setError(err instanceof Error ? err.message : "Couldn't reach the box."),
+      )
+      .finally(() => setBusy(false));
+  }
+
+  function link() {
+    const e = email.trim();
+    run(api.linkTiles({ ...(e ? { email: e } : {}), ...(password ? { password } : {}) }));
+  }
+
+  const count = tiles?.tiles.length ?? 0;
+  const status =
+    tiles === null ? "…" : tiles.linked ? `${count} Tile${count === 1 ? "" : "s"}` : "Not linked";
+  const canLink = Boolean((email.trim() || tiles?.email) && (password || tiles?.password_present));
+  return (
+    <SettingLine
+      id="tiles"
+      title="Tile"
+      value={<span aria-label="Tile status">{status}</span>}
+      hint="Sign in with your Tile or Life360 email and password. The box keeps them, and each Tile's key, so it can tell your Tiles apart from anyone else's over Bluetooth. Keys and the password never leave the box."
+    >
+      <label className="settings-field">
+        Email
+        <input
+          type="email"
+          autoComplete="off"
+          placeholder={tiles?.email || "Your Tile or Life360 email"}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      </label>
+      <label className="settings-field">
+        Password
+        <input
+          type="password"
+          autoComplete="off"
+          placeholder={tiles?.password_present ? "•••••• (saved)" : "Your Tile or Life360 password"}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      </label>
+      <div className="settings-actions">
+        <button
+          type="button"
+          className="seg"
+          aria-label="Link Tiles"
+          disabled={busy || !canLink}
+          onClick={link}
+        >
+          {busy ? "Signing in…" : tiles?.linked && !password ? "Refresh Tiles" : "Link Tiles"}
+        </button>
+        <button
+          type="button"
+          className="seg"
+          aria-label="Unlink Tiles"
+          disabled={busy || (!tiles?.linked && !tiles?.password_present)}
+          onClick={() => run(api.unlinkTiles())}
+        >
+          Unlink
+        </button>
+      </div>
+      <p className="settings-meta">
+        Signed in with Google? Set a password with Forgot password at life360.com first.
+      </p>
+      {tiles?.linked && (
+        <ul className="settings-meta" aria-label="Linked Tiles">
+          {tiles.tiles.map((tile, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: two Tiles can share a name.
+            <li key={i}>{tile.name}</li>
+          ))}
+        </ul>
+      )}
+      {error && (
+        <p className="settings-meta settings-error" role="alert">
+          {error}
+        </p>
+      )}
+    </SettingLine>
+  );
+}

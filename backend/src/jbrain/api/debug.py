@@ -135,6 +135,7 @@ from jbrain.sdr.sweep import channels, reduce_csv, steady_channels, waterfall_pn
 from jbrain.sdr.tuner import MAX_MHZ, TUNABLE_MIN_MHZ, nodes_in, out_of_range
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore, FsOwnerKeyFiles
+from jbrain.tile_trackers import ids as tile_ids
 from jbrain.transcribe import STT_MODEL, SttClient
 from jbrain.web.fetch import WebFetcher, WebFetchError
 from jbrain.web.moltbook import scrub_secret
@@ -3144,7 +3145,29 @@ async def ble_scan(
         raise HTTPException(503, f"supervisor unreachable: {exc}") from exc
     if resp.status_code != 200:
         raise HTTPException(resp.status_code, _supervisor_detail(resp))
-    return cast(dict[str, Any], resp.json())
+    scan = cast(dict[str, Any], resp.json())
+    return name_owner_tiles(scan, await _store(request).tile_trackers(_OWNER_CTX))
+
+
+def name_owner_tiles(scan: dict[str, Any], linked: list[dict[str, str]]) -> dict[str, Any]:
+    """Name the owner's Tiles in a scan and strip identity from everyone else's.
+
+    Unlinked, every Tile is reported as heard, since nothing yet says whose it is. Once the
+    owner has linked theirs, a Tile that matches none of their keys is someone else's: it
+    keeps only its signal, never its address or broadcast ID, so a neighbor's Tile cannot be
+    told apart across scans from here."""
+    if not linked:
+        return {**scan, "linked": False}
+    mine: list[dict[str, Any]] = []
+    others: list[dict[str, Any]] = []
+    for tile in cast(list[dict[str, Any]], scan.get("tiles") or []):
+        data = cast(dict[str, str], tile.get("service_data") or {}).get("feed", "")
+        owned = tile_ids.match(data, linked) if data else None
+        if owned is None:
+            others.append({k: tile.get(k) for k in ("rssi_max", "rssi_median", "heard")})
+        else:
+            mine.append({**tile, "name": owned["name"], "archetype": owned["archetype"]})
+    return {**scan, "linked": True, "tiles": mine, "other_tiles": others}
 
 
 def _supervisor_detail(resp: httpx.Response) -> str:

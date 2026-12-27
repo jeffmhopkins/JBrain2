@@ -322,6 +322,17 @@ JSTREAM_PAIRING_KEY = "jstream_pairing"
 # The passwords log in to each camera's web UI, so the row is a credential.
 CAMERAS_KEY = "cameras"
 
+# The owner's Tile trackers (jbrain.tiles): a list of {tile_uuid, name, archetype, auth_key},
+# downloaded once from their Tile account. An auth key both decodes a Tile's rotating
+# broadcast ID and commands the Tile (ring it), so the row is a credential.
+TILE_TRACKERS_KEY = "tile_trackers"
+# The Tile (Life360) account sign-in, kept like the other stored credentials so the box can
+# sign in again (refresh the list, later read Tile's crowd-sourced last locations) with no
+# retyping. The password is never echoed back on read; the email is shown so the owner can
+# see which account is linked.
+TILE_EMAIL_KEY = "tile_email"
+TILE_PASSWORD_KEY = "tile_password"
+
 # Every row whose value is a credential. Migration 0242's restrictive policy hides these
 # rows from any READ-ONLY transaction — the debug SQL console's — and its integration test
 # walks this set, so a secret added here without the policy learning it fails CI. The Gmail
@@ -340,6 +351,8 @@ SECRET_SETTING_KEYS = frozenset(
         JSTREAM_PAIRING_KEY,
         CAMERAS_KEY,
         REDDIT_CLIENT_SECRET_KEY,
+        TILE_TRACKERS_KEY,
+        TILE_PASSWORD_KEY,
     }
 )
 MOLTBOOK_DISCLOSURE_KEY = "moltbook_disclosure"
@@ -775,6 +788,20 @@ def parse_chat_retention(raw: object) -> tuple[int | None, str]:
     return (days, action if action in ("archive", "delete") else "archive")
 
 
+def _tile_rows(raw: object) -> list[dict[str, str]]:
+    """Only well-formed rows: a hand-edited or half-written value must not reach the matcher."""
+    if not isinstance(raw, list):
+        return []
+    fields = ("tile_uuid", "name", "archetype", "auth_key")
+    out: list[dict[str, str]] = []
+    for row in cast(list[object], raw):
+        if isinstance(row, dict):
+            r = cast(dict[str, object], row)
+            if all(isinstance(r.get(f), str) for f in fields):
+                out.append({f: cast(str, r[f]) for f in fields})
+    return out
+
+
 class SqlSettingsStore:
     def __init__(self, maker: async_sessionmaker[AsyncSession]):
         self._maker = maker
@@ -949,6 +976,28 @@ class SqlSettingsStore:
             await self.upsert(ctx, REDDIT_CLIENT_ID_KEY, client_id)
         if secret is not None:
             await self.upsert(ctx, REDDIT_CLIENT_SECRET_KEY, secret)
+
+    async def tile_trackers(self, ctx: SessionContext) -> list[dict[str, str]]:
+        """The owner's linked Tiles, [] when none are linked or the row is junk."""
+        return _tile_rows(await self.get(ctx, TILE_TRACKERS_KEY, []))
+
+    async def set_tile_trackers(self, ctx: SessionContext, rows: list[dict[str, str]]) -> None:
+        """Replace the linked Tiles; [] unlinks them all."""
+        await self.upsert(ctx, TILE_TRACKERS_KEY, rows)
+
+    async def tile_credentials(self, ctx: SessionContext) -> tuple[str, str]:
+        """The stored Tile (email, password), each "" when unset or junk."""
+        email = await self.get(ctx, TILE_EMAIL_KEY, "")
+        password = await self.get(ctx, TILE_PASSWORD_KEY, "")
+        return (
+            email if isinstance(email, str) else "",
+            password if isinstance(password, str) else "",
+        )
+
+    async def set_tile_credentials(self, ctx: SessionContext, email: str, password: str) -> None:
+        """Store both; "" clears."""
+        await self.upsert(ctx, TILE_EMAIL_KEY, email)
+        await self.upsert(ctx, TILE_PASSWORD_KEY, password)
 
     async def moltbook_api_key(self, ctx: SessionContext) -> str:
         """The stored Moltbook bearer key, or "" when unset — the caller falls back to the
