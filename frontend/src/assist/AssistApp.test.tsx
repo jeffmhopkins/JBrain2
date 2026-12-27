@@ -167,10 +167,13 @@ describe("AssistApp", () => {
       fireEvent.pointerMove(card, { pointerId: 1, clientX: 100 + x, clientY: 100 + y });
       fireEvent.pointerUp(card, { pointerId: 1, clientX: 100 + x, clientY: 100 + y });
     };
-    // Up and down is the card's own scroll.
+    vi.spyOn(card, "offsetWidth", "get").mockReturnValue(400);
+    // Up and down is the card's own scroll, and a short slow nudge springs back.
     swipe(10, 200);
+    swipe(30, 2);
     await act(() => new Promise((r) => setTimeout(r, 250)));
     expect(screen.getByText(/Wed 7 PM/)).toBeInTheDocument();
+    expect(card.style.transform).toBe("");
     swipe(-200, 12);
     await waitFor(() => expect(screen.queryByText(/Wed 7 PM/)).not.toBeInTheDocument());
     expect(container.querySelector(".assist-card")).toBeNull();
@@ -182,6 +185,41 @@ describe("AssistApp", () => {
       session_id: "s1",
       message: "Is it Tuesday?",
     });
+  });
+
+  it("throws the card on a quick flick, however short", async () => {
+    serveShot(false);
+    const { container } = render(<AssistApp />);
+    type("Weather?");
+    await send();
+    await screen.findByText(/Wed 7 PM/);
+    const card = container.querySelector(".assist-card") as HTMLElement;
+    vi.spyOn(card, "offsetWidth", "get").mockReturnValue(400);
+    fireEvent.pointerDown(card, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(card, { pointerId: 1, clientX: 130, clientY: 100 });
+    fireEvent.pointerMove(card, { pointerId: 1, clientX: 160, clientY: 100 });
+    fireEvent.pointerUp(card, { pointerId: 1, clientX: 160, clientY: 100 });
+    await waitFor(() => expect(screen.queryByText(/Wed 7 PM/)).not.toBeInTheDocument());
+  });
+
+  it("starts the new chat with a question sent while the card slides off, and keeps its answer", async () => {
+    serveShot(false);
+    const { container } = render(<AssistApp />);
+    type("Weather?");
+    await send();
+    await screen.findByText(/Wed 7 PM/);
+    const card = container.querySelector(".assist-card") as HTMLElement;
+    fireEvent.pointerDown(card, { pointerId: 1, clientX: 300, clientY: 100 });
+    fireEvent.pointerMove(card, { pointerId: 1, clientX: 200, clientY: 100 });
+    fireEvent.pointerMove(card, { pointerId: 1, clientX: 50, clientY: 100 });
+    fireEvent.pointerUp(card, { pointerId: 1, clientX: 50, clientY: 100 });
+    type("Quick one");
+    await send();
+    await act(() => new Promise((r) => setTimeout(r, 250)));
+    expect(api.createSession).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Quick one")).toBeInTheDocument();
+    expect(screen.queryByText("Weather?")).not.toBeInTheDocument();
+    expect(screen.getByText(/Wed 7 PM/)).toBeInTheDocument();
   });
 
   it("springs a turn still being written back rather than clearing it", async () => {
