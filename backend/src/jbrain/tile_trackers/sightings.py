@@ -15,12 +15,15 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
+import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
+
+log = structlog.get_logger()
 
 Source = Literal["box", "phone", "network"]
 
@@ -59,11 +62,41 @@ def same_visit(row: Any, heard: Heard) -> bool:
     return metres(row.lat, row.lon, heard.lat, heard.lon) <= SAME_PLACE_M
 
 
+class Places(Protocol):
+    """`tile_trackers.places.TilePlaces`: the saved places each hearing puts a Tile at."""
+
+    async def heard(self, ctx: SessionContext, heard: Heard) -> object: ...
+
+    async def box_silence(self, ctx: SessionContext, now: datetime) -> object: ...
+
+    async def forget(self, ctx: SessionContext, keep: list[str] | None = None) -> None: ...
+
+
 class SqlSightings:
-    def __init__(self, maker: async_sessionmaker[AsyncSession]):
+    def __init__(self, maker: async_sessionmaker[AsyncSession], places: Places | None = None):
         self._maker = maker
+        self._places = places
 
     async def record(self, ctx: SessionContext, heard: Heard) -> None:
+        await self._store(ctx, heard)
+        if self._places is None:
+            return
+        try:
+            await self._places.heard(ctx, heard)
+        except Exception as exc:  # noqa: BLE001 - a missed crossing must not lose the sighting
+            log.warning("tile_places.heard_failed", error=repr(exc))
+
+    async def box_silence(self, ctx: SessionContext, now: datetime) -> None:
+        """A scan the box completed: its silence about a Tile it had at home now means
+        something (TilePlaces.box_silence)."""
+        if self._places is None:
+            return
+        try:
+            await self._places.box_silence(ctx, now)
+        except Exception as exc:  # noqa: BLE001 - the next scan looks again
+            log.warning("tile_places.silence_failed", error=repr(exc))
+
+    async def _store(self, ctx: SessionContext, heard: Heard) -> None:
         async with scoped_session(self._maker, ctx) as s:
             # FOR UPDATE locks nothing before a Tile's first row, so the box and the phone
             # hearing it at once would both open a visit; this serializes them per source.
@@ -141,6 +174,8 @@ class SqlSightings:
                 text("DELETE FROM app.tile_sightings WHERE NOT (tile_uuid = ANY(:keep))"),
                 {"keep": keep or []},
             )
+        if self._places is not None:
+            await self._places.forget(ctx, keep)
 
 
 def place_out(row: Any) -> dict[str, object]:

@@ -4566,6 +4566,8 @@ export interface Task {
   /** The saved place and the crossing that fire an `on_place` task. */
   place_entity_id?: string | null;
   place_transition?: PlaceTransition | null;
+  /** One of the owner's Tiles whose crossing fires it; null for the owner's own phone. */
+  place_tile_uuid?: string | null;
   next_run_at: string | null;
   last_run_at: string | null;
   /** The most recent run, embedded by the server so the card's "latest result" band
@@ -4629,6 +4631,7 @@ export interface TaskInput {
   command_once: boolean;
   place_entity_id?: string | null;
   place_transition?: PlaceTransition | null;
+  place_tile_uuid?: string | null;
   allowances?: TaskAllowances;
 }
 

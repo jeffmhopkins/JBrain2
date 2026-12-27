@@ -31,6 +31,7 @@ import {
   type TaskGroup,
   type TaskInput,
   type TaskRun,
+  type TileTracker,
   api,
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
@@ -122,18 +123,30 @@ function fmtNext(iso: string): string {
 
 /** Saved places by id, for naming a place task's place on its card. Empty until read. */
 const PlaceNames = createContext<Record<string, string>>({});
+/** The owner's Tiles by id, for naming a Tile's place task on its card. */
+const TileNames = createContext<Record<string, string>>({});
 
-/** "When I arrive at Home" / "When I leave Work". */
-function placeLabel(transition: PlaceTransition | null | undefined, name: string): string {
+/** "When I arrive at Home" / "When I leave Work", or for a Tile "When Keys arrives at Home". */
+function placeLabel(
+  transition: PlaceTransition | null | undefined,
+  name: string,
+  tile?: string | null,
+): string {
+  if (tile) return `When ${tile} ${transition === "exit" ? "leaves" : "arrives at"} ${name}`;
   return `When I ${transition === "exit" ? "leave" : "arrive at"} ${name}`;
 }
 
 /** The schedule headline, e.g. "Weekdays · 7:00" or "Once · Jun 26, 9:00". */
-function scheduleLabel(t: Task, places: Record<string, string> = {}): string {
+function scheduleLabel(
+  t: Task,
+  places: Record<string, string> = {},
+  tiles: Record<string, string> = {},
+): string {
   if (t.schedule_kind === "on_demand") return "On demand";
   if (t.schedule_kind === "on_place") {
     const id = t.place_entity_id ?? "";
-    return placeLabel(t.place_transition, places[id] ?? "a saved place");
+    const tile = t.place_tile_uuid ? (tiles[t.place_tile_uuid] ?? "a Tile") : null;
+    return placeLabel(t.place_transition, places[id] ?? "a saved place", tile);
   }
   if (t.schedule_kind === "on_command") {
     // The word is the headline because it is what the owner actually keys into a radio.
@@ -290,6 +303,7 @@ function TaskCard({
   onNudge,
 }: CardProps) {
   const placeNames = useContext(PlaceNames);
+  const tileNames = useContext(TileNames);
   const dot = running ? "running" : !task.enabled ? "idle" : "ok";
   return (
     <div
@@ -327,7 +341,7 @@ function TaskCard({
                   ? ` · ${task.domain_scopes.length === 4 ? "everything" : task.domain_scopes.join(", ")}`
                   : ""}
               </span>
-              <span>{scheduleLabel(task, placeNames)}</span>
+              <span>{scheduleLabel(task, placeNames, tileNames)}</span>
             </span>
             <span className="task-meta">{metaLine(task)}</span>
           </span>
@@ -514,6 +528,8 @@ interface Draft {
   /** The saved place and the crossing that fire it (kind `on_place`). */
   placeId: string;
   placeTransition: PlaceTransition;
+  /** Whose crossing: one of the owner's Tiles by id, or "" for their own phone. */
+  placeTile: string;
 }
 
 function tomorrowISODate(): string {
@@ -551,6 +567,7 @@ function draftFrom(task: Task | null): Draft {
       taskPad: false,
       placeId: "",
       placeTransition: "enter",
+      placeTile: "",
     };
   }
   return {
@@ -587,6 +604,7 @@ function draftFrom(task: Task | null): Draft {
     taskPad: task.allowances?.task_pad ?? false,
     placeId: task.place_entity_id ?? "",
     placeTransition: task.place_transition ?? "enter",
+    placeTile: task.place_tile_uuid ?? "",
   };
 }
 
@@ -623,6 +641,7 @@ function draftToInput(d: Draft): TaskInput {
     command_once: false,
     place_entity_id: null,
     place_transition: null,
+    place_tile_uuid: null,
     // Another agent holds none of these tools, so its task stores none: a jerv task switched
     // to the curator and back starts from nothing allowed rather than from a forgotten grant.
     allowances:
@@ -654,6 +673,7 @@ function draftToInput(d: Draft): TaskInput {
   } else if (d.kind === "on_place") {
     base.place_entity_id = d.placeId || null;
     base.place_transition = d.placeTransition;
+    base.place_tile_uuid = d.placeTile || null;
   } else if (d.kind === "on_command") {
     base.command_word = d.word.trim().toUpperCase() || null;
     base.command_callsign = d.callsign.trim().toUpperCase() || null;
@@ -741,7 +761,7 @@ function scheduleSummary(d: Draft, places: PlaceGeofence[] | null = null): strin
   if (d.kind === "on_place") {
     if (!d.placeId) return "At a place · none picked";
     const name = places?.find((p) => p.place_entity_id === d.placeId)?.name ?? "a saved place";
-    return placeLabel(d.placeTransition, name);
+    return placeLabel(d.placeTransition, name, d.placeTile ? "a Tile" : null);
   }
   // A cleared time or date input would otherwise read "Invalid Date" in the row.
   const time = d.time
@@ -1149,14 +1169,53 @@ function PlaceTrigger({
   places: PlaceGeofence[] | null;
 }) {
   const usable = (places ?? []).filter((p) => p.enabled);
+  const [tiles, setTiles] = useState<TileTracker[]>([]);
+  useEffect(() => {
+    let live = true;
+    api
+      .listTiles()
+      .then((t) => {
+        if (live) setTiles(t);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  const tileName = tiles.find((t) => t.id === draft.placeTile)?.name;
   return (
     <>
+      {(tiles.length > 0 || draft.placeTile) && (
+        <select
+          className="ted-input"
+          style={{ marginBottom: 10 }}
+          aria-label="Who"
+          value={draft.placeTile}
+          onChange={(e) => set({ placeTile: e.target.value })}
+        >
+          <option value="">Me (my phone)</option>
+          {tiles.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+          {draft.placeTile && !tileName && (
+            <option value={draft.placeTile}>A Tile no longer linked</option>
+          )}
+        </select>
+      )}
       <PickOne
         label="When"
         className="ted-seg ted-seg-gap"
         options={(["enter", "exit"] as PlaceTransition[]).map((t) => ({
           key: t,
-          label: t === "enter" ? "I arrive" : "I leave",
+          label: draft.placeTile
+            ? t === "enter"
+              ? "It arrives"
+              : "It leaves"
+            : t === "enter"
+              ? "I arrive"
+              : "I leave",
         }))}
         value={draft.placeTransition}
         onPick={(t) => set({ placeTransition: t })}
@@ -1183,10 +1242,18 @@ function PlaceTrigger({
           ))}
         </select>
       )}
+      {draft.placeTile && (
+        <p className="ted-hint">
+          A Tile arrives where your phone or the box hears it inside the place, and leaves when it
+          is heard well outside. At Home, where the box listens, it also leaves once the box hasn't
+          heard it for 20 minutes.
+        </p>
+      )}
       <p className="ted-hint">
-        Runs once each time your phone {draft.placeTransition === "enter" ? "arrives at" : "leaves"}{" "}
-        the place, about a minute after. A fix that wobbles at the edge doesn't count, and an
-        arrival the box hears about late (more than 15 minutes) is skipped. This turns on{" "}
+        Runs once each time {draft.placeTile ? (tileName ?? "the Tile") : "your phone"}{" "}
+        {draft.placeTransition === "enter" ? "arrives at" : "leaves"} the place, about a minute
+        after. A fix that wobbles at the edge doesn't count, and an arrival the box hears about late
+        (more than 15 minutes) is skipped. This turns on{" "}
         {draft.agent === "curator" ? "the location scope" : "My location history"} for the task.
       </p>
     </>
@@ -1792,7 +1859,22 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
   const [watching, setWatching] = useState<{ watches: BoxWatch[]; max: number } | null>(null);
   // Saved places by id, read only once a place task is listed, to name its place on the card.
   const [placeNames, setPlaceNames] = useState<Record<string, string>>({});
+  const [tileNames, setTileNames] = useState<Record<string, string>>({});
   const hasPlaceTask = (tasks ?? []).some((t) => t.schedule_kind === "on_place");
+  const hasTileTask = (tasks ?? []).some((t) => t.place_tile_uuid);
+  useEffect(() => {
+    if (!hasTileTask) return;
+    let live = true;
+    api
+      .listTiles()
+      .then((r) => {
+        if (live) setTileNames(Object.fromEntries(r.map((t) => [t.id, t.name])));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [hasTileTask]);
   useEffect(() => {
     if (!hasPlaceTask) return;
     let live = true;
@@ -2251,217 +2333,219 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
 
   return (
     <PlaceNames.Provider value={placeNames}>
-      <section className="runs-screen">
-        <header className="runs-bar">
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onClose}
-            aria-label="Back to launcher"
-          >
-            <ChevronLeftIcon size={22} />
-          </button>
-          <h2 className="runs-bar-title">Tasks</h2>
-          <button
-            type="button"
-            className={`icon-btn${reordering ? " on" : ""}`}
-            onClick={() => {
-              setReordering((r) => !r);
-              setRenamingGroup(null);
-              setArmedDelete(null);
-            }}
-            aria-label={reordering ? "Done organizing" : "Organize groups and order"}
-            aria-pressed={reordering}
-          >
-            <ReorderIcon size={20} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => setDraft(draftFrom(null))}
-            aria-label="New task"
-          >
-            <PlusIcon size={22} />
-          </button>
-          <button type="button" className="icon-btn" onClick={refresh} aria-label="Refresh">
-            <RefreshIcon size={20} />
-          </button>
-        </header>
-        <EngineBanner />
-
-        {(hasAny || futureCount > 0 || watchCount > 0) && (
-          <div className="task-chiprow" role="tablist" aria-label="Group filter">
+      <TileNames.Provider value={tileNames}>
+        <section className="runs-screen">
+          <header className="runs-bar">
             <button
               type="button"
-              role="tab"
-              aria-selected={filter === ALL}
-              className={`task-chip${filter === ALL ? " on" : ""}`}
-              onClick={() => setFilter(ALL)}
+              className="icon-btn"
+              onClick={onClose}
+              aria-label="Back to launcher"
             >
-              All <span className="task-chip-n">{tasks?.length ?? 0}</span>
+              <ChevronLeftIcon size={22} />
             </button>
-            {board !== null && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={filter === UPCOMING}
-                className={`task-chip upcoming${filter === UPCOMING ? " on" : ""}`}
-                onClick={() => setFilter(UPCOMING)}
-              >
-                Upcoming <span className="task-chip-n">{futureCount}</span>
-              </button>
-            )}
-            {watchCount > 0 && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={filter === WATCHING}
-                className={`task-chip watching${filter === WATCHING ? " on" : ""}`}
-                onClick={() => setFilter(WATCHING)}
-              >
-                Watching <span className="task-chip-n">{watchCount}</span>
-              </button>
-            )}
-            {groups.map((g) => (
-              <button
-                type="button"
-                key={g.id}
-                role="tab"
-                aria-selected={filter === g.id}
-                className={`task-chip${filter === g.id ? " on" : ""}`}
-                onClick={() => setFilter(g.id)}
-              >
-                {g.name} <span className="task-chip-n">{tasksInBucket(g.id).length}</span>
-              </button>
-            ))}
-            {ungroupedCount > 0 && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={filter === UNGROUPED}
-                className={`task-chip${filter === UNGROUPED ? " on" : ""}`}
-                onClick={() => setFilter(UNGROUPED)}
-              >
-                Ungrouped <span className="task-chip-n">{ungroupedCount}</span>
-              </button>
-            )}
-          </div>
-        )}
-
-        <div className="runs-body">
-          {error !== null && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-
-          {!reordering && (
-            <button type="button" className="task-libline" onClick={() => setLibrary(true)}>
-              <LayersIcon size={16} />
-              <span>Widget library</span>
-              <small>Saved widgets Dave can add to any chat</small>
-              <ChevronRightIcon size={16} />
+            <h2 className="runs-bar-title">Tasks</h2>
+            <button
+              type="button"
+              className={`icon-btn${reordering ? " on" : ""}`}
+              onClick={() => {
+                setReordering((r) => !r);
+                setRenamingGroup(null);
+                setArmedDelete(null);
+              }}
+              aria-label={reordering ? "Done organizing" : "Organize groups and order"}
+              aria-pressed={reordering}
+            >
+              <ReorderIcon size={20} />
             </button>
-          )}
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setDraft(draftFrom(null))}
+              aria-label="New task"
+            >
+              <PlusIcon size={22} />
+            </button>
+            <button type="button" className="icon-btn" onClick={refresh} aria-label="Refresh">
+              <RefreshIcon size={20} />
+            </button>
+          </header>
+          <EngineBanner />
 
-          {reordering && (
-            <p className="task-reorder-note">
-              Drag the grip to reorder within a group, or focus it and use ↑ ↓. Rename or delete a
-              group from its header.
-            </p>
-          )}
-
-          {tasks === null && error === null ? (
-            <p className="muted">Loading tasks…</p>
-          ) : filter === UPCOMING ? (
-            upcoming(true)
-          ) : filter === WATCHING ? (
-            watching && watching.watches.length > 0 ? (
-              <WatchingSection
-                rows={watching.watches}
-                max={watching.max}
-                onOpenChat={(sid, agent) => onOpenSession(sid, agent as TaskAgent)}
-                onChanged={() => void refresh()}
-              />
-            ) : (
-              <p className="muted runs-empty">No watches run on the box now.</p>
-            )
-          ) : !hasAny ? (
-            <>
-              {upcoming(false)}
-              <p className="muted runs-empty">
-                No tasks yet — create one to have an agent run a prompt for you.
-              </p>
-            </>
-          ) : filter === ALL ? (
-            <>
-              {upcoming(false)}
-              {groups.map((g) => renderBucket(g.id, g.name, true))}
-              {renderBucket(null, "Ungrouped", true)}
-            </>
-          ) : filter === UNGROUPED ? (
-            renderBucket(null, "Ungrouped", false)
-          ) : (
-            renderBucket(filter, groups.find((g) => g.id === filter)?.name ?? "", false)
-          )}
-
-          {openId !== null && !reordering && tasks?.some((t) => t.id === openId) && (
-            <div className="task-delwrap">
+          {(hasAny || futureCount > 0 || watchCount > 0) && (
+            <div className="task-chiprow" role="tablist" aria-label="Group filter">
               <button
                 type="button"
-                className="task-del"
-                onClick={() => {
-                  const t = tasks?.find((x) => x.id === openId);
-                  if (t) void remove(t);
-                }}
+                role="tab"
+                aria-selected={filter === ALL}
+                className={`task-chip${filter === ALL ? " on" : ""}`}
+                onClick={() => setFilter(ALL)}
               >
-                Delete this task
+                All <span className="task-chip-n">{tasks?.length ?? 0}</span>
               </button>
+              {board !== null && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === UPCOMING}
+                  className={`task-chip upcoming${filter === UPCOMING ? " on" : ""}`}
+                  onClick={() => setFilter(UPCOMING)}
+                >
+                  Upcoming <span className="task-chip-n">{futureCount}</span>
+                </button>
+              )}
+              {watchCount > 0 && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === WATCHING}
+                  className={`task-chip watching${filter === WATCHING ? " on" : ""}`}
+                  onClick={() => setFilter(WATCHING)}
+                >
+                  Watching <span className="task-chip-n">{watchCount}</span>
+                </button>
+              )}
+              {groups.map((g) => (
+                <button
+                  type="button"
+                  key={g.id}
+                  role="tab"
+                  aria-selected={filter === g.id}
+                  className={`task-chip${filter === g.id ? " on" : ""}`}
+                  onClick={() => setFilter(g.id)}
+                >
+                  {g.name} <span className="task-chip-n">{tasksInBucket(g.id).length}</span>
+                </button>
+              ))}
+              {ungroupedCount > 0 && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === UNGROUPED}
+                  className={`task-chip${filter === UNGROUPED ? " on" : ""}`}
+                  onClick={() => setFilter(UNGROUPED)}
+                >
+                  Ungrouped <span className="task-chip-n">{ungroupedCount}</span>
+                </button>
+              )}
             </div>
           )}
-        </div>
 
-        {sheetRow !== null && (
-          <FutureTaskSheet
-            row={sheetRow}
-            onClose={() => setSheetRow(null)}
-            onChanged={() => void refresh()}
-            onOpenChat={(sid, agent) => onOpenSession(sid, agent as TaskAgent)}
-          />
-        )}
+          <div className="runs-body">
+            {error !== null && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
 
-        {keyReveal !== null && (
-          <CommandKeySheet keyed={keyReveal} onClose={() => setKeyReveal(null)} />
-        )}
+            {!reordering && (
+              <button type="button" className="task-libline" onClick={() => setLibrary(true)}>
+                <LayersIcon size={16} />
+                <span>Widget library</span>
+                <small>Saved widgets Dave can add to any chat</small>
+                <ChevronRightIcon size={16} />
+              </button>
+            )}
 
-        {library && <WidgetLibraryPage onClose={() => setLibrary(false)} />}
+            {reordering && (
+              <p className="task-reorder-note">
+                Drag the grip to reorder within a group, or focus it and use ↑ ↓. Rename or delete a
+                group from its header.
+              </p>
+            )}
 
-        {moveFor !== null && (
-          <MoveTaskSheet
-            taskName={moveFor.name || "task"}
-            currentGroupId={moveFor.group_id}
-            groups={groups}
-            onMove={(gid) => void moveTo(moveFor, gid)}
-            onCreateAndMove={(name) => void moveToNewGroup(moveFor, name)}
-            onClose={() => setMoveFor(null)}
-          />
-        )}
+            {tasks === null && error === null ? (
+              <p className="muted">Loading tasks…</p>
+            ) : filter === UPCOMING ? (
+              upcoming(true)
+            ) : filter === WATCHING ? (
+              watching && watching.watches.length > 0 ? (
+                <WatchingSection
+                  rows={watching.watches}
+                  max={watching.max}
+                  onOpenChat={(sid, agent) => onOpenSession(sid, agent as TaskAgent)}
+                  onChanged={() => void refresh()}
+                />
+              ) : (
+                <p className="muted runs-empty">No watches run on the box now.</p>
+              )
+            ) : !hasAny ? (
+              <>
+                {upcoming(false)}
+                <p className="muted runs-empty">
+                  No tasks yet — create one to have an agent run a prompt for you.
+                </p>
+              </>
+            ) : filter === ALL ? (
+              <>
+                {upcoming(false)}
+                {groups.map((g) => renderBucket(g.id, g.name, true))}
+                {renderBucket(null, "Ungrouped", true)}
+              </>
+            ) : filter === UNGROUPED ? (
+              renderBucket(null, "Ungrouped", false)
+            ) : (
+              renderBucket(filter, groups.find((g) => g.id === filter)?.name ?? "", false)
+            )}
 
-        {toast !== null && (
-          <output className="runs-toast">
-            <CheckIcon size={16} />
-            {toast}
-            <button
-              type="button"
-              className="runs-toast-x"
-              onClick={() => setToast(null)}
-              aria-label="Dismiss"
-            >
-              <XIcon size={14} />
-            </button>
-          </output>
-        )}
-      </section>
+            {openId !== null && !reordering && tasks?.some((t) => t.id === openId) && (
+              <div className="task-delwrap">
+                <button
+                  type="button"
+                  className="task-del"
+                  onClick={() => {
+                    const t = tasks?.find((x) => x.id === openId);
+                    if (t) void remove(t);
+                  }}
+                >
+                  Delete this task
+                </button>
+              </div>
+            )}
+          </div>
+
+          {sheetRow !== null && (
+            <FutureTaskSheet
+              row={sheetRow}
+              onClose={() => setSheetRow(null)}
+              onChanged={() => void refresh()}
+              onOpenChat={(sid, agent) => onOpenSession(sid, agent as TaskAgent)}
+            />
+          )}
+
+          {keyReveal !== null && (
+            <CommandKeySheet keyed={keyReveal} onClose={() => setKeyReveal(null)} />
+          )}
+
+          {library && <WidgetLibraryPage onClose={() => setLibrary(false)} />}
+
+          {moveFor !== null && (
+            <MoveTaskSheet
+              taskName={moveFor.name || "task"}
+              currentGroupId={moveFor.group_id}
+              groups={groups}
+              onMove={(gid) => void moveTo(moveFor, gid)}
+              onCreateAndMove={(name) => void moveToNewGroup(moveFor, name)}
+              onClose={() => setMoveFor(null)}
+            />
+          )}
+
+          {toast !== null && (
+            <output className="runs-toast">
+              <CheckIcon size={16} />
+              {toast}
+              <button
+                type="button"
+                className="runs-toast-x"
+                onClick={() => setToast(null)}
+                aria-label="Dismiss"
+              >
+                <XIcon size={14} />
+              </button>
+            </output>
+          )}
+        </section>
+      </TileNames.Provider>
     </PlaceNames.Provider>
   );
 }

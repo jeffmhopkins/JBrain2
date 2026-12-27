@@ -462,6 +462,7 @@ from jbrain.theme_backgrounds import NIGHTLY_SPEC as THEME_BACKGROUNDS_SPEC
 from jbrain.theme_backgrounds import BackgroundPainter, SqlPictureRows
 from jbrain.theme_store import ThemeStore
 from jbrain.tile_trackers.listener import BoxListener, run_tile_listener_loop
+from jbrain.tile_trackers.places import TilePlaces, home_spot
 from jbrain.tile_trackers.sightings import SqlSightings
 from jbrain.tiles import FsTileCache, HttpTileFetcher, TileService, TileSet, tile_cache_namespace
 from jbrain.toolreview.announce import run_announce_loop
@@ -942,7 +943,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.embed_client = TeiEmbedClient(settings.embed_url)
         settings_store = SqlSettingsStore(maker)
         app.state.settings_store = settings_store
-        app.state.tile_sightings = SqlSightings(maker)
+
+        async def _tile_names(ctx: SessionContext) -> dict[str, str]:
+            return {t["tile_uuid"]: t["name"] for t in await settings_store.tile_trackers(ctx)}
+
+        app.state.tile_sightings = SqlSightings(maker, places=TilePlaces(maker, _tile_names))
         # The LAN cameras' saved views and activity log (LAN_CAMERAS_PLAN.md W3a), shared by
         # jerv's camera tools and the PWA's /api/cameras routes.
         app.state.camera_views = CameraViewRepo(maker)
@@ -3057,6 +3062,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     token=settings.supervisor_token,
                     owner_ctx=_tile_owner,
                     allowed=_tile_allowed,
+                    spot=lambda ctx: home_spot(maker, ctx),
                 )
             )
         )

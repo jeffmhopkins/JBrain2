@@ -32,9 +32,13 @@ class _Store:
 class _Sightings:
     def __init__(self) -> None:
         self.heard: list[Heard] = []
+        self.silences: list[datetime] = []
 
     async def record(self, ctx: SessionContext, heard: Heard) -> None:
         self.heard.append(heard)
+
+    async def box_silence(self, ctx: SessionContext, now: datetime) -> None:
+        self.silences.append(now)
 
 
 def _client(status: int, body: Any) -> tuple[httpx.AsyncClient, list[httpx.Request]]:
@@ -216,3 +220,18 @@ def test_signal_is_only_for_a_recent_box_or_phone_hearing() -> None:
         "by": "box",
     }
     assert signal_out([box], NOW + timedelta(minutes=30)) is None
+
+
+async def test_the_box_places_its_hearings_at_home_when_home_is_saved() -> None:
+    from jbrain.tile_trackers.places import Spot
+
+    lst, sightings, _ = _listener(body=_scan(_advert(4)))
+
+    async def home(_ctx: SessionContext) -> Spot | None:
+        return Spot(lat=35.0, lon=-80.0, accuracy_m=120.0)
+
+    lst._spot = home  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    assert await lst.tick() == 1
+    (heard,) = sightings.heard
+    assert (heard.lat, heard.lon, heard.accuracy_m) == (35.0, -80.0, 120.0)
+    assert sightings.silences == [NOW]

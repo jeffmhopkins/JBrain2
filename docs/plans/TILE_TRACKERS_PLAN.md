@@ -1,6 +1,6 @@
 # Tile trackers: the owner's Tiles found by the box and the phone (in progress)
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** T0✅ T1✅ T2🟡 T3◻️ T4◻️ T5◻️
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** T0✅ T1✅ T2🟡 T3◻️ T4◻️ T5◻️ T6🟡
 
 The owner, 2026-12-27: *"Are you able to try and do something where we use that Bluetooth to see the
 tiles around?"*, then *"we should be able to use the actual phone as well"*. The box's MediaTek radio
@@ -56,5 +56,18 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   command channel, authenticated with its key (tile-ble-ha's `toa_protocol.py` is the reference).
 - **T5 ◻️ Tile's own network.** Optional and off by default: sign in to Tile with the stored pair on a
   schedule and read each Tile's crowd-sourced last location as `network` sightings.
+
+- **T6 🟡 Tiles in arrive/leave tasks.** An `on_place` task (`tasks/place_trigger.py`) can name one
+  of the owner's linked Tiles as who arrives or leaves (`place_tile_uuid`, migration 0409; the Tasks
+  screen's **Who** picker). `tile_trackers/places.py` keeps each Tile's inside/outside per saved
+  place in `app.tile_place_state` (location firewall, isolation test
+  `tests/integration/test_tile_place_alerts_pg.py`) and emits a `location.tile_transition` event
+  per crossing, a type of its own so the phone's dwell history never reads a Tile as a device. A
+  placed hearing inside a subject-less fence is an arrival and one past its 50 m buffer a departure;
+  a fix worse than 100 m says nothing. The box knows no location of its own, so it stands at the
+  saved place named Home: its hearings carry Home's centre (accuracy: Home's radius) so home Tiles
+  show on the map, and they put the Tile at Home. Silence is a departure only from Home, and only
+  after 20 minutes of a box that kept scanning; elsewhere silence just means the phone walked
+  away. The run is told which Tile moved. Built.
 
 The location screen launcher's design for Tiles is mocked separately before it is built.

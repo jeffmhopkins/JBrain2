@@ -19,6 +19,7 @@ import structlog
 
 from jbrain.db.session import SessionContext
 from jbrain.tile_trackers import ids
+from jbrain.tile_trackers.places import Spot
 from jbrain.tile_trackers.sightings import Heard, SqlSightings
 
 log = structlog.get_logger()
@@ -44,6 +45,7 @@ class BoxListener:
         owner_ctx: Callable[[], Awaitable[SessionContext | None]],
         allowed: Callable[[SessionContext, datetime], Awaitable[bool]],
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        spot: Callable[[SessionContext], Awaitable[Spot | None]] | None = None,
     ):
         self._store = store
         self._sightings = sightings
@@ -52,6 +54,7 @@ class BoxListener:
         self._owner_ctx = owner_ctx
         self._allowed = allowed
         self._now = now
+        self._spot = spot
         self._rest = 0
 
     async def tick(self) -> int:
@@ -77,6 +80,8 @@ class BoxListener:
         # An unlink during the scan forgets every sighting; this scan must not undo it.
         linked = await self._store.tile_trackers(ctx)
         at = self._now()
+        # Where the box is (Home), so its hearings land on the map; read once a scan.
+        spot = await self._spot(ctx) if self._spot is not None else None
         recorded = 0
         for tile in cast(list[dict[str, Any]], scan.get("tiles") or []):
             feed = cast(dict[str, str], tile.get("service_data") or {}).get("feed", "")
@@ -91,10 +96,14 @@ class BoxListener:
                     source="box",
                     at=at,
                     rssi=rssi if isinstance(rssi, int) else None,
+                    lat=spot.lat if spot else None,
+                    lon=spot.lon if spot else None,
+                    accuracy_m=spot.accuracy_m if spot else None,
                     place_name=BOX_PLACE,
                 ),
             )
             recorded += 1
+        await self._sightings.box_silence(ctx, at)
         return recorded
 
     async def _scan(self) -> dict[str, Any] | None:

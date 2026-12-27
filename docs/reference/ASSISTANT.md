@@ -969,7 +969,10 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   it off (*arrived at Home at 5:42 PM*). It runs only when the fix is under 15 minutes old, the
   task didn't run in the last 10, and the task may follow location (a Jerv task's *My location
   history* group, a Brain task's location scope; the API refuses a place task without it).
-  Arming, re-aiming or re-enabling one starts its cursor at that moment. Jerv (and Brain, by its wildcard) also holds one
+  Arming, re-aiming or re-enabling one starts its cursor at that moment. A place task can
+  instead name one of the owner's linked Tiles (`place_tile_uuid`, migration 0409): it then reads
+  that Tile's `location.tile_transition` events (`tile_trackers/places.py`), needs no device,
+  and its run is told which Tile moved (docs/plans/TILE_TRACKERS_PLAN.md T6). Jerv (and Brain, by its wildcard) also holds one
   tracker write, **`log_food`** (F6, `agent/foodlogtools.py`): a meal proposed from this chat's
   own `general` photo or the owner's words lands held and unapproved, stamped with the chat and
   run that proposed it, and shows as a `meal_card` whose buttons are the owner's routes. The
