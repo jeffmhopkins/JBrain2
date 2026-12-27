@@ -11,8 +11,10 @@ export interface OpenChat {
   ask?: (id: string) => void;
   /** The chat open now, which can't be asked: a chat never messages itself. */
   here?: string;
-  /** Opens the open chat's Settings tab: a future task's card points there for its list. */
+  /** Opens the open chat's Settings tab. */
   settings?: () => void;
+  /** Opens the open chat's Tasks tab: a future task's card points there for its list. */
+  tasks?: () => void;
 }
 
 /** The composer's start for asking a chat, matched by the server's "ask that chat" pattern

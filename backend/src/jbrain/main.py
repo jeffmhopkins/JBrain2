@@ -148,6 +148,7 @@ from jbrain.api import (
     debug_tokens,
     debug_toolreview,
     debug_video,
+    debug_widgets,
     devices,
     external_llm,
     feed,
@@ -3205,6 +3206,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(debug_toolreview.router, prefix="/api")
         app.include_router(debug_cast.router, prefix="/api")
         app.include_router(debug_chat_relays.router, prefix="/api")
+        app.include_router(debug_widgets.router, prefix="/api")
         app.include_router(home_network.debug_router, prefix="/api")
         app.include_router(jcontrol_api.debug_router, prefix="/api")
         app.include_router(camera_audio_api.debug_router, prefix="/api")

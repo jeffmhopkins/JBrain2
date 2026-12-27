@@ -65,6 +65,14 @@ export function seedLiveWidget(id: string, state: WidgetCardState): void {
   if (!store.has(id)) store.set(id, { state, running: false, error: "" });
 }
 
+/** A state read some other way (the chat's Tasks tab reads all its widgets at once), shown on
+ * every card of it. Kept out while this device's own run is in flight: that run's answer is
+ * newer. */
+export function putLiveWidget(state: WidgetCardState): void {
+  if (store.get(state.id)?.running) return;
+  put(state.id, { state });
+}
+
 /** Fetch the widget's current state for every card of it. Deduped per id. Every answer is a
  * new entry, so a card polling a run it didn't start schedules its next ask off it. */
 export async function loadLiveWidget(id: string): Promise<void> {

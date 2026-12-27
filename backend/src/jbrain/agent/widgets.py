@@ -54,7 +54,7 @@ from jbrain.agent.widgetcontrols import (
     inputs_of,
 )
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.agent import ChatReminder, ChatWidget
+from jbrain.models.agent import AgentSession, ChatReminder, ChatWidget
 from jbrain.pysandbox import Ran
 from jbrain.web.fetch import FetchedFile, WebFetchError, guard_public_host
 from jbrain.web.netguard import is_public_ip
@@ -501,6 +501,22 @@ class WidgetRepo:
                 .order_by(ChatWidget.created_at, ChatWidget.name)
             )
             return [_widget(r) for r in rows]
+
+    async def listed(
+        self, ctx: SessionContext, *, limit: int = 50
+    ) -> list[tuple[Widget, str, str]]:
+        """Every widget `ctx` can see, across chats, newest run first, each with its chat's
+        title and its firewall domain: the debug view's, read under the owner's whole context."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                await session.execute(
+                    select(ChatWidget, AgentSession.title)
+                    .join(AgentSession, AgentSession.id == ChatWidget.session_id)
+                    .order_by(ChatWidget.last_run_at.desc().nulls_last(), ChatWidget.created_at)
+                    .limit(limit)
+                )
+            ).all()
+            return [(_widget(r), title or "", r.domain_code) for r, title in rows]
 
     async def get(self, ctx: SessionContext, session_id: str, widget_id: str) -> Widget | None:
         async with scoped_session(self._maker, ctx) as session:

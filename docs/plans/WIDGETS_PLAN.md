@@ -406,6 +406,34 @@ layouts, plus the stale card, the watch receipt, the approval card, the push and
 turn). Card B and Controls C are picked (section 8, W0); the Tasks layouts there are superseded
 by the chat's Tasks tab, which gets its own mock first in W4.
 
+**As built in W4** (the owner picked layout **A** of `mocks/widgets/tasks-tab.html`; the
+on-box run of a real watch with the owner is still to do, so W4 stays open):
+
+- **The chat's Tasks tab** (`frontend/src/agent/ChatTasks.tsx`): a fourth tab of the chat panel,
+  its count the chat's watches plus its future tasks. Three groups under uppercase headers:
+  *Watching*, one row per open watch (cadence, end, last run, today's pushes and wakes, the last
+  error, a bar of how far through its time it is, a Pause switch and a Stop that takes a second
+  tap), through the receipt's own `/api/agent/watches/{id}` routes; *Upcoming*, the chat's future
+  tasks with a tap-twice Cancel (the list moved here from the Settings row's sheet, which keeps
+  only who may book and the Tasks-page switch; a refused card's *See this chat's tasks* now opens
+  this tab); *Widgets*, each with its picture, *Data as of*, Run (the card's run route, no Dave
+  turn) and a tap that opens the card's own controls sheet (Controls C). The footnote says the
+  Tasks page lists watches from every chat. A non-jerv chat reads nothing and says so. The tab
+  reads `GET /api/sessions/{id}/watches` and `GET /api/sessions/{id}/widgets` (owner-only, under
+  the chat's narrowed context) when the panel opens, after each turn, and every 30 s while a
+  watch runs; a widget's state goes into the shared card store, so a Run there redraws its cards
+  in the chat too. The mock's *Watch…* button on an unwatched widget is left out: a watch is set
+  by asking Dave, which the chat already is.
+- **The Tasks page** (`frontend/src/tasks/Watching.tsx`): a *Watching N* chip, shown while any
+  watch is open, whose filter lists only how many watches run of the box's 10 and in which chats,
+  one line per chat that opens it. It reads `GET /api/agent/watches` (owner-only, under the
+  owner's whole context, so a health chat's watch counts there and nowhere narrower).
+- **Debug API** (`backend/src/jbrain/api/debug_widgets.py`): `GET /api/debug/widgets` and
+  `GET /api/debug/watches`, read only, under the debug token. A watch's row says what the next
+  tick does and why (`why`), its next and last run, failing streak, alert state per key with each
+  level's cooldown end, and the day's caps used; widgets show their sources as hosts, not
+  addresses. `runbooks/DEBUG_ACCESS.md` documents both.
+
 ## 8. Waves
 
 - **W0 ✅, owner picks the mocks.** Card A/B/C, Controls A/B/C and Tasks A/B/C in `mocks/widgets/`.
