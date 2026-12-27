@@ -3107,6 +3107,47 @@ class SdrCaptureOut(BaseModel):
     device_log: str
 
 
+class BleScanIn(BaseModel):
+    seconds: int = Field(default=15, ge=3, le=60)
+
+
+@router.post("/ble/scan")
+async def ble_scan(
+    body: BleScanIn, request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, Any]:
+    """Listen on the box's own Bluetooth radio for `seconds` and say which Tile
+    trackers it heard, and how loudly.
+
+    The first step of finding Tiles near the box: before anything is built on it, this
+    answers whether the radio hears them at all. The supervisor runs the listen in a
+    throwaway helper (a Bluetooth socket exists only in the host's network namespace,
+    which no service container is in); every device that is not a Tile is reduced to a
+    count before it leaves that helper, and nothing here is stored.
+
+    Synchronous, because the 60 s cap keeps it inside the tunnel's ~100 s edge limit."""
+    request.state.debug_detail = f"ble scan {body.seconds}s"
+    try:
+        resp = await _supervisor(request).post(
+            "/ble/scan",
+            json={"seconds": body.seconds},
+            headers={"Authorization": f"Bearer {settings.supervisor_token}"},
+            timeout=body.seconds + 40.0,
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, f"supervisor unreachable: {exc}") from exc
+    if resp.status_code != 200:
+        raise HTTPException(resp.status_code, _supervisor_detail(resp))
+    return cast(dict[str, Any], resp.json())
+
+
+def _supervisor_detail(resp: httpx.Response) -> str:
+    try:
+        detail = resp.json().get("detail")
+    except ValueError:
+        detail = None
+    return str(detail or resp.text[:300] or f"supervisor answered {resp.status_code}")
+
+
 @router.post("/sdr/sweep", status_code=202)
 async def sdr_sweep(
     request: Request,
