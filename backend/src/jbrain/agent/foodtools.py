@@ -11,18 +11,28 @@ only the tracker's own tables, so that context reaches the statistics and nothin
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.chartscale import nice_scale
 from jbrain.agent.contracts import ViewPayload
+from jbrain.agent.health_pass import (
+    ASK_VIEW,
+    ASKED,
+    HELPERS_FIRST,
+    OFF,
+    OFF_TASK,
+    HealthStatsPass,
+)
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.db.session import SessionContext
+from jbrain.db.session import SessionContext, scoped_session
 from jbrain.food.repo import FoodRepo
 from jbrain.food.sleep import fell_asleep, timeline, wake_ups
 from jbrain.food.trends import (
@@ -34,7 +44,9 @@ from jbrain.food.trends import (
     rolling_average,
 )
 from jbrain.food.views import HeartDayOut, MealOut, NightOut, TrendDayOut, WeightOut
+from jbrain.models.agent import AgentSession
 from jbrain.models.food import FOOD_DOMAIN
+from jbrain.models.note_conversation import AWAITING_OWNER
 
 READ_FOOD_LOG = "read_food_log"
 READ_WEIGHT = "read_weight"
@@ -460,10 +472,50 @@ def heart_chart_view(days: list[HeartDayOut]) -> ViewPayload | None:
     )
 
 
+def health_gate(ctx: ToolContext, granted: HealthStatsPass) -> ToolOutput | None:
+    """None when the turn may read; otherwise the card, or the line saying why not."""
+    if granted.allowed:
+        return None
+    if granted.can_ask and ctx.agent_session_id is not None:
+        if ctx.crew is not None and ctx.crew.uncollected():
+            return ToolOutput(HELPERS_FIRST, failed=True)
+        return ToolOutput(
+            ASKED,
+            halt=AWAITING_OWNER,
+            hold_round=True,
+            view=ViewPayload(view=ASK_VIEW, data={"session_id": ctx.agent_session_id}),
+            result_brief="asked you",
+        )
+    return ToolOutput(OFF_TASK if granted.task else OFF, failed=True)
+
+
+async def _chat_switch(maker: async_sessionmaker[AsyncSession], ctx: ToolContext) -> bool:
+    """A background turn's pass (a plan step, a reminder, the watch, a relay): its chat's own
+    switch, with nobody to ask. Read as the turn's own owner context; any other reads none."""
+    session = ctx.chat_session or ctx.session
+    if ctx.agent_session_id is None or session.principal_kind != "owner":
+        return False
+    try:
+        sid = uuid.UUID(ctx.agent_session_id)
+    except ValueError:
+        return False
+    async with scoped_session(maker, session) as s:
+        on = await s.execute(select(AgentSession.health_stats).where(AgentSession.id == sid))
+        return bool(on.scalar_one_or_none())
+
+
 def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, ToolHandler]:
     repo = FoodRepo(maker)
 
+    async def gate(ctx: ToolContext) -> ToolOutput | None:
+        granted = ctx.health_stats
+        if granted is None:
+            granted = HealthStatsPass(allowed=await _chat_switch(maker, ctx))
+        return health_gate(ctx, granted)
+
     async def read_food_log_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
+        if (refused := await gate(ctx)) is not None:
+            return refused
         first, last, tz, note, today = _range(arguments, ctx, FOOD_LOG_DEFAULT_DAYS)
         session = _food_session(ctx)
         meals = await repo.meals_between(
@@ -480,6 +532,8 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         return ToolOutput(text, result_brief=brief)
 
     async def read_weight_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
+        if (refused := await gate(ctx)) is not None:
+            return refused
         first, last, tz, note, _ = _range(arguments, ctx, WEIGHT_DEFAULT_DAYS)
         session = _food_session(ctx)
         start = day_start(first, tz)
@@ -500,6 +554,8 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         return ToolOutput(text, result_brief=brief)
 
     async def read_sleep_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
+        if (refused := await gate(ctx)) is not None:
+            return refused
         first, last, _, note, today = _range(arguments, ctx, SLEEP_DEFAULT_DAYS)
         nights = await repo.nights_between(_food_session(ctx), first, last)
         rows = [nights[d] for d in sorted(nights)]
@@ -512,6 +568,8 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         return ToolOutput(text, result_brief=brief)
 
     async def read_heart_rate_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
+        if (refused := await gate(ctx)) is not None:
+            return refused
         first, last, _, note, _ = _range(arguments, ctx, HEART_DEFAULT_DAYS)
         heart = await repo.heart_between(_food_session(ctx), first, last)
         rows = [heart[d] for d in sorted(heart)]

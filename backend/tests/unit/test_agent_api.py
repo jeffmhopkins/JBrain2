@@ -5,6 +5,7 @@ serialize as `data:`-framed SSE and that the run log is opened and closed."""
 import asyncio
 import contextlib
 import json
+import uuid
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -67,6 +68,8 @@ class FakeAgentSessions:
         # The last (session_id, tokens, window) the chat handler persisted at settle.
         self.recorded_context: tuple[str, int, int] | None = None
         self.recorded_slots: dict[str, dict[str, int]] = {}
+        # Chats holding a Just once the next turn may claim.
+        self.health_once: set[str] = set()
 
     def add(self, info: AgentSessionInfo) -> None:
         self._by_id[info.id] = info
@@ -113,6 +116,25 @@ class FakeAgentSessions:
 
     async def set_past_chats_never(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
         self._by_id[session_id] = replace(self._by_id[session_id], past_chats_never=on)
+
+    async def set_health_stats(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
+        if session_id not in self._by_id:
+            return False
+        self._by_id[session_id] = replace(self._by_id[session_id], health_stats=on)
+        self.health_once.discard(session_id)
+        return True
+
+    async def grant_health_once(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        if session_id not in self._by_id:
+            return False
+        self.health_once.add(session_id)
+        return True
+
+    async def claim_health_once(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        if session_id in self.health_once:
+            self.health_once.discard(session_id)
+            return True
+        return False
 
     async def set_future_tasks(self, ctx, session_id, *, policy=None, listed=None):  # type: ignore[no-untyped-def]
         info = self._by_id[session_id]
@@ -6863,3 +6885,63 @@ async def test_presence_block_reads_with_the_chats_scopes(monkeypatch) -> None: 
     assert await agent_api._presence_block(request, owner, session) == ""  # type: ignore[arg-type]
     (ctx,) = seen
     assert ctx.domain_scopes == ("general", "location") and not ctx.owner_scoped
+
+
+def _spy_health(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    from jbrain.agent.loop import AgentLoop
+
+    passes: list[object] = []
+    real = AgentLoop.allow_health_stats
+
+    def spy(self: AgentLoop, granted: Any) -> None:
+        passes.append(granted)
+        real(self, granted)
+
+    monkeypatch.setattr(AgentLoop, "allow_health_stats", spy)
+    return passes
+
+
+def test_health_statistics_are_off_until_the_switch_or_the_cards_answer(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Off by default and askable on a screen; Just once is spent by the next turn alone; All
+    chat and the Settings switch are the chat's switch. Aloud, nobody can tap the card."""
+    from jbrain.agent.health_pass import HealthStatsPass
+
+    login(client, repo)
+    sid = client.post("/api/sessions", json={"agent": "jerv"}).json()["id"]
+    passes = _spy_health(monkeypatch)
+
+    def turn(**extra: Any) -> None:
+        body = {"session_id": sid, "message": "how did I sleep", "history": [], **extra}
+        assert client.post("/api/chat", json=body).status_code == 200
+
+    def flag() -> bool:
+        return next(s for s in client.get("/api/sessions").json() if s["id"] == sid)["health_stats"]
+
+    assert flag() is False
+    turn()
+    turn(spoken=True)
+    answer = client.post(f"/api/sessions/{sid}/health-stats", json={"answer": "once"})
+    assert answer.status_code == 204 and flag() is False
+    turn()
+    turn()
+    assert passes == [
+        HealthStatsPass(allowed=False, can_ask=True),
+        HealthStatsPass(allowed=False, can_ask=False),
+        HealthStatsPass(allowed=True, can_ask=True),
+        HealthStatsPass(allowed=False, can_ask=True),
+    ]
+    assert client.post(f"/api/sessions/{sid}/health-stats", json={"answer": "chat"}).status_code
+    assert flag() is True
+    turn(spoken=True)
+    assert passes[-1] == HealthStatsPass(allowed=True, can_ask=False)
+    assert client.patch(f"/api/sessions/{sid}", json={"health_stats": False}).status_code == 204
+    assert flag() is False
+    bad = client.post(f"/api/sessions/{sid}/health-stats", json={"answer": "always"})
+    assert bad.status_code == 422
+    gone = client.post(f"/api/sessions/{uuid.uuid4()}/health-stats", json={"answer": "once"})
+    assert gone.status_code == 404

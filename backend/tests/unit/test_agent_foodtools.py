@@ -2,6 +2,7 @@
 under (`general` alone for an owner turn with no scopes, nothing wider), and what they tell
 the model."""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
 import pytest
@@ -24,6 +25,7 @@ from jbrain.agent.foodtools import (
     weight_chart_view,
     weight_text,
 )
+from jbrain.agent.health_pass import ASK_VIEW, HEALTH_TOOLS, HealthStatsPass
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.session import read_context
 from jbrain.db.session import SessionContext
@@ -33,8 +35,18 @@ from jbrain.food.views import HeartDayOut, ItemOut, MealOut, NightOut, WeightOut
 OWNER_ID = "11111111-1111-1111-1111-111111111111"
 
 
-def _ctx(scopes: tuple[str, ...], persona: frozenset[str] | None) -> ToolContext:
-    return ToolContext(session=read_context(OWNER_ID, scopes), scopes=scopes, persona_tools=persona)
+ON = HealthStatsPass(allowed=True)
+
+
+def _ctx(
+    scopes: tuple[str, ...], persona: frozenset[str] | None, health: HealthStatsPass | None = ON
+) -> ToolContext:
+    return ToolContext(
+        session=read_context(OWNER_ID, scopes),
+        scopes=scopes,
+        persona_tools=persona,
+        health_stats=health,
+    )
 
 
 def test_jerv_holds_the_four_statistics_reads_and_no_health_read() -> None:
@@ -294,7 +306,10 @@ async def test_handler_defaults_and_clipping(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(foodtools, "FoodRepo", lambda maker: repo)
     handlers = build_food_handlers(None)  # type: ignore[arg-type]
     ctx = ToolContext(
-        session=read_context(OWNER_ID, ("general",)), scopes=("general",), timezone="Nowhere/X"
+        session=read_context(OWNER_ID, ("general",)),
+        scopes=("general",),
+        timezone="Nowhere/X",
+        health_stats=ON,
     )
     out = await handlers[READ_WEIGHT]({"from": "2020-01-01", "to": "2026-12-08"}, ctx)
     assert "clipped to the last 400 days" in out
@@ -310,8 +325,13 @@ async def test_a_spoken_turn_gets_the_real_answer(
     repo = _Repo()
     monkeypatch.setattr(foodtools, "FoodRepo", lambda maker: repo)
     handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    # The desk panel's chat with its Health statistics switch on.
     ctx = ToolContext(
-        session=read_context(OWNER_ID, ()), scopes=(), persona_tools=JERV_TOOLS, spoken=True
+        session=read_context(OWNER_ID, ()),
+        scopes=(),
+        persona_tools=JERV_TOOLS,
+        spoken=True,
+        health_stats=HealthStatsPass(allowed=True, can_ask=False),
     )
     out = await handlers[tool]({"from": "2026-12-01", "to": "2026-12-21"}, ctx)
     assert "No " not in str(out)[:3]
@@ -471,3 +491,58 @@ def test_read_sleep_says_which_night_answers_which_question() -> None:
     assert "never give an older night as last night" in body
     assert "from 13 days before today to today" in body
     assert "never add the stages up yourself" in body
+
+
+@pytest.mark.parametrize("tool", sorted(HEALTH_TOOLS))
+async def test_switched_off_a_screen_turn_gets_the_card_and_ends(
+    monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    from jbrain.models.note_conversation import AWAITING_OWNER
+
+    repo = _Repo()
+    monkeypatch.setattr(foodtools, "FoodRepo", lambda maker: repo)
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    ctx = replace(
+        _ctx((), JERV_TOOLS, HealthStatsPass(allowed=False, can_ask=True)),
+        agent_session_id="chat-1",
+    )
+    out = await handlers[tool]({}, ctx)
+    assert isinstance(out, ToolOutput) and out.halt == AWAITING_OWNER and out.hold_round
+    assert out.view is not None and out.view.view == ASK_VIEW
+    assert out.view.data == {"session_id": "chat-1"}
+    assert "Just once" in out and repo.calls == []  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    ("health", "says"),
+    [
+        (HealthStatsPass(allowed=False), "this chat's settings"),  # spoken: nobody to tap
+        (HealthStatsPass(allowed=False, task=True), "task's Tools"),
+        (None, "this chat's settings"),  # a background turn with no chat to read
+    ],
+)
+async def test_switched_off_with_nobody_to_ask_says_why_and_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch, health: HealthStatsPass | None, says: str
+) -> None:
+    repo = _Repo()
+    monkeypatch.setattr(foodtools, "FoodRepo", lambda maker: repo)
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    out = await handlers[READ_SLEEP]({}, _ctx((), JERV_TOOLS, health))
+    assert isinstance(out, ToolOutput) and out.failed and out.view is None
+    assert says in out and repo.calls == []  # type: ignore[attr-defined]
+
+
+async def test_a_card_is_never_raised_over_helpers_still_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(foodtools, "FoodRepo", lambda maker: _Repo())
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    ctx = replace(
+        _ctx((), JERV_TOOLS, HealthStatsPass(allowed=False, can_ask=True)),
+        agent_session_id="chat-1",
+        crew=SimpleNamespace(uncollected=lambda: True),  # type: ignore[arg-type]
+    )
+    out = await handlers[READ_WEIGHT]({}, ctx)
+    assert isinstance(out, ToolOutput) and out.halt is None and "wait_subagents" in out

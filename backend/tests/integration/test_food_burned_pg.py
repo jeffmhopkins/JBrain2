@@ -17,6 +17,7 @@ from sqlalchemy.pool import NullPool
 
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.foodtools import READ_FOOD_LOG, build_food_handlers
+from jbrain.agent.health_pass import HealthStatsPass
 from jbrain.agent.loop import ToolContext
 from jbrain.agent.session import read_context
 from jbrain.auth import service
@@ -296,9 +297,16 @@ async def test_read_food_log_gives_burned_to_jerv_and_not_to_a_health_chat(
     handlers = build_food_handlers(maker)
     window = {"from": (today - timedelta(days=2)).isoformat(), "to": today.isoformat()}
     jerv = ToolContext(
-        session=read_context(OWNER.principal_id, ()), scopes=(), persona_tools=JERV_TOOLS
+        session=read_context(OWNER.principal_id, ()),
+        scopes=(),
+        persona_tools=JERV_TOOLS,
+        health_stats=HealthStatsPass(allowed=True),
     )
     log = await handlers[READ_FOOD_LOG](window, jerv)
     assert "burned 2480 kcal" in log and "Average burned 2480 kcal/day" in log
-    health = ToolContext(session=read_context(OWNER.principal_id, ("health",)), scopes=("health",))
+    health = ToolContext(
+        session=read_context(OWNER.principal_id, ("health",)),
+        scopes=("health",),
+        health_stats=HealthStatsPass(allowed=True),
+    )
     assert "burned" not in await handlers[READ_FOOD_LOG](window, health)

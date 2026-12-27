@@ -85,6 +85,10 @@ class AgentSession(Base):
     # never), and whether this chat's rows show on the Tasks page. Hidden rows still run.
     future_tasks_policy: Mapped[str] = mapped_column(Text, default="yes", server_default="yes")
     future_tasks_listed: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Health statistics (migration 0397): whether this chat's turns may read the tracker's food,
+    # weight, sleep and heart rate, and a Just once tapped and not yet claimed by a reply.
+    health_stats: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    health_once_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # The last completed turn's context fill (its fullest step's prompt + output) and
     # the window it ran against — persisted so reopening the chat restores the
     # context-usage meter at once (token counts aren't in the stored transcript). Null

@@ -89,6 +89,7 @@ from jbrain.agent.clock import now_block
 from jbrain.agent.compact_override import CompactOverride
 from jbrain.agent.continuation import TURN_STARTING_TTL_S, maybe_schedule_continuation
 from jbrain.agent.contracts import HistoryCompactedEvent, SessionTitledEvent
+from jbrain.agent.health_pass import HealthStatsPass
 from jbrain.agent.identity import me_block
 from jbrain.agent.inline_video import (
     INLINE_VIDEO_BUDGET_TOKENS,
@@ -2009,6 +2010,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     loop.allow_chat_search(past_chats, by_note=past_chats_on)
     loop.allow_chat_message(chat_message)
     loop.speak_aloud(body.spoken)
+    # Health statistics: the chat's switch, or the Just once the owner tapped on its card,
+    # spent by this turn whether or not it reads. Only a screen can show the card.
+    health_on = session.health_stats or await sessions.claim_health_once(owner_ctx, str(session.id))
+    loop.allow_health_stats(HealthStatsPass(allowed=health_on, can_ask=not body.spoken))
     shared_pads = await _shared_pad_pass(request, owner_ctx, session, body)
     loop.allow_shared_pads(shared_pads)
     # A chat another lent a document to edit is offered the tool that writes its new version.

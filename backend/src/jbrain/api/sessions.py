@@ -51,7 +51,7 @@ from jbrain.agent.session import (
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
 from jbrain.api.blob_cache import if_none_match
 from jbrain.api.chat_search import could_ask, may_ask, searching
-from jbrain.api.deps import PrincipalDep, owner_only
+from jbrain.api.deps import OwnerDep, PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.db.session import scoped_session
 from jbrain.llm import engine as engines
@@ -146,6 +146,9 @@ class SessionOut(BaseModel):
     # on the Tasks page: the Settings tab's Future tasks section (FUTURE_TASKS_PLAN §6).
     future_tasks_policy: Literal["ask", "yes", "never"] = "yes"
     future_tasks_listed: bool = True
+    # Health statistics: may this chat's turns read the tracker's food, weight, sleep and heart
+    # rate (agent/health_pass.py). Off by default; the Settings switch and the card's All chat.
+    health_stats: bool = False
     # Who started the chat (pwa | panel | watch | task | camera_alert | tool_review | debug, or
     # null for old rows): the Chats row marks the ones the box began, not the owner.
     origin: str | None = None
@@ -191,6 +194,7 @@ def session_out(info: AgentSessionInfo) -> SessionOut:
         search_eligible=info.search_eligible,
         future_tasks_policy=cast(Literal["ask", "yes", "never"], info.future_tasks_policy),
         future_tasks_listed=info.future_tasks_listed,
+        health_stats=info.health_stats,
         origin=info.origin,
         from_assistant=info.from_assistant,
     )
@@ -248,6 +252,7 @@ class SessionPatch(BaseModel):
     retention_action: Literal["archive", "delete"] | None = None
     future_tasks_policy: Literal["ask", "yes", "never"] | None = None
     future_tasks_listed: bool | None = None
+    health_stats: bool | None = None
 
 
 @router.patch("/{session_id}")
@@ -284,9 +289,33 @@ async def update_session(
         await repo.set_future_tasks(
             ctx, session_id, policy=body.future_tasks_policy, listed=body.future_tasks_listed
         )
+    if body.health_stats is not None:
+        await repo.set_health_stats(ctx, session_id, body.health_stats)
     if body.title is not None:
         await repo.rename(ctx, session_id, body.title)
     return Response(status_code=204)
+
+
+class HealthStatsAnswer(BaseModel):
+    answer: Literal["once", "chat"]
+
+
+@router.post("/{session_id}/health-stats", status_code=204)
+async def answer_health_stats(
+    request: Request, principal: OwnerDep, session_id: str, body: HealthStatsAnswer
+) -> None:
+    """The owner's tap on the health statistics card. Just once lets the next reply in this
+    chat read them (claimed by that turn, ten minutes to start); All chat turns the chat's
+    switch on. The app then starts the reply. Owner-only: the tap is his approval."""
+    sid = session_id
+    repo = get_agent_sessions(request)
+    ctx = ctx_for(principal)
+    if body.answer == "chat":
+        done = await repo.set_health_stats(ctx, sid, True)
+    else:
+        done = await repo.grant_health_once(ctx, sid)
+    if not done:
+        raise HTTPException(status_code=404, detail="no such chat")
 
 
 class SessionRescope(BaseModel):

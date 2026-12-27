@@ -28,6 +28,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from jbrain.agent.health_pass import HEALTH_TOOLS
+
 # How long a run's allowances last from its start: long enough for a slow morning run to reach
 # its casts, short enough that a chat reopened later is back to asking.
 WINDOW_S = 30 * 60
@@ -101,11 +103,13 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
 
 # The groups a task gets only once the owner switches them ON (`tools_on`), the reverse of
 # TOOL_GROUPS: a task saved before such a group existed stays without it.
-#
-# None today: the tracker's statistics, the one group there was, are `general` since F5 and
-# always offered like the clock (FOOD_TRACKER_PLAN.md F5). A stored `tools_on: ["health"]`
-# names no group any more and is dropped on load.
-OPT_IN_GROUPS: dict[str, frozenset[str]] = {}
+HEALTH_GROUP = "health"
+OPT_IN_GROUPS: dict[str, frozenset[str]] = {
+    # The owner's health statistics, off unless switched on, like a chat's own Health
+    # statistics switch (agent/health_pass.py). The group's old name, so a task saved with it
+    # on before F5 reads it on again.
+    HEALTH_GROUP: HEALTH_TOOLS,
+}
 
 # A TV id is the cast sidecar's own short id; the cap keeps a junk document small.
 _MAX_TVS = 32
