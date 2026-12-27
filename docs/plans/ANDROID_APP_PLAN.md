@@ -205,12 +205,12 @@ any owner session can fetch it.
    The second, `health.v1` (`health/HealthBridge.kt`, FOOD_TRACKER_PLAN.md F3), reads Health Connect's total
    calories burned per local day for the Food page: `health.status`, `health.request` (Health Connect's own
    permission screen) and `health.daily` (`from`/`to`, at most
-   400 days: the watch app's own total-calories records summed per local day, split across midnight by time, the
-   top-writing origin taken (`HealthBridge.burnByOrigin`, `burnedDays`), since `AggregateGroupByPeriodRequest` fills
-   every uncovered stretch, today's rest-of-day included, with Health Connect's derived resting energy; kept only on
-   days with at least one record an app wrote, found by one paged read bucketed by each record's local start day; if
-   that read fails the call answers `UNVERIFIED` and nothing is sent; each read of today leaves a `health.burned`
-   Trail line). It runs on its own thread,
+   400 days, `AggregateGroupByPeriodRequest` over the local days before today and an `AggregateRequest` for today
+   from local midnight to now (`HealthBridge.spans`), since the aggregate fills every uncovered stretch with Health
+   Connect's derived resting energy and a range to midnight counted the evening's by afternoon; kept only on days
+   with at least one record an app wrote, found by one paged read bucketed by each record's local start day; if
+   either read fails the call answers `UNVERIFIED` or `UNREADABLE` and nothing is sent; each read of today leaves a
+   `health.burned` Trail line). It runs on its own thread,
    so the permission screen never holds up the watch's calls. Since 2026-12-27 (owner: "ask for all the data so we can
    integrate it") the app declares and asks for every Health Connect read connect-client 1.1.0 has, 51 permissions
    (`HealthBridge.ALL_READS`, held to the manifest by a test): the 35 record-type reads, the four Health Connect

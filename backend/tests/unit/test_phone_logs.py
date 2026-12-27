@@ -119,6 +119,17 @@ def test_links_and_tokens_never_reach_a_reader(client: TestClient) -> None:
     assert line.fields["long"] == "<token>"
 
 
+def test_a_package_named_with_colons_survives_the_scrub(client: TestClient) -> None:
+    # The app's health.burned line names each Health Connect origin as "o:" + the package with
+    # its dots as colons; dotted, it would read as a host name and become <host>.
+    fields = {"o:com:google:android:apps:fitness": 1905.2, "aggregate_to_now": 1931.0}
+    body = {"lines": [{"at": NOW_MS, "event": "health.burned", "seq": 1, "fields": fields}]}
+    assert client.post("/api/app/logs", json=body, headers=_site(PHONE)).status_code == 204
+    [line] = _trail(client).read(event="health.burned")
+    assert line.fields == fields
+    assert scrub("o:com.google.android.apps.fitness") == "o:<host>"
+
+
 @pytest.mark.parametrize(
     "line",
     [
