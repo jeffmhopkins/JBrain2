@@ -164,6 +164,10 @@ async def test_trends_series(
         "fat_g",
         "burned_kcal",
         "asleep_min",
+        "deep_min",
+        "light_min",
+        "rem_min",
+        "awake_min",
         "resting_bpm",
     }
     by_date = {d["date"]: d for d in days}

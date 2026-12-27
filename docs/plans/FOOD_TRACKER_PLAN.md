@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7◻️
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -26,8 +26,9 @@ read these two logs and nothing else in health (§6).
   estimate and wins over its guess when the model names it.
 - **Weight** (mock B frame 3): one number, prefilled with the last weigh-in, ±0.2 steps, saved in
   two taps. Units follow the last entry (lb by default).
-- **Trends** (F2): weight dots with the 7-day average line, daily calorie bars with weekly
-  averages, 1W to 1Y. No goal line: the owner set no target, and none is assumed anywhere.
+- **Trends** (F2, redrawn in F7): a band chart per row (weight, calories eaten with burned, sleep,
+  resting heart rate), a year read once and looked at through one shared window that pinches and
+  pans, 1W to 1Y chips. No goal line: the owner set no target, and none is assumed anywhere.
 - **Brain and Jerv** (F2) read the logs through `read_food_log` and `read_weight`.
 
 ## 2. Evidence behind the design
@@ -432,9 +433,9 @@ from the text below:
   rather than failing the whole sync; `UNREADABLE` answers a read that threw.
 - **Tasks.** `OPT_IN_GROUPS` is empty; a stored `tools_on: ["health"]` is dropped on load and a
   new one is refused by `validate`.
-- **Screens.** The sleep card is `food/SleepCard.tsx`; Trends' third row is
-  `TrendCharts.SleepChart`; a *Clear sleep* button sits beside *Clear calories burned*. Heart rate
-  shows as Today's resting line only; Trends draws no heart row.
+- **Screens.** The sleep card is `food/SleepCard.tsx`; Trends' third row was
+  `TrendCharts.SleepChart` until F7 redrew every row; a *Clear sleep* button sits beside *Clear
+  calories burned*. F5 showed heart rate as Today's resting line only; F7 adds a Trends row.
 - **`lastValue`'s `KEPT` list** gains no food key: this plan does not call for one.
 
 **Which domain.** The owner, 2026-12-27: *"this is just personal statistics and this will actually
@@ -771,6 +772,33 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
 - the card's buttons hit the owner routes;
 - the tool is absent for personas outside the allowlist;
 - `panel_labels` and `toolSummary.ts` stay equal.
+
+### F7 · Trends redrawn as bands, and the night sheet
+
+The owner, 2026-12-27: *"Trends graphs should be better as far as pinch zoom and pan, we need better
+graph/plot types (min/max/averag) type"*, then *"Can I get sleep more like this? Maybe when
+clicked?"* (a lane-per-stage sleep chart). Three directions were mocked
+(`../mocks/food-tracker/trends-graphs/mock.html`); he picked **A, glow bands**, and the sleep sheet
+as mocked.
+
+- **Trends** reads 365 days once (`TREND_DAYS`) and every chart looks through one window
+  (`food/chartWindow.ts`): drag pans, two fingers pinch around their midpoint, a flick coasts, a
+  hold scrubs, a tap sets or clears the day, a double-tap zooms in; ctrl+wheel and a sideways wheel
+  on a desktop. The chips (1W, 1M, 3M, 6M, 1Y) ease the window instead of re-reading.
+- **Each row** (`food/BandChart.tsx`, arithmetic in `food/bands.ts`) is a glowing average inside
+  its low-to-high band, the middle half deeper. Buckets grow from a day to a month as the window
+  widens so none is thinner than 5 px; under a week the band and line are the trailing week's, so a
+  zoomed-in chart still has a band. Calories draw burned as a dashed line with the gap shaded green
+  (deficit) or rose (surplus). Rows: weight, calories, sleep, resting heart rate. Today's calories
+  eaten and burned stay out of every average, as before.
+- **The night sheet** (`food/SleepNight.tsx`) opens from Today's last-night card or from a night held
+  on Trends: one lane per stage (Awake, REM, Light, Deep) joined where the stage changes, pinch to
+  zoom into the night, hold to read a stretch; in bed, efficiency, time to fall asleep, wake-ups,
+  and each stage against the recent nights. `GET /trends` days gain `deep_min`, `light_min`,
+  `rem_min` and `awake_min` for that comparison. Health Connect has no restlessness record, so
+  there is no lane for it.
+- **Overnight heart rate** in the sheet needs heart-rate samples the phone does not send yet; it is
+  the second F7 PR (bridge call, a samples table under the food domain's RLS, the read, the line).
 
 ## 8. Open choices for the owner
 

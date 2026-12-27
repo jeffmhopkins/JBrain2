@@ -315,6 +315,10 @@ function trends(count: number, tz: number): FoodTrends {
         fat_g: null,
         burned_kcal: burnedKcal,
         asleep_min: night(date)?.asleep_min ?? null,
+        deep_min: night(date)?.deep_min ?? null,
+        light_min: night(date)?.light_min ?? null,
+        rem_min: night(date)?.rem_min ?? null,
+        awake_min: night(date)?.awake_min ?? null,
         resting_bpm: restingOn(date),
       };
     }
@@ -329,6 +333,10 @@ function trends(count: number, tz: number): FoodTrends {
       fat_g: sum("fat_g"),
       burned_kcal: burnedKcal,
       asleep_min: night(date)?.asleep_min ?? null,
+      deep_min: night(date)?.deep_min ?? null,
+      light_min: night(date)?.light_min ?? null,
+      rem_min: night(date)?.rem_min ?? null,
+      awake_min: night(date)?.awake_min ?? null,
       resting_bpm: restingOn(date),
     };
   });

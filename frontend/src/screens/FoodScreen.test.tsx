@@ -561,11 +561,42 @@ describe("FoodScreen", () => {
     await screen.findByText(/Nothing logged yet/);
     fireEvent.click(screen.getByRole("button", { name: "Trends" }));
     expect(window.location.search).toBe("?tab=trends");
-    expect(await screen.findByText("No weigh-ins in this span")).toBeInTheDocument();
+    expect(await screen.findByText("No weigh-ins in view")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Photograph a meal" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Today" }));
     expect(window.location.search).toBe("");
     expect(await screen.findByText(/Nothing logged yet/)).toBeInTheDocument();
+  });
+
+  it("opens last night's stage lanes from the card and closes them", async () => {
+    const t = (h: number) => new Date(2026, 11, h < 12 ? 27 : 26, h).toISOString();
+    const sleep = {
+      night: localDate(),
+      start_at: t(23),
+      end_at: t(6),
+      asleep_min: 420,
+      awake_min: 0,
+      light_min: 300,
+      deep_min: 120,
+      rem_min: 0,
+      sessions: 1,
+      stages: [
+        { start: t(23), end: t(2), stage: "light" as const },
+        { start: t(2), end: t(4), stage: "deep" as const },
+        { start: t(4), end: t(6), stage: "light" as const },
+      ],
+      source: null,
+    };
+    const day = vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate(), sleep }));
+    render(<FoodScreen onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "See the night" }));
+    const lanes = await screen.findByRole("img", { name: "Sleep stages through the night" });
+    expect(within(lanes).getAllByTestId("sn-block")).toHaveLength(3);
+    expect(day).toHaveBeenLastCalledWith(localDate(), expect.any(Number));
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("img", { name: "Sleep stages through the night" })).toBeNull(),
+    );
   });
 
   it("lands from the Food shortcut with the camera button pulsing until tapped", async () => {

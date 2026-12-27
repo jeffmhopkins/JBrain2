@@ -17,3 +17,7 @@ or calorie target is shown because none has been chosen.
 
 `health-tabs/` holds the next round, picked 2026-12-27: the three tabs (Today, Trends, Log), the
 docked bar, and approve-before-log with favourites (plan waves F4 and F5).
+
+`trends-graphs/` holds the Trends redesign, picked 2026-12-27: **A, glow bands** (option B range
+capsules and C focus were the others), and the night sheet with a lane per sleep stage (plan wave
+F7). `mock.html` is interactive on a phone: pinch, drag, hold, double-tap.

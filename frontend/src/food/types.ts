@@ -163,6 +163,11 @@ export interface TrendDay {
   burned_kcal: number | null;
   /** Minutes asleep on the night that ended this day; absent or null with none on record. */
   asleep_min?: number | null;
+  /** That night's minutes in each stage, for the night sheet's comparison. */
+  deep_min?: number | null;
+  light_min?: number | null;
+  rem_min?: number | null;
+  awake_min?: number | null;
   resting_bpm?: number | null;
 }
 

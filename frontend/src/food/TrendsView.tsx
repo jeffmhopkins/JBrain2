@@ -1,28 +1,29 @@
-// Trends (mock docs/mocks/food-tracker/trends.html; F4 health-tabs/dir-a-cards.html): the
-// weight's 7-day average over weigh-in dots and calories as daily bars under each week's
-// average, on one time axis, with a tap cursor whose readout says what that day held, and two
-// plain stats, and from F5 the hours asleep on the same axis. The Food screen's Trends tab; Back
-// (the gesture) returns to Today.
+// Trends (option A of mocks/food-tracker/trends-graphs, the owner's pick 2026-12-27): a year read
+// once, looked at through one window that every chart shares, so a pinch or a pan on any of them
+// moves all of them. Each row is a band chart: the average glowing inside its low-to-high band,
+// bucketed by day, week or month as the window widens. The span chips ease the window to the last
+// week, month, quarter, half or year. A night held on the sleep chart opens that night's stages.
+// The Food screen's Trends tab; Back (the gesture) returns to Today.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import { useBackLayer } from "../backLayers";
-import { CaloriesChart, SleepChart, WeightChart } from "./TrendCharts";
-import { dayTitle, kcalText, localDate, minutesText, tzOffsetMinutes, weightText } from "./format";
+import { BandChart } from "./BandChart";
+import { SleepNight } from "./SleepNight";
+import { summarize } from "./bands";
+import { useChartWindow } from "./chartWindow";
+import { kcalText, localDate, minutesText, tzOffsetMinutes, weightText } from "./format";
 import type { BurnedSync } from "./healthConnect";
 import {
-  DAILY_BARS_MAX,
   SPANS,
-  type Span,
-  burnedAverage,
-  daysLogged,
-  kcalAverage,
-  proteinAverage,
+  TREND_DAYS,
+  dayValues,
+  edgeWeeks,
+  inWindow,
   shortDate,
-  sleepAverage,
-  weightChange,
+  weighInsByDay,
 } from "./trends";
-import type { FoodTrends } from "./types";
+import type { FoodTrends, TrendDay } from "./types";
 
 export function TrendsView({
   onBack,
@@ -30,27 +31,26 @@ export function TrendsView({
   refresh = 0,
 }: {
   onBack: () => void;
-  /** Bumped by each Health Connect sync the box took: the span is read again. */
+  /** Bumped by each Health Connect sync the box took: the year is read again. */
   refresh?: number | undefined;
   /** The phone's Health Connect sync, so a prompt put away on Today can still be taken up here. */
   health?: BurnedSync | undefined;
 }) {
   useBackLayer(onBack);
-  const [span, setSpan] = useState<Span>(SPANS[2]);
-  const [data, setData] = useState<{ days: number; trends: FoodTrends } | null>(null);
+  const [trends, setTrends] = useState<FoodTrends | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
   // Turning Health Connect on brings days the last read didn't have.
   const healthOn = health?.state === "on";
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `reloads`, `refresh` and `healthOn` ask for the same span again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reloads`, `refresh` and `healthOn` ask for the year again.
   useEffect(() => {
     let gone = false;
     setError(null);
     api
-      .foodTrends(span.days, tzOffsetMinutes())
-      .then((trends) => {
-        if (!gone) setData({ days: span.days, trends });
+      .foodTrends(TREND_DAYS, tzOffsetMinutes())
+      .then((t) => {
+        if (!gone) setTrends(t);
       })
       .catch((e: unknown) => {
         if (!gone) setError(e instanceof Error ? e.message : String(e));
@@ -58,131 +58,137 @@ export function TrendsView({
     return () => {
       gone = true;
     };
-  }, [span, reloads, refresh, healthOn]);
+  }, [reloads, refresh, healthOn]);
 
-  const today = localDate();
-  const t = data?.days === span.days ? data.trends : null;
-
-  return (
-    <>
-      <fieldset className="seg-row ft-spans" aria-label="Span">
-        {SPANS.map((s) => (
-          <button
-            key={s.label}
-            type="button"
-            aria-pressed={span.days === s.days}
-            className={`seg${span.days === s.days ? " seg-on" : ""}`}
-            onClick={() => setSpan(s)}
-          >
-            {s.label}
-          </button>
-        ))}
-      </fieldset>
-      {error ? (
-        <div className="food-card food-pad food-error" role="alert">
-          <p>Couldn't load trends — {error}</p>
-          <button type="button" className="food-btn" onClick={() => setReloads((n) => n + 1)}>
-            Try again
-          </button>
-        </div>
-      ) : t ? (
-        <Body
-          trends={t}
-          span={span}
-          today={today}
-          onCleared={() => setReloads((n) => n + 1)}
-          health={health}
-        />
-      ) : null}
-    </>
-  );
+  if (error) {
+    return (
+      <div className="food-card food-pad food-error" role="alert">
+        <p>Couldn't load trends — {error}</p>
+        <button type="button" className="food-btn" onClick={() => setReloads((n) => n + 1)}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  return trends ? (
+    <Body trends={trends} onCleared={() => setReloads((n) => n + 1)} health={health} />
+  ) : null;
 }
+
+const DEFAULT_SPAN = SPANS[2];
+const MIN_SPAN = 5;
 
 function Body({
   trends,
-  span,
-  today,
   onCleared,
   health,
 }: {
   trends: FoodTrends;
-  span: Span;
-  today: string;
   onCleared: () => void;
   health: BurnedSync | undefined;
 }) {
-  const burned = burnedAverage(trends.days, today);
-  const anyBurned = trends.days.some((d) => d.burned_kcal != null);
-  const slept = sleepAverage(trends.days);
-  const dates = trends.days.map((d) => d.date);
-  const last = trends.weight_avg7.at(-1);
-  const change = weightChange(trends.weight_avg7);
-  const kcal = kcalAverage(trends.days, today);
-  const protein = proteinAverage(trends.days, today);
-  const daily = trends.days.length <= DAILY_BARS_MAX;
+  const days = trends.days;
+  // The span's last day is the box's today, still being eaten and burned. Read from the data, not
+  // the clock, so a tab left open past midnight doesn't start counting a half day.
+  const today = days.at(-1)?.date ?? localDate();
+  const n = days.length;
+  const ctl = useChartWindow(n, { a: n - DEFAULT_SPAN.days, b: n }, MIN_SPAN);
   const [cursor, setCursor] = useState<number | null>(null);
-  const picked = cursor === null ? null : trends.days[cursor];
+  const [night, setNight] = useState<string | null>(null);
+  const dateOf = useCallback(
+    (i: number) => new Date(`${days[Math.max(0, Math.min(n - 1, i))]?.date ?? today}T12:00`),
+    [days, n, today],
+  );
+  const series = useMemo(() => {
+    const weighIns = weighInsByDay(trends.weights);
+    return {
+      weight: days.map((d) => weighIns.get(d.date) ?? null),
+      // Today is still being eaten and burned, so it would drag every average down.
+      eaten: dayValues(days, (d) => (d.date === today ? null : d.kcal)),
+      burned: dayValues(days, (d) => (d.date === today ? null : d.burned_kcal)),
+      sleep: dayValues(days, (d) => (d.asleep_min == null ? null : d.asleep_min / 60)),
+      heart: dayValues(days, (d) => d.resting_bpm ?? null),
+    };
+  }, [days, trends.weights, today]);
+  const view = (v: ReadonlyArray<number | null>) => summarize(inWindow(v, ctl.w));
+  const any = (v: ReadonlyArray<number | null>) => v.some((x) => x != null);
+  const span = ctl.w.b - ctl.w.a;
+  const atEnd = ctl.w.b >= n - 0.5;
+  const shown = inWindow(days, ctl.w);
+  const picked: TrendDay | undefined = cursor === null ? undefined : days[cursor];
+
+  const ends = edgeWeeks(series.weight, ctl.w);
+  const lastWeek = ends?.last ?? null;
+  // Under a week apart, the first and last weeks overlap and the move is noise.
+  const change = ends && ends.days >= 7 ? ends.last.avg - ends.first.avg : null;
+  const eaten = view(series.eaten);
+  const burned = view(series.burned);
+  const sleep = view(series.sleep);
+  const heart = view(series.heart);
+  const protein = summarize(shown.filter((d) => d.date !== today).map((d) => d.protein_g));
+  const logged = shown.filter((d) => d.meals > 0).length;
+
   return (
     <>
-      {picked ? (
-        <output className="ft-readout" aria-live="polite">
-          <b>{dayTitle(picked.date, today)}</b>
-          {slept !== null && (
-            <span>
-              {picked.asleep_min != null ? `Slept ${minutesText(picked.asleep_min)}` : "No night"}
-            </span>
-          )}
-          <span>
-            Eaten {picked.kcal === null ? "–" : kcalText(picked.kcal)}
-            {picked.burned_kcal != null ? ` · burned ${kcalText(picked.burned_kcal)}` : ""}
-          </span>
-          <span>{weightOn(trends, picked.date)}</span>
-        </output>
-      ) : (
-        <p className="ft-readout-hint">Tap a chart to read one day</p>
-      )}
+      <fieldset className="seg-row ft-spans" aria-label="Span">
+        {SPANS.map((s) => {
+          const on = atEnd && Math.abs(span - s.days) < 0.5;
+          return (
+            <button
+              key={s.label}
+              type="button"
+              aria-pressed={on}
+              className={`seg${on ? " seg-on" : ""}`}
+              onClick={() => {
+                setCursor(null);
+                ctl.animateTo({ a: n - s.days, b: n });
+              }}
+            >
+              {s.label}
+            </button>
+          );
+        })}
+      </fieldset>
+      <p className="ft-readout-hint">Pinch to zoom · drag to pan · hold to read a day</p>
+
       <section className="food-card food-pad ft-card" aria-label="Weight">
         <div className="ft-head">
           <div className="food-grow">
             <span className="food-lab">Weight</span>
-            {last ? (
+            {lastWeek ? (
               <span className="food-mid">
-                {weightText(last.value)}
+                {weightText(lastWeek.avg)}
                 <small>{trends.unit} · 7-day avg</small>
               </span>
             ) : (
-              <span className="food-weight-none">No weigh-ins in this span</span>
+              <span className="food-weight-none">No weigh-ins in view</span>
             )}
           </div>
-          {change && (
-            <div className="ft-change">
+          {change !== null && (
+            <div className={`ft-change ${change < 0 ? "ft-down" : change > 0 ? "ft-up" : ""}`}>
               <span>
-                {change.delta > 0 ? "+" : change.delta < 0 ? "−" : ""}
-                {weightText(Math.abs(change.delta))} {trends.unit}
+                {change > 0 ? "▲ " : change < 0 ? "▼ " : ""}
+                {weightText(Math.abs(change))} {trends.unit}
               </span>
-              <span className="ft-since">since {shortDate(change.since)}</span>
+              <span className="ft-since">in view</span>
             </div>
           )}
         </div>
-        {trends.weights.length > 0 && (
+        {any(series.weight) && (
           <>
-            <WeightChart
-              dates={dates}
-              weights={trends.weights}
-              avg={trends.weight_avg7}
+            <BandChart
+              label="Weight"
+              tone="steel"
+              values={series.weight}
+              dateOf={dateOf}
+              ctl={ctl}
               cursor={cursor}
               onCursor={setCursor}
+              height={170}
+              fmt={(v) => `${weightText(v)} ${trends.unit}`}
+              live={false}
             />
-            <div className="ft-legend">
-              <span>
-                <i className="ft-key ft-key-avg" />
-                7-day average
-              </span>
-              <span>
-                <i className="ft-key ft-key-dot" />
-                Daily weigh-in
-              </span>
-            </div>
+            <Legend tone="steel" what="Average" />
           </>
         )}
       </section>
@@ -191,76 +197,152 @@ function Body({
         <div className="ft-head">
           <div className="food-grow">
             <span className="food-lab">Calories</span>
-            {kcal !== null ? (
+            {eaten ? (
               <span className="food-mid">
-                {kcalText(kcal)}
-                <small>kcal · daily avg, {span.words}</small>
+                {kcalText(eaten.avg)}
+                <small>kcal eaten · daily avg</small>
               </span>
             ) : (
-              <span className="food-weight-none">No meals estimated in this span</span>
+              <span className="food-weight-none">No meals estimated in view</span>
             )}
-            {burned !== null && (
-              <span className="ft-sub">Burned {kcalText(burned)} kcal · daily avg</span>
+            {burned && (
+              <span className="ft-sub">
+                {eaten && (
+                  <b className={burned.avg > eaten.avg ? "ft-down" : "ft-up"}>
+                    {burned.avg > eaten.avg ? "−" : "+"}
+                    {kcalText(Math.abs(burned.avg - eaten.avg))}/day{" "}
+                  </b>
+                )}
+                vs {kcalText(burned.avg)} burned
+              </span>
             )}
           </div>
         </div>
-        {(kcal !== null || anyBurned) && (
+        {(any(series.eaten) || any(series.burned)) && (
           <>
-            <CaloriesChart days={trends.days} today={today} cursor={cursor} onCursor={setCursor} />
+            <BandChart
+              label="Calories eaten, with calories burned"
+              tone="amber"
+              values={series.eaten}
+              burned={any(series.burned) ? series.burned : undefined}
+              dateOf={dateOf}
+              ctl={ctl}
+              cursor={cursor}
+              onCursor={setCursor}
+              height={170}
+              fmt={(v) => kcalText(v)}
+              live={false}
+            />
             <div className="ft-legend">
               <span>
-                <i className="ft-key ft-key-bar" />
-                {daily ? "Each day" : "Each week's average"}
+                <i className="ft-key fb-key-amber" />
+                Eaten
               </span>
-              {daily && (
+              {any(series.burned) && (
                 <>
                   <span>
-                    <i className="ft-key ft-key-step" />
-                    Week's average
+                    <i className="ft-key ft-key-burned" />
+                    Burned · Health Connect
                   </span>
-                  <span className="ft-faded">Today so far is faded</span>
+                  <span>
+                    <i className="ft-key fb-key-deficit" />
+                    Deficit
+                  </span>
                 </>
-              )}
-              {anyBurned && (
-                <span>
-                  <i className="ft-key ft-key-burned" />
-                  Burned · Health Connect
-                </span>
               )}
             </div>
           </>
         )}
       </section>
 
-      {slept !== null && (
+      {any(series.sleep) && (
         <section className="food-card food-pad ft-card" aria-label="Sleep">
           <div className="ft-head">
             <div className="food-grow">
               <span className="food-lab">Sleep</span>
-              <span className="food-mid">
-                {minutesText(slept)}
-                <small>asleep · nightly avg, {span.words}</small>
-              </span>
+              {sleep ? (
+                <span className="food-mid">
+                  {minutesText(sleep.avg * 60)}
+                  <small>asleep · nightly avg</small>
+                </span>
+              ) : (
+                <span className="food-weight-none">No nights in view</span>
+              )}
             </div>
+            {sleep && (
+              <div className="ft-change">
+                <span>
+                  {minutesText(sleep.min * 60)} – {minutesText(sleep.max * 60)}
+                </span>
+                <span className="ft-since">shortest – longest</span>
+              </div>
+            )}
           </div>
-          <SleepChart days={trends.days} today={today} cursor={cursor} onCursor={setCursor} />
-          <div className="ft-legend">
-            <span>
-              <i className="ft-key ft-key-sleep" />
-              {daily ? "Each night" : "Each week's average"} · Health Connect
-            </span>
+          <BandChart
+            label="Hours asleep"
+            tone="violet"
+            values={series.sleep}
+            dateOf={dateOf}
+            ctl={ctl}
+            cursor={cursor}
+            onCursor={setCursor}
+            height={150}
+            fmt={(v) => minutesText(v * 60)}
+            yfmt={(v) => `${v}h`}
+          />
+          {picked?.asleep_min != null && (
+            <button type="button" className="ft-night" onClick={() => setNight(picked.date)}>
+              See the night of {shortDate(picked.date)} ›
+            </button>
+          )}
+        </section>
+      )}
+
+      {any(series.heart) && (
+        <section className="food-card food-pad ft-card" aria-label="Heart rate">
+          <div className="ft-head">
+            <div className="food-grow">
+              <span className="food-lab">Heart rate · resting</span>
+              {heart ? (
+                <span className="food-mid">
+                  {Math.round(heart.avg)}
+                  <small>bpm · avg</small>
+                </span>
+              ) : (
+                <span className="food-weight-none">No heart rate in view</span>
+              )}
+            </div>
+            {heart && (
+              <div className="ft-change">
+                <span>
+                  {Math.round(heart.min)} – {Math.round(heart.max)} bpm
+                </span>
+                <span className="ft-since">lowest – highest</span>
+              </div>
+            )}
           </div>
+          <BandChart
+            label="Resting heart rate"
+            tone="rose"
+            values={series.heart}
+            dateOf={dateOf}
+            ctl={ctl}
+            cursor={cursor}
+            onCursor={setCursor}
+            height={130}
+            fmt={(v) => `${Math.round(v)} bpm`}
+          />
         </section>
       )}
 
       <div className="ft-stats">
         <div className="ft-stat">
-          <b>{protein === null ? "–" : `${Math.round(protein)} g`}</b>
+          <b>{protein === null ? "–" : `${Math.round(protein.avg)} g`}</b>
           <span>protein / day</span>
         </div>
         <div className="ft-stat">
           <b>
-            {daysLogged(trends.days)} of {trends.days.length}
+            {logged} of {shown.length}
           </b>
           <span>days logged</span>
         </div>
@@ -293,17 +375,37 @@ function Body({
           )}
         </div>
       )}
-      {anyBurned && (
+      {any(series.burned) && (
         <ClearType
           label="Clear calories burned"
           clear={() => api.foodClearBurned()}
           onCleared={onCleared}
         />
       )}
-      {slept !== null && (
+      {any(series.sleep) && (
         <ClearType label="Clear sleep" clear={() => api.foodClearSleep()} onCleared={onCleared} />
       )}
+      {night && <SleepNight date={night} recent={days} onClose={() => setNight(null)} />}
     </>
+  );
+}
+
+function Legend({ tone, what }: { tone: string; what: string }) {
+  return (
+    <div className="ft-legend">
+      <span>
+        <i className={`ft-key fb-key-${tone}`} />
+        {what}
+      </span>
+      <span>
+        <i className={`ft-key fb-key-band fb-key-${tone}`} />
+        Low–high range
+      </span>
+      <span>
+        <i className={`ft-key fb-key-mid fb-key-${tone}`} />
+        Middle half
+      </span>
+    </div>
   );
 }
 
@@ -344,12 +446,4 @@ function ClearType({
       {armed ? "Tap again — clears every day from the box" : label}
     </button>
   );
-}
-
-/** The cursor day's weight: its own weigh-in when there is one, else the running average. */
-function weightOn(trends: FoodTrends, date: string): string {
-  const own = trends.weights.filter((w) => localDate(new Date(w.measured_at)) === date).at(-1);
-  if (own) return `Weight ${weightText(own.value)} ${trends.unit}`;
-  const avg = trends.weight_avg7.find((p) => p.date === date);
-  return avg ? `Weight ${weightText(avg.value)} ${trends.unit} · 7-day avg` : "No weigh-in";
 }
