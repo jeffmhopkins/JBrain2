@@ -30,7 +30,9 @@ export function chip(s: number): string {
 interface Props {
   onPhoto: (file: File) => void;
   onClose: () => void;
-  /** Hands off to the phone's own camera app instead. */
+  /** Hands off to the phone's own camera app instead. The camera stays up, dark, until the
+   *  page has focus again: closing it would pop its history entry while the phone's camera
+   *  is opening, and a chooser open across a history move may lose its photo. */
   onPhoneCamera: () => void;
   camera?: StartCamera;
 }
@@ -51,12 +53,14 @@ export function PhotoCamera({
   const preview = useRef<HTMLVideoElement>(null);
   // A still still encoding when the camera closes is dropped: the owner backed out of it.
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  // Set again on setup: StrictMode runs setup, cleanup, setup in dev.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
+  const [away, setAway] = useState(false);
   useBackLayer(onClose);
 
   useEffect(() => {
@@ -111,12 +115,22 @@ export function PhotoCamera({
     }
   }
 
+  function phoneCamera() {
+    // Let go of the lens first, or the phone's camera app can find it busy.
+    cam.current?.stop();
+    cam.current = null;
+    setAway(true);
+    onPhoneCamera();
+  }
+
   function zoomTo(s: number) {
     setLevel(s);
     void zoom?.set(s).catch(() => undefined);
   }
 
   // On the body, so no transformed sheet it opens from can trap its fixed, full-screen box.
+  if (away)
+    return createPortal(<section className="photo-camera" aria-label="Camera" />, document.body);
   return createPortal(
     <section className="photo-camera" aria-label="Camera">
       <video
@@ -137,14 +151,14 @@ export function PhotoCamera({
         >
           <XIcon size={20} />
         </button>
-        <button type="button" className="photo-camera-pill" onClick={onPhoneCamera}>
+        <button type="button" className="photo-camera-pill" onClick={phoneCamera}>
           Phone camera
         </button>
       </div>
       {failed && (
         <div className="photo-camera-fail" role="alert">
           <p>Couldn’t open the camera here.</p>
-          <button type="button" className="photo-camera-pill" onClick={onPhoneCamera}>
+          <button type="button" className="photo-camera-pill" onClick={phoneCamera}>
             Use the phone camera
           </button>
         </div>
@@ -187,4 +201,16 @@ export function PhotoCamera({
     </section>,
     document.body,
   );
+}
+
+/** Runs `fn` once the page is back from the phone's camera app (or its file chooser). */
+export function whenBack(fn: () => void): void {
+  const back = () => {
+    if (document.visibilityState === "hidden") return;
+    window.removeEventListener("focus", back);
+    document.removeEventListener("visibilitychange", back);
+    fn();
+  };
+  window.addEventListener("focus", back);
+  document.addEventListener("visibilitychange", back);
 }

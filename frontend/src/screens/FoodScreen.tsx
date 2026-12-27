@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, foodPhotoUrl } from "../api/client";
-import { PhotoCamera } from "../components/PhotoCamera";
+import { PhotoCamera, whenBack } from "../components/PhotoCamera";
 import { TopBarVitals } from "../components/TopBarVitals";
 import {
   BarChartIcon,
@@ -598,8 +598,8 @@ export function FoodScreen({
             void onPhoto(f);
           }}
           onPhoneCamera={() => {
-            setShooting(false);
             fileRef.current?.click();
+            whenBack(() => setShooting(false));
           }}
         />
       )}

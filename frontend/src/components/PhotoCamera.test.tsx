@@ -123,6 +123,17 @@ describe("PhotoCamera", () => {
     expect(onPhoneCamera).toHaveBeenCalledTimes(1);
   });
 
+  it("lets go of the lens before handing off to the phone's camera", async () => {
+    const stop = vi.fn();
+    const camera: StartCamera = async () => ({ stream: null, stop, grab: vi.fn() });
+    const { onPhoneCamera } = open(camera);
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Phone camera" }));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(onPhoneCamera).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Viewfinder")).toBeNull();
+  });
+
   it("stops the camera when it closes", async () => {
     const stop = vi.fn();
     const camera: StartCamera = async () => ({ stream: null, stop, grab: vi.fn() });

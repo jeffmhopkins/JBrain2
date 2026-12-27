@@ -119,9 +119,16 @@ function zoomOf(stream: MediaStream): { zoom?: Zoom } {
       // drop the camera to a default (640x480) format and shrink every photo after it.
       set: (z) =>
         track.applyConstraints({
-          ...track.getConstraints(),
+          ...sizeOf(track.getConstraints()),
           advanced: [{ zoom: z } as MediaTrackConstraintSet],
         }),
     },
   };
+}
+
+/** The constraints a zoom keeps, without getUserMedia's `zoom: true` permission hint, which
+ *  applyConstraints may refuse as a value. */
+function sizeOf(c: MediaTrackConstraints): MediaTrackConstraints {
+  const { zoom: _hint, ...rest } = c as MediaTrackConstraints & { zoom?: unknown };
+  return rest;
 }

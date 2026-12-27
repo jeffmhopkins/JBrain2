@@ -584,6 +584,12 @@ describe("FoodScreen", () => {
       fireEvent.click(screen.getByRole("button", { name: "Phone camera" }));
       expect(click).toHaveBeenCalledTimes(1);
       expect(screen.queryByLabelText("Viewfinder")).toBeNull();
+      // Held, dark, until the page is back, so its history entry isn't popped mid hand-off.
+      expect(screen.getByRole("region", { name: "Camera" })).toBeInTheDocument();
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      expect(screen.queryByRole("region", { name: "Camera" })).toBeNull();
     } finally {
       Reflect.deleteProperty(navigator, "mediaDevices");
     }

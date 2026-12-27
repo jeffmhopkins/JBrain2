@@ -29,7 +29,7 @@ import {
   panelNoticeImageUrl,
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
-import { PhotoCamera } from "../components/PhotoCamera";
+import { PhotoCamera, whenBack } from "../components/PhotoCamera";
 import { PickOne } from "../components/PickOne";
 import { ChevronLeftIcon, ImageIcon, SendIcon } from "../components/icons";
 import { cameraSupported } from "../faceCam";
@@ -501,8 +501,8 @@ function PhotoPickers({ onFile, again }: { onFile: (f: File) => void; again?: bo
             onFile(f);
           }}
           onPhoneCamera={() => {
-            setShooting(false);
             phone.current?.click();
+            whenBack(() => setShooting(false));
           }}
         />
       )}
