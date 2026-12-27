@@ -3026,7 +3026,24 @@ is not built).
 - **Weight sheet:** prefilled with the last weigh-in (180 lb when there is none), ±0.2 lb or
   ±0.1 kg, a tap on the 64px number turns it into a field, an lb/kg segment that converts the
   number, and *Save weight*. Viewing a past day logs the weigh-in at that day's noon.
-- Mock fixtures: `api/mockFood.ts` (`?food=empty`, `?food=error`).
+- **Trends** (F2; binding mock `docs/mocks/food-tracker/trends.html`): a bar-chart button in
+  Today's top bar swaps the screen to *Trends* (back, chevron or gesture, returns to Today with its
+  day and sheets as they were; the camera and Weight buttons are not shown there). Under a
+  1W/1M/6W/3M/1Y segment (6W first): a **Weight** card (the 7-day average as the headline, its
+  move across the span with *since <date>* on the right, weigh-ins as `--text-3` dots under the
+  average as a `--steel` line ending in a dot), a **Calories** card (the daily average over
+  finished days that have an estimate, then `--amber` bars per day with today faded and each
+  week's average as a step line; weeks end on today; past 90 days each bar is a week's average
+  and the step line goes), and two stat tiles, protein per day and *N of M days logged*. Today
+  counts toward no average. Small SVGs (`food/TrendCharts.tsx`), not `InteractiveChart`: that
+  is a 300px zoom-and-pan line for one series, and these are dots under a line and bars under
+  a step at card height. No goal line. A span with nothing says *No weigh-ins in this span* /
+  *No meals estimated in this span*; a failed read says so with Try again.
+- **The "Food" home-screen shortcut** (manifest `shortcuts`, `/food/camera`) opens Food & weight
+  on Today. A browser opens the file picker only inside a tap and a shortcut launch is not one,
+  so the camera button pulses (a steel ring; a static outline under reduced motion) until it is
+  tapped; it opens the picker directly only when the launch still carries user activation.
+- Mock fixtures: `api/mockFood.ts` (`?food=empty`, `?food=error`, `?food=trends-error`).
 
 ## The image launcher — standalone generate/edit screen (settled in a four-way mock review; chosen **B + gallery shortcut**, reference mock `docs/mocks/image-launcher/launcher-b-gallery.html`; rivals A "composer-dock studio", C "pinboard gallery", D "render console / darkroom" retained in `docs/mocks/image-launcher/README.md`)
 

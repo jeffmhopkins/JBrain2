@@ -85,6 +85,17 @@ export default defineConfig({
         // A long-press on the app's icon, not a second app: "Send to panel" straight into the
         // composer for the owner's desk panel (JPANEL_C6_PLAN.md §2 "The composer").
         shortcuts: [
+          // Food & weight, ready to photograph a meal (src/screens/FoodScreen.tsx).
+          {
+            name: "Food",
+            short_name: "Food",
+            description: "Photograph a meal for Food & weight",
+            url: "/food/camera",
+            icons: [
+              { src: "food-shortcut-96.png", sizes: "96x96", type: "image/png" },
+              { src: "food-shortcut-192.png", sizes: "192x192", type: "image/png" },
+            ],
+          },
           {
             name: "Send to panel",
             short_name: "Send to panel",

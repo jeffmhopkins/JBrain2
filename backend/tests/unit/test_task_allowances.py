@@ -8,13 +8,29 @@ import pytest
 
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.chat_search_asks import TASK_WINDOW
-from jbrain.tasks.allowances import TOOL_GROUPS, WINDOW_S, TaskAllowances, parse, validate
+from jbrain.tasks.allowances import (
+    OPT_IN_GROUPS,
+    TOOL_GROUPS,
+    WINDOW_S,
+    TaskAllowances,
+    parse,
+    validate,
+)
 
 
-def test_the_empty_document_allows_nothing_and_hides_only_the_pad_tool() -> None:
+def test_the_empty_document_allows_nothing_and_hides_the_pad_and_opt_in_tools() -> None:
     allow = parse({})
     assert allow == TaskAllowances()
-    assert allow.hidden_tools() == frozenset({"shared_pads"})
+    assert allow.hidden_tools() == frozenset({"shared_pads", "read_food_log", "read_weight"})
+
+
+def test_the_food_and_weight_logs_are_offered_only_once_switched_on() -> None:
+    assert {"read_food_log", "read_weight"} <= TaskAllowances().hidden_tools()
+    on = TaskAllowances(tools_on=("health",))
+    assert not {"read_food_log", "read_weight"} & on.hidden_tools()
+    assert parse(on.to_json()) == on
+    assert parse({"tools_on": ["health", "nope", "health"]}).tools_on == ("health",)
+    assert parse({"tools_on": "health"}).tools_on == ()
 
 
 @pytest.mark.parametrize(
@@ -57,6 +73,8 @@ def test_round_trips_through_json() -> None:
         {"jcontrol_text": True},
         {"search_chats": "yes"},
         {"tools_off": ["web", "everything"]},
+        {"tools_on": ["web"]},
+        {"tools_on": "health"},
     ],
 )
 def test_validate_refuses_what_parse_would_drop(raw: dict) -> None:
@@ -65,14 +83,14 @@ def test_validate_refuses_what_parse_would_drop(raw: dict) -> None:
 
 
 def test_a_switched_off_group_hides_exactly_its_tools() -> None:
-    hidden = TaskAllowances(tools_off=("cast", "pc")).hidden_tools()
+    hidden = TaskAllowances(tools_off=("cast", "pc"), tools_on=("health",)).hidden_tools()
     assert hidden == TOOL_GROUPS["cast"] | TOOL_GROUPS["pc"] | {"shared_pads"}
     assert "cast_to_tv" in hidden and "web_search" not in hidden
 
 
 def test_every_grouped_tool_is_one_jerv_holds() -> None:
     # A misspelt name here would leave the real tool offered while the switch says it's off.
-    for group, tools in TOOL_GROUPS.items():
+    for group, tools in (TOOL_GROUPS | OPT_IN_GROUPS).items():
         assert tools <= JERV_TOOLS, (group, tools - JERV_TOOLS)
 
 
@@ -120,7 +138,7 @@ ALWAYS_OFFERED = frozenset(
 
 
 def test_every_jerv_tool_is_in_a_group_or_reviewed_as_always_offered() -> None:
-    grouped = frozenset().union(*TOOL_GROUPS.values())
+    grouped = frozenset().union(*TOOL_GROUPS.values(), *OPT_IN_GROUPS.values())
     assert JERV_TOOLS - grouped == ALWAYS_OFFERED
 
 

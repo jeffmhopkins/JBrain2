@@ -96,6 +96,8 @@ STEP_LABELS: dict[str, str] = {
     "gmail_extract": "Scanned emails",
     "read_labs": "Read lab results",
     "read_encounters": "Read medical encounters",
+    "read_food_log": "Read the food log",
+    "read_weight": "Read weigh-ins",
     "chart_measurements": "Charted measurements",
     "make_intake_link": "Made an intake link",
     "create_list": "Created a list",

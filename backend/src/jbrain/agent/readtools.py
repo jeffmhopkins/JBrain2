@@ -47,6 +47,7 @@ from jbrain.agent.clock import Watch, build_clock_handlers
 from jbrain.agent.connectortools import build_connector_handlers
 from jbrain.agent.contracts import EntityRef, NoteSource
 from jbrain.agent.doctools import build_document_handlers
+from jbrain.agent.foodtools import build_food_handlers
 from jbrain.agent.futuretasktools import FutureTaskRepo, build_future_task_handlers
 from jbrain.agent.geocodetools import build_geocode_handlers
 from jbrain.agent.jmoltjournaltools import build_jmolt_journal_handlers
@@ -1334,6 +1335,9 @@ def build_registry(
             **build_appointment_handlers(appointments),
             **build_appointment_write_handlers(proposals, appointments),
             **build_lab_handlers(maker),
+            # The food and weight logs (FOOD_TRACKER_PLAN.md §6): health, read under the
+            # chat's scopes, or jerv's by-name grant (agent/foodtools._food_session).
+            **build_food_handlers(maker),
             **build_memory_handlers(memory),
             **build_proposal_handlers(proposals),
             **build_intake_link_handlers(proposals),

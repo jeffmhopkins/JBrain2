@@ -85,3 +85,25 @@ export interface NewWeight {
   unit: WeightUnit;
   measured_at?: string;
 }
+
+export interface TrendDay {
+  date: string;
+  /** Null on a day with no finished estimate: unknown, not "ate nothing". */
+  kcal: number | null;
+  meals: number;
+  protein_g: number | null;
+  carbs_g: number | null;
+  fat_g: number | null;
+}
+
+export interface AveragePoint {
+  date: string;
+  value: number;
+}
+
+export interface FoodTrends {
+  days: TrendDay[];
+  weights: WeightEntry[];
+  weight_avg7: AveragePoint[];
+  unit: WeightUnit;
+}

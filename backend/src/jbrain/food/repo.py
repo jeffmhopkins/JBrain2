@@ -23,7 +23,22 @@ from jbrain.food.logic import (
     to_unit,
     totals,
 )
-from jbrain.food.views import DayOut, ItemOut, MealOut, TotalsOut, UsualOut, WeightOut
+from jbrain.food.trends import (
+    AVERAGE_DAYS,
+    daily_totals,
+    day_start,
+    in_one_unit,
+    rolling_average,
+)
+from jbrain.food.views import (
+    DayOut,
+    ItemOut,
+    MealOut,
+    TotalsOut,
+    TrendsOut,
+    UsualOut,
+    WeightOut,
+)
 from jbrain.models.food import FoodItem, FoodMeal, FoodUsual, WeightEntry
 from jbrain.models.notes import Attachment, Note
 
@@ -603,6 +618,55 @@ class FoodRepo:
                 )
             ).scalars()
             return [weight_out(r) for r in rows]
+
+    async def meals_between(
+        self, ctx: SessionContext, start: datetime, end: datetime
+    ) -> list[MealOut]:
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                await session.execute(
+                    select(FoodMeal)
+                    .where(FoodMeal.eaten_at >= start, FoodMeal.eaten_at < end)
+                    .order_by(FoodMeal.eaten_at, FoodMeal.created_at)
+                )
+            ).scalars()
+            return [meal_out(m) for m in rows]
+
+    async def weights_between(
+        self, ctx: SessionContext, start: datetime, end: datetime
+    ) -> list[WeightOut]:
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                await session.execute(
+                    select(WeightEntry)
+                    .where(WeightEntry.measured_at >= start, WeightEntry.measured_at < end)
+                    .order_by(WeightEntry.measured_at)
+                )
+            ).scalars()
+            return [weight_out(r) for r in rows]
+
+    async def trends(
+        self, ctx: SessionContext, last: date, days: int, tz_offset_minutes: int
+    ) -> TrendsOut:
+        """The `days` local days ending `last`. Weigh-ins are read from six days earlier
+        so the first days' averages have whole windows; only the span's own are listed."""
+        first = last - timedelta(days=days - 1)
+        start = day_start(first, tz_offset_minutes)
+        end = day_start(last + timedelta(days=1), tz_offset_minutes)
+        meals = await self.meals_between(ctx, start, end)
+        weights = await self.weights_between(ctx, start - timedelta(days=AVERAGE_DAYS - 1), end)
+        unit, converted = in_one_unit(weights)
+        listed = [w for w in converted if w.measured_at >= start]
+        return TrendsOut(
+            days=daily_totals(meals, first, last, tz_offset_minutes),
+            weights=listed,
+            # Weigh-ins only from before the span would draw an average line with no points
+            # under it; the read_weight tool shows none then, and the chart matches.
+            weight_avg7=(
+                rolling_average(converted, first, last, tz_offset_minutes) if listed else []
+            ),
+            unit=unit,  # type: ignore[arg-type]  # a stored unit, CHECK-constrained
+        )
 
     async def day(self, ctx: SessionContext, day: date, tz_offset_minutes: int) -> DayOut:
         """Today, as the owner's clock draws it: every window is whole local days."""

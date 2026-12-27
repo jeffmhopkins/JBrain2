@@ -32,7 +32,7 @@ import { type DeviceCategory, DeviceSettingsScreen } from "./screens/DeviceSetti
 import { DrillsScreen } from "./screens/DrillsScreen";
 import { EntityListScreen } from "./screens/EntityListScreen";
 import { EntityScreen } from "./screens/EntityScreen";
-import { FoodScreen } from "./screens/FoodScreen";
+import { FOOD_SHORTCUT_PATH, FoodScreen } from "./screens/FoodScreen";
 import { GraphScreen } from "./screens/GraphScreen";
 import { GrowbotScreen } from "./screens/GrowbotScreen";
 import { HomeNetworkScreen } from "./screens/HomeNetworkScreen";
@@ -206,11 +206,21 @@ export function App() {
       ? { shared: new URLSearchParams(window.location.search).has("shared") }
       : undefined,
   );
-  const [card, setCard] = useState<Card | null>(panelSend ? "jpanel" : null);
+  // `/food/camera` — the home-screen "Food" shortcut — opens Food & weight ready to photograph.
+  const [foodCue, setFoodCue] = useState(() => window.location.pathname === FOOD_SHORTCUT_PATH);
+  const [card, setCard] = useState<Card | null>(panelSend ? "jpanel" : foodCue ? "food" : null);
   // The cards a card was opened from (Ops → Minecraft, Drills → LLM Settings, any card's
   // vitals chart): back pops this before it closes the card, so it returns to where you
   // came from. Picking a launcher tile starts it fresh.
   const [cardTrail, setCardTrail] = useState<Card[]>([]);
+  // The shortcut's address is spent once Food has opened on it: a reload, or Food opened again
+  // later, is an ordinary visit.
+  useEffect(() => {
+    if (foodCue && window.location.pathname === FOOD_SHORTCUT_PATH) {
+      window.history.replaceState(window.history.state, "", "/");
+    }
+    if (foodCue && card !== "food") setFoodCue(false);
+  }, [foodCue, card]);
   // A chat's map card asked for the full map: Minecraft opens and pushes it on that spot.
   const [minecraftMap, setMinecraftMap] = useState<MapIntent | null>(null);
   const clearMinecraftMap = useCallback(() => setMinecraftMap(null), []);
@@ -1050,6 +1060,7 @@ export function App() {
       {card === "food" && (
         <Settle className="settle-layer">
           <FoodScreen
+            cameraCue={foodCue}
             onClose={climbFromCard}
             onOpenVitals={() => openCard("vitals")}
             syncStatus={notes.syncStatus}

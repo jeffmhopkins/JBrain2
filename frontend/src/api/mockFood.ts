@@ -2,17 +2,21 @@
 // with breakfast, a remembered latte and a lunch still being estimated (mock B's first frame),
 // a fuller yesterday, and two weeks of weigh-ins. A photo taken in mock dev is estimated after a
 // few polls as the sausage plate of mock A. `?food=empty` opens on an empty day and
-// `?food=error` on a box that won't answer. Kept out of mock.ts, which is long enough;
+// `?food=error` on a box that won't answer (`?food=trends-error`: only Trends fails). Kept out of mock.ts, which is long enough;
 // `mockFood` answers a /api/food path or returns null.
 
+import { localDate, shiftDate } from "../food/format";
 import type {
+  AveragePoint,
   FoodDay,
   FoodItem,
+  FoodTrends,
   ItemPatch,
   Meal,
   MealLabel,
   NewItem,
   NewWeight,
+  TrendDay,
   WeightEntry,
 } from "../food/types";
 import { keepMockFoodPhoto } from "./mockMedia";
@@ -37,6 +41,8 @@ let weights: WeightEntry[] = [];
 const usuals: Usual[] = [];
 // Meal notes deleted this page load: their client_id is refused again, as the box does.
 const deletedNotes = new Set<string>();
+// Days before yesterday, for Trends: what a year of logging looks like, without seeding meals.
+const history = new Map<string, { kcal: number; protein: number }>();
 // GETs a meal answers as still estimating, so the sheet's poll is visible.
 const pollsLeft = new Map<string, number>();
 let seq = 0;
@@ -155,6 +161,90 @@ function seed(): void {
     value: 183.4,
     unit: "lb",
   });
+  seedHistory();
+}
+
+// A seeded walk, so every reload draws the same year.
+function rng(seed: number): () => number {
+  let x = seed;
+  return () => {
+    x = (x * 9301 + 49297) % 233280;
+    return x / 233280;
+  };
+}
+
+function seedHistory(): void {
+  const r = rng(11);
+  const today = localDate();
+  for (let back = 400; back >= 2; back--) {
+    const date = shiftDate(today, -back);
+    const weekend = [0, 6].includes(new Date(`${date}T12:00`).getDay());
+    const holiday = back >= 2 && back <= 5;
+    if (r() < 0.07) continue;
+    const kcal = Math.round(2050 + (r() - 0.5) * 900 + (weekend ? 250 : 0) + (holiday ? 800 : 0));
+    history.set(date, { kcal, protein: Math.round(80 + r() * 40) });
+  }
+  const w = rng(5);
+  for (let back = 400; back >= 13; back--) {
+    if (w() < 0.25) continue;
+    const trend = 191.5 - (400 - back) * 0.0168;
+    weights.push({
+      id: `w-h${back}`,
+      note_id: `note-w-h${back}`,
+      measured_at: at(-back, 6, 45),
+      value: Math.round((trend + (w() - 0.5) * 1.8) * 10) / 10,
+      unit: "lb",
+    });
+  }
+}
+
+function trends(count: number, tz: number): FoodTrends {
+  const today = localDate();
+  const dates = Array.from({ length: count }, (_, i) => shiftDate(today, i - count + 1));
+  const days: TrendDay[] = dates.map((date) => {
+    const own = meals.filter((m) => localDay(m.eaten_at, tz) === date);
+    const ready = own.filter((m) => m.status === "ready");
+    const past = history.get(date);
+    if (own.length === 0 && past) {
+      return {
+        date,
+        kcal: past.kcal,
+        meals: 3,
+        protein_g: past.protein,
+        carbs_g: null,
+        fat_g: null,
+      };
+    }
+    const sum = (k: "kcal" | "protein_g" | "carbs_g" | "fat_g") =>
+      ready.length ? ready.reduce((s, m) => s + (m[k] ?? 0), 0) : null;
+    return {
+      date,
+      kcal: sum("kcal"),
+      meals: own.length,
+      protein_g: sum("protein_g"),
+      carbs_g: sum("carbs_g"),
+      fat_g: sum("fat_g"),
+    };
+  });
+  const first = dates[0] ?? today;
+  const sorted = [...weights].sort((a, b) => a.measured_at.localeCompare(b.measured_at));
+  const avg: AveragePoint[] = [];
+  for (const date of dates) {
+    const from = shiftDate(date, -6);
+    const week = sorted.filter((w) => {
+      const d = localDay(w.measured_at, tz);
+      return d >= from && d <= date;
+    });
+    if (week.length === 0) continue;
+    const value = week.reduce((s, w) => s + w.value, 0) / week.length;
+    avg.push({ date, value: Math.round(value * 10) / 10 });
+  }
+  return {
+    days,
+    weights: sorted.filter((w) => localDay(w.measured_at, tz) >= first),
+    weight_avg7: avg,
+    unit: sorted.at(-1)?.unit ?? "lb",
+  };
 }
 
 function json(body: unknown, status = 200): Response {
@@ -248,6 +338,12 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
   if (path === "/api/food/day" && method === "GET") {
     const date = url.searchParams.get("date") ?? "";
     return json(day(date, Number(url.searchParams.get("tz_offset_minutes") ?? 0)));
+  }
+
+  if (path === "/api/food/trends" && method === "GET") {
+    if (scenario() === "trends-error") return json({ detail: "trends unreachable" }, 503);
+    const count = Number(url.searchParams.get("days") ?? 42);
+    return json(trends(count, Number(url.searchParams.get("tz_offset_minutes") ?? 0)));
   }
 
   if (path === "/api/food/meals" && method === "POST") {

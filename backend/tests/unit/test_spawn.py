@@ -134,14 +134,19 @@ class _FakeLoop:
     last_guardrails: object = None
     last_slot_role: object = None
     last_sees: object = None
+    last_spoken: object = None
 
     def __init__(self, *_a, **_k) -> None:
         _FakeLoop.last_guardrails = _k.get("guardrails")
         _FakeLoop.last_slot_role = _k.get("slot_role")
         _FakeLoop.last_sees = None
+        _FakeLoop.last_spoken = None
 
     def see_tool_images(self, on: bool) -> None:
         _FakeLoop.last_sees = on
+
+    def speak_aloud(self, spoken: bool) -> None:
+        _FakeLoop.last_spoken = spoken
 
     async def run(self, **kw):  # noqa: ANN003
         _FakeLoop.calls.append(kw)
@@ -1081,6 +1086,9 @@ class _SlowLoop:
     def see_tool_images(self, on: bool) -> None:
         pass
 
+    def speak_aloud(self, spoken: bool) -> None:
+        pass
+
     async def run(self, **kw):  # noqa: ANN003
         import asyncio
 
@@ -1792,6 +1800,15 @@ async def test_a_child_s_loop_is_told_whether_its_model_sees(
     _FakeLoop.calls = []
     await _fan(svc, ctx, [{"role": "reviewer", "brief": "look", "label": "Proof"}])
     assert _FakeLoop.last_sees is told and _FakeLoop.calls  # a failed probe still runs it
+
+
+@pytest.mark.parametrize("spoken", [True, False])
+async def test_a_child_of_a_spoken_turn_is_spoken_too(service: SpawnService, spoken: bool) -> None:
+    # Its answer is read out in the parent's reply, so it refuses what the parent would.
+    svc, ctx = _beside(), replace(_crew_ctx(), spoken=spoken)
+    _FakeLoop.calls = []
+    await _fan(svc, ctx, [{"role": "reviewer", "brief": "look", "label": "Proof"}])
+    assert _FakeLoop.last_spoken is spoken and _FakeLoop.calls
 
 
 # --- restarting a helper of an earlier turn (owner 2026-12-24: a Stop killed three image

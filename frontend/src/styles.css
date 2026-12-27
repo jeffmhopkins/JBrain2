@@ -18334,7 +18334,7 @@ button.small {
 @keyframes drp-pulse {
   0%,
   100% {
-    box-shadow: 0 0 0 0 var(--steel-tint);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--steel) 45%, transparent);
   }
   50% {
     box-shadow: 0 0 0 5px var(--steel-tint);
@@ -46236,6 +46236,7 @@ input.markup-text {
 }
 .food-mid small {
   font-size: var(--fs-secondary);
+  font-variant-numeric: normal;
 }
 .food-eaten {
   display: flex;
@@ -46671,4 +46672,153 @@ input.markup-text {
 .food-w-input {
   border-bottom: 1px solid var(--border);
   border-radius: 0;
+}
+
+/* Food & weight → Trends (food/TrendsView.tsx, food/TrendCharts.tsx); mock
+   docs/mocks/food-tracker/trends.html. */
+.ft-body {
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+.ft-spans .seg {
+  min-width: 0;
+}
+.ft-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ft-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ft-change {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.ft-since {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.ft-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.ft-grid {
+  stroke: var(--border);
+}
+.ft-axis {
+  font-size: 11px;
+  fill: var(--text-3);
+}
+.ft-dot {
+  fill: var(--text-3);
+  opacity: 0.7;
+}
+.ft-avg {
+  fill: none;
+  stroke: var(--steel);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ft-avg-end {
+  fill: var(--steel);
+}
+.ft-bar {
+  fill: var(--amber);
+  opacity: 0.85;
+}
+.ft-bar-today {
+  opacity: 0.45;
+}
+.ft-step {
+  stroke: var(--text);
+  stroke-width: 2;
+  opacity: 0.7;
+}
+.ft-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.ft-key {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.ft-key-avg {
+  background: var(--steel);
+}
+.ft-key-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.ft-key-bar {
+  background: var(--amber);
+}
+.ft-key-step {
+  background: var(--text-2);
+}
+.ft-faded {
+  color: var(--text-3);
+}
+.ft-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.ft-stat {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-2);
+  border-radius: var(--r-input);
+  padding: 9px 10px;
+}
+.ft-stat b {
+  font-size: var(--fs-title);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.ft-stat span {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+
+/* The shortcut's landing: the camera button pulses until tapped, since a browser opens the
+   picker only inside a tap. */
+.food-fab-cue {
+  border-color: var(--steel);
+  animation: food-cue 1.6s ease-out infinite;
+}
+@keyframes food-cue {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--steel) 45%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 14px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .food-fab-cue {
+    animation: none;
+    outline: 2px solid var(--steel);
+    outline-offset: 3px;
+  }
 }
