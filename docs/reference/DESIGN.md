@@ -3159,8 +3159,8 @@ the weigh-in at 20px, *7-day avg 255.8 · level* or *· +0.3* on the right; *not
 55% opacity; the row opens the weight sheet), and **Meals** in one card (`food/MealsCard.tsx`):
 *N entries · N estimating · N not estimated · N to review · N kcal* on the right; a strip of the
 waking day (6a, noon, 6p, mid) with a `--amber` dot per counted meal sized by its kcal and, on
-today, the day gone in `--text-3` up to a now dot; then one heading per slot in the order the day
-reached it (*BREAKFAST* micro caps, the time range, and the slot's total only when it holds more
+today, the day gone in `--text-3` up to a now dot; then one heading per slot, newest first, its meals
+newest first too, as the Log tab (*BREAKFAST* micro caps, the time range, and the slot's total only when it holds more
 than one), each meal a 44px-tall row: its time, a 44px thumb only when it has a photo, the first
 three lines' names, and a second line that is always the protein, with a `--steel-text` pencil
 *fixed* when the owner corrected a line and a `--warn-text` ★ when it was logged from a
