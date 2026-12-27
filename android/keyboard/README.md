@@ -44,8 +44,8 @@ Each is marked `JBrain Keyboard` where it is made.
   (new) edits one, opened by a long press on it, with Duplicate, New and Delete. A phrase
   dictated mid-sentence loses the engine's capital when its first word is a plain dictionary
   word (`LatinIME.jbrainKnowsWord`);
-  `JBrainMicActivity.kt` (new) asks for the microphone. `JBrainAsk.kt` (new) and `JBrainBar.kt`: the Ask chip opens a box in the bar
-  for an instruction typed or said each time, applied to the highlighted text (or all of it) like an own
+  `JBrainMicActivity.kt` (new) asks for the microphone. `JBrainAsk.kt` (new) and `JBrainBar.kt`: the Ask chip opens a panel above the keys
+  (a title, a large box and the recent asks on their own row, the strip growing to fit) for an instruction typed or said each time, applied to the highlighted text (or all of it) like an own
   button; `LatinIME.getCurrentInputConnection` turns the keys into that box while it is open, and the AI
   buttons read the app's field through `jbrainAppConnection`. `onCreateInlineSuggestionsRequest` asks for
   no autofill chips over a multi-line (message) field. `JBrainUnseen.kt` (new) keeps the keyboard's own screens and

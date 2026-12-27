@@ -26,7 +26,10 @@ class JBrainAskField(context: Context, private val ime: LatinIME, private val se
     init {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         imeOptions = EditorInfo.IME_ACTION_SEND
-        isSingleLine = true
+        // Wraps onto up to four lines so a long ask can be read back; Enter still sends (below).
+        isSingleLine = false
+        setHorizontallyScrolling(false)
+        maxLines = 4
         // Never asks for a keyboard of its own: this keyboard is already up, and is the one typing.
         showSoftInputOnFocus = false
         setOnEditorActionListener { _, _, _ -> send(); true }

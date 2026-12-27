@@ -67,6 +67,15 @@ const GATE_RULES: Record<Gate, GateRule> = {
   high: { minLevel: 0.032, overRoom: 6, minVoicedMs: 400 }, // ~-30 dBFS
 };
 
+/** The mic's level as the keyboard's ring shows it (`JBrainVoice`): in decibels, over the span a
+ *  voice actually covers, a quiet room (-56 dBFS) to speech close up (-28), so the ring swings
+ *  with each word. `level` is the cutter's linear one (RMS × 8); linear, ordinary speech only
+ *  moved the ring a third of its way. */
+export function heardLevel(level: number): number {
+  const rms = Math.max(level / 8, 1e-6);
+  return Math.max(0, Math.min(1, (20 * Math.log10(rms) + 56) / 28));
+}
+
 export function isGate(v: unknown): v is Gate {
   return GATES.includes(v as Gate);
 }
