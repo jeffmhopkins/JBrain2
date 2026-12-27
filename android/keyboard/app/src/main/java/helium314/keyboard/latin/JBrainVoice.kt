@@ -549,7 +549,9 @@ class JBrainVoice(private val ime: LatinIME) {
         // a span that starts where they do. Live words change faster than some fields answer, and a
         // shorter guess between two longer ones reads as a move; taken for one, the words stopped
         // for the rest of the phrase. Swallowed whole, so the typing engine's cache isn't set back.
-        if (liveShown && ownUpdate(liveStart, selStart, selEnd, composingStart, composingEnd)) return true
+        // Checked with no live words showing too: the field's late word of the last live set can
+        // arrive after its phrase has landed, and is no move. Handled here only while they show.
+        if (ownUpdate(liveStart, selStart, selEnd, composingStart, composingEnd)) return liveShown
         // Anything else moved the cursor (a tap, an arrow, the app): the next phrase starts a run of
         // its own, and what was said before the move is not cleaned from wherever it now is.
         runMoved = true
