@@ -505,6 +505,7 @@ async def test_a_run_with_show_false_returns_the_result_without_a_card(
     )
     assert isinstance(out, ToolOutput) and out.view is None
     assert '"values": {"nm": 12}' in out and len(repo.runs) == 1
+    assert "No card was posted" in out
 
 
 async def test_a_widget_waiting_for_the_owner_does_not_run() -> None:

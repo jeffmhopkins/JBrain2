@@ -690,7 +690,6 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         text = food_log_text(rows, meals, tz, first, last, today) + note
         n = len(meals)
         brief = f"{n} meal{'' if n == 1 else 's'}" if n else "none logged"
-        # The chart is for the owner; `show: false` reads the numbers without posting it.
         view = food_chart_view(rows) if arguments.get("show", True) is not False else None
         if view is not None:
             return ToolOutput(text, view=view, result_brief=brief)

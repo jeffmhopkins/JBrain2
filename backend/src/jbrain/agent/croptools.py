@@ -199,9 +199,11 @@ def build_crop_handlers(
         if not crops:
             return "Every region found was too small to be a usable crop — nothing was cut."
 
+        shown = arguments.get("show", True) is not False
         summary = [
-            f"Cut {len(crops)} crop(s) from that image and showed them to the owner"
-            f" (image_ids: {', '.join(c['image_id'] for c in crops)})."
+            f"Cut {len(crops)} crop(s) from that image"
+            + (" and showed them to the owner" if shown else "")
+            + f" (image_ids: {', '.join(c['image_id'] for c in crops)})."
         ]
         # The count is stated because an undercount is the documented, SILENT failure —
         # the model must be able to notice it and say so rather than imply completeness.
@@ -218,7 +220,7 @@ def build_crop_handlers(
         return ToolOutput(
             " ".join(summary),
             view=None
-            if arguments.get("show", True) is False
+            if not shown
             else ViewPayload(
                 view="image_set",
                 data={

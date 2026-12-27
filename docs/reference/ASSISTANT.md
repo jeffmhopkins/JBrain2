@@ -457,11 +457,13 @@ call and never changes mid-chat, which keeps the warm prefix (`PROMPT_CACHE.md`)
 The agent often reads a forecast, a transcript, a chart's numbers or a widget's result as one
 step toward something else, and a card for each step buries the answer. So such a tool takes a
 boolean `show`, whose default stays what the tool did before. `show: false` returns the same
-text, images and ids to the model with `view=None`. Keep its description to one short line, since every
-parameter is in the warm prefix. A tool that picks between several cards takes a card-kind
+text, images and ids to the model with `view=None`, minus any line saying a card was shown.
+Keep its description to one short line, since every parameter is in the warm prefix. A tool that picks between several cards takes a card-kind
 string instead (`read_sleep`'s `card`), and leaving it out means data only. An umbrella that
 already has a `show` action (`external_video`, `research_report`, `search_chats`) needs
 nothing more. Each such tool has a test that `show: false` leaves the view out.
+Tools that show their own work in the step row (`calculate`, `run_python`, `browse`) are not
+cards in the chat and need no `show`.
 
 **Every tool ships its "Worked"-strip polish — a requirement, not a nicety.** The
 PWA renders each call as a collapsible step row: a friendly label plus, inline to

@@ -178,7 +178,8 @@ def build_lab_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, Too
             rows = list((await s.execute(text(sql), params)).mappings().all())
         # A single-analyte trend also renders an interactive lab_chart view; a bare list
         # or a lone reading stays text-only.
-        view = lab_chart_view(rows) if ascending else None
+        show = arguments.get("show", True) is not False
+        view = lab_chart_view(rows) if ascending and show else None
         n = len(rows)
         brief = f"{n} reading{'' if n == 1 else 's'}" if n else "none on record"
         if view is not None:

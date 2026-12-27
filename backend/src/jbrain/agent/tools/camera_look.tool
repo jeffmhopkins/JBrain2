@@ -19,7 +19,7 @@ and keep it as a chat image. Use it when the owner asks what a camera sees ("loo
 the porch camera", "is the car in the driveway?").
 
 When you can see pictures the still comes back attached; otherwise hand its image_id to
-analyze_image. The owner sees the still as a card. To point the camera somewhere else
+analyze_image. The owner sees the still as a card unless you pass `show: false`. To point the camera somewhere else
 first, use camera_move (with look_after to get a still in the same call).
 
 If no cameras are set up, say the owner adds them in Device settings → Cameras. An

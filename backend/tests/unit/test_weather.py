@@ -367,7 +367,7 @@ def _tool(handler, geocoder=None, nws=None):  # type: ignore[no-untyped-def]
 
 async def test_show_false_returns_the_forecast_without_a_card() -> None:
     out = await _tool(_both_ok)({"location": "Cocoa, FL", "show": False}, CTX)
-    assert isinstance(out, ToolOutput) and out.view is None
+    assert isinstance(out, ToolOutput) and out.view is None and "showing" not in out
     assert "Cocoa, Florida, United States" in out
 
 

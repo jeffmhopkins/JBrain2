@@ -20,7 +20,7 @@ source_attachment_id (the id named in the "[attached audio …]" or "[attached v
 …]" line). Use this whenever the owner shares a voice memo, recording, or video clip
 and you need its words — to answer about it, summarize it, or act on it — since you
 cannot hear it yourself. It renders a transcript card the owner sees (the player + the
-full text), so do NOT paste the transcript back — answer or summarize only what the
+full text), unless you pass `show: false`, so do NOT paste the transcript back — answer or summarize only what the
 owner asked, in a line or two. The model loads on demand and is freed afterward, so a
 long clip can take a little while.
 

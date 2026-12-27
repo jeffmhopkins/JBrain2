@@ -1219,8 +1219,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "read_list.tool": (
             "read_list",
-            1,
-            "d8d8ba35f781e7485b395a4c47b6f10a21beb020b28a86039a5e6a907579d562",
+            2,
+            "c10af93b2a238b8811c599e17c63b70adeec696477f144e77b48ad404fcabbba",
         ),
         "create_list.tool": (
             "create_list",
@@ -1294,8 +1294,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "read_labs.tool": (
             "read_labs",
-            1,
-            "d0eb90ac9c6e5953509d9ada921025adb5e3509a679880d6852c90e11c3b0cdc",
+            2,
+            "1ef5711ff422c89d3a4afe51d28c309d9f7c11487f495de94f57e087124a4174",
         ),
         "read_encounters.tool": (
             "read_encounters",
@@ -1304,8 +1304,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "read_appointment.tool": (
             "read_appointment",
-            1,
-            "5dc14fae478e6696019b6da85fae655c6e10ac6c36fe1c6a9d2e78dcdb94ee95",
+            2,
+            "6b69d63372c148b38627546053b092dd9079995774945ce88773c7ed2a0254d5",
         ),
         "manage_appointment.tool": (
             "manage_appointment",
@@ -1722,7 +1722,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "transcribe.tool": (
             "transcribe",
             5,
-            "a07a9bca2069bda38385dbc3ca780346d5b0def2e82259c56c20d07de92c009f",
+            "675429abf9a1b3bb57017c8071f497323caad72b0c416ebe02ac8dfe28489a0f",
         ),
         "analyze_video.tool": (
             "analyze_video",
@@ -1827,7 +1827,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "camera_look.tool": (
             "camera_look",
             3,
-            "29a3c902f6d9572ba3e9d308375deaed2375e4b4bdfaf635ebb746b86415b2ea",
+            "b10ec30e6f69aa28e0510c362476291149c2ac6470f56e23fbfe565b1d840fb2",
         ),
         # W3g: the motion the cameras recorded in a window, and a few of its stills.
         "camera_events.tool": (
@@ -1892,7 +1892,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "weather.tool": (
             "weather",
             6,
-            "4d98f9c92c3f9353f24773c5cc06b6d1555e0fd07e4a6b0aaae576e04699f549",
+            "b73adc9a2eaea8bdc4da3030ab6514b9a5da78b9e52b70c7b9c5ce03dceb8365",
         ),
         "gmail_search.tool": (
             "gmail_search",
@@ -2133,7 +2133,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "crop_regions.tool": (
             "crop_regions",
             6,
-            "28dda25b86f4d7967d342d00ca274d0b8b1a6cd1fa23b8865c2d62b60af3f944",
+            "4ef40dc7c85ea425a39bb3747a6b235fd9055e377d0a13f07404b78f36ceaa6f",
         ),
         "prefs_read.tool": (
             "prefs_read",

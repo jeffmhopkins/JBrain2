@@ -133,7 +133,7 @@ async def test_show_false_crops_without_a_card(monkeypatch) -> None:
     router = _Router(_boxes_json([(100, 100, 300, 300)]))
     crop, persisted = _build(monkeypatch, source=_photo(), router=router)
     out = await crop({"source_attachment_id": "att-1", "target": "face", "show": False}, _ctx())
-    assert len(persisted) == 1 and "Cut 1 crop(s)" in out
+    assert len(persisted) == 1 and "Cut 1 crop(s)" in out and "showed" not in out
     assert isinstance(out, ToolOutput) and out.view is None
 
 
