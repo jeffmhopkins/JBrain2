@@ -12,6 +12,7 @@ import { Settle } from "./components/Settle";
 import { TopBar } from "./components/TopBar";
 import { setEngineNavigator, useEnginePolling } from "./engineState";
 import { closeHomeBackLayer, useHomeBackDepth } from "./homeBack";
+import { setLastValueOwner } from "./lastValue";
 import { clearMediaCache, mediaCacheSignedIn } from "./mediaCacheClient";
 import { type MapIntent, setMapOpener } from "./minecraftMapNav";
 import { setSongOpener } from "./musicSongNav";
@@ -324,6 +325,7 @@ export function App() {
   // Before any child's effect opens a chat (they run before this component's own effects):
   // saved chat copies are kept per principal, and none is read until one is known.
   setTranscriptOwner(principalId || null);
+  setLastValueOwner(principalId || null);
   useEffect(() => {
     if (principalId) void mediaCacheSignedIn(principalId);
   }, [principalId]);

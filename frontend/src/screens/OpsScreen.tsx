@@ -37,6 +37,7 @@ import { bucketWidth, serverMetricSeries } from "../components/serverMetricSerie
 import { clearEngineFocus, useEngineSnapshot } from "../engineState";
 import { useFootFollow, useStickToFoot } from "../footFollow";
 import { robotState } from "../growbot";
+import { useLastValue } from "../lastValue";
 import {
   type ConfirmSpec,
   MC_SERVICE,
@@ -886,12 +887,31 @@ function UpdateControl() {
 
 // ===== Vitals — the current readings, always open at the top =====
 
+/** What of the metrics may stay on the device: not the process list, whose full command lines
+ *  can carry a token or a password in a URL. Without it the Memory page's first paint falls
+ *  back to per-container totals until the fresh read lands. */
+export function keptMetrics(m: OpsMetrics): OpsMetrics {
+  return { ...m, processes: [] };
+}
+
+/** "from 3 min ago" for a kept copy still on screen. */
+export function keptLabel(at: number, now = Date.now()): string {
+  const min = Math.floor((now - at) / 60_000);
+  if (min < 1) return "from just now";
+  if (min < 60) return `from ${min} min ago`;
+  const h = Math.floor(min / 60);
+  return `from ${h} h ago`;
+}
+
 function VitalsCard({
   metrics,
+  keptAt,
   onRefresh,
   busy,
 }: {
   metrics: OpsMetrics | null;
+  /** When the numbers on screen were read, while they are still the last visit's copy. */
+  keptAt: number | null;
   onRefresh: () => void;
   busy: boolean;
 }) {
@@ -975,6 +995,7 @@ function VitalsCard({
           {metrics.load_15m.toFixed(2)}
           {metrics.cpu_threads ? ` running or waiting, of ${metrics.cpu_threads} threads` : ""} · up{" "}
           {fmtUptime(metrics.uptime_seconds)}
+          {keptAt !== null ? ` · ${keptLabel(keptAt)}` : ""}
         </span>
         {refresh}
       </div>
@@ -1896,7 +1917,9 @@ export function OpsScreen({
   onOpenGrowbot,
 }: { onOpenMinecraft?: () => void; onOpenGrowbot?: () => void } = {}) {
   const [containers, setContainers] = useState<ContainerStatus[] | null>(null);
-  const [metrics, setMetrics] = useState<OpsMetrics | null>(null);
+  // Opens on the numbers the last visit read, so the cards are full at once and the fresh read
+  // replaces them; the vitals foot says how old they are until it does.
+  const [metrics, setMetrics, metricsKeptAt] = useLastValue<OpsMetrics>("ops.metrics", keptMetrics);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Bumped on every top-level refresh so self-fetching sub-cards (the History
@@ -1964,16 +1987,20 @@ export function OpsScreen({
     setError(null);
     setRefreshKey((k) => k + 1);
     try {
-      setContainers((await api.opsStatus()).containers);
+      // Both at once: the numbers no longer wait behind the service list.
       const n = ++metricsSeq.current;
-      const m = await api.opsMetrics();
-      if (n === metricsSeq.current) setMetrics(m);
+      await Promise.all([
+        api.opsStatus().then((r) => setContainers(r.containers)),
+        api.opsMetrics().then((m) => {
+          if (n === metricsSeq.current) setMetrics(m);
+        }),
+      ]);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [setMetrics]);
 
   useEffect(() => {
     void refresh();
@@ -2006,7 +2033,7 @@ export function OpsScreen({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [foreground, metricsVisible]);
+  }, [foreground, metricsVisible, setMetrics]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey is the "refresh everything" signal.
   useEffect(() => {
@@ -2248,7 +2275,12 @@ export function OpsScreen({
         </p>
       )}
 
-      <VitalsCard metrics={metrics} onRefresh={() => void refresh()} busy={busy} />
+      <VitalsCard
+        metrics={metrics}
+        keptAt={metricsKeptAt}
+        onRefresh={() => void refresh()}
+        busy={busy}
+      />
 
       {troubled.length > 0 && (
         <button
