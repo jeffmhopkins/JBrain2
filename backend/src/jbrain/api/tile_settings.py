@@ -12,7 +12,8 @@ Owner-gated by `OwnerDep` on every route, on top of the store's owner-only RLS.
 
 from __future__ import annotations
 
-from typing import cast
+from datetime import UTC, datetime
+from typing import Any, Protocol, cast
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -21,11 +22,23 @@ from pydantic import BaseModel, ConfigDict, Field
 from jbrain.api.deps import OwnerDep, PrincipalInfo
 from jbrain.api.notes import ctx_for
 from jbrain.api.settings import SettingsStoreDep
+from jbrain.db.session import SessionContext
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.tile_trackers import ids as tile_ids
 from jbrain.tile_trackers.cloud import TileAuthError, TileRequestError, fetch_tiles
+from jbrain.tile_trackers.sightings import place_out, signal_out
 
 router = APIRouter()
+
+
+class _Sightings(Protocol):
+    async def recent(self, ctx: SessionContext, tile_uuids: list[str]) -> dict[str, list[Any]]: ...
+
+    async def forget(self, ctx: SessionContext) -> None: ...
+
+
+def _sightings(request: Request) -> _Sightings:
+    return cast(_Sightings, request.app.state.tile_sightings)
 
 
 class LinkedTileOut(BaseModel):
@@ -97,8 +110,8 @@ class TileOut(BaseModel):
     id: str
     name: str
     archetype: str
-    # Filled by the sightings wave (TILE_TRACKERS_PLAN.md T2) behind the location firewall;
-    # the shape is agreed with the Location screen now so it can render names before then.
+    # From `app.tile_sightings` (TILE_TRACKERS_PLAN.md T2), behind its location firewall.
+    # The shape is the one agreed with the Location screen.
     last_heard: dict[str, object] | None = None
     signal: dict[str, object] | None = None
     recent: list[dict[str, object]] = Field(default_factory=list)
@@ -109,19 +122,36 @@ class TileListOut(BaseModel):
 
 
 @router.get("/tile-trackers")
-async def list_tiles(principal: OwnerDep, store: SettingsStoreDep) -> TileListOut:
-    """The owner's linked Tiles for the Location screen. No key and no sign-in, ever. Not
-    under /tiles, which is the map's tile server."""
-    rows = await store.tile_trackers(ctx_for(principal))
-    return TileListOut(
-        tiles=[TileOut(id=r["tile_uuid"], name=r["name"], archetype=r["archetype"]) for r in rows]
-    )
+async def list_tiles(request: Request, principal: OwnerDep, store: SettingsStoreDep) -> TileListOut:
+    """The owner's linked Tiles for the Location screen: where and when each was last heard,
+    its signal while the box or phone hears it now, and its last few visits. No key and no
+    sign-in, ever. Not under /tiles, which is the map's tile server."""
+    ctx = ctx_for(principal)
+    rows = await store.tile_trackers(ctx)
+    seen = await _sightings(request).recent(ctx, [r["tile_uuid"] for r in rows])
+    now = datetime.now(UTC)
+    out: list[TileOut] = []
+    for r in rows:
+        visits = seen.get(r["tile_uuid"], [])
+        out.append(
+            TileOut(
+                id=r["tile_uuid"],
+                name=r["name"],
+                archetype=r["archetype"],
+                last_heard=place_out(visits[0]) if visits else None,
+                signal=signal_out(visits, now),
+                recent=[place_out(v) for v in visits],
+            )
+        )
+    return TileListOut(tiles=out)
 
 
 @router.delete("/settings/tiles")
-async def unlink_tiles(principal: OwnerDep, store: SettingsStoreDep) -> TilesOut:
+async def unlink_tiles(request: Request, principal: OwnerDep, store: SettingsStoreDep) -> TilesOut:
     ctx = ctx_for(principal)
     await store.set_tile_credentials(ctx, "", "")
     await store.set_tile_trackers(ctx, [])
+    # Their history goes with them: an unlinked Tile is no longer known to be the owner's.
+    await _sightings(request).forget(ctx)
     tile_ids.private_ids.cache_clear()
     return await _status(principal, store)

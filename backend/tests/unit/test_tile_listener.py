@@ -1,0 +1,192 @@
+"""The box's background listen for the owner's Tiles: only theirs are recorded, and nothing
+at all before a Tile is linked, while the location switch is off, or when the radio is busy."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+
+from jbrain.db.session import SessionContext
+from jbrain.tile_trackers import listener as listener_mod
+from jbrain.tile_trackers.listener import BoxListener, run_tile_listener_loop
+from jbrain.tile_trackers.sightings import Heard, metres, same_visit, signal_out
+from tests.unit.test_tile_trackers import KEY, ROW, _advert
+
+NOW = datetime(2026, 12, 27, 20, 0, tzinfo=UTC)
+OWNER = SessionContext(principal_id="p", principal_kind="owner")
+
+
+class _Store:
+    def __init__(self, rows: list[dict[str, str]]) -> None:
+        self.rows = rows
+
+    async def tile_trackers(self, ctx: SessionContext) -> list[dict[str, str]]:
+        return self.rows
+
+
+class _Sightings:
+    def __init__(self) -> None:
+        self.heard: list[Heard] = []
+
+    async def record(self, ctx: SessionContext, heard: Heard) -> None:
+        self.heard.append(heard)
+
+
+def _client(status: int, body: Any) -> tuple[httpx.AsyncClient, list[httpx.Request]]:
+    seen: list[httpx.Request] = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(status, json=body)
+
+    return httpx.AsyncClient(base_url="http://sup", transport=httpx.MockTransport(handle)), seen
+
+
+def _listener(
+    *,
+    rows: list[dict[str, str]] | None = None,
+    status: int = 200,
+    body: Any = None,
+    allowed: bool = True,
+    owner: SessionContext | None = OWNER,
+) -> tuple[BoxListener, _Sightings, list[httpx.Request]]:
+    sightings = _Sightings()
+    client, seen = _client(status, body if body is not None else {"tiles": []})
+
+    async def owner_ctx() -> SessionContext | None:
+        return owner
+
+    async def allow(_at: datetime) -> bool:
+        return allowed
+
+    lst = BoxListener(
+        store=_Store([ROW] if rows is None else rows),
+        sightings=sightings,  # pyright: ignore[reportArgumentType]
+        supervisor=lambda: client,
+        token="t",
+        owner_ctx=owner_ctx,
+        allowed=allow,
+        now=lambda: NOW,
+    )
+    return lst, sightings, seen
+
+
+def _scan(*feeds: str) -> dict[str, Any]:
+    return {
+        "tiles": [
+            {"address": f"AA:{i}", "rssi_max": -60 - i, "service_data": {"feed": f}}
+            for i, f in enumerate(feeds)
+        ]
+    }
+
+
+async def test_only_the_owners_tiles_are_recorded() -> None:
+    import base64
+
+    stranger = base64.b64encode(b"\x01" * 16).decode()
+    assert stranger != KEY
+    lst, sightings, seen = _listener(body=_scan(_advert(4), _advert(4, key=stranger), ""))
+
+    assert await lst.tick() == 1
+
+    (heard,) = sightings.heard
+    assert heard.tile_uuid == ROW["tile_uuid"] and heard.source == "box"
+    assert heard.rssi == -60 and heard.at == NOW and heard.place_name == "Near the box"
+    assert seen[0].headers["authorization"] == "Bearer t"
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"rows": []},
+        {"allowed": False},
+        {"owner": None},
+        {"status": 409, "body": {"detail": "busy"}},
+        {"body": [1]},
+    ],
+)
+async def test_nothing_is_recorded_when_it_should_not_listen(kw: dict[str, Any]) -> None:
+    lst, sightings, _ = _listener(**kw)
+    assert await lst.tick() == 0
+    assert sightings.heard == []
+
+
+async def test_no_scan_runs_before_a_tile_is_linked_or_with_the_switch_off() -> None:
+    for lst, _, seen in (_listener(rows=[]), _listener(allowed=False)):
+        await lst.tick()
+        assert seen == []
+
+
+async def test_an_unreachable_supervisor_is_a_quiet_miss() -> None:
+    def down(_r: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no")
+
+    lst, sightings, _ = _listener()
+    lst._supervisor = lambda: httpx.AsyncClient(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        base_url="http://sup", transport=httpx.MockTransport(down)
+    )
+    assert await lst.tick() == 0
+
+
+async def test_the_loop_waits_first_and_outlives_a_failing_tick(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    class _Boom:
+        async def tick(self) -> int:
+            calls.append("tick")
+            raise RuntimeError("x")
+
+    sleeps = 0
+
+    async def fake_sleep(_s: float) -> None:
+        nonlocal sleeps
+        sleeps += 1
+        calls.append("sleep")
+        if sleeps > 2:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(listener_mod.asyncio, "sleep", fake_sleep)
+    with pytest.raises(asyncio.CancelledError):
+        await run_tile_listener_loop(_Boom(), interval=1)  # pyright: ignore[reportArgumentType]
+    assert calls[:4] == ["sleep", "tick", "sleep", "tick"]
+
+
+def _row(**kw: Any) -> SimpleNamespace:
+    base = {"first_at": NOW - timedelta(minutes=5), "last_at": NOW, "lat": None, "lon": None}
+    return SimpleNamespace(**{**base, **kw})
+
+
+def test_a_visit_is_extended_by_a_close_hearing_and_closed_by_a_gap_or_a_move() -> None:
+    at_box = Heard(tile_uuid="t", source="box", at=NOW + timedelta(minutes=2))
+    assert same_visit(_row(), at_box)
+    late = Heard(tile_uuid="t", source="box", at=NOW + timedelta(minutes=20))
+    assert not same_visit(_row(), late)
+    here = {"lat": 40.0, "lon": -75.0}
+    near = Heard(tile_uuid="t", source="phone", at=NOW, lat=40.0005, lon=-75.0)
+    far = Heard(tile_uuid="t", source="phone", at=NOW, lat=40.01, lon=-75.0)
+    assert same_visit(_row(**here), near)
+    assert not same_visit(_row(**here), far)
+    assert not same_visit(_row(), near)  # a place after "no place" is a new visit
+    assert not same_visit(_row(), Heard(tile_uuid="t", source="box", at=NOW - timedelta(hours=1)))
+
+
+def test_metres_is_roughly_right() -> None:
+    assert 1100 < metres(40.0, -75.0, 40.01, -75.0) < 1120
+
+
+def test_signal_is_only_for_a_recent_box_or_phone_hearing() -> None:
+    net = _row(source="network", last_rssi=None)
+    box = _row(source="box", last_rssi=-70)
+    assert signal_out([net, box], NOW + timedelta(minutes=1)) == {
+        "rssi": -70,
+        "at": NOW.isoformat(),
+        "by": "box",
+    }
+    assert signal_out([box], NOW + timedelta(minutes=30)) is None

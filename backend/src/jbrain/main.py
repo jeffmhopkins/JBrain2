@@ -459,6 +459,8 @@ from jbrain.tasks.scheduler import _owner_principal_id, run_tasks_loop
 from jbrain.theme_backgrounds import NIGHTLY_SPEC as THEME_BACKGROUNDS_SPEC
 from jbrain.theme_backgrounds import BackgroundPainter, SqlPictureRows
 from jbrain.theme_store import ThemeStore
+from jbrain.tile_trackers.listener import BoxListener, run_tile_listener_loop
+from jbrain.tile_trackers.sightings import SqlSightings
 from jbrain.tiles import FsTileCache, HttpTileFetcher, TileService, TileSet, tile_cache_namespace
 from jbrain.toolreview.announce import run_announce_loop
 from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
@@ -938,6 +940,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.embed_client = TeiEmbedClient(settings.embed_url)
         settings_store = SqlSettingsStore(maker)
         app.state.settings_store = settings_store
+        app.state.tile_sightings = SqlSightings(maker)
         # The LAN cameras' saved views and activity log (LAN_CAMERAS_PLAN.md W3a), shared by
         # jerv's camera tools and the PWA's /api/cameras routes.
         app.state.camera_views = CameraViewRepo(maker)
@@ -3017,8 +3020,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             SYSTEM_CTX,
             engine_api.HttpSupervisor(app.state.supervisor_client, settings.supervisor_token),
         )
+
+        # The box listening for the owner's Tiles (TILE_TRACKERS_PLAN.md T2): a short scan
+        # every couple of minutes, idle until a Tile is linked or while the location
+        # switch is off. Built here because it scans through the supervisor client above.
+        async def _tile_owner() -> SessionContext | None:
+            pid = await owner_principal_id(maker)
+            return None if pid is None else SessionContext(principal_id=pid, principal_kind="owner")
+
+        async def _tile_allowed(now: dt.datetime) -> bool:
+            ctx = await _tile_owner()
+            return ctx is not None and (await SqlAppSource(maker).sharing(ctx, now)).allows(now)
+
+        tile_listener_task = asyncio.create_task(
+            run_tile_listener_loop(
+                BoxListener(
+                    store=settings_store,
+                    sightings=app.state.tile_sightings,
+                    supervisor=lambda: app.state.supervisor_client,
+                    token=settings.supervisor_token,
+                    owner_ctx=_tile_owner,
+                    allowed=_tile_allowed,
+                )
+            )
+        )
         coder_tasks = _start_coder_tasks(app, settings, api_reservations)
         yield
+        tile_listener_task.cancel()
         for coder_task in coder_tasks:
             coder_task.cancel()
         coder_web = getattr(app.state, "coder_web", None)

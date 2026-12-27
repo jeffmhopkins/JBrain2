@@ -1,6 +1,6 @@
 # Tile trackers: the owner's Tiles found by the box and the phone (in progress)
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** T0✅ T1🟡 T2◻️ T3◻️ T4◻️ T5◻️
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** T0✅ T1🟡 T2🟡 T3◻️ T4◻️ T5◻️
 
 The owner, 2026-12-27: *"Are you able to try and do something where we use that Bluetooth to see the
 tiles around?"*, then *"we should be able to use the actual phone as well"*. The box's MediaTek radio
@@ -33,12 +33,18 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   screen, with `last_heard`, `signal` and `recent` left empty until T2 fills them. A Google-sign-in
   account sets a password first (Forgot password on
   life360.com). Built; on-box sign-in pending.
-- **T2 ◻️ Sightings.** A `tile_sightings` table in the `location` domain (RLS, isolation test): one
-  row per Tile per place visit, holding tile id, source (`box` / `phone` / `tile_cloud`), place
-  (latitude, longitude, accuracy, or "the box"), first heard, last heard and best signal. It is shaped
-  so a widget or a watch (`WIDGETS_PLAN.md`) reads each Tile's latest row, and an arrive/leave alert
-  is a row opening or closing at a place. A background listen on the box writes `box` rows. Agent
-  reads follow the location approval Jerv's Research chats get.
+- **T2 🟡 Sightings.** `app.tile_sightings` (migration 0406) holds one row per Tile, per source
+  (`box` / `phone` / `network`), per visit: place (latitude, longitude and accuracy, or "Near the
+  box"), first heard, last heard, best and last signal, and a hearing count. A hearing extends the
+  latest row while it comes within 15 minutes and 150 m of it; otherwise it opens a new one, so an
+  arrive/leave alert for a widget or a watch (`WIDGETS_PLAN.md`) is a row opening or closing. The
+  table takes the location firewall: only a full owner reads or writes it, and the isolation test is
+  `tests/integration/test_tile_sightings_rls.py`. The box listens for 12 s every 2 minutes through
+  the supervisor's scan, and only once a Tile is linked and the location switch allows it; a busy
+  radio or a scan that fails is skipped. Only the owner's matched Tiles are stored. `GET
+  /api/tile-trackers` now fills `last_heard`, `signal` (while heard in the last 5 minutes) and
+  `recent` (the last 5 visits). Unlinking deletes every sighting. Agent reads, which follow the
+  location approval Jerv's Research chats get, come later. Built; waits for T1 to merge.
 - **T3 ◻️ The phone.** The Android app adds `BLUETOOTH_SCAN` and a hardware-filtered scan for
   service data `0xFEED` delivered by `PendingIntent`, so Android wakes the app only when a Tile is
   heard. It posts the service data with the phone's current fix, reusing the location tracker the
@@ -47,6 +53,6 @@ Ringing also needs the key, because the Tile authenticates commands against it.
 - **T4 ◻️ Ring.** Connect to a Tile in range of the box or the phone and ring it through the TOA/MEP
   command channel, authenticated with its key (tile-ble-ha's `toa_protocol.py` is the reference).
 - **T5 ◻️ Tile's own network.** Optional and off by default: sign in to Tile with the stored pair on a
-  schedule and read each Tile's crowd-sourced last location as `tile_cloud` sightings.
+  schedule and read each Tile's crowd-sourced last location as `network` sightings.
 
 The location screen launcher's design for Tiles is mocked separately before it is built.

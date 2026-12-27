@@ -1,0 +1,85 @@
+"""Tile sightings against real Postgres: RLS isolation per CLAUDE.md rule 3 (migration 0406).
+
+Where the owner's Tiles were heard is location data, so the table takes the location firewall:
+only a full owner reads or writes it. A location-scoped read, a general one, a device key and an
+unscoped session see nothing and can write nothing. The visit merge and the unlink's forget run
+here too, since both are SQL.
+"""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from jbrain.db.session import SessionContext, device_context, scoped_session
+from jbrain.tile_trackers.sightings import Heard, SqlSightings
+from tests.conftest import docker_available
+from tests.integration.test_location_rls import _device, maker  # noqa: F401
+from tests.integration.test_rls import OWNER, UNSCOPED, database_url, scoped_owner  # noqa: F401
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
+]
+
+NOW = datetime(2026, 12, 27, 20, 0, tzinfo=UTC)
+
+
+def _heard(tile: str, *, source: str = "box", at: datetime = NOW, **kw: object) -> Heard:
+    return Heard(tile_uuid=tile, source=source, at=at, **kw)  # pyright: ignore[reportArgumentType]
+
+
+async def test_only_a_full_owner_sees_or_writes_sightings(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    store = SqlSightings(maker)
+    tile = uuid.uuid4().hex
+    await store.record(OWNER, _heard(tile, rssi=-70, place_name="Near the box"))
+
+    assert [r.place_name for r in (await store.recent(OWNER, [tile]))[tile]] == ["Near the box"]
+    dev_pid, dev_sid = await _device(maker, "phone")
+    others: list[SessionContext] = [
+        scoped_owner("location"),
+        scoped_owner("general"),
+        UNSCOPED,
+        device_context(dev_pid, dev_sid),
+    ]
+    for ctx in others:
+        assert await store.recent(ctx, [tile]) == {}, ctx
+        with pytest.raises(DBAPIError):
+            await store.record(ctx, _heard(uuid.uuid4().hex))
+        # Their forget is a no-op, not a wipe of the owner's history.
+        await store.forget(ctx)
+    assert tile in await store.recent(OWNER, [tile])
+
+
+async def test_a_visit_merges_and_a_gap_starts_a_new_one(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    store = SqlSightings(maker)
+    tile = uuid.uuid4().hex
+    await store.record(OWNER, _heard(tile, rssi=-80))
+    await store.record(OWNER, _heard(tile, rssi=-60, at=NOW + timedelta(minutes=4)))
+    await store.record(OWNER, _heard(tile, rssi=-75, at=NOW + timedelta(minutes=6)))
+    await store.record(OWNER, _heard(tile, rssi=-90, at=NOW + timedelta(hours=2)))
+    phone = _heard(tile, source="phone", lat=40.0, lon=-75.0, accuracy_m=9.0, rssi=-85)
+    await store.record(OWNER, phone)
+
+    rows = (await store.recent(OWNER, [tile]))[tile]
+    assert [(r.source, r.heard) for r in rows] == [("box", 1), ("box", 3), ("phone", 1)]
+    merged = rows[1]
+    assert merged.first_at == NOW and merged.last_at == NOW + timedelta(minutes=6)
+    assert merged.best_rssi == -60 and merged.last_rssi == -75
+
+
+async def test_forget_clears_every_sighting(maker: async_sessionmaker) -> None:  # noqa: F811
+    store = SqlSightings(maker)
+    tile = uuid.uuid4().hex
+    await store.record(OWNER, _heard(tile))
+    await store.forget(OWNER)
+    assert await store.recent(OWNER, [tile]) == {}
+    async with scoped_session(maker, OWNER) as s:
+        assert (await s.execute(text("SELECT count(*) FROM app.tile_sightings"))).scalar() == 0
