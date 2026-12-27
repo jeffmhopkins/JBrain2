@@ -502,11 +502,14 @@ def _check_place(body: TaskBody, allowances: TaskAllowances) -> TaskAllowances:
     return allowances
 
 
-async def _checked_tile(request: Request, principal: PrincipalInfo, body: TaskBody) -> str | None:
+async def _checked_tile(
+    request: Request, principal: PrincipalInfo, body: TaskBody, kept: str | None = None
+) -> str | None:
     """A Tile task names one of the owner's linked Tiles: an unknown id would never fire and
-    would look armed."""
-    if body.place_tile_uuid is None:
-        return None
+    would look armed. An edit that keeps the Tile it had (`kept`) passes, so a Tile unlinked
+    since doesn't lock the task's name and prompt against change."""
+    if body.place_tile_uuid is None or body.place_tile_uuid == kept:
+        return body.place_tile_uuid
     store = cast(SqlSettingsStore, request.app.state.settings_store)
     linked = {t["tile_uuid"] for t in await store.tile_trackers(ctx_for(principal))}
     if body.place_tile_uuid not in linked:
@@ -586,7 +589,7 @@ async def replace_task(
         command_once=body.command_once,
         place_entity_id=str(body.place_entity_id) if body.place_entity_id else None,
         place_transition=body.place_transition,
-        place_tile_uuid=await _checked_tile(request, principal, body),
+        place_tile_uuid=await _checked_tile(request, principal, body, existing.place_tile_uuid),
         **({"allowances": allowances} if writes_allowances else {}),
         # An edit that turns an ordinary task INTO a command needs a key, and one that
         # already has a key keeps it — editing the window must not silently invalidate

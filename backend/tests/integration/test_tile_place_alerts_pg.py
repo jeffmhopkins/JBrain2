@@ -157,15 +157,28 @@ async def test_the_box_puts_a_tile_at_home_and_its_silence_takes_it_away(
         box = Heard(tile_uuid=tile, source="box", at=NOW, place_name="Near the box")
         await places.heard(OWNER, box)
         await places.heard(OWNER, _phone(left_at_park, LAT + 3, LON, NOW))
-        assert await places.box_silence(OWNER, NOW + timedelta(minutes=10)) == []
+        assert (
+            await places.box_silence(OWNER, NOW + timedelta(minutes=10), listening_since=NOW) == []
+        )
         later = NOW + timedelta(minutes=25)
-        gone = await places.box_silence(OWNER, later)
+        # Listening only resumed ten minutes ago: the silence before it isn't evidence.
+        resumed = later - timedelta(minutes=10)
+        assert await places.box_silence(OWNER, later, listening_since=resumed) == []
+        # Heard by this very scan: never gone.
+        assert (
+            await places.box_silence(OWNER, later, listening_since=NOW, heard=frozenset({tile}))
+            == []
+        )
+        gone = await places.box_silence(OWNER, later, listening_since=NOW)
         assert [(g["tile_uuid"], g["place_entity_id"], g["transition"]) for g in gone] == [
             (tile, home_eid, "exit")
         ]
         # Dated when judged, so a task reads it as fresh; and only once.
         assert gone[0]["captured_at"] == later.isoformat()
-        assert await places.box_silence(OWNER, later + timedelta(minutes=30)) == []
+        assert (
+            await places.box_silence(OWNER, later + timedelta(minutes=30), listening_since=NOW)
+            == []
+        )
         await places.forget(OWNER)
         async with scoped_session(maker, OWNER) as s:
             left = await s.execute(
@@ -252,3 +265,52 @@ async def test_the_box_is_where_home_is(maker: async_sessionmaker) -> None:  # n
         assert arrived["transition"] == "enter"
     finally:
         await _drop(maker, home)
+
+
+async def test_the_box_hearing_a_tile_at_home_takes_it_out_of_elsewhere(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    _, home = await _place(maker, "Home", LAT + 5, LON)
+    work_eid, work = await _place(maker, "Work", LAT + 6, LON)
+    try:
+        emits = _Emits()
+        places = TilePlaces(maker, _names, emit=emits)
+        tile = uuid.uuid4().hex
+        await places.heard(OWNER, _phone(tile, LAT + 6, LON, NOW))
+        box = Heard(
+            tile_uuid=tile,
+            source="box",
+            at=NOW + timedelta(hours=1),
+            lat=LAT + 5,
+            lon=LON,
+            accuracy_m=100.0,
+        )
+        moves = await places.heard(OWNER, box)
+        assert ("exit", work_eid) in [(m["transition"], m["place_entity_id"]) for m in moves]
+        # A late backlog hearing from before that changes nothing.
+        assert (
+            await places.heard(OWNER, _phone(tile, LAT + 6, LON, NOW + timedelta(minutes=5))) == []
+        )
+    finally:
+        await _drop(maker, home, work)
+
+
+async def test_tile_crossings_are_for_a_full_owner_alone(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    tile = uuid.uuid4().hex
+    await wf_events.emit_event(
+        maker,
+        wf_events.SYSTEM_CTX,
+        type=TILE_TRANSITION,
+        domain_code="location",
+        payload={"tile_uuid": tile, "transition": "enter"},
+    )
+    sql = "SELECT count(*) FROM app.events WHERE type = :t AND payload->>'tile_uuid' = :u"
+    params = {"t": TILE_TRANSITION, "u": tile}
+    async with scoped_session(maker, OWNER) as s:
+        assert (await s.execute(text(sql), params)).scalar() == 1
+    dev_pid, dev_sid = await _device(maker, "phone")
+    for ctx in (scoped_owner("location"), UNSCOPED, device_context(dev_pid, dev_sid)):
+        async with scoped_session(maker, ctx) as s:
+            assert (await s.execute(text(sql), params)).scalar() == 0, ctx

@@ -52,6 +52,16 @@ def upgrade() -> None:
             CHECK (place_tile_uuid IS NULL OR length(place_tile_uuid) BETWEEN 1 AND 64)
         """
     )
+    # The crossings carry where a Tile went, so they keep the Tile firewall as the table does:
+    # app.events' own policy admits any session holding the location scope, a narrowed agent's
+    # included, and this narrows that to a full owner (the system emitter and dispatcher are).
+    op.execute(
+        """
+        CREATE POLICY events_tile_full_owner ON app.events AS RESTRICTIVE
+        USING (type <> 'location.tile_transition' OR app.is_full_owner())
+        WITH CHECK (type <> 'location.tile_transition' OR app.is_full_owner())
+        """
+    )
     # As 0407's index for the phone's crossings: each tick reads past each Tile task's cursor.
     op.execute(
         """
@@ -63,5 +73,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DROP INDEX IF EXISTS app.events_tile_place_idx")
+    op.execute("DROP POLICY IF EXISTS events_tile_full_owner ON app.events")
     op.execute("ALTER TABLE app.tasks DROP COLUMN place_tile_uuid")
     op.execute("DROP TABLE app.tile_place_state")

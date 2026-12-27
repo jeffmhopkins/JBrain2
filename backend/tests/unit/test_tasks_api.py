@@ -707,6 +707,21 @@ async def test_a_place_task_can_be_about_a_linked_tile_and_only_a_linked_one() -
     with pytest.raises(HTTPException) as refused:
         await tasks_api.create_task(req, PRINCIPAL, stranger)  # type: ignore[arg-type]
     assert refused.value.status_code == 422 and "isn't linked" in refused.value.detail
+    # An edit keeping a Tile unlinked since still saves: the name and prompt stay editable.
+    req.app.state.task_repo = KeepsTile(stranger.place_tile_uuid)
+    await tasks_api.replace_task(req, PRINCIPAL, "task-1", stranger)  # type: ignore[arg-type]
+    assert req.app.state.task_repo.fields["place_tile_uuid"] == "feedfeedfeedfeed"
     # Another kind drops the Tile with the place.
     other = _body(prompt="x", place_tile_uuid=UUID)
     assert other.place_tile_uuid is None
+
+
+class KeepsTile(RecordingRepo):
+    def __init__(self, tile: str | None) -> None:
+        super().__init__()
+        self.tile = tile
+
+    async def get(self, ctx, task_id):  # type: ignore[no-untyped-def]
+        import dataclasses
+
+        return dataclasses.replace(_task(id=task_id), place_tile_uuid=self.tile)

@@ -62,7 +62,7 @@ _UPSERT_SQL = text(
     " VALUES (:t, CAST(:pg AS uuid), :state, :last_in, :at)"
     " ON CONFLICT (tile_uuid, place_geofence_id) DO UPDATE SET"
     "   state = EXCLUDED.state,"
-    "   last_in_at = coalesce(EXCLUDED.last_in_at, app.tile_place_state.last_in_at),"
+    "   last_in_at = greatest(EXCLUDED.last_in_at, app.tile_place_state.last_in_at),"
     "   since = CASE WHEN app.tile_place_state.state = EXCLUDED.state"
     "     THEN app.tile_place_state.since ELSE EXCLUDED.since END"
 )
@@ -126,25 +126,27 @@ class TilePlaces:
 
     async def heard(self, ctx: SessionContext, heard: Heard) -> list[dict[str, Any]]:
         """The crossings this hearing makes, emitted; [] when it places the Tile nowhere."""
-        # The box first: its hearings carry Home's point (home_spot) at Home's size, which
-        # the accuracy gate would refuse, and they mean Home whatever the point.
-        if heard.source == "box":
-            sql, params = _HOME_FENCES_SQL, {"homes": list(HOME_NAMES)}
-        elif heard.lat is not None and heard.lon is not None:
-            if heard.accuracy_m is not None and heard.accuracy_m > ACCURACY_GATE_M:
-                return []
-            sql, params = (
-                _FENCES_AT_SQL,
-                {"lat": heard.lat, "lon": heard.lon, "buf": EXIT_BUFFER_M},
-            )
-        else:
+        placed = heard.lat is not None and heard.lon is not None
+        rough = heard.accuracy_m is not None and heard.accuracy_m > ACCURACY_GATE_M
+        # The box's hearings mean Home whatever their point, and carry Home's point at Home's
+        # size (home_spot), which the accuracy gate would refuse; that point still says which
+        # other places the Tile is now outside of.
+        if heard.source != "box" and (not placed or rough):
             return []
         out: list[dict[str, Any]] = []
         async with scoped_session(self._maker, ctx) as s:
-            fences = (await s.execute(sql, params)).all()
+            fences: dict[str, Any] = {}
+            if placed:
+                at_point = {"lat": heard.lat, "lon": heard.lon, "buf": EXIT_BUFFER_M}
+                fences = {f.pgid: f for f in await s.execute(_FENCES_AT_SQL, at_point)}
+            if heard.source == "box":
+                homes = await s.execute(_HOME_FENCES_SQL, {"homes": list(HOME_NAMES)})
+                fences.update({f.pgid: f for f in homes})
             states = await self._states(s, heard.tile_uuid)
-            for f in fences:
-                prev = states.get(f.pgid)
+            for f in fences.values():
+                prev, since = states.get(f.pgid, (None, None))
+                if since is not None and heard.at < since:
+                    continue  # older than what the state already knows: a late backlog
                 move = crossing(prev, inside=f.inside, inside_buffered=f.inside_buffered)
                 if f.inside:
                     state = "inside"
@@ -167,10 +169,18 @@ class TilePlaces:
         await self._announce(ctx, out)
         return out
 
-    async def box_silence(self, ctx: SessionContext, now: datetime) -> list[dict[str, Any]]:
+    async def box_silence(
+        self,
+        ctx: SessionContext,
+        now: datetime,
+        *,
+        listening_since: datetime,
+        heard: frozenset[str] = frozenset(),
+    ) -> list[dict[str, Any]]:
         """After a scan the box completed: each Tile it last had at home and hasn't heard for
-        `AWAY_AFTER` has left. Called only from a scan that ran, so a radio that is off, busy
-        or switched off never reads as every Tile leaving."""
+        `AWAY_AFTER` of unbroken listening has left. `listening_since` is when the box's scans
+        last resumed after a gap (a switch off, a restart, a busy radio), so silence while it
+        wasn't listening never counts; a Tile this scan heard is never gone."""
         out: list[dict[str, Any]] = []
         async with scoped_session(self._maker, ctx) as s:
             homes = {
@@ -183,11 +193,19 @@ class TilePlaces:
                 await s.execute(
                     text(
                         "UPDATE app.tile_place_state SET state = 'outside', since = :now"
-                        " WHERE state = 'inside' AND last_in_at < :cutoff"
+                        " WHERE state = 'inside'"
+                        "   AND greatest(last_in_at, :since) < :cutoff"
                         "   AND place_geofence_id::text = ANY(:pgs)"
+                        "   AND NOT (tile_uuid = ANY(:heard))"
                         " RETURNING tile_uuid, place_geofence_id::text AS pgid, last_in_at"
                     ),
-                    {"now": now, "cutoff": now - AWAY_AFTER, "pgs": list(homes)},
+                    {
+                        "now": now,
+                        "since": listening_since,
+                        "cutoff": now - AWAY_AFTER,
+                        "pgs": list(homes),
+                        "heard": list(heard),
+                    },
                 )
             ).all()
             for g in gone:
@@ -205,15 +223,15 @@ class TilePlaces:
             )
 
     @staticmethod
-    async def _states(s: AsyncSession, tile_uuid: str) -> dict[str, str]:
+    async def _states(s: AsyncSession, tile_uuid: str) -> dict[str, tuple[str, datetime]]:
         rows = await s.execute(
             text(
-                "SELECT place_geofence_id::text AS pgid, state FROM app.tile_place_state"
+                "SELECT place_geofence_id::text AS pgid, state, since FROM app.tile_place_state"
                 " WHERE tile_uuid = :t"
             ),
             {"t": tile_uuid},
         )
-        return {r.pgid: r.state for r in rows}
+        return {r.pgid: (r.state, r.since) for r in rows}
 
     @staticmethod
     def _payload(tile: str, pgid: str, eid: str, move: str, at: datetime) -> dict[str, Any]:

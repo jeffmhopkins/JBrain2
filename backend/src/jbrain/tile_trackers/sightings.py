@@ -67,7 +67,14 @@ class Places(Protocol):
 
     async def heard(self, ctx: SessionContext, heard: Heard) -> object: ...
 
-    async def box_silence(self, ctx: SessionContext, now: datetime) -> object: ...
+    async def box_silence(
+        self,
+        ctx: SessionContext,
+        now: datetime,
+        *,
+        listening_since: datetime,
+        heard: frozenset[str] = frozenset(),
+    ) -> object: ...
 
     async def forget(self, ctx: SessionContext, keep: list[str] | None = None) -> None: ...
 
@@ -86,13 +93,20 @@ class SqlSightings:
         except Exception as exc:  # noqa: BLE001 - a missed crossing must not lose the sighting
             log.warning("tile_places.heard_failed", error=repr(exc))
 
-    async def box_silence(self, ctx: SessionContext, now: datetime) -> None:
+    async def box_silence(
+        self,
+        ctx: SessionContext,
+        now: datetime,
+        *,
+        listening_since: datetime,
+        heard: frozenset[str] = frozenset(),
+    ) -> None:
         """A scan the box completed: its silence about a Tile it had at home now means
         something (TilePlaces.box_silence)."""
         if self._places is None:
             return
         try:
-            await self._places.box_silence(ctx, now)
+            await self._places.box_silence(ctx, now, listening_since=listening_since, heard=heard)
         except Exception as exc:  # noqa: BLE001 - the next scan looks again
             log.warning("tile_places.silence_failed", error=repr(exc))
 

@@ -66,8 +66,12 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   placed hearing inside a subject-less fence is an arrival and one past its 50 m buffer a departure;
   a fix worse than 100 m says nothing. The box knows no location of its own, so it stands at the
   saved place named Home: its hearings carry Home's centre (accuracy: Home's radius) so home Tiles
-  show on the map, and they put the Tile at Home. Silence is a departure only from Home, and only
-  after 20 minutes of a box that kept scanning; elsewhere silence just means the phone walked
-  away. The run is told which Tile moved. Built.
+  show on the map, and they put the Tile at Home and outside every other place. Silence is a
+  departure only from Home, and only after 20 minutes of a box that kept scanning (a gap in its
+  scans restarts the count, and a Tile the scan heard is never gone); elsewhere silence just means
+  the phone walked away. A hearing older than a Tile's state at a place (a phone's backlog) changes
+  nothing. The crossing events are for a full owner alone (a restrictive policy on `app.events`),
+  as the table is. The run is told which Tile moved. Places other than Home need the phone's
+  hearings (T3). Built.
 
 The location screen launcher's design for Tiles is mocked separately before it is built.

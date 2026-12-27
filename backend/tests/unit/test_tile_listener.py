@@ -33,12 +33,21 @@ class _Sightings:
     def __init__(self) -> None:
         self.heard: list[Heard] = []
         self.silences: list[datetime] = []
+        self.listening: list[tuple[datetime, frozenset[str]]] = []
 
     async def record(self, ctx: SessionContext, heard: Heard) -> None:
         self.heard.append(heard)
 
-    async def box_silence(self, ctx: SessionContext, now: datetime) -> None:
+    async def box_silence(
+        self,
+        ctx: SessionContext,
+        now: datetime,
+        *,
+        listening_since: datetime,
+        heard: frozenset[str] = frozenset(),
+    ) -> None:
         self.silences.append(now)
+        self.listening.append((listening_since, heard))
 
 
 def _client(status: int, body: Any) -> tuple[httpx.AsyncClient, list[httpx.Request]]:
@@ -235,3 +244,17 @@ async def test_the_box_places_its_hearings_at_home_when_home_is_saved() -> None:
     (heard,) = sightings.heard
     assert (heard.lat, heard.lon, heard.accuracy_m) == (35.0, -80.0, 120.0)
     assert sightings.silences == [NOW]
+
+
+async def test_silence_counts_only_from_when_the_box_last_resumed_listening() -> None:
+    from datetime import timedelta
+
+    lst, sightings, _ = _listener(body=_scan(_advert(4)))
+    await lst.tick()
+    lst._now = lambda: NOW + timedelta(minutes=2)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    await lst.tick()
+    lst._now = lambda: NOW + timedelta(hours=1)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    await lst.tick()
+    since = [s for s, _ in sightings.listening]
+    assert since == [NOW, NOW, NOW + timedelta(hours=1)]
+    assert sightings.listening[0][1] == frozenset({ROW["tile_uuid"]})
