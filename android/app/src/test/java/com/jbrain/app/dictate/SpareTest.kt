@@ -8,7 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpareTest {
-    /** A box that fails as [fail] says: thrown from a dial, thrown at the end, or a status. */
+    /** A box that fails as [fail] says: thrown from a dial, thrown at the end of a streamed line
+     * only ("line"), thrown at every end ("read"), or refused; and [status] on every answer. */
     private class Box(var fail: String? = null, var status: Int = 200) : Hearing.Box {
         var dials = 0
         val wholes = Collections.synchronizedList(mutableListOf<Int>())
@@ -20,7 +21,7 @@ class SpareTest {
             return object : Hearing.Line {
                 override fun write(pcm: ByteArray) = Unit
                 override fun finish(): Pair<Int, String> {
-                    if (fail == "read") throw IOException("timed out")
+                    if (fail == "read" || fail == "line") throw IOException("timed out")
                     return status to """{"text":"from the box"}"""
                 }
                 override fun cancel() = Unit
@@ -36,23 +37,29 @@ class SpareTest {
     }
 
     private var now = 0L
-    private val fell = mutableListOf<String>()
+    private val fell = mutableListOf<Spare.Why>()
+    private val causes = mutableListOf<Throwable?>()
+    private var warmed = 0
     private val heardHere = mutableListOf<Int>()
 
     private fun spare(box: Box, model: Boolean = true, hear: (ByteArray) -> String = { heardHere += it.size; "from the phone" }) =
-        Spare(box, canHear = { model }, hear = hear, fellOver = { fell += it }, clock = { now })
+        Spare(
+            box,
+            canHear = { model },
+            hear = hear,
+            fellOver = { why, cause -> fell += why; causes += cause },
+            warm = { warmed++ },
+            clock = { now },
+        )
 
-    private fun say(h: Hearing, pcm: ByteArray = ByteArray(320)) {
-        h.began()
-        h.audio(pcm)
-        h.ended(true)
-    }
-
+    // One listening at a time: phrases said together dial at once, before any has failed.
     private fun listen(box: Hearing.Box): Pair<List<String>, List<Hearing.Trouble>> {
         val heard = Collections.synchronizedList(mutableListOf<String>())
         val trouble = Collections.synchronizedList(mutableListOf<Hearing.Trouble>())
         val h = Hearing(box, { heard += it }, { trouble += it })
-        say(h)
+        h.began()
+        h.audio(ByteArray(320))
+        h.ended(true)
         h.close()
         return heard to trouble
     }
@@ -63,51 +70,73 @@ class SpareTest {
         assertTrue(trouble.isEmpty())
         assertTrue(fell.isEmpty())
         assertTrue(heardHere.isEmpty())
+        assertEquals(0, warmed)
     }
 
-    @Test fun a_box_that_cant_be_dialled_is_heard_on_the_phone_and_said_so() {
+    @Test fun a_box_that_cant_be_dialled_is_heard_on_the_phone_and_said_so_with_why() {
         val box = Box(fail = "dial")
         val (heard, trouble) = listen(spare(box))
         assertEquals(listOf("from the phone"), heard)
         assertTrue(trouble.isEmpty())
-        assertEquals(listOf("box_down"), fell)
-        // The whole phrase, pre-roll and all, not just what streamed before the dial failed.
+        assertEquals(listOf(Spare.Why.UNREACHABLE), fell)
+        assertEquals("no route", causes.single()?.message)
+        // The whole phrase, not just what streamed before the dial failed; and no second dial.
         assertEquals(listOf(320), heardHere)
         assertTrue(box.wholes.isEmpty())
+        assertEquals(1, warmed)
     }
 
-    @Test fun a_line_that_dies_at_the_end_is_heard_on_the_phone() {
-        val (heard, _) = listen(spare(Box(fail = "read")))
+    @Test fun a_line_that_dies_at_the_end_tries_the_box_whole_before_the_phone() {
+        val box = Box(fail = "read")
+        val (heard, _) = listen(spare(box))
         assertEquals(listOf("from the phone"), heard)
-        assertEquals(listOf("unreachable"), fell)
+        assertEquals(listOf(320), box.wholes)
+        assertEquals(listOf(Spare.Why.UNREACHABLE), fell)
     }
 
-    @Test fun a_box_with_no_speech_engine_is_stood_in_for() {
-        val (heard, trouble) = listen(spare(Box(status = 503)))
+    @Test fun a_line_lost_once_is_still_the_box_that_hears() {
+        val (heard, _) = listen(spare(Box(fail = "line")))
+        assertEquals(listOf("from the box"), heard)
+        assertTrue(fell.isEmpty())
+        assertTrue(heardHere.isEmpty())
+        assertEquals(0, warmed)
+    }
+
+    @Test fun a_box_whose_speech_to_text_fails_is_stood_in_for_and_said_apart() {
+        val box = Box(status = 503)
+        val (heard, trouble) = listen(spare(box))
         assertEquals(listOf("from the phone"), heard)
         assertTrue(trouble.isEmpty())
-        assertEquals(listOf("box_503"), fell)
+        assertEquals(listOf(Spare.Why.BOX_FAILED), fell)
+        // Asked once more whole, as any failed line is.
+        assertEquals(listOf(320), box.wholes)
     }
 
     @Test fun once_down_the_box_is_left_alone_for_a_while_then_tried_again() {
         val box = Box(fail = "dial")
         val spare = spare(box)
-        // One listening after another: phrases said together dial at once, before any fails.
-        repeat(3) { listen(spare) }
-        // The first dial failed; the next two went straight to the phone.
+        listen(spare)
+        now += Spare.DOWN_MS - 1
+        listen(spare)
+        listen(spare)
         assertEquals(1, box.dials)
         assertEquals(3, heardHere.size)
+        // Warmed as it went down, not again for each phrase in the window.
+        assertEquals(1, warmed)
         box.fail = null
-        now += Spare.DOWN_MS
+        now += 1
         val (heard, _) = listen(spare)
         assertEquals(listOf("from the box"), heard)
         assertEquals(2, box.dials)
     }
 
     @Test fun without_the_model_the_box_trouble_is_told_as_before() {
-        val (heard, trouble) = listen(spare(Box(fail = "dial"), model = false))
+        val box = Box(fail = "read")
+        val (heard, trouble) = listen(spare(box, model = false))
         assertTrue(heard.isEmpty())
         assertEquals(listOf(Hearing.Trouble.UNREACHABLE), trouble)
+        // Hearing's own second try still happens.
+        assertEquals(listOf(320), box.wholes)
         assertTrue(fell.isEmpty())
         val (_, noStt) = listen(spare(Box(status = 503), model = false))
         assertEquals(listOf(Hearing.Trouble.NO_STT), noStt)
@@ -120,10 +149,26 @@ class SpareTest {
         assertTrue(fell.isEmpty())
     }
 
-    @Test fun a_phone_model_that_fails_too_is_told_as_unreachable() {
-        val (heard, trouble) = listen(spare(Box(fail = "dial")) { throw UnsatisfiedLinkError("no native library") })
+    @Test fun a_phone_that_cant_hear_either_tells_the_box_trouble_and_never_decodes_twice() {
+        var tries = 0
+        val fails: (ByteArray) -> String = { tries++; throw UnsatisfiedLinkError("no native library") }
+        val (heard, trouble) = listen(spare(Box(fail = "dial"), hear = fails))
         assertTrue(heard.isEmpty())
         assertEquals(listOf(Hearing.Trouble.UNREACHABLE), trouble)
+        assertEquals(1, tries)
         assertTrue(fell.isEmpty())
+        val (_, failed) = listen(spare(Box(status = 500), hear = fails))
+        assertEquals(listOf(Hearing.Trouble.FAILED), failed)
+    }
+
+    @Test fun in_the_window_a_phone_that_cant_hear_hands_the_phrase_to_the_box() {
+        val box = Box(fail = "dial")
+        var phoneWorks = true
+        val spare = spare(box) { if (phoneWorks) "from the phone" else throw OutOfMemoryError() }
+        listen(spare)
+        box.fail = null
+        phoneWorks = false
+        val (heard, _) = listen(spare)
+        assertEquals(listOf("from the box"), heard)
     }
 }
