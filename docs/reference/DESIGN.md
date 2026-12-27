@@ -2194,12 +2194,18 @@ whatever is on screen, not the app.
   in another app's selection menu, or a fresh copy once *Use copied text* is tapped (the same
   pill), sits above the box as a quote (`.assist-quote`: a steel left rule, four lines tall and scrolling past that so none of it is hidden,
   the app's name under it, × to drop it). The window has no open or close
-  animation (it would move the screenshot); the box alone rises in, 180 ms. A tap anywhere else
-  closes it.
+  animation (it would move the screenshot); the box alone rises in, 180 ms. With a screenshot, the
+  screen above the box is its switch (owner, 2026-12-27: *"by default, I do not want it to attach a
+  screenshot … only attach a screenshot if I touch above the Omni box and removes it if I touch it
+  again. If I long press on it though, it should open up the markup"*): a tap attaches it (the
+  *screen.jpg* chip appears in the box), another takes it out, and a 500 ms hold attaches it and
+  opens it in Mark up; the sheet then closes by Back or the home gesture. Without one (none came,
+  or the camera's still is behind the box), a tap above the box closes it, as before.
 - **The composer is the app's own omnibox** (owner, 2026-12-24: *"basically already it's my normal
   Omni box … with dictation turned off"*): the same `Omnibox`, with its Entry · Research · Brain
   row, opening on Research as Home does; a tap on the open tab starts a new chat. The snapshot is
-  staged in it as `screen.jpg`, with the box's own ✕ and *Mark up* chips. The mic sits beside
+  not staged until the screen above is tapped; then it is `screen.jpg`, with the box's own ✕ and
+  *Mark up* chips. The mic sits beside
   Send but off (`micAlways`: a plain icon like the paperclip, a tap to start listening, the filled
   steel mic only while it listens); holding Send dictates as it does everywhere.
 - **No snapshot says why** in the box's own placeholder, the only place left for it: *No
@@ -2239,7 +2245,11 @@ whatever is on screen, not the app.
   Highlighter and Text each keep a colour (white, black, red, yellow, green, blue, purple) and one
   of five sizes, shown as a dot under the tool; picking the tool, or tapping it again, floats a
   colour and size card over the foot of the picture without moving it, and it stays up while words
-  are typed. Every change is one undo step, and anything new ends redo. Escape leaves; Ctrl/⌘-Z and
+  are typed. Two fingers pinch to zoom (up to 6×) and move together to pan, on any tool, Crop
+  included (owner, 2026-12-27: *"pinch zoom with two fingers, even if I'm on a tool or a crop"*):
+  the second finger drops whatever the first had started, so no stray mark is left, and the finger
+  left behind draws nothing until it lifts. The zoom resets when Crop is entered or left (they
+  show different pictures). Every change is one undo step, and anything new ends redo. Escape leaves; Ctrl/⌘-Z and
   Shift-Z or Y undo and redo. Save with nothing marked hands back the picture untouched.
 - **In the app's composer,** a staged picture gets a *Mark up* chip beside its own, in a 44px hit
   area; Done swaps the marked copy in for it.

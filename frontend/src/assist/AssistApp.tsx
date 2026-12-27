@@ -211,6 +211,57 @@ async function saveNote(input: SendInput): Promise<Saved> {
   }
 }
 
+/** How long the screen above the box is held before it opens in Mark up. */
+export const SCREEN_HOLD_MS = 500;
+
+/** A tap and a hold on the screen above the box, kept apart: the hold's own release is no tap. */
+function useScreenHold(onTap: () => void, onHold: () => void) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const held = useRef(false);
+  const start = useRef({ x: 0, y: 0 });
+  const latest = useRef({ onTap, onHold });
+  latest.current = { onTap, onHold };
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  const release = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  return {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button > 0) return;
+      held.current = false;
+      start.current = { x: e.clientX, y: e.clientY };
+      release();
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        held.current = true;
+        latest.current.onHold();
+      }, SCREEN_HOLD_MS);
+    },
+    // A finger that wanders is not holding still on the screen.
+    onPointerMove: (e: React.PointerEvent) => {
+      if (Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 12) release();
+    },
+    onPointerUp: release,
+    onPointerLeave: release,
+    onPointerCancel: release,
+    // Android's long-press menu would otherwise open over the screen.
+    onContextMenu: (e: { preventDefault: () => void }) => e.preventDefault(),
+    onClick: () => {
+      if (held.current) {
+        held.current = false;
+        return;
+      }
+      latest.current.onTap();
+    },
+  };
+}
+
 export function AssistApp(): ReactNode {
   // The app's own box, opening on Research as the app does; the mic is there but off.
   const [seg, setSeg] = useState<SegState>({ row: "main", mode: "research" });
@@ -236,7 +287,14 @@ export function AssistApp(): ReactNode {
   );
   // The hold's screenshot as staged, so turning to the camera can take it back out of the box.
   const screenFile = useRef<File | null>(null);
+  const [haveShot, setHaveShot] = useState(false);
+  // The copy of it in the box now (or Mark up's marked copy), null while it isn't: the owner
+  // attaches it with a tap on the screen above the box and takes it out with another (owner,
+  // 2026-12-27: "by default, I do not want it to attach a screenshot").
+  const shotIn = useRef<File | null>(null);
+  const [attached, setAttached] = useState(false);
   const [withdrawn, setWithdrawn] = useState<File | null>(null);
+  const [markup, setMarkup] = useState<{ file: File } | null>(null);
   // The words of a turn the box took and then dropped, handed back to the box for a retry.
   const [retry, setRetry] = useState("");
   const [missed, setMissed] = useState<Missed | null>(null);
@@ -380,8 +438,9 @@ export function AssistApp(): ReactNode {
         // A box answering the path with its own page would otherwise be attached as a picture.
         if (live && blob && blob.size > 0 && blob.type.startsWith("image/")) {
           const file = new File([blob], "screen.jpg", { type: blob.type || "image/jpeg" });
+          // Not staged: the screen goes only when a tap above the box says so.
           screenFile.current = file;
-          setShot([file]);
+          setHaveShot(true);
           setScreenUrl(URL.createObjectURL(file));
           picture = true;
           timing.current.shot = performance.now();
@@ -567,10 +626,49 @@ export function AssistApp(): ReactNode {
   };
   const openCamera = () => {
     // The camera is what the owner is asking about now, not the app under the sheet.
-    setWithdrawn(screenFile.current);
+    if (shotIn.current) setWithdrawn(shotIn.current);
     setCamera(true);
   };
-  const notScreen = (files: File[]) => files.filter((f) => f !== screenFile.current);
+  const notScreen = (files: File[]) => files.filter((f) => f !== shotIn.current);
+
+  /** Stages a fresh copy of the screenshot: a new File each time, so taking it out again is a
+   *  change the box sees. */
+  const attachShot = (): File | null => {
+    const from = screenFile.current;
+    if (!from) return null;
+    const file = new File([from], from.name, { type: from.type });
+    shotIn.current = file;
+    setAttached(true);
+    setShot([file]);
+    return file;
+  };
+  const tapScreen = () => {
+    if (!screenFile.current || backdrop) return closeSheet();
+    if (shotIn.current) {
+      setWithdrawn(shotIn.current);
+      shotIn.current = null;
+      setAttached(false);
+    } else {
+      attachShot();
+    }
+  };
+  const holdScreen = () => {
+    if (!screenFile.current || backdrop) return;
+    navigator.vibrate?.(12);
+    const file = shotIn.current ?? attachShot();
+    if (file) setMarkup({ file });
+  };
+  const filesChange = useCallback((files: File[]) => {
+    if (shotIn.current && !files.includes(shotIn.current)) {
+      // Sent, or taken out with its chip's ×, or deleted in Mark up.
+      shotIn.current = null;
+      setAttached(false);
+    }
+  }, []);
+  const marked = useCallback((from: File, to: File) => {
+    if (from === shotIn.current) shotIn.current = to;
+  }, []);
+  const hold = useScreenHold(tapScreen, holdScreen);
   // One still per tap: a second Send while the first is still being taken goes nowhere.
   const taking = useRef(false);
   const snap = async () => {
@@ -661,7 +759,15 @@ export function AssistApp(): ReactNode {
       <div className="assist-glow" aria-hidden="true">
         <div className="assist-glow-spin" />
       </div>
-      <button type="button" className="assist-scrim" aria-label="Close" onClick={closeSheet} />
+      <button
+        type="button"
+        className="assist-scrim"
+        aria-label={
+          haveShot && !backdrop ? (attached ? "Remove the screen" : "Attach the screen") : "Close"
+        }
+        aria-pressed={haveShot && !backdrop ? attached : undefined}
+        {...hold}
+      />
       {camera && <AssistCamera grab={grab} onClose={closeCamera} onFail={cameraFailed} />}
       <section className="assist-sheet" aria-label="jerv" ref={sheetRef}>
         {answered && !camera && (
@@ -788,6 +894,9 @@ export function AssistApp(): ReactNode {
             // Not while an answer comes: a send then waits for it, and would take its still later.
             onCamera={camera || busy ? undefined : openCamera}
             withdraw={withdrawn}
+            markup={markup}
+            onFilesChange={filesChange}
+            onMarked={marked}
           />
         </div>
       </section>

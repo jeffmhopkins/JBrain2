@@ -198,6 +198,13 @@ interface OmniboxProps {
   onCamera?: (() => void) | undefined;
   /** A staged file to take back out of the box: the screenshot, once the owner turns to the camera. */
   withdraw?: File | null | undefined;
+  /** Opens Mark up on a staged picture, a new object for each ask (the same file twice still
+   *  opens): the assistant's long press on the screen above it. */
+  markup?: { file: File } | null | undefined;
+  /** The staged files, each time they change, for a host that tracks one of its own in there. */
+  onFilesChange?: ((files: File[]) => void) | undefined;
+  /** Mark up's Done swapped `marked` in for `from`. */
+  onMarked?: ((from: File, marked: File) => void) | undefined;
 }
 
 export function Omnibox({
@@ -239,6 +246,9 @@ export function Omnibox({
   micAlways = false,
   onCamera,
   withdraw,
+  markup,
+  onFilesChange,
+  onMarked,
 }: OmniboxProps) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -370,6 +380,17 @@ export function Omnibox({
       inputRef.current?.focus();
     }
   }, [draft, draftFiles, onConsumeDraft]);
+
+  // After the draft's files: the assistant stages the screenshot and opens it in one go.
+  useEffect(() => {
+    if (markup) setMarking(markup.file);
+  }, [markup]);
+
+  const filesChanged = useRef(onFilesChange);
+  filesChanged.current = onFilesChange;
+  useEffect(() => {
+    filesChanged.current?.(files);
+  }, [files]);
 
   // The mode too: each has its own placeholder, and an empty box is as tall as that needs.
   useGrowBox(inputRef, `${seg.mode}\n${text}`);
@@ -799,6 +820,7 @@ export function Omnibox({
               }}
               onDone={(marked) => {
                 setFiles((prev) => prev.map((f) => (f === marking ? marked : f)));
+                if (marked !== marking) onMarked?.(marking, marked);
                 setMarking(null);
               }}
             />
