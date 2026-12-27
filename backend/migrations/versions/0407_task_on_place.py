@@ -59,12 +59,13 @@ def upgrade() -> None:
         "ALTER TABLE app.task_runs ADD CONSTRAINT task_runs_trigger_check"
         f" CHECK (trigger IN {_TRIGGERS_NEW})"
     )
-    # Every tick reads each place task's newest crossing; without this it walks the whole
-    # append-only event log once per armed task a minute.
+    # Every tick reads each place task's newest crossing past its cursor; without this it walks
+    # the whole append-only event log once per armed task a minute. Keyed on time alone: under
+    # RLS the payload's `->>` isn't leakproof, so it couldn't serve as an index condition, and
+    # the few crossings a day past a cursor are cheap to filter.
     op.execute(
         """
-        CREATE INDEX events_geofence_place_idx ON app.events
-            ((payload->>'place_entity_id'), occurred_at DESC)
+        CREATE INDEX events_geofence_place_idx ON app.events (occurred_at DESC)
         WHERE type = 'location.geofence_transition'
         """
     )

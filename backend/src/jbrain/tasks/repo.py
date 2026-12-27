@@ -180,6 +180,7 @@ class Crossing:
 
 # The newest crossing of this place, this way, by one of the owner's devices, since the cursor;
 # `newest` is the event's own time, which is what the cursor moves to.
+_BEFORE_ANY = datetime(1970, 1, 1, tzinfo=UTC)
 _CROSSING_SQL = text(
     "SELECT e.occurred_at AS newest,"
     "   CAST(e.payload->>'captured_at' AS timestamptz) AS captured_at,"
@@ -190,7 +191,7 @@ _CROSSING_SQL = text(
     "   AND e.payload->>'place_entity_id' = :eid"
     "   AND e.payload->>'transition' = :transition"
     "   AND e.payload->>'subject_id' = ANY(:subjects)"
-    "   AND (CAST(:seen AS timestamptz) IS NULL OR e.occurred_at > :seen)"
+    "   AND e.occurred_at > :seen"
     " ORDER BY e.occurred_at DESC LIMIT 1"
 )
 
@@ -492,7 +493,8 @@ class TaskRepo:
                             "eid": str(row.place_entity_id),
                             "transition": row.place_transition,
                             "subjects": list(subjects),
-                            "seen": row.place_seen_at,
+                            # A plain bound, so the index walk stops at the cursor.
+                            "seen": row.place_seen_at or _BEFORE_ANY,
                         },
                     )
                 ).first()
