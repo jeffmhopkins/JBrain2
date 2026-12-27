@@ -1943,6 +1943,17 @@ tinted by the type's accent (see "Entity-type accents") on entity rows and the
 entity hub header. The glyph carries the *type*; the row's dot still carries the
 *domain*.
 
+**Food icons** — the stand-in for a meal photo on JHealth's Today and Log (`food/FoodIcon.tsx`,
+owner's pick 2026-12-27 of three styles: "outline on a tinted tile"). 49 outline glyphs
+(`food/foodIconArt.ts`): Lucide's food icons plus a dozen drawn in the same idiom for foods Lucide
+lacks (taco, wrap, fries, pasta…). Each sits in one of five families whose tint fills the tile and
+whose `-text` token draws the glyph, the entity-disc pattern: drinks steel, breakfast and dairy
+violet, meals rose, snacks and sweets amber, fruit and veg green. `food/foodIcons.ts` picks the
+glyph in the browser from the meal's words (first item in title order, else the typed note, else
+the plain plate), by whole word, with the last match before the first *with* / *and* / comma
+winning, so *shrimp enchiladas with cheese sauce* is a wrap. A real photo always wins. Nothing is
+stored, so meals logged before the icons existed have one too.
+
 ## Voice & microcopy
 
 Terse, factual, lowercase-calm with em-dashes; say what the system is doing

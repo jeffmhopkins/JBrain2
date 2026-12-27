@@ -52,10 +52,14 @@ describe("MealsCard", () => {
     expect(within(breakfast).getByText("fixed")).toBeInTheDocument();
     expect(within(breakfast).getByRole("img", { name: "favourite" })).toBeInTheDocument();
     expect(within(breakfast).getAllByText(/1 g protein/)).toHaveLength(2);
-    // A thumbnail only where there's a photo.
-    expect(breakfast.querySelector(".fm-thumb")).toBeNull();
+    // A meal with no photo gets the food icon its words call for; a photo always wins.
+    expect(breakfast.querySelector("img")).toBeNull();
+    const icons = [...breakfast.querySelectorAll("[data-food-icon]")];
+    expect(icons.map((i) => i.getAttribute("data-food-icon"))).toEqual(["coffee", "coffee"]);
+    expect(icons[0]).toHaveClass("fm-thumb", "food-ico-drink");
     const lunchSlot = within(c).getByText("Lunch").closest(".fm-slot") as HTMLElement;
-    expect(lunchSlot.querySelector(".fm-thumb")).not.toBeNull();
+    expect(lunchSlot.querySelector("img.fm-thumb")).not.toBeNull();
+    expect(lunchSlot.querySelector("[data-food-icon]")).toBeNull();
     expect(lunchSlot.querySelector("em")).toBeNull();
     expect(within(lunchSlot).getByText("28 g protein")).toBeInTheDocument();
     // The strip: a dot per counted meal, and now on a live day.
