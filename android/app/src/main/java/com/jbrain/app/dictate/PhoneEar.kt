@@ -20,9 +20,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 /** The keyboard's words heard on the phone itself, by the same Parakeet the box runs (sherpa-onnx's
- * int8 export), so nothing said leaves the phone. Offered beside the box, never instead of it: the
- * owner picks it on the keyboard's setup screen, and the model comes from the box (backend
- * `phone_models.py`), which fetched it once from its one pinned source. The phone never reaches past
+ * int8 export), so nothing said leaves the phone. Offered beside the box: the owner picks it on the
+ * keyboard's setup screen, and once downloaded it also stands in whenever the box can't hear
+ * ([Spare]). The model comes from the box (backend `phone_models.py`), which fetched it once from
+ * its one pinned source. The phone never reaches past
  * the box, and keeps a file only if it hashes to the pin here too.
  *
  * It slots into [Hearing] as a [Hearing.Box] whose lines run the model instead of the network, so a
