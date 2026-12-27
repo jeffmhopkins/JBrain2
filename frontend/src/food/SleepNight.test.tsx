@@ -97,6 +97,39 @@ describe("SleepNight", () => {
     await waitFor(() => expect(day).toHaveBeenLastCalledWith("2026-12-25", expect.any(Number)));
   });
 
+  it("draws the night's heart rate on the lanes' clock and reads the slice held", async () => {
+    const heart_samples = [0, 30, 60, 90, 150, 240, 480].map((m, i) => ({
+      at: new Date(Date.parse(at(23)) + m * 60_000).toISOString(),
+      bpm: [70, 58, 49, 51, 60, 64, 66][i] as number,
+    }));
+    vi.spyOn(api, "foodDay").mockResolvedValue({
+      sleep: night,
+      heart_samples,
+    } as unknown as FoodDay);
+    render(<SleepNight date="2026-12-26" recent={[]} onClose={() => {}} />);
+    const line = await screen.findByRole("img", { name: "Heart rate overnight, lowest 49 bpm" });
+    expect(within(line).getByTestId("sn-heart-line").getAttribute("d")).toMatch(/^M/);
+    expect(line).toHaveTextContent("▼ 49 bpm");
+    const lanes = screen.getByRole("img", { name: "Sleep stages through the night" });
+    const touch = lanes.parentElement as HTMLElement;
+    touch.getBoundingClientRect = () => ({ left: 0, width: 340, top: 0, height: 240 }) as DOMRect;
+    // 64 of 340 px is 90 minutes into the 8-hour night.
+    fireEvent.pointerDown(touch, { clientX: 63.75, pointerId: 1 });
+    fireEvent.pointerUp(touch, { clientX: 63.75, pointerId: 1 });
+    expect(await screen.findByTestId("sn-heart-held")).toHaveTextContent("51 bpm");
+  });
+
+  it("leaves the heart line out with fewer than two slices", async () => {
+    const heart_samples = [{ at: at(1), bpm: 55 }];
+    vi.spyOn(api, "foodDay").mockResolvedValue({
+      sleep: night,
+      heart_samples,
+    } as unknown as FoodDay);
+    render(<SleepNight date="2026-12-26" recent={[]} onClose={() => {}} />);
+    await screen.findByRole("img", { name: "Sleep stages through the night" });
+    expect(screen.queryByRole("img", { name: /Heart rate overnight/ })).toBeNull();
+  });
+
   it("reads the recent nights itself when opened from Today, comparing only earlier ones", async () => {
     vi.spyOn(api, "foodDay").mockResolvedValue({ sleep: night } as unknown as FoodDay);
     const later = { ...(recent[0] as TrendDay), date: "2026-12-27" };

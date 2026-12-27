@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ A17✅ A18✅ A19✅ A20✅ A21✅ A22✅ A23✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ A17✅ A18✅ A19✅ A20✅ A21✅ A22✅ A23✅ A24✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -78,6 +78,10 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   The WebView also stays clear (`alpha` 0, so its touch guard still holds) until `/assist`
   commits (`drawn`), so nothing of the start page shows. That was taken for the flicker; it was
   not (A16).
+- **A24 ✅ Swipe the answer away (owner, 2026-12-27: "if I side-swipe the response bubble, it
+  should just kind of clear the previous conversation… separate quick fact checks"):** a
+  sideways swipe on the answer card slides it off and the next question opens a new chat; the
+  old one stays in the chat list. A reply still streaming springs back instead.
 - **A23 ✅ Mark up back out of the app's own box (owner, 2026-12-27: "you've changed how the
   Omnibox works in the main application as well, the spacing is all wrong, and I don't want the
   markup on there"):** wave A had put a *Mark up* chip on every staged picture in every composer,

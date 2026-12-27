@@ -26,13 +26,13 @@ import {
   useOnClosed,
   useOpenOne,
 } from "../components/SettingsList";
+import { ThemeEditor, themeLabel } from "../components/ThemeEditor";
 import { GATES, type Gate } from "../dictation";
 import { getDictationGate, setDictationGate } from "../dictationGate";
 import { FONT_SCALES, type FontScale, getFontScale, setFontScale } from "../fontScale";
 import { isLocationCaptureEnabled, setLocationCaptureEnabled } from "../location";
 import { deviceStorage } from "../mediaCacheClient";
 import { asRadios } from "../sdrRadios";
-import { type ThemePref, getThemePref, setThemePref } from "../theme";
 import { CameraLines, camerasSummary, useCameras } from "./CameraSettings";
 import { DeskPanels, panelLine, panelsSummary, usePanels } from "./DeskPanels";
 import { DeviceGrowbots, growbotsSummary, useGrowbots } from "./DeviceGrowbots";
@@ -50,13 +50,6 @@ export type DeviceCategory =
   | "growbots"
   | "pcs"
   | "trackers";
-
-const THEME_LABEL: Record<ThemePref, string> = {
-  system: "System",
-  dark: "Dark",
-  "dark-bright": "Dark+",
-  light: "Light",
-};
 
 export const WAITING_WARNING = "A phone is waiting to be let in.";
 
@@ -79,7 +72,7 @@ export function DeviceSettingsScreen({
   initialPanel?: string | undefined;
 }): ReactNode {
   const [open, toggle] = useOpenOne(initialCategory ?? null);
-  const [theme, setTheme] = useState<ThemePref>(getThemePref);
+  const [theme, setTheme] = useState<string>(themeLabel);
   const [fontScale, setScale] = useState<FontScale>(getFontScale);
   const [locationOn, setLocationOn] = useState<boolean>(isLocationCaptureEnabled);
   // The owner's display zone, synced from this phone on app load (App.tsx), so it is shown
@@ -178,36 +171,18 @@ export function DeviceSettingsScreen({
     };
   }, [readPhones, readRadios, readPcs]);
 
-  function pickTheme(pref: ThemePref) {
-    setThemePref(pref);
-    setTheme(pref);
-  }
-
   return (
     <main className="screen-body settings sl-screen">
       <SettingsSection>
         <SettingsCategory
           title="This phone"
-          value={kept === null ? THEME_LABEL[theme] : `${THEME_LABEL[theme]} · ${bytesText(kept)}`}
+          value={kept === null ? theme : `${theme} · ${bytesText(kept)}`}
           open={open === "phone"}
           onToggle={() => toggle("phone")}
         >
           <SettingsSub title="Look" />
-          <SettingLine
-            id="theme"
-            title="Theme"
-            value={THEME_LABEL[theme]}
-            hint="Dark+ raises contrast for bright rooms."
-          >
-            <PickOne
-              label="Theme"
-              value={theme}
-              onPick={pickTheme}
-              options={(Object.keys(THEME_LABEL) as ThemePref[]).map((k) => ({
-                key: k,
-                label: THEME_LABEL[k],
-              }))}
-            />
+          <SettingLine id="theme" title="Theme" value={theme}>
+            <ThemeEditor onLabel={setTheme} />
           </SettingLine>
           <SettingLine
             id="text"

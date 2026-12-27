@@ -70,6 +70,8 @@ export interface FoodDay {
   sleep?: Night | null;
   /** The day's resting heart rate, from the watch; absent or null when none was sent. */
   resting_bpm?: number | null;
+  /** Heart rate from bed to wake of `sleep`, a slice at a time, for the night sheet's line. */
+  heart_samples?: HeartSample[];
 }
 
 /** Health Connect's sleep stages, by the box's names. */
@@ -123,6 +125,15 @@ export interface HeartDay {
   min?: number;
   avg?: number;
   max?: number;
+  /** `[epoch second, bpm]` five-minute averages, on the recent days only; absent when the phone
+   *  read none, which leaves the box's as they were. */
+  samples?: [number, number][];
+}
+
+/** One slice of the night's heart rate, at the slice's start. */
+export interface HeartSample {
+  at: string;
+  bpm: number;
 }
 
 export interface NewMeal {

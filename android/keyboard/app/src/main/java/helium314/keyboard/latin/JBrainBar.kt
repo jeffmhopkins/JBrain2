@@ -90,8 +90,13 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     private var floatingTop = -1
     private val askPanel = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(8f), dp(4f), dp(8f), dp(10f))
+        // No padding at the right or the bottom: the last row is the bar's own, so its mic sits
+        // where the bar's does.
+        setPadding(dp(8f), dp(4f), 0, 0)
     }
+    // The panel's last row, as tall as the bar and ending in the mic, which stays in the bar's spot
+    // with Ask open, for the thumb that finds it there (owner, 2026-12-27).
+    private val askBottom = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private val askAbout = TextView(context).apply {
         setTextColor(ColorUtils.setAlphaComponent(ink, 0xB3))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -244,11 +249,10 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
             layoutParams = LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginStart = dp(4f) }
         })
         head.minimumHeight = dp(52f) // grows past it at a large font size rather than clip the line under the title
-        askPanel.addView(head, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        askPanel.addView(head, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { marginEnd = dp(8f) })
 
         val box = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         box.addView(field, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        box.addView(askMic)
         box.addView(round(R.drawable.sym_keyboard_send_rounded, R.string.jbrain_ask_send) {
             field.onEditorAction(EditorInfo.IME_ACTION_SEND)
         }.apply {
@@ -260,8 +264,10 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
             setColorFilter(accent.icon)
             layoutParams = LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginStart = dp(4f) }
         })
-        askPanel.addView(box, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6f) })
-        askPanel.addView(recentScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10f) })
+        askPanel.addView(box, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6f); marginEnd = dp(8f) })
+        askBottom.addView(recentScroll, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        askBottom.addView(askMic) // the bar's mic's own size and margins (round())
+        askPanel.addView(askBottom, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4f) })
         askPanel.visibility = GONE
         addView(askPanel, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
@@ -291,6 +297,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         val strip = parent as? View ?: return
         if (on) {
             if (strip.layoutParams.height > 0) stripHeight = strip.layoutParams.height
+            askBottom.layoutParams = askBottom.layoutParams.apply { height = if (stripHeight > 0) stripHeight else WRAP_CONTENT }
             return fit()
         }
         strip.layoutParams = strip.layoutParams.apply { height = stripHeight }
@@ -341,7 +348,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         field.text.clear()
         recent.removeAllViews()
         JBrainAskRecent.all(context.prefs()).forEach { recent.addView(recentChip(it)) }
-        recentScroll.visibility = if (recent.childCount > 0) VISIBLE else GONE
+        recentScroll.visibility = if (recent.childCount > 0) VISIBLE else INVISIBLE
         // A phrase still coming would land in the box, not where it was said.
         voice.crossing()
         asking = true

@@ -537,6 +537,17 @@ describe("sleep and heart rate (F5)", () => {
         { date: "soon", resting: 60 },
       ]),
     ).toEqual([{ date: "2026-12-26", resting: 57.5, avg: 70 }]);
+    // Slices keep only a whole second and a beating rate, and alone still make a day.
+    expect(
+      parseHeart([
+        { date: "2026-12-26", min: 48, samples: [[1, 55.4], [2.5, 60], [3, 300], "x", [4]] },
+        { date: "2026-12-25", samples: [[1, 61]] },
+        { date: "2026-12-24", samples: [] },
+      ]),
+    ).toEqual([
+      { date: "2026-12-26", min: 48, samples: [[1, 55]] },
+      { date: "2026-12-25", samples: [[1, 61]] },
+    ]);
   });
 
   it("reads which types are held, an older app's calories by its grant alone", () => {

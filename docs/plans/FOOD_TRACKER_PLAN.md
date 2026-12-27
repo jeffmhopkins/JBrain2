@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7◻️
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -863,8 +863,15 @@ as mocked.
   and each stage against the recent nights. `GET /trends` days gain `deep_min`, `light_min`,
   `rem_min` and `awake_min` for that comparison. Health Connect has no restlessness record, so
   there is no lane for it.
-- **Overnight heart rate** in the sheet needs heart-rate samples the phone does not send yet; it is
-  the second F7 PR (bridge call, a samples table under the food domain's RLS, the read, the line).
+- **Overnight heart rate** runs under the lanes on the same clock and window: a rose line with its
+  low marked, and the slice under a held finger read beside its label. `health.heart` adds each
+  recent day's five-minute averages (`AggregateGroupByDurationRequest`, `HeartRateRecord.BPM_AVG`,
+  a week per request) as `samples: [[epoch second, bpm], …]`, on the 31 days ending today only,
+  so a year's backfill chunk carries none. They ride on that day's `heart_daily` row (migration
+  0397, `samples jsonb`), so its RLS policy covers them: `PUT /heart` takes at most 1,440 a day,
+  each within a day of its date, and a day sent without `samples` keeps the ones stored, while an
+  empty list clears them. `GET /day` adds `heart_samples` (`{at, bpm}`) from bed to wake of its
+  night. Needs the phone app update as well as the box's.
 
 ## 8. Open choices for the owner
 

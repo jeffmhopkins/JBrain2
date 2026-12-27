@@ -2037,6 +2037,14 @@ export interface DictationEngines {
   engines: DictationEngine[];
 }
 
+/** One of the owner's own themes as the box stores it (api/themes.py): twelve colors keyed
+ *  by token name. The phone checks the shape again before it paints one (theme.ts). */
+export interface ThemeOut {
+  id: string;
+  name: string;
+  colors: Record<string, string>;
+}
+
 /** Server-synced user settings (extensible object). */
 export interface AppSettings {
   // The owner's IANA display timezone (e.g. "America/New_York"), or null when
@@ -8408,6 +8416,25 @@ export const api = {
   async updateSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
     const response = await request("/api/settings", jsonInit("PUT", patch));
     return (await response.json()) as AppSettings;
+  },
+
+  /** The owner's own themes (Device settings → Theme), synced across phones. */
+  async getThemes(): Promise<ThemeOut[]> {
+    const response = await request("/api/themes");
+    return ((await response.json()) as { themes: ThemeOut[] }).themes;
+  },
+
+  /** Add or replace one of the owner's themes; the box answers with the whole list. */
+  async putTheme(theme: ThemeOut): Promise<ThemeOut[]> {
+    const { id, ...body } = theme;
+    const response = await request(`/api/themes/${encodeURIComponent(id)}`, jsonInit("PUT", body));
+    return ((await response.json()) as { themes: ThemeOut[] }).themes;
+  },
+
+  /** Remove one of the owner's themes; one already gone is no error. */
+  async deleteTheme(id: string): Promise<ThemeOut[]> {
+    const response = await request(`/api/themes/${encodeURIComponent(id)}`, { method: "DELETE" });
+    return ((await response.json()) as { themes: ThemeOut[] }).themes;
   },
 
   // The Kokoro voice ids installed on the box ("kokoro-<voice>"), proxied through the api from

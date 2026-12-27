@@ -44,7 +44,7 @@ Each is marked `JBrain Keyboard` where it is made.
   text was written (`IVoice.rewriteHow`: the phrases dictated and the words swiped that still stand
   in it, so Clean up looks for each kind's slips where they are). A period, comma, ? or ! pressed
   while a phrase's live words show is held for that phrase's end (`JBrainVoice.holds`), in place of
-  the recognizer's own;
+  the recognizer's own, and so is a space (two make ". "), so the live words stay up;
   `JBrainAi.kt` and `JBrainAiScreen.kt` (new) are the keyboard's noise gate, its accent color (the
   swipe trail, the lit mic, a rewrite's busy button) and the owner's own buttons (up to eight, each
   a name and an instruction), under Settings → Voice and AI buttons; `JBrainButtonActivity.kt`
@@ -53,7 +53,8 @@ Each is marked `JBrain Keyboard` where it is made.
   word (`LatinIME.jbrainKnowsWord`);
   `JBrainMicActivity.kt` (new) asks for the microphone. `JBrainAsk.kt` (new) and `JBrainBar.kt`: the Ask chip opens a panel above the keys
   (a title, a large box and the recent asks on their own row, the strip growing to fit, a down arrow
-  over Send to close it) for an instruction typed or said each time, applied to the highlighted text
+  over Send to close it, and the recent asks in a last row as tall as the bar that ends in the mic, so
+  the mic stays in the bar's spot) for an instruction typed or said each time, applied to the highlighted text
   (or all of it) like an own button, or, in an empty box, writing what it asks for; recent asks that
   differ only by capitals or punctuation are kept once; `LatinIME.getCurrentInputConnection` turns the keys into that box while it is open, and the AI
   buttons read the app's field through `jbrainAppConnection`. `onCreateInlineSuggestionsRequest` asks for

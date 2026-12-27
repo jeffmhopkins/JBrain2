@@ -1410,6 +1410,31 @@
 .sn-join-awake {
   stroke: var(--amber);
 }
+.sn-heart {
+  margin-top: 6px;
+  overflow: hidden;
+}
+.sn-heart svg {
+  display: block;
+  overflow: hidden;
+}
+.sn-heart b {
+  color: var(--rose);
+  font-weight: 600;
+}
+.sn-heart-line {
+  fill: none;
+  stroke: var(--rose);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.sn-heart-area {
+  fill: color-mix(in srgb, var(--rose) 14%, transparent);
+  stroke: none;
+}
+.sn-heart-low {
+  fill: var(--rose);
+}
 .sn-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

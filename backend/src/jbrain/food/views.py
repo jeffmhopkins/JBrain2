@@ -50,6 +50,13 @@ class HeartDayOut(BaseModel):
     max_bpm: int | None
 
 
+class HeartSampleOut(BaseModel):
+    """One slice's average, at the slice's start."""
+
+    at: datetime
+    bpm: int
+
+
 class ItemOut(BaseModel):
     id: str
     position: int
@@ -125,6 +132,8 @@ class DayOut(BaseModel):
     # Health Connect (F5); None when the phone has sent none.
     sleep: NightOut | None = None
     resting_bpm: int | None = None
+    # The heart-rate slices from bed to wake of `sleep`, for the night sheet's line (F7).
+    heart_samples: list[HeartSampleOut] = []
 
 
 class TrendDayOut(BaseModel):

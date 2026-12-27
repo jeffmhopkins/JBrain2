@@ -5,12 +5,12 @@ this module's."""
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, null, select, update
 from sqlalchemy.dialects.postgresql import Insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
@@ -49,6 +49,7 @@ from jbrain.food.views import (
     FavouriteItemOut,
     FavouriteOut,
     HeartDayOut,
+    HeartSampleOut,
     ItemOut,
     LogDayOut,
     LogOut,
@@ -1024,9 +1025,13 @@ class FoodRepo:
         days: Sequence[HeartDayOut],
         *,
         window: tuple[date, date] | None = None,
+        samples: Mapping[date, list[tuple[int, int]]] | None = None,
     ) -> int:
         """Upsert each day's figures, as `save_burned` does: a day replaces what was there,
-        and with `window` a stored day inside it that was not sent is deleted."""
+        and with `window` a stored day inside it that was not sent is deleted. A day's
+        `samples` replace its stored slices; a day sent without any keeps the ones it had, as a
+        backfill chunk (which reads none) must not wipe the recent nights' lines."""
+        sent = samples or {}
         latest = {d.date: d for d in days}
         async with scoped_session(self._maker, ctx) as session:
             if window is not None:
@@ -1048,6 +1053,10 @@ class FoodRepo:
                             "min_bpm": d.min_bpm,
                             "avg_bpm": d.avg_bpm,
                             "max_bpm": d.max_bpm,
+                            # SQL NULL, not JSON null, so the COALESCE keeps the stored slices.
+                            "samples": (
+                                [list(p) for p in sent[d.date]] if d.date in sent else null()
+                            ),
                             "source": BURNED_SOURCE,
                             "domain_code": FOOD_DOMAIN,
                         }
@@ -1061,6 +1070,7 @@ class FoodRepo:
                             c: stmt.excluded[c]
                             for c in ("resting_bpm", "min_bpm", "avg_bpm", "max_bpm")
                         },
+                        "samples": func.coalesce(stmt.excluded.samples, HeartDaily.samples),
                         "updated_at": func.now(),
                     },
                 )
@@ -1090,6 +1100,30 @@ class FoodRepo:
                 )
                 for r in rows
             }
+
+    async def heart_samples(
+        self, ctx: SessionContext, start: datetime, end: datetime
+    ) -> list[HeartSampleOut]:
+        """The stored slices from `start` to `end`, in time order. A night spans two local
+        days, so both days' rows (and one either side, for a zone far from UTC) are read."""
+        first, last = start.date() - timedelta(days=1), end.date() + timedelta(days=1)
+        lo, hi = start.timestamp(), end.timestamp()
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                await session.execute(
+                    select(HeartDaily.samples).where(
+                        HeartDaily.domain_code == FOOD_DOMAIN,
+                        HeartDaily.day >= first,
+                        HeartDaily.day <= last,
+                        HeartDaily.samples.is_not(None),
+                    )
+                )
+            ).scalars()
+            pairs = {int(at): int(bpm) for row in rows for at, bpm in row or [] if lo <= at <= hi}
+        return [
+            HeartSampleOut(at=datetime.fromtimestamp(at, UTC), bpm=bpm)
+            for at, bpm in sorted(pairs.items())
+        ]
 
     async def clear_heart(self, ctx: SessionContext) -> int:
         async with scoped_session(self._maker, ctx) as session:
@@ -1205,6 +1239,9 @@ class FoodRepo:
             avg7 = round(sum(to_unit(float(w.value), w.unit, unit) for w in week) / len(week), 1)
         night = (await self.nights_between(ctx, day, day)).get(day)
         heart = (await self.heart_between(ctx, day, day)).get(day)
+        overnight = (
+            await self.heart_samples(ctx, night.start_at, night.end_at) if night is not None else []
+        )
         return DayOut(
             date=day,
             meals=meal_views,
@@ -1219,6 +1256,7 @@ class FoodRepo:
             needs_review=waiting,
             sleep=night,
             resting_bpm=heart.resting_bpm if heart is not None else None,
+            heart_samples=overnight,
         )
 
     async def approve_meal(

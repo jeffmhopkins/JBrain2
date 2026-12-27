@@ -272,6 +272,8 @@ class HeartDaily(Base):
     min_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
     avg_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
     max_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # `[epoch second, bpm]` slices for the night sheet's line (0397); NULL when none were sent.
+    samples: Mapped[list[list[int]] | None] = mapped_column(JSONB, nullable=True)
     source: Mapped[str] = mapped_column(Text, default="health_connect")
     domain_code: Mapped[str] = mapped_column(
         Text, ForeignKey("app.domains.code"), default=FOOD_DOMAIN
