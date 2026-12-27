@@ -261,6 +261,12 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
     setShowState(next);
     localStorage.setItem(SHOW_KEY, JSON.stringify(next));
     if (!next.tiles) setTileSel(null);
+    // A stop framed on a map that no longer shows the day would hide the Tiles.
+    if (!next.you) {
+      setSel(null);
+      setFrame(null);
+      setScrub(null);
+    }
   }
   // With no Tile linked there is no filter, so You is always shown.
   const hasTiles = tiles.length > 0;
@@ -295,12 +301,21 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
 
   useEffect(() => {
     if (!showTiles) return;
+    let stale = false;
     const t = setInterval(() => {
       d.listTiles()
-        .then(setTiles)
+        .then((next) => {
+          if (stale) return;
+          setTiles(next);
+          // A Tile gone from the list takes its card with it, so it can't reopen by itself.
+          setTileSel((id) => (id && next.some((x) => x.id === id) ? id : null));
+        })
         .catch(() => undefined);
     }, TILE_POLL_MS);
-    return () => clearInterval(t);
+    return () => {
+      stale = true;
+      clearInterval(t);
+    };
   }, [showTiles, d]);
 
   // Re-read only the places while a save is pending: a full reload would also re-fetch
@@ -456,13 +471,16 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
     () => (showTiles ? toMapTiles(tiles, places, tileSel, d.now()) : NONE),
     [showTiles, tiles, places, tileSel, d],
   );
-  const tileFrame = useMemo(
-    () =>
-      pickedTile?.last_heard
-        ? [{ lat: pickedTile.last_heard.lat, lon: pickedTile.last_heard.lon }]
-        : null,
-    [pickedTile],
-  );
+  // Keyed on the spot to about 10 m, not the object: each minute's re-read is a new object,
+  // and a new frame would undo the owner's pan and zoom.
+  const tileAt = pickedTile?.last_heard
+    ? `${pickedTile.last_heard.lat.toFixed(4)},${pickedTile.last_heard.lon.toFixed(4)}`
+    : null;
+  const tileFrame = useMemo(() => {
+    if (!tileAt) return null;
+    const [lat, lon] = tileAt.split(",").map(Number);
+    return [{ lat: lat ?? 0, lon: lon ?? 0 }];
+  }, [tileAt]);
 
   function pickTile(id: string): void {
     if (tileSel === id) {

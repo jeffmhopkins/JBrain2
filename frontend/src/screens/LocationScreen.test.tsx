@@ -1185,6 +1185,44 @@ describe("LocationScreen, Tiles", () => {
     }
   });
 
+  it("lets go of a framed stop when You is switched off", async () => {
+    render(<LocationScreen deps={deps({ listTiles: vi.fn(async () => [keys]) })} />);
+    fireEvent.click(await screen.findByText("Office"));
+    await waitFor(() => expect(lastMap().fitTo).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "You" }));
+    await waitFor(() => expect(lastMap().fitTo).toBeNull());
+  });
+
+  it("closes a Tile's card when a re-read no longer lists it, and keeps the frame steady", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const listTiles = vi.fn(async () => [keys, bag]);
+      render(<LocationScreen deps={deps({ listTiles })} />);
+      const list = await screen.findByRole("region", { name: "Tiles" });
+      fireEvent.click(within(list).getByText("Keys"));
+      await waitFor(() => expect(lastMap().fitTo).toEqual([{ lat: 40, lon: -74 }]));
+      const framed = lastMap().fitTo;
+      // The same spot read again is the same frame, so the map keeps the owner's view.
+      listTiles.mockResolvedValueOnce([{ ...keys }, bag]);
+      await act(async () => {
+        vi.advanceTimersByTime(TILE_POLL_MS);
+      });
+      expect(lastMap().fitTo).toBe(framed);
+      listTiles.mockResolvedValueOnce([bag]);
+      await act(async () => {
+        vi.advanceTimersByTime(TILE_POLL_MS);
+      });
+      expect(screen.queryByRole("region", { name: "Keys" })).toBeNull();
+      listTiles.mockResolvedValueOnce([keys, bag]);
+      await act(async () => {
+        vi.advanceTimersByTime(TILE_POLL_MS);
+      });
+      expect(screen.queryByRole("region", { name: "Keys" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("falls back to both shown when the saved pick is unreadable or empty", () => {
     localStorage.setItem("jbrain.location.show", "{");
     expect(readShow()).toEqual({ you: true, tiles: true });

@@ -338,6 +338,9 @@ export function createLocationMap(
       bounds.push(c);
     }
 
+    // Tiles frame the map only when nothing else is shown: beside a day, a Tile's
+    // minute-by-minute re-read would otherwise re-fit away the owner's pan and zoom.
+    const tileSpots: L.LatLng[] = [];
     for (const tile of state.tiles ?? []) {
       const c = L.latLng(tile.lat, tile.lon);
       if (tile.selected && tile.accuracyM) {
@@ -359,8 +362,10 @@ export function createLocationMap(
         bubblingMouseEvents: false,
       }).addTo(overlay);
       if (onTileSelect) marker.on("click", () => onTileSelect(tile.id));
-      bounds.push(c);
+      tileSpots.push(c);
     }
+
+    if (bounds.length === 0) bounds.push(...tileSpots);
 
     const first = track[0];
     const last = track[track.length - 1];

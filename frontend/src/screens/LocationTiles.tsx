@@ -253,8 +253,9 @@ export function TileCard({
       </div>
       {recent.length > 0 ? (
         <ul className="lt-recent">
-          {recent.map((r) => (
-            <li key={`${r.at}-${r.by}`}>
+          {recent.map((r, i) => (
+            // Two sightings can share a second and a source; the order is the API's.
+            <li key={`${r.at}-${r.by}-${i}`}>
               <ByIcon by={r.by} />
               <span className="lr-grow">
                 <span className="lt-rplace">{placeOf(r, places) ?? "An unnamed spot"}</span>
