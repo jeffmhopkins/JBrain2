@@ -31,7 +31,7 @@ import type { SendInput } from "../notes/useNotes";
 import { usePublishHeight } from "../publishHeight";
 import { useDictation } from "../useDictation";
 import { ContextSheet, fmtContext } from "./ContextSheet";
-import { DictatePill, DictationStrip, useHoldToDictate } from "./DictationStrip";
+import { DictatePill, DictationStrip, micLook, useHoldToDictate } from "./DictationStrip";
 import { Sheet } from "./Sheet";
 import {
   BotIcon,
@@ -898,7 +898,7 @@ export function Omnibox({
                 <button
                   key="mic"
                   type="button"
-                  className={`icon-btn mic-btn${dictation.state === "paused" ? " paused" : ""}`}
+                  {...micLook(dictation)}
                   aria-label={dictation.state === "paused" ? "Resume listening" : "Pause listening"}
                   aria-pressed={dictation.state === "listening"}
                   onClick={() => {

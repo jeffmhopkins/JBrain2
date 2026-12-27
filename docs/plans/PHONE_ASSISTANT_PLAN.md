@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ A17✅ A18✅ A19✅ A20✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ A17✅ A18✅ A19✅ A20✅ A21✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -78,6 +78,12 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   The WebView also stays clear (`alpha` 0, so its touch guard still holds) until `/assist`
   commits (`drawn`), so nothing of the start page shows. That was taken for the flicker; it was
   not (A16).
+- **A21 ✅ The mic rings like the keyboard's (owner, 2026-12-27: "operate the same as my keyboard
+  does. with the border that reacts to sound? and then we can remove that line that's above
+  it"):** the omnibox's listening mic takes the keyboard's look (`JBrainBar.lit`), a filled disc
+  whose ring grows inward with the voice and turns amber while a phrase is at the box, and the
+  *Listening* / *Paused* strip over the box is gone (it stays for an error). The omnibox is one
+  component, so the app's own box changes with the assistant's.
 - **A20 ✅ The sheet seen as soon as it is up; the camera holds its shot (owner, 2026-12-26):**
   build 338's first openings logged `assist.shown` at ~210-260 ms and `assist.drawn` at ~690-720
   ms after the window opened, and the WebView stays clear until it is told: the page was ready

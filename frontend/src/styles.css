@@ -1317,7 +1317,8 @@ button.chip-ask {
 .mic-btn {
   position: relative;
   isolation: isolate;
-  color: var(--bg);
+  /* Dark ink on the steel and amber discs in both themes: --bg is near white in light, ~2:1. */
+  color: #0e0f11;
 }
 
 .mic-btn::before {
@@ -1326,9 +1327,20 @@ button.chip-ask {
   width: 36px;
   height: 36px;
   border-radius: 50%;
+  /* The keyboard's ring (JBrainBar.lit): drawn inside the disc, so it can breathe with the
+     voice without spilling past the box, whose overflow clips the foot. 1px in silence, up to
+     6px when talking, short of the icon's edge; --mic-level is the 0..1 level, on the button. */
+  --mic-ring: color-mix(in srgb, var(--steel) 55%, #000);
   background: var(--steel);
-  box-shadow: 0 0 0 4px var(--steel-tint);
+  box-shadow: inset 0 0 0 calc(1px + 5px * var(--mic-level, 0)) var(--mic-ring);
+  transition: box-shadow 80ms linear, background-color 150ms ease-out;
   z-index: -1;
+}
+
+/* A phrase still out at the box being heard: amber, as the keyboard's mic and the watch turn. */
+.mic-btn.writing::before {
+  --mic-ring: color-mix(in srgb, var(--amber) 55%, #000);
+  background: var(--amber);
 }
 
 /* Paused is the plain icon, like the paperclip beside it (owner, 2026-12-25: no blue, then no
@@ -1361,58 +1373,13 @@ button.chip-ask {
   font-size: var(--fs-secondary);
 }
 
-.dictate-strip q {
-  color: var(--steel-text);
-}
-
 .dictate-sp {
   flex: 1;
   min-width: 0;
 }
 
-.dictate-hint {
-  color: var(--text-3);
-  font-size: var(--fs-micro);
-}
-
-.dictate-hint q {
-  color: var(--steel-text);
-}
-
-.dictate-paused .dictate-sp {
-  color: var(--text-2);
-}
-
-.dictate-paused .dictate-dot {
-  background: var(--text-3);
-}
-
-.dictate-error .dictate-sp,
-.dictate-hint.dictate-error-t {
+.dictate-error .dictate-sp {
   color: var(--danger-text);
-}
-
-.dictate-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--amber);
-  flex: none;
-}
-
-.dictate-level {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 16px;
-  flex: none;
-}
-
-.dictate-level i {
-  width: 3px;
-  border-radius: 2px;
-  background: var(--steel);
-  transition: height 80ms linear;
 }
 
 .dictate-link {
@@ -1444,7 +1411,7 @@ button.chip-ask {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dictate-level i {
+  .mic-btn::before {
     transition: none;
   }
 }
