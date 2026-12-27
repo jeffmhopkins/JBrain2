@@ -12,6 +12,7 @@ import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.JBrainFutoSwipe
 import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.getActivity
@@ -19,6 +20,8 @@ import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.settings.Setting
 import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.settings.SettingsActivity
+import helium314.keyboard.settings.preferences.ListPreference
+import helium314.keyboard.settings.preferences.Preference
 import helium314.keyboard.settings.preferences.SliderPreference
 import helium314.keyboard.settings.preferences.SwitchPreference
 import helium314.keyboard.latin.utils.Theme
@@ -36,8 +39,11 @@ fun GestureTypingScreen(
         Log.v("irrelevant", "stupid way to trigger recomposition on preference change")
     val gestureFloatingPreviewEnabled = prefs.getBoolean(Settings.PREF_GESTURE_FLOATING_PREVIEW_TEXT, Defaults.PREF_GESTURE_FLOATING_PREVIEW_TEXT)
     val gestureEnabled = prefs.getBoolean(Settings.PREF_GESTURE_INPUT, Defaults.PREF_GESTURE_INPUT)
+    val ctx = LocalContext.current
     val items = listOf(
         Settings.PREF_GESTURE_INPUT,
+        // JBrain Keyboard: which engine reads a swipe.
+        if (gestureEnabled && JBrainFutoSwipe.isBundled(ctx)) JBrainFutoSwipe.PREF_ENGINE else null,
         if (gestureEnabled)
             Settings.PREF_GESTURE_PREVIEW_TRAIL else null,
         if (gestureEnabled)
@@ -62,6 +68,23 @@ fun GestureTypingScreen(
 fun createGestureTypingSettings(context: Context) = listOf(
     Setting(context, Settings.PREF_GESTURE_INPUT, R.string.gesture_input, R.string.gesture_input_summary) {
         SwitchPreference(it, Defaults.PREF_GESTURE_INPUT)
+    },
+    Setting(context, JBrainFutoSwipe.PREF_ENGINE, R.string.jbrain_swipe_engine) { def ->
+        val ctx = LocalContext.current
+        if (!JniUtils.sHaveGoogleGestureLib) {
+            Preference(name = def.title, description = stringResource(R.string.jbrain_swipe_futo_only), onClick = {})
+            return@Setting
+        }
+        ListPreference(
+            def,
+            listOf(
+                ctx.getString(R.string.jbrain_swipe_engine_google) to JBrainFutoSwipe.ENGINE_GOOGLE,
+                ctx.getString(R.string.jbrain_swipe_engine_futo) to JBrainFutoSwipe.ENGINE_FUTO,
+            ),
+            JBrainFutoSwipe.DEFAULT_ENGINE,
+            // The license's notice (About carries it too).
+            description = ctx.getString(R.string.jbrain_swipe_powered_by_futo),
+        )
     },
     Setting(context, Settings.PREF_GESTURE_PREVIEW_TRAIL, R.string.gesture_preview_trail) {
         SwitchPreference(it, Defaults.PREF_GESTURE_PREVIEW_TRAIL)

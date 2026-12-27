@@ -40,6 +40,9 @@ public final class JniUtils {
     }
 
     public static boolean sHaveGestureLib = false;
+    // JBrain Keyboard: swiping also works with FUTO Swipe alone (JBrainFutoSwipe), so sHaveGestureLib
+    // means "some swipe engine"; this one is Google's library itself.
+    public static boolean sHaveGoogleGestureLib = false;
     static {
         // hardcoded default path, may not work on all phones
         @SuppressLint("SdCardPath") String filesDir = "/data/data/" + BuildConfig.APPLICATION_ID + "/files";
@@ -114,6 +117,9 @@ public final class JniUtils {
                 Log.w(TAG, "Could not load native library " + JNI_LIB_NAME, ul);
             }
         }
+        sHaveGoogleGestureLib = sHaveGestureLib;
+        if (app != null && JBrainFutoSwipe.isBundled(app))
+            sHaveGestureLib = true;
     }
 
     private JniUtils() {
