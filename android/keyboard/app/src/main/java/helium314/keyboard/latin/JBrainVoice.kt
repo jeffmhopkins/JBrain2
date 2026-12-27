@@ -202,8 +202,6 @@ class JBrainVoice(private val ime: LatinIME) {
         lastTyped = null
         lastTypedEnd = -1
         placed.clear()
-        said.clear()
-        swipedWords.clear()
     }
 
     /** Why the AI buttons can't work in this field (a password, a number, a private field), shown;
@@ -472,6 +470,7 @@ class JBrainVoice(private val ime: LatinIME) {
             if (fromApp()) main.post {
                 if (mine == session) {
                     clearLive()
+                    typeHeld()
                     trouble(what)
                 }
             }
@@ -595,18 +594,24 @@ class JBrainVoice(private val ime: LatinIME) {
 
     // Punctuation pressed while a phrase's words were still coming in: it goes at that phrase's end,
     // where it was meant, not before words already said (owner, 2026-12-27).
+    // With the live words it was pressed over, so an earlier phrase landing first doesn't take it.
     private var held: String? = null
+    private var heldOver = ""
 
     /** A punctuation key while live words show: held for the end of their phrase, so the key
-     * isn't typed now. */
+     * isn't typed now. So is a space just after it: typed now, it would put the mark down first. */
     fun holds(code: Int): Boolean {
-        if (!liveShown || code !in HELD_KEYS) return false
+        if (!liveShown) return false
+        if (code == ' '.code && held != null) return true
+        if (code !in HELD_KEYS) return false
         held = String(Character.toChars(code))
+        heldOver = liveText
         return true
     }
 
     private fun withHeld(text: String): String {
         val mark = held ?: return text
+        if (!samePhrase(heldOver, text)) return text
         held = null
         return endWith(text, mark)
     }
@@ -769,11 +774,13 @@ class JBrainVoice(private val ime: LatinIME) {
         val voice = service ?: return show(ime.getString(R.string.jbrain_voice_no_app)).also { shown() }
         ime.mInputLogic.finishInput()
         val selected = ic.getSelectedText(0)?.toString().orEmpty()
-        val whole = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString().orEmpty()
+        val read = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
+        val whole = read.orEmpty()
         val text = selected.ifEmpty { whole }
         // Ask in an empty box writes what it asks for, where there is nothing to rewrite (owner,
-        // 2026-12-27); the box is told of no text at all, not of stray spaces.
-        if (text.isBlank() && writes && instruction != null)
+        // 2026-12-27); the box is told of no text at all, not of stray spaces. Only a box read as
+        // empty: a field that can't say what it holds, or a blank highlight, is not one.
+        if (writes && instruction != null && selected.isEmpty() && read != null && whole.isBlank())
             return send(voice, "", preset, instruction, key) { out -> replace(whole, out, wasSelection = false) }
         if (text.isBlank()) return show(ime.getString(R.string.jbrain_rewrite_empty))
         if (text.length > MAX_REWRITE) return show(ime.getString(R.string.jbrain_rewrite_long))
@@ -934,6 +941,13 @@ class JBrainVoice(private val ime: LatinIME) {
         private const val LISTEN_WITH = "com.jbrain.voice.LISTEN_WITH"
         private const val REWRITE_HOW = "com.jbrain.voice.REWRITE_HOW"
         private val HELD_KEYS = setOf('.'.code, ','.code, '?'.code, '!'.code)
+
+        /** The phrase landing is the one whose live words showed: they begin with the same word
+         * (the final hearing may change a later one). */
+        fun samePhrase(live: String, landing: String): Boolean {
+            fun first(t: String) = t.trim().takeWhile { it.isLetterOrDigit() || it == '\'' }.lowercase()
+            return first(live).isNotEmpty() && first(live) == first(landing)
+        }
 
         /** [text] ending in [mark] in place of the recognizer's own punctuation at its end: "is
          * this working." and "?" make "is this working?". */

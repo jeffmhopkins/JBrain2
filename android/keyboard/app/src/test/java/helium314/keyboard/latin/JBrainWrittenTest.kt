@@ -31,4 +31,10 @@ class JBrainWrittenTest {
         assertTrue(JBrainAskRecent.same("Write me a haiku", "write me a haiku."))
         assertFalse(JBrainAskRecent.same("Write me a haiku", "Write me a poem"))
     }
+
+    @Test fun aHeldMarkWaitsForItsOwnPhrase() {
+        assertTrue(JBrainVoice.samePhrase("Is this work", "Is this working."))
+        assertFalse(JBrainVoice.samePhrase("Is this work", "Hello, testing 123."))
+        assertFalse(JBrainVoice.samePhrase("", "Anything"))
+    }
 }

@@ -124,8 +124,9 @@ def _how(how: How | None, text: str) -> str:
     or nothing when it has none."""
     if how is None:
         return ""
-    said = [p for p in how.said if p.strip() and p in text]
-    swiped = [w for w in how.swiped if w.strip() and w in text]
+    # Once each, and only what stands in the text: nothing here is more than the text itself.
+    said = [p for p in dict.fromkeys(how.said) if p.strip() and p in text]
+    swiped = [w for w in dict.fromkeys(how.swiped) if w.strip() and w in text]
     if not said and not swiped:
         return ""
     lines = ["How it was written:"]

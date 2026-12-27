@@ -4,7 +4,7 @@ rewrite out. Owner-only; the phone keeps the original for Undo, so nothing is st
 from __future__ import annotations
 
 import asyncio
-from typing import cast
+from typing import Annotated, cast
 
 import structlog
 from fastapi import APIRouter, HTTPException, Request
@@ -22,11 +22,15 @@ router = APIRouter(prefix="/keyboard", tags=["keyboard"])
 TIMEOUT_S = 80.0
 
 
+# Each piece is a part of the text, so no longer than it.
+_Piece = Annotated[str, Field(max_length=kb.MAX_CHARS)]
+
+
 class HowIn(BaseModel):
     """How the keyboard says the text was written; the rest was typed key by key."""
 
-    said: list[str] = Field(default_factory=list, max_length=kb.MAX_HOW)
-    swiped: list[str] = Field(default_factory=list, max_length=kb.MAX_HOW)
+    said: list[_Piece] = Field(default_factory=list, max_length=kb.MAX_HOW)
+    swiped: list[_Piece] = Field(default_factory=list, max_length=kb.MAX_HOW)
 
 
 class RewriteIn(BaseModel):

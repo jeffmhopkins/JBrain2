@@ -331,7 +331,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         val app = ime.jbrainAppConnection() ?: return
         val selected = app.getSelectedText(0)?.toString().orEmpty()
         val lines = selected.trimEnd('\n').count { it == '\n' } + 1
-        val empty = selected.isEmpty() && app.getExtractedText(ExtractedTextRequest(), 0)?.text.isNullOrBlank()
+        val empty = selected.isEmpty() && app.getExtractedText(ExtractedTextRequest(), 0)?.text?.isBlank() == true
         askAbout.text = when {
             empty -> context.getString(R.string.jbrain_ask_about_empty)
             selected.isEmpty() -> context.getString(R.string.jbrain_ask_about_all)

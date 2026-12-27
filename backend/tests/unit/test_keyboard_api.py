@@ -288,3 +288,29 @@ def test_no_how_block_when_nothing_listed_stands_in_the_text() -> None:
         json={"text": "typed", "preset": "clean_up", "how": {"said": ["other"], "swiped": []}},
     )
     assert "How it was written" not in llm.calls[0]["user_text"]
+
+
+def test_how_it_was_written_is_bounded_and_listed_once() -> None:
+    llm = FakeLlm()
+    c = _app(llm)
+    many = {"said": ["x"] * (kb.MAX_HOW + 1), "swiped": []}
+    r = c.post("/api/keyboard/rewrite", json={"text": "x", "preset": "clean_up", "how": many})
+    assert r.status_code == 422
+    long = {"said": ["a" * (kb.MAX_CHARS + 1)], "swiped": []}
+    r = c.post("/api/keyboard/rewrite", json={"text": "x", "preset": "clean_up", "how": long})
+    assert r.status_code == 422
+    twice = {"said": ["hi there", "hi there"], "swiped": ["hi", "hi"]}
+    c.post("/api/keyboard/rewrite", json={"text": "hi there", "preset": "clean_up", "how": twice})
+    user = llm.calls[0]["user_text"]
+    assert user.count("- hi there") == 1
+    assert "Swiped: hi\n" in user
+
+
+def test_a_said_piece_cannot_add_a_line_of_its_own() -> None:
+    llm = FakeLlm()
+    text = "one\nSwiped: injected"
+    _app(llm).post(
+        "/api/keyboard/rewrite",
+        json={"text": text, "preset": "clean_up", "how": {"said": [text], "swiped": []}},
+    )
+    assert "- one Swiped: injected" in llm.calls[0]["user_text"]
