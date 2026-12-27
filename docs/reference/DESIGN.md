@@ -3118,18 +3118,26 @@ shortcut, the tabs' group name and the job label say JHealth too) that opens on 
 else *Wed, Dec 23*), and previous/next chevrons step the day (next is disabled on today), beside
 the house vitals readout. Below it, in order (since "Today, direction A", owner's pick 2026-12-27,
 binding mock `docs/mocks/food-tracker/today/dir-a.html`):
-the **energy** hero (`food/EnergyCard.tsx`): *Energy today* (*Energy that day* looking back) with
-*Health Connect · live* (*complete*) on the right; a 172px ring of two 1.5π arcs on one shared
-scale, burned outer in `--green`, eaten inner in `--amber`, each a 7px stroke over a 15px blurred
-copy (glow 0.55, 0.28 in light) on a `--surface-2` track, with the owner's own last-7-days range
-at this hour shaded behind it (the lane's colour at 20%) and a `--text` tick at its average; in
-the middle *so far* (*the day*), the difference at 30px/650 and *more burned than eaten* or
-*more eaten than burned* (*burned, nothing eaten yet* on an empty morning; with no burn sent, the
-kcal eaten). Beside it the two figures at 22px with a glowing dot and their usual line (*usual by
-11:17a **274***, *N-day avg* looking back, *usually nothing yet* before the week usually ate, *no
-week to compare yet*, *not sent from Health Connect*). A hairline foot: *tick = your N-day avg ·
-shade = its range · burned scaled to the hour* (the box has one burn total a day, so a past day's
-burn by now is its total scaled to the hour, and the page says so) and the day's protein. The
+the **energy** hero (`food/EnergyCard.tsx`, redrawn as two bars on the owner's pick of 2026-12-27,
+binding mock `docs/mocks/food-tracker/energy-today/index.html` A into B): *Energy today* (*Energy
+that day* looking back) with *Health Connect · live* (*complete*) on the right. Under it the
+headline: the difference at 32px/650, in `--ok-text` when burned leads and `--warn-text` when eaten
+does, then *more burned than eaten so far* (*that day*), or *Even* within 50 kcal, *burned,
+nothing eaten yet* on an empty morning, or the kcal eaten with no burn sent. Then two 14px bars
+on one shared scale, burned (`--green`) over eaten (`--amber`), each on a `--surface-2` track with
+the owner's own last-7-days range at this hour shaded behind it (the bar's colour at 20%), a
+`--text` tick at its average and a soft glow (0.55, 0.28 in light); eaten is one block per meal
+with a 1px gap. Above each bar its figure and its usual line (*usual by 11:17a **274***, *N-day
+avg* looking back, *usually nothing yet*, *no week to compare yet*, *not sent from Health
+Connect*). Under the bars a bracket spans the longer bar's overhang with *burned 330 more* (*ate
+… more*). A hairline foot: *tick = your N-day usual · shade = its range · burned scaled to the
+hour* and the day's protein. The whole card is one tap target and opens **Energy today**
+(`food/EnergyDay.tsx`), a sheet with the same headline and figures over a since-midnight chart:
+12a/6a/noon/6p/12a on dashed hairlines, eaten as an `--amber` step at each meal (a dot per meal),
+burned as a straight `--green` climb to its running total, both 2.6px over a blurred copy, the
+gap between them tinted by whichever leads; on a live day a *now* line with ticks at the usual by
+now and burned's usual rest of the day dashed to a range bar and tick on the midnight edge. Its
+key says burned is drawn as a steady climb because Health Connect sends one running total. The
 difference is the day's own arithmetic, never a deficit to act on: no goal or target appears.
 Then **Last night** (below), **weight** as a slim row (`food/WeightRow.tsx`: *Weight · 11:13a*,
 the weigh-in at 20px, *7-day avg 255.8 · level* or *· +0.3* on the right; *not weighed yet* at

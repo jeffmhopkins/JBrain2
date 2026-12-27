@@ -1,6 +1,6 @@
 # JHealth Today tab — three directions
 
-> **Status:** Picked **A · Balance ring** (owner, 2026-12-27: "Today tab a"); built in `frontend/src/food/EnergyCard.tsx`, `MealsCard.tsx`, `WeightRow.tsx` and `SleepCard.tsx` (plan `docs/plans/FOOD_TRACKER_PLAN.md`, "Today, direction A"). B and C are kept as the rejected rivals.
+> **Status:** Picked **A · Balance ring** (owner, 2026-12-27: "Today tab a"); built in `frontend/src/food/EnergyCard.tsx`, `MealsCard.tsx`, `WeightRow.tsx` and `SleepCard.tsx` (plan `docs/plans/FOOD_TRACKER_PLAN.md`, "Today, direction A"). B and C are kept as the rejected rivals. The ring hero was later replaced by two bars that open a since-midnight chart (`../energy-today/`, owner's pick 2026-12-27); the rest of A stands.
 
 One honest-data difference from the mock: the box has no hourly burn (Health Connect sends it one total a day), so "usual by now" for burned is each past day's total scaled to the hour, and the hero's footnote says so ("burned scaled to the hour").
 

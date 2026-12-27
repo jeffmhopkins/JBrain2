@@ -904,6 +904,15 @@ though, just nor sure on the cards"*. Three directions were mocked
   day, beside the sleep card's figures, and each meal gains `favourite` (logged from one).
   Known limit, as with the 4-week average and the trends: the whole window is read on the viewed
   day's one offset, so across a DST change that week's hours sit an hour off.
+- **The hero, redrawn (2026-12-27).** The owner on the ring: *"I don't really like this one"*.
+  Three more takes were mocked (`../mocks/food-tracker/energy-today/`) and he picked **A into B**
+  (*"I like that A goes into B"*). The card is now two bars on one scale, burned over eaten, eaten
+  split by meal, each over the same usual range and tick, with the gap bracketed and said in words
+  (*burned 330 more*) and *Even* when the two are within 50 kcal. Tapping it opens
+  `food/EnergyDay.tsx`, the day since midnight: eaten as a step at each meal, burned as a straight
+  climb to its running total (one total, not when it was burned, and the sheet says so), the gap
+  tinted by who's ahead, and on a live day burned's usual rest of the day dashed to where his days
+  usually end (the scaled usual unscaled back to whole days). No payload change.
 - **Sleep** keeps its stage bar unchanged, gains a *vs 7-day* chip and bed and wake under the bar,
   and the resting line reads *Resting heart rate N bpm · 7-day N*.
 - **Weight** is a slim row (`food/WeightRow.tsx`) and **meals** one card (`food/MealsCard.tsx`): a

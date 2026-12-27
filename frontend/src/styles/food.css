@@ -1773,12 +1773,24 @@ button.food-est-note {
   font-size: var(--fs-secondary);
 }
 
-/* Today, direction A (FOOD_TRACKER_PLAN.md; binding mock docs/mocks/food-tracker/today/dir-a.html).
-   The hero: eaten (--amber, inner) and burned (--green, outer) as two glowing arcs on one scale,
-   each over the owner's own 7-day range (the shade) with a tick at its average. Everything else
-   steps down a size. */
+/* Today's energy hero (owner's pick 2026-12-27; mock docs/mocks/food-tracker/energy-today):
+   burned (--green) over eaten (--amber) as two bars on one scale, each over the owner's own
+   7-day range (the shade) with a tick at its average. Tapping opens .ed, the day since midnight. */
 .fe-card {
+  position: relative;
   padding: 16px 16px 14px;
+}
+.fe-open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+.fe-open:active {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
 }
 .fe-head {
   display: flex;
@@ -1792,154 +1804,254 @@ button.food-est-note {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.fe-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 6px;
-}
-.fe-ring {
-  position: relative;
-  width: 172px;
-  height: 172px;
-  flex: none;
-}
-.fe-ring svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-.fe-lane {
-  fill: none;
-  stroke-linecap: round;
-}
 .fe-burned {
   --fe: var(--green);
+  --fe-text: var(--ok-text);
 }
 .fe-eaten {
   --fe: var(--amber);
+  --fe-text: var(--warn-text);
 }
-.fe-track {
-  stroke: var(--surface-2);
-  stroke-width: 12;
-}
-.fe-range {
-  stroke: var(--fe);
-  stroke-opacity: 0.2;
-  stroke-width: 12;
-}
-.fe-glow {
-  stroke: var(--fe);
-  stroke-width: 15;
-  opacity: 0.55;
-}
-[data-theme="light"] .fe-glow {
-  opacity: 0.28;
-}
-.fe-val {
-  stroke: var(--fe);
-  stroke-width: 7;
-}
-.fe-dot {
-  fill: var(--fe);
-  opacity: 0.6;
-}
-.fe-tick {
-  stroke: var(--text);
-  stroke-width: 2;
-  opacity: 0.85;
-}
-.fe-ctr {
-  position: absolute;
-  inset: 0;
+.fe-hero {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding-top: 4px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin-top: 6px;
 }
-.fe-ctr b {
-  font-size: calc(30px * var(--font-scale));
+.fe-hero span {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.fe-net {
+  font-size: calc(32px * var(--font-scale));
   font-weight: 650;
   letter-spacing: -0.02em;
   line-height: 1.05;
   font-variant-numeric: tabular-nums;
 }
-.fe-ctr small {
-  display: block;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  line-height: 1.3;
-  max-width: 96px;
+.fe-net-burned {
+  color: var(--ok-text);
 }
-.fe-side {
-  flex: 1;
-  min-width: 0;
+.fe-net-eaten {
+  color: var(--warn-text);
+}
+.fe-bars {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-}
-.fe-stat {
-  display: flex;
-  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
 }
 .fe-l {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
   font-size: var(--fs-micro);
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  font-weight: 650;
-  color: var(--fe);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
-.fe-eaten .fe-l {
-  color: var(--warn-text);
-}
-.fe-burned .fe-l {
-  color: var(--ok-text);
+.fe-l b {
+  font-size: var(--fs-body);
+  font-weight: 620;
+  color: var(--text);
+  margin-left: 4px;
 }
 .fe-pip {
+  display: inline-block;
   width: 8px;
   height: 8px;
+  margin-right: 6px;
   border-radius: 50%;
   background: var(--fe);
   box-shadow: 0 0 8px var(--fe);
 }
-.fe-v {
-  font-size: calc(22px * var(--font-scale));
-  font-weight: 620;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-}
-.fe-v small {
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  font-weight: 500;
-  margin-left: 3px;
-}
 .fe-u {
-  font-size: var(--fs-micro);
   color: var(--text-3);
-  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .fe-u b {
+  font-size: inherit;
   color: var(--text-2);
   font-weight: 550;
+  margin: 0;
+}
+.fe-bar {
+  position: relative;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+.fe-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border-radius: 3px;
+  background: var(--fe);
+  opacity: 0.2;
+}
+.fe-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: flex;
+  gap: 1px;
+  border-radius: 7px;
+  overflow: hidden;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--fe) 55%, transparent);
+}
+[data-theme="light"] .fe-fill {
+  box-shadow: 0 0 10px color-mix(in srgb, var(--fe) 28%, transparent);
+}
+.fe-part {
+  flex-basis: 0;
+  min-width: 1px;
+  background: var(--fe);
+}
+.fe-tick {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text);
+  opacity: 0.85;
+}
+.fe-gap {
+  position: relative;
+  height: 20px;
+  margin-top: -6px;
+}
+.fe-brace {
+  position: absolute;
+  top: 0;
+  height: 6px;
+  border: 1.2px solid var(--text-3);
+  border-top: 0;
+}
+.fe-gap-text {
+  position: absolute;
+  top: 6px;
+  white-space: nowrap;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 .fe-foot {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
   font-size: var(--fs-micro);
   color: var(--text-3);
 }
+.fe-foot span:last-child:not(:first-child) {
+  white-space: nowrap;
+}
+
+/* The day since midnight (EnergyDay): eaten as steps, burned as a climb, the gap tinted. */
+.ed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ed-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.ed-pair b {
+  color: var(--text);
+  font-weight: 620;
+}
+.ed-chart {
+  margin-top: 10px;
+}
+.ed-chart svg {
+  display: block;
+  overflow: visible;
+}
+.ed-grid {
+  stroke: var(--border);
+  stroke-dasharray: 2 4;
+}
+.ed-base {
+  stroke: var(--border);
+}
+.ed-axis {
+  font-size: 11px;
+  fill: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.ed-lead-burned {
+  fill: var(--green);
+  opacity: 0.16;
+}
+.ed-lead-eaten {
+  fill: var(--amber);
+  opacity: 0.2;
+}
+.ed-line,
+.ed-glow {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ed-line {
+  stroke-width: 2.6;
+}
+.ed-glow {
+  stroke-width: 7;
+  opacity: 0.55;
+}
+[data-theme="light"] .ed-glow {
+  opacity: 0.28;
+}
+.ed-burned {
+  stroke: var(--green);
+}
+.ed-eaten {
+  stroke: var(--amber);
+}
+.ed-meal {
+  fill: var(--amber);
+}
+.ed-range {
+  fill: var(--green);
+  opacity: 0.3;
+}
+.ed-tick {
+  stroke: var(--text);
+  stroke-width: 2;
+  opacity: 0.85;
+}
+.ed-tick-eaten {
+  stroke: var(--amber);
+}
+.ed-ahead {
+  stroke: var(--green);
+  stroke-width: 1.6;
+  stroke-dasharray: 4 4;
+  opacity: 0.6;
+}
+.ed-now {
+  stroke: var(--text-2);
+  stroke-width: 1.2;
+}
+.ed-key {
+  margin: 8px 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  line-height: 1.45;
+}
+
 /* Sleep against the week: a chip beside the figure, bed and wake under the bar. */
 .food-sleep-top {
   display: flex;

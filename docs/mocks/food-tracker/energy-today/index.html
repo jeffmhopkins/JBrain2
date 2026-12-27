@@ -1,0 +1,217 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JHealth · Energy today — three new takes</title>
+<style>
+:root { color-scheme: dark;
+  --bg:#0e0f11; --surface:#17181b; --surface-2:#1e2024; --border:#26282c;
+  --text:#e6e7e9; --text-2:#9a9da3; --text-3:#5c5f66;
+  --green:#8fbc9a; --amber:#c9a36a; --steel:#7fa7c9;
+  --ok-text:var(--green); --warn-text:var(--amber); --glow:.55; --shadow-card:none;
+  font-family: system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+[data-theme="light"] { color-scheme: light;
+  --bg:#f7f7f5; --surface:#fff; --surface-2:#f0f0ee; --border:#e2e2df;
+  --text:#1a1b1e; --text-2:#5c5f66; --text-3:#9a9da3; --shadow-card:0 1px 2px rgba(0,0,0,.06);
+  --ok-text:color-mix(in srgb,var(--green) 46%,var(--text)); --warn-text:color-mix(in srgb,var(--amber) 50%,var(--text)); --glow:.28; }
+* { box-sizing:border-box; }
+html,body { margin:0; background:#08090a; color:#e6e7e9; }
+.wall { padding:22px 26px 40px; }
+.wall h1 { margin:0; font-size:22px; font-weight:650; }
+.wall > p { margin:6px 0 0; color:#9a9da3; font-size:14px; max-width:1300px; line-height:1.45; }
+.cols { display:flex; gap:30px; margin-top:22px; align-items:flex-start; }
+.col { width:412px; flex:none; }
+.col h2 { margin:0; font-size:17px; font-weight:650; }
+.col > p { margin:4px 0 14px; color:#9a9da3; font-size:13px; line-height:1.45; min-height:76px; }
+figure { margin:0 0 18px; }
+figcaption { color:#9a9da3; font-size:12.5px; margin:0 0 6px 4px; }
+figcaption b { color:#e6e7e9; font-weight:600; }
+.screen { background:var(--bg); color:var(--text); padding:12px 16px; border-radius:22px; border:1px solid #2c2e33; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:16px; box-shadow:var(--shadow-card); padding:15px 16px 13px; }
+.head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+.lab { font-size:11.5px; letter-spacing:.09em; text-transform:uppercase; color:var(--text-2); font-weight:600; }
+.src { font-size:12px; color:var(--text-3); white-space:nowrap; }
+.num { font-variant-numeric:tabular-nums; }
+.hero { display:flex; align-items:baseline; gap:8px; margin-top:8px; flex-wrap:wrap; }
+.hero b { font-size:32px; font-weight:650; letter-spacing:-.02em; font-variant-numeric:tabular-nums; line-height:1.05; }
+.hero span { font-size:14px; color:var(--text-2); }
+.foot { display:flex; justify-content:space-between; gap:8px; margin-top:12px; padding-top:10px; border-top:1px solid var(--border); font-size:12px; color:var(--text-3); }
+.g { color:var(--ok-text); } .a { color:var(--warn-text); }
+.pair { display:flex; gap:18px; margin-top:6px; font-size:13px; color:var(--text-2); font-variant-numeric:tabular-nums; flex-wrap:wrap; }
+.pair b { color:var(--text); font-weight:600; font-size:15px; }
+.pip { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:1px; }
+.pip.g { background:var(--green); box-shadow:0 0 8px var(--green); } .pip.a { background:var(--amber); box-shadow:0 0 8px var(--amber); }
+svg { display:block; overflow:visible; }
+svg text { font-family:inherit; font-variant-numeric:tabular-nums; }
+.next { margin-top:12px; height:46px; border-radius:16px 16px 0 0; border:1px solid var(--border); border-bottom:0; background:var(--surface); padding:12px 16px; }
+.next span { font-size:11.5px; letter-spacing:.09em; color:var(--text-2); font-weight:600; }
+
+/* A · bars */
+.bars { margin-top:14px; display:flex; flex-direction:column; gap:12px; }
+.brow .bl { display:flex; justify-content:space-between; font-size:12.5px; color:var(--text-2); margin-bottom:5px; font-variant-numeric:tabular-nums; }
+.brow .bl b { font-size:15px; font-weight:600; color:var(--text); margin-left:6px; }
+.brow .bl em { font-style:normal; color:var(--text-3); }
+.brow .bl em b { font-size:12.5px; color:var(--text-2); font-weight:550; margin:0; }
+</style></head><body>
+<div class="wall">
+<h1>Energy today: three new takes</h1>
+<p>The ring is gone in all three. Each column is one direction, drawn in five states: the owner's 4:17 PM screenshot (with burned corrected to the 1,931 that Google Health showed, since the box is reading high), a full evening with a week to compare, an early morning before food, a finished past day, and the evening again in light. Same rules as now: no goals, only your own last 7 days, and burned is "scaled to the hour" because Health Connect sends one running total.</p>
+<div class="cols" id="cols"></div>
+</div>
+<script>
+"use strict";
+const fmt = (n) => Math.round(n).toLocaleString("en-US");
+const clockS = (m) => { let h = Math.floor(m / 60) % 24; const mm = String(Math.round(m % 60)).padStart(2, "0"); const ap = h >= 12 ? "p" : "a"; h = h % 12 || 12; return mm === "00" ? `${h}${ap}` : `${h}:${mm}${ap}`; };
+let UID = 0; const uid = () => `u${++UID}`;
+
+// States. Meals are [minute of day, kcal]. typ = your last 7 days at this hour {avg, lo, hi}.
+const S = {
+  live: { title: "Today, 4:17 PM", now: 977, live: true, protein: 55,
+    meals: [[439, 80], [612, 190], [760, 1420], [958, 240]], burned: 1931,
+    typE: null, typB: { avg: 1760, lo: 1640, hi: 1900 }, dayB: 2790, dayE: null,
+    week: [[null, 2810], [null, 2690], [null, 2950], [null, 2740], [null, 2880], [null, 2610]] },
+  eve: { title: "Today, 9:05 PM, with a logged week", now: 1265, live: true, protein: 112,
+    meals: [[452, 420], [745, 760], [930, 180], [1110, 950]], burned: 2640,
+    typE: { avg: 2180, lo: 1850, hi: 2520 }, typB: { avg: 2520, lo: 2390, hi: 2700 }, dayB: 2790, dayE: 2260,
+    week: [[2190, 2810], [2420, 2690], [1980, 2950], [2480, 2740], [2310, 2880], [2050, 2610]] },
+  dawn: { title: "Today, 6:40 AM, nothing eaten yet", now: 400, live: true, protein: 0,
+    meals: [], burned: 610, typE: { avg: 0, lo: 0, hi: 0 }, typB: { avg: 590, lo: 550, hi: 640 }, dayB: 2790, dayE: 2260,
+    week: [[2420, 2690], [1980, 2950], [2480, 2740], [2310, 2880], [2050, 2610], [2310, 2640]] },
+  past: { title: "Thu Dec 24, complete", now: 1440, live: false, protein: 131,
+    meals: [[470, 510], [770, 640], [1020, 300], [1140, 1030]], burned: 2850,
+    typE: { avg: 2210, lo: 1900, hi: 2520 }, typB: { avg: 2790, lo: 2610, hi: 2950 }, dayB: 2790, dayE: 2210,
+    week: [[2190, 2810], [2420, 2690], [1980, 2950], [2480, 2740], [2310, 2880], [2050, 2610]] },
+};
+const eaten = (s) => s.meals.reduce((t, m) => t + m[1], 0);
+const DAYS = ["M", "T", "W", "T", "F", "S", "S"];
+
+function headline(s) {
+  const e = eaten(s), b = s.burned, net = b - e, when = s.live ? "so far" : "that day";
+  if (e === 0 && s.live) return `<div class="hero"><b>${fmt(b)}</b><span>burned, nothing eaten yet</span></div>`;
+  if (Math.abs(net) < 50) return `<div class="hero"><b>Even</b><span>${when}, within ${Math.max(1, Math.abs(net))} kcal</span></div>`;
+  return `<div class="hero"><b class="${net > 0 ? "g" : "a"}">${fmt(Math.abs(net))}</b><span>more ${net > 0 ? "burned than eaten" : "eaten than burned"} ${when}</span></div>`;
+}
+const head = (s) => `<div class="head"><span class="lab">${s.live ? "Energy today" : "Energy that day"}</span><span class="src">${s.live ? "Health Connect · live" : "complete"}</span></div>`;
+const usual = (t, s, burned) => !t ? "no week yet" : (!burned && s.live && t.avg < 20) ? "usually nothing yet" : `${s.live ? "usual by " + clockS(s.now) : "7-day avg"} <b>${fmt(t.avg)}</b>`;
+const glowDefs = (id) => `<defs><filter id="${id}" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="4"/></filter></defs>`;
+
+// ---------- A · Two bars ----------
+function dirA(s) {
+  const e = eaten(s), b = s.burned, W = 346, H = 14;
+  const max = Math.max(b, e, s.typB?.hi ?? 0, s.typE?.hi ?? 0, 1) * 1.04, x = (v) => (v / max) * W;
+  const f = uid();
+  const lane = (tone, val, typ, segs) => {
+    const col = tone === "g" ? "var(--green)" : "var(--amber)";
+    let out = `<svg width="${W}" height="${H + 8}" viewBox="0 -4 ${W} ${H + 8}">${glowDefs(f + tone)}
+      <rect x="0" y="0" width="${W}" height="${H}" rx="${H / 2}" fill="var(--surface-2)"/>`;
+    if (typ && typ.hi > 0) out += `<rect x="${x(typ.lo)}" y="0" width="${Math.max(3, x(typ.hi) - x(typ.lo))}" height="${H}" rx="3" fill="${col}" opacity=".2"/>`;
+    if (val > 0) {
+      out += `<rect x="0" y="0" width="${x(val)}" height="${H}" rx="${H / 2}" fill="${col}" opacity="var(--glow)" filter="url(#${f + tone})"/>`;
+      if (segs) { // eaten split by meal, so the big meal reads as the big block
+        let at = 0;
+        segs.forEach(([, k], i) => { const w = x(k); out += `<rect x="${x(at) + (i ? 1 : 0)}" y="0" width="${Math.max(1, w - (i ? 1 : 0))}" height="${H}" rx="${i === 0 || i === segs.length - 1 ? 4 : 1.5}" fill="${col}"/>`; at += k; });
+      } else out += `<rect x="0" y="0" width="${x(val)}" height="${H}" rx="${H / 2}" fill="${col}"/>`;
+    }
+    if (typ && typ.avg > 0) out += `<line x1="${x(typ.avg)}" x2="${x(typ.avg)}" y1="-4" y2="${H + 4}" stroke="var(--text)" stroke-width="2" opacity=".85"/>`;
+    return out + `</svg>`;
+  };
+  // The gap: the longer bar's overhang past the shorter one, bracketed and labelled.
+  const lo = Math.min(b, e), hi = Math.max(b, e), gapW = x(hi) - x(lo);
+  const gap = (e > 0 && gapW > 26) ? `<svg width="${W}" height="18" viewBox="0 0 ${W} 18"><path d="M${x(lo)},2 v5 H${x(hi)} v-5" fill="none" stroke="var(--text-3)" stroke-width="1.2"/><text x="${(x(lo) + x(hi)) / 2}" y="17" text-anchor="middle" font-size="11.5" fill="var(--text-2)">${b > e ? "burned" : "eaten"} ${fmt(hi - lo)} more</text></svg>` : "";
+  return `<div class="card">${head(s)}${headline(s)}
+    <div class="bars">
+      <div class="brow"><div class="bl"><span><span class="pip g"></span>Burned<b>${fmt(b)}</b></span><em>${usual(s.typB, s, true)}</em></div>${lane("g", b, s.typB)}</div>
+      <div class="brow"><div class="bl"><span><span class="pip a"></span>Eaten<b>${fmt(e)}</b></span><em>${usual(s.typE, s, false)}</em></div>${lane("a", e, s.typE, s.meals)}</div>
+      ${gap}
+    </div>
+    <div class="foot"><span>${s.typB ? "tick = your 7-day usual · shade = its range" : "Your own week shows here once there is one"}</span>${s.protein ? `<span>${s.protein} g protein</span>` : ""}</div></div>`;
+}
+
+// ---------- B · Through the day ----------
+function dirB(s) {
+  const W = 346, H = 150, top = 8, e = eaten(s), b = s.burned, now = s.now;
+  const dayB = s.live ? s.dayB : b;
+  const max = Math.max(dayB * 1.02, e, (s.dayE ?? 0) * 1.1, 1) * 1.06;
+  const X = (m) => (m / 1440) * W, Y = (v) => top + H - (v / max) * H;
+  const eAt = (m) => s.meals.reduce((t, [mm, k]) => t + (mm <= m ? k : 0), 0);
+  // Health Connect sends one running total, so burned is drawn as a straight climb to it.
+  const bAt = (m) => (m / now) * b;
+  const f = uid();
+  let g = `<svg width="${W}" height="${H + top + 22}" viewBox="0 0 ${W} ${H + top + 22}">${glowDefs(f)}`;
+  [0, 360, 720, 1080, 1440].forEach((m, i) => { g += `<line x1="${X(m)}" x2="${X(m)}" y1="${top}" y2="${top + H}" stroke="var(--border)" stroke-dasharray="2 4"/><text x="${X(m)}" y="${top + H + 16}" font-size="11" fill="var(--text-3)" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${["12a", "6a", "noon", "6p", "12a"][i]}</text>`; });
+  g += `<line x1="0" x2="${W}" y1="${top + H}" y2="${top + H}" stroke="var(--border)"/>`;
+  // Where your days usually end: a range bar on the midnight edge, and once live, burned's
+  // usual rest of the day dashed from now to it.
+  if (s.typB) { const k = s.live ? now / 1440 : 1, lo = s.typB.lo / k, hi = s.typB.hi / k, av = s.typB.avg / k;
+    g += `<rect x="${W - 5}" y="${Y(hi)}" width="5" height="${Y(lo) - Y(hi)}" rx="2" fill="var(--green)" opacity=".3"/><line x1="${W - 9}" x2="${W + 3}" y1="${Y(av)}" y2="${Y(av)}" stroke="var(--text)" stroke-width="2" opacity=".85"/>`;
+    if (s.live) g += `<line x1="${X(now)}" y1="${Y(b)}" x2="${W - 9}" y2="${Y(av)}" stroke="var(--green)" stroke-width="1.6" stroke-dasharray="4 4" opacity=".6"/>`;
+    if (s.live) g += `<line x1="${X(now) - 6}" x2="${X(now) + 6}" y1="${Y(s.typB.avg)}" y2="${Y(s.typB.avg)}" stroke="var(--text)" stroke-width="2" opacity=".85"/>`; }
+  if (s.typE && s.dayE && s.typE.avg >= 0 && s.week[0][0] !== null) { // your usual eating curve, dotted
+    const pts = []; for (let m = 0; m <= 1440; m += 20) { const t = m / 1440; const c = s.dayE * (t < .3 ? 0 : t > .85 ? 1 : (t - .3) / .55); pts.push(`${X(m).toFixed(1)},${Y(c).toFixed(1)}`); }
+    g += `<polyline points="${pts.join(" ")}" fill="none" stroke="var(--amber)" stroke-width="1.4" stroke-dasharray="1 4" stroke-linecap="round" opacity=".8"/>`; }
+  // The gap between the lines, tinted by who is ahead.
+  const up = [], dnE = [], dnB = [];
+  for (let m = 0; m <= now; m += 4) { const be = bAt(m), ee = eAt(m); up.push([X(m), Y(Math.max(be, ee))]); dnE.push([X(m), Y(ee)]); dnB.push([X(m), Y(be)]); }
+  const poly = (a, z) => a.concat([...z].reverse()).map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ");
+  g += `<polygon points="${poly(up, dnE)}" fill="var(--green)" opacity=".16"/><polygon points="${poly(up, dnB)}" fill="var(--amber)" opacity=".2"/>`;
+  // burned
+  g += `<line x1="0" y1="${Y(0)}" x2="${X(now)}" y2="${Y(b)}" stroke="var(--green)" stroke-width="7" opacity="var(--glow)" filter="url(#${f})"/>`;
+  g += `<line x1="0" y1="${Y(0)}" x2="${X(now)}" y2="${Y(b)}" stroke="var(--green)" stroke-width="2.6" stroke-linecap="round"/>`;
+  // eaten: steps at meals
+  let d = `M0,${Y(0)}`, c = 0;
+  s.meals.forEach(([m, k]) => { d += ` H${X(m).toFixed(1)}`; c += k; d += ` V${Y(c).toFixed(1)}`; });
+  d += ` H${X(now).toFixed(1)}`;
+  g += `<path d="${d}" fill="none" stroke="var(--amber)" stroke-width="7" opacity="var(--glow)" filter="url(#${f})"/><path d="${d}" fill="none" stroke="var(--amber)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`;
+  c = 0; s.meals.forEach(([m, k]) => { c += k; g += `<circle cx="${X(m)}" cy="${Y(c)}" r="3.2" fill="var(--amber)"/>`; });
+  if (s.live) {
+    g += `<line x1="${X(now)}" x2="${X(now)}" y1="${top - 4}" y2="${top + H}" stroke="var(--text-2)" stroke-width="1.2"/>`;
+    g += `<circle cx="${X(now)}" cy="${Y(b)}" r="4.5" fill="var(--green)"/><text x="${X(now) + (now > 1150 ? -7 : 7)}" y="${top + 6}" font-size="11" fill="var(--text-2)" text-anchor="${now > 1150 ? "end" : "start"}">now ${clockS(now)}</text>`;
+  }
+  g += `</svg>`;
+  return `<div class="card">${head(s)}${headline(s)}
+    <div class="pair"><span><span class="pip g"></span><b>${fmt(b)}</b> burned</span><span><span class="pip a"></span><b>${fmt(e)}</b> eaten</span>${s.protein ? `<span><b>${s.protein} g</b> protein</span>` : ""}</div>
+    <div style="margin-top:12px">${g}</div>
+    <div class="foot"><span>${s.typB ? `tick = your usual${s.live ? " by now and" : ""} at day's end · dotted = your usual eating` : "Your own week shows here once there is one"}</span></div></div>`;
+}
+
+// ---------- C · This week ----------
+function dirC(s) {
+  const W = 346, H = 128, top = 18, e = eaten(s), b = s.burned;
+  const days = [...s.week, [e, b]];
+  const max = Math.max(...days.flat().filter((v) => v), s.dayB, 1) * 1.08;
+  const Y = (v) => top + H - (v / max) * H, slot = W / 7, bw = 14, f = uid();
+  let g = `<svg width="${W}" height="${H + top + 22}" viewBox="0 0 ${W} ${H + top + 22}">${glowDefs(f)}`;
+  g += `<line x1="0" x2="${W}" y1="${top + H}" y2="${top + H}" stroke="var(--border)"/>`;
+  let wkNet = 0, known = true;
+  days.forEach(([de, db], i) => {
+    const cx = slot * i + slot / 2, today = i === 6 && s.live, last = i === 6;
+    if (de === null) known = false; else wkNet += db - de;
+    const op = last ? 1 : .55;
+    // Today's whole-day usual as a ghost outline: how far the live columns usually climb.
+    if (today) {
+      g += `<rect x="${cx - bw - 2}" y="${Y(s.dayE ?? 0)}" width="${bw}" height="${top + H - Y(s.dayE ?? 0)}" rx="3" fill="none" stroke="var(--amber)" stroke-dasharray="3 3" opacity="${s.dayE ? .55 : 0}"/>`;
+      g += `<rect x="${cx + 2}" y="${Y(s.dayB)}" width="${bw}" height="${top + H - Y(s.dayB)}" rx="3" fill="none" stroke="var(--green)" stroke-dasharray="3 3" opacity=".55"/>`;
+    }
+    if (de !== null && de > 0) {
+      if (last) g += `<rect x="${cx - bw - 2}" y="${Y(de)}" width="${bw}" height="${top + H - Y(de)}" rx="3" fill="var(--amber)" opacity="var(--glow)" filter="url(#${f})"/>`;
+      g += `<rect x="${cx - bw - 2}" y="${Y(de)}" width="${bw}" height="${top + H - Y(de)}" rx="3" fill="var(--amber)" opacity="${op}"/>`;
+    } else if (de === null) g += `<text x="${cx - bw / 2 - 2}" y="${top + H - 4}" font-size="11" fill="var(--text-3)" text-anchor="middle">–</text>`;
+    if (last) g += `<rect x="${cx + 2}" y="${Y(db)}" width="${bw}" height="${top + H - Y(db)}" rx="3" fill="var(--green)" opacity="var(--glow)" filter="url(#${f})"/>`;
+    g += `<rect x="${cx + 2}" y="${Y(db)}" width="${bw}" height="${top + H - Y(db)}" rx="3" fill="var(--green)" opacity="${op}"/>`;
+    if (de !== null && !(today && de === 0)) { const n = db - de; g += `<text x="${cx}" y="${Math.min(Y(db), Y(de), today ? Y(s.dayB) : 999) - 6}" font-size="10.5" text-anchor="middle" fill="${n >= 0 ? "var(--ok-text)" : "var(--warn-text)"}" opacity="${last ? 1 : .8}">${Math.abs(n) < 50 ? "even" : fmt(Math.abs(n))}</text>`; }
+    g += `<text x="${cx}" y="${top + H + 16}" font-size="11" text-anchor="middle" fill="${last ? "var(--text)" : "var(--text-3)"}" font-weight="${last ? 650 : 400}">${last && s.live ? "today" : DAYS[i]}</text>`;
+  });
+  g += `</svg>`;
+  const wk = known ? `<b class="${wkNet >= 0 ? "g" : "a"}">${fmt(Math.abs(wkNet))}</b> more ${wkNet >= 0 ? "burned than eaten" : "eaten than burned"} over these 7 days` : `Log a few more days and the week's balance shows here`;
+  return `<div class="card">${head(s)}${headline(s)}
+    <div class="pair"><span><span class="pip g"></span><b>${fmt(b)}</b> burned</span><span><span class="pip a"></span><b>${fmt(e)}</b> eaten</span>${s.protein ? `<span><b>${s.protein} g</b> protein</span>` : ""}</div>
+    <div style="margin-top:10px">${g}</div>
+    <div class="foot" style="display:block"><span style="color:var(--text-2)">${wk}</span><div style="margin-top:3px">each day's gap: green = burned more, amber = ate more${s.live ? " · dashed = where today usually ends" : ""}</div></div></div>`;
+}
+
+const DIRS = [
+  ["A · Two bars", "Burned and eaten as two bars on one scale, one under the other, so the longer one wins at a glance and the gap is labelled in words. The eaten bar is split by meal, so the big lunch reads as the big block. Tick and shade are your usual by this hour.", dirA],
+  ["B · Through the day", "A since-midnight chart. Eaten climbs in steps at each meal, burned climbs steadily, and the space between them is tinted by who's ahead. A dashed line carries burned on to where your days usually end, marked on the midnight edge, so you can see the evening coming.", dirB],
+  ["C · This week", "Today next to the six days before it, as pairs of columns with each day's balance on top, and the week's total underneath. Today glows and grows through the day toward a dashed outline of where your days usually end.", dirC],
+];
+const FR = [["live", "dark"], ["eve", "dark"], ["dawn", "dark"], ["past", "dark"], ["eve", "light"]];
+const only = new URLSearchParams(location.search).get("only");
+document.getElementById("cols").innerHTML = DIRS.map(([t, p, fn], di) => `<div class="col"><h2>${t}</h2><p>${p}</p>${FR.filter((_, i) => only === null || +only === i + 1).map(([k, th]) => `<figure><figcaption><b>${S[k].title}</b>${th === "light" ? " · light" : ""}</figcaption><div class="screen" data-theme="${th}">${fn(S[k])}<div class="next"><span>LAST NIGHT</span></div></div></figure>`).join("")}</div>`).join("");
+</script></body></html>
