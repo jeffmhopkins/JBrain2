@@ -23,6 +23,7 @@ from jbrain.agent.chartscale import nice_scale
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.db.session import SessionContext
+from jbrain.food import refs
 from jbrain.food.repo import FoodRepo
 from jbrain.food.trends import (
     AVERAGE_DAYS,
@@ -39,6 +40,7 @@ READ_FOOD_LOG = "read_food_log"
 READ_WEIGHT = "read_weight"
 READ_SLEEP = "read_sleep"
 READ_HEART_RATE = "read_heart_rate"
+LOOKUP_FOOD = "lookup_food"
 FOOD_LOG_DEFAULT_DAYS = 7
 WEIGHT_DEFAULT_DAYS = 30
 SLEEP_DEFAULT_DAYS = 7
@@ -378,8 +380,38 @@ def heart_chart_view(days: list[HeartDayOut]) -> ViewPayload | None:
     )
 
 
+def lookup_text(query: str, found: list[refs.FoodRef], installed: bool) -> str:
+    if not found:
+        if not installed:
+            return (
+                "No food table is downloaded on the box yet, so there is nothing to look up. The"
+                " owner can download USDA FoodData Central and Open Food Facts from Food references"
+                " on the Food page. Estimate from your own knowledge meanwhile, and say so."
+            )
+        return f"No match for {query!r} in the food tables. Estimate it yourself, and say so."
+    return "\n".join(
+        _framed(
+            "food tables",
+            f"Matches for {query!r}, closest first (references, not the answer):",
+            [refs.describe(r) for r in found],
+        )
+    )
+
+
 def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, ToolHandler]:
     repo = FoodRepo(maker)
+
+    async def lookup_food_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
+        query = str(arguments.get("query") or "").strip()[:200]
+        if not query:
+            return ToolOutput("Give the food's name to look up.")
+        # Reference data has no domain: the owner's chat reads it as itself, and a key that is
+        # not the owner's reads nothing (the table's owner-only policy).
+        found = await refs.lookup(maker, ctx.session, query)
+        installed = bool(found) or await refs.installed(maker, ctx.session)
+        n = len(found)
+        brief = f"{n} match{'' if n == 1 else 'es'}" if n else "no match"
+        return ToolOutput(lookup_text(query, found, installed), result_brief=brief)
 
     async def read_food_log_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         first, last, tz, note, today = _range(arguments, ctx, FOOD_LOG_DEFAULT_DAYS)
@@ -446,4 +478,5 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         READ_WEIGHT: read_weight_tool,
         READ_SLEEP: read_sleep_tool,
         READ_HEART_RATE: read_heart_rate_tool,
+        LOOKUP_FOOD: lookup_food_tool,
     }

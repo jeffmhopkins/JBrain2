@@ -137,6 +137,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # A meal from the chat (F6): proposed with a card, logged only on the owner's tap or
         # his own typed yes (agent/foodlogtools.py).
         "log_food",
+        # The box's copy of USDA and Open Food Facts (F7a): public reference data, read-only.
+        "lookup_food",
         *MATH_TOOLS,
         # Recent news (TOOL_CATALOG_PLAN.md T1): a dated search over SearXNG's news category
         # with a `query`, or the curated per-category RSS/Atom feeds (NEWS_FEED_PLAN.md) with a

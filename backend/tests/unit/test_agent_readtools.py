@@ -994,6 +994,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "read_weight",
         "read_sleep",
         "read_heart_rate",
+        "lookup_food",
         "recall",
         "memory_read",
         "memory_edit",
@@ -2516,6 +2517,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "log_food",
             1,
             "287a0f76f599af0e085d6a51b5b9cfca07717c11f11b21f066e8cfe80e527628",
+        ),
+        # The box's food tables (F7a): reference data, read-only.
+        "lookup_food.tool": (
+            "lookup_food",
+            1,
+            "0f8831e4021e280053d80d372609d134aede164e49a85e6a7cfd5b049014998e",
         ),
     }
     # Every shipped sidecar must appear above — a new `.tool` cannot slip in

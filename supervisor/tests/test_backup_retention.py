@@ -513,6 +513,8 @@ def test_the_script_prunes_before_and_after_writing() -> None:
     dump = next(i for i, ln in enumerate(code) if "pg_dump" in ln)
     # Before: a full disk gets room for the dump. After: the new one is counted.
     assert len(prunes) == 2 and prunes[0] < dump < prunes[1]
+    # The food tables are public data the box downloads again: no dump carries their rows.
+    assert "--exclude-table-data=app.food_refs" in code[dump + 1]
     # Busybox find in the alpine helper has no -printf.
     assert "-printf" not in "\n".join(code)
 
@@ -857,14 +859,15 @@ def test_a_recent_database_only_dump_is_kept(tmp_path: Path) -> None:
     assert _names(tmp_path, "jbrain-", ".dump") == {recent}
 
 
-def test_the_phone_speech_model_is_not_backed_up(tmp_path: Path) -> None:
-    # 660 MB the box fetches again from its pin (backend phone_models.py); other
-    # namespaces stay.
+def test_the_phone_speech_model_and_food_downloads_are_not_backed_up(tmp_path: Path) -> None:
+    # 660 MB the box fetches again from its pin (backend phone_models.py), and a food table's
+    # download, held only while it is read in (backend food/refs.py); other namespaces stay.
     vol = _volume(
         tmp_path,
         {
             "ab/cd/abcd1": "one",
             "ns-phone-models/92/8b/928b": "weights",
+            "ns-food-refs/17/f1/17f1": "usda zip mid-import",
             "ns-faces/ab/cd/abcd3": "face",
         },
     )

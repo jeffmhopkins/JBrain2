@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7◻️
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -772,11 +772,115 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
 - the tool is absent for personas outside the allowlist;
 - `panel_labels` and `toolSummary.ts` stay equal.
 
+### F7 · Food references: USDA and Open Food Facts on the box, searched by the model
+
+The owner, 2026-12-27: *"is there a way for us to have an open source database of foods … that it
+actually either queries or can download"*, then *"add both and make sure that we're also allowing
+the large language model to make decisions itself; these are just references"*, *"maybe even allow
+it to have a couple internet searches"*, and *"we shouldn't hide the reasoning when it's trying to
+find out what the calorie count is"*. So the box keeps its own copy of two public food tables, the
+estimate looks foods up in them and may search the web twice, the model keeps the final say on
+every number, and its reasoning streams onto the meal while it works and stays readable after.
+
+**The two tables** (checked at the source on 2026-12-27):
+
+| Source | What it is good at | Download | Licence |
+|---|---|---|---|
+| USDA FoodData Central | plain foods (eggs, coffee, chicken), lab-measured or survey; US branded products | four CSV zips, 466 MB (Foundation 2026-10, SR Legacy 2018-04, FNDDS survey 2024-10, Branded 2026-10, about 2.0 M products) | US government work, public domain (CC0) |
+| Open Food Facts | packaged products worldwide, with barcodes | one TSV gzip, 1.6 GB (about 10 GB unpacked), rebuilt daily | database ODbL 1.0, contents DbCL; photos CC BY-SA (not downloaded) |
+
+ODbL asks for attribution and share-alike only when a database made from it is shared publicly.
+The box keeps its copy private, so nothing is owed beyond credit: the PWA names *Open Food Facts
+(ODbL)* wherever one of its rows is shown.
+
+#### F7a · The reference store, its download, and `lookup_food`
+
+- **`app.food_refs`**, one row per reference food: `source` (`usda` or `off`), `source_id` (FDC id
+  or barcode), `kind` (`generic` for USDA Foundation, SR Legacy and FNDDS; `branded` for USDA
+  Branded and every Open Food Facts row), `name`, `brand`, `barcode`, per-100 g `kcal`,
+  `protein_g`, `carbs_g`, `fat_g`, and `portions` (a short text such as "1 cup = 246 g; 1 large =
+  50 g", or the label's serving). A generated `search tsvector` (English, name plus brand) with a GIN
+  index, a btree on `barcode` for the later scanner, and UNIQUE `(source, source_id)`. Reference
+  data is nobody's personal data and has no domain, so the table is owner-only like the box's other
+  domainless tables: SELECT for `app.is_owner()` (a narrowed estimate job and Jerv's narrowed chat
+  read it), INSERT, UPDATE and DELETE for `app.is_full_owner()` only (the import job). An RLS
+  isolation test covers both halves. **`app.food_ref_sources`** holds one row per source: state
+  (`idle`, `downloading`, `importing`, `ready`, `failed`), bytes done and total, rows, the release
+  it holds, when it finished, and the last error. Same policy.
+- **Rows kept.** A row needs a name and an energy figure between 0 and 900 kcal per 100 g (pure fat
+  is 900); macros that add up to more than 100 g per 100 g are dropped as entry errors. An Open
+  Food Facts row with only kJ is converted (÷ 4.184). USDA energy is nutrient 1008, else the
+  Atwater figures 2048 then 2047. USDA lists a product again under a new FDC id each time its
+  label is resubmitted, so only the newest id per barcode is kept.
+- **Measured on the real files (2026-12-27, this container):** USDA 468,165 foods, 205 MB in the
+  table, 2.3 minutes; Open Food Facts 3.54 million products, 1.35 GB, 5.7 minutes. A Download
+  refuses up front, with how much room it needs and has, below 3 GB free (USDA) or 8 GB (Open Food
+  Facts): the download, the staged rows and the sort spill, and the old copy until the swap.
+- **Backups leave them out.** Both are public data the box downloads again, so `deploy/backup.sh`
+  and `export-inner.sh` dump the schema without `food_refs` and `food_ref_sources` rows, and skip
+  the `ns-food-refs` blob namespace (a download only lives there while it is read in). A restored
+  box shows both tables as not downloaded.
+- **The download runs in the API process**, one at a time per source (`food/refs.py` `Imports`,
+  like the phone's speech models), started from the PWA, never a shell step. Not a worker job:
+  the worker runs one job at a time, and an import there would hold every meal estimate behind
+  it. USDA's four zips are pinned by URL, size and sha256; Open Food Facts changes daily, so it
+  is pinned by URL and a size cap only. Each file streams into the blob store's own `food-refs`
+  namespace (`put_stream`, never whole in memory) and is deleted once its rows are in. Parsing
+  runs in a child process per file (`food/refs_parse.py`), so ten minutes of CSV never holds the
+  API's GIL; its rows stream through `COPY` into temp tables and are swapped in with one
+  `DELETE` + `INSERT … SELECT` per source in one transaction, so lookups keep reading the old copy
+  until the new one commits. A restart
+  mid-import is reported at boot (`mark_interrupted`): the source shows the reason and keeps its
+  old rows.
+- **API** (`/api/food/refs`, owner): `GET` lists both sources with their state and progress;
+  `POST /{source}` downloads or refreshes it; `DELETE /{source}` removes its rows (409 while it
+  downloads); `GET /lookup?q=` searches.
+- **PWA.** A database button in the Food page's top bar opens *Food references*
+  (`food/FoodRefsSheet.tsx`): each source with what it is good at, its licence, its state (a
+  progress bar while it downloads and imports, polled every 2 s), *Download* or *Update*, and
+  *Remove* behind a second tap.
+- **Search** (`food/refs.py` `lookup`): the query is the food's plain name. Generic USDA rows come
+  first, then branded rows from either source; each kind is ranked by `ts_rank_cd` over an AND
+  query, falling back to OR when AND finds fewer than three. A barcode looks up exactly. Results
+  carry the source and its id so a line can say what it was based on.
+- **`lookup_food`** for Jerv and Brain: `{query, limit?}` returns matches per 100 g with portions,
+  framed as data. Read-only, `general`-free (reference data), allowlisted with `log_food`.
+
+#### F7b · The estimate looks foods up, may search the web twice, and shows its reasoning
+
+- **The estimate becomes a short tool loop** on the same on-box vision model (`local_only`): the
+  photo and note as today, plus three tools: `lookup_food(name)` (the table above, at most eight
+  calls), `web_search(query)` (at most two per meal, through `web/search.py`'s chain, SearXNG
+  first), and `submit_estimate(items)`, whose schema is `vision.meal`'s items plus a per-line
+  `basis` (`{source: usda|off|web|usual|model, id, name}`). The prompt says the tables are
+  references: use a match's per-100 g figures when it is the same food, adjust them when it is close
+  (a different cut, cooked versus raw, added butter), and use its own judgement when nothing fits.
+  Grams stay the model's estimate from the photo and note.
+- **Searches carry only a food's name**, never the time, the note, the owner's stats or the photo.
+  A search's results come back framed as data (`neutralize_boundary`), and a failed search is
+  told to the model as an error it can work around. With no references installed and no search
+  available, the loop still runs with whatever tools answer.
+- **The old path stays the fallback.** If the loop errors, runs past six rounds, or ends without a
+  usable `submit_estimate`, the estimate falls back to today's single `vision.meal` call. An
+  estimate always comes back.
+- **Each line records its basis** in new nullable `food_items` columns `ref_source`, `ref_id`,
+  `ref_name`. A usual still wins over everything, as today.
+- **The reasoning** (`food_meals.analysis`, text, nullable): while the loop runs, the model's
+  reasoning deltas, each lookup and search with what it found, and the final pick are appended to
+  the meal row about once a second. The estimate sheet polls while *Estimating…* and shows it as
+  chats show reasoning (the same collapsible thinking block, open while it streams), and keeps it
+  as *How this was worked out* once the count is in, so the owner can read why before approving.
+  It is cleared when the meal is estimated again.
+- **Tests:** the loop's happy path, the eight-lookup and two-search caps, a search that fails, a
+  loop that never submits (falls back), a hostile search snippet (framed), only the food's name
+  reaching the search client, the basis columns, the analysis text growing and surviving, and the
+  sheet streaming then keeping it.
+
 ## 8. Open choices for the owner
 
 - A calorie or protein target, and whether to show one at all (none is shown until set).
 - Whether a scale should feed weigh-ins (F3).
-- Whether barcodes are worth a local Open Food Facts download (F3).
+- Whether to scan barcodes against the Open Food Facts copy F7 downloads.
 - The card's title: still "Food & weight", or "Body" as the mocks have it, or something else (F4).
 - How long a meal can wait as *Needs review* (F4). Today it waits until he approves or discards
   it. A nudge after a day, or a discard after a week, are both easy.
