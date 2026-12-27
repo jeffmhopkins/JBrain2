@@ -188,7 +188,7 @@ function NightBody({
     <>
       <Lanes list={list} ctl={ctl} t0={t0} cursor={cursor} onCursor={setCursor} night={night} />
       <NightHeart heart={heart} t0={t0} ctl={ctl} cursor={cursor} />
-      <p className="ft-readout-hint">Pinch to zoom into the night · hold to read a stage</p>
+      <p className="ft-readout-hint">Pinch to zoom into the night · hold to read a stage and its heart rate</p>
       <div className="sn-stats">
         <div className="ft-stat">
           <b>{minutesText(total)}</b>
@@ -232,7 +232,8 @@ function NightHeart({
   const all = heart.map((h) => ({ m: (Date.parse(h.at) - t0) / 60000, v: h.bpm }));
   // One slice either side of the window, so the line runs to both edges.
   const pts = all.filter((p) => p.m >= a - 10 && p.m <= b + 10);
-  if (pts.length < 2 || width === 0) return null;
+  // The wrapper stays mounted while a zoom leaves too few slices, so its width stays measured.
+  if (pts.length < 2 || width === 0) return <div className="sn-heart" ref={box} />;
   const lo = Math.min(...pts.map((p) => p.v)) - 2;
   const hi = Math.max(...pts.map((p) => p.v)) + 2;
   const X = (m: number) => ((m - a) / (b - a)) * width;

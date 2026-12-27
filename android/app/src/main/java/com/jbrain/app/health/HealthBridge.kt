@@ -51,8 +51,8 @@ class HealthBridge(
 
         /** Each local day from [from] to [to] with heart-rate figures, by whichever of resting and
          * all-day heart rate the owner has granted; a day with no reading is absent. With all-day
-         * heart rate held, each of the last [SAMPLE_DAYS] days ending [to] also carries its
-         * [SAMPLE_MINUTES]-minute averages, which draw the night sheet's line. */
+         * heart rate held, each that is among the last [SAMPLE_DAYS] days ending today also
+         * carries its [SAMPLE_MINUTES]-minute averages, which draw the night sheet's line. */
         fun heart(from: LocalDate, to: LocalDate): Map<LocalDate, Heart>
     }
 

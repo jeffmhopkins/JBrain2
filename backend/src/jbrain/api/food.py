@@ -554,7 +554,11 @@ async def put_heart(body: HeartSync, principal: PrincipalDep, food: FoodRepoDep)
         )
         for d in body.days
     ]
-    samples = {d.day: sorted(dict(d.samples).items()) for d in body.days if d.samples is not None}
+    # Figures and slices both from a date's last entry, as save_heart keeps the last one.
+    last = {d.day: d for d in body.days}
+    samples = {
+        day: sorted(dict(d.samples).items()) for day, d in last.items() if d.samples is not None
+    }
     saved = await food.save_heart(ctx_for(principal), days, window=window, samples=samples)
     return BurnedSaved(saved=saved)
 

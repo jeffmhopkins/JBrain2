@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, null, select, update
 from sqlalchemy.dialects.postgresql import Insert
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
@@ -993,8 +993,9 @@ class FoodRepo:
                             "min_bpm": d.min_bpm,
                             "avg_bpm": d.avg_bpm,
                             "max_bpm": d.max_bpm,
+                            # SQL NULL, not JSON null, so the COALESCE keeps the stored slices.
                             "samples": (
-                                [list(p) for p in sent[d.date]] if d.date in sent else None
+                                [list(p) for p in sent[d.date]] if d.date in sent else null()
                             ),
                             "source": BURNED_SOURCE,
                             "domain_code": FOOD_DOMAIN,

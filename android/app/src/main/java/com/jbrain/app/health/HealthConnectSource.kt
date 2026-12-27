@@ -174,12 +174,13 @@ class HealthConnectSource(
         }
     }
 
-    /** The [HealthBridge.SAMPLE_MINUTES]-minute averages of each of the last
-     * [HealthBridge.SAMPLE_DAYS] days ending [to] (none before [from]), by local day, read a week
-     * at a time so no one request asks for thousands of slices. First: the days read. */
+    /** The [HealthBridge.SAMPLE_MINUTES]-minute averages of each day from [from] to [to] that is
+     * among the last [HealthBridge.SAMPLE_DAYS] days ending today, by local day, read a week at a
+     * time so no one request asks for thousands of slices. Today, not [to]: a backfill chunk ends
+     * a month back and reads none. First: the days read. */
     private fun slices(from: LocalDate, to: LocalDate): Pair<Set<LocalDate>, Map<LocalDate, List<HealthBridge.Sample>>> {
-        val first = maxOf(from, to.minusDays(HealthBridge.SAMPLE_DAYS - 1))
         val zone = ZoneId.systemDefault()
+        val first = maxOf(from, LocalDate.now(zone).minusDays(HealthBridge.SAMPLE_DAYS - 1))
         val out = mutableMapOf<LocalDate, MutableList<HealthBridge.Sample>>()
         var start = first
         while (start <= to) {
@@ -194,7 +195,8 @@ class HealthConnectSource(
             )
             runBlocking { client.aggregateGroupByDuration(request) }.forEach { group ->
                 val bpm = group.result[HeartRateRecord.BPM_AVG] ?: return@forEach
-                val day = group.startTime.atOffset(group.zoneOffset).toLocalDate()
+                // The zone the request's day boundaries were drawn in, as the daily figures are.
+                val day = group.startTime.atZone(zone).toLocalDate()
                 out.getOrPut(day) { mutableListOf() } += HealthBridge.Sample(group.startTime, bpm.toDouble())
             }
             start = end

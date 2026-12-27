@@ -188,8 +188,6 @@ class LogDayOut(BaseModel):
     burned_kcal: float | None
     sleep: NightOut | None = None
     resting_bpm: int | None = None
-    # The heart-rate slices from bed to wake of `sleep`, for the night sheet's line (F7).
-    heart_samples: list[HeartSampleOut] = []
 
 
 class LogOut(BaseModel):
