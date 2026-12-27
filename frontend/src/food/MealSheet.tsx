@@ -175,7 +175,7 @@ export function MealSheet({
           retextable && !saving && !unsaved ? (
             <button
               type="button"
-              className="food-est-note food-est-note-edit"
+              className="food-est-note"
               aria-label={`Edit what you had: ${meal.note_text.trim()}`}
               onClick={() => setDraft(meal.note_text?.trim() ?? "")}
             >
