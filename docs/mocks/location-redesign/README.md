@@ -1,6 +1,6 @@
 # Location screens: three directions
 
-> **Status:** Chosen: C (owner, 2026-12-22) · **Last verified:** 2026-12-23
+> **Status:** Chosen: C (owner, 2026-12-22) · **Last verified:** 2026-12-27
 
 The GUI half of the location rework (the back end half is "Track location from the Android app"). Each
 page shows a Pixel 10 Pro (412 × 915) in dark and light, and every control works: tabs and pick-one bars
@@ -26,7 +26,9 @@ All three:
   sharing switch and this phone; the map is a plain card with controls under it.
 - `c-day-replay.html` — **C · Day replay**: Day / Week / Month; map on top, a slider across the day's
   place band moves a dot along the trail, stops underneath. Week and Month show heat plus where the time
-  went, replacing the "Your week in places" card.
+  went, replacing the "Your week in places" card. As built, a grabber under the map folds the
+  stops and slider away (tap, or swipe down) so the map fills the screen; tap or swipe up brings
+  them back (owner, 2026-12-27).
 
 ## Files
 - `node render.js <this folder> <name>…` renders a 2× picture of a page.
