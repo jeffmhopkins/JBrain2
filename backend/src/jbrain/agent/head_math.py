@@ -23,12 +23,12 @@ from typing import Final
 from jbrain.agent.agents import MATH_TOOLS
 
 # A worked multiplication, division or power with its answer written out: "1797/1444 = 1.244",
-# "0.07*3072≈215", "3.986e14 / 2.593e20 = 1.537e-6". Both operands need two significant
-# characters, so "2*3 = 6" and a "1/2 = 0.5" aside never count: single-digit mental math is
-# what the prompt allows.
-_NUM: Final = r"(?:\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?"
+# "0.07*3072≈215", "3.986e14 / 2.593e20 = 1.537e-6", "2**16 = 65536". At least one operand needs
+# two significant digits, so "2*3 = 6", "800/2 = 400" and a "1/2 = 0.5" aside never count:
+# that much mental math is what the prompt allows.
+_NUM: Final = r"(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?"
 _WORKED: Final = re.compile(
-    rf"(?<![\w.])({_NUM})\s*[*/×÷^]\s*\(?\s*({_NUM})\s*\)?\s*(?:=|≈|~=)\s*-?{_NUM}",
+    rf"(?<![\w.,])({_NUM})\s*(?:\*\*|[*/×÷^])\s*\(?\s*({_NUM})\s*\)?\s*(?:=|≈|~=)\s*-?{_NUM}",
     re.IGNORECASE,
 )
 #: Worked figures in one step's thinking before it counts as working by hand.
@@ -39,7 +39,10 @@ _EXAMPLE_CHARS: Final = 60
 
 
 def _counts(operand: str) -> bool:
-    return len(operand.replace(".", "").lstrip("0")) >= 2
+    mantissa = operand.lower().split("e")[0].replace(",", "")
+    # Trailing zeros of a whole number carry no work: 800 is as easy as 8.
+    digits = mantissa.replace(".", "") if "." in mantissa else mantissa.rstrip("0")
+    return len(digits.lstrip("0")) >= 2
 
 
 def worked_figures(reasoning: str) -> list[str]:

@@ -21,8 +21,14 @@ def test_multi_digit_products_and_quotients_count() -> None:
     assert worked_figures("3.986008e14/2.59291e20 = 1.53728e-6") != []
 
 
+def test_powers_and_thousands_separators_count_whole() -> None:
+    assert worked_figures("2**16 = 65536") == ["2**16 = 65536"]
+    assert worked_figures("6,371 * 2 = 12,742") == ["6,371 * 2 = 12,742"]
+
+
 def test_single_digit_sums_ranges_and_unworked_ratios_do_not() -> None:
     assert worked_figures("2*3 = 6, and 4/2 = 2. Rows run 156-192 = 36s.") == []
+    assert worked_figures("800/2 = 400, 100 * 2 = 200, 10^3 = 1000") == []
     assert worked_figures("The canvas is 1920×1080 and the ratio 16/9.") == []
 
 

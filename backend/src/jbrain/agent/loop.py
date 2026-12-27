@@ -2722,8 +2722,10 @@ class AgentLoop:
             if another_round and head_math_nudges < MAX_NUDGES:
                 # Arithmetic worked out in this step's thinking with no compute call: the
                 # reminder rides this round's newest result, recorded like the notes above.
+                # A tool round's text is thinking too (no answer rides a tool call), and on
+                # some routes it never reaches `reasoning`.
                 reminder = head_math_nudge(
-                    turn.reasoning, (c.name for c in turn.tool_calls), allowed
+                    f"{turn.reasoning}\n{turn.text}", (c.name for c in turn.tool_calls), allowed
                 )
                 if reminder:
                     head_math_nudges += 1
