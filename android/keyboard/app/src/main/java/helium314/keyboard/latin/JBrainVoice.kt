@@ -184,6 +184,7 @@ class JBrainVoice(private val ime: LatinIME) {
         heardAll(0)
         lastTyped = null
         lastTypedEnd = -1
+        placed.clear()
     }
 
     /** Why the AI buttons can't work in this field (a password, a number, a private field), shown;
@@ -501,9 +502,6 @@ class JBrainVoice(private val ime: LatinIME) {
         if (liveShown && !stillShown()) return forgetLive()
         if (!liveShown) {
             ime.mInputLogic.finishInput()
-            // Suggestions for a word the cursor sat on would stay up over the bar, for a word
-            // no longer being looked at.
-            ime.setNeutralSuggestionStrip()
             // A selection or a cursor inside a word: the phrase replaces it when it lands, and
             // showing it beside what it will replace would only mislead.
             if (connection.hasSelection()) return
@@ -515,6 +513,9 @@ class JBrainVoice(private val ime: LatinIME) {
         if (place.deleteBefore > 0 || place.deleteAfter > 0) return
         liveText = place.text.trimEnd()
         connection.setComposingText(liveText, 1)
+        // Suggestions for a word the cursor sat on would stay up over the bar, for a word no
+        // longer being looked at. Once a phrase, as its words first show.
+        if (!liveShown) ime.jbrainClearSuggestions()
         liveShown = true
     }
 
@@ -563,8 +564,10 @@ class JBrainVoice(private val ime: LatinIME) {
         // Clean up held on, and the typing engine, told of it, took up the last word again and
         // offered suggestions for it, only on the times the field answered late (owner,
         // 2026-12-27). Swallowed, so neither happens.
-        if (lateOwn(placed, ime.mInputLogic.mConnection.expectedSelectionStart, SystemClock.uptimeMillis(), selStart, selEnd, composingStart, composingEnd))
-            return true
+        val cache = ime.mInputLogic.mConnection
+        if (cache.expectedSelectionEnd == cache.expectedSelectionStart &&
+            lateOwn(placed, cache.expectedSelectionStart, SystemClock.uptimeMillis(), selStart, selEnd, composingStart, composingEnd) &&
+            cursorIs(cache.expectedSelectionStart)) return true
         placed.clear() // a real move: none of the keyboard's earlier cursors can still be late
         // Anything else moved the cursor (a tap, an arrow, the app): the next phrase starts a run of
         // its own, and what was said before the move is not cleaned from wherever it now is.
@@ -620,6 +623,14 @@ class JBrainVoice(private val ime: LatinIME) {
         if (placed.size > MAX_PLACED) placed.removeAt(0)
     }
 
+    // The field asked where its cursor is now: history alone would swallow a real tap at a spot
+    // the keyboard set, should the field's word of its last cursor never come as set.
+    private fun cursorIs(at: Int): Boolean {
+        val now = ime.jbrainTypingConnection()?.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 0 }, 0)
+            ?: return false
+        return now.selectionStart == now.selectionEnd && now.startOffset + now.selectionStart == at
+    }
+
     /** Every selection update, the belated ones too: the field's word of the keyboard's last cursor
      * means none before it can still come. */
     fun selectionReported(selStart: Int, selEnd: Int) {
@@ -649,7 +660,7 @@ class JBrainVoice(private val ime: LatinIME) {
         lastTyped = place.text
         lastTypedEnd = at - place.deleteBefore + place.text.length
         placed(lastTypedEnd)
-        ime.setNeutralSuggestionStrip()
+        ime.jbrainClearSuggestions()
         lastRewrite = null
     }
 
