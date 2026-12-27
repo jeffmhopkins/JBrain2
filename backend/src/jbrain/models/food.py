@@ -1,4 +1,4 @@
-"""Food and weight tracker ORM models (migrations 0390, 0392; docs/plans/FOOD_TRACKER_PLAN.md §3).
+"""Food and weight tracker ORM models (migrations 0390, 0393; docs/plans/FOOD_TRACKER_PLAN.md §3).
 
 Every row hangs off a health note: the note is the source, these are the tracker's
 reading of it. Each row carries its own `domain_code` so RLS can fence it without a
@@ -122,7 +122,7 @@ class WeightEntry(Base):
 
 
 class EnergyBurned(Base):
-    """A local day's total calories burned, synced from Health Connect (migration 0392).
+    """A local day's total calories burned, synced from Health Connect (migration 0393).
     Device telemetry with no note behind it: replaced on every sync."""
 
     __tablename__ = "energy_burned"

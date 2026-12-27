@@ -1,6 +1,6 @@
 """Calories burned from Health Connect (FOOD_TRACKER_PLAN.md F3) against real Postgres:
 the PUT /burned sync and its limits, burned_kcal on Today and Trends, the clear-all
-DELETE, the health firewall on `app.energy_burned` (migration 0392, CLAUDE.md rule 3),
+DELETE, the health firewall on `app.energy_burned` (migration 0393, CLAUDE.md rule 3),
 and the line read_food_log gives the model, through jerv's grant and nowhere wider."""
 
 from collections.abc import AsyncIterator

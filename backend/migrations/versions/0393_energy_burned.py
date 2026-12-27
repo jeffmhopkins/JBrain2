@@ -10,15 +10,15 @@ Fenced like the other food tables (0390): its own `domain_code`, ENABLE + FORCE 
 `has_domain_scope` policy for USING and WITH CHECK. One row per domain and day, which is
 what the upsert keys on.
 
-Revision ID: 0392
-Revises: 0391
+Revision ID: 0393
+Revises: 0392
 Create Date: 2026-12-26
 """
 
 from alembic import op
 
-revision = "0392"
-down_revision = "0391"
+revision = "0393"
+down_revision = "0392"
 branch_labels = None
 depends_on = None
 
