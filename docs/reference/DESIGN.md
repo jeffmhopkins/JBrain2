@@ -2133,12 +2133,18 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
   2026-12-24). Send therefore stays live on an empty box wherever the browser can record
   (`aria-disabled` and dimmed, not `disabled`). While a turn streams, Stop takes the same hold:
   a tap still stops, a hold turns dictating on or off.
-- **Listening.** The box takes a steel edge and glow; a strip at its head shows a seven-bar
-  level meter, *Listening* (with *· writing…* while a phrase is out at the box) and *hold send
-  to turn off* in `--text-3` micro. There is no Stop link. Send stays in its slot (owner, 2026-12-24: *"include a send button
+- **Listening.** The box takes a steel edge and glow, and the mic says the rest, as the phone
+  keyboard's does (owner, 2026-12-27: *"operate the same as my keyboard does. with the border
+  that reacts to sound? and then we can remove that line that's above it"*). There is no strip
+  over the box (the mock's seven-bar strip is superseded): the mic is a filled steel disc whose
+  darker ring, drawn inside it, grows with the voice, 1 px in silence up to 7 px when talking
+  (`--mic-level`, the mic's 0..1 level), and the disc turns amber while a phrase is out at the
+  box being heard. A strip shows only for a dictation error, with *Dismiss*. There is no Stop
+  link. Send stays in its slot (owner, 2026-12-24: *"include a send button
   in the original spot"*), so a tap still sends and listening carries on (the send waits for
-  the phrase being spoken and any still at the box, so the last words go with it); a filled steel mic
-  appears just to its left (to the left of Stop while a turn streams) as listening's switch.
+  the phrase being spoken and any still at the box, so the last words go with it); the filled
+  mic sits just to its left (to the left of Stop while a turn streams) as listening's switch,
+  and holding Send again turns listening off.
 - **Words land a phrase at a time, at the caret.** The phone cuts the mic at each ~0.7 s
   pause and the box transcribes each phrase (`POST /api/dictate`, Parakeet or whisper per
   Settings), so audio never leaves the box. A phrase goes where the caret is: a selection or a
@@ -2156,8 +2162,7 @@ hint and mic-in-the-send-slot disagree with this section, this section wins.
 - **The mic pauses and resumes.** A tap keeps the words so far (the phrase in progress
   included). Paused carries no color, never amber or steel (owner, 2026-12-24 and 2026-12-25):
   the box keeps its plain edge, the mic goes back to the plain `--text-2` icon, no ring or disc,
-  like the paperclip beside it (its focus outline gray too), and the strip reads *Paused · not writing anything down* in
-  `--text-2` with a gray dot and *tap the mic to resume*. Paused lets the microphone go
+  like the paperclip beside it (its focus outline gray too), with no strip over the box. Paused lets the microphone go
   (owner, 2026-12-25: dictation not active *"should also release the microphone"*), so the
   phone's mic-in-use light is off and nothing in the room is heard at all; another tap opens it
   again and resumes.
