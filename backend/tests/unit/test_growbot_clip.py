@@ -221,7 +221,7 @@ def test_the_page_films_from_the_camera_tick_and_sends_clips_in_place_of_stills(
     assert take < think.index("window.gbLooks.add(frames[frames.length-1]")
     assert take < think.index("window.gbClip.label(f,_eyeWord,Date.now())")
     # His reply's watch, never from a turn his own watch set off.
-    assert '&&_mgen===_motionGen) window.gbClip.self(_gbClipWhy==="self")' in think
+    assert '&&_mgen===_motionGen) window.gbClip.self(_gbClipWhy==="self",_gbHuman)' in think
     heard = page[page.index("function heardText(txt,meta,detectedLang){") :][:1200]
     # After the emergency stop, reading mode and a body test have taken their lines.
     assert heard.index("window.gbBodyTest.heard(txt)") < heard.index("window.gbClip.heard(txt)")
@@ -238,3 +238,122 @@ def test_nothing_is_stored() -> None:
     src = _CLIP.read_text(encoding="utf-8")
     for word in ("localStorage", "indexedDB", "sessionStorage", "fetch(", "XMLHttpRequest"):
         assert word not in src
+
+
+def test_motion_does_not_film_while_he_rides_or_just_after() -> None:
+    """The 2026-12-26 drive: a mounted phone's ride flag flickers, and the road always moves, so
+    motion filmed every 20 s. It now waits RIDE_HOLD_MS after the last moment he rode."""
+    got = _node(
+        "function first(ride){ const c=C.make(); for(let t=0;t<400000;t+=250){"
+        " const a=c.tick(still({now:t,fd:6,face:true,riding:ride(t)}),()=>'j'+t);"
+        " if(a&&c.take(t)) return t; } return null; }"
+        "console.log(JSON.stringify([first(t=>t<60000),first(t=>t<60000||(t>=90000&&t<91000)),"
+        "C.RIDE_HOLD_MS]))"
+    )
+    ride_ended, ride_flickered, hold = got
+    # Filmed only once the hold after the last ride has run, plus the clip's own 1.5 s after.
+    assert 60000 + hold <= ride_ended < 60000 + hold + 3000
+    assert 91000 + hold <= ride_flickered < 91000 + hold + 3000
+
+
+def test_a_watch_says_whether_it_filmed_and_why_not() -> None:
+    got = _node(
+        "const c=C.make();"
+        "const a=[c.self(1000,false),c.watchNote(),c.watchNote()];"  # filmed, then spent
+        "const b=[c.self(1500,false),c.watchNote()];"  # a clip is already filming
+        "run(c,1000,5000); c.take(5000);"
+        "const g=[c.self(10000,false),c.watchNote()];"  # inside the 30 s gap
+        "const p=[c.self(10000,false,true),c.watchNote()];"  # answering his person: 5 s gap
+        "run(c,10000,14000); c.take(14000);"
+        "const ch=[c.self(40000,true),c.watchNote()];"
+        "c.self(50000,true); c.turnStart();"
+        "console.log(JSON.stringify({a,b,g,p,ch,cleared:c.watchNote()}))"
+    )
+    assert got["a"] == [True, "(you chose to watch: your eye filmed the next few seconds)", ""]
+    assert got["b"] == [False, "(you chose to watch, but your eye was already filming)"]
+    assert got["g"] == [
+        False,
+        "(you chose to watch, but your eye could not film yet: it can film again in 21 s)",
+    ]
+    assert got["p"] == [True, "(you chose to watch: your eye filmed the next few seconds)"]
+    assert got["ch"][0] is False and got["ch"][1].startswith("(you chose to watch again, but")
+    # A new turn spends the words, so one turn's watch is never told on another.
+    assert got["cleared"] == ""
+
+
+def test_a_held_reply_is_said_once_the_ear_is_quiet_and_no_words_came() -> None:
+    got = _node(
+        "function play(steps){ const h=C.makeHeld(); h.hold(0,{say:'hi'}); const out=[];"
+        " for(const [t,s] of steps){ const it=h.tick(t,s); if(it) out.push([t,it.say]); }"
+        " return {out,left:h.waiting()}; }"
+        "const quiet={busy:false}, ear={busy:true};"
+        "console.log(JSON.stringify(["
+        # Road noise: the ear stays open a second, closes, nothing is heard: said 2 s on.
+        "play([[500,ear],[1000,ear],[1500,quiet],[3000,quiet],[3500,quiet],[4000,quiet]]),"
+        # A turn in flight waits; asleep lets it go.
+        "play([[2500,{busy:false,inFlight:true}],[2750,quiet]]),"
+        "play([[2500,{busy:false,asleep:true}],[3000,quiet]]),"
+        # Too old: an ear open for the whole window lets it go.
+        "play([[5000,ear],[10001,quiet],[12500,quiet]])]))"
+    )
+    noise, flight, asleep, old = got
+    assert noise == {"out": [[3000, "hi"]], "left": False}
+    assert flight == {"out": [[2750, "hi"]], "left": False}
+    assert asleep == {"out": [], "left": False}
+    assert old == {"out": [], "left": False}
+
+
+def test_a_held_reply_is_let_go_when_words_come_or_a_turn_starts() -> None:
+    got = _node(
+        "const h=C.makeHeld(); h.hold(0,{say:'hi'}); const had=h.cancel();"
+        "console.log(JSON.stringify([had,h.tick(5000,{busy:false}),h.cancel()]))"
+    )
+    assert got == [True, None, False]
+    page = (_SITE / "growbot-clip.js").read_text(encoding="utf-8")
+    heard = page[page.index("    heard: function (txt) {") :][:300]
+    assert "held.cancel()" in heard
+    start = page[page.index("root.gbClip = {") :]
+    start = start[start.index("    turnStart: function () {") :][:200]
+    assert "held.cancel()" in start
+
+
+def test_the_page_records_clip_turns_and_holds_floor_yields() -> None:
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    # A clip turn is recorded though a motion clip's turn is a tick.
+    assert (
+        'if((kind!=="tick"||(extra&&extra.clip)) && (!(extra&&extra.beat) || said || phoneDir)){'
+        in page
+    )
+    # Motion clips with no turn between share one slot of the ring.
+    assert 'if(extra&&extra.clip==="motion") _tr.mc=1;' in page
+    assert "||(_tr.mc&&_lastTr&&_lastTr.mc))" in page
+    # Only the floor yield (an autonomous turn while the ear is open) is held to say later.
+    assert 'if(!_gbHuman&&vadOn){ _yieldSaid=1; _gbFloorHeld=1; _voiceNote("yielded");' in page
+    record = page[page.index("var _gbWn=window.gbClip.watchNote();") :][:400]
+    assert "if(_gbFloorHeld&&said&&!MUTED&&!_streamVoiced)" in record
+    assert "window.gbClip.hold({say:said,emo:o&&o.emotion,lang:_replyLang,tr:_tr})" in record
+    # The record is written before it is pushed and kept, so the save carries the words.
+    think = page[page.index("function think(event,kind,extra){") :]
+    assert think.index("var _gbWn=window.gbClip.watchNote();") < think.index(
+        "else _live.scratch.traces.push(_tr);"
+    )
+    assert (
+        "_gbFloorHeld=0; try{ if(window.gbClip) window.gbClip.turnStart(); }catch(_gbTs){}"
+        " _yieldSaid=0;" in think
+    )
+
+
+def test_the_date_line_names_the_year() -> None:
+    """With only a weekday he searched the web for "December 26 2024" on 2026-12-26."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    prompts = _SITE / "v3" / "prompts.js"
+    prog = (
+        "const vm=require('vm'),fs=require('fs'); const c={console}; vm.createContext(c);"
+        f"vm.runInContext(fs.readFileSync({json.dumps(str(prompts))},'utf8'),c);"
+        "console.log(JSON.stringify(c._awakeClockContext(new Date(2026,11,26,18,11).getTime())))"
+    )
+    out = subprocess.run([node, "-e", prog], capture_output=True, text=True, check=True)
+    line = json.loads(out.stdout)
+    assert "it is saturday evening, december 26, 2026 (your person's local day)." in line

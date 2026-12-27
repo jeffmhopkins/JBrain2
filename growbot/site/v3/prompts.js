@@ -142,6 +142,7 @@ function _S(path, fb) { return (typeof S === "function") ? S(path, fb) : fb; }
    LOCAL calendar time throughout, NEVER UTC — the mood-trail day stamp already learned that one
    the hard way (an EDT evening straddling 00:00 UTC minted two "nights" in a single sitting). ---- */
 var _DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+var _GB_MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 function _dayPart(h) {
   return h < 5 ? "the middle of the night" : h < 8 ? "early morning" : h < 12 ? "morning"
        : h < 14 ? "midday" : h < 18 ? "afternoon" : h < 22 ? "evening" : "night";
@@ -163,7 +164,7 @@ function _clockOffset(d) { var n=-d.getTimezoneOffset(), a=Math.abs(n); return "
    Precise timestamps remain available to the existing dream evidence formatter. */
 function _awakeClockContext(now) {
   var d=new Date(now);
-  return "\n\n== WHEN IT IS ==\nit is "+_DAYS[d.getDay()]+" "+_dayPart(d.getHours())+" (your person's local day). A quiet gap is NOT a new day. Undated evidence has unknown age.";
+  return "\n\n== WHEN IT IS ==\nit is "+_DAYS[d.getDay()]+" "+_dayPart(d.getHours())+", "+_GB_MONTHS[d.getMonth()]+" "+d.getDate()+", "+d.getFullYear()+" (your person's local day). A quiet gap is NOT a new day. Undated evidence has unknown age.";
 }
 function _clockContext(now) {
   var d=new Date(now), zone="";

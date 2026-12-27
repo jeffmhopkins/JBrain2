@@ -6739,6 +6739,86 @@ CLIP_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += CLIP_PATCHES
 
+# The 2026-12-26 drive (owner: "there were some interesting things about the video"): clips
+# worked, but he could not say so. growbot-clip.js has the why of each piece.
+# - A motion clip is a "tick" turn, and upstream records no tick turn, so what he said about 26
+#   clips never reached his history or his "last words": he told his person he saw one still per
+#   thought, and said "the most interesting thing" about the same white SUV twice. A clip turn is
+#   now recorded; motion clips with no turn between them share one slot, as PURSUE beats do, so
+#   an idle room cannot push the conversation out of the ring.
+# - A floor-held autonomous reply that no words came of is said once the ear is quiet.
+# - A watch says in the turn record whether it filmed, and a watch on a turn answering his
+#   person gets the asked gap.
+# - The date line names the date and the year: with only a weekday he searched the web for
+#   "December 26 2024" and read last year's launch out as today's.
+DRIVE_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "var YIELD_MAX=3, _yieldRun=0, _yieldSaid=0;",
+        "var YIELD_MAX=3, _yieldRun=0, _yieldSaid=0, _gbFloorHeld=0;",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'if(!_gbHuman&&vadOn){ _yieldSaid=1; _voiceNote("yielded");',
+        'if(!_gbHuman&&vadOn){ _yieldSaid=1; _gbFloorHeld=1; _voiceNote("yielded");',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "_yieldSaid=0; _gbCut=false; _gbHuman=!!_hreqAtIssue;",
+        "_gbFloorHeld=0; try{ if(window.gbClip) window.gbClip.turnStart(); }catch(_gbTs){}"
+        " _yieldSaid=0; _gbCut=false; _gbHuman=!!_hreqAtIssue;",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'if(kind!=="tick" && (!(extra&&extra.beat) || said || phoneDir)){',
+        'if((kind!=="tick"||(extra&&extra.clip)) && (!(extra&&extra.beat) || said || phoneDir)){',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "if(_tr.b&&_lastTr&&_lastTr.b) _live.scratch.traces[_live.scratch.traces.length-1]=_tr;",
+        'if(extra&&extra.clip==="motion") _tr.mc=1;'
+        " if((_tr.b&&_lastTr&&_lastTr.b)||(_tr.mc&&_lastTr&&_lastTr.mc))"
+        " _live.scratch.traces[_live.scratch.traces.length-1]=_tr;",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "      var _lastTr=_live.scratch.traces[_live.scratch.traces.length-1];",
+        "      try{ if(window.gbClip){ var _gbWn=window.gbClip.watchNote();"
+        ' if(_gbWn) _tr.a=(_tr.a==="(stayed quiet)"?"":_tr.a+" ")+_gbWn;'
+        " if(_gbFloorHeld&&said&&!MUTED&&!_streamVoiced)"
+        " window.gbClip.hold({say:said,emo:o&&o.emotion,lang:_replyLang,tr:_tr}); } }catch(_gbHw){}"
+        "\n      var _lastTr=_live.scratch.traces[_live.scratch.traces.length-1];",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'window.gbClip.self(_gbClipWhy==="self");',
+        'window.gbClip.self(_gbClipWhy==="self",_gbHuman);',
+        1,
+    ),
+    (
+        "v3/prompts.js",
+        'return "\\n\\n== WHEN IT IS ==\\nit is "+_DAYS[d.getDay()]+" "+_dayPart(d.getHours())+" (your person',
+        'return "\\n\\n== WHEN IT IS ==\\nit is "+_DAYS[d.getDay()]+" "+_dayPart(d.getHours())+", "'
+        '+_GB_MONTHS[d.getMonth()]+" "+d.getDate()+", "+d.getFullYear()+" (your person',
+        1,
+    ),
+    (
+        "v3/prompts.js",
+        'var _DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];',
+        'var _DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];\n'
+        'var _GB_MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august",'
+        ' "september", "october", "november", "december"];',
+        1,
+    ),
+]
+PATCHES += DRIVE_PATCHES
+
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "relay_chip.py",

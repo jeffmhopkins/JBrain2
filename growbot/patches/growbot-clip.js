@@ -21,10 +21,22 @@
      and POST_MS after it.
    - ASKED: a person's words "watch this" (and the like) film the next AHEAD_MS.
    - HIS OWN: "watch":true in his reply films the next AHEAD_MS, at most once every
-     SELF_GAP_MS, and never from a turn his own watch set off.
+     SELF_GAP_MS (ASK_GAP_MS on a turn answering his person, who asked him to look), and never
+     from a turn his own watch set off. A watch that does not film says why in his turn record
+     (watchNote), as one that does says so: on the 2026-12-26 drive he was refused inside the
+     gap and told his person "let me do it now" with nothing filming, then that he had never
+     watched at all.
+   Motion does not film while he rides, nor for RIDE_HOLD_MS after: in a car the road always
+   moves, and the ride flag flickers on a mounted phone, so on that drive motion filmed every
+   20 s for half an hour.
    A finished clip waits up to TTL_MS for a turn to take it, and asks for one (think) every
    RETRY_MS until one does: a turn in flight or one that just ran refuses, and the next try
    lands.
+
+   A reply held back because someone seemed to start talking (the page's floor yield) is kept
+   for HELD_MAX_MS (hold). If no words come of it, which in a cab is road noise, it is said once
+   the ear has been quiet for HELD_QUIET_MS; words heard or a newer turn let it go. On that drive
+   10 clip replies were lost to the floor this way, his first watch's answer among them.
 
    The frames live in this page's memory only: they ride the one request that takes them and
    are gone after it. The turn keeps one still of the clip in his looks, like any picture he
@@ -37,6 +49,7 @@
   var RING_MS = 4000, PRE_MS = 1500, POST_MS = 1500, AHEAD_MS = 3000, CLIP_MAX = 12, CLIP_MIN = 4;
   var MOTION_FD = 3, LIGHT_SHARE = 0.6, GAP_MS = 20000, ALONE_GAP_MS = 120000, PERSON_MS = 60000;
   var ASK_GAP_MS = 5000, SELF_GAP_MS = 30000, TTL_MS = 12000, RETRY_MS = 700, STILL_ACT = 0.8;
+  var RIDE_HOLD_MS = 120000, HELD_MAX_MS = 10000, HELD_QUIET_MS = 2000;
   var PX = 320, PX_LOW = 240, Q = 0.55;
   var ASK_RE = /\b(?:watch|look at)\s+(?:this|that|me|what i do|what happens)\b|\bwatch\s+(?:closely|carefully)\b|\bkeep\s+(?:watching|an eye on (?:this|that))\b/i;
 
@@ -63,6 +76,7 @@
   function mayFilm(s) {
     if (!s || !s.camOn || s.hidden || s.asleep || s.dreaming || s.paused || s.travel) return false;
     if (s.selfMove || s.riding || !(s.act < STILL_ACT)) return false;
+    if (typeof s.rideT === "number" && s.now - s.rideT < RIDE_HOLD_MS) return false;
     var alone = !(s.now - s.personT < PERSON_MS);
     var last = typeof s.lastClipT === "number" ? s.lastClipT : -Infinity;
     return s.now - last >= (alone ? ALONE_GAP_MS : GAP_MS);
@@ -79,6 +93,35 @@
       " s" + (c.k + 1 === c.n ? ", ended " + (ago <= 1 ? "now" : ago + "s ago") : "") + "]";
   }
 
+  /* The words his turn record carries about a watch he asked for: what his eye did, so the next
+     turn knows whether he filmed. */
+  function watchWords(r) {
+    if (!r) return "";
+    if (r.why === "filmed") return "(you chose to watch: your eye filmed the next few seconds)";
+    if (r.why === "gap") return "(you chose to watch, but your eye could not film yet: it can film again in " + r.wait + " s)";
+    if (r.why === "busy") return "(you chose to watch, but your eye was already filming)";
+    if (r.why === "chain") return "(you chose to watch again, but a clip you chose cannot film another; you can choose to watch next time)";
+    return "";
+  }
+
+  /* A held reply waiting for the ear to go quiet. */
+  function makeHeld() {
+    var item = null, busyT = -Infinity;
+    return {
+      hold: function (now, it) { item = it ? { it: it, t: now } : null; busyT = now; },
+      cancel: function () { var had = !!item; item = null; return had; },
+      /* `s`: busy (the ear is open or recording), inFlight, asleep. The item to say, or null. */
+      tick: function (now, s) {
+        if (!item) return null;
+        if (now - item.t > HELD_MAX_MS || (s && s.asleep)) { item = null; return null; }
+        if (s && s.busy) { busyT = now; return null; }
+        if ((s && s.inFlight) || now - busyT < HELD_QUIET_MS) return null;
+        var it = item.it; item = null; return it;
+      },
+      waiting: function () { return !!item; },
+    };
+  }
+
   /* The moment line that asks for the turn a clip waits on. */
   function moment(why) {
     var head = why === "asked" ? "your person asked you to watch, so your eye filmed the next few seconds"
@@ -90,6 +133,7 @@
   function make(opt) {
     opt = opt || {};
     var ring = [], clip = null, lastClipT = -Infinity, lastAskT = -Infinity, lastSelfT = -Infinity;
+    var rideT = -Infinity, watchRes = null;
     var prevLuma = null, faceT = -Infinity, log = opt.log || function () {};
     function start(now, why, t0, t1) {
       clip = { why: why, t0: t0, t1: t1, ready: false, readyT: 0, tryT: 0, taken: false };
@@ -105,6 +149,7 @@
         var now = s.now, shift = prevLuma === null || !(s.luma >= 0) ? 0 : s.luma - prevLuma;
         prevLuma = s.luma >= 0 ? s.luma : null;
         if (s.face) faceT = now;
+        if (s.riding) rideT = now;
         if (!s.camOn || s.hidden) { ring = []; return null; }
         var j = grab ? grab() : "";
         if (j && !(ring.length && ring[ring.length - 1].j === j)) ring.push({ t: now, j: j });
@@ -113,6 +158,7 @@
           camOn: s.camOn, hidden: s.hidden, asleep: s.asleep, dreaming: s.dreaming, paused: s.paused,
           travel: s.travel, selfMove: s.selfMove, riding: s.riding, act: s.act, now: now,
           personT: Math.max(faceT, s.speechT > 0 ? s.speechT : -Infinity), lastClipT: lastClipT,
+          rideT: rideT,
         })) start(now, "motion", now - PRE_MS, now + POST_MS);
         if (clip && !clip.ready && now >= clip.t1) {
           var fr = pick(ring, clip.t0, clip.t1);
@@ -133,11 +179,18 @@
         if (typeof txt !== "string" || !ASK_RE.test(txt) || clip || now - lastAskT < ASK_GAP_MS) return false;
         lastAskT = now; start(now, "asked", now, now + AHEAD_MS); return true;
       },
-      /* His reply's "watch":true. `fromSelf`: the turn was one his own watch set off. */
-      self: function (now, fromSelf) {
-        if (fromSelf || clip || now - lastSelfT < SELF_GAP_MS) return false;
-        lastSelfT = now; start(now, "self", now, now + AHEAD_MS); return true;
+      /* His reply's "watch":true. `fromSelf`: the turn was one his own watch set off.
+         `forPerson`: the turn answers his person, so the shorter gap a person's ask has. */
+      self: function (now, fromSelf, forPerson) {
+        var gap = forPerson ? ASK_GAP_MS : SELF_GAP_MS;
+        if (fromSelf) { watchRes = { why: "chain" }; return false; }
+        if (clip) { watchRes = { why: "busy" }; return false; }
+        if (now - lastSelfT < gap) { watchRes = { why: "gap", wait: Math.ceil((gap - (now - lastSelfT)) / 1000) }; return false; }
+        lastSelfT = now; watchRes = { why: "filmed" }; start(now, "self", now, now + AHEAD_MS); return true;
       },
+      /* The words for the last watch he asked for, once; a new turn clears it (turnStart). */
+      watchNote: function () { var w = watchWords(watchRes); watchRes = null; return w; },
+      turnStart: function () { watchRes = null; },
       /* From think(): the finished clip's frames, which this turn takes, or null. */
       take: function (now) {
         if (!clip || !clip.ready || clip.taken || now - clip.readyT > TTL_MS) return null;
@@ -152,7 +205,9 @@
     return me;
   }
 
-  var api = { make: make, pick: pick, moved: moved, mayFilm: mayFilm, label: label, moment: moment, ASK_RE: ASK_RE,
+  var api = { make: make, makeHeld: makeHeld, watchWords: watchWords, pick: pick, moved: moved, mayFilm: mayFilm,
+    label: label, moment: moment, ASK_RE: ASK_RE, RIDE_HOLD_MS: RIDE_HOLD_MS, HELD_MAX_MS: HELD_MAX_MS,
+    HELD_QUIET_MS: HELD_QUIET_MS, ASK_GAP_MS: ASK_GAP_MS,
     RING_MS: RING_MS, PRE_MS: PRE_MS, POST_MS: POST_MS, AHEAD_MS: AHEAD_MS, CLIP_MAX: CLIP_MAX, CLIP_MIN: CLIP_MIN,
     GAP_MS: GAP_MS, ALONE_GAP_MS: ALONE_GAP_MS, PERSON_MS: PERSON_MS, SELF_GAP_MS: SELF_GAP_MS, TTL_MS: TTL_MS };
   if (typeof module !== "undefined" && module.exports) { module.exports = api; return; }
@@ -160,6 +215,28 @@
   /* The page half. The camera tick calls gbClip.tick with the page's globals; think() calls
      take and label; heardText calls heard; a reply's "watch" calls self. */
   var canvas = null, clipper = make({ log: function (k, d) { try { root.logEv(k, d); } catch (e) {} } });
+  var held = makeHeld();
+  /* The held reply's ear check. Says it through the page's own speak, puts it in the turn record
+     the yield left empty, and keeps it for the repeat check, as a reply said at once is. */
+  function heldTick() {
+    var it;
+    try {
+      it = held.tick(Date.now(), { busy: !!root.vadOn || !!root.recording, inFlight: !!root.inFlight,
+        asleep: root.energyState === "asleep" || !!root.dreaming });
+    } catch (e) { return; }
+    if (!it) return;
+    try {
+      if (it.tr) it.tr.a = it.tr.a === "(stayed quiet)" ? it.say : it.say + " " + it.tr.a;
+      var el = root.document.getElementById("say");
+      if (el) el.textContent = it.say;
+      root.speak(it.say, it.emo, it.lang);
+      root.lastSpokeT = Date.now();
+      if (typeof root.gbSaidKeep === "function") root.gbSaidKeep(it.say);
+      if (typeof root.saveSoul === "function") root.saveSoul(root._live);
+      root.logEv("held_said", { ms: Date.now() - it.t });
+    } catch (e) {}
+  }
+  try { root.setInterval(heldTick, 250); } catch (e) {}
   function grab(video, low) {
     try {
       if (!video || !video.videoWidth) return "";
@@ -177,10 +254,17 @@
       var ask = clipper.tick(s, function () { return grab(video, low); });
       if (ask && think) { try { think(ask.think, ask.why); } catch (e) {} }
     },
-    heard: function (txt) { return clipper.heard(txt, Date.now()); },
+    /* A person's words: "watch this", and a held reply is no longer wanted. */
+    heard: function (txt) { if (held.cancel()) { try { root.logEv("held_drop", { why: "heard" }); } catch (e) {} }
+      return clipper.heard(txt, Date.now()); },
     /* His reply's "watch":true. `fromWatch`: the turn took a clip his own watch filmed, and
-       cannot set off another. */
-    self: function (fromWatch) { return clipper.self(Date.now(), !!fromWatch); },
+       cannot set off another. `forPerson`: the turn answers his person. */
+    self: function (fromWatch, forPerson) { return clipper.self(Date.now(), !!fromWatch, !!forPerson); },
+    watchNote: function () { return clipper.watchNote(); },
+    /* A reply the floor yield held: {say, emo, lang, tr}. */
+    hold: function (it) { it.t = Date.now(); held.hold(it.t, it); try { root.logEv("held", {}); } catch (e) {} },
+    /* A new turn: the last one's watch words are spent and a held reply is superseded. */
+    turnStart: function () { clipper.turnStart(); if (held.cancel()) { try { root.logEv("held_drop", { why: "turn" }); } catch (e) {} } },
     take: function () { return clipper.take(Date.now()); },
     label: label,
     busy: function () { return clipper.busy(); },
