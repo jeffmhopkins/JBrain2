@@ -253,6 +253,15 @@ describe("MarkupSheet", () => {
     tool("Save");
   });
 
+  it("starts no mark beside the picture, where only Crop's handles take a finger", async () => {
+    const { canvas } = await open();
+    tool("Text");
+    // The picture is 372px wide from x=14; x=395 is the stage beside it.
+    fireEvent.pointerDown(canvas, { clientX: 395, clientY: px(100), pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: 395, clientY: px(100), pointerId: 1 });
+    expect(screen.queryByRole("textbox", { name: "Text" })).not.toBeInTheDocument();
+  });
+
   it("crops from a corner, then marks only the cropped part", async () => {
     const { canvas, onDone } = await open();
     stroke(canvas, [0, 0], [300, 400]);

@@ -183,6 +183,22 @@ describe("AssistApp", () => {
     expect(api.createSession).not.toHaveBeenCalled();
   });
 
+  it("knows the screen handed back by a refused Entry, so the next tap takes it out", async () => {
+    serveShot(true);
+    vi.mocked(api.createNote).mockRejectedValueOnce(new ApiError(422, "no"));
+    render(<AssistApp />);
+    await staged();
+    fireEvent.click(screen.getByRole("tab", { name: "Entry" }));
+    type("Parking spot B4");
+    await send();
+    expect(await screen.findByRole("button", { name: "Remove screen.jpg" })).toBeInTheDocument();
+    const above = screen.getByRole("button", { name: "Remove the screen" });
+    fireEvent.click(above);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Remove screen.jpg" })).not.toBeInTheDocument(),
+    );
+  });
+
   it("queues an Entry the box can't be reached for, for the app to send", async () => {
     serveShot(false);
     vi.mocked(api.createNote).mockRejectedValueOnce(new TypeError("offline"));
@@ -629,6 +645,20 @@ describe("AssistApp", () => {
     fireEvent.pointerMove(above, { clientX: 100, clientY: 160 });
     await act(() => new Promise((r) => setTimeout(r, SCREEN_HOLD_MS + 20)));
     expect(screen.queryByRole("region", { name: "Mark up" })).not.toBeInTheDocument();
+  });
+
+  it("still closes on a long press when there is no screenshot to mark up", async () => {
+    serveShot(false);
+    const close = vi.fn();
+    window.__jbrainAssist = { open: vi.fn(), close, settings: vi.fn() };
+    render(<AssistApp />);
+    await act(async () => undefined);
+    const above = screen.getByRole("button", { name: "Close" });
+    fireEvent.pointerDown(above, { clientX: 100, clientY: 100 });
+    await act(() => new Promise((r) => setTimeout(r, SCREEN_HOLD_MS + 20)));
+    fireEvent.pointerUp(above);
+    fireEvent.click(above);
+    expect(close).toHaveBeenCalled();
   });
 
   it("closes through the app when the scrim is tapped", async () => {

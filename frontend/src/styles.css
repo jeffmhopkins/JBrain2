@@ -46029,8 +46029,9 @@ button.msgref:focus-visible,
   min-height: 0;
   margin: 6px 12px;
   /* Two fingers anywhere on it zoom the picture (MarkupSheet's pinch), and a zoomed picture
-     stays inside it rather than over the bars. */
-  overflow: hidden;
+     stays inside it rather than over the bars. Clip, not hidden: a hidden box still scrolls
+     (to a focused input), which would shift the picture under the pinch's sums. */
+  overflow: clip;
   touch-action: none;
 }
 

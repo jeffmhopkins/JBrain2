@@ -9,6 +9,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -146,7 +147,8 @@ export function MarkupSheet({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const live = useRef<Drag | null>(null);
-  const [, redraw] = useState(0);
+  // Bumped when the live drag (a ref) changes what is drawn.
+  const [drawn, redraw] = useState(0);
   // Two fingers zoom and pan the picture whatever the tool (owner, 2026-12-27: "pinch zoom with
   // two fingers, even if I'm on a tool or a crop"). The canvas is scaled by CSS while the
   // fingers move and drawn again sharp at the new zoom (`sharpZ`) once they lift.
@@ -182,22 +184,38 @@ export function MarkupSheet({
     return () => watch.disconnect();
   }, []);
 
-  const whole: Rect | null = image ? { x: 0, y: 0, w: image.width, h: image.height } : null;
+  // Kept the same between renders, so a pinch (which changes only the view) never repaints.
+  const whole: Rect | null = useMemo(
+    () => (image ? { x: 0, y: 0, w: image.width, h: image.height } : null),
+    [image],
+  );
   // Crop shows the whole picture to crop from; every other tool works on the crop alone.
   const area = tool === "crop" ? whole : (state.crop ?? whole);
-  const placed =
-    area && box.w > 2 * PAD && box.h > 2 * PAD
-      ? fit(area.w, area.h, box.w - 2 * PAD, box.h - 2 * PAD)
-      : null;
+  const placed = useMemo(
+    () =>
+      area && box.w > 2 * PAD && box.h > 2 * PAD
+        ? fit(area.w, area.h, box.w - 2 * PAD, box.h - 2 * PAD)
+        : null,
+    [area, box.w, box.h],
+  );
   const longSide = image ? Math.max(image.width, image.height) : 1;
   // Crop and the other tools show different pictures (the whole, the crop), so a zoom on one
   // would land somewhere else on the other.
+  // An undone crop changes the picture too.
   const cropping = tool === "crop";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on the switch alone
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the picture shown changes
   useEffect(() => {
     setView(NO_ZOOM);
     setSharpZ(1);
-  }, [cropping]);
+  }, [area, cropping]);
+  // A stage that changed size (the keyboard came up) keeps the zoom, but not a pan past its edges.
+  useEffect(() => {
+    setView((v) => {
+      const x = Math.min(0, Math.max(box.w - box.w * v.z, v.x));
+      const y = Math.min(0, Math.max(box.h - box.h * v.z, v.y));
+      return x === v.x && y === v.y ? v : { ...v, x, y };
+    });
+  }, [box.w, box.h]);
 
   const paint = useCallback(() => {
     const el = canvas.current;
@@ -295,7 +313,8 @@ export function MarkupSheet({
     sharpZ,
   ]);
 
-  useEffect(paint);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `drawn` stands for the live drag
+  useEffect(paint, [paint, drawn]);
 
   const at = (e: PointerEvent): Point | null => {
     const el = canvas.current;
@@ -386,7 +405,11 @@ export function MarkupSheet({
     }
     if (live.current || (e.pointerType === "mouse" && e.button !== 0)) return;
     const p = at(e);
-    if (!p || !image || !whole) return;
+    if (!p || !image || !whole || !area) return;
+    // Beside the picture is still the stage (two fingers zoom from anywhere on it), but only
+    // Crop's handles, which sit just outside the picture, take a single finger there.
+    const outside = p.x < area.x || p.y < area.y || p.x > area.x + area.w || p.y > area.y + area.h;
+    if (outside && tool !== "crop") return;
     setPanel(false);
     // The tap that ends typing only ends it.
     if (editRef.current) return commitText();

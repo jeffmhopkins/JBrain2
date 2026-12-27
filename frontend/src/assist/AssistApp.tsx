@@ -215,7 +215,7 @@ async function saveNote(input: SendInput): Promise<Saved> {
 export const SCREEN_HOLD_MS = 500;
 
 /** A tap and a hold on the screen above the box, kept apart: the hold's own release is no tap. */
-function useScreenHold(onTap: () => void, onHold: () => void) {
+function useScreenHold(onTap: () => void, onHold: () => boolean) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const held = useRef(false);
   const start = useRef({ x: 0, y: 0 });
@@ -239,8 +239,8 @@ function useScreenHold(onTap: () => void, onHold: () => void) {
       release();
       timer.current = setTimeout(() => {
         timer.current = null;
-        held.current = true;
-        latest.current.onHold();
+        // A hold with nothing to do leaves the release a tap.
+        held.current = latest.current.onHold();
       }, SCREEN_HOLD_MS);
     },
     // A finger that wanders is not holding still on the screen.
@@ -292,6 +292,9 @@ export function AssistApp(): ReactNode {
   // attaches it with a tap on the screen above the box and takes it out with another (owner,
   // 2026-12-27: "by default, I do not want it to attach a screenshot").
   const shotIn = useRef<File | null>(null);
+  // Every copy made of it, marked ones too, so one handed back to the box (a note that failed
+  // to save) is known as the screen again.
+  const copies = useRef(new WeakSet<File>());
   const [attached, setAttached] = useState(false);
   const [withdrawn, setWithdrawn] = useState<File | null>(null);
   const [markup, setMarkup] = useState<{ file: File } | null>(null);
@@ -637,6 +640,7 @@ export function AssistApp(): ReactNode {
     const from = screenFile.current;
     if (!from) return null;
     const file = new File([from], from.name, { type: from.type });
+    copies.current.add(file);
     shotIn.current = file;
     setAttached(true);
     setShot([file]);
@@ -652,20 +656,23 @@ export function AssistApp(): ReactNode {
       attachShot();
     }
   };
-  const holdScreen = () => {
-    if (!screenFile.current || backdrop) return;
+  const holdScreen = (): boolean => {
+    if (!screenFile.current || backdrop) return false;
     navigator.vibrate?.(12);
     const file = shotIn.current ?? attachShot();
     if (file) setMarkup({ file });
+    return true;
   };
   const filesChange = useCallback((files: File[]) => {
-    if (shotIn.current && !files.includes(shotIn.current)) {
-      // Sent, or taken out with its chip's ×, or deleted in Mark up.
-      shotIn.current = null;
-      setAttached(false);
-    }
+    // Gone when sent, taken out with its chip's ×, or deleted in Mark up; back when a send
+    // that failed hands it back.
+    const now = files.find((f) => copies.current.has(f)) ?? null;
+    shotIn.current = now;
+    setAttached(now !== null);
   }, []);
   const marked = useCallback((from: File, to: File) => {
+    if (!copies.current.has(from)) return;
+    copies.current.add(to);
     if (from === shotIn.current) shotIn.current = to;
   }, []);
   const hold = useScreenHold(tapScreen, holdScreen);
