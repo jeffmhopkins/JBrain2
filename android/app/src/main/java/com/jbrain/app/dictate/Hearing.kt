@@ -39,8 +39,10 @@ class Hearing(
 
     enum class Trouble { UNREACHABLE, NO_STT, REFUSED, FAILED }
 
-    /** A failure the phrase can't get past; the words are lost, said again they go. */
-    private class Lost(val why: Trouble) : Exception()
+    /** A failure the phrase can't get past; the words are lost, said again they go. A [Line]
+     * throws it from [Line.finish] when the phrase was already sent whole and failed there, so it
+     * isn't sent whole again. */
+    internal class Lost(val why: Trouble) : Exception()
 
     private class Phrase {
         val audio = LinkedBlockingQueue<ByteArray>()

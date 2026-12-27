@@ -1,6 +1,7 @@
 package com.jbrain.app.dictate
 
 import com.jbrain.app.notify.BoxSession
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import org.json.JSONObject
 
@@ -27,6 +28,8 @@ class Spare(
     /** Shared by every listening: one is built per mic tap, and the box being down outlasts it. */
     private val down: Down = Down(),
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Live words for a phrase the phone hears while the box is down, or null for none. */
+    private val glimpse: (() -> Glimpse)? = null,
 ) : Hearing.Box {
     enum class Why { UNREACHABLE, BOX_FAILED }
 
@@ -47,8 +50,14 @@ class Spare(
     override fun open(): Hearing.Line {
         // Left over from a phrase that was dropped before it was sent whole.
         dialFailed.remove()
-        // Thrown, so Hearing hands the whole phrase to [whole] once it is said, which hears it here.
-        if (down()) throw IOException("box down")
+        if (down()) return glimpse?.let {
+            // The model may have been freed since the window opened: loaded now, glimpses can
+            // start partway through this phrase rather than waiting for its end.
+            warm()
+            heardHereLive(it())
+        }
+            // Thrown, so Hearing hands the whole phrase to [whole] once it is said, which hears it here.
+            ?: throw IOException("box down")
         val line = try {
             toBox.open()
         } catch (e: BoxSession.Refused) {
@@ -78,6 +87,34 @@ class Spare(
                 return answer
             }
         }
+    }
+
+    /** A phrase said while the box is down, glimpsed as it comes and heard here once it ends,
+     * just as [whole] would. A failure there was the phrase's one whole try: it is lost, not
+     * tried whole again. */
+    private fun heardHereLive(live: Glimpse) = object : Hearing.Line {
+        private val pcm = ByteArrayOutputStream()
+
+        override fun write(pcm: ByteArray) {
+            this.pcm.write(pcm)
+            live.write(pcm)
+        }
+
+        override fun finish(): Pair<Int, String> = try {
+            live.seal()
+            // A lapsed sign-in is told, not resent: Hearing would send it whole, so heard twice.
+            whole(pcm.toByteArray()).also { if (it.first == 401) throw Hearing.Lost(Hearing.Trouble.REFUSED) }
+        } catch (e: Hearing.Lost) {
+            throw e
+        } catch (e: BoxSession.Refused) {
+            throw Hearing.Lost(Hearing.Trouble.REFUSED)
+        } catch (e: Exception) {
+            throw Hearing.Lost(Hearing.Trouble.UNREACHABLE)
+        } finally {
+            live.stop()
+        }
+
+        override fun cancel() = live.stop()
     }
 
     override fun whole(pcm: ByteArray): Pair<Int, String> {
