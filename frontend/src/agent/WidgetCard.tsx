@@ -45,6 +45,7 @@ import {
   viewedLiveWidget,
 } from "./views/liveWidget";
 import type { ViewProps } from "./views/registry";
+import { watchTitle } from "./watchWords";
 
 /** Posts an Ask Dave message into this chat as the owner's, marked so the turn it starts counts
  * as having read outside text (`widget_ask`). Resolves false when the chat refused it (busy). */
@@ -162,6 +163,7 @@ function seed(data: Record<string, unknown>): WidgetCardState | null {
     id,
     session_id: str(data.session_id) ?? "",
     name: str(data.name) ?? "widget",
+    title: str(data.title) ?? "",
     approved: true,
     running: false,
     image_id: str(data.image_id),
@@ -249,7 +251,8 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
   // A refused tap is the box's own words; a failed run is the code's, shown behind Details.
   const refused = live.error;
   const failed = refused ? null : state.error;
-  const alt = `${state.name}, data as of ${time}`;
+  const shown = watchTitle(state);
+  const alt = `${shown}, data as of ${time}`;
   return (
     <div className={`wg-card${stale ? " stale" : ""}`} ref={seenRef}>
       <div className="wg-pic">
@@ -257,7 +260,7 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
           <button
             type="button"
             className="wg-open"
-            aria-label={`Open ${state.name}`}
+            aria-label={`Open ${shown}`}
             onClick={() => setZoom(true)}
           >
             <img src={generatedImageSmallUrl(state.image_id, 1280)} alt={alt} />
@@ -283,8 +286,8 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
           className={`wg-chip wg-time${stale && !running ? " stale" : ""}${running ? " spin" : ""}`}
           aria-label={
             running
-              ? `Refreshing ${state.name}`
-              : `Refresh ${state.name}, data as of ${time}${stale ? ", stale" : ""}`
+              ? `Refreshing ${shown}`
+              : `Refresh ${shown}, data as of ${time}${stale ? ", stale" : ""}`
           }
           aria-busy={running}
           onClick={refresh}
@@ -494,7 +497,7 @@ export function ControlsSheet({
     );
 
   return (
-    <Sheet title={state.name} onClose={onClose}>
+    <Sheet title={watchTitle(state)} onClose={onClose}>
       <div className="wg-ctl">
         {state.watch && <p className="wg-fine wg-watchline">{watchLine(state.watch)}</p>}
         {inputs.map((c) => (

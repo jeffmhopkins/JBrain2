@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { setTranscriptOwner } from "./agent/transcriptCache";
+import { pushedWatch, requestWatchJump } from "./agent/watchJump";
 import { type Principal, type SearchResult, api, setUnauthorizedHandler } from "./api/client";
 import { closeTopModalLayer, useModalLayerCount } from "./backLayers";
 import { notificationTarget } from "./cameraMotion";
@@ -10,6 +11,7 @@ import { Launcher, type LauncherTarget } from "./components/Launcher";
 import { MoveDomainSheet } from "./components/MoveDomainSheet";
 import { Settle } from "./components/Settle";
 import { TopBar } from "./components/TopBar";
+import { WatchFloat } from "./components/WatchFloat";
 import { setEngineNavigator, useEnginePolling } from "./engineState";
 import { closeHomeBackLayer, useHomeBackDepth } from "./homeBack";
 import { setLastValueOwner } from "./lastValue";
@@ -758,13 +760,18 @@ export function App() {
       dropToHome();
       // The tap carries no persona; the session list does. jerv is every reply's
       // default host, so a list miss (or a failed read) still opens the chat.
-      void api
-        .listSessions()
-        .then((all) => all.find((s) => s.id === target.id)?.agent ?? "jerv")
-        .catch(() => "jerv")
-        .then((agent) => {
-          if (seq === tapSeq.current) setOpenSession({ id: target.id, agent });
-        });
+      void Promise.all([
+        api.listSessions().catch(() => []),
+        api.boxWatches().catch(() => null),
+      ]).then(([all, box]) => {
+        if (seq !== tapSeq.current) return;
+        const chat = all.find((s) => s.id === target.id);
+        // A watch's push opens its chat at the watch: the tap names only the chat, so it is the
+        // chat's watch whose push is newer than anything else said there.
+        const pushed = pushedWatch(box?.watches ?? [], target.id, chat?.last_active_at);
+        if (pushed) requestWatchJump(target.id, pushed);
+        setOpenSession({ id: target.id, agent: chat?.agent ?? "jerv" });
+      });
       return;
     }
     const next: Card | null =
@@ -1239,6 +1246,14 @@ export function App() {
       )}
 
       {isOwner ? <CastFloat /> : null}
+      {isOwner ? (
+        <WatchFloat
+          onOpenChat={(sessionId, agent) => {
+            dropToHome();
+            setOpenSession({ id: sessionId, agent });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -161,6 +161,47 @@ describe("ArtifactsPanel", () => {
     expect(crew).toHaveBeenCalledWith("s1");
   });
 
+  it("shows a widget once, as its newest picture, and opens its card with the refresh", async () => {
+    vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+    vi.spyOn(api, "getCrew").mockResolvedValue([]);
+    const card = (image: string) => ({
+      view: "widget_card",
+      surface: "inline" as const,
+      data: { widget_id: "w1", session_id: "s1", name: "wheres-the-iss", image_id: image },
+      refs: [],
+    });
+    const runs = [card("img-1"), card("img-2")].map((v) => ({
+      ...streamingAssistant(),
+      streaming: false,
+      views: [v],
+    }));
+    // The card store holds the widget's newest run, newer than any card in the transcript.
+    const live = vi.spyOn(api, "widgetCard").mockResolvedValue({
+      id: "w1",
+      session_id: "s1",
+      name: "wheres-the-iss",
+      title: "Where's the ISS",
+      approved: true,
+      running: false,
+      image_id: "img-9",
+      as_of: null,
+      fetched_at: null,
+      ran_at: null,
+      ok_at: null,
+      error: null,
+      controls: [],
+      values: {},
+      ask: null,
+    });
+    render(<ArtifactsPanel messages={runs} sessionId="s1" onClose={vi.fn()} />);
+    const tile = await screen.findByRole("button", { name: /^Wheres the iss · widget · / });
+    await waitFor(() => expect(tile.querySelector("img")?.getAttribute("src")).toContain("img-9"));
+    expect(live).toHaveBeenCalledWith("w1");
+    expect(screen.getAllByRole("button", { name: /· widget · / })).toHaveLength(1);
+    fireEvent.click(tile);
+    expect(await screen.findByRole("button", { name: /^Refresh Where's the ISS/ })).toBeTruthy();
+  });
+
   it("calls no crew piece a draft before the labels are read", async () => {
     vi.spyOn(api, "listArtifactLabels").mockReturnValue(new Promise(() => {}));
     const heron = {
@@ -1251,7 +1292,7 @@ describe("ArtifactsPanel", () => {
 });
 
 it("canKeep refuses what reads its chat: narrations, plans and crop sets", () => {
-  for (const key of ["narr:m", "plan:p", "crops:c"]) expect(canKeep(key)).toBe(false);
+  for (const key of ["narr:m", "plan:p", "crops:c", "widget:w"]) expect(canKeep(key)).toBe(false);
   for (const key of ["img:a", "doc:Go-bag list", "video:v", "att:x"])
     expect(canKeep(key)).toBe(true);
 });

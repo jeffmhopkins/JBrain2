@@ -1,6 +1,6 @@
 # Widgets: the widget card, the watch, the Tasks page
 
-> **Status:** Living, card B and controls C picked 2026-12-26, Tasks moved to a chat-panel tab (layout still to pick) · **Last verified:** 2026-12-27
+> **Status:** Living, card B and controls C picked 2026-12-26, Tasks tab layout A and watch Rows A, the watch button and the chats pill picked 2026-12-27 · **Last verified:** 2026-12-27
 
 The mocks for `docs/plans/WIDGETS_PLAN.md`. `gen.py` builds `mock.html` over the real tokens
 (`tokens.css`, copied from `../future-tasks/`). `render.js` screenshots each phone at 390x844,
@@ -46,3 +46,9 @@ filter.
 clickable mock of the chat panel's **Tasks** tab, beside Artifacts, Settings and Sub agents, in
 three layouts: A grouped (Watching, Upcoming, Widgets), B one card per widget with its watch, and
 C a now-and-next timeline. Pause, Stop, Cancel and Run respond.
+
+`watch-layouts.html` (built by `gen_watch_layouts.py`, which reuses `gen_interactive.py`) is the
+watch UI after the first real watch (2026-12-27): three takes on the Tasks tab's watch rows (A a
+card per watch like the receipt, B one line with a ring, C picture first), the floating watch
+button (f1 one watch, f2 after a push, f3 several with one failing) and the chats list's watch
+pill (cl). Picked and built: Rows A, the bubble and the pill (`../../plans/WIDGETS_PLAN.md` §7).

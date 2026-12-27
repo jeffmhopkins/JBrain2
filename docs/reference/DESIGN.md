@@ -2610,14 +2610,23 @@ asked by follow under their own heading with the ↗/↙ legend. **Tasks** (`age
 `.ct-*`; WIDGETS_PLAN §7, owner's pick A of `docs/mocks/widgets/tasks-tab.html`, 2026-12-27) is
 everything the chat runs on its own, its tab count the watches plus the future tasks. Uppercase
 group headers with a count pill (`.ct-hdr`, the mock's caps, unlike Settings' sentence case):
-**Watching**, one row per watch with a status dot, *Every 2 min · until 6:15 PM · ran 3:47 PM*,
-today's pushes and wakes (amber once any went out), the last error in rose, a thin green bar of how
-far through its time it is, a Pause switch and a Stop that turns rose *Tap again*; **Upcoming**, the
-chat's future tasks on their day blocks with the same tap-twice Cancel; **Widgets** (*2 of 5*), each
-a 64-wide thumbnail, *Data as of …* (*· watched*) and **↻ Run**, the row opening the card's controls
-sheet. A footnote says the Tasks page lists watches from every chat. The Tasks page itself gets only
-a green **Watching N** chip, whose filter lists the chats holding a watch, one line each that opens
-it. A chat not yet saved shows a one-line empty state in Settings.
+**Watching**, one card per watch (`.ct-wa`; Rows A of `docs/mocks/widgets/watch-layouts.html`, the
+owner's pick 2026-12-27, since the in-chat receipt "reads clearest"): a dot and the widget's **title**
+(*Where's the ISS*, never the slug), a cadence pill (*Every 5 min*, grey *Paused*), the condition it
+watches (its `push_when` words), the newest news (*Checked 9:20 AM · nothing pushed yet*, amber
+*Pushed 9:12 AM: …*, rose *Failing: … · last good 8:40 AM*, *Paused at 9:05 AM*), a labeled bar of its
+time (*Started 8:35 AM* … *1h 15m left*), and **Pause**/**Resume** and **Stop** side by side, Stop
+taking a second tap. Dot, pill, news and bar share one tone: green running, amber once it pushed,
+rose failing, grey paused or asking. A tap on the card (not its buttons; the title is the keyboard
+path) opens the chat at the receipt card of the turn that set the watch (`agent/watchJump.ts`, which
+waits for the receipt's `data-watch` to draw, scrolls it to the middle and lights it as a jumped-to
+message is). **Upcoming**, the chat's future tasks on their day blocks with the same tap-twice
+Cancel; **Widgets** (*2 of 5*), titled **Widgets not watched** while any watch shows, lists only the
+widgets no watch runs, so a watched one shows once, each a 64-wide thumbnail, *Data as of …* and
+**↻ Run**, the row opening the card's controls sheet. The footnote starts *Tap a watch to jump to where
+you set it up in the chat.* when a watch shows. The Tasks page gets a green **Watching N** chip whose
+filter draws the same cards, each with *in <chat>*, and the same jump. A chat not yet saved shows a
+one-line empty state in Settings.
 
 **Artifacts panel** (`agent/ArtifactsPanel`, `.art-*`). Per conversation: it is
 folded from the open chat's own transcript (`agent/artifacts.ts`), so it can't
@@ -2628,7 +2637,12 @@ frames — and `image_set` crops), music (`generated_music`), research reports
 revision replaces the version before it), video analyses (`video_analysis`, which absorbs the upload
 it analysed), every file the owner attached, and every file jerv kept from the web with
 `save_file` (`saved_file`, keyed `att:<id>` like an upload but captioned *saved from the web*,
-without the owner's mark). Everything sits on **one shelf in the chat's order** — newest first, read row by row —
+without the owner's mark), and each widget once (`widget_card`, keyed `widget:<id>`, tagged
+*widget*; owner 2026-12-27: *"the latest output of a widget should also maybe be shown as an
+artifact"*): its tile is the widget's newest picture, read through the card store from
+`chat_widgets.last_image_id`, so every run replaces it rather than adding a tile, and opening it
+shows the widget card with its refresh. A widget's picture is never a chat attachment, so it can't
+become one of a widget's `files`, and it can't be kept past its chat. Everything sits on **one shelf in the chat's order** — newest first, read row by row —
 so a track made between two pictures sits between them (⟲ owner, 2026-12-15: *"mix the
 … types together always in chronological order. So you can make a square for the MP3"*;
 it was sections, images first, which put a chat's music at the bottom). Pictures sit in
@@ -4603,7 +4617,7 @@ pending colour. The server holds every limit; the UI shows its answers and sends
 jerv's `widget` save from a turn that may not save sources outright leaves this card where it
 called the tool (`agent/WidgetApproval.tsx`, `.wg-*` over the future-task ask's `.ft-*` frame and
 buttons). An amber-bordered card, *Let this widget fetch?* with an amber *Needs you* chip, then
-*Dave wants a widget named* / *to add a source to* / *to change what* the widget's name (mono)
+*Dave wants a widget named* / *to add a source to* / *to change what* the widget's title (mono; its slug prettified when it has none)
 *…These exact addresses are all it will ever fetch:*, and every address in a mono box
 (`.wg-urls`, `--surface-2`, scheme dropped since all are https), one the approved widget lacks
 amber with a leading **+**. A gray line says why it asks (*a run you didn't start*, or *after
@@ -4675,13 +4689,14 @@ state on the watch's cadence, so each new picture shows as it lands; a hidden ta
 ### `watch_receipt` tool-view (plan: `docs/plans/WIDGETS_PLAN.md` §6, §7 — binding mock: `docs/mocks/widgets/watch-receipt.png`)
 
 The card `widget watch` leaves in the chat (`agent/WatchReceipt.tsx`, `.wr-*`). A `--r-card`
-card: a 10px dot and *Watching airspace-sweep* (the name mono), with an *Every 2 min* pill on
+card: a 10px dot and *Watching Where's the ISS* (the widget's title, else its slug prettified;
+owner 2026-12-27), with an *Every 2 min* pill on
 the right (`--green-tint`/`--ok-text`; amber while paused or asking), then a two-column list in
 `--fs-note`, labels `--text-3`: *Until* (the time, with the weekday when not today), *Push* and
 *Wake Dave* (Dave's words, shown only when set), and *Fires* (*once per alert, again only after
 it clears*, with *after 2 runs in a row,* in front when the widget holds). Two full-width 44px
 buttons: **Pause** (or **Resume**) on `--surface-2` and a rose-outlined **Stop**. A watch Dave
-asked for reads *Watch airspace-sweep?* with an amber border, the why line (*a run you didn't
+asked for reads *Watch Airspace sweep?* with an amber border, the why line (*a run you didn't
 start*, or *after Dave read outside text*), and **Allow** (green) / **Don't** (rose), bound to the
 cadence, end and rules the card showed; a newer ask disables them with *A newer card asks about
 this watch.* An ask whose widget's code was last saved by a run the owner didn't start adds a
@@ -7007,6 +7022,34 @@ done and I can bring it down if I want to."*
   reach says so on its row and stays listed. A row drops the moment the box sees its cast
 leave the TV for 10 s (`ended_at`, with `ended_why`: turned off or closed, something else
 took over), not only when its time is up. The phone pairing code never appears.
+
+### The floating watch button (owner 2026-12-27, binding mock: `docs/mocks/widgets/watch-layouts.html` screens f1-f3)
+
+Owner: *"watchers should be like a cast or a timer with a little pop-up circle icon thing."*
+
+- **While any widget watch is open on the box**, one round button floats top right on every
+  screen (`components/WatchFloat.tsx`, `.watch-float`): the cast button's size, a ring around an
+  eye that empties as the watch runs down (the running watch that ends first). It stacks under
+  the tucked timer bell and the cast button at their CSS spots, so the three never overlap, and
+  drags between the six spots with its own kept spot; dropped on the delete target it stops every
+  watch. Several watches share the one button with a count badge.
+- **After a push** it turns amber with a pulse and an amber badge of the pushes since the owner
+  last opened it, until he opens it. **Red with "!"** while any watch is failing; grey with a pause
+  glyph while every watch is paused.
+- **A tap drops the cast button's panel**, *Watching N widgets*, one row per watch: the widget's
+  newest picture (paused ones greyed), its title, its time left, its newest news line (the Tasks
+  rows' words and colours), and **Pause**/**Resume**, a tap-twice **Stop** and **Go to chat**, which
+  opens the chat at the watch's receipt. It reads `GET /api/agent/watches` every 30 s with nothing
+  open, 15 s with a watch up and 4 s with the panel open, and not in the background.
+
+### The chats list's watch pill (owner 2026-12-27, binding mock: `docs/mocks/widgets/watch-layouts.html` screen cl)
+
+A Chats row whose chat holds an open watch shows a pill beside its turn count, where the timer chip
+sits (`agent/WatchPill.tsx`, `.watch-pill`): a 16 px ring of the time left and *1:15* in green, or
+*pushed* (amber, after a push today in the owner's zone), *failing* (rose) or *paused* (grey), with
+*·2* when the chat holds several (the word is the one that matters most of them: failing, then
+pushed, then running, then paused). It comes with the chats list (`watch_pill`) and is gone once the
+chat's last watch ends.
 
 ## Home network — the house's DNS (settled in a three-way GUI review — binding mock: `docs/mocks/home-network/a-devices.html`)
 

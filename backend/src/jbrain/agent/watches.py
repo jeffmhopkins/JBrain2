@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.agent.futuretasktools import owner_wide
 from jbrain.agent.url_provenance import names_a_site
 from jbrain.agent.watchalerts import Counts
-from jbrain.agent.widgets import code_key
+from jbrain.agent.widgets import code_key, pretty_name
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.agent import AgentSession, ChatReminder, ChatWidget
 
@@ -46,6 +46,8 @@ MAX_RULE_CHARS: Final = 160
 DEAD_AFTER: Final = 3
 DEAD_EVERY_SECONDS: Final = 300
 _BOX_LOCK: Final = "widget-watch-box"
+# The column's own cap (migration 0399): a push line is one short line already.
+MAX_PUSH_LINE: Final = 300
 
 
 class WatchRefused(Exception):
@@ -155,6 +157,8 @@ class Watch:
     last_watch_run_at: datetime | None = None
     dead_told_at: datetime | None = None
     last_error: str | None = None
+    last_push_at: datetime | None = None
+    last_push_line: str | None = None
     # The widget's code and hold as the repo read them with the watch, for the digest.
     code_key: str = ""
     # Its code was last set by a turn other than the owner's clean one, nor allowed since.
@@ -224,6 +228,8 @@ def _watch(row: ChatReminder) -> Watch:
         last_watch_run_at=row.last_watch_run_at,
         dead_told_at=row.dead_told_at,
         last_error=row.last_error,
+        last_push_at=row.last_push_at,
+        last_push_line=row.last_push_line,
     )
 
 
@@ -260,18 +266,25 @@ class RunOutcome:
     dead_told: bool = False
     # Set while the watch is failing: the next try waits at least the dead-man pace.
     next_at: datetime | None = None
+    # The words of the push this run is about to send, and when: kept for the watch's rows.
+    pushed: str | None = None
+    pushed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
 class Listed:
     """A watch with what the box-wide views name it by: its chat, that chat's agent, its
-    widget, and the firewall domain its row is stamped with."""
+    widget (its slug, the title the owner reads, and its newest picture), and the firewall
+    domain its row is stamped with."""
 
     watch: Watch
     chat_title: str
     agent: str
     widget_name: str
     domain: str
+    widget_title: str = ""
+    image_id: str | None = None
+    last_ok_at: datetime | None = None
 
 
 class WatchRepo:
@@ -459,7 +472,15 @@ class WatchRepo:
         async with scoped_session(self._maker, ctx) as session:
             rows = (
                 await session.execute(
-                    select(ChatReminder, AgentSession.title, AgentSession.agent, ChatWidget.name)
+                    select(
+                        ChatReminder,
+                        AgentSession.title,
+                        AgentSession.agent,
+                        ChatWidget.name,
+                        ChatWidget.title,
+                        ChatWidget.last_image_id,
+                        ChatWidget.last_ok_at,
+                    )
                     .join(AgentSession, AgentSession.id == ChatReminder.session_id)
                     .outerjoin(ChatWidget, ChatWidget.id == ChatReminder.widget_id)
                     .where(*_kind(), which)
@@ -468,7 +489,7 @@ class WatchRepo:
                 )
             ).all()
             out: list[Listed] = []
-            for row, title, agent, name in rows:
+            for row, title, agent, name, widget_title, image, ok_at in rows:
                 out.append(
                     Listed(
                         watch=await self._bound(session, row),
@@ -476,6 +497,9 @@ class WatchRepo:
                         agent=agent or "",
                         widget_name=name or "",
                         domain=row.domain_code,
+                        widget_title=(widget_title or pretty_name(name)) if name else "",
+                        image_id=str(image) if image else None,
+                        last_ok_at=ok_at,
                     )
                 )
         return out
@@ -614,6 +638,9 @@ class WatchRepo:
                 values["dead_told_at"] = func.now()
         if outcome.next_at is not None:
             values["fire_at"] = func.greatest(ChatReminder.fire_at, outcome.next_at)
+        if outcome.pushed is not None:
+            values["last_push_line"] = outcome.pushed[:MAX_PUSH_LINE]
+            values["last_push_at"] = outcome.pushed_at or func.now()
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 update(ChatReminder)

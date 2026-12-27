@@ -27,6 +27,7 @@ import { SettingRow, SettingSheet } from "./SettingRow";
 import { SharedPadsSection } from "./SharedPads";
 import { type AgentSession, type ChatRelay, RETENTION_DAYS, type RetentionAction } from "./types";
 import type { ChatPanelTab, FullBrain } from "./useFullBrain";
+import { requestWatchJump } from "./watchJump";
 
 const TABS: { id: ChatPanelTab; label: string }[] = [
   { id: "artifacts", label: "Artifacts" },
@@ -162,6 +163,10 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
             chatId={chat?.id ?? null}
             data={tasks}
             ask={(text, widgetId) => fb.send(text, { widgetAsk: widgetId })}
+            onJump={(w) => {
+              onClose();
+              requestWatchJump(w.session_id, w.id);
+            }}
           />
         </div>
       )}

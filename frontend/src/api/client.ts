@@ -167,6 +167,8 @@ export interface ChatReminder {
 export interface WidgetState {
   id: string;
   name: string;
+  /** The name the owner reads: its title, else its slug prettified. */
+  title?: string;
   approved: boolean;
   waiting: boolean;
   /** The addresses the open ask would fetch, or with none open, the widget's own. */
@@ -204,6 +206,8 @@ export interface WidgetCardState {
   id: string;
   session_id: string;
   name: string;
+  /** The name the owner reads: its title, else its slug prettified. */
+  title?: string;
   approved: boolean;
   running: boolean;
   image_id: string | null;
@@ -258,6 +262,14 @@ export interface WatchState {
   started_at?: string | null;
   /** Its next run, while it runs (not while paused or asking). */
   next_run_at?: string | null;
+  /** The widget's title as the owner reads it. */
+  title?: string;
+  /** Its newest push and the words it carried, for "Pushed 9:12 AM: …". */
+  last_push_at?: string | null;
+  last_push_line?: string | null;
+  /** When it was paused, and the widget's last good run (a failing watch's "last good"). */
+  paused_at?: string | null;
+  last_ok_at?: string | null;
 }
 
 /** One open watch on the Tasks page's *Watching* view (api/widgets.py BoxWatchOut). */
@@ -271,6 +283,19 @@ export interface BoxWatch {
   every_seconds: number;
   expires_at: string;
   failing: boolean;
+  widget_id?: string;
+  /** The widget's title as the owner reads it. */
+  title?: string;
+  /** The widget's newest picture, for the floating watch button's rows. */
+  image_id?: string | null;
+  push_when?: string;
+  started_at?: string | null;
+  last_run_at?: string | null;
+  last_error?: string | null;
+  last_push_at?: string | null;
+  last_push_line?: string | null;
+  paused_at?: string | null;
+  last_ok_at?: string | null;
 }
 
 export interface FutureTaskState {

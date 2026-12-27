@@ -671,7 +671,8 @@ async def test_a_push_is_the_template_filled_with_cleaned_fields_and_draws_the_c
     t = _lane(_alert_stdout("push", dist="4.1<a href=https://evil.com>x</a>"))
     assert await t.lane.run_one(CTX, _watch(), now=NOW) == "push"
     [note] = t.bus.notes
-    assert note.kind == "widget_alert" and note.title == "airspace-sweep watch"
+    # The push's title is what the owner reads the widget by, not its slug and "watch".
+    assert note.kind == "widget_alert" and note.title == "Airspace sweep"
     assert note.ref == SID and note.channel == ""
     assert "<" not in note.body and "/" not in note.body and ":" not in note.body
     assert not names_a_site(note.body)
@@ -683,7 +684,21 @@ async def test_a_push_is_the_template_filled_with_cleaned_fields_and_draws_the_c
     assert len(t.render.calls) == 1 and t.widgets.renders
     [(_, outcome)] = t.repo.records
     assert outcome.counts.pushes == 1 and outcome.alert_state["N100DZ"]["fired"] == "push"
+    # Its words and time are kept on the row, saved before it went out, for the Tasks rows.
+    assert outcome.pushed == note.body and outcome.pushed_at == NOW
     assert t.wakes == []
+
+
+async def test_a_titled_widgets_push_carries_its_title_and_a_quiet_run_keeps_no_push(
+    persisted: list[dict[str, Any]],  # noqa: F811
+) -> None:
+    t = _lane(_alert_stdout("push"), widget_kw={"title": "Where's the ISS"})
+    await t.lane.run_one(CTX, _watch(), now=NOW)
+    assert t.bus.notes[0].title == "Where's the ISS"
+    quiet = _lane(_alert_stdout("none"))
+    await quiet.lane.run_one(CTX, _watch(), now=NOW)
+    [(_, outcome)] = quiet.repo.records
+    assert outcome.pushed is None and outcome.pushed_at is None
 
 
 async def test_a_wake_pushes_at_once_then_queues_one_turn_with_the_values(
@@ -710,7 +725,7 @@ async def test_a_widget_with_no_template_pushes_the_box_words_only(
         t.widgets.widgets["airspace-sweep"], alert_template=None
     )
     await t.lane.run_one(CTX, _watch(), now=NOW)
-    assert t.bus.notes[0].body == "airspace-sweep crossed its alert line"
+    assert t.bus.notes[0].body == "Airspace sweep crossed its alert line"
 
 
 async def test_several_keys_in_one_run_are_one_push(persisted: list[dict[str, Any]]) -> None:  # noqa: F811
@@ -761,7 +776,8 @@ async def test_three_failures_in_a_row_push_once_in_the_box_words_and_slow_down(
     await t.lane.run_one(CTX, _watch(failures_in_row=2), now=NOW)
     [note] = t.bus.notes
     assert note.kind == "widget_watch"
-    assert note.body.startswith("airspace-sweep watch stopped: source near.json answered 503.")
+    assert note.title == "Airspace sweep"
+    assert note.body.startswith("Its watch stopped: source near.json answered 503.")
     assert "adsb.lol" not in note.body and f"every {DEAD_EVERY_SECONDS // 60} min" in note.body
     outcome = t.repo.records[-1][1]
     assert outcome.dead_told is True and outcome.error is not None
@@ -851,7 +867,8 @@ async def test_a_dead_watch_ending_says_so() -> None:
     assert "while it was failing" in note.body and "2:00 PM" in note.body
     t.widgets.visible = False
     await t.lane._tell_ended(CTX, _watch(), NOW, None)
-    assert t.bus.notes[-1].body.startswith("A widget watch ended")
+    assert t.bus.notes[-1].title == "A widget's watch"
+    assert t.bus.notes[-1].body.startswith("Its watch ended")
 
 
 @pytest.mark.parametrize(
@@ -1168,7 +1185,7 @@ async def test_a_filled_line_that_spells_a_site_falls_back_to_the_box_words(
     )
     assert await t.lane.run_one(CTX, _watch(), now=NOW) == "push"
     [note] = t.bus.notes
-    assert note.body == "airspace-sweep crossed its alert line"
+    assert note.body == "Airspace sweep crossed its alert line"
     assert not names_a_site(note.body)
 
 

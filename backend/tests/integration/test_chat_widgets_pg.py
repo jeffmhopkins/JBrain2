@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from PIL import Image
 from sqlalchemy import text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from jbrain.agent.attachments import TurnAttachmentRepo
@@ -788,3 +788,41 @@ async def test_a_widget_reads_its_own_chats_file_under_the_chats_firewall(
     await attachments.remove(health, mine.id)
     gone = await tool({"action": "run", "name": "iss"}, ctx())
     assert "no longer in this chat" in gone
+
+
+async def test_a_title_is_kept_across_saves_and_only_the_owner_changes_an_approved_ones(
+    repo: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, scoped, domain = await _chat(repo, sessions, owner, ("general",))
+
+    async def save(title: str | None, *, outright: bool = True):  # type: ignore[no-untyped-def]
+        return await repo.save(
+            scoped,
+            session_id,
+            domain_code=domain,
+            name="wheres-the-iss",
+            sources=NEAR,
+            code="print(1)",
+            pad=False,
+            width=720,
+            theme="dark",
+            outright=outright,
+            now=NOW,
+            title=title,
+        )
+
+    first = (await save("Where's the ISS")).widget
+    assert first.title == "Where's the ISS" and first.shown_title == "Where's the ISS"
+    assert (await save(None)).widget.title == "Where's the ISS"
+    # A turn that may not save outright leaves an approved widget's title, the push's, alone.
+    assert (await save("Pay at evil now", outright=False)).widget.title == "Where's the ISS"
+    assert (await save("ISS overhead")).widget.title == "ISS overhead"
+    async with scoped_session(maker, owner) as session:
+        with pytest.raises(IntegrityError):
+            await session.execute(
+                text("UPDATE app.chat_widgets SET title = :t WHERE id = :id"),
+                {"t": "x" * 61, "id": first.id},
+            )

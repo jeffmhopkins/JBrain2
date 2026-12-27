@@ -72,10 +72,16 @@ afterEach(() => {
 });
 
 describe("widget_card", () => {
+  it("names the widget by its title, not its slug", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ title: "Where's the ISS" }));
+    render(<ToolView payload={view({ ...payload, title: "Where's the ISS" })} />);
+    expect(screen.getByRole("button", { name: /Refresh Where's the ISS/ })).toBeTruthy();
+  });
+
   it("shows the picture with the data's time in the corner chip", async () => {
     vi.spyOn(api, "widgetCard").mockResolvedValue(state());
     render(<ToolView payload={view(payload)} />);
-    const chip = screen.getByRole("button", { name: /Refresh airspace-sweep/ });
+    const chip = screen.getByRole("button", { name: /Refresh Airspace sweep/ });
     expect(chip.textContent).toContain(clock(NOW));
     expect(screen.queryByRole("button", { name: /Controls/ })).toBeNull();
     expect(screen.queryByText(/Stale/)).toBeNull();
@@ -113,7 +119,7 @@ describe("widget_card", () => {
     );
     const { container } = render(<ToolView payload={view(payload)} />);
     await waitFor(() => expect(api.widgetCard).toHaveBeenCalled());
-    const chip = screen.getByRole("button", { name: /Refresh airspace-sweep/ });
+    const chip = screen.getByRole("button", { name: /Refresh Airspace sweep/ });
     fireEvent.click(chip);
     fireEvent.click(screen.getByRole("button", { name: /Refreshing/ }));
     fireEvent.click(screen.getByRole("button", { name: /Refreshing/ }));
@@ -227,7 +233,7 @@ describe("widget_card controls sheet", () => {
 
   it("draws each input with 44px controls and a plain Refresh", async () => {
     await openSheet();
-    expect(screen.getByRole("dialog", { name: "airspace-sweep" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Airspace sweep" })).toBeTruthy();
     expect(screen.getByLabelText("Radius").textContent).toBe("30 nm");
     const show = screen.getByRole("group", { name: "Show" });
     expect(within(show).getByRole("button", { name: "all" }).getAttribute("aria-pressed")).toBe(

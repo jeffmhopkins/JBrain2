@@ -144,6 +144,43 @@ def test_the_chats_list_carries_each_chats_timer_count_and_soonest(
     assert rows[quiet]["next_reminder_at"] is None
 
 
+def test_the_chats_list_carries_a_watch_pill_only_for_a_chat_with_an_open_watch(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    reminders: FakeReminderRepo,
+) -> None:
+    from jbrain.agent.watches import Listed, Watch
+
+    login(client, repo)
+    watched = client.post("/api/sessions", json={"agent": "jerv"}).json()["id"]
+    quiet = client.post("/api/sessions", json={"agent": "jerv"}).json()["id"]
+    now = datetime.now(UTC)
+    watch = Watch(
+        id="w-1",
+        session_id=watched,
+        widget_id="wid-1",
+        every_seconds=300,
+        expires_at=now + timedelta(hours=1),
+        fire_at=now,
+        created_at=now,
+        approved_at=now,
+    )
+
+    class Watches:
+        async def listed(self, ctx, *, now, ended_since=None, limit=50):  # type: ignore[no-untyped-def]
+            return [Listed(watch, "ISS", "jerv", "wheres-the-iss", "general")]
+
+    client.app.state.watches = Watches()  # type: ignore[attr-defined]
+    rows = {s["id"]: s for s in client.get("/api/sessions").json()}
+    assert rows[watched]["watch_pill"] == {
+        "count": 1,
+        "state": "watching",
+        "started_at": now.isoformat(),
+        "expires_at": watch.expires_at.isoformat(),
+    }
+    assert rows[quiet]["watch_pill"] is None
+
+
 def test_an_unknown_or_malformed_chat_is_not_found(
     client: TestClient,  # noqa: F811
     repo: FakeAuthRepo,  # noqa: F811

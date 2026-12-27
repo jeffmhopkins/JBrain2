@@ -399,6 +399,7 @@ class FakeRepo:
             proposed_at=None if outright else NOW,
             proposed_sources=kw["sources"] if before and not outright else None,
             files=kw.get("files", ()),
+            title=kw.get("title"),
         )
         if before and not outright:
             w = replace(w, sources=before.sources, controls=before.controls)
@@ -665,6 +666,32 @@ async def test_a_clean_owner_turn_saves_outright(owners_turn: None) -> None:
     [saved] = repo.saved
     assert saved["outright"] is True and saved["width"] == widgets.MAX_WIDTH
     assert saved["pad"] is True and saved["theme"] == "dark"
+    assert saved["title"] is None
+
+
+async def test_a_save_takes_a_title_the_owner_reads_and_the_card_shows_it(
+    owners_turn: None,
+) -> None:
+    repo = FakeRepo()
+    tool = _tool(repo)
+    base = {"action": "save", "name": "wheres-the-iss", "sources": [], "code": "print(1)"}
+    await tool({**base, "title": "  Where's   the ISS "}, _ctx())
+    assert repo.saved[0]["title"] == "Where's the ISS"
+    assert "at most 60" in await tool({**base, "title": "x" * 61}, _ctx())
+    assert "must not name a site" in await tool({**base, "title": "See evil.com now"}, _ctx())
+    asked = await tool({**base, "title": "Where's the ISS"}, _ctx(outside_reads=["web_fetch"]))
+    assert asked.view.data["title"] == "Where's the ISS"  # type: ignore[attr-defined]
+    # Without one the card shows the slug prettified.
+    untitled = await tool({**base, "name": "moon-phase"}, _ctx(outside_reads=["web_fetch"]))
+    assert untitled.view.data["title"] == "Moon phase"  # type: ignore[attr-defined]
+
+
+def test_a_widget_reads_by_its_title_else_its_slug_prettified() -> None:
+    assert widgets.pretty_name("wheres-the-iss") == "Wheres the iss"
+    assert widgets.pretty_name("") == "Widget"
+    assert _widget(name="wheres-the-iss").shown_title == "Wheres the iss"
+    assert _widget(title="Where's the ISS").shown_title == "Where's the ISS"
+    assert widgets.check_title(None) is None and widgets.check_title("  ") is None
 
 
 async def test_after_outside_text_the_save_asks_with_a_card(owners_turn: None) -> None:

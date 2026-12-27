@@ -51,6 +51,15 @@ function state(over: Partial<WatchState> = {}): WatchState {
 afterEach(() => vi.restoreAllMocks());
 
 describe("watch_receipt card", () => {
+  it("names the widget by its title and names its watch for a jump to land on", async () => {
+    vi.spyOn(api, "watch").mockResolvedValue(state({ title: "Where's the ISS" }));
+    const { container } = render(
+      <ToolView payload={view({ ...base, title: "Where's the ISS" })} />,
+    );
+    expect(await screen.findByText("Where's the ISS")).toBeTruthy();
+    expect(container.querySelector('[data-watch="wa1"]')).not.toBeNull();
+  });
+
   it("shows the cadence, the end, both rules and how often it fires, as the mock", async () => {
     vi.spyOn(api, "watch").mockResolvedValue(state());
     render(<ToolView payload={view(base)} />);

@@ -263,6 +263,12 @@ class Widget:
     pending: bool = False
     files: tuple[WidgetFile, ...] = ()
     proposed_files: tuple[WidgetFile, ...] | None = None
+    title: str | None = None
+
+    @property
+    def shown_title(self) -> str:
+        """The name the owner reads: the widget's title, else its slug prettified."""
+        return self.title or pretty_name(self.name)
 
     @property
     def approved(self) -> bool:
@@ -383,6 +389,7 @@ def _widget(row: ChatWidget) -> Widget:
         pending=row.pending_html is not None,
         files=_files(row.files),
         proposed_files=_files(row.proposed_files) if row.proposed_files is not None else None,
+        title=row.title,
     )
 
 
@@ -434,6 +441,30 @@ def check_hold(raw: object) -> int:
     if not 1 <= raw <= watchalerts.MAX_HOLD:
         raise WidgetRefused("alert_hold is 1 to 3 runs.")
     return raw
+
+
+MAX_TITLE_CHARS: Final = 60
+
+
+def pretty_name(name: str) -> str:
+    """ "wheres-the-iss" as "Wheres the iss": what a widget saved without a title shows."""
+    words = name.replace("-", " ").replace("_", " ").strip()
+    return words[:1].upper() + words[1:] if words else "Widget"
+
+
+def check_title(raw: object) -> str | None:
+    """A widget's display title: one line, at most 60 characters, naming no site, since it is
+    the title of the owner's push. None when not given; a save without one keeps the last."""
+    if raw is None:
+        return None
+    title = " ".join(str(raw).split())
+    if not title:
+        return None
+    if len(title) > MAX_TITLE_CHARS:
+        raise WidgetRefused(f"title must be at most {MAX_TITLE_CHARS} characters.")
+    if url_provenance.names_a_site(title):
+        raise WidgetRefused("title must not name a site or address.")
+    return title
 
 
 def check_name(raw: object) -> str:
@@ -704,10 +735,13 @@ class WidgetRepo:
         alert_template: str | None = None,
         alert_hold: int = 1,
         files: tuple[WidgetFile, ...] = (),
+        title: str | None = None,
     ) -> Saved:
         """Create or re-save the chat's widget `name`. New sources save outright only when
         `outright`; otherwise they become the open ask. The per-chat cap is counted under the
-        chat's lock, so two saves can't both take the last place."""
+        chat's lock, so two saves can't both take the last place. A `title` (None keeps the one
+        it has) is the title of the owner's push, so on an approved widget only the owner's own
+        clean turn changes it; a new widget's shows on the card he allows it from."""
         listed = [s.as_json() for s in sources]
         declared = list(controls)
         kept_files = [f.as_json() for f in files]
@@ -733,6 +767,7 @@ class WidgetRepo:
                     session_id=uuid.UUID(session_id),
                     domain_code=domain_code,
                     name=name,
+                    title=title,
                     sources=listed,
                     controls=declared,
                     control_values={},
@@ -767,6 +802,8 @@ class WidgetRepo:
                 and _same_files(_files(row.files), files)
             )
             row.width, row.theme, row.updated_at = width, theme, now
+            if title is not None and (outright or row.approved_at is None):
+                row.title = title
             # A watched widget's code and hold decide when the owner's phone is pushed and Dave
             # woken, so only his own clean turn changes them without asking: a page an unattended
             # turn read could otherwise turn every run into a wake.

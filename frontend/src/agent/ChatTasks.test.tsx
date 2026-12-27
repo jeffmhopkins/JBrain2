@@ -7,7 +7,8 @@ import {
   type WidgetCardState,
   api,
 } from "../api/client";
-import { ChatTasks, todayLine, useChatTasks, watchRowLine } from "./ChatTasks";
+import type { WatchState as Watch } from "../api/client";
+import { ChatTasks, useChatTasks } from "./ChatTasks";
 import { resetLiveWidgets } from "./views/liveWidget";
 
 const NOW = Date.now();
@@ -68,12 +69,20 @@ const TASK: ChatReminder = {
   title: "Check the launch result",
 };
 
-function Tab({ agent = "jerv", busy = false }: { agent?: string; busy?: boolean }) {
+function Tab({
+  agent = "jerv",
+  busy = false,
+  onJump,
+}: {
+  agent?: string;
+  busy?: boolean;
+  onJump?: (w: Watch) => void;
+}) {
   const data = useChatTasks("s1", agent, true, busy);
   return (
     <>
       <output data-testid="count">{data.count}</output>
-      <ChatTasks chatId="s1" data={data} ask={null} />
+      <ChatTasks chatId="s1" data={data} ask={null} onJump={onJump} />
     </>
   );
 }
@@ -95,44 +104,80 @@ function stub(
 }
 
 describe("the chat's Tasks tab", () => {
-  it("groups Watching, Upcoming and Widgets, with the count of what runs on its own", async () => {
+  it("groups Watching, Upcoming and the widgets no watch runs, each watched one once", async () => {
     const calls = stub(
-      [watch()],
-      [widget(), widget({ id: "w2", name: "Launch countdown" })],
+      [watch({ title: "Where's the ISS" })],
+      [widget(), widget({ id: "w2", name: "launch-countdown", title: "Launch countdown" })],
       [TASK],
       4,
     );
-    render(<Tab />);
+    render(<Tab onJump={() => undefined} />);
     await screen.findByText("Check the launch result");
     // The list is read once as the tab mounts, not twice.
     expect(calls.tasks).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("count").textContent).toBe("2");
     const heads = [...document.querySelectorAll(".ct-gname")].map((h) => h.textContent);
-    expect(heads).toEqual(["Watching", "Upcoming", "Widgets"]);
-    // The cap is the box's, as the route reports it.
-    expect(await screen.findByText("2 of 4")).toBeTruthy();
-    expect(screen.getByText("1 push · 1 wake today")).toBeTruthy();
-    expect(screen.getByText(/Data as of .* · watched/)).toBeTruthy();
-    expect(screen.getByText(/The Tasks page lists watches from every chat/)).toBeTruthy();
+    expect(heads).toEqual(["Watching", "Upcoming", "Widgets not watched"]);
+    // The watched widget is its watch's card, not also a widget row.
+    expect(screen.queryByRole("button", { name: "Run Airspace sweep" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Run Launch countdown" })).toBeTruthy();
+    // The card: its title (not the slug), cadence, what it watches, news and time bar.
+    expect(screen.getByText("Where's the ISS")).toBeTruthy();
+    expect(screen.getByText("Every 2 min")).toBeTruthy();
+    expect(screen.getByText("a plane inside 10 nm")).toBeTruthy();
+    expect(screen.getByText(/^Checked .* · nothing pushed yet$/)).toBeTruthy();
+    expect(screen.getByText(/^Started /)).toBeTruthy();
+    expect(screen.getByText(/^1h \d+m left$/)).toBeTruthy();
+    expect(screen.getByText(/Tap a watch to jump to where you set it up in the chat/)).toBeTruthy();
   });
 
-  it("pauses and resumes from the switch, and Stop takes a second tap", async () => {
+  it("names the widgets group plainly, with the cap, when nothing is watched", async () => {
+    stub([], [widget()], [], 4);
+    render(<Tab />);
+    expect(await screen.findByText("1 of 4")).toBeTruthy();
+    const heads = [...document.querySelectorAll(".ct-gname")].map((h) => h.textContent);
+    expect(heads).toEqual(["Widgets"]);
+    expect(screen.queryByText(/Tap a watch/)).toBeNull();
+  });
+
+  it("says the newest push in amber, a failure in red with the last good run, and a pause", async () => {
+    const at = new Date(NOW - 10 * 60_000).toISOString();
+    stub(
+      [
+        watch({ last_push_at: at, last_push_line: "N100DZ 4.1 nm from the pad" }),
+        watch({
+          id: "wa2",
+          name: "buoy-waves",
+          failing: true,
+          last_error: "the feed answered 503",
+          last_ok_at: at,
+        }),
+        watch({ id: "wa3", name: "launch", state: "paused", paused_at: at }),
+      ],
+      [],
+    );
+    render(<Tab />);
+    const pushed = await screen.findByText(/^Pushed .*: N100DZ 4.1 nm from the pad$/);
+    expect(pushed.className).toContain("amb");
+    const failing = screen.getByText(/^Failing: the feed answered 503 · last good /);
+    expect(failing.className).toContain("bad");
+    expect(screen.getByText(/^Paused at /)).toBeTruthy();
+    expect(screen.getByText("Paused")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Resume Launch" })).toBeTruthy();
+  });
+
+  it("pauses and resumes side by side with Stop, and Stop takes a second tap", async () => {
     const calls = stub([watch()], [widget()]);
     const change = vi.spyOn(api, "changeWatch").mockResolvedValue(watch({ state: "paused" }));
     vi.spyOn(api, "widgetCard").mockResolvedValue(widget());
-    render(<Tab />);
-    const sw = await screen.findByRole("switch", { name: "Watch Airspace sweep" });
-    expect(sw.getAttribute("aria-checked")).toBe("true");
+    const jump = vi.fn();
+    render(<Tab onJump={jump} />);
+    const pause = await screen.findByRole("button", { name: "Pause Airspace sweep" });
+    await waitFor(() => expect(calls.watches.mock.calls.length).toBeGreaterThan(0));
     calls.watches.mockResolvedValue([watch({ state: "paused" })]);
-    fireEvent.click(sw);
+    fireEvent.click(pause);
     await waitFor(() => expect(change).toHaveBeenCalledWith("wa1", "pause"));
-    await waitFor(() =>
-      expect(
-        screen.getByRole("switch", { name: "Watch Airspace sweep" }).getAttribute("aria-checked"),
-      ).toBe("false"),
-    );
-    expect(screen.getByText(/Paused · until .* · tap the switch to resume/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("switch", { name: "Watch Airspace sweep" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Resume Airspace sweep" }));
     await waitFor(() => expect(change).toHaveBeenCalledWith("wa1", "resume"));
 
     fireEvent.click(screen.getByRole("button", { name: "Stop Airspace sweep" }));
@@ -140,7 +185,24 @@ describe("the chat's Tasks tab", () => {
     calls.watches.mockResolvedValue([]);
     fireEvent.click(screen.getByRole("button", { name: "Tap again to stop Airspace sweep" }));
     await waitFor(() => expect(change).toHaveBeenCalledWith("wa1", "stop"));
-    await waitFor(() => expect(screen.queryByRole("switch")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Stop Airspace/ })).toBeNull());
+    // Its buttons never also jump to the chat.
+    expect(jump).not.toHaveBeenCalled();
+  });
+
+  it("jumps to the chat from a tap on the card or its title", async () => {
+    stub([watch()], []);
+    const jump = vi.fn();
+    render(<Tab onJump={jump} />);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Airspace sweep: open the chat where you set this watch",
+      }),
+    );
+    expect(jump).toHaveBeenCalledTimes(1);
+    expect(jump.mock.calls[0]?.[0].id).toBe("wa1");
+    fireEvent.click(screen.getByText("a plane inside 10 nm"));
+    expect(jump).toHaveBeenCalledTimes(2);
   });
 
   it("shows the box's refusal on the row", async () => {
@@ -150,24 +212,17 @@ describe("the chat's Tasks tab", () => {
     );
     vi.spyOn(api, "widgetCard").mockResolvedValue(widget());
     render(<Tab />);
-    fireEvent.click(await screen.findByRole("switch", { name: "Watch Airspace sweep" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Pause Airspace sweep" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
       "This watch has ended or isn't running.",
     );
   });
 
-  it("shows a failing watch's last error and no switch on an ask", async () => {
-    stub(
-      [
-        watch({ failing: true, last_error: "source near.json answered 503", pushes_today: 0 }),
-        watch({ id: "wa2", name: "Countdown", state: "asking", wakes_today: 0, pushes_today: 0 }),
-      ],
-      [],
-    );
+  it("has no Pause on an ask, only Stop", async () => {
+    stub([watch({ id: "wa2", name: "Countdown", state: "asking" })], []);
     render(<Tab />);
-    expect(await screen.findByText(/Failing, still trying: source near.json answered 503/));
-    expect(screen.getAllByRole("switch")).toHaveLength(1);
-    expect(screen.getByText("Waits for your OK on its card in the chat")).toBeTruthy();
+    expect(await screen.findByText("Waits for your OK on its card in the chat")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Pause/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Stop Countdown" })).toBeTruthy();
   });
 
@@ -210,25 +265,8 @@ describe("the chat's Tasks tab", () => {
     await waitFor(() => expect(calls.watches).toHaveBeenCalledTimes(1));
     calls.watches.mockResolvedValue([watch()]);
     rerender(<Tab busy={false} />);
-    expect(await screen.findByRole("switch", { name: "Watch Airspace sweep" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Pause Airspace sweep" })).toBeTruthy();
     // The future tasks are read again too: the turn may have booked one.
     expect(calls.tasks).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("its lines", () => {
-  it("says how often, until when and when it last ran", () => {
-    expect(watchRowLine(watch({ last_run_at: null }))).toMatch(
-      /^Every 2 min · until .* · not run yet$/,
-    );
-    expect(watchRowLine(watch({ every_seconds: 60 }))).toMatch(/^Every minute · until .* · ran /);
-    expect(watchRowLine(watch({ every_seconds: 90 }))).toMatch(/^Every 90 s/);
-    const tomorrow = new Date(NOW + 30 * 3_600_000).toISOString();
-    expect(watchRowLine(watch({ expires_at: tomorrow }))).toMatch(/until \w{3} /);
-  });
-
-  it("counts today's pushes and wakes", () => {
-    expect(todayLine(watch({ pushes_today: 0, wakes_today: 0 }))).toBe("Nothing pushed today");
-    expect(todayLine(watch({ pushes_today: 3, wakes_today: 2 }))).toBe("3 pushes · 2 wakes today");
   });
 });

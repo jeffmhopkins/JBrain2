@@ -201,10 +201,10 @@ def error_words(error: str) -> str:
 
 
 def _clock(when: datetime, tz: str | None) -> str:
-    return f"{when.astimezone(_zone(tz)):%-I:%M %p}"
+    return f"{when.astimezone(owner_tz(tz)):%-I:%M %p}"
 
 
-def _zone(tz: str | None) -> ZoneInfo:
+def owner_tz(tz: str | None) -> ZoneInfo:
     try:
         return ZoneInfo(tz or "UTC")
     except (ZoneInfoNotFoundError, ValueError):
@@ -213,11 +213,13 @@ def _zone(tz: str | None) -> ZoneInfo:
 
 def owner_today(now: datetime, tz: str | None) -> date:
     """The owner's calendar day: the one a watch's daily caps are counted on."""
-    return now.astimezone(_zone(tz)).date()
+    return now.astimezone(owner_tz(tz)).date()
 
 
-def _title(widget_name: str) -> str:
-    return f"{widget_name} watch"
+def _title(widget: Widget | None) -> str:
+    """A push's title: the widget's own title as the owner reads it ("Where's the ISS"), never
+    its slug with "watch" stuck on."""
+    return widget.shown_title if widget is not None else "A widget's watch"
 
 
 # --- the wake turn --------------------------------------------------------------------------
@@ -520,20 +522,27 @@ class WatchLane:
             counts=watch.counts,
             hold=widget.alert_hold,
         )
+        line = _push_line(widget, decided.fired) if decided.level != "none" else None
         # The new state is saved before anything is sent: if the save fails nothing goes out and
         # the next run decides again, where a push sent first and then unsaved would go again.
+        # The push's words go with it, for the watch's "Pushed 9:12 AM: ..." line.
         await self.repo.record(
             ctx,
             watch.id,
-            RunOutcome(error=None, alert_state=decided.state, counts=decided.counts),
+            RunOutcome(
+                error=None,
+                alert_state=decided.state,
+                counts=decided.counts,
+                pushed=line,
+                pushed_at=now if line is not None else None,
+            ),
         )
-        if decided.level != "none":
+        if line is not None:
             if ran.pending_html is not None:
                 # An alert sends the owner to the card: draw it now rather than on his tap.
                 fresh = await self.widgets.get(scoped, watch.session_id, watch.widget_id)
                 if fresh is not None:
                     await self.runner.render_pending(tool_ctx, scoped, fresh)
-            line = _push_line(widget, decided.fired)
             self._push(watch, widget, line, wake=decided.level == "wake")
             if decided.level == "wake" and self.wakes is not None:
                 self.wakes.request(
@@ -569,9 +578,9 @@ class WatchLane:
                 self.notify,
                 Notification(
                     kind=WATCH_KIND,
-                    title=_title(widget.name),
+                    title=_title(widget),
                     body=(
-                        f"{widget.name} watch stopped: {error_words(error)}. It keeps trying"
+                        f"Its watch stopped: {error_words(error)}. It keeps trying"
                         f" every {DEAD_EVERY_SECONDS // 60} min until {until}."
                     ),
                     ref=watch.session_id,
@@ -600,7 +609,7 @@ class WatchLane:
             self.notify,
             Notification(
                 kind=ALERT_KIND,
-                title=_title(widget.name),
+                title=_title(widget),
                 body=body,
                 ref=watch.session_id,
                 channel="needs_you" if wake else "",
@@ -616,14 +625,13 @@ class WatchLane:
             if resolved is not None
             else None
         )
-        name = widget.name if widget is not None else "A widget"
         why = "while it was failing" if watch.dead else "while the box was down"
         notify_owner(
             self.notify,
             Notification(
                 kind=WATCH_KIND,
-                title=_title(name),
-                body=f"{name} watch ended at {_clock(watch.expires_at, tz)} {why}.",
+                title=_title(widget),
+                body=f"Its watch ended at {_clock(watch.expires_at, tz)} {why}.",
                 ref=watch.session_id,
             ),
         )
@@ -661,7 +669,7 @@ def _push_line(widget: Widget, fired: tuple[watchalerts.Fired, ...]) -> str:
     """The words a push carries. Each field is blanked when it reads as a site, and then the
     whole filled line is checked again: two clean slots can still spell one (`{a}.{b}` with
     evil and com), and then the box's own plain words go instead."""
-    plain = f"{widget.name} crossed its alert line"
+    plain = f"{widget.shown_title} crossed its alert line"
     line = watchalerts.line(widget.alert_template, _siteless(fired), plain)
     if names_a_site(line):
         return watchalerts.line(None, fired, plain)

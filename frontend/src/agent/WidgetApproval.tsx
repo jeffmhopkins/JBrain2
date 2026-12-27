@@ -6,6 +6,7 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ApiError, type WidgetControl, type WidgetState, api } from "../api/client";
 import type { ViewProps } from "./views/registry";
+import { watchTitle } from "./watchWords";
 
 interface Slot {
   name: string;
@@ -42,6 +43,8 @@ interface CardData {
   sessionId: string;
   widgetId: string;
   name: string;
+  /** The name the owner reads (its title, else its slug prettified). */
+  title: string;
   change: "new" | "sources" | "controls" | "files" | "pad" | "alert" | "code" | "hold";
   files: ChatFile[];
   pad: boolean;
@@ -169,6 +172,7 @@ function parse(data: Record<string, unknown>): CardData | null {
     sessionId: str(data.session_id),
     widgetId: str(data.widget_id),
     name: str(data.name),
+    title: watchTitle({ name: str(data.name), title: str(data.title) }),
     change:
       data.change === "sources" ||
       data.change === "controls" ||
@@ -278,7 +282,7 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
       <Fold
         text={
           <>
-            <b>Allowed</b> · {card.name} fetches{" "}
+            <b>Allowed</b> · {card.title} fetches{" "}
             {card.sources.length === 1 ? "this address" : "these addresses"}
           </>
         }
@@ -289,7 +293,7 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
       <Fold
         text={
           <>
-            <b>Not allowed</b> · you said Don’t · {card.name}
+            <b>Not allowed</b> · you said Don’t · {card.title}
           </>
         }
       />
@@ -299,7 +303,7 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
       <Fold
         text={
           <>
-            <b>Kept as it was</b> · {card.name} fetches only what you allowed before
+            <b>Kept as it was</b> · {card.title} fetches only what you allowed before
           </>
         }
       />
@@ -309,7 +313,7 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
       <Fold
         text={
           <>
-            <b>Replaced</b> · a newer card asks about {card.name}
+            <b>Replaced</b> · a newer card asks about {card.title}
           </>
         }
       />
@@ -350,7 +354,7 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
         ) : (
           <>Dave wants a widget named </>
         )}
-        <span className="wg-name">{card.name}</span>
+        <span className="wg-name">{card.title}</span>
         {card.change === "sources" && !added ? " fetches." : "."}{" "}
         {card.sources.length
           ? "These exact addresses are all it will ever fetch:"

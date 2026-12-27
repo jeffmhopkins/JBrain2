@@ -37,9 +37,10 @@ from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.agent import ArtifactLabel, KeptArtifact
 
 #: What can't outlive its chat yet, so the panel doesn't offer Keep: a narration plays from the
-#: chat's manifest, a plan card is a live view of the chat's plan row, and a crop set reads its
-#: source picture through the chat. All three go with the chat.
-UNKEEPABLE_PREFIXES = ("narr:", "plan:", "crops:")
+#: chat's manifest, a plan card is a live view of the chat's plan row, a crop set reads its
+#: source picture through the chat, and a widget's item is a live view of the chat's widget row.
+#: All four go with the chat.
+UNKEEPABLE_PREFIXES = ("narr:", "plan:", "crops:", "widget:")
 
 
 def can_keep(key: str) -> bool:

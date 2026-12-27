@@ -147,6 +147,7 @@ import type {
 } from "./types";
 import { type FullBrain, MAX_LIVE_TURNS } from "./useFullBrain";
 import { PREVIEW_BLUR_FLOOR, STEP_VIEWS, ToolView, isShelfOnly } from "./views/registry";
+import { useWatchJump } from "./watchJump";
 
 // A tool call can finish in a blink; pin its label for at least this long so the
 // "what it's doing" status is actually readable. A new tool inside the window
@@ -568,6 +569,12 @@ export function AgentTranscript({
   const chatResizeRo = useRef<ResizeObserver | null>(null);
   // The pinned helpers' bar measures against the chat, so it needs the element as state.
   const [chatEl, setChatEl] = useState<HTMLElement | null>(null);
+  // A watch tapped elsewhere opens this chat at its receipt: the view stops following the foot
+  // so the jump holds.
+  const holdForJump = useCallback(() => {
+    stickRef.current = false;
+  }, []);
+  useWatchJump(chatEl, fb.active?.id, fb.messages.length, holdForJump);
   // The content can also grow with no new `messages`: the paced reveal keeps typing out
   // text the stream already delivered, and a step or a code block opens or lays out late.
   // Watching only the box's own size missed all of it, so a long code block arriving
