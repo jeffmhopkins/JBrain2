@@ -1,6 +1,7 @@
 """SQL notes repository. Every query runs on an RLS-scoped session, so
 domain filtering is enforced by Postgres, not by these methods."""
 
+import dataclasses
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -428,13 +429,17 @@ class SqlNotesRepo:
             note.hidden_at = datetime.now(UTC) if hidden else None
             return True
 
-    async def get_note(self, ctx: SessionContext, note_id: str) -> NoteInfo | None:
+    async def get_note(
+        self, ctx: SessionContext, note_id: str, *, include_held: bool = False
+    ) -> NoteInfo | None:
+        """A held note (a meal awaiting approval) is absent here unless the caller opts in:
+        every notes route, Brain read and analysis pass reaches a note through this, and none
+        of them may touch one the owner has not logged. Only `/api/food` opts in."""
         async with scoped_session(self._maker, ctx) as session:
-            row = (
-                await session.execute(
-                    select(Note).where(Note.id == note_id, Note.deleted_at.is_(None))
-                )
-            ).scalar_one_or_none()
+            query = select(Note).where(Note.id == note_id, Note.deleted_at.is_(None))
+            if not include_held:
+                query = query.where(Note.ingest_state != HELD)
+            row = (await session.execute(query)).scalar_one_or_none()
             return None if row is None else _note_info(row)
 
     async def add_attachment(
@@ -483,10 +488,17 @@ class SqlNotesRepo:
         self, ctx: SessionContext, attachment_id: str
     ) -> AttachmentInfo | None:
         async with scoped_session(self._maker, ctx) as session:
-            row = (
-                await session.execute(select(Attachment).where(Attachment.id == attachment_id))
-            ).scalar_one_or_none()
-            return None if row is None else _attachment_info(row)
+            found = (
+                await session.execute(
+                    select(Attachment, Note.ingest_state)
+                    .join(Note, Note.id == Attachment.note_id)
+                    .where(Attachment.id == attachment_id)
+                )
+            ).one_or_none()
+            if found is None:
+                return None
+            row, state = found
+            return dataclasses.replace(_attachment_info(row), held=state == HELD)
 
     async def list_extracts(
         self, ctx: SessionContext, attachment_id: str

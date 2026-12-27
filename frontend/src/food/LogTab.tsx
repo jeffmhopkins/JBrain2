@@ -3,7 +3,7 @@
 // review or fix sheet on its own day; a weigh-in opens the weight sheet to fix or delete it.
 // Calories burned rides the day's header, read-only: the watch is where it is corrected.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, foodPhotoUrl } from "../api/client";
 import { ImageIcon, ScaleIcon } from "../components/icons";
 import { WeightSheet } from "./WeightSheet";
@@ -46,10 +46,17 @@ export function LogTab({
   const [weight, setWeight] = useState<WeightEntry | null>(null);
   const kinds = FILTERS.find((f) => f.key === filter)?.kinds ?? [];
   const today = localDate();
+  // Bumped whenever the first page is read again, so an older page asked for under the
+  // last filter (or before a reload) is dropped rather than appended under this one.
+  const generation = useRef(0);
+  // Eaten and burned are the day's food figures: under Weight or Needs review they would
+  // read as a total of entries the filter hides.
+  const sums = filter === "all" || filter === "meal";
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reloads` and `refresh` read the first page again.
   useEffect(() => {
     let gone = false;
+    generation.current += 1;
     setError(null);
     setLoading(true);
     api
@@ -71,14 +78,15 @@ export function LogTab({
   async function more() {
     const before = pages.at(-1)?.next_before;
     if (!before) return;
+    const asked = generation.current;
     setLoading(true);
     try {
       const page = await api.foodLog(tzOffsetMinutes(), { before, kinds });
-      setPages((p) => [...p, page]);
+      if (asked === generation.current) setPages((p) => [...p, page]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (asked === generation.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (asked === generation.current) setLoading(false);
     }
   }
 
@@ -128,10 +136,12 @@ export function LogTab({
           <section key={d.date} className="food-log-day" aria-label={dayTitle(d.date, today)}>
             <header className="food-log-head">
               <span>{dayTitle(d.date, today)}</span>
-              <span className="food-log-sum">
-                {kcalText(dayEaten(d))} eaten
-                {d.burned_kcal !== null ? ` · ${kcalText(d.burned_kcal)} burned` : ""}
-              </span>
+              {sums && (
+                <span className="food-log-sum">
+                  {kcalText(dayEaten(d))} eaten
+                  {d.burned_kcal !== null ? ` · ${kcalText(d.burned_kcal)} burned` : ""}
+                </span>
+              )}
             </header>
             <div className="food-card food-log-list">
               {entries(d).map((e) =>

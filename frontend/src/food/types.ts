@@ -84,6 +84,8 @@ export interface NewItem {
   name: string;
   grams?: number;
   kcal?: number;
+  /** Added as typed, never matched to a usual: the review sheet's own placeholder lines. */
+  plain?: boolean;
 }
 
 export interface NewWeight {

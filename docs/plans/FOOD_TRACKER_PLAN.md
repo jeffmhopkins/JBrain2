@@ -103,7 +103,7 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `DELETE /meals/by-client/{client_id}` | cancels a capture whose POST answer the PWA never saw: 204 always (idempotent). A landed meal's note is deleted (purged); when nothing has landed it leaves a deleted note on that client_id, so a late POST gets 409 and never logs the meal. It refuses (409) to touch a capture that is not a meal |
 | `PATCH /items/{id}` (`grams?`, `name?`, `kcal?`, `remember?`) | owner fix: grams rescale kcal and macros by the line's own density; sets `source=owner`; `remember` upserts a usual; totals recomputed |
 | `DELETE /items/{id}` | removes a line; totals recomputed |
-| `POST /meals/{id}/items` (`name`, `grams?`, `kcal?`) | adds a line the model missed (a usual's numbers when the name matches) |
+| `POST /meals/{id}/items` (`name`, `grams?`, `kcal?`, `plain?` F4) | adds a line the model missed (a usual's numbers when the name matches, unless `plain`) |
 | `GET /day?date=&tz_offset_minutes=` | Today: approved meals with items (and, since F4, the waiting ones as `needs_review`), totals, that day's latest weigh-in, the 7-day weight average, the 28-day daily calorie average, and that day's `burned_kcal` (F3, null when none) |
 | `POST /weight` (`client_id`, `value`, `unit`, `measured_at?`) | creates the health note (destination `Weight`, body e.g. `Weight 183.4 lb`) and the row |
 | `GET /weight?days=` · `DELETE /weight/{id}` | the series; delete removes the note |
@@ -111,7 +111,7 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `POST /meals/{id}/approve` (F4) | logs a meal: sets `approved_at`, flips its note from `held` to `pending` and announces it once; 409 while `estimating` or with no lines (a failed count with lines the owner added can be logged); idempotent |
 | `PATCH /weight/{id}` (F4) (`value?`, `unit?`, `measured_at?`) | fixes a weigh-in: the row and the note's body together, re-ingested; 409 once the note has clarifications |
 | `GET /log?before=&days=14&kinds=meal,weight,review&tz_offset_minutes=` (F4) | the Log tab: up to 62 days before `before`, newest first, each with its meals (approved and waiting), weigh-ins and burned; `next_before` pages back |
-| `GET /favourites` · `POST /favourites` (`meal_id`, `name`) · `PATCH /favourites/{id}` (`name`) · `DELETE /favourites/{id}` (F4) | the favourites, most used first; POST copies a logged meal's lines and remembers each as a usual; a name used already (case-blind) is 409 |
+| `GET /favourites` · `POST /favourites` (`meal_id`, `name`) · `PATCH /favourites/{id}` (`name`) · `DELETE /favourites/{id}` (F4) | the favourites, most used first; POST copies a logged meal's lines and remembers the ones with no usual yet; a name used already (case-blind), or a 201st favourite, is 409 |
 | `POST /favourites/{id}/log` (F4) (`client_id`, `eaten_at?`, `tz_offset_minutes`) | logs it as an approved, ready meal with its own note, idempotent on `client_id`; returns the meal, whose id Undo deletes |
 | `GET /trends?days=` (F2) | daily calorie totals and weigh-ins with 7-day averages; each day carries `burned_kcal` (F3) |
 | `PUT /burned` (F3) `{days: [{date, kcal}], from?, to?}` | the phone's Health Connect day totals: at most 400 days, 0-20000 kcal each, each day upserted (a repeated day in one sync: the last wins); with the window it read (`from`/`to`, both or neither, every day inside it), a stored day inside the window that was not sent is deleted, so a removed watch record disappears; returns `{saved}` |
@@ -225,7 +225,21 @@ from the text below:
 - **`held` is a keyword of `SqlNotesRepo.create_note` only**, not of the `NotesRepo` protocol,
   since only `/api/food` creates held notes. The ingest handler refuses a held note as a last
   guard, in addition to the sweep's and the dispatcher's `pending`-only rule.
-- **A failed or empty count** offers *Add a line* and *Log as 0 kcal* in the review sheet.
+- **A failed or empty count** offers *Add a line* and *Log as 0 kcal* in the review sheet. Both
+  add their line `plain` (`POST /meals/{id}/items`), which matches and counts no usual.
+- **Hidden everywhere by one read.** `SqlNotesRepo.get_note` leaves a held note out unless the
+  caller passes `include_held` (only `/api/food` does), so `PATCH /notes/{id}`, `/thread`,
+  `/analyze`, a new attachment and `note_converse` all answer as for a missing note.
+  `GET /attachments/{id}` still serves a held meal's photo to the Food page, while
+  `POST /attachments/{id}/analyze` refuses it (404).
+- **A favourite's note** is made in the favourite's own domain, which its meal takes too, and
+  approval announces a note in the note's own domain. Saving a favourite remembers only the lines
+  with no usual yet, so it neither bumps nor rewrites the owner's usuals. Logging one counts
+  `times_used` in the meal insert's transaction. The owner can keep up to 200 favourites; past
+  that `POST /favourites` is 409.
+- **The dock on the Log tab** logs onto today, never onto a past day left open on Today. The Log
+  shows the eaten/burned sums under All and Meals only, and `next_before` pages by the filter's
+  own entries.
 
 The owner's flow, in his words: *"I would either take a picture or type what the food is. It would
 count the calories and present it to me. If I approve, I can log it. Once it's logged, I can hit

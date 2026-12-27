@@ -50,7 +50,6 @@ from jbrain.food.views import (
     WeightUnit,
 )
 from jbrain.notes.repo import SqlNotesRepo
-from jbrain.notes.service import NotesRepo
 from jbrain.queue import JobEnqueuer
 from jbrain.workflow import events as wf_events
 
@@ -199,15 +198,18 @@ async def create_meal(
             # same bytes as the twin's, so it stays), and the note re-ingested without it.
             assert attachment_id is not None
             await notes.remove_attachment(ctx, attachment_id)
+            # Ingest refuses a held note, so this only matters once the meal is logged.
+            await jobs.enqueue(ctx, "ingest_note", {"note_id": info.id})
         return meal
     await _enqueue_estimate(jobs, ctx, principal, meal)
     return meal
 
 
-async def _refuse_deleted(notes: NotesRepo, ctx: SessionContext, note_id: str) -> None:
+async def _refuse_deleted(notes: SqlNotesRepo, ctx: SessionContext, note_id: str) -> None:
     """`create_note` hands back the note a client_id already names even when it was
-    deleted; replaying that capture must not hang fresh rows on a deleted note."""
-    if await notes.get_note(ctx, note_id) is None:
+    deleted; replaying that capture must not hang fresh rows on a deleted note. A held
+    meal note is this path's own, so it counts as there."""
+    if await notes.get_note(ctx, note_id, include_held=True) is None:
         raise HTTPException(status_code=409, detail="this capture was deleted")
 
 
@@ -236,9 +238,9 @@ async def approve_meal(
         raise HTTPException(status_code=409, detail=str(exc)) from None
     if approved is None:
         raise HTTPException(status_code=404, detail="meal not found")
-    meal, newly = approved
+    meal, newly, note_domain = approved
     if newly:
-        await _announce(maker, ctx, meal.note_id, DOMAIN)
+        await _announce(maker, ctx, meal.note_id, note_domain)
     return meal
 
 
@@ -326,6 +328,8 @@ class ItemCreate(_Named):
     name: str = Field(max_length=200)
     grams: float | None = Field(default=None, ge=0, le=MAX_GRAMS)
     kcal: float | None = Field(default=None, ge=0, le=MAX_KCAL)
+    # The review sheet's placeholder lines: added as typed, never matched to a usual.
+    plain: bool = False
 
 
 @router.patch("/items/{item_id}")
@@ -361,7 +365,12 @@ async def add_item(
     meal_id: str, body: ItemCreate, principal: PrincipalDep, food: FoodRepoDep
 ) -> MealOut:
     meal = await food.add_item(
-        ctx_for(principal), meal_id, name=body.name, grams=body.grams, kcal=body.kcal
+        ctx_for(principal),
+        meal_id,
+        name=body.name,
+        grams=body.grams,
+        kcal=body.kcal,
+        plain=body.plain,
     )
     if meal is None:
         raise HTTPException(status_code=404, detail="meal not found")
@@ -450,7 +459,7 @@ class WeightCreate(BaseModel):
 async def create_weight(
     body: WeightCreate,
     principal: PrincipalDep,
-    notes: NotesRepoDep,
+    notes: SqlNotesDep,
     food: FoodRepoDep,
     maker: SessionMakerDep,
 ) -> WeightOut:
@@ -617,21 +626,23 @@ async def log_favourite(
     favourite_id: str,
     body: FavouriteLog,
     principal: PrincipalDep,
-    notes: NotesRepoDep,
+    notes: SqlNotesDep,
     food: FoodRepoDep,
     maker: SessionMakerDep,
 ) -> MealOut:
     """Log a favourite now, with no review: its count was approved when it was saved. The
     meal's id is the Undo (DELETE /meals/{id}). Idempotent on `client_id`."""
     ctx = ctx_for(principal)
-    text = await food.favourite_note(ctx, favourite_id)
-    if text is None:
+    found = await food.favourite_note(ctx, favourite_id)
+    if found is None:
         raise HTTPException(status_code=404, detail="favourite not found")
+    text, domain = found
     at = _instant(body.eaten_at, body.tz_offset_minutes)
+    # The note in the favourite's own domain, which its meal takes too.
     info, created = await notes.create_note(
         ctx,
         client_id=body.client_id,
-        domain=DOMAIN,
+        domain=domain,
         destination=MEAL_DESTINATION,
         body=text,
         created_at=at,

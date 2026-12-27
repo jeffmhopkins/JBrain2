@@ -815,6 +815,10 @@ async def test_reestimate_is_refused_for_a_ready_or_non_health_meal(
         await _run_estimates(maker, tmp_path, ANSWER)
         assert client.post(f"/api/food/meals/{meal['id']}/estimate").status_code == 409
 
+        # Held until logged, the note is out of the notes routes; logged, it can be moved.
+        held = client.patch(f"/api/notes/{meal['note_id']}", json={"domain": "general"})
+        assert held.status_code == 404
+        assert client.post(f"/api/food/meals/{meal['id']}/approve").status_code == 200
         moved = client.patch(f"/api/notes/{meal['note_id']}", json={"domain": "general"})
         assert moved.status_code == 200
         async with scoped_session(maker, OWNER) as s:
@@ -925,6 +929,17 @@ async def test_the_creator_losing_the_row_race_drops_its_photo_and_announces_not
                 m=meal["id"],
             )
             == 0
+        )
+        # The dropped copy's re-ingest is still queued (the handler skips it while held),
+        # so a meal logged in the meantime is indexed without the second photo.
+        assert (
+            await _count(
+                maker,
+                "SELECT count(*) FROM app.jobs WHERE kind = 'ingest_note'"
+                " AND payload->>'note_id' = :n",
+                n=meal["note_id"],
+            )
+            == 1
         )
 
         weight = client.post(

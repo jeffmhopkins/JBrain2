@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from jbrain import queue
 from jbrain.db.session import scoped_session
+from jbrain.food import repo as food_repo
 from jbrain.food.repo import FoodRepo
 from jbrain.ingest.pipeline import IngestPipeline
 from jbrain.notes.repo import SqlNotesRepo
@@ -108,6 +109,26 @@ async def test_a_held_note_stays_out_of_ingest_and_out_of_view(
         listed = await notes.list_notes(OWNER, limit=50, before=None)
         assert note_id not in {n.id for n in listed}
         assert client.get(f"/api/notes/{note_id}").status_code == 404
+        assert await notes.get_note(OWNER, note_id) is None
+        assert await notes.get_note(OWNER, note_id, include_held=True) is not None
+        # No other notes route reaches it either: edit, thread, re-analysis, a new file.
+        assert client.patch(f"/api/notes/{note_id}", json={"body": "x"}).status_code == 404
+        assert client.get(f"/api/notes/{note_id}/thread").status_code == 404
+        assert client.post(f"/api/notes/{note_id}/analyze").status_code == 404
+        upload = client.post(
+            f"/api/notes/{note_id}/attachments", files={"file": ("a.txt", b"x", "text/plain")}
+        )
+        assert upload.status_code == 404
+        # Its photo is served to the Food page, but not analysed before the meal is logged.
+        photo = meal["photo_attachment_id"]
+        assert client.get(f"/api/attachments/{photo}").status_code == 200
+        assert client.post(f"/api/attachments/{photo}/analyze").status_code == 404
+        ocr = (
+            "SELECT count(*) FROM app.jobs WHERE kind = 'ocr_attachment'"
+            " AND payload->>'attachment_id' = :a"
+        )
+        assert await _count(maker, ocr, a=photo) == 0
+        assert await _state(maker, note_id) == "held"
         assert client.get("/api/notes").status_code == 200
         assert note_id not in {n["id"] for n in client.get("/api/notes").json()["notes"]}
 
@@ -146,6 +167,15 @@ async def test_approve_refuses_a_meal_that_counts_nothing(
         logged = client.post(f"/api/food/meals/{failed['id']}/approve")
         assert logged.status_code == 200, logged.text
         assert logged.json()["status"] == "ready" and logged.json()["kcal"] == 0.0
+        announced = (
+            "SELECT domain_code FROM app.events WHERE type = 'note.created'"
+            " AND payload->>'note_id' = :n"
+        )
+        async with scoped_session(maker, OWNER) as s:
+            domains = (
+                (await s.execute(text(announced), {"n": logged.json()["note_id"]})).scalars().all()
+            )
+        assert domains == ["health"]
         assert client.post(f"/api/food/meals/{uuid.uuid4()}/approve").status_code == 404
     finally:
         client.__exit__(None, None, None)
@@ -181,6 +211,14 @@ async def test_favourites_round_trip(
     try:
         meal = _photo_meal(client)
         await _run_estimates(maker, tmp_path, ANSWER)
+        # A placeholder line is added as typed: no usual is matched, made or counted.
+        plain = client.post(
+            f"/api/food/meals/{meal['id']}/items",
+            json={"name": "Something else", "kcal": 0, "plain": True},
+        ).json()
+        extra = [i for i in plain["items"] if i["name"] == "Something else"]
+        assert [i["source"] for i in extra] == ["owner"]
+        client.delete(f"/api/food/items/{extra[0]['id']}")
         make = {"meal_id": meal["id"], "name": "Big breakfast"}
         # Only a logged meal can be a favourite.
         assert client.post("/api/food/favourites", json=make).status_code == 409
@@ -190,7 +228,13 @@ async def test_favourites_round_trip(
         fav = made.json()
         assert fav["kcal"] == 290.0 and [i["name"] for i in fav["items"]] == ["fried eggs", "toast"]
         # Each line is remembered as a usual too, so a later photo is counted the same way.
-        assert {u["name"] for u in client.get("/api/food/usuals").json()} == {"fried eggs", "toast"}
+        usuals = {u["name"]: u for u in client.get("/api/food/usuals").json()}
+        assert set(usuals) == {"fried eggs", "toast"}
+        # A second favourite of the same lines neither counts nor rewrites those usuals.
+        second = client.post("/api/food/favourites", json={**make, "name": "Fry-up again"})
+        assert second.status_code == 201, second.text
+        assert {u["name"]: u for u in client.get("/api/food/usuals").json()} == usuals
+        client.delete(f"/api/food/favourites/{second.json()['id']}")
         # Names are unique case-blind.
         dup = {"meal_id": meal["id"], "name": "BIG breakfast"}
         assert client.post("/api/food/favourites", json=dup).status_code == 409
@@ -222,6 +266,24 @@ async def test_favourites_round_trip(
         # Undo is the meal delete.
         assert client.delete(f"/api/food/meals/{out['id']}").status_code == 204
         assert client.get("/api/food/day", params=DAY).json()["totals"]["kcal"] == 290.0
+
+        # A favourite outside health logs its note where its meal goes.
+        async with scoped_session(maker, OWNER) as s:
+            await s.execute(
+                text("UPDATE app.food_favourites SET domain_code = 'general' WHERE id = :f"),
+                {"f": fav["id"]},
+            )
+        moved = client.post(
+            f"/api/food/favourites/{fav['id']}/log", json={"client_id": f"f-{uuid.uuid4()}"}
+        ).json()
+        where = (
+            "SELECT n.domain_code || '/' || m.domain_code FROM app.food_meals m"
+            " JOIN app.notes n ON n.id = m.source_note_id WHERE m.id = :m"
+        )
+        async with scoped_session(maker, OWNER) as s:
+            pair = (await s.execute(text(where), {"m": moved["id"]})).scalar_one()
+        assert pair == "general/general"
+        client.delete(f"/api/food/meals/{moved['id']}")
 
         assert client.delete(f"/api/food/favourites/{fav['id']}").status_code == 204
         assert client.delete(f"/api/food/favourites/{fav['id']}").status_code == 404
@@ -267,6 +329,8 @@ async def test_the_log_reads_days_newest_first_with_filters(
 
         review = client.get("/api/food/log", params={**params, "kinds": "review"}).json()
         assert [m["id"] for d in review["days"] for m in d["meals"]] == [waiting["id"]]
+        # Each filter pages by its own entries: the older logged meal is not a review's.
+        assert review["next_before"] is None
         meals = client.get("/api/food/log", params={**params, "kinds": "meal"}).json()
         assert meals["days"] == []
         weights = client.get("/api/food/log", params={**params, "kinds": "weight"}).json()
@@ -361,3 +425,26 @@ async def test_the_migration_backfills_approval_and_downgrades_with_rows(
             assert conn.execute(text("SELECT count(*) FROM app.food_favourites")).scalar_one() == 0
     finally:
         engine.dispose()
+
+
+async def test_favourites_stop_at_the_cap(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        meal = _photo_meal(client)
+        await _run_estimates(maker, tmp_path, ANSWER)
+        client.post(f"/api/food/meals/{meal['id']}/approve")
+        held = await _count(maker, "SELECT count(*) FROM app.food_favourites")
+        monkeypatch.setattr(food_repo, "MAX_FAVOURITES", held + 1)
+        first = client.post("/api/food/favourites", json={"meal_id": meal["id"], "name": "Cap 1"})
+        assert first.status_code == 201, first.text
+        over = client.post("/api/food/favourites", json={"meal_id": meal["id"], "name": "Cap 2"})
+        assert over.status_code == 409
+        assert "delete one first" in over.json()["detail"]
+        client.delete(f"/api/food/favourites/{first.json()['id']}")
+    finally:
+        client.__exit__(None, None, None)

@@ -127,7 +127,7 @@ describe("FoodScreen F4: a count of nothing", () => {
     expect(within(sheet).getByRole("button", { name: "Approve and log" })).toBeDisabled();
     fireEvent.click(within(sheet).getByRole("button", { name: "Log as 0 kcal" }));
     await waitFor(() => expect(approve).toHaveBeenCalledWith("m-wait"));
-    expect(add).toHaveBeenCalledWith("m-wait", { name: "water", kcal: 0 });
+    expect(add).toHaveBeenCalledWith("m-wait", { name: "water", kcal: 0, plain: true });
   });
 
   it("adds a line and opens it to fix", async () => {
@@ -336,5 +336,72 @@ describe("FoodScreen F4: tabs and the Log", () => {
     fireEvent.change(within(sheet).getByLabelText("Weight in lb"), { target: { value: "183.2" } });
     fireEvent.click(within(sheet).getByRole("button", { name: "Save weight" }));
     await waitFor(() => expect(patch).toHaveBeenCalledWith("w1", { value: 183.2, unit: "lb" }));
+  });
+
+  it("logs from the dock onto today on the Log tab, whatever day Today was left on", async () => {
+    vi.spyOn(api, "foodDay").mockImplementation(async (date) => foodDay({ date }));
+    vi.spyOn(api, "foodLog").mockResolvedValue(emptyLog());
+    const log = vi.spyOn(api, "foodLogWeight").mockResolvedValue({
+      id: "w9",
+      note_id: "n9",
+      measured_at: new Date().toISOString(),
+      value: 180,
+      unit: "lb",
+    });
+    render(<FoodScreen onClose={() => {}} />);
+    await screen.findByText(/Nothing logged yet/);
+    fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
+    await screen.findByText("Nothing was logged this day.");
+    fireEvent.click(screen.getByRole("button", { name: "Log" }));
+    await screen.findByText("Nothing logged yet.");
+    const dock = screen.getByRole("navigation", { name: "Log" });
+    fireEvent.click(within(dock).getByRole("button", { name: /Weight/ }));
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Save weight" }),
+    );
+    await waitFor(() => expect(log).toHaveBeenCalled());
+    expect(log.mock.calls[0]?.[0]).not.toHaveProperty("measured_at");
+  });
+
+  it("drops an older page asked for under the last filter, and shows no eaten sum under Weight", async () => {
+    window.history.replaceState(null, "", "/?tab=log");
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    const weighIn = {
+      id: "w1",
+      note_id: "nw",
+      measured_at: new Date().toISOString(),
+      value: 184.2,
+      unit: "lb" as const,
+    };
+    let late: (l: FoodLog) => void = () => {};
+    vi.spyOn(api, "foodLog")
+      .mockResolvedValueOnce(
+        emptyLog({
+          days: [{ date: localDate(), meals: [], weights: [], burned_kcal: 2100 }],
+          next_before: "2026-12-02",
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise<FoodLog>((r) => {
+          late = r;
+        }),
+      )
+      .mockResolvedValueOnce(
+        emptyLog({
+          days: [{ date: localDate(), meals: [], weights: [weighIn], burned_kcal: 2100 }],
+        }),
+      );
+    render(<FoodScreen onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Show older days" }));
+    fireEvent.click(screen.getByRole("button", { name: "Weight", pressed: false }));
+    expect(await screen.findByText("Weigh-in")).toBeInTheDocument();
+    expect(screen.queryByText(/eaten/)).toBeNull();
+    const old = lunch({ id: "m-old", eaten_at: "2026-12-01T12:00:00.000Z" });
+    await act(async () =>
+      late(
+        emptyLog({ days: [{ date: "2026-12-01", meals: [old], weights: [], burned_kcal: null }] }),
+      ),
+    );
+    expect(screen.queryByText("Sausage, sliced, almonds, grapes")).toBeNull();
   });
 });

@@ -66,6 +66,10 @@ BURNED_SOURCE = "health_connect"
 # anywhere else neither reads nor writes them.
 USUALS_DOMAIN = "health"
 
+# A favourite is a one-tap shortcut; past a few hundred the sheet is a list nobody scrolls,
+# and the cap keeps a runaway client from filling the table.
+MAX_FAVOURITES = 200
+
 
 class FoodConflict(Exception):
     """The request is valid but this meal cannot take it; the API answers 409."""
@@ -558,12 +562,16 @@ class FoodRepo:
         name: str,
         grams: float | None = None,
         kcal: float | None = None,
+        plain: bool = False,
     ) -> MealOut | None:
+        """`plain` adds the line as typed, with no usual looked up or counted: the review
+        sheet's own placeholders ("Log as 0 kcal", "Add a line") are not the owner naming a
+        food he eats."""
         async with scoped_session(self._maker, ctx) as session:
             meal = await self._meal(session, meal_id)
             if meal is None:
                 return None
-            usual = await _usual_by_name(session, name, meal.domain_code)
+            usual = None if plain else await _usual_by_name(session, name, meal.domain_code)
             if usual is None:
                 line, source = Line(grams or 0.0, kcal or 0.0, 0.0, 0.0, 0.0), "owner"
             else:
@@ -886,16 +894,24 @@ class FoodRepo:
             needs_review=waiting,
         )
 
-    async def approve_meal(self, ctx: SessionContext, meal_id: str) -> tuple[MealOut, bool] | None:
+    async def approve_meal(
+        self, ctx: SessionContext, meal_id: str
+    ) -> tuple[MealOut, bool, str] | None:
         """Log a meal the owner approved: it starts counting, and its held note is released
         to ingest. True when this call approved it (the caller announces the note then);
-        False when it already was, so a second tap announces nothing."""
+        False when it already was, so a second tap announces nothing. The last field is the
+        note's own domain, which the announcement carries."""
         async with scoped_session(self._maker, ctx) as session:
             meal = await self._meal(session, meal_id, lock=True)
             if meal is None:
                 return None
+            note_domain = (
+                await session.execute(
+                    select(Note.domain_code).where(Note.id == meal.source_note_id)
+                )
+            ).scalar_one()
             if meal.approved_at is not None:
-                return meal_out(meal), False
+                return meal_out(meal), False, note_domain
             if meal.status == "estimating":
                 raise FoodConflict("still counting this meal")
             if not meal.items:
@@ -912,7 +928,7 @@ class FoodRepo:
                 .values(ingest_state="pending")
             )
             await session.flush()
-            return meal_out(meal), True
+            return meal_out(meal), True, note_domain
 
     async def list_favourites(self, ctx: SessionContext) -> list[FavouriteOut]:
         async with scoped_session(self._maker, ctx) as session:
@@ -927,19 +943,22 @@ class FoodRepo:
             ).scalars()
             return [favourite_out(f) for f in rows]
 
-    async def _favourite(self, session: AsyncSession, favourite_id: str) -> FoodFavourite | None:
+    async def _favourite(
+        self, session: AsyncSession, favourite_id: str, *, lock: bool = False
+    ) -> FoodFavourite | None:
         fid = _uuid(favourite_id)
         if fid is None:
             return None
-        return (
-            await session.execute(select(FoodFavourite).where(FoodFavourite.id == fid))
-        ).scalar_one_or_none()
+        query = select(FoodFavourite).where(FoodFavourite.id == fid)
+        if lock:
+            query = query.with_for_update()
+        return (await session.execute(query)).scalar_one_or_none()
 
     async def create_favourite(
         self, ctx: SessionContext, *, meal_id: str, name: str
     ) -> FavouriteOut | None:
-        """Save a logged meal's current lines under a name. Each line is also remembered as
-        a usual, so a later photo of the same food is counted the same way."""
+        """Save a logged meal's current lines under a name. A line with no usual yet is also
+        remembered as one, so a later photo of the same food is counted the same way."""
         try:
             async with scoped_session(self._maker, ctx) as session:
                 meal = await self._meal(session, meal_id)
@@ -949,6 +968,13 @@ class FoodRepo:
                     raise FoodConflict("log this meal before making it a favourite")
                 if not meal.items:
                     raise FoodConflict("this meal has nothing to save")
+                count = (
+                    await session.execute(select(func.count()).select_from(FoodFavourite))
+                ).scalar_one()
+                if count >= MAX_FAVOURITES:
+                    raise FoodConflict(
+                        f"there are {MAX_FAVOURITES} favourites already; delete one first"
+                    )
                 fav = FoodFavourite(name=name, times_used=0, domain_code=meal.domain_code)
                 session.add(fav)
                 for position, item in enumerate(meal.items):
@@ -966,8 +992,12 @@ class FoodRepo:
                     )
                 await session.flush()
                 if meal.domain_code == USUALS_DOMAIN:
+                    # Only a food with no usual yet is remembered: saving a favourite is
+                    # not a use of each line, and an existing usual holds the owner's own
+                    # numbers, which this meal's portion must not overwrite.
                     for item in meal.items:
-                        item.usual_id = await self._remember(session, item)
+                        if await _usual_by_name(session, item.name, meal.domain_code) is None:
+                            item.usual_id = await self._remember(session, item)
                 await session.refresh(fav, ["items"])
                 return favourite_out(fav)
         except IntegrityError as exc:
@@ -999,11 +1029,16 @@ class FoodRepo:
             await session.delete(fav)
             return True
 
-    async def favourite_note(self, ctx: SessionContext, favourite_id: str) -> str | None:
-        """The body a logged favourite's note carries; None when there is no such favourite."""
+    async def favourite_note(
+        self, ctx: SessionContext, favourite_id: str
+    ) -> tuple[str, str] | None:
+        """The body a logged favourite's note carries and the domain it is made in (the
+        favourite's, which its meal takes too); None when there is no such favourite."""
         async with scoped_session(self._maker, ctx) as session:
             fav = await self._favourite(session, favourite_id)
-            return None if fav is None else favourite_body(fav.name, fav.items)
+            if fav is None:
+                return None
+            return favourite_body(fav.name, fav.items), fav.domain_code
 
     async def log_favourite(
         self,
@@ -1020,44 +1055,54 @@ class FoodRepo:
         existing = await self.meal_for_note(ctx, note_id)
         if existing is not None:
             return existing, False
-        async with scoped_session(self._maker, ctx) as session:
-            fav = await self._favourite(session, favourite_id)
-            if fav is None:
-                return None
-            lines = [
-                (i.name, Line(i.grams, i.kcal, i.protein_g, i.carbs_g, i.fat_g)) for i in fav.items
-            ]
-            fav.times_used += 1
-            fav.last_used_at = datetime.now(UTC)
-            domain = fav.domain_code
-        meal = FoodMeal(
-            source_note_id=uuid.UUID(note_id),
-            photo_attachment_id=None,
-            eaten_at=eaten_at,
-            tz_offset_minutes=tz_offset_minutes,
-            meal_label=meal_label(eaten_at, tz_offset_minutes),
-            note_text=None,
-            status="ready",
-            approved_at=datetime.now(UTC),
-            domain_code=domain,
-        )
-        for position, (name, line) in enumerate(lines):
-            meal.items.append(
-                FoodItem(
-                    position=position,
-                    name=name,
-                    grams=line.grams,
-                    kcal=line.kcal,
-                    protein_g=line.protein_g,
-                    carbs_g=line.carbs_g,
-                    fat_g=line.fat_g,
-                    source="owner",
-                    domain_code=domain,
-                )
-            )
-        _retotal(meal)
         try:
-            return await self._insert_meal(ctx, meal), True
+            async with scoped_session(self._maker, ctx) as session:
+                fav = await self._favourite(session, favourite_id, lock=True)
+                if fav is None:
+                    return None
+                alive = (
+                    await session.execute(
+                        select(Note.id)
+                        .where(Note.id == uuid.UUID(note_id), Note.deleted_at.is_(None))
+                        .with_for_update()
+                    )
+                ).first()
+                if alive is None:
+                    raise FoodConflict("this capture was deleted")
+                meal = FoodMeal(
+                    source_note_id=uuid.UUID(note_id),
+                    photo_attachment_id=None,
+                    eaten_at=eaten_at,
+                    tz_offset_minutes=tz_offset_minutes,
+                    meal_label=meal_label(eaten_at, tz_offset_minutes),
+                    note_text=None,
+                    status="ready",
+                    approved_at=datetime.now(UTC),
+                    domain_code=fav.domain_code,
+                )
+                for position, i in enumerate(fav.items):
+                    meal.items.append(
+                        FoodItem(
+                            position=position,
+                            name=i.name,
+                            grams=i.grams,
+                            kcal=i.kcal,
+                            protein_g=i.protein_g,
+                            carbs_g=i.carbs_g,
+                            fat_g=i.fat_g,
+                            source="owner",
+                            domain_code=fav.domain_code,
+                        )
+                    )
+                _retotal(meal)
+                session.add(meal)
+                # The count moves with the insert, in its transaction: a twin that loses the
+                # row race rolls back and counts nothing.
+                fav.times_used += 1
+                fav.last_used_at = datetime.now(UTC)
+                await session.flush()
+                await session.refresh(meal, ["items"])
+                return meal_out(meal), True
         except IntegrityError as exc:
             if not _is_duplicate(exc, "food_meals_source_note_id_key"):
                 raise
@@ -1146,17 +1191,25 @@ class FoodRepo:
             bucket(local_day(m.eaten_at, tz_offset_minutes)).meals.append(m)
         for w in weights:
             bucket(local_day(w.measured_at, tz_offset_minutes)).weights.append(w)
+        # The next page is found under the same filter, or Weight would page back through
+        # weeks that hold only meals.
+        older = older_w = None
         async with scoped_session(self._maker, ctx) as session:
-            older = (
-                await session.execute(
-                    select(func.max(FoodMeal.eaten_at)).where(FoodMeal.eaten_at < start)
-                )
-            ).scalar_one_or_none()
-            older_w = (
-                await session.execute(
-                    select(func.max(WeightEntry.measured_at)).where(WeightEntry.measured_at < start)
-                )
-            ).scalar_one_or_none()
+            if "meal" in kinds or "review" in kinds:
+                query = select(func.max(FoodMeal.eaten_at)).where(FoodMeal.eaten_at < start)
+                if "review" not in kinds:
+                    query = query.where(FoodMeal.approved_at.is_not(None))
+                elif "meal" not in kinds:
+                    query = query.where(FoodMeal.approved_at.is_(None))
+                older = (await session.execute(query)).scalar_one_or_none()
+            if "weight" in kinds:
+                older_w = (
+                    await session.execute(
+                        select(func.max(WeightEntry.measured_at)).where(
+                            WeightEntry.measured_at < start
+                        )
+                    )
+                ).scalar_one_or_none()
         newest_older = max((t for t in (older, older_w) if t is not None), default=None)
         return LogOut(
             days=[by_day[d] for d in sorted(by_day, reverse=True)],

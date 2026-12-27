@@ -37,6 +37,9 @@ class AttachmentInfo:
     # Whether a non-empty description was cached (full image analysis) —
     # flips the chip to "text + description".
     has_description: bool = False
+    # Its note is held (a meal awaiting approval): served as the Food page's photo, but no
+    # analysis may run on it until the meal is logged. Set by `get_attachment` alone.
+    held: bool = False
 
 
 @dataclass(frozen=True)

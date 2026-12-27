@@ -520,6 +520,8 @@ class NoteConverseRunner:
         # frozen body plus its appended clarification blocks, and composing that is the
         # repo's job. Reading through it means turn 0 picks composition up for free the
         # day it lands.
+        # A held note (a meal awaiting approval) reads as None here, so a stray job for one
+        # returns quietly: its conversation opens when the meal is logged and re-ingested.
         note = await self.notes.get_note(owner_ctx, note_id)
         if note is None:
             return None

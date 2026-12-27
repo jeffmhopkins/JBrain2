@@ -161,6 +161,9 @@ export function FoodScreen({
   // the shortcut usually lands here with the camera button pulsing for the owner's one tap.
   const [cue, setCue] = useState(false);
   const [date, setDate] = useState(today);
+  // The dock logs onto the day Today shows; on the Log tab, whose day picker is hidden,
+  // it logs onto today, never onto a past day left open on the Today tab.
+  const logDate = tab === "today" ? date : today;
   // Tagged with the date it was read for, so another day's meals never show under this one.
   const [day, setDay] = useState<FoodDay | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -379,7 +382,7 @@ export function FoodScreen({
   async function onTyped(text: string, slot: MealLabel) {
     const clientId = crypto.randomUUID();
     const pid = `${PENDING}${clientId}`;
-    const base = date === today ? new Date() : new Date(noonOf(date));
+    const base = logDate === today ? new Date() : new Date(noonOf(logDate));
     const when = slotTime(slot, guessLabel(base), base);
     const eatenAt = when.toISOString();
     pendingPhotos.current.set(pid, { clientId, note: text, eatenAt });
@@ -387,6 +390,7 @@ export function FoodScreen({
       ...list,
       { ...blankMeal(pid, eatenAt), meal_label: slot, note_text: text },
     ]);
+    setDate(logDate);
     setSheet({ kind: "meal", id: pid });
     await save(pid);
   }
@@ -420,7 +424,7 @@ export function FoodScreen({
   }
 
   async function addLine(meal: Meal) {
-    const next = await api.foodAddItem(meal.id, { name: "Something else", kcal: 0 });
+    const next = await api.foodAddItem(meal.id, { name: "Something else", kcal: 0, plain: true });
     putMeal(next);
     const added = next.items.find((i) => !meal.items.some((o) => o.id === i.id));
     if (added) setSheet({ kind: "fix", mealId: next.id, itemId: added.id });
@@ -429,15 +433,15 @@ export function FoodScreen({
   /** Approve can't log a meal that counts nothing, so "nothing" is said as one 0 kcal line. */
   async function logZero(meal: Meal) {
     const name = meal.note_text?.trim().slice(0, 200) || "Nothing counted";
-    putMeal(await api.foodAddItem(meal.id, { name, kcal: 0 }));
+    putMeal(await api.foodAddItem(meal.id, { name, kcal: 0, plain: true }));
     await approve(meal.id);
   }
 
   async function logFavourite(f: Favourite) {
     const meal = await api.foodLogFavourite(f.id, {
       client_id: crypto.randomUUID(),
-      ...(date === today ? {} : { eaten_at: noonOf(date) }),
-      tz_offset_minutes: date === today ? tzOffsetMinutes() : tzOffsetFor(date),
+      ...(logDate === today ? {} : { eaten_at: noonOf(logDate) }),
+      tz_offset_minutes: logDate === today ? tzOffsetMinutes() : tzOffsetFor(logDate),
     });
     setSheet(null);
     setReloads((n) => n + 1);
@@ -520,7 +524,7 @@ export function FoodScreen({
       client_id: clientId,
       value,
       unit,
-      ...(date === today ? {} : { measured_at: noonOf(date) }),
+      ...(logDate === today ? {} : { measured_at: noonOf(logDate) }),
     });
     setSheet(null);
     setReloads((n) => n + 1);
@@ -604,6 +608,8 @@ export function FoodScreen({
             onOpenMeal={(m) => {
               // A meal opens on its own day, where its sheet's fixes and approval land.
               setDate(localDate(new Date(m.eaten_at)));
+              // Read fresh: the Log may hold a newer copy than the day last read here.
+              setReloads((n) => n + 1);
               setTab("today");
               setSheet({ kind: "meal", id: m.id });
             }}
@@ -830,7 +836,7 @@ export function FoodScreen({
       {sheet?.kind === "weight" && shown && (
         <WeightSheet
           last={shown.last_weight}
-          when={isToday ? "now" : dayTitle(date, today)}
+          when={logDate === today ? "now" : dayTitle(logDate, today)}
           onClose={() => setSheet(null)}
           onSave={saveWeight}
         />
