@@ -465,6 +465,14 @@ export function FoodScreen({
     say({ text: `Saved "${name}" as a favourite` });
   }
 
+  /** The owner retyped what he had: a meal still waiting is counted again, so it polls anew. */
+  async function retext(id: string, text: string) {
+    const meal = await api.foodRetextMeal(id, text);
+    if (meal.status === "estimating") pollStart.current.set(id, Date.now());
+    putMeal(meal);
+    setLogged((n) => n + 1);
+  }
+
   async function retryEstimate(id: string) {
     let meal: Meal;
     try {
@@ -827,6 +835,7 @@ export function FoodScreen({
           onFavourite={() => setSheet({ kind: "makeFav", mealId: openMeal.id })}
           onAddLine={() => addLine(openMeal)}
           onLogZero={() => logZero(openMeal)}
+          onRetext={(text) => retext(openMeal.id, text)}
         />
       )}
       {fixMeal && fixItem && (

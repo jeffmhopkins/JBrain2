@@ -629,7 +629,9 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     return new Response(null, { status: 204 });
   }
 
-  const mealPath = path.match(/^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve)?$/);
+  const mealPath = path.match(
+    /^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve|\/note)?$/,
+  );
   if (mealPath) {
     const id = decodeURIComponent(mealPath[1] ?? "");
     const found = meals.find((m) => m.id === id);
@@ -654,6 +656,14 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
       if (found.items.length === 0)
         return json({ detail: "add a line before logging this meal" }, 409);
       return json(replace({ ...found, status: "ready", approved_at: new Date().toISOString() }));
+    }
+    if (tail === "/note" && method === "PUT") {
+      const note = String((body as { note?: unknown }).note ?? "").trim() || null;
+      if (!note && !found.photo_attachment_id)
+        return json({ detail: "a meal needs a photo or a note" }, 422);
+      if (found.approved_at) return json(replace({ ...found, note_text: note }));
+      pollsLeft.set(id, 2);
+      return json(replace({ ...found, note_text: note, status: "estimating", items: [] }));
     }
     if (tail === "/estimate" && method === "POST") {
       if (found.status === "ready") return json({ detail: "meal is already estimated" }, 409);

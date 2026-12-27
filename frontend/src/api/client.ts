@@ -14456,6 +14456,16 @@ export const api = {
     return (await response.json()) as Meal;
   },
 
+  /** Retype a meal's description: one waiting for approval is counted again from the words, a
+   *  logged one keeps its count. 422 when a meal with no photo would be left with no words. */
+  async foodRetextMeal(id: string, note: string): Promise<Meal> {
+    const response = await request(
+      `/api/food/meals/${encodeURIComponent(id)}/note`,
+      jsonInit("PUT", { note }),
+    );
+    return (await response.json()) as Meal;
+  },
+
   /** Estimate again, after one failed or never came back. */
   async foodEstimate(id: string): Promise<Meal> {
     const response = await request(`/api/food/meals/${encodeURIComponent(id)}/estimate`, {

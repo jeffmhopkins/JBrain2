@@ -1241,3 +1241,45 @@
 .food-sleep .food-btn {
   align-self: flex-start;
 }
+/* The meal's own words in its sheet: a tap retypes them (a waiting meal is counted again). */
+button.food-est-note {
+  display: block;
+  width: 100%;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.food-est-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.food-est-input {
+  width: 100%;
+  min-height: 72px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  resize: vertical;
+}
+.food-est-add {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+output.ft-hc-hint {
+  display: block;
+}

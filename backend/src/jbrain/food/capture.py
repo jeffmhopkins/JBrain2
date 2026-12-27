@@ -19,6 +19,7 @@ from jbrain.food.repo import FoodRepo, Provenance
 from jbrain.food.views import MealOut
 from jbrain.models.food import FOOD_DOMAIN
 from jbrain.notes.repo import SqlNotesRepo
+from jbrain.notes.service import NoteUpdate
 from jbrain.queue import JobEnqueuer
 from jbrain.workflow import events as wf_events
 
@@ -218,3 +219,39 @@ async def log_favourite(
     if created and approve:
         await announce(maker, ctx, info.id, info.domain)
     return logged[0]
+
+
+class NoDescription(Exception):
+    """A meal with no photo needs words: clearing them would leave a note of nothing."""
+
+
+async def retext_meal(
+    notes: SqlNotesRepo,
+    food: FoodRepo,
+    jobs: JobEnqueuer,
+    ctx: SessionContext,
+    meal_id: str,
+    text: str | None,
+    *,
+    principal_id: str,
+) -> MealOut | None:
+    """The owner's new description of a meal: the note's body and the meal's text change, a
+    held note stays held, and a meal still waiting is counted again from the words. A logged
+    meal keeps its count and its note is re-read for search. None when the meal is gone."""
+    meal = await food.get_meal(ctx, meal_id)
+    if meal is None:
+        return None
+    if text is None and meal.photo_attachment_id is None:
+        raise NoDescription("a meal needs a photo or a note")
+    info = await notes.update_note(ctx, meal.note_id, NoteUpdate(body=text or PHOTO_ONLY_BODY))
+    if info is None:
+        return None
+    changed = await food.retext_meal(ctx, meal_id, text)
+    if changed is None:
+        return None
+    updated, recount = changed
+    if recount:
+        await enqueue_estimate(jobs, ctx, principal_id, updated.id)
+    else:
+        await jobs.enqueue(ctx, "ingest_note", {"note_id": updated.note_id})
+    return updated

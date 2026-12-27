@@ -332,11 +332,11 @@ function ReadYear({ health }: { health: BurnedSync }) {
         {busy ? "Reading the past year…" : "Read the past year again"}
       </button>
       {asked && !busy && health.yearSaved !== null && (
-        <p className="ft-hc-hint" role="status">
+        <output className="ft-hc-hint">
           {health.yearSaved === 0
             ? "Health Connect had nothing older to add."
             : `Saved ${health.yearSaved} more from Health Connect.`}
-        </p>
+        </output>
       )}
     </>
   );

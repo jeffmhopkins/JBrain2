@@ -438,6 +438,23 @@ class FoodRepo:
             meal.updated_at = datetime.now(UTC)
             return meal_out(meal)
 
+    async def retext_meal(
+        self, ctx: SessionContext, meal_id: str, text: str | None
+    ) -> tuple[MealOut, bool] | None:
+        """The meal's own description, as the owner retyped it. A meal still waiting for
+        approval is counted again from it (True), its lines replaced by the new estimate; a
+        logged one keeps its lines and count, which the owner fixes line by line."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id, lock=True)
+            if meal is None:
+                return None
+            meal.note_text = text
+            meal.updated_at = datetime.now(UTC)
+            recount = meal.approved_at is None and meal.domain_code == USUALS_DOMAIN
+            if recount:
+                meal.status = "estimating"
+            return meal_out(meal), recount
+
     async def estimate_input(self, ctx: SessionContext, meal_id: str) -> EstimateInput | None:
         """None when the meal or its note is gone: a deleted meal is not estimated."""
         async with scoped_session(self._maker, ctx) as session:
