@@ -238,6 +238,14 @@ def test_each_picture_of_a_set_takes_the_idea_its_own_way() -> None:
         ("no words", "Soft abstract color"),
         ("Nothing but stars", "Nothing but stars"),
         ("A notebook on a desk", "A notebook on a desk"),
+        ("no-till farm at dawn", "no-till farm at dawn"),
+        ("Cottage, not-so-dark woods", "Cottage, not-so-dark woods"),
+        ("Sunset, never ending ocean", "Sunset, never ending ocean"),
+        ("Mountains. Not a cloud in the sky", "Mountains. Not a cloud in the sky"),
+        ("A city with no cars and neon lights", "A city and neon lights"),
+        ("A world without end and stars", "A world and stars"),
+        ("Tea; no. 5 perfume", "Tea; no. 5 perfume"),
+        ("Snow in Norway, a knot of trees", "Snow in Norway, a knot of trees"),
     ],
 )
 def test_what_an_idea_asks_to_leave_out_is_never_named(idea: str, kept: str) -> None:

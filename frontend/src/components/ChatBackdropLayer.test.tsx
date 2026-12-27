@@ -96,4 +96,24 @@ describe("ChatBackdropLayer", () => {
     });
     expect(pics()).toEqual([{ url: "/b", shown: true }]);
   });
+
+  it("shows a picture coming back mid-fade once, and stops cleanly when unmounted", async () => {
+    const { rerender, unmount } = render(<ChatBackdropLayer backdrop={{ url: "/a", dim: 40 }} />);
+    rerender(<ChatBackdropLayer backdrop={{ url: "/b", dim: 40 }} />);
+    load("/b");
+    await frames();
+    rerender(<ChatBackdropLayer backdrop={{ url: "/a", dim: 40 }} />);
+    load("/a");
+    await frames();
+    expect(pics().map((p) => p.url)).toEqual(["/b", "/a"]);
+    await act(async () => {
+      vi.advanceTimersByTime(FADE_MS);
+    });
+    expect(pics()).toEqual([{ url: "/a", shown: true }]);
+    rerender(<ChatBackdropLayer backdrop={{ url: "/c", dim: 40 }} />);
+    unmount();
+    load("/c");
+    await frames();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

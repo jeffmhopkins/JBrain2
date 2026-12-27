@@ -57,8 +57,10 @@ export function ChatBackdropLayer({ backdrop }: { backdrop: Backdrop }): ReactNo
       if (!live || want.current !== url) return;
       setLayers((ls) => {
         if (ls.at(-1)?.url === url) return ls;
-        // Added hidden, then shown a frame later so the opacity transition runs.
-        return [...ls, { key: next.current++, url, dim: dimRef.current, shown: false }];
+        // Added hidden, then shown a frame later so the opacity transition runs. A picture
+        // coming back mid-fade is taken out from under first, so it never shows twice.
+        const rest = ls.filter((l) => l.url !== url);
+        return [...rest, { key: next.current++, url, dim: dimRef.current, shown: false }];
       });
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {

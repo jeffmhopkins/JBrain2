@@ -10846,16 +10846,17 @@ button.small {
 /* A theme's picture behind the chat (chatBackdrop.ts; DESIGN.md "Theming"): the theme's own
    background laid over it at the theme's darkness, so words keep their theme's contrast. The
    picture holds still while the transcript scrolls over it, and a new one cross-fades in over
-   the old (ChatBackdropLayer.tsx). The shell isolates so the layers, behind everything at
-   z-index -1, still paint above its own background color. */
-.fb-shell.has-bg {
-  isolation: isolate;
-}
+   the old (ChatBackdropLayer.tsx). The layer is the shell's first child and positioned with no
+   z-index, so every positioned box after it paints over it. Nothing raises it into a stacking
+   context: the docks (z-index 30) must still cover the top bar and the omnibox outside it. */
 .fb-bgl {
   position: absolute;
   inset: 0;
-  z-index: -1;
   pointer-events: none;
+}
+/* The reminder strip is the one unpositioned child; it must paint over the picture. */
+.fb-shell.has-bg > .rem-strip {
+  position: relative;
 }
 .fb-bgl-pic {
   --bg-veil: color-mix(in srgb, var(--bg) var(--bg-dim, 55%), transparent);

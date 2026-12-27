@@ -113,11 +113,13 @@ _FRAME: Final = (
 # clauses are taken out of the idea before it is drawn.
 _NEGATION = re.compile(
     r"(?:^|(?<=[,.;:!]))\s*(?:and\s+|but\s+)?"
-    r"(?:no|without|not|never|don'?t (?:add|include|show|draw)|avoid|exclude)\b[^,.;:!]*",
+    r"(?:no|without|don'?t (?:add|include|show|draw)|avoid|exclude)(?=\s)[^,.;:!]*",
     re.IGNORECASE,
 )
+# "with no cars and neon lights": the "with" goes too, and the clause stops at the next "and".
 _INLINE_NEGATION = re.compile(
-    r"\b(?:no|without)\s+(?:any\s+)?[a-z][\w\s-]*?(?=\s+(?:just|only|but|and|with)\b|[,.;:!]|$)",
+    r"\b(?:with\s+no|without|no)\s+(?:any\s+)?(?![0-9])[a-z][\w-]*(?:\s+[a-z][\w-]*)*?"
+    r"(?=\s+(?:just|only|but|and|with)\b|[,.;:!]|$)",
     re.IGNORECASE,
 )
 
@@ -127,6 +129,7 @@ def positive_idea(idea: str) -> str:
     kept = _NEGATION.sub("", idea)
     kept = _INLINE_NEGATION.sub("", kept)
     kept = re.sub(r"\s+", " ", kept)
+    kept = re.sub(r"^\s*(?:and|but|with)\s+", "", kept, flags=re.IGNORECASE)
     kept = re.sub(r"\s*([,.;:!])(?:\s*[,.;:!])+", r"\1", kept)
     return kept.strip(" ,.;:!") or "Soft abstract color"
 
