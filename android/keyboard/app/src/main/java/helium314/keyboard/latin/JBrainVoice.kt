@@ -479,9 +479,11 @@ class JBrainVoice(private val ime: LatinIME) {
         }
         override fun rewritten(text: String) = Unit
 
+        // Words from an earlier listening still land (never lost), but its count and end don't
+        // touch the one that followed it.
         override fun done() {
             if (fromApp()) main.post {
-                if (mine == session) {
+                if (mine == session && listen == listening) {
                     clearLive()
                     livePaused = false
                     typeHeld()
@@ -495,7 +497,7 @@ class JBrainVoice(private val ime: LatinIME) {
         }
 
         override fun working(phrases: Int) {
-            if (fromApp()) main.post { if (mine == session) heardAll(phrases) }
+            if (fromApp()) main.post { if (mine == session && listen == listening) heardAll(phrases) }
         }
 
         override fun partial(text: String) {
