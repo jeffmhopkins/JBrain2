@@ -35,7 +35,7 @@ Components use **tokens only** — no raw hex values outside the token sheet.
 5. **Honest status, always visible.** Connectivity, sync, and server state are
    surfaced persistently (status dot + banner), never hidden behind a tap.
    The app must feel trustworthy about what it is and isn't doing.
-6. **Open on the last value, never on a blank.** A screen whose numbers come from
+6. **Open on the last value, never on a blank.** A screen whose numbers or lists come from
    the box paints the last answer it got (`frontend/src/lastValue.ts`,
    `useLastValue`) and swaps in the fresh read when it lands, saying how old the
    copy is while it waits ("from 3 min ago"). A key is added to that file's

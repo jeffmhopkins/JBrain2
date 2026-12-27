@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type GeneratedMusicOut, type ImageSettings, api } from "../api/client";
+import { clearLastValues, readLastValue, setLastValueOwner, writeLastValue } from "../lastValue";
 import { MOODS, MusicScreen } from "./MusicScreen";
 
 function track(over: Partial<GeneratedMusicOut>): GeneratedMusicOut {
@@ -224,6 +225,28 @@ describe("MusicScreen", () => {
     expect(screen.getByRole("region", { name: "Saturday Morning" })).toBeInTheDocument();
     expect(get).toHaveBeenCalledWith("chat1");
     expect(consumed).toHaveBeenCalled();
+  });
+
+  it("opens the shelf on the last visit's tracks, then keeps the fresh list", async () => {
+    setLastValueOwner("owner-1");
+    writeLastValue("music.library", [track({ id: "kept", title: "Kept Song" })]);
+    stubFetch({ library: [track({ id: "new", title: "New Song" })] });
+    try {
+      render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+      // Counted on the first paint, before the box has answered.
+      expect(screen.getByRole("tab", { name: /^Songs\s*1$/ })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
+      expect(screen.getByText("Kept Song")).toBeInTheDocument();
+
+      expect(await screen.findByText("New Song")).toBeInTheDocument();
+      expect(screen.queryByText("Kept Song")).toBeNull();
+      expect(readLastValue<{ id: string }[]>("music.library")?.value.map((t) => t.id)).toEqual([
+        "new",
+      ]);
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
   });
 
   it("a mood preset fills the tags, tempo, key and time signature", async () => {

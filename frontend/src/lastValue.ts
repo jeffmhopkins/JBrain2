@@ -19,6 +19,8 @@ import { useCallback, useState } from "react";
 const KEPT = {
   /** Ops's vitals, storage and memory numbers (`OpsMetrics`). */
   "ops.metrics": 1,
+  /** The Music library's tracks (`GeneratedMusicOut[]`). */
+  "music.library": 1,
 } as const;
 
 export type LastValueKey = keyof typeof KEPT;
@@ -147,15 +149,21 @@ const asIs = <T>(value: T): T => value;
 export function useLastValue<T>(
   key: LastValueKey,
   keep: (value: T) => T = asIs,
-): [value: T | null, set: (value: T) => void, keptAt: number | null] {
+): [value: T | null, set: (next: T | ((prev: T | null) => T)) => void, keptAt: number | null] {
   const [state, setState] = useState<{ value: T | null; keptAt: number | null }>(() => {
     const kept = readLastValue<T>(key);
     return kept ? { value: kept.value, keptAt: kept.at } : { value: null, keptAt: null };
   });
   const set = useCallback(
-    (value: T) => {
-      writeLastValue(key, keep(value));
-      setState({ value, keptAt: null });
+    (next: T | ((prev: T | null) => T)) => {
+      setState((s) => {
+        const value = typeof next === "function" ? (next as (prev: T | null) => T)(s.value) : next;
+        // Handing back what is already shown (a failed read keeping the copy) is not a fresh
+        // value: the copy keeps its age and its stamp.
+        if (value === s.value) return s;
+        writeLastValue(key, keep(value));
+        return { value, keptAt: null };
+      });
     },
     [key, keep],
   );

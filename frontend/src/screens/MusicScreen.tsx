@@ -41,6 +41,7 @@ import {
   StarIcon,
   ZapIcon,
 } from "../components/icons";
+import { useLastValue } from "../lastValue";
 import type { SyncStatus } from "../notes/useNotes";
 import { useArmed } from "../review/useArmed";
 import { LyricCheckPanel } from "./LyricSheet";
@@ -453,7 +454,8 @@ export function MusicScreen({
   formRef.current = form;
   const [cardOpen, setCardOpen] = useState(true);
   const [render, setRender] = useState<RenderState>({ phase: "idle" });
-  const [library, setLibrary] = useState<GeneratedMusicOut[] | null>(null);
+  // Opens on the list the last visit read, so the shelf is full at once.
+  const [library, setLibrary] = useLastValue<GeneratedMusicOut[]>("music.library");
   const [libraryError, setLibraryError] = useState(false);
   const [gate, setGate] = useState<Gate>("unknown");
   const [installSize, setInstallSize] = useState<number | null>(null);
@@ -507,9 +509,14 @@ export function MusicScreen({
       .catch((err: unknown) => {
         if (stale || quiet) return;
         // The routes 404 on a box without music; any other failure is a load error.
-        if (err instanceof ApiError && err.status === 404) setGate("disabled");
-        else setLibraryError(true);
-        setLibrary([]);
+        if (err instanceof ApiError && err.status === 404) {
+          setGate("disabled");
+          setLibrary([]);
+        } else {
+          setLibraryError(true);
+          // A failed read keeps the last visit's list rather than blanking the shelf.
+          setLibrary((prev) => prev ?? []);
+        }
       });
     return () => {
       stale = true;
