@@ -72,6 +72,7 @@ async def fetch_tiles(
             "POST",
             f"/clients/{client_uuid}/sessions",
             data={"email": email, "password": password},
+            sign_in=True,
         )
         states = await _call(c, "GET", "/tiles/tile_states")
         try:
@@ -99,13 +100,22 @@ async def fetch_tiles(
         return out
 
 
-async def _call(c: httpx.AsyncClient, method: str, path: str, **kw: Any) -> dict[str, Any]:
+async def _call(
+    c: httpx.AsyncClient, method: str, path: str, *, sign_in: bool = False, **kw: Any
+) -> dict[str, Any]:
     try:
         resp = await c.request(method, path, **kw)
     except httpx.HTTPError as exc:
         raise TileRequestError(f"couldn't reach Tile ({type(exc).__name__})") from exc
+    # Only the sign-in's refusal is about the password; a 401/403 anywhere else is Tile
+    # refusing the box (an old app version, a blocked address), which a new password won't fix.
+    if resp.status_code in (401, 403) and sign_in:
+        raise TileAuthError(
+            "Tile didn't accept that email and password. It needs your Tile app password,"
+            " which is separate from a Life360 one."
+        )
     if resp.status_code in (401, 403):
-        raise TileAuthError("Tile didn't accept that email and password")
+        raise TileRequestError(f"Tile refused the box's request ({resp.status_code})")
     if resp.status_code >= 400:
         raise TileRequestError(f"Tile answered {resp.status_code}")
     try:

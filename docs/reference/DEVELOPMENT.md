@@ -1,6 +1,6 @@
 # JBrain2 — Development Standards
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-27
 
 These standards bind human and AI contributors equally. CI is the gatekeeper:
 lint, typecheck, and tests must be green before merge — no exceptions.
@@ -37,7 +37,9 @@ never an in-code string, and tool definitions adopt the same sidecar pattern
 (`.tool` files, with a matching version-bump CI guard). A new `.tool` also ships
 its PWA step polish in the same PR — a friendly label and an inline-arg policy in
 `frontend/src/agent/toolSummary.ts` (docs/reference/ASSISTANT.md "Tools as `.tool`
-sidecars"), enforced by `backend/tests/unit/test_tool_step_polish.py`.
+sidecars"), enforced by `backend/tests/unit/test_tool_step_polish.py`. A tool that gets data and
+also shows a card takes a `show` option that returns the data alone (ASSISTANT.md, same
+section).
 
 ## Comment standards
 

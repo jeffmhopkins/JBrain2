@@ -496,6 +496,20 @@ async def test_a_run_hands_the_sandbox_the_literal_sources_and_draws_the_card(
     assert run["result"]["values"] == {"nm": 12}
 
 
+async def test_a_run_with_show_false_returns_the_result_without_a_card(
+    persisted: list[dict[str, Any]],
+) -> None:
+    repo, fetcher, sandbox, render = FakeRepo(), FakeFetcher(), FakeSandbox(), FakeRender()
+    w = _widget(sources=(Source("near.json", FEED),))
+    repo.widgets[w.name] = w
+    out = await _tool(repo, _runner(repo, fetcher, sandbox, render))(
+        {"action": "run", "name": w.name, "show": False}, _ctx()
+    )
+    assert isinstance(out, ToolOutput) and out.view is None
+    assert '"values": {"nm": 12}' in out and len(repo.runs) == 1
+    assert "No card was posted" in out
+
+
 async def test_a_widget_waiting_for_the_owner_does_not_run() -> None:
     repo, fetcher = FakeRepo(), FakeFetcher()
     repo.widgets["airspace-sweep"] = _widget(approved_at=None, proposed_at=NOW)

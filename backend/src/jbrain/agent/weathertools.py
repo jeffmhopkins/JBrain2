@@ -70,9 +70,10 @@ def build_weather_handlers(
         if isinstance(forecast_r, BaseException):
             raise forecast_r
         alert = _alert_slot(alerts if isinstance(alerts, tuple) else ())
+        shown = arguments.get("show", True) is not False
         return ToolOutput(
-            _summarize(forecast_r, alert),
-            view=weather_view(forecast_r, alert),
+            _summarize(forecast_r, alert, shown),
+            view=weather_view(forecast_r, alert) if shown else None,
             # An ACTIVE ALERT is the one weather answer that must not need a tap to find.
             result_brief=(
                 str(alert["event"]) if alert else f"{forecast_r.temp_f}° {forecast_r.label}"
@@ -229,10 +230,10 @@ def _heat_note(w: Weather) -> str:
     return ""
 
 
-def _summarize(w: Weather, alert: dict | None = None) -> str:
+def _summarize(w: Weather, alert: dict | None = None, shown: bool = True) -> str:
     """A concise text observation so the model can answer in prose even though the card
     carries the detail; spells out the next few hours (today) or days (week), then notes
-    the card is shown. Leads with any OFFICIAL NWS alert — the card banners it, and it is
+    the card is shown when it is. Leads with any OFFICIAL NWS alert — the card banners it, and it is
     exactly the thing (a Heat Advisory, a Wind Chill Warning) the raw numbers understate."""
     alert_note = ""
     if alert is not None:
@@ -250,10 +251,10 @@ def _summarize(w: Weather, alert: dict | None = None) -> str:
             rain = f", {d.pop}% rain" if d.pop else ""
             parts.append(f"{d.label} {d.hi_f}°/{d.lo_f}° {d.cond}{rain}")
         trend = f" This week: {'; '.join(parts)}." if parts else ""
-        return f"{head}{trend} The app is showing the 7-day forecast."
+        return f"{head}{trend}" + (" The app is showing the 7-day forecast." if shown else "")
     parts = []
     for h in w.hours[1 : _SUMMARY_HOURS + 1]:
         rain = f", {h.pop}% rain" if h.pop else ""
         parts.append(f"{h.label} {h.temp_f}° (feels {h.feels_f}°{rain})")
     trend = f" Next hours: {'; '.join(parts)}." if parts else ""
-    return f"{head}{trend} The app is showing the hourly forecast."
+    return f"{head}{trend}" + (" The app is showing the hourly forecast." if shown else "")

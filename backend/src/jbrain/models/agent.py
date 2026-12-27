@@ -506,7 +506,7 @@ class ChatWidget(Base):
     # by); a change from any but the owner's clean turn waits in `proposed_files`.
     files: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
     proposed_files: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
-    # The library item it was added from (0406), for the library's "used in N chats"; a
+    # The library item it was added from (0407), for the library's "used in N chats"; a
     # removed item clears it and leaves the widget.
     library_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -518,7 +518,7 @@ class ChatWidget(Base):
 
 
 class WidgetLibraryItem(Base):
-    """A widget saved to the box-wide library (0406, WIDGETS_PLAN.md "Widget library"): a
+    """A widget saved to the box-wide library (0407, WIDGETS_PLAN.md "Widget library"): a
     self-contained copy, its files and picture held as the library's own blob digests so the
     chat it came from can go. Never its pad or the owner's control values. Domain stamped from
     the chat it was saved from, under the same `has_domain_scope` policy as `chat_widgets`."""

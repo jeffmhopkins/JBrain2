@@ -591,7 +591,7 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   ending *Ask Dave to add one to a chat*); a widget's page shows its picture, *Saved … from
   "<chat>"*, *Fetches*, *Files*, *Inputs*, *In chats*, *Ask Dave to add it to a chat* and
   **Remove**. Debug: `GET /api/debug/widget-library`
-  (`runbooks/DEBUG_ACCESS.md`). `widget.tool` v6 documents the three actions.
+  (`runbooks/DEBUG_ACCESS.md`). `widget.tool` v7 documents the three actions.
 
 ## 8. Waves
 

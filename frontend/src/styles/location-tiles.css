@@ -4,6 +4,7 @@
  * On is unmissable: a filled steel chip with a ticked box; off is an empty outline. */
 .lt-filters {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin: 0;
@@ -13,10 +14,9 @@
 }
 .lt-legend {
   float: left;
-  margin-right: 4px;
+  width: 100%;
+  margin-bottom: 8px;
   padding: 0;
-  font-size: var(--fs-secondary);
-  color: var(--text-3);
 }
 .lt-filter {
   display: inline-flex;
@@ -243,5 +243,13 @@
 }
 /* With You off the span bar and sharing chip step away; .lr-top's flex would show them. */
 .lr-top[hidden] {
+  display: none;
+}
+.lt-at {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.lt-at:empty {
   display: none;
 }

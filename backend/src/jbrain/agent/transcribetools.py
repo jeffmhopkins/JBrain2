@@ -98,7 +98,11 @@ def build_transcribe_handlers(
         words = len(text.split())
         return ToolOutput(
             f'Transcript of "{info.filename}":\n{text}',
-            view=_transcript_view(attachment_id, info.filename, model, transcript, info.media_type),
+            view=(
+                _transcript_view(attachment_id, info.filename, model, transcript, info.media_type)
+                if arguments.get("show", True) is not False
+                else None
+            ),
             result_brief=f"{words:,} words",
         )
 

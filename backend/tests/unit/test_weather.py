@@ -365,6 +365,12 @@ def _tool(handler, geocoder=None, nws=None):  # type: ignore[no-untyped-def]
     return build_weather_handlers(_client(handler), geocoder, nws)["weather"]  # type: ignore[arg-type]
 
 
+async def test_show_false_returns_the_forecast_without_a_card() -> None:
+    out = await _tool(_both_ok)({"location": "Cocoa, FL", "show": False}, CTX)
+    assert isinstance(out, ToolOutput) and out.view is None and "showing" not in out
+    assert "Cocoa, Florida, United States" in out
+
+
 async def test_named_place_returns_summary_and_view() -> None:
     out = await _tool(_both_ok)({"location": "Cocoa, FL"}, CTX)
     assert isinstance(out, ToolOutput)
@@ -394,6 +400,9 @@ async def test_range_week_returns_a_daily_view() -> None:
     out = await _tool(handle)({"location": "Portland, OR", "range": "week"}, CTX)
     assert isinstance(out, ToolOutput)
     assert "This week" in out and "7-day forecast" in out
+    quiet = await _tool(handle)({"location": "Portland, OR", "range": "week", "show": False}, CTX)
+    assert isinstance(quiet, ToolOutput) and quiet.view is None
+    assert "This week" in quiet and "showing" not in quiet
     data = out.view.data  # type: ignore[union-attr]
     assert data["range"] == "week"
     assert [d["label"] for d in data["days"]] == ["Today", "Sat", "Sun"]

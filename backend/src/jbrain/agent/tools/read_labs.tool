@@ -1,10 +1,13 @@
 ---
 name: read_labs
-version: 1
+version: 2
 permission: read
 params:
   type: object
   properties:
+    show:
+      type: boolean
+      description: With trend, default true posts the chart; false returns only the readings to you.
     analyte:
       type: string
       description: The lab test to read (e.g. "platelet count", "hemoglobin"). Omit to list recent results across all analytes.

@@ -1,10 +1,13 @@
 ---
 name: read_appointment
-version: 1
+version: 2
 permission: read
 params:
   type: object
   properties:
+    show:
+      type: boolean
+      description: Default true posts the appointment card; false returns only the text to you.
     appointment_id:
       type: string
       description: The id of the appointment to read (from read_appointments).

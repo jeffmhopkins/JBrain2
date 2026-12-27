@@ -196,6 +196,10 @@ async def test_read_appointment_found_surfaces_a_card_view() -> None:
     assert isinstance(out, ToolOutput)
     assert out.view is not None and out.view.view == "appointment_card"
     assert out.view.data["id"] == "A1"
+    quiet = await handlers(FakeAppointments(one=appt(rrule="FREQ=WEEKLY")))["read_appointment"](
+        {"appointment_id": "A1", "show": False}, CTX
+    )
+    assert isinstance(quiet, ToolOutput) and quiet.view is None and str(quiet) == str(out)
     assert out.view.data["start"] == "2026-06-15T14:00:00+00:00"
     assert out.view.data["recurring"] is True
     assert out.view.data["status"] == "confirmed"

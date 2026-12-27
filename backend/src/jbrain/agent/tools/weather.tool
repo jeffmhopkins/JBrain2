@@ -1,10 +1,13 @@
 ---
 name: weather
-version: 5
+version: 6
 permission: web
 params:
   type: object
   properties:
+    show:
+      type: boolean
+      description: Default true posts the forecast or storm card; false returns only the text to you.
     location:
       type: string
       description: The place, as a plain name — a city, "city, state", "city, country" or a landmark (e.g. "Cocoa, FL", "Nassau, Bahamas"). No ZIP codes, coordinates or street addresses. Omit it to use the owner's current location (resolved to the nearest city).
@@ -44,6 +47,9 @@ city.
   National Hurricane Center): category, winds, pressure, motion, distance and direction.
   The card shows the track and cone and, inside U.S. NWS coverage only, the official
   watch or warning, a wind and rain timeline and impacts. Don't restate it. Never claim
-  a watch or warning the card does not show. Surge is a banded estimate and timing is
+  a watch or warning the result does not name. Surge is a banded estimate and timing is
   approximate. Never tell the owner to evacuate; point to local emergency management and
   hurricanes.gov for official orders.
+
+With `show: false` there is no card, so the text is all the owner has of it: say what
+matters.

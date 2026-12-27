@@ -763,7 +763,7 @@ def _fenced(widget: Widget, text: str) -> str:
     return f'<{FEED_TAG} source="widget:{widget.name}">\n{neutralize_boundary(text)}\n</{FEED_TAG}>'
 
 
-def _ran_text(widget: Widget, ran: WidgetRun) -> str:
+def _ran_text(widget: Widget, ran: WidgetRun, shown: bool = True) -> str:
     tail = "".join(f"\n{n}" for n in ran.notes if n)
     if ran.error is not None:
         return (
@@ -780,8 +780,10 @@ def _ran_text(widget: Widget, ran: WidgetRun) -> str:
         data["as_of"] = ran.result.as_of
     if data:
         parts.append(_fenced(widget, json.dumps(data, ensure_ascii=False)))
-    if ran.image_id is not None:
+    if ran.image_id is not None and shown:
         parts.append(f"The card is shown in the chat (image_id {ran.image_id}).")
+    elif ran.image_id is not None:
+        parts.append(f"No card was posted; its picture is image_id {ran.image_id}.")
     elif ran.result.html is None:
         parts.append("It returned no html, so no card was drawn.")
     if widget.waiting:
@@ -877,6 +879,7 @@ def build_widget_handlers(
                 # No inputs and no action from the model, whatever it passed: the values are
                 # the owner's, read from the row (§5b).
                 ran = await runner.run(ctx, scoped, widget)
+                shown = arguments.get("show", True) is not False
                 log.info(
                     "agent.widget_run",
                     ok=ran.error is None,
@@ -886,8 +889,8 @@ def build_widget_handlers(
                     ms=int((time.monotonic() - started) * 1000),
                 )
                 return ToolOutput(
-                    _ran_text(widget, ran),
-                    view=card_view(widget, ran, ran_at),
+                    _ran_text(widget, ran, shown),
+                    view=card_view(widget, ran, ran_at) if shown else None,
                     result_brief=_brief(ran),
                 )
             return await _save(arguments, ctx, scoped, session_id, domain, name)

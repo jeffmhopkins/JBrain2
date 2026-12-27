@@ -72,7 +72,7 @@ def build_list_handlers(lists: ListsRepo) -> dict[str, ToolHandler]:
         # The text is the model's; the card is the owner's tappable checklist.
         return ToolOutput(
             format_list(info),
-            view=list_card(info),
+            view=list_card(info) if arguments.get("show", True) is not False else None,
             # The open count, not the total: a list is read to find out what is LEFT.
             result_brief=f"{info.open_count} of {info.total_count} open",
         )

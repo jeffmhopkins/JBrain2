@@ -134,6 +134,10 @@ async def test_transcribes_audio_and_unloads_after() -> None:
     assert out.view.view == "transcript" and out.view.data["attachment_id"] == AUDIO_ID
     assert out.view.data["source"] == "chat" and out.view.data["duration_ms"] == 900
     assert out.view.data["media"] == "audio"  # the card renders an <audio> element
+    quiet = await _tool(client, blobs, repo, FakeGateway())(
+        {"source_attachment_id": AUDIO_ID, "show": False}, CTX
+    )
+    assert isinstance(quiet, ToolOutput) and quiet.view is None and "hello team" in quiet
     assert "hello team" in out.view.data["text"]
     assert out.view.data["words"][1] == {
         "text": "team",
