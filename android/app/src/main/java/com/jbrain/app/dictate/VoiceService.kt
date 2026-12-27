@@ -13,6 +13,7 @@ import com.jbrain.voice.IHeard
 import com.jbrain.voice.IVoice
 import java.io.DataInputStream
 import java.io.EOFException
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
@@ -69,17 +70,39 @@ class VoiceService : Service() {
         val onPhone = PhoneEar.chosen(this)
         trail.note("keyboard.listen", "on_phone" to onPhone)
         if (onPhone) PhoneEar.warm(this)
+        // The words so far while a phrase is said, when the box's live engine is chosen; the
+        // phone's own model hears whole phrases only, so not there.
+        val live = if (onPhone) null else LiveWords(
+            open = { path ->
+                val answer = app.box.open(path, "text/event-stream", LiveWords.READ_MS)
+                if (answer.status != 200) {
+                    answer.close()
+                    throw IOException("live words answered ${answer.status}")
+                }
+                answer.body to answer
+            },
+            show = { words -> runCatching { heard.partial(words) } },
+        ).start()
         val toBox = object : Hearing.Box {
             override fun open(): Hearing.Line {
-                val (session, upload) = app.box.upload(app.link, PATH, TYPE, TIMEOUT_MS)
+                val n = live?.next()
+                val path = if (live != null && n != null) "$PATH?${live.tag(n)}" else PATH
+                val (session, upload) = app.box.upload(app.link, path, TYPE, TIMEOUT_MS)
                 return object : Hearing.Line {
                     override fun write(pcm: ByteArray) = upload.write(pcm)
-                    override fun finish(): Pair<Int, String> = upload.finish().use {
-                        // Lapsed: the whole phrase goes again, and signs in afresh first.
-                        if (it.status == 401) app.box.lapsed(session)
-                        it.status to it.body.readNBytes(MAX_ANSWER).decodeToString()
+                    override fun finish(): Pair<Int, String> = try {
+                        upload.finish().use {
+                            // Lapsed: the whole phrase goes again, and signs in afresh first.
+                            if (it.status == 401) app.box.lapsed(session)
+                            it.status to it.body.readNBytes(MAX_ANSWER).decodeToString()
+                        }
+                    } finally {
+                        if (n != null) live?.landed(n)
                     }
-                    override fun cancel() = upload.close()
+                    override fun cancel() {
+                        if (n != null) live?.landed(n)
+                        upload.close()
+                    }
                 }
             }
 
@@ -108,8 +131,11 @@ class VoiceService : Service() {
                     down = BOX_DOWN,
                 )
             },
-            heard = { words -> Spoken.apply(words).takeIf { it.isNotEmpty() }?.let { runCatching { heard.phrase(it) } } },
+            heard = { words ->
+                Spoken.apply(words).takeIf { it.isNotEmpty() }?.let { runCatching { heard.phrase(it) } }
+            },
             trouble = { why ->
+                live?.clear()
                 trail.note("keyboard.trouble", "why" to why.name)
                 runCatching { heard.status(why.name.lowercase()) }
             },
@@ -137,6 +163,7 @@ class VoiceService : Service() {
         }
         cutter.flush()
         hearing.close()
+        live?.stop()
         runCatching { heard.done() }
         trail.note("keyboard.listened")
     }

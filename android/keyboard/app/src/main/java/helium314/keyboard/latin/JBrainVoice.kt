@@ -150,6 +150,8 @@ class JBrainVoice(private val ime: LatinIME) {
     /** The keyboard went down or moved to another field: the mic stops, and the words still coming
      * for what was said land only if they would land in the same place, which they can't now. */
     fun hidden() {
+        clearLive()
+        livePaused = false
         stop()
         session++
         heardAll(0) // the old field's words are dropped now, so nothing would count it down
@@ -174,6 +176,8 @@ class JBrainVoice(private val ime: LatinIME) {
     /** Typing moves between the app's field and the Ask box: the mic stops, and words still
      * coming for what was said are dropped, never landing on the other side. */
     fun crossing() {
+        clearLive()
+        livePaused = false
         stop()
         session++
         heardAll(0)
@@ -392,20 +396,41 @@ class JBrainVoice(private val ime: LatinIME) {
 
     private fun heard(mine: Int) = object : IHeard.Stub() {
         override fun phrase(text: String) {
-            if (fromApp()) main.post { if (mine == session) type(text) }
+            if (fromApp()) main.post {
+                if (mine == session) {
+                    clearLive()
+                    livePaused = false
+                    type(text)
+                }
+            }
         }
 
         override fun status(what: String) {
-            if (fromApp()) main.post { if (mine == session) trouble(what) }
+            if (fromApp()) main.post {
+                if (mine == session) {
+                    clearLive()
+                    trouble(what)
+                }
+            }
         }
         override fun rewritten(text: String) = Unit
 
         override fun done() {
-            if (fromApp()) main.post { if (mine == session) heardAll(0) }
+            if (fromApp()) main.post {
+                if (mine == session) {
+                    clearLive()
+                    livePaused = false
+                    heardAll(0)
+                }
+            }
         }
 
         override fun working(phrases: Int) {
             if (fromApp()) main.post { if (mine == session) heardAll(phrases) }
+        }
+
+        override fun partial(text: String) {
+            if (fromApp()) main.post { if (mine == session) live(text) }
         }
     }
 
@@ -437,6 +462,94 @@ class JBrainVoice(private val ime: LatinIME) {
     private val clearNote = Runnable {
         note = null
         changed()
+    }
+
+    // ---- Live words: the phrase being said, as Gboard shows it ----
+
+    // Shown as composing text (underlined, not yet the field's own), so taking it away leaves the
+    // field exactly as it was; the phrase's own words then land through [type] as ever. Where it
+    // goes is read once, when a phrase's first words show, because the text before the cursor
+    // includes the composing text itself from then on.
+    private var liveShown = false
+    /** What the field shows as live words now, so a field changed under them is noticed. */
+    private var liveText = ""
+    private var liveBefore = ""
+    private var liveAfter = ""
+    /** The owner typed while a phrase was showing: no more live words until it lands. */
+    private var livePaused = false
+
+    private fun live(text: String) {
+        if (text.isEmpty()) return clearLive()
+        val connection = ime.mInputLogic.mConnection
+        if (livePaused || !connection.isConnected || keepsOut(ime.currentInputEditorInfo?.inputType ?: 0)) return
+        if (liveShown && !stillShown()) return forgetLive()
+        if (!liveShown) {
+            ime.mInputLogic.finishInput()
+            // A selection or a cursor inside a word: the phrase replaces it when it lands, and
+            // showing it beside what it will replace would only mislead.
+            if (connection.hasSelection()) return
+            liveBefore = connection.getTextBeforeCursor(CONTEXT, 0)?.toString().orEmpty()
+            liveAfter = connection.getTextAfterCursor(CONTEXT, 0)?.toString().orEmpty()
+        }
+        val place = place(liveBefore, liveAfter, false, text, ime::jbrainKnowsWord)
+        if (place.deleteBefore > 0 || place.deleteAfter > 0) return
+        liveText = place.text.trimEnd()
+        connection.setComposingText(liveText, 1)
+        liveShown = true
+    }
+
+    // The live words still sit just before the cursor; anything else (the app rewrote the field)
+    // means they are no longer the keyboard's to touch. Asked of the field itself: the typing
+    // engine's cache always ends with what the keyboard set.
+    private fun stillShown(): Boolean =
+        ime.jbrainTypingConnection()?.getTextBeforeCursor(liveText.length, 0)?.toString() == liveText
+
+    private fun forgetLive() {
+        liveShown = false
+        livePaused = true
+    }
+
+    private fun clearLive() {
+        if (!liveShown) return
+        val connection = ime.mInputLogic.mConnection
+        if (!connection.isConnected || !stillShown()) return forgetLive()
+        liveShown = false
+        connection.setComposingText("", 1)
+        connection.finishComposingText()
+    }
+
+    /** A key was pressed: live words step aside so the key lands where the owner meant. */
+    fun typing() {
+        clearLive()
+        if (state != State.OFF || transcribing > 0) livePaused = true
+    }
+
+    /** The owner moved the cursor while live words showed (LatinIME's selection update, before
+     * the typing engine sees it, which would commit them as text): they are taken out of the
+     * composing span, wherever it is, and the cursor put back where the owner left it, shifted
+     * for the words taken out before it. True when that was done, so the update is not handled
+     * again; the field's answer to it arrives as a fresh one. */
+    fun cursorMoved(selStart: Int, selEnd: Int, composingStart: Int, composingEnd: Int): Boolean {
+        if (!liveShown) return false
+        liveShown = false
+        livePaused = true
+        val connection = ime.mInputLogic.mConnection
+        val ic = ime.jbrainTypingConnection() ?: return false
+        // Only a composing span that is still exactly the live words is taken out. Anything else
+        // is let go as it stands, so the next key can't replace it.
+        if (composingStart < 0 || composingEnd - composingStart != liveText.length) {
+            connection.finishComposingText()
+            return false
+        }
+        val cut = liveText.length
+        fun after(at: Int) = if (at >= composingEnd) at - cut else if (at > composingStart) composingStart else at
+        ic.beginBatchEdit()
+        ic.setComposingText("", 1)
+        ic.setSelection(after(selStart), after(selEnd))
+        ic.endBatchEdit()
+        // Edited past the typing engine's cache, which still holds the live words: read afresh.
+        connection.resetCachesUponCursorMoveAndReturnSuccess(after(selStart), after(selEnd), false)
+        return true
     }
 
     // ---- The words into the field ----
@@ -522,6 +635,7 @@ class JBrainVoice(private val ime: LatinIME) {
             }
             override fun done() = Unit
             override fun working(phrases: Int) = Unit
+            override fun partial(text: String) = Unit
         }
         try {
             if (instruction != null) voice.rewriteAs(text, instruction, answer) else voice.rewrite(text, preset, answer)

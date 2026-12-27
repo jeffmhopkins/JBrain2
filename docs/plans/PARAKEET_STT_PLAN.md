@@ -1,6 +1,10 @@
 # Parakeet speech-to-text: the box's only engine (whisper retired)
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** P1✅ P2✅ R1✅ R2◻️
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** P1✅ P2✅ R1✅ R2◻️
+
+**2026-12-27, a live engine beside it.** Dictation can now be heard by Parakeet Unified while it
+is said, chosen under Models → Speech (`LIVE_DICTATION_PLAN.md`). Parakeet TDT stays the engine
+for everything else, and takes any dictated phrase the live engine fails on.
 
 **2026-12-22, whisper retired.** The owner: "have we retired whisper yet? I think that we can.
 Parakeet has proved itself." Asked what that would cost, they chose English-only transcription

@@ -1040,6 +1040,11 @@ public class LatinIME extends InputMethodService implements
         // follows only the app's field.
         if (!mJBrainFromAsk)
             super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
+        // JBrain Keyboard: the owner moved the cursor while live words showed. They are taken out
+        // before anything here can commit them as text, and that move makes the next update.
+        if (!mInputLogic.mConnection.isBelatedExpectedUpdate(oldSelStart, newSelStart, oldSelEnd, newSelEnd,
+                composingSpanStart, composingSpanEnd)
+                && mJBrainVoice.cursorMoved(newSelStart, newSelEnd, composingSpanStart, composingSpanEnd)) return;
         if (DebugFlags.DEBUG_ENABLED) {
             Log.i(TAG, "onUpdateSelection: oss=" + oldSelStart + ", ose=" + oldSelEnd
                     + ", nss=" + newSelStart + ", nse=" + newSelEnd
@@ -1330,6 +1335,8 @@ public class LatinIME extends InputMethodService implements
             // JBrain Keyboard: listens here, keys up, rather than switching to another input method.
             if (mJBrainVoice.available()) mJBrainVoice.toggle();
             else mRichImm.switchToShortcutIme(this);
+        } else {
+            mJBrainVoice.typing(); // JBrain Keyboard: live words step aside for a key
         }
         InputTransaction completeInputTransaction =
                 mInputLogic.onCodeInput(mSettings.getCurrent(), event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
@@ -1339,6 +1346,7 @@ public class LatinIME extends InputMethodService implements
 
     public void onTextInput(@Nullable String rawText) {
         if (rawText == null) return;
+        mJBrainVoice.typing(); // JBrain Keyboard
         // TODO: have the keyboard pass the correct key code when we need it.
         Event event = Event.createSoftwareTextEvent(rawText, KeyCode.MULTIPLE_CODE_POINTS, null);
         InputTransaction completeInputTransaction = mInputLogic.onTextInput(mSettings.getCurrent(),
@@ -1349,6 +1357,7 @@ public class LatinIME extends InputMethodService implements
     }
 
     public void onStartBatchInput() {
+        mJBrainVoice.typing(); // JBrain Keyboard: a swiped word, like a key
         mInputLogic.onStartBatchInput(mSettings.getCurrent(), mKeyboardSwitcher, mHandler);
         mGestureConsumer.onGestureStarted(mRichImm.getCurrentSubtypeLocale(), mKeyboardSwitcher.getKeyboard());
     }
@@ -1447,6 +1456,7 @@ public class LatinIME extends InputMethodService implements
     // interface
     @Override
     public void pickSuggestionManually(SuggestedWordInfo suggestionInfo) {
+        mJBrainVoice.typing(); // JBrain Keyboard
         InputTransaction completeInputTransaction = mInputLogic.onPickSuggestionManually(
                 mSettings.getCurrent(), suggestionInfo, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
@@ -1583,6 +1593,11 @@ public class LatinIME extends InputMethodService implements
     // Hooks for hardware keyboard
     @Override
     public boolean onKeyDown(final int keyCode, final KeyEvent keyEvent) {
+        // JBrain Keyboard: a hardware key that types or moves, like a soft one (not volume or back).
+        if (keyEvent.isPrintingKey() || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DEL
+                || keyCode == KeyEvent.KEYCODE_FORWARD_DEL
+                || (keyCode >= KeyEvent.KEYCODE_DPAD_UP && keyCode <= KeyEvent.KEYCODE_DPAD_RIGHT))
+            mJBrainVoice.typing();
         if (mKeyboardActionListener.onKeyDown(keyCode, keyEvent))
             return true;
         return super.onKeyDown(keyCode, keyEvent);

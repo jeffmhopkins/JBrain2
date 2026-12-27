@@ -1,0 +1,81 @@
+# Live dictation: words while you talk (Parakeet Unified on the box)
+
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** L1✅ L2◻️ L3◻️
+
+The owner, 2026-12-27: "the goal is to have a gboard type experience". Gboard shows the words of a
+phrase while it is still being said; JBrain dictation showed nothing until each pause, because
+Parakeet TDT v2 (`PARAKEET_STT_PLAN.md`) hears whole phrases only. Shown NVIDIA's own figures,
+the owner picked Parakeet Unified over Nemotron Speech Streaming ("Sounds like parakeet unified is
+what we want then"), asked to keep the current Parakeet as the other choice, and asked for both
+on the Models list ("we might need an extra tab in here"). The phone's own model stays as it is
+until the owner has tried the box version ("don't apply it to the phone yet").
+
+## 1. The model and why
+
+| Model (NVIDIA model cards, Open ASR average WER, no punctuation) | After the phrase | ~0.56 s behind | ~0.16 s behind |
+|---|---|---|---|
+| Parakeet TDT 0.6B v2 (what the box runs) | 6.04% | 69.55% (not a streaming model) | — |
+| **Parakeet Unified 0.6B** (`nvidia/parakeet-unified-en-0.6b`) | 5.91% | 6.52% | 8.44% |
+| Nemotron Speech Streaming 0.6B | 6.92% | 7.09% | 7.84% |
+
+Unified is a FastConformer-RNNT trained for offline and buffered streaming at once, English with
+punctuation and capitals, under the NVIDIA Open Model License. Buffered streaming recomputes
+about 5.6 s of left context for each chunk, so it costs far more CPU per second of audio than a
+batch decode; it runs only while a dictated phrase is being said.
+
+**Measured in a dev container** (4 slow cores, 4 threads, the 560 ms export): about 0.35 s of CPU
+per 0.16 s chunk, about twice real time, so here it falls behind; the 1120 ms export (0.56 s
+chunks) ran at 0.62x real time. The box's 16 Zen 5 cores on 8 threads should be several times
+faster, which L2 measures. Resident memory with the model loaded was about 0.8 GB, and it sat
+beside Kokoro's onnxruntime in one process without trouble.
+
+## 2. Decisions
+
+| Decision | Choice |
+|---|---|
+| Runtime | sherpa-onnx 2.0.4 (k2-fsa, Apache-2.0), whose `nemo_transducer` online recognizer keeps the feature window and decoder state between chunks. Installed in both of `tts-stt`'s interpreters, non-fatal. Hand-writing buffered streaming on bare onnxruntime was the alternative; the feature normalization over each window is the part most likely to be subtly wrong. |
+| Weights | csukuangfj2's sherpa-onnx int8 export with 560 ms of latency (0.16 s chunks, 0.4 s right context), pinned by revision and SHA-256 in `Dockerfile.tts-stt`, baked at `/opt/parakeet-unified` (0.65 GB). The 1120 ms export shares the same weights file and differs only in its 42 MB encoder graph, so it is a cheap swap if the box cannot keep up. |
+| Where it runs | `tts-stt`, `deploy/tts-stt/stt_live.py`, behind `POST /stt/live` (open), `POST /stt/live/<id>` (more audio, answers the words so far), `POST /stt/live/<id>/end` (last audio, answers the phrase) and `DELETE /stt/live/<id>`. One model, sessions decoded one at a time, at most 6 open, abandoned ones let go after 30 s, the model after 10 idle minutes. |
+| Quiet audio | The batch leveller cannot run on a phrase not yet finished, so `stt_live.Lift` keeps its numbers as a running make-up gain: loud speech so far raised to -20 dBFS by at most 48 dB, eased half way per chunk, peaks under -1 dBFS. |
+| The choice | One setting, `dictation_engine` = `parakeet` (default) or `parakeet-unified`, through `GET /api/dictate/engines` and `PUT /api/dictate/engine`. It changes dictation only: voice notes, the room panel and every other recording stay on Parakeet TDT. |
+| Where it is chosen | LLM Settings → Models gets a **Speech** filter. Both engines show there with a speech chip; the one in use says *In use*, the other offers *Use* (greyed until the box has built it). On Catalog they show as built in, with nothing to download. The rows reuse the Models card's own row, chip and button, so no new surface was mocked. |
+| How live words travel | The phone already streams each phrase to `POST /api/dictate` while it is said. Each upload now carries `?listen=<id>&n=<k>`, and the phone opens one server-sent event stream per listening, `GET /api/dictate/live?listen=<id>`. The api passes each phrase's audio on to `/stt/live` (at least 0.16 s per call; while a call is out, what arrives waits for the next, so a slow model falls behind without queueing calls) and publishes `{n, text}` on each change and `{n, done}` at the end. The phrase's final words still come back on its upload, so a lost event stream loses only the live words. A box with the batch engine chosen answers `{"live": false}` and the phone closes the stream. |
+| Fallback | Any live failure (no model, a 503, a call past 8 s) hands the whole phrase to Parakeet TDT on the same request. So does a live engine more than 1.5 s behind the speaker when the phrase ends (unsent plus in-flight audio), and a phrase end that takes the live engine more than 4 s: the phone gives up on a phrase at 25 s and sends it again, so the live wait and the batch decode (20 s at most) must both fit under that. Every phrase that was heard live sends its `done`, however it ended (a refusal, a dropped upload, a fallback). |
+| The final words | The live engine's own, at 6.5%. Redoing each phrase on Parakeet TDT at the end (6.0%) was offered as an idea and not asked for; L3 if the live finals read worse in use. |
+| In the keyboard | The words show in the field as composing text (underlined, not yet the field's own), the way Gboard does, read once at the start of each phrase for where they go. When the phrase's words land they replace it through the usual placement. Composing text is taken away on any status, on done, on leaving the field, and when a key is pressed, a word is swiped, a suggestion is picked or a hardware key is pressed; after that no more live words show until that phrase lands. A tap that moves the cursor takes the live words out of the composing span before the typing engine can commit them, and puts the cursor back where the owner tapped. Before replacing or clearing them, the keyboard checks the field still ends with exactly what it showed; if not (the app rewrote the field), it leaves the field alone. Inside a word or over a selection, no live words show, because the phrase will replace them. The phone marks a phrase done when its words land, so a late live update can't show beside them. |
+| On the phone's own model | Untouched: it hears whole phrases. With the box unreachable, the offline fallback (PR #2943) takes the phrase; the keyboard clears any live words on its status line. |
+
+## 3. Waves
+
+### L1: the engine, the route, the choice, the keyboard ✅
+
+- `stt_live.py`, the `/stt/live` routes and health fields, the Dockerfile bake and sherpa-onnx.
+- `jbrain.dictate_live` (listenings, the live phrase pump, warm-up on stream open), the
+  `/api/dictate` live path with batch fallback, `/api/dictate/live`, `/engines`, `/engine`.
+- The Models card's Speech filter.
+- The JBrain app's `LiveWords` and `IHeard.partial` (appended to both copies of the AIDL, so an
+  older keyboard never hears it), and JBrain Keyboard's composing-text live words.
+- Tests: the session lifecycle, caps, reap and gain on a scripted recognizer; the routes; the
+  Dockerfile pin; the api's live path, fallbacks and choice; the Speech rows; `LiveWords`.
+
+Known gaps, for L2 on a real device:
+
+- Leaving a field mid-phrase: the framework may commit the field's composing text on the way out
+  before the keyboard's `hidden()` clears it, leaving the half-heard words behind.
+- `/stt/live` has no authentication, like every `tts-stt` route; anything on `growbot_lane`
+  could hold its six sessions and starve live words (dictation then falls back to TDT).
+
+### L2: measured on the box ◻️
+
+- After Ops → Update, `GET /tts/health` (debug console) shows `stt_live_available: true`.
+- Pick Parakeet Unified under Models → Speech, dictate, and read the api's
+  `dictate.live_behind` and `dictate.live_failed` lines. If phrases fall behind, swap to the
+  1120 ms encoder graph (or more threads), and record the box's real-time factor here.
+- The owner's verdict on live words and the live finals against Parakeet TDT.
+
+### L3: after the owner's verdict ◻️
+
+- If the finals read worse: redo each phrase on Parakeet TDT at the end.
+- If the owner says go: live words on the phone's own model (the coordinator's note: feasibility,
+  download size, battery and accuracy first).
+- Then this plan archives.

@@ -18,4 +18,9 @@ oneway interface IHeard {
     /** How many phrases said are still at the box being heard; 0 once each has its words. Added
      * last, so an older keyboard simply never hears it. */
     void working(int phrases);
+
+    /** The words so far of the phrase being said, shown until its own words land through
+     * [phrase]; "" when nothing is to show. Only from a box whose live engine is chosen. Added
+     * last, so an older keyboard simply never hears it. */
+    void partial(String text);
 }

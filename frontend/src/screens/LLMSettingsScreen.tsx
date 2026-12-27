@@ -1,5 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
+  DictationEngine,
+  DictationEngineId,
+  DictationEngines,
   ImageModelInfo,
   ImageProvisionStatus,
   ImageSettings,
@@ -491,12 +494,13 @@ function ImagesMusicCard({
 }
 
 type ModelsTab = "box" | "catalog";
-type ModelsFilter = "all" | "text" | "image" | "music";
+type ModelsFilter = "all" | "text" | "image" | "music" | "speech";
 const MODEL_FILTERS: [ModelsFilter, string][] = [
   ["all", "All"],
   ["text", "Text"],
   ["image", "Image"],
   ["music", "Music"],
+  ["speech", "Speech"],
 ];
 
 interface ModelRowSpec {
@@ -617,6 +621,82 @@ function llmMeta(m: LocalModelInfo, tab: ModelsTab): string {
   return parts.filter(Boolean).join(" · ");
 }
 
+function speechMeta(m: DictationEngine, tab: ModelsTab): string {
+  const parts = [`${m.disk_gb} GB`, m.live ? "words while you talk" : "words after each pause"];
+  if (!m.available) parts.push("not built on this box yet · Ops → Update");
+  else if (tab === "catalog") parts.push("built in");
+  else if (m.loaded) parts.push("loaded");
+  return parts.join(" · ");
+}
+
+// Dictation's two engines: both are built into the speech service, so neither is downloaded or
+// removed, and exactly one hears dictation. The chosen one says so; the other offers Use.
+function SpeechControl({
+  engine: m,
+  active,
+  busy,
+  onChoose,
+}: {
+  engine: DictationEngine;
+  active: boolean;
+  busy: boolean;
+  onChoose: (id: DictationEngineId) => void;
+}) {
+  if (active) return <span className="llm-row-lock">In use</span>;
+  return (
+    <button
+      type="button"
+      className="llm-local-btn load"
+      aria-label={`Use ${m.label.split(" · ")[0]} for dictation`}
+      disabled={busy || !m.available}
+      onClick={() => onChoose(m.id)}
+    >
+      Use
+    </button>
+  );
+}
+
+// The Speech rows' state, kept by the card itself: it comes from the speech service, not from
+// the language-model settings the rest of the page reads.
+function useDictationEngines(): {
+  speech: DictationEngines | null;
+  speechBusy: boolean;
+  speechError: { id: DictationEngineId; text: string } | null;
+  choose: (id: DictationEngineId) => void;
+} {
+  const [speech, setSpeech] = useState<DictationEngines | null>(null);
+  const [speechBusy, setBusy] = useState(false);
+  const [speechError, setError] = useState<{
+    id: DictationEngineId;
+    text: string;
+  } | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .dictationEngines()
+      .then((got) => live && setSpeech(got))
+      .catch(() => live && setSpeech(null));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const choose = (id: DictationEngineId) => {
+    setBusy(true);
+    setError(null);
+    api
+      .chooseDictationEngine(id)
+      .then(setSpeech)
+      .catch(() =>
+        setError({
+          id,
+          text: "Couldn't switch dictation to this engine. Try again.",
+        }),
+      )
+      .finally(() => setBusy(false));
+  };
+  return { speech, speechBusy, speechError, choose };
+}
+
 function imageMeta(m: ImageModelInfo, tab: ModelsTab): string {
   const size = `${m.disk_gb == null ? "~" : ""}${m.disk_gb ?? m.size_gb} GB`;
   if (tab === "box") return `${size} · ~${m.vram_gb} GB loaded${m.off ? " · switched off" : ""}`;
@@ -657,6 +737,7 @@ function ModelsCard({
 }) {
   const [tab, setTab] = useState<ModelsTab>("box");
   const [filter, setFilter] = useState<ModelsFilter>("all");
+  const { speech, speechBusy, speechError, choose } = useDictationEngines();
   const imgs = image?.models ?? [];
   const imgHosting = image?.enabled ?? false;
   const llms = hostingEnabled ? models : [];
@@ -723,6 +804,23 @@ function ModelsCard({
       });
     }
   }
+  for (const m of speech?.engines ?? []) {
+    rows.push({
+      key: `speech:${m.id}`,
+      name: m.label,
+      kind: "speech",
+      meta: speechMeta(m, tab),
+      control:
+        tab === "box" ? (
+          <SpeechControl
+            engine={m}
+            active={speech?.active === m.id}
+            busy={speechBusy}
+            onChoose={choose}
+          />
+        ) : null,
+    });
+  }
   const shown = rows.filter((r) => filter === "all" || r.kind === filter);
   const queued = llms.filter((m) => !m.enabled && m.queued);
   const removing = llms.filter((m) => m.enabled && m.remove_queued);
@@ -761,14 +859,18 @@ function ModelsCard({
             <div className="llm-img-name">
               {r.name}
               <span
-                className={`llm-chip llm-chip-${r.kind === "text" ? "text" : r.kind === "music" ? "music" : "imggen"}`}
+                className={`llm-chip llm-chip-${r.kind === "text" || r.kind === "music" || r.kind === "speech" ? r.kind : "imggen"}`}
               >
                 {r.kind}
               </span>
             </div>
             <div className="llm-img-meta">{r.meta}</div>
             <div className="llm-model-ctl">{r.control}</div>
-            <FxError text={rowErrors.get(r.key)} />
+            <FxError
+              text={
+                r.key === `speech:${speechError?.id}` ? speechError?.text : rowErrors.get(r.key)
+              }
+            />
           </div>
         ))}
         {shown.length === 0 && (
@@ -776,7 +878,13 @@ function ModelsCard({
             {tab === "box" ? "No models of this kind on the box." : "No models of this kind."}
           </p>
         )}
-        {image && !image.enabled && filter !== "text" && (
+        {filter === "speech" && (
+          <p className="llm-local-hint">
+            Dictation uses the engine marked In use. Voice notes, the room panel and other
+            recordings always use Parakeet TDT.
+          </p>
+        )}
+        {image && !image.enabled && filter !== "text" && filter !== "speech" && (
           <p className="llm-local-hint">Image generation is off on this box.</p>
         )}
         {!hostingEnabled && (filter === "all" || filter === "text") && (
@@ -1163,7 +1271,13 @@ function optInAction(m: ImageModelInfo, own: ImageProvisionStatus | null): Provi
 // jerv pass the model over and every render refuses it. Shown as switched at once; the drawer's
 // reload only moves it when the stored value itself changes, so a saved flip never snaps back
 // while that reload is on its way. A failed save puts it back.
-function ModelSwitch({ model, onDone }: { model: ImageModelInfo; onDone: () => void }) {
+function ModelSwitch({
+  model,
+  onDone,
+}: {
+  model: ImageModelInfo;
+  onDone: () => void;
+}) {
   const [on, setOn] = useState(!model.off);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");

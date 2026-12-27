@@ -3978,6 +3978,11 @@ a.devices-primary {
   background: color-mix(in srgb, var(--teal) 14%, transparent);
 }
 
+.llm-chip-speech {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+}
+
 /* The image service row: ComfyUI's state and its Free / Stop / Start, then the keep-loaded
    select. */
 .llm-img {
