@@ -901,21 +901,24 @@ As built (`food/analyze.py`, migration `food_meal_analysis`):
 - **The estimate is a short tool loop** on the same on-box vision model, through
   `router.converse_stream` with `local_only` (added to the stream for this; a cloud route is
   refused, as `complete` refuses one). The `vision.meal` route and its slot role are unchanged;
-  the system prompt is `food/prompts/vision_meal_tools.prompt`. Three tools: `lookup_food(query)`
-  (offered only when a table is downloaded, at most eight calls), `web_search(query)` (at most two
-  per meal), and `submit_estimate(items)`, whose items are `vision.meal`'s plus a nullable `ref`,
+  the system prompt is `food/prompts/vision_meal_tools.prompt`. It runs only when a food table is
+  downloaded: the web is a reference beside the tables, not instead of them. Three tools:
+  `lookup_food(query)` (at most eight calls), `web_search(query)` (at most two per meal), and `submit_estimate(items)`, whose items are `vision.meal`'s plus a nullable `ref`,
   the bracketed id of the match a line is based on. Every property is required, nullable where
   optional, per the strict-schema rule. The prompt says the matches are evidence, not answers: the
   model uses one when it fits, adjusts it when it nearly fits, and estimates alone when nothing
   does. Its numbers are stored as it gives them, never recomputed from the table.
 - **A `ref` counts only when it names a row the model was shown** in this run's lookups; a made-up
   id is dropped. A usual still wins over everything.
-- **Searches carry only a food's name.** `search_text` keeps the first line, drops any word that
-  looks like a time, date, phone number or code (three digits running, or a digit beside
-  punctuation) and any symbol, and caps it at eight words and 80 characters. The worker searches
+- **Searches carry only a food's name.** `search_text` keeps the first line, drops every word
+  that holds a digit (times, dates, weights, readings, phone numbers; "5 guys" loses its 5) and
+  every day, month and time-of-day word, strips symbols, and caps it at eight words and 80
+  characters. Letters alone can still spell a word from the note, and injected text in a table
+  row or search result could try to steer one; the prompt, the framing and the cap of two
+  searches of eight words are what bound that residual risk. The worker searches
   through its own `SearxngClient` with no Brave or Tavily tier, so nothing goes to a paid API.
   Results come back framed as data, and a failed search is told to the model as one less reference.
-- **The single call stays the fallback.** With no table downloaded and no search wired, the
+- **The single call stays the fallback.** With no table downloaded (or the check failing), the
   estimate is the single `vision.meal` call as before. If the loop raises, runs six rounds, or ends
   without a usable estimate (one reminder to call `submit_estimate` first; JSON written as text is
   also taken), the single call answers. An estimate always comes back.
@@ -931,6 +934,10 @@ As built (`food/analyze.py`, migration `food_meal_analysis`):
   box), open and following while it streams, then folded under the lines as *How this was worked
   out*. While the account keeps growing, the screen keeps polling past its two-minute give-up.
 - **A meal deleted or re-asked mid-loop** stops the loop at its next write, and nothing is applied.
+  `food_meals.estimate_run` is bumped by each Try again; a job reads the run it starts on, and its
+  account, lines and failure are written only while the meal is still on that run.
+- **Lists leave the account out** (`analysis: null` in `/day` and the Log tab); the meal's own
+  GET carries it, and the sheet fetches it once when a counted meal is opened.
 - **Tests:** `test_food_analyze.py` (the happy path with the model's own numbers kept, a made-up
   `ref` dropped, the caps, a failed search, tables not downloaded, no references at all, a model
   that never hands in, JSON as text, the round cap, a deleted meal, a cloud route refused, the

@@ -132,7 +132,11 @@ class _Repo:
         return self.inp
 
     async def fail_estimate(
-        self, ctx: SessionContext, meal_id: str, analysis: str | None = None
+        self,
+        ctx: SessionContext,
+        meal_id: str,
+        analysis: str | None = None,
+        run: int | None = None,
     ) -> None:
         self.statuses.append("failed")
 
@@ -143,6 +147,7 @@ class _Repo:
         drafts: list[ItemDraft],
         model: str,
         analysis: str | None = None,
+        run: int | None = None,
     ) -> None:
         self.applied.append((list(drafts), model))
 

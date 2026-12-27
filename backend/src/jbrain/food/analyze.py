@@ -14,6 +14,7 @@ single `vision.meal` call, so a model that never calls a tool still counts the m
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import time
@@ -92,17 +93,79 @@ WebSearch = Callable[[str], Awaitable[Sequence[Hit]]]
 TraceWriter = Callable[[str], Awaitable[bool]]
 
 
+_WHEN_WORDS = frozenset(
+    (
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "mon",
+        "tue",
+        "tues",
+        "wed",
+        "thu",
+        "thur",
+        "thurs",
+        "fri",
+        "sat",
+        "sun",
+        "today",
+        "yesterday",
+        "tonight",
+        "tomorrow",
+        "morning",
+        "afternoon",
+        "evening",
+        "night",
+        "noon",
+        "midnight",
+        "am",
+        "pm",
+        "a.m",
+        "p.m",
+        "o'clock",
+        "january",
+        "february",
+        "march",
+        "april",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+        "jan",
+        "feb",
+        "mar",
+        "apr",
+        "jun",
+        "jul",
+        "aug",
+        "sep",
+        "sept",
+        "oct",
+        "nov",
+        "dec",
+    )
+)
+
+
 def search_text(raw: object) -> str:
     """The model's search as the few words of a food name, whatever else it wrote: its first
-    line, without any word that looks like a time, date, phone number or code (three digits
-    running, or a digit beside punctuation), without symbols, capped."""
+    line, with no word that holds a digit (a time, date, weight, reading or phone number), no
+    day, month or time-of-day word, no symbols, capped. Letters alone can still spell a word
+    from the note; the prompt and the cap of two searches are what bound that."""
     lines = str(raw or "").strip().splitlines()
     words: list[str] = []
     for word in (lines[0] if lines else "").split():
-        if re.search(r"\d", word) and re.search(r"\d{3,}|[^\w']", word):
+        if re.search(r"\d", word):
             continue
         word = re.sub(r"[^\w&'-]", "", word).strip("-'")
-        if word:
+        if word and word.lower() not in _WHEN_WORDS and "_" not in word:
             words.append(word)
     return " ".join(words[:SEARCH_WORDS])[:SEARCH_CHARS].strip()
 
@@ -201,8 +264,9 @@ class Trace:
         room = MAX_TRACE - self._size
         if room <= 0 or not text:
             return
-        self._parts.append(text[:room])
-        self._size += min(len(text), room)
+        text = text.replace("\x00", "")[:room]
+        self._parts.append(text)
+        self._size += len(text)
         self._dirty = True
 
     def think(self, text: str) -> None:
@@ -279,7 +343,7 @@ async def _run_tool(
             return "The web search found nothing."
         return _framed(
             "web search",
-            [f"{h.title} ({h.url}): {h.snippet[:SNIPPET_CHARS]}" for h in hits],
+            [f"{h.title[:200]} ({h.url[:300]}): {h.snippet[:SNIPPET_CHARS]}" for h in hits],
         )
     return f"There is no tool named {neutralize_boundary(repr(call.name))} here."
 
@@ -306,7 +370,7 @@ async def analyze(
     nudged = False
     for _round in range(MAX_ROUNDS):
         turn: LlmTurn | None = None
-        async for part in router.converse_stream(
+        stream = router.converse_stream(
             task,
             system=SYSTEM,
             messages=messages,
@@ -316,12 +380,16 @@ async def analyze(
             # `vision.meal`'s own role, named: the loop is the meal estimate, not a chat turn.
             slot_role=SlotRole.INGEST,
             local_only=True,
-        ):
-            if isinstance(part, (ReasoningChunk, TextChunk)):
-                trace.think(part.text)
-            elif isinstance(part, LlmTurn):
-                turn = part
-            await trace.flush()
+        )
+        # Closed at once when a write fails or the meal is gone, so the model stops generating
+        # before the fallback asks it again.
+        async with contextlib.aclosing(stream):  # type: ignore[type-var]
+            async for part in stream:
+                if isinstance(part, (ReasoningChunk, TextChunk)):
+                    trace.think(part.text)
+                elif isinstance(part, LlmTurn):
+                    turn = part
+                await trace.flush()
         if turn is None:
             return None
         submit = next((c for c in turn.tool_calls if c.name == SUBMIT), None)
@@ -354,7 +422,11 @@ async def analyze(
             if nudged:
                 return None
             nudged = True
-            messages.append(AssistantMessage(text=turn.text, reasoning=turn.reasoning))
+            messages.append(
+                AssistantMessage(
+                    text=turn.text, reasoning=turn.reasoning, reasoning_model=turn.model
+                )
+            )
             messages.append(UserMessage(text=f"Hand in the estimate by calling {SUBMIT}."))
             continue
         results = [

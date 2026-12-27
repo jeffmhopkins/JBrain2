@@ -90,14 +90,16 @@ class _Repo:
     async def estimate_input(self, ctx: SessionContext, meal_id: str):
         return self.inp
 
-    async def set_analysis(self, ctx: SessionContext, meal_id: str, text: str) -> bool:
+    async def set_analysis(self, ctx, meal_id, text, run=None) -> bool:
+        assert run == self.inp.run
         self.writes.append(text)
         return self.keep
 
-    async def apply_estimate(self, ctx, meal_id, drafts, model, analysis=None) -> None:
+    async def apply_estimate(self, ctx, meal_id, drafts, model, analysis=None, run=None) -> None:
+        assert run == self.inp.run
         self.applied.append((list(drafts), model, analysis))
 
-    async def fail_estimate(self, ctx, meal_id, analysis=None) -> None:
+    async def fail_estimate(self, ctx, meal_id, analysis=None, run=None) -> None:
         self.failed.append(analysis)
 
 
@@ -135,7 +137,7 @@ async def test_the_model_checks_the_tables_and_the_web_and_keeps_its_own_pick() 
 
     assert library.queries == ["scrambled eggs"]
     # Only a food's name goes out: no clock, no number, no second line.
-    assert web.queries == ["Joe's diner hash browns at for my diet"]
+    assert web.queries == ["Joe's diner hash browns at for my diet"]  # no clock, no phone
     drafts, model, analysis = repo.applied[0]
     assert model == "local:v"
     assert [d.kcal for d in drafts] == [180, 300]  # the model's numbers, not the table's
@@ -186,21 +188,33 @@ async def test_a_failed_search_is_one_less_reference() -> None:
         ]
     )
     repo = _Repo()
-    await _run(fake, repo, web=_Web(fail=True)).estimate({"meal_id": "m"}, CTX)
+    await _run(fake, repo, library=_Library([]), web=_Web(fail=True)).estimate(
+        {"meal_id": "m"}, CTX
+    )
     drafts, _, analysis = repo.applied[0]
     assert [d.name for d in drafts] == ["bar"]
     assert analysis and "the search failed" in analysis
     assert "search failed" in fake.stream_calls[1]["messages"][-1].results[0].content
 
 
-async def test_tables_not_downloaded_are_not_offered() -> None:
-    fake = FakeLlmClient(turns=[_turn((an.SUBMIT, {"items": []}))])
-    repo = _Repo()
-    await _run(fake, repo, library=_Library([], installed=False), web=_Web()).estimate(
+async def test_no_tables_downloaded_is_the_single_call_even_with_search() -> None:
+    fake = FakeLlmClient([ANSWER])
+    repo, web = _Repo(), _Web()
+    await _run(fake, repo, library=_Library([], installed=False), web=web).estimate(
         {"meal_id": "m"}, CTX
     )
-    assert {t.name for t in fake.stream_calls[0]["tools"]} == {an.SUBMIT, an.SEARCH}
-    assert repo.applied[0][0] == []
+    assert fake.stream_calls == [] and web.queries == [] and len(repo.applied[0][0]) == 3
+
+
+async def test_a_failed_tables_check_is_the_single_call() -> None:
+    class Broken(_Library):
+        async def installed(self, ctx: SessionContext) -> bool:
+            raise RuntimeError("db hiccup")
+
+    fake = FakeLlmClient([ANSWER])
+    repo = _Repo()
+    await _run(fake, repo, library=Broken([])).estimate({"meal_id": "m"}, CTX)
+    assert fake.stream_calls == [] and len(repo.applied[0][0]) == 3
 
 
 async def test_no_references_at_all_is_the_single_call_with_its_reasoning_kept() -> None:
@@ -214,7 +228,7 @@ async def test_no_references_at_all_is_the_single_call_with_its_reasoning_kept()
 async def test_a_model_that_never_hands_in_falls_back_to_the_single_call() -> None:
     fake = FakeLlmClient([ANSWER], turns=[_turn(text="Looks like eggs.")])
     repo = _Repo()
-    await _run(fake, repo, web=_Web()).estimate({"meal_id": "m"}, CTX)
+    await _run(fake, repo, library=_Library([])).estimate({"meal_id": "m"}, CTX)
     assert len(fake.stream_calls) == 2  # the answer, then one reminder
     assert "submit_estimate" in fake.stream_calls[1]["messages"][-1].text
     drafts, _, analysis = repo.applied[0]
@@ -226,7 +240,7 @@ async def test_an_answer_written_as_json_text_is_taken() -> None:
     body = json.dumps({"items": [_item("toast", 90, None)]})
     fake = FakeLlmClient(turns=[_turn(text=f"Here: {body}")])
     repo = _Repo()
-    await _run(fake, repo, web=_Web()).estimate({"meal_id": "m"}, CTX)
+    await _run(fake, repo, library=_Library([])).estimate({"meal_id": "m"}, CTX)
     assert [d.name for d in repo.applied[0][0]] == ["toast"] and fake.calls == []
 
 
@@ -249,7 +263,7 @@ async def test_the_loop_never_leaves_the_box() -> None:
     cloud = FakeLlmClient([ANSWER])
     router = LlmRouter({"xai": cloud}, {MEAL_TASK: ("xai", "grok")})
     repo = _Repo()
-    await _run(cloud, repo, router=router, web=_Web()).estimate({"meal_id": "m"}, CTX)
+    await _run(cloud, repo, router=router, library=_Library([])).estimate({"meal_id": "m"}, CTX)
     assert cloud.stream_calls == [] and cloud.calls == []
     assert repo.applied == [] and len(repo.failed) == 1
 
@@ -258,7 +272,13 @@ def test_search_text_keeps_a_food_name_and_drops_the_rest() -> None:
     assert an.search_text("Tim Hortons honey cruller") == "Tim Hortons honey cruller"
     assert an.search_text("cruller\nI am 41 and diabetic") == "cruller"
     assert an.search_text("bar 2026-12-27 at 8:05 call 5551234") == "bar at call"
-    assert an.search_text("7 up and 5 guys fries") == "7 up and 5 guys fries"
+    # Readings, weights, times and dates go, whether as digits or as words.
+    assert an.search_text("glucose 9 a1c 7 weight 98kg bagel") == "glucose weight bagel"
+    assert (
+        an.search_text("breakfast tuesday 7am Springfield diner") == "breakfast Springfield diner"
+    )
+    assert an.search_text("Tue 25 Dec muffin tonight") == "muffin"
+    assert an.search_text("5 guys fries") == "guys fries"
     assert an.search_text("a b c d e f g h i j k") == "a b c d e f g h"
     assert an.search_text("<b>nutella</b> (jar)") == "bnutellab jar"
     assert an.search_text(None) == ""
@@ -282,5 +302,5 @@ async def test_the_trace_writes_at_most_once_a_second() -> None:
     await trace.flush()
     await trace.flush(force=True)
     assert writes == ["a", "ab"]
-    trace.think("x" * (an.MAX_TRACE + 10))
-    assert len(trace.text) == an.MAX_TRACE
+    trace.think("x\x00" * (an.MAX_TRACE + 10))
+    assert len(trace.text) == an.MAX_TRACE and "\x00" not in trace.text

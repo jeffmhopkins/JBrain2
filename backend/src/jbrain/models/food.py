@@ -91,6 +91,8 @@ class FoodMeal(Base):
     )
     # How the estimate was worked out (F8b): reasoning, lookups and searches, written live.
     analysis: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
+    # Bumped by each re-ask, so an earlier job's late writes are told apart and dropped.
+    estimate_run: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     # The favourite it was made from, so approving a proposed one counts a use of it.
     favourite_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

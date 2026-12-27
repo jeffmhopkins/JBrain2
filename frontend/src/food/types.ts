@@ -37,8 +37,9 @@ export interface Meal {
   /** Null while the meal waits for Approve and log (F4): it counts in no total until then. */
   approved_at: string | null;
   /** How the estimate was worked out (F8b): the model's reasoning and its lookups, live while
-   *  estimating and kept afterwards. Empty for a meal counted before it existed. */
-  analysis?: string;
+   *  estimating and kept afterwards. Null in a list of meals, which leaves it out; empty for
+   *  a meal counted before it existed. */
+  analysis?: string | null;
 }
 
 export interface WeightEntry {

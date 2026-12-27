@@ -86,8 +86,9 @@ class MealOut(BaseModel):
     items: list[ItemOut]
     # None while the meal waits for the owner's Approve and log; it counts nowhere until set.
     approved_at: datetime | None = None
-    # How the estimate was worked out (F8b): live while estimating, kept afterwards.
-    analysis: str = ""
+    # How the estimate was worked out (F8b): live while estimating, kept afterwards. None in
+    # a list of meals, which leaves it out; the one meal's own GET carries it.
+    analysis: str | None = None
 
 
 class WeightOut(BaseModel):

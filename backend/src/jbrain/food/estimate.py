@@ -1,9 +1,10 @@
 """The meal estimate over the photo and the owner's note, clamped and snapped to the owner's
 usuals, written back as the meal's lines (docs/plans/FOOD_TRACKER_PLAN.md §4, F8b).
 
-With the food tables downloaded or web search wired, the estimate is `food.analyze`'s tool
-loop, its reasoning written to the meal live. Without either, or when the loop ends without
-an estimate, it is one `vision.meal` call, whose reasoning is kept the same way.
+With the food tables downloaded, the estimate is `food.analyze`'s tool loop (the tables, and
+a couple of web searches beside them), its reasoning written to the meal live. Without them,
+or when the loop ends without an estimate, it is one `vision.meal` call, whose reasoning is
+kept the same way.
 
 Runs as the `food_estimate` worker action, narrowed to the meal's domain (`general` since F5), so
 the job can read nothing outside it. A failure marks the meal `failed` rather than
@@ -125,9 +126,16 @@ class FoodEstimator:
         self, ctx: SessionContext, inp: EstimateInput, images: list[LlmImage], trace: Trace
     ) -> list[ItemDraft]:
         library = self._library
-        if library is not None and not await library.installed(ctx):
-            library = None
-        if library is not None or self._web is not None:
+        if library is not None:
+            try:
+                installed = await library.installed(ctx)
+            except Exception as exc:  # noqa: BLE001 — no tables is the single call, not a failed meal
+                log.warning("food.refs_check_failed", meal_id=inp.meal_id, error=repr(exc))
+                installed = False
+            library = library if installed else None
+        # The web is a reference beside the tables, not instead of them: with no tables the
+        # loop would be rounds of searching for what the single call already guesses.
+        if library is not None:
             try:
                 drafts = await analyze(
                     self._router,
@@ -160,7 +168,7 @@ class FoodEstimator:
         if inp is None:
             log.info("food.estimate_skipped", meal_id=meal_id, reason="meal gone")
             return
-        trace = Trace(lambda text: self._repo.set_analysis(ctx, meal_id, text))
+        trace = Trace(lambda text: self._repo.set_analysis(ctx, meal_id, text, inp.run))
         try:
             photo = await self._blobs.get(inp.photo_sha256) if inp.photo_sha256 else None
             drafts = await self._work_out(ctx, inp, _images(inp, photo), trace)
@@ -170,8 +178,8 @@ class FoodEstimator:
             return
         except Exception as exc:  # noqa: BLE001 — any failure is the sheet's Try again, not a retry loop
             log.warning("food.estimate_failed", meal_id=meal_id, error=repr(exc))
-            await self._repo.fail_estimate(ctx, meal_id, trace.text)
+            await self._repo.fail_estimate(ctx, meal_id, trace.text, inp.run)
             return
         await self._repo.apply_estimate(
-            ctx, meal_id, drafts, f"{provider}:{model}", analysis=trace.text
+            ctx, meal_id, drafts, f"{provider}:{model}", analysis=trace.text, run=inp.run
         )

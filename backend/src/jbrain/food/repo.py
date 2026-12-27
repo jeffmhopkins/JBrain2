@@ -89,6 +89,11 @@ MAX_FAVOURITES = 200
 MAX_ANALYSIS = 40_000
 
 
+def _clean(analysis: str) -> str:
+    # Postgres text holds no NUL, and a model can emit one.
+    return analysis.replace("\x00", "")[:MAX_ANALYSIS]
+
+
 class FoodConflict(Exception):
     """The request is valid but this meal cannot take it; the API answers 409."""
 
@@ -141,7 +146,9 @@ def _proposed(p: Provenance | None) -> dict[str, Any]:
     }
 
 
-def meal_out(meal: FoodMeal) -> MealOut:
+def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
+    """`analysis=False` for lists: a day's meals each carry up to 40,000 characters of
+    account, which only the one meal's sheet reads (it fetches the meal)."""
     return MealOut(
         id=str(meal.id),
         note_id=str(meal.source_note_id),
@@ -171,7 +178,7 @@ def meal_out(meal: FoodMeal) -> MealOut:
             for i in meal.items
         ],
         approved_at=meal.approved_at,
-        analysis=meal.analysis or "",
+        analysis=(meal.analysis or "") if analysis else None,
     )
 
 
@@ -264,6 +271,8 @@ class EstimateInput:
     photo_sha256: str | None
     photo_media_type: str | None
     usuals: list[UsualRef]
+    # Which estimate of the meal this is (`food_meals.estimate_run`).
+    run: int | None = None
 
 
 async def _usual_by_name(session: AsyncSession, name: str, domain: str) -> FoodUsual | None:
@@ -294,13 +303,19 @@ class FoodRepo:
             query = query.with_for_update()
         return (await session.execute(query)).scalar_one_or_none()
 
-    async def _awaiting_estimate(self, session: AsyncSession, meal_id: str) -> FoodMeal | None:
+    async def _awaiting_estimate(
+        self, session: AsyncSession, meal_id: str, run: int | None = None
+    ) -> FoodMeal | None:
         """The meal, row-locked, if an estimate is still wanted. A duplicate or late job
         (two re-estimate taps, a retried job) finds it already `ready` — perhaps with the
         owner's fixes on it — and must leave it alone; the lock keeps two jobs from both
         seeing `estimating`."""
         meal = await self._meal(session, meal_id, lock=True)
-        return meal if meal is not None and meal.status == "estimating" else None
+        if meal is None or meal.status != "estimating":
+            return None
+        # `run`: the estimate this job was started for. A Try again on a meal still estimating
+        # starts another, and the first job's late writes must not land on the second's.
+        return meal if run is None or meal.estimate_run == run else None
 
     async def get_meal(self, ctx: SessionContext, meal_id: str) -> MealOut | None:
         async with scoped_session(self._maker, ctx) as session:
@@ -421,15 +436,19 @@ class FoodRepo:
             return meal_out(meal)
 
     async def fail_estimate(
-        self, ctx: SessionContext, meal_id: str, analysis: str | None = None
+        self,
+        ctx: SessionContext,
+        meal_id: str,
+        analysis: str | None = None,
+        run: int | None = None,
     ) -> MealOut | None:
         async with scoped_session(self._maker, ctx) as session:
-            meal = await self._awaiting_estimate(session, meal_id)
+            meal = await self._awaiting_estimate(session, meal_id, run)
             if meal is None:
                 return None
             meal.status = "failed"
             if analysis is not None:
-                meal.analysis = analysis[:MAX_ANALYSIS]
+                meal.analysis = _clean(analysis)
             meal.updated_at = datetime.now(UTC)
             return meal_out(meal)
 
@@ -448,17 +467,20 @@ class FoodRepo:
             meal.status = "estimating"
             # A new estimate tells its own story: the last one's would read as this one's.
             meal.analysis = ""
+            meal.estimate_run += 1
             meal.updated_at = datetime.now(UTC)
             return meal_out(meal)
 
-    async def set_analysis(self, ctx: SessionContext, meal_id: str, analysis: str) -> bool:
-        """Write the estimate's running account while the meal still awaits it. False once
-        the meal is gone or no longer estimating, so the writer stops."""
+    async def set_analysis(
+        self, ctx: SessionContext, meal_id: str, analysis: str, run: int | None = None
+    ) -> bool:
+        """Write the estimate's running account while the meal still awaits this run of it.
+        False once the meal is gone, counted, or asked again, so the writer stops."""
         async with scoped_session(self._maker, ctx) as session:
-            meal = await self._awaiting_estimate(session, meal_id)
+            meal = await self._awaiting_estimate(session, meal_id, run)
             if meal is None:
                 return False
-            meal.analysis = analysis[:MAX_ANALYSIS]
+            meal.analysis = _clean(analysis)
             return True
 
     async def estimate_input(self, ctx: SessionContext, meal_id: str) -> EstimateInput | None:
@@ -499,6 +521,7 @@ class FoodRepo:
                 photo_sha256=photo.sha256 if photo else None,
                 photo_media_type=photo.media_type if photo else None,
                 usuals=[usual_ref(u) for u in usuals],
+                run=meal.estimate_run,
             )
 
     async def apply_estimate(
@@ -508,11 +531,12 @@ class FoodRepo:
         drafts: Sequence[ItemDraft],
         model: str,
         analysis: str | None = None,
+        run: int | None = None,
     ) -> MealOut | None:
         """Replace the meal's lines with the estimate's. A re-run replaces rather than
         appends, so retrying never doubles a plate."""
         async with scoped_session(self._maker, ctx) as session:
-            meal = await self._awaiting_estimate(session, meal_id)
+            meal = await self._awaiting_estimate(session, meal_id, run)
             if meal is None:
                 return None
             meal.items.clear()
@@ -548,7 +572,7 @@ class FoodRepo:
             meal.status = "ready"
             meal.model = model
             if analysis is not None:
-                meal.analysis = analysis[:MAX_ANALYSIS]
+                meal.analysis = _clean(analysis)
             _retotal(meal)
             await session.flush()
             return meal_out(meal)
@@ -796,7 +820,7 @@ class FoodRepo:
             rows = (
                 await session.execute(query.order_by(FoodMeal.eaten_at, FoodMeal.created_at))
             ).scalars()
-            return [meal_out(m) for m in rows]
+            return [meal_out(m, analysis=False) for m in rows]
 
     async def weights_between(
         self, ctx: SessionContext, start: datetime, end: datetime
@@ -1160,7 +1184,7 @@ class FoodRepo:
                     .order_by(FoodMeal.eaten_at, FoodMeal.created_at)
                 )
             ).scalars()
-            every = [meal_out(m) for m in meals]
+            every = [meal_out(m, analysis=False) for m in meals]
             meal_views = [m for m in every if m.approved_at is not None]
             waiting = [m for m in every if m.approved_at is None]
             history = (

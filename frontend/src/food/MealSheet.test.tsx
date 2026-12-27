@@ -29,7 +29,7 @@ describe("MealSheet's account of the estimate (F8b)", () => {
     const details = screen.getByText("Working it out…").closest("details");
     expect(details).toHaveAttribute("open");
     expect(details).toHaveTextContent("Looked up “scrambled eggs”");
-    expect(screen.getByText(/Checking the food tables/)).toBeInTheDocument();
+    expect(screen.getByText(/the lines land here when it's done/)).toBeInTheDocument();
   });
 
   it("keeps it folded under the lines once the meal is counted", () => {

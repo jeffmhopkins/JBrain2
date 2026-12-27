@@ -5,6 +5,9 @@ streams, each food-table lookup and web search it made, and what it settled on. 
 writes it about once a second while the meal is `estimating`, so the meal sheet can show it
 live, and it stays on the meal afterwards. A new estimate starts it empty. Capped at 40,000
 characters: a runaway trace is cut by the writer, and the CHECK holds the line.
+`food_meals.estimate_run` counts the meal's estimates: Try again on a meal still estimating
+starts another, and the job of the earlier one must not write into the new one's account or
+lines, so each job reads the run it starts on and its writes check it.
 
 `food_items.ref_source` / `ref_id` / `ref_name` name the food-table row a line was based on
 (`usda` or `off`, that table's id, and the row's name as shown then), NULL when the model
@@ -30,6 +33,7 @@ def upgrade() -> None:
         "ALTER TABLE app.food_meals ADD COLUMN analysis text NOT NULL DEFAULT ''"
         " CHECK (char_length(analysis) <= 40000)"
     )
+    op.execute("ALTER TABLE app.food_meals ADD COLUMN estimate_run integer NOT NULL DEFAULT 0")
     op.execute(
         "ALTER TABLE app.food_items ADD COLUMN ref_source text"
         " CHECK (ref_source IN ('usda', 'off'))"
@@ -47,4 +51,5 @@ def downgrade() -> None:
     op.execute("ALTER TABLE app.food_items DROP COLUMN ref_name")
     op.execute("ALTER TABLE app.food_items DROP COLUMN ref_id")
     op.execute("ALTER TABLE app.food_items DROP COLUMN ref_source")
+    op.execute("ALTER TABLE app.food_meals DROP COLUMN estimate_run")
     op.execute("ALTER TABLE app.food_meals DROP COLUMN analysis")

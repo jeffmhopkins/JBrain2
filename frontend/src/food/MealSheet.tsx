@@ -46,9 +46,6 @@ function Analysis({ text, live }: { text: string; live: boolean }) {
   const [open, setOpen] = useState(live);
   const box = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
-  useEffect(() => {
-    if (!live) setOpen(false);
-  }, [live]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new piece of text re-follows.
   useEffect(() => {
     const el = box.current;
@@ -67,7 +64,6 @@ function Analysis({ text, live }: { text: string; live: boolean }) {
       <div
         className="food-analysis-trace"
         ref={box}
-        aria-live={live ? "polite" : undefined}
         onScroll={(e) => {
           const el = e.currentTarget;
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
@@ -189,7 +185,7 @@ export function MealSheet({
               {stale
                 ? "This is taking longer than usual."
                 : analysis
-                  ? "Checking the food tables… the lines land here when it's done."
+                  ? "Working it out… the lines land here when it's done."
                   : "Estimating… the lines land here in a few seconds."}
             </p>
           </>
