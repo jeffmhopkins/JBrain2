@@ -877,18 +877,19 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   seeded as having read outside text; `chat_widgets`, `../plans/WIDGETS_PLAN.md`), and
   the owner-approved `current_location`, and **no knowledge-base tools** — it runs with empty read
   scopes and writes no episodic memory, so it calls no knowledge
-  tool and reads no note, entity, list, appointment, lab or record. The one health exception is
-  the owner's food and weight logs (owner, 2026-12-26: "food and weight only"): `read_food_log`
-  and `read_weight` are named in `JERV_TOOLS`, and because jerv's turns carry no read scopes,
-  those two handlers alone read under the owner narrowed to `health`
-  (`agent/foodtools._food_session`). The widening applies only to a persona whose closed
-  allowlist names the tool and whose session holds no scope, so Brain still reads the logs
-  through its chat's own scopes and a general-only chat sees nothing; the handlers touch only
-  the four tracker tables, so no other health row is reachable. Their sidecars tell the model
-  the data never goes into a web query or URL. A turn read aloud (`ChatRequest.spoken`: the
-  desk panel, the watch; `ToolContext.spoken`, which a spawned helper inherits) gets a refusal
-  naming the app's Food page instead, and a task run offers the two only when its *Food & weight
-  logs* group is switched on, off by default (`tasks/allowances.OPT_IN_GROUPS`)
+  tool and reads no note, entity, list, appointment, lab or record. The one exception is the
+  owner's own statistics: food (with the watch's calories burned), weight, sleep and heart rate,
+  in `general` since FOOD_TRACKER_PLAN F5 (owner, 2026-12-27: "this is just personal statistics …
+  fully accessible by jerv"; `health` is for medical records). `read_food_log`, `read_weight`,
+  `read_sleep` and `read_heart_rate` are named in `JERV_TOOLS`, and because jerv's turns carry no
+  read scopes, those handlers read under the owner narrowed to `general` alone
+  (`agent/foodtools._food_session`, `card_scope`'s pattern), never wider and only for an owner
+  session: a device key, an intake link or the observer reads nothing. Brain reads them through
+  its chat's own scopes. The handlers touch only the tracker's tables, so nothing else in
+  `general` is reachable through them. Their sidecars say these are watch estimates, not medical
+  readings, to give no medical advice, and that the data never goes into a web query or URL. They
+  answer everywhere jerv runs: a turn read aloud (the desk panel, the watch) gets a short spoken
+  answer, and a task run always has them, with no opt-in group
   (`../plans/FOOD_TRACKER_PLAN.md` §6). Every turn is also given the
   **current date/time** as ambient context (non-personal). `current_location` is the
   one owner-approved exception: a `web`-gated, jerv-only on-box read of the owner's
@@ -1509,9 +1510,10 @@ tools, so there is almost no personal context to ride along into a query or a
 fetched URL. The one deliberate exception is the **`current_location`** tool — a
 `web`-gated, jerv-only on-box read returning a place name only, never a coordinate,
 which jerv's prompt forbids volunteering or putting in a web query/URL; the owner
-accepted this narrow location-into-jerv flow when enabling it. The food and weight logs
-(`read_food_log`, `read_weight`) are the second, owner-approved on 2026-12-26: health data
-jerv may read and must keep off the web, which their sidecars say in so many words. The ambient date/time
+accepted this narrow location-into-jerv flow when enabling it. The owner's statistics
+(`read_food_log`, `read_weight`, `read_sleep`, `read_heart_rate`; `general` since
+FOOD_TRACKER_PLAN F5) are the second: data jerv may read and must keep off the web, which their
+sidecars say in so many words. The ambient date/time
 is non-personal. Search still goes through a **self-hosted SearXNG**
 instance (pinned base URL from config, query text only) — local-first like the
 on-box geocoder, so a search leaves the box only as far as SearXNG's own upstreams.

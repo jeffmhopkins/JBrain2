@@ -3077,7 +3077,7 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
   a tap logs one now, with no review, and a toast at the foot (`--surface-2`, above the bar)
   offers **Undo** for 6s, which deletes that meal. Each row's ⋯ button opens Rename and Delete
   (two-tap) in place of the mock's swipe, which has no keyboard or screen-reader path.
-- **Log** (F4): filter chips *All / Meals / Weight / Needs review*, then each day newest first
+- **Log** (F4): filter chips *All / Meals / Weight / Needs review* (and *Sleep*, F5), then each day newest first
   under a header *Today · 1,840 eaten · 2,480 burned* (burned read-only: the watch is where it is
   corrected), entries newest first. A meal opens on its own day in Today, where its sheet's fixes
   and approval land; a weigh-in opens the weight sheet as *Fix weigh-in* with **Delete weigh-in**
@@ -3144,9 +3144,24 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
   *Burned · Health Connect* legend key and *Burned N kcal · daily avg* under the headline; below
   the stats, a quiet *Clear calories burned* text button behind the two-tap arm. No deficit,
   surplus or net figure appears: the owner set no target.
+- **Sleep and heart rate** (F5, from the same bridge's `health.sleep` and `health.heart`): Today
+  shows a *Last night* card under Eaten (*That night* on a past day): the asleep time as the
+  headline with *asleep · 11:10 PM → 6:50 AM*, the longest session's stages as one 10px rounded
+  bar (deep `--violet`, light `--violet` at 45%, REM `--teal`, awake `--amber`; Health Connect's
+  *sleeping* and *unknown* read as light, *out of bed* and *awake in bed* as awake), a micro key
+  with each band's minutes, and the hairline *Resting heart rate **58** bpm · Health Connect*
+  line. The card hides until the phone has sent either. Trends gains a **Sleep** card as its
+  third row on the shared axis (*Nh MMm asleep · nightly avg*, `--violet` bars, a dashed 8h
+  reference line, weekly averages past 90 days; a night is filed under the day it ended, so
+  today's bar is last night), the readout reads *Day · Slept Nh MMm · Eaten … · Weight …*
+  (*No night* on a day without one), and a quiet *Clear sleep* sits beside *Clear calories
+  burned*. The Log gains a **Sleep** chip, and All lists each day's night as a read-only row (a
+  moon on `--violet-tint`, *Sleep*, *bed → wake · Health Connect*, the asleep time): the watch
+  rewrites a night on every sync, so a fix here would be overwritten. A type turned off on
+  Health Connect's screen is skipped, never synced empty. No sleep goal appears either.
 - Mock fixtures: `api/mockFood.ts` (`?food=empty`, `?food=error`, `?food=trends-error`;
   `?health=ask` / `?health=on` / `?health=partial` add a phone bridge with Health Connect not yet
-  granted / granted / calories only).
+  granted / granted / calories only; a year of nights and resting rates is seeded).
 
 ## The image launcher — standalone generate/edit screen (settled in a four-way mock review; chosen **B + gallery shortcut**, reference mock `docs/mocks/image-launcher/launcher-b-gallery.html`; rivals A "composer-dock studio", C "pinboard gallery", D "render console / darkroom" retained in `docs/mocks/image-launcher/README.md`)
 

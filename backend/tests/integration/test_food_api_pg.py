@@ -125,7 +125,7 @@ async def _run_estimates(
             domain_code=row.domain_code,
         )
         ctx = resolve_exec_context(job)
-        assert ctx.owner_scoped and tuple(ctx.domain_scopes) == ("health",)
+        assert ctx.owner_scoped and tuple(ctx.domain_scopes) == ("general",)
         await estimator.estimate(job.payload, ctx)
     model_calls.reset()
     return fake
@@ -157,7 +157,7 @@ async def test_photo_meal_round_trip(
         assert meal["photo_attachment_id"] is not None
         assert meal["note_text"] is None and meal["items"] == []
 
-        # The note behind it is a health note held out of ingest and the notes API until
+        # The note behind it is a general note held out of ingest and the notes API until
         # the owner approves the meal.
         assert client.get(f"/api/notes/{meal['note_id']}").status_code == 404
         async with scoped_session(maker, OWNER) as s:
@@ -171,7 +171,7 @@ async def test_photo_meal_round_trip(
                     {"i": meal["note_id"]},
                 )
             ).one()
-        assert (row.domain_code, row.destination, row.body) == ("health", "Food", "Meal photo")
+        assert (row.domain_code, row.destination, row.body) == ("general", "Food", "Meal photo")
         assert row.ingest_state == "held" and row.n == 1
 
         # The outbox retrying the same capture gets the same meal, not a second one.
@@ -428,7 +428,7 @@ async def _seed_meal_and_weight(maker: async_sessionmaker) -> dict[str, str]:
             await s.execute(
                 text(
                     "INSERT INTO app.notes (id, client_id, domain_code, body)"
-                    " VALUES (:id, :cid, 'health', 'x')"
+                    " VALUES (:id, :cid, 'general', 'x')"
                 ),
                 {"id": ids[key], "cid": str(uuid.uuid4())},
             )
@@ -489,7 +489,7 @@ async def test_domain_move_carries_the_tracker_rows(
     client = await _client(database_url, maker, tmp_path)
     try:
         for note in ("meal_note", "weight_note"):
-            moved = client.patch(f"/api/notes/{ids[note]}", json={"domain": "general"})
+            moved = client.patch(f"/api/notes/{ids[note]}", json={"domain": "health"})
             assert moved.status_code == 200, moved.text
     finally:
         client.__exit__(None, None, None)
@@ -501,12 +501,12 @@ async def test_domain_move_carries_the_tracker_rows(
         assert (
             await _count(
                 maker,
-                f"SELECT count(*) FROM app.{table} WHERE id = :i AND domain_code = 'general'",
+                f"SELECT count(*) FROM app.{table} WHERE id = :i AND domain_code = 'health'",
                 i=ids[key],
             )
             == 1
         )
-    # The health-narrowed estimate can no longer see it, so it must not wait on one.
+    # The general-narrowed estimate can no longer see it, so it must not wait on one.
     assert (
         await _count(
             maker,
@@ -636,14 +636,14 @@ async def test_a_meal_never_lands_on_a_note_deleted_after_its_insert(
     insert; the meal insert must then refuse rather than hang rows on a purged note."""
     notes = SqlNotesRepo(maker)
     info, _ = await notes.create_note(
-        OWNER, client_id=f"race-{uuid.uuid4()}", domain="health", destination="Food", body="x"
+        OWNER, client_id=f"race-{uuid.uuid4()}", domain="general", destination="Food", body="x"
     )
     assert await notes.delete_note(OWNER, info.id)
     with pytest.raises(FoodConflict):
         await FoodRepo(maker).create_meal(
             OWNER,
             note_id=info.id,
-            domain="health",
+            domain="general",
             photo_attachment_id=None,
             eaten_at=datetime.now(UTC),
             tz_offset_minutes=0,
@@ -656,7 +656,7 @@ async def test_the_tombstone_is_born_deleted_and_yields_to_a_landed_capture(
 ) -> None:
     repo = FoodRepo(maker)
     cid = f"tomb-{uuid.uuid4()}"
-    claim = {"client_id": cid, "domain": "health", "destination": "Food", "body": "x"}
+    claim = {"client_id": cid, "domain": "general", "destination": "Food", "body": "x"}
     assert await repo.tombstone(OWNER, **claim)
     capture = await repo.capture(OWNER, cid)
     assert capture is not None and capture.deleted and not capture.has_meal
@@ -703,7 +703,7 @@ async def test_a_twin_whose_meal_was_purged_before_its_read_is_refused(
 ) -> None:
     notes = SqlNotesRepo(maker)
     info, _ = await notes.create_note(
-        OWNER, client_id=f"twin-{uuid.uuid4()}", domain="health", destination="Food", body="x"
+        OWNER, client_id=f"twin-{uuid.uuid4()}", domain="general", destination="Food", body="x"
     )
 
     class _Dup(Exception):
@@ -720,7 +720,7 @@ async def test_a_twin_whose_meal_was_purged_before_its_read_is_refused(
         await FoodRepo(maker).create_meal(
             OWNER,
             note_id=info.id,
-            domain="health",
+            domain="general",
             photo_attachment_id=None,
             eaten_at=datetime.now(UTC),
             tz_offset_minutes=0,
@@ -735,7 +735,7 @@ async def test_a_cancel_waits_for_the_meal_insert_then_purges_its_rows(
     and, once the insert commits, purges the meal it would otherwise have missed."""
     notes = SqlNotesRepo(maker)
     info, _ = await notes.create_note(
-        OWNER, client_id=f"order-{uuid.uuid4()}", domain="health", destination="Food", body="x"
+        OWNER, client_id=f"order-{uuid.uuid4()}", domain="general", destination="Food", body="x"
     )
     async with scoped_session(maker, OWNER) as s:
         await s.execute(text("SELECT id FROM app.notes WHERE id = :n FOR UPDATE"), {"n": info.id})
@@ -782,7 +782,7 @@ async def test_a_second_meal_row_for_one_note_returns_the_first(
     meal, created = await repo.create_meal(
         OWNER,
         note_id=ids["meal_note"],
-        domain="health",
+        domain="general",
         photo_attachment_id=None,
         eaten_at=datetime.now(UTC),
         tz_offset_minutes=0,
@@ -792,7 +792,7 @@ async def test_a_second_meal_row_for_one_note_returns_the_first(
     entry, created = await repo.create_weight(
         OWNER,
         note_id=ids["weight_note"],
-        domain="health",
+        domain="general",
         measured_at=datetime.now(UTC),
         value=81,
         unit="kg",
@@ -800,7 +800,7 @@ async def test_a_second_meal_row_for_one_note_returns_the_first(
     assert entry.id == ids["weight"] and not created
 
 
-async def test_reestimate_is_refused_for_a_ready_or_non_health_meal(
+async def test_reestimate_is_refused_for_a_ready_or_moved_meal(
     database_url: str,  # noqa: F811
     maker: async_sessionmaker,
     tmp_path: Path,
@@ -816,10 +816,10 @@ async def test_reestimate_is_refused_for_a_ready_or_non_health_meal(
         assert client.post(f"/api/food/meals/{meal['id']}/estimate").status_code == 409
 
         # Held until logged, the note is out of the notes routes; logged, it can be moved.
-        held = client.patch(f"/api/notes/{meal['note_id']}", json={"domain": "general"})
+        held = client.patch(f"/api/notes/{meal['note_id']}", json={"domain": "health"})
         assert held.status_code == 404
         assert client.post(f"/api/food/meals/{meal['id']}/approve").status_code == 200
-        moved = client.patch(f"/api/notes/{meal['note_id']}", json={"domain": "general"})
+        moved = client.patch(f"/api/notes/{meal['note_id']}", json={"domain": "health"})
         assert moved.status_code == 200
         async with scoped_session(maker, OWNER) as s:
             await s.execute(
@@ -830,7 +830,7 @@ async def test_reestimate_is_refused_for_a_ready_or_non_health_meal(
         assert refused.status_code == 409
         assert client.get(f"/api/food/meals/{meal['id']}").json()["status"] == "failed"
 
-        # A non-health meal neither reads nor writes the owner's (health) usuals.
+        # A meal moved out of the log neither reads nor writes the owner's (general) usuals.
         item = client.get(f"/api/food/meals/{meal['id']}").json()["items"][0]
         remember = client.patch(f"/api/food/items/{item['id']}", json={"remember": True})
         assert remember.status_code == 409
@@ -850,7 +850,7 @@ async def test_reestimate_is_refused_for_a_ready_or_non_health_meal(
         assert added["items"][-1]["source"] == "owner" and added["items"][-1]["kcal"] == 90.0
         assert (
             await _count(
-                maker, "SELECT count(*) FROM app.food_usuals WHERE domain_code <> 'health'"
+                maker, "SELECT count(*) FROM app.food_usuals WHERE domain_code <> 'general'"
             )
             == 0
         )

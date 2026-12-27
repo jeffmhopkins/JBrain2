@@ -8,6 +8,7 @@
 // prompt), `?health=on` one already granted, `?health=partial` one holding calories but not the other types. Without it the page is a plain browser.
 // F4: a meal taken or typed here waits for Approve and log, today carries one meal already
 // waiting (Needs review), two favourites are saved, and the Log tab reads every day back.
+// F5: a year of nights and resting heart rates is seeded, and the bridge reads them too.
 
 import { localDate, shiftDate } from "../food/format";
 import type {
@@ -18,12 +19,17 @@ import type {
   FoodItem,
   FoodLog,
   FoodTrends,
+  HeartDay,
   ItemPatch,
   LogDay,
   Meal,
   MealLabel,
   NewItem,
   NewWeight,
+  Night,
+  SleepSession,
+  SleepStage,
+  StageSpan,
   TrendDay,
   WeightEntry,
   WeightPatch,
@@ -55,6 +61,11 @@ const deletedNotes = new Set<string>();
 const history = new Map<string, { kcal: number; protein: number }>();
 // Calories burned per local day, as the box holds them after the phone's syncs.
 const burned = new Map<string, number>();
+// Sleep sessions by Health Connect id, and resting heart rate per day (F5), the same way.
+const sleeps = new Map<string, SleepSession>();
+const heart = new Map<string, HeartDay>();
+/** The box's cap on favourites (food/repo.py MAX_FAVOURITES). */
+export const MAX_FAVOURITES = 200;
 // GETs a meal answers as still estimating, so the sheet's poll is visible.
 const pollsLeft = new Map<string, number>();
 let seq = 0;
@@ -255,6 +266,23 @@ function seedHistory(): void {
     const date = shiftDate(today, -back);
     burned.set(date, back === 0 ? 1430 : Math.round(2350 + (b() - 0.5) * 700));
   }
+  const z = rng(31);
+  for (let back = 400; back >= 0; back--) {
+    if (z() < 0.06) continue;
+    const date = shiftDate(today, -back);
+    const asleep = Math.round(410 + (z() - 0.5) * 120);
+    const bed = new Date(
+      `${shiftDate(date, -1)}T23:${String(Math.floor(z() * 50)).padStart(2, "0")}`,
+    );
+    sleeps.set(`hc-${date}`, mockNight(`hc-${date}`, date, bed, asleep, z));
+    heart.set(date, {
+      date,
+      resting: Math.round(56 + (z() - 0.5) * 8),
+      min: 48,
+      avg: 71,
+      max: 150,
+    });
+  }
   const w = rng(5);
   for (let back = 400; back >= 13; back--) {
     if (w() < 0.25) continue;
@@ -286,6 +314,8 @@ function trends(count: number, tz: number): FoodTrends {
         carbs_g: null,
         fat_g: null,
         burned_kcal: burnedKcal,
+        asleep_min: night(date)?.asleep_min ?? null,
+        resting_bpm: restingOn(date),
       };
     }
     const sum = (k: "kcal" | "protein_g" | "carbs_g" | "fat_g") =>
@@ -298,6 +328,8 @@ function trends(count: number, tz: number): FoodTrends {
       carbs_g: sum("carbs_g"),
       fat_g: sum("fat_g"),
       burned_kcal: burnedKcal,
+      asleep_min: night(date)?.asleep_min ?? null,
+      resting_bpm: restingOn(date),
     };
   });
   const first = dates[0] ?? today;
@@ -319,6 +351,89 @@ function trends(count: number, tz: number): FoodTrends {
     weight_avg7: avg,
     unit: sorted.at(-1)?.unit ?? "lb",
   };
+}
+
+/** A seeded night: `asleep` minutes in a light, deep, REM rhythm from `bed`, a short wake. */
+function mockNight(
+  id: string,
+  date: string,
+  bed: Date,
+  asleep: number,
+  r: () => number,
+): SleepSession {
+  const stages: StageSpan[] = [];
+  const order: SleepStage[] = ["light", "deep", "light", "rem"];
+  let t = bed.getTime();
+  let left = asleep;
+  for (let i = 0; left > 0; i++) {
+    const stage = order[i % order.length] ?? "light";
+    const span = Math.min(left, Math.round((stage === "deep" ? 50 : 40) + r() * 30));
+    stages.push({
+      start: new Date(t).toISOString(),
+      end: new Date(t + span * 60_000).toISOString(),
+      stage,
+    });
+    t += span * 60_000;
+    left -= span;
+    if (i === 5) {
+      stages.push({
+        start: new Date(t).toISOString(),
+        end: new Date(t + 12 * 60_000).toISOString(),
+        stage: "awake",
+      });
+      t += 12 * 60_000;
+    }
+  }
+  return {
+    id,
+    night: date,
+    start: bed.toISOString(),
+    end: new Date(t).toISOString(),
+    stages,
+    source: "com.google.android.apps.fitness",
+  };
+}
+
+const ASLEEP = new Set<SleepStage>(["sleeping", "light", "deep", "rem"]);
+const AWAKE = new Set<SleepStage>(["awake", "out_of_bed", "awake_in_bed"]);
+
+/** What the box's night_of makes of the sessions ending on `date` (the mock's never overlap). */
+function night(date: string): Night | null {
+  const own = [...sleeps.values()].filter((s) => s.night === date);
+  if (own.length === 0) return null;
+  const mins = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 60_000);
+  const by = (pick: (st: SleepStage) => boolean) =>
+    own.reduce(
+      (n, s) =>
+        n +
+        (s.stages.length === 0
+          ? pick("sleeping")
+            ? mins(s.start, s.end)
+            : 0
+          : s.stages
+              .filter((st) => pick(st.stage))
+              .reduce((m, st) => m + mins(st.start, st.end), 0)),
+      0,
+    );
+  const longest = [...own].sort((a, b) => mins(b.start, b.end) - mins(a.start, a.end))[0];
+  return {
+    night: date,
+    start_at: longest?.start ?? "",
+    end_at: longest?.end ?? "",
+    asleep_min: by((st) => ASLEEP.has(st)),
+    awake_min: by((st) => AWAKE.has(st)),
+    light_min: by((st) => st === "light"),
+    deep_min: by((st) => st === "deep"),
+    rem_min: by((st) => st === "rem"),
+    sessions: own.length,
+    stages: longest?.stages ?? [],
+    source: longest?.source ?? null,
+  };
+}
+
+function restingOn(date: string): number | null {
+  const r = heart.get(date)?.resting;
+  return r === undefined ? null : Math.round(r);
 }
 
 function json(body: unknown, status = 200): Response {
@@ -370,6 +485,8 @@ function day(date: string, tz: number): FoodDay {
     last_weight: sorted.at(-1) ?? null,
     burned_kcal: burned.get(date) ?? null,
     needs_review: that.filter((m) => !m.approved_at),
+    sleep: night(date),
+    resting_bpm: restingOn(date),
   };
 }
 
@@ -383,7 +500,14 @@ function log(before: string, count: number, tz: number, kinds: string[]): FoodLo
   const bucket = (date: string) => {
     let d = byDay.get(date);
     if (!d) {
-      d = { date, meals: [], weights: [], burned_kcal: burned.get(date) ?? null };
+      d = {
+        date,
+        meals: [],
+        weights: [],
+        burned_kcal: burned.get(date) ?? null,
+        sleep: null,
+        resting_bpm: restingOn(date),
+      };
       byDay.set(date, d);
     }
     return d;
@@ -397,12 +521,20 @@ function log(before: string, count: number, tz: number, kinds: string[]): FoodLo
     for (const w of weights)
       if (inSpan(w.measured_at)) bucket(localDay(w.measured_at, tz)).weights.push(w);
   }
+  if (kinds.includes("sleep")) {
+    for (const s of sleeps.values()) {
+      if (s.night >= first && s.night < before) bucket(s.night).sleep = night(s.night);
+    }
+  }
   for (const d of byDay.values()) {
     d.meals.sort((a, b) => b.eaten_at.localeCompare(a.eaten_at));
     d.weights.sort((a, b) => b.measured_at.localeCompare(a.measured_at));
   }
-  const older = [...meals.map((m) => m.eaten_at), ...weights.map((w) => w.measured_at)]
-    .map((iso) => localDay(iso, tz))
+  const older = [
+    ...meals.map((m) => localDay(m.eaten_at, tz)),
+    ...weights.map((w) => localDay(w.measured_at, tz)),
+    ...(kinds.includes("sleep") ? [...sleeps.values()].map((s) => s.night) : []),
+  ]
     .filter((d) => d < first)
     .sort()
     .at(-1);
@@ -530,7 +662,10 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     }
     if (tail === "/items" && method === "POST") {
       const add = body as NewItem;
-      const usual = usuals.find((u) => u.name.toLowerCase() === add.name.toLowerCase());
+      // A `plain` line is the review sheet's own placeholder: added as typed, no usual matched.
+      const usual = add.plain
+        ? undefined
+        : usuals.find((u) => u.name.toLowerCase() === add.name.toLowerCase());
       const line: FoodItem = {
         id: `${id}-i${found.items.length}-${++seq}`,
         position: found.items.length,
@@ -590,6 +725,11 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
       return json({ detail: "log this meal before making it a favourite" }, 409);
     if (favourites.some((f) => f.name.toLowerCase() === name.trim().toLowerCase()))
       return json({ detail: "a favourite already has that name" }, 409);
+    if (favourites.length >= MAX_FAVOURITES)
+      return json(
+        { detail: `there are ${MAX_FAVOURITES} favourites already; delete one first` },
+        409,
+      );
     const made = favourite(
       `fav-${++seq}`,
       name.trim(),
@@ -656,6 +796,28 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     burned.clear();
     return new Response(null, { status: 204 });
   }
+  if (path === "/api/food/sleep" && method === "PUT") {
+    const { sessions, from, to } = body as { sessions: SleepSession[]; from?: string; to?: string };
+    const sent = new Set(sessions.map((s) => s.id));
+    if (from && to) {
+      for (const [id, s] of [...sleeps])
+        if (s.night >= from && s.night <= to && !sent.has(id)) sleeps.delete(id);
+    }
+    for (const s of sessions) sleeps.set(s.id, s);
+    return json({ saved: sent.size });
+  }
+  if (path === "/api/food/heart" && method === "PUT") {
+    const { days, from, to } = body as { days: HeartDay[]; from?: string; to?: string };
+    if (from && to) {
+      for (const date of [...heart.keys()]) if (date >= from && date <= to) heart.delete(date);
+    }
+    for (const d of days) heart.set(d.date, d);
+    return json({ saved: new Set(days.map((d) => d.date)).size });
+  }
+  if ((path === "/api/food/sleep" || path === "/api/food/heart") && method === "DELETE") {
+    (path.endsWith("sleep") ? sleeps : heart).clear();
+    return new Response(null, { status: 204 });
+  }
 
   if (path === "/api/food/weight" && method === "POST") {
     const add = body as NewWeight;
@@ -699,11 +861,28 @@ export function installMockHealth(): void {
     version: 1,
     capabilities: () => ["watch.v1", "health.v1"],
     call: async (name, args = {}) => {
-      if (name === "health.status") return { ok: true, available: "ready", granted, scope };
+      // `partial` holds calories alone, so sleep and heart are off until More is allowed.
+      const types = () => ({ burned: granted, sleep: scope === "all", heart: scope === "all" });
+      if (name === "health.status")
+        return { ok: true, available: "ready", granted, scope, types: types() };
       if (name === "health.request") {
         granted = true;
         scope = "all";
-        return { ok: true, granted, scope };
+        return { ok: true, granted, scope, types: types() };
+      }
+      if (name === "health.sleep" || name === "health.heart") {
+        if (scope !== "all") return { ok: false, fix: "NOT_GRANTED" };
+        const to = String(args.to);
+        const dates = Array.from({ length: 30 }, (_, i) => shiftDate(to, -i));
+        if (name === "health.heart")
+          return { ok: true, days: dates.map((date) => ({ date, resting: 57, min: 49, avg: 70 })) };
+        const r = rng(to.charCodeAt(9));
+        return {
+          ok: true,
+          sessions: dates.map((date) =>
+            mockNight(`hc-${date}`, date, new Date(`${shiftDate(date, -1)}T23:20`), 420, r),
+          ),
+        };
       }
       if (name === "health.daily") {
         if (!granted) return { ok: false, fix: "NOT_GRANTED" };

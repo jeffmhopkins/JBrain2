@@ -156,6 +156,8 @@ const STEP_LABELS: Record<string, string> = {
   read_encounters: "Read medical encounters",
   read_food_log: "Read the food log",
   read_weight: "Read weigh-ins",
+  read_sleep: "Read sleep",
+  read_heart_rate: "Read heart rate",
   chart_measurements: "Charted measurements",
   make_intake_link: "Made an intake link",
   // Lists + appointments + plans
@@ -707,6 +709,8 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   read_labs: ["analyte"],
   read_food_log: ["from", "to"],
   read_weight: ["from", "to"],
+  read_sleep: ["from", "to"],
+  read_heart_rate: ["from", "to"],
   chart_measurements: ["measurement", "subject"],
   make_intake_link: ["domain", "fields_brief"],
   create_list: ["title"],

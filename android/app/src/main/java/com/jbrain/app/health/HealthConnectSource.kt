@@ -8,6 +8,10 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.feature.ExperimentalMindfulnessSessionApi
 import androidx.health.connect.client.feature.ExperimentalPersonalHealthRecordApi
+import androidx.health.connect.client.aggregate.AggregateMetric
+import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.RestingHeartRateRecord
+import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -21,8 +25,8 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 
 /** [HealthBridge.Source] on the phone's own Health Connect. Read only: it may ask for every type
- * ([HealthBridge.ALL_READS]), but reads only total calories burned. Called on the bridge's health
- * thread, so its suspending calls are waited on there. */
+ * ([HealthBridge.ALL_READS]), but reads only total calories burned, sleep and heart rate. Called on
+ * the bridge's health thread, so its suspending calls are waited on there. */
 class HealthConnectSource(
     context: Context,
     /** Shows Health Connect's permission screen from the activity and hands back what it granted. */
@@ -104,6 +108,65 @@ class HealthConnectSource(
             check(++pages <= MAX_PAGES) { "too many pages of calories records" }
         } while (token != null)
         return HealthBridge.wornDays(starts, notWorn, ZoneId.systemDefault())
+    }
+
+    override fun sleep(from: LocalDate, to: LocalDate): List<HealthBridge.Sleep> {
+        val out = mutableListOf<HealthBridge.Sleep>()
+        var token: String? = null
+        var pages = 0
+        // From the evening before: a night that ends on [from] began the day before it. The bridge
+        // keeps only the sessions whose end falls in the window.
+        do {
+            val request = ReadRecordsRequest(
+                SleepSessionRecord::class,
+                TimeRangeFilter.between(from.minusDays(1).atStartOfDay(), to.plusDays(1).atStartOfDay()),
+                pageSize = PAGE_SIZE,
+                pageToken = token,
+            )
+            val page = runBlocking { client.readRecords(request) }
+            page.records.mapTo(out) { r ->
+                HealthBridge.Sleep(
+                    id = r.metadata.id,
+                    start = r.startTime,
+                    end = r.endTime,
+                    endOffset = r.endZoneOffset,
+                    stages = r.stages.map { HealthBridge.Stage(it.startTime, it.endTime, it.stage) },
+                    origin = r.metadata.dataOrigin.packageName,
+                )
+            }
+            token = page.pageToken?.takeIf { it.isNotEmpty() }
+            check(++pages <= MAX_PAGES) { "too many pages of sleep records" }
+        } while (token != null)
+        return out
+    }
+
+    override fun heart(from: LocalDate, to: LocalDate): Map<LocalDate, HealthBridge.Heart> {
+        val held = granted()
+        // Only what is held: asking an aggregate for a type not granted fails the whole read.
+        val metrics = buildSet<AggregateMetric<Long>> {
+            if (HealthBridge.RESTING_HEART_RATE in held) add(RestingHeartRateRecord.BPM_AVG)
+            if (HealthBridge.HEART_RATE in held) {
+                add(HeartRateRecord.BPM_MIN)
+                add(HeartRateRecord.BPM_AVG)
+                add(HeartRateRecord.BPM_MAX)
+            }
+        }
+        if (metrics.isEmpty()) return emptyMap()
+        val request = AggregateGroupByPeriodRequest(
+            metrics = metrics,
+            timeRangeFilter = TimeRangeFilter.between(from.atStartOfDay(), to.plusDays(1).atStartOfDay()),
+            timeRangeSlicer = Period.ofDays(1),
+        )
+        val groups = runBlocking { client.aggregateGroupByPeriod(request) }
+        return groups.associate { group ->
+            val r = group.result
+            group.startTime.toLocalDate() to HealthBridge.Heart(
+                resting = r[RestingHeartRateRecord.BPM_AVG]?.toDouble(),
+                min = r[HeartRateRecord.BPM_MIN]?.toDouble(),
+                avg = r[HeartRateRecord.BPM_AVG]?.toDouble(),
+                max = r[HeartRateRecord.BPM_MAX]?.toDouble(),
+            )
+        }
     }
 
     /** Origins that are no watch: this app (it writes nothing, but would not count) and the platform. */

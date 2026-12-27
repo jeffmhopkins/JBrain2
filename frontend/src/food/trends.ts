@@ -34,6 +34,11 @@ export function burnedAverage(days: TrendDay[], today: string): number | null {
   );
 }
 
+/** The average minutes asleep over the nights on record. Today's counts: last night is over. */
+export function sleepAverage(days: TrendDay[]): number | null {
+  return mean(days.flatMap((d) => (d.asleep_min == null ? [] : [d.asleep_min])));
+}
+
 export function proteinAverage(days: TrendDay[], today: string): number | null {
   return mean(
     days.filter((d) => d.date !== today && d.protein_g !== null).map((d) => d.protein_g as number),
@@ -60,6 +65,8 @@ export interface Week {
   avg: number | null;
   /** The same for calories burned. */
   burned: number | null;
+  /** The week's average minutes asleep, over its nights on record. */
+  slept: number | null;
 }
 
 /** The span cut into weeks that end on today, so the last week is the current one. */
@@ -73,6 +80,7 @@ export function weeks(days: TrendDay[], today: string): Week[] {
       length: end - start,
       avg: kcalAverage(week, today),
       burned: burnedAverage(week, today),
+      slept: sleepAverage(week),
     });
   }
   return out;

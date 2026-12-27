@@ -1,13 +1,13 @@
-// Calories burned from Android Health Connect (docs/plans/FOOD_TRACKER_PLAN.md F3). The owner's
-// watch fills Health Connect through the Google Health app; the phone app reads each local day's
-// total back through its bridge (android health/HealthBridge.kt, capability "health.v1") and this
-// page sends it to the box. A plain browser has no bridge and does none of it.
+// Calories burned, sleep and heart rate from Android Health Connect (docs/plans/FOOD_TRACKER_PLAN.md
+// F3, F5). The owner's watch fills Health Connect through the Google Health app; the phone app
+// reads them back through its bridge (android health/HealthBridge.kt, capability "health.v1") and
+// this page sends them to the box. A plain browser has no bridge and does none of it.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MOCK_MODE, api } from "../api/client";
 import type { NativeBridge } from "../watchWalk";
 import { localDate, shiftDate } from "./format";
-import type { BurnedDay } from "./types";
+import type { BurnedDay, HeartDay, SleepSession, SleepStage } from "./types";
 
 export const HEALTH_CAPABILITY = "health.v1";
 /** Health Connect hands a new app only the 30 days before it was first granted, and a day's total
@@ -21,6 +21,7 @@ export const MORE_DISMISSED_KEY = "jbrain.food.healthMorePrompt";
 export const MORE_REFUSED_KEY = "jbrain.food.healthMoreRefused";
 /** The day the year's backfill finished; once set, syncs go back to SYNC_DAYS. */
 export const BACKFILLED_KEY = "jbrain.food.burned.backfilled";
+// Each type has its own pair of keys (backfilledKey, backfillTriesKey); these two are burned's.
 /** With READ_HEALTH_DATA_HISTORY Health Connect gives more than its 30 days: one sync of a year. */
 export const BACKFILL_DAYS = 365;
 /** One bridge call and one PUT per chunk, well under the box's 400-day limit and small enough
@@ -53,37 +54,175 @@ export function parseDays(raw: unknown): BurnedDay[] {
   });
 }
 
-/** Reads the last SYNC_DAYS ending `today` and sends them to the box with that window, so a day
- *  whose watch records were removed goes from the box too: how many it saved, or null when the
- *  phone answered nothing it could vouch for (then nothing is sent, and nothing deleted). */
-export async function syncBurned(b: NativeBridge, today: string): Promise<number | null> {
-  return sendDays(b, shiftDate(today, -(SYNC_DAYS - 1)), today, true);
+/** The sleep stages the box takes, by Health Connect's names. */
+const STAGES = new Set([
+  "awake",
+  "sleeping",
+  "out_of_bed",
+  "light",
+  "deep",
+  "rem",
+  "awake_in_bed",
+  "unknown",
+]);
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_SESSION_MS = 24 * 3600_000;
+/** The box's caps on one session (api/food.py), checked here so one bad record never costs the
+ *  whole sync its 422. */
+export const MAX_STAGES = 300;
+
+function instant(v: unknown): number | null {
+  if (typeof v !== "string") return null;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? t : null;
 }
 
-/** `prune` sends the window too, so the box drops the days in it the phone no longer has. */
-async function sendDays(
+/** The bridge's sleep sessions, kept only where the box would take them. */
+export function parseSessions(raw: unknown): SleepSession[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((r: unknown) => {
+    if (typeof r !== "object" || r === null) return [];
+    const { id, night, start, end, stages, source } = r as Record<string, unknown>;
+    if (typeof id !== "string" || id.trim() === "" || id.length > 200) return [];
+    if (typeof night !== "string" || !DAY_RE.test(night)) return [];
+    const a = instant(start);
+    const b = instant(end);
+    if (a === null || b === null || b <= a || b - a > MAX_SESSION_MS) return [];
+    const spans = (Array.isArray(stages) ? stages : []).flatMap((st: unknown) => {
+      if (typeof st !== "object" || st === null) return [];
+      const { start: s0, end: s1, stage } = st as Record<string, unknown>;
+      if (instant(s0) === null || instant(s1) === null) return [];
+      if (typeof stage !== "string" || !STAGES.has(stage)) return [];
+      return [{ start: s0 as string, end: s1 as string, stage: stage as SleepStage }];
+    });
+    const session: SleepSession = {
+      id,
+      night,
+      start: start as string,
+      end: end as string,
+      stages: spans.slice(0, MAX_STAGES),
+    };
+    if (typeof source === "string" && source !== "" && source.length <= 200) {
+      session.source = source;
+    }
+    return [session];
+  });
+}
+
+/** The bridge's heart-rate days: a figure kept only where a heart beats at it, a day only with
+ *  at least one. */
+export function parseHeart(raw: unknown): HeartDay[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((d: unknown) => {
+    if (typeof d !== "object" || d === null) return [];
+    const row = d as Record<string, unknown>;
+    if (typeof row.date !== "string" || !DAY_RE.test(row.date)) return [];
+    const day: HeartDay = { date: row.date };
+    for (const k of ["resting", "min", "avg", "max"] as const) {
+      const v = row[k];
+      if (typeof v === "number" && Number.isFinite(v) && v >= 20 && v <= 250) day[k] = v;
+    }
+    return Object.keys(day).length > 1 ? [day] : [];
+  });
+}
+
+/** What the page syncs from Health Connect (F5): one row per type, each with its bridge call,
+ *  its reading of the answer, the box's PUT, and its own backfill keys, so a type that arrives
+ *  after another's year was read still gets its year. */
+export type HealthType = "burned" | "sleep" | "heart";
+
+interface TypeSpec<Row> {
+  call: string;
+  read: (answer: Record<string, unknown>) => Row[];
+  day: (row: Row) => string;
+  put: (rows: Row[], window?: { from: string; to: string }) => Promise<number>;
+}
+
+const SPECS: { [K in HealthType]: TypeSpec<unknown> } = {
+  burned: {
+    call: "health.daily",
+    read: (a) => parseDays(a.days),
+    day: (r) => (r as BurnedDay).date,
+    put: (rows, w) => api.foodPutBurned(rows as BurnedDay[], w),
+  },
+  sleep: {
+    call: "health.sleep",
+    read: (a) => parseSessions(a.sessions),
+    day: (r) => (r as SleepSession).night,
+    put: (rows, w) => api.foodPutSleep(rows as SleepSession[], w),
+  },
+  heart: {
+    call: "health.heart",
+    read: (a) => parseHeart(a.days),
+    day: (r) => (r as HeartDay).date,
+    put: (rows, w) => api.foodPutHeart(rows as HeartDay[], w),
+  },
+};
+
+export const HEALTH_TYPES: HealthType[] = ["burned", "sleep", "heart"];
+
+export function backfilledKey(type: HealthType): string {
+  return `jbrain.food.${type}.backfilled`;
+}
+
+export function backfillTriesKey(type: HealthType): string {
+  return `jbrain.food.${type}.backfillTries`;
+}
+
+/** Which types the phone holds the reads for. An app from before F5 says nothing of `types`:
+ *  calories then goes by `granted`, and sleep and heart, which it cannot read, stay off. */
+export function heldTypes(answer: Record<string, unknown>): HealthType[] {
+  const types = answer.types;
+  if (typeof types !== "object" || types === null) return answer.granted === true ? ["burned"] : [];
+  const t = types as Record<string, unknown>;
+  return HEALTH_TYPES.filter((k) => t[k] === true);
+}
+
+/** `prune` sends the window too, so the box drops the rows in it the phone no longer has. */
+async function send(
   b: NativeBridge,
+  type: HealthType,
   from: string,
   to: string,
   prune: boolean,
 ): Promise<number | null> {
-  const answer = await b.call("health.daily", { from, to });
+  const spec = SPECS[type];
+  const answer = await b.call(spec.call, { from, to });
   if (!answer.ok) return null;
-  const days = parseDays(answer.days).filter((d) => d.date >= from && d.date <= to);
-  return prune ? api.foodPutBurned(days, { from, to }) : api.foodPutBurned(days);
+  const rows = spec.read(answer).filter((r) => spec.day(r) >= from && spec.day(r) <= to);
+  return prune ? spec.put(rows, { from, to }) : spec.put(rows);
+}
+
+/** Reads `type`'s last SYNC_DAYS ending `today` and sends them to the box with that window, so a
+ *  row whose watch records were removed goes from the box too: how many it saved, or null when
+ *  the phone answered nothing it could vouch for (then nothing is sent, and nothing deleted). */
+export async function syncType(
+  b: NativeBridge,
+  type: HealthType,
+  today: string,
+): Promise<number | null> {
+  return send(b, type, shiftDate(today, -(SYNC_DAYS - 1)), today, true);
+}
+
+export async function syncBurned(b: NativeBridge, today: string): Promise<number | null> {
+  return syncType(b, "burned", today);
 }
 
 /** The year's days before the recent SYNC_DAYS, in BACKFILL_CHUNK_DAYS chunks newest first, sent
  *  add-only: Health Connect deletes old records on its own schedule and a new phone starts
- *  empty, so a day the phone no longer holds is not a day the watch never counted. How many days
- *  it saved, or null when a chunk failed (the chunks before it are kept). */
-export async function backfillBurned(b: NativeBridge, today: string): Promise<number | null> {
+ *  empty, so a day the phone no longer holds is not a day the watch never counted. How many it
+ *  saved, or null when a chunk failed (the chunks before it are kept). */
+export async function backfillType(
+  b: NativeBridge,
+  type: HealthType,
+  today: string,
+): Promise<number | null> {
   const first = shiftDate(today, -(BACKFILL_DAYS - 1));
   let saved = 0;
   for (let to = shiftDate(today, -SYNC_DAYS); to >= first; ) {
     const start = shiftDate(to, -(BACKFILL_CHUNK_DAYS - 1));
     const from = start > first ? start : first;
-    const got = await sendDays(b, from, to, false).catch(() => null);
+    const got = await send(b, type, from, to, false).catch(() => null);
     if (got === null) return null;
     saved += got;
     to = shiftDate(from, -1);
@@ -91,32 +230,44 @@ export async function backfillBurned(b: NativeBridge, today: string): Promise<nu
   return saved;
 }
 
-function backfilled(): boolean {
+export async function backfillBurned(b: NativeBridge, today: string): Promise<number | null> {
+  return backfillType(b, "burned", today);
+}
+
+function backfilled(type: HealthType): boolean {
   try {
-    return localStorage.getItem(BACKFILLED_KEY) !== null;
+    return localStorage.getItem(backfilledKey(type)) !== null;
   } catch {
     return false;
   }
 }
 
-function markBackfilled(today: string): void {
+function markBackfilled(type: HealthType, today: string): void {
   try {
-    localStorage.setItem(BACKFILLED_KEY, today);
-    localStorage.removeItem(BACKFILL_TRIES_KEY);
+    localStorage.setItem(backfilledKey(type), today);
+    localStorage.removeItem(backfillTriesKey(type));
   } catch {
     // Private mode: the year is read again next visit, which costs only time.
   }
 }
 
 /** Counts a failed backfill; true once it has had its BACKFILL_TRIES. */
-function outOfTries(): boolean {
+function outOfTries(type: HealthType): boolean {
   try {
-    const n = Number(localStorage.getItem(BACKFILL_TRIES_KEY) ?? 0) + 1;
-    localStorage.setItem(BACKFILL_TRIES_KEY, String(n));
+    const key = backfillTriesKey(type);
+    const n = Number(localStorage.getItem(key) ?? 0) + 1;
+    localStorage.setItem(key, String(n));
     return n >= BACKFILL_TRIES;
   } catch {
     return false;
   }
+}
+
+interface SyncArgs {
+  b: NativeBridge;
+  day: string;
+  history: boolean;
+  types: HealthType[];
 }
 
 /** `none`: nothing to show (no bridge, or no Health Connect). `ask`: the prompt on Today.
@@ -178,15 +329,53 @@ export function useBurnedSync(onSynced: () => void) {
 
   /** The last 30 days every time, first so Today's figure is fresh soonest; then, once, the rest
    *  of the year when Health Connect gives its history. */
-  const sync = useCallback(async (b: NativeBridge, day: string, history: boolean) => {
-    const saved = await syncBurned(b, day).catch(() => null);
-    if (saved !== null) told.current();
-    if (!history || backfilled()) return;
-    const older = await backfillBurned(b, day);
-    // A chunk that failed leaves the year to the next visit, a few times, then as far as it got.
-    if (older !== null || outOfTries()) markBackfilled(day);
-    told.current();
+  // One sync at a time: a return to the screen while one runs asks for one more after it,
+  // with the latest day and types, instead of a second pass racing the first's PUTs.
+  const running = useRef(false);
+  const queued = useRef<SyncArgs | null>(null);
+  // A type whose year failed this visit waits for the next visit, so a visit counts as one of
+  // its BACKFILL_TRIES however often the screen comes back.
+  const failedThisVisit = useRef(new Set<HealthType>());
+
+  const runOnce = useCallback(async ({ b, day, history, types }: SyncArgs) => {
+    // A type turned off on Health Connect's screen is skipped, never synced empty, which
+    // would clear the box's copy of it.
+    for (const type of types) {
+      const saved = await syncType(b, type, day).catch(() => null);
+      if (saved !== null) told.current();
+    }
+    if (!history) return;
+    for (const type of types) {
+      if (backfilled(type) || failedThisVisit.current.has(type)) continue;
+      const older = await backfillType(b, type, day);
+      // A chunk that failed leaves the year to the next visit, a few times, then as far as
+      // it got.
+      if (older === null) failedThisVisit.current.add(type);
+      if (older !== null || outOfTries(type)) markBackfilled(type, day);
+      told.current();
+    }
   }, []);
+
+  const sync = useCallback(
+    async (b: NativeBridge, day: string, history: boolean, types: HealthType[]) => {
+      if (running.current) {
+        queued.current = { b, day, history, types };
+        return;
+      }
+      running.current = true;
+      try {
+        let next: SyncArgs | null = { b, day, history, types };
+        while (next) {
+          queued.current = null;
+          await runOnce(next);
+          next = queued.current;
+        }
+      } finally {
+        running.current = false;
+      }
+    },
+    [runOnce],
+  );
 
   useEffect(() => {
     const look = () => setToday(localDate());
@@ -214,13 +403,16 @@ export function useBurnedSync(onSynced: () => void) {
       if (gone || !status?.ok || status.available !== "ready") return;
       if (!status.granted) {
         setState(dismissed() ? "off" : "ask");
+        // Calories off is not everything off: sleep or heart rate still held still syncs.
+        const held = heldTypes(status);
+        if (held.length > 0) await sync(b, today, status.history === true, held);
         return;
       }
       setState("on");
       setMore(
         status.scope === "partial" ? (dismissed(MORE_DISMISSED_KEY) ? "off" : "ask") : "none",
       );
-      if (!gone) await sync(b, today, status.history === true);
+      if (!gone) await sync(b, today, status.history === true, heldTypes(status));
     })();
     return () => {
       gone = true;
@@ -245,7 +437,7 @@ export function useBurnedSync(onSynced: () => void) {
       } else {
         setMore("none");
       }
-      await sync(b, today, answer.history === true);
+      await sync(b, today, answer.history === true, heldTypes(answer));
       return;
     }
     // Android shows its screen twice before it stops asking: after one no, Today offers it once
@@ -281,13 +473,13 @@ export function useBurnedSync(onSynced: () => void) {
       setMoreRefused(false);
       setMore("none");
       // History may have just been allowed: the year comes in now.
-      await sync(b, today, answer.history === true);
+      await sync(b, today, answer.history === true, heldTypes(answer));
       return;
     }
     if (refusedTwice(MORE_REFUSED_KEY)) putAway(MORE_DISMISSED_KEY);
     setMoreRefused(true);
     setMore("off");
-    if (answer.history === true) await sync(b, today, true);
+    if (answer.history === true) await sync(b, today, true, heldTypes(answer));
   }, [today, sync]);
 
   const dismissMore = useCallback(() => {

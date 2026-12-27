@@ -1,6 +1,6 @@
 """`/api/food`: meals, weigh-ins, usuals and favourites (docs/plans/FOOD_TRACKER_PLAN.md §5).
 
-Every meal and weigh-in is a health note created through the notes repo, so it is
+Every meal and weigh-in is a note created through the notes repo (in `general` since F5), so it is
 searched, cited and purged like any note; the tracker's rows ride on it. Deletes go
 through the note delete for the same reason: that is the path that purges.
 
@@ -22,7 +22,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import (
@@ -38,24 +38,29 @@ from jbrain.db.session import SessionContext
 from jbrain.food.estimate import FOOD_ESTIMATE_KIND
 from jbrain.food.logic import MAX_GRAMS, MAX_KCAL, MAX_WEIGHT, MIN_WEIGHT, weight_body
 from jbrain.food.repo import FoodConflict, FoodRepo
+from jbrain.food.sleep import MAX_STAGES, SessionIn
 from jbrain.food.trends import local_day
 from jbrain.food.views import (
     DayOut,
     FavouriteOut,
+    HeartDayOut,
     LogOut,
     MealOut,
+    SleepStage,
+    SleepStageOut,
     TrendsOut,
     UsualOut,
     WeightOut,
     WeightUnit,
 )
+from jbrain.models.food import FOOD_DOMAIN
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.queue import JobEnqueuer
 from jbrain.workflow import events as wf_events
 
 router = APIRouter(prefix="/food", dependencies=[Depends(owner_only)])
 
-DOMAIN = "health"
+DOMAIN = FOOD_DOMAIN
 MEAL_DESTINATION = "Food"
 WEIGHT_DESTINATION = "Weight"
 PHOTO_ONLY_BODY = "Meal photo"
@@ -108,8 +113,8 @@ async def _announce(maker: SessionMakerDep, ctx: SessionContext, note_id: str, d
 async def _enqueue_estimate(
     jobs: JobEnqueuer, ctx: SessionContext, principal: PrincipalInfo, meal: MealOut
 ) -> None:
-    # Stamped with health — the only domain an estimate runs in — so the worker narrows
-    # the job to it; a meal moved out of health is refused before it gets here.
+    # Stamped with the tracker's domain — the only one an estimate runs in — so the worker
+    # narrows the job to it; a meal moved out of it is refused before it gets here.
     await jobs.enqueue(
         ctx,
         FOOD_ESTIMATE_KIND,
@@ -448,6 +453,153 @@ async def delete_burned(principal: PrincipalDep, food: FoodRepoDep) -> Response:
     return Response(status_code=204)
 
 
+MAX_SLEEP_NIGHTS = 400
+MAX_SLEEP_SESSIONS = 2000
+MAX_HEART_DAYS = 400
+# Stages across one /sleep request: each session is capped at MAX_STAGES, but 2,000 sessions
+# of 300 would still be 600,000 rows of JSON to sum in one request.
+MAX_SLEEP_STAGES = 50_000
+# A sleep session longer than a day is a recording left running, not a night.
+MAX_SESSION = timedelta(hours=24)
+
+
+def _check_window(
+    first: date | None, last: date | None, days: list[date], span: int
+) -> tuple[date, date] | None:
+    """`from` and `to` come together, at most `span` days, and every day sent lies inside."""
+    if (first is None) != (last is None):
+        raise ValueError("from and to come together")
+    if first is None or last is None:
+        return None
+    if last < first or (last - first).days >= span:
+        raise ValueError(f"the window is at most {span} days, from before to")
+    if any(not first <= d <= last for d in days):
+        raise ValueError("every day sent lies inside the window")
+    return first, last
+
+
+def _aware(at: datetime) -> datetime:
+    return at if at.tzinfo is not None else at.replace(tzinfo=UTC)
+
+
+class SleepStageIn(BaseModel):
+    start: datetime
+    end: datetime
+    stage: SleepStage
+
+
+class SleepSessionIn(BaseModel):
+    # Stripped before the length check, so a blank id is a 422 and never reaches the table's
+    # not-blank CHECK as a 500.
+    hc_id: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+    ] = Field(alias="id")
+    # The local date the session ended on the phone, the night it belongs to.
+    night: date
+    start: datetime
+    end: datetime
+    stages: list[SleepStageIn] = Field(default_factory=list, max_length=MAX_STAGES)
+    source: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def _span(self) -> "SleepSessionIn":
+        start, end = _aware(self.start), _aware(self.end)
+        if not start < end <= start + MAX_SESSION:
+            raise ValueError("a session ends after it starts, within a day")
+        return self
+
+
+class SleepSync(BaseModel):
+    sessions: list[SleepSessionIn] = Field(max_length=MAX_SLEEP_SESSIONS)
+    first: date | None = Field(default=None, alias="from")
+    last: date | None = Field(default=None, alias="to")
+
+    @model_validator(mode="after")
+    def _window(self) -> "SleepSync":
+        if len({s.night for s in self.sessions}) > MAX_SLEEP_NIGHTS:
+            raise ValueError(f"at most {MAX_SLEEP_NIGHTS} nights a sync")
+        if sum(len(s.stages) for s in self.sessions) > MAX_SLEEP_STAGES:
+            raise ValueError(f"at most {MAX_SLEEP_STAGES} stages a sync")
+        _check_window(self.first, self.last, [s.night for s in self.sessions], MAX_SLEEP_NIGHTS)
+        return self
+
+
+class HeartDayIn(BaseModel):
+    day: date = Field(alias="date")
+    resting: float | None = Field(default=None, ge=20, le=250)
+    min: float | None = Field(default=None, ge=20, le=250)
+    avg: float | None = Field(default=None, ge=20, le=250)
+    max: float | None = Field(default=None, ge=20, le=250)
+
+
+class HeartSync(BaseModel):
+    days: list[HeartDayIn] = Field(max_length=MAX_HEART_DAYS)
+    first: date | None = Field(default=None, alias="from")
+    last: date | None = Field(default=None, alias="to")
+
+    @model_validator(mode="after")
+    def _window(self) -> "HeartSync":
+        _check_window(self.first, self.last, [d.day for d in self.days], MAX_HEART_DAYS)
+        return self
+
+
+def _bpm(v: float | None) -> int | None:
+    return None if v is None else round(v)
+
+
+@router.put("/sleep")
+async def put_sleep(body: SleepSync, principal: PrincipalDep, food: FoodRepoDep) -> BurnedSaved:
+    """The phone's Health Connect sleep sessions (F5), sent by the PWA: each replaces the row
+    its record id names. No note: this is the watch's telemetry."""
+    window = (body.first, body.last) if body.first and body.last else None
+    sessions = [
+        SessionIn(
+            hc_id=s.hc_id,
+            night=s.night,
+            start_at=_aware(s.start),
+            end_at=_aware(s.end),
+            stages=[
+                SleepStageOut(start=_aware(st.start), end=_aware(st.end), stage=st.stage)
+                for st in s.stages
+            ],
+            source=s.source,
+        )
+        for s in body.sessions
+    ]
+    saved = await food.save_sleep(ctx_for(principal), sessions, window=window)
+    return BurnedSaved(saved=saved)
+
+
+@router.delete("/sleep", status_code=204)
+async def delete_sleep(principal: PrincipalDep, food: FoodRepoDep) -> Response:
+    await food.clear_sleep(ctx_for(principal))
+    return Response(status_code=204)
+
+
+@router.put("/heart")
+async def put_heart(body: HeartSync, principal: PrincipalDep, food: FoodRepoDep) -> BurnedSaved:
+    """The phone's per-day heart-rate figures (F5); a day with no readings is never sent."""
+    window = (body.first, body.last) if body.first and body.last else None
+    days = [
+        HeartDayOut(
+            date=d.day,
+            resting_bpm=_bpm(d.resting),
+            min_bpm=_bpm(d.min),
+            avg_bpm=_bpm(d.avg),
+            max_bpm=_bpm(d.max),
+        )
+        for d in body.days
+    ]
+    saved = await food.save_heart(ctx_for(principal), days, window=window)
+    return BurnedSaved(saved=saved)
+
+
+@router.delete("/heart", status_code=204)
+async def delete_heart(principal: PrincipalDep, food: FoodRepoDep) -> Response:
+    await food.clear_heart(ctx_for(principal))
+    return Response(status_code=204)
+
+
 class WeightCreate(BaseModel):
     client_id: str = Field(min_length=1, max_length=128)
     value: float = Field(ge=MIN_WEIGHT, le=MAX_WEIGHT)
@@ -543,7 +695,7 @@ async def update_weight(
     return entry
 
 
-LOG_KINDS = frozenset({"meal", "weight", "review"})
+LOG_KINDS = frozenset({"meal", "weight", "review", "sleep"})
 
 
 @router.get("/log")
@@ -552,14 +704,14 @@ async def get_log(
     food: FoodRepoDep,
     before: date | None = None,
     days: Annotated[int, Query(ge=1, le=62)] = 14,
-    kinds: str = "meal,weight,review",
+    kinds: str = "meal,weight,review,sleep",
     tz_offset_minutes: Annotated[int, Query(ge=-1080, le=1080)] = 0,
 ) -> LogOut:
     """The Log tab: `days` local days before `before` (default: through today), newest
-    first. `kinds` filters to meals, weigh-ins and meals still waiting for review."""
+    first. `kinds` filters to meals, weigh-ins, meals still waiting for review and nights."""
     asked = frozenset(k.strip() for k in kinds.split(",") if k.strip())
     if not asked or not asked <= LOG_KINDS:
-        raise HTTPException(status_code=422, detail="kinds are meal, weight and review")
+        raise HTTPException(status_code=422, detail="kinds are meal, weight, review and sleep")
     end = before or local_day(datetime.now(UTC), tz_offset_minutes) + timedelta(days=1)
     return await food.log(
         ctx_for(principal), before=end, days=days, tz_offset_minutes=tz_offset_minutes, kinds=asked

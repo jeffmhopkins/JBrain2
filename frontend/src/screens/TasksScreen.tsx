@@ -486,7 +486,6 @@ interface Draft {
   searchChats: boolean;
   toolsOff: ToolGroup[];
   /** Opt-in groups switched on (off unless listed). */
-  toolsOn: OptInGroup[];
   /** Shared pads its runs may use, by id; a pad left out is Off. */
   sharedPads: Record<string, "read" | "edit">;
   taskPad: boolean;
@@ -522,7 +521,6 @@ function draftFrom(task: Task | null): Draft {
       castTvs: [],
       searchChats: false,
       toolsOff: [],
-      toolsOn: [],
       sharedPads: {},
       taskPad: false,
     };
@@ -554,7 +552,6 @@ function draftFrom(task: Task | null): Draft {
     castTvs: task.allowances?.cast_tvs ?? [],
     searchChats: task.allowances?.search_chats ?? false,
     toolsOff: task.allowances?.tools_off ?? [],
-    toolsOn: task.allowances?.tools_on ?? [],
     sharedPads: task.allowances?.shared_pads ?? {},
     taskPad: task.allowances?.task_pad ?? false,
   };
@@ -599,7 +596,9 @@ function draftToInput(d: Draft): TaskInput {
             cast_tvs: d.castTvs,
             search_chats: d.searchChats,
             tools_off: d.toolsOff,
-            tools_on: d.toolsOn,
+            // No opt-in group exists since the tracker moved to `general` (FOOD_TRACKER_PLAN
+            // F5): its tools are always offered, so a saved `health` switch is cleared here.
+            tools_on: [],
             shared_pads: d.sharedPads,
             task_pad: d.taskPad,
           }
@@ -663,17 +662,6 @@ const TOOL_GROUPS: { id: ToolGroup; title: string; desc?: string }[] = [
   { id: "pc", title: "My PC" },
   { id: "cameras", title: "Cameras", desc: "Looking through and turning the home cameras." },
   { id: "helpers", title: "Helpers", desc: "Sub-agents jerv starts for a big job." },
-];
-
-type OptInGroup = "health";
-
-/** Groups a task's runs get only once switched on; the box owns which tools each holds. */
-const OPT_IN_GROUPS: { id: OptInGroup; title: string; desc?: string }[] = [
-  {
-    id: "health",
-    title: "Food & weight logs",
-    desc: "Reading your food log and weigh-ins. Off unless you turn it on.",
-  },
 ];
 
 function agentSummary(d: Draft): string {
@@ -740,8 +728,8 @@ function allowedSummary(d: Draft, tvs: CastTv[] | null): string {
 }
 
 function toolsSummary(d: Draft): string {
-  const all = TOOL_GROUPS.length + OPT_IN_GROUPS.length;
-  const on = TOOL_GROUPS.length - d.toolsOff.length + d.toolsOn.length;
+  const all = TOOL_GROUPS.length;
+  const on = TOOL_GROUPS.length - d.toolsOff.length;
   return on === all ? "All tools" : `${on} of ${all} groups`;
 }
 
@@ -1037,21 +1025,6 @@ function ToolsFields({
                 toolsOff: draft.toolsOff.includes(g.id)
                   ? draft.toolsOff.filter((x) => x !== g.id)
                   : [...draft.toolsOff, g.id],
-              })
-            }
-          />
-        ))}
-        {OPT_IN_GROUPS.map((g) => (
-          <DeliveryRow
-            key={g.id}
-            title={g.title}
-            desc={g.desc}
-            on={draft.toolsOn.includes(g.id)}
-            onToggle={() =>
-              set({
-                toolsOn: draft.toolsOn.includes(g.id)
-                  ? draft.toolsOn.filter((x) => x !== g.id)
-                  : [...draft.toolsOn, g.id],
               })
             }
           />

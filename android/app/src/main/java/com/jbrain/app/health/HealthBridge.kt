@@ -11,12 +11,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Health Connect on the app's bridge ([com.jbrain.app.NativeBridge], capability [CAPABILITY]),
- * for the box's Food page (docs/plans/FOOD_TRACKER_PLAN.md F3). The owner's watch fills Health
+ * for the box's Food page (docs/plans/FOOD_TRACKER_PLAN.md F3, F5). The owner's watch fills Health
  * Connect through the Google Health app. The app asks to read every type Health Connect has
- * ([ALL_READS]; the owner, 2026-12-27: so it can be integrated later), but reads back only one,
- * each local day's total calories burned, and only when the page asks; calories alone is enough
- * for that. The page sends what it gets to the box itself, so nothing here talks to the network. */
-class HealthBridge(private val source: Source, private val today: () -> LocalDate = LocalDate::now) {
+ * ([ALL_READS]; the owner, 2026-12-27: so it can be integrated later), but reads back only what a
+ * feature uses ("Only as features use it"): each local day's total calories burned, the sleep
+ * sessions, and each day's heart rate, and only when the page asks. Calories alone is enough to
+ * count as granted. The page sends what it gets to the box itself, so nothing here talks to the
+ * network. */
+class HealthBridge(
+    private val source: Source,
+    private val today: () -> LocalDate = LocalDate::now,
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
+) {
     /** What the phone's Health Connect can do, apart from the bridge's checks. */
     interface Source {
         fun availability(): Availability
@@ -38,7 +44,30 @@ class HealthBridge(private val source: Source, private val today: () -> LocalDat
         /** The days from [from] to [to] that hold at least one total-calories record an app
          * wrote (the watch's, through Google Health), as opposed to Health Connect's estimate. */
         fun recorded(from: LocalDate, to: LocalDate): Set<LocalDate>
+
+        /** Every sleep session that ends from the start of [from] to the end of [to], local time,
+         * read whole (paged). One that started the evening before [from] is included. */
+        fun sleep(from: LocalDate, to: LocalDate): List<Sleep>
+
+        /** Each local day from [from] to [to] with heart-rate figures, by whichever of resting and
+         * all-day heart rate the owner has granted; a day with no reading is absent. */
+        fun heart(from: LocalDate, to: LocalDate): Map<LocalDate, Heart>
     }
+
+    /** A sleep session, with Health Connect's own stage codes ([STAGES]). */
+    data class Sleep(
+        val id: String,
+        val start: Instant,
+        val end: Instant,
+        val endOffset: ZoneOffset?,
+        val stages: List<Stage>,
+        val origin: String,
+    )
+
+    data class Stage(val start: Instant, val end: Instant, val type: Int)
+
+    /** A day's beats per minute: the resting average and the all-day low, average and high. */
+    data class Heart(val resting: Double?, val min: Double?, val avg: Double?, val max: Double?)
 
     /** A total-calories record as far as day filtering needs it. */
     data class Start(val origin: String, val at: Instant, val offset: ZoneOffset?)
@@ -70,6 +99,7 @@ class HealthBridge(private val source: Source, private val today: () -> LocalDat
         return when (call) {
             "health.status" -> if (available != Availability.READY) {
                 ok().put("available", available.wire).put("granted", false).put("scope", NONE).put("history", false)
+                    .put("types", types(emptySet()))
             } else {
                 scoped(ok().put("available", available.wire))
             }
@@ -97,6 +127,31 @@ class HealthBridge(private val source: Source, private val today: () -> LocalDat
                     // left here rather than handed to a box that would refuse the whole sync.
                     if (day < from || day > to || !kcal.isFinite() || kcal < 0 || kcal > MAX_KCAL) return@forEach
                     days.put(JSONObject().put("date", day.toString()).put("kcal", (kcal * 10).roundToLong() / 10.0))
+                }
+                ok().put("days", days)
+            }
+            "health.sleep" -> {
+                if (available != Availability.READY) return failed(available.name)
+                val (from, to) = range(args) ?: return failed(BAD_RANGE)
+                if (SLEEP !in source.granted()) return failed(NOT_GRANTED)
+                val read = runCatching { source.sleep(from, to) }.getOrElse { return failed(UNREADABLE) }
+                ok().put("sessions", sessions(read, from, to))
+            }
+            "health.heart" -> {
+                if (available != Availability.READY) return failed(available.name)
+                val (from, to) = range(args) ?: return failed(BAD_RANGE)
+                if (HEART_READS.none { it in source.granted() }) return failed(NOT_GRANTED)
+                val read = runCatching { source.heart(from, to) }.getOrElse { return failed(UNREADABLE) }
+                val days = JSONArray()
+                read.toSortedMap().forEach { (day, heart) ->
+                    if (day < from || day > to) return@forEach
+                    val figures = listOf("resting" to heart.resting, "min" to heart.min, "avg" to heart.avg, "max" to heart.max)
+                        .mapNotNull { (k, v) -> bpm(v)?.let { k to it } }
+                    // A day with nothing a body could beat at is left out, never sent as a padded day.
+                    if (figures.isEmpty()) return@forEach
+                    val o = JSONObject().put("date", day.toString())
+                    figures.forEach { (k, v) -> o.put(k, v) }
+                    days.put(o)
                 }
                 ok().put("days", days)
             }
@@ -131,8 +186,43 @@ class HealthBridge(private val source: Source, private val today: () -> LocalDat
         }
         // `history`: Health Connect gives more than its 30 days before the first grant, so the page
         // can read the watch's year once (the backfill).
-        return o.put("granted", calories).put("scope", scope).put("history", HISTORY in held)
+        return o.put("granted", calories).put("scope", scope).put("history", HISTORY in held).put("types", types(held))
     }
+
+    /** The sessions whose night (the local day each ended on, by its own offset when it has one)
+     * lies in the window, in the box's shape. One the box would refuse, and so refuse the whole
+     * sync for, is left here instead: no length, over a day, or an id or origin past its bound. */
+    private fun sessions(read: List<Sleep>, from: LocalDate, to: LocalDate): JSONArray {
+        val out = JSONArray()
+        read.sortedBy { it.end }.forEach { s ->
+            val night = s.end.atOffset(s.endOffset ?: zone().rules.getOffset(s.end)).toLocalDate()
+            if (night < from || night > to) return@forEach
+            if (!s.end.isAfter(s.start) || s.end.isAfter(s.start.plus(MAX_SESSION))) return@forEach
+            if (s.id.isBlank() || s.id.length > MAX_TEXT) return@forEach
+            val stages = JSONArray()
+            s.stages.filter { it.end.isAfter(it.start) }.sortedBy { it.start }.take(MAX_STAGES).forEach {
+                stages.put(
+                    JSONObject().put("start", it.start.toString()).put("end", it.end.toString())
+                        .put("stage", STAGES[it.type] ?: UNKNOWN_STAGE),
+                )
+            }
+            val session = JSONObject().put("id", s.id).put("night", night.toString())
+                .put("start", s.start.toString()).put("end", s.end.toString()).put("stages", stages)
+            if (s.origin.isNotBlank() && s.origin.length <= MAX_TEXT) session.put("source", s.origin)
+            out.put(session)
+        }
+        return out
+    }
+
+    /** A figure the box keeps, to a tenth, or null for one no heart beats at. */
+    private fun bpm(v: Double?): Double? =
+        v?.takeIf { it.isFinite() && it in MIN_BPM..MAX_BPM }?.let { (it * 10).roundToLong() / 10.0 }
+
+    /** Which of the reads the page syncs are held, so a type turned off is skipped, not synced empty. */
+    private fun types(held: Set<String>) = JSONObject()
+        .put("burned", CALORIES in held)
+        .put("sleep", SLEEP in held)
+        .put("heart", HEART_READS.any { it in held })
 
     private fun ok() = JSONObject().put("ok", true)
 
@@ -141,11 +231,12 @@ class HealthBridge(private val source: Source, private val today: () -> LocalDat
     companion object {
         /** What the page asks `capabilities()` for. */
         const val CAPABILITY = "health.v1"
-        val CALLS = setOf("health.status", "health.request", "health.daily")
+        val CALLS = setOf("health.status", "health.request", "health.daily", "health.sleep", "health.heart")
         const val UNKNOWN = "UNKNOWN_CALL"
         const val BAD_RANGE = "BAD_RANGE"
         const val NOT_GRANTED = "NOT_GRANTED"
         const val UNVERIFIED = "UNVERIFIED"
+        const val UNREADABLE = "UNREADABLE"
         const val ALL = "all"
         const val PARTIAL = "partial"
         const val NONE = "none"
@@ -154,6 +245,17 @@ class HealthBridge(private val source: Source, private val today: () -> LocalDat
         const val CALORIES = "${P}READ_TOTAL_CALORIES_BURNED"
         /** Older than the 30 days before the first grant, for when other types are integrated. */
         const val HISTORY = "${P}READ_HEALTH_DATA_HISTORY"
+        const val SLEEP = "${P}READ_SLEEP"
+        const val HEART_RATE = "${P}READ_HEART_RATE"
+        const val RESTING_HEART_RATE = "${P}READ_RESTING_HEART_RATE"
+        val HEART_READS = listOf(RESTING_HEART_RATE, HEART_RATE)
+
+        /** Health Connect's `SleepSessionRecord.STAGE_TYPE_*` codes, by the box's names for them. */
+        val STAGES = mapOf(
+            0 to "unknown", 1 to "awake", 2 to "sleeping", 3 to "out_of_bed",
+            4 to "light", 5 to "deep", 6 to "rem", 7 to "awake_in_bed",
+        )
+        const val UNKNOWN_STAGE = "unknown"
 
         /** Every read Health Connect (connect-client 1.1.0) has for a record type on every phone it
          * runs on. No write and no background read: the app writes nothing and reads only in front. */
@@ -177,5 +279,11 @@ class HealthBridge(private val source: Source, private val today: () -> LocalDat
         /** The box keeps at most this many days in one sync, and no more than this per day. */
         const val MAX_DAYS = 400L
         const val MAX_KCAL = 20_000.0
+        /** The box's bounds on a sleep session and a heart-rate figure (`api/food.py`). */
+        const val MAX_STAGES = 300
+        const val MAX_TEXT = 200
+        val MAX_SESSION: java.time.Duration = java.time.Duration.ofHours(24)
+        const val MIN_BPM = 20.0
+        const val MAX_BPM = 250.0
     }
 }

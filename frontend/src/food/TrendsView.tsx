@@ -1,13 +1,14 @@
 // Trends (mock docs/mocks/food-tracker/trends.html; F4 health-tabs/dir-a-cards.html): the
 // weight's 7-day average over weigh-in dots and calories as daily bars under each week's
 // average, on one time axis, with a tap cursor whose readout says what that day held, and two
-// plain stats. The Food screen's Trends tab; Back (the gesture) returns to Today.
+// plain stats, and from F5 the hours asleep on the same axis. The Food screen's Trends tab; Back
+// (the gesture) returns to Today.
 
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useBackLayer } from "../backLayers";
-import { CaloriesChart, WeightChart } from "./TrendCharts";
-import { dayTitle, kcalText, localDate, tzOffsetMinutes, weightText } from "./format";
+import { CaloriesChart, SleepChart, WeightChart } from "./TrendCharts";
+import { dayTitle, kcalText, localDate, minutesText, tzOffsetMinutes, weightText } from "./format";
 import type { BurnedSync } from "./healthConnect";
 import {
   DAILY_BARS_MAX,
@@ -18,6 +19,7 @@ import {
   kcalAverage,
   proteinAverage,
   shortDate,
+  sleepAverage,
   weightChange,
 } from "./trends";
 import type { FoodTrends } from "./types";
@@ -111,6 +113,7 @@ function Body({
 }) {
   const burned = burnedAverage(trends.days, today);
   const anyBurned = trends.days.some((d) => d.burned_kcal != null);
+  const slept = sleepAverage(trends.days);
   const dates = trends.days.map((d) => d.date);
   const last = trends.weight_avg7.at(-1);
   const change = weightChange(trends.weight_avg7);
@@ -124,6 +127,11 @@ function Body({
       {picked ? (
         <output className="ft-readout" aria-live="polite">
           <b>{dayTitle(picked.date, today)}</b>
+          {slept !== null && (
+            <span>
+              {picked.asleep_min != null ? `Slept ${minutesText(picked.asleep_min)}` : "No night"}
+            </span>
+          )}
           <span>
             Eaten {picked.kcal === null ? "–" : kcalText(picked.kcal)}
             {picked.burned_kcal != null ? ` · burned ${kcalText(picked.burned_kcal)}` : ""}
@@ -224,6 +232,27 @@ function Body({
         )}
       </section>
 
+      {slept !== null && (
+        <section className="food-card food-pad ft-card" aria-label="Sleep">
+          <div className="ft-head">
+            <div className="food-grow">
+              <span className="food-lab">Sleep</span>
+              <span className="food-mid">
+                {minutesText(slept)}
+                <small>asleep · nightly avg, {span.words}</small>
+              </span>
+            </div>
+          </div>
+          <SleepChart days={trends.days} today={today} cursor={cursor} onCursor={setCursor} />
+          <div className="ft-legend">
+            <span>
+              <i className="ft-key ft-key-sleep" />
+              {daily ? "Each night" : "Each week's average"} · Health Connect
+            </span>
+          </div>
+        </section>
+      )}
+
       <div className="ft-stats">
         <div className="ft-stat">
           <b>{protein === null ? "–" : `${Math.round(protein)} g`}</b>
@@ -264,14 +293,31 @@ function Body({
           )}
         </div>
       )}
-      {anyBurned && <ClearBurned onCleared={onCleared} />}
+      {anyBurned && (
+        <ClearType
+          label="Clear calories burned"
+          clear={() => api.foodClearBurned()}
+          onCleared={onCleared}
+        />
+      )}
+      {slept !== null && (
+        <ClearType label="Clear sleep" clear={() => api.foodClearSleep()} onCleared={onCleared} />
+      )}
     </>
   );
 }
 
-/** Every calories-burned day the box holds, behind the house two-tap arm. The phone sends the
- *  last 30 days again on its next sync unless Health Connect's permission is turned off. */
-function ClearBurned({ onCleared }: { onCleared: () => void }) {
+/** Every row of one Health Connect type the box holds, behind the house two-tap arm. The phone
+ *  sends the last 30 days again on its next sync unless Health Connect's permission is off. */
+function ClearType({
+  label,
+  clear,
+  onCleared,
+}: {
+  label: string;
+  clear: () => Promise<void>;
+  onCleared: () => void;
+}) {
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
@@ -286,8 +332,7 @@ function ClearBurned({ onCleared }: { onCleared: () => void }) {
           return;
         }
         setBusy(true);
-        api
-          .foodClearBurned()
+        clear()
           .then(onCleared)
           .catch(() => undefined)
           .finally(() => {
@@ -296,7 +341,7 @@ function ClearBurned({ onCleared }: { onCleared: () => void }) {
           });
       }}
     >
-      {armed ? "Tap again — clears every day from the box" : "Clear calories burned"}
+      {armed ? "Tap again — clears every day from the box" : label}
     </button>
   );
 }

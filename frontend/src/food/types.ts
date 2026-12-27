@@ -63,6 +63,63 @@ export interface FoodDay {
   burned_kcal: number | null;
   /** That day's meals still waiting for approval: shown as Needs review, in no total. */
   needs_review: Meal[];
+  /** Last night, the night that ended this day (F5); absent or null when the phone sent none. */
+  sleep?: Night | null;
+  /** The day's resting heart rate, from the watch; absent or null when none was sent. */
+  resting_bpm?: number | null;
+}
+
+/** Health Connect's sleep stages, by the box's names. */
+export type SleepStage =
+  | "awake"
+  | "sleeping"
+  | "out_of_bed"
+  | "light"
+  | "deep"
+  | "rem"
+  | "awake_in_bed"
+  | "unknown";
+
+export interface StageSpan {
+  start: string;
+  end: string;
+  stage: SleepStage;
+}
+
+/** One local night, the date the owner woke: every session that ended that day summed, a nap as
+ *  one more session, the same sleep from two apps once. Bed, wake and `stages` are the longest
+ *  session's. */
+export interface Night {
+  night: string;
+  start_at: string;
+  end_at: string;
+  asleep_min: number;
+  awake_min: number;
+  light_min: number;
+  deep_min: number;
+  rem_min: number;
+  sessions: number;
+  stages: StageSpan[];
+  source: string | null;
+}
+
+/** A Health Connect sleep session as the bridge reads it and PUT /api/food/sleep takes it. */
+export interface SleepSession {
+  id: string;
+  night: string;
+  start: string;
+  end: string;
+  stages: StageSpan[];
+  source?: string;
+}
+
+/** One local day's heart rate, as the bridge reads it and PUT /api/food/heart takes it. */
+export interface HeartDay {
+  date: string;
+  resting?: number;
+  min?: number;
+  avg?: number;
+  max?: number;
 }
 
 export interface NewMeal {
@@ -104,6 +161,9 @@ export interface TrendDay {
   carbs_g: number | null;
   fat_g: number | null;
   burned_kcal: number | null;
+  /** Minutes asleep on the night that ended this day; absent or null with none on record. */
+  asleep_min?: number | null;
+  resting_bpm?: number | null;
 }
 
 export interface AveragePoint {
@@ -149,6 +209,8 @@ export interface LogDay {
   meals: Meal[];
   weights: WeightEntry[];
   burned_kcal: number | null;
+  sleep?: Night | null;
+  resting_bpm?: number | null;
 }
 
 /** The Log tab's page: whole days, newest first; `next_before` reads further back. */
@@ -157,7 +219,7 @@ export interface FoodLog {
   next_before: string | null;
 }
 
-export type LogKind = "meal" | "weight" | "review";
+export type LogKind = "meal" | "weight" | "review" | "sleep";
 
 export interface WeightPatch {
   value?: number;

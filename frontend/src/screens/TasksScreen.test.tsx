@@ -419,16 +419,11 @@ describe("TasksScreen", () => {
     );
 
     openRow("Tools");
-    // The food and weight logs are opt-in: a task reads no health data until it is switched on.
-    const logs = screen.getByRole("switch", { name: "Food & weight logs" });
-    expect(logs).toHaveAttribute("aria-checked", "false");
+    // The tracker's statistics are `general` since F5: no switch, always offered.
+    expect(screen.queryByRole("switch", { name: "Food & weight logs" })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Radio" }));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.getByRole("button", { name: /^Tools/ })).toHaveTextContent("8 of 10 groups");
-    openRow("Tools");
-    fireEvent.click(screen.getByRole("switch", { name: "Food & weight logs" }));
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.getByRole("button", { name: /^Tools/ })).toHaveTextContent("9 of 10 groups");
+    expect(screen.getByRole("button", { name: /^Tools/ })).toHaveTextContent("8 of 9 groups");
 
     fireEvent.click(screen.getByText("Save changes"));
     await waitFor(() => expect(replace).toHaveBeenCalled());
@@ -436,7 +431,7 @@ describe("TasksScreen", () => {
       cast_tvs: ["kitchen"],
       search_chats: false,
       tools_off: ["radio"],
-      tools_on: ["health"],
+      tools_on: [],
       shared_pads: {},
       task_pad: false,
     });

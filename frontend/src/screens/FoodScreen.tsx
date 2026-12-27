@@ -22,6 +22,7 @@ import { FavouritesSheet, MakeFavouriteSheet } from "../food/FavouriteSheets";
 import { FixLineSheet } from "../food/FixLineSheet";
 import { LogTab } from "../food/LogTab";
 import { MealSheet } from "../food/MealSheet";
+import { SleepCard } from "../food/SleepCard";
 import { TrendsView } from "../food/TrendsView";
 import { TypeSheet, slotTime } from "../food/TypeSheet";
 import { WeightSheet } from "../food/WeightSheet";
@@ -632,13 +633,18 @@ export function FoodScreen({
                 burned={shown.burned_kcal ?? null}
                 isToday={isToday}
               />
+              <SleepCard
+                sleep={shown.sleep ?? null}
+                restingBpm={shown.resting_bpm ?? null}
+                isToday={isToday}
+              />
               {health.state === "ask" && (
                 <section className="food-card food-pad food-hc" aria-label="Health Connect">
                   <span className="food-lab">Calories burned</span>
                   <p className="food-hc-text">
-                    Show what your watch says you burned each day beside what you ate. Health
-                    Connect asks about every type it holds; calories burned is all JBrain needs, and
-                    the only one it sends to your box today.
+                    Show what your watch says you burned each day beside what you ate, with your
+                    sleep and resting heart rate. Health Connect asks about every type it holds;
+                    JBrain sends your box calories burned, sleep and heart rate, and nothing else.
                   </p>
                   <div className="food-hc-row">
                     <button
@@ -658,9 +664,9 @@ export function FoodScreen({
                 <section className="food-card food-pad food-hc" aria-label="More health data">
                   <span className="food-lab">More health data</span>
                   <p className="food-hc-text">
-                    Calories burned is connected. Allow the rest of what Health Connect holds
-                    (sleep, steps, heart rate and more) so it can be used later; it stays on this
-                    phone until a feature uses it.
+                    Calories burned is connected. Allow the rest of what Health Connect holds: sleep
+                    and heart rate show here, and the others (steps and more) stay on this phone
+                    until a feature uses them.
                   </p>
                   <div className="food-hc-row">
                     <button

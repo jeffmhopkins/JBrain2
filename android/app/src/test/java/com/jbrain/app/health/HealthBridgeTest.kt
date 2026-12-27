@@ -31,6 +31,9 @@ class HealthBridgeTest {
         var days: Map<LocalDate, Double> = emptyMap()
         var worn: Set<LocalDate>? = null
         var unreadable = false
+        var nights: List<HealthBridge.Sleep> = emptyList()
+        var heart: Map<LocalDate, HealthBridge.Heart> = emptyMap()
+        var sleepAsked: Pair<LocalDate, LocalDate>? = null
 
         override fun availability() = available
         override fun granted(): Set<String> = held.toSet()
@@ -48,11 +51,20 @@ class HealthBridgeTest {
             if (unreadable) throw SecurityException("no read")
             return worn ?: days.keys
         }
+        override fun sleep(from: LocalDate, to: LocalDate): List<HealthBridge.Sleep> {
+            if (unreadable) throw SecurityException("no read")
+            sleepAsked = from to to
+            return nights
+        }
+        override fun heart(from: LocalDate, to: LocalDate): Map<LocalDate, HealthBridge.Heart> {
+            if (unreadable) throw SecurityException("no read")
+            return heart
+        }
     }
 
     private val today = LocalDate.of(2026, 12, 26)
     private val fake = Fake()
-    private val bridge = HealthBridge(fake) { today }
+    private val bridge = HealthBridge(fake, { today }, { ZoneId.of("UTC") })
 
     private fun range(from: String, to: String) = JSONObject().put("from", from).put("to", to)
 
@@ -241,6 +253,122 @@ class HealthBridgeTest {
         assertTrue(bridge.handle("health.daily", range("2026-12-27", "2026-12-27")).getBoolean("ok"))
         // 400 days, today included, is the longest span.
         assertTrue(bridge.handle("health.daily", range("2025-11-22", "2026-12-26")).getBoolean("ok"))
+    }
+
+    private fun night(
+        id: String,
+        start: String,
+        end: String,
+        offset: ZoneOffset? = null,
+        stages: List<HealthBridge.Stage> = emptyList(),
+        origin: String = "com.watch.app",
+    ) = HealthBridge.Sleep(id, Instant.parse(start), Instant.parse(end), offset, stages, origin)
+
+    @Test
+    fun `status and request say which synced types are held`() {
+        fake.granted = true
+        fake.held += HealthBridge.RESTING_HEART_RATE
+        val types = bridge.handle("health.status", JSONObject()).getJSONObject("types")
+        assertTrue(types.getBoolean("burned"))
+        assertFalse(types.getBoolean("sleep"))
+        assertTrue(types.getBoolean("heart"))
+        fake.allows = { emptySet() }
+        assertTrue(bridge.handle("health.request", JSONObject()).getJSONObject("types").getBoolean("heart"))
+        fake.available = Availability.NOT_INSTALLED
+        val gone = bridge.handle("health.status", JSONObject()).getJSONObject("types")
+        assertFalse(gone.getBoolean("burned") || gone.getBoolean("sleep") || gone.getBoolean("heart"))
+    }
+
+    @Test
+    fun `sleep sends each session on the night it ended, in the box's shape`() {
+        fake.held += HealthBridge.SLEEP
+        fake.nights = listOf(
+            // Ended 06:30 in Los Angeles on the 25th, which is already the 25th 14:30 in UTC.
+            night(
+                "a", "2026-12-25T07:00:00Z", "2026-12-25T14:30:00Z", ZoneOffset.ofHours(-8),
+                listOf(
+                    HealthBridge.Stage(Instant.parse("2026-12-25T07:00:00Z"), Instant.parse("2026-12-25T09:00:00Z"), 4),
+                    HealthBridge.Stage(Instant.parse("2026-12-25T09:00:00Z"), Instant.parse("2026-12-25T10:00:00Z"), 5),
+                    HealthBridge.Stage(Instant.parse("2026-12-25T10:00:00Z"), Instant.parse("2026-12-25T10:30:00Z"), 99),
+                    HealthBridge.Stage(Instant.parse("2026-12-25T11:00:00Z"), Instant.parse("2026-12-25T11:00:00Z"), 6),
+                ),
+            ),
+            // Ended 23:30 on the 19th in Los Angeles, though the 20th in UTC: outside the window.
+            night("early", "2026-12-20T00:00:00Z", "2026-12-20T07:30:00Z", ZoneOffset.ofHours(-8)),
+            // A nap with no offset is placed by the phone's zone.
+            night("nap", "2026-12-26T13:00:00Z", "2026-12-26T13:40:00Z", origin = ""),
+        )
+        val answer = bridge.handle("health.sleep", range("2026-12-20", "2026-12-26"))
+        assertTrue(answer.getBoolean("ok"))
+        val sessions = answer.getJSONArray("sessions")
+        assertEquals(2, sessions.length())
+        val a = sessions.getJSONObject(0)
+        assertEquals("a", a.getString("id"))
+        assertEquals("2026-12-25", a.getString("night"))
+        assertEquals("2026-12-25T07:00:00Z", a.getString("start"))
+        assertEquals("com.watch.app", a.getString("source"))
+        val stages = a.getJSONArray("stages")
+        // The zero-length stage is dropped; a code Health Connect adds later reads as unknown.
+        assertEquals(listOf("light", "deep", "unknown"), (0 until stages.length()).map { stages.getJSONObject(it).getString("stage") })
+        val nap = sessions.getJSONObject(1)
+        assertEquals("2026-12-26", nap.getString("night"))
+        assertFalse(nap.has("source"))
+        assertEquals(LocalDate.of(2026, 12, 20) to today, fake.sleepAsked)
+    }
+
+    @Test
+    fun `sleep leaves out what the box would refuse and caps the stages`() {
+        fake.held += HealthBridge.SLEEP
+        val start = Instant.parse("2026-12-24T22:00:00Z")
+        val many = (0 until 400).map { HealthBridge.Stage(start.plusSeconds(it * 60L), start.plusSeconds(it * 60L + 60), 2) }
+        fake.nights = listOf(
+            night("long", "2026-12-23T00:00:00Z", "2026-12-25T06:00:00Z"),
+            night("backwards", "2026-12-25T06:00:00Z", "2026-12-25T05:00:00Z"),
+            night("x".repeat(201), "2026-12-24T22:00:00Z", "2026-12-25T06:00:00Z"),
+            night(" ", "2026-12-24T22:00:00Z", "2026-12-25T06:00:00Z"),
+            night("capped", "2026-12-24T22:00:00Z", "2026-12-25T06:00:00Z", stages = many, origin = "o".repeat(201)),
+        )
+        val sessions = bridge.handle("health.sleep", range("2026-12-20", "2026-12-26")).getJSONArray("sessions")
+        assertEquals(1, sessions.length())
+        val capped = sessions.getJSONObject(0)
+        assertEquals(HealthBridge.MAX_STAGES, capped.getJSONArray("stages").length())
+        assertFalse(capped.has("source"))
+    }
+
+    @Test
+    fun `sleep and heart are refused without their grant, on a bad range, or unreadable`() {
+        fake.granted = true
+        assertEquals(HealthBridge.NOT_GRANTED, bridge.handle("health.sleep", range("2026-12-20", "2026-12-26")).getString("fix"))
+        assertEquals(HealthBridge.NOT_GRANTED, bridge.handle("health.heart", range("2026-12-20", "2026-12-26")).getString("fix"))
+        fake.held += setOf(HealthBridge.SLEEP, HealthBridge.HEART_RATE)
+        assertEquals(HealthBridge.BAD_RANGE, bridge.handle("health.sleep", range("2025-01-01", "2026-12-26")).getString("fix"))
+        assertEquals(HealthBridge.BAD_RANGE, bridge.handle("health.heart", JSONObject()).getString("fix"))
+        assertNull(fake.sleepAsked)
+        fake.unreadable = true
+        assertEquals(HealthBridge.UNREADABLE, bridge.handle("health.sleep", range("2026-12-20", "2026-12-26")).getString("fix"))
+        assertEquals(HealthBridge.UNREADABLE, bridge.handle("health.heart", range("2026-12-20", "2026-12-26")).getString("fix"))
+    }
+
+    @Test
+    fun `heart sends each day with readings, rounded, and leaves out a day with none`() {
+        fake.held += HealthBridge.HEART_RATE
+        fake.heart = mapOf(
+            LocalDate.of(2026, 12, 25) to HealthBridge.Heart(57.46, 48.0, 71.0, 152.0),
+            LocalDate.of(2026, 12, 24) to HealthBridge.Heart(null, 50.0, null, 300.0),
+            LocalDate.of(2026, 12, 23) to HealthBridge.Heart(null, null, null, null),
+            LocalDate.of(2026, 12, 22) to HealthBridge.Heart(Double.NaN, 5.0, null, null),
+            LocalDate.of(2026, 11, 1) to HealthBridge.Heart(60.0, null, null, null),
+        )
+        val days = bridge.handle("health.heart", range("2026-12-20", "2026-12-26")).getJSONArray("days")
+        assertEquals(2, days.length())
+        val first = days.getJSONObject(0)
+        assertEquals("2026-12-24", first.getString("date"))
+        assertEquals(50.0, first.getDouble("min"), 0.0)
+        // A figure no heart beats at is dropped on its own, the day's others kept.
+        assertFalse(first.has("max") || first.has("resting"))
+        val second = days.getJSONObject(1)
+        assertEquals(57.5, second.getDouble("resting"), 0.0)
+        assertEquals(152.0, second.getDouble("max"), 0.0)
     }
 
     @Test

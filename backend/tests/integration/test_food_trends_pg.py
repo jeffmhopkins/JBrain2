@@ -1,7 +1,8 @@
-"""GET /api/food/trends and the agent's food and weight tools against real Postgres:
-the series a PWA chart draws, and that the tools read health only where the owner
-allowed it — Brain through a health chat, jerv through its by-name grant — while a
-general-only chat sees nothing (FOOD_TRACKER_PLAN.md §5-6)."""
+"""GET /api/food/trends and the agent's tracker tools against real Postgres: the series a
+PWA chart draws, and that the tools read the owner's `general` statistics from any owner
+turn with no scopes of its own — Jerv's, a spoken one, a task run's — while a chat
+narrowed away from `general` and every health row stay out of reach (FOOD_TRACKER_PLAN.md
+§5-6, wave F5)."""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -18,8 +19,9 @@ from jbrain import model_calls
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.foodtools import (
     READ_FOOD_LOG,
+    READ_HEART_RATE,
+    READ_SLEEP,
     READ_WEIGHT,
-    SPOKEN_REFUSAL,
     build_food_handlers,
 )
 from jbrain.agent.loop import AgentLoop, ToolContext
@@ -75,7 +77,7 @@ async def _seed(maker: async_sessionmaker, now: datetime) -> None:
             await s.execute(
                 text(
                     "INSERT INTO app.notes (id, client_id, domain_code, body)"
-                    " VALUES (:id, :cid, 'health', :body)"
+                    " VALUES (:id, :cid, 'general', :body)"
                 ),
                 {"id": note, "cid": str(uuid.uuid4()), "body": name},
             )
@@ -101,7 +103,7 @@ async def _seed(maker: async_sessionmaker, now: datetime) -> None:
             await s.execute(
                 text(
                     "INSERT INTO app.notes (id, client_id, domain_code, body)"
-                    " VALUES (:id, :cid, 'health', 'Weight')"
+                    " VALUES (:id, :cid, 'general', 'Weight')"
                 ),
                 {"id": note, "cid": str(uuid.uuid4())},
             )
@@ -112,6 +114,23 @@ async def _seed(maker: async_sessionmaker, now: datetime) -> None:
                 ),
                 {"n": note, "at": at, "v": value, "u": unit},
             )
+        night = (now - timedelta(days=1)).date()
+        await s.execute(
+            text(
+                "INSERT INTO app.sleep_sessions (hc_id, night, start_at, end_at, asleep_min,"
+                " awake_min, light_min, deep_min, rem_min, stages)"
+                " VALUES ('s1', :night, :a, :b, 450, 30, 250, 100, 100, '[]')"
+                " ON CONFLICT DO NOTHING"
+            ),
+            {"night": night, "a": now - timedelta(hours=20), "b": now - timedelta(hours=12)},
+        )
+        await s.execute(
+            text(
+                "INSERT INTO app.heart_daily (day, resting_bpm, min_bpm, avg_bpm, max_bpm)"
+                " VALUES (:d, 58, 50, 70, 150) ON CONFLICT DO NOTHING"
+            ),
+            {"d": now.date()},
+        )
 
 
 async def test_trends_series(
@@ -144,6 +163,8 @@ async def test_trends_series(
         "carbs_g",
         "fat_g",
         "burned_kcal",
+        "asleep_min",
+        "resting_bpm",
     }
     by_date = {d["date"]: d for d in days}
     two_ago = by_date[(now - timedelta(days=2)).date().isoformat()]
@@ -151,6 +172,9 @@ async def test_trends_series(
     yesterday = by_date[(now - timedelta(days=1)).date().isoformat()]
     assert yesterday["kcal"] is None and yesterday["meals"] == 1
     assert by_date[now.date().isoformat()]["kcal"] == 500.0
+    # Each series is filed under the date the box was sent: the night, and the day.
+    assert yesterday["asleep_min"] == 450 and two_ago["asleep_min"] is None
+    assert by_date[now.date().isoformat()]["resting_bpm"] == 58
     # Everything in the newest weigh-in's unit; the 9-day-old one feeds no listed row.
     assert body["unit"] == "kg"
     assert [round(w["value"], 1) for w in body["weights"]] == [83.0, 82.6]
@@ -161,62 +185,60 @@ async def test_trends_series(
     assert averages[now.date().isoformat()] == 82.8
 
 
-async def test_food_tools_read_only_where_the_owner_allowed(maker: async_sessionmaker) -> None:
+async def test_tracker_tools_read_general_for_any_owner_turn(maker: async_sessionmaker) -> None:
     now = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
     await _seed(maker, now)
+    await _health_rows(maker, now)
     handlers = build_food_handlers(maker)
     window = {"from": (now - timedelta(days=6)).date().isoformat(), "to": now.date().isoformat()}
 
+    # Jerv's, a spoken turn's and a task run's session: the owner with no scopes.
     jerv = ToolContext(
         session=read_context(OWNER.principal_id, ()), scopes=(), persona_tools=JERV_TOOLS
     )
     log = await handlers[READ_FOOD_LOG](window, jerv)
     assert "oatmeal" in log and "salad" in log and "estimate pending" in log
-    weight = await handlers[READ_WEIGHT](window, jerv)
-    assert "82.6 kg" in weight
-    # The grant lives in the handlers: jerv's own session still reads no health row.
+    assert "health-lasagna" not in log
+    assert "82.6 kg" in await handlers[READ_WEIGHT](window, jerv)
+    assert "7h 30m" in await handlers[READ_SLEEP](window, jerv)
+    assert "58 bpm" in await handlers[READ_HEART_RATE](window, jerv)
+    # The widening lives in the handlers: the turn's own session still reads nothing.
     async with scoped_session(maker, jerv.session) as s:
         assert (await s.execute(text("SELECT count(*) FROM app.food_meals"))).scalar_one() == 0
 
-    brain_health = ToolContext(
-        session=read_context(OWNER.principal_id, ("health",)), scopes=("health",)
+    general = ToolContext(
+        session=read_context(OWNER.principal_id, ("general",)), scopes=("general",)
     )
-    assert "oatmeal" in await handlers[READ_FOOD_LOG](window, brain_health)
+    assert "oatmeal" in await handlers[READ_FOOD_LOG](window, general)
 
-    for scopes in (("general",), ()):
-        brain = ToolContext(session=read_context(OWNER.principal_id, scopes), scopes=scopes)
-        assert "No meals are logged" in await handlers[READ_FOOD_LOG](window, brain)
-        assert "No weigh-ins" in await handlers[READ_WEIGHT](window, brain)
-    # A closed allowlist that does not name the tool is no grant.
-    other = ToolContext(
-        session=read_context(OWNER.principal_id, ()),
-        scopes=(),
-        persona_tools=frozenset({"web_search"}),
-    )
-    assert "No meals are logged" in await handlers[READ_FOOD_LOG](window, other)
+    # A chat narrowed to health reads as itself, never widened: none of the statistics.
+    health = ToolContext(session=read_context(OWNER.principal_id, ("health",)), scopes=("health",))
+    assert "oatmeal" not in await handlers[READ_FOOD_LOG](window, health)
+    assert "No weigh-ins" in await handlers[READ_WEIGHT](window, health)
+    assert "No sleep" in await handlers[READ_SLEEP](window, health)
 
 
 TOOLS_DIR = Path(__file__).parents[2] / "src" / "jbrain" / "agent" / "tools"
 
 
-async def _general_meal(maker: async_sessionmaker, at: datetime, name: str) -> None:
-    """A meal on a note the owner keeps outside health: the grant must not reach it."""
+async def _health_rows(maker: async_sessionmaker, now: datetime) -> None:
+    """A meal row the owner keeps in health: no unscoped owner turn may reach it."""
     async with scoped_session(maker, OWNER) as s:
         note = str(uuid.uuid4())
         await s.execute(
             text(
                 "INSERT INTO app.notes (id, client_id, domain_code, body)"
-                " VALUES (:id, :cid, 'general', :body)"
+                " VALUES (:id, :cid, 'health', 'health-lasagna')"
             ),
-            {"id": note, "cid": str(uuid.uuid4()), "body": name},
+            {"id": note, "cid": str(uuid.uuid4())},
         )
         await s.execute(
             text(
                 "INSERT INTO app.food_meals (source_note_id, eaten_at, meal_label, status,"
                 " kcal, domain_code, approved_at)"
-                " VALUES (:n, :at, 'lunch', 'estimating', 0, 'general', now())"
+                " VALUES (:n, :at, 'lunch', 'estimating', 0, 'health', now())"
             ),
-            {"n": note, "at": at},
+            {"n": note, "at": now - timedelta(hours=1)},
         )
 
 
@@ -225,14 +247,15 @@ async def _loop_reads(
     window: dict[str, str],
     tools_allow: frozenset[str] | None,
     *,
+    tool: str = READ_FOOD_LOG,
     spoken: bool = False,
 ) -> str:
-    """One fake-model turn that calls read_food_log, through the real loop and sidecar, on
+    """One fake-model turn that calls a tracker tool, through the real loop and sidecar, on
     the empty-scope owner session a non-KB persona's turn runs under. Returns what the tool
     handed the model."""
     fake = FakeLlmClient(
         turns=[
-            LlmTurn("", (ToolCall("c1", READ_FOOD_LOG, window),), "tool_use", LlmUsage(1, 1)),
+            LlmTurn("", (ToolCall("c1", tool, window),), "tool_use", LlmUsage(1, 1)),
             LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
         ]
     )
@@ -262,21 +285,23 @@ async def _loop_reads(
     return sent.results[0].content
 
 
-async def test_through_the_loop_jerv_reads_the_log_and_brain_without_health_does_not(
+async def test_through_the_loop_every_owner_turn_reads_the_statistics_and_no_health(
     maker: async_sessionmaker,
 ) -> None:
     now = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
     await _seed(maker, now)
-    await _general_meal(maker, now - timedelta(hours=1), "general-lasagna")
+    await _health_rows(maker, now)
     window = {"from": (now - timedelta(days=6)).date().isoformat(), "to": now.date().isoformat()}
 
     jerv = await _loop_reads(maker, window, JERV_TOOLS)
     assert "oatmeal" in jerv and "salad" in jerv
-    # The grant is health alone: a meal the owner filed elsewhere stays out of jerv's read.
-    assert "general-lasagna" not in jerv
-
+    assert "health-lasagna" not in jerv
+    # A task run offers its tools as an allowlist of names; an unrestricted turn has none.
     curator = await _loop_reads(maker, window, None)
-    assert "No meals are logged" in curator and "oatmeal" not in curator
+    assert "oatmeal" in curator and "health-lasagna" not in curator
 
-    # The desk panel speaks the answer, so the same turn there reads nothing out.
-    assert await _loop_reads(maker, window, JERV_TOOLS, spoken=True) == SPOKEN_REFUSAL
+    # The desk panel speaks the answer: it is the real one now, not a refusal.
+    spoken = await _loop_reads(maker, window, JERV_TOOLS, spoken=True)
+    assert "oatmeal" in spoken and "health-lasagna" not in spoken
+    assert "7h 30m" in await _loop_reads(maker, window, JERV_TOOLS, tool=READ_SLEEP, spoken=True)
+    assert "58 bpm" in await _loop_reads(maker, window, JERV_TOOLS, tool=READ_HEART_RATE)

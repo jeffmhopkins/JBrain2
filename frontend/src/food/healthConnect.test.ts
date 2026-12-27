@@ -8,14 +8,21 @@ import {
   BACKFILL_TRIES,
   BACKFILL_TRIES_KEY,
   DAY_CHECK_MS,
+  MAX_STAGES,
   MORE_DISMISSED_KEY,
   MORE_REFUSED_KEY,
   PROMPT_DISMISSED_KEY,
   REFUSED_KEY,
   backfillBurned,
+  backfillTriesKey,
+  backfilledKey,
   healthBridge,
+  heldTypes,
   parseDays,
+  parseHeart,
+  parseSessions,
   syncBurned,
+  syncType,
   useBurnedSync,
 } from "./healthConnect";
 
@@ -458,5 +465,167 @@ describe("useBurnedSync", () => {
     expect(localStorage.getItem(PROMPT_DISMISSED_KEY)).toBe("1");
     const later = renderHook(() => useBurnedSync(() => {}));
     await waitFor(() => expect(later.result.current.state).toBe("off"));
+  });
+});
+
+const NIGHT = {
+  id: "hc-1",
+  night: "2026-12-26",
+  start: "2026-12-25T23:00:00Z",
+  end: "2026-12-26T07:00:00Z",
+  stages: [{ start: "2026-12-25T23:00:00Z", end: "2026-12-26T01:00:00Z", stage: "deep" }],
+  source: "com.watch.app",
+};
+
+describe("sleep and heart rate (F5)", () => {
+  it("keeps only the sessions and figures the box would take", () => {
+    expect(parseSessions("nope")).toEqual([]);
+    const stage = NIGHT.stages[0];
+    expect(
+      parseSessions([
+        NIGHT,
+        { ...NIGHT, id: "" },
+        { ...NIGHT, id: "x".repeat(201) },
+        { ...NIGHT, night: "Dec 26" },
+        { ...NIGHT, end: NIGHT.start },
+        { ...NIGHT, start: "2026-12-24T06:00:00Z" },
+        null,
+      ]),
+    ).toEqual([NIGHT]);
+    const [odd] = parseSessions([
+      { ...NIGHT, source: "", stages: [stage, { ...stage, stage: "dreaming" }, "x"] },
+    ]);
+    expect(odd?.stages).toEqual([stage]);
+    expect(odd && "source" in odd).toBe(false);
+    const [many] = parseSessions([{ ...NIGHT, stages: Array(400).fill(stage) }]);
+    expect(many?.stages).toHaveLength(MAX_STAGES);
+
+    expect(
+      parseHeart([
+        { date: "2026-12-26", resting: 57.5, min: 10, avg: 70, max: 300 },
+        { date: "2026-12-25", resting: Number.NaN },
+        { date: "soon", resting: 60 },
+      ]),
+    ).toEqual([{ date: "2026-12-26", resting: 57.5, avg: 70 }]);
+  });
+
+  it("reads which types are held, an older app's calories by its grant alone", () => {
+    expect(heldTypes({ granted: true })).toEqual(["burned"]);
+    expect(heldTypes({ granted: false })).toEqual([]);
+    expect(
+      heldTypes({ granted: true, types: { burned: true, sleep: false, heart: true } }),
+    ).toEqual(["burned", "heart"]);
+  });
+
+  it("syncs each type's last 30 days with its window", async () => {
+    const call = bridge({
+      "health.sleep": {
+        ok: true,
+        sessions: [NIGHT, { ...NIGHT, id: "late", night: "2026-12-27" }],
+      },
+      "health.heart": { ok: true, days: [{ date: "2026-12-26", resting: 58 }] },
+    });
+    const sleep = vi.spyOn(api, "foodPutSleep").mockResolvedValue(1);
+    const heart = vi.spyOn(api, "foodPutHeart").mockResolvedValue(1);
+    const b = healthBridge() as NativeBridge;
+    const window = { from: "2026-11-27", to: "2026-12-26" };
+    expect(await syncType(b, "sleep", "2026-12-26")).toBe(1);
+    expect(call).toHaveBeenCalledWith("health.sleep", window);
+    // A night outside the window is never sent: the box would refuse the whole sync.
+    expect(sleep).toHaveBeenCalledWith([NIGHT], window);
+    expect(await syncType(b, "heart", "2026-12-26")).toBe(1);
+    expect(heart).toHaveBeenCalledWith([{ date: "2026-12-26", resting: 58 }], window);
+  });
+
+  it("syncs only the types held, and backfills each type's year under its own key", async () => {
+    const call = bridge({
+      "health.status": {
+        ok: true,
+        available: "ready",
+        granted: true,
+        scope: "partial",
+        history: true,
+        types: { burned: true, sleep: true, heart: false },
+      },
+      "health.daily": { ok: true, days: [] },
+      "health.sleep": { ok: true, sessions: [] },
+    });
+    vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    const sleep = vi.spyOn(api, "foodPutSleep").mockResolvedValue(0);
+    const heart = vi.spyOn(api, "foodPutHeart");
+    // Burned's year was read before F5: sleep still gets its own.
+    localStorage.setItem(backfilledKey("burned"), "2026-12-01");
+    renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(localStorage.getItem(backfilledKey("sleep"))).not.toBeNull());
+    const today = localDate();
+    const daily = call.mock.calls.filter(([n]) => n === "health.daily");
+    expect(daily).toHaveLength(1);
+    const sleeps = call.mock.calls.filter(([n]) => n === "health.sleep");
+    expect(sleeps[0]?.[1]).toEqual({ from: shiftDate(today, -29), to: today });
+    expect(sleeps.at(-1)?.[1]).toMatchObject({ from: shiftDate(today, -364) });
+    expect(sleep.mock.calls.slice(1).every(([, w]) => w === undefined)).toBe(true);
+    // Heart was turned off: never synced, so the box's copy is never cleared by an empty sync.
+    expect(call.mock.calls.some(([n]) => n === "health.heart")).toBe(false);
+    expect(heart).not.toHaveBeenCalled();
+    expect(localStorage.getItem(backfilledKey("heart"))).toBeNull();
+    expect(localStorage.getItem(backfillTriesKey("sleep"))).toBeNull();
+  });
+
+  it("syncs the types still held when calories was turned off", async () => {
+    const call = bridge({
+      "health.status": {
+        ok: true,
+        available: "ready",
+        granted: false,
+        types: { burned: false, sleep: true, heart: false },
+      },
+      "health.sleep": { ok: true, sessions: [] },
+    });
+    const sleep = vi.spyOn(api, "foodPutSleep").mockResolvedValue(0);
+    const { result } = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(sleep).toHaveBeenCalledTimes(1));
+    expect(result.current.state).toBe("ask");
+    expect(call.mock.calls.some(([n]) => n === "health.daily")).toBe(false);
+  });
+
+  it("runs one sync at a time, and counts a failed year once a visit", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let inFlight = 0;
+    let most = 0;
+    const call = vi.fn(async (name: string, args?: Record<string, unknown>) => {
+      if (name === "health.status")
+        return {
+          ok: true,
+          available: "ready",
+          granted: true,
+          history: true,
+          types: { burned: true, sleep: false, heart: false },
+        };
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await gate;
+      inFlight -= 1;
+      // The recent window reads; every older chunk fails.
+      return (args?.to as string) === localDate() ? { ok: true, days: [] } : { ok: false };
+    });
+    window.__jbrainNative = { version: 1, capabilities: () => ["health.v1"], call };
+    vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(inFlight).toBe(1));
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    release();
+    await waitFor(() => expect(localStorage.getItem(backfillTriesKey("burned"))).toBe("1"));
+    // The queued pass ran after the first, never beside it, and did not try the year again.
+    await waitFor(() =>
+      expect(call.mock.calls.filter(([n]) => n === "health.daily").length).toBeGreaterThan(2),
+    );
+    expect(most).toBe(1);
+    expect(localStorage.getItem(backfillTriesKey("burned"))).toBe("1");
   });
 });

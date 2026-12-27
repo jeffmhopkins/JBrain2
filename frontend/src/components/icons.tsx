@@ -1141,6 +1141,13 @@ export const ScaleIcon = (p: IconProps) => (
   </Icon>
 );
 
+// A crescent moon: a night's sleep, in the Food screen's Log.
+export const MoonIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />
+  </Icon>
+);
+
 // Fork and knife: the Food & weight launcher tile.
 export const UtensilsIcon = (p: IconProps) => (
   <Icon {...p}>

@@ -1,6 +1,6 @@
 """The tracker's rows, read and written on RLS-scoped sessions only: whether a caller
-sees a meal is Postgres's decision (the health firewall, migration 0390), never this
-module's."""
+sees a meal is Postgres's decision (the domain firewall, migrations 0390 and 0395), never
+this module's."""
 
 from __future__ import annotations
 
@@ -26,6 +26,14 @@ from jbrain.food.logic import (
     totals,
     weight_body,
 )
+from jbrain.food.sleep import (
+    SessionIn,
+    SessionRow,
+    night_of,
+    stage_json,
+    stage_minutes,
+    stages_from_json,
+)
 from jbrain.food.trends import (
     AVERAGE_DAYS,
     daily_totals,
@@ -38,33 +46,38 @@ from jbrain.food.views import (
     DayOut,
     FavouriteItemOut,
     FavouriteOut,
+    HeartDayOut,
     ItemOut,
     LogDayOut,
     LogOut,
     MealOut,
+    NightOut,
     TotalsOut,
     TrendsOut,
     UsualOut,
     WeightOut,
 )
 from jbrain.models.food import (
+    FOOD_DOMAIN,
     EnergyBurned,
     FoodFavourite,
     FoodFavouriteItem,
     FoodItem,
     FoodMeal,
     FoodUsual,
+    HeartDaily,
+    SleepSession,
     WeightEntry,
 )
 from jbrain.models.notes import INGEST_HELD, Attachment, Note
 
-# Calories burned are the watch's health data, kept in health like the rest of the tracker.
-BURNED_DOMAIN = "health"
+# The watch's figures live with the rest of the tracker (F5: `general`).
+BURNED_DOMAIN = FOOD_DOMAIN
 BURNED_SOURCE = "health_connect"
 
-# Usuals are the owner's health data and the estimate runs narrowed to health, so a meal
-# anywhere else neither reads nor writes them.
-USUALS_DOMAIN = "health"
+# The estimate runs narrowed to the tracker's domain, so a meal the owner moved anywhere
+# else neither reads nor writes the usuals.
+USUALS_DOMAIN = FOOD_DOMAIN
 
 # A favourite is a one-tap shortcut; past a few hundred the sheet is a list nobody scrolls,
 # and the cap keeps a runaway client from filling the table.
@@ -388,14 +401,14 @@ class FoodRepo:
 
     async def request_estimate(self, ctx: SessionContext, meal_id: str) -> MealOut | None:
         """Mark the meal for another estimate. Refused once it has one (re-running would
-        replace the owner's fixes) and outside health, where the health-narrowed job
+        replace the owner's fixes) and outside the tracker's domain, where the narrowed job
         cannot see the meal and it would sit at `estimating` for good."""
         async with scoped_session(self._maker, ctx) as session:
             meal = await self._meal(session, meal_id)
             if meal is None:
                 return None
             if meal.domain_code != USUALS_DOMAIN:
-                raise FoodConflict("only a health meal can be estimated")
+                raise FoodConflict("only a meal in the food log can be estimated")
             if meal.status == "ready":
                 raise FoodConflict("meal is already estimated")
             meal.status = "estimating"
@@ -507,7 +520,7 @@ class FoodRepo:
             if item is None:
                 return None
             if remember and item.domain_code != USUALS_DOMAIN:
-                raise FoodConflict("only a health meal's line can become a usual")
+                raise FoodConflict("only a food log meal's line can become a usual")
             if grams is not None:
                 line = regram(_line(item), grams)
                 item.grams, item.kcal = line.grams, line.kcal
@@ -792,6 +805,189 @@ class FoodRepo:
             result = await session.execute(delete(EnergyBurned))
             return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
+    async def save_sleep(
+        self,
+        ctx: SessionContext,
+        sessions: Sequence[SessionIn],
+        *,
+        window: tuple[date, date] | None = None,
+    ) -> int:
+        """Upsert each session by Health Connect's record id (a session the watch rewrote
+        replaces its row). With `window`, a stored session whose night is inside it and was
+        not sent is gone from the phone too, and is deleted in the same transaction."""
+        latest = {s.hc_id: s for s in sessions}
+        async with scoped_session(self._maker, ctx) as session:
+            if window is not None:
+                first, last = window
+                stmt = delete(SleepSession).where(
+                    SleepSession.domain_code == FOOD_DOMAIN,
+                    SleepSession.night >= first,
+                    SleepSession.night <= last,
+                )
+                if latest:
+                    stmt = stmt.where(SleepSession.hc_id.not_in(list(latest)))
+                await session.execute(stmt)
+            if latest:
+                rows = []
+                for s in latest.values():
+                    m = stage_minutes(s.start_at, s.end_at, s.stages)
+                    rows.append(
+                        {
+                            "hc_id": s.hc_id,
+                            "night": s.night,
+                            "start_at": s.start_at,
+                            "end_at": s.end_at,
+                            "asleep_min": m.asleep,
+                            "awake_min": m.awake,
+                            "light_min": m.light,
+                            "deep_min": m.deep,
+                            "rem_min": m.rem,
+                            "stages": stage_json(s.stages),
+                            "source": s.source or BURNED_SOURCE,
+                            "domain_code": FOOD_DOMAIN,
+                        }
+                    )
+                stmt = pg_insert(SleepSession).values(rows)
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=[SleepSession.domain_code, SleepSession.hc_id],
+                    set_={
+                        **{
+                            c: stmt.excluded[c]
+                            for c in (
+                                "night",
+                                "start_at",
+                                "end_at",
+                                "asleep_min",
+                                "awake_min",
+                                "light_min",
+                                "deep_min",
+                                "rem_min",
+                                "stages",
+                                "source",
+                            )
+                        },
+                        "updated_at": func.now(),
+                    },
+                )
+                await session.execute(stmt)
+        return len(latest)
+
+    async def nights_between(
+        self, ctx: SessionContext, first: date, last: date
+    ) -> dict[date, NightOut]:
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                await session.execute(
+                    select(SleepSession)
+                    .where(
+                        SleepSession.domain_code == FOOD_DOMAIN,
+                        SleepSession.night >= first,
+                        SleepSession.night <= last,
+                    )
+                    .order_by(SleepSession.night, SleepSession.start_at)
+                )
+            ).scalars()
+            by: dict[date, list[SessionRow]] = {}
+            for r in rows:
+                by.setdefault(r.night, []).append(
+                    SessionRow(
+                        night=r.night,
+                        start_at=r.start_at,
+                        end_at=r.end_at,
+                        asleep_min=r.asleep_min,
+                        awake_min=r.awake_min,
+                        light_min=r.light_min,
+                        deep_min=r.deep_min,
+                        rem_min=r.rem_min,
+                        stages=stages_from_json(r.stages),
+                        source=r.source,
+                    )
+                )
+        return {night: night_of(group) for night, group in by.items()}
+
+    async def clear_sleep(self, ctx: SessionContext) -> int:
+        async with scoped_session(self._maker, ctx) as session:
+            result = await session.execute(delete(SleepSession))
+            return int(result.rowcount or 0)  # type: ignore[attr-defined]
+
+    async def save_heart(
+        self,
+        ctx: SessionContext,
+        days: Sequence[HeartDayOut],
+        *,
+        window: tuple[date, date] | None = None,
+    ) -> int:
+        """Upsert each day's figures, as `save_burned` does: a day replaces what was there,
+        and with `window` a stored day inside it that was not sent is deleted."""
+        latest = {d.date: d for d in days}
+        async with scoped_session(self._maker, ctx) as session:
+            if window is not None:
+                first, last = window
+                stmt = delete(HeartDaily).where(
+                    HeartDaily.domain_code == FOOD_DOMAIN,
+                    HeartDaily.day >= first,
+                    HeartDaily.day <= last,
+                )
+                if latest:
+                    stmt = stmt.where(HeartDaily.day.not_in(list(latest)))
+                await session.execute(stmt)
+            if latest:
+                stmt = pg_insert(HeartDaily).values(
+                    [
+                        {
+                            "day": d.date,
+                            "resting_bpm": d.resting_bpm,
+                            "min_bpm": d.min_bpm,
+                            "avg_bpm": d.avg_bpm,
+                            "max_bpm": d.max_bpm,
+                            "source": BURNED_SOURCE,
+                            "domain_code": FOOD_DOMAIN,
+                        }
+                        for d in sorted(latest.values(), key=lambda d: d.date)
+                    ]
+                )
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=[HeartDaily.domain_code, HeartDaily.day],
+                    set_={
+                        **{
+                            c: stmt.excluded[c]
+                            for c in ("resting_bpm", "min_bpm", "avg_bpm", "max_bpm")
+                        },
+                        "updated_at": func.now(),
+                    },
+                )
+                await session.execute(stmt)
+        return len(latest)
+
+    async def heart_between(
+        self, ctx: SessionContext, first: date, last: date
+    ) -> dict[date, HeartDayOut]:
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                await session.execute(
+                    select(HeartDaily).where(
+                        HeartDaily.domain_code == FOOD_DOMAIN,
+                        HeartDaily.day >= first,
+                        HeartDaily.day <= last,
+                    )
+                )
+            ).scalars()
+            return {
+                r.day: HeartDayOut(
+                    date=r.day,
+                    resting_bpm=r.resting_bpm,
+                    min_bpm=r.min_bpm,
+                    avg_bpm=r.avg_bpm,
+                    max_bpm=r.max_bpm,
+                )
+                for r in rows
+            }
+
+    async def clear_heart(self, ctx: SessionContext) -> int:
+        async with scoped_session(self._maker, ctx) as session:
+            result = await session.execute(delete(HeartDaily))
+            return int(result.rowcount or 0)  # type: ignore[attr-defined]
+
     async def trends(
         self, ctx: SessionContext, last: date, days: int, tz_offset_minutes: int
     ) -> TrendsOut:
@@ -803,10 +999,20 @@ class FoodRepo:
         meals = await self.meals_between(ctx, start, end)
         weights = await self.weights_between(ctx, start - timedelta(days=AVERAGE_DAYS - 1), end)
         burned = await self.burned_between(ctx, first, last)
+        nights = await self.nights_between(ctx, first, last)
+        heart = await self.heart_between(ctx, first, last)
         unit, converted = in_one_unit(weights)
         listed = [w for w in converted if w.measured_at >= start]
         return TrendsOut(
-            days=daily_totals(meals, first, last, tz_offset_minutes, burned),
+            days=daily_totals(
+                meals,
+                first,
+                last,
+                tz_offset_minutes,
+                burned,
+                asleep={d: n.asleep_min for d, n in nights.items()},
+                resting={d: h.resting_bpm for d, h in heart.items() if h.resting_bpm is not None},
+            ),
             weights=listed,
             # Weigh-ins only from before the span would draw an average line with no points
             # under it; the read_weight tool shows none then, and the chart matches.
@@ -863,7 +1069,7 @@ class FoodRepo:
             ).scalar_one_or_none()
             burned = (
                 await session.execute(
-                    # Only ever written in health; the key is per domain, so one day is one row.
+                    # Only ever written in the tracker's domain; one day is one row there.
                     select(EnergyBurned.kcal).where(
                         EnergyBurned.domain_code == BURNED_DOMAIN, EnergyBurned.day == day
                     )
@@ -880,6 +1086,8 @@ class FoodRepo:
             # Mixed units average in the newest entry's unit, the one Today shows.
             unit = week[-1].unit
             avg7 = round(sum(to_unit(float(w.value), w.unit, unit) for w in week) / len(week), 1)
+        night = (await self.nights_between(ctx, day, day)).get(day)
+        heart = (await self.heart_between(ctx, day, day)).get(day)
         return DayOut(
             date=day,
             meals=meal_views,
@@ -892,6 +1100,8 @@ class FoodRepo:
             last_weight=weight_out(last) if last is not None else None,
             burned_kcal=float(burned) if burned is not None else None,
             needs_review=waiting,
+            sleep=night,
+            resting_bpm=heart.resting_bpm if heart is not None else None,
         )
 
     async def approve_meal(
@@ -1168,8 +1378,8 @@ class FoodRepo:
         kinds: frozenset[str],
     ) -> LogOut:
         """The `days` local days before `before`, newest first, each with every meal
-        (approved or waiting), weigh-in and the watch's burned figure. Days with nothing of
-        the asked kinds are left out."""
+        (approved or waiting), weigh-in, night and the watch's burned and resting figures.
+        Days with nothing of the asked kinds are left out."""
         first = before - timedelta(days=days)
         start = day_start(first, tz_offset_minutes)
         end = day_start(before, tz_offset_minutes)
@@ -1180,20 +1390,36 @@ class FoodRepo:
             meals = [m for m in meals if m.approved_at is not None]
         weights = await self.weights_between(ctx, start, end) if "weight" in kinds else []
         burned = await self.burned_between(ctx, first, before - timedelta(days=1))
+        heart = await self.heart_between(ctx, first, before - timedelta(days=1))
+        nights = (
+            await self.nights_between(ctx, first, before - timedelta(days=1))
+            if "sleep" in kinds
+            else {}
+        )
         by_day: dict[date, LogDayOut] = {}
 
         def bucket(d: date) -> LogDayOut:
             if d not in by_day:
-                by_day[d] = LogDayOut(date=d, meals=[], weights=[], burned_kcal=burned.get(d))
+                h = heart.get(d)
+                by_day[d] = LogDayOut(
+                    date=d,
+                    meals=[],
+                    weights=[],
+                    burned_kcal=burned.get(d),
+                    resting_bpm=h.resting_bpm if h is not None else None,
+                )
             return by_day[d]
 
         for m in meals:
             bucket(local_day(m.eaten_at, tz_offset_minutes)).meals.append(m)
         for w in weights:
             bucket(local_day(w.measured_at, tz_offset_minutes)).weights.append(w)
+        for d, n in nights.items():
+            bucket(d).sleep = n
         # The next page is found under the same filter, or Weight would page back through
         # weeks that hold only meals.
         older = older_w = None
+        older_night: date | None = None
         async with scoped_session(self._maker, ctx) as session:
             if "meal" in kinds or "review" in kinds:
                 query = select(func.max(FoodMeal.eaten_at)).where(FoodMeal.eaten_at < start)
@@ -1210,13 +1436,18 @@ class FoodRepo:
                         )
                     )
                 ).scalar_one_or_none()
-        newest_older = max((t for t in (older, older_w) if t is not None), default=None)
+            if "sleep" in kinds:
+                older_night = (
+                    await session.execute(
+                        select(func.max(SleepSession.night)).where(SleepSession.night < first)
+                    )
+                ).scalar_one_or_none()
+        older_days = [local_day(t, tz_offset_minutes) for t in (older, older_w) if t is not None]
+        if older_night is not None:
+            older_days.append(older_night)
+        newest_older = max(older_days, default=None)
         return LogOut(
             days=[by_day[d] for d in sorted(by_day, reverse=True)],
             # The day after the newest older entry, so the next page starts on it.
-            next_before=(
-                local_day(newest_older, tz_offset_minutes) + timedelta(days=1)
-                if newest_older is not None
-                else None
-            ),
+            next_before=newest_older + timedelta(days=1) if newest_older is not None else None,
         )

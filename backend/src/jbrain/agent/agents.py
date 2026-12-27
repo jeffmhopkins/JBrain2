@@ -123,15 +123,17 @@ ASK_OWNER_TOOL = "ask_owner"
 # hardware telemetry (CPU/mem/disk/GPU/fans), not owner knowledge — owner-opted
 # in here so jerv can answer "how's the box doing?"; the metrics tables' owner-only
 # RLS is still the boundary. jerv reads no note, entity, list, appointment, lab or
-# record data; the food and weight logs are the one owner-approved exception (owner,
-# 2026-12-26: "Yes, food and weight only"), granted by name below and read under a
-# health-only context those two handlers open for themselves (agent/foodtools.py).
+# record data; the owner's food, weight, burned, sleep and heart-rate statistics are the
+# one exception (owner, 2026-12-26 and 2026-12-27: "this is just personal statistics …
+# fully accessible by jerv"), read in `general` alone by those handlers (agent/foodtools.py).
 JERV_TOOLS = WEB_TOOLS | frozenset(
     {
-        # The owner's food log and weigh-ins (FOOD_TRACKER_PLAN.md §6) — the only health
-        # reads jerv holds. Nothing else in health may join them without the owner's say.
+        # The owner's statistics (FOOD_TRACKER_PLAN.md §6, F5), in `general`: food (with the
+        # watch's calories burned), weigh-ins, sleep and heart rate. Jerv holds no health read.
         "read_food_log",
         "read_weight",
+        "read_sleep",
+        "read_heart_rate",
         *MATH_TOOLS,
         # Recent news (TOOL_CATALOG_PLAN.md T1): a dated search over SearXNG's news category
         # with a `query`, or the curated per-category RSS/Atom feeds (NEWS_FEED_PLAN.md) with a

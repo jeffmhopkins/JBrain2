@@ -1,10 +1,10 @@
-"""Food and weight tracker ORM models (migrations 0390, 0393, 0394; FOOD_TRACKER_PLAN.md §3).
+"""Food and weight tracker ORM models (migrations 0390, 0393-0395; FOOD_TRACKER_PLAN.md §3).
 
-Every row hangs off a health note: the note is the source, these are the tracker's
+Every meal and weigh-in hangs off a note: the note is the source, these are the tracker's
 reading of it. Each row carries its own `domain_code` so RLS can fence it without a
-join, and a note's domain move carries it along (notes/repo.py). The exceptions are
-`EnergyBurned`, the watch's daily totals, and the favourites, shortcuts the owner saved:
-no note stands behind either.
+join, and a note's domain move carries it along (notes/repo.py). The exceptions are the
+watch's telemetry (`EnergyBurned`, `SleepSession`, `HeartDaily`) and the favourites,
+shortcuts the owner saved: no note stands behind those.
 """
 
 import uuid
@@ -22,10 +22,15 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from jbrain.models.core import Base
+
+# The tracker's domain since F5 (migration 0395; the owner, 2026-12-27: "this is just personal
+# statistics … Health domain is reserved for like medical records"). Every tracker row and the
+# notes behind them are created here, and the estimate runs narrowed to it.
+FOOD_DOMAIN = "general"
 
 
 class FoodUsual(Base):
@@ -40,7 +45,9 @@ class FoodUsual(Base):
     carbs_g: Mapped[float] = mapped_column(Float, default=0.0)
     fat_g: Mapped[float] = mapped_column(Float, default=0.0)
     times_used: Mapped[int] = mapped_column(Integer, default=0)
-    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"), default="health")
+    domain_code: Mapped[str] = mapped_column(
+        Text, ForeignKey("app.domains.code"), default=FOOD_DOMAIN
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -68,7 +75,9 @@ class FoodMeal(Base):
     model: Mapped[str | None] = mapped_column(Text, nullable=True)
     # NULL while the meal waits for the owner's approval: then it counts nowhere (F4).
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"), default="health")
+    domain_code: Mapped[str] = mapped_column(
+        Text, ForeignKey("app.domains.code"), default=FOOD_DOMAIN
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -105,7 +114,9 @@ class FoodItem(Base):
     usual_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("app.food_usuals.id", ondelete="SET NULL"), nullable=True
     )
-    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"), default="health")
+    domain_code: Mapped[str] = mapped_column(
+        Text, ForeignKey("app.domains.code"), default=FOOD_DOMAIN
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -120,7 +131,9 @@ class WeightEntry(Base):
     measured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     value: Mapped[float] = mapped_column(Numeric(7, 2, asdecimal=False))
     unit: Mapped[str] = mapped_column(Text)
-    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"), default="health")
+    domain_code: Mapped[str] = mapped_column(
+        Text, ForeignKey("app.domains.code"), default=FOOD_DOMAIN
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -135,7 +148,9 @@ class EnergyBurned(Base):
     day: Mapped[date] = mapped_column(Date)
     kcal: Mapped[float] = mapped_column(Numeric(7, 1, asdecimal=False))
     source: Mapped[str] = mapped_column(Text, default="health_connect")
-    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"), default="health")
+    domain_code: Mapped[str] = mapped_column(
+        Text, ForeignKey("app.domains.code"), default=FOOD_DOMAIN
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -150,7 +165,9 @@ class FoodFavourite(Base):
     name: Mapped[str] = mapped_column(Text)
     times_used: Mapped[int] = mapped_column(Integer, default=0)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"), default="health")
+    domain_code: Mapped[str] = mapped_column(
+        Text, ForeignKey("app.domains.code"), default=FOOD_DOMAIN
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     items: Mapped[list["FoodFavouriteItem"]] = relationship(
@@ -181,4 +198,52 @@ class FoodFavouriteItem(Base):
     protein_g: Mapped[float] = mapped_column(Float, default=0.0)
     carbs_g: Mapped[float] = mapped_column(Float, default=0.0)
     fat_g: Mapped[float] = mapped_column(Float, default=0.0)
-    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"), default="health")
+    domain_code: Mapped[str] = mapped_column(
+        Text, ForeignKey("app.domains.code"), default=FOOD_DOMAIN
+    )
+
+
+class SleepSession(Base):
+    """One sleep session from Health Connect, on the local night it ended (migration 0395).
+    Device telemetry with no note behind it: upserted by Health Connect's record id."""
+
+    __tablename__ = "sleep_sessions"
+    __table_args__ = (UniqueConstraint("domain_code", "hc_id"), {"schema": "app"})
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    hc_id: Mapped[str] = mapped_column(Text)
+    night: Mapped[date] = mapped_column(Date)
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    asleep_min: Mapped[int] = mapped_column(Integer, default=0)
+    awake_min: Mapped[int] = mapped_column(Integer, default=0)
+    light_min: Mapped[int] = mapped_column(Integer, default=0)
+    deep_min: Mapped[int] = mapped_column(Integer, default=0)
+    rem_min: Mapped[int] = mapped_column(Integer, default=0)
+    stages: Mapped[list[dict[str, object]]] = mapped_column(JSONB, default=list)
+    source: Mapped[str] = mapped_column(Text, default="health_connect")
+    domain_code: Mapped[str] = mapped_column(
+        Text, ForeignKey("app.domains.code"), default=FOOD_DOMAIN
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class HeartDaily(Base):
+    """A local day's heart-rate summary from Health Connect (migration 0395)."""
+
+    __tablename__ = "heart_daily"
+    __table_args__ = (UniqueConstraint("domain_code", "day"), {"schema": "app"})
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    day: Mapped[date] = mapped_column(Date)
+    resting_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    min_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    avg_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source: Mapped[str] = mapped_column(Text, default="health_connect")
+    domain_code: Mapped[str] = mapped_column(
+        Text, ForeignKey("app.domains.code"), default=FOOD_DOMAIN
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

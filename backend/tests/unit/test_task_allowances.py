@@ -18,19 +18,20 @@ from jbrain.tasks.allowances import (
 )
 
 
-def test_the_empty_document_allows_nothing_and_hides_the_pad_and_opt_in_tools() -> None:
+def test_the_empty_document_allows_nothing_and_hides_only_the_pad_tool() -> None:
     allow = parse({})
     assert allow == TaskAllowances()
-    assert allow.hidden_tools() == frozenset({"shared_pads", "read_food_log", "read_weight"})
+    assert allow.hidden_tools() == frozenset({"shared_pads"})
 
 
-def test_the_food_and_weight_logs_are_offered_only_once_switched_on() -> None:
-    assert {"read_food_log", "read_weight"} <= TaskAllowances().hidden_tools()
-    on = TaskAllowances(tools_on=("health",))
-    assert not {"read_food_log", "read_weight"} & on.hidden_tools()
-    assert parse(on.to_json()) == on
-    assert parse({"tools_on": ["health", "nope", "health"]}).tools_on == ("health",)
-    assert parse({"tools_on": "health"}).tools_on == ()
+def test_the_tracker_reads_are_always_offered_and_a_stored_health_switch_is_dropped() -> None:
+    # `general` since FOOD_TRACKER_PLAN F5: no opt-in group is left to switch on.
+    assert OPT_IN_GROUPS == {}
+    tracker = {"read_food_log", "read_weight", "read_sleep", "read_heart_rate"}
+    assert not tracker & TaskAllowances().hidden_tools()
+    assert parse({"tools_on": ["health"]}).tools_on == ()
+    with pytest.raises(ValueError, match="tools_on"):
+        validate({"tools_on": ["health"]})
 
 
 @pytest.mark.parametrize(
@@ -121,6 +122,11 @@ ALWAYS_OFFERED = frozenset(
         "pronunciation",
         "query_server_metrics",
         "read_artifact",
+        # The owner's statistics, `general` since FOOD_TRACKER_PLAN F5: always offered.
+        "read_food_log",
+        "read_heart_rate",
+        "read_sleep",
+        "read_weight",
         "remove_external_video",
         "remove_research_report",
         # Its sandbox has no network.

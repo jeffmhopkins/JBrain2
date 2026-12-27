@@ -2,7 +2,7 @@
 clamped and snapped to the owner's usuals, written back as the meal's lines
 (docs/plans/FOOD_TRACKER_PLAN.md §4).
 
-Runs as the `food_estimate` worker action, narrowed to the meal's domain (health), so
+Runs as the `food_estimate` worker action, narrowed to the meal's domain (`general` since F5), so
 the job can read nothing outside it. A failure marks the meal `failed` rather than
 retrying on its own: the sheet's Try again is the retry, and the owner is watching it.
 """
@@ -84,8 +84,8 @@ async def estimate_items(
         json_schema=MEAL_SCHEMA,
         max_tokens=_MAX_TOKENS,
         strength=MEAL_STRENGTH,
-        # A meal photo is health data: refuse a route that would send it off the box,
-        # rather than follow one somebody moved to a cloud model.
+        # A meal photo is of the owner's home and plate: refuse a route that would send it
+        # off the box, rather than follow one somebody moved to a cloud model.
         local_only=True,
     )
     return parse_estimate(result.parsed, inp.usuals)

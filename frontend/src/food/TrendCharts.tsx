@@ -6,7 +6,7 @@
 //
 // F4 (health-tabs/dir-a-cards.html with direction C's cursor): both charts share one time axis,
 // a day per equal slot, so a tap or drag on either sets one day across them, drawn as a line on
-// each and read out above them by TrendsView.
+// each and read out above them by TrendsView. F5 adds sleep as a third row on the same axis.
 
 import { localDate } from "./format";
 import { DAILY_BARS_MAX, shortDate, weeks } from "./trends";
@@ -233,6 +233,73 @@ export function CaloriesChart({
             cx={L + (i + 0.5) * bw}
             cy={y(v)}
             r={2.5}
+          />
+        ),
+      )}
+      <text className="ft-axis" x={L} y={H - 4}>
+        {days[0] ? shortDate(days[0].date) : ""}
+      </text>
+      <text className="ft-axis" x={W - R} y={H - 4} textAnchor="end">
+        Today
+      </text>
+    </svg>
+  );
+}
+
+/** Hours asleep (F5, Health Connect) as bars on the same axis as the other rows: one a night, or
+ *  each week's average past DAILY_BARS_MAX, with a faint 8 h line to read them against. A night
+ *  is filed under the day it ended, so today's bar is last night and is drawn whole. */
+export function SleepChart({
+  days,
+  today,
+  cursor,
+  onCursor,
+}: { days: TrendDay[]; today: string } & CursorProps) {
+  const H = 120;
+  const daily = days.length <= DAILY_BARS_MAX;
+  const values = daily
+    ? days.map((d) => (d.asleep_min == null ? null : d.asleep_min / 60))
+    : weeks(days, today).map((w) => (w.slept === null ? null : w.slept / 60));
+  const top = Math.max(10, ...values.map((v) => (v ?? 0) * 1.08));
+  const y = (h: number) => 8 + (1 - h / top) * (H - 30);
+  const n = values.length;
+  const bw = (W - L - R) / n;
+  const gap = Math.min(3, bw * 0.25);
+  return (
+    <svg
+      className="ft-chart"
+      viewBox={`0 0 ${W} ${H}`}
+      role="img"
+      aria-label={daily ? "Hours asleep each night" : "Hours asleep, weekly average"}
+      {...pointer(days.length, onCursor)}
+    >
+      <CursorLine i={cursor} n={days.length} h={H} />
+      {[4, 8].map((h) => (
+        <g key={h}>
+          <line
+            className={h === 8 ? "ft-grid ft-sleep-ref" : "ft-grid"}
+            x1={L}
+            x2={W - R}
+            y1={y(h)}
+            y2={y(h)}
+          />
+          <text className="ft-axis" x={0} y={y(h) + 4}>
+            {h}h
+          </text>
+        </g>
+      ))}
+      {values.map((v, i) =>
+        v === null ? null : (
+          <rect
+            // biome-ignore lint/suspicious/noArrayIndexKey: one bar per position in a fixed span.
+            key={i}
+            className="ft-sleep-bar"
+            data-testid="ft-sleep-bar"
+            x={L + i * bw + gap / 2}
+            y={y(v)}
+            width={Math.max(1, bw - gap)}
+            height={y(0) - y(v)}
+            rx={Math.min(2.5, bw / 4)}
           />
         ),
       )}
