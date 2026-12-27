@@ -31,7 +31,9 @@ Each is marked `JBrain Keyboard` where it is made.
   `android/app`'s), which streams each phrase to the box while it is said and hands back the words;
   the mic is opened as a privacy-sensitive capture, so Android gives it the shared mic over an
   ordinary app's, and when another app holds it anyway (a call always does) it starts once more to
-  take it back, then says another app is using the microphone for as long as that lasts;
+  take it back, then says another app is using the microphone for as long as that lasts. From the tap
+  until the first sound comes through (the app still binding, a mic still starting or held), a quarter
+  of the mic's ring spins (`JBrainSpinner.kt`, new), with a note after 3 s of silence;
   `JBrainBar.kt` (new) is the strip over the suggestions: settings, Clean up, Shorten and More
   formal as icons (`jbrain_ic_*`, a tooltip on a long press names one, except Clean up, whose long
   press holds it on, the ring its only sign: ringed in the accent, it then runs on its own on what each listening typed
