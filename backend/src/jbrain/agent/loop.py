@@ -139,6 +139,10 @@ INSIDE_TOOLS: frozenset[str] = frozenset(
         "reminder",
         "future_task",
         "ask_owner",
+        # The full text of one of the box's own sidecars (agent/toolguide.py). The catalog
+        # makes reading it the expected path to future_task and widget, so counting it as
+        # outside would turn their direct bookings into ask cards.
+        "tool_explain",
         # Its save and delete are the box's own words; a run (and a list, which shows the last
         # result) brings feed text in, so the handler marks the turn itself before it fetches.
         "widget",

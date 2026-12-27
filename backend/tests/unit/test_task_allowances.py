@@ -107,6 +107,8 @@ ALWAYS_OFFERED = frozenset(
         "ask_owner",
         "calculate",
         "canvas",
+        # Reads one tool's full text; a task keeps it so its briefed list can still be read.
+        "tool_explain",
         "compare_images",
         "crop_regions",
         "current_location",

@@ -42,6 +42,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain import box_events, cache_verdict, external_calls, media, model_calls
+from jbrain.agent import tool_catalog
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.attachments import is_allowed_media_type, is_video_media_type
 from jbrain.agent.browse import BrowseAgent, render_for_caller
@@ -835,8 +836,8 @@ class ToolEvalRequest(BaseModel):
     repeats: int = Field(default=5, ge=1, le=_TOOL_EVAL_MAX_REPEATS)
     # Case names to run (all when empty), so a long run can be split or one case re-run.
     cases: list[str] = Field(default_factory=list)
-    # Tools that keep their full description in mode b.
-    hot: list[str] = Field(default_factory=lambda: sorted(tool_selection.DEFAULT_HOT))
+    # The core mode b keeps in full; the live CORE unless a trial names another.
+    hot: list[str] = Field(default_factory=lambda: sorted(tool_catalog.CORE))
     persona: Literal["jerv"] = "jerv"
 
 
@@ -1873,8 +1874,11 @@ async def _run_tool_eval(
     task = "agent.turn"
     provider, model = await router_.effective_spec(task, SYSTEM_STRENGTH)
     served = model if provider == "local" else None
-    system, base, _hidden = await prime_inputs(registry, served, body.persona)
-    tools = tool_selection.build_tools(base, body.mode, frozenset(body.hot))
+    system, base, _hidden = await prime_inputs(
+        registry, served, body.persona, full=body.mode != "today"
+    )
+    explain = registry.get(tool_catalog.EXPLAIN).as_llm_tool() if body.mode == "b" else None
+    tools = tool_selection.build_tools(base, body.mode, frozenset(body.hot), explain)
     offered = {t.name for t in tools}
     wanted = set(body.cases)
     cases = [c for c in tool_selection.load_cases(body.persona) if not wanted or c.name in wanted]

@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from jbrain.agent import tool_catalog
 from jbrain.agent.chat_message_pass import ASK_BACK, EDIT_LINKED, LINK_BACK
 from jbrain.agent.contracts import PermissionClass, ToolSpec
 from jbrain.agent.toolfile import ToolFile, load_tool
@@ -91,6 +92,9 @@ NEVER_DEFAULT: frozenset[str] = frozenset(
         "ask_owner",
         "correct_fact",
         "merge_entities",
+        # Holding it is what briefs a list (agent/tool_catalog.py), and the catalog's core is
+        # jerv's, so a wildcard persona (curator, the wiki editor) must not pick it up.
+        "tool_explain",
     }
 )
 
@@ -266,12 +270,20 @@ class ToolRegistry:
         tokens, so a revealed `jcontrol` slotted in alphabetically diverged mid-list and
         made a hybrid model (which reuses only from a checkpoint before the first
         difference) re-read the whole ~30k-token prefix. After every other tool, all before it
-        stays a cache hit."""
-        return [
+        stays a cache hit.
+
+        A list that holds `tool_explain` is the catalog (`agent/tool_catalog.py`): its core in
+        full and every other tool as one line. Keyed to that tool and not to a persona, so a
+        turn is briefed only when it can fetch what was cut, and the keeper's prime, a re-read
+        and the turn itself, which all come through here, send the same bytes."""
+        tools = [
             self._by_name[name].as_llm_tool()
             for name in sorted(self._by_name, key=lambda n: (n in ON_REQUEST, n))
             if self._admits(self._by_name[name], scopes, allow, extra, hidden)
         ]
+        if any(t.name == tool_catalog.EXPLAIN for t in tools):
+            return tool_catalog.catalog(tools)
+        return tools
 
     def allowed_names(
         self,
