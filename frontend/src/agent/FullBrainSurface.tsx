@@ -142,6 +142,7 @@ import type {
   ReminderWentOff,
   TurnMarker,
   ViewPayload,
+  WatchWoke,
   WebSource,
 } from "./types";
 import { type FullBrain, MAX_LIVE_TURNS } from "./useFullBrain";
@@ -1216,6 +1217,7 @@ export function ProposalSheet({
 /** The divider above a turn the owner did not start: a plan step or a reminder going off. */
 export function TurnDivider({ marker }: { marker: TurnMarker }): ReactNode {
   if ("talk_began" in marker) return <WatchTalkDivider began={marker.talk_began} />;
+  if ("watch_woke" in marker) return <WatchWokeDivider marker={marker} />;
   if ("relay" in marker) return <RelayBubble marker={marker} />;
   if ("relay_reply" in marker) return <ReplyBubble marker={marker} />;
   if ("relay_question" in marker) return <QuestionBubble marker={marker} />;
@@ -1239,6 +1241,18 @@ export function WatchTalkDivider({ began }: { began: string }): ReactNode {
           <WatchIcon size={11} />
         </span>
         Talk on the watch · {clock(began, Date.now())}
+      </span>
+    </div>
+  );
+}
+
+/** The hairline above the turn a widget watch's alert started (mock woken-turn.png): "Watch
+ * woke Dave · N100DZ 4.1 nm from the pad", so the owner sees why Dave spoke unasked. */
+export function WatchWokeDivider({ marker }: { marker: WatchWoke }): ReactNode {
+  return (
+    <div className="fb-plan-continue fb-watch-woke">
+      <span className="fb-plan-continue-lab">
+        Watch woke Dave · {marker.line || marker.watch_woke}
       </span>
     </div>
   );

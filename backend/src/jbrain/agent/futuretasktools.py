@@ -787,6 +787,8 @@ def outside_source(reads: Sequence[str]) -> str:
             words = "a helper's report"
         elif read == "widget_ask":
             words = "a widget's Ask Dave message, written when the widget was saved"
+        elif read == "watch":
+            words = "a widget watch's feed, which woke this turn"
         else:
             words = f"this turn's {read} call"
         if words not in seen:

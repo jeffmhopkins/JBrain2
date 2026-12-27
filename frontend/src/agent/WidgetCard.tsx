@@ -4,7 +4,9 @@
 // when the widget declares controls, a Controls chip that opens them in a bottom sheet. Every
 // card of a widget shows its newest run (liveWidget.ts), so an old turn's card is never a stale
 // copy pretending to be current. The server holds every rule: values are checked there, and the
-// Ask Dave message is the one it filled.
+// Ask Dave message is the one it filled. A card on screen pings the box (`viewed`) so a watch
+// run draws its picture while someone is looking (§5, W3), and a watched card shows its watch
+// line and goes stale after twice the watch's cadence.
 
 import {
   type ReactNode,
@@ -12,6 +14,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -19,6 +22,7 @@ import {
   type WidgetCardState,
   type WidgetControl,
   type WidgetValue,
+  type WidgetWatchLine,
   generatedImageSmallUrl,
   generatedImageUrl,
 } from "../api/client";
@@ -27,12 +31,14 @@ import { Sheet } from "../components/Sheet";
 import { Lightbox } from "./views/Lightbox";
 import {
   type LiveWidget,
+  VIEW_PING_MS,
   getLiveWidget,
   loadLiveWidget,
   runLiveWidget,
   seedLiveWidget,
   setLiveValues,
   subscribeLiveWidgets,
+  viewedLiveWidget,
 } from "./views/liveWidget";
 import type { ViewProps } from "./views/registry";
 
@@ -41,8 +47,77 @@ import type { ViewProps } from "./views/registry";
 export type WidgetAsk = (text: string, widgetId: string) => Promise<boolean>;
 export const WidgetAskContext = createContext<WidgetAsk | null>(null);
 
-/** With no watch yet (W3), a card older than this reads as stale (§5). */
+/** With no watch, a card older than this reads as stale (§5); a watched one, after twice its
+ * cadence. */
 export const STALE_MS = 15 * 60_000;
+
+function staleAfter(watch: WidgetWatchLine | null | undefined): number {
+  return watch && watch.state === "watching" ? 2 * watch.every_seconds * 1000 : STALE_MS;
+}
+
+function cadence(seconds: number): string {
+  if (seconds % 60 !== 0) return `${seconds} s`;
+  const min = seconds / 60;
+  return min === 1 ? "minute" : `${min} min`;
+}
+
+/** "Watching every 2 min until 6:15 PM · 1 push, 1 wake today", or the paused/asking line. */
+export function watchLine(watch: WidgetWatchLine): string {
+  const until = clock(new Date(watch.expires_at));
+  if (watch.state === "paused") return `Watch paused · until ${until}`;
+  if (watch.state === "asking")
+    return `Watch waits for your OK · every ${cadence(watch.every_seconds)}`;
+  const counts: string[] = [];
+  if (watch.pushes_today)
+    counts.push(`${watch.pushes_today} push${watch.pushes_today > 1 ? "es" : ""}`);
+  if (watch.wakes_today)
+    counts.push(`${watch.wakes_today} wake${watch.wakes_today > 1 ? "s" : ""}`);
+  const tail = counts.length ? ` · ${counts.join(", ")} today` : "";
+  return `Watching every ${cadence(watch.every_seconds)} until ${until}${tail}`;
+}
+
+/** Ping the box while the card is on screen, so a watch run draws its picture (§5), and while
+ * it is watched fetch the card again on the watch's cadence, so the new picture shows as it
+ * lands rather than on the next ping. A hidden tab (screen off, another app) is not seen.
+ * Without IntersectionObserver (an old browser, the tests' DOM) the card never pings, and a
+ * watch run draws on the next tap instead. */
+function useSeen(
+  id: string | null,
+  ready: boolean,
+  everyMs: number | null,
+): (el: HTMLDivElement | null) => void {
+  const node = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!id || !ready || typeof IntersectionObserver === "undefined" || !node.current) return;
+    let visible = false;
+    const looking = () => visible && document.visibilityState !== "hidden";
+    const ping = () => {
+      if (looking()) void viewedLiveWidget(id);
+    };
+    const seen = new IntersectionObserver((entries) => {
+      visible = entries.some((e) => e.isIntersecting);
+      ping();
+    });
+    seen.observe(node.current);
+    const t = window.setInterval(ping, VIEW_PING_MS);
+    const fresh =
+      everyMs !== null
+        ? window.setInterval(() => {
+            if (looking()) void loadLiveWidget(id);
+          }, everyMs)
+        : undefined;
+    document.addEventListener("visibilitychange", ping);
+    return () => {
+      seen.disconnect();
+      window.clearInterval(t);
+      if (fresh !== undefined) window.clearInterval(fresh);
+      document.removeEventListener("visibilitychange", ping);
+    };
+  }, [id, ready, everyMs]);
+  return (el) => {
+    node.current = el;
+  };
+}
 const TICK_MS = 30_000;
 /** How often a card asks again while the box says a run it didn't start is going. */
 export const POLL_MS = 2_000;
@@ -118,10 +193,14 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
   }, [id, elsewhere]);
   const [sheet, setSheet] = useState(false);
   const [zoom, setZoom] = useState(false);
+  const watching = live?.state.watch?.state === "watching";
+  const everyMs =
+    watching && live ? Math.max(60, live.state.watch?.every_seconds ?? 0) * 1000 : null;
+  const seenRef = useSeen(id, live !== undefined, everyMs);
   if (!id || !live) return null;
   const { state } = live;
   const at = dataTime(state);
-  const stale = at !== null && now - at.getTime() > STALE_MS;
+  const stale = at !== null && now - at.getTime() > staleAfter(state.watch);
   const running = live.running || state.running;
   const refresh = () => void runLiveWidget(id);
   const time = at ? clock(at) : "now";
@@ -129,7 +208,7 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
   const error = live.error || state.error;
   const alt = `${state.name}, data as of ${time}`;
   return (
-    <div className={`wg-card${stale ? " stale" : ""}`}>
+    <div className={`wg-card${stale ? " stale" : ""}`} ref={seenRef}>
       <div className="wg-pic">
         {state.image_id ? (
           <button
@@ -163,6 +242,12 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
         </button>
       </div>
       {stale && at && <p className="wg-foot">Stale · data as of {time}</p>}
+      {state.watch && (
+        <p className="wg-watch">
+          <span className={`wg-dot ${state.watch.state}`} aria-hidden="true" />
+          {watchLine(state.watch)}
+        </p>
+      )}
       {error && (
         <p className="wg-err" role="alert">
           {error}
@@ -362,6 +447,7 @@ function ControlsSheet({ live, onClose }: { live: LiveWidget; onClose: () => voi
   return (
     <Sheet title={state.name} onClose={onClose}>
       <div className="wg-ctl">
+        {state.watch && <p className="wg-fine wg-watchline">{watchLine(state.watch)}</p>}
         {inputs.map((c) => (
           <InputRow
             key={c.name}

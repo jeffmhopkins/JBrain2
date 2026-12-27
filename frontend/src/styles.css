@@ -42601,6 +42601,139 @@ button.lyc-pill {
   color: var(--text);
   white-space: pre-wrap;
 }
+/* The widget's watch (W3): the line under its card and in its sheet, and its receipt in the
+   chat (docs/mocks/widgets/watch-receipt.png). Green while watching, amber paused or asking. */
+.wg-watch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 4px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.wg-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.wg-dot.watching {
+  background: var(--green);
+}
+.wg-dot.paused,
+.wg-dot.asking {
+  background: var(--amber);
+}
+.wr-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--r-card);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.wr-card.asking {
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--border));
+}
+.wr-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wr-head .wg-dot {
+  width: 10px;
+  height: 10px;
+}
+.wr-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.wr-chip {
+  flex: none;
+  padding: 2px 10px;
+  border-radius: var(--r-pill);
+  background: var(--green-tint);
+  color: var(--ok-text);
+  font-size: var(--fs-secondary);
+}
+.wr-card.paused .wr-chip,
+.wr-card.asking .wr-chip {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.wr-rows {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: var(--fs-note);
+}
+.wr-rows dt {
+  color: var(--text-3);
+}
+.wr-rows dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.wr-acts {
+  display: flex;
+  gap: 8px;
+}
+.wr-btn {
+  flex: 1;
+  min-height: 44px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.wr-btn.stop {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--danger-text) 45%, var(--border));
+  color: var(--danger-text);
+}
+.wr-btn.go {
+  background: var(--green);
+  border-color: var(--green);
+  color: #0e0f11;
+  font-weight: 600;
+}
+.wr-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.wr-unread {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wr-retry {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.fb-shell .tool-view:has(.wr-card) {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+/* The hairline above the turn a watch's wake started, steel like the receipt's chat line. */
+.fb-watch-woke .fb-plan-continue-lab {
+  color: var(--steel-text);
+}
 .fb-shell .tool-view:has(.ft-receipt) {
   border: 0;
   padding: 0;

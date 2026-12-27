@@ -208,6 +208,45 @@ export interface WidgetCardState {
   controls: WidgetControl[];
   values: Record<string, WidgetValue>;
   ask: string | null;
+  /** The widget's open watch, for the card's "Watching every 2 min until 6:15 PM" line. */
+  watch?: WidgetWatchLine | null;
+}
+
+/** A widget's watch as its card shows it (api/widgets.py WatchLine). */
+export interface WidgetWatchLine {
+  id: string;
+  state: WatchStanding;
+  every_seconds: number;
+  expires_at: string;
+  pushes_today: number;
+  wakes_today: number;
+}
+
+export type WatchStanding = "asking" | "watching" | "paused" | "ended";
+
+/** A watch as its receipt card shows it (api/widgets.py WatchOut, WIDGETS_PLAN.md §6). */
+export interface WatchState {
+  id: string;
+  session_id: string;
+  widget_id: string;
+  name: string;
+  state: WatchStanding;
+  every_seconds: number;
+  expires_at: string;
+  push_when: string;
+  wake_when: string;
+  /** Runs in a row an alert must hold before it fires. */
+  hold: number;
+  /** What an answer to an ask is bound to: the cadence, end and rules the card showed. */
+  digest: string;
+  /** The widget's code was last set by a turn other than the owner's clean one. */
+  code_changed: boolean;
+  pushes_today: number;
+  wakes_today: number;
+  /** Three runs in a row failed; it keeps trying at the slower pace. */
+  failing: boolean;
+  last_error: string | null;
+  last_run_at: string | null;
 }
 
 export interface FutureTaskState {
@@ -11283,6 +11322,31 @@ export const api = {
   ): Promise<WidgetCardState> {
     const path = `/api/agent/widgets/${encodeURIComponent(id)}/controls`;
     return (await (await request(path, jsonInit("PUT", { values }))).json()) as WidgetCardState;
+  },
+
+  /** The widget card is on screen: a watch run draws its picture for the next while, and one
+   * a watch run left undrawn is drawn now. */
+  async widgetViewed(id: string): Promise<WidgetCardState> {
+    const path = `/api/agent/widgets/${encodeURIComponent(id)}/viewed`;
+    return (await (await request(path, { method: "POST" })).json()) as WidgetCardState;
+  },
+
+  /** A watch as it stands now, for its receipt card. */
+  async watch(id: string): Promise<WatchState> {
+    const path = `/api/agent/watches/${encodeURIComponent(id)}`;
+    return (await (await request(path)).json()) as WatchState;
+  },
+
+  /** The receipt's Pause, Resume or Stop. */
+  async changeWatch(id: string, verb: "pause" | "resume" | "stop"): Promise<WatchState> {
+    const path = `/api/agent/watches/${encodeURIComponent(id)}/${verb}`;
+    return (await (await request(path, { method: "POST" })).json()) as WatchState;
+  },
+
+  /** Allow or Don't on a watch Dave asked for, bound to what the card showed. */
+  async answerWatch(id: string, verb: "approve" | "decline", digest: string): Promise<WatchState> {
+    const path = `/api/agent/watches/${encodeURIComponent(id)}/answer/${verb}`;
+    return (await (await request(path, jsonInit("POST", { digest }))).json()) as WatchState;
   },
 
   /** Take back a future task before it runs; a repeat ends as a whole. */

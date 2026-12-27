@@ -744,6 +744,15 @@ NOTE_INGEST_UNATTENDED_TOOLS: frozenset[str] = frozenset(
 # turn and gets jerv's own set, as he does anywhere.
 CAMERA_ALERT_TOOLS: frozenset[str] = frozenset({"camera_look", "current_time", "analyze_image"})
 
+# The WATCH-WAKE surface: what jerv holds on the one turn a widget watch's alert wakes him
+# (agent/watchlane.py, WIDGETS_PLAN.md §4.5). The brief is a feed's numbers, which whoever runs
+# the feed wrote, so it is the camera wake's argument again: he may rerun that one widget (the
+# `widget` tool refuses every other action and widget on this turn, `widgettools.watch_wake`),
+# read the clock and read the chat's pad, and nothing else: no fetch, picture, browse, file save,
+# location, reminder, future task or widget save. He says what he saw; anything more waits for
+# the owner, whose reply there is an ordinary /chat turn with jerv's own set.
+WATCH_WAKE_TOOLS: frozenset[str] = frozenset({"widget", "current_time", "pad_read"})
+
 # The ON-REPLY surface (D8: "the full surface unlocks when you reply"). A SECOND frozenset
 # shaped like `JERV_TOOLS`/`ARCHIVIST_TOOLS`, chosen at turn assembly by
 # `agent_for_owner_reply` below — never a flag on one set, because which handlers are BOUND
@@ -1278,6 +1287,11 @@ their own spelling of it rather than importing the LLM stack for one string."""
 def camera_alert_profile() -> AgentProfile:
     """jerv, narrowed to `CAMERA_ALERT_TOOLS` with no extra grants, for a motion wake."""
     return replace(agent_for("jerv"), tools=CAMERA_ALERT_TOOLS, extra_tools=frozenset())
+
+
+def watch_wake_profile() -> AgentProfile:
+    """jerv, narrowed to `WATCH_WAKE_TOOLS` with no extra grants, for a watch's wake turn."""
+    return replace(agent_for("jerv"), tools=WATCH_WAKE_TOOLS, extra_tools=frozenset())
 
 
 def agent_for_owner_reply(name: str) -> AgentProfile:

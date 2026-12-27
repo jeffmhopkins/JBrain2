@@ -2089,11 +2089,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "1ddbdbb4dbe59c00484195918811400ebc05a24925ee2d787ff792155f6718f8",
         ),
         # A fetch-compute-draw loop saved once and rerun in one step (WIDGETS_PLAN.md W1); v2:
-        # the card's controls (W2).
+        # the card's controls (W2); v3: watches, the alert words and hold (W3).
         "widget.tool": (
             "widget",
-            2,
-            "85fb561ffc9cc85f7c93106673fa8b11537e28193ff9406da1714e2345131774",
+            3,
+            "b2c4cb59744bb63eafbb4491c2b620d719bf7c223301e54efbf07fa84578d67c",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
