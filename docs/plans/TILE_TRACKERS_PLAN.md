@@ -25,7 +25,7 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   devices that were only counted.
 - **T1 🟡 Link the owner's Tiles.** Server settings → Connections → Tile: the Tile (Life360) email and
   password, stored like the box's other credentials (`tile_email`, `tile_password` and each Tile's
-  key in `tile_trackers` are secret rows the debug SQL console cannot read, migration 0404). Stored
+  key in `tile_trackers` are secret rows the debug SQL console cannot read, migration 0405). Stored
   only after Tile accepts the pair, and the saved password is only ever sent with the saved email. A
   scan then names the owner's Tiles; every other Tile, and every Tile before any are linked, is
   reported by signal alone, with no address or broadcast ID. Only version-2 (hashed) adverts are

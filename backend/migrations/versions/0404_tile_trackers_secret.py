@@ -7,15 +7,15 @@ console can never read them. The policy is recreated with the keys added; the li
 here for the reason 0242 gives, and `tests/integration/test_debug_sql_secrets_pg.py` walks
 `settings_store.SECRET_SETTING_KEYS` against it.
 
-Revision ID: 0404
-Revises: 0403
+Revision ID: 0405
+Revises: 0404
 Create Date: 2026-12-27
 """
 
 from alembic import op
 
-revision = "0404"
-down_revision = "0403"
+revision = "0405"
+down_revision = "0404"
 branch_labels = None
 depends_on = None
 
