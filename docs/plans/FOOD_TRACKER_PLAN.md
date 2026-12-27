@@ -687,7 +687,11 @@ from the text below:
 - **Chat shares** drop a `log_food` step's args and any `meal_card` view.
 - **The card** (`meal_card`, `agent/MealCard.tsx`) re-reads the meal when it renders and polls
   while the count is coming, so a replayed chat shows the meal as it is now; Discard takes two
-  taps; a favourite logged at once has Undo. It is withheld from chat shares.
+  taps; a favourite logged at once has Undo. It is withheld from chat shares. Redrawn
+  2026-12-27 (owner: *"This card needs some UI work"*): headed *Lunch · 12p* with the protein
+  under it, the lines inset with aligned grams and kcal columns, and Discard beside a wide Approve
+  and log on one row (DESIGN.md "`meal_card` tool-view"). The tool's result tells Jerv the card
+  shows the lines, so he answers in a sentence instead of listing them again.
 - **A chat with no `general` scope** (a health-only Brain chat) refuses before anything else and
   points to the Food page.
 

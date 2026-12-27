@@ -4957,17 +4957,22 @@ a quiet status line.
 
 Jerv's `log_food` (`agent/foodlogtools.py`, FOOD_TRACKER_PLAN F6) shows the meal it proposed as
 this view: `{meal_id, status, approved, logged_now, meal_label, eaten_at, note_text, kcal,
-protein_g, carbs_g, fat_g, items:[{id, name, grams, kcal, source}]}`. It is the future-task ask
-card's frame (`plan-card ft-card`): the meal label and a *Needs review* (amber) or *Logged*
-(green) chip, then one row per line (name, grams, kcal, tabular figures) and a bold total, or
-*Counting calories…* while the estimate runs. *Approve and log* (disabled while counting or with
-no lines; a failed count filled in by hand can be logged)
-and a two-tap *Discard* call `POST /api/food/meals/{id}/approve` and `DELETE /api/food/meals/{id}`
-as the owner, the Food page's own routes; a favourite logged at once shows *Undo* instead, only on
-the day it was eaten. The card re-reads the meal when it renders and polls while it is counting
-(and stops once the meal is gone), so a replay shows it as it
-is now, folding to a one-line *Discarded* or *Undone* receipt. Names are a vision model's read of a
-photo and render as text only. Withheld from chat shares.
+protein_g, carbs_g, fat_g, items:[{id, name, grams, kcal, source}]}`. It wears the approval
+cards' frame (`plan-card`, `plan-head`, an amber-tinted border while it waits; `agent/MealCard.tsx`,
+`.meal-*` in `styles/food.css`). The head is the slot and its time in the Today page's clock
+(*Lunch · 12p*), the meal's protein under it as Today's second line (*74 g protein*, once counted
+and only when the payload carries it), and a *Needs review* (amber) or *Logged* (green) chip. The
+lines sit on the head's 13px inset: name, then grams and kcal in fixed right-aligned columns with
+tabular figures so every row lines up, and a bold total; *Counting calories…* while the estimate
+runs. **One action row** (the owner, 2026-12-27: the two stacked, left-aligned buttons read
+wrong): a quiet, bordered *Discard* in `--danger-text`, two taps, then *Approve and log* filling the
+rest in dark ink on `--ok`, labels centred. Approve is disabled while counting or with no lines (a
+failed count filled in by hand can be logged). They call `POST /api/food/meals/{id}/approve` and
+`DELETE /api/food/meals/{id}` as the owner, the Food page's own routes; a favourite logged at
+once shows a full-width quiet *Undo* instead, only on the day it was eaten. The card re-reads the
+meal when it renders and polls while it is counting (and stops once the meal is gone), so a
+replay shows it as it is now, folding to a one-line *Discarded · Lunch · 12p* or *Undone* receipt.
+Names are a vision model's read of a photo and render as text only. Withheld from chat shares.
 
 ### `saved_file` tool-view
 
