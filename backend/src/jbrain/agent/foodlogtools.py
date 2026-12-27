@@ -202,7 +202,18 @@ def _brief(meal: MealOut) -> str:
     return f"{_n(meal.kcal)} kcal, waiting"
 
 
-def _card(meal: MealOut, lead: str, *, logged_now: bool = False) -> ToolOutput:
+# The owner already sees every line on the card, and a reply that relists them doubles the
+# meal on his screen (owner, 2026-12-27). Spoken turns have no card in front of him.
+CARD_SHOWS_LINES = (
+    "The card in the chat already shows the owner every line and the total: answer in one "
+    "short sentence and don't list the lines again."
+)
+
+
+def _card(meal: MealOut, lead: str, *, spoken: bool, logged_now: bool = False) -> ToolOutput:
+    # A counting or failed card shows no lines yet, so the claim would be false there.
+    if not spoken and meal.items:
+        lead = f"{lead} {CARD_SHOWS_LINES}"
     return ToolOutput(
         meal_text(meal, lead),
         view=meal_view(meal, logged_now=logged_now),
@@ -228,8 +239,8 @@ def _waiting_lead(meal: MealOut, spoken: bool) -> str:
             "phone for his Approve and log."
         )
     return (
-        "Proposed, NOT logged. Show the owner the lines and total; he logs it with Approve "
-        "and log on the card or by replying yes. Do not say it is logged."
+        "Proposed, NOT logged. He logs it with Approve and log on the card or by replying "
+        "yes. Do not say it is logged."
     )
 
 
@@ -357,7 +368,7 @@ def build_food_log_handlers(
         except (FoodConflict, capture.CaptureDeleted) as exc:
             return ToolOutput(f"Couldn't propose the meal: {exc}.")
         meal = await wait_estimate(meal, ctx, session)
-        return _card(meal, _waiting_lead(meal, ctx.spoken))
+        return _card(meal, _waiting_lead(meal, ctx.spoken), spoken=ctx.spoken)
 
     async def favourite(arguments: dict, ctx: ToolContext, session: SessionContext) -> ToolOutput:
         name = str(arguments.get("favourite") or "").strip()[:MAX_NAME_CHARS]
@@ -403,9 +414,10 @@ def build_food_log_handlers(
             return _card(
                 meal,
                 "Logged the owner's favourite. He can Undo it on the card.",
+                spoken=ctx.spoken,
                 logged_now=True,
             )
-        return _card(meal, _waiting_lead(meal, ctx.spoken))
+        return _card(meal, _waiting_lead(meal, ctx.spoken), spoken=ctx.spoken)
 
     async def proposed_here(
         meal_id: str, ctx: ToolContext, session: SessionContext
@@ -485,7 +497,11 @@ def build_food_log_handlers(
             )
         if updated is None:
             return ToolOutput("That meal was just discarded.", result_brief="gone")
-        return _card(updated, "Changed. Still NOT logged: " + _waiting_lead(updated, ctx.spoken))
+        return _card(
+            updated,
+            "Changed. Still NOT logged: " + _waiting_lead(updated, ctx.spoken),
+            spoken=ctx.spoken,
+        )
 
     async def approve(arguments: dict, ctx: ToolContext, session: SessionContext) -> ToolOutput:
         meal_id = str(arguments.get("approve") or "")
@@ -524,7 +540,7 @@ def build_food_log_handlers(
                 result_brief="refused",
             )
         if meal.approved_at is not None:
-            return _card(meal, "Already logged.")
+            return _card(meal, "Already logged.", spoken=ctx.spoken)
         # As the approve route: a failed count the owner filled in by hand is his to log.
         if meal.status == "estimating" or not meal.items:
             return ToolOutput(
@@ -538,7 +554,7 @@ def build_food_log_handlers(
             return ToolOutput(f"Couldn't log it: {exc}.", result_brief="refused")
         if logged is None:
             return ToolOutput("That meal was just discarded.", result_brief="gone")
-        return _card(logged, "Logged on the owner's yes.")
+        return _card(logged, "Logged on the owner's yes.", spoken=ctx.spoken)
 
     async def log_food_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         if ctx.depth > 0:

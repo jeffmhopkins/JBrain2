@@ -7,7 +7,14 @@ import pytest
 
 from jbrain.agent.agents import AGENTS, JERV_TOOLS
 from jbrain.agent.briefs import FEED_TAG
-from jbrain.agent.foodlogtools import LOG_FOOD, SPOKEN_APPROVAL, is_affirmative, meal_text
+from jbrain.agent.foodlogtools import (
+    CARD_SHOWS_LINES,
+    LOG_FOOD,
+    SPOKEN_APPROVAL,
+    _card,
+    is_affirmative,
+    meal_text,
+)
 from jbrain.food.views import ItemOut, MealOut
 
 
@@ -103,3 +110,43 @@ def test_log_food_holds_meal_times_to_the_apps_bounds() -> None:
     assert "ISO time" in str(_eaten_at("0001-01-01T00:00:00", tokyo))
     assert str(_eaten_at("0001-01-01T00:00:00", ctx)).startswith(MEAL_TOO_OLD)
     assert _eaten_at((now + timedelta(hours=2)).isoformat(), ctx) == "eaten_at is in the future."
+
+
+def _meal() -> MealOut:
+    item = ItemOut(
+        id="i1",
+        position=0,
+        name="fried eggs",
+        grams=100,
+        kcal=180,
+        protein_g=12,
+        carbs_g=1,
+        fat_g=14,
+        source="model",
+    )
+    return MealOut(
+        id="m1",
+        note_id="n1",
+        eaten_at=datetime(2026, 12, 27, 8, tzinfo=UTC),
+        meal_label="breakfast",
+        note_text=None,
+        status="ready",
+        photo_attachment_id=None,
+        kcal=180,
+        protein_g=12,
+        carbs_g=1,
+        fat_g=14,
+        items=[item],
+    )
+
+
+def test_a_shown_card_tells_jerv_not_to_relist_its_lines() -> None:
+    out = _card(_meal(), "Proposed, NOT logged.", spoken=False)
+    assert out.view is not None and out.view.data["protein_g"] == 12
+    assert out.startswith(f"Proposed, NOT logged. {CARD_SHOWS_LINES}")
+    # The lines still reach him, framed, so he can answer a question about one.
+    assert "line 1: fried eggs" in out
+
+
+def test_a_spoken_turn_has_no_card_in_front_of_him_so_no_such_line() -> None:
+    assert CARD_SHOWS_LINES not in _card(_meal(), "Logged.", spoken=True)

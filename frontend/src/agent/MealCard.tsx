@@ -7,7 +7,8 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ApiError, api } from "../api/client";
-import type { Meal } from "../food/types";
+import { localHHMM, mealLabel, shortClock } from "../food/format";
+import type { Meal, MealLabel } from "../food/types";
 
 const POLL_MS = 3000;
 const MAX_POLLS = 60;
@@ -20,6 +21,8 @@ export interface MealCardData {
   label: string;
   eatenAt: string;
   kcal: number;
+  // Null when the payload has none (a card from before it carried protein).
+  protein: number | null;
   items: { id: string; name: string; grams: number; kcal: number }[];
 }
 
@@ -37,6 +40,8 @@ export function mealCard(data: Record<string, unknown>): MealCardData | null {
     label: typeof data.meal_label === "string" ? data.meal_label : "Meal",
     eatenAt: typeof data.eaten_at === "string" ? data.eaten_at : "",
     kcal: num(data.kcal),
+    protein:
+      typeof data.protein_g === "number" && Number.isFinite(data.protein_g) ? data.protein_g : null,
     items: items.map((raw, i) => {
       const o = (raw ?? {}) as Record<string, unknown>;
       return {
@@ -58,6 +63,7 @@ function fromMeal(meal: Meal, loggedNow: boolean): MealCardData {
     label: meal.meal_label,
     eatenAt: meal.eaten_at,
     kcal: meal.kcal ?? 0,
+    protein: meal.protein_g,
     items: meal.items.map((i) => ({
       id: i.id,
       name: i.name,
@@ -67,7 +73,18 @@ function fromMeal(meal: Meal, loggedNow: boolean): MealCardData {
   };
 }
 
-const kcal = (v: number) => `${Math.round(v)} kcal`;
+const kcal = (v: number) => `${Math.round(v).toLocaleString("en-US")} kcal`;
+const LABELS = new Set<string>(["breakfast", "lunch", "dinner", "snack"]);
+
+/** "Lunch · 12p": the meal's slot as Today names it, at its time in the app's clock. */
+export function mealHeading(label: string, eatenAt: string): string {
+  const key = label.toLowerCase();
+  const name = LABELS.has(key)
+    ? mealLabel(key as MealLabel)
+    : label.charAt(0).toUpperCase() + label.slice(1);
+  const at = new Date(eatenAt);
+  return Number.isNaN(at.getTime()) ? name : `${name} · ${shortClock(localHHMM(eatenAt))}`;
+}
 
 /** Whether the meal was eaten today on this device's clock: Undo is for a log just made, and a
  *  replayed card from an older day would delete a past meal. */
@@ -143,16 +160,17 @@ export function MealCard({ data }: { data: Record<string, unknown> }): ReactNode
   );
 
   if (!meal) return null;
+  const heading = mealHeading(meal.label, meal.eatenAt);
   if (gone === "discarded")
     return (
       <Fold>
-        <b>Discarded</b> · {meal.label}
+        <b>Discarded</b> · {heading}
       </Fold>
     );
   if (gone === "undone")
     return (
       <Fold>
-        <b>Undone</b> · {meal.label} is off today’s log
+        <b>Undone</b> · {heading}
       </Fold>
     );
 
@@ -164,15 +182,22 @@ export function MealCard({ data }: { data: Record<string, unknown> }): ReactNode
     <output className="ft-chip amb">Needs review</output>
   );
   return (
-    <div className="plan-card ft-card meal-card">
-      <div className="plan-head">
-        <span className="plan-title ft-title">{meal.label}</span>
+    <div className={`plan-card meal-card${meal.approved ? "" : " meal-ask"}`}>
+      <div className="plan-head meal-head">
+        <span className="meal-hm">
+          <span className="plan-title meal-title">{heading}</span>
+          {ready && meal.protein !== null && (
+            <span className="meal-sub">{Math.round(meal.protein)} g protein</span>
+          )}
+        </span>
         {chip}
       </div>
       {meal.status === "estimating" ? (
-        <p className="ft-words">Counting calories…</p>
+        <p className="meal-words">Counting calories…</p>
       ) : meal.status === "failed" && meal.items.length === 0 ? (
-        <p className="ft-words">Couldn’t count this one. Fix it on the Food page or discard it.</p>
+        <p className="meal-words">
+          Couldn’t count this one. Fix it on the Food page or discard it.
+        </p>
       ) : (
         <ul className="meal-lines">
           {meal.items.map((i) => (
@@ -189,17 +214,17 @@ export function MealCard({ data }: { data: Record<string, unknown> }): ReactNode
         </ul>
       )}
       {error && (
-        <p className="ft-fine" role="alert">
+        <p className="meal-error" role="alert">
           {error}
         </p>
       )}
       {meal.approved ? (
         meal.loggedNow &&
         today(meal.eatenAt) && (
-          <div className="ft-ask-acts">
+          <div className="meal-acts">
             <button
               type="button"
-              className="ft-act ft-no"
+              className="meal-act meal-quiet"
               disabled={busy}
               onClick={() => void act("undo")}
             >
@@ -208,22 +233,22 @@ export function MealCard({ data }: { data: Record<string, unknown> }): ReactNode
           </div>
         )
       ) : (
-        <div className="ft-ask-acts">
+        <div className="meal-acts">
           <button
             type="button"
-            className="ft-act ft-yes"
-            disabled={busy || !ready}
-            onClick={() => void act("approve")}
-          >
-            Approve and log
-          </button>
-          <button
-            type="button"
-            className="ft-act ft-no"
+            className="meal-act meal-quiet"
             disabled={busy}
             onClick={() => (confirm ? void act("discard") : setConfirm(true))}
           >
             {confirm ? "Tap again to discard" : "Discard"}
+          </button>
+          <button
+            type="button"
+            className="meal-act meal-yes"
+            disabled={busy || !ready}
+            onClick={() => void act("approve")}
+          >
+            Approve and log
           </button>
         </div>
       )}

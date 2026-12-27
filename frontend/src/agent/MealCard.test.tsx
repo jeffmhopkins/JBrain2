@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
 import type { Meal } from "../food/types";
+import { mealHeading } from "./MealCard";
 import { SHARE_WITHHELD_VIEWS } from "./shareMode";
 import type { ViewPayload } from "./types";
 import { ToolView } from "./views/registry";
@@ -139,5 +140,48 @@ describe("meal_card", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("heads the card with the slot and its time, and protein under it as on Today", async () => {
+    const noon = new Date(2026, 11, 27, 12, 0).toISOString();
+    expect(mealHeading("lunch", noon)).toBe("Lunch · 12p");
+    expect(mealHeading("breakfast", new Date(2026, 11, 27, 8, 5).toISOString())).toBe(
+      "Breakfast · 8:05a",
+    );
+    expect(mealHeading("lunch", "")).toBe("Lunch");
+    vi.spyOn(api, "foodMeal").mockResolvedValue(
+      meal({ meal_label: "lunch", eaten_at: noon, protein_g: 41.6 }),
+    );
+    render(
+      <ToolView
+        payload={view({
+          ...CARD,
+          meal_label: "lunch",
+          eaten_at: noon,
+          kcal: 1800,
+          protein_g: 41.6,
+        })}
+      />,
+    );
+    expect(screen.getByText("Lunch · 12p")).toBeInTheDocument();
+    expect(screen.getByText("42 g protein")).toBeInTheDocument();
+    expect(screen.getByText("1,800 kcal")).toBeInTheDocument();
+  });
+
+  it("puts Discard and Approve and log on one row, the yes last, and no protein before a count", () => {
+    vi.spyOn(api, "foodMeal").mockReturnValue(new Promise(() => {}));
+    const { container } = render(
+      <ToolView payload={view({ ...CARD, status: "estimating", items: [], protein_g: 0 })} />,
+    );
+    const row = container.querySelector(".meal-acts");
+    expect([...(row?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual([
+      "Discard",
+      "Approve and log",
+    ]);
+    expect(screen.queryByText(/g protein/)).toBeNull();
+    cleanup();
+    // A card saved before protein rode the payload shows none rather than a zero.
+    render(<ToolView payload={view(CARD)} />);
+    expect(screen.queryByText(/g protein/)).toBeNull();
   });
 });

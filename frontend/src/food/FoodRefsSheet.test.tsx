@@ -99,4 +99,32 @@ describe("FoodRefsSheet", () => {
     expect(await screen.findByText("The box restarted during the download.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
   });
+
+  it("words an older box's raw URL-and-digest failure as a sentence", async () => {
+    const raw =
+      "https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_branded_food_csv_2026-10-29.zip:" +
+      " got 8083c1ee3d64d34b2ce5339bfca691b5c46cc675e51a938a64cb7c7eb9eab5e5";
+    vi.spyOn(api, "foodRefs").mockResolvedValue([source({ state: "failed", error: raw })]);
+    render(<FoodRefsSheet onClose={() => {}} />);
+    expect(
+      await screen.findByText("The download didn't match what was expected. Try again later."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/https:/)).toBeNull();
+    const again = screen.getByRole("button", { name: "Try again" });
+    const remove = screen.getByRole("button", { name: "Remove" });
+    // One pair of equal buttons: the same class, side by side.
+    expect(again.className).toContain("food-btn");
+    expect(remove.className).toBe("food-btn food-btn-danger");
+    fireEvent.click(remove);
+    expect(screen.getByRole("button", { name: "Tap again to remove" }).className).toContain(
+      "armed",
+    );
+  });
+
+  it("shows the box's own sentence as it is", async () => {
+    const plain = "USDA FoodData Central kept sending a different copy of its files.";
+    vi.spyOn(api, "foodRefs").mockResolvedValue([source({ state: "failed", error: plain })]);
+    render(<FoodRefsSheet onClose={() => {}} />);
+    expect(await screen.findByText(plain)).toBeTruthy();
+  });
 });

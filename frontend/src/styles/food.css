@@ -1172,18 +1172,53 @@
   background: var(--violet-tint);
   color: var(--violet-text);
 }
-/* Jerv's log_food card in chat (F6): the meal's lines and total, the owner's buttons below. */
+/* Jerv's log_food card in chat (F6, agent/MealCard.tsx): the approval-card frame (plan-card
+   head, amber border while it waits), the lines on one 13px inset as the head and buttons, and
+   one action row. Grams and kcal are fixed right-aligned columns so every row lines up. */
+.meal-card.meal-ask {
+  border-color: color-mix(in srgb, var(--amber) 40%, var(--border));
+}
+.meal-head {
+  align-items: flex-start;
+  padding-bottom: 6px;
+}
+.meal-hm {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.meal-title {
+  font-size: var(--fs-note);
+}
+.meal-sub {
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.meal-words,
+.meal-error {
+  margin: 0;
+  padding: 2px 13px 12px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  line-height: 1.4;
+}
+.meal-error {
+  color: var(--danger-text);
+}
 .meal-lines {
   list-style: none;
-  margin: 8px 0 4px;
-  padding: 0;
+  margin: 0;
+  padding: 0 13px 6px;
 }
 .meal-line {
   display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) 6ch 10ch;
+  column-gap: 10px;
   align-items: baseline;
-  padding: 6px 0;
+  padding: 7px 0;
   font-size: var(--fs-secondary);
   border-bottom: 1px solid var(--border);
 }
@@ -1192,6 +1227,8 @@
 }
 .meal-g,
 .meal-k {
+  text-align: right;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
@@ -1201,7 +1238,43 @@
 }
 .meal-total .meal-k {
   grid-column: 3;
-  color: inherit;
+  color: var(--text);
+}
+.meal-acts {
+  display: flex;
+  gap: 8px;
+  padding: 4px 13px 13px;
+}
+.meal-act {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--r-input);
+  font: inherit;
+  font-size: var(--fs-note);
+  text-align: center;
+  cursor: pointer;
+}
+/* Dark ink on the pastel green in both themes, as the inline approval card's yes. */
+.meal-yes {
+  flex: 1;
+  border: none;
+  background: var(--ok);
+  color: #0e0f11;
+  font-weight: 600;
+}
+.meal-quiet {
+  flex: none;
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--danger-text);
+}
+.meal-acts:has(> :only-child) .meal-quiet {
+  flex: 1;
+  color: var(--text-2);
+}
+.meal-act:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 /* Food references (F8a): the box's food tables, each with its state and actions. */
@@ -1266,13 +1339,24 @@
 .food-ref-bar::-moz-progress-bar {
   background: var(--steel-text);
 }
+/* Two equal buttons on the card's own surface, so neither melts into it nor outgrows the other. */
 .food-ref-actions {
   display: flex;
-  align-items: center;
   gap: 8px;
 }
-.food-ref-actions .sheet-action {
-  margin-left: auto;
+.food-ref-actions .food-btn {
+  flex: 1;
+}
+.food-ref-actions .food-btn:not(.food-btn-primary) {
+  background: var(--bg);
+}
+/* The second tap of Remove, as every destructive second tap reads in the app. */
+.food-ref-actions .food-btn-danger.armed {
+  background: var(--rose);
+  color: #fff;
+}
+.food-ref-status {
+  overflow-wrap: anywhere;
 }
 
 /* Last night opens the night (food/SleepNight.tsx): the whole card is the target. */
