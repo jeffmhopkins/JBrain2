@@ -485,7 +485,14 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   // The card sits under the day, often below the fold of a long one; bring it up on a pick.
   const tilesAt = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (tileSel) tilesAt.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    // "start", not "nearest": the sticky map covers the page's top, so a card under it reads
+    // as in view to "nearest". A scroll margin the map's height keeps it clear of the map.
+    const el = tilesAt.current;
+    if (!tileSel || !el) return;
+    const map = el.closest(".screen-body")?.querySelector<HTMLElement>(".lr-stick");
+    el.style.scrollMarginTop = `${(map?.offsetHeight ?? 0) + 12}px`;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
   }, [tileSel]);
 
   function pickTile(id: string): void {
@@ -768,21 +775,21 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
               {layer === "heat" && (
                 <HeatSliders heat={heat} onInput={setHeat} onCommit={writeHeatTuning} />
               )}
+              <div className="lr-row lr-switch-row">
+                <span className="lr-grow">Show saved places</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label="Show saved places"
+                  aria-checked={showPlaces}
+                  className={`settings-switch${showPlaces ? " on" : ""}`}
+                  onClick={() => setShowPlaces(!showPlaces)}
+                >
+                  <span className="knob" />
+                </button>
+              </div>
             </>
           )}
-          <div className="lr-row lr-switch-row">
-            <span className="lr-grow">Show saved places</span>
-            <button
-              type="button"
-              role="switch"
-              aria-label="Show saved places"
-              aria-checked={showPlaces}
-              className={`settings-switch${showPlaces ? " on" : ""}`}
-              onClick={() => setShowPlaces(!showPlaces)}
-            >
-              <span className="knob" />
-            </button>
-          </div>
           <button type="button" className="lr-btn lr-btn-row" onClick={() => setSheet("places")}>
             <PinIcon size={18} />
             <span className="lr-grow">Saved places</span>

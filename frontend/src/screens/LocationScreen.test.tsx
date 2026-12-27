@@ -1184,6 +1184,35 @@ describe("LocationScreen, Tiles", () => {
     expect(screen.queryByRole("region", { name: "Backpack" })).toBeNull();
   });
 
+  it("scrolls a picked Tile's card into view, from the list or a marker", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      render(<LocationScreen deps={deps({ listTiles: vi.fn(async () => [keys, bag]) })} />);
+      const list = await screen.findByRole("region", { name: "Tiles" });
+      fireEvent.click(within(list).getByText("Keys"));
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+      expect(scroll.mock.calls[0]?.[0]).toMatchObject({ block: "start" });
+      act(() => tileTap.current("b"));
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(2));
+    } finally {
+      // biome-ignore lint/performance/noDelete: jsdom has none; leave it as found
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it("hides the sheet's You-only rows with You off and brings them back", async () => {
+    render(<LocationScreen deps={deps({ listTiles: vi.fn(async () => [keys]) })} />);
+    await openMapSheet();
+    expect(screen.getByRole("switch", { name: "Show saved places" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "You" }));
+    expect(screen.queryByRole("switch", { name: "Show saved places" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Show" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "You" }));
+    expect(screen.getByRole("switch", { name: "Show saved places" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Show" })).toBeInTheDocument();
+  });
+
   it("reads the Tiles again while they're shown", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
