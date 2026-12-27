@@ -4619,7 +4619,10 @@ them under the addresses (`.wg-ctls`): each input with its range and default (a 
 word for word, since it can fill the Ask Dave message), each button, and the Ask Dave message
 word for word in quotes; *Dave wants to change the controls of …* when only they changed, and
 *Dave wants to let this chat's pad files into …* with *Each run also reads and saves this
-chat's pad.* when the ask turns the pad on. From W3 a widget with alert words shows *A watch's
+chat's pad.* when the ask turns the pad on. A widget that reads the chat's own files lists them
+under *Each run also reads these files from this chat:* in the same mono box, each by its
+filename with *as tle.txt* under it when the code opens it by another name, and *Dave wants to
+change which of this chat's files go into …* when only they changed. From W3 a widget with alert words shows *A watch's
 push says "…", each {slot} filled from the feed as letters and numbers only.*, and *Dave wants
 to change what a watch's push says for …* when only they changed. On a watched widget, whose code
 decides when it pushes and wakes, a code-only ask reads *Dave wants to change the code of a
@@ -4629,18 +4632,23 @@ watch's alert to last 3 runs in a row before it pushes, on …*.
 ### `widget_card` tool-view (plan: `docs/plans/WIDGETS_PLAN.md` §5, §5b — binding mocks: `docs/mocks/widgets/card-b-corner.png`, `card-stale.png`, `controls-c-sheet.png`)
 
 A widget run's card (`agent/WidgetCard.tsx`, `.wg-card`). The picture, full width in a
-`--r-card` frame, opens the lightbox on tap. On its bottom-right corner a 44px pill on the
-`--media-chip` ground, *↻ 3:23 PM*, is the data's time and the refresh: a tap reruns the widget
+`--r-card` frame, opens the lightbox on tap. Under it, in a row (`.wg-bar`) at the right, a 44px
+pill on `--surface-2` with a hairline, *↻ 3:23 PM*, is the data's time and the refresh (card B's
+corner, kept off the picture since 2026-12-27, when on it it covered what the picture showed): a tap reruns the widget
 with no turn, the chip dims to *↻ …* while it runs, taps meanwhile join that run, and the new
 picture swaps in place; a tap that asks for something else (another button, values stored since)
 runs once the one in flight ends, and a card whose widget is running elsewhere asks again every
 2 s until it lands. Every card of one widget shows its newest run (`views/liveWidget.ts`,
 the `liveList.ts` pattern), never the copy in its old tool result. Past 15 minutes on the client
-clock (from `as_of`, else `fetched_at`, else the run's own time) the chip turns raw `--amber` and reads *stale*, the picture greys (`grayscale`, dimmed),
-and *Stale · data as of 3:01 PM* shows under it in `--warn-text`. A failed run, or a refused tap,
-puts its words in a `--danger-tint` box under the card; the last good picture stays.
+clock (from `as_of`, else `fetched_at`, else the run's own time) the chip turns `--warn-text` and reads *stale*, the picture greys (`grayscale`, dimmed),
+and *Stale · data as of 3:01 PM* shows under it in `--warn-text`. A failed run keeps the last
+good picture and says so in a padded `--danger-tint` box under the card, in one plain line:
+*This version didn't run. Showing the last good picture, from 8:30 AM.* (the shown picture's
+data time), or *The widget didn't run.* with no picture; an underlined *Details* in the line
+(44px hit area) opens the error itself below it in mono, wrapped, scrolling past 240px, and
+reads *Hide details* while open. A refused tap puts the box's own words in the same box.
 
-A widget with controls adds a *⚙ Controls* chip on the bottom-left that opens the shared
+A widget with controls adds a *⚙ Controls* chip at the left of the same row that opens the shared
 `Sheet` titled with the widget's name: one 44px row per input (a −/＋ stepper with the value and
 unit, a choice as the app's one pick-one bar (`PickOne`) under its label, the settings switch,
 a 60-character text field), then a row of 44px buttons: *↻ Refresh* (steel; *Apply and refresh* once a value

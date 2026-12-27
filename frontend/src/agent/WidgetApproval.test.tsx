@@ -187,6 +187,31 @@ describe("widget_approval card, the pad", () => {
   });
 });
 
+describe("widget_approval card, the chat's files", () => {
+  it("lists each file a run would read and names a change to them", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    render(
+      <ToolView
+        payload={view({
+          ...base,
+          change: "files",
+          files: [
+            { name: "att-aaaaaaaa-iss-tle.txt", filename: "iss tle.txt", attachment_id: "a" },
+            { name: "coast.json", filename: "coast.json", attachment_id: "b" },
+          ],
+        })}
+      />,
+    );
+    expect(
+      screen.getByText(/Dave wants to change which of this chat’s files go into/),
+    ).toBeTruthy();
+    const list = screen.getByRole("list", { name: "Files it will read" });
+    expect(list.textContent).toContain("iss tle.txtas att-aaaaaaaa-iss-tle.txt");
+    expect(list.textContent).toContain("coast.json");
+    expect(list.textContent).not.toContain("as coast.json");
+  });
+});
+
 describe("widget_approval card, the alert words (W3)", () => {
   it("shows a watch's push line word for word and names a change to it", async () => {
     vi.spyOn(api, "widget").mockResolvedValue(state());

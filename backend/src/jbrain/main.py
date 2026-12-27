@@ -1918,6 +1918,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 maker,
                 app.state.blob_store,
                 app.state.agent_image_repo,
+                attachments=app.state.turn_attachments,
             )
             if app.state.pysandbox.configured
             else None
@@ -2642,6 +2643,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     maker,
                     app.state.blob_store,
                     app.state.agent_image_repo,
+                    attachments=app.state.turn_attachments,
                 ),
                 runlog=app.state.agent_runlog,
                 owner_principal_id=lambda: _owner_principal_id(maker),

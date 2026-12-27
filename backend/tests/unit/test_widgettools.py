@@ -398,6 +398,7 @@ class FakeRepo:
             approved_at=NOW if outright or before else None,
             proposed_at=None if outright else NOW,
             proposed_sources=kw["sources"] if before and not outright else None,
+            files=kw.get("files", ()),
         )
         if before and not outright:
             w = replace(w, sources=before.sources, controls=before.controls)
@@ -432,6 +433,8 @@ def _runner(
     fetcher: FakeFetcher | None = None,
     sandbox: FakeSandbox | None = None,
     render: FakeRender | None = None,
+    attachments: Any = None,
+    blobs: Any = None,
 ) -> WidgetRunner:
     return WidgetRunner(
         repo,  # type: ignore[arg-type]
@@ -439,8 +442,9 @@ def _runner(
         sandbox or FakeSandbox(),  # type: ignore[arg-type]
         render or FakeRender(),  # type: ignore[arg-type]
         maker=None,  # type: ignore[arg-type]
-        blobs=None,  # type: ignore[arg-type]
+        blobs=blobs,
         images=None,  # type: ignore[arg-type]
+        attachments=attachments,
     )
 
 
@@ -1154,3 +1158,460 @@ def test_the_digest_spells_each_number_one_way_and_keeps_a_toggle_a_bool() -> No
     on = parse_controls([{"type": "toggle", "name": "t", "label": "T", "default": True}])
     off = parse_controls([{"type": "toggle", "name": "t", "label": "T", "default": False}])
     assert ask_digest(sources, "c", False, on) != ask_digest(sources, "c", False, off)
+
+
+# --- fixes after the first real use (2026-12-27): the try before the ask, files, stderr ---------
+
+
+async def test_a_code_only_save_is_tried_once_on_fresh_approved_sources_and_kept_nowhere(
+    persisted: list[dict[str, Any]],
+) -> None:
+    repo, fetcher, sandbox, render = FakeRepo(), FakeFetcher(), FakeSandbox(), FakeRender()
+    repo.widgets["airspace-sweep"] = _widget()
+    out = await _tool(repo, _runner(repo, fetcher, sandbox, render))(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": FEED}],
+            "code": "v2",
+        },
+        _ctx(),
+    )
+    [call] = sandbox.calls
+    assert call["code"] == "v2" and call["artifacts"]["near.json"] == b'{"ac": []}'
+    assert fetcher.urls == [FEED]
+    # No picture, no run stamps: the try leaves nothing behind.
+    assert render.calls == [] and persisted == [] and repo.runs == []
+    assert repo.saved and "tried once first" in out
+
+
+async def test_a_save_whose_try_fails_is_not_saved_and_dave_gets_the_error() -> None:
+    repo = FakeRepo()
+    repo.widgets["airspace-sweep"] = _widget()
+    broken = FakeSandbox(
+        Ran(
+            ok=False,
+            error="TypeError: not enough arguments for format string (line 46)",
+            stderr=(
+                "<string>:12: DeprecationWarning: datetime.datetime.utcnow() is deprecated\n"
+                "  now = datetime.utcnow()\n"
+                "Traceback (most recent call last):\n"
+                "TypeError: not enough arguments for format string"
+            ),
+        )
+    )
+    out = await _tool(repo, _runner(repo, sandbox=broken))(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": FEED}],
+            "code": "v2",
+        },
+        _ctx(outside_reads=["web_fetch"]),
+    )
+    assert repo.saved == [] and out.view is None  # type: ignore[attr-defined]
+    assert "Didn't save airspace-sweep" in out and "not enough arguments" in out
+    assert "DeprecationWarning" not in out and "Nothing was saved" in out
+    assert out.result_brief == "try failed"  # type: ignore[attr-defined]
+
+
+async def test_a_save_whose_result_breaks_the_contract_is_not_saved() -> None:
+    repo = FakeRepo()
+    repo.widgets["airspace-sweep"] = _widget()
+    out = await _tool(repo, _runner(repo, sandbox=FakeSandbox(Ran(ok=True, stdout="done"))))(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": FEED}],
+            "code": "v2",
+        },
+        _ctx(),
+    )
+    assert repo.saved == [] and "not JSON" in out
+
+
+async def test_a_save_with_a_new_address_is_not_tried_and_says_so() -> None:
+    repo, fetcher, sandbox = FakeRepo(), FakeFetcher(), FakeSandbox()
+    repo.widgets["airspace-sweep"] = _widget()
+    out = await _tool(repo, _runner(repo, fetcher, sandbox))(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": FEED}, {"name": "hex.json", "url": HEX}],
+            "code": "v2",
+        },
+        _ctx(),
+    )
+    # The box fetched nothing it wasn't allowed to: not even the allowed one, since the code
+    # was written for both.
+    assert fetcher.urls == [] and sandbox.calls == []
+    assert "wasn't tried first" in out and "hex.json" in out
+    assert out.view is not None  # type: ignore[attr-defined]
+
+
+async def test_a_new_widget_with_no_sources_is_tried_and_one_with_sources_is_not() -> None:
+    repo, sandbox = FakeRepo(), FakeSandbox()
+    tool = _tool(repo, _runner(repo, sandbox=sandbox))
+    await tool({"action": "save", "name": "countdown", "sources": [], "code": "c"}, _ctx())
+    assert len(sandbox.calls) == 1
+    await tool(
+        {"action": "save", "name": "feed", "sources": [{"name": "a", "url": FEED}], "code": "c"},
+        _ctx(),
+    )
+    assert len(sandbox.calls) == 1
+
+
+async def test_a_feed_that_is_down_does_not_block_the_save(owners_turn: None) -> None:
+    repo, fetcher = FakeRepo(), FakeFetcher()
+    fetcher.fail = WebFetchError("the site answered 503")
+    repo.widgets["airspace-sweep"] = _widget()
+    out = await _tool(repo, _runner(repo, fetcher))(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": FEED}],
+            "code": "v2",
+        },
+        _ctx(),
+    )
+    assert repo.saved[0]["outright"] is True
+    assert "wasn't tried first" in out and "503" in out
+    sandbox = FakeSandbox()
+    sandbox.down = True
+    out = await _tool(repo, _runner(repo, sandbox=sandbox))(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": FEED}],
+            "code": "v3",
+        },
+        _ctx(),
+    )
+    assert "wasn't tried first" in out and len(repo.saved) == 2
+
+
+async def test_the_try_never_turns_a_clean_owner_save_into_an_ask(owners_turn: None) -> None:
+    repo = FakeRepo()
+    repo.widgets["airspace-sweep"] = _widget()
+    ctx = _ctx()
+    await _tool(repo)(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": FEED}],
+            "code": "v2",
+        },
+        ctx,
+    )
+    assert repo.saved[0]["outright"] is True
+    # Its output came from a feed, so what follows in the turn is judged as after outside text.
+    assert "widget" in ctx.outside_reads
+
+
+async def test_the_try_loads_the_pad_and_never_writes_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = FakeRepo()
+    repo.widgets["airspace-sweep"] = _widget(pad=True)
+
+    async def load(maker, pads, ctx, wanted):  # type: ignore[no-untyped-def]
+        return "chat", {"last.json": "[]"}, {}, {"last.json": 2}, False
+
+    async def save(*a: Any, **kw: Any) -> str:
+        raise AssertionError("a try wrote the pad")
+
+    monkeypatch.setattr(widgettools, "load_chat_pad", load)
+    monkeypatch.setattr(widgettools, "save_chat_pad", save)
+    sandbox = FakeSandbox(Ran(ok=True, files={"last.json": "[9]"}, stdout='{"values": {}}'))
+    out = await _tool(repo, _runner(repo, sandbox=sandbox))(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": FEED}],
+            "code": "v2",
+            "pad": True,
+        },
+        _ctx(),
+    )
+    assert sandbox.calls[0]["files"] == {"last.json": "[]"} and repo.saved
+    assert "tried once first" in out
+
+
+async def test_the_try_fills_slots_from_the_owners_approved_values() -> None:
+    repo, fetcher = FakeRepo(), SlotFetcher()
+    repo.widgets["airspace-sweep"] = _slotted(control_values={"radius": 40})
+    await _tool(repo, _runner(repo, fetcher))(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": SLOTTED}],
+            "controls": [dict(c) for c in CONTROLS],
+            "code": "v2",
+        },
+        _ctx(seen=(FEED, HEX, SLOTTED)),
+    )
+    assert fetcher.urls == [SLOTTED.replace("{radius}", "40")]
+
+
+async def test_a_try_that_overruns_is_not_held_against_the_save(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo, fetcher = FakeRepo(), FakeFetcher()
+    fetcher.delay = 0.3
+    repo.widgets["airspace-sweep"] = _widget()
+    monkeypatch.setattr(widgettools, "RUN_WALL_SECONDS", 0.01)
+    out = await _tool(repo, _runner(repo, fetcher))(
+        {
+            "action": "save",
+            "name": "airspace-sweep",
+            "sources": [{"name": "near.json", "url": FEED}],
+            "code": "v2",
+        },
+        _ctx(),
+    )
+    assert repo.saved and "was stopped" in out
+
+
+def test_python_warnings_are_dropped_from_the_kept_stderr() -> None:
+    noisy = (
+        "<string>:46: DeprecationWarning: datetime.datetime.utcnow() is deprecated\n"
+        "  now = datetime.utcnow()\n"
+        "/usr/lib/python3/x.py:3: FutureWarning: soon\n"
+        "\tthing()\n"
+        "Traceback (most recent call last):\n"
+        '  File "<string>", line 46, in <module>\n'
+        "TypeError: not enough arguments for format string"
+    )
+    assert widgettools.quiet_stderr(noisy) == (
+        "Traceback (most recent call last):\n"
+        '  File "<string>", line 46, in <module>\n'
+        "TypeError: not enough arguments for format string"
+    )
+
+
+async def test_a_failed_runs_error_keeps_the_real_error_without_warnings() -> None:
+    repo = FakeRepo()
+    repo.widgets["airspace-sweep"] = _widget()
+    ran = Ran(
+        ok=False,
+        error="TypeError: boom",
+        stderr="<string>:3: UserWarning: careful\n  warn()\nTypeError: boom",
+    )
+    await _tool(repo, _runner(repo, sandbox=FakeSandbox(ran)))(
+        {"action": "run", "name": "airspace-sweep"}, _ctx()
+    )
+    error = repo.runs[0]["error"]
+    assert "UserWarning" not in error and error.endswith("stderr: TypeError: boom")
+
+
+# --- files: the chat's own data a widget reads ------------------------------------------------
+
+ATT = "aaaaaaaa-1111-4000-8000-000000000001"
+OTHER_CHAT = "6f1c1f9e-0000-4000-8000-000000000999"
+
+
+class FakeAttachments:
+    def __init__(self) -> None:
+        self.rows: dict[str, Any] = {}
+        self.visible = True
+
+    def add(self, aid: str, filename: str, size: int, *, chat: str = SID) -> None:
+        from jbrain.agent.attachments import AttachmentInfo
+
+        self.rows[aid] = AttachmentInfo(
+            id=aid,
+            filename=filename,
+            media_type="text/plain",
+            size_bytes=size,
+            sha256=f"sha-{aid}",
+            domain_code="general",
+            session_id=chat,
+        )
+
+    async def session_read_context(self, owner: SessionContext, session_id: str) -> Any:
+        return owner if self.visible else None
+
+    async def get(self, ctx: SessionContext, aid: str) -> Any:
+        return self.rows.get(aid)
+
+    async def get_by_prefix(self, ctx: SessionContext, session_id: str, prefix: str) -> Any:
+        found = [r for k, r in self.rows.items() if k.startswith(prefix)]
+        return found[0] if len(found) == 1 else None
+
+
+class FakeBlobs:
+    def __init__(self) -> None:
+        self.missing: set[str] = set()
+
+    async def get(self, sha: str) -> bytes:
+        if sha in self.missing:
+            raise FileNotFoundError(sha)
+        return b"ISS (ZARYA)\n1 25544U ..."
+
+
+def _with_files() -> tuple[FakeRepo, FakeAttachments, FakeBlobs]:
+    atts = FakeAttachments()
+    atts.add(ATT, "iss tle.txt", 120)
+    return FakeRepo(), atts, FakeBlobs()
+
+
+async def test_a_save_names_the_chats_files_and_every_run_reads_them(
+    owners_turn: None, persisted: list[dict[str, Any]]
+) -> None:
+    repo, atts, blobs = _with_files()
+    sandbox = FakeSandbox()
+    tool = _tool(repo, _runner(repo, sandbox=sandbox, attachments=atts, blobs=blobs))
+    out = await tool(
+        {"action": "save", "name": "iss", "sources": [], "code": "c", "files": [f"att:{ATT[:8]}"]},
+        _ctx(),
+    )
+    name = "att-aaaaaaaa-iss-tle.txt"
+    assert repo.saved[0]["files"] == (widgets.WidgetFile(name, ATT, "iss tle.txt", 120),)
+    assert f"artifacts/{name}" in out
+    # The try had the file too.
+    assert sandbox.calls[0]["artifacts"][name].startswith(b"ISS")
+    await tool({"action": "run", "name": "iss"}, _ctx())
+    assert sandbox.calls[-1]["artifacts"][name].startswith(b"ISS")
+
+
+async def test_a_file_may_be_given_its_own_name() -> None:
+    repo, atts, blobs = _with_files()
+    runner = _runner(repo, attachments=atts, blobs=blobs)
+    got = await runner.resolve_files(
+        SessionContext(principal_kind="owner"), SID, [{"ref": ATT, "name": "tle.txt"}], taken=set()
+    )
+    assert got == (widgets.WidgetFile("tle.txt", ATT, "iss tle.txt", 120),)
+
+
+@pytest.mark.parametrize(
+    ("raw", "words"),
+    [
+        ("att:x", "is a list"),
+        ([f"att:{ATT}"] * 6, "at most 5 files"),
+        (["img:aaaaaaaa"], "not one of this chat's files"),
+        (["att:zz"], "not one of this chat's files"),
+        (["att:bbbbbbbb"], "no file att:bbbbbbbb in this chat"),
+        ([{"ref": ATT, "name": "../x"}], "short file name"),
+        ([{"ref": ATT, "name": "meta.json"}], "short file name"),
+        ([{"ref": ATT, "name": "near.json"}], "used twice"),
+        ([{"ref": ATT, "name": "a.txt"}, {"ref": ATT, "name": "a.txt"}], "used twice"),
+    ],
+)
+async def test_files_refusals(raw: object, words: str) -> None:
+    repo, atts, blobs = _with_files()
+    runner = _runner(repo, attachments=atts, blobs=blobs)
+    with pytest.raises(WidgetRefused, match=words):
+        await runner.resolve_files(
+            SessionContext(principal_kind="owner"), SID, raw, taken={"near.json"}
+        )
+
+
+async def test_another_chats_file_and_too_many_bytes_are_refused() -> None:
+    repo, atts, blobs = _with_files()
+    other = "cccccccc-1111-4000-8000-000000000002"
+    atts.add(other, "theirs.txt", 10, chat=OTHER_CHAT)
+    big = "dddddddd-1111-4000-8000-000000000003"
+    atts.add(big, "big.txt", widgets.MAX_FILES_BYTES)
+    runner = _runner(repo, attachments=atts, blobs=blobs)
+    owner = SessionContext(principal_kind="owner")
+    # RLS scopes by domain, not chat: another chat's file is a miss.
+    with pytest.raises(WidgetRefused, match="no file"):
+        await runner.resolve_files(owner, SID, [other], taken=set())
+    with pytest.raises(WidgetRefused, match="at most 2 MB"):
+        await runner.resolve_files(owner, SID, [ATT, big], taken=set())
+    atts.visible = False
+    with pytest.raises(WidgetRefused, match="can't be reached"):
+        await runner.resolve_files(owner, SID, [ATT], taken=set())
+    with pytest.raises(WidgetRefused, match="can't hand a widget"):
+        await _runner(repo).resolve_files(owner, SID, [ATT], taken=set())
+    assert await _runner(repo).resolve_files(owner, SID, None, taken=set()) == ()
+
+
+async def test_a_file_deleted_since_the_save_fails_the_run_plainly() -> None:
+    repo, atts, blobs = _with_files()
+    repo.widgets["iss"] = _widget(
+        name="iss", sources=(), files=(widgets.WidgetFile("tle.txt", ATT, "iss tle.txt", 120),)
+    )
+    runner = _runner(repo, attachments=atts, blobs=blobs)
+    blobs.missing.add(f"sha-{ATT}")
+    out = await _tool(repo, runner)({"action": "run", "name": "iss"}, _ctx())
+    assert "tle.txt (iss tle.txt) is missing from the box" in out
+    del atts.rows[ATT]
+    out = await _tool(repo, runner)({"action": "run", "name": "iss"}, _ctx())
+    assert "no longer in this chat" in out and repo.runs[-1]["error"]
+    atts.visible = False
+    out = await _tool(repo, runner)({"action": "run", "name": "iss"}, _ctx())
+    assert "can't be reached" in out
+    out = await _tool(repo, _runner(repo))({"action": "run", "name": "iss"}, _ctx())
+    assert "can't hand a widget" in out
+
+
+async def test_files_that_grew_past_the_cap_fail_the_run() -> None:
+    repo, atts, blobs = _with_files()
+    atts.add(ATT, "iss tle.txt", widgets.MAX_FILES_BYTES + 1)
+    repo.widgets["iss"] = _widget(
+        name="iss", sources=(), files=(widgets.WidgetFile("tle.txt", ATT, "iss tle.txt", 1),)
+    )
+    out = await _tool(repo, _runner(repo, attachments=atts, blobs=blobs))(
+        {"action": "run", "name": "iss"}, _ctx()
+    )
+    assert "over 2 MB" in out
+
+
+def test_files_are_in_the_digest_and_a_change_to_them_is_its_own_ask() -> None:
+    sources = (Source("near.json", FEED),)
+    tle = widgets.WidgetFile("tle.txt", ATT, "iss tle.txt", 120)
+    assert ask_digest(sources, "c", False, files=()) == ask_digest(sources, "c", False)
+    assert ask_digest(sources, "c", False, files=(tle,)) != ask_digest(sources, "c", False)
+    renamed = replace(tle, filename="other name")
+    # The card's filename is not what a run reads; the name and the attachment are.
+    assert ask_digest(sources, "c", False, files=(renamed,)) == ask_digest(
+        sources, "c", False, files=(tle,)
+    )
+    w = _widget(proposed_sources=sources, proposed_at=NOW)
+    w = replace(w, proposed_code=w.code, proposed_controls=(), proposed_files=(tle,))
+    view = approval_view(w, before=w.sources, reason="outside")
+    assert view.data["change"] == "files"
+    assert view.data["files"] == [tle.as_json()]
+    assert w.digest == ask_digest(sources, w.code, False, files=(tle,))
+
+
+async def test_the_list_names_each_widgets_files() -> None:
+    repo = FakeRepo()
+    repo.widgets["iss"] = _widget(
+        name="iss", files=(widgets.WidgetFile("tle.txt", ATT, "iss tle.txt", 120),)
+    )
+    listed = await _tool(repo)({"action": "list"}, _ctx())
+    assert "reading artifacts/tle.txt" in listed
+
+
+async def test_an_ask_says_dave_hears_the_answer_next_turn() -> None:
+    repo = FakeRepo()
+    out = await _tool(repo)(
+        {"action": "save", "name": "feed", "sources": [{"name": "a", "url": FEED}], "code": "c"},
+        _ctx(),
+    )
+    assert "start of your next turn" in out
+
+
+@pytest.mark.parametrize(
+    ("kw", "change"),
+    [
+        ({"approved_at": None}, "new"),
+        ({"proposed_sources": (Source("hex.json", HEX),)}, "sources"),
+        ({"proposed_alert_template": "{tail} close"}, "alert"),
+        ({"proposed_code": "v2", "proposed_alert_template": None}, "code"),
+        ({"proposed_alert_hold": 3}, "hold"),
+        ({}, "controls"),
+    ],
+)
+def test_change_of_names_what_an_ask_is_about(kw: dict[str, Any], change: str) -> None:
+    base = _widget(proposed_sources=(Source("near.json", FEED),), proposed_at=NOW)
+    assert widgets.change_of(replace(base, **kw)) == change
+
+
+async def test_a_file_ref_that_is_neither_a_string_nor_an_object_is_refused() -> None:
+    repo, atts, blobs = _with_files()
+    runner = _runner(repo, attachments=atts, blobs=blobs)
+    owner = SessionContext(principal_kind="owner")
+    for bad in ([7], ["att:" + "z" * 36], ["att:aaaaaaaa" + "-" * 28]):
+        with pytest.raises(WidgetRefused):
+            await runner.resolve_files(owner, SID, bad, taken=set())

@@ -21,6 +21,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.remindertools import owner_turn
 from jbrain.agent.session import AgentSessionRepo, read_context
@@ -30,6 +31,7 @@ from jbrain.agent.widgets import (
     MAX_WIDGETS_PER_CHAT,
     Source,
     StaleProposal,
+    WidgetFile,
     WidgetRefused,
     WidgetRepo,
     ask_digest,
@@ -97,6 +99,7 @@ async def _save(
     now: datetime = NOW,
     controls: tuple[dict[str, Any], ...] = (),
     pad: bool = False,
+    files: tuple[WidgetFile, ...] = (),
 ):  # type: ignore[no-untyped-def]
     return await repo.save(
         ctx,
@@ -111,6 +114,7 @@ async def _save(
         outright=outright,
         now=now,
         controls=controls,
+        files=files,
     )
 
 
@@ -619,3 +623,168 @@ async def test_a_float_control_round_trips_jsonb_to_the_same_digest(
     again = await repo.get(ctx, session_id, made.id)
     assert again is not None and again.digest == made.digest
     assert await repo.approve(ctx, session_id, made.id, digest=made.digest, now=NOW) is not None
+
+
+# --- fixes after the first real use: files, and the owner's answers for Dave's next turn ------
+
+TLE = WidgetFile("tle.txt", "6f1c1f9e-0000-4000-8000-00000000f11e", "iss tle.txt", 120)
+
+
+async def test_naming_files_from_a_tainted_turn_asks_and_allow_takes_them(
+    repo: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, ctx, domain = await _chat(repo, sessions, owner, ())
+    made = (await _save(repo, ctx, session_id, domain)).widget
+    asked = await _save(repo, ctx, session_id, domain, files=(TLE,), outright=False)
+    assert asked.outcome == "asked"
+    w = asked.widget
+    assert w.files == () and w.asked_files == (TLE,)
+    assert w.digest == ask_digest(NEAR, "print(1)", False, files=(TLE,))
+    again = await repo.get(ctx, session_id, made.id)
+    assert again is not None and again.digest == w.digest
+    done = await repo.approve(ctx, session_id, made.id, digest=w.digest, now=NOW)
+    assert done is not None and done.files == (TLE,) and done.proposed_files is None
+    # The owner's own clean turn changes them outright.
+    clean = await _save(repo, ctx, session_id, domain, files=())
+    assert clean.outcome == "saved" and clean.widget.files == ()
+
+
+async def test_each_answer_is_kept_for_daves_next_turn_and_told_once(
+    repo: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, ctx, domain = await _chat(repo, sessions, owner, ())
+    assert await repo.take_answers(ctx, session_id) == []
+    gone = (await _save(repo, ctx, session_id, domain, name="gone", outright=False)).widget
+    assert await repo.decline(ctx, session_id, gone.id, digest=dg(NEAR)) == "declined"
+    made = (await _save(repo, ctx, session_id, domain)).widget
+    asked = await _save(repo, ctx, session_id, domain, code="v2", pad=True, outright=False)
+    later = NOW + timedelta(minutes=1)
+    await repo.approve(ctx, session_id, made.id, digest=asked.widget.digest, now=later)
+    asked = await _save(repo, ctx, session_id, domain, sources=BOTH, outright=False)
+    assert await repo.decline(ctx, session_id, made.id, digest=asked.widget.digest) == "kept"
+
+    # Oldest first: the Allow was stamped with the test's clock, the two Don'ts with the box's.
+    told = await repo.take_answers(ctx, session_id)
+    assert [(a.name, a.answer, a.change) for a in told] == [
+        ("airspace-sweep", "allowed", "pad"),
+        ("gone", "declined", "new"),
+        ("airspace-sweep", "kept", "sources"),
+    ]
+    assert told[0].at == later
+    assert await repo.take_answers(ctx, session_id) == []
+
+
+async def test_a_health_chats_answers_stay_behind_the_health_firewall(
+    repo: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    """`chat_widget_answers` is a new table: its RLS isolation test (CLAUDE.md rule 3)."""
+    pid, owner = await _owner(maker)
+    session_id, health, domain = await _chat(repo, sessions, owner, ("health",))
+    made = (await _save(repo, health, session_id, domain, outright=False)).widget
+    await repo.approve(health, session_id, made.id, digest=dg(NEAR), now=NOW)
+    for other in (read_context(pid, ("general",)), read_context(pid, ("finance",)), UNSCOPED):
+        assert await repo.take_answers(other, session_id) == []
+        async with scoped_session(maker, other) as session:
+            seen = await session.execute(
+                text("SELECT widget_name FROM app.chat_widget_answers WHERE session_id = :id"),
+                {"id": session_id},
+            )
+            assert seen.first() is None
+    # A scoped principal can't stamp an answer into a domain it doesn't hold.
+    with pytest.raises(ProgrammingError):
+        async with scoped_session(maker, read_context(pid, ("general",))) as session:
+            await session.execute(
+                text(
+                    "INSERT INTO app.chat_widget_answers"
+                    " (id, session_id, domain_code, widget_name, answer, change)"
+                    " VALUES (gen_random_uuid(), :id, 'health', 'x', 'allowed', 'new')"
+                ),
+                {"id": session_id},
+            )
+    [told] = await repo.take_answers(health, session_id)
+    assert (told.name, told.answer) == ("airspace-sweep", "allowed")
+
+
+class FileSandbox:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    async def run(self, code: str, **kw: Any) -> Ran:
+        self.calls.append(kw)
+        return Ran(ok=True, stdout=json.dumps({"values": {"n": 1}}), files={})
+
+
+async def test_a_widget_reads_its_own_chats_file_under_the_chats_firewall(
+    repo: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+    owners_turn: None,
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, health, _ = await _chat(repo, sessions, owner, ("health",))
+    other_id, _, _ = await _chat(repo, sessions, owner, ("health",))
+    blobs = FsBlobStore(tmp_path)
+    attachments = TurnAttachmentRepo(maker, sessions)
+    sha = await blobs.put(b"ISS (ZARYA)\n")
+    mine = await attachments.add(
+        health,
+        session_id,
+        sha256=sha,
+        filename="iss tle.txt",
+        media_type="text/plain",
+        size_bytes=12,
+        domain_code="health",
+    )
+    theirs = await attachments.add(
+        health,
+        other_id,
+        sha256=sha,
+        filename="theirs.txt",
+        media_type="text/plain",
+        size_bytes=12,
+        domain_code="health",
+    )
+    sandbox = FileSandbox()
+    runner = WidgetRunner(
+        repo,
+        Fetcher(),
+        sandbox,  # type: ignore[arg-type]
+        Render(),  # type: ignore[arg-type]
+        maker,
+        blobs,
+        GeneratedImageRepo(),
+        attachments=attachments,
+    )
+    tool = build_widget_handlers(repo, runner)["widget"]
+
+    def ctx() -> ToolContext:
+        return ToolContext(
+            session=owner,
+            scopes=("health",),
+            agent_session_id=session_id,
+            agent_tools=frozenset({"widget"}),
+        )
+
+    refused = await tool(
+        {"action": "save", "name": "iss", "code": "c", "files": [f"att:{theirs.id}"]}, ctx()
+    )
+    assert "no file" in refused
+    saved = await tool(
+        {"action": "save", "name": "iss", "code": "c", "files": [f"att:{mine.id}"]}, ctx()
+    )
+    assert "Saved the widget iss" in saved
+    name = f"att-{mine.id[:8]}-iss-tle.txt"
+    await tool({"action": "run", "name": "iss"}, ctx())
+    assert [c["artifacts"][name] for c in sandbox.calls] == [b"ISS (ZARYA)\n"] * 2
+    await attachments.remove(health, mine.id)
+    gone = await tool({"action": "run", "name": "iss"}, ctx())
+    assert "no longer in this chat" in gone

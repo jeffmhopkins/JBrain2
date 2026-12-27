@@ -102,6 +102,14 @@ def _stem(filename: str) -> str:
     return _STEM.sub("-", base).strip("-")[:32]
 
 
+def upload_name(attachment_id: str, filename: str, media_type: str) -> str:
+    """An upload's file name under artifacts/: its id's first 8 and its own name's stem, so two
+    uploads named alike never collide. Shared with a widget's `files`."""
+    stem = _stem(filename)
+    name = f"att-{attachment_id[:8]}" + (f"-{stem}" if stem else "")
+    return f"{name}.{_ext(media_type, filename)}"
+
+
 def artifact_inputs(
     *,
     maker: async_sessionmaker[AsyncSession],
@@ -314,9 +322,7 @@ def artifact_inputs(
                 info = None
         if info is None:
             return None
-        stem = _stem(info.filename)
-        name = f"att-{info.id[:8]}" + (f"-{stem}" if stem else "")
         data = await read(info.sha256, limit)
-        return [(f"{name}.{_ext(info.media_type, info.filename)}", data)]
+        return [(upload_name(info.id, info.filename, info.media_type), data)]
 
     return fetch

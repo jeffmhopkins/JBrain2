@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 3
+version: 4
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -44,7 +44,8 @@ params:
         watch: {"level": "none" | "push" | "wake", "key": "N100DZ", "fields": {"tail":
         "N100DZ", "dist_nm": 4.1}}, or {"alerts": [...]} for several keys; key names the one
         thing that crossed (one plane), so it fires once per key. For a long html, write that
-        JSON to widget.json instead of printing it. At most 20 kB.
+        JSON to widget.json instead of printing it. At most 20 kB, and that is for code: put
+        data (a coastline, a TLE set, a lookup table) in `files` or the pad, never in the code.
     controls:
       type: array
       items:
@@ -61,6 +62,17 @@ params:
         "action": "zoom-in" or null}. A number or choice input may fill a {name} slot in a
         source's path or query, like .../dist/{radius}. New or changed controls need the
         owner's OK like new sources.
+    files:
+      type: array
+      items:
+        type: string
+      description: >-
+        For save, optional: up to 5 of this chat's files (uploads or save_file downloads, as
+        att:<id>, the way run_python's artifacts takes them), 2 MB in all, handed to every run
+        as artifacts/<name>; the save's result names each path (att-<id8>-<stem>.<ext>, as
+        run_python names them). A file deleted later
+        makes the run fail until you save without it. Adding or changing files needs the
+        owner's OK like a new source, unless the owner's own clean turn saves it.
     pad:
       type: boolean
       description: >-
@@ -124,13 +136,21 @@ new card, and you get its values back to talk about.
 Write the code the way `run_python` runs it: a fresh process each run, the standard library,
 numpy and pandas, no network. Each source's body is a file under artifacts/; a source that
 fails or is over 2 MB stops the run, and the result says why. Test the logic with `run_python`
-first if it is long. A chat holds at most 5 widgets.
+first if it is long. A chat holds at most 5 widgets. The 20 kB cap is for code: data the card
+needs goes in `files` (this chat's own files) or the pad.
+
+Every save is tried once before it is kept: the box runs the new code on fresh copies of the
+sources the owner already allowed (no picture, nothing kept). If it fails, nothing is saved and
+the owner is not asked; you get the error to fix, so save again once it is fixed. A save that
+adds a new address can't be tried (the box fetches only allowed addresses), so check its first
+run once the owner allows it.
 
 In the owner's own turn before anything outside was read, a save takes effect at once.
 Otherwise (a reminder's turn, or after a fetch or search this turn, which is the usual case)
 the owner gets a card listing every address, and the widget runs only once they tap Allow;
-tell the owner what it will fetch and why. Saving again with only new code, same sources
-and controls, takes effect at once.
+tell the owner what it will fetch and why. Saving again with only new code, same sources,
+controls and files, takes effect at once (on a watched widget it asks too). Your next turn
+starts with what the owner answered on each card.
 
 The run's card shows in the chat with its time, and the owner can refresh it or work its
 controls himself, with no turn of yours. `widget run` takes no inputs: it runs with the values
