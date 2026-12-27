@@ -1,7 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type FutureTaskBoard, type Task, type TaskGroup, type TaskRun, api } from "../api/client";
+import {
+  type BoxWatch,
+  type FutureTaskBoard,
+  type Task,
+  type TaskGroup,
+  type TaskRun,
+  api,
+} from "../api/client";
 import { ftBoard } from "../tasks/ftTestData";
 import { TasksScreen } from "./TasksScreen";
 
@@ -95,8 +102,10 @@ function mount(
   tasks: Task[] = [GROUPED, UNGROUPED_TASK],
   groups: TaskGroup[] = GROUPS,
   board: FutureTaskBoard | null = null,
+  watches: BoxWatch[] = [],
 ) {
   vi.spyOn(api, "tasks").mockResolvedValue(tasks);
+  vi.spyOn(api, "boxWatches").mockResolvedValue(watches);
   vi.spyOn(api, "taskGroups").mockResolvedValue(groups);
   if (board) vi.spyOn(api, "futureTaskBoard").mockResolvedValue(board);
   else vi.spyOn(api, "futureTaskBoard").mockRejectedValue(new Error("offline"));
@@ -900,5 +909,40 @@ describe("TasksScreen: Upcoming (future tasks)", () => {
     mount();
     expect(await screen.findByText("Morning brief")).toBeTruthy();
     expect(screen.queryByRole("tab", { name: /^Upcoming/ })).toBeNull();
+  });
+
+  it("shows how many watches run on the box, and in which chats, behind a Watching chip", async () => {
+    const watch = (over: Partial<BoxWatch>): BoxWatch => ({
+      id: "wa1",
+      session_id: "c-launch",
+      chat_title: "Launch night",
+      agent: "jerv",
+      name: "Airspace sweep",
+      state: "watching",
+      every_seconds: 120,
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      failing: false,
+      ...over,
+    });
+    const { onOpenSession } = mount(undefined, undefined, null, [
+      watch({}),
+      watch({ id: "wa2", name: "Countdown", state: "paused" }),
+      watch({ id: "wa3", session_id: "c-pulse", chat_title: "Pulse", name: "HR", failing: true }),
+    ]);
+    const chip = await screen.findByRole("tab", { name: /^Watching/ });
+    expect(chip.textContent).toBe("Watching 3");
+    fireEvent.click(chip);
+    expect(screen.getByText(/3 of 10 watches on the box, in 2 chats/)).toBeTruthy();
+    expect(screen.getByText("Airspace sweep, Countdown · 1 paused")).toBeTruthy();
+    expect(screen.getByText("HR · 1 failing")).toBeTruthy();
+    // The rows themselves stay in each chat: a tap opens it.
+    fireEvent.click(screen.getByRole("button", { name: /Launch night/ }));
+    expect(onOpenSession).toHaveBeenCalledWith("c-launch", "jerv");
+  });
+
+  it("shows no Watching chip while nothing is watched", async () => {
+    mount();
+    await screen.findByText("Morning brief");
+    expect(screen.queryByRole("tab", { name: /^Watching/ })).toBeNull();
   });
 });

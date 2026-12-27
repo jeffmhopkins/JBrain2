@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Initial, MODES, SharedPadsSheet } from "../agent/SharedPads";
 import {
   ApiError,
+  type BoxWatch,
   type CastTv,
   type CommandKey,
   type FutureTaskBoard,
@@ -57,6 +58,7 @@ import {
 } from "../components/icons";
 import { FutureTaskSheet } from "../tasks/FutureTaskSheet";
 import { UpcomingSection, upcomingCount } from "../tasks/Upcoming";
+import { WatchingSection } from "../tasks/Watching";
 import { UNGROUPED_KEY, loadCollapsed, writeCollapsed } from "../tasks/collapsed";
 import { isUnviewed, loadViewed, writeViewed } from "../tasks/viewed";
 import { TaskAttachmentsFlow, attachmentsSummary } from "./TaskAttachments";
@@ -89,6 +91,7 @@ const DAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]; // stable ke
 const ALL = "all";
 const UNGROUPED = "ungrouped";
 const UPCOMING = "upcoming";
+const WATCHING = "watching";
 
 function fmtAgo(iso: string): string {
   const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
@@ -1608,6 +1611,9 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
   // which leaves the standing tasks as they were.
   const [board, setBoard] = useState<FutureTaskBoard | null>(null);
   const [sheetRow, setSheetRow] = useState<FutureTaskRow | null>(null);
+  // Every chat's open watches (WIDGETS_PLAN §7): only a count and the chats that hold them, for
+  // the Watching chip. Null until read, or when the read failed, which shows no chip.
+  const [watching, setWatching] = useState<BoxWatch[] | null>(null);
 
   // Opening the newest run's session clears that task's "new" band on this device.
   // Persist OUTSIDE the state updater: opening a session unmounts this screen, and
@@ -1631,14 +1637,16 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
   const refresh = useCallback(async () => {
     setError(null);
     try {
-      const [t, g, b] = await Promise.all([
+      const [t, g, b, w] = await Promise.all([
         api.tasks(),
         api.taskGroups(),
         api.futureTaskBoard().catch(() => null),
+        api.boxWatches().catch(() => null),
       ]);
       setTasks(t);
       setGroups(g);
       setBoard(b);
+      setWatching(w);
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -2029,6 +2037,7 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
   const ungroupedCount = tasksInBucket(null).length;
   const hasAny = (tasks?.length ?? 0) > 0;
   const futureCount = upcomingCount(board);
+  const watchCount = watching?.length ?? 0;
   const upcoming = (only: boolean) =>
     board !== null && (only || futureCount > 0 || board.ran.length > 0) ? (
       <UpcomingSection
@@ -2075,7 +2084,7 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
       </header>
       <EngineBanner />
 
-      {(hasAny || futureCount > 0) && (
+      {(hasAny || futureCount > 0 || watchCount > 0) && (
         <div className="task-chiprow" role="tablist" aria-label="Group filter">
           <button
             type="button"
@@ -2095,6 +2104,17 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
               onClick={() => setFilter(UPCOMING)}
             >
               Upcoming <span className="task-chip-n">{futureCount}</span>
+            </button>
+          )}
+          {watchCount > 0 && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={filter === WATCHING}
+              className={`task-chip watching${filter === WATCHING ? " on" : ""}`}
+              onClick={() => setFilter(WATCHING)}
+            >
+              Watching <span className="task-chip-n">{watchCount}</span>
             </button>
           )}
           {groups.map((g) => (
@@ -2141,6 +2161,15 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
           <p className="muted">Loading tasks…</p>
         ) : filter === UPCOMING ? (
           upcoming(true)
+        ) : filter === WATCHING ? (
+          watching && watching.length > 0 ? (
+            <WatchingSection
+              rows={watching}
+              onOpenChat={(sid, agent) => onOpenSession(sid, agent as TaskAgent)}
+            />
+          ) : (
+            <p className="muted runs-empty">No watches run on the box now.</p>
+          )
         ) : !hasAny ? (
           <>
             {upcoming(false)}

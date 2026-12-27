@@ -248,6 +248,23 @@ export interface WatchState {
   failing: boolean;
   last_error: string | null;
   last_run_at: string | null;
+  /** When it started counting toward its end, for the Tasks tab's bar. */
+  started_at?: string | null;
+  /** Its next run, while it runs (not while paused or asking). */
+  next_run_at?: string | null;
+}
+
+/** One open watch on the Tasks page's *Watching* view (api/widgets.py BoxWatchOut). */
+export interface BoxWatch {
+  id: string;
+  session_id: string;
+  chat_title: string;
+  agent: string;
+  name: string;
+  state: WatchStanding;
+  every_seconds: number;
+  expires_at: string;
+  failing: boolean;
 }
 
 export interface FutureTaskState {
@@ -11348,6 +11365,23 @@ export const api = {
   async widgetViewed(id: string): Promise<WidgetCardState> {
     const path = `/api/agent/widgets/${encodeURIComponent(id)}/viewed`;
     return (await (await request(path, { method: "POST" })).json()) as WidgetCardState;
+  },
+
+  /** This chat's open watches with their stats, for its Tasks tab. */
+  async chatWatches(sessionId: string): Promise<WatchState[]> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/watches`;
+    return (await (await request(path)).json()) as WatchState[];
+  },
+
+  /** This chat's widgets as their cards show them, for its Tasks tab. */
+  async chatWidgets(sessionId: string): Promise<WidgetCardState[]> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/widgets`;
+    return (await (await request(path)).json()) as WidgetCardState[];
+  },
+
+  /** Every chat's open watches, for the Tasks page's *Watching* chip. */
+  async boxWatches(): Promise<BoxWatch[]> {
+    return (await (await request("/api/agent/watches")).json()) as BoxWatch[];
   },
 
   /** A watch as it stands now, for its receipt card. */

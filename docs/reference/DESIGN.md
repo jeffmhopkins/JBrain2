@@ -2531,7 +2531,7 @@ inside it.
   the on/off switch, the one-time secret right after creation, the URL and its wire-up
   recipes, usage, and Delete. Back, or the phone's back gesture, returns to Server settings.
 
-### Full Brain lateral shortcuts (Sessions ← chat → Artifacts · Settings · Sub agents)
+### Full Brain lateral shortcuts (Sessions ← chat → Artifacts · Settings · Sub agents · Tasks)
 
 In **Full Brain** mode (steel/agent) the conversation is the center of a
 three-pane lateral model: **Sessions** to the left, **Artifacts** to the right —
@@ -2545,7 +2545,7 @@ in that panel.
 
 **The chat panel is tabbed** (`agent/ChatPanel`, `.cp-*`; owner 2026-12-21, binding mock
 `docs/mocks/chat-panel-tabs/`). The left swipe opens one panel for the open chat: its bar names the
-chat and its agent, and a `.seg-row` of three tabs sits under it. **Artifacts** is the shelf below,
+chat and its agent, and a `.seg-row` of four tabs sits under it. **Artifacts** is the shelf below,
 kept mounted under the other tabs so a track keeps playing. **Settings** is one line per setting
 (owner's pick A of `docs/mocks/chat-settings/`, 2026-12-23: the old page was "dense and hard to
 look at"): a `SettingRow` (`agent/SettingRow.tsx`, `.cp-line`) names the setting, shows its current
@@ -2555,7 +2555,8 @@ opens a `SettingSheet` that holds the choices, with what the current one means u
 name with **Rename**, the agent, *started* and the turn count, and *Memory used* (the composer
 meter's figure over a thin accent bar). Then, under sentence-case headings (`.cp-sec`, no caps):
 **What <agent> can do here**: on a jerv chat **Future tasks** ("Future tasks in the chat", its value
-*N set · 1 needs your OK · When you ask*), **Reasoning** ("Per-conversation reasoning pick"), **Search your past chats**
+*N set · 1 needs your OK · When you ask*; its sheet holds who may book and the Tasks-page switch,
+the list itself is on the Tasks tab), **Reasoning** ("Per-conversation reasoning pick"), **Search your past chats**
 ("Past chats in the chat"; *Ask each time · Always allow · Never* wherever jerv could ask), on a
 root jerv chat **Shared pads** ("Shared pads") and, once it has any and isn't archived, **Cameras**
 (*1 of 2 on*, or *Mic on · 38 min left* while it holds a camera's mic and speaker), and **Can read**
@@ -2576,8 +2577,18 @@ two-tap *Remove from Kept*; a kept picture opens in the `Lightbox` on a tap, to 
 (`.art-label-kept`), and a kept tile wears a teal-edged *Kept* chip with a pin top-left. **Sub agents** lists the chat's child sessions in one list with no headings or footnote
 (owner 2026-12-24), the working ones first, each row's chip saying *Working* (amber), *Done*
 (green) or *Failed* (rose), each opening its own chat; any other chats this one asked or was
-asked by follow under their own heading with the ↗/↙ legend. A chat not yet saved shows a one-line empty state in
-Settings.
+asked by follow under their own heading with the ↗/↙ legend. **Tasks** (`agent/ChatTasks.tsx`,
+`.ct-*`; WIDGETS_PLAN §7, owner's pick A of `docs/mocks/widgets/tasks-tab.html`, 2026-12-27) is
+everything the chat runs on its own, its tab count the watches plus the future tasks. Uppercase
+group headers with a count pill (`.ct-hdr`, the mock's caps, unlike Settings' sentence case):
+**Watching**, one row per watch with a status dot, *Every 2 min · until 6:15 PM · ran 3:47 PM*,
+today's pushes and wakes (amber once any went out), the last error in rose, a thin green bar of how
+far through its time it is, a Pause switch and a Stop that turns rose *Tap again*; **Upcoming**, the
+chat's future tasks on their day blocks with the same tap-twice Cancel; **Widgets** (*2 of 5*), each
+a 64-wide thumbnail, *Data as of …* (*· watched*) and **↻ Run**, the row opening the card's controls
+sheet. A footnote says the Tasks page lists watches from every chat. The Tasks page itself gets only
+a green **Watching N** chip, whose filter lists the chats holding a watch, one line each that opens
+it. A chat not yet saved shows a one-line empty state in Settings.
 
 **Artifacts panel** (`agent/ArtifactsPanel`, `.art-*`). Per conversation: it is
 folded from the open chat's own transcript (`agent/artifacts.ts`), so it can't

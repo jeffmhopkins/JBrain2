@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from jbrain.agent.watches import StaleWatch, Watch, WatchRefused
+from jbrain.agent.watches import Listed, StaleWatch, Watch, WatchRefused
 from jbrain.agent.widgetcontrols import checked_values, inputs_of, parse_controls
 from jbrain.agent.widgets import Result, Source, StaleProposal, Widget, WidgetBusy, WidgetRefused
 from jbrain.agent.widgettools import WidgetRun
@@ -57,6 +57,9 @@ class FakeWidgets:
 
     async def locate(self, ctx: SessionContext, widget_id: str) -> str | None:
         return self.row.session_id if self.row is not None and widget_id == self.row.id else None
+
+    async def list(self, ctx: SessionContext, session_id: str) -> list[Widget]:
+        return [self.row] if self.row is not None and session_id == self.row.session_id else []
 
     async def set_values(self, ctx, session_id, widget_id, raw, *, now):  # type: ignore[no-untyped-def]
         self.calls.append(("values", raw))
@@ -134,6 +137,16 @@ class FakeWatches:
     async def for_widget(self, ctx, widget_id):  # type: ignore[no-untyped-def]
         row = self.row
         return row if row is not None and row.widget_id == widget_id and row.open else None
+
+    async def chat(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        row = self.row
+        return [row] if row is not None and row.session_id == session_id and row.open else []
+
+    async def listed(self, ctx, *, now, ended_since=None, limit=50):  # type: ignore[no-untyped-def]
+        self.calls.append("listed")
+        if self.row is None:
+            return []
+        return [Listed(self.row, "Launch night", "jerv", "airspace-sweep", "general")]
 
     async def stop(self, ctx, session_id, watch_id, *, now):  # type: ignore[no-untyped-def]
         self.calls.append("stop")
@@ -617,3 +630,106 @@ def test_watch_routes_without_a_repo_say_so(
     widgets.row = LIVE
     # The card still reads, with no watch line.
     assert client.get(_card()).json()["watch"] is None
+
+
+# --- the chat panel's Tasks tab and the Tasks page's Watching chip (W4) ----------------------
+
+
+def test_the_tasks_tab_and_watching_routes_are_owner_only(
+    client: TestClient,  # noqa: F811
+    watches: FakeWatches,
+) -> None:
+    watches.row = _watch()
+    assert client.get(f"/api/sessions/{SID}/watches").status_code == 401
+    assert client.get(f"/api/sessions/{SID}/widgets").status_code == 401
+    assert client.get("/api/agent/watches").status_code == 401
+    assert watches.calls == []
+
+
+def test_the_tasks_tab_reads_the_chats_watches_with_their_stats(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+    watches: FakeWatches,
+) -> None:
+    login(client, repo)
+    widgets.row = LIVE
+    assert client.get(f"/api/sessions/{SID}/watches").json() == []
+    watches.row = _watch(
+        pushes_today=1,
+        wakes_today=1,
+        alert_day=datetime.now(UTC).date(),
+        last_error="source near.json answered 503",
+        failures_in_row=3,
+    )
+    [row] = client.get(f"/api/sessions/{SID}/watches").json()
+    assert row["name"] == "airspace-sweep" and row["state"] == "watching"
+    assert (row["pushes_today"], row["wakes_today"]) == (1, 1)
+    assert row["failing"] is True and row["last_error"] == "source near.json answered 503"
+    assert row["next_run_at"] == watches.row.fire_at.isoformat()
+    assert row["started_at"] == watches.row.approved_at.isoformat()  # type: ignore[union-attr]
+    watches.row = replace(watches.row, paused_at=datetime.now(UTC))
+    [paused] = client.get(f"/api/sessions/{SID}/watches").json()
+    assert paused["state"] == "paused" and paused["next_run_at"] is None
+    # Another chat, or one the owner's context can't see, is a 404.
+    assert (
+        client.get("/api/sessions/6f1c1f9e-0000-4000-8000-0000000000ee/watches").status_code == 404
+    )
+    assert client.get("/api/sessions/nope/watches").status_code == 404
+
+
+def test_the_tasks_tab_reads_the_chats_widgets_as_their_cards_show_them(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+    watches: FakeWatches,
+) -> None:
+    login(client, repo)
+    widgets.row = LIVE
+    [card] = client.get(f"/api/sessions/{SID}/widgets").json()
+    assert card["id"] == WID and card["image_id"] == "img-old" and card["watch"] is None
+    assert card["as_of"] == "2026-12-26T19:59:00Z"
+    watches.row = _watch()
+    [card] = client.get(f"/api/sessions/{SID}/widgets").json()
+    assert card["watch"]["id"] == WATCH_ID
+    widgets.row = None
+    assert client.get(f"/api/sessions/{SID}/widgets").json() == []
+
+
+def test_the_watching_chip_lists_every_chats_open_watches(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+    watches: FakeWatches,
+) -> None:
+    login(client, repo)
+    assert client.get("/api/agent/watches").json() == []
+    watches.row = _watch()
+    [row] = client.get("/api/agent/watches").json()
+    assert row == {
+        "id": WATCH_ID,
+        "session_id": SID,
+        "chat_title": "Launch night",
+        "agent": "jerv",
+        "name": "airspace-sweep",
+        "state": "watching",
+        "every_seconds": 120,
+        "expires_at": watches.row.expires_at.isoformat(),
+        "failing": False,
+    }
+    # Past its end and not swept yet: it holds no place, so the chip doesn't count it.
+    watches.row = _watch(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    assert client.get("/api/agent/watches").json() == []
+
+
+def test_the_tasks_routes_without_a_watch_repo_read_empty(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+) -> None:
+    login(client, repo)
+    widgets.row = LIVE
+    client.app.state.watches = None  # type: ignore[attr-defined]
+    assert client.get(f"/api/sessions/{SID}/watches").json() == []
+    assert client.get("/api/agent/watches").json() == []
+    assert client.get(f"/api/sessions/{SID}/widgets").json()[0]["watch"] is None

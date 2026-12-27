@@ -124,7 +124,7 @@ export const POLL_MS = 2_000;
 
 /** A time the chip can show: an ISO stamp from the feed, else when the box fetched it, else
  * when it last ran (a widget with no sources), so every card can go stale. */
-function dataTime(state: WidgetCardState): Date | null {
+export function dataTime(state: WidgetCardState): Date | null {
   for (const raw of [state.as_of, state.fetched_at, state.ran_at]) {
     if (raw && /^\d{4}-\d{2}-\d{2}T/.test(raw)) {
       const at = new Date(raw);
@@ -170,7 +170,7 @@ function useNow(): number {
   return now;
 }
 
-function useLive(id: string | null): LiveWidget | undefined {
+export function useLive(id: string | null): LiveWidget | undefined {
   return useSyncExternalStore(subscribeLiveWidgets, () => (id ? getLiveWidget(id) : undefined));
 }
 
@@ -378,7 +378,10 @@ function changed(
 /** Controls C: the inputs and buttons in a bottom sheet. A button press stores the values that
  * changed, then runs the widget with its action; Ask Dave stores them, then shows the message
  * the server filled, word for word, before anything posts. */
-function ControlsSheet({ live, onClose }: { live: LiveWidget; onClose: () => void }): ReactNode {
+export function ControlsSheet({
+  live,
+  onClose,
+}: { live: LiveWidget; onClose: () => void }): ReactNode {
   const { state } = live;
   const ask = useContext(WidgetAskContext);
   const [draft, setDraft] = useState<Record<string, WidgetValue>>(() => ({ ...state.values }));

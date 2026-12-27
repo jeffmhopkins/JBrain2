@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Final
 
-from sqlalchemy import DateTime, case, func, literal, select, text, update
+from sqlalchemy import DateTime, and_, case, func, literal, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.futuretasktools import owner_wide
@@ -32,7 +32,7 @@ from jbrain.agent.url_provenance import names_a_site
 from jbrain.agent.watchalerts import Counts
 from jbrain.agent.widgets import code_key
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.agent import ChatReminder, ChatWidget
+from jbrain.models.agent import AgentSession, ChatReminder, ChatWidget
 
 WATCH: Final = "watch"
 MIN_EVERY_SECONDS: Final = 60
@@ -262,6 +262,18 @@ class RunOutcome:
     next_at: datetime | None = None
 
 
+@dataclass(frozen=True)
+class Listed:
+    """A watch with what the box-wide views name it by: its chat, that chat's agent, its
+    widget, and the firewall domain its row is stamped with."""
+
+    watch: Watch
+    chat_title: str
+    agent: str
+    widget_name: str
+    domain: str
+
+
 class WatchRepo:
     """A chat's watches, read and written on RLS-scoped sessions."""
 
@@ -423,6 +435,50 @@ class WatchRepo:
                 .order_by(ChatReminder.created_at)
             )
             return [await self._bound(session, r) for r in rows]
+
+    async def listed(
+        self,
+        ctx: SessionContext,
+        *,
+        now: datetime,
+        ended_since: datetime | None = None,
+        limit: int = 50,
+    ) -> list[Listed]:
+        """Every watch `ctx` can see, across chats: the open ones (asking, running, paused, or
+        past their end and not swept yet), and with `ended_since` those that ended after it.
+        The Tasks page reads it under the owner's whole context, so a firewalled chat's watch
+        is counted there and nowhere narrower; the debug view reads the ended ones too."""
+        still = and_(ChatReminder.fired_at.is_(None), ChatReminder.canceled_at.is_(None))
+        which = still
+        if ended_since is not None:
+            which = or_(
+                still,
+                ChatReminder.fired_at >= ended_since,
+                ChatReminder.canceled_at >= ended_since,
+            )
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                await session.execute(
+                    select(ChatReminder, AgentSession.title, AgentSession.agent, ChatWidget.name)
+                    .join(AgentSession, AgentSession.id == ChatReminder.session_id)
+                    .outerjoin(ChatWidget, ChatWidget.id == ChatReminder.widget_id)
+                    .where(*_kind(), which)
+                    .order_by(ChatReminder.created_at.desc())
+                    .limit(limit)
+                )
+            ).all()
+            out: list[Listed] = []
+            for row, title, agent, name in rows:
+                out.append(
+                    Listed(
+                        watch=await self._bound(session, row),
+                        chat_title=title or "",
+                        agent=agent or "",
+                        widget_name=name or "",
+                        domain=row.domain_code,
+                    )
+                )
+        return out
 
     async def approve(
         self, ctx: SessionContext, session_id: str, watch_id: str, *, digest: str, now: datetime

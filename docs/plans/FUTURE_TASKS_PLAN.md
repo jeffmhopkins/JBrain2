@@ -1,6 +1,6 @@
 # Future tasks: a chat schedules work for later
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** F0✅ F1✅ F2✅ F3✅ F4✅ F5◻️
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F0✅ F1✅ F2✅ F3✅ F4✅ F5◻️
 
 The owner asked on 2026-12-22 for "a scheduled task for future things, kind of like a reminder
 but in the future". Today's Tasks are standing jobs with their own prompt that run on a
@@ -355,7 +355,8 @@ the existing `GET /api/sessions/{id}/reminders` with a `kind` field.
 - **Divider**: *Future task ran · 9:00 AM · title*, the amber hairline twin of *Reminder went
   off*. It rides the turn's `continuation` slot as `{"future_task": title, "fire_at": iso}`.
 - **Not on the reminder strip.** The strip's timeline is minutes and hours. A task 40 days out
-  would squash it. The chat's future tasks live in the Settings tab.
+  would squash it. The chat's future tasks live in the Settings tab (moved to the chat panel's
+  Tasks tab in WIDGETS_PLAN W4, beside its watches; the Settings row keeps who may book).
 - **The tool.** A new `future_task` tool (`set`, `list`, `cancel`) beside `reminder`, so the
   model sees two clear jobs. `set` takes `title`, `at`, `note`, optional `late_hours`, and an
   optional `every_minutes` with `times` for a repeat (both or neither, as the `reminder` tool

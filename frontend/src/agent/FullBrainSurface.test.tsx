@@ -4562,7 +4562,7 @@ describe("FullBrainSurface", () => {
     expect(screen.queryByRole("button", { name: /a fox/ })).not.toBeInTheDocument();
   });
 
-  it("tabs the left-swipe panel into Artifacts, Settings and Sub agents", async () => {
+  it("tabs the left-swipe panel into Artifacts, Settings, Sub agents and Tasks", async () => {
     const renameSession = vi.fn(async () => {});
     const deleteSession = vi.fn(async () => {});
     const listSessions = vi.fn(async () => [
@@ -4607,6 +4607,11 @@ describe("FullBrainSurface", () => {
     // One list: each row's chip says its state, with no heading or footnote over them.
     expect(panel.querySelectorAll(".cp-sec")).toHaveLength(0);
     expect(within(panel).queryByText(/Every sub agent/)).not.toBeInTheDocument();
+
+    // Tasks (WIDGETS_PLAN §7): a curator chat runs nothing on its own, and says so.
+    fireEvent.click(tab(/^Tasks/));
+    expect(within(panel).getByText(/Nothing runs on its own here yet/)).toBeInTheDocument();
+    fireEvent.click(tab(/Sub agents/));
     fireEvent.click(within(panel).getByRole("button", { name: /Poster page/ }));
     expect(await screen.findByText("child here")).toBeInTheDocument();
     expect(document.querySelector(".panel.right.open")).not.toBeInTheDocument();

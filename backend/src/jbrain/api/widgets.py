@@ -14,6 +14,11 @@ left undrawn.
 
 The watch receipt's routes (`watches`, under `/agent/watches/{id}`, W3) are its Pause, Resume and
 Stop, and Allow or Don't on an ask, bound to the cadence, end and rules the card showed.
+
+The chat panel's Tasks tab (W4, §7) reads the chat's watches and widgets in one go each
+(`/sessions/{id}/watches`, `/sessions/{id}/widgets`) under the chat's narrowed context, and acts
+through the receipt's and the card's own routes. The Tasks page's *Watching* chip reads every
+chat's open watches (`GET /agent/watches`) under the owner's whole context.
 """
 
 import uuid
@@ -24,7 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from jbrain.agent.loop import ToolContext
-from jbrain.agent.watches import StaleWatch, Watch, WatchRefused, WatchRepo
+from jbrain.agent.watches import Listed, StaleWatch, Watch, WatchRefused, WatchRepo
 from jbrain.agent.watchlane import owner_today, owner_zone
 from jbrain.agent.widgetcontrols import ask_of, fill_message
 from jbrain.agent.widgets import (
@@ -376,17 +381,22 @@ class WatchOut(BaseModel):
     failing: bool
     last_error: str | None
     last_run_at: str | None
+    # When it started counting toward its end (the Allow, else the set), for the Tasks tab's
+    # bar, and its next run while it runs.
+    started_at: str | None = None
+    next_run_at: str | None = None
 
     @classmethod
     def of(cls, w: Watch, widget: Widget | None, today: date | None = None) -> "WatchOut":
         now = datetime.now(UTC)
         line = WatchLine.of(w, today)
+        state = w.state(now)
         return cls(
             id=w.id,
             session_id=w.session_id,
             widget_id=w.widget_id,
             name=widget.name if widget is not None else "",
-            state=w.state(now),
+            state=state,
             every_seconds=w.every_seconds,
             expires_at=w.expires_at.isoformat(),
             push_when=w.push_when,
@@ -399,6 +409,8 @@ class WatchOut(BaseModel):
             failing=w.dead,
             last_error=w.last_error,
             last_run_at=w.last_watch_run_at.isoformat() if w.last_watch_run_at else None,
+            started_at=(w.approved_at or w.created_at).isoformat(),
+            next_run_at=w.fire_at.isoformat() if state == "watching" else None,
         )
 
 
@@ -485,3 +497,76 @@ async def answer_watch(
     if done is None:
         raise HTTPException(status_code=404, detail="no watch waiting for you")
     return WatchOut.of(done, widget, await _today(request, scoped))
+
+
+# --- the chat panel's Tasks tab and the Tasks page's Watching chip (W4) ----------------------
+
+
+@router.get("/{session_id}/watches")
+async def chat_watches(
+    request: Request, principal: PrincipalDep, session_id: str
+) -> list[WatchOut]:
+    """The chat's open watches (asking, running or paused), oldest first, for its Tasks tab."""
+    scoped = await _scoped(request, principal, session_id)
+    repo = _watches(request)
+    if repo is None:
+        return []
+    rows = await repo.chat(scoped, session_id)
+    widgets = {w.id: w for w in await _repo(request).list(scoped, session_id)}
+    today = await _today(request, scoped)
+    return [WatchOut.of(w, widgets.get(w.widget_id), today) for w in rows]
+
+
+@router.get("/{session_id}/widgets")
+async def chat_widgets(request: Request, principal: PrincipalDep, session_id: str) -> list[CardOut]:
+    """The chat's widgets as their cards show them, each with its watch line, for its Tasks
+    tab: the tab's Run and controls go through the card's own routes."""
+    scoped = await _scoped(request, principal, session_id)
+    repo = _watches(request)
+    watched = {w.widget_id: w for w in await repo.chat(scoped, session_id)} if repo else {}
+    today = await _today(request, scoped)
+    return [
+        CardOut.of(w, watch=watched.get(w.id), today=today)
+        for w in await _repo(request).list(scoped, session_id)
+    ]
+
+
+class BoxWatchOut(BaseModel):
+    """One open watch on the Tasks page's *Watching* view: enough to name it and open its chat."""
+
+    id: str
+    session_id: str
+    chat_title: str
+    agent: str
+    name: str
+    state: str
+    every_seconds: int
+    expires_at: str
+    failing: bool
+
+    @classmethod
+    def of(cls, item: Listed, now: datetime) -> "BoxWatchOut":
+        w = item.watch
+        return cls(
+            id=w.id,
+            session_id=w.session_id,
+            chat_title=item.chat_title,
+            agent=item.agent,
+            name=item.widget_name,
+            state=w.state(now),
+            every_seconds=w.every_seconds,
+            expires_at=w.expires_at.isoformat(),
+            failing=w.dead,
+        )
+
+
+@watches.get("")
+async def box_watches(request: Request, principal: PrincipalDep) -> list[BoxWatchOut]:
+    """Every chat's open watches, for the Tasks page's *Watching* chip. One past its end that
+    the lane hasn't swept yet is left out: it holds no place."""
+    repo = _watches(request)
+    if repo is None:
+        return []
+    now = datetime.now(UTC)
+    rows = [BoxWatchOut.of(item, now) for item in await repo.listed(ctx_for(principal), now=now)]
+    return [r for r in rows if r.state != "ended"]
