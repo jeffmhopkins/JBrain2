@@ -84,6 +84,16 @@ export interface Phrase {
   pcm: Int16Array;
   startMs: number;
   endMs: number;
+  /** The phrase's own number in this cutter, as its live stream was told ([PhraseLive]). */
+  n: number;
+}
+
+/** A phrase's audio as it is said, for live words: [began] as the phrase opens (with the
+ *  pre-roll as its first [audio]), each frame after, then [ended], kept or dropped as a click. */
+export interface PhraseLive {
+  began: (n: number) => void;
+  audio: (n: number, pcm: Int16Array) => void;
+  ended: (n: number, kept: boolean) => void;
 }
 
 /** Cuts a stream of 16 kHz samples into phrases at each pause.
@@ -102,8 +112,11 @@ export class PhraseCutter {
   private lastVoice = 0;
   private lastEnd: number;
   private clock: number;
+  private count = 0;
   /** The newest frame's level, 0..1, for the meter. */
   level = 0;
+  /** Told of each phrase while it is said; set to stream phrases for live words. */
+  live: PhraseLive | null = null;
 
   constructor(startMs = 0, gate: Gate = DEFAULT_GATE) {
     this.rule = GATE_RULES[gate];
@@ -191,6 +204,7 @@ export class PhraseCutter {
 
     if (this.phrase) {
       this.phrase.push(copy);
+      this.live?.audio(this.count, toPcm16([copy]));
       // Once open, a phrase keeps hearing at half the level that opened it: a soft word between
       // louder ones is still speech, not the pause that ends the phrase, and it counts toward
       // minVoicedMs, which is what had soft phrases dropped as clicks. A soft stretch held for
@@ -210,6 +224,9 @@ export class PhraseCutter {
     if (voiced) {
       this.phrase = this.preroll;
       this.preroll = [];
+      this.count += 1;
+      this.live?.began(this.count);
+      this.live?.audio(this.count, toPcm16(this.phrase));
       this.phraseStart = now - this.phrase.length * FRAME_MS;
       this.voicedMs = FRAME_MS;
       this.lastVoice = now;
@@ -223,12 +240,14 @@ export class PhraseCutter {
     const voicedMs = this.voicedMs;
     this.phrase = null;
     this.voicedMs = 0;
-    if (voicedMs < this.rule.minVoicedMs) return null;
+    const kept = voicedMs >= this.rule.minVoicedMs;
+    this.live?.ended(this.count, kept);
+    if (!kept) return null;
     // The trailing silence that closed the phrase is not part of it: the next phrase's quiet
     // is counted from the last word, which is what a person means by "a pause".
     const endMs = Math.min(now, this.lastVoice + FRAME_MS);
     this.lastEnd = endMs;
-    return { pcm: toPcm16(frames), startMs: start, endMs };
+    return { pcm: toPcm16(frames), startMs: start, endMs, n: this.count };
   }
 }
 
@@ -285,6 +304,18 @@ export function placePhrase(
   selEnd: number,
   phrase: string,
 ): { text: string; caret: number } {
+  const placed = place(text, selStart, selEnd, phrase);
+  return { text: placed.text, caret: placed.caret };
+}
+
+// placePhrase, and where in `text` the phrase went: it replaced [from, to) and its words (with
+// the spaces put either side) run from `from` to `end` in the result.
+function place(
+  text: string,
+  selStart: number,
+  selEnd: number,
+  phrase: string,
+): { text: string; caret: number; from: number; to: number; end: number } {
   let from = Math.max(0, Math.min(selStart, text.length));
   let to = Math.max(from, Math.min(selEnd, text.length));
   if (from === to && isWord(text[from - 1]) && isWord(text[from])) {
@@ -299,9 +330,90 @@ export function placePhrase(
   // would split the sentence in two.
   const words = /^\s*[\p{L}\p{N}]/u.test(after) ? phrase.replace(/\.$/, "") : phrase;
   const head = before + lead + words;
-  return { text: head + trail + after, caret: head.length };
+  return {
+    text: head + trail + after,
+    caret: head.length,
+    from,
+    to,
+    end: head.length + trail.length,
+  };
 }
 
 function isWord(ch: string | undefined): boolean {
   return ch !== undefined && /[\p{L}\p{N}'’]/u.test(ch);
+}
+
+/** Live words shown in the composer as a phrase is said, as JBrain Keyboard shows them in a
+ *  field: placed where the phrase will land, over the text as it was (`base`), and taken away
+ *  again unchanged when its own words land (or when the owner types). */
+export interface LiveShown {
+  base: string;
+  selStart: number;
+  selEnd: number;
+  /** The composer's text with the live words in it, and the caret just after them. */
+  text: string;
+  caret: number;
+  /** The base text they replace ([from, to), most often empty), and where they run in `text`. */
+  from: number;
+  to: number;
+  end: number;
+}
+
+export function showLive(base: string, selStart: number, selEnd: number, words: string): LiveShown {
+  const p = place(base, selStart, selEnd, words);
+  return {
+    base,
+    selStart,
+    selEnd,
+    text: p.text,
+    caret: p.caret,
+    from: p.from,
+    to: p.to,
+    end: p.end,
+  };
+}
+
+/** The owner edited the composer while live words showed (`value` is its new text, `caret` its
+ *  cursor): the live words go, and the edit stays, on the text as it was without them. Typed
+ *  just after them, as a person does, it goes where they were about to land. An edit into the
+ *  live words themselves (a backspace on them) only takes them away. */
+export function typedOverLive(
+  shown: LiveShown,
+  value: string,
+  caret: number,
+): { text: string; caret: number } {
+  const old = shown.text;
+  const { base, from, to, end } = shown;
+  // Read the plainest way first: the edit sits wholly before the live words, wholly after them,
+  // or between them and the space put after them, which is where a person types next.
+  if (value.endsWith(old.slice(from))) {
+    const at = value.length - (old.length - from);
+    return { text: value.slice(0, at) + base.slice(from), caret: Math.min(caret, at) };
+  }
+  if (value.startsWith(old.slice(0, end))) {
+    return { text: base.slice(0, to) + value.slice(end), caret: Math.max(to, caret - (end - to)) };
+  }
+  const head = old.slice(0, shown.caret);
+  const tail = old.slice(shown.caret);
+  if (value.length >= old.length && value.startsWith(head) && value.endsWith(tail)) {
+    const added = value.slice(head.length, value.length - tail.length);
+    return { text: base.slice(0, to) + added + base.slice(to), caret: to + added.length };
+  }
+  let pre = 0;
+  while (pre < old.length && pre < value.length && old[pre] === value[pre]) pre++;
+  let suf = 0;
+  while (
+    suf < old.length - pre &&
+    suf < value.length - pre &&
+    old[old.length - 1 - suf] === value[value.length - 1 - suf]
+  )
+    suf++;
+  const cutEnd = old.length - suf;
+  // Inside the live words (a backspace on them): only they go.
+  if (pre >= from && cutEnd <= end) return { text: base, caret: from };
+  // Across them (a selection replaced): the edit, on the text as it was around them.
+  const added = value.slice(pre, value.length - suf);
+  const start = Math.min(pre, from);
+  const rest = cutEnd > end ? to + (cutEnd - end) : to;
+  return { text: base.slice(0, start) + added + base.slice(rest), caret: start + added.length };
 }

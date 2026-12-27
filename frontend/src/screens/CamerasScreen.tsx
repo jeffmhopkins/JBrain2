@@ -101,6 +101,7 @@ import { DoorPage } from "./DoorPage";
 import { DoorVisitors } from "./DoorVisitors";
 import "./cameras.css";
 import "./cameraMotion.css";
+import { useLastValue } from "../lastValue";
 
 type Tab = "cameras" | "activity" | "visitors";
 const TAB_LABEL: Record<Tab, string> = {
@@ -240,7 +241,18 @@ export function CamerasScreen({
   const [counts, setCounts] = useState<MotionCounts | null>(null);
   const [detection, setDetection] = useState<Record<string, DetectionSettings>>({});
   const [going, setGoing] = useState<string | null>(null);
-  const [cameras, setCameras] = useState<CameraStatus[] | null>(null);
+  // Opens on the wall the last visit read, so the tiles are up at once and the stills fill in.
+  const [cameras, setCameras, camerasKeptAt] = useLastValue<CameraStatus[]>(
+    "cameras.status",
+    keptCameras,
+  );
+  // Only the newest read lands, and an aim or a move made on the wall retires every read
+  // already out, so an older answer can't put the camera back where it was.
+  const cameraReads = useRef(0);
+  // Whether each camera answers is the box's to say: until a read lands, the kept copy's
+  // online flags are not shown as live — not after an aim, and not after a failed read.
+  const [unchecked, setUnchecked] = useState(() => camerasKeptAt !== null);
+  const cameraReadOut = useRef(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activity, setActivity] = useState<CameraActivity[] | null>(null);
   const [more, setMore] = useState(false);
@@ -254,14 +266,24 @@ export function CamerasScreen({
   const now = useNow();
   const { stills, failed, loading, refresh } = useStills();
 
-  const loadCameras = useCallback(async (fresh = false) => {
-    try {
-      setCameras(await api.camerasStatus(fresh));
-      setLoadError(null);
-    } catch (e) {
-      setLoadError(errorText(e));
-    }
-  }, []);
+  const loadCameras = useCallback(
+    async (fresh = false) => {
+      const n = ++cameraReads.current;
+      cameraReadOut.current = true;
+      try {
+        const got = await api.camerasStatus(fresh);
+        if (n !== cameraReads.current) return;
+        setCameras(got);
+        setUnchecked(false);
+        setLoadError(null);
+      } catch (e) {
+        if (n === cameraReads.current) setLoadError(errorText(e));
+      } finally {
+        if (n === cameraReads.current) cameraReadOut.current = false;
+      }
+    },
+    [setCameras],
+  );
 
   // Each first-page read starts a new generation; an older page (or an earlier first page)
   // that lands after a newer first page would graft rows onto a list it wasn't read from.
@@ -478,7 +500,12 @@ export function CamerasScreen({
   }
 
   function placed(id: string, at: Partial<CameraStatus>) {
+    const retired = cameraReadOut.current;
+    cameraReads.current += 1;
+    cameraReadOut.current = false;
     setCameras((cs) => cs?.map((c) => (c.id === id ? { ...c, ...at } : c)) ?? cs);
+    // The read it retired was still to say which cameras answer: ask again, now after the move.
+    if (retired) void loadCameras(true);
   }
 
   const aimCam = cameras?.find((c) => c.id === aimId) ?? null;
@@ -500,6 +527,7 @@ export function CamerasScreen({
       {aimCam && (
         <AimSheet
           camera={aimCam}
+          checking={unchecked}
           still={stills[aimCam.id] ?? null}
           failed={failed[aimCam.id] ?? null}
           loading={loading.has(aimCam.id)}
@@ -672,6 +700,7 @@ export function CamerasScreen({
       {tab === "cameras" ? (
         <Wall
           cameras={cameras}
+          checking={unchecked}
           loadError={loadError}
           activity={activity ?? []}
           stills={stills}
@@ -726,12 +755,18 @@ export function CamerasScreen({
   );
 }
 
-function Dot({ online }: { online: boolean }) {
+/** What of the wall stays on the device: not a camera's error text, which can name its host. */
+export function keptCameras(cs: CameraStatus[]): CameraStatus[] {
+  return cs.map((c) => ({ ...c, detail: "" }));
+}
+
+function Dot({ online, checking = false }: { online: boolean; checking?: boolean }) {
+  // Checking: the wall is the last visit's copy, so whether each camera answers is not known yet.
   return (
     <span
-      className={`cam-dot ${online ? "ok" : "off"}`}
+      className={`cam-dot ${checking ? "wait" : online ? "ok" : "off"}`}
       role="img"
-      aria-label={online ? "online" : "not answering"}
+      aria-label={checking ? "checking" : online ? "online" : "not answering"}
     />
   );
 }
@@ -792,8 +827,11 @@ function Wall({
   onMenu,
   onGoWatch,
   onOpenSettings,
+  checking,
 }: {
   cameras: CameraStatus[] | null;
+  /** The cameras are the last visit's copy: whether each one answers is still being read. */
+  checking: boolean;
   loadError: string | null;
   activity: CameraActivity[];
   stills: Record<string, Still>;
@@ -859,12 +897,12 @@ function Wall({
             <div className="cam-card-foot">
               <div className="cam-grow">
                 <div className="cam-name">
-                  {c.name} <Dot online={c.online && !why} />
+                  {c.name} <Dot online={c.online && !why} checking={checking && !why} />
                 </div>
                 <div className="cam-sub">
                   {onTv ? (
                     liveLine(onTv, now)
-                  ) : !c.online || why ? (
+                  ) : (!c.online && !checking) || why ? (
                     <span className="cam-warn">Not answering · {why || c.detail}</span>
                   ) : (
                     (line ?? (c.view ? `At ${c.view}` : "\u00a0"))
@@ -1230,7 +1268,10 @@ function AimSheet({
   onCast,
   onNotice,
   onClose,
+  checking,
 }: {
+  /** The wall is still the last visit's copy: whether this camera answers is being read. */
+  checking: boolean;
   camera: CameraStatus;
   still: Still | null;
   failed: string | null;
@@ -1306,7 +1347,7 @@ function AimSheet({
     <Sheet title={camera.name} onClose={onClose}>
       <div className="cam-aim">
         <p className="cam-aim-sub">
-          <Dot online={camera.online && !failed} />
+          <Dot online={camera.online && !failed} checking={checking && !failed} />
           {failed ? `Not answering · ${failed}` : "still every 3 s while open"}
         </p>
         <Picture

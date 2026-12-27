@@ -63,8 +63,6 @@
     <string name="jbrain_mic">Voice typing</string>
     <string name="jbrain_settings">Keyboard settings</string>
     <string name="jbrain_clean_up">Clean up</string>
-    <string name="jbrain_auto_clean_on">Clean up is on: it runs each time you stop dictating. Long press it again to turn it off.</string>
-    <string name="jbrain_auto_clean_off">Clean up is back to running only when you tap it.</string>
     <string name="jbrain_shorten">Shorten</string>
     <string name="jbrain_formal">More formal</string>
     <string name="jbrain_undo">Undo</string>
@@ -85,4 +83,12 @@
     <string name="jbrain_nothing_to_undo">Nothing to undo.</string>
     <string name="jbrain_undo_moved">The text changed, so Undo can\'t put it back.</string>
     <string name="jbrain_mic_why">JBrain Keyboard needs the microphone for voice typing. What you say goes to your own box, through the JBrain app.</string>
+    <string name="jbrain_swipe_engine">Swipe engine</string>
+    <string name="jbrain_swipe_engine_futo">FUTO Swipe</string>
+    <!-- The notice the FUTO Model Weights License asks to be shown; keep its wording. -->
+    <string name="jbrain_swipe_powered_by_futo">Powered by FUTO Swipe</string>
+    <string name="jbrain_swipe_engine_cleverkeys">CleverKeys</string>
+    <string name="jbrain_swipe_cleverkeys">CleverKeys swipe model</string>
+    <string name="jbrain_swipe_cleverkeys_credit">Swiping can use CleverKeys\' swipe model and decoder, by the CleverKeys project (GPL-3.0), run with ONNX Runtime.</string>
+    <string name="jbrain_swipe_futo_credit">Swiping can use FUTO Swipe: models by FUTO under the FUTO Model Weights License 1.0, run by FUTO\'s swipe library (GPL-3.0).</string>
 </resources>

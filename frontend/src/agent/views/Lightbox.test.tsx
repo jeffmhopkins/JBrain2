@@ -1,5 +1,6 @@
 import { fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { closeTopModalLayer } from "../../backLayers";
 import { Lightbox } from "./Lightbox";
 
 afterEach(() => {
@@ -16,6 +17,17 @@ function transform(): { x: number; y: number; scale: number } {
 }
 
 describe("Lightbox", () => {
+  it("closes on the platform back gesture while open, and not after", () => {
+    const onClose = vi.fn();
+    const { unmount } = render(<Lightbox src="/img.png" alt="x" onClose={onClose} />);
+    // Back pops the topmost modal layer: an open photo must be that layer, or back on an
+    // opened chat attachment did nothing (owner, 2026-12-27).
+    expect(closeTopModalLayer()).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(closeTopModalLayer()).toBe(false);
+  });
+
   it("zooms in place when the cursor is at the image center", () => {
     render(<Lightbox src="/img.png" alt="x" onClose={() => {}} />);
     const overlay = document.querySelector(".fb-lightbox") as HTMLElement;

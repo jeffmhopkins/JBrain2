@@ -4,8 +4,10 @@
 // cameras, the TVs jerv casts to without asking, archive, delete) as one line per setting
 // whose sheet holds its choices (owner's pick A of docs/mocks/chat-settings/, 2026-12-23),
 // and Sub agents lists the helpers and builders this chat started, and under Other chats the messages it sent other chats (↗) or was sent (↙)
-// (option A, docs/mocks/cross-chat/). Every control here saves at once through the same calls
-// the Chats rail makes, so the two never disagree.
+// (option A, docs/mocks/cross-chat/), and Tasks lists what this chat runs on its own: its
+// watches, future tasks and widgets (WIDGETS_PLAN.md §7, layout A of
+// docs/mocks/widgets/tasks-tab.html). Every control here saves at once through the same calls
+// the Chats rail and the chat's cards make, so they never disagree.
 
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, type DeletePreview, api } from "../api/client";
@@ -15,6 +17,7 @@ import { Settle } from "../components/Settle";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { ChatCamerasSection } from "./ChatCameras";
 import { ChatShareSheet } from "./ChatShareSheet";
+import { ChatTasks, useChatTasks } from "./ChatTasks";
 import { ChatTvsSection } from "./ChatTvs";
 import { ConversationModel } from "./ConversationModel";
 import { FutureTasksSection } from "./FutureTasks";
@@ -29,6 +32,7 @@ const TABS: { id: ChatPanelTab; label: string }[] = [
   { id: "artifacts", label: "Artifacts" },
   { id: "settings", label: "Settings" },
   { id: "subagents", label: "Sub agents" },
+  { id: "tasks", label: "Tasks" },
 ];
 
 interface Props {
@@ -46,6 +50,7 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
   const chat = fb.active;
   const children = chat ? fb.sessions.filter((s) => s.parent_session_id === chat.id) : [];
   const relays = useChatRelays(chat?.id ?? null, shown, fb.busy);
+  const tasks = useChatTasks(chat?.id ?? null, chat?.agent, shown, fb.busy);
   return (
     <section className="panel-content cp" aria-label="This chat">
       <div className="panel-bar">
@@ -57,7 +62,12 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
       </div>
       <div className="seg-row chat-seg cp-tabs" role="tablist" aria-label="Chat panel">
         {TABS.map((t) => {
-          const count = t.id === "subagents" ? children.length + relays.length : 0;
+          const count =
+            t.id === "subagents"
+              ? children.length + relays.length
+              : t.id === "tasks"
+                ? tasks.count
+                : 0;
           return (
             <button
               type="button"
@@ -143,6 +153,15 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
               onClose();
               fb.openLinked(id);
             }}
+          />
+        </div>
+      )}
+      {tab === "tasks" && (
+        <div className="cp-pane" id="cp-pane-tasks" role="tabpanel" aria-labelledby="cp-tab-tasks">
+          <ChatTasks
+            chatId={chat?.id ?? null}
+            data={tasks}
+            ask={(text, widgetId) => fb.send(text, { widgetAsk: widgetId })}
           />
         </div>
       )}

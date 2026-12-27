@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { panelsSummary, quietWarning } from "./DeskPanels";
+import type { PanelStatusOut } from "../api/client";
+import { agedBy, panelsSummary, quietWarning } from "./DeskPanels";
 import { DeviceSettingsScreen } from "./DeviceSettingsScreen";
 
 // Device settings → Desk panels: everything a panel is set up with, moved from jpanel's Panels
@@ -694,5 +695,20 @@ describe("the desk panel's reach into the real agents", () => {
     fireEvent.click(toggle);
     expect(await screen.findByText(/only a display panel|Could not change it/)).toBeInTheDocument();
     expect(toggle).not.toBeChecked();
+  });
+});
+
+describe("the fleet kept from the last visit", () => {
+  it("is aged by the time since it was kept", () => {
+    const now = 1_000_000;
+    const kept = [
+      { device_id: "a", age_s: 5 },
+      { device_id: "b", age_s: -1 },
+    ] as PanelStatusOut[];
+
+    const shown = agedBy(kept, now - 120_000, now);
+
+    expect(shown?.map((p) => p.age_s)).toEqual([125, -1]);
+    expect(agedBy(kept, null, now)).toBe(kept);
   });
 });

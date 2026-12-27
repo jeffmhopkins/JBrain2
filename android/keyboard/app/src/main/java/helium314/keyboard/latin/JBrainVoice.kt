@@ -158,6 +158,7 @@ class JBrainVoice(private val ime: LatinIME) {
         note = null
         lastRewrite = null
         lastTyped = null
+        placed.clear()
         lastTypedEnd = -1
         if (rewriting != null) {
             rewriting = null
@@ -183,6 +184,7 @@ class JBrainVoice(private val ime: LatinIME) {
         heardAll(0)
         lastTyped = null
         lastTypedEnd = -1
+        placed.clear()
     }
 
     /** Why the AI buttons can't work in this field (a password, a number, a private field), shown;
@@ -253,6 +255,7 @@ class JBrainVoice(private val ime: LatinIME) {
         runStart = -1
         runMoved = false
         cleanWhenDone = -1
+        placed.clear()
         listening++
         val pipe = try {
             ParcelFileDescriptor.createPipe()
@@ -499,6 +502,9 @@ class JBrainVoice(private val ime: LatinIME) {
         if (liveShown && !stillShown()) return forgetLive()
         if (!liveShown) {
             ime.mInputLogic.finishInput()
+            // Suggestions for a word the cursor sat on would stay up over the bar for a word no
+            // longer being composed, and one picked would land beside it.
+            ime.jbrainClearSuggestions()
             // A selection or a cursor inside a word: the phrase replaces it when it lands, and
             // showing it beside what it will replace would only mislead.
             if (connection.hasSelection()) return
@@ -531,6 +537,7 @@ class JBrainVoice(private val ime: LatinIME) {
         liveShown = false
         connection.setComposingText("", 1)
         connection.finishComposingText()
+        placed(liveStart)
     }
 
     /** A key was pressed: live words step aside so the key lands where the owner meant. */
@@ -552,6 +559,16 @@ class JBrainVoice(private val ime: LatinIME) {
         // Checked with no live words showing too: the field's late word of the last live set can
         // arrive after its phrase has landed, and is no move. Handled here only while they show.
         if (ownUpdate(liveStart, selStart, selEnd, composingStart, composingEnd)) return liveShown
+        // The field telling, late, of a cursor the keyboard itself set (a phrase typed, live words
+        // cleared) while it still sits where the keyboard last put it. Read as a move it stopped
+        // Clean up held on, and the typing engine, told of it, took up the last word again and
+        // offered suggestions for it, only on the times the field answered late (owner,
+        // 2026-12-27). Swallowed, so neither happens.
+        val cache = ime.mInputLogic.mConnection
+        if (cache.expectedSelectionEnd == cache.expectedSelectionStart &&
+            lateOwn(placed, cache.expectedSelectionStart, SystemClock.uptimeMillis(), selStart, selEnd, composingStart, composingEnd) &&
+            cursorIs(cache.expectedSelectionStart)) return true
+        placed.clear() // a real move: none of the keyboard's earlier cursors can still be late
         // Anything else moved the cursor (a tap, an arrow, the app): the next phrase starts a run of
         // its own, and what was said before the move is not cleaned from wherever it now is.
         runMoved = true
@@ -593,6 +610,33 @@ class JBrainVoice(private val ime: LatinIME) {
     // The listening whose words are cleaned once its last ones land; -1 for none.
     private var cleanWhenDone = -1
 
+    /** A cursor the keyboard set, and when. */
+    class Placed(val at: Int, val ms: Long)
+
+    // Bare cursors the keyboard set (live words cleared, a phrase typed) and when, oldest first,
+    // the last one where it stands now; taken off as the field tells of them.
+    private val placed = ArrayList<Placed>()
+
+    private fun placed(at: Int) {
+        if (placed.lastOrNull()?.at == at) return
+        placed += Placed(at, SystemClock.uptimeMillis())
+        if (placed.size > MAX_PLACED) placed.removeAt(0)
+    }
+
+    // The field asked where its cursor is now: history alone would swallow a real tap at a spot
+    // the keyboard set, should the field's word of its last cursor never come as set.
+    private fun cursorIs(at: Int): Boolean {
+        val now = ime.jbrainTypingConnection()?.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 0 }, 0)
+            ?: return false
+        return now.selectionStart == now.selectionEnd && now.startOffset + now.selectionStart == at
+    }
+
+    /** Every selection update, the belated ones too: the field's word of the keyboard's last cursor
+     * means none before it can still come. */
+    fun selectionReported(selStart: Int, selEnd: Int) {
+        if (selStart == selEnd && placed.lastOrNull()?.at == selStart) placed.clear()
+    }
+
     private fun type(text: String) {
         val connection = ime.mInputLogic.mConnection
         if (!connection.isConnected || keepsOut(ime.currentInputEditorInfo?.inputType ?: 0)) return
@@ -615,6 +659,8 @@ class JBrainVoice(private val ime: LatinIME) {
         runMoved = false
         lastTyped = place.text
         lastTypedEnd = at - place.deleteBefore + place.text.length
+        placed(lastTypedEnd)
+        ime.jbrainClearSuggestions()
         lastRewrite = null
     }
 
@@ -706,6 +752,7 @@ class JBrainVoice(private val ime: LatinIME) {
 
     private fun replace(original: String, out: String, wasSelection: Boolean) {
         val ic = ime.jbrainAppConnection() ?: return
+        placed.clear() // the field's word of this edit is a move the typing engine must hear
         ic.beginBatchEdit()
         if (!wasSelection) {
             val now = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
@@ -729,6 +776,7 @@ class JBrainVoice(private val ime: LatinIME) {
     /** [original], just before the cursor, swapped for [out]; Undo puts it back as for a button. */
     private fun replaceBefore(original: String, out: String) {
         val ic = ime.jbrainAppConnection() ?: return
+        placed.clear() // the field's word of this edit is a move the typing engine must hear
         ic.beginBatchEdit()
         if (ic.getTextBeforeCursor(original.length, 0)?.toString() != original) {
             ic.endBatchEdit()
@@ -747,11 +795,11 @@ class JBrainVoice(private val ime: LatinIME) {
         changed()
     }
 
-    /** Clean up held on or off (a long press on it), said on the bar. */
+    /** Clean up held on or off (a long press on it). Only its ring says so: a note would cover
+     * the bar's buttons (owner, 2026-12-27). */
     fun toggleAutoClean() {
-        val on = !JBrainAi.autoClean(ime.prefs())
-        JBrainAi.setAutoClean(ime.prefs(), on)
-        show(ime.getString(if (on) R.string.jbrain_auto_clean_on else R.string.jbrain_auto_clean_off))
+        JBrainAi.setAutoClean(ime.prefs(), !JBrainAi.autoClean(ime.prefs()))
+        changed()
     }
 
     fun undo() {
@@ -794,6 +842,9 @@ class JBrainVoice(private val ime: LatinIME) {
         private const val NOTE_MS = 4_000L
         private const val CONTEXT = 64
         private const val MAX_REWRITE = 4000
+        private const val MAX_PLACED = 8
+        // A field's late word comes within frames; a tap on the same spot comes much later.
+        const val LATE_MS = 1_500L
         const val CLEAN_UP = "clean_up"
 
         /** The app the mic permission was asked for in, and when: granted, listening starts as the
@@ -807,6 +858,19 @@ class JBrainVoice(private val ime: LatinIME) {
         fun ownUpdate(liveStart: Int, selStart: Int, selEnd: Int, composingStart: Int, composingEnd: Int): Boolean =
             liveStart >= 0 && composingStart == liveStart && composingEnd > composingStart &&
                 selStart == selEnd && selEnd == composingEnd
+
+        /** A field's late word of a cursor the keyboard set: a bare cursor (no composing span) at
+         * one of [placed], set within [LATE_MS], while the cursor is still at the last of them.
+         * Updates come in order, so that one and those before it are taken off: a later tap there
+         * is the owner's own. */
+        fun lateOwn(placed: MutableList<Placed>, expected: Int, now: Long, selStart: Int, selEnd: Int, composingStart: Int, composingEnd: Int): Boolean {
+            if (selStart != selEnd || (composingStart >= 0 && composingEnd > composingStart)) return false
+            if (placed.lastOrNull()?.at != expected) return false
+            val i = placed.indexOfFirst { it.at == selStart }
+            if (i < 0 || i == placed.size - 1 || now - placed[i].ms > LATE_MS) return false
+            repeat(i + 1) { placed.removeAt(0) }
+            return true
+        }
 
         fun place(before: String, after: String, selected: Boolean, phrase: String, knows: (String) -> Boolean = { false }): Place {
             var cutBefore = 0

@@ -35,6 +35,7 @@ import {
   heardLevel,
 } from "./dictation";
 import { getDictationGate } from "./dictationGate";
+import { LiveListening, type LiveStream, canStreamUploads } from "./liveDictation";
 
 export interface Dictation {
   supported: boolean;
@@ -56,10 +57,20 @@ export interface Dictation {
 
 interface Handlers {
   onText: (text: string) => void;
+  /** The words of the phrase being said, so far, to show until its own words land; "" to show
+   *  none. Only from a box whose live engine is chosen, in a browser that can stream. */
+  onLive?: (text: string) => void;
 }
 
 interface Slot {
   text: string | null;
+}
+
+/** A phrase to transcribe, with the stream it went to the box on while it was said, if any. */
+interface Heard {
+  phrase: Phrase;
+  stream?: LiveStream | undefined;
+  live?: LiveListening | null | undefined;
 }
 
 // No audio for this long means the capture died under us; listening is turned off.
@@ -110,6 +121,9 @@ export function useDictation(handlers: Handlers): Dictation {
   const settlers = useRef<(() => void)[]>([]);
   // Wall-clock time of the last audio chunk, for the stall watch.
   const lastTick = useRef(0);
+  // This listening's phrase streams, taken by their phrase once it ends (`settle` too).
+  const takeStream = useRef<(n: number) => Heard["stream"]>(() => undefined);
+  const liveNow = useRef<LiveListening | null>(null);
 
   const setState = useCallback((s: DictationState) => {
     stateRef.current = s;
@@ -169,17 +183,22 @@ export function useDictation(handlers: Handlers): Dictation {
     return slot;
   }
 
-  function transcribe(phrase: Phrase): Promise<string> {
-    return api.dictate(phrase.pcm.buffer as ArrayBuffer).catch((e: unknown) => {
-      const status = (e as { status?: number }).status;
-      setError(status === 503 ? "The box can't hear right now" : "A phrase didn't come through");
-      if (status === 503) stop();
-      return "";
-    });
+  function transcribe({ phrase, stream, live }: Heard): Promise<string> {
+    const whole = () =>
+      api.dictate(phrase.pcm.buffer as ArrayBuffer).catch((e: unknown) => {
+        const status = (e as { status?: number }).status;
+        setError(status === 503 ? "The box can't hear right now" : "A phrase didn't come through");
+        if (status === 503) stop();
+        return "";
+      });
+    // Streamed while it was said: its words come back on that stream, or, if it failed, the
+    // phrase goes again whole. Either way its live words go before its own words land.
+    const words = stream ? stream.end().then((t) => (t === null ? whole() : t)) : whole();
+    return words.finally(() => live?.landed(phrase.n));
   }
 
-  function fill(slot: Slot, phrases: Phrase[]) {
-    void Promise.all(phrases.map(transcribe)).then((texts) => {
+  function fill(slot: Slot, phrases: Heard[]): Promise<void> {
+    return Promise.all(phrases.map(transcribe)).then((texts) => {
       slot.text = texts
         .map((t) => t.trim())
         .filter(Boolean)
@@ -190,7 +209,11 @@ export function useDictation(handlers: Handlers): Dictation {
   }
 
   function hear(phrase: Phrase) {
-    fill(reserve(), [phrase]);
+    void fill(reserve(), [heard(phrase)]);
+  }
+
+  function heard(phrase: Phrase): Heard {
+    return { phrase, stream: takeStream.current(phrase.n), live: liveNow.current };
   }
 
   function tick(c: PhraseCutter) {
@@ -253,20 +276,44 @@ export function useDictation(handlers: Handlers): Dictation {
         const down = new Downsampler(ctx.sampleRate);
         const c = new PhraseCutter(0, getDictationGate());
         cutter.current = c;
+        const live = canStreamUploads() ? new LiveListening((t) => hand.current.onLive?.(t)) : null;
+        const open = new Map<number, LiveStream>();
+        const take = (n: number) => {
+          const s = open.get(n);
+          open.delete(n);
+          return s;
+        };
+        if (live) {
+          c.live = {
+            began: (n) => open.set(n, live.open(n)),
+            audio: (n, pcm) => open.get(n)?.push(pcm),
+            ended: (n, kept) => {
+              if (!kept) take(n)?.cancel();
+            },
+          };
+        }
+        takeStream.current = take;
+        liveNow.current = live;
+        const cancelOpen = () => {
+          for (const s of open.values()) s.cancel();
+          open.clear();
+        };
+        // Taken with this listening's streams, for a phrase this listening heard.
+        const mine = (phrase: Phrase): Heard => ({ phrase, stream: take(phrase.n), live });
         lastTick.current = Date.now();
         // Set once the mic is off and the graph drains: what it hands over is kept for the tap.
-        let draining: Phrase[] | null = null;
+        let draining: Heard[] | null = null;
         let drainedBlocks = 0;
         let drainDone: (() => void) | null = null;
         tap.onaudioprocess = (ev) => {
           const phrases = c.push(down.push(ev.inputBuffer.getChannelData(0)));
           if (draining) {
-            draining.push(...phrases);
+            draining.push(...phrases.map(mine));
             if (++drainedBlocks >= DRAIN_BLOCKS) drainDone?.();
             return;
           }
           if (cutter.current !== c) return;
-          for (const phrase of phrases) hear(phrase);
+          for (const phrase of phrases) void fill(reserve(), [mine(phrase)]);
           setLevel(Math.round(heardLevel(c.level) * 20) / 20);
           tick(c);
         };
@@ -300,10 +347,18 @@ export function useDictation(handlers: Handlers): Dictation {
           tap.disconnect();
           for (const t of stream.getTracks()) t.stop();
           void ctx?.close();
+          live?.close();
+          if (liveNow.current === live) {
+            liveNow.current = null;
+            takeStream.current = () => undefined;
+          }
         };
-        teardown.current = close;
+        teardown.current = () => {
+          close();
+          cancelOpen();
+        };
         windDown.current = () => {
-          const caught: Phrase[] = [];
+          const caught: Heard[] = [];
           draining = caught;
           clearInterval(watch);
           for (const t of stream.getTracks()) t.stop();
@@ -311,15 +366,18 @@ export function useDictation(handlers: Handlers): Dictation {
           const kill = () => {
             clearTimeout(timer);
             close();
+            cancelOpen();
+            // Taken by the drain already, so not among the open ones: let go of them too.
+            for (const h of caught) h.stream?.cancel();
           };
           const done = () => {
             drainDone = null;
             clearTimeout(timer);
             drains.current.delete(kill);
-            close();
             const last = c.flush();
-            if (last) caught.push(last);
-            fill(slot, caught);
+            if (last) caught.push(mine(last));
+            close();
+            void fill(slot, caught);
           };
           // Counted in blocks, not time: a 4096-sample block is 256 ms at a headset's 16 kHz.
           drainDone = done;

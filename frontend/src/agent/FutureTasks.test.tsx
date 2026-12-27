@@ -9,7 +9,7 @@ import {
   api,
 } from "../api/client";
 import { CoderAskContext } from "./CoderAskCard";
-import { FutureTasksSection, cadence } from "./FutureTasks";
+import { FutureTasksSection, UpcomingRows, cadence, useChatFutureTasks } from "./FutureTasks";
 import { OpenChatContext } from "./openChat";
 import { ShareModeContext } from "./shareMode";
 import type { AgentSession, ViewPayload } from "./types";
@@ -219,6 +219,14 @@ describe("future_task card", () => {
     expect(send.mock.calls[0]?.[0]).toMatch(/^Just set a plain reminder for /);
   });
 
+  it("points a refusal at the chat's Tasks tab where the list now lives", () => {
+    const n = { ...nav(), tasks: vi.fn() };
+    render(card({ ...base, task_id: undefined, state: "refused", limit: "ask" }, n));
+    fireEvent.click(screen.getByRole("button", { name: "See this chat’s tasks" }));
+    expect(n.tasks).toHaveBeenCalled();
+    expect(n.settings).not.toHaveBeenCalled();
+  });
+
   it("is withheld on a share page", () => {
     render(
       <ShareModeContext.Provider value={true}>
@@ -278,7 +286,24 @@ describe("Settings: Future tasks", () => {
     expect(line.querySelector(".cp-line-v")).toHaveClass("changed");
   });
 
-  it("lists this chat's future tasks with a 44px cancel and the count line", async () => {
+  it("points to the Tasks tab for the list, with the count line", async () => {
+    vi.spyOn(api, "listFutureTasks").mockResolvedValue([row({}), row({ id: "r2" })]);
+    render(<FutureTasksSection chat={CHAT} setPolicy={vi.fn()} />);
+    await openRow();
+    await waitFor(() => expect(screen.getByText(/2 of 3 this chat can hold/)).toBeTruthy());
+    expect(screen.getByText(/listed, with Cancel, on this chat’s Tasks tab/)).toBeTruthy();
+    expect(screen.queryByText("Poster checklist for the science fair")).toBeNull();
+  });
+});
+
+/** The Tasks tab's Upcoming group as the tab mounts it: the chat's list and its rows. */
+function Upcoming({ chatId = "s1" }: { chatId?: string }): ReactNode {
+  const { rows } = useChatFutureTasks(chatId, true);
+  return rows ? <UpcomingRows chatId={chatId} rows={rows} /> : null;
+}
+
+describe("Tasks tab: Upcoming", () => {
+  it("lists this chat's future tasks, and Cancel takes a second tap", async () => {
     const list = vi
       .spyOn(api, "listFutureTasks")
       .mockResolvedValueOnce([
@@ -293,46 +318,74 @@ describe("Settings: Future tasks", () => {
       ])
       .mockResolvedValueOnce([row({ id: "r2", title: "Swim sign-ups" })]);
     const cancel = vi.spyOn(api, "cancelFutureTask").mockResolvedValue();
-    render(<FutureTasksSection chat={CHAT} setPolicy={vi.fn()} />);
-    await openRow();
+    render(<Upcoming />);
     await waitFor(() =>
       expect(screen.getByText("Poster checklist for the science fair")).toBeTruthy(),
     );
     expect(screen.getByText(/Every 2 weeks · 4 of 6 left/)).toBeTruthy();
-    expect(screen.getByText(/2 of 3 this chat can hold/)).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "Cancel Poster checklist for the science fair" }),
     );
-    await waitFor(() => expect(screen.getByText(/1 of 3 this chat can hold/)).toBeTruthy());
+    expect(cancel).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Tap again to cancel Poster checklist for the science fair",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Poster checklist for the science fair")).toBeNull(),
+    );
     expect(cancel).toHaveBeenCalledWith("s1", "r1");
     expect(list).toHaveBeenCalledWith("s1");
   });
 
-  it("disables cancel while one is on its way", async () => {
+  it("disarms a first tap after a moment", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.spyOn(api, "listFutureTasks").mockResolvedValue([row({})]);
+      const cancel = vi.spyOn(api, "cancelFutureTask").mockResolvedValue();
+      render(<Upcoming />);
+      const x = await screen.findByRole("button", {
+        name: "Cancel Poster checklist for the science fair",
+      });
+      fireEvent.click(x);
+      expect(x.textContent).toBe("Tap again");
+      await vi.advanceTimersByTimeAsync(3000);
+      await waitFor(() => expect(x.textContent).toBe("Cancel"));
+      fireEvent.click(x);
+      expect(cancel).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("disables cancel while one is on its way, and shows a refusal", async () => {
     vi.spyOn(api, "listFutureTasks").mockResolvedValue([row({})]);
-    let finish = () => {};
+    let fail = (_: unknown) => {};
     const cancel = vi.spyOn(api, "cancelFutureTask").mockImplementation(
       () =>
-        new Promise<void>((done) => {
-          finish = done;
+        new Promise<void>((_, no) => {
+          fail = no;
         }),
     );
-    render(<FutureTasksSection chat={CHAT} setPolicy={vi.fn()} />);
-    await openRow();
+    render(<Upcoming />);
     const x = await screen.findByRole("button", {
       name: "Cancel Poster checklist for the science fair",
     });
     fireEvent.click(x);
+    fireEvent.click(x);
     await waitFor(() => expect((x as HTMLButtonElement).disabled).toBe(true));
     fireEvent.click(x);
     expect(cancel).toHaveBeenCalledTimes(1);
-    finish();
-    await waitFor(() => expect((x as HTMLButtonElement).disabled).toBe(false));
+    fail(new ApiError(409, "It already ran."));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("It already ran."));
+    expect((x as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("reads its list again when a card in the same chat answers", async () => {
     const list = vi
       .spyOn(api, "listFutureTasks")
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValue([row({})]);
     vi.spyOn(api, "futureTask").mockResolvedValue(booking({ state: "asking" }));
@@ -340,19 +393,25 @@ describe("Settings: Future tasks", () => {
     render(
       <>
         {card({ ...base, state: "asking", note: "n" })}
-        <FutureTasksSection chat={CHAT} setPolicy={vi.fn()} />
-        <FutureTasksSection chat={{ ...CHAT, id: "s2" }} setPolicy={vi.fn()} />
+        <Upcoming />
+        <Upcoming chatId="s2" />
       </>,
     );
-    await openRow();
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole("button", { name: /Schedule it/ }));
     await waitFor(() =>
       expect(screen.getByText("Poster checklist for the science fair")).toBeTruthy(),
     );
-    // Only this chat's section asked again.
+    // Only this chat's list asked again.
     expect(list.mock.calls.map((c) => c[0])).toEqual(["s1", "s2", "s1"]);
   });
+});
+
+describe("Settings: Future tasks, its picks", () => {
+  async function openRow() {
+    const rows = await screen.findAllByRole("button", { name: /^Future tasks/ });
+    fireEvent.click(rows[0] as HTMLElement);
+  }
 
   it("writes the policy and the Tasks switch through setPolicy", async () => {
     vi.spyOn(api, "listFutureTasks").mockResolvedValue([]);

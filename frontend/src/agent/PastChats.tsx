@@ -609,6 +609,7 @@ export function useOpenChat(fb: FullBrain, onAsk?: (draft: string) => void): Ope
       open: (id) => now.current.openLinked(id),
       has: (id) => sessions.some((s) => s.id === id),
       settings: () => now.current.openChatSettings(),
+      tasks: () => now.current.openChatTasks(),
       ...(onAsk
         ? {
             ask: (id: string) => onAsk(askThisChat(sessions.find((s) => s.id === id)?.title ?? "")),

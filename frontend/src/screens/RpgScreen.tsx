@@ -41,6 +41,7 @@ import { TravellerCreate } from "../rpg/traveller/TravellerCreate";
 import { isTraveller } from "../rpg/traveller/TravellerPlay";
 import { TravellerSheet } from "../rpg/traveller/TravellerSheet";
 import "./rpg.css";
+import { useLastValue } from "../lastValue";
 
 type View =
   | { at: "home" }
@@ -118,10 +119,25 @@ const TRAVELLER = "traveller";
 
 const characterView = (ch: RpgCharacter): View => ({ at: "traveller-sheet", id: ch.id });
 
+/** The home screen's three lists, kept together as one copy. */
+interface RpgHomeLists {
+  games: RpgGame[];
+  campaigns: RpgCampaignRow[];
+  characters: RpgCharacter[];
+}
+
+const NONE_CAMPAIGNS: RpgCampaignRow[] = [];
+const NONE_CHARACTERS: RpgCharacter[] = [];
+
 function Home({ onOpen }: { onOpen: (v: View) => void }) {
-  const [games, setGames] = useState<RpgGame[] | null>(null);
-  const [campaigns, setCampaigns] = useState<RpgCampaignRow[]>([]);
-  const [characters, setCharacters] = useState<RpgCharacter[]>([]);
+  // Opens on the lists the last visit read, so the shelf is full at once.
+  const [home, setHome] = useLastValue<RpgHomeLists>("rpg.home");
+  const games = home?.games ?? null;
+  const campaigns = home?.campaigns ?? NONE_CAMPAIGNS;
+  const characters = home?.characters ?? NONE_CHARACTERS;
+  // Every read takes a number and only the newest lands: an action reloads while the opening
+  // read may still be out, and that older answer must not put back what the action changed.
+  const reads = useRef(0);
   const [settings, setSettings] = useState<RpgSetting[]>([]);
   const [error, setError] = useState("");
   const [rail, setRail] = useState<string | null>(null);
@@ -143,18 +159,29 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
   const { isArmed, arm } = useArm();
 
   const load = useCallback(async () => {
+    const n = ++reads.current;
     // Each list loads on its own: a box without one of the RPG's routes still shows the rest.
     const [g, c, ch] = await Promise.allSettled([
       api.rpgGames(),
       api.rpgCampaigns(),
       api.rpgCharacters(),
     ]);
-    setGames(g.status === "fulfilled" ? g.value.filter(isTraveller) : []);
-    if (c.status === "fulfilled") setCampaigns(c.value.filter((x) => x.ruleset === TRAVELLER));
-    if (ch.status === "fulfilled") setCharacters(ch.value.filter((x) => x.ruleset === TRAVELLER));
+    if (n !== reads.current) return;
+    // A list that failed keeps what is shown (the last visit's copy, or nothing).
+    setHome((prev) => ({
+      games: g.status === "fulfilled" ? g.value.filter(isTraveller) : (prev?.games ?? []),
+      campaigns:
+        c.status === "fulfilled"
+          ? c.value.filter((x) => x.ruleset === TRAVELLER)
+          : (prev?.campaigns ?? []),
+      characters:
+        ch.status === "fulfilled"
+          ? ch.value.filter((x) => x.ruleset === TRAVELLER)
+          : (prev?.characters ?? []),
+    }));
     const failed = [g, c, ch].find((r) => r.status === "rejected");
     setError(failed && failed.status === "rejected" ? errorText(failed.reason) : "");
-  }, []);
+  }, [setHome]);
 
   useEffect(() => {
     void load();

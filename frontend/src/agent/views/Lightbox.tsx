@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useBackLayer } from "../../backLayers";
 
 const MAX_SCALE = 5;
 const DOUBLE_TAP_SCALE = 2.5;
@@ -28,7 +29,9 @@ export interface LightboxItem {
  *  by the close button, a tap on the empty backdrop, Escape, or a swipe down at fit
  *  scale (it closes the viewer only, never the screen beneath). One finger pans (when
  *  zoomed), two fingers pinch, the wheel zooms toward the cursor, and a double-tap
- *  toggles between fit and a closer look.
+ *  toggles between fit and a closer look. The platform back gesture closes it too, like a
+ *  sheet: it registers as the topmost back layer while mounted, so back dismisses the photo
+ *  rather than doing nothing or climbing the screen beneath (owner, 2026-12-27).
  *
  *  Given `items` (a chat's Artifacts shelf, owner 2026-12-14), it is a gallery: a
  *  sideways swipe at fit scale, the arrow keys or the side buttons page to the
@@ -51,6 +54,7 @@ export function Lightbox({
    * shelf's name, note and Keep). Given the index into `items`, or 0 for a lone still. */
   footer?: ((index: number) => ReactNode) | undefined;
 }): ReactNode {
+  useBackLayer(onClose);
   const gallery = items && items.length > 1 ? items : null;
   const [index, setIndex] = useState(() =>
     gallery ? Math.min(Math.max(0, startIndex), gallery.length - 1) : 0,

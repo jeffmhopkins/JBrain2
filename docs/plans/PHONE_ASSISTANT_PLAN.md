@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ A17✅ A18✅ A19✅ A20✅ A21✅ A22✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ A17✅ A18✅ A19✅ A20✅ A21✅ A22✅ A23✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -58,7 +58,7 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   Save on top; Crop (rounded corners on the picture), Pen, Highlighter, Eraser and Text, each
   marking tool with a colour and a size. It works in the picture's own
   pixels and burns the marks into a new JPEG. The same screen opens from a **Mark up** chip on
-  any picture staged in the app's own composer (`Omnibox`).
+  a picture staged in the sheet's box (the app's own composer has none since A23).
 - **Locked phone.** The sheet asks Android to unlock first (`requestDismissKeyguard`) and loads
   nothing until it has; cancelled, or the screen going off meanwhile, it closes. Android gives no
   screenshot on the lock screen.
@@ -78,6 +78,11 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   The WebView also stays clear (`alpha` 0, so its touch guard still holds) until `/assist`
   commits (`drawn`), so nothing of the start page shows. That was taken for the flicker; it was
   not (A16).
+- **A23 ✅ Mark up back out of the app's own box (owner, 2026-12-27: "you've changed how the
+  Omnibox works in the main application as well, the spacing is all wrong, and I don't want the
+  markup on there"):** wave A had put a *Mark up* chip on every staged picture in every composer,
+  and its 44px hit area stretched the app's attachment row. The chip is now the assistant's alone
+  (`markupChips`), and the row's centring with it.
 - **A22 ✅ The screen goes only when asked; Mark up zooms; centred camera icons (owner,
   2026-12-27):** the sheet opens with nothing attached, and the screen above the box is the
   screenshot's switch: a tap attaches or removes it, a long press attaches it and opens Mark up.
@@ -182,7 +187,7 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   since Android's window animation moved the screenshot laid under the glass with it; the sheet's
   window now comes and goes with no animation and the box alone rises in (`assist-rise`). The
   box starts at one line, not the chat's two-line floor, and a picture's chip no longer
-  stretches to Mark up's 44px hit area (`.staged-files` centres its chips, everywhere).
+  stretches to Mark up's 44px hit area (`.staged-files` centres its chips; the assistant's box only, since A23).
 - **A6 ✅ The accessibility switch:** build 274 asked through the service 427 ms after the sheet
   resumed and still got flags 0, so Android won't hand a power-button assistant the screen however
   it asks. `AssistScreen` is an accessibility service that can do one thing, take the screen
