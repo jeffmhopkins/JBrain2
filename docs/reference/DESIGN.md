@@ -3135,8 +3135,10 @@ hour* and the day's protein. The whole card is one tap target and opens **Energy
 (`food/EnergyDay.tsx`), a sheet with the same headline and figures over a since-midnight chart:
 12a/6a/noon/6p/12a on dashed hairlines, eaten as an `--amber` step at each meal (a dot per meal),
 burned as a straight `--green` climb to its running total, both 2.6px over a blurred copy, the
-gap between them tinted by whichever leads; on a live day a *now* line with ticks at the usual by
-now and burned's usual rest of the day dashed to a range bar and tick on the midnight edge. Its
+gap between them tinted by whichever leads, and a range bar and tick on the midnight edge for
+where the owner's days usually end. On a live day the chart ends at the box's read (`typical_at`),
+with a *now* line carrying ticks at the usual by then and burned's usual rest of the day dashed to
+the edge. Its
 key says burned is drawn as a steady climb because Health Connect sends one running total. The
 difference is the day's own arithmetic, never a deficit to act on: no goal or target appears.
 Then **Last night** (below), **weight** as a slim row (`food/WeightRow.tsx`: *Weight · 11:13a*,

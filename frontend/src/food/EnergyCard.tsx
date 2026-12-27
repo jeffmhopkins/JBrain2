@@ -25,7 +25,11 @@ export function energyHeadline(
     return { big: kcalText(burned), tone: null, rest: "burned, nothing eaten yet" };
   const net = burned - eaten;
   if (Math.abs(net) < EVEN_KCAL)
-    return { big: "Even", tone: null, rest: `${when}, within ${Math.max(1, Math.abs(net))} kcal` };
+    return {
+      big: "Even",
+      tone: null,
+      rest: `${when}, within ${kcalText(Math.max(1, Math.abs(net)))} kcal`,
+    };
   return {
     big: kcalText(Math.abs(net)),
     tone: net > 0 ? "burned" : "eaten",

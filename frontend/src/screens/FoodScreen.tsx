@@ -930,7 +930,7 @@ export function FoodScreen({
           title={isToday ? "Energy today" : `Energy · ${dayTitle(date, today)}`}
           meals={counted.map((m) => {
             const at = new Date(m.eaten_at);
-            return { minute: at.getHours() * 60 + at.getMinutes(), kcal: m.kcal ?? 0 };
+            return { id: m.id, minute: at.getHours() * 60 + at.getMinutes(), kcal: m.kcal ?? 0 };
           })}
           burned={shown.burned_kcal ?? null}
           protein={eatenProtein}

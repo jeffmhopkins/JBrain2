@@ -18,6 +18,7 @@ const TOP = 22;
 const AXIS = 20;
 
 export interface MealPoint {
+  id: string;
   /** Minutes after local midnight. */
   minute: number;
   kcal: number;
@@ -84,14 +85,26 @@ export function EnergyDay({
   const [box, W] = useWidth<HTMLDivElement>();
   const glow = `ed${useId().replace(/:/g, "")}`;
   const live = nowMinute !== null;
-  const end = live ? Math.max(1, Math.min(DAY, nowMinute)) : DAY;
-  const eaten = meals.reduce((t, m) => t + m.kcal, 0);
+  // The burn and the usuals were read at `typicalAt`: end the day there, not at the device's
+  // clock, or a sheet opened hours after the read would stretch an old total out to now.
+  const end = live ? Math.max(1, Math.min(DAY, typicalAt ? minuteOf(typicalAt) : nowMinute)) : DAY;
+  // Only what's on the line counts, so a meal timed after the read can't skew the headline.
+  const shown = meals.filter((m) => m.minute <= end);
+  const eaten = shown.reduce((t, m) => t + m.kcal, 0);
   const head = energyHeadline(eaten, burned, live);
   const dayEnd = usualDayEnd(typicalBurned, live ? typicalAt : null);
-  const max = Math.max(burned ?? 0, eaten, dayEnd?.hi ?? 0, 1) * 1.06;
+  const max =
+    Math.max(
+      burned ?? 0,
+      eaten,
+      dayEnd?.hi ?? 0,
+      typicalBurned?.hi ?? 0,
+      typicalEaten?.hi ?? 0,
+      1,
+    ) * 1.06;
   const x = (m: number) => (m / DAY) * W;
   const y = (v: number) => TOP + H - (Math.min(v, max) / max) * H;
-  const eatenAt = (m: number) => meals.reduce((t, p) => t + (p.minute <= m ? p.kcal : 0), 0);
+  const eatenAt = (m: number) => shown.reduce((t, p) => t + (p.minute <= m ? p.kcal : 0), 0);
   const burnedAt = (m: number) => (burned === null ? 0 : (m / end) * burned);
 
   // The gap between the lines, as two bands that are zero-height wherever the other side leads.
@@ -109,7 +122,7 @@ export function EnergyDay({
     }
   }
   const band = (under: string[]) => [...top, ...[...under].reverse()].join(" ");
-  const steps = eatenSteps(meals, end, x, y);
+  const steps = eatenSteps(shown, end, x, y);
   const nowLeft = end > DAY * 0.8;
   let running = 0;
 
@@ -209,19 +222,12 @@ export function EnergyDay({
             )}
             <path className="ed-glow ed-eaten" d={steps} filter={`url(#${glow})`} />
             <path className="ed-line ed-eaten" d={steps} />
-            {[...meals]
+            {[...shown]
               .sort((a, b) => a.minute - b.minute)
-              .filter((m) => m.minute <= end)
               .map((m) => {
                 running += m.kcal;
                 return (
-                  <circle
-                    key={`${m.minute}-${running}`}
-                    className="ed-meal"
-                    cx={x(m.minute)}
-                    cy={y(running)}
-                    r={3.2}
-                  />
+                  <circle key={m.id} className="ed-meal" cx={x(m.minute)} cy={y(running)} r={3.2} />
                 );
               })}
             {live && (

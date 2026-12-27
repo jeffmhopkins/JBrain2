@@ -5,10 +5,10 @@ import type { Typical } from "./types";
 
 const burnedWeek: Typical = { avg: 1760, lo: 1640, hi: 1900, days: 7, scaled: true };
 const meals = [
-  { minute: 439, kcal: 80 },
-  { minute: 612, kcal: 190 },
-  { minute: 760, kcal: 1420 },
-  { minute: 958, kcal: 240 },
+  { id: "a", minute: 439, kcal: 80 },
+  { id: "b", minute: 612, kcal: 190 },
+  { id: "c", minute: 760, kcal: 1420 },
+  { id: "d", minute: 958, kcal: 240 },
 ];
 
 function sheet(over: Partial<Parameters<typeof EnergyDay>[0]> = {}) {
@@ -47,8 +47,8 @@ describe("eatenSteps", () => {
   it("steps up at each meal in time order and runs flat to the end", () => {
     const d = eatenSteps(
       [
-        { minute: 600, kcal: 300 },
-        { minute: 300, kcal: 100 },
+        { id: "x", minute: 600, kcal: 300 },
+        { id: "y", minute: 300, kcal: 100 },
       ],
       720,
       (m) => m,
@@ -60,7 +60,7 @@ describe("eatenSteps", () => {
   it("leaves out a meal after the end", () => {
     expect(
       eatenSteps(
-        [{ minute: 900, kcal: 300 }],
+        [{ id: "z", minute: 900, kcal: 300 }],
         720,
         (m) => m,
         (v) => -v,
@@ -96,6 +96,21 @@ describe("EnergyDay", () => {
     expect(s.querySelector(".ed-now")).toBeNull();
     expect(s.querySelector(".ed-ahead")).toBeNull();
     expect(within(s).getByText("more burned than eaten that day")).toBeInTheDocument();
+  });
+
+  it("ends a live day at the read, not the device clock, and counts only meals up to it", () => {
+    const s = sheet({
+      nowMinute: 1300,
+      typicalAt: "12:00",
+      meals: [...meals, { id: "late", minute: 1290, kcal: 500 }],
+      burned: 1000,
+    });
+    expect(within(s).getByText("now 12p")).toBeInTheDocument();
+    // 80 + 190 by noon; lunch at 12:40 and later aren't on the line or in the headline.
+    expect(
+      within(s).getByRole("img", { name: "Since midnight: eaten 270 kcal, burned 1,000 kcal" }),
+    ).toBeInTheDocument();
+    expect(s.querySelectorAll(".ed-meal")).toHaveLength(2);
   });
 
   it("draws eaten alone when Health Connect sent no burn", () => {

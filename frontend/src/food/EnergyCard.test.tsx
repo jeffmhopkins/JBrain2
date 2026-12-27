@@ -66,6 +66,10 @@ describe("EnergyCard", () => {
     expect(c.querySelector(".fe-gap")).toBeNull();
   });
 
+  it("rounds the Even margin, since the figures arrive as decimals", () => {
+    expect(energyHeadline(1930, 1953.7, true).rest).toBe("so far, within 24 kcal");
+  });
+
   it("says nothing eaten yet on an empty morning, and when the week usually hadn't either", () => {
     const c = card({
       eaten: 0,
