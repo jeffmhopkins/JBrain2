@@ -3,6 +3,7 @@
 import docker
 
 from supervisor.app import create_app
+from supervisor.ble_scan import BleScans
 from supervisor.coder import CoderProbes
 from supervisor.coder_desktop import DesktopProbeDocker, DesktopProbes
 from supervisor.coder_docker import CoderDockerOps
@@ -49,4 +50,5 @@ app = create_app(
     ),
     desktop=desktop,
     reencoder=CoderReencoder(ReencodeDockerOps(client)),
+    ble=BleScans(client),
 )

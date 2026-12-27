@@ -1163,6 +1163,11 @@ print(json.dumps(body))
     echo "notice $nid: $st" >&2
     ;;
 
+  ble-scan) # [seconds] — listen on the box's Bluetooth for Tiles (3-60 s, default 15)
+    secs="${1:-15}"
+    case "$secs" in *[!0-9]*|'') echo "usage: debug-connect.sh ble-scan [seconds]" >&2; exit 2 ;; esac
+    _call POST /api/debug/ble/scan "{\"seconds\": $secs}" | _pp ;;
+
   sdr) _call GET /api/debug/sdr | _pp ;;   # is the USB radio there, and is anything holding it?
   sdr-sessions) _call GET /api/debug/sdr/sessions | _pp ;;  # which radios are held, and which the icon shows
 
