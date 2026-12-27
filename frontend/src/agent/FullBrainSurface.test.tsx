@@ -158,11 +158,12 @@ describe("FullBrainSurface", () => {
     );
     const shell = container.querySelector(".fb-shell") as HTMLElement;
     expect(shell).toHaveClass("has-bg");
-    expect(shell.style.getPropertyValue("--bg-dim")).toBe("70%");
-    expect(shell.style.backgroundImage).toContain('url("/api/images/generated/p1")');
+    const pic = shell.querySelector<HTMLElement>(".fb-bgl-pic");
+    expect(pic?.style.getPropertyValue("--bg-dim")).toBe("70%");
+    expect(pic?.style.backgroundImage).toContain('url("/api/images/generated/p1")');
     rerender(<Harness d={d} backdrop={null} />);
     expect(shell).not.toHaveClass("has-bg");
-    expect(shell.style.backgroundImage).toBe("");
+    expect(shell.querySelector(".fb-bgl")).toBeNull();
   });
 
   it("opens the Sessions panel when there is no active session", async () => {

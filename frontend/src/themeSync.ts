@@ -74,7 +74,16 @@ function fromBox(list: unknown[]): Theme[] {
 // adds and removes them, so its set wins.
 function withBoxPictures(p: Theme, box: Theme): Theme {
   if (!p.background) return box.background ? { ...p, background: box.background } : p;
-  return { ...p, background: { ...p.background, images: box.background?.images ?? [] } };
+  const { next: _stale, ...settings } = p.background;
+  const next = box.background?.next;
+  return {
+    ...p,
+    background: {
+      ...settings,
+      images: box.background?.images ?? [],
+      ...(next !== undefined ? { next } : {}),
+    },
+  };
 }
 
 function overlay(box: Theme[], pending: Pending): Theme[] {

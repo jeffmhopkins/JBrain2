@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import io
+import re
 import secrets
 import uuid
 from collections.abc import Awaitable, Callable
@@ -99,16 +100,40 @@ _TAKES: Final = (
     "in deep, rich colors",
     "with light falling in soft rays",
 )
+# What every picture is asked to be. It describes only the picture, never what will sit on it:
+# the model draws whatever a prompt names, so asking it to keep "text and a message box"
+# readable, or for "no watermark", put a pale message-box panel and a little watermark bar into
+# real sets (owner, 2026-12-27). klein runs at CFG 1 with no negative prompt, so leaving
+# something out can only be done by never mentioning it.
 _FRAME: Final = (
-    "A tall phone wallpaper. Keep the lower half and the center calm and simple, with little "
-    "detail, so text and a message box stay readable over it. No text, no letters, no words, "
-    "no watermark, no frame, no people looking at the camera."
+    "The artwork fills the whole image from edge to edge, one continuous scene. Toward the "
+    "bottom it grows gently deeper in tone and calmer, with softer, larger shapes."
 )
+# An owner's "no UI components" or "without text" names the very thing to keep out, so such
+# clauses are taken out of the idea before it is drawn.
+_NEGATION = re.compile(
+    r"(?:^|(?<=[,.;:!]))\s*(?:and\s+|but\s+)?"
+    r"(?:no|without|not|never|don'?t (?:add|include|show|draw)|avoid|exclude)\b[^,.;:!]*",
+    re.IGNORECASE,
+)
+_INLINE_NEGATION = re.compile(
+    r"\b(?:no|without)\s+(?:any\s+)?[a-z][\w\s-]*?(?=\s+(?:just|only|but|and|with)\b|[,.;:!]|$)",
+    re.IGNORECASE,
+)
+
+
+def positive_idea(idea: str) -> str:
+    """The idea with what it asks to leave out taken away (see _NEGATION)."""
+    kept = _NEGATION.sub("", idea)
+    kept = _INLINE_NEGATION.sub("", kept)
+    kept = re.sub(r"\s+", " ", kept)
+    kept = re.sub(r"\s*([,.;:!])(?:\s*[,.;:!])+", r"\1", kept)
+    return kept.strip(" ,.;:!") or "Soft abstract color"
 
 
 def prompt_for(idea: str, n: int) -> str:
     take = _TAKES[n % len(_TAKES)]
-    return f"{idea.strip().rstrip('.')}, {take}. {_FRAME}"
+    return f"{positive_idea(idea)}, {take}. {_FRAME}"
 
 
 def fit(data: bytes, size: Size) -> bytes:

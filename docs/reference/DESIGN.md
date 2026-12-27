@@ -90,7 +90,10 @@ Dual theme, dark-first. Implementation:
   so words keep their theme's contrast; bubbles and the reminder strip turn to frosted glass
   over it, like the omnibox. Each conversation is given one picture from the set by the box
   the first time it opens (round robin, `POST /api/themes/{id}/background/pick`) and keeps it
-  on every phone; a new chat not saved yet shows the set's first. The theme's *Chat
+  on every phone; a new chat not saved yet shows the set's next (the one the box will give
+  it). Whenever the picture changes (a new chat taking its own, switching chats or themes, a
+  new set) the new one is loaded in full and then cross-fades in over the old in 900ms
+  (`ChatBackdropLayer.tsx`); with reduced motion it simply replaces it. The theme's *Chat
   background* row (thumbs, then in place: the Darkness slider, the set as phone-shaped tiles
   with a remove mark each, *Photo*, *Generate*, *New pictures every night*, *Remove the
   background*) saves its settings like a color; the pictures are the box's alone
@@ -100,8 +103,10 @@ Dual theme, dark-first. Implementation:
   chatting goes on, at the phone's own screen size in device pixels
   (`chatBackdrop.ts` `phoneSize`): the render core draws each at its `phone` aspect (9:20)
   at its largest size and the box scales it to cover the phone, cropped, never stretched
-  (`jbrain/theme_backgrounds.py`); the prompt keeps the lower half and centre calm for the
-  omnibox and the chat text. *New pictures every night* makes a fresh set of the theme's
+  (`jbrain/theme_backgrounds.py`); the prompt asks for a lower half that is deeper and calmer.
+  It describes only the picture, never the interface or what to leave out: the image model
+  (no negative prompt) draws whatever is named, so naming a message box or a watermark drew
+  them, and an idea's own "no …" clauses are taken out before it is drawn. *New pictures every night* makes a fresh set of the theme's
   count from its idea at 02:30 owner-local (the `nightly_theme_backgrounds` automation on
   Ops; clear of the 01:00 tool review, the 02:13 wiki jobs and the tasks from 03:00); a set
   replaces the old only once one picture is made, so a failed night keeps today's, and a

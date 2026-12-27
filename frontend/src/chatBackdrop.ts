@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { api, generatedImageUrl } from "./api/client";
 import { THEME_EVENT, currentThemeId, themeById } from "./theme";
 import type { Theme } from "./themeColors";
+import { syncOwnThemes } from "./themeSync";
 
 const PICKS_KEY = "jbrain.theme.picks";
 const PICKS_KEPT = 500;
@@ -54,7 +55,8 @@ export function phoneSize(): { w: number; h: number } {
 
 /**
  * The picture for `sessionId` under the theme this phone wears, or null when that theme has
- * none. A chat not saved yet shows the set's first picture until the box gives it its own.
+ * none. A chat not saved yet shows the set's next picture, the one the box will most likely
+ * give it, so a first message rarely changes it.
  */
 export function useChatBackdrop(sessionId: string | null): Backdrop | null {
   const [theme, setTheme] = useState(wornTheme);
@@ -77,22 +79,27 @@ export function useChatBackdrop(sessionId: string | null): Backdrop | null {
   useEffect(() => {
     if (!theme || !key || !sessionId || images.length === 0 || !stale) return;
     let live = true;
+    const fresh = cached === undefined;
     api
       .pickThemePicture(theme.id, sessionId)
       .then((imageId) => {
         keepPick(key, imageId);
         if (imageId) confirmed.add(`${key}:${imageId}`);
         if (live) bump((n) => n + 1);
+        // A first pick moved the set's next on the box; read it so the next new chat's
+        // stand-in is the picture it will really get.
+        if (fresh) void syncOwnThemes();
       })
       .catch(() => {
-        // Offline or the box is down: the cached pick, or the set's first, stands.
+        // Offline or the box is down: the cached pick, or the set's next, stands.
       });
     return () => {
       live = false;
     };
-  }, [theme, key, sessionId, images.length, stale]);
+  }, [theme, key, sessionId, images.length, stale, cached]);
 
   if (!bg || images.length === 0) return null;
-  const imageId = cached ?? images[0];
+  // Before the box answers (or for a chat not saved yet), the one it will most likely give.
+  const imageId = cached ?? images[(bg.next ?? 0) % images.length];
   return imageId ? { url: generatedImageUrl(imageId), dim: bg.dim } : null;
 }
