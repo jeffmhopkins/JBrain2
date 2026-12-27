@@ -36,13 +36,23 @@ function status(s: FoodRefSource): string {
   }
   if (s.state === "importing") return "Reading it in…";
   if (s.state === "ready") return `${count(s.rows)}${s.release ? ` · ${s.release}` : ""}`;
-  if (s.state === "failed") return s.error || "The download failed.";
+  if (s.state === "failed") return said(s.error);
   return `Not downloaded · ${size(s.size_bytes)}`;
 }
 
 function progress(s: FoodRefSource): number | null {
   if (!running(s) || s.bytes_total <= 0) return null;
   return Math.min(1, s.bytes_done / s.bytes_total);
+}
+
+/** A failure as the owner reads it. The box words its own since the fix for USDA's servers
+ *  being out of step; an older box's raw URL-and-digest reason reads as this instead. */
+function said(error: string): string {
+  if (!error) return "The download failed.";
+  if (/https?:\/\//.test(error) || /\b[0-9a-f]{40,}\b/.test(error)) {
+    return "The download didn't match what was expected. Try again later.";
+  }
+  return error;
 }
 
 function RefRow({
@@ -83,7 +93,7 @@ function RefRow({
       </p>
       {source.state === "ready" && source.error && (
         // An update that did not finish: the old copy still answers, and this says why.
-        <p className="food-ref-status food-error-line">{source.error}</p>
+        <p className="food-ref-status food-error-line">{said(source.error)}</p>
       )}
       {running(source) && (
         <progress
@@ -110,7 +120,7 @@ function RefRow({
           {removable && (
             <button
               type="button"
-              className={`sheet-action sheet-action-danger${armed ? " armed" : ""}`}
+              className={`food-btn food-btn-danger${armed ? " armed" : ""}`}
               disabled={busy}
               onBlur={() => setArmed(false)}
               onClick={() => {

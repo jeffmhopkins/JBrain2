@@ -127,6 +127,14 @@ _PROGRESS_WRITE_S = 2.0
 FETCH_TIMEOUT_S = 2 * 60 * 60
 
 
+# USDA's download host is several servers behind one name, and on 2026-12-27 one of them still
+# served older files under the current names (the foundation zip at 1,127,612 bytes instead of
+# 4,209,875; reproduced off the box, the same wrong digest the box got). A fresh connection
+# usually lands on a current server, so a file that comes back wrong is fetched again.
+FILE_ATTEMPTS = 5
+RETRY_WAIT_S = 3.0
+
+
 class Mismatch(Exception):
     """A downloaded file is not the one pinned (or larger than its cap): it is thrown away."""
 
@@ -403,12 +411,25 @@ async def remove(
 Getter = Callable[[str], AsyncGenerator[bytes]]
 
 
+def _pinned_sizes() -> dict[str, int]:
+    return {f.url: f.size for s in BY_ID.values() for f in s.files if f.sha256 is not None}
+
+
 async def _http_get(url: str) -> AsyncGenerator[bytes]:
     async with (
         httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(60.0)) as client,
         client.stream("GET", url) as reply,
     ):
         reply.raise_for_status()
+        # A pinned file of the wrong length is the wrong file: refused before its body is read,
+        # so an older copy costs one request, not a 450 MB download.
+        pinned = _pinned_sizes().get(url)
+        # A compressed answer's length is not the file's; the digest still checks it.
+        length = (
+            None if reply.headers.get("content-encoding") else reply.headers.get("content-length")
+        )
+        if pinned is not None and length is not None and length.isdigit() and int(length) != pinned:
+            raise Mismatch(f"{url}: {length} bytes, pinned {pinned}")
         async for chunk in reply.aiter_bytes(1 << 20):
             yield chunk
 
@@ -453,6 +474,32 @@ async def _download(
         await blobs.delete(digest)
         raise Mismatch(f"{f.url}: got {digest}")
     return digest
+
+
+async def _download_pinned(
+    blobs: BlobStore, f: RefFile, get: Getter, on_bytes: Callable[[int], Any]
+) -> str:
+    """`_download`, again on a wrong copy (see FILE_ATTEMPTS). The bytes a wrong copy counted
+    come back off the progress bar, so it never reads past the whole."""
+    for attempt in range(1, FILE_ATTEMPTS + 1):
+        counted = 0
+
+        async def tally(n: int) -> None:
+            nonlocal counted
+            counted += n
+            await on_bytes(n)
+
+        try:
+            return await _download(blobs, f, get, tally)
+        except Mismatch as exc:
+            await on_bytes(-counted)
+            log.warning("food.refs_wrong_copy", url=f.url, attempt=attempt, detail=str(exc))
+            # An unpinned file (Open Food Facts) fails here only by outgrowing its cap, which
+            # another fetch would only repeat, gigabytes at a time.
+            if f.sha256 is None or attempt == FILE_ATTEMPTS:
+                raise
+            await asyncio.sleep(RETRY_WAIT_S * attempt)
+    raise AssertionError("unreachable")
 
 
 # --- import -------------------------------------------------------------------------------------
@@ -650,7 +697,7 @@ async def run_import(
                 await progress(done, max(total, done))
 
             for f in src.files:
-                digests.append(await _download(blobs, f, get, on_bytes))
+                digests.append(await _download_pinned(blobs, f, get, on_bytes))
             await _set_state(maker, ctx, src.id, state="importing", bytes_done=0, bytes_total=0)
             rows = await _import(maker, ctx, blobs, src, digests, progress)
         await _set_state(
@@ -668,9 +715,7 @@ async def run_import(
         log.info("food.refs_imported", source=src.id, rows=rows)
     except Exception as exc:  # noqa: BLE001 — every failure is shown, and the old rows stay
         log.warning("food.refs_import_failed", source=src.id, error=repr(exc))
-        reason = str(exc) or type(exc).__name__
-        if isinstance(exc, TimeoutError):
-            reason = "The download took over two hours and was stopped."
+        reason = _plain(src, exc)
         with contextlib.suppress(Exception):
             await _set_state(
                 maker,
@@ -685,6 +730,24 @@ async def run_import(
         for digest in digests:
             with contextlib.suppress(Exception):
                 await blobs.delete(digest)
+
+
+def _plain(src: RefSource, exc: Exception) -> str:
+    """What the sheet says about a failed import: a sentence for the owner, never a URL or a
+    digest (those go to the log above)."""
+    if isinstance(exc, TimeoutError):
+        return "The download took over two hours and was stopped. Try again later."
+    if isinstance(exc, Mismatch):
+        return (
+            f"{src.title} kept sending a different copy of its files than this version of"
+            f" JBrain expects ({FILE_ATTEMPTS} tries). Its servers are usually back in step"
+            " within a day: try again later."
+        )
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"{src.title}'s download site answered {exc.response.status_code}. Try again later."
+    if isinstance(exc, httpx.HTTPError):
+        return f"Couldn't reach {src.title}'s download site. Try again later."
+    return str(exc) or type(exc).__name__
 
 
 def _now() -> datetime:

@@ -1006,7 +1006,12 @@ The box keeps its copy private, so nothing is owed beyond credit: the PWA names 
   like the phone's speech models), started from the PWA, never a shell step. Not a worker job:
   the worker runs one job at a time, and an import there would hold every meal estimate behind
   it. USDA's four zips are pinned by URL, size and sha256; Open Food Facts changes daily, so it
-  is pinned by URL and a size cap only. Each file streams into the blob store's own `food-refs`
+  is pinned by URL and a size cap only. USDA's host is several servers behind one name, and
+  on 2026-12-27 one still served older files under the current names (the box's first USDA
+  download failed on that). So a pinned file whose `Content-Length` differs is refused before its
+  body is read, and a file that comes back wrong is fetched again on a fresh connection, up to
+  five times with a growing pause, its bytes taken back off the progress bar. A failure reaches
+  the sheet as a sentence (`_plain`), never a URL or digest; those stay in the log. Each file streams into the blob store's own `food-refs`
   namespace (`put_stream`, never whole in memory) and is deleted once its rows are in. Parsing
   runs in a child process per file (`food/refs_parse.py`), so ten minutes of CSV never holds the
   API's GIL; its rows stream through `COPY` into temp tables and are swapped in with one

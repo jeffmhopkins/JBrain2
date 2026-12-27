@@ -1339,13 +1339,24 @@
 .food-ref-bar::-moz-progress-bar {
   background: var(--steel-text);
 }
+/* Two equal buttons on the card's own surface, so neither melts into it nor outgrows the other. */
 .food-ref-actions {
   display: flex;
-  align-items: center;
   gap: 8px;
 }
-.food-ref-actions .sheet-action {
-  margin-left: auto;
+.food-ref-actions .food-btn {
+  flex: 1;
+}
+.food-ref-actions .food-btn:not(.food-btn-primary) {
+  background: var(--bg);
+}
+/* The second tap of Remove, as every destructive second tap reads in the app. */
+.food-ref-actions .food-btn-danger.armed {
+  background: var(--rose);
+  color: #fff;
+}
+.food-ref-status {
+  overflow-wrap: anywhere;
 }
 
 /* Last night opens the night (food/SleepNight.tsx): the whole card is the target. */
