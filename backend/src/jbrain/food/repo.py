@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.food import typical
 from jbrain.food.logic import (
     ItemDraft,
     Line,
@@ -191,6 +192,7 @@ def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
         # Read only if loaded: touching an unloaded column_property would lazy-load, which an
         # async session can't; a meal made in this session has no answers yet.
         note_editable=not meal.__dict__.get("note_answered", False) and not _stuck(meal),
+        favourite=meal.favourite_id is not None,
     )
 
 
@@ -1244,8 +1246,16 @@ class FoodRepo:
             unit=unit,  # type: ignore[arg-type]  # a stored unit, CHECK-constrained
         )
 
-    async def day(self, ctx: SessionContext, day: date, tz_offset_minutes: int) -> DayOut:
-        """Today, as the owner's clock draws it: every window is whole local days."""
+    async def day(
+        self,
+        ctx: SessionContext,
+        day: date,
+        tz_offset_minutes: int,
+        *,
+        now: datetime | None = None,
+    ) -> DayOut:
+        """Today, as the owner's clock draws it: every window is whole local days. `now` sets
+        the hour "usual by now" compares at (tests pin it)."""
         offset = timedelta(minutes=tz_offset_minutes)
         start = datetime(day.year, day.month, day.day, tzinfo=UTC) - offset
         end = start + timedelta(days=1)
@@ -1297,6 +1307,19 @@ class FoodRepo:
                     )
                 )
             ).scalar_one_or_none()
+            first, last_day = typical.window(day)
+            burned_week = {
+                d: float(k)
+                for d, k in (
+                    await session.execute(
+                        select(EnergyBurned.day, EnergyBurned.kcal).where(
+                            EnergyBurned.domain_code == BURNED_DOMAIN,
+                            EnergyBurned.day >= first,
+                            EnergyBurned.day <= last_day,
+                        )
+                    )
+                ).all()
+            }
         sums = totals(Line(0.0, m.kcal, m.protein_g, m.carbs_g, m.fat_g) for m in meal_views)
         by_day: dict[date, float] = {}
         for eaten_at, kcal in history:
@@ -1308,8 +1331,11 @@ class FoodRepo:
             # Mixed units average in the newest entry's unit, the one Today shows.
             unit = week[-1].unit
             avg7 = round(sum(to_unit(float(w.value), w.unit, unit) for w in week) / len(week), 1)
-        night = (await self.nights_between(ctx, day, day)).get(day)
-        heart = (await self.heart_between(ctx, day, day)).get(day)
+        nights = await self.nights_between(ctx, first, day)
+        hearts = await self.heart_between(ctx, first, day)
+        night = nights.get(day)
+        heart = hearts.get(day)
+        cutoff = typical.cutoff_minute(day, now or datetime.now(UTC), tz_offset_minutes)
         overnight = (
             await self.heart_samples(ctx, night.start_at, night.end_at) if night is not None else []
         )
@@ -1328,6 +1354,13 @@ class FoodRepo:
             sleep=night,
             resting_bpm=heart.resting_bpm if heart is not None else None,
             heart_samples=overnight,
+            typical_eaten=typical.typical_eaten(
+                ((t, k) for t, k in history), day, tz_offset_minutes, cutoff
+            ),
+            typical_burned=typical.typical_burned(burned_week, day, cutoff),
+            typical_at=f"{cutoff // 60:02d}:{cutoff % 60:02d}" if cutoff is not None else None,
+            asleep_avg7=typical.mean(n.asleep_min for d, n in nights.items() if d < day),
+            resting_avg7=typical.mean(h.resting_bpm for d, h in hearts.items() if d < day),
         )
 
     async def approve_meal(
