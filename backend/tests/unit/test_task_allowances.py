@@ -127,6 +127,9 @@ ALWAYS_OFFERED = frozenset(
         "read_heart_rate",
         "read_sleep",
         "read_weight",
+        # A run can propose a meal into Needs review but never log one: approval takes the
+        # owner's own message, which a task run has none of (FOOD_TRACKER_PLAN F6).
+        "log_food",
         "remove_external_video",
         "remove_research_report",
         # Its sandbox has no network.

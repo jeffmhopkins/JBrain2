@@ -336,6 +336,7 @@ _AUTHORS_BRIEF = {
     "read_weight",
     "read_sleep",
     "read_heart_rate",
+    "log_food",
     "remove_research_report",
     "radio",
     "request_rebuild",

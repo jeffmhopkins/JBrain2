@@ -174,6 +174,8 @@ _UNTAGGED_OK = frozenset(
         "read_weight",
         "read_sleep",
         "read_heart_rate",
+        # A meal proposed into `general` (F6): nothing firewalled on the step.
+        "log_food",
     }
 )
 
