@@ -7286,7 +7286,7 @@ def test_history_drops_quiet_turns_and_marks_moves_it_only_claimed() -> None:
     assert '(did: "+t.d+")":gbClaimNote(r))' in page
     h = page.index("function gbHist(now){")
     hist = page[h : h + 1500]
-    assert 'return !(String(x.a||"")==="(stayed quiet)"&&!x.w&&!x.d); }' in hist
+    assert 'return !(String(x.a||"")==="(stayed quiet)"&&!x.w&&!x.d&&!x.wn); }' in hist
     assert 'if(o.follow==="me"&&o._gbFollowed){ w.follow="me"; n++; }' in page
 
 

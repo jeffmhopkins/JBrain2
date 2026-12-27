@@ -294,7 +294,7 @@ def test_a_held_reply_is_said_once_the_ear_is_quiet_and_no_words_came() -> None:
         "play([[2500,{busy:false,inFlight:true}],[2750,quiet]]),"
         "play([[2500,{busy:false,stop:true}],[3000,quiet]]),"
         # Too old: an ear open for the whole window lets it go.
-        "play([[5000,ear],[10001,quiet],[12500,quiet]])]))"
+        "play([[5000,ear],[19000,ear],[20001,quiet],[22500,quiet]])]))"
     )
     noise, flight, asleep, old = got
     assert noise == {"out": [[3000, "hi"]], "left": False}
@@ -320,17 +320,22 @@ def test_a_held_reply_is_let_go_when_a_turn_starts() -> None:
 
 
 def test_the_held_reply_waits_for_the_pages_own_talking_and_transcript_checks() -> None:
-    """Review of the first cut: vadOn alone is off during the 5 s a transcript is awaited, so
-    the stale line was said under the person's own turn."""
+    """Review of the first cut: vadOn alone is off while a transcript is awaited, so the stale
+    line was said under the person's own turn."""
     src = (_SITE / "growbot-clip.js").read_text(encoding="utf-8")
     busy = src[src.index("  function heldBusy() {") : src.index("  function heldStop() {")]
     for word in (
-        "root._personTalking()",
+        "root.vadOn",
+        "root._pcmLive",
+        "root.recording",
+        "root._humanT",
         "root._sttBusy",
         "root._sttOvl > 0",
         "root._speechBusy()",
     ):
         assert word in busy
+    # Not vadHoldUntil: its flat 5 s after every clip outlived the hold in the cab.
+    assert "vadHoldUntil" not in busy.split("*/")[-1]
     stop = src[src.index("  function heldStop() {") : src.index("  function heldTick() {")]
     for word in (
         'root.energyState === "asleep"',
@@ -341,7 +346,8 @@ def test_the_held_reply_waits_for_the_pages_own_talking_and_transcript_checks() 
     ):
         assert word in stop
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    for name in ("_personTalking", "_speechBusy", "soulOwned"):
+    assert ",_pcmLive" in page and "var _humanT" in page
+    for name in ("_speechBusy", "soulOwned"):
         assert f"function {name}(" in page
     assert "window._sttBusy=" in page and "var _sttSnap=null,_sttOvl" in page
 
@@ -356,8 +362,13 @@ def test_the_page_records_clip_turns_and_holds_floor_yields() -> None:
     # Motion clips with no turn between share one slot of the ring, and a quiet one keeps the
     # words the slot had.
     assert 'if(extra&&extra.clip==="motion") _tr.mc=1;' in page
-    assert "_gbMcQuiet=_gbMcSame&&!_tr.h&&!gbSayOf(_tr.a);" in page
-    assert "||(_gbMcSame&&!_gbMcQuiet))" in page
+    assert (
+        "var _gbMcSame=_tr.mc&&_lastTr&&_lastTr.mc&&((gbSayOf(_tr.a)&&!_lastTr.h)"
+        "||!(gbSayOf(_lastTr.a)||_lastTr.w||_lastTr.d||_lastTr.wn||_lastTr.h));" in page
+    )
+    assert "if((_tr.b&&_lastTr&&_lastTr.b)||_gbMcSame)" in page
+    # A quiet turn that only carries a watch note still reaches the history.
+    assert '"(stayed quiet)"&&!x.w&&!x.d&&!x.wn); }),' in page
     # Only the floor yield (an autonomous turn while the ear is open) is held to say later.
     assert 'if(!_gbHuman&&vadOn){ _yieldSaid=1; _gbFloorHeld=1; _voiceNote("yielded");' in page
     record = page[page.index("var _gbWn=window.gbClip.watchNote();") :][:400]

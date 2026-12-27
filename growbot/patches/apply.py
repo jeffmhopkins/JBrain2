@@ -6780,12 +6780,14 @@ DRIVE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "if(_tr.b&&_lastTr&&_lastTr.b) _live.scratch.traces[_live.scratch.traces.length-1]=_tr;",
-        # A quiet motion clip (nothing said, nothing held to say) keeps the slot's words.
-        'if(extra&&extra.clip==="motion") _tr.mc=1; var _gbMcSame=_tr.mc&&_lastTr&&_lastTr.mc,'
-        " _gbMcQuiet=_gbMcSame&&!_tr.h&&!gbSayOf(_tr.a);"
-        " if((_tr.b&&_lastTr&&_lastTr.b)||(_gbMcSame&&!_gbMcQuiet))"
-        " _live.scratch.traces[_live.scratch.traces.length-1]=_tr;"
-        " else if(_gbMcQuiet){}",
+        # Motion clips with no turn between share a slot. One that said words takes it, and so
+        # does any clip after one that left nothing (no words, move, note or held line). A quiet
+        # one after words gets its own slot, which history skips and the next clip takes, so the
+        # words stay.
+        'if(extra&&extra.clip==="motion") _tr.mc=1; var _gbMcSame=_tr.mc&&_lastTr&&_lastTr.mc'
+        "&&((gbSayOf(_tr.a)&&!_lastTr.h)||!(gbSayOf(_lastTr.a)||_lastTr.w||_lastTr.d||_lastTr.wn||_lastTr.h));"
+        " if((_tr.b&&_lastTr&&_lastTr.b)||_gbMcSame)"
+        " _live.scratch.traces[_live.scratch.traces.length-1]=_tr;",
         1,
     ),
     (
@@ -6804,6 +6806,12 @@ DRIVE_PATCHES: list[tuple[str, str, str, int]] = [
         'return JSON.stringify(r)+(note?"\\n"+a:"")+(t.d?"\\n(did: "+t.d+")":gbClaimNote(r)); }',
         'return JSON.stringify(r)+(note?"\\n"+a:"")+(t.d?"\\n(did: "+t.d+")":gbClaimNote(r))'
         '+(t.wn?"\\n"+t.wn:""); }',
+        1,
+    ),
+    (
+        "v3/next.html",
+        'var _gbKt=tr.filter(function(x){ return !(String(x.a||"")==="(stayed quiet)"&&!x.w&&!x.d); }),',
+        'var _gbKt=tr.filter(function(x){ return !(String(x.a||"")==="(stayed quiet)"&&!x.w&&!x.d&&!x.wn); }),',
         1,
     ),
     (

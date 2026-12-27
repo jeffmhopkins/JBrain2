@@ -51,7 +51,7 @@
   var RING_MS = 4000, PRE_MS = 1500, POST_MS = 1500, AHEAD_MS = 3000, CLIP_MAX = 12, CLIP_MIN = 4;
   var MOTION_FD = 3, LIGHT_SHARE = 0.6, GAP_MS = 20000, ALONE_GAP_MS = 120000, PERSON_MS = 60000;
   var ASK_GAP_MS = 5000, SELF_GAP_MS = 30000, TTL_MS = 12000, RETRY_MS = 700, STILL_ACT = 0.8;
-  var RIDE_HOLD_MS = 120000, HELD_MAX_MS = 10000, HELD_QUIET_MS = 2000;
+  var RIDE_HOLD_MS = 120000, HELD_MAX_MS = 20000, HELD_QUIET_MS = 2000;
   var PX = 320, PX_LOW = 240, Q = 0.55;
   var ASK_RE = /\b(?:watch|look at)\s+(?:this|that|me|what i do|what happens)\b|\bwatch\s+(?:closely|carefully)\b|\bkeep\s+(?:watching|an eye on (?:this|that))\b/i;
 
@@ -219,12 +219,14 @@
      take and label; heardText calls heard; a reply's "watch" calls self. */
   var canvas = null, clipper = make({ log: function (k, d) { try { root.logEv(k, d); } catch (e) {} } });
   var held = makeHeld();
-  /* The held reply's ear check: the page's own tests of someone talking (the ear, the 5 s it
-     holds for a transcript, a person's turn just asked), a transcript in flight, and his own
-     voice or a queued line. Says it through the page's speak and puts it in the turn record the
+  /* The held reply's ear check: the ear open or recording, a person's turn just asked, a
+     transcript in flight, and his own voice or a queued line. Not the 5 s vadHoldUntil keeps
+     after every clip: _sttBusy covers the transcript itself, and that flat 5 s outlived the
+     hold in the cab, where road noise closes a clip every few seconds. Says it through the page's speak and puts it in the turn record the
      yield left quiet. The repeat check already kept it when the reply landed. */
   function heldBusy() {
-    var talk = typeof root._personTalking === "function" ? root._personTalking() : !!root.vadOn || !!root.recording;
+    var n = Date.now(), human = root._humanT > 0 && n - root._humanT >= 0 && n - root._humanT < 5000;
+    var talk = !!root.vadOn || !!root._pcmLive || !!root.recording || human;
     var mouth = typeof root._speechBusy === "function" ? root._speechBusy() : false;
     return talk || !!root._sttBusy || root._sttOvl > 0 || mouth;
   }
