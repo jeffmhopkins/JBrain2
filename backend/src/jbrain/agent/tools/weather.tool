@@ -34,8 +34,7 @@ can't be found, retrying it in another comma format won't help; try the nearest 
 city.
 
 - **today / week**: the owner sees a weather card with every number, hour or day, the NWS
-  heat index (with the day's peak) and any official alert. Don't restate it (unless you passed
-  `show: false`, when there is no card). Reply with at
+  heat index (with the day's peak) and any official alert. Don't restate it. Reply with at
   most a one-line takeaway ("Rain most likely Wednesday."; "Heat Advisory, feels like 110°
   this afternoon."), or nothing. An alert in the summary is real NWS data, worth a line.
   It reaches a week ahead; for longer outlooks, search the web.
@@ -48,6 +47,9 @@ city.
   National Hurricane Center): category, winds, pressure, motion, distance and direction.
   The card shows the track and cone and, inside U.S. NWS coverage only, the official
   watch or warning, a wind and rain timeline and impacts. Don't restate it. Never claim
-  a watch or warning the card does not show. Surge is a banded estimate and timing is
+  a watch or warning the result does not name. Surge is a banded estimate and timing is
   approximate. Never tell the owner to evacuate; point to local emergency management and
   hurricanes.gov for official orders.
+
+With `show: false` there is no card, so the text is all the owner has of it: say what
+matters.

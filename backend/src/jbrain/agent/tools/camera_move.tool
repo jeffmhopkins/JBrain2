@@ -9,7 +9,7 @@ params:
   properties:
     show:
       type: boolean
-      description: With look_after, default true posts the still; false shows it only to you.
+      description: With look_after, default true posts the still; false keeps it out of the chat.
     camera:
       type: string
       description: The camera, by the name the owner gave it in Settings. Omit it when there is only one; with several, omitting it lists them.

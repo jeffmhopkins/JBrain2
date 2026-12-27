@@ -141,7 +141,7 @@ Save a fetch-compute-draw loop once, then rerun it in one step. When the owner w
 kept current (planes near a pad, a tide table, a price, a countdown) and you would otherwise
 fetch, read, compute and redraw it again every time, save it as a widget once and call
 `widget run` after: the box fetches the sources, runs the code in the sandbox and shows the
-new card, and you get its values back to talk about.
+new card (none with `show: false`), and you get its values back to talk about.
 
 Write the code the way `run_python` runs it: a fresh process each run, the standard library,
 numpy and pandas, no network. Each source's body is a file under artifacts/; a source that

@@ -473,7 +473,7 @@ def _summarize(
     flagged approximate — and notes the card carries the rest. Binds the model to the
     honesty boundary: official warnings come from NWS where it covers the point; surge,
     rainfall, and arrival timing are approximate or banded, and evacuation follows
-    official orders, not this card."""
+    official orders, not this tool."""
     move = movement(storm)
     motion = f"moving {move}" if move != "stationary" else "nearly stationary"
     parts = [

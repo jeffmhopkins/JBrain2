@@ -233,7 +233,7 @@ def _heat_note(w: Weather) -> str:
 def _summarize(w: Weather, alert: dict | None = None, shown: bool = True) -> str:
     """A concise text observation so the model can answer in prose even though the card
     carries the detail; spells out the next few hours (today) or days (week), then notes
-    the card is shown. Leads with any OFFICIAL NWS alert — the card banners it, and it is
+    the card is shown when it is. Leads with any OFFICIAL NWS alert — the card banners it, and it is
     exactly the thing (a Heat Advisory, a Wind Chill Warning) the raw numbers understate."""
     alert_note = ""
     if alert is not None:

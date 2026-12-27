@@ -1722,7 +1722,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "transcribe.tool": (
             "transcribe",
             5,
-            "675429abf9a1b3bb57017c8071f497323caad72b0c416ebe02ac8dfe28489a0f",
+            "d67dc09a5667ef8b267dc784351315037e07fcd9c81bc7fa7cbdcf0b32246e6f",
         ),
         "analyze_video.tool": (
             "analyze_video",
@@ -1827,7 +1827,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "camera_look.tool": (
             "camera_look",
             3,
-            "b10ec30e6f69aa28e0510c362476291149c2ac6470f56e23fbfe565b1d840fb2",
+            "4bfc2c7810da35343a00d554540cf5c78ab29c93fd851aca1016332d7ec7b444",
         ),
         # W3g: the motion the cameras recorded in a window, and a few of its stills.
         "camera_events.tool": (
@@ -1839,7 +1839,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "camera_move.tool": (
             "camera_move",
             4,
-            "cb46cb2a3f02e17341205b5fe3dd04b4f1df1ae74f873828df02ecf9a98918d3",
+            "9b32595d0a6be9bc1d997ae1bff0f9950a54cbec4b9fcad5cae532f1cd0ebf69",
         ),
         # DOOR_TALK_PLAN.md A1: speaking and hearing through a camera, on a timed card.
         "camera_say.tool": (
@@ -1892,7 +1892,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "weather.tool": (
             "weather",
             6,
-            "b73adc9a2eaea8bdc4da3030ab6514b9a5da78b9e52b70c7b9c5ce03dceb8365",
+            "59b8087ee22ed1f33ea6eef22a2e1eed94e8ba1b882432105e3771155f1e4fde",
         ),
         "gmail_search.tool": (
             "gmail_search",
@@ -2113,7 +2113,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "widget.tool": (
             "widget",
             6,
-            "9d10fc581601f4a47e61173b1e77df0886eea6bb69a03316f520aad2eae3f675",
+            "09f7dbfd724008d8666bc1c1ab62019897deab083457ac1fd5997f81827cd58b",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
@@ -2133,7 +2133,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "crop_regions.tool": (
             "crop_regions",
             6,
-            "4ef40dc7c85ea425a39bb3747a6b235fd9055e377d0a13f07404b78f36ceaa6f",
+            "46bd7609cfe31a9fb5f4391c7c37d6e30f6054c297e4fee670c24e17eb07818f",
         ),
         "prefs_read.tool": (
             "prefs_read",

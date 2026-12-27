@@ -56,10 +56,10 @@ that one part out of the photo"**.
 
 Give a source (an attachment the owner sent, or an image you made/grabbed) plus EITHER
 `target` — what to find, in words — or `boxes` when you already know the pixel regions. The
-card (left out with `show: false`) shows the original with each region marked, so the owner can see where every crop came
-from. Each crop is a chat image with its own id, so it can also be pasted elsewhere: a
-canvas `html` block with `<img src="jbrain-image:<id>">` places it at any spot on another
-picture.
+card (left out with `show: false`) shows the original with each region marked, so the
+owner can see where every crop came from. Each crop is a chat image with its own id, so it
+can also be pasted elsewhere: a canvas `html` block with `<img src="jbrain-image:<id>">`
+places it at any spot on another picture.
 
 **Say how many you found, and do not imply it is all of them.** Finding regions in an image
 is unreliable in one specific direction: it MISSES things silently. Six faces returned from a

@@ -191,6 +191,11 @@ async def test_show_false_keeps_the_still_out_of_the_chat(
     rig = Rig(monkeypatch)
     out = await rig.look({"camera": "porch", "show": False}, _ctx(can_see=True))
     assert out.images and out.view is None and rig.kept
+    moved = await rig.move(
+        {"action": "nudge", "direction": "left", "look_after": True, "show": False},
+        _ctx(can_see=True),
+    )
+    assert moved.images and moved.view is None
 
 
 async def test_a_blind_model_is_pointed_at_analyze_image(monkeypatch: pytest.MonkeyPatch) -> None:

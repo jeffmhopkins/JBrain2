@@ -400,6 +400,9 @@ async def test_range_week_returns_a_daily_view() -> None:
     out = await _tool(handle)({"location": "Portland, OR", "range": "week"}, CTX)
     assert isinstance(out, ToolOutput)
     assert "This week" in out and "7-day forecast" in out
+    quiet = await _tool(handle)({"location": "Portland, OR", "range": "week", "show": False}, CTX)
+    assert isinstance(quiet, ToolOutput) and quiet.view is None
+    assert "This week" in quiet and "showing" not in quiet
     data = out.view.data  # type: ignore[union-attr]
     assert data["range"] == "week"
     assert [d["label"] for d in data["days"]] == ["Today", "Sat", "Sun"]
