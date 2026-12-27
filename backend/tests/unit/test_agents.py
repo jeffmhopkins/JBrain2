@@ -890,7 +890,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # the compute and citation rules are unchanged (TOOL_CATALOG_PLAN.md T3).
         "jerv": (
             "agent-jerv-v130",
-            "02c8185289487cf69242ba3ee6ffe35d4ebdc2b6b881a4736d7fc2761334169b",
+            "d10c94c1585516704e58a2cc2822b936fe5668cea5acc3c6dd79718b367c4cc3",
         ),
         "archivist": (
             "agent-archivist-v16",
