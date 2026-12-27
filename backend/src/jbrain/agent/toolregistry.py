@@ -20,6 +20,7 @@ from typing import Any
 from jbrain.agent import tool_catalog
 from jbrain.agent.chat_message_pass import ASK_BACK, EDIT_LINKED, LINK_BACK
 from jbrain.agent.contracts import PermissionClass, ToolSpec
+from jbrain.agent.location_pass import LOCATION_TOOLS
 from jbrain.agent.toolfile import ToolFile, load_tool
 from jbrain.llm import LlmTool
 
@@ -239,6 +240,10 @@ class ToolRegistry:
             return False
         if allow is not None and tool.name not in allow:
             return False
+        # Jerv's location reads (agent/location_pass.py), named on its closed list past its
+        # empty scopes: each handler holds them to the chat's Location switch instead.
+        if allow is not None and tool.name in LOCATION_TOOLS:
+            return True
         # A per-agent extra grant admits an otherwise-excluded tool AHEAD of the web /
         # NEVER_DEFAULT gates below — but still bounded by domain visibility.
         if tool.name in extra:

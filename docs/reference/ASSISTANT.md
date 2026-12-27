@@ -924,7 +924,23 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   debug chat has no switch to turn on. Only the owner's own typed turn spends a *Just once*. A
   task run reads them only once its *Health statistics* group is on (`tasks/allowances.py`
   `OPT_IN_GROUPS`, `tools_on: ["health"]`, off by default) (`../plans/FOOD_TRACKER_PLAN.md`
-  "Health statistics per chat"). `log_food` keeps its own approval and is not behind the switch. Jerv (and Brain, by its wildcard) also holds one
+  "Health statistics per chat"). `log_food` keeps its own approval and is not behind the switch.
+  **The owner's own location history** sits behind the same kind of switch (owner, 2026-12-27,
+  `agent/location_pass.py`): `agent_sessions.location_access` (a Jerv chat's *Location history*
+  setting, migration 0404) is off by default, and while it is off a read of `where_was_i`,
+  `location_history`, `location_query`, `time_at_place`, `find_when_at` or `nearby_now` returns a
+  `location_access_ask` card (*Just once* · *All chat*, `location_once_at` claimed by the next
+  typed owner turn within 10 minutes, `sessions.claim_location_once`). The registry admits these
+  six to Jerv's closed list past its empty scopes (`toolregistry._admits`); the location wrapper
+  (`locationtools._owner_only` → `_jerv_gate`) checks the pass first, refuses any `subject` but
+  the owner, then reads as the full owner with place names held to `general` + `location`. The
+  household tools (`where_is`, `device_status`, `home_status`) and `save_place` stay Brain-only.
+  Background turns read the chat's switch, a relay reads none, and a task is never offered them
+  (`TaskAllowances.hidden_tools`). Brain chats are unchanged: their `location` scope decides.
+  Jerv has the internet, so a stop's name, street address or time it reads can reach a web
+  query; `position_gate` still refuses the owner's raw coordinates in any outbound call. The
+  stop names come from the on-box Overture map places and the offline town list, never an
+  outside geocoder. Jerv (and Brain, by its wildcard) also holds one
   tracker write, **`log_food`** (F6, `agent/foodlogtools.py`): a meal proposed from this chat's
   own `general` photo or the owner's words lands held and unapproved, stamped with the chat and
   run that proposed it, and shows as a `meal_card` whose buttons are the owner's routes. The

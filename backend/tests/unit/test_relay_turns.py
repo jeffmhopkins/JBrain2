@@ -11,6 +11,7 @@ from jbrain.agent.briefs import FEED_TAG
 from jbrain.agent.chat_relays import Relay
 from jbrain.agent.health_pass import HealthStatsPass
 from jbrain.agent.live_turn import _LiveTurn
+from jbrain.agent.location_pass import LocationPass
 from jbrain.agent.owner_notes import MARKER
 from jbrain.agent.relay_notes import HEADER, defang_relay_header
 from jbrain.agent.relay_turns import (
@@ -200,6 +201,8 @@ async def test_a_relay_turn_reads_no_health_statistics_whatever_its_chats_switch
     await _settle(runner)
     [call] = executor.calls
     assert call["health_stats"] == HealthStatsPass(allowed=False)
+    # Nor the owner's location, for the same reason.
+    assert call["location_access"] == LocationPass(allowed=False)
 
 
 async def test_a_busy_chat_waits_and_one_chat_takes_one_at_a_time() -> None:
