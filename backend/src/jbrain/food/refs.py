@@ -424,7 +424,10 @@ async def _http_get(url: str) -> AsyncGenerator[bytes]:
         # A pinned file of the wrong length is the wrong file: refused before its body is read,
         # so an older copy costs one request, not a 450 MB download.
         pinned = _pinned_sizes().get(url)
-        length = reply.headers.get("content-length")
+        # A compressed answer's length is not the file's; the digest still checks it.
+        length = (
+            None if reply.headers.get("content-encoding") else reply.headers.get("content-length")
+        )
         if pinned is not None and length is not None and length.isdigit() and int(length) != pinned:
             raise Mismatch(f"{url}: {length} bytes, pinned {pinned}")
         async for chunk in reply.aiter_bytes(1 << 20):
@@ -491,7 +494,9 @@ async def _download_pinned(
         except Mismatch as exc:
             await on_bytes(-counted)
             log.warning("food.refs_wrong_copy", url=f.url, attempt=attempt, detail=str(exc))
-            if attempt == FILE_ATTEMPTS:
+            # An unpinned file (Open Food Facts) fails here only by outgrowing its cap, which
+            # another fetch would only repeat, gigabytes at a time.
+            if f.sha256 is None or attempt == FILE_ATTEMPTS:
                 raise
             await asyncio.sleep(RETRY_WAIT_S * attempt)
     raise AssertionError("unreachable")

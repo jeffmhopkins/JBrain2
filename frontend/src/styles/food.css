@@ -1277,6 +1277,11 @@
 .food-ref-actions .food-btn:not(.food-btn-primary) {
   background: var(--bg);
 }
+/* The second tap of Remove, as every destructive second tap reads in the app. */
+.food-ref-actions .food-btn-danger.armed {
+  background: var(--rose);
+  color: #fff;
+}
 .food-ref-status {
   overflow-wrap: anywhere;
 }

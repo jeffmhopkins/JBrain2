@@ -516,3 +516,23 @@ async def test_the_refs_routes(
         assert client.get("/api/food/refs/lookup", params={"q": "egg"}).json() == []
     finally:
         client.__exit__(None, None, None)
+
+
+async def test_an_unpinned_file_over_its_cap_is_not_fetched_again(
+    maker: async_sessionmaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(refs, "RETRY_WAIT_S", 0.0)
+    blobs = FsBlobStore(tmp_path / "blobs").namespace(refs.BLOB_NAMESPACE)
+    body = _off_file()
+    off = replace(_source("off", [body], pin=False))
+    off = replace(off, files=(replace(off.files[0], size=len(body) // 2),))
+    asked: list[str] = []
+    serve = _getter({off.files[0].url: body})
+
+    def counting(url: str) -> AsyncGenerator[bytes]:
+        asked.append(url)
+        return serve(url)
+
+    await refs.run_import(maker, OWNER, blobs, off, counting)
+    assert (await refs.states(maker, OWNER))["off"].state == "failed"
+    assert asked == [off.files[0].url]

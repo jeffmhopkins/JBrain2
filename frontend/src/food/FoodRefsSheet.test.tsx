@@ -115,6 +115,10 @@ describe("FoodRefsSheet", () => {
     // One pair of equal buttons: the same class, side by side.
     expect(again.className).toContain("food-btn");
     expect(remove.className).toBe("food-btn food-btn-danger");
+    fireEvent.click(remove);
+    expect(screen.getByRole("button", { name: "Tap again to remove" }).className).toContain(
+      "armed",
+    );
   });
 
   it("shows the box's own sentence as it is", async () => {

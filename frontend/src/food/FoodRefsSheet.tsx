@@ -120,7 +120,7 @@ function RefRow({
           {removable && (
             <button
               type="button"
-              className="food-btn food-btn-danger"
+              className={`food-btn food-btn-danger${armed ? " armed" : ""}`}
               disabled={busy}
               onBlur={() => setArmed(false)}
               onClick={() => {
