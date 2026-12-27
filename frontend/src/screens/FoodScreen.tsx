@@ -20,6 +20,7 @@ import {
 import { type StartCamera, cameraSupported, startCamera } from "../faceCam";
 import { DockedBar } from "../food/DockedBar";
 import { EnergyCard } from "../food/EnergyCard";
+import { EnergyDay } from "../food/EnergyDay";
 import { FavouritesSheet, MakeFavouriteSheet } from "../food/FavouriteSheets";
 import { FixLineSheet } from "../food/FixLineSheet";
 import { FoodRefsSheet } from "../food/FoodRefsSheet";
@@ -89,6 +90,7 @@ type SheetState =
   | { kind: "makeFav"; mealId: string }
   | { kind: "refs" }
   | { kind: "photoPick" }
+  | { kind: "energy" }
   | null;
 
 interface Toast {
@@ -730,10 +732,12 @@ export function FoodScreen({
                 eaten={eatenKcal}
                 burned={shown.burned_kcal ?? null}
                 protein={eatenProtein}
+                meals={counted.map((m) => m.kcal ?? 0)}
                 typicalEaten={shown.typical_eaten ?? null}
                 typicalBurned={shown.typical_burned ?? null}
                 typicalAt={isToday ? (shown.typical_at ?? null) : null}
                 isToday={isToday}
+                onOpen={() => setSheet({ kind: "energy" })}
               />
               <SleepCard
                 sleep={shown.sleep ?? null}
@@ -919,6 +923,22 @@ export function FoodScreen({
             putMeal(meal);
             setSheet({ kind: "meal", id: meal.id });
           }}
+        />
+      )}
+      {sheet?.kind === "energy" && shown && (
+        <EnergyDay
+          title={isToday ? "Energy today" : `Energy · ${dayTitle(date, today)}`}
+          meals={counted.map((m) => {
+            const at = new Date(m.eaten_at);
+            return { id: m.id, minute: at.getHours() * 60 + at.getMinutes(), kcal: m.kcal ?? 0 };
+          })}
+          burned={shown.burned_kcal ?? null}
+          protein={eatenProtein}
+          typicalEaten={shown.typical_eaten ?? null}
+          typicalBurned={shown.typical_burned ?? null}
+          typicalAt={isToday ? (shown.typical_at ?? null) : null}
+          nowMinute={isToday ? new Date().getHours() * 60 + new Date().getMinutes() : null}
+          onClose={() => setSheet(null)}
         />
       )}
       {night && <SleepNight date={night} onClose={() => setNight(null)} />}

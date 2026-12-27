@@ -94,9 +94,24 @@ describe("FoodScreen", () => {
     expect(within(energy).getByText("Health Connect · live")).toBeInTheDocument();
     // 1,430 burned against 610 eaten.
     expect(within(energy).getByText("820")).toBeInTheDocument();
-    expect(within(energy).getByText("more burned than eaten")).toBeInTheDocument();
+    expect(within(energy).getByText("more burned than eaten so far")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Health Connect" })).toBeNull();
     expect(put).not.toHaveBeenCalled();
+  });
+
+  it("opens the day since midnight from the energy card", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue({ ...today(), burned_kcal: 1430 });
+    vi.spyOn(api, "foodMeal").mockResolvedValue(lunch({ id: "m-est", status: "estimating" }));
+    render(<FoodScreen onClose={() => {}} />);
+    const energy = await screen.findByRole("region", { name: "Energy today" });
+    fireEvent.click(within(energy).getByRole("button", { name: "See the day" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(
+      within(sheet).getByRole("img", {
+        name: /^Since midnight: eaten 610 kcal, burned 1,430 kcal$/,
+      }),
+    ).toBeInTheDocument();
+    expect(within(sheet).getByText(/not when you burned it/)).toBeInTheDocument();
   });
 
   it("offers Health Connect once on a phone that hasn't granted it, and syncs after", async () => {
