@@ -16,6 +16,19 @@ function open() {
 }
 
 describe("FixLineSheet", () => {
+  it("says which food table row the estimate based the line on", () => {
+    const meal = lunch();
+    const first = meal.items[0] as (typeof meal.items)[number];
+    const based = { ...first, ref_source: "usda" as const, ref_name: "Egg, whole, scrambled" };
+    render(<FixLineSheet meal={meal} item={based} onClose={vi.fn()} onDone={vi.fn()} />);
+    expect(screen.getByText("Based on USDA: Egg, whole, scrambled")).toBeInTheDocument();
+  });
+
+  it("says nothing of a basis for a line estimated without one", () => {
+    open();
+    expect(screen.queryByText(/Based on/)).not.toBeInTheDocument();
+  });
+
   it("previews the line and the meal as the grams change", () => {
     open();
     expect(screen.getByTestId("fix-grams")).toHaveTextContent("35 g");

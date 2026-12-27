@@ -1,4 +1,4 @@
-"""Turn one file of a food download into rows for COPY (FOOD_TRACKER_PLAN.md F7a).
+"""Turn one file of a food download into rows for COPY (FOOD_TRACKER_PLAN.md F8a).
 
 Runs as its own process (`python -m jbrain.food.refs_parse`), one per file: reading Open Food
 Facts' 10 GB of TSV is minutes of pure Python, which inside the API process would hold the GIL

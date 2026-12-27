@@ -7,7 +7,7 @@ import asyncio
 import io
 import json
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -32,6 +32,7 @@ from jbrain.db.session import scoped_session
 from jbrain.food.estimate import FOOD_ESTIMATE_KIND, MEAL_TASK, FoodEstimator
 from jbrain.food.repo import FoodConflict, FoodRepo
 from jbrain.llm import FakeLlmClient, LlmRouter
+from jbrain.llm.types import LlmTurn
 from jbrain.main import create_app
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.storage import FsBlobStore
@@ -93,13 +94,19 @@ async def _client(url: str, maker: async_sessionmaker, tmp_path: Path) -> TestCl
 
 
 async def _run_estimates(
-    maker: async_sessionmaker, tmp_path: Path, answer: dict[str, Any] | str
+    maker: async_sessionmaker,
+    tmp_path: Path,
+    answer: dict[str, Any] | str,
+    *,
+    turns: Sequence[LlmTurn] = (),
+    **references: Any,
 ) -> FakeLlmClient:
     """Run every queued estimate the way the worker would: under the job's own narrowed
-    scope, against the same blob directory the API wrote the photo to."""
-    fake = FakeLlmClient([answer if isinstance(answer, str) else json.dumps(answer)])
+    scope, against the same blob directory the API wrote the photo to. `turns` script the
+    tool loop's model, `references` its food tables and web search (F8b)."""
+    fake = FakeLlmClient([answer if isinstance(answer, str) else json.dumps(answer)], turns=turns)
     router = LlmRouter({"local": fake}, {MEAL_TASK: ("local", "test-vision")})
-    estimator = FoodEstimator(maker, FsBlobStore(tmp_path), router)
+    estimator = FoodEstimator(maker, FsBlobStore(tmp_path), router, **references)
     # The router logs each call through a process-wide writer the app wired to ITS engine,
     # whose connections belong to the app's event loop; point it at this loop's engine,
     # as the worker process would have its own.

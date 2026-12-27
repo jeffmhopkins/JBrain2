@@ -127,7 +127,7 @@ ALWAYS_OFFERED = frozenset(
         # A run can propose a meal into Needs review but never log one: approval takes the
         # owner's own message, which a task run has none of (FOOD_TRACKER_PLAN F6).
         "log_food",
-        # Public reference data on the box (F7a).
+        # Public reference data on the box (F8a).
         "lookup_food",
         "remove_external_video",
         "remove_research_report",

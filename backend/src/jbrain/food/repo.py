@@ -85,6 +85,13 @@ USUALS_DOMAIN = FOOD_DOMAIN
 # A favourite is a one-tap shortcut; past a few hundred the sheet is a list nobody scrolls,
 # and the cap keeps a runaway client from filling the table.
 MAX_FAVOURITES = 200
+# The estimate's running account (F8b), as the column's CHECK holds it.
+MAX_ANALYSIS = 40_000
+
+
+def _clean(analysis: str) -> str:
+    # Postgres text holds no NUL, and a model can emit one.
+    return analysis.replace("\x00", "")[:MAX_ANALYSIS]
 
 
 class FoodConflict(Exception):
@@ -148,7 +155,9 @@ def _stuck(meal: FoodMeal) -> bool:
 RETEXT_STUCK = "this meal moved out of the food log, so it can't be counted again"
 
 
-def meal_out(meal: FoodMeal) -> MealOut:
+def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
+    """`analysis=False` for lists: a day's meals each carry up to 40,000 characters of
+    account, which only the one meal's sheet reads (it fetches the meal)."""
     return MealOut(
         id=str(meal.id),
         note_id=str(meal.source_note_id),
@@ -172,10 +181,13 @@ def meal_out(meal: FoodMeal) -> MealOut:
                 carbs_g=i.carbs_g,
                 fat_g=i.fat_g,
                 source=i.source,  # type: ignore[arg-type]  # CHECK-constrained
+                ref_source=i.ref_source,  # type: ignore[arg-type]  # CHECK-constrained
+                ref_name=i.ref_name,
             )
             for i in meal.items
         ],
         approved_at=meal.approved_at,
+        analysis=(meal.analysis or "") if analysis else None,
         # Read only if loaded: touching an unloaded column_property would lazy-load, which an
         # async session can't; a meal made in this session has no answers yet.
         note_editable=not meal.__dict__.get("note_answered", False) and not _stuck(meal),
@@ -271,6 +283,8 @@ class EstimateInput:
     photo_sha256: str | None
     photo_media_type: str | None
     usuals: list[UsualRef]
+    # Which estimate of the meal this is (`food_meals.estimate_run`).
+    run: int | None = None
 
 
 async def _usual_by_name(session: AsyncSession, name: str, domain: str) -> FoodUsual | None:
@@ -309,7 +323,11 @@ class FoodRepo:
         return (await session.execute(query)).scalar_one_or_none()
 
     async def _awaiting_estimate(
-        self, session: AsyncSession, meal_id: str, counted: str | None | _Unset = _UNSET
+        self,
+        session: AsyncSession,
+        meal_id: str,
+        counted: str | None | _Unset = _UNSET,
+        run: int | None = None,
     ) -> FoodMeal | None:
         """The meal, row-locked, if an estimate is still wanted. A duplicate or late job
         (two re-estimate taps, a retried job) finds it already `ready` — perhaps with the
@@ -321,7 +339,9 @@ class FoodRepo:
             return None
         if not isinstance(counted, _Unset) and counted != meal.note_text:
             return None
-        return meal
+        # `run`: the estimate this job was started for. A Try again on a meal still estimating
+        # starts another, and the first job's late writes must not land on the second's.
+        return meal if run is None or meal.estimate_run == run else None
 
     async def get_meal(self, ctx: SessionContext, meal_id: str) -> MealOut | None:
         async with scoped_session(self._maker, ctx) as session:
@@ -442,13 +462,20 @@ class FoodRepo:
             return meal_out(meal)
 
     async def fail_estimate(
-        self, ctx: SessionContext, meal_id: str, counted: str | None | _Unset = _UNSET
+        self,
+        ctx: SessionContext,
+        meal_id: str,
+        counted: str | None | _Unset = _UNSET,
+        analysis: str | None = None,
+        run: int | None = None,
     ) -> MealOut | None:
         async with scoped_session(self._maker, ctx) as session:
-            meal = await self._awaiting_estimate(session, meal_id, counted)
+            meal = await self._awaiting_estimate(session, meal_id, counted, run)
             if meal is None:
                 return None
             meal.status = "failed"
+            if analysis is not None:
+                meal.analysis = _clean(analysis)
             meal.updated_at = datetime.now(UTC)
             return meal_out(meal)
 
@@ -465,8 +492,23 @@ class FoodRepo:
             if meal.status == "ready":
                 raise FoodConflict("meal is already estimated")
             meal.status = "estimating"
+            # A new estimate tells its own story: the last one's would read as this one's.
+            meal.analysis = ""
+            meal.estimate_run += 1
             meal.updated_at = datetime.now(UTC)
             return meal_out(meal)
+
+    async def set_analysis(
+        self, ctx: SessionContext, meal_id: str, analysis: str, run: int | None = None
+    ) -> bool:
+        """Write the estimate's running account while the meal still awaits this run of it.
+        False once the meal is gone, counted, or asked again, so the writer stops."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._awaiting_estimate(session, meal_id, run=run)
+            if meal is None:
+                return False
+            meal.analysis = _clean(analysis)
+            return True
 
     async def retext_meal(
         self, ctx: SessionContext, meal_id: str, text: str | None
@@ -485,6 +527,8 @@ class FoodRepo:
             recount = meal.approved_at is None
             if recount:
                 meal.status = "estimating"
+                meal.analysis = ""
+                meal.estimate_run += 1
             return meal_out(meal), recount
 
     async def check_retext(self, ctx: SessionContext, meal_id: str) -> None:
@@ -533,6 +577,7 @@ class FoodRepo:
                 photo_sha256=photo.sha256 if photo else None,
                 photo_media_type=photo.media_type if photo else None,
                 usuals=[usual_ref(u) for u in usuals],
+                run=meal.estimate_run,
             )
 
     async def apply_estimate(
@@ -542,11 +587,13 @@ class FoodRepo:
         drafts: Sequence[ItemDraft],
         model: str,
         counted: str | None | _Unset = _UNSET,
+        analysis: str | None = None,
+        run: int | None = None,
     ) -> MealOut | None:
         """Replace the meal's lines with the estimate's. A re-run replaces rather than
         appends, so retrying never doubles a plate. `counted`: see `_awaiting_estimate`."""
         async with scoped_session(self._maker, ctx) as session:
-            meal = await self._awaiting_estimate(session, meal_id, counted)
+            meal = await self._awaiting_estimate(session, meal_id, counted, run)
             if meal is None:
                 return None
             meal.items.clear()
@@ -567,6 +614,9 @@ class FoodRepo:
                         fat_g=d.fat_g,
                         source=d.source,
                         usual_id=usual_id,
+                        ref_source=d.ref_source,
+                        ref_id=d.ref_id,
+                        ref_name=d.ref_name,
                         domain_code=meal.domain_code,
                     )
                 )
@@ -578,6 +628,8 @@ class FoodRepo:
                 )
             meal.status = "ready"
             meal.model = model
+            if analysis is not None:
+                meal.analysis = _clean(analysis)
             _retotal(meal)
             await session.flush()
             return meal_out(meal)
@@ -617,6 +669,9 @@ class FoodRepo:
             if kcal is not None:
                 item.kcal = kcal
             if name is not None:
+                if name.strip().lower() != item.name.strip().lower():
+                    # Another food now: the table row the estimate used no longer describes it.
+                    item.ref_source = item.ref_id = item.ref_name = None
                 item.name = name
             item.source = "owner"
             if remember:
@@ -822,7 +877,7 @@ class FoodRepo:
             rows = (
                 await session.execute(query.order_by(FoodMeal.eaten_at, FoodMeal.created_at))
             ).scalars()
-            return [meal_out(m) for m in rows]
+            return [meal_out(m, analysis=False) for m in rows]
 
     async def weights_between(
         self, ctx: SessionContext, start: datetime, end: datetime
@@ -1186,7 +1241,7 @@ class FoodRepo:
                     .order_by(FoodMeal.eaten_at, FoodMeal.created_at)
                 )
             ).scalars()
-            every = [meal_out(m) for m in meals]
+            every = [meal_out(m, analysis=False) for m in meals]
             meal_views = [m for m in every if m.approved_at is not None]
             waiting = [m for m in every if m.approved_at is None]
             history = (

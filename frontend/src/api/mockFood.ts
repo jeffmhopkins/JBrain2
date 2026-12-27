@@ -605,8 +605,21 @@ function findItem(id: string): { meal: Meal; item: FoodItem } | null {
   return null;
 }
 
+// A mock estimate's account (F8b), one piece per poll.
+const MOCK_ACCOUNT = [
+  "The plate has two links of sausage and a fried egg. I'll check the sausage first.",
+  "\n\n› Looked up “pork sausage” in the food tables: 4 matches\n\n",
+  "The cooked pork sausage row fits: about 300 kcal per 100 g, and the links look like 45 g each.",
+  "\n\n› Settled on 2 items, 1 based on the food tables\n\n",
+];
+
 function patchItem(item: FoodItem, patch: ItemPatch): FoodItem {
   const next: FoodItem = { ...item, source: "owner" };
+  // Another food now: the table row the estimate used no longer describes it (as the box does).
+  if (patch.name && patch.name.trim().toLowerCase() !== item.name.trim().toLowerCase()) {
+    next.ref_source = null;
+    next.ref_name = null;
+  }
   if (patch.name) next.name = patch.name;
   if (patch.grams !== undefined && item.grams) {
     const k = patch.grams / item.grams;
@@ -623,7 +636,7 @@ function patchItem(item: FoodItem, patch: ItemPatch): FoodItem {
   return next;
 }
 
-// The food tables (F7a): a download walks downloading, importing, ready over a few polls.
+// The food tables (F8a): a download walks downloading, importing, ready over a few polls.
 const REF_INFO: Record<
   FoodRefSource["id"],
   Pick<FoodRefSource, "title" | "licence" | "size_bytes">
@@ -748,9 +761,16 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
       if (found.status !== "estimating") return json(found);
       const left = (pollsLeft.get(id) ?? 0) - 1;
       pollsLeft.set(id, left);
-      if (left > 0) return json(found);
+      // The estimate's account grows a step per poll, as the box writes it (F8b).
+      const said = MOCK_ACCOUNT.slice(0, MOCK_ACCOUNT.length - Math.max(0, left)).join("");
+      if (left > 0) return json(replace({ ...found, analysis: said }));
       const lines = found.photo_attachment_id ? SAUSAGE : fromWords(found.note_text ?? "");
-      return json(replace({ ...found, status: "ready", items: items(id, lines) }));
+      const counted = items(id, lines).map((it, i) =>
+        i === 0 ? { ...it, ref_source: "usda" as const, ref_name: "Sausage, pork, cooked" } : it,
+      );
+      return json(
+        replace({ ...found, status: "ready", items: counted, analysis: MOCK_ACCOUNT.join("") }),
+      );
     }
     if (tail === "/approve" && method === "POST") {
       if (found.approved_at) return json(found);
@@ -770,7 +790,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     if (tail === "/estimate" && method === "POST") {
       if (found.status === "ready") return json({ detail: "meal is already estimated" }, 409);
       pollsLeft.set(id, 2);
-      return json(replace({ ...found, status: "estimating", items: [] }));
+      return json(replace({ ...found, status: "estimating", items: [], analysis: "" }));
     }
     if (tail === "/items" && method === "POST") {
       const add = body as NewItem;
