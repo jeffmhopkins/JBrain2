@@ -215,6 +215,53 @@ describe("MarkupSheet", () => {
     expect(button("Undo")).toBeDisabled();
   });
 
+  it("zooms with two fingers on any tool, dropping the first finger's stroke", async () => {
+    const { canvas } = await open();
+    const view = document.querySelector(".markup-view") as HTMLElement;
+    const touch = (
+      type: "pointerDown" | "pointerMove" | "pointerUp",
+      id: number,
+      x: number,
+      y: number,
+    ) => fireEvent[type](canvas, { clientX: x, clientY: y, pointerId: id, pointerType: "touch" });
+    tool("Pen");
+    touch("pointerDown", 1, 150, 300);
+    touch("pointerMove", 1, 160, 310);
+    touch("pointerDown", 2, 260, 310);
+    touch("pointerMove", 1, 110, 310);
+    touch("pointerMove", 2, 310, 310);
+    expect(view.style.transform).toMatch(/scale\(2\)/);
+    touch("pointerUp", 2, 310, 310);
+    // The finger left behind draws nothing until it lifts.
+    touch("pointerMove", 1, 120, 340);
+    touch("pointerUp", 1, 120, 340);
+    expect(button("Undo")).toBeDisabled();
+    // One finger draws again, on the zoomed picture.
+    touch("pointerDown", 3, 150, 300);
+    touch("pointerMove", 3, 180, 330);
+    touch("pointerUp", 3, 180, 330);
+    expect(button("Undo")).toBeEnabled();
+    // On Crop too: its corners stay put while two fingers zoom.
+    tool("Crop");
+    expect(view.style.transform).toMatch(/scale\(1\)/);
+    touch("pointerDown", 4, 14, 14);
+    touch("pointerDown", 5, 114, 14);
+    touch("pointerMove", 5, 164, 14);
+    touch("pointerUp", 4, 14, 14);
+    touch("pointerUp", 5, 164, 14);
+    expect(view.style.transform).toMatch(/scale\(1\.5\)/);
+    tool("Save");
+  });
+
+  it("starts no mark beside the picture, where only Crop's handles take a finger", async () => {
+    const { canvas } = await open();
+    tool("Text");
+    // The picture is 372px wide from x=14; x=395 is the stage beside it.
+    fireEvent.pointerDown(canvas, { clientX: 395, clientY: px(100), pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: 395, clientY: px(100), pointerId: 1 });
+    expect(screen.queryByRole("textbox", { name: "Text" })).not.toBeInTheDocument();
+  });
+
   it("crops from a corner, then marks only the cropped part", async () => {
     const { canvas, onDone } = await open();
     stroke(canvas, [0, 0], [300, 400]);

@@ -9,6 +9,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -31,11 +32,13 @@ import {
   type Handle,
   type Mark,
   type Markup,
+  NO_ZOOM,
   type Point,
   type Rect,
   SIZES,
   TEXT_FONT,
   type Tool,
+  type View,
   addMark,
   changed,
   commit,
@@ -47,6 +50,7 @@ import {
   handleAt,
   hits,
   inkWidth,
+  pinchView,
   redo,
   replaceMark,
   setCrop,
@@ -139,10 +143,21 @@ export function MarkupSheet({
   const [draftCrop, setDraftCrop] = useState<Rect | null>(null);
   const [saving, setSaving] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
+  const viewEl = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const live = useRef<Drag | null>(null);
-  const [, redraw] = useState(0);
+  // Bumped when the live drag (a ref) changes what is drawn.
+  const [drawn, redraw] = useState(0);
+  // Two fingers zoom and pan the picture whatever the tool (owner, 2026-12-27: "pinch zoom with
+  // two fingers, even if I'm on a tool or a crop"). The canvas is scaled by CSS while the
+  // fingers move and drawn again sharp at the new zoom (`sharpZ`) once they lift.
+  const [view, setView] = useState<View>(NO_ZOOM);
+  const [sharpZ, setSharpZ] = useState(1);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const touches = useRef(new Map<number, Point>());
+  const pinch = useRef<{ from: View; a: Point; b: Point; ids: [number, number] } | null>(null);
 
   useEffect(() => {
     const url = URL.createObjectURL(file);
@@ -169,21 +184,46 @@ export function MarkupSheet({
     return () => watch.disconnect();
   }, []);
 
-  const whole: Rect | null = image ? { x: 0, y: 0, w: image.width, h: image.height } : null;
+  // Kept the same between renders, so a pinch (which changes only the view) never repaints.
+  const whole: Rect | null = useMemo(
+    () => (image ? { x: 0, y: 0, w: image.width, h: image.height } : null),
+    [image],
+  );
   // Crop shows the whole picture to crop from; every other tool works on the crop alone.
   const area = tool === "crop" ? whole : (state.crop ?? whole);
-  const placed =
-    area && box.w > 2 * PAD && box.h > 2 * PAD
-      ? fit(area.w, area.h, box.w - 2 * PAD, box.h - 2 * PAD)
-      : null;
+  const placed = useMemo(
+    () =>
+      area && box.w > 2 * PAD && box.h > 2 * PAD
+        ? fit(area.w, area.h, box.w - 2 * PAD, box.h - 2 * PAD)
+        : null,
+    [area, box.w, box.h],
+  );
   const longSide = image ? Math.max(image.width, image.height) : 1;
+  // Crop and the other tools show different pictures (the whole, the crop), so a zoom on one
+  // would land somewhere else on the other.
+  // An undone crop changes the picture too.
+  const cropping = tool === "crop";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the picture shown changes
+  useEffect(() => {
+    setView(NO_ZOOM);
+    setSharpZ(1);
+  }, [area, cropping]);
+  // A stage that changed size (the keyboard came up) keeps the zoom, but not a pan past its edges.
+  useEffect(() => {
+    setView((v) => {
+      const x = Math.min(0, Math.max(box.w - box.w * v.z, v.x));
+      const y = Math.min(0, Math.max(box.h - box.h * v.z, v.y));
+      return x === v.x && y === v.y ? v : { ...v, x, y };
+    });
+  }, [box.w, box.h]);
 
   const paint = useCallback(() => {
     const el = canvas.current;
     if (!el || !image || !placed || !area || !whole) return;
-    const dpr = window.devicePixelRatio || 1;
     const cw = placed.w + 2 * PAD;
     const ch = placed.h + 2 * PAD;
+    // Pixels for the zoom it is shown at, short of a canvas too big for a phone to hold.
+    const dpr = Math.min((window.devicePixelRatio || 1) * sharpZ, 4096 / Math.max(cw, ch));
     // Resizing a canvas reallocates it, so only when the size really changed.
     const pw = Math.round(cw * dpr);
     const ph = Math.round(ch * dpr);
@@ -258,20 +298,38 @@ export function MarkupSheet({
       ctx.stroke();
     }
     ctx.restore();
-  }, [image, placed, area, whole, state, tool, draftCrop, editing, colors, sizes, longSide]);
+  }, [
+    image,
+    placed,
+    area,
+    whole,
+    state,
+    tool,
+    draftCrop,
+    editing,
+    colors,
+    sizes,
+    longSide,
+    sharpZ,
+  ]);
 
-  useEffect(paint);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `drawn` stands for the live drag
+  useEffect(paint, [paint, drawn]);
 
-  const at = (e: PointerEvent<HTMLCanvasElement>): Point | null => {
-    if (!placed || !area) return null;
-    const r = e.currentTarget.getBoundingClientRect();
+  const at = (e: PointerEvent): Point | null => {
+    const el = canvas.current;
+    if (!placed || !area || !el) return null;
+    // The canvas's box on screen is already zoomed; its own pixels are not.
+    const r = el.getBoundingClientRect();
+    const z = viewRef.current.z;
     return {
-      x: area.x + (e.clientX - r.left - PAD) / placed.scale,
-      y: area.y + (e.clientY - r.top - PAD) / placed.scale,
+      x: area.x + ((e.clientX - r.left) / z - PAD) / placed.scale,
+      y: area.y + ((e.clientY - r.top) / z - PAD) / placed.scale,
     };
   };
 
-  const reach = placed ? REACH / placed.scale : 0;
+  // A fingertip's reach on screen, so it shrinks on the picture as the picture is zoomed.
+  const reach = placed ? REACH / (placed.scale * view.z) : 0;
 
   const textAt = (p: Point): number | null => {
     for (let i = state.marks.length - 1; i >= 0; i--) {
@@ -313,13 +371,45 @@ export function MarkupSheet({
   // One finger draws at a time; a second (a pinch, a resting palm) is ignored until it lifts.
   const finger = useRef<number | null>(null);
 
-  const down = (e: PointerEvent<HTMLCanvasElement>) => {
+  const stagePoint = (e: PointerEvent): Point => {
+    const r = stage.current?.getBoundingClientRect();
+    return { x: e.clientX - (r?.left ?? 0), y: e.clientY - (r?.top ?? 0) };
+  };
+
+  const down = (e: PointerEvent<HTMLDivElement>) => {
+    // The words being typed and the colour card sit on the stage too; they keep their taps.
+    if (e.target !== canvas.current && e.target !== e.currentTarget && e.target !== viewEl.current)
+      return;
     // No mouse events after a touch: their mousedown would take focus from the words a tap
     // with Text has just opened.
     e.preventDefault();
+    if (e.pointerType === "touch") {
+      touches.current.set(e.pointerId, stagePoint(e));
+      e.currentTarget.setPointerCapture(e.pointerId);
+      if (touches.current.size === 2) {
+        // A second finger makes it a pinch: the first finger's stroke, crop or move is
+        // dropped, never left behind as a stray mark.
+        finger.current = null;
+        live.current = null;
+        setDraftCrop(null);
+        const [[ia, a], [ib, b]] = [...touches.current.entries()] as [
+          [number, Point],
+          [number, Point],
+        ];
+        pinch.current = { from: viewRef.current, a, b, ids: [ia, ib] };
+        redraw((n) => n + 1);
+        return;
+      }
+      // A third finger, or the one left after a pinch put down again, does nothing.
+      if (touches.current.size > 2 || pinch.current) return;
+    }
     if (live.current || (e.pointerType === "mouse" && e.button !== 0)) return;
     const p = at(e);
-    if (!p || !image || !whole) return;
+    if (!p || !image || !whole || !area) return;
+    // Beside the picture is still the stage (two fingers zoom from anywhere on it), but only
+    // Crop's handles, which sit just outside the picture, take a single finger there.
+    const outside = p.x < area.x || p.y < area.y || p.x > area.x + area.w || p.y > area.y + area.h;
+    if (outside && tool !== "crop") return;
     setPanel(false);
     // The tap that ends typing only ends it.
     if (editRef.current) return commitText();
@@ -338,13 +428,22 @@ export function MarkupSheet({
       drag = { kind: "text", at: textAt(p), start: p, moved: null };
     }
     if (!drag) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    if (!e.currentTarget.hasPointerCapture?.(e.pointerId))
+      e.currentTarget.setPointerCapture(e.pointerId);
     finger.current = e.pointerId;
     live.current = drag;
     redraw((n) => n + 1);
   };
 
-  const move = (e: PointerEvent<HTMLCanvasElement>) => {
+  const move = (e: PointerEvent<HTMLDivElement>) => {
+    if (touches.current.has(e.pointerId)) touches.current.set(e.pointerId, stagePoint(e));
+    const p0 = pinch.current;
+    if (p0) {
+      const a = touches.current.get(p0.ids[0]);
+      const b = touches.current.get(p0.ids[1]);
+      if (a && b) setView(pinchView(p0.from, p0.a, p0.b, a, b, box.w, box.h));
+      return;
+    }
     if (e.pointerId !== finger.current) return;
     const p = at(e);
     const drag = live.current;
@@ -376,7 +475,20 @@ export function MarkupSheet({
   };
 
   // The system took the gesture: nothing it started is kept.
-  const cancelDrag = (e: PointerEvent<HTMLCanvasElement>) => {
+  // A finger lifted (or taken by the system): a pinch ends with either of its two, and the
+  // other draws nothing until it lifts too.
+  const lift = (e: PointerEvent): boolean => {
+    touches.current.delete(e.pointerId);
+    if (!pinch.current) return false;
+    if (pinch.current.ids.includes(e.pointerId)) {
+      pinch.current = null;
+      setSharpZ(viewRef.current.z);
+    }
+    return true;
+  };
+
+  const cancelDrag = (e: PointerEvent<HTMLDivElement>) => {
+    if (lift(e)) return;
     if (e.pointerId !== finger.current) return;
     finger.current = null;
     live.current = null;
@@ -384,7 +496,8 @@ export function MarkupSheet({
     redraw((n) => n + 1);
   };
 
-  const up = (e: PointerEvent<HTMLCanvasElement>) => {
+  const up = (e: PointerEvent<HTMLDivElement>) => {
+    if (lift(e)) return;
     if (e.pointerId !== finger.current) return;
     finger.current = null;
     const drag = live.current;
@@ -546,41 +659,50 @@ export function MarkupSheet({
           Save
         </button>
       </div>
-      <div className="markup-stage" ref={stage}>
+      <div
+        className="markup-stage"
+        ref={stage}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={cancelDrag}
+      >
         {failed && <p className="markup-note">This picture can’t be marked up.</p>}
-        {placed && (
-          <canvas
-            ref={canvas}
-            className="markup-canvas"
-            style={canvasStyle}
-            onPointerDown={down}
-            onPointerMove={move}
-            onPointerUp={up}
-            onPointerCancel={cancelDrag}
-            // A backstop for a browser that still sends a touch's mousedown: it would take
-            // focus from the words being typed.
-            onMouseDown={(e) => e.preventDefault()}
-          />
-        )}
-        {placed && area && editing && (
-          <input
-            className="markup-text"
-            // biome-ignore lint/a11y/noAutofocus: a tap with Text placed the words right here
-            autoFocus
-            aria-label="Text"
-            value={editing.text}
-            onChange={(e) => setEditing({ ...editing, text: e.target.value })}
-            onBlur={commitText}
-            onKeyDown={textKeys}
-            style={{
-              left: placed.x + PAD + (editing.x - area.x) * placed.scale,
-              top: placed.y + PAD + (editing.y - area.y) * placed.scale,
-              fontSize: editing.size * placed.scale,
-              color: editing.color,
-              width: `${Math.max(2, editing.text.length + 1)}ch`,
-            }}
-          />
-        )}
+        <div
+          className="markup-view"
+          ref={viewEl}
+          style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }}
+        >
+          {placed && (
+            <canvas
+              ref={canvas}
+              className="markup-canvas"
+              style={canvasStyle}
+              // A backstop for a browser that still sends a touch's mousedown: it would take
+              // focus from the words being typed.
+              onMouseDown={(e) => e.preventDefault()}
+            />
+          )}
+          {placed && area && editing && (
+            <input
+              className="markup-text"
+              // biome-ignore lint/a11y/noAutofocus: a tap with Text placed the words right here
+              autoFocus
+              aria-label="Text"
+              value={editing.text}
+              onChange={(e) => setEditing({ ...editing, text: e.target.value })}
+              onBlur={commitText}
+              onKeyDown={textKeys}
+              style={{
+                left: placed.x + PAD + (editing.x - area.x) * placed.scale,
+                top: placed.y + PAD + (editing.y - area.y) * placed.scale,
+                fontSize: editing.size * placed.scale,
+                color: editing.color,
+                width: `${Math.max(2, editing.text.length + 1)}ch`,
+              }}
+            />
+          )}
+        </div>
         {(panel || editing) && marker && (
           <fieldset className="markup-panel" aria-label={`${marker} colour and size`}>
             <div className="markup-swatches">

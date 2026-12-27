@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   EMPTY,
+  MAX_ZOOM,
   type Mark,
+  NO_ZOOM,
   addMark,
   changed,
   commit,
@@ -13,6 +15,7 @@ import {
   inkWidth,
   isLight,
   markedName,
+  pinchView,
   redo,
   replaceMark,
   setCrop,
@@ -158,5 +161,29 @@ describe("sizes, colours and names", () => {
     expect(markedName("screen.png")).toBe("screen-marked.jpg");
     expect(markedName("screen-marked.jpg")).toBe("screen-marked.jpg");
     expect(markedName(".png")).toBe("picture-marked.jpg");
+  });
+});
+
+describe("pinchView", () => {
+  const p = (x: number, y: number) => ({ x, y });
+  it("keeps the point under the fingers there as they spread", () => {
+    const v = pinchView(NO_ZOOM, p(100, 100), p(200, 100), p(50, 100), p(250, 100), 400, 800);
+    expect(v.z).toBe(2);
+    // The midpoint (150, 100) is still drawn at (150, 100).
+    expect(150 * v.z + v.x).toBeCloseTo(150);
+    expect(100 * v.z + v.y).toBeCloseTo(100);
+  });
+
+  it("never zooms out past the fitted picture or in past the limit", () => {
+    expect(pinchView(NO_ZOOM, p(0, 0), p(200, 0), p(50, 0), p(100, 0), 400, 800)).toEqual(NO_ZOOM);
+    expect(pinchView(NO_ZOOM, p(0, 0), p(10, 0), p(0, 0), p(400, 0), 400, 800).z).toBe(MAX_ZOOM);
+  });
+
+  it("pans with two fingers moved together, but not past the picture's edges", () => {
+    const zoomed = { z: 2, x: -100, y: -100 };
+    const moved = pinchView(zoomed, p(100, 100), p(200, 100), p(130, 120), p(230, 120), 400, 800);
+    expect(moved).toEqual({ z: 2, x: -70, y: -80 });
+    const far = pinchView(zoomed, p(100, 100), p(200, 100), p(400, 600), p(500, 600), 400, 800);
+    expect(far).toEqual({ z: 2, x: 0, y: 0 });
   });
 });

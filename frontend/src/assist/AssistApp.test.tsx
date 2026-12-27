@@ -5,6 +5,7 @@ import { ApiError, api } from "../api/client";
 import {
   AssistApp,
   QUOTE_URL,
+  SCREEN_HOLD_MS,
   SETUP_URL,
   SHOT_HOLD_MS,
   SHOT_REASON,
@@ -73,7 +74,11 @@ function serveShot(ok: boolean, why?: string) {
 const composer = () => screen.getByLabelText("Composer") as HTMLTextAreaElement;
 const type = (value: string) => fireEvent.change(composer(), { target: { value } });
 const send = () => act(async () => fireEvent.click(screen.getByRole("button", { name: "Send" })));
-const staged = () => screen.findByRole("button", { name: "Remove screen.jpg" });
+// The screen goes only when a tap above the box attaches it.
+const staged = async () => {
+  fireEvent.click(await screen.findByRole("button", { name: "Attach the screen" }));
+  return screen.findByRole("button", { name: "Remove screen.jpg" });
+};
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -176,6 +181,22 @@ describe("AssistApp", () => {
     );
     expect(vi.mocked(api.uploadAttachment).mock.calls[0]?.[2]).toBe("screen.jpg");
     expect(api.createSession).not.toHaveBeenCalled();
+  });
+
+  it("knows the screen handed back by a refused Entry, so the next tap takes it out", async () => {
+    serveShot(true);
+    vi.mocked(api.createNote).mockRejectedValueOnce(new ApiError(422, "no"));
+    render(<AssistApp />);
+    await staged();
+    fireEvent.click(screen.getByRole("tab", { name: "Entry" }));
+    type("Parking spot B4");
+    await send();
+    expect(await screen.findByRole("button", { name: "Remove screen.jpg" })).toBeInTheDocument();
+    const above = screen.getByRole("button", { name: "Remove the screen" });
+    fireEvent.click(above);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Remove screen.jpg" })).not.toBeInTheDocument(),
+    );
   });
 
   it("queues an Entry the box can't be reached for, for the app to send", async () => {
@@ -558,6 +579,86 @@ describe("AssistApp", () => {
     expect(again.container.querySelector(".assist-glow")?.nextElementSibling?.className).toBe(
       "assist-scrim",
     );
+  });
+
+  it("opens with no screenshot attached; a tap above the box attaches it and another removes it", async () => {
+    serveShot(true);
+    const close = vi.fn();
+    window.__jbrainAssist = { open: vi.fn(), close, settings: vi.fn() };
+    render(<AssistApp />);
+    const above = await screen.findByRole("button", { name: "Attach the screen" });
+    expect(above).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: "Remove screen.jpg" })).not.toBeInTheDocument();
+    fireEvent.click(above);
+    expect(await screen.findByRole("button", { name: "Remove screen.jpg" })).toBeInTheDocument();
+    expect(above).toHaveAccessibleName("Remove the screen");
+    fireEvent.click(above);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Remove screen.jpg" })).not.toBeInTheDocument(),
+    );
+    // Taken out with its chip's × instead, the next tap attaches it again.
+    fireEvent.click(above);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove screen.jpg" }));
+    await waitFor(() => expect(above).toHaveAccessibleName("Attach the screen"));
+    fireEvent.click(above);
+    expect(await screen.findByRole("button", { name: "Remove screen.jpg" })).toBeInTheDocument();
+    expect(close).not.toHaveBeenCalled();
+    type("What is this?");
+    await send();
+    await screen.findByText(/Wed 7 PM/);
+    expect(api.uploadChatAttachment).toHaveBeenCalledTimes(1);
+    expect(above).toHaveAccessibleName("Attach the screen");
+  });
+
+  it("sends no picture unless the screen was attached", async () => {
+    serveShot(true);
+    render(<AssistApp />);
+    await screen.findByRole("button", { name: "Attach the screen" });
+    type("Just words");
+    await send();
+    await screen.findByText(/Wed 7 PM/);
+    expect(api.uploadChatAttachment).not.toHaveBeenCalled();
+    expect(api.chat).toHaveBeenCalledWith(
+      { session_id: "s1", message: "Just words" },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("attaches the screen and opens it in Mark up on a long press above the box", async () => {
+    serveShot(true);
+    render(<AssistApp />);
+    const above = await screen.findByRole("button", { name: "Attach the screen" });
+    fireEvent.pointerDown(above, { clientX: 100, clientY: 100 });
+    await act(() => new Promise((r) => setTimeout(r, SCREEN_HOLD_MS + 20)));
+    fireEvent.pointerUp(above);
+    // The hold's own release is not a tap that takes the screen back out.
+    fireEvent.click(above);
+    expect(await screen.findByRole("region", { name: "Mark up" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove screen.jpg" })).toBeInTheDocument();
+  });
+
+  it("takes a finger that slides away as no hold", async () => {
+    serveShot(true);
+    render(<AssistApp />);
+    const above = await screen.findByRole("button", { name: "Attach the screen" });
+    fireEvent.pointerDown(above, { clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(above, { clientX: 100, clientY: 160 });
+    await act(() => new Promise((r) => setTimeout(r, SCREEN_HOLD_MS + 20)));
+    expect(screen.queryByRole("region", { name: "Mark up" })).not.toBeInTheDocument();
+  });
+
+  it("still closes on a long press when there is no screenshot to mark up", async () => {
+    serveShot(false);
+    const close = vi.fn();
+    window.__jbrainAssist = { open: vi.fn(), close, settings: vi.fn() };
+    render(<AssistApp />);
+    await act(async () => undefined);
+    const above = screen.getByRole("button", { name: "Close" });
+    fireEvent.pointerDown(above, { clientX: 100, clientY: 100 });
+    await act(() => new Promise((r) => setTimeout(r, SCREEN_HOLD_MS + 20)));
+    fireEvent.pointerUp(above);
+    fireEvent.click(above);
+    expect(close).toHaveBeenCalled();
   });
 
   it("closes through the app when the scrim is tapped", async () => {

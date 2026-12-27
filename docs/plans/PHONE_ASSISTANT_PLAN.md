@@ -1,6 +1,6 @@
 # JBrain as the phone's assistant: hold the power button for jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ A17✅ A18✅ A19✅ A20✅ A21✅ B◻️ C◻️ D✅
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** A✅ A2✅ A3✅ A4✅ A5✅ A6✅ A7✅ A8✅ A9✅ A10✅ A11✅ A12✅ A13✅ A14✅ A15✅ A16✅ A17✅ A18✅ A19✅ A20✅ A21✅ A22✅ B◻️ C◻️ D✅
 
 The owner, 2026-12-24: replace the long press of the power button with JBrain, see what is on the
 screen, circle or crop it, and carry on as an ordinary chat in JBrain. Direction **A, the peek
@@ -78,6 +78,13 @@ chat" kept as the rivals). "Let's build it out. We can iterate if we need to aft
   The WebView also stays clear (`alpha` 0, so its touch guard still holds) until `/assist`
   commits (`drawn`), so nothing of the start page shows. That was taken for the flicker; it was
   not (A16).
+- **A22 ✅ The screen goes only when asked; Mark up zooms; centred camera icons (owner,
+  2026-12-27):** the sheet opens with nothing attached, and the screen above the box is the
+  screenshot's switch: a tap attaches or removes it, a long press attaches it and opens Mark up.
+  Mark up pinch-zooms and pans with two fingers on any tool. The camera's ✕ and flip sat right of
+  centre in their circles: the global `button` padding squeezed every fixed round button's glyph
+  off its middle, so each such rule now sets its own padding and `roundButtons.test.ts` fails a
+  new one that doesn't.
 - **A21 ✅ The mic rings like the keyboard's (owner, 2026-12-27: "operate the same as my keyboard
   does. with the border that reacts to sound? and then we can remove that line that's above
   it"):** the omnibox's listening mic takes the keyboard's look (`JBrainBar.lit`), a filled disc

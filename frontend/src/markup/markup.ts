@@ -282,3 +282,39 @@ export function markedName(name: string): string {
   const base = name.replace(/\.[^.]+$/, "").replace(/-marked$/, "") || "picture";
   return `${base}-marked.jpg`;
 }
+
+/** How the stage is zoomed and panned: a stage point p is drawn at `p * z + (x, y)`. */
+export interface View {
+  z: number;
+  x: number;
+  y: number;
+}
+
+export const NO_ZOOM: View = { z: 1, x: 0, y: 0 };
+
+/** The closest Mark up zooms in. */
+export const MAX_ZOOM = 6;
+
+/** The view a two-finger pinch makes: the point first under the fingers' midpoint stays under
+ *  it, scaled by how far the fingers have spread. Never smaller than the fitted picture, and
+ *  never panned so far that the picture leaves the stage (`w`, `h`). */
+export function pinchView(
+  from: View,
+  a0: Point,
+  b0: Point,
+  a: Point,
+  b: Point,
+  w: number,
+  h: number,
+): View {
+  const d0 = Math.hypot(b0.x - a0.x, b0.y - a0.y) || 1;
+  const d = Math.hypot(b.x - a.x, b.y - a.y);
+  const z = Math.min(MAX_ZOOM, Math.max(1, (from.z * d) / d0));
+  const m0 = { x: (a0.x + b0.x) / 2, y: (a0.y + b0.y) / 2 };
+  const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  // The stage point that was under the midpoint, drawn under it again at the new zoom.
+  const px = (m0.x - from.x) / from.z;
+  const py = (m0.y - from.y) / from.z;
+  const clamp = (v: number, size: number) => Math.min(0, Math.max(size - size * z, v));
+  return { z, x: clamp(m.x - px * z, w), y: clamp(m.y - py * z, h) };
+}
