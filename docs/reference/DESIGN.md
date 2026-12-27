@@ -2696,7 +2696,8 @@ Cancel; **Widgets** (*2 of 5*), titled **Widgets not watched** while any watch s
 widgets no watch runs, so a watched one shows once, each a 64-wide thumbnail, *Data as of …* and
 **↻ Run**, the row opening the card's controls sheet. The footnote starts *Tap a watch to jump to where
 you set it up in the chat.* when a watch shows. The Tasks page gets a green **Watching N** chip whose
-filter draws the same cards, each with *in <chat>*, and the same jump. A chat not yet saved shows a
+filter draws the same cards, each with *in <chat>*, and the same jump. The Tasks page has a *Widget library* row that opens Library B
+(`widget_library_save` section below); the chat's tab has no add, since Dave adds. A chat not yet saved shows a
 one-line empty state in Settings.
 
 **Artifacts panel** (`agent/ArtifactsPanel`, `.art-*`). Per conversation: it is
@@ -4841,6 +4842,39 @@ airspace-sweep* (`.pc-receipt`); one it couldn't read (offline, the box restarti
 *Couldn't read where the airspace-sweep watch stands.* with a 44px **Try again**. Share
 pages withhold it. The turn a wake started has the hairline *Watch woke Dave · N100DZ 4.1 nm from
 the pad* (`fb-watch-woke`, `--steel-text`) above it (`woken-turn.png`).
+
+### `widget_library_save` tool-view and the widget library (plan: `docs/plans/WIDGETS_PLAN.md` §7b — binding mock: `docs/mocks/widgets/library.html`, the owner's pick Library B, without its Add buttons or C sheet)
+
+**The save card** (`agent/WidgetLibrarySave.tsx`, `.wl-save`): jerv's `widget library_save` leaves
+it; nothing is saved until the owner's tap. A steel layers glyph and **Save to the widget
+library**, the widget's newest picture, editable **Name**, **Description** and **Topic** (`.wl-fl`,
+`--bg` fields), then an uppercase *What goes with it* list (`.wl-pk`, a green check per line, the
+right-hand note in `--text-3`): *Its code* (its size), *Fetches <host>* (*allowed already*), each
+file by name (its size), *Controls: none* or *1 input, 2 buttons* (*defaults, not your settings*),
+and, when the widget reads the pad, an amber warning line *Its pad holds home-location.json* ·
+*left out* with a footnote that a widget relying on its pad may need edits. *A copy goes in the
+library. This chat keeps its own widget and watch.* Then **Save to library** (steel) and **Not
+now**; when the name is the library's already, an amber line and **Replace it** / **Save as new**.
+Answered, it folds to a receipt line: *Saved to the library · Where's the ISS. Ask Dave in any
+chat to add it.* or *Not saved · … stays in this chat only*; a stale card's 409 shows its words.
+
+**Library B** (`agent/WidgetLibrary.tsx`, `.wl-*`, a `runs-screen` over the Tasks page, opened by
+its *Widget library* row, `.task-libline`): back, *Widget library*, *N saved*; a search field
+(`.wl-srch`, ranked as Dave's `library_find` ranks, so loose words and a typo find it), topic
+chips (the Tasks page's `.task-chip`), and one card of rows (`.wl-row`, each one button): a
+64-wide thumbnail of the widget's last picture, the title with a steel topic pill, the description,
+and small print (*1 address · world-land.txt · used in 2 chats*, *not in a chat now*). Under the
+card, a steel line: *Ask Dave to add one to a chat, in your own words: "put the space station map
+here".* A row opens **the widget's page**: its picture, the description, a key/value card (*Saved*
+*Dec 27 from "ISS Position Tracking"*, *Fetches*, *Files* with sizes, *Inputs*, *In chats*), the
+steel *Ask Dave to add it to a chat: "put the Where's the ISS widget here".*, a rose **Remove**
+that takes a second tap (*Tap again*), and *Removing it from the library leaves the copies already
+in chats.*
+
+**No owner Add** (owner, 2026-12-27: *"Agent should be the one to add"*). The mock's Add on each
+row, the page's *Add to a chat…* with its chat picker, and the C sheet inside a chat were dropped.
+Dave adds with `widget library_add`; in the owner's own clean turn his tool result is the widget's
+`widget_card`, otherwise the usual `widget_approval` card, so no box-posted card is needed.
 
 ### `plan_card` tool-view (build plan `docs/archive/JERV_PLANNING_TOOL_PLAN.md` — binding mock: `docs/mocks/jerv-planning-mock.html`)
 

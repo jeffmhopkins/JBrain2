@@ -270,6 +270,9 @@ class Widget:
     files: tuple[WidgetFile, ...] = ()
     proposed_files: tuple[WidgetFile, ...] | None = None
     title: str | None = None
+    # The library item this widget was added from, if any (`agent/widgetlibrary.py`).
+    library_id: str | None = None
+    domain_code: str = ""
 
     @property
     def shown_title(self) -> str:
@@ -397,7 +400,31 @@ def _widget(row: ChatWidget) -> Widget:
         files=_files(row.files),
         proposed_files=_files(row.proposed_files) if row.proposed_files is not None else None,
         title=row.title,
+        library_id=str(row.library_id) if row.library_id is not None else None,
+        domain_code=row.domain_code,
     )
+
+
+def library_digest(widget: Widget) -> str:
+    """What the owner's Save on a library card is bound to: the widget as it runs now (its
+    approved sources, code, controls, files, alert words and hold, title and card settings,
+    and whether it reads the pad, since the card says the pad is left out). A re-save between
+    the card and the tap makes the tap a 409, never a save of a widget he did not see."""
+    body = {
+        "widget": ask_digest(
+            widget.sources,
+            widget.code,
+            widget.pad,
+            widget.controls,
+            widget.alert_template,
+            widget.alert_hold,
+            widget.files,
+            widget.title,
+        ),
+        "width": widget.width,
+        "theme": widget.theme,
+    }
+    return hashlib.sha256(json.dumps(body, separators=(",", ":")).encode()).hexdigest()
 
 
 # Set for the one turn a watch's alert wakes Dave (`agent/watchlane.py`): the widget id he may
@@ -486,6 +513,18 @@ def check_title(raw: object) -> str | None:
     if url_provenance.names_a_site(title):
         raise WidgetRefused("title must not name a site or address.")
     return title
+
+
+def free_name(base: str, taken: set[str]) -> str:
+    """`base`, or `base-2`, `base-3`... the first a chat doesn't hold, within the name's 40."""
+    if base not in taken:
+        return base
+    for n in range(2, MAX_WIDGETS_PER_CHAT + 3):
+        tail = f"-{n}"
+        candidate = base[: 40 - len(tail)].rstrip("-") + tail
+        if candidate not in taken:
+            return candidate
+    return f"widget-{uuid.uuid4().hex[:8]}"
 
 
 def check_name(raw: object) -> str:
@@ -884,6 +923,94 @@ class WidgetRepo:
                     outcome = "asked"
             await session.flush()
             return Saved(_widget(row), outcome, before, title_kept)
+
+    async def add_copy(
+        self,
+        ctx: SessionContext,
+        session_id: str,
+        *,
+        domain_code: str,
+        base_name: str,
+        title: str | None,
+        sources: tuple[Source, ...],
+        code: str,
+        controls: tuple[Control, ...],
+        width: int,
+        theme: str,
+        alert_template: str | None,
+        alert_hold: int,
+        library_id: str,
+        approved_by: str | None,
+        code_by_owner: bool,
+        now: datetime,
+    ) -> Widget:
+        """A new widget copied from the library, never over one the chat holds: the name gets
+        a number when it is taken. `approved_by` is "owner_turn" when the owner's own clean turn
+        asked Dave to add it; None leaves it an ask for his card, as any other new widget from
+        a turn that may not save outright. Counted against the chat's cap under the chat's lock."""
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": f"chat-widgets:{session_id}"},
+            )
+            taken = set(
+                await session.scalars(
+                    select(ChatWidget.name).where(ChatWidget.session_id == uuid.UUID(session_id))
+                )
+            )
+            if len(taken) >= MAX_WIDGETS_PER_CHAT:
+                raise WidgetRefused(
+                    f"this chat already holds {MAX_WIDGETS_PER_CHAT} widgets; delete one first."
+                )
+            name = free_name(base_name, taken)
+            row = ChatWidget(
+                id=uuid.uuid4(),
+                session_id=uuid.UUID(session_id),
+                domain_code=domain_code,
+                name=name,
+                title=title,
+                sources=[s.as_json() for s in sources],
+                controls=list(controls),
+                control_values={},
+                files=[],
+                code=code,
+                pad=False,
+                width=width,
+                theme=theme,
+                alert_template=alert_template,
+                alert_hold=alert_hold,
+                code_by_owner=code_by_owner,
+                approved_at=now if approved_by is not None else None,
+                approved_by=approved_by,
+                proposed_at=None if approved_by is not None else now,
+                library_id=uuid.UUID(library_id),
+                created_at=now,
+                updated_at=now,
+            )
+            session.add(row)
+            await session.flush()
+            return _widget(row)
+
+    async def fill_copy(
+        self,
+        ctx: SessionContext,
+        session_id: str,
+        widget_id: str,
+        *,
+        files: tuple[WidgetFile, ...],
+        last_image_id: str | None,
+    ) -> Widget:
+        """A library copy's files and picture, copied into its chat once the copy was written.
+        Before any ask card is shown, so the card's digest covers the files."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = await self._row(session, session_id, widget_id=widget_id, lock=True)
+            if row is None:
+                raise WidgetRefused("the widget went while it was being added.")
+            row.files = [f.as_json() for f in files]
+            if last_image_id is not None:
+                row.last_image_id = uuid.UUID(last_image_id)
+            await session.flush()
+            return _widget(row)
 
     async def approve(
         self, ctx: SessionContext, session_id: str, widget_id: str, *, digest: str, now: datetime

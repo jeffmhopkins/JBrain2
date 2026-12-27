@@ -506,6 +506,56 @@ class ChatWidget(Base):
     # by); a change from any but the owner's clean turn waits in `proposed_files`.
     files: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
     proposed_files: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
+    # The library item it was added from (0408), for the library's "used in N chats"; a
+    # removed item clears it and leaves the widget.
+    library_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.widget_library.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WidgetLibraryItem(Base):
+    """A widget saved to the box-wide library (0408, WIDGETS_PLAN.md "Widget library"): a
+    self-contained copy, its files and picture held as the library's own blob digests so the
+    chat it came from can go. Never its pad or the owner's control values. Domain stamped from
+    the chat it was saved from, under the same `has_domain_scope` policy as `chat_widgets`."""
+
+    __tablename__ = "widget_library"
+    __table_args__ = {"schema": "app"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"))
+    name: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text, default="", server_default="")
+    topic: Mapped[str] = mapped_column(Text, default="", server_default="")
+    code: Mapped[str] = mapped_column(Text)
+    sources: Mapped[list[dict[str, str]]] = mapped_column(JSONB, default=list)
+    controls: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    width: Mapped[int] = mapped_column(Integer, default=720, server_default="720")
+    theme: Mapped[str] = mapped_column(Text, default="dark", server_default="dark")
+    alert_template: Mapped[str | None] = mapped_column(Text, nullable=True)
+    alert_hold: Mapped[int] = mapped_column(SmallInteger, default=1, server_default="1")
+    # The saved widget's: whether its code was set by the owner's clean turn or allowed since,
+    # so a copy added outright keeps what a watch on it may push without asking.
+    code_by_owner: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Each `{name, sha256, filename, size, media_type}`: digests the library holds itself.
+    files: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    preview_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.agent_sessions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    # The chat widget it was saved from and what that widget was then (`library_digest`), so
+    # the save card can say it is saved.
+    source_widget_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.chat_widgets.id", ondelete="SET NULL"), nullable=True
+    )
+    source_digest: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

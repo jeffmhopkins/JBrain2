@@ -176,6 +176,13 @@ BLOB_REFERENCES: tuple[BlobRef, ...] = (
     BlobRef("app.cast_notice", "frame_sha256 = :sha", "a notice's frame, as the TVs were cast it"),
     BlobRef("app.wiki_articles", "image_sha = :sha", "a wiki article's portrait"),
     BlobRef("app.jshare_items", "blob_sha256 = :sha", "a JShare item"),
+    # A library widget holds its own copies of its files and picture, named only here, so the
+    # chat it was saved from can be deleted without taking them.
+    BlobRef(
+        "app.widget_library",
+        f"preview_sha256 = :sha OR {_frames('files', '$[*].sha256')}",
+        "a library widget's file or picture",
+    ),
 )
 
 

@@ -1,0 +1,129 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError, type LibraryDetail, type LibraryItem, api } from "../api/client";
+import { WidgetLibraryPage, rowLine } from "./WidgetLibrary";
+
+afterEach(() => vi.restoreAllMocks());
+
+function item(over: Partial<LibraryItem> = {}): LibraryItem {
+  return {
+    id: "lib-1",
+    name: "wheres-the-iss",
+    title: "Where's the ISS",
+    description: "The space station on a world map.",
+    topic: "Space",
+    domain: "general",
+    hosts: ["api.wheretheiss.at"],
+    sources: 1,
+    files: [{ name: "land.txt", filename: "world-land.txt", size: 11_000 }],
+    inputs: 0,
+    buttons: 0,
+    alert: false,
+    has_preview: true,
+    used_in: 2,
+    created_at: "2026-12-27T18:00:00Z",
+    updated_at: "2026-12-27T18:00:00Z",
+    ...over,
+  };
+}
+
+const TIDES = item({
+  id: "lib-2",
+  name: "buoy-waves",
+  title: "Buoy waves",
+  description: "Wave height at a buoy.",
+  topic: "Weather",
+  files: [],
+  inputs: 1,
+  used_in: 0,
+  has_preview: false,
+});
+
+function stubList(items: LibraryItem[] = [item(), TIDES]) {
+  return vi.spyOn(api, "widgetLibrary").mockImplementation(async (params = {}) => ({
+    items: items.filter(
+      (i) =>
+        (!params.topic || i.topic === params.topic) &&
+        (!params.q || i.title.toLowerCase().includes(params.q.toLowerCase())),
+    ),
+    topics: ["Space", "Weather"],
+    max: 200,
+  }));
+}
+
+describe("a library row's small print", () => {
+  it("says what it fetches, what goes with it and where it is used", () => {
+    expect(rowLine(item())).toBe("1 address · world-land.txt · used in 2 chats");
+    expect(rowLine(TIDES)).toBe("1 address · 1 input · not in a chat now");
+    expect(rowLine(item({ sources: 0, files: [], used_in: 1 }))).toBe(
+      "no addresses · used in 1 chat",
+    );
+  });
+});
+
+describe("Library B, the library page", () => {
+  it("lists every saved widget, filters by topic and search, and leaves adding to Dave", async () => {
+    const list = stubList();
+    render(<WidgetLibraryPage onClose={() => undefined} />);
+    expect(await screen.findByText("Where's the ISS")).toBeTruthy();
+    expect(screen.getByText("2 saved")).toBeTruthy();
+    expect(screen.getByText("Buoy waves")).toBeTruthy();
+    // No Add anywhere: Dave adds one when the owner asks (owner, 2026-12-27).
+    expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
+    expect(screen.getByText(/Ask Dave to add one to a chat/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Weather" }));
+    await waitFor(() => expect(screen.queryByText("Where's the ISS")).toBeNull());
+    expect(list).toHaveBeenLastCalledWith({ q: "", topic: "Weather" });
+    fireEvent.click(screen.getByRole("tab", { name: "All" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search widgets" }), {
+      target: { value: "iss" },
+    });
+    await waitFor(() => expect(screen.queryByText("Buoy waves")).toBeNull());
+    expect(list).toHaveBeenLastCalledWith({ q: "iss" });
+  });
+
+  it("says when nothing is saved yet, and why a read failed", async () => {
+    stubList([]);
+    const { unmount } = render(<WidgetLibraryPage onClose={() => undefined} />);
+    expect(await screen.findByText(/Nothing saved yet/)).toBeTruthy();
+    unmount();
+    vi.spyOn(api, "widgetLibrary").mockRejectedValue(
+      new ApiError(503, "The widget library isn't on this box."),
+    );
+    render(<WidgetLibraryPage onClose={() => undefined} />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/isn't on this box/);
+  });
+});
+
+describe("a widget's page", () => {
+  const DETAIL: LibraryDetail = {
+    ...item(),
+    chats: [
+      { id: "s1", title: "ISS Position Tracking" },
+      { id: "s2", title: "Space night" },
+    ],
+    saved_from: { id: "s1", title: "ISS Position Tracking" },
+    input_labels: [],
+  };
+
+  it("shows what it fetches, its files and its chats, and Remove takes a second tap", async () => {
+    stubList();
+    vi.spyOn(api, "widgetLibraryItem").mockResolvedValue(DETAIL);
+    const remove = vi.spyOn(api, "removeFromLibrary").mockResolvedValue(undefined);
+    render(<WidgetLibraryPage onClose={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open Where's the ISS" }));
+    expect(await screen.findByText(/from “ISS Position Tracking”/)).toBeTruthy();
+    expect(screen.getByText("api.wheretheiss.at")).toBeTruthy();
+    expect(screen.getByText("world-land.txt (11 kB)")).toBeTruthy();
+    expect(screen.getByText("ISS Position Tracking · Space night")).toBeTruthy();
+    expect(screen.getByText(/leaves the copies already in chats/)).toBeTruthy();
+    expect(screen.getByText(/Ask Dave to add it to a chat/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Add to a chat/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove Where's the ISS" }));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Tap again to remove Where's the ISS" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("lib-1"));
+    // Back on the list, read again.
+    expect(await screen.findByText("2 saved")).toBeTruthy();
+  });
+});

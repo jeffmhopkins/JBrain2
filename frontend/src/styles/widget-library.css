@@ -1,0 +1,299 @@
+/* The box-wide widget library (docs/plans/WIDGETS_PLAN.md "Widget library"; the owner's pick in
+   docs/mocks/widgets/library.html): Library B's page and a widget's page (agent/WidgetLibrary.tsx,
+   over the Tasks page), and Dave's save card (agent/WidgetLibrarySave.tsx). Steel is the library's accent, as in the mock. */
+
+.wl-page .runs-body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--font-scale));
+}
+.wl-sub {
+  margin-left: auto;
+  padding-right: calc(14px * var(--font-scale));
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.wl-srch {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0 calc(14px * var(--font-scale));
+  min-height: 44px;
+  margin: calc(10px * var(--font-scale)) 0 calc(4px * var(--font-scale));
+  color: var(--text-3);
+  background: var(--surface);
+}
+.wl-srch input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  color: var(--text);
+  font-size: var(--fs-body);
+  outline: none;
+}
+.wl-chips {
+  display: flex;
+  gap: calc(8px * var(--font-scale));
+  overflow-x: auto;
+}
+.wl-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.wl-row {
+  display: flex;
+  align-items: center;
+  gap: calc(12px * var(--font-scale));
+  padding: calc(12px * var(--font-scale));
+  border-top: 1px solid var(--border);
+}
+.wl-row:first-child {
+  border-top: 0;
+}
+.wl-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(12px * var(--font-scale));
+  padding: 0;
+  background: none;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  min-height: 44px;
+}
+.wl-thumb {
+  flex: none;
+  width: calc(64px * var(--font-scale));
+  aspect-ratio: 64 / 44;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+.wl-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.wl-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(3px * var(--font-scale));
+}
+.wl-t {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  font-size: var(--fs-note);
+}
+.wl-tag {
+  margin-left: auto;
+  font-size: var(--fs-micro);
+  color: var(--steel-text);
+  background: var(--steel-tint);
+  border-radius: 999px;
+  padding: calc(2px * var(--font-scale)) calc(8px * var(--font-scale));
+}
+.wl-c {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  line-height: 1.3;
+}
+.wl-l {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.wl-btn {
+  min-height: 44px;
+  padding: 0 calc(16px * var(--font-scale));
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-note);
+  font-weight: 600;
+  cursor: pointer;
+}
+.wl-btn.go {
+  background: var(--steel-tint);
+  border-color: var(--steel);
+  color: var(--steel-text);
+}
+.wl-btn.danger {
+  color: var(--danger-text);
+}
+.wl-btn.danger.armed {
+  background: var(--danger-tint);
+  border-color: var(--danger);
+}
+.wl-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.wl-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(8px * var(--font-scale));
+  margin-top: calc(10px * var(--font-scale));
+}
+/* "Ask Dave to add one": the page has no Add, since Dave adds (owner, 2026-12-27). */
+.wl-ask {
+  margin: calc(4px * var(--font-scale)) calc(2px * var(--font-scale));
+  font-size: var(--fs-secondary);
+  color: var(--steel-text);
+}
+.wl-fn {
+  margin: calc(8px * var(--font-scale)) calc(2px * var(--font-scale));
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.wl-dsc {
+  margin: calc(4px * var(--font-scale)) calc(2px * var(--font-scale));
+  font-size: var(--fs-body);
+  color: var(--text-2);
+}
+.wl-pic {
+  line-height: 0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.wl-pic img {
+  width: 100%;
+  height: auto;
+}
+.wl-kv {
+  padding: calc(4px * var(--font-scale)) calc(12px * var(--font-scale));
+}
+.wl-kv > div {
+  display: flex;
+  gap: calc(12px * var(--font-scale));
+  padding: calc(9px * var(--font-scale)) 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-secondary);
+}
+.wl-kv > div:first-child {
+  border-top: 0;
+}
+.wl-kv span {
+  width: calc(70px * var(--font-scale));
+  flex: none;
+  color: var(--text-3);
+}
+.wl-kv b {
+  font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The save card. */
+.wl-save {
+  padding: calc(12px * var(--font-scale)) calc(14px * var(--font-scale));
+}
+.wl-save-h {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  margin-bottom: calc(10px * var(--font-scale));
+  color: var(--steel-text);
+}
+.wl-save-h b {
+  color: var(--text);
+}
+.wl-fl {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--font-scale));
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  margin-top: calc(10px * var(--font-scale));
+}
+.wl-fl input,
+.wl-fl textarea {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-note);
+  padding: calc(8px * var(--font-scale)) calc(10px * var(--font-scale));
+}
+.wl-fl textarea {
+  min-height: calc(56px * var(--font-scale));
+  resize: vertical;
+}
+.wl-gname {
+  margin: calc(12px * var(--font-scale)) 0 calc(6px * var(--font-scale));
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.wl-pks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.wl-pk {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  font-size: var(--fs-secondary);
+  padding: calc(6px * var(--font-scale)) 0;
+  border-top: 1px solid var(--border);
+}
+.wl-pk > svg {
+  flex: none;
+  color: var(--ok-text);
+}
+.wl-pk i {
+  margin-left: auto;
+  font-style: normal;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.wl-pk.warn,
+.wl-pk.warn > svg {
+  color: var(--warn-text);
+}
+.wl-taken {
+  color: var(--warn-text);
+}
+
+/* The Tasks page's way in. */
+.task-libline {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  width: 100%;
+  min-height: 48px;
+  margin-bottom: calc(10px * var(--font-scale));
+  padding: 0 calc(14px * var(--font-scale));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  font-size: var(--fs-note);
+  text-align: left;
+  cursor: pointer;
+}
+.task-libline > svg:first-child {
+  color: var(--steel-text);
+}
+.task-libline small {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+}

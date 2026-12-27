@@ -1,6 +1,6 @@
 # Widgets: saved fetch-and-draw jobs, refresh with one tap, and watches that wake only on change
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5◻️ W6✅
 
 On 2026-12-26 the owner had Dave (jerv, the agent behind the Research tab) watch the airspace around SLC-4E
 before a Falcon 9 launch: two tail numbers, a radius sweep on the free adsb.lol feed, and a map
@@ -518,6 +518,81 @@ f1-f3 and the chats pill cl):
   fold the same `widget:<id>` items, so `find_artifacts`, `name_artifact` and the label block see
   them.
 
+## 7b. Widget library
+
+The owner's ask (2026-12-27): a widget that works in one chat should be usable in others without
+Dave writing it again. Clickable mock `mocks/widgets/library.html` (built by `gen_library.py`),
+three ways to browse plus the save card and a widget's page; the owner picked **Library B** (a list
+with search, topic chips and Add on every row) and the **C sheet** (the same rows inside a chat).
+The same day he changed it: *"Agent should be the one to add."* So the C sheet and every Add
+button in the mock (each row's, the widget page's **Add to a chat…** and its chat picker) were
+dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`agent/widgetlibrary.py`, `api/widget_library.py`,
+`frontend/src/agent/WidgetLibrary.tsx` and `WidgetLibrarySave.tsx`):
+
+- **A self-contained copy.** `widget_library` (its own migration) holds the widget's code, its
+  approved sources only (an ask still open is not copied), its controls' definitions and defaults
+  (never `control_values`, the owner's settings), its alert words and hold, its card's width and
+  theme, a slug `name` (unique per domain) with the owner's title, a one-line description, a
+  one-word topic, and the chat and widget it was saved from (nullable, set null when they go). Its
+  files and newest picture are copied into the blob store as the library's own digests
+  (`files[].sha256`, `preview_sha256`, registered in `blob_refs.BLOB_REFERENCES`), so deleting
+  the chat it came from takes nothing away. **The pad is never copied**: a widget that reads the
+  pad goes in with `pad` off, and the save card says *Its pad holds home-location.json · left out*
+  and that a widget relying on its pad may need edits.
+- **The firewall.** An item carries the domain stamped from its chat, under the `has_domain_scope`
+  policy `chat_widgets` uses (and its RLS isolation test). The library page reads under the
+  owner's whole context; Dave's `library_find` and `library_add` read under his chat's narrowed
+  context, so a health chat's widget is never found by, or added to, a general chat. RLS alone is
+  not enough for a chat that sees several domains (health and finance): it is stamped one, and a
+  copy in it, its files, and any save back out would carry that stamp. So a chat finds and adds
+  only items of its own stamped domain, and `WidgetLibrary.add` refuses any other (*It was saved
+  from a health chat, so it goes only in a health chat*).
+- **Saving is always the owner's tap.** `widget library_save` (the chat widget's name, a title, a
+  description, a topic) only posts the save card (`widget_library_save`), even in the owner's own
+  clean turn, since the library is box-wide: the picture, editable Name, Description and Topic,
+  *What goes with it* (its code's size, each host it fetches, each file by name and size, the pad
+  left out, the controls by count, *defaults, not your settings*), and Save / Not now. The Save
+  (owner-only `POST /api/agent/widget-library`) is bound to the widget as the card showed it
+  (`widgets.library_digest`: its approved sources, code, controls, files, alert words and hold,
+  title, width, theme and pad flag), so a re-save in between is a 409. The picture packed is the
+  one the card showed (the card sends its `image_id`; only a picture of that widget's chat is
+  taken), not part of the digest, since a watched widget redraws every few minutes. The item keeps
+  the widget's `code_by_owner`. A name the library holds in that domain comes back `taken`, and
+  the card offers **Replace it** (writes over that item; the server refuses a Replace of an item of
+  another domain or another name) or a new name, and a changed name forgets the clash. The
+  library holds at most 200 items across the whole box, counted under the owner's context, so
+  his list is never cut short; the description and topic are checked before anything is copied. Description and title name no site (`url_provenance.names_a_site`), as they are read
+  by other chats' Dave. A reopened card reads *Saved to the library* when the newest copy saved
+  from that widget is of the version it showed (`GET .../from-widget/{id}`).
+- **Adding is Dave's.** The owner asks in a chat, in his own words (*put the space station map
+  here*); there is no owner add route. `widget library_find` takes those loose words and ranks the
+  library against them in Python (`widgetlibrary.rank`; the library is at most 200 items and the
+  box has no `pg_trgm`): each word's best fit across the title, name, topic and description,
+  weighed in that order, case, punctuation and plural-insensitive, a word's start or a typo
+  counting less than an exact word, the top five with *matched space, station (description)*.
+  No query lists the whole library, newest first (up to 40). The results are fenced data (titles,
+  topics, descriptions, hosts and ids, all written by the owner on save cards) and mark no outside
+  read. `library_add id=…` makes a new chat widget with `library_id` set and a free name
+  (`wheres-the-iss-2` beside one already there), counted against the chat's 5 under its lock.
+  Only then are its files copied in as the chat's own shelved attachments, so `files` reads them
+  as any widget's, and its picture as the chat's image, so the card has one before it runs; a
+  refused add leaves nothing in the chat, and a failed copy takes the new widget back out. From
+  the owner's own clean turn it is approved outright (`owner_turn`), keeping the item's
+  `code_by_owner`, since the sources were allowed when it was saved, and Dave's tool result
+  carries its card; any other turn gets the usual approval card. A query of filler words only
+  (*the widget*) lists everything. Known gap: the owner's Don't on that card removes the copy but
+  leaves its copied files shelved in the chat's Artifacts, where he can delete them. The Library page's search runs the same ranking, so it finds what Dave would.
+- **Copies are independent.** A chat's widget changed later never changes the library's copy, and a
+  Replace never changes a chat's. A widget's page lists the chats using it (by `library_id`), and
+  *used in N chats* counts chats, not copies.
+  **Remove** (owner-only `DELETE`, tap twice) takes the item out; the chats keep their copies and
+  their `library_id` clears.
+- **Where.** The Tasks page has a *Widget library* row under its chips (the page opens over it,
+  ending *Ask Dave to add one to a chat*); a widget's page shows its picture, *Saved … from
+  "<chat>"*, *Fetches*, *Files*, *Inputs*, *In chats*, *Ask Dave to add it to a chat* and
+  **Remove**. Debug: `GET /api/debug/widget-library`
+  (`runbooks/DEBUG_ACCESS.md`). `widget.tool` v7 documents the three actions.
+
 ## 8. Waves
 
 - **W0 ✅, owner picks the mocks.** Card A/B/C, Controls A/B/C and Tasks A/B/C in `mocks/widgets/`.
@@ -563,6 +638,17 @@ f1-f3 and the chats pill cl):
   app's paired device key reads only widgets the owner pinned. Android redraws home-screen
   widgets on its own schedule (no faster than every 30 minutes), so a watch's change pushes a
   redraw. Its own mocks first.
+
+- **W6 ✅, the widget library** (section 7b; the owner's pick Library B of
+  `mocks/widgets/library.html`, without its Add buttons and C sheet, which he dropped the same day:
+  Dave adds). The `widget_library` table with its RLS policy and isolation test,
+  `chat_widgets.library_id`, the save card and its owner-only routes, the page and a widget's page
+  (browse, search, Remove), Dave's `library_save`, `library_find` from loose words and
+  `library_add`, and the debug route. Tests: a health chat's save invisible to a general context,
+  a stale card, the pad and the owner's values never packed, files that outlive their chat, an add
+  that makes an approved copy with its files, a tainted `library_add` that asks, the cap, Remove
+  that keeps the copies, and loose words finding the widget meant (*space station map*, *planes
+  near the pad*, a typo).
 
 ### Fixes after the first real use (2026-12-27)
 

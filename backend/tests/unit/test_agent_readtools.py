@@ -2109,11 +2109,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # A fetch-compute-draw loop saved once and rerun in one step (WIDGETS_PLAN.md W1); v2:
         # the card's controls (W2); v3: watches, the alert words and hold (W3); v4: `files`,
         # the try before a save, and the code cap being for code; v5: `title`, the name the
-        # owner reads on the card, the Tasks tab and the push.
+        # owner reads on the card, the Tasks tab and the push; v6: `show`; v7: the box-wide
+        # library (library_save, library_find, library_add).
         "widget.tool": (
             "widget",
-            6,
-            "09f7dbfd724008d8666bc1c1ab62019897deab083457ac1fd5997f81827cd58b",
+            7,
+            "476aed2b13c0c3b2a5645e9adcf999283ab207ece6492bddbe18d8aabbdf9581",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

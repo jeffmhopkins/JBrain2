@@ -8,6 +8,7 @@ import json
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -18,6 +19,7 @@ from jbrain.agent.loop import AgentLoop, ToolContext, ToolOutput, outside_seed
 from jbrain.agent.remindertools import owner_turn, reminder_depth
 from jbrain.agent.url_provenance import SeenSites
 from jbrain.agent.widgetcontrols import parse_controls
+from jbrain.agent.widgetlibrary import FIND_LIMIT, LIST_LIMIT, Match
 from jbrain.agent.widgets import (
     META_FILE,
     RESULT_FILE,
@@ -1742,3 +1744,109 @@ async def test_a_file_ref_that_is_neither_a_string_nor_an_object_is_refused() ->
     for bad in ([7], ["att:" + "z" * 36], ["att:aaaaaaaa" + "-" * 28]):
         with pytest.raises(WidgetRefused):
             await runner.resolve_files(owner, SID, bad, taken=set())
+
+
+# --- the widget library's actions (WIDGETS_PLAN.md "Widget library") -------------------------
+
+
+class FakeLibraryRepo:
+    def __init__(self) -> None:
+        self.found: list[Any] = []
+        self.searched: list[tuple[Any, ...]] = []
+        self.named_calls: list[tuple[str, str]] = []
+
+    async def search(self, ctx, query, *, topic="", domain=None, limit=5):  # type: ignore[no-untyped-def]
+        self.searched.append((query, topic, domain, limit))
+        return self.found
+
+    async def find(self, ctx, ref, *, domain=None):  # type: ignore[no-untyped-def]
+        return None
+
+    async def named(self, ctx, domain_code, name):  # type: ignore[no-untyped-def]
+        self.named_calls.append((domain_code, name))
+        return None
+
+
+class FakeLibrary:
+    def __init__(self) -> None:
+        self.repo = FakeLibraryRepo()
+
+    async def pad_names(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        return ["home.json"]
+
+
+def _lib_tool(repo: FakeRepo, library: FakeLibrary | None):  # type: ignore[no-untyped-def]
+    return build_widget_handlers(
+        repo,  # type: ignore[arg-type]
+        _runner(repo),
+        host_check=public,
+        library=library,  # type: ignore[arg-type]
+    )["widget"]
+
+
+async def test_library_save_only_shows_a_card_and_says_the_pad_stays() -> None:
+    repo, library = FakeRepo(), FakeLibrary()
+    repo.widgets["airspace-sweep"] = _widget(pad=True, title="Airspace sweep")
+    out = await _lib_tool(repo, library)(
+        {"action": "library_save", "name": "airspace-sweep", "topic": "flights"}, _ctx()
+    )
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert out.view.view == "widget_library_save" and "Nothing is saved" in out
+    assert out.view.data["title"] == "Airspace sweep" and out.view.data["topic"] == "Flights"
+    assert out.view.data["goes"]["pad_files"] == ["home.json"] and "pad is left out" in out
+    assert library.repo.named_calls == [("general", "airspace-sweep")]
+    assert repo.saved == []
+
+
+async def test_library_actions_refuse_what_they_cannot_do() -> None:
+    repo = FakeRepo()
+    repo.widgets["airspace-sweep"] = _widget(approved_at=None, proposed_at=NOW)
+    none = await _lib_tool(repo, None)({"action": "library_find"}, _ctx())
+    assert "isn't available" in none
+    tool = _lib_tool(repo, FakeLibrary())
+    waiting = await tool({"action": "library_save", "name": "airspace-sweep"}, _ctx())
+    assert "waits for the owner's OK" in waiting
+    missing = await tool({"action": "library_save", "name": "nope"}, _ctx())
+    assert "No widget" in missing
+    assert "No library widget" in await tool({"action": "library_add", "id": "zz"}, _ctx())
+    assert "No library widget" in await tool({"action": "library_add"}, _ctx())
+    empty = await tool({"action": "library_find"}, _ctx())
+    assert "empty for this chat" in empty
+    assert "no query lists them all" in await tool(
+        {"action": "library_find", "query": "tides"}, _ctx()
+    )
+    # A watch's wake turn only reruns its widget: nothing goes into or out of the library.
+    token = widgets.watch_wake.set(WID)
+    try:
+        woke = await tool({"action": "library_find"}, _ctx())
+    finally:
+        widgets.watch_wake.reset(token)
+    assert "only widget run" in woke
+
+
+async def test_library_find_passes_the_owners_words_and_says_what_matched() -> None:
+    library = FakeLibrary()
+    item = SimpleNamespace(
+        id="3f2a9c1e-0000-4000-8000-000000000001",
+        title="Where's the ISS",
+        topic="Space",
+        description="The space station on a world map.",
+        hosts=["api.wheretheiss.at"],
+        sources=(1,),
+        files=(),
+    )
+    library.repo.found = [Match(item, 2, 0.6, "space, station (description)")]  # type: ignore[arg-type]
+    ctx = _ctx()
+    tool = _lib_tool(FakeRepo(), library)
+    out = await tool({"action": "library_find", "query": "  space   station map "}, ctx)
+    # Read for the chat's own domain only (a multi-domain chat never sees another's items).
+    assert library.repo.searched == [("space station map", "", "general", FIND_LIMIT)]
+    assert "best fit that" in out and "id 3f2a9c1e" in out
+    assert "matched space, station (description)" in out and "library_add id=" in out
+    # The library's words were the owner's on his save cards: no outside read.
+    assert ctx.outside_reads == []
+    every = await tool({"action": "library_find"}, ctx)
+    assert library.repo.searched[-1] == ("", "", "general", LIST_LIMIT) and "newest first" in every
+    # Filler only asks for no widget in particular: the whole list.
+    filler = await tool({"action": "library_find", "query": "the widget"}, ctx)
+    assert library.repo.searched[-1] == ("", "", "general", LIST_LIMIT) and "newest first" in filler

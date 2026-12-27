@@ -58,6 +58,7 @@ import { SleepChatCard } from "../SleepChatCard";
 import { WatchReceiptCard } from "../WatchReceipt";
 import { WidgetApprovalCard } from "../WidgetApproval";
 import { WidgetCardView } from "../WidgetCard";
+import { WidgetLibrarySaveCard } from "../WidgetLibrarySave";
 import { type CiteTarget, Markdown } from "../markdown";
 import { SHARE_WITHHELD_VIEWS, ShareModeContext } from "../shareMode";
 import type { ToolActivity } from "../transcript";
@@ -4712,6 +4713,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   // jerv's widget save that waits for the owner: every address, Allow or Don't (WidgetApproval.tsx).
   widget_approval: WidgetApprovalCard,
   widget_card: WidgetCardView,
+  // jerv's offer to save a widget to the box's library: the owner's Save writes it.
+  widget_library_save: WidgetLibrarySaveCard,
   // A widget watch's receipt: cadence, end, rules, Pause and Stop, or Allow on an ask.
   watch_receipt: WatchReceiptCard,
   // A shared pad change: the pad, its version, View and Undo (SharedPads.tsx).

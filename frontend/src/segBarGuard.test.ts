@@ -22,6 +22,8 @@ const CSS = files("src", /\.css$/).map((path) => ({ path, src: readFileSync(path
 const OWN_TABLISTS = new Set([
   // Tasks' group filter chips, the owner's pick B of docs/mocks/task-grouping/.
   "task-chiprow",
+  // The widget library's topic chips, the same chips, Library B of docs/mocks/widgets/library.html.
+  "wl-chips",
 ]);
 
 /** The tabs inside those strips. */
