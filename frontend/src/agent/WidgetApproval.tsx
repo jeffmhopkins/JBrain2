@@ -24,11 +24,26 @@ interface Source {
   slots: Slot[];
 }
 
+/** One of the chat's files each run would read, by the name its code opens it under. */
+interface ChatFile {
+  name: string;
+  filename: string;
+  /** The attachment's id, shown short so two files named alike can be told apart. */
+  id: string;
+  size: number;
+}
+
+function fileSize(bytes: number): string {
+  if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1000))} KB`;
+}
+
 interface CardData {
   sessionId: string;
   widgetId: string;
   name: string;
-  change: "new" | "sources" | "controls" | "pad" | "alert" | "code" | "hold";
+  change: "new" | "sources" | "controls" | "files" | "pad" | "alert" | "code" | "hold";
+  files: ChatFile[];
   pad: boolean;
   /** How many runs in a row an alert must last before a watch pushes, 1 to 3. */
   alertHold: number;
@@ -136,6 +151,20 @@ function parse(data: Record<string, unknown>): CardData | null {
   const controls = Array.isArray(data.controls)
     ? (data.controls.filter((c) => c && typeof c === "object") as WidgetControl[])
     : [];
+  const files = (Array.isArray(data.files) ? data.files : []).flatMap((f): ChatFile[] => {
+    if (!f || typeof f !== "object") return [];
+    const row = f as Record<string, unknown>;
+    return str(row.name)
+      ? [
+          {
+            name: str(row.name),
+            filename: str(row.filename),
+            id: str(row.attachment_id),
+            size: typeof row.size === "number" ? row.size : 0,
+          },
+        ]
+      : [];
+  });
   return {
     sessionId: str(data.session_id),
     widgetId: str(data.widget_id),
@@ -143,12 +172,14 @@ function parse(data: Record<string, unknown>): CardData | null {
     change:
       data.change === "sources" ||
       data.change === "controls" ||
+      data.change === "files" ||
       data.change === "pad" ||
       data.change === "alert" ||
       data.change === "code" ||
       data.change === "hold"
         ? data.change
         : "new",
+    files,
     pad: data.pad === true,
     alertHold: typeof data.alert_hold === "number" ? data.alert_hold : 1,
     alertTemplate: str(data.alert_template),
@@ -306,6 +337,8 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
           <>Dave wants to change what a watch’s push says for </>
         ) : card.change === "pad" ? (
           <>Dave wants to let this chat’s pad files into </>
+        ) : card.change === "files" ? (
+          <>Dave wants to change which of this chat’s files go into </>
         ) : card.change === "controls" ? (
           <>Dave wants to change the controls of </>
         ) : card.change === "sources" ? (
@@ -354,6 +387,27 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
           A watch’s push says <q className="wg-askq">{card.alertTemplate}</q>, each {"{slot}"}{" "}
           filled from the feed as letters and numbers only.
         </p>
+      )}
+      {card.files.length > 0 && (
+        <>
+          <p className="ft-fine">Each run also reads these files from this chat:</p>
+          <ul className="wg-urls" aria-label="Files it will read">
+            {card.files.map((f) => (
+              <li key={f.name}>
+                {f.filename || f.name}
+                <span className="wg-slot">
+                  {[
+                    f.id ? `att:${f.id.slice(0, 8)}` : "",
+                    f.size ? fileSize(f.size) : "",
+                    f.filename && f.filename !== f.name ? `as ${f.name}` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {card.pad && <p className="ft-fine">Each run also reads and saves this chat’s pad.</p>}
       <p className="ft-fine">{why(card.reason)}</p>

@@ -60,6 +60,10 @@ def _png() -> bytes:
         (b"# Notes\n", "text/x-markdown", "text/markdown"),
         (b'{"a": 1}', "application/json", "application/json"),
         (b"plain words", "text/plain", "text/plain"),
+        # An SVG can carry script: kept as text, whatever the server called it.
+        (b"<svg/>", "image/svg+xml", "text/plain"),
+        (b'<?xml version="1.0"?>\n<svg xmlns="x"/>', "application/octet-stream", "text/plain"),
+        (b"  <svg viewBox='0 0 1 1'></svg>", "", "text/plain"),
     ],
 )
 def test_sniff_reads_the_real_type(data: bytes, declared: str, expected: str) -> None:
@@ -76,7 +80,10 @@ def test_sniff_reads_the_real_type(data: bytes, declared: str, expected: str) ->
         (b"{not json", "application/json"),
         (b"bad \xff\xfe utf-8", "text/plain"),
         (b"nul\x00inside", "text/plain"),
-        (b"<svg/>", "image/svg+xml"),
+        (b"<svg>\x00</svg>", "image/svg+xml"),
+        (b"<svg>\xff\xfe</svg>", "image/svg+xml"),
+        # A page that opens with inline SVG is a page, not a file to keep.
+        (b"<svg></svg><p>hi</p>", "text/html; charset=utf-8"),
     ],
 )
 def test_sniff_refuses_what_a_chat_file_may_not_hold(data: bytes, declared: str) -> None:
@@ -279,6 +286,21 @@ async def test_a_video_is_kept_as_a_chat_attachment_with_a_card() -> None:
     (row,) = atts.added
     assert row["session_id"] == SESSION and row["domain_code"] == "general"
     assert fetcher.calls == [("https://cdn.example/media/run.mp4", MAX_SAVE_BYTES)]
+
+
+async def test_an_svg_is_kept_as_text_and_never_as_a_picture() -> None:
+    """The ISS widget's map: save_file refused image/svg+xml. It is kept now, as text, so the app
+    serves it as text/plain and never draws it (an SVG can carry script)."""
+    atts = FakeAttachments()
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+    out = await _tool(FakeFetcher(_got(svg, "image/svg+xml")), atts)(
+        {"url": "https://cdn.example/media/world.svg", "name": "world.svg"}, _ctx()
+    )
+    assert isinstance(out, ToolOutput) and out.view is not None
+    (row,) = atts.added
+    assert row["media_type"] == "text/plain" and row["filename"] == "world.txt"
+    assert out.view.data["media_type"] == "text/plain"
+    assert "image/svg+xml" not in str(out.view.data)
 
 
 async def test_a_file_saved_quietly_is_kept_but_marked_shelf_only() -> None:

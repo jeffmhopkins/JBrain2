@@ -874,7 +874,10 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   owner's own clean turn and otherwise asked on a receipt card: the box's alert rules push the
   widget's own alert words with cleaned fields, and a wake gives jerv one turn narrowed to
   `agents.WATCH_WAKE_TOOLS` (`widget run` on that widget only, `current_time`, `pad_read`),
-  seeded as having read outside text; `chat_widgets`, `../plans/WIDGETS_PLAN.md`), and
+  seeded as having read outside text; every save is first tried once on fresh copies of the
+  sources already allowed and refused if its code fails; a widget may read up to 5 of the
+  chat's own files (`files`, asked like the pad); the owner's answer on an ask card reaches
+  jerv's next turn as a data-framed line; `chat_widgets`, `../plans/WIDGETS_PLAN.md`), and
   the owner-approved `current_location`, and **no knowledge-base tools** — it runs with empty read
   scopes and writes no episodic memory, so it calls no knowledge
   tool and reads no note, entity, list, appointment, lab or record. The one exception is the
@@ -1190,7 +1193,8 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   (unless `show: false`, below), so `video_assets` `pictures` and every image tool take its image_id; any other file
   becomes a chat attachment of that chat, filed exactly as an upload is (the upload
   allowlist, the session's firewall domain, `TurnAttachmentRepo.session_write_context`), its
-  type read from its bytes, never from the server's word alone, and shown as the `saved_file`
+  type read from its bytes, never from the server's word alone (an SVG is kept as `text/plain`,
+  never as a picture the app would draw, since it can carry script), and shown as the `saved_file`
   card, so `video_assets` `audio` / `clips`, `transcribe`, `watch_video` and `grab_frame` take
   its attachment_id. The shelf and jerv's artifact fold key it `att:<id>` with origin `web`,
   `name_artifact` finds one saved earlier in the same turn, and a turn's plan claims it as its

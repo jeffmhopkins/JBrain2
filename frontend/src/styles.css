@@ -42732,13 +42732,15 @@ button.lyc-pill {
 .wg-askq {
   color: var(--text);
 }
-/* The widget card (WIDGETS_PLAN.md §5, card B): the picture with its time chip in the corner
-   (the refresh), the Controls chip opposite (controls C). Stale greys the picture and turns the
-   chip amber, on the client clock, so a card never looks live when it isn't. */
+/* The widget card (WIDGETS_PLAN.md §5, card B): the picture, then a row with its time chip at
+   the right (the refresh) and the Controls chip at the left (controls C). The row sits under the
+   picture, not on it, so neither chip covers what the picture shows. Stale greys the picture and
+   turns the chip amber, on the client clock, so a card never looks live when it isn't. */
 .wg-card {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 .wg-pic {
   position: relative;
@@ -42769,29 +42771,46 @@ button.lyc-pill {
   color: var(--text-3);
   font-size: var(--fs-secondary);
 }
+.wg-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+/* The watch line between the chips: it takes the room left and truncates, so the chips never
+   shrink or overlap it on a narrow phone (the full line is its title and the sheet's header). */
+.wg-bar .wg-watch {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.wg-watch-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wg-bar .wg-chip {
+  flex: none;
+}
 .wg-chip {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
   min-height: 44px;
   padding: 0 14px;
   border-radius: var(--r-pill);
-  border: 1px solid color-mix(in srgb, var(--media-chip-text) 14%, transparent);
-  background: var(--media-chip);
-  backdrop-filter: blur(6px);
-  color: var(--media-chip-text);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
   font-size: var(--fs-secondary);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
-.wg-chip.left {
-  right: auto;
-  left: 10px;
+.wg-time {
+  margin-left: auto;
 }
-/* On the media chip's own dark ground in either theme, so the raw amber, not warn-text. */
+/* On the page's own ground now, so the theme's warn-text, not the raw amber. */
 .wg-chip.stale {
-  color: var(--amber);
+  color: var(--warn-text);
 }
 .wg-chip.spin {
   opacity: 0.6;
@@ -42802,6 +42821,9 @@ button.lyc-pill {
   color: var(--warn-text);
 }
 .wg-err {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
   margin: 0;
   padding: 8px 12px;
   border-radius: var(--r-input);
@@ -42809,6 +42831,35 @@ button.lyc-pill {
   color: var(--danger-text);
   font-size: var(--fs-secondary);
   overflow-wrap: anywhere;
+}
+.wg-err-line {
+  margin: 0;
+}
+/* Details: a text button inside the line, its hit area grown to 44px without moving the text. */
+.wg-err-more {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.wg-err-more::after {
+  content: "";
+  position: absolute;
+  inset: -12px -8px;
+}
+.wg-err-text {
+  margin: 8px 0 0;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--fs-secondary);
 }
 .wg-ctl {
   display: flex;
