@@ -37,6 +37,12 @@ class KeyboardTest {
         assertTrue(Keyboard.wanted(3, ready.copy(genuine = false)))
     }
 
+    @Test fun the_box_hears_only_our_own_keyboard_and_0_for_none() {
+        assertEquals("?have=7", Keyboard.haveQuery(7, true))
+        assertEquals("?have=0", Keyboard.haveQuery(7, false))
+        assertEquals("?have=0", Keyboard.haveQuery(null, false))
+    }
+
     @Test fun the_checksum_is_hex_sha256() =
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", Keyboard.sha256("abc".toByteArray()))
 }

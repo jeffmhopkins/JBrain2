@@ -1928,7 +1928,8 @@ export interface MetricsHistory {
 }
 
 /** GET /api/ops/updates: the box, the phone app and the watch app, each with its switch for
- *  updating by itself (backend box_updates.py). */
+ *  updating by itself (backend box_updates.py), and the phone keyboard, which the phone app
+ *  installs and so goes with the phone's switch. */
 export type UpdateTarget = "server" | "phone" | "watch";
 export interface BoxUpdates {
   /** `behind`: commits on main the box doesn't run yet, null when GitHub couldn't say. */
@@ -1938,6 +1939,8 @@ export interface BoxUpdates {
    *  the app last said it runs, null before it has. */
   phone: { version: number | null; running: number | null; auto: boolean };
   watch: { version: number | null; running: number | null; auto: boolean };
+  /** `auto` is the phone's switch: it has none of its own. */
+  keyboard: { version: number | null; running: number | null; auto: boolean };
   /** An Update now in the last day: the apps install what they find, switches aside. */
   wanted: boolean;
 }

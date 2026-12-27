@@ -264,6 +264,7 @@ def test_the_card_reads_and_flips_each_switch(
         },
         "phone": {"version": None, "running": None, "auto": True},
         "watch": {"version": None, "running": None, "auto": True},
+        "keyboard": {"version": None, "running": None, "auto": True},
         "wanted": False,
     }
     # The phone's own check says what it runs.
@@ -278,6 +279,11 @@ def test_the_card_reads_and_flips_each_switch(
         True,
         False,
     )
+    # The keyboard has no switch of its own: the phone app installs it, so it goes with the phone's.
+    got = c.put("/api/ops/updates/auto", json={"target": "keyboard", "on": False})
+    assert got.status_code == 422
+    assert c.put("/api/ops/updates/auto", json={"target": "phone", "on": False}).status_code == 200
+    assert c.get("/api/ops/updates").json()["keyboard"]["auto"] is False
 
 
 def test_update_now_starts_the_box_and_wants_the_apps(

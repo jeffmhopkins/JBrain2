@@ -111,6 +111,12 @@ async def saw_version(store: SqlSettingsStore, target: str, version: int, now: d
     )
 
 
+async def forget_version(store: SqlSettingsStore, target: str) -> None:
+    """The app said none is installed: a kept version would read as an update waiting forever."""
+    if await seen_version(store, target) is not None:
+        await store.upsert(_SYSTEM, APP_VERSION_SEEN_KEYS[target], None)
+
+
 async def seen_version(store: SqlSettingsStore, target: str) -> int | None:
     last = await store.get(_SYSTEM, APP_VERSION_SEEN_KEYS[target], None)
     if not isinstance(last, dict):

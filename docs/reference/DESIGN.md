@@ -1185,9 +1185,9 @@ worth of scrolling). The pattern the old Settings grid used:
   exists only while a service is down or degraded, names the services, and opens Services;
   the **Updates** card, closed to one line (*Updates*, then what has an update waiting, *New for the server
   and phone*, *All up to date*, *Update running*, and a caret; owner 2026-12-24: "a collapsed one-liner unless I
-  open it"); open, a row each for the server, the phone app and the watch (what is new and the versions, or *Left out of Update now* for one switched off, and inside
-  the app *Install it now* and *Update the watch* for a build that didn't install itself; the *Include* switches, which only pick what Update now does, moved to Server settings → Updates in the settings sweep W2, and the card's note ends *The switches: Server settings → Updates.*) over the **one
-  Update now** (its caption names what it will do, *The server, then the phone and the watch*, and with every
+  open it"); open, a row each for the server, the phone app, the JBrain Keyboard and the watch (the keyboard has no switch of its own: the phone app installs it, so it goes with the phone's; what is new and the versions, or *Left out of Update now* for one switched off, and inside
+  the app *Install it now*, *Update the keyboard* (its setup screen) and *Update the watch* for a build that didn't install itself; the *Include* switches, which only pick what Update now does, moved to Server settings → Updates in the settings sweep W2, and the card's note ends *The switches: Server settings → Updates.*) over the **one
+  Update now** (its caption names what it will do, *The server, then the phone, the keyboard and the watch*, and with every
   switch off it is disabled; tap, *Tap again to update*, the log, *Reload app* — the only update control in the PWA; a
   server already on the latest main is left alone; it asks the box on every open and return to the foreground, so a
   running update is picked back up after the app was closed, and a result under an hour old

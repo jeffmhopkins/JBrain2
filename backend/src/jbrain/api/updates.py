@@ -1,5 +1,6 @@
 """Ops → Updates: the box, the phone app and the watch app, each with a switch that puts it in the
-one Update now or leaves it out (`jbrain.box_updates`)."""
+one Update now or leaves it out (`jbrain.box_updates`), and the phone keyboard, which the phone
+app installs and so goes with the phone's switch."""
 
 import time
 from datetime import UTC, datetime
@@ -52,6 +53,7 @@ class UpdatesOut(BaseModel):
     server: ServerOut
     phone: AppOut
     watch: AppOut
+    keyboard: AppOut
     #: An Update now in the last day: the apps switched on install what they find.
     wanted: bool
 
@@ -64,6 +66,8 @@ async def updates(request: Request, settings: SettingsDep) -> UpdatesOut:
         behind = await box_updates.behind(github, settings.git_sha, now=time.time())
     phone = app_release.current(files)
     watch = app_release.current(files, app_release.WATCH)
+    keyboard = app_release.current(files, app_release.KEYBOARD)
+    phone_auto = await box_updates.auto(store, "phone")
     stamp = await store.get(SessionContext(principal_kind="owner"), APPS_UPDATE_WANTED_KEY, None)
     return UpdatesOut(
         server=ServerOut(
@@ -76,12 +80,17 @@ async def updates(request: Request, settings: SettingsDep) -> UpdatesOut:
         phone=AppOut(
             version=phone.version if phone else None,
             running=await box_updates.seen_version(store, "phone"),
-            auto=await box_updates.auto(store, "phone"),
+            auto=phone_auto,
         ),
         watch=AppOut(
             version=watch.version if watch else None,
             running=await box_updates.seen_version(store, "watch"),
             auto=await box_updates.auto(store, "watch"),
+        ),
+        keyboard=AppOut(
+            version=keyboard.version if keyboard else None,
+            running=await box_updates.seen_version(store, "keyboard"),
+            auto=phone_auto,
         ),
         wanted=box_updates.wanted_now(stamp, datetime.now(UTC)),
     )

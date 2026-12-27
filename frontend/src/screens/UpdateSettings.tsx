@@ -25,8 +25,8 @@ const LINES: { id: UpdateTarget; title: string; short: string; on: string; off: 
     id: "phone",
     title: "Phone app",
     short: "phone",
-    on: "The phone installs its new version when you leave the app.",
-    off: "Off: Update now leaves the phone app alone.",
+    on: "The phone installs its new version, and the keyboard's, when you leave the app.",
+    off: "Off: Update now leaves the phone app and its keyboard alone.",
   },
   {
     id: "watch",
