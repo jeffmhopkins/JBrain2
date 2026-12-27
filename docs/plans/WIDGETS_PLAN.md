@@ -1,6 +1,6 @@
 # Widgets: saved fetch-and-draw jobs, refresh with one tap, and watches that wake only on change
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** W0✅ W1✅ W2✅ W3◻️ W4◻️ W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5◻️
 
 On 2026-12-26 the owner had Dave (jerv, the agent behind the Research tab) watch the airspace around SLC-4E
 before a Falcon 9 launch: two tail numbers, a radius sweep on the free adsb.lol feed, and a map
@@ -432,7 +432,7 @@ by the chat's Tasks tab, which gets its own mock first in W4.
   `frontend/src/agent/WidgetCard.tsx` and its store `views/liveWidget.ts`. Diverged: the refresh
   is the time chip itself (card B), not a separate button; render-only-when-viewed waits for
   W3's schedules, and W2 skips a render only when the HTML is unchanged.
-- **W3, watches.** `kind = 'watch'` on `chat_reminders`; the watch lane (in the api, beside the
+- **W3 ✅, watches.** `kind = 'watch'` on `chat_reminders`; the watch lane (in the api, beside the
   reminder runner; section 6 "As built"); the alert state machine with hold, re-arm, cooldown,
   caps and roll-up; push and wake (the wake through the camera-alerts runner pattern); the
   dead-man push; render only when viewed or alerting; the chat receipt (`watch_receipt`, with
@@ -440,7 +440,7 @@ by the chat's Tasks tab, which gets its own mock first in W4.
   every state transition, caps, expiry, restart, and a woken turn that cannot add sources. Built
   in `agent/watchalerts.py`, `agent/watches.py`, `agent/watchlane.py`, the watch actions of the
   `widget` tool, the watch routes in `api/widgets.py` and `frontend/src/agent/WatchReceipt.tsx`.
-- **W4, the chat's Tasks tab and sign-off.** A mock first: the chat panel's new **Tasks** tab
+- **W4, the chat's Tasks tab and sign-off.** A mock first (three layouts, clickable: `mocks/widgets/tasks-tab.html`, built by `gen_tasks_tab.py`): the chat panel's new **Tasks** tab
   beside Artifacts, Settings and Sub agents, holding the chat's watches and future tasks
   (section 7), and the compact *Watching* chip and filter on the Tasks page. Then both built to
   the picked mock, the debug routes, and an on-box run of a real watch (the airspace sweep, or

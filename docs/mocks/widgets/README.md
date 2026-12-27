@@ -1,6 +1,6 @@
 # Widgets: the widget card, the watch, the Tasks page
 
-> **Status:** Living, card layout B picked 2026-12-26; controls and Tasks layouts still to pick · **Last verified:** 2026-12-26
+> **Status:** Living, card B and controls C picked 2026-12-26, Tasks moved to a chat-panel tab (layout still to pick) · **Last verified:** 2026-12-27
 
 The mocks for `docs/plans/WIDGETS_PLAN.md`. `gen.py` builds `mock.html` over the real tokens
 (`tokens.css`, copied from `../future-tasks/`). `render.js` screenshots each phone at 390x844,
@@ -41,3 +41,8 @@ clickable version of Controls A, B and C on the chosen card B, and of Tasks A, B
 stepper redraws the radius ring, Show filters, Labels hides tags, Refresh restamps, Ask Dave shows
 its filled message before sending, and the Tasks switches pause, Stop asks twice, chips and tabs
 filter.
+
+`tasks-tab.html` (built by `gen_tasks_tab.py`, which reuses `gen_interactive.py`) is W4's
+clickable mock of the chat panel's **Tasks** tab, beside Artifacts, Settings and Sub agents, in
+three layouts: A grouped (Watching, Upcoming, Widgets), B one card per widget with its watch, and
+C a now-and-next timeline. Pause, Stop, Cancel and Run respond.
