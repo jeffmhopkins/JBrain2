@@ -886,6 +886,28 @@ export interface LocationSharing {
   changed_at: string;
 }
 
+/** Where one of the owner's Tiles was heard: by the box's radio, by the owner's phone, or
+ * by Tile's own network of other people's phones. */
+export interface TileSighting {
+  at: string;
+  lat: number;
+  lon: number;
+  accuracy_m: number | null;
+  by: "box" | "phone" | "network";
+  place_name: string | null;
+}
+
+/** One of the owner's linked Tiles, from GET /api/tile-trackers. Only the owner's own: the
+ * family's Tiles are never stored. `signal` is set only while the box or the phone
+ * heard it moments ago; `recent` is newest first. */
+export interface TileTracker {
+  id: string;
+  name: string;
+  last_heard: TileSighting | null;
+  signal: { rssi: number; at: string; by: "box" | "phone" } | null;
+  recent: TileSighting[];
+}
+
 /** A stop or a trip, from GET /api/locations/visits (worked out from fixes on the box). A
  * stay is named by saved place first, else its street address; lat/lon are for drawing. */
 export type LocationVisit =
@@ -12465,6 +12487,29 @@ export const api = {
   async locationDigest(period: "week" | "night" = "week"): Promise<LocationDigest> {
     const response = await request(`/api/locations/digest?period=${period}`);
     return (await response.json()) as LocationDigest;
+  },
+
+  // The owner's linked Tiles. Empty when none is linked or the box predates Tiles (404),
+  // so the Location screen hides its Tiles filter. Sightings are optional per Tile.
+  async listTiles(): Promise<TileTracker[]> {
+    try {
+      const response = await request("/api/tile-trackers");
+      const rows = ((await response.json()) as { tiles: Partial<TileTracker>[] }).tiles ?? [];
+      return rows
+        .filter((t): t is Partial<TileTracker> & { id: string; name: string } =>
+          Boolean(t.id && t.name),
+        )
+        .map((t) => ({
+          id: t.id,
+          name: t.name,
+          last_heard: t.last_heard ?? null,
+          signal: t.signal ?? null,
+          recent: t.recent ?? [],
+        }));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return [];
+      throw e;
+    }
   },
 
   // The sharing switch. Null when the box predates it (404), so the screen hides the

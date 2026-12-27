@@ -1,0 +1,41 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiles B · Tiles on your map</title>
+<link rel="stylesheet" href="../location-redesign/tokens.css"><link rel="stylesheet" href="../location-redesign/loc.css"><link rel="stylesheet" href="tiles.css"></head><body>
+<p class="dir">Tiles B · Your Tiles sit on the same map as your day</p>
+<p class="dirsub">Nothing new to switch to. The Location screen stays as it is, your Tiles show up on its map as small square markers alongside your trail, and a row of Tile chips runs under the map, one per Tile with a dot for its state (green: the box or your phone hears it now; amber: left somewhere; grey: old). Tap a chip, or a marker, and the map frames that Tile while its card slides up from the bottom. The layers button gets a <b>Tiles on the map</b> switch for when you only want your trail. Try: tap the chips, close the card, open the layers sheet.</p>
+<p class="made-up">All Tiles, places and times on this page are made up. Only your own Tiles are shown.</p>
+<div class="frames">
+  <div><p class="cap"><b>Dark · Today</b> · your trail plus five Tile markers, chips under the map.</p><div class="phone" data-theme="dark" data-mock></div></div>
+  <div><p class="cap"><b>Light · Backpack chip tapped</b> · the map frames the Office, the card is up.</p><div class="phone" data-theme="light" data-mock data-state='{"tile":"backpack","open":"tile"}'></div></div>
+  <div><p class="cap"><b>Dark · Car chip tapped</b> · faint, heard by the box from the driveway.</p><div class="phone" data-theme="dark" data-mock data-state='{"tile":"car","open":"tile"}'></div></div>
+  <div><p class="cap"><b>Dark · Layers sheet</b> · the one new switch, Tiles on the map.</p><div class="phone" data-theme="dark" data-mock data-state='{"open":"layers"}'></div></div>
+</div>
+<script src="tiles.js"></script>
+<script src="loc.js"></script>
+<script>
+const T = window.Tiles;
+LocMock.onTile = (st, id) => {
+  st.tile = st.tile === id ? null : id; st.open = st.tile ? 'tile' : null;
+  st.focus = st.tile ? T.focusTile(T.byId(st.tile)) : null; st._refit = true;
+};
+LocMock.boot((st, a) => {
+  if (st.showTiles === undefined) st.showTiles = true;
+  st.tiles = st.showTiles ? true : false; st.tileLabels = false;
+  if (st.open !== 'tile' && st.tile) { st.tile = null; st.focus = null; st._refit = true; }
+  if (st.tile && !st.focus) st.focus = T.focusTile(T.byId(st.tile));
+  const t = st.tile && T.byId(st.tile);
+  const pip = (x) => x.left ? 'left' : (x.later || !x.bars) ? 'old' : '';
+  const chips = st.showTiles ? `<div class="chips">${T.TILES.map((x) => `<button class="chip ${st.tile === x.id ? 'on' : ''}" data-tile="${x.id}"><span class="pip ${pip(x)}"></span>${x.name}${x.left ? '<span class="xs warn">left</span>' : ''}</button>`).join('')}</div>` : '';
+  const layers = `${a.layersBody(st)}<div class="card pad" style="padding-top:2px;padding-bottom:2px"><div class="lrow"><span class="grow">Tiles on the map<div class="xs dim3">Keys, Wallet, Car, Backpack, Gym bag</div></span><button class="sw ${st.showTiles ? 'on' : ''}" data-toggle="showTiles"></button></div></div>`;
+  return `${T.header(st, a)}
+  <div class="lr-top">${a.pick('span', [['day', 'Day'], ['week', 'Week'], ['month', 'Month']], st.span)}${a.shareChip(st)}</div>
+  <div class="stick"><div class="map" style="height:440px"></div>
+    <button class="mbtn" style="right:12px;top:12px" data-open="layers" aria-label="Map options">${a.icon('layers')}</button>${T.zoom()}</div>
+  ${chips}
+  <div class="fold" style="border-top:0"></div>
+  <div class="below">${T.dayBelow(st, a)}</div>
+  ${t ? '' : '<div class="scrim" data-close></div>'}
+  ${a.sheet('share', 'Location sharing', a.shareBody(st))}
+  ${a.sheet('layers', 'Map', layers)}
+  ${t ? `<div class="sheet" data-sheet="tile"><div class="grab" data-tile="${t.id}"></div><div class="sbody">${T.detail(t)}</div></div>` : ''}`;
+});
+</script></body></html>

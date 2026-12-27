@@ -39,6 +39,18 @@ export interface MapPin {
   selected: boolean;
 }
 
+/** One of the owner's Tiles on the owner map: a square marker, its edge by state (heard
+ * now, left behind, or old), and a dashed ring for how far off the sighting may be. */
+export interface MapTile {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  accuracyM: number | null;
+  state: "near" | "heard" | "left" | "old";
+  selected: boolean;
+}
+
 export interface MapState {
   mode: MapMode;
   fixes: LocationFix[];
@@ -60,6 +72,8 @@ export interface MapState {
   // Frame these points instead of all the data (a tapped stop or trip on the replay
   // screen). Absent or empty frames everything.
   fitTo?: { lat: number; lon: number }[] | null;
+  // The owner's Tiles (the Location screen's Tiles filter). Absent draws none.
+  tiles?: MapTile[];
 }
 
 export interface LocationMapHandle {
@@ -81,6 +95,10 @@ export interface LocationMapHandle {
   tuneHeat: (radius: number, hotMinutes: number) => void;
   destroy: () => void;
 }
+
+// The Tile tag (icons.tsx TagIcon's square cousin), inline because a divIcon is HTML.
+const TILE_GLYPH =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="15" rx="3.8"/><circle cx="15.3" cy="8.7" r="1.3"/></svg>';
 
 function escapeHtml(s: string): string {
   return s.replace(
@@ -175,6 +193,7 @@ export function createLocationMap(
   onSelect?: (subjectId: string) => void,
   onPointSelect?: (fix: LocationFix | null) => void,
   scheme: TileScheme = readTileScheme(),
+  onTileSelect?: (tileId: string) => void,
 ): LocationMapHandle {
   // Zoom moves to the bottom-right so the floating control bar owns the top edge.
   const map = L.map(container, {
@@ -316,6 +335,30 @@ export function createLocationMap(
       });
       const marker = L.marker(c, { icon, title: pin.label }).addTo(overlay);
       if (onSelect) marker.on("click", () => onSelect(pin.subjectId));
+      bounds.push(c);
+    }
+
+    for (const tile of state.tiles ?? []) {
+      const c = L.latLng(tile.lat, tile.lon);
+      if (tile.selected && tile.accuracyM) {
+        L.circle(c, {
+          radius: tile.accuracyM,
+          className: `loc-lf-tile-ring is-${tile.state}`,
+        }).addTo(overlay);
+      }
+      const icon = L.divIcon({
+        className: "loc-tile-wrap",
+        html: `<div class="loc-tile is-${tile.state}${tile.selected ? " is-sel" : ""}">${TILE_GLYPH}</div><span class="loc-tile-name">${escapeHtml(tile.name)}</span>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+      });
+      const marker = L.marker(c, {
+        icon,
+        title: tile.name,
+        zIndexOffset: tile.selected ? 1000 : 500,
+        bubblingMouseEvents: false,
+      }).addTo(overlay);
+      if (onTileSelect) marker.on("click", () => onTileSelect(tile.id));
       bounds.push(c);
     }
 
