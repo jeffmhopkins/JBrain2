@@ -124,6 +124,8 @@ export function useDictation(handlers: Handlers): Dictation {
   // This listening's phrase streams, taken by their phrase once it ends (`settle` too).
   const takeStream = useRef<(n: number) => Heard["stream"]>(() => undefined);
   const liveNow = useRef<LiveListening | null>(null);
+  // The listening whose live words show now.
+  const liveShower = useRef<LiveListening | null>(null);
 
   const setState = useCallback((s: DictationState) => {
     stateRef.current = s;
@@ -276,7 +278,15 @@ export function useDictation(handlers: Handlers): Dictation {
         const down = new Downsampler(ctx.sampleRate);
         const c = new PhraseCutter(0, getDictationGate());
         cutter.current = c;
-        const live = canStreamUploads() ? new LiveListening((t) => hand.current.onLive?.(t)) : null;
+        // A listening just stopped keeps its last phrase's words up until they land; by then a new
+        // one may be showing its own, which that late "" must not take away.
+        const live = canStreamUploads()
+          ? new LiveListening((t) => {
+              if (t) liveShower.current = live;
+              else if (liveShower.current !== live) return;
+              hand.current.onLive?.(t);
+            })
+          : null;
         const open = new Map<number, LiveStream>();
         const take = (n: number) => {
           const s = open.get(n);

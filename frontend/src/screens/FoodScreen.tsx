@@ -23,6 +23,7 @@ import { FixLineSheet } from "../food/FixLineSheet";
 import { LogTab } from "../food/LogTab";
 import { MealSheet } from "../food/MealSheet";
 import { SleepCard } from "../food/SleepCard";
+import { SleepNight } from "../food/SleepNight";
 import { TrendsView } from "../food/TrendsView";
 import { TypeSheet, slotTime } from "../food/TypeSheet";
 import { WeightSheet } from "../food/WeightSheet";
@@ -179,6 +180,8 @@ export function FoodScreen({
   // The picture just taken, so the row and sheet never wait on the box to show it back.
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [sheet, setSheet] = useState<SheetState>(null);
+  /** The night whose stage lanes are open, by the date it ended. */
+  const [night, setNight] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   // Our own full-screen viewfinder where the page can open the camera, else the phone's app.
@@ -646,6 +649,7 @@ export function FoodScreen({
                 restingBpm={shown.resting_bpm ?? null}
                 isToday={isToday}
                 onCheckAgain={health.held.includes("sleep") ? health.checkAgain : undefined}
+                onOpen={() => setNight(shown.date)}
               />
               {health.state === "ask" && (
                 <section className="food-card food-pad food-hc" aria-label="Health Connect">
@@ -849,6 +853,7 @@ export function FoodScreen({
           }}
         />
       )}
+      {night && <SleepNight date={night} onClose={() => setNight(null)} />}
       {sheet?.kind === "weight" && shown && (
         <WeightSheet
           last={shown.last_weight}

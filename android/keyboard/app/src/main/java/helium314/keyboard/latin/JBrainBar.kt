@@ -18,6 +18,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import androidx.core.graphics.ColorUtils
 import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
@@ -57,6 +58,21 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         repeatCount = ValueAnimator.INFINITE
         addUpdateListener { busy?.alpha = it.animatedValue as Float }
     }
+    // ---- The mic connecting: a quarter of its ring going round ----
+
+    private val arc = JBrainSpinner(accent.fill, accent.ring, dp(3f).toFloat())
+    private val arcAsk = JBrainSpinner(accent.fill, accent.ring, dp(3f).toFloat())
+    private val spinner = ValueAnimator.ofFloat(0f, 360f).apply {
+        duration = 900
+        repeatCount = ValueAnimator.INFINITE
+        interpolator = android.view.animation.LinearInterpolator()
+        addUpdateListener {
+            val at = it.animatedValue as Float
+            arc.turn(at)
+            arcAsk.turn(at)
+        }
+    }
+
     // A buzz on start and stop, as a key gives: the owner's eyes are often off the screen while
     // talking. It follows the keyboard's own vibration setting.
     private val mic = round(R.drawable.sym_keyboard_voice_rounded, R.string.jbrain_mic) {
@@ -187,20 +203,31 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         working(presets[voice.rewriting])
         ringClean()
         val look = if (voice.transcribing > 0) transcribing else accent
-        lit(mic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
-        lit(askMic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
+        if (voice.connecting) {
+            spin(mic)
+            spin(askMic)
+        } else {
+            spinner.cancel()
+            lit(mic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
+            lit(askMic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
+        }
+    }
+
+    private fun spin(button: ImageButton) {
+        val ring = if (button === mic) arc else arcAsk
+        if (button.background !== ring) button.background = ring
+        button.setColorFilter(accent.icon)
+        // Only once up, as the pulse: a bar never shown would never be told to stop.
+        if (isAttachedToWindow && !spinner.isStarted) spinner.start()
     }
 
     // ---- Ask ----
 
     private fun buildAskPanel() {
         val head = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(round(R.drawable.ic_arrow_left_rounded, R.string.jbrain_ask_close) { closeAsk() }.apply {
-            background = chipBackground(radius = 20f)
-        })
         val titles = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12f), 0, dp(8f), 0)
+            setPadding(dp(4f), 0, dp(8f), 0)
         }
         titles.addView(TextView(context).apply {
             text = context.getString(R.string.jbrain_ask_title)
@@ -210,6 +237,12 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         })
         titles.addView(askAbout)
         head.addView(titles, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        // Over Send, as wide, pointing down: it lowers the panel back to the bar (owner, 2026-12-27).
+        head.addView(round(R.drawable.ic_arrow_left_rounded, R.string.jbrain_ask_close) { closeAsk() }.apply {
+            background = chipBackground(radius = 20f)
+            rotation = -90f
+            layoutParams = LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginStart = dp(4f) }
+        })
         head.minimumHeight = dp(52f) // grows past it at a large font size rather than clip the line under the title
         askPanel.addView(head, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
@@ -298,7 +331,9 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         val app = ime.jbrainAppConnection() ?: return
         val selected = app.getSelectedText(0)?.toString().orEmpty()
         val lines = selected.trimEnd('\n').count { it == '\n' } + 1
+        val empty = selected.isEmpty() && app.getExtractedText(ExtractedTextRequest(), 0)?.text?.isBlank() == true
         askAbout.text = when {
+            empty -> context.getString(R.string.jbrain_ask_about_empty)
             selected.isEmpty() -> context.getString(R.string.jbrain_ask_about_all)
             lines > 1 -> context.getString(R.string.jbrain_ask_about_lines, lines)
             else -> context.getString(R.string.jbrain_ask_about_selection)
@@ -335,7 +370,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         JBrainAskRecent.add(context.prefs(), said)
         // As the owner's own buttons go: the box follows the instruction on the highlighted text,
         // and puts it back only if that text is still there as it was.
-        voice.rewrite(CUSTOM, said, ASK)
+        voice.rewrite(CUSTOM, said, ASK, writes = true)
     }
 
     private fun preset(key: String, icon: Int, name: Int, into: LinearLayout = chips): View {
@@ -398,6 +433,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         working(null)
+        spinner.cancel()
     }
 
     override fun onAttachedToWindow() {

@@ -134,6 +134,11 @@ class TrendDayOut(BaseModel):
     fat_g: float | None
     burned_kcal: float | None = None
     asleep_min: int | None = None
+    # That night's minutes per stage: the night sheet sets a night against the recent ones.
+    deep_min: int | None = None
+    light_min: int | None = None
+    rem_min: int | None = None
+    awake_min: int | None = None
     resting_bpm: int | None = None
 
 

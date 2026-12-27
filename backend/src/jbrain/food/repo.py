@@ -37,6 +37,7 @@ from jbrain.food.sleep import (
 )
 from jbrain.food.trends import (
     AVERAGE_DAYS,
+    StageMinutes,
     daily_totals,
     day_start,
     in_one_unit,
@@ -1076,6 +1077,15 @@ class FoodRepo:
                 burned,
                 asleep={d: n.asleep_min for d, n in nights.items()},
                 resting={d: h.resting_bpm for d, h in heart.items() if h.resting_bpm is not None},
+                stages={
+                    d: StageMinutes(
+                        deep_min=n.deep_min,
+                        light_min=n.light_min,
+                        rem_min=n.rem_min,
+                        awake_min=n.awake_min,
+                    )
+                    for d, n in nights.items()
+                },
             ),
             weights=listed,
             # Weigh-ins only from before the span would draw an average line with no points

@@ -7,7 +7,7 @@ import { clockTime, minutesText } from "./format";
 import type { Night, SleepStage } from "./types";
 
 /** The bar's four bands: Health Connect's eight stages folded the way the box sums them. */
-const BAND: Record<SleepStage, "awake" | "light" | "deep" | "rem"> = {
+export const BAND: Record<SleepStage, "awake" | "light" | "deep" | "rem"> = {
   awake: "awake",
   out_of_bed: "awake",
   awake_in_bed: "awake",
@@ -23,6 +23,7 @@ export function SleepCard({
   restingBpm,
   isToday,
   onCheckAgain,
+  onOpen,
 }: {
   sleep: Night | null;
   restingBpm: number | null;
@@ -30,6 +31,8 @@ export function SleepCard({
   /** Set when the phone syncs sleep: today with no night yet says so instead of hiding, since
    *  the watch hands last night to Health Connect some time after waking. */
   onCheckAgain?: (() => void) | undefined;
+  /** Opens the night's stage lanes (SleepNight). */
+  onOpen?: (() => void) | undefined;
 }) {
   const waiting = !sleep && isToday && onCheckAgain !== undefined;
   if (!sleep && restingBpm === null && !waiting) return null;
@@ -41,6 +44,14 @@ export function SleepCard({
     <section className="food-card food-pad food-sleep" aria-label="Sleep and heart rate">
       {sleep && (
         <>
+          {onOpen && sleep.stages.length > 0 && (
+            // Stretched over the whole card: the card is the target, its text stays text.
+            <button type="button" className="food-sleep-open" onClick={onOpen}>
+              <span>
+                See the night <span aria-hidden="true">›</span>
+              </span>
+            </button>
+          )}
           <span className="food-lab">{isToday ? "Last night" : "That night"}</span>
           <span className="food-mid">
             {minutesText(sleep.asleep_min)}

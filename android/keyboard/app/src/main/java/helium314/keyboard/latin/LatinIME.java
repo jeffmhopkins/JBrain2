@@ -216,6 +216,8 @@ public class LatinIME extends InputMethodService implements
                     latinIme.mInputLogic.onUpdateTailBatchInputCompleted(
                             latinIme.mSettings.getCurrent(),
                             suggestedWords, latinIme.mKeyboardSwitcher);
+                    // JBrain Keyboard: Clean up is told which words were swiped.
+                    if (!suggestedWords.isEmpty()) latinIme.mJBrainVoice.swiped(suggestedWords.getWord(0));
                     latinIme.onTailBatchInputResultShown(suggestedWords);
                     break;
                 case MSG_RESET_CACHES:
@@ -1336,6 +1338,11 @@ public class LatinIME extends InputMethodService implements
             // JBrain Keyboard: listens here, keys up, rather than switching to another input method.
             if (mJBrainVoice.available()) mJBrainVoice.toggle();
             else mRichImm.switchToShortcutIme(this);
+        } else if (mJBrainVoice.holds(event.getCodePoint())) {
+            // JBrain Keyboard: a period mid-phrase goes at the end of that phrase; the layout still
+            // follows the key (back to letters from the symbols).
+            mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
+            return;
         } else {
             mJBrainVoice.typing(); // JBrain Keyboard: live words step aside for a key
         }

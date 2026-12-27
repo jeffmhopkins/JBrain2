@@ -131,11 +131,14 @@ export class LiveListening {
     }
   }
 
+  /** No more phrases. The words of one whose own words are still coming stay up until they land
+   *  ([landed]): taken away at the mic's stop, the box blinked back to before the phrase and then
+   *  filled in again (owner, 2026-12-27). */
   close(): void {
     this.closed = true;
     this.source?.close();
     this.source = null;
-    if (this.showing !== null) {
+    if (this.showing !== null && !this.waiting.has(this.showing)) {
       this.showing = null;
       this.show("");
     }

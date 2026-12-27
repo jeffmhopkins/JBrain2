@@ -31,14 +31,20 @@ Each is marked `JBrain Keyboard` where it is made.
   `android/app`'s), which streams each phrase to the box while it is said and hands back the words;
   the mic is opened as a privacy-sensitive capture, so Android gives it the shared mic over an
   ordinary app's, and when another app holds it anyway (a call always does) it starts once more to
-  take it back, then says another app is using the microphone for as long as that lasts;
+  take it back, then says another app is using the microphone for as long as that lasts. From the tap
+  until the first sound comes through (the app still binding, a mic still starting or held), a quarter
+  of the mic's ring spins (`JBrainSpinner.kt`, new), with a note after 3 s of silence;
   `JBrainBar.kt` (new) is the strip over the suggestions: settings, Clean up, Shorten and More
   formal as icons (`jbrain_ic_*`, a tooltip on a long press names one, except Clean up, whose long
   press holds it on, the ring its only sign: ringed in the accent, it then runs on its own on what each listening typed
   once the mic goes off, `JBrainAi.PREF_AUTO_CLEAN`), the owner's own buttons by their first
   letters, Undo, and the mic, with Clean up pinned just left of it outside the buttons that scroll, which lights while listening with a ring that grows with the voice
   and turns amber while the box is still hearing what was said (`IHeard.working`, the watch's
-  amber); a rewrite lights and pulses its own button until the text comes back;
+  amber); a rewrite lights and pulses its own button until the text comes back, and goes with how the
+  text was written (`IVoice.rewriteHow`: the phrases dictated and the words swiped that still stand
+  in it, so Clean up looks for each kind's slips where they are). A period, comma, ? or ! pressed
+  while a phrase's live words show is held for that phrase's end (`JBrainVoice.holds`), in place of
+  the recognizer's own;
   `JBrainAi.kt` and `JBrainAiScreen.kt` (new) are the keyboard's noise gate, its accent color (the
   swipe trail, the lit mic, a rewrite's busy button) and the owner's own buttons (up to eight, each
   a name and an instruction), under Settings → Voice and AI buttons; `JBrainButtonActivity.kt`
@@ -46,8 +52,10 @@ Each is marked `JBrain Keyboard` where it is made.
   dictated mid-sentence loses the engine's capital when its first word is a plain dictionary
   word (`LatinIME.jbrainKnowsWord`);
   `JBrainMicActivity.kt` (new) asks for the microphone. `JBrainAsk.kt` (new) and `JBrainBar.kt`: the Ask chip opens a panel above the keys
-  (a title, a large box and the recent asks on their own row, the strip growing to fit) for an instruction typed or said each time, applied to the highlighted text (or all of it) like an own
-  button; `LatinIME.getCurrentInputConnection` turns the keys into that box while it is open, and the AI
+  (a title, a large box and the recent asks on their own row, the strip growing to fit, a down arrow
+  over Send to close it) for an instruction typed or said each time, applied to the highlighted text
+  (or all of it) like an own button, or, in an empty box, writing what it asks for; recent asks that
+  differ only by capitals or punctuation are kept once; `LatinIME.getCurrentInputConnection` turns the keys into that box while it is open, and the AI
   buttons read the app's field through `jbrainAppConnection`. `onCreateInlineSuggestionsRequest` asks for
   no autofill chips over a multi-line (message) field. `JBrainUnseen.kt` (new) keeps the keyboard's own screens and
   the Ask box out of the phone's autofill and content capture. `JBrainBackspace.wordStep`: each step of

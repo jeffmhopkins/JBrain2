@@ -1,14 +1,14 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
 import { TrendsView } from "./TrendsView";
 import { localDate, shiftDate } from "./format";
 import type { BurnedSync } from "./healthConnect";
-import type { FoodTrends } from "./types";
+import type { FoodDay, FoodTrends } from "./types";
 
 afterEach(() => vi.restoreAllMocks());
 
-function trends(count: number): FoodTrends {
+function trends(count = 365): FoodTrends {
   const today = localDate();
   const days = Array.from({ length: count }, (_, i) => {
     const date = shiftDate(today, i - count + 1);
@@ -23,17 +23,16 @@ function trends(count: number): FoodTrends {
       burned_kcal: null,
     };
   });
-  const first = days[0]?.date ?? today;
+  const at = (back: number) => `${shiftDate(today, -back)}T07:00:00`;
   return {
     days,
     weights: [
-      { id: "w1", note_id: "n1", measured_at: `${first}T07:00:00`, value: 186.8, unit: "lb" },
-      { id: "w2", note_id: "n2", measured_at: `${today}T07:00:00`, value: 183.4, unit: "lb" },
+      { id: "w1", note_id: "n1", measured_at: at(80), value: 190.0, unit: "lb" },
+      { id: "w2", note_id: "n2", measured_at: at(40), value: 187.0, unit: "lb" },
+      { id: "w3", note_id: "n3", measured_at: at(3), value: 184.0, unit: "lb" },
+      { id: "w4", note_id: "n4", measured_at: at(0), value: 183.0, unit: "lb" },
     ],
-    weight_avg7: [
-      { date: first, value: 186.5 },
-      { date: today, value: 183.6 },
-    ],
+    weight_avg7: [],
     unit: "lb",
   };
 }
@@ -51,52 +50,65 @@ const SYNC: BurnedSync = {
   checkAgain: () => {},
 };
 
+/** jsdom lays nothing out, so a chart's touch surface gets the box a phone would. */
+function touchSurface(region: HTMLElement): HTMLElement {
+  const el = region.querySelector(".fb-touch") as HTMLElement;
+  el.getBoundingClientRect = () => ({ left: 0, width: 340, top: 0, height: 170 }) as DOMRect;
+  return el;
+}
+
+function tap(el: HTMLElement, clientX: number) {
+  fireEvent.pointerDown(el, { clientX, pointerId: 1 });
+  fireEvent.pointerUp(el, { clientX, pointerId: 1 });
+}
+
 describe("TrendsView", () => {
-  it("shows six weeks by default: the weight's move, the daily average and the stats", async () => {
-    const read = vi.spyOn(api, "foodTrends").mockResolvedValue(trends(42));
+  it("reads the year once and opens on the last three months", async () => {
+    const read = vi.spyOn(api, "foodTrends").mockResolvedValue(trends());
     render(<TrendsView onBack={() => {}} />);
     const weight = await screen.findByRole("region", { name: "Weight" });
-    expect(read).toHaveBeenCalledWith(42, expect.any(Number));
-    expect(within(weight).getByText("183.6")).toBeInTheDocument();
-    expect(within(weight).getByText("−2.9 lb")).toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith(365, expect.any(Number));
+    // The last week's weigh-ins average 183.5; the first in view, 80 days back, was 190.
+    expect(within(weight).getByText("183.5")).toBeInTheDocument();
+    expect(within(weight).getByText("▼ 6.5 lb")).toBeInTheDocument();
     const calories = screen.getByRole("region", { name: "Calories" });
     expect(within(calories).getByText("2,200")).toBeInTheDocument();
-    expect(within(calories).getByText(/daily avg, 6 wks/)).toBeInTheDocument();
-    expect(within(calories).getAllByTestId("ft-bar")).toHaveLength(38);
+    expect(within(calories).getByTestId("fb-avg").getAttribute("d")).toMatch(/^M/);
+    expect(screen.getByRole("button", { name: "3M" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("90 g")).toBeInTheDocument();
-    expect(screen.getByText("38 of 42")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "6W" })).toHaveAttribute("aria-pressed", "true");
-    expect(document.querySelector(".ft-bar-today")).not.toBeNull();
+    expect(screen.getByText(/of 91$/)).toBeInTheDocument();
   });
 
-  it("reads another span and draws a year as weekly bars", async () => {
-    const read = vi.spyOn(api, "foodTrends").mockImplementation(async (days) => trends(days));
+  it("eases the window to another span without reading again", async () => {
+    const read = vi.spyOn(api, "foodTrends").mockResolvedValue(trends());
     render(<TrendsView onBack={() => {}} />);
     await screen.findByRole("region", { name: "Weight" });
-    fireEvent.click(screen.getByRole("button", { name: "1Y" }));
-    await waitFor(() => expect(read).toHaveBeenLastCalledWith(365, expect.any(Number)));
-    await waitFor(() => expect(screen.getAllByTestId("ft-bar")).toHaveLength(53));
-    expect(screen.getByText("Each week's average")).toBeInTheDocument();
-    expect(screen.queryByText("Today so far is faded")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "1W" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "1W" })).toHaveAttribute("aria-pressed", "true"),
+    );
+    expect(screen.getByText(/of 7$/)).toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
-  it("says when the span has nothing in it", async () => {
-    const empty = trends(7);
+  it("says when the view has nothing in it", async () => {
+    const empty = trends(30);
     vi.spyOn(api, "foodTrends").mockResolvedValue({
       ...empty,
       days: empty.days.map((d) => ({ ...d, kcal: null, meals: 0, protein_g: null })),
       weights: [],
-      weight_avg7: [],
     });
     render(<TrendsView onBack={() => {}} />);
-    expect(await screen.findByText("No weigh-ins in this span")).toBeInTheDocument();
-    expect(screen.getByText("No meals estimated in this span")).toBeInTheDocument();
-    expect(screen.getByText("0 of 7")).toBeInTheDocument();
+    expect(await screen.findByText("No weigh-ins in view")).toBeInTheDocument();
+    expect(screen.getByText("No meals estimated in view")).toBeInTheDocument();
     expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Sleep" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Heart rate" })).toBeNull();
   });
 
-  it("draws calories burned as a line over the bars, and clears it behind a second tap", async () => {
-    const t = trends(42);
+  it("draws burned as a dashed line, leaves today's running total out, and clears it", async () => {
+    const t = trends();
     const today = t.days.at(-1)?.date;
     const withBurned = {
       ...t,
@@ -106,19 +118,84 @@ describe("TrendsView", () => {
     const clear = vi.spyOn(api, "foodClearBurned").mockResolvedValue();
     render(<TrendsView onBack={() => {}} />);
     const calories = await screen.findByRole("region", { name: "Calories" });
-    // Today's running total is left out of the average.
-    expect(within(calories).getByText("Burned 2,500 kcal · daily avg")).toBeInTheDocument();
-    expect(within(calories).getByText("Burned · Health Connect")).toBeInTheDocument();
-    const line = within(calories).getByTestId("ft-burned").getAttribute("d") ?? "";
-    expect(line.match(/[ML]/g)).toHaveLength(41);
-    const button = screen.getByRole("button", { name: "Clear calories burned" });
-    fireEvent.click(button);
+    expect(within(calories).getByText(/vs 2,500 burned/)).toBeInTheDocument();
+    expect(within(calories).getByText("−300/day")).toBeInTheDocument();
+    expect(within(calories).getByTestId("fb-burned")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear calories burned" }));
     expect(clear).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /Tap again/ }));
     await waitFor(() => expect(clear).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByTestId("ft-burned")).toBeNull());
-    expect(screen.queryByRole("button", { name: "Clear calories burned" })).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("fb-burned")).toBeNull());
+  });
+
+  it("adds sleep and resting heart rate rows when the phone sent them", async () => {
+    const t = trends();
+    vi.spyOn(api, "foodTrends").mockResolvedValue({
+      ...t,
+      days: t.days.map((d, i) => ({
+        ...d,
+        asleep_min: 400 + (i % 3) * 30,
+        resting_bpm: 55 + (i % 4),
+      })),
+    });
+    render(<TrendsView onBack={() => {}} />);
+    const sleep = await screen.findByRole("region", { name: "Sleep" });
+    expect(within(sleep).getByText("6h 40m – 7h 40m")).toBeInTheDocument();
+    const heart = screen.getByRole("region", { name: "Heart rate" });
+    expect(within(heart).getByText("55 – 58 bpm")).toBeInTheDocument();
+  });
+
+  it("holds one day across every chart from a tap, and opens that night", async () => {
+    const t = trends();
+    const nightOf = t.days.at(-4)?.date as string;
+    vi.spyOn(api, "foodTrends").mockResolvedValue({
+      ...t,
+      days: t.days.map((d) => ({ ...d, asleep_min: 420 })),
+    });
+    const day = vi.spyOn(api, "foodDay").mockResolvedValue({ sleep: null } as unknown as FoodDay);
+    render(<TrendsView onBack={() => {}} />);
+    const calories = await screen.findByRole("region", { name: "Calories" });
+    // 286 px into a 298 px plot over the last 91 days: four days back, in a two-day bucket.
+    tap(touchSurface(calories), 320);
+    await waitFor(() => expect(screen.getAllByTestId("fb-cursor")).toHaveLength(3));
+    expect(within(calories).getByRole("status")).toHaveTextContent("avg 2,200");
+    fireEvent.click(screen.getByRole("button", { name: /See the night of/ }));
+    await waitFor(() => expect(day).toHaveBeenCalledWith(nightOf, expect.any(Number)));
+    expect(await screen.findByText("No sleep on record for this night")).toBeInTheDocument();
+  });
+
+  it("reads days from the keyboard, starting at today and letting go on Escape", async () => {
+    vi.spyOn(api, "foodTrends").mockResolvedValue(trends());
+    render(<TrendsView onBack={() => {}} />);
+    const chart = await screen.findByRole("application", { name: /^Weight/ });
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.getAllByTestId("fb-cursor")).toHaveLength(2));
+    expect(
+      within(screen.getByRole("region", { name: "Weight" })).getByRole("status"),
+    ).toHaveTextContent("183.0 lb");
+    // Two days back sits in a two-day bucket with no weigh-in: nothing to read out.
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    expect(within(screen.getByRole("region", { name: "Weight" })).queryByRole("status")).toBeNull();
+    fireEvent.keyDown(chart, { key: "Escape" });
+    await waitFor(() => expect(screen.queryAllByTestId("fb-cursor")).toHaveLength(0));
+  });
+
+  it("pans every chart together with one drag", async () => {
+    vi.spyOn(api, "foodTrends").mockResolvedValue(trends());
+    render(<TrendsView onBack={() => {}} />);
+    const weight = await screen.findByRole("region", { name: "Weight" });
+    const el = touchSurface(weight);
+    fireEvent.pointerDown(el, { clientX: 200, pointerId: 1 });
+    fireEvent.pointerMove(el, { clientX: 300, pointerId: 1 });
+    await act(async () => {
+      fireEvent.pointerUp(el, { clientX: 300, pointerId: 1 });
+    });
+    // Dragged right is back in time: the window no longer ends today, so no chip matches.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "3M" })).toHaveAttribute("aria-pressed", "false"),
+    );
   });
 
   it("keeps Allow more health data while some types are not allowed, with the hint after a no", async () => {
@@ -148,7 +225,7 @@ describe("TrendsView", () => {
     expect(screen.queryByRole("button", { name: "Connect Health Connect" })).toBeNull();
   });
 
-  it("reads the span again after a sync and when Health Connect turns on", async () => {
+  it("reads the year again after a sync and when Health Connect turns on", async () => {
     const read = vi.spyOn(api, "foodTrends").mockResolvedValue(trends(42));
     const off = { ...SYNC, state: "off" as const };
     const { rerender } = render(<TrendsView onBack={() => {}} health={off} refresh={0} />);
@@ -172,23 +249,5 @@ describe("TrendsView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("region", { name: "Weight" })).toBeInTheDocument();
     expect(read).toHaveBeenCalledTimes(2);
-  });
-
-  it("sets one day across both charts from a tap on either, and reads it out", async () => {
-    vi.spyOn(api, "foodTrends").mockResolvedValue(trends(42));
-    render(<TrendsView onBack={() => {}} />);
-    const chart = await screen.findByRole("img", { name: /^Calories/ });
-    expect(screen.getByText("Tap a chart to read one day")).toBeInTheDocument();
-    // jsdom lays nothing out, so the chart is given the box a phone would.
-    chart.getBoundingClientRect = () => ({ left: 0, width: 320 }) as DOMRect;
-    fireEvent.pointerDown(chart, { clientX: 319 });
-    const readout = await screen.findByRole("status");
-    expect(readout).toHaveTextContent("Today");
-    expect(readout).toHaveTextContent("Eaten 2,200");
-    expect(readout).toHaveTextContent("Weight 183.4 lb");
-    expect(screen.getAllByTestId("ft-cursor")).toHaveLength(2);
-
-    fireEvent.pointerDown(chart, { clientX: 0 });
-    expect(screen.getByRole("status")).toHaveTextContent("Weight 186.8 lb");
   });
 });

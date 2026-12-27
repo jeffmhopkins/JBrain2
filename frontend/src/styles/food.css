@@ -932,44 +932,6 @@
   font-size: var(--fs-micro);
   color: var(--text-3);
 }
-.ft-chart {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-.ft-grid {
-  stroke: var(--border);
-}
-.ft-axis {
-  font-size: 11px;
-  fill: var(--text-3);
-}
-.ft-dot {
-  fill: var(--text-3);
-  opacity: 0.7;
-}
-.ft-avg {
-  fill: none;
-  stroke: var(--steel);
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.ft-avg-end {
-  fill: var(--steel);
-}
-.ft-bar {
-  fill: var(--amber);
-  opacity: 0.85;
-}
-.ft-bar-today {
-  opacity: 0.45;
-}
-.ft-step {
-  stroke: var(--text);
-  stroke-width: 2;
-  opacity: 0.7;
-}
 .ft-legend {
   display: flex;
   flex-wrap: wrap;
@@ -985,31 +947,6 @@
   border-radius: 2px;
   margin-right: 5px;
   vertical-align: middle;
-}
-.ft-key-avg {
-  background: var(--steel);
-}
-.ft-key-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--text-3);
-}
-.ft-key-bar {
-  background: var(--amber);
-}
-.ft-key-step {
-  background: var(--text-2);
-}
-.ft-burned {
-  fill: none;
-  stroke: var(--green);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.ft-burned-dot {
-  fill: var(--green);
 }
 .ft-key-burned {
   background: var(--green);
@@ -1044,9 +981,6 @@
 }
 .ft-clear.armed {
   color: var(--danger-text);
-}
-.ft-faded {
-  color: var(--text-3);
 }
 .ft-stats {
   display: grid;
@@ -1096,33 +1030,187 @@
 }
 
 /* Trends' cursor (F4, direction C's readout on direction A's stacked charts). */
-.ft-cursor {
-  stroke: var(--steel);
-  stroke-width: 1.5;
-  stroke-dasharray: 3 3;
-}
-.ft-readout {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  align-items: baseline;
-  padding: 8px 12px;
-  border-radius: var(--r-input);
-  background: var(--surface-2);
-  font-size: var(--fs-secondary);
-  color: var(--text-2);
-}
-.ft-readout b {
-  color: var(--text);
-}
 .ft-readout-hint {
   margin: 0;
   font-size: var(--fs-secondary);
   color: var(--text-3);
   text-align: center;
 }
-.ft-chart {
+/* Trends option A (food/BandChart.tsx; mocks/food-tracker/trends-graphs): a glowing average
+   in a soft low-to-high band, the middle half deeper. One tone per row, set on .fb-<tone> so
+   the band, the line, the glow and the readout's edge agree. */
+.fb {
+  --fb: var(--steel);
+  position: relative;
+}
+.fb-steel {
+  --fb: var(--steel);
+}
+.fb-amber {
+  --fb: var(--amber);
+}
+.fb-violet {
+  --fb: var(--violet);
+}
+.fb-rose {
+  --fb: var(--rose);
+}
+.fb-touch {
   touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.fb-touch svg {
+  display: block;
+  overflow: visible;
+}
+.fb-grid {
+  stroke: var(--border);
+  stroke-dasharray: 2 4;
+}
+.fb-axis {
+  font-size: 11px;
+  fill: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.fb-stop-hi {
+  stop-color: var(--fb);
+  stop-opacity: 0.26;
+}
+.fb-stop-lo {
+  stop-color: var(--fb);
+  stop-opacity: 0.08;
+}
+.fb-mid {
+  fill: var(--fb);
+  opacity: 0.22;
+}
+.fb-dot {
+  fill: var(--fb);
+  opacity: 0.75;
+}
+.fb-glow,
+.fb-avg {
+  fill: none;
+  stroke: var(--fb);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fb-glow {
+  stroke-width: 5;
+  opacity: 0.55;
+}
+.fb-avg {
+  stroke-width: 2.2;
+}
+.fb-burned {
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 4;
+}
+.fb-deficit {
+  fill: var(--green);
+  opacity: 0.12;
+}
+.fb-surplus {
+  fill: var(--rose);
+  opacity: 0.12;
+}
+.fb-cursor {
+  stroke: var(--text-2);
+  stroke-dasharray: 3 3;
+  opacity: 0.6;
+}
+.fb-held,
+.fb-pulse-dot {
+  fill: var(--fb);
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+.fb-pulse-ring {
+  fill: var(--fb);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fb-pulse 1.6s ease-out infinite;
+}
+@keyframes fb-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.4;
+  }
+  to {
+    transform: scale(3.5);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-pulse-ring {
+    animation: none;
+  }
+}
+/* The held day's numbers, a pill riding the cursor along the chart's top edge. */
+.fb-readout {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  pointer-events: none;
+  padding: 2px 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid color-mix(in srgb, var(--fb, var(--violet)) 60%, transparent);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+.fb-readout[data-edge="start"] {
+  transform: none;
+}
+.fb-readout[data-edge="end"] {
+  transform: translateX(-100%);
+}
+.fb-key-steel {
+  background: var(--steel);
+}
+.fb-key-amber {
+  background: var(--amber);
+}
+.fb-key-band {
+  height: 8px;
+  opacity: 0.35;
+}
+.fb-key-mid {
+  height: 8px;
+  opacity: 0.6;
+}
+.fb-key-deficit {
+  height: 8px;
+  background: var(--green);
+  opacity: 0.35;
+}
+.ft-down {
+  color: var(--ok-text);
+}
+.ft-up {
+  color: var(--danger-text);
+}
+.ft-sub b {
+  font-weight: 500;
+}
+.ft-night {
+  align-self: flex-start;
+  border: 1px solid color-mix(in srgb, var(--violet) 50%, transparent);
+  background: var(--violet-tint);
+  color: var(--violet-text);
+  border-radius: var(--r-pill);
+  padding: 6px 12px;
+  font: inherit;
+  font-size: var(--fs-secondary);
 }
 /* Sleep (F5): Today's last-night card and Trends' third row. One hue per band, the bar and its
    key alike; asleep time reads in --violet, apart from eaten's amber and burned's green. */
@@ -1174,16 +1262,6 @@
 .food-stage-awake {
   background: var(--amber);
 }
-.ft-sleep-bar {
-  fill: var(--violet);
-  opacity: 0.85;
-}
-.ft-sleep-ref {
-  stroke-dasharray: 3 3;
-}
-.ft-key-sleep {
-  background: var(--violet);
-}
 /* A night in the Log: a row like a weigh-in's, but read only, so no press state. */
 .food-log-night {
   cursor: default;
@@ -1225,6 +1303,167 @@
   grid-column: 3;
   color: inherit;
 }
+
+/* Last night opens the night (food/SleepNight.tsx): the whole card is the target. */
+.food-sleep {
+  position: relative;
+}
+.food-sleep-open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-micro);
+  text-align: right;
+  padding: 16px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+}
+.food-sleep-open:active {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+
+/* The night sheet: a lane per stage, joined where the stage changes; colours as the card's bar. */
+.sn {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sn-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sn-title {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.sn-nav {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  padding: 0;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 20px;
+}
+.sn-nav:disabled {
+  opacity: 0.3;
+}
+.sn-lanes {
+  position: relative;
+  padding-top: 4px;
+}
+.sn-track {
+  fill: var(--surface-2);
+}
+.sn-lane-name {
+  font-size: calc(13px * var(--font-scale) / 0.75);
+  font-weight: 500;
+  fill: var(--text);
+}
+.sn-lane-min {
+  fill: var(--text-2);
+  font-weight: 400;
+}
+.sn-block {
+  stroke: none;
+}
+.sn-deep {
+  fill: var(--violet);
+  background: var(--violet);
+}
+.sn-light {
+  fill: color-mix(in srgb, var(--violet) 45%, var(--surface-2));
+  background: color-mix(in srgb, var(--violet) 45%, var(--surface-2));
+}
+.sn-rem {
+  fill: var(--teal);
+  background: var(--teal);
+}
+.sn-awake {
+  fill: var(--amber);
+  background: var(--amber);
+}
+.sn-join {
+  stroke-width: 1.5;
+  opacity: 0.45;
+}
+.sn-join-deep {
+  stroke: var(--violet);
+}
+.sn-join-light {
+  stroke: color-mix(in srgb, var(--violet) 60%, var(--text-3));
+}
+.sn-join-rem {
+  stroke: var(--teal);
+}
+.sn-join-awake {
+  stroke: var(--amber);
+}
+.sn-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.sn-against {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sn-vs {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 64px;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.sn-vs b {
+  color: var(--text);
+  font-weight: 500;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sn-vs-track {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+.sn-vs-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+}
+.sn-vs-tick,
+.sn-vs-key {
+  background: var(--text);
+  border-radius: 1px;
+}
+.sn-vs-tick {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+}
+.sn-vs-key {
+  display: inline-block;
+  width: 2px;
+  height: 10px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
 /* Today before the watch has sent last night (food/SleepCard.tsx): one quiet line and a retry. */
 .food-sleep-wait {
   margin: 4px 0 10px;
@@ -1272,7 +1511,4 @@ button.food-est-note {
   font: inherit;
   font-size: var(--fs-secondary);
   cursor: pointer;
-}
-output.ft-hc-hint {
-  display: block;
 }
