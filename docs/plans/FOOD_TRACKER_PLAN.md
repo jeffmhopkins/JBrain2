@@ -129,6 +129,8 @@ Photos are shown through the existing attachment blob route.
 This is how it stood through F4. F5 moved the tracker to `general`, which ended the per-tool grant,
 the spoken refusal and the task opt-in described here (§7 F5): every owner turn with no read
 scopes of its own (Jerv's, a spoken one, a task run's) now reads the tracker under `general`.
+Since After F6's "Health statistics per chat", each chat (and each task) asks first: the
+four reads need the chat's switch, a *Just once* card answer, or the task's group.
 
 - The tables are fenced in Postgres like labs: a general-only or unscoped session sees nothing.
 - **Brain (`curator`)** holds every read tool, so it gets the two new tools automatically.
@@ -435,6 +437,7 @@ from the text below:
   rather than failing the whole sync; `UNREADABLE` answers a read that threw.
 - **Tasks.** `OPT_IN_GROUPS` is empty; a stored `tools_on: ["health"]` is dropped on load and a
   new one is refused by `validate`.
+  Superseded by "Health statistics per chat" (After F6): the group is back, off by default.
 - **Screens.** The sleep card is `food/SleepCard.tsx`; Trends' third row was
   `TrendCharts.SleepChart` until F7 redrew every row; a *Clear sleep* button sits beside *Clear
   calories burned*. F5 showed heart rate as Today's resting line only; F7 adds a Trends row.
@@ -816,6 +819,25 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
   against the 7 before. Its sidecar maps "last night" to the night dated today (and says when it
   isn't in yet rather than offering an older one), "how often did I wake" to the count, and "was
   this week better" to a 14-day read. All of it stays inside the data frame as before.
+- **Health statistics per chat.** The owner, 2026-12-27: *"a toggle in session settings for
+  health statistics, default off, but if I ask about it, presents me with an approval card with
+  just once/all chat (include all health stat)"*. `read_food_log`, `read_weight`, `read_sleep`
+  and `read_heart_rate` (`agent/health_pass.HEALTH_TOOLS`) read only when the turn's
+  `HealthStatsPass` allows it; `log_food` keeps its own approval.
+  - **The switch** is `agent_sessions.health_stats` (migration `0397_chat_health_stats`, default
+    false), shown in the chat's settings sheet as *Health statistics* (*Asks first* · *On*) on a
+    root jerv or Brain chat, and set by `PATCH /api/sessions/{id}`.
+  - **The card.** While it is off, a read in a typed turn returns a `health_stats_ask` card and
+    holds the turn. *All chat* turns the switch on. *Just once* stamps `health_once_at`, and the
+    app sends *"Go ahead and read my health statistics, just this once."*; that turn claims the
+    stamp (within 10 minutes, cleared on use) and reads this turn only. Both go through
+    `POST /api/sessions/{id}/health-stats` `{answer: "once" | "chat"}`.
+  - **No card possible.** A spoken turn (the desk panel, the watch) gets a short refusal unless
+    the switch is on. A chat's background turns (plan steps, reminders, watch wakes, relays)
+    read the chat's own switch. A helper is refused and told to let its parent ask.
+  - **Tasks** have their own setting: the *Health statistics* group in a task's Tools
+    (`OPT_IN_GROUPS`, `tools_on: ["health"]`), off by default, so a default task offers 9 of 10
+    groups. With it off the four tools are hidden from the run.
 
 ### F7 · Trends redrawn as bands, and the night sheet
 

@@ -2587,7 +2587,9 @@ meter's figure over a thin accent bar). Then, under sentence-case headings (`.cp
 *N set · 1 needs your OK · When you ask*; its sheet holds who may book and the Tasks-page switch,
 the list itself is on the Tasks tab), **Reasoning** ("Per-conversation reasoning pick"), **Search your past chats**
 ("Past chats in the chat"; *Ask each time · Always allow · Never* wherever jerv could ask), on a
-root jerv chat **Shared pads** ("Shared pads") and, once it has any and isn't archived, **Cameras**
+root jerv chat **Shared pads** ("Shared pads"), on a root jerv or Brain chat **Health
+statistics** (*Asks first* · *On*; its sheet holds the switch "Read health statistics in this
+chat"; `agent/HealthStats.tsx`) and, once it has any and isn't archived, **Cameras**
 (*1 of 2 on*, or *Mic on · 38 min left* while it holds a camera's mic and speaker), and **Can read**
 (the read-scope sheet, only for an agent that reads the knowledge base); **Who can see it**:
 **Public link** (the share sheet, which says a link stops the chat searching past chats) and
@@ -3161,6 +3163,14 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
   moon on `--violet-tint`, *Sleep*, *bed → wake · Health Connect*, the asleep time): the watch
   rewrites a night on every sync, so a fix here would be overwritten. A type turned off on
   Health Connect's screen is skipped, never synced empty. No sleep goal appears either.
+- **Asking before Jerv reads it** (`health_stats_ask`, `agent/HealthStats.tsx`): while a chat's
+  *Health statistics* is off, a read shows a plan card (`plan-card pc-card`, a heart in the
+  `plan-kb` badge) titled *Read your health statistics?* with *Food, weight, sleep and heart
+  rate, from JHealth.* and the note *They're off in this chat until you allow them.* Only the
+  newest waiting card carries the buttons: **Just once** (`plan-approve`, *This reply only*) and
+  **All chat** (`plan-mini`, which turns the chat's switch on); its chip reads *Needs your OK*,
+  then *Asked*, or *On in this chat*. A shared transcript withholds it. A task's Tools gain the
+  *Health statistics* opt-in group, off by default.
 - Mock fixtures: `api/mockFood.ts` (`?food=empty`, `?food=error`, `?food=trends-error`;
   `?health=ask` / `?health=on` / `?health=partial` add a phone bridge with Health Connect not yet
   granted / granted / calories only; a year of nights and resting rates is seeded).
