@@ -155,6 +155,15 @@ async def test_allowed_reads_as_the_full_owner_with_names_held_to_general_and_lo
     require_full_owner(seen)
 
 
+async def test_a_task_switched_on_reads_its_owners_location_but_still_nobody_elses() -> None:
+    loc = _home()
+    handlers, _ = _handlers(loc)
+    allowed = _jerv(LocationPass(allowed=True, task=True))
+    assert "You is at Home" in await handlers["where_was_i"]({}, allowed)
+    out = await handlers["location_history"]({"subject": "Quorra"}, allowed)
+    assert isinstance(out, ToolOutput) and str(out) == OWNER_ONLY
+
+
 @pytest.mark.parametrize("subject", ["Quorra", "Tamsin's phone", "Jeff's iPad"])
 async def test_jerv_never_reads_another_persons_location(subject: str) -> None:
     loc = _home()

@@ -33,6 +33,7 @@ import type {
   SleepStage,
   StageSpan,
   TrendDay,
+  Typical,
   WeightEntry,
   WeightPatch,
 } from "../food/types";
@@ -489,6 +490,39 @@ function labelFor(iso: string): MealLabel {
   return "snack";
 }
 
+/** The box's `food/typical.py`: the 7 days before `date`, eaten to `cutoff` (minutes, or the
+ *  whole day) and burned scaled to it. */
+function typicalOf(date: string, tz: number, cutoff: number | null) {
+  const days = Array.from({ length: 7 }, (_, i) => shiftDate(date, i - 7));
+  const range = (values: number[], scaled: boolean): Typical | null =>
+    values.length
+      ? {
+          avg: Math.round((values.reduce((s, v) => s + v, 0) / values.length) * 10) / 10,
+          lo: Math.min(...values),
+          hi: Math.max(...values),
+          days: values.length,
+          scaled,
+        }
+      : null;
+  const eaten = days
+    .map((d) => meals.filter((m) => m.approved_at && localDay(m.eaten_at, tz) === d))
+    .filter((list) => list.length > 0)
+    .map((list) =>
+      list
+        .filter((m) => {
+          const t = new Date(m.eaten_at);
+          return cutoff === null || t.getHours() * 60 + t.getMinutes() <= cutoff;
+        })
+        .reduce((s, m) => s + (m.kcal ?? 0), 0),
+    );
+  const share = cutoff === null ? 1 : cutoff / 1440;
+  const burnt = days.flatMap((d) => {
+    const b = burned.get(d);
+    return b === undefined ? [] : [b * share];
+  });
+  return { eaten: range(eaten, false), burned: range(burnt, cutoff !== null) };
+}
+
 function day(date: string, tz: number): FoodDay {
   const that = meals
     .filter((m) => localDay(m.eaten_at, tz) === date)
@@ -521,6 +555,26 @@ function day(date: string, tz: number): FoodDay {
     sleep: night(date),
     resting_bpm: restingOn(date),
     heart_samples: nightHeart(night(date)),
+    ...(() => {
+      const now = new Date();
+      const cutoff = date === localDate() ? now.getHours() * 60 + now.getMinutes() : null;
+      const t = typicalOf(date, tz, cutoff);
+      const before = Array.from({ length: 7 }, (_, i) => shiftDate(date, i - 7));
+      const asleep = before.flatMap((d) => night(d)?.asleep_min ?? []);
+      const resting = before.flatMap((d) => restingOn(d) ?? []);
+      const mean = (v: number[]) =>
+        v.length ? Math.round((v.reduce((s, x) => s + x, 0) / v.length) * 10) / 10 : null;
+      return {
+        typical_eaten: t.eaten,
+        typical_burned: t.burned,
+        typical_at:
+          cutoff === null
+            ? null
+            : `${String(Math.floor(cutoff / 60)).padStart(2, "0")}:${String(cutoff % 60).padStart(2, "0")}`,
+        asleep_avg7: mean(asleep),
+        resting_avg7: mean(resting),
+      };
+    })(),
   };
 }
 
@@ -745,7 +799,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
   }
 
   const mealPath = path.match(
-    /^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve|\/note)?$/,
+    /^\/api\/food\/meals\/([^/]+)(\/estimate|\/items|\/approve|\/note|\/time)?$/,
   );
   if (mealPath) {
     const id = decodeURIComponent(mealPath[1] ?? "");
@@ -786,6 +840,15 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
       if (found.approved_at) return json(replace({ ...found, note_text: note }));
       pollsLeft.set(id, 2);
       return json(replace({ ...found, note_text: note, status: "estimating", items: [] }));
+    }
+    if (tail === "/time" && method === "PUT") {
+      const at = new Date(String((body as { eaten_at?: unknown }).eaten_at ?? ""));
+      if (Number.isNaN(at.getTime())) return json({ detail: "eaten_at is not an ISO time" }, 422);
+      if (at.getTime() > Date.now() + 5 * 60_000)
+        return json({ detail: "a meal can't be eaten in the future" }, 422);
+      return json(
+        replace({ ...found, eaten_at: at.toISOString(), meal_label: labelFor(at.toISOString()) }),
+      );
     }
     if (tail === "/estimate" && method === "POST") {
       if (found.status === "ready") return json({ detail: "meal is already estimated" }, 409);

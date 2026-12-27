@@ -1,0 +1,247 @@
+/* The owner's Tiles on the Location screen (LocationTiles.tsx), kept out of styles.css,
+ * which sits at biome's file-size limit. */
+/* You / Tiles: filters that switch on and off on their own (DESIGN.md: not a pick-one).
+ * On is unmissable: a filled steel chip with a ticked box; off is an empty outline. */
+.lt-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.lt-legend {
+  float: left;
+  margin-right: 4px;
+  padding: 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.lt-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px 0 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+.lt-filter.on {
+  background: var(--steel-tint);
+  border-color: var(--steel);
+  color: var(--text);
+  font-weight: 600;
+}
+.lt-filter[aria-disabled="true"] {
+  cursor: default;
+}
+.lt-check {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--text-3);
+}
+.lt-filter.on .lt-check {
+  background: var(--steel);
+  border-color: var(--steel);
+  color: var(--bg);
+}
+.lt-list,
+.lt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lt-card {
+  gap: 12px;
+}
+.lt-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lt-row:first-of-type {
+  border-top: 0;
+}
+.lt-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1.5px solid var(--steel);
+  color: var(--text);
+}
+.lt-badge.is-near {
+  border-color: var(--green);
+}
+.lt-badge.is-left {
+  border: 1.5px dashed var(--amber);
+}
+.lt-badge.is-old {
+  border: 1.5px dashed var(--text-3);
+}
+.lt-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.lt-name,
+.lt-title {
+  color: var(--text);
+  font-weight: 500;
+}
+.lt-title {
+  font-size: var(--fs-title);
+}
+.lt-where {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.lt-where.warn,
+.lt-note {
+  color: var(--warn-text);
+}
+.lt-heard {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+.lt-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--ok-text);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+}
+.lt-bars svg {
+  width: 16px;
+  height: 16px;
+}
+.lt-bars rect {
+  fill: currentColor;
+  opacity: 0.22;
+}
+.lt-bars rect.on {
+  opacity: 1;
+}
+.lt-back {
+  align-self: flex-start;
+  background: none;
+  padding-left: 6px;
+}
+.lt-recent {
+  list-style: none;
+  margin: 0;
+  padding: 2px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+.lt-recent li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  color: var(--text-2);
+}
+.lt-recent li + li {
+  border-top: 1px solid var(--border);
+}
+.lt-rplace {
+  display: block;
+  color: var(--text);
+  font-size: var(--fs-secondary);
+}
+.lt-rtime {
+  font-size: var(--fs-secondary);
+}
+.lt-note {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--fs-secondary);
+}
+
+/* The owner's Tiles on the owner map: a solid square, its edge saying heard now (green),
+ * heard a while ago (steel), left behind (dashed amber) or old (dashed grey). */
+.loc-tile-wrap {
+  background: none;
+  border: 0;
+}
+.loc-tile {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 2px solid var(--steel);
+  color: var(--text);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+.loc-tile svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.loc-tile.is-near {
+  border-color: var(--green);
+}
+.loc-tile.is-left {
+  border: 2px dashed var(--amber);
+}
+.loc-tile.is-old {
+  border: 2px dashed var(--text-3);
+}
+.loc-tile.is-sel {
+  transform: scale(1.25);
+  box-shadow: 0 0 0 3px var(--steel-tint), 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+.loc-tile-name {
+  position: absolute;
+  left: 34px;
+  top: 3px;
+  padding: 1px 9px;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+}
+.loc-lf-tile-ring {
+  stroke: var(--steel);
+  stroke-dasharray: 4 4;
+  fill: var(--steel);
+  fill-opacity: 0.1;
+}
+/* With You off the span bar and sharing chip step away; .lr-top's flex would show them. */
+.lr-top[hidden] {
+  display: none;
+}

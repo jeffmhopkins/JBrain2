@@ -1,0 +1,638 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JHealth Today · Direction B — Day ribbon</title>
+<style>:root {
+  color-scheme: dark;
+  --bg: #0e0f11; --surface: #17181b; --surface-2: #1e2024; --border: #26282c;
+  --text: #e6e7e9; --text-2: #9a9da3; --text-3: #5c5f66; --scrim: rgba(14,15,17,.6);
+  --steel: #7fa7c9; --green: #8fbc9a; --amber: #c9a36a; --rose: #cf8a8f; --violet: #a493c9; --teal: #6fb6b1;
+  --steel-tint: rgba(127,167,201,.13); --green-tint: rgba(143,188,154,.13); --amber-tint: rgba(201,163,106,.13);
+  --rose-tint: rgba(207,138,143,.13); --violet-tint: rgba(164,147,201,.13);
+  --ok-text: var(--green); --warn-text: var(--amber); --danger-text: var(--rose);
+  --light-stage: color-mix(in srgb, var(--violet) 45%, var(--surface-2));
+  --glow: .55; --r-card: 16px; --r-seg: 14px; --r-pill: 999px; --shadow-card: none;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7f5; --surface: #fff; --surface-2: #f0f0ee; --border: #e2e2df;
+  --text: #1a1b1e; --text-2: #5c5f66; --text-3: #9a9da3; --scrim: rgba(247,247,245,.6);
+  --shadow-card: 0 1px 2px rgba(0,0,0,.06);
+  --ok-text: color-mix(in srgb, var(--green) 46%, var(--text));
+  --warn-text: color-mix(in srgb, var(--amber) 50%, var(--text));
+  --danger-text: color-mix(in srgb, var(--rose) 54%, var(--text));
+  --glow: .28;
+  --light-stage: color-mix(in srgb, var(--violet) 45%, var(--surface-2));
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: #08090a; color: #e6e7e9; }
+body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.wall { padding: 22px 26px 40px; }
+.wall-head h1 { margin: 0; font-size: 22px; font-weight: 650; }
+.wall-head p { margin: 6px 0 0; color: #9a9da3; font-size: 14px; max-width: 1100px; line-height: 1.45; }
+.frames { display: flex; flex-wrap: wrap; gap: 26px; margin-top: 20px; }
+figure { margin: 0; }
+figcaption { color: #9a9da3; font-size: 13px; margin: 0 0 8px 4px; }
+figcaption b { color: #e6e7e9; font-weight: 600; }
+body.only .wall { padding: 0; } body.only .wall-head, body.only figcaption { display: none; }
+body.only .frames { margin: 0; }
+
+/* phone */
+.phone { width: 412px; height: 915px; position: relative; overflow: hidden; background: var(--bg); color: var(--text);
+  border-radius: 28px; border: 1px solid #2c2e33; display: flex; flex-direction: column; font-size: 14px; }
+body.tall .phone { height: auto; min-height: 915px; }
+body.tall .ph-body { overflow: visible; }
+body.only .phone { border-radius: 0; border: 0; }
+.ph-status { height: 30px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 22px;
+  font-size: 12.5px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ph-status i { display: inline-block; width: 18px; height: 9px; border: 1.4px solid var(--text-2); border-radius: 3px; position: relative; }
+.ph-status i::after { content: ""; position: absolute; inset: 1px 5px 1px 1px; background: var(--text-2); border-radius: 1px; }
+.ph-top { flex: none; display: flex; align-items: center; gap: 2px; height: 52px; padding: 0 8px 0 10px; }
+.ph-top .back { width: 36px; height: 44px; display: grid; place-items: center; color: var(--text-2); font-size: 26px; }
+.ph-top h2 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.01em; flex: 1; }
+.ph-top h2 small { display: block; font-size: 12px; font-weight: 500; color: var(--text-3); letter-spacing: 0; margin-top: 1px; }
+.dayb { width: 40px; height: 40px; border: 0; background: none; color: var(--text-2); font-size: 22px; border-radius: 50%; }
+.dayb:disabled { color: var(--text-3); opacity: .5; }
+.segtabs { flex: none; display: flex; margin: 0 16px 10px; border: 1px solid var(--border); border-radius: var(--r-seg); overflow: hidden; }
+.segtabs button { flex: 1; height: 40px; background: none; border: 0; border-left: 1px solid var(--border); color: var(--text-2);
+  font: inherit; font-size: 14.5px; cursor: pointer; }
+.segtabs button:first-child { border-left: 0; }
+.segtabs button.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.ph-body { flex: 1; overflow-y: auto; padding: 2px 16px 120px; scrollbar-width: none; }
+.ph-body::-webkit-scrollbar { display: none; }
+.pane { display: none; flex-direction: column; gap: 12px; }
+.pane.on { display: flex; }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); box-shadow: var(--shadow-card);
+  padding: 14px 16px; position: relative; }
+.tap { cursor: pointer; }
+.tap:active { filter: brightness(1.12); }
+.lab { font-size: 11.5px; letter-spacing: .09em; text-transform: uppercase; color: var(--text-2); font-weight: 600; }
+.lab-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.more { font-size: 12.5px; color: var(--text-3); white-space: nowrap; }
+.num { font-variant-numeric: tabular-nums; }
+.big { font-size: 30px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.unit { font-size: 14px; color: var(--text-2); font-weight: 500; margin-left: 3px; }
+.sub { font-size: 12.5px; color: var(--text-2); }
+.faint { color: var(--text-3); }
+.amber { color: var(--amber); } .green { color: var(--green); } .violet { color: var(--violet); } .steel { color: var(--steel); } .rose { color: var(--rose); }
+[data-theme="light"] .amber { color: var(--warn-text); } [data-theme="light"] .green { color: var(--ok-text); }
+[data-theme="light"] .violet { color: color-mix(in srgb, var(--violet) 55%, var(--text)); }
+[data-theme="light"] .steel { color: color-mix(in srgb, var(--steel) 55%, var(--text)); }
+[data-theme="light"] .rose { color: var(--danger-text); }
+.glowline { filter: blur(4px); opacity: var(--glow); }
+.empty-note { font-size: 13px; color: var(--text-3); text-align: center; padding: 6px 0 2px; }
+
+/* meals (shared grouped list) */
+.slot { padding: 2px 0; }
+.slot + .slot { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 10px; }
+.slot-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.slot-h b { font-size: 13px; letter-spacing: .07em; text-transform: uppercase; color: var(--text-2); font-weight: 650; }
+.slot-h span { font-size: 12.5px; color: var(--text-3); flex: 1; }
+.slot-h em { font-style: normal; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.entry { display: flex; align-items: center; gap: 10px; padding: 7px 0; cursor: pointer; }
+.entry .t { width: 60px; white-space: nowrap; flex: none; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.entry .nm { flex: 1; min-width: 0; }
+.entry .nm div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14.5px; }
+.entry .nm small { display: block; font-size: 12px; color: var(--text-3); margin-top: 1px; }
+.entry .k { font-size: 14.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.entry .k small { font-weight: 400; color: var(--text-3); font-size: 12px; }
+.thumb { width: 44px; height: 44px; border-radius: 10px; flex: none; overflow: hidden; background: var(--surface-2); }
+.thumb svg { display: block; width: 100%; height: 100%; }
+.fixed { display: inline-flex; align-items: center; gap: 3px; color: var(--steel); }
+.fav { color: var(--amber); }
+
+/* docked bar */
+.dock { position: absolute; left: 12px; right: 12px; bottom: 14px; display: flex; gap: 6px; padding: 6px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(16px);
+  border: 1px solid var(--border); border-radius: 22px; z-index: 4; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
+[data-theme="light"] .dock { box-shadow: 0 6px 20px rgba(0,0,0,.1); }
+.dock button { flex: 1; height: 54px; border: 0; border-radius: 16px; background: none; color: var(--text-2); font: inherit;
+  font-size: 11.5px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.dock button svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.dock button.main { background: var(--steel-tint); color: var(--steel); }
+
+/* sheets */
+.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.5); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 8; }
+[data-theme="light"] .scrim { background: rgba(0,0,0,.25); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 86%; overflow-y: auto; background: var(--surface);
+  border-top-left-radius: 24px; border-top-right-radius: 24px; border: 1px solid var(--border); border-bottom: 0;
+  padding: 10px 18px 22px; transform: translateY(105%); transition: transform .25s cubic-bezier(.2,.8,.2,1); z-index: 9; }
+.phone.sheet-on .scrim { opacity: 1; pointer-events: auto; }
+.phone.sheet-on .sheet { transform: none; }
+.grab { width: 40px; height: 4px; border-radius: 2px; background: var(--border); margin: 0 auto 12px; }
+.sheet h3 { margin: 0 0 2px; font-size: 19px; font-weight: 650; }
+.sheet .done { margin-top: 16px; width: 100%; height: 48px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface-2);
+  color: var(--text); font: inherit; font-size: 15px; }
+.stub { margin-top: 12px; font-size: 12px; color: var(--text-3); border: 1px dashed var(--border); border-radius: 10px; padding: 8px 10px; }
+.sh-line { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.sh-line .nm { flex: 1; } .sh-line .nm small { display: block; color: var(--text-3); font-size: 12px; }
+.sh-photo { border-radius: 16px; overflow: hidden; margin: 10px 0 4px; height: 190px; background: var(--surface-2); }
+.sh-photo svg { width: 100%; height: 100%; display: block; }
+.chipbtn { display: inline-flex; align-items: center; height: 34px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); font-size: 13px; margin: 10px 8px 0 0; }
+.vs { display: grid; grid-template-columns: 56px 1fr 64px; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); margin-top: 7px; }
+.vs b { color: var(--text); font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+.vs-tr { position: relative; height: 8px; border-radius: 4px; background: var(--surface-2); }
+.vs-f { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
+.vs-t { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); border-radius: 1px; }
+.statgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; }
+.statgrid div { background: var(--surface-2); border-radius: 12px; padding: 8px 10px; }
+.statgrid small { display: block; font-size: 10.5px; letter-spacing: .08em; color: var(--text-3); text-transform: uppercase; }
+.statgrid b { font-size: 15px; font-weight: 600; }
+
+/* trends + log stubs */
+.stubcard .lab { margin-bottom: 4px; }
+.logrow { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.logrow span:last-child { color: var(--text-2); }
+
+/* hypnogram + stage bar */
+.hyp text { font-size: 10.5px; fill: var(--text-3); }
+.hyp .lane { stroke: var(--border); stroke-dasharray: 2 4; }
+.stagekey { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--text-2); margin-top: 8px; }
+.stagekey i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+.stagekey b { color: var(--text); font-weight: 500; }
+.k-deep { background: var(--violet); } .k-light { background: var(--light-stage); } .k-rem { background: var(--teal); } .k-awake { background: var(--amber); }
+
+/* Lifted from frontend/src/styles/food.css: the shipped sleep bar and its key. */
+.food-stages { display: flex; gap: 1px; height: 10px; margin: 8px 0 6px; border-radius: 5px; overflow: hidden; }
+.food-stage { display: inline-block; min-width: 1px; height: 100%; }
+.food-stage-key { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.food-stage-key .food-stage { width: 8px; height: 8px; border-radius: 2px; vertical-align: middle; }
+.food-stage-deep { background: var(--violet); }
+.food-stage-light { background: color-mix(in srgb, var(--violet) 45%, transparent); }
+.food-stage-rem { background: var(--teal); }
+.food-stage-awake { background: var(--amber); }
+.food-ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-3); margin: -2px 0 6px; font-variant-numeric: tabular-nums; }
+</style></head><body><script>
+// Shared mock data + drawing helpers. All numbers are made up except frame 1, which copies the
+// owner's 11:17 AM screenshot. Comparisons are only ever against his own recent averages.
+"use strict";
+let UID = 0;
+const uid = (p) => `${p}${++UID}`;
+const fmt = (n) => Math.round(n).toLocaleString("en-US");
+const hm = (m) => { m = Math.round(m); const h = Math.floor(m / 60), r = m % 60; return h ? `${h}h ${String(r).padStart(2, "0")}m` : `${r}m`; };
+const clock = (m) => { m = ((Math.round(m) % 1440) + 1440) % 1440; let h = Math.floor(m / 60); const mm = String(m % 60).padStart(2, "0"); const ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12; return `${h}:${mm} ${ap}`; };
+const clockS = (m) => clock(m).replace(":00 ", " ").replace(" AM", "a").replace(" PM", "p");
+const T = (s) => { const [hh, mm, ap] = s.match(/(\d+):(\d+)\s*(AM|PM)/).slice(1); let h = +hh % 12; if (ap === "PM") h += 12; return h * 60 + +mm; };
+function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function smooth(pts) {
+  if (pts.length < 2) return "";
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += `C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  return d;
+}
+const band = (hi, lo) => `${smooth(hi)}L${lo.at(-1)[0].toFixed(1)},${lo.at(-1)[1].toFixed(1)}${smooth([...lo].reverse()).replace(/^M[^C]*/, "")}Z`;
+
+// ---------- sleep ----------
+// A night as stage runs. Health Connect hands over slivers of a minute or two; the card merges
+// any run under 5 minutes into its longer neighbour so the shape survives at phone size.
+const LEVEL = { awake: 0, rem: 1, light: 2, deep: 3 };
+function genNight(seed, total, mix) {
+  const r = rng(seed), raw = [];
+  let t = 0;
+  const cyc = Math.max(4, Math.round(total / 95));
+  for (let c = 0; c < cyc; c++) {
+    const f = c / (cyc - 1);
+    const len = total / cyc;
+    const deep = len * (0.34 - 0.3 * f) * (0.7 + r() * 0.6), rem = len * (0.05 + 0.25 * f) * (0.7 + r() * 0.6);
+    const aw = c === cyc - 1 ? 3 + r() * 4 : r() < 0.7 ? 6 + r() * 14 : 0;
+    const light = Math.max(10, len - deep - rem - aw);
+    const seq = [["light", light * 0.55], ["deep", deep], ["light", light * 0.45], ["rem", rem], ["awake", aw]];
+    for (const [s, d] of seq) {
+      // raw slivers: chop each run with 1-3 min flickers the way the watch reports them
+      let left = d;
+      while (left > 0.5) {
+        const run = Math.min(left, 6 + r() * 30);
+        raw.push({ s: t, e: t + run, st: s }); t += run; left -= run;
+        if (r() < 0.35 && left > 3) { const fl = 1 + r() * 2.5; raw.push({ s: t, e: t + fl, st: r() < 0.5 ? "awake" : "light" }); t += fl; left -= fl; }
+      }
+    }
+  }
+  const k = total / t;
+  raw.forEach((x) => { x.s *= k; x.e *= k; });
+  // stretch per-stage to the stated totals (mock: lets the bar agree with the numbers)
+  const sum = { awake: 0, rem: 0, light: 0, deep: 0 };
+  raw.forEach((x) => (sum[x.st] += x.e - x.s));
+  let tt = 0;
+  for (const x of raw) { const d = (x.e - x.s) * (mix[x.st] / (sum[x.st] || 1)); x.s = tt; x.e = tt + d; tt += d; }
+  return { raw, segs: merge(raw, 5) };
+}
+function merge(raw, min) {
+  let segs = raw.map((x) => ({ ...x }));
+  for (;;) {
+    const i = segs.findIndex((x) => x.e - x.s < min);
+    if (i < 0 || segs.length < 2) break;
+    const a = segs[i - 1], b = segs[i + 1];
+    const into = !a ? b : !b ? a : a.e - a.s >= b.e - b.s ? a : b;
+    if (into === a) a.e = segs[i].e; else b.s = segs[i].s;
+    segs.splice(i, 1);
+    segs = segs.reduce((o, x) => { const l = o.at(-1); if (l && l.st === x.st) l.e = x.e; else o.push(x); return o; }, []);
+  }
+  return segs;
+}
+const STAGE_COL = { awake: "var(--amber)", rem: "var(--teal)", light: "var(--light-stage)", deep: "var(--violet)" };
+
+// Smoothed hypnogram: one glowing line stepping between depth lanes, coloured by depth through a
+// vertical gradient (amber awake at the top, deep violet at the bottom).
+function hypnogram(n, w, h, o = {}) {
+  const id = uid("h"), padL = o.labels ? 44 : 2, padR = 4, top = 8, bot = o.axis ? 20 : 6;
+  const span = n.end - n.start, X = (m) => padL + (m / span) * (w - padL - padR);
+  const lh = (h - top - bot) / 3, Y = (st) => top + LEVEL[st] * lh;
+  let d = "", r = o.r ?? 5;
+  n.segs.forEach((s, i) => {
+    const y = Y(s.st), x0 = X(s.s), x1 = X(s.e);
+    if (i === 0) d += `M${x0.toFixed(1)},${y.toFixed(1)}`;
+    const nx = n.segs[i + 1];
+    if (!nx) { d += `L${x1.toFixed(1)},${y.toFixed(1)}`; return; }
+    const ny = Y(nx.st), rr = Math.min(r, (x1 - x0) / 2, (X(nx.e) - x1) / 2, Math.abs(ny - y) / 2);
+    const dir = ny > y ? 1 : -1;
+    d += `L${(x1 - rr).toFixed(1)},${y.toFixed(1)}Q${x1.toFixed(1)},${y.toFixed(1)} ${x1.toFixed(1)},${(y + dir * rr).toFixed(1)}`;
+    d += `L${x1.toFixed(1)},${(ny - dir * rr).toFixed(1)}Q${x1.toFixed(1)},${ny.toFixed(1)} ${(x1 + rr).toFixed(1)},${ny.toFixed(1)}`;
+  });
+  const stops = ["awake", "rem", "light", "deep"].map((st) => `<stop offset="${((Y(st) - top + 0.0001) / (3 * lh)).toFixed(3)}" stop-color="${st === "light" ? "color-mix(in srgb, var(--violet) 62%, var(--text-2))" : STAGE_COL[st]}"/>`).join("");
+  const lanes = o.labels ? ["awake", "rem", "light", "deep"].map((st) => `<line class="lane" x1="${padL}" x2="${w - padR}" y1="${Y(st)}" y2="${Y(st)}"/><text x="0" y="${Y(st) + 3.5}">${{ awake: "Awake", rem: "REM", light: "Light", deep: "Deep" }[st]}</text>`).join("") : "";
+  const axis = o.axis ? `<text x="${padL}" y="${h - 4}">${clockS(n.start)}</text><text x="${(padL + w) / 2}" y="${h - 4}" text-anchor="middle">${clockS(n.start + span / 2)}</text><text x="${w - padR}" y="${h - 4}" text-anchor="end">${clockS(n.end)}</text>` : "";
+  const base = top + 3 * lh;
+  return `<svg class="hyp" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:block;overflow:visible">
+  <defs><linearGradient id="${id}g" gradientUnits="userSpaceOnUse" x1="0" y1="${top}" x2="0" y2="${base}">${stops}</linearGradient>
+  <linearGradient id="${id}a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--violet)" stop-opacity=".02"/><stop offset="1" stop-color="var(--violet)" stop-opacity=".22"/></linearGradient>
+  <filter id="${id}f" x="-5%" y="-40%" width="110%" height="180%"><feGaussianBlur stdDeviation="${o.blur ?? 3.5}"/></filter></defs>
+  ${lanes}
+  ${o.area === false ? "" : `<path d="${d}L${X(span)},${base + 2}L${X(0)},${base + 2}Z" fill="url(#${id}a)"/>`}
+  <path d="${d}" fill="none" stroke="url(#${id}g)" stroke-width="${(o.sw ?? 2.4) + 3}" filter="url(#${id}f)" opacity="var(--glow)" style="opacity:var(--glow)"/>
+  <path d="${d}" fill="none" stroke="url(#${id}g)" stroke-width="${o.sw ?? 2.4}" stroke-linecap="round" stroke-linejoin="round"/>
+  ${axis}</svg>`;
+}
+
+// Merged-segment bar: fat rounded runs (merged under 5 min), awakes lifted out as amber notches
+// above the bar so a two-minute stir is a mark, not a hairline sliver.
+function stageBar(n, w, o = {}) {
+  const id = uid("b"), h = o.h ?? 16, top = 9, H = top + h + (o.axis ? 18 : 2), span = n.end - n.start;
+  const X = (m) => (m / span) * w;
+  const body = n.segs;
+  const rects = body.map((s) => `<rect x="${X(s.s).toFixed(1)}" y="${top}" width="${Math.max(1.5, X(s.e) - X(s.s) - 1.5).toFixed(1)}" height="${h}" rx="3" fill="${STAGE_COL[s.st]}"/>`).join("");
+  const awk = n.segs.filter((s) => s.st === "awake").map((s) => { const x = (X(s.s) + X(s.e)) / 2; return `<path d="M${(x - 3.5).toFixed(1)},0L${(x + 3.5).toFixed(1)},0L${x.toFixed(1)},${top - 2}Z" fill="var(--amber)"/>`; }).join("");
+  const axis = o.axis ? `<text x="0" y="${H - 2}">${clock(n.start)}</text><text x="${w}" y="${H - 2}" text-anchor="end">${clock(n.end)}</text>` : "";
+  return `<svg class="hyp" width="${w}" height="${H}" viewBox="0 0 ${w} ${H}" style="display:block;overflow:visible">
+  <defs><filter id="${id}f" x="-5%" y="-60%" width="110%" height="220%"><feGaussianBlur stdDeviation="5"/></filter>
+  <clipPath id="${id}c"><rect x="0" y="${top}" width="${w}" height="${h}" rx="${h / 2}"/></clipPath></defs>
+  <g filter="url(#${id}f)" style="opacity:calc(var(--glow) * .9)" clip-path="none">${rects}</g>
+  <g clip-path="url(#${id}c)">${rects}</g>${awk}${axis}</svg>`;
+}
+
+// The app's own sleep bar, as SleepCard.tsx draws it: every stage run the watch sent (nothing
+// merged), flex-grown by duration, 1px gaps, then the key with minutes.
+function sleepBar(n, o = {}) {
+  const span = n.raw.at(-1).e - n.raw[0].s;
+  return `<div class="food-stages" role="img">${n.raw.map((x) => `<i class="food-stage food-stage-${x.st}" style="flex-grow:${((x.e - x.s) / span).toFixed(5)}"></i>`).join("")}</div>
+  ${o.ends ? `<div class="food-ends"><span>${clock(n.start)}</span><span>${clock(n.end)}</span></div>` : ""}
+  <span class="food-stage-key"><span><i class="food-stage food-stage-deep"></i> Deep ${hm(n.deep)}</span><span><i class="food-stage food-stage-light"></i> Light ${hm(n.light)}</span><span><i class="food-stage food-stage-rem"></i> REM ${hm(n.rem)}</span>${n.awake > 0 ? `<span><i class="food-stage food-stage-awake"></i> Awake ${hm(n.awake)}</span>` : ""}</span>`;
+}
+
+// ---------- day energy ----------
+// Burned since midnight: a resting slope plus activity bumps. Usual = the owner's last 7 days.
+function burnCurve(seed, total, acts) {
+  const r = rng(seed), pts = [];
+  const rest = 1.55; // kcal/min resting, roughly his size
+  let c = 0;
+  for (let m = 0; m <= 1440; m += 10) {
+    let a = 0;
+    for (const [at, dur, kc] of acts) if (m > at && m <= at + dur + 10) a += (kc / dur) * 10;
+    c += rest * 10 + a + (m > 420 && m < 1320 ? r() * 4 : 0);
+    pts.push(c);
+  }
+  const k = total / pts.at(-1);
+  return pts.map((v) => v * k);
+}
+const WEEK = [...Array(7)].map((_, i) => burnCurve(100 + i, [3010, 2890, 3240, 3120, 2960, 3080, 3050][i], [[460 + i * 15, 50, 430 + i * 30], [600 + (i % 3) * 40, 30, 180], [720 + (i % 3) * 60, 30, 150], [1050 - i * 15, 60, 160 + (i % 2) * 120]]));
+const WEEK_MEALS = [
+  [[455, 40], [470, 380], [760, 690], [1150, 820], [1290, 210]],
+  [[440, 40], [745, 610], [990, 240], [1140, 760]],
+  [[460, 40], [530, 420], [780, 720], [1180, 930], [1310, 330]],
+  [[450, 40], [735, 560], [960, 180], [1130, 880]],
+  [[470, 40], [600, 450], [810, 650], [1170, 790]],
+  [[445, 40], [520, 390], [770, 700], [1000, 260], [1160, 740]],
+  [[455, 40], [760, 820], [1190, 1010], [1300, 260]],
+];
+const eatAt = (meals, m) => meals.reduce((s, [t, k]) => (t <= m ? s + k : s), 0);
+const burnAt = (curve, m) => { const i = Math.min(curve.length - 2, Math.floor(m / 10)); const f = (m - i * 10) / 10; return curve[i] * (1 - f) + curve[i + 1] * f; };
+function usual(kind, m) {
+  const v = WEEK.map((c, i) => (kind === "burn" ? burnAt(c, m) : eatAt(WEEK_MEALS[i], m))).sort((a, b) => a - b);
+  return { lo: v[0], q1: v[1], hi: v.at(-1), q3: v[5], avg: v.reduce((a, b) => a + b, 0) / v.length };
+}
+const DAY_AVG = { eat: WEEK_MEALS.reduce((s, d) => s + eatAt(d, 1440), 0) / 7, burn: WEEK.reduce((s, c) => s + c.at(-1), 0) / 7 };
+
+// ---------- plate illustration ----------
+function plate(w = 44, h = 44) {
+  return `<svg viewBox="0 0 120 120" width="${w}" height="${h}" preserveAspectRatio="xMidYMid slice"><rect width="120" height="120" fill="#2a2420"/>
+  <rect width="120" height="120" fill="url(#wood)" opacity=".0"/>
+  <circle cx="60" cy="62" r="50" fill="#e9e6df"/><circle cx="60" cy="62" r="40" fill="#f6f4ef"/>
+  <path d="M30 70c4-16 20-24 32-22 10 2 14 12 10 20-6 12-30 16-42 2z" fill="#f1e6c8"/>
+  <g fill="#fffaf0" opacity=".9"><ellipse cx="44" cy="62" rx="3" ry="1.6"/><ellipse cx="52" cy="58" rx="3" ry="1.6"/><ellipse cx="58" cy="66" rx="3" ry="1.6"/><ellipse cx="48" cy="70" rx="3" ry="1.6"/><ellipse cx="62" cy="58" rx="3" ry="1.6"/></g>
+  <path d="M64 44c8-6 22-4 26 6 3 8-4 14-12 14-10 0-18-10-14-20z" fill="#c98a4b"/><path d="M68 48l18 10M70 54l14 7" stroke="#8a5428" stroke-width="2.4" stroke-linecap="round"/>
+  <g fill="#6f9e5a"><circle cx="78" cy="78" r="7"/><circle cx="86" cy="72" r="6"/><circle cx="72" cy="86" r="6"/><circle cx="84" cy="84" r="5"/></g>
+  <g fill="#4f7d40"><circle cx="80" cy="76" r="2.5"/><circle cx="74" cy="84" r="2"/></g>
+  <circle cx="40" cy="82" r="5" fill="#d9534f"/><circle cx="47" cy="86" r="4" fill="#e06a5c"/></svg>`;
+}
+
+// ---------- scenarios ----------
+function S(o) { return o; }
+const n1 = genNight(7, 490, { deep: 74, light: 312, rem: 31, awake: 73 });
+const n2 = genNight(21, 476, { deep: 88, light: 270, rem: 74, awake: 44 });
+const n3 = genNight(33, 440, { deep: 96, light: 238, rem: 82, awake: 24 });
+const n4 = genNight(48, 425, { deep: 66, light: 244, rem: 62, awake: 53 });
+const SLEEP_AVG7 = 391; // 6h 31m
+const RHR_AVG7 = 67;
+const week = (arr) => arr; // last 7 days oldest first, today last
+const SCN = {
+  now: S({ key: "now", title: "Today", date: "Sun, Dec 27", isToday: true, now: T("11:17 AM"), next: false,
+    burned: 2001, burnCurve: burnCurve(5, 3150, [[460, 45, 520], [640, 30, 260]]),
+    meals: [
+      { slot: "Breakfast", t: T("7:19 AM"), name: "black coffee, nestlé hazelnut coffee creamer", kcal: 40, protein: 1, fixed: false, fav: true },
+      { slot: "Breakfast", t: T("10:12 AM"), name: "black coffee, nestlé hazelnut coffee creamer", kcal: 40, protein: 1, fixed: true },
+    ],
+    night: { ...n1, start: T("10:59 PM") - 1440, end: T("7:09 AM"), asleep: 417, deep: 74, light: 312, rem: 31, awake: 73 },
+    rhr: 71, weight: { t: T("11:13 AM"), lb: 255.8, avg7: 255.8 },
+    wk: { eat: [2310, 2050, 2620, 2180, 1940, 2290, 2560], burn: [3010, 2890, 3240, 3120, 2960, 3080, 3050], sleep: [372, 418, 344, 401, 365, 433, 404], lb: [256.6, 256.2, 256.4, 255.9, 255.5, 255.4, 255.6], rhr: [66, 65, 68, 67, 66, 69, 70] } }),
+  full: S({ key: "full", title: "Today", date: "Sun, Dec 27", isToday: true, now: T("9:05 PM"), next: false,
+    burned: 2938, burnCurve: burnCurve(9, 3120, [[470, 50, 420], [760, 40, 220], [1040, 55, 380]]),
+    meals: [
+      { slot: "Breakfast", t: T("7:19 AM"), name: "black coffee, hazelnut creamer", kcal: 40, protein: 1, fav: true },
+      { slot: "Breakfast", t: T("7:48 AM"), name: "2 eggs scrambled, sourdough toast, butter", kcal: 420, protein: 21 },
+      { slot: "Lunch", t: T("12:34 PM"), name: "chicken rice bowl, broccoli, tomatoes", kcal: 650, protein: 44, photo: true },
+      { slot: "Snack", t: T("3:52 PM"), name: "apple, peanut butter 2 tbsp", kcal: 280, protein: 8, fixed: true },
+      { slot: "Dinner", t: T("7:06 PM"), name: "salmon fillet, roast potatoes, salad", kcal: 780, protein: 46 },
+    ],
+    night: { ...n1, start: T("10:59 PM") - 1440, end: T("7:09 AM"), asleep: 417, deep: 74, light: 312, rem: 31, awake: 73 },
+    rhr: 71, weight: { t: T("7:12 AM"), lb: 255.8, avg7: 255.8 },
+    wk: null }),
+  early: S({ key: "early", title: "Today", date: "Sun, Dec 27", isToday: true, now: T("6:40 AM"), next: false,
+    burned: 612, burnCurve: burnCurve(13, 3050, [[600, 40, 300]]),
+    meals: [],
+    night: { ...n3, start: T("11:02 PM") - 1440, end: T("6:22 AM"), asleep: 416, deep: 96, light: 238, rem: 82, awake: 24 },
+    rhr: null, weight: null, wk: null }),
+  past: S({ key: "past", title: "Thu, Dec 24", date: "Christmas Eve", isToday: false, now: 1440, next: true,
+    burned: 3124, burnCurve: burnCurve(17, 3124, [[540, 60, 300], [900, 120, 520]]),
+    meals: [
+      { slot: "Breakfast", t: T("8:05 AM"), name: "black coffee, hazelnut creamer", kcal: 40, protein: 1, fav: true },
+      { slot: "Breakfast", t: T("8:30 AM"), name: "cinnamon roll", kcal: 420, protein: 6 },
+      { slot: "Lunch", t: T("1:10 PM"), name: "turkey club sandwich, chips", kcal: 760, protein: 38 },
+      { slot: "Dinner", t: T("6:30 PM"), name: "ham, mashed potatoes, green beans, roll", kcal: 980, protein: 52, fixed: true },
+      { slot: "Dinner", t: T("8:15 PM"), name: "pecan pie slice, whipped cream", kcal: 410, protein: 5 },
+    ],
+    night: { ...n4, start: T("11:41 PM") - 1440, end: T("7:16 AM"), asleep: 372, deep: 66, light: 244, rem: 62, awake: 53 },
+    rhr: 69, weight: { t: T("7:30 AM"), lb: 256.4, avg7: 256.1 }, wk: null }),
+};
+SCN.full.wk = SCN.now.wk; SCN.early.wk = SCN.now.wk;
+SCN.past.wk = { eat: [2180, 2310, 2050, 2620, 2180, 1940, 2610], burn: [2960, 3010, 2890, 3240, 3120, 2960, 3124], sleep: [401, 372, 418, 344, 401, 365, 372], lb: [256.9, 256.6, 256.6, 256.2, 256.4, 255.9, 256.4], rhr: [65, 66, 65, 68, 67, 66, 69] };
+for (const s of Object.values(SCN)) {
+  s.eaten = s.meals.reduce((a, m) => a + m.kcal, 0);
+  s.protein = s.meals.reduce((a, m) => a + m.protein, 0);
+  s.uEat = s.isToday ? usual("eat", s.now) : { avg: DAY_AVG.eat, lo: 1940, hi: 2620 };
+  s.uBurn = s.isToday ? usual("burn", s.now) : { avg: DAY_AVG.burn, lo: 2890, hi: 3240 };
+  // burned curve hits the stated "so far" at now
+  const k = s.burned / burnAt(s.burnCurve, s.now);
+  s.burnCurve = s.burnCurve.map((v) => v * k);
+  s.night.span = s.night.end - s.night.start;
+  const ks = s.night.span / s.night.segs.at(-1).e;
+  s.night.segs = s.night.segs.map((x) => ({ ...x, s: x.s * ks, e: x.e * ks }));
+  s.night.raw = s.night.raw.map((x) => ({ ...x, s: x.s * ks, e: x.e * ks }));
+  s.night.start0 = 0;
+}
+// hypnogram() wants start/end in minutes; segs are relative to bedtime
+const NIGHT = (s) => ({ ...s.night, start: s.night.start, end: s.night.end, segs: s.night.segs, span: s.night.span });
+function nightRel(s) { return { segs: s.night.segs, start: s.night.start, end: s.night.end }; }
+
+function groupMeals(meals) {
+  const out = [];
+  for (const m of meals) { const g = out.find((x) => x.slot === m.slot); if (g) g.items.push(m); else out.push({ slot: m.slot, items: [m] }); }
+  out.forEach((g) => { g.kcal = g.items.reduce((a, m) => a + m.kcal, 0); g.t0 = g.items[0].t; g.t1 = g.items.at(-1).t; });
+  return out;
+}
+const delta = (v, avg, unit = "", fmtf = fmt) => { const d = v - avg; return `${d >= 0 ? "+" : "−"}${fmtf(Math.abs(d))}${unit}`; };
+
+// The one consistent second line: protein always; "fixed by you" is a pencil mark, not a subtitle.
+const PENCIL = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>`;
+function entryRow(m, i, o = {}) {
+  return `<div class="entry" data-meal="${i}">
+    ${o.time === false ? "" : `<span class="t">${clock(m.t)}</span>`}
+    ${m.photo ? `<div class="thumb">${plate()}</div>` : ""}
+    <div class="nm"><div>${m.name}</div><small>${m.protein} g protein${m.fixed ? ` · <span class="fixed">${PENCIL} fixed</span>` : ""}${m.fav ? ` · <span class="fav">★</span>` : ""}</small></div>
+    <span class="k">${fmt(m.kcal)}<small> kcal</small></span></div>`;
+}
+function mealsList(s, o = {}) {
+  if (!s.meals.length) return `<div class="empty-note">${o.empty || "Nothing logged yet."}</div>`;
+  return groupMeals(s.meals).map((g) => `<div class="slot"><div class="slot-h"><b>${g.slot}</b><span>${clock(g.t0)}${g.items.length > 1 ? ` – ${clock(g.t1)}` : ""}</span>${g.items.length > 1 ? `<em>${fmt(g.kcal)} kcal</em>` : ""}</div>
+    ${g.items.map((m) => entryRow(m, s.meals.indexOf(m), o)).join("")}</div>`).join("");
+}
+
+// ---------- shell ----------
+const ICON = {
+  weight: `<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M8.5 10a4.5 4.5 0 0 1 7 0M12 10l1.5-2"/></svg>`,
+  fav: `<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8 6.8 19.5l1-5.8L3.6 9.6l5.8-.8z"/></svg>`,
+  type: `<svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="3"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>`,
+  photo: `<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>`,
+};
+function trendsPane() {
+  const w = 346, h = 110, xs = (i) => 30 + (i / 6) * (w - 40);
+  const row = (lab, val, vals, col) => {
+    const lo = Math.min(...vals), hi = Math.max(...vals), Y = (v) => 14 + (1 - (v - lo) / (hi - lo || 1)) * (h - 34);
+    const pts = vals.map((v, i) => [xs(i), Y(v)]);
+    return `<div class="card stubcard"><div class="lab">${lab}</div><div class="big" style="font-size:26px">${val}</div>
+    <svg width="${w}" height="${h}" style="display:block;overflow:visible"><path d="${band(pts.map(([x, y]) => [x, y - 12]), pts.map(([x, y]) => [x, y + 12]))}" fill="${col}" opacity=".14"/>
+    <path d="${smooth(pts)}" stroke="${col}" stroke-width="6" fill="none" class="glowline"/><path d="${smooth(pts)}" stroke="${col}" stroke-width="2.2" fill="none"/></svg></div>`;
+  };
+  return row("Weight", "255.8 <span class=unit>lb · 7-day avg</span>", SCN.now.wk.lb, "var(--steel)") + row("Calories", "2,279 <span class=unit>kcal/day</span>", SCN.now.wk.eat, "var(--amber)") + `<div class="stub">Trends tab stub: the shipped Glow bands view lives here.</div>`;
+}
+function logPane(s) {
+  return `<div class="card">${s.meals.length ? s.meals.map((m) => `<div class="logrow"><span>${clock(m.t)} · ${m.name.split(",")[0]}</span><span>${m.kcal} kcal</span></div>`).join("") : `<div class="empty-note">No entries this day.</div>`}${s.weight ? `<div class="logrow"><span>${clock(s.weight.t)} · weigh-in</span><span>${s.weight.lb} lb</span></div>` : ""}</div><div class="stub">Log tab stub.</div>`;
+}
+function mealSheet(s, i) {
+  const m = s.meals[i], g = groupMeals(s.meals).find((x) => x.items.includes(m));
+  return `<div class="grab"></div><div class="lab">${g.slot} · ${clock(m.t)}</div><h3>${m.name}</h3>
+  ${m.photo ? `<div class="sh-photo">${plate(400, 190)}</div>` : ""}
+  <div class="sh-line"><div class="nm">${m.name.split(",")[0]}<small>${m.protein} g protein${m.fixed ? " · fixed by you" : ""}</small></div><b class="num">${m.kcal} kcal</b></div>
+  <span class="chipbtn">Fix a line</span><span class="chipbtn">${m.fav ? "★ In favourites" : "☆ Favourite"}</span><span class="chipbtn">Move to…</span>
+  <div class="stub">Meal sheet stub: the existing MealSheet opens here unchanged.</div><button class="done" data-close>Done</button>`;
+}
+function nightSheet(s) {
+  const n = s.night, avg = { awake: 41, rem: 66, light: 268, deep: 84 };
+  const max = 330;
+  const vs = ["awake", "rem", "light", "deep"].map((st) => `<div class="vs"><span>${{ awake: "Awake", rem: "REM", light: "Light", deep: "Deep" }[st]}</span><div class="vs-tr"><div class="vs-f" style="width:${(n[st] / max) * 100}%;background:${STAGE_COL[st]}"></div><div class="vs-t" style="left:${(avg[st] / max) * 100}%"></div></div><b>${hm(n[st])}</b></div>`).join("");
+  return `<div class="grab"></div><div class="lab" style="text-align:center">${s.isToday ? "Last night" : "That night"} · ${clock(n.start)} → ${clock(n.end)}</div>
+  <h3 style="text-align:center;font-size:30px">${hm(n.asleep)} <span class="unit">asleep</span></h3>
+  <div style="margin-top:12px">${sleepBar(n, { ends: true })}</div>
+  <div class="statgrid"><div><small>In bed</small><b>${hm(n.span)}</b></div><div><small>Efficiency</small><b>${Math.round((n.asleep / n.span) * 100)}%</b></div><div><small>Woke up</small><b>${n.segs.filter((x) => x.st === "awake").length}×</b></div><div><small>Resting</small><b>${s.rhr ?? "–"} bpm</b></div></div>
+  <div class="lab" style="margin-top:16px">Against your last 30 nights</div>${vs}
+  <div class="stub">Night sheet stub: the shipped SleepNight (stage lanes + overnight heart) opens here unchanged.</div><button class="done" data-close>Done</button>`;
+}
+function phone(s, theme, renderToday) {
+  const h = `<div class="phone" data-theme="${theme}" data-sc="${s.key}">
+  <div class="ph-status"><span>${s.isToday ? clock(s.now).replace(/ (AM|PM)/, "") : "11:17"}</span><span style="display:flex;gap:6px;align-items:center">5G <i></i></span></div>
+  <div class="ph-top"><span class="back">‹</span><h2>${s.title}${s.isToday ? "" : `<small>${s.date}</small>`}</h2><button class="dayb">‹</button><button class="dayb" ${s.next ? "" : "disabled"}>›</button></div>
+  <div class="segtabs"><button class="on" data-tab="today">Today</button><button data-tab="trends">Trends</button><button data-tab="log">Log</button></div>
+  <div class="ph-body"><div class="pane on" data-pane="today">${renderToday(s, theme)}</div><div class="pane" data-pane="trends">${trendsPane()}</div><div class="pane" data-pane="log">${logPane(s)}</div></div>
+  <div class="dock"><button>${ICON.weight}Weight</button><button>${ICON.fav}Favourites</button><button>${ICON.type}Type</button><button class="main">${ICON.photo}Photo</button></div>
+  <div class="scrim" data-close></div><div class="sheet"></div></div>`;
+  return h;
+}
+function mount(cfg) {
+  const q = new URLSearchParams(location.search);
+  if (q.has("only")) document.body.classList.add("only");
+  if (q.has("tall")) document.body.classList.add("tall");
+  const frames = [
+    ["now", "dark", "1 · This exact day", "Sun 11:17 AM, the owner's screenshot"],
+    ["full", "dark", "2 · A full day", "9:05 PM, four meals, one with a photo"],
+    ["early", "dark", "3 · Early morning", "6:40 AM, nothing eaten, no weigh-in"],
+    ["past", "dark", "4 · A past day", "Thu Dec 24, complete"],
+    ["now", "light", "5 · Light theme", "frame 1 in light"],
+  ];
+  const only = q.get("only");
+  const list = only ? [frames[+only - 1]] : frames;
+  document.body.innerHTML = `<div class="wall"><div class="wall-head"><h1>${cfg.title}</h1><p>${cfg.blurb}</p></div><div class="frames">${list.map(([k, th, a, b]) => `<figure><figcaption><b>${a}</b> · ${b}</figcaption>${phone(SCN[k], th, cfg.today)}</figure>`).join("")}</div></div>`;
+  document.addEventListener("click", (e) => {
+    const ph = e.target.closest(".phone"); if (!ph) return;
+    const s = SCN[ph.dataset.sc];
+    const tab = e.target.closest("[data-tab]");
+    if (tab) { ph.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("on", b === tab)); ph.querySelectorAll("[data-pane]").forEach((p) => p.classList.toggle("on", p.dataset.pane === tab.dataset.tab)); return; }
+    if (e.target.closest("[data-close]")) { ph.classList.remove("sheet-on"); return; }
+    const meal = e.target.closest("[data-meal]");
+    if (meal) { ph.querySelector(".sheet").innerHTML = mealSheet(s, +meal.dataset.meal); ph.classList.add("sheet-on"); return; }
+    if (e.target.closest("[data-night]")) { ph.querySelector(".sheet").innerHTML = nightSheet(s); ph.classList.add("sheet-on"); }
+  });
+  const open = q.get("open");
+  if (open) { const ph = document.querySelector(".phone"); const el = ph.querySelector(open === "night" ? "[data-night]" : "[data-meal]"); el && el.click(); }
+}
+
+// Direction B: the day as one time axis. A since-midnight chart against usual-day bands up top,
+// then a glowing ribbon from waking to now carrying every event in order.
+const B_CSS = `
+.b-open { padding: 6px 0 4px; }
+.b-open + .b-open { border-top: 1px solid var(--border); padding-top: 16px; margin-top: 6px; }
+.b-hero { padding-bottom: 14px; }
+.b-tot { display: flex; gap: 18px; align-items: flex-end; margin-top: 4px; }
+.b-tot > div { min-width: 0; }
+.b-tot .v { font-size: 28px; font-weight: 640; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.b-tot .l { font-size: 11px; letter-spacing: .09em; text-transform: uppercase; font-weight: 650; }
+.b-tot .u { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.b-tot .net { margin-left: auto; text-align: right; white-space: nowrap; }
+.b-tot .net .v { font-size: 18px; color: var(--text-2); }
+.b-chart text { font-size: 10px; fill: var(--text-3); font-variant-numeric: tabular-nums; }
+.b-key { display: flex; gap: 12px; font-size: 11.5px; color: var(--text-3); margin-top: 2px; flex-wrap: wrap; }
+.b-key i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 5px; }
+.b-tl { position: relative; padding: 14px 0 10px 0; margin-left: -6px; }
+.b-tl > svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.b-ev { position: absolute; left: 48px; right: 0; }
+.b-ev .h { display: flex; align-items: baseline; gap: 8px; }
+.b-ev .h b { font-size: 14.5px; font-weight: 620; }
+.b-ev .h span { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.b-ev .h em { margin-left: auto; font-style: normal; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.b-ev .entry { padding: 5px 0; }
+.b-ev .entry .t { width: 62px; }
+.b-ev .entry .nm div { font-size: 14px; }
+.b-ev .d { font-size: 12.5px; color: var(--text-2); margin-top: 1px; }
+.b-ev.act .h b { font-size: 13px; font-weight: 550; color: var(--green); }
+[data-theme="light"] .b-ev.act .h b { color: var(--ok-text); }
+.b-ev.now .h b { color: var(--text); }
+.b-night { margin-top: 2px; cursor: pointer; }
+.b-night .r { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-3); margin-bottom: 2px; }
+`;
+function bHero(s) {
+  const W = 346, H = 150, L = 26, R = 6, TOP = 8, BOT = 18;
+  const max = Math.max(3300, s.burned * 1.05), X = (m) => L + (m / 1440) * (W - L - R), Y = (v) => TOP + (1 - v / max) * (H - TOP - BOT);
+  const ts = [...Array(49)].map((_, i) => i * 30);
+  const uB = ts.map((m) => usual("burn", m)), uE = ts.map((m) => usual("eat", m));
+  const bandOf = (u, col, id) => `<path d="${band(u.map((x, i) => [X(ts[i]), Y(x.hi)]), u.map((x, i) => [X(ts[i]), Y(x.lo)]))}" fill="${col}" opacity=".13"/>
+    <path d="${smooth(u.map((x, i) => [X(ts[i]), Y(x.avg)]))}" stroke="${col}" stroke-width="1.3" stroke-dasharray="3 4" fill="none" opacity=".7"/>`;
+  const now = s.now, bt = [];
+  for (let m = 0; m < now; m += 15) bt.push([X(m), Y(burnAt(s.burnCurve, m))]);
+  bt.push([X(now), Y(s.burned)]);
+  let ep = `M${X(0)},${Y(0)}`, c = 0;
+  for (const m of s.meals) { ep += `L${X(m.t)},${Y(c)}`; c += m.kcal; ep += `L${X(m.t)},${Y(c)}`; }
+  ep += `L${X(now)},${Y(c)}`;
+  const id = uid("bh");
+  const line = (d, col) => `<path d="${d}" stroke="${col}" stroke-width="6" fill="none" filter="url(#${id}f)" style="opacity:var(--glow)"/><path d="${d}" stroke="${col}" stroke-width="2.3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const pulse = (x, y, col) => `<circle cx="${x}" cy="${y}" r="8" fill="${col}" opacity=".18"/><circle cx="${x}" cy="${y}" r="3.6" fill="${col}" stroke="var(--bg)" stroke-width="1.5"/>`;
+  const grid = [1000, 2000, 3000].map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--border)" stroke-dasharray="2 4"/><text x="${L - 5}" y="${Y(v) + 3}" text-anchor="end">${v / 1000}k</text>`).join("");
+  const xt = [[360, "6a"], [720, "noon"], [1080, "6p"]].map(([m, t]) => `<text x="${X(m)}" y="${H - 4}" text-anchor="middle">${t}</text>`).join("");
+  const future = s.isToday ? `<rect x="${X(now)}" y="${TOP - 4}" width="${W - R - X(now)}" height="${H - TOP - BOT + 4}" fill="var(--bg)" opacity=".5"/><line x1="${X(now)}" x2="${X(now)}" y1="${TOP - 4}" y2="${H - BOT}" stroke="var(--text-3)" stroke-dasharray="2 3"/><text x="${X(now)}" y="${TOP - 6 < 6 ? 6 : TOP - 6}" text-anchor="${X(now) > W - 40 ? "end" : "middle"}" style="fill:var(--text-2)">now</text>` : "";
+  const net = s.burned - s.eaten, by = s.isToday ? "usual" : "7-day avg";
+  return `<section class="b-open b-hero"><div class="lab-row"><span class="lab">${s.isToday ? "Since midnight" : "That day"}</span><span class="more">Health Connect${s.isToday ? " · live" : ""}</span></div>
+  <div class="b-tot"><div><div class="l amber">Eaten</div><div class="v">${fmt(s.eaten)}</div><div class="u">${by} ${fmt(s.uEat.avg)}</div></div>
+  <div><div class="l green">Burned</div><div class="v">${fmt(s.burned)}</div><div class="u">${by} ${fmt(s.uBurn.avg)}</div></div>
+  <div class="net"><div class="u">${net >= 0 ? "burned more" : "ate more"}</div><div class="v">${fmt(Math.abs(net))}</div></div></div>
+  <svg class="b-chart" width="${W}" height="${H}" style="display:block;overflow:visible;margin-top:8px"><defs><filter id="${id}f" x="-5%" y="-30%" width="110%" height="160%"><feGaussianBlur stdDeviation="3.5"/></filter></defs>
+  ${grid}${bandOf(uB, "var(--green)")}${bandOf(uE, "var(--amber)")}${future}${line(smooth(bt), "var(--green)")}${line(ep, "var(--amber)")}
+  ${s.isToday ? pulse(X(now), Y(s.burned), "var(--green)") + pulse(X(now), Y(s.eaten), "var(--amber)") : ""}${xt}</svg>
+  <div class="b-key"><span><i style="background:var(--green)"></i>burned</span><span><i style="background:var(--amber)"></i>eaten</span><span><i style="background:var(--text-3);opacity:.5;height:6px"></i>usual = your last 7 days, same hour</span></div></section>`;
+}
+function activeStretches(s) {
+  const rest = burnAt(s.burnCurve, 240) / 240, out = [];
+  let cur = null;
+  for (let m = 300; m < s.now; m += 10) {
+    const r = (burnAt(s.burnCurve, m + 10) - burnAt(s.burnCurve, m)) / 10;
+    if (r > rest * 2.2) { if (!cur) cur = { t: m, e: m + 10, kc: 0 }; cur.e = m + 10; cur.kc += (r - rest) * 10; }
+    else if (cur) { out.push(cur); cur = null; }
+  }
+  if (cur) out.push(cur);
+  return out.filter((a) => a.kc > 120);
+}
+function bToday(s) {
+  const n = s.night, slotN = (sl) => s.meals.filter((m) => m.slot === sl).length, slotK = (sl) => s.meals.filter((m) => m.slot === sl).reduce((a, m) => a + m.kcal, 0);
+  const ev = [{ t: n.end, k: "wake", h: 96 }];
+  for (const a of activeStretches(s)) ev.push({ t: a.t, k: "act", a, h: 26 });
+  for (const m of s.meals) ev.push({ t: m.t, k: "meal", m });
+  if (s.weight) ev.push({ t: s.weight.t, k: "weight", h: 40 });
+  ev.push({ t: s.isToday ? s.now : 1440, k: "now", h: 38 });
+  ev.sort((a, b) => a.t - b.t || (a.k === "now") - (b.k === "now"));
+  // Same-slot entries in a row share one heading; one that comes back after something else
+  // happened (a second coffee after a walk) joins its slot without repeating the heading.
+  const seen = new Set();
+  for (let i = 0; i < ev.length; i++) {
+    const e = ev[i];
+    if (e.k !== "meal") continue;
+    const prev = ev[i - 1];
+    if (prev && prev.k === "meal" && prev.g.slot === e.m.slot) { prev.g.items.push(e.m); ev.splice(i--, 1); continue; }
+    e.g = { slot: e.m.slot, items: [e.m], cont: seen.has(e.m.slot) };
+    seen.add(e.m.slot);
+  }
+  for (const e of ev) if (e.k === "meal") { e.g.kcal = e.g.items.reduce((a, m) => a + m.kcal, 0); e.h = (e.g.cont ? 4 : 26) + e.g.items.length * (e.g.items.some((m) => m.photo) ? 56 : 44); }
+  const ppm = 0.12;
+  let y = 14;
+  ev.forEach((e, i) => { const p = i ? ev[0].y + (e.t - ev[0].t) * ppm : 14; e.y = i ? Math.max(p, ev[i - 1].y + ev[i - 1].h + 8) : y; });
+  const total = ev.at(-1).y + ev.at(-1).h;
+  // ribbon: width tracks the burn rate at the time each pixel stands for
+  const tAt = (yy) => { for (let i = 0; i < ev.length - 1; i++) if (yy <= ev[i + 1].y) { const f = (yy - ev[i].y) / (ev[i + 1].y - ev[i].y || 1); return ev[i].t + f * (ev[i + 1].t - ev[i].t); } return ev.at(-1).t; };
+  const rest = burnAt(s.burnCurve, 240) / 240, cx = 24, y0 = ev[0].y + 10, y1 = ev.at(-1).y + 10;
+  const L = [], Rr = [], ws = [];
+  for (let yy = y0; yy <= y1; yy += 3) { const t = tAt(yy), r = (burnAt(s.burnCurve, t + 10) - burnAt(s.burnCurve, t - 10)) / 20; ws.push([yy, Math.max(3, Math.min(12, 3 + ((r - rest) / rest) * 2.6))]); }
+  const K = 5;
+  ws.forEach(([yy], i) => { const win = ws.slice(Math.max(0, i - K), i + K + 1); const w = win.reduce((a, x) => a + x[1], 0) / win.length; L.push([cx - w / 2, yy]); Rr.push([cx + w / 2, yy]); });
+  const id = uid("rb");
+  const rib = L.length > 1 ? `<path d="${band(Rr, L)}" fill="url(#${id}g)" filter="url(#${id}f)" style="opacity:var(--glow)"/><path d="${band(Rr, L)}" fill="url(#${id}g)"/>` : "";
+  const dot = (e, col, big) => `<circle cx="${cx}" cy="${e.y + 10}" r="${big ? 7 : 5}" fill="var(--bg)" stroke="${col}" stroke-width="2.2"/>${big ? `<circle cx="${cx}" cy="${e.y + 10}" r="2.6" fill="${col}"/>` : ""}`;
+  const col = { wake: "var(--violet)", act: "var(--green)", meal: "var(--amber)", weight: "var(--steel)", now: "var(--text)" };
+  const svg = `<svg width="60" height="${total}"><defs><linearGradient id="${id}g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--violet)"/><stop offset="${Math.min(0.25, 120 / total).toFixed(2)}" stop-color="var(--green)"/><stop offset="1" stop-color="var(--green)"/></linearGradient>
+   <filter id="${id}f" x="-200%" y="-5%" width="500%" height="110%"><feGaussianBlur stdDeviation="4"/></filter></defs>${rib}
+   ${ev.map((e) => (e.k === "act" ? `<circle cx="${cx}" cy="${e.y + 10}" r="2.5" fill="var(--green)"/>` : dot(e, col[e.k], e.k === "now"))).join("")}</svg>`;
+  const dS = n.asleep - SLEEP_AVG7;
+  const body = ev.map((e) => {
+    const st = `top:${e.y}px`;
+    if (e.k === "wake") return `<div class="b-ev" style="${st}"><div class="h"><b>Woke</b><span>${clock(n.end)}</span><em class="violet">${hm(n.asleep)} asleep</em></div>
+      <div class="b-night" data-night><div class="r"><span>${clock(n.start)} → ${clock(n.end)}</span><span>${dS >= 0 ? "+" : "−"}${hm(Math.abs(dS))} vs 7-day · See the night ›</span></div>${sleepBar(n)}</div></div>`;
+    if (e.k === "act") return `<div class="b-ev act" style="${st}"><div class="h"><b>Active ${e.a.e - e.a.t} min</b><span>${clock(e.a.t)}</span><em>+${fmt(Math.round(e.a.kc / 10) * 10)} kcal over resting</em></div></div>`;
+    if (e.k === "meal") return `<div class="b-ev" style="${st}${e.g.cont ? ";margin-top:-6px" : ""}">${e.g.cont ? "" : `<div class="h"><b>${e.g.slot}</b><span>${slotN(e.g.slot) > 1 ? `${slotN(e.g.slot)} entries` : ""}</span><em>${fmt(slotK(e.g.slot))} kcal</em></div>`}${e.g.items.map((m) => entryRow(m, s.meals.indexOf(m))).join("")}</div>`;
+    if (e.k === "weight") return `<div class="b-ev" style="${st}"><div class="h"><b>Weighed</b><span>${clock(s.weight.t)}</span><em><span class="steel" style="font-weight:600">${s.weight.lb} lb</span> · 7-day ${s.weight.avg7}</em></div></div>`;
+    return `<div class="b-ev now" style="${st}"><div class="h"><b>${s.isToday ? "Now" : "End of day"}</b><span>${s.isToday ? clock(s.now) : "midnight"}</span><em>${fmt(s.burned)} burned${s.eaten ? ` · ${fmt(s.eaten)} eaten` : ""}</em></div>${s.isToday && !s.meals.length ? `<div class="d">Nothing eaten yet. Photo or Type below.</div>` : ""}</div>`;
+  }).join("");
+  const tl = `<section class="b-open"><div class="lab-row"><span class="lab">${s.isToday ? "Your day so far" : "The day"}</span><span class="more">${s.rhr ? `resting ${s.rhr} bpm · 7-day ${RHR_AVG7}` : ""}</span></div>
+   <div class="b-tl" style="height:${total + 12}px">${svg}${body}</div></section>`;
+  return bHero(s) + tl;
+}
+
+document.head.insertAdjacentHTML("beforeend", "<style>" + B_CSS + "</style>");
+mount({ title: "Direction B — Day ribbon", blurb: "One time axis from waking to now. The top chart runs eaten and burned since midnight against your usual-day bands; below, a glowing ribbon (thicker where you burned faster) carries the night, each meal slot, the weigh-in and now in order. Tap a meal or the night; the tabs switch.", today: bToday });
+</script></body></html>

@@ -8,7 +8,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBackLayer } from "../backLayers";
 import { type Camera, type Facing, type StartCamera, type Zoom, startCamera } from "../faceCam";
-import { FlipIcon, XIcon } from "./icons";
+import { FlipIcon, ImageIcon, XIcon } from "./icons";
 
 /** The photo's long side: the screen that takes it shrinks it again to what it keeps. */
 export const CAMERA_PHOTO_MAX = 1920;
@@ -34,6 +34,9 @@ interface Props {
    *  page has focus again: closing it would pop its history entry while the phone's camera
    *  is opening, and a chooser open across a history move may lose its photo. */
   onPhoneCamera: () => void;
+  /** Opens the phone's photo picker instead, for a picture already taken: where a phone
+   *  camera keeps its gallery, left of the shutter. Handed off like the phone's camera. */
+  onLibrary?: () => void;
   camera?: StartCamera;
 }
 
@@ -41,6 +44,7 @@ export function PhotoCamera({
   onPhoto,
   onClose,
   onPhoneCamera,
+  onLibrary,
   camera = startCamera,
 }: Props): ReactNode {
   const [facing, setFacing] = useState<Facing>("environment");
@@ -134,14 +138,17 @@ export function PhotoCamera({
     }
   }
 
-  function phoneCamera() {
+  function handOff(to: () => void) {
     // Let go of the lens now, before the effect's cleanup, or the phone's camera app can find it
     // busy.
     cam.current?.stop();
     cam.current = null;
     setAway(true);
-    onPhoneCamera();
+    to();
   }
+
+  const phoneCamera = () => handOff(onPhoneCamera);
+  const library = onLibrary ? () => handOff(onLibrary) : undefined;
 
   function zoomTo(s: number) {
     setLevel(s);
@@ -196,6 +203,11 @@ export function PhotoCamera({
           <button type="button" className="photo-camera-pill" onClick={phoneCamera}>
             Use the phone camera
           </button>
+          {library && (
+            <button type="button" className="photo-camera-pill" onClick={library}>
+              Choose from phone
+            </button>
+          )}
         </div>
       )}
       <div className="photo-camera-foot">
@@ -215,7 +227,18 @@ export function PhotoCamera({
           </fieldset>
         )}
         <div className="photo-camera-row">
-          <span />
+          {library ? (
+            <button
+              type="button"
+              className="photo-camera-btn"
+              aria-label="Choose from phone"
+              onClick={library}
+            >
+              <ImageIcon size={22} />
+            </button>
+          ) : (
+            <span />
+          )}
           <button
             type="button"
             className="photo-camera-shutter"

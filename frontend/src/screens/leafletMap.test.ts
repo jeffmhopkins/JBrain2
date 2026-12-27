@@ -117,3 +117,62 @@ describe("the location heat map", () => {
     handle.destroy();
   });
 });
+
+describe("the owner's Tiles on the map", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("draws a named square per Tile, rings the picked one, and reports a tap", async () => {
+    // jsdom has no SVG renderer for Leaflet's vector layers, so the ring is counted instead.
+    const L = (await import("leaflet")).default;
+    const ring = { addTo: () => ring } as unknown as L.Circle;
+    const circle = vi.spyOn(L, "circle").mockImplementation(() => ring);
+    if (!("ResizeObserver" in globalThis)) {
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          observe() {}
+          disconnect() {}
+        },
+      );
+    }
+    const el = document.createElement("div");
+    document.body.append(el);
+    const tapped: string[] = [];
+    const handle = createLocationMap(el, undefined, undefined, "dark", (id) => tapped.push(id));
+    handle.update({
+      mode: "trail",
+      fixes: [],
+      places: [],
+      heatRadius: 20,
+      tiles: [
+        { id: "k", name: "Keys", lat: 40, lon: -74, accuracyM: 20, state: "near", selected: true },
+        {
+          id: "b",
+          name: "<Bag>",
+          lat: 40.01,
+          lon: -74,
+          accuracyM: null,
+          state: "left",
+          selected: false,
+        },
+      ],
+    });
+    const marks = el.querySelectorAll(".loc-tile");
+    expect(marks).toHaveLength(2);
+    expect(marks[0]?.className).toContain("is-near");
+    expect(marks[0]?.className).toContain("is-sel");
+    expect(marks[1]?.className).toContain("is-left");
+    // A name is text, never markup.
+    expect(el.querySelectorAll(".loc-tile-name")[1]?.textContent).toBe("<Bag>");
+    expect(circle).toHaveBeenCalledTimes(1);
+    expect(circle.mock.calls[0]?.[1]).toMatchObject({ radius: 20 });
+    (marks[1]?.parentElement as HTMLElement).dispatchEvent(
+      new MouseEvent("click", { bubbles: true }),
+    );
+    expect(tapped).toEqual(["b"]);
+    handle.destroy();
+    circle.mockRestore();
+  });
+});

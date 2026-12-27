@@ -588,7 +588,7 @@ async def test_switched_off_a_screen_turn_gets_the_card_and_ends(
     ("health", "says"),
     [
         (HealthStatsPass(allowed=False), "this chat's settings"),  # spoken: nobody to tap
-        (HealthStatsPass(allowed=False, task=True), "task's Tools"),
+        (HealthStatsPass(allowed=False, task=True), "task's Without asking"),
         (None, "this chat's settings"),  # a background turn with no chat to read
     ],
 )

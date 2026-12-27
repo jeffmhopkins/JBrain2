@@ -37,7 +37,14 @@ from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
 from jbrain.food import capture, refs
 from jbrain.food.capture import MEAL_DESTINATION, CaptureDeleted, StoredPhoto
-from jbrain.food.logic import MAX_GRAMS, MAX_KCAL, MAX_WEIGHT, MIN_WEIGHT, weight_body
+from jbrain.food.logic import (
+    MAX_GRAMS,
+    MAX_KCAL,
+    MAX_WEIGHT,
+    MIN_WEIGHT,
+    meal_time_refusal,
+    weight_body,
+)
 from jbrain.food.repo import FoodConflict, FoodRepo
 from jbrain.food.sleep import MAX_STAGES, SessionIn
 from jbrain.food.trends import local_day
@@ -89,11 +96,17 @@ def _instant(raw: str | None, tz_offset_minutes: int) -> datetime:
         return datetime.now(UTC)
     try:
         parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
-    except ValueError:
+        at = (
+            (parsed - timedelta(minutes=tz_offset_minutes)).replace(tzinfo=UTC)
+            if parsed.tzinfo is None
+            else parsed.astimezone(UTC)
+        )
+    except (ValueError, OverflowError):
+        # OverflowError: year 1 or 9999 shifted by its offset runs off the calendar.
         raise HTTPException(status_code=422, detail="eaten_at is not an ISO time") from None
-    if parsed.tzinfo is None:
-        return (parsed - timedelta(minutes=tz_offset_minutes)).replace(tzinfo=UTC)
-    return parsed
+    if (refused := meal_time_refusal(at)) is not None:
+        raise HTTPException(status_code=422, detail=refused)
+    return at
 
 
 async def _announce(maker: SessionMakerDep, ctx: SessionContext, note_id: str, domain: str) -> None:
@@ -230,6 +243,31 @@ async def retext_meal(
         raise HTTPException(
             status_code=409, detail="this note's answers are not editable"
         ) from None
+    if meal is None:
+        raise HTTPException(status_code=404, detail="meal not found")
+    return meal
+
+
+class MealTime(BaseModel):
+    eaten_at: str = Field(min_length=1, max_length=64)
+    # Required: a bare local time read on the wrong offset moves the meal by hours.
+    tz_offset_minutes: int = Field(ge=-1080, le=1080)
+
+
+# A phone's clock and the box's can disagree by a little; a meal eaten later than this isn't one.
+RETIME_AHEAD = timedelta(minutes=5)
+
+
+@router.put("/meals/{meal_id}/time")
+async def retime_meal(
+    meal_id: str, body: MealTime, principal: PrincipalDep, food: FoodRepoDep
+) -> MealOut:
+    """Move a meal to when it was eaten: the review's time, for a picture chosen from the
+    phone whose taken time is off. Its count stays; its label follows the time."""
+    at = _instant(body.eaten_at, body.tz_offset_minutes)
+    if at > datetime.now(UTC) + RETIME_AHEAD:
+        raise HTTPException(status_code=422, detail="a meal can't be eaten in the future")
+    meal = await food.retime_meal(ctx_for(principal), meal_id, at, body.tz_offset_minutes)
     if meal is None:
         raise HTTPException(status_code=404, detail="meal not found")
     return meal

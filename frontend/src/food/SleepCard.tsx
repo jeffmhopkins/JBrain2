@@ -1,6 +1,7 @@
 // Today's "last night" card (FOOD_TRACKER_PLAN.md F5; mock docs/mocks/food-tracker/health-tabs,
-// direction A): time asleep, bed to wake, the longest session's stages as one bar, and the day's
-// resting heart rate under it. Read only: the watch rewrites a night on every sync, so a fix here
+// direction A; set against the 7 nights before since "Today, direction A",
+// docs/mocks/food-tracker/today/dir-a.html): time asleep, the longest session's stages as one
+// bar with bed and wake under it, and the day's resting heart rate below. Read only: the watch rewrites a night on every sync, so a fix here
 // would be overwritten. Hidden until the phone has sent either.
 
 import { clockTime, minutesText } from "./format";
@@ -21,12 +22,17 @@ export const BAND: Record<SleepStage, "awake" | "light" | "deep" | "rem"> = {
 export function SleepCard({
   sleep,
   restingBpm,
+  asleepAvg7 = null,
+  restingAvg7 = null,
   isToday,
   onCheckAgain,
   onOpen,
 }: {
   sleep: Night | null;
   restingBpm: number | null;
+  /** The 7 nights and resting rates before this day; null with none to compare. */
+  asleepAvg7?: number | null;
+  restingAvg7?: number | null;
   isToday: boolean;
   /** Set when the phone syncs sleep: today with no night yet says so instead of hiding, since
    *  the watch hands last night to Health Connect some time after waking. */
@@ -53,11 +59,17 @@ export function SleepCard({
             </button>
           )}
           <span className="food-lab">{isToday ? "Last night" : "That night"}</span>
-          <span className="food-mid">
-            {minutesText(sleep.asleep_min)}
-            <small>
-              asleep · {clockTime(sleep.start_at)} → {clockTime(sleep.end_at)}
-            </small>
+          <span className="food-sleep-top">
+            <span className="food-mid">
+              {minutesText(sleep.asleep_min)}
+              <small>asleep</small>
+            </span>
+            {asleepAvg7 !== null && (
+              <span className="food-sleep-cmp">
+                {sleep.asleep_min >= asleepAvg7 ? "+" : "−"}
+                {minutesText(Math.abs(Math.round(sleep.asleep_min - asleepAvg7)))} vs 7-day
+              </span>
+            )}
           </span>
           {span > 0 && (
             <div className="food-stages" role="img" aria-label={stagesLabel(sleep)}>
@@ -73,6 +85,10 @@ export function SleepCard({
               })}
             </div>
           )}
+          <span className="food-ends">
+            <span>{clockTime(sleep.start_at)}</span>
+            <span>{clockTime(sleep.end_at)}</span>
+          </span>
           {(sleep.deep_min > 0 || sleep.rem_min > 0 || sleep.light_min > 0) && (
             <span className="food-stage-key">
               <span>
@@ -105,9 +121,9 @@ export function SleepCard({
         </>
       )}
       {restingBpm !== null && (
-        <span className="food-burned food-resting">
-          Resting heart rate <b>{restingBpm}</b>
-          <small>bpm · Health Connect</small>
+        <span className="food-resting">
+          Resting heart rate <b>{restingBpm} bpm</b>
+          {restingAvg7 !== null && ` · 7-day ${Math.round(restingAvg7)}`}
         </span>
       )}
     </section>

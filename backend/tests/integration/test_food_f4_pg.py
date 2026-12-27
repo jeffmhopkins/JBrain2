@@ -4,7 +4,7 @@ read, fixing a weigh-in, and migration 0394's backfill and downgrade."""
 
 import importlib.util
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 
@@ -40,8 +40,18 @@ pytestmark = [
     pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
 ]
 
-DAY = {"date": "2026-12-20", "tz_offset_minutes": -360}
-MORNING = "2026-12-20T08:15:00-06:00"
+# Days of their own for the tests that need an empty span (the database is shared), inside the
+# year back a meal time may reach.
+TODAY = datetime.now(UTC).date()
+TREND_DAY = TODAY - timedelta(days=250)
+LOG_DAY = TODAY - timedelta(days=320)
+SHOWN = TODAY - timedelta(days=7)
+DAY = {"date": SHOWN.isoformat(), "tz_offset_minutes": -360}
+MORNING = f"{SHOWN}T08:15:00-06:00"
+
+
+def _iso(d: date, days: int = 0) -> str:
+    return (d + timedelta(days=days)).isoformat()
 
 
 def _photo_meal(client, eaten_at: str = MORNING) -> dict:  # noqa: ANN001
@@ -191,13 +201,13 @@ async def test_an_unapproved_meal_counts_in_no_total_or_trend(
     try:
         # A date of its own (the database is shared), read through the repo: /trends only
         # reaches back from today.
-        meal = _photo_meal(client, "2021-05-05T08:15:00-06:00")
+        meal = _photo_meal(client, f"{TREND_DAY}T08:15:00-06:00")
         await _run_estimates(maker, tmp_path, ANSWER)
         repo = FoodRepo(maker)
-        day = (await repo.trends(OWNER, date(2021, 5, 5), 7, -360)).days[-1]
+        day = (await repo.trends(OWNER, TREND_DAY, 7, -360)).days[-1]
         assert not day.kcal and day.meals == 0
         client.post(f"/api/food/meals/{meal['id']}/approve")
-        day = (await repo.trends(OWNER, date(2021, 5, 5), 7, -360)).days[-1]
+        day = (await repo.trends(OWNER, TREND_DAY, 7, -360)).days[-1]
         assert day.kcal == 290.0 and day.meals == 1
     finally:
         client.__exit__(None, None, None)
@@ -304,8 +314,8 @@ async def test_the_log_reads_days_newest_first_with_filters(
     client = await _client(database_url, maker, tmp_path)
     try:
         # Dates no other test logs on: the database is shared across this module.
-        waiting = _photo_meal(client, "2020-03-10T08:15:00-06:00")
-        early = _photo_meal(client, "2020-02-20T12:00:00-06:00")
+        waiting = _photo_meal(client, f"{LOG_DAY}T08:15:00-06:00")
+        early = _photo_meal(client, f"{_iso(LOG_DAY, -19)}T12:00:00-06:00")
         await _run_estimates(maker, tmp_path, ANSWER)
         client.post(f"/api/food/meals/{early['id']}/approve")
         weight = client.post(
@@ -314,16 +324,16 @@ async def test_the_log_reads_days_newest_first_with_filters(
                 "client_id": f"w-{uuid.uuid4()}",
                 "value": 183.4,
                 "unit": "lb",
-                "measured_at": "2020-03-09T13:00:00+00:00",
+                "measured_at": f"{_iso(LOG_DAY, -1)}T13:00:00+00:00",
             },
         ).json()
-        params = {"before": "2020-03-11", "days": 14, "tz_offset_minutes": -360}
+        params = {"before": _iso(LOG_DAY, 1), "days": 14, "tz_offset_minutes": -360}
         log = client.get("/api/food/log", params=params).json()
-        assert [d["date"] for d in log["days"]] == ["2020-03-10", "2020-03-09"]
+        assert [d["date"] for d in log["days"]] == [_iso(LOG_DAY), _iso(LOG_DAY, -1)]
         assert [m["id"] for m in log["days"][0]["meals"]] == [waiting["id"]]
         assert [w["id"] for w in log["days"][1]["weights"]] == [weight["id"]]
         # Something older is logged, so the page offers to go on from that day.
-        assert log["next_before"] == "2020-02-21"
+        assert log["next_before"] == _iso(LOG_DAY, -18)
         older = client.get("/api/food/log", params={**params, "before": log["next_before"]}).json()
         assert [m["id"] for d in older["days"] for m in d["meals"]] == [early["id"]]
         assert older["next_before"] is None
@@ -335,7 +345,7 @@ async def test_the_log_reads_days_newest_first_with_filters(
         meals = client.get("/api/food/log", params={**params, "kinds": "meal"}).json()
         assert meals["days"] == []
         weights = client.get("/api/food/log", params={**params, "kinds": "weight"}).json()
-        assert [d["date"] for d in weights["days"]] == ["2020-03-09"]
+        assert [d["date"] for d in weights["days"]] == [_iso(LOG_DAY, -1)]
         # No night is on record in this window, so the sleep filter reads an empty log.
         nights = client.get("/api/food/log", params={**params, "kinds": "sleep"}).json()
         assert nights["days"] == [] and nights["next_before"] is None

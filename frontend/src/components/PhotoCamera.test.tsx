@@ -134,6 +134,32 @@ describe("PhotoCamera", () => {
     expect(screen.queryByLabelText("Viewfinder")).toBeNull();
   });
 
+  it("opens the phone's photos left of the shutter, letting go of the lens first", async () => {
+    const stop = vi.fn();
+    const camera: StartCamera = async () => ({ stream: null, stop, grab: vi.fn() });
+    const onLibrary = vi.fn();
+    render(
+      <PhotoCamera
+        camera={camera}
+        onPhoto={vi.fn()}
+        onClose={vi.fn()}
+        onPhoneCamera={vi.fn()}
+        onLibrary={onLibrary}
+      />,
+    );
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Choose from phone" }));
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(onLibrary).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Viewfinder")).toBeNull();
+  });
+
+  it("offers no photos button where the screen didn't ask for one", async () => {
+    open(async () => ({ stream: null, stop: vi.fn(), grab: vi.fn() }));
+    await act(async () => undefined);
+    expect(screen.queryByRole("button", { name: "Choose from phone" })).toBeNull();
+  });
+
   it("drops a camera still starting when it hands off, and closes once the page is back", async () => {
     let started: (c: Awaited<ReturnType<StartCamera>>) => void = () => undefined;
     const stop = vi.fn();

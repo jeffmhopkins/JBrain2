@@ -66,7 +66,7 @@ describe("FoodScreen F4: approve before log", () => {
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(approve).toHaveBeenCalledWith("m-wait");
-    expect(screen.getByText("1 entry")).toBeInTheDocument();
+    expect(screen.getByText("1 entry · 740 kcal")).toBeInTheDocument();
     expect(screen.getByText("Logged · 740 kcal")).toBeInTheDocument();
   });
 
@@ -195,14 +195,13 @@ describe("FoodScreen F4: typed meals and favourites", () => {
     await waitFor(() => expect(del).toHaveBeenCalledWith("m-coffee"));
   });
 
-  it("makes a favourite from a logged meal by its star, named by the owner", async () => {
+  it("makes a favourite from a logged meal's sheet, named by the owner", async () => {
     vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate(), meals: [lunch()] }));
     const make = vi.spyOn(api, "foodCreateFavourite").mockResolvedValue(coffee);
     render(<FoodScreen onClose={() => {}} />);
+    fireEvent.click(await screen.findByText("Sausage, sliced, almonds, grapes"));
     fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Make Sausage, sliced, almonds, grapes a favourite",
-      }),
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Make a favourite" }),
     );
     const sheet = screen.getByRole("dialog");
     fireEvent.change(within(sheet).getByLabelText("Name"), { target: { value: "Picnic lunch" } });

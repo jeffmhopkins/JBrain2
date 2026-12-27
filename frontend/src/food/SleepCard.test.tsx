@@ -34,11 +34,23 @@ describe("SleepCard (F5)", () => {
     const card = screen.getByRole("region", { name: "Sleep and heart rate" });
     expect(within(card).getByText("Last night")).toBeInTheDocument();
     expect(within(card).getByText("7h 18m")).toBeInTheDocument();
-    expect(card).toHaveTextContent("11:10 PM → 6:50 AM");
+    expect(card).toHaveTextContent("11:10 PM6:50 AM");
     const bar = within(card).getByRole("img", { name: /Stages: deep 1h 48m/ });
     expect(bar.querySelectorAll(".food-stage")).toHaveLength(4);
     expect(bar.querySelector(".food-stage-awake")).not.toBeNull();
-    expect(card).toHaveTextContent("Resting heart rate 58bpm");
+    expect(card).toHaveTextContent("Resting heart rate 58 bpm");
+    expect(card).not.toHaveTextContent("vs 7-day");
+  });
+
+  it("sets the night and the resting rate against the 7 before", () => {
+    const { rerender } = render(
+      <SleepCard sleep={night} restingBpm={71} asleepAvg7={412} restingAvg7={66.6} isToday />,
+    );
+    const card = screen.getByRole("region", { name: "Sleep and heart rate" });
+    expect(within(card).getByText("+26m vs 7-day")).toBeInTheDocument();
+    expect(card).toHaveTextContent("Resting heart rate 71 bpm · 7-day 67");
+    rerender(<SleepCard sleep={night} restingBpm={null} asleepAvg7={480} isToday />);
+    expect(screen.getByText("−42m vs 7-day")).toBeInTheDocument();
   });
 
   it("opens the night from anywhere on the card, once there are stages to show", () => {
@@ -53,7 +65,7 @@ describe("SleepCard (F5)", () => {
   it("shows the resting rate alone, and nothing with neither", () => {
     const { rerender } = render(<SleepCard sleep={null} restingBpm={61} isToday={false} />);
     expect(screen.queryByText("Last night")).toBeNull();
-    expect(screen.getByText("61")).toBeInTheDocument();
+    expect(screen.getByText("61 bpm")).toBeInTheDocument();
     rerender(<SleepCard sleep={null} restingBpm={null} isToday />);
     expect(screen.queryByRole("region")).toBeNull();
   });
