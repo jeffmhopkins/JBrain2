@@ -19,8 +19,8 @@ Create Date: 2026-12-27
 
 from alembic import op
 
-revision = "0397"
-down_revision = "0396"
+revision = "0398"
+down_revision = "0397"
 branch_labels = None
 depends_on = None
 
