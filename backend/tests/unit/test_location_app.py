@@ -399,7 +399,46 @@ def test_the_tiles_route_is_the_trackers_alone(
     assert client.post("/api/locations/app/tiles", json=body).status_code == 403
     page = {**_site(PHONE), "origin": "https://example.com"}
     assert client.post("/api/locations/app/tiles", json=body, headers=page).status_code == 403
-    bad = {"heard": [{"service_data": "zz", "tst": 1}]}
     assert (
-        client.post("/api/locations/app/tiles", json=bad, headers=_site(PHONE)).status_code == 422
+        client.post("/api/locations/app/tiles", json=[1], headers=_site(PHONE)).status_code == 422
     )
+
+
+def test_an_odd_hearing_is_dropped_alone_not_with_its_batch(
+    tile_client: tuple[TestClient, FakeSightings],
+) -> None:
+    from tests.unit.test_tile_trackers import _advert
+
+    client, sightings = tile_client
+    body = {
+        "heard": [
+            {"service_data": "zz", "tst": 1},
+            {"service_data": _advert(4), "tst": 10**15},
+            {"service_data": "ab" * 40, "tst": 1},
+            _heard(_advert(4), NOW, rssi=127),
+        ]
+    }
+    resp = client.post("/api/locations/app/tiles", json=body, headers=_site(PHONE))
+    assert resp.json() == {"stored": 1, "dropped": 3}
+    assert sightings.heard[0].rssi is None  # Android's "unknown"
+
+
+def test_a_fix_from_while_sharing_was_off_does_not_place_a_hearing(
+    tile_client: tuple[TestClient, FakeSightings], source: FakeAppSource
+) -> None:
+    from tests.unit.test_tile_trackers import _advert
+
+    client, sightings = tile_client
+    paused_until = NOW - timedelta(minutes=2)
+    source.state = Sharing(
+        state="on",
+        until=None,
+        changed_at=paused_until,
+        last_pause_from=NOW - timedelta(hours=1),
+        last_pause_to=paused_until,
+    )
+    fix_at = int((NOW - timedelta(minutes=5)).timestamp())
+    body = {"heard": [_heard(_advert(4), NOW, lat=1.0, lon=1.0, fix_tst=fix_at)]}
+    resp = client.post("/api/locations/app/tiles", json=body, headers=_site(PHONE))
+    assert resp.json() == {"stored": 1, "dropped": 0}
+    assert sightings.heard[0].lat is None and sightings.heard[0].place_name == "Near your phone"

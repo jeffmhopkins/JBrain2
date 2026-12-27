@@ -39,10 +39,11 @@ object TileScan {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
     )
 
+    /** Whether the scan is now registered: false with Bluetooth off, so the tracker tries again. */
     @SuppressLint("MissingPermission")
-    fun start(context: Context) {
-        if (!permitted(context)) return
-        val scanner = scanner(context) ?: return
+    fun start(context: Context): Boolean {
+        if (!permitted(context)) return false
+        val scanner = scanner(context) ?: return false
         val filter = ScanFilter.Builder()
             .setServiceData(ParcelUuid.fromString(TileHearing.FEED), ByteArray(0), ByteArray(0))
             .build()
@@ -52,7 +53,7 @@ object TileScan {
             .setReportDelay(REPORT_DELAY_MS)
             .build()
         runCatching { scanner.stopScan(intent(context)) }
-        runCatching { scanner.startScan(listOf(filter), settings, intent(context)) }
+        return runCatching { scanner.startScan(listOf(filter), settings, intent(context)) == 0 }.getOrDefault(false)
     }
 
     @SuppressLint("MissingPermission")
@@ -77,6 +78,10 @@ object TileScan {
 }
 
 class TileScanReceiver : BroadcastReceiver() {
+    private companion object {
+        const val MAX_BYTES = 32
+    }
+
     @SuppressLint("MissingPermission")
     override fun onReceive(context: Context, intent: Intent) {
         val results = intent.getParcelableArrayListExtra(
@@ -86,15 +91,15 @@ class TileScanReceiver : BroadcastReceiver() {
         // The switch as the tracker last knew it: a pause or an off keeps nothing heard either.
         if (!PrefsTrackState(context).sharing.recording(System.currentTimeMillis())) return
         val places = context.getSystemService(LocationManager::class.java)
-        val fix = runCatching {
-            places.getLastKnownLocation(LocationManager.FUSED_PROVIDER)
-                ?: places.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-        }.getOrNull()
+        // Each on its own: a phone with no fused provider throws, and GPS may still know.
+        val fix = runCatching { places.getLastKnownLocation(LocationManager.FUSED_PROVIDER) }.getOrNull()
+            ?: runCatching { places.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
         val uuid = ParcelUuid.fromString(TileHearing.FEED)
         val queue = TileScan.queue(context)
         val bootMs = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
         for (r in results) {
-            val data = r.scanRecord?.getServiceData(uuid) ?: continue
+            // A Tile's advert is 10 bytes; anything far longer is not one the box can match.
+            val data = r.scanRecord?.getServiceData(uuid)?.takeIf { it.size <= MAX_BYTES } ?: continue
             val serviceData = TileHearing.hex(data)
             val tst = (bootMs + r.timestampNanos / 1_000_000) / 1000
             if (!TileScan.throttle.keep(serviceData, tst)) continue

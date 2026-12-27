@@ -256,6 +256,8 @@ async def phone_fixes(request: Request, phone: PhoneDep, source: AppSourceDep) -
 # ---- Tiles the phone heard (docs/plans/TILE_TRACKERS_PLAN.md T3) ------------------------
 
 MAX_HEARD = 100
+# The bound OwnTracksLocation.tst uses: past it `fromtimestamp` raises.
+MAX_TST = 253_402_300_799
 # A phone's last fix older than this says little about where it heard a Tile: the hearing is
 # kept (the Tile was near the phone) but without a place.
 FIX_FRESH = timedelta(minutes=15)
@@ -266,18 +268,20 @@ class TileHeardIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     service_data: str = Field(max_length=64, pattern=r"^[0-9a-fA-F]*$")
-    rssi: int | None = Field(default=None, ge=-127, le=20)
-    tst: int = Field(ge=0)
+    # Unbounded here: Android says 127 for "unknown", which is read as no signal, not refused.
+    rssi: int | None = None
+    tst: int = Field(ge=0, le=MAX_TST)
     lat: float | None = Field(default=None, ge=-90, le=90)
     lon: float | None = Field(default=None, ge=-180, le=180)
     accuracy_m: float | None = Field(default=None, ge=0, le=100_000)
-    fix_tst: int | None = Field(default=None, ge=0)
+    fix_tst: int | None = Field(default=None, ge=0, le=MAX_TST)
 
 
 class TilesHeardIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    heard: list[TileHeardIn] = Field(default_factory=list, max_length=MAX_HEARD)
+    # Checked one by one: a single odd advert must not cost the batch the owner's Tiles in it.
+    heard: list[dict[str, Any]] = Field(default_factory=list, max_length=MAX_HEARD)
 
 
 class TilesHeardOut(BaseModel):
@@ -285,20 +289,23 @@ class TilesHeardOut(BaseModel):
     dropped: int
 
 
-def _phone_heard(item: TileHeardIn, tile_uuid: str, now: datetime) -> Heard:
+def _phone_heard(item: TileHeardIn, tile_uuid: str, sharing: Sharing, now: datetime) -> Heard:
     at = min(datetime.fromtimestamp(item.tst, UTC), now)
     fix_at = datetime.fromtimestamp(item.fix_tst, UTC) if item.fix_tst is not None else None
+    # The place is the fix's, so the fix too must be from while the switch was on.
     placed = (
         item.lat is not None
         and item.lon is not None
         and fix_at is not None
         and abs(at - fix_at) <= FIX_FRESH
+        and sharing.allows(fix_at)
     )
+    rssi = item.rssi if item.rssi is not None and -127 <= item.rssi <= 20 else None
     return Heard(
         tile_uuid=tile_uuid,
         source="phone",
         at=at,
-        rssi=item.rssi,
+        rssi=rssi,
         lat=item.lat if placed else None,
         lon=item.lon if placed else None,
         accuracy_m=item.accuracy_m if placed else None,
@@ -324,19 +331,28 @@ async def phone_tiles(
         body = TilesHeardIn.model_validate_json(raw)
     except (ValueError, ValidationError) as exc:
         raise HTTPException(status_code=422, detail="invalid batch") from exc
+    # Each hearing is a key lookup and a write, so a batch costs what its size does, as fixes do.
+    if len(body.heard) > 1 and not limiter.allow(f"app:{device.id}", cost=len(body.heard) - 1):
+        raise HTTPException(status_code=429, detail="rate limited")
+    items: list[TileHeardIn] = []
+    for raw_item in body.heard:
+        try:
+            items.append(TileHeardIn.model_validate(raw_item))
+        except ValidationError:
+            continue
     ctx = _owner_ctx(owner_id)
     now = datetime.now(UTC)
     sharing = await source.sharing(ctx, now)
     linked = await store.tile_trackers(ctx)
     sightings = cast(SqlSightings, request.app.state.tile_sightings)
     stored = 0
-    for item in sorted(body.heard, key=lambda h: h.tst):
+    for item in sorted(items, key=lambda h: h.tst):
         if not sharing.allows(datetime.fromtimestamp(item.tst, UTC)):
             continue
         owned = tile_ids.match(item.service_data, linked) if linked else None
         if owned is None:
             continue
-        await sightings.record(ctx, _phone_heard(item, str(owned["tile_uuid"]), now))
+        await sightings.record(ctx, _phone_heard(item, str(owned["tile_uuid"]), sharing, now))
         stored += 1
     dropped = len(body.heard) - stored
     log.info("location.app_tiles", device=device.id, stored=stored, dropped=dropped)

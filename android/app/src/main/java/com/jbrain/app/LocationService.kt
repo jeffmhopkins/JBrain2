@@ -102,6 +102,7 @@ class LocationService : Service() {
     override fun onDestroy() {
         running = false
         stopListening()
+        TileScan.stop(this)
         main.removeCallbacksAndMessages(null)
         work.shutdownNow()
         super.onDestroy()
@@ -121,7 +122,10 @@ class LocationService : Service() {
         main.removeCallbacks(wake)
         val now = System.currentTimeMillis()
         val sharing = state.sharing
-        if (!allowed(this)) return stopSelf()
+        if (!allowed(this)) {
+            tiles(false)
+            return stopSelf()
+        }
         if (sharing.state == Sharing.OFF && state.pending == null) {
             // The box must say it is on again; the app checks when it is next opened.
             stopListening()
@@ -177,8 +181,8 @@ class LocationService : Service() {
         val want = on && TileScan.permitted(this)
         if (want == scanningTiles && !restartTiles) return
         restartTiles = false
-        if (want) TileScan.start(this) else TileScan.stop(this)
-        scanningTiles = want
+        // A scan that didn't start (Bluetooth off) is tried again at the next apply.
+        scanningTiles = if (want) TileScan.start(this) else false.also { TileScan.stop(this) }
     }
 
     private fun stopListening() {

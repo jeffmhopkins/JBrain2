@@ -78,8 +78,11 @@ class TileQueue(private val file: File, private val capacity: Int = CAP) {
     private fun read(): MutableList<String> =
         if (file.exists()) file.readLines().filter(String::isNotBlank).toMutableList() else mutableListOf()
 
+    // Beside it then renamed, so a kill mid-write leaves the old queue rather than half of one.
     private fun write(lines: List<String>) {
-        file.writeText(if (lines.isEmpty()) "" else lines.joinToString("\n", postfix = "\n"))
+        val next = File(file.path + ".new")
+        next.writeText(if (lines.isEmpty()) "" else lines.joinToString("\n", postfix = "\n"))
+        if (!next.renameTo(file)) next.delete()
     }
 
     fun add(hearing: TileHearing) = synchronized(LOCK) {

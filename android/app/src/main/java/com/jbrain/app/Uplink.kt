@@ -91,7 +91,10 @@ object Uplink {
         tiles: TileQueue? = null,
         call: (method: String, path: String, body: String?) -> Http.Answer,
     ): Outcome = try {
-        send(queue, state, status, call).also { if (it != Outcome.LATER && tiles != null) sendTiles(tiles, call) }
+        send(queue, state, status, call).also {
+            // The fixes went: a box that drops the Tiles' call is no reason to back off from them.
+            if (it != Outcome.LATER && tiles != null) runCatching { sendTiles(tiles, call) }
+        }
     } catch (_: Exception) {
         // A bad answer, a Keystore that won't sign, a box that drops the line: all a reason to wait.
         Outcome.LATER
