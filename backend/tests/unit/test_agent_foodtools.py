@@ -509,7 +509,7 @@ async def test_switched_off_a_screen_turn_gets_the_card_and_ends(
     out = await handlers[tool]({}, ctx)
     assert isinstance(out, ToolOutput) and out.halt == AWAITING_OWNER and out.hold_round
     assert out.view is not None and out.view.view == ASK_VIEW
-    assert out.view.data == {"session_id": "chat-1"}
+    assert out.view.data["session_id"] == "chat-1" and len(out.view.data["ask_id"]) == 36
     assert "Just once" in out and repo.calls == []  # type: ignore[attr-defined]
 
 

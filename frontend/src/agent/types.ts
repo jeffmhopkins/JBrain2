@@ -838,6 +838,9 @@ export interface AgentSession {
    * shows the Never choice wherever jerv could ask, so a Never can be lifted. */
   could_search_chats?: boolean;
   past_chats_never?: boolean;
+  /** Health statistics (food, weight, sleep, heart rate) on in this chat; off, Jerv asks first
+   *  with a card (FOOD_TRACKER_PLAN.md "Health statistics per chat"). */
+  health_stats?: boolean;
   /** Kept this many days after the last message, then archived or deleted; null is forever
    * (docs/archive/CHAT_PANEL_TABS_PLAN.md W2). */
   retention_days?: number | null;
@@ -1058,6 +1061,10 @@ export interface SessionPolicy {
   past_chats_never?: boolean;
   future_tasks_policy?: FutureTasksPolicy;
   future_tasks_listed?: boolean;
+  health_stats?: boolean;
 }
+
+/** The owner's tap on the health statistics card: this reply only, or the whole chat. */
+export type HealthStatsAnswer = "once" | "chat";
 
 export type FutureTasksPolicy = "ask" | "yes" | "never";

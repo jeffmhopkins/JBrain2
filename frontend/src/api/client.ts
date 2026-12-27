@@ -21,6 +21,7 @@ import type {
   ChatRequest,
   Decision,
   EnactResult,
+  HealthStatsAnswer,
   LinkedItem,
   LiveMeter,
   LiveRun,
@@ -11662,6 +11663,12 @@ export const api = {
 
   async setSessionPolicy(id: string, policy: SessionPolicy): Promise<void> {
     await request(`/api/sessions/${encodeURIComponent(id)}`, jsonInit("PATCH", policy));
+  },
+
+  /** Just once (the next reply may read them) or All chat (the chat's switch on). */
+  async answerHealthStats(sessionId: string, answer: HealthStatsAnswer): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/health-stats`;
+    await request(path, jsonInit("POST", { answer }));
   },
 
   async pastChatAsk(id: string): Promise<PastChatAsk> {

@@ -483,7 +483,11 @@ def health_gate(ctx: ToolContext, granted: HealthStatsPass) -> ToolOutput | None
             ASKED,
             halt=AWAITING_OWNER,
             hold_round=True,
-            view=ViewPayload(view=ASK_VIEW, data={"session_id": ctx.agent_session_id}),
+            # `ask_id` tells this card from an earlier one: only the newest offers its buttons.
+            view=ViewPayload(
+                view=ASK_VIEW,
+                data={"session_id": ctx.agent_session_id, "ask_id": str(uuid.uuid4())},
+            ),
             result_brief="asked you",
         )
     return ToolOutput(OFF_TASK if granted.task else OFF, failed=True)
