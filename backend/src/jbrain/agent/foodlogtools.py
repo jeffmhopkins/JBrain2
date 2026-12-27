@@ -38,7 +38,7 @@ from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.food import capture
 from jbrain.food.capture import StoredPhoto
-from jbrain.food.logic import MAX_GRAMS, MAX_KCAL
+from jbrain.food.logic import MAX_GRAMS, MAX_KCAL, meal_time_refusal
 from jbrain.food.repo import FoodConflict, FoodRepo, Provenance
 from jbrain.food.views import FavouriteOut, MealOut
 from jbrain.models.agent import AgentTurn
@@ -129,13 +129,18 @@ def _eaten_at(raw: object, ctx: ToolContext) -> tuple[datetime, int] | str:
         return "eaten_at must be an ISO time such as 2026-12-27T08:30."
     try:
         parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
-    except ValueError:
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=_zone(ctx.timezone))
+        at = parsed.astimezone(UTC)
+    except (ValueError, OverflowError):
+        # OverflowError: year 1 or 9999 shifted by its zone runs off the calendar.
         return "eaten_at must be an ISO time such as 2026-12-27T08:30."
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=_zone(ctx.timezone))
-    if parsed > now + timedelta(minutes=5):
+    if at > now + timedelta(minutes=5):
         return "eaten_at is in the future."
-    return parsed.astimezone(UTC), _offset_minutes(ctx.timezone, parsed)
+    # The app's own bounds (food/logic.py): a typo'd year is refused, not filed.
+    if (refused := meal_time_refusal(at, now)) is not None:
+        return f"{refused}; log meals from the past year only."
+    return at, _offset_minutes(ctx.timezone, parsed)
 
 
 def meal_view(meal: MealOut, *, logged_now: bool = False) -> ViewPayload:

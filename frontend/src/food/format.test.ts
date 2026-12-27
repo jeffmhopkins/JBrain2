@@ -7,6 +7,7 @@ import {
   mealTitle,
   previewKcal,
   shiftDate,
+  shortClock,
   stepGrams,
   stepWeight,
   tzOffsetFor,
@@ -83,5 +84,12 @@ describe("food arithmetic", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("writes the Today page's short clock", () => {
+    expect(shortClock("11:17")).toBe("11:17a");
+    expect(shortClock("18:00")).toBe("6p");
+    expect(shortClock("00:05")).toBe("12:05a");
+    expect(shortClock("12:00")).toBe("12p");
   });
 });

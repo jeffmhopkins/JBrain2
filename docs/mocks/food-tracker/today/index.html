@@ -1,0 +1,40 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JHealth Today · three directions</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #08090a; color: #e6e7e9; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { position: sticky; top: 0; z-index: 2; background: rgba(8,9,10,.85); backdrop-filter: blur(12px); padding: 16px 26px 12px; border-bottom: 1px solid #26282c; }
+h1 { margin: 0; font-size: 20px; font-weight: 650; }
+p { margin: 4px 0 10px; color: #9a9da3; font-size: 13.5px; max-width: 1300px; }
+.pick { display: flex; gap: 8px; flex-wrap: wrap; }
+.pick button { height: 36px; padding: 0 16px; border-radius: 999px; border: 1px solid #26282c; background: #17181b; color: #9a9da3; font: inherit; font-size: 14px; cursor: pointer; }
+.pick button.on { background: rgba(127,167,201,.13); border-color: #7fa7c9; color: #7fa7c9; }
+.side { display: flex; gap: 28px; padding: 20px 26px 40px; flex-wrap: wrap; }
+.side figure { margin: 0; }
+.side figcaption { font-size: 13.5px; color: #9a9da3; margin: 0 0 8px 4px; max-width: 412px; line-height: 1.4; }
+.side figcaption b { color: #e6e7e9; display: block; font-size: 15px; }
+.side iframe { width: 412px; height: 915px; border: 1px solid #2c2e33; border-radius: 28px; display: block; background: #0e0f11; }
+.one iframe { width: 100%; height: 2050px; border: 0; display: block; }
+[hidden] { display: none !important; }
+</style></head><body>
+<header><h1>JHealth · Today, reimagined — three directions</h1>
+<p>Each sits with the shipped Glow bands Trends: dark, a glowing line in a soft band. Comparisons are only ever against your own last 7 days; no goals or targets. Tap meals, the night, and the tabs inside any phone. Pick a direction to see all five frames.</p>
+<div class="pick"><button class="on" data-v="all">All three · frame 1</button><button data-v="a">A · Balance ring</button><button data-v="b">B · Day ribbon</button><button data-v="c">C · Tiles + sparklines</button></div></header>
+<main>
+<div class="side" data-view="all">
+ <figure><figcaption><b>A · Balance ring</b>Eaten vs burned as two glowing arcs with your usual-by-now range; the rest steps down.</figcaption><iframe src="dir-a.html?only=1" title="Direction A"></iframe></figure>
+ <figure><figcaption><b>B · Day ribbon</b>No cards, an open page. One time axis: since-midnight chart against usual bands, then a glowing ribbon from waking to now.</figcaption><iframe src="dir-b.html?only=1" title="Direction B"></iframe></figure>
+ <figure><figcaption><b>C · Tiles + sparklines</b>Every stat as a tile against its own 7-day glow band, today as the pulsing dot.</figcaption><iframe src="dir-c.html?only=1" title="Direction C"></iframe></figure>
+</div>
+<div class="one" data-view="a" hidden><iframe data-src="dir-a.html" title="Direction A, all frames"></iframe></div>
+<div class="one" data-view="b" hidden><iframe data-src="dir-b.html" title="Direction B, all frames"></iframe></div>
+<div class="one" data-view="c" hidden><iframe data-src="dir-c.html" title="Direction C, all frames"></iframe></div>
+</main>
+<script>
+function show(v) {
+  document.querySelectorAll(".pick button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  document.querySelectorAll("[data-view]").forEach((d) => { d.hidden = d.dataset.view !== v; const f = d.querySelector("iframe[data-src]"); if (!d.hidden && f && !f.src) f.src = f.dataset.src; });
+  history.replaceState(null, "", v === "all" ? location.pathname : "#" + v);
+}
+document.querySelector(".pick").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) show(b.dataset.v); });
+show((location.hash || "#all").slice(1));
+</script></body></html>

@@ -78,3 +78,28 @@ def test_item_names_stay_inside_the_frame() -> None:
     text = meal_text(meal, "Proposed.")
     assert text.count(f"</{FEED_TAG}>") == 1
     assert text.rstrip().endswith(f"</{FEED_TAG}>")
+
+
+def test_log_food_holds_meal_times_to_the_apps_bounds() -> None:
+    """The same bounds as the app's routes (food/logic.meal_time_refusal): before 2000, more than
+    a year back, off the calendar once zoned, or ahead of now is refused, never filed."""
+    from datetime import timedelta
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    from jbrain.agent.foodlogtools import _eaten_at
+    from jbrain.food.logic import MEAL_TOO_OLD
+
+    ctx = cast(Any, SimpleNamespace(timezone="America/Chicago"))
+    now = datetime.now(UTC)
+    ok = _eaten_at((now - timedelta(days=30)).isoformat(), ctx)
+    assert isinstance(ok, tuple) and ok[0] <= now
+    for old in ("1999-12-31T12:00:00+00:00", (now - timedelta(days=400)).isoformat()):
+        refused = _eaten_at(old, ctx)
+        assert isinstance(refused, str) and refused.startswith(MEAL_TOO_OLD)
+    # Year 1 at midnight in Tokyo is the year before it in UTC: off the calendar, an error not
+    # a crash. In Chicago it lands in year 1 and is simply too old.
+    tokyo = cast(Any, SimpleNamespace(timezone="Asia/Tokyo"))
+    assert "ISO time" in str(_eaten_at("0001-01-01T00:00:00", tokyo))
+    assert str(_eaten_at("0001-01-01T00:00:00", ctx)).startswith(MEAL_TOO_OLD)
+    assert _eaten_at((now + timedelta(hours=2)).isoformat(), ctx) == "eaten_at is in the future."

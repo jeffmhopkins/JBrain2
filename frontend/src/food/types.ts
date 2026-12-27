@@ -43,6 +43,19 @@ export interface Meal {
   /** False once its note carries clarification answers, or a waiting meal moved out of the
    *  food log: the box refuses a retext (409), so the sheet offers none. */
   note_editable?: boolean;
+  /** Logged from a favourite: Today marks it with a star. */
+  favourite?: boolean;
+}
+
+/** The owner's own last 7 complete days at this hour (box `food/typical.py`): never a goal. */
+export interface Typical {
+  avg: number;
+  lo: number;
+  hi: number;
+  /** How many of those days had any; a day with nothing logged is unknown, so left out. */
+  days: number;
+  /** Burned only: whole-day totals scaled to the hour, since Health Connect sends one a day. */
+  scaled: boolean;
 }
 
 export interface WeightEntry {
@@ -79,6 +92,14 @@ export interface FoodDay {
   resting_bpm?: number | null;
   /** Heart rate from bed to wake of `sleep`, a slice at a time, for the night sheet's line. */
   heart_samples?: HeartSample[];
+  /** The last 7 complete days by `typical_at` (local "HH:MM") on the owner's today, else
+   *  those days whole; absent or null with no such days. */
+  typical_eaten?: Typical | null;
+  typical_burned?: Typical | null;
+  typical_at?: string | null;
+  /** The 7 nights and resting rates before this day, beside the sleep card's figures. */
+  asleep_avg7?: number | null;
+  resting_avg7?: number | null;
 }
 
 /** Health Connect's sleep stages, by the box's names. */
