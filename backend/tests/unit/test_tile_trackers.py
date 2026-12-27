@@ -107,6 +107,12 @@ async def test_a_wrong_password_is_an_auth_error() -> None:
         await fetch_tiles("me@example.com", "pw", transport=transport)
 
 
+async def test_a_refusal_before_the_sign_in_is_not_called_a_bad_password() -> None:
+    transport = httpx.MockTransport(lambda _r: httpx.Response(403, text="blocked"))
+    with pytest.raises(TileRequestError, match="refused the box"):
+        await fetch_tiles("me@example.com", "pw", transport=transport)
+
+
 @pytest.mark.parametrize(
     "response",
     [
