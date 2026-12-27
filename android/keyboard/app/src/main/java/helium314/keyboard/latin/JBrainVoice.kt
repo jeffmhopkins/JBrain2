@@ -469,7 +469,8 @@ class JBrainVoice(private val ime: LatinIME) {
 
         override fun status(what: String) {
             if (fromApp()) main.post {
-                if (mine == session) {
+                // A note from a listening that has since been followed by another is stale.
+                if (mine == session && listen == listening) {
                     clearLive()
                     typeHeld()
                     trouble(what)
@@ -478,9 +479,11 @@ class JBrainVoice(private val ime: LatinIME) {
         }
         override fun rewritten(text: String) = Unit
 
+        // Words from an earlier listening still land (never lost), but its count and end don't
+        // touch the one that followed it.
         override fun done() {
             if (fromApp()) main.post {
-                if (mine == session) {
+                if (mine == session && listen == listening) {
                     clearLive()
                     livePaused = false
                     typeHeld()
@@ -494,7 +497,7 @@ class JBrainVoice(private val ime: LatinIME) {
         }
 
         override fun working(phrases: Int) {
-            if (fromApp()) main.post { if (mine == session) heardAll(phrases) }
+            if (fromApp()) main.post { if (mine == session && listen == listening) heardAll(phrases) }
         }
 
         override fun partial(text: String) {
@@ -515,6 +518,7 @@ class JBrainVoice(private val ime: LatinIME) {
             "unreachable" -> R.string.jbrain_voice_unreachable
             "on_phone" -> R.string.jbrain_voice_on_phone
             "on_phone_box_failed" -> R.string.jbrain_voice_on_phone_box_failed
+            "nothing_heard" -> R.string.jbrain_voice_nothing_heard
             else -> R.string.jbrain_voice_failed
         }
         show(ime.getString(words))
