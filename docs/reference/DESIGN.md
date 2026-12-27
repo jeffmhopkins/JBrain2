@@ -3077,7 +3077,8 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
   a tap logs one now, with no review, and a toast at the foot (`--surface-2`, above the bar)
   offers **Undo** for 6s, which deletes that meal. Each row's ⋯ button opens Rename and Delete
   (two-tap) in place of the mock's swipe, which has no keyboard or screen-reader path.
-- **Log** (F4): filter chips *All / Meals / Weight / Needs review* (and *Sleep*, F5), then each day newest first
+- **Log** (F4): a `PickOne` filter bar *All / Meals / Weight / Review / Sleep* (one at a time, so
+  the house pick-one bar, the picked one tinted and `aria-pressed`), then each day newest first
   under a header *Today · 1,840 eaten · 2,480 burned* (burned read-only: the watch is where it is
   corrected), entries newest first. A meal opens on its own day in Today, where its sheet's fixes
   and approval land; a weigh-in opens the weight sheet as *Fix weigh-in* with **Delete weigh-in**

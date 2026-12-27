@@ -267,8 +267,9 @@ it and it saves it for easy addition later."*
   - Spans stay 1W to 1Y.
   - This replaces F2's two separate charts. `TrendCharts.tsx` gains a shared x-scale and the
     cursor; `InteractiveChart` stays out, for the reason F2 gave.
-- **Log** lists every entry grouped by day, newest first, under filter chips: All, Meals, Weight,
-  Needs review, and Sleep from F5.
+- **Log** lists every entry grouped by day, newest first, under a pick-one filter bar
+  (`PickOne`, 2026-12-27; it began as loose chips that showed no pick): All, Meals, Weight,
+  Review, and Sleep from F5.
   - It loads 14 days at a time as you scroll.
   - Tapping a meal opens its review/fix sheet; tapping a weigh-in opens the weight sheet to fix or
     delete it.

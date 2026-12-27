@@ -390,8 +390,7 @@
 .food-type-box {
   resize: none;
 }
-.food-type-favs,
-.food-filters {
+.food-type-favs {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -399,18 +398,12 @@
   margin: 0;
   padding: 0;
 }
-.food-type-favs .food-chip,
-.food-filters .food-chip {
+.food-type-favs .food-chip {
   min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--border);
   font: inherit;
   font-size: var(--fs-secondary);
-}
-.food-chip-on {
-  background: var(--steel-tint);
-  color: var(--steel-text);
-  border-color: transparent;
 }
 .food-search {
   display: flex;

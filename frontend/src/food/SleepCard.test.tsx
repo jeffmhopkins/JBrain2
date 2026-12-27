@@ -129,6 +129,25 @@ describe("Log sleep (F5)", () => {
   });
 });
 
+describe("Log filter bar", () => {
+  it("is the house pick-one bar, the picked filter pressed and tinted", async () => {
+    vi.spyOn(api, "foodLog").mockResolvedValue({ days: [], next_before: null });
+    render(<LogTab onOpenMeal={() => {}} />);
+    const bar = screen.getByRole("group", { name: "Show" });
+    expect(bar).toHaveClass("seg-row", "pick-one");
+    const all = within(bar).getByRole("button", { name: "All" });
+    const review = within(bar).getByRole("button", { name: "Review" });
+    expect(all).toHaveAttribute("aria-pressed", "true");
+    expect(all).toHaveClass("seg", "seg-on");
+    expect(review).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(review);
+    expect(review).toHaveAttribute("aria-pressed", "true");
+    expect(review).toHaveClass("seg-on");
+    expect(all).not.toHaveClass("seg-on");
+    expect(await screen.findByText("Nothing is waiting for review.")).toBeInTheDocument();
+  });
+});
+
 describe("SleepCard waiting for last night", () => {
   it("says last night isn't in yet on today, with Check again, when the phone syncs sleep", () => {
     const check = vi.fn();
