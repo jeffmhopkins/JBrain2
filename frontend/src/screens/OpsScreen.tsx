@@ -887,6 +887,13 @@ function UpdateControl() {
 
 // ===== Vitals — the current readings, always open at the top =====
 
+/** What of the metrics may stay on the device: not the process list, whose full command lines
+ *  can carry a token or a password in a URL. Without it the Memory page's first paint falls
+ *  back to per-container totals until the fresh read lands. */
+export function keptMetrics(m: OpsMetrics): OpsMetrics {
+  return { ...m, processes: [] };
+}
+
 /** "from 3 min ago" for a kept copy still on screen. */
 export function keptLabel(at: number, now = Date.now()): string {
   const min = Math.floor((now - at) / 60_000);
@@ -1912,7 +1919,7 @@ export function OpsScreen({
   const [containers, setContainers] = useState<ContainerStatus[] | null>(null);
   // Opens on the numbers the last visit read, so the cards are full at once and the fresh read
   // replaces them; the vitals foot says how old they are until it does.
-  const [metrics, setMetrics, metricsKeptAt] = useLastValue<OpsMetrics>("ops.metrics");
+  const [metrics, setMetrics, metricsKeptAt] = useLastValue<OpsMetrics>("ops.metrics", keptMetrics);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Bumped on every top-level refresh so self-fetching sub-cards (the History

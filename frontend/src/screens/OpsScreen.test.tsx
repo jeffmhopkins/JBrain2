@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MetricsHistory, OpsMetrics, OpsStatus } from "../api/client";
 import { engineState } from "../components/engineFixtures";
 import { openEngineCard, resetEngineStore, setEngineState } from "../engineState";
-import { clearLastValues, setLastValueOwner, writeLastValue } from "../lastValue";
-import { OpsScreen, VITALS_POLL_MS, updateScope } from "./OpsScreen";
+import { clearLastValues, readLastValue, setLastValueOwner, writeLastValue } from "../lastValue";
+import { OpsScreen, VITALS_POLL_MS, keptLabel, keptMetrics, updateScope } from "./OpsScreen";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -528,6 +528,10 @@ describe("OpsScreen", () => {
       });
       await waitFor(() => expect(vitals).toHaveTextContent("41%"));
       expect(vitals).not.toHaveTextContent("min ago");
+      // The fresh read is kept for next time, without the process command lines.
+      const kept = readLastValue<typeof METRICS>("ops.metrics");
+      expect(kept?.value.gpu_busy_percent).toBe(41);
+      expect(kept?.value.processes).toEqual([]);
     } finally {
       clearLastValues();
       setLastValueOwner(null);
@@ -568,7 +572,6 @@ describe("OpsScreen", () => {
     let gpu = 41;
     let reads = 0;
     serve((path) => {
-      console.log("FETCH", path);
       if (path !== "/api/ops/metrics") return null;
       reads += 1;
       return json({ ...METRICS, gpu_busy_percent: gpu });
@@ -1397,5 +1400,19 @@ describe("OpsScreen engine", () => {
     act(() => openEngineCard());
     expect(await screen.findByText("Gufo · Qwen4 35B-A3B · 2M · q8_0")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back" })).toHaveTextContent("Engine");
+  });
+});
+
+describe("the kept Ops numbers", () => {
+  it("keep no process command lines on the device", () => {
+    expect(keptMetrics(METRICS).processes).toEqual([]);
+    expect(keptMetrics(METRICS).gpu_busy_percent).toBe(41);
+  });
+
+  it("say how old they are in minutes, then hours", () => {
+    const now = 10 * 3600_000;
+    expect(keptLabel(now - 20_000, now)).toBe("from just now");
+    expect(keptLabel(now - 5 * 60_000, now)).toBe("from 5 min ago");
+    expect(keptLabel(now - 3 * 3600_000, now)).toBe("from 3 h ago");
   });
 });

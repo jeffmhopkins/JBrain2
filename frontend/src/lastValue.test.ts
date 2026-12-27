@@ -78,6 +78,27 @@ describe("lastValue", () => {
     expect(localStorage.getItem("unrelated")).toBe("kept");
   });
 
+  it("keeps nothing a read still in flight at sign-out writes back", () => {
+    setLastValueOwner("p1");
+    clearLastValues();
+
+    writeLastValue("ops.metrics", { n: 1 });
+
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("writes only what the screen's trim keeps, and shows the whole value", () => {
+    setLastValueOwner("p1");
+    type V = { n: number; secret?: string };
+    const trim = (v: V): V => ({ n: v.n });
+    const { result } = renderHook(() => useLastValue<V>("ops.metrics", trim));
+
+    act(() => result.current[1]({ n: 3, secret: "s" }));
+
+    expect(result.current[0]).toEqual({ n: 3, secret: "s" });
+    expect(readLastValue("ops.metrics")?.value).toEqual({ n: 3 });
+  });
+
   it("opens the hook on the copy, then marks a fresh value as not kept", () => {
     setLastValueOwner("p1");
     writeLastValue("ops.metrics", { n: 1 }, Date.now() - 5000);

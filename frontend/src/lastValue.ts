@@ -74,8 +74,11 @@ export function setLastValueOwner(principalId: string | null): void {
   }
 }
 
-/** Sign-out or an expired session: no kept value outlives it. */
+/** Sign-out or an expired session: no kept value outlives it. The owner goes too, so a read
+ *  still in flight as the session ends cannot write its answer back under it; the app's next
+ *  render sets it again if someone is still signed in. */
 export function clearLastValues(): void {
+  owner = null;
   const s = storage();
   if (!s) return;
   try {
@@ -126,9 +129,13 @@ export function writeLastValue<T>(key: LastValueKey, value: T, now = Date.now())
  *
  *  `keptAt` is the copy's time while what is on screen is still that copy, and null once a
  *  fresh value has been set — so a screen can say "as of" while it waits, or when the read
- *  fails and the copy is all there is. */
+ *  fails and the copy is all there is.
+ *
+ *  `keep` trims what is written to the device; the screen still gets the whole value. It must
+ *  be stable (module scope), and it is where a part not fit to outlive the session is left out. */
 export function useLastValue<T>(
   key: LastValueKey,
+  keep: (value: T) => T = (value) => value,
 ): [value: T | null, set: (value: T) => void, keptAt: number | null] {
   const [state, setState] = useState<{ value: T | null; keptAt: number | null }>(() => {
     const kept = readLastValue<T>(key);
@@ -136,10 +143,10 @@ export function useLastValue<T>(
   });
   const set = useCallback(
     (value: T) => {
-      writeLastValue(key, value);
+      writeLastValue(key, keep(value));
       setState({ value, keptAt: null });
     },
-    [key],
+    [key, keep],
   );
   return [state.value, set, state.keptAt];
 }

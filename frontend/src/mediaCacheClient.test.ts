@@ -14,7 +14,8 @@ vi.mock("./sw/mediaCache", async (orig) => {
 });
 
 import { setTranscriptOwner, takeTranscript } from "./agent/transcriptCache";
-import { clearDevice, deviceStorage, setDeviceLimit } from "./mediaCacheClient";
+import { readLastValue, setLastValueOwner, writeLastValue } from "./lastValue";
+import { clearDevice, clearMediaCache, deviceStorage, setDeviceLimit } from "./mediaCacheClient";
 import { DEFAULT_LIMIT_BYTES, createMemoryIndex } from "./sw/mediaCache";
 
 function fakeCaches(): CacheStorage {
@@ -55,6 +56,17 @@ describe("mediaCacheClient's Settings side", () => {
     expect(s?.chosen).toBe(DEFAULT_LIMIT_BYTES);
     expect(s?.limit).toBe(DEFAULT_LIMIT_BYTES);
     expect(s?.used).toBeGreaterThan(400e6);
+  });
+
+  it("sign-out takes the last values screens open on", async () => {
+    setLastValueOwner("p1");
+    writeLastValue("ops.metrics", { n: 1 });
+
+    await clearMediaCache();
+    setLastValueOwner("p1");
+
+    expect(readLastValue("ops.metrics")).toBeNull();
+    setLastValueOwner(null);
   });
 
   it("the browser's quota caps the limit in force", async () => {
