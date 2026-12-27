@@ -49,6 +49,14 @@ class JBrainVoice(private val ime: LatinIME) {
     var levelAt = 0L
         private set
 
+    /** Sound has come from the mic this listening. Until it does the mic may still be starting, or
+     * held by another app, and a tap looks like it did nothing (owner, 2026-12-27). */
+    var hearing = false
+        private set
+
+    /** The mic was tapped on and is not hearing yet: the app still binding, or the mic silent. */
+    val connecting: Boolean get() = state == State.STARTING || (state == State.LISTENING && !hearing)
+
     /** Phrases said and still at the box being heard (the JBrain app counts them): the mic shows
      * it, through a pause and after a stop, until the last words land. */
     var transcribing = 0
@@ -219,14 +227,25 @@ class JBrainVoice(private val ime: LatinIME) {
         if (!genuine()) return show(ime.getString(R.string.jbrain_voice_no_app))
         note = null
         state = State.STARTING
+        hearing = false
         changed()
         if (service == null) {
             startWhenBound = true
             shown()
             if (!bound) {
                 state = State.OFF
+                startWhenBound = false
                 show(ime.getString(R.string.jbrain_voice_no_app))
+                return
             }
+            // An app that never answers the bind would leave the mic spinning for good.
+            val tap = micId
+            main.postDelayed({
+                if (startWhenBound && micId == tap) {
+                    stop()
+                    show(ime.getString(R.string.jbrain_voice_no_app))
+                }
+            }, BIND_WAIT_MS)
             return
         }
         begin()
@@ -274,6 +293,7 @@ class JBrainVoice(private val ime: LatinIME) {
         }
         pipe[0].close()
         state = State.LISTENING
+        hearing = false
         changed()
         val id = ++micId
         Thread({ record(pipe[1], id) }, "jbrain-mic").start()
@@ -306,6 +326,9 @@ class JBrainVoice(private val ime: LatinIME) {
         var checkedAt = SystemClock.elapsedRealtime()
         var retook = false
         var muted = false
+        var heardSound = false
+        var toldSilent = false
+        val began = SystemClock.elapsedRealtime()
         try {
             ParcelFileDescriptor.AutoCloseOutputStream(out).use { pipe ->
                 if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) throw IOException("no mic")
@@ -323,6 +346,24 @@ class JBrainVoice(private val ime: LatinIME) {
                     pipe.write(bytes, 0, n * 2)
                     val rms = sqrt(sum / n)
                     val now = SystemClock.elapsedRealtime()
+                    if (!heardSound && rms > SOUND) {
+                        heardSound = true
+                        main.post {
+                            if (recording() && !hearing) {
+                                hearing = true
+                                if (note == ime.getString(R.string.jbrain_voice_mic_silent)) {
+                                    main.removeCallbacks(clearNote)
+                                    clearNote.run()
+                                }
+                                changed()
+                            }
+                        }
+                    }
+                    // Still nothing but zeros: say so once, rather than spin on in silence.
+                    if (!heardSound && !toldSilent && !muted && now - began > SILENT_MS) {
+                        toldSilent = true
+                        main.post { if (recording() && !hearing) show(ime.getString(R.string.jbrain_voice_mic_silent)) }
+                    }
                     // A mic left on in a pocket is what this guards against; the silence of a mic another
                     // app holds isn't that.
                     if (rms > QUIET || muted) quietSince = now
@@ -836,6 +877,11 @@ class JBrainVoice(private val ime: LatinIME) {
         private const val METER_FLOOR_DB = -56.0
         private const val METER_SPAN_DB = 28.0
         private const val SILENCED_CHECK_MS = 500L
+        // A mic giving any sound at all, even a still room (about -56 dBFS reads 0.0016), against
+        // the exact zeros of one still starting or held by another app.
+        private const val SOUND = 0.00003
+        private const val SILENT_MS = 3_000L
+        private const val BIND_WAIT_MS = 8_000L
         private const val IDLE_OFF_MS = 120_000L
         // Raw, under the app's lift: speech at arm's length is about -45 dBFS here.
         private const val QUIET = 0.003

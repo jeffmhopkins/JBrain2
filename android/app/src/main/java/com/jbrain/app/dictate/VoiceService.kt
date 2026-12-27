@@ -150,6 +150,11 @@ class VoiceService : Service() {
         val frame = ByteArray(Ear.FRAME * 2)
         val samples = FloatArray(Ear.FRAME)
         val order = ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN)
+        // How long the keyboard's mic gave sound and how loud, so a listening that heard nothing
+        // says whether the mic was silent (starting, or held by another app) or the gate shut.
+        var frames = 0
+        var firstSound = -1
+        var peak = 0f
         try {
             DataInputStream(ParcelFileDescriptor.AutoCloseInputStream(audio)).use { input ->
                 while (true) {
@@ -159,7 +164,14 @@ class VoiceService : Service() {
                         break
                     }
                     order.rewind()
-                    for (i in samples.indices) samples[i] = order.short / 32768f
+                    var loudest = 0f
+                    for (i in samples.indices) {
+                        samples[i] = order.short / 32768f
+                        loudest = maxOf(loudest, kotlin.math.abs(samples[i]))
+                    }
+                    if (firstSound < 0 && loudest > 0f) firstSound = frames
+                    peak = maxOf(peak, loudest)
+                    frames++
                     cutter.push(samples)
                 }
             }
@@ -173,7 +185,12 @@ class VoiceService : Service() {
         live?.let { trail.note("keyboard.live", "open_ms" to it.openMs, "box_live" to it.boxLive, "shown" to it.shown) }
         if (screen.shown > 0) trail.note("keyboard.glimpsed", "shown" to screen.shown)
         runCatching { heard.done() }
-        trail.note("keyboard.listened")
+        trail.note(
+            "keyboard.listened",
+            "audio_ms" to frames * FRAME_MS,
+            "silent_ms" to (if (firstSound < 0) frames else firstSound) * FRAME_MS,
+            "peak_db" to if (peak > 0f) (20 * kotlin.math.log10(peak)).toInt() else null,
+        )
     }
 
     private fun rewriteNow(text: String, preset: String, heard: IHeard, instruction: String? = null) {
@@ -212,6 +229,8 @@ class VoiceService : Service() {
         // Each mic tap is its own listening; the box being down outlasts one.
         val BOX_DOWN = Spare.Down()
         val KEYBOARD_GATE = Ear.Gate.LOW
+        // One of the keyboard's frames ([Ear.FRAME] samples at 16 kHz).
+        private const val FRAME_MS = 20
         // The keyboard's raw mic against the browser's, with its automatic gain (+12 dB).
         const val LIFT = 4.0
     }

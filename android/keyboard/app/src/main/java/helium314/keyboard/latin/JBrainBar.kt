@@ -57,6 +57,21 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         repeatCount = ValueAnimator.INFINITE
         addUpdateListener { busy?.alpha = it.animatedValue as Float }
     }
+    // ---- The mic connecting: a quarter of its ring going round ----
+
+    private val arc = JBrainSpinner(accent.fill, accent.ring, dp(3f).toFloat())
+    private val arcAsk = JBrainSpinner(accent.fill, accent.ring, dp(3f).toFloat())
+    private val spinner = ValueAnimator.ofFloat(0f, 360f).apply {
+        duration = 900
+        repeatCount = ValueAnimator.INFINITE
+        interpolator = android.view.animation.LinearInterpolator()
+        addUpdateListener {
+            val at = it.animatedValue as Float
+            arc.turn(at)
+            arcAsk.turn(at)
+        }
+    }
+
     // A buzz on start and stop, as a key gives: the owner's eyes are often off the screen while
     // talking. It follows the keyboard's own vibration setting.
     private val mic = round(R.drawable.sym_keyboard_voice_rounded, R.string.jbrain_mic) {
@@ -187,8 +202,22 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         working(presets[voice.rewriting])
         ringClean()
         val look = if (voice.transcribing > 0) transcribing else accent
-        lit(mic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
-        lit(askMic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
+        if (voice.connecting) {
+            spin(mic)
+            spin(askMic)
+        } else {
+            spinner.cancel()
+            lit(mic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
+            lit(askMic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
+        }
+    }
+
+    private fun spin(button: ImageButton) {
+        val ring = if (button === mic) arc else arcAsk
+        if (button.background !== ring) button.background = ring
+        button.setColorFilter(accent.icon)
+        // Only once up, as the pulse: a bar never shown would never be told to stop.
+        if (isAttachedToWindow && !spinner.isStarted) spinner.start()
     }
 
     // ---- Ask ----
@@ -398,6 +427,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         working(null)
+        spinner.cancel()
     }
 
     override fun onAttachedToWindow() {

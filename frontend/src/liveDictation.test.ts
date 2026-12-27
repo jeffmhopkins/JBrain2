@@ -142,6 +142,17 @@ describe("LiveListening", () => {
     expect(source().closed).toBe(true);
     expect(shown).toEqual(["half", ""]);
   });
+
+  it("keeps the last phrase's words up through the mic's stop until its own words land", () => {
+    dictateStream.mockImplementation(() => new Promise(() => {}));
+    const { live, shown } = listening();
+    live.open(1);
+    live.heard('{"n": 1, "text": "Is this working"}');
+    live.close();
+    expect(shown).toEqual(["Is this working"]);
+    live.landed(1);
+    expect(shown).toEqual(["Is this working", ""]);
+  });
 });
 
 describe("canStreamUploads", () => {
