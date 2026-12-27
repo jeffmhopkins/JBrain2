@@ -101,6 +101,7 @@ import { DoorPage } from "./DoorPage";
 import { DoorVisitors } from "./DoorVisitors";
 import "./cameras.css";
 import "./cameraMotion.css";
+import { useLastValue } from "../lastValue";
 
 type Tab = "cameras" | "activity" | "visitors";
 const TAB_LABEL: Record<Tab, string> = {
@@ -240,7 +241,8 @@ export function CamerasScreen({
   const [counts, setCounts] = useState<MotionCounts | null>(null);
   const [detection, setDetection] = useState<Record<string, DetectionSettings>>({});
   const [going, setGoing] = useState<string | null>(null);
-  const [cameras, setCameras] = useState<CameraStatus[] | null>(null);
+  // Opens on the wall the last visit read, so the tiles are up at once and the stills fill in.
+  const [cameras, setCameras] = useLastValue<CameraStatus[]>("cameras.status");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activity, setActivity] = useState<CameraActivity[] | null>(null);
   const [more, setMore] = useState(false);
@@ -254,14 +256,17 @@ export function CamerasScreen({
   const now = useNow();
   const { stills, failed, loading, refresh } = useStills();
 
-  const loadCameras = useCallback(async (fresh = false) => {
-    try {
-      setCameras(await api.camerasStatus(fresh));
-      setLoadError(null);
-    } catch (e) {
-      setLoadError(errorText(e));
-    }
-  }, []);
+  const loadCameras = useCallback(
+    async (fresh = false) => {
+      try {
+        setCameras(await api.camerasStatus(fresh));
+        setLoadError(null);
+      } catch (e) {
+        setLoadError(errorText(e));
+      }
+    },
+    [setCameras],
+  );
 
   // Each first-page read starts a new generation; an older page (or an earlier first page)
   // that lands after a newer first page would graft rows onto a list it wasn't read from.

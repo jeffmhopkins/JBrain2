@@ -8,6 +8,7 @@ import {
   type MotionEvent,
   api,
 } from "../api/client";
+import { clearLastValues, setLastValueOwner, writeLastValue } from "../lastValue";
 import { CamerasScreen } from "./CamerasScreen";
 
 function cam(over: Partial<CameraStatus> = {}): CameraStatus {
@@ -181,6 +182,19 @@ describe("the wall", () => {
     expect(within(living).getByText(/Pet check task looked/)).toBeTruthy();
     expect(api.cameraStill).toHaveBeenCalledWith("porch", expect.any(AbortSignal));
     expect(api.cameraStill).toHaveBeenCalledWith("living", expect.any(AbortSignal));
+  });
+
+  it("puts up the last visit's wall before the box answers", async () => {
+    setLastValueOwner("owner-1");
+    writeLastValue("cameras.status", [cam({ id: "porch", name: "Porch" })]);
+    vi.spyOn(api, "camerasStatus").mockImplementation(() => new Promise(() => {}));
+    try {
+      renderScreen();
+      expect(screen.getByRole("region", { name: "Porch" })).toBeTruthy();
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
   });
 
   it("looks again on a tap, and refreshes the stills while the wall is up", async () => {

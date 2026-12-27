@@ -8,7 +8,7 @@
 // (CLAUDE.md #10): the shared knobs were debug-console-only, and naming or retiring a panel
 // meant a cable. Every guard those screens grew stays with the control here.
 
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   type EndpointSettings,
@@ -28,6 +28,7 @@ import { PanelAlarms } from "./PanelAlarms";
 import { PanelBattery } from "./PanelBattery";
 import { PanelSettings } from "./PanelSettings";
 import "./jpanel.css";
+import { useLastValue } from "../lastValue";
 
 /** How long "Saved." stays up. Long enough to be read by someone who was looking at the panel
  *  rather than the phone; short enough that it is gone before the next knob is touched, so it
@@ -77,18 +78,37 @@ export function lineValue(panel: PanelStatusOut): string {
   return parts.join(" · ");
 }
 
+export function agedBy(
+  fleet: PanelStatusOut[] | null,
+  keptAt: number | null,
+  now = Date.now(),
+): PanelStatusOut[] | null {
+  if (fleet === null || keptAt === null) return fleet;
+  const since = Math.max(0, Math.floor((now - keptAt) / 1000));
+  return fleet.map((p) => (p.age_s < 0 ? p : { ...p, age_s: p.age_s + since }));
+}
+
 /** The fleet, as the box collapses it: one row per unit, not per flash. */
 export function usePanels() {
-  const [panels, setPanels] = useState<PanelStatusOut[] | null>(null);
+  // Opens on the fleet the last visit read; only the newest read lands, so the opening read
+  // can't put back what a change's own re-read already showed.
+  const [fleet, setPanels, keptAt] = useLastValue<PanelStatusOut[]>("panels.status");
+  // A kept copy's ages are as old as the copy: moved on by the time since, so a panel that
+  // has gone quiet in between is not drawn as having just reported.
+  const panels = useMemo(() => agedBy(fleet, keptAt), [fleet, keptAt]);
   const [error, setError] = useState<string | null>(null);
+  const reads = useRef(0);
   const read = useCallback(async (): Promise<void> => {
+    const n = ++reads.current;
     try {
-      setPanels((await api.panelStatus()).panels);
+      const got = (await api.panelStatus()).panels;
+      if (n !== reads.current) return;
+      setPanels(got);
       setError(null);
     } catch {
-      setError("Could not read the panels. Is the box reachable?");
+      if (n === reads.current) setError("Could not read the panels. Is the box reachable?");
     }
-  }, []);
+  }, [setPanels]);
   return { panels, error, read };
 }
 
