@@ -12,8 +12,8 @@ that chat is told (`told_at`). A table of its own, not a column of the widget: a
 widget is deleted, and Dave should still hear that it was turned down. It carries the chat's
 stamped domain and the same `has_domain_scope` policy as `chat_widgets`, and goes with its chat.
 
-Revision ID: 0397
-Revises: 0396
+Revision ID: 0398
+Revises: 0397
 Create Date: 2026-12-27
 """
 
