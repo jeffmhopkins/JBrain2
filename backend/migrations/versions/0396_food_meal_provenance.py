@@ -7,7 +7,11 @@ the run behind that answer's `agent_turns` row). Both NULL for the PWA's own mea
 
 The chat is a foreign key that goes NULL with the chat, which leaves such a meal to the tap
 alone. The run is not keyed: a run row ages out of the run log, and the id is only ever
-compared, never joined. No new table, so the meal's own RLS policy covers both columns.
+compared, never joined. `proposed_by_owner` says whether the proposing turn carried the owner's
+own words: a meal a task run, a relay or text alone proposed waits for his tap, never a typed
+yes. `favourite_id` names the favourite a meal was made from, so one proposed and then approved
+counts as a use of it the moment it is logged. No new table, so the meal's own RLS policy covers
+every column.
 
 Revision ID: 0396
 Revises: 0395
@@ -29,6 +33,13 @@ def upgrade() -> None:
     )
     op.execute("ALTER TABLE app.food_meals ADD COLUMN proposed_turn_id uuid")
     op.execute(
+        "ALTER TABLE app.food_meals ADD COLUMN proposed_by_owner boolean NOT NULL DEFAULT false"
+    )
+    op.execute(
+        "ALTER TABLE app.food_meals ADD COLUMN favourite_id uuid"
+        " REFERENCES app.food_favourites(id) ON DELETE SET NULL"
+    )
+    op.execute(
         "CREATE INDEX food_meals_proposed_idx ON app.food_meals (proposed_session_id)"
         " WHERE proposed_session_id IS NOT NULL"
     )
@@ -36,5 +47,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DROP INDEX app.food_meals_proposed_idx")
+    op.execute("ALTER TABLE app.food_meals DROP COLUMN favourite_id")
+    op.execute("ALTER TABLE app.food_meals DROP COLUMN proposed_by_owner")
     op.execute("ALTER TABLE app.food_meals DROP COLUMN proposed_turn_id")
     op.execute("ALTER TABLE app.food_meals DROP COLUMN proposed_session_id")

@@ -6,6 +6,7 @@ import importlib.util
 import uuid
 from datetime import date
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 import sqlalchemy
@@ -388,6 +389,14 @@ _MIGRATION = (
 )
 
 
+def _load(name: str, path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 async def test_the_migration_backfills_approval_and_downgrades_with_rows(
     database_url: str,  # noqa: F811
     maker: async_sessionmaker,  # noqa: F811
@@ -404,14 +413,14 @@ async def test_the_migration_backfills_approval_and_downgrades_with_rows(
         client.post("/api/food/favourites", json={"meal_id": logged["id"], "name": "Fry-up"})
     finally:
         client.__exit__(None, None, None)
-    spec = importlib.util.spec_from_file_location("migration_0394_pg", _MIGRATION)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = _load("migration_0394_pg", _MIGRATION)
+    # 0396 keys meals to favourites, so it steps aside first and comes back after.
+    later = _load("migration_0396_pg", _MIGRATION.with_name("0396_food_meal_provenance.py"))
     dbname = database_url.rsplit("/", 1)[-1]
     engine = sqlalchemy.create_engine(_admin_url(_pg_cluster, dbname, driver="psycopg"))
     try:
         with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+            later.downgrade()
             module.downgrade()
             # Back under F1 every meal is logged, so the waiting one's note ingests.
             state = conn.execute(
@@ -426,6 +435,7 @@ async def test_the_migration_backfills_approval_and_downgrades_with_rows(
             ).scalar_one()
             assert unapproved == 0
             assert conn.execute(text("SELECT count(*) FROM app.food_favourites")).scalar_one() == 0
+            later.upgrade()
     finally:
         engine.dispose()
 

@@ -11,6 +11,7 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     Date,
     DateTime,
     Float,
@@ -21,6 +22,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -83,6 +85,16 @@ class FoodMeal(Base):
         nullable=True,
     )
     proposed_turn_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # Whether that turn carried the owner's own words: if not, only his tap logs it.
+    proposed_by_owner: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    # The favourite it was made from, so approving a proposed one counts a use of it.
+    favourite_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.food_favourites.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     domain_code: Mapped[str] = mapped_column(
         Text, ForeignKey("app.domains.code"), default=FOOD_DOMAIN
     )

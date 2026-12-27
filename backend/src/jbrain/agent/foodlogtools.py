@@ -34,6 +34,7 @@ from jbrain.agent.chat_images import _is_uuid, id_prefix
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.foodtools import _food_session, _framed, _n, _offset_minutes, _zone
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.food import capture
 from jbrain.food.capture import StoredPhoto
@@ -57,6 +58,9 @@ POLL_S = 1.0
 SPOKEN_APPROVAL = False
 MAX_TEXT_CHARS = 2000
 MAX_NAME_CHARS = 200
+# Meals one run may propose or change: a photo of a buffet is a handful of lines on one meal,
+# so more than this is a loop or text steering the model, not the owner logging food.
+MAX_PROPOSALS_PER_RUN = 3
 _PLEASE = r"(?:please|pls|thanks|thank you|log it|do it|go ahead)"
 _AFFIRMATIVE = re.compile(
     r"^\s*(?:yes|yeah|yep|yup|ok|okay|sure|approve|approved|confirm|log it|do it|go ahead)"
@@ -71,10 +75,19 @@ def is_affirmative(text: str) -> bool:
     return bool(_AFFIRMATIVE.match(text))
 
 
+_NEGATION = re.compile(r"\b(?:no|not|don[’']?t|do not|never|skip|without)\b", re.IGNORECASE)
+
+
 def _favourite_named(name: str, owner_words: tuple[str, ...]) -> bool:
-    """The owner's latest message names the favourite, case-blind. Only his own words count:
-    the model's paraphrase of them, or a name read off a photo, is never here."""
-    return bool(owner_words) and name.casefold() in owner_words[0].casefold()
+    """The owner's latest message names the favourite as a whole phrase, case-blind, with no
+    "no", "don't", "not" or "skip" ahead of it ("don't log my morning coffee" names it too).
+    Only his own words count: the model's paraphrase of them, or a name read off a photo, is
+    never here."""
+    if not owner_words or not name.strip():
+        return False
+    said = owner_words[0]
+    found = re.search(rf"(?<!\w){re.escape(name.strip())}(?!\w)", said, re.IGNORECASE)
+    return found is not None and _NEGATION.search(said[: found.start()]) is None
 
 
 def _turn_refusal(ctx: ToolContext) -> str | None:
@@ -88,6 +101,13 @@ def _turn_refusal(ctx: ToolContext) -> str | None:
     if not ctx.owner_words:
         return "Only the owner approves a meal, from his own message in this chat."
     return None
+
+
+def _provenance(ctx: ToolContext) -> Provenance:
+    """This run as the meal's proposer, and whether the turn was the owner's own: a meal a
+    task run, a relay or injected text alone proposed waits for his tap, never a typed yes."""
+    assert ctx.agent_session_id is not None and ctx.run_id is not None
+    return Provenance(ctx.agent_session_id, ctx.run_id, by_owner=_turn_refusal(ctx) is None)
 
 
 def _wait_for(ctx: ToolContext) -> float:
@@ -258,6 +278,13 @@ def build_food_log_handlers(
         refused = "That photo isn't one the owner attached in this chat."
         if sid is None or prefix is None:
             return refused
+        # A chat that can read a firewalled domain may hold a medical or financial picture,
+        # whatever its file is stamped: such a chat's photos never become a meal note.
+        if SENSITIVE_SCOPES & {*ctx.scopes, *ctx.session.domain_scopes}:
+            return (
+                "This chat can read private records, so its photos can't become a food log "
+                "meal. The owner can log it from the Food page."
+            )
         att_ctx = await attachments.session_read_context(ctx.session, sid)
         if att_ctx is None:
             return refused
@@ -278,6 +305,16 @@ def build_food_log_handlers(
             return "That attachment isn't a picture."
         return info
 
+    async def over_cap(ctx: ToolContext, session: SessionContext) -> ToolOutput | None:
+        assert ctx.agent_session_id is not None and ctx.run_id is not None
+        made = await food.proposals_in_run(session, ctx.agent_session_id, ctx.run_id)
+        if made < MAX_PROPOSALS_PER_RUN:
+            return None
+        return ToolOutput(
+            f"This turn already proposed {MAX_PROPOSALS_PER_RUN} meals; nothing more was made.",
+            result_brief="refused",
+        )
+
     async def propose(arguments: dict, ctx: ToolContext, session: SessionContext) -> ToolOutput:
         text_raw = arguments.get("text")
         text = text_raw.strip()[:MAX_TEXT_CHARS] if isinstance(text_raw, str) else ""
@@ -296,7 +333,8 @@ def build_food_log_handlers(
             # Copied, not moved: the chat keeps its upload; the meal's note holds the same
             # content-addressed bytes on its own attachment row.
             stored = StoredPhoto(info.sha256, info.filename, info.media_type, info.size_bytes)
-        assert ctx.agent_session_id is not None and ctx.run_id is not None
+        if (capped := await over_cap(ctx, session)) is not None:
+            return capped
         try:
             meal = await capture.capture_meal(
                 notes,
@@ -309,7 +347,7 @@ def build_food_log_handlers(
                 photo=stored,
                 eaten_at=at,
                 tz_offset_minutes=tz,
-                proposed=Provenance(ctx.agent_session_id, ctx.run_id),
+                proposed=_provenance(ctx),
             )
         except (FoodConflict, capture.CaptureDeleted) as exc:
             return ToolOutput(f"Couldn't propose the meal: {exc}.")
@@ -337,7 +375,8 @@ def build_food_log_handlers(
             and not (ctx.spoken and not SPOKEN_APPROVAL)
             and _favourite_named(fav.name, ctx.owner_words)
         )
-        assert ctx.agent_session_id is not None and ctx.run_id is not None
+        if (capped := await over_cap(ctx, session)) is not None:
+            return capped
         try:
             meal = await capture.log_favourite(
                 notes,
@@ -349,7 +388,7 @@ def build_food_log_handlers(
                 eaten_at=at,
                 tz_offset_minutes=tz,
                 approve=now,
-                proposed=Provenance(ctx.agent_session_id, ctx.run_id),
+                proposed=_provenance(ctx),
             )
         except (FoodConflict, capture.CaptureDeleted) as exc:
             return ToolOutput(f"Couldn't log the favourite: {exc}.")
@@ -397,16 +436,18 @@ def build_food_log_handlers(
         if name is not None and (not isinstance(name, str) or not name.strip()):
             return ToolOutput("name must be a non-empty string.")
         name = name.strip()[:MAX_NAME_CHARS] if isinstance(name, str) else None
+        mine = _provenance(ctx)
         line = change.get("line")
         if line is None:
             if name is None:
                 return ToolOutput("A new line needs a name.")
-            updated = await food.add_item(
+            pending = food.add_item(
                 session,
                 meal.id,
                 name=name,
                 grams=float(grams) if grams is not None else None,
                 kcal=float(kcal) if kcal is not None else None,
+                proposed=mine,
             )
         else:
             if (
@@ -416,16 +457,27 @@ def build_food_log_handlers(
             ):
                 return ToolOutput(f"line must be a number from 1 to {len(meal.items)}.")
             item = meal.items[line - 1]
-            if change.get("remove") is True:
-                updated = await food.delete_item(session, item.id)
-            else:
-                updated = await food.update_item(
+            pending = (
+                food.delete_item(session, item.id, proposed=mine)
+                if change.get("remove") is True
+                else food.update_item(
                     session,
                     item.id,
                     grams=float(grams) if grams is not None else None,
                     kcal=float(kcal) if kcal is not None else None,
                     name=name,
+                    proposed=mine,
                 )
+            )
+        # The repo checks the meal is still this chat's and waiting under its lock, and makes
+        # it this run's proposal: a yes answers the card as it now stands, from the next turn.
+        try:
+            updated = await pending
+        except FoodConflict:
+            return ToolOutput(
+                "That meal is already logged; the owner fixes it on the Food page.",
+                result_brief="refused",
+            )
         if updated is None:
             return ToolOutput("That meal was just discarded.", result_brief="gone")
         return _card(updated, "Changed. Still NOT logged: " + _waiting_lead(updated, ctx.spoken))
@@ -460,9 +512,16 @@ def build_food_log_handlers(
                 "log it. The owner can tap Approve and log on its card.",
                 result_brief="refused",
             )
+        if not origin.by_owner:
+            return ToolOutput(
+                "That meal was proposed on a turn the owner didn't write, so only his tap on "
+                "its card logs it.",
+                result_brief="refused",
+            )
         if meal.approved_at is not None:
             return _card(meal, "Already logged.")
-        if meal.status != "ready" or not meal.items:
+        # As the approve route: a failed count the owner filled in by hand is his to log.
+        if meal.status == "estimating" or not meal.items:
             return ToolOutput(
                 "That meal can't be logged yet: it has no count. "
                 + _waiting_lead(meal, ctx.spoken),

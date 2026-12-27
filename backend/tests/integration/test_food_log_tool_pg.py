@@ -26,7 +26,7 @@ from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.food.logic import ItemDraft
-from jbrain.food.repo import FoodRepo
+from jbrain.food.repo import FoodConflict, FoodRepo, Provenance
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.queue import PgJobQueue
 from tests.conftest import docker_available
@@ -498,3 +498,176 @@ def test_the_meal_card_is_dated_now_by_default() -> None:
     assert not isinstance(when, str)
     assert abs(when[0] - datetime.now(UTC)) < timedelta(seconds=5)
     assert isinstance(foodlogtools._eaten_at("2999-01-01T00:00", ctx), str)  # noqa: SLF001
+
+
+async def test_an_edit_makes_the_meal_that_runs_proposal(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    meal_id = await _waiting(w, sid)
+    # Edited on the next turn, answered, then a yes: it logs the meal as edited.
+    editing = str(uuid.uuid4())
+    edit = {"meal_id": meal_id, "edit": {"line": 1, "grams": 200}}
+    out = await w.call(sid, editing, ("make it two eggs",), args=edit)
+    assert out.view is not None
+    assert (await _provenance(maker, meal_id))[1] == editing
+    # A yes in the editing turn itself answers a card he hasn't seen yet.
+    same = await w.call(sid, editing, ("yes",), args={"approve": meal_id})
+    assert "Logged" not in same and not await w.approved(meal_id)
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text(
+                "INSERT INTO app.runs (id, kind, session_id, prompt_version)"
+                " VALUES (CAST(:run AS uuid), 'agent', CAST(:sid AS uuid), 'v')"
+            ),
+            {"run": editing, "sid": sid},
+        )
+    await AgentTranscript(maker).record_answer(
+        OWNER, session_id=sid, run_id=editing, assistant_text="Two eggs now.", tools=[]
+    )
+    yes = await w.call(sid, str(uuid.uuid4()), ("yes",), args={"approve": meal_id})
+    assert "Logged" in yes and await w.approved(meal_id)
+    meal = await w.food.get_meal(GENERAL, meal_id)
+    assert meal is not None and meal.items[0].grams == 200
+
+
+async def test_an_edit_and_a_yes_in_the_same_turn_log_nothing(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    meal_id = await _waiting(w, sid)
+    run = str(uuid.uuid4())
+    edit = {"meal_id": meal_id, "edit": {"line": 1, "kcal": 1}}
+    assert (await w.call(sid, run, ("yes",), args=edit)).view is not None
+    out = await w.call(sid, run, ("yes",), args={"approve": meal_id})
+    assert "Logged" not in out and not await w.approved(meal_id)
+
+
+async def test_a_meal_proposed_without_the_owners_words_is_tap_only(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    run = str(uuid.uuid4())
+    out = await w.call(sid, run, (), args={"text": "a whole cake"})
+    assert out.view is not None
+    meal_id = out.view.data["meal_id"]
+    await w.ready(meal_id)
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text(
+                "INSERT INTO app.runs (id, kind, session_id, prompt_version)"
+                " VALUES (CAST(:run AS uuid), 'agent', CAST(:sid AS uuid), 'v')"
+            ),
+            {"run": run, "sid": sid},
+        )
+    await AgentTranscript(maker).record_answer(
+        OWNER, session_id=sid, run_id=run, assistant_text="Cake.", tools=[]
+    )
+    yes = await w.call(sid, str(uuid.uuid4()), ("yes",), args={"approve": meal_id})
+    assert "only his tap" in yes and not await w.approved(meal_id)
+
+
+async def test_a_run_proposes_at_most_three_meals(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    run = str(uuid.uuid4())
+    for n in range(foodlogtools.MAX_PROPOSALS_PER_RUN):
+        out = await w.call(sid, run, ("lunch",), args={"text": f"dish {n}"})
+        assert out.view is not None
+    before = await _made(maker)
+    out = await w.call(sid, run, ("lunch",), args={"text": "dish 4"})
+    assert out.view is None and "already proposed" in out
+    assert await _made(maker) == before
+
+
+async def test_a_failed_count_the_owner_filled_in_logs_on_yes(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    meal_id = await _waiting(w, sid, estimate=False)
+    assert await w.food.fail_estimate(GENERAL, meal_id) is not None
+    assert await w.food.add_item(GENERAL, meal_id, name="eggs", grams=100, kcal=150)
+    out = await w.call(sid, str(uuid.uuid4()), ("yes",), args={"approve": meal_id})
+    assert "Logged" in out and await w.approved(meal_id)
+
+
+async def test_the_repo_refuses_an_edit_of_a_logged_meal_in_its_transaction(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    meal_id = await _waiting(w, sid)
+    meal = await w.food.get_meal(GENERAL, meal_id)
+    assert meal is not None
+    origin = await w.food.provenance(GENERAL, meal_id)
+    assert origin is not None and origin.by_owner
+    assert await w.food.approve_meal(GENERAL, meal_id) is not None
+    with pytest.raises(FoodConflict):
+        await w.food.update_item(GENERAL, meal.items[0].id, grams=5, proposed=origin)
+    with pytest.raises(FoodConflict):
+        await w.food.add_item(GENERAL, meal_id, name="x", proposed=origin)
+    with pytest.raises(FoodConflict):
+        await w.food.delete_item(GENERAL, meal.items[0].id, proposed=origin)
+    # Another chat's provenance is refused on a waiting meal too.
+    waiting = await _waiting(w, sid)
+    other = Provenance(await w.chat(), str(uuid.uuid4()), by_owner=True)
+    with pytest.raises(FoodConflict):
+        await w.food.add_item(GENERAL, waiting, name="x", proposed=other)
+
+
+async def test_a_chat_that_reads_a_firewalled_domain_gives_no_photo(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat(("general", "finance"), agent="curator")
+    photo = await w.photo(sid)
+    session = read_context(OWNER.principal_id, ("general", "finance"))
+    before = await _made(maker)
+    out = await w.call(
+        sid, str(uuid.uuid4()), ("log this",), args={"photo": photo}, session=session
+    )
+    assert out.view is None and "private records" in out
+    assert await _made(maker) == before
+
+
+async def test_a_favourite_by_name_is_a_whole_phrase_and_never_after_a_no(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    await _favourite(w, sid, "Tea")
+    for words in (
+        ("log my steak",),
+        ("don't log tea",),
+        ("no tea today, skip it",),
+        ("not the tea, the coffee",),
+    ):
+        out = await w.call(sid, str(uuid.uuid4()), words, args={"favourite": "tea"})
+        assert out.view is not None and out.view.data["approved"] is False, words
+    out = await w.call(sid, str(uuid.uuid4()), ("log my TEA",), args={"favourite": "tea"})
+    assert out.view is not None and out.view.data["approved"] is True
+
+
+async def test_a_proposed_favourite_counts_a_use_once_approved(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    await _favourite(w, sid, "Afternoon Latte")
+    fav = await w.food.favourite_by_name(GENERAL, "afternoon latte")
+    assert fav is not None
+    run = str(uuid.uuid4())
+    out = await w.call(sid, run, ("log that drink",), args={"favourite": "afternoon latte"})
+    assert out.view is not None and out.view.data["approved"] is False
+    still = await w.food.favourite_by_name(GENERAL, "afternoon latte")
+    assert still is not None and still.times_used == fav.times_used
+    assert await w.food.approve_meal(GENERAL, out.view.data["meal_id"]) is not None
+    used = await w.food.favourite_by_name(GENERAL, "afternoon latte")
+    assert used is not None and used.times_used == fav.times_used + 1
+    assert used.last_used_at is not None
