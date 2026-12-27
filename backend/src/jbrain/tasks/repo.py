@@ -186,7 +186,9 @@ _CROSSING_SQL = text(
     "   CAST(e.payload->>'captured_at' AS timestamptz) AS captured_at,"
     "   ent.canonical_name AS place_name"
     " FROM app.events e"
-    " LEFT JOIN app.entities ent ON ent.id = CAST(:eid AS uuid)"
+    # Two parameters for the one id: Postgres types a parameter by its first use, so a shared
+    # one would be a uuid against the payload's text.
+    " LEFT JOIN app.entities ent ON ent.id = CAST(:eid_uuid AS uuid)"
     " WHERE e.type = 'location.geofence_transition' AND e.domain_code = 'location'"
     "   AND e.payload->>'place_entity_id' = :eid"
     "   AND e.payload->>'transition' = :transition"
@@ -491,6 +493,7 @@ class TaskRepo:
                         _CROSSING_SQL,
                         {
                             "eid": str(row.place_entity_id),
+                            "eid_uuid": row.place_entity_id,
                             "transition": row.place_transition,
                             "subjects": list(subjects),
                             # A plain bound, so the index walk stops at the cursor.
