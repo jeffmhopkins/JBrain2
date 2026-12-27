@@ -72,6 +72,9 @@ function errorMessage(err: unknown): string {
   return err instanceof ApiError ? err.message : "Request failed. Is the server reachable?";
 }
 
+// The agents that can hold the owner's yes to follow his location, so a place trigger can run.
+const PLACE_AGENTS: readonly TaskAgent[] = ["jerv", "curator"];
+
 const AGENT_LABEL: Record<TaskAgent, string> = {
   jerv: "Jerv",
   curator: "Curator",
@@ -1241,20 +1244,25 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
   // Picking a place trigger is the owner saying this task may follow where he goes, so it
   // turns on the standing permission the box asks for: a Jerv task's My location history, a
   // Brain task's location scope. He can still see it, and switch it off, in Without asking.
-  function pickPlaceKind(): void {
-    if (draft.agent === "curator") {
-      set({
-        kind: "on_place",
+  function placeYes(agent: TaskAgent): Partial<Draft> {
+    if (agent === "curator") {
+      return {
         scopes: draft.scopes.includes("location") ? draft.scopes : [...draft.scopes, "location"],
-      });
-    } else {
-      set({
-        kind: "on_place",
-        toolsOn: draft.toolsOn.includes("location")
-          ? draft.toolsOn
-          : [...draft.toolsOn, "location"],
-      });
+      };
     }
+    return {
+      toolsOn: draft.toolsOn.includes("location") ? draft.toolsOn : [...draft.toolsOn, "location"],
+    };
+  }
+  function pickPlaceKind(): void {
+    set({ kind: "on_place", ...placeYes(draft.agent) });
+  }
+  // Only Jerv and Brain can hold the owner's yes to follow his location, so switching a place
+  // task to another agent drops the trigger, and switching between the two carries the yes over.
+  function pickAgent(agent: TaskAgent): void {
+    if (draft.kind !== "on_place") set({ agent });
+    else if (PLACE_AGENTS.includes(agent)) set({ agent, ...placeYes(agent) });
+    else set({ agent, kind: "on_demand" });
   }
   // The task's attachments live on the box, not in the draft: each change saves at once, so a
   // new task has none until it is saved and has an id to hang them on.
@@ -1410,7 +1418,7 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
                     key={a}
                     className={`ted-agent ${a}${draft.agent === a ? " on" : ""}`}
                     aria-pressed={draft.agent === a}
-                    onClick={() => set({ agent: a })}
+                    onClick={() => pickAgent(a)}
                   >
                     <span className="ted-av">{AGENT_LABEL[a][0]}</span>
                     <span className="ted-am">
@@ -1473,8 +1481,9 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
         <Sheet title="Schedule" onClose={closeSheet}>
           <div className="ted-sheet">
             <div className="seg-row ted-seg" role="tablist">
-              {(["on_demand", "once", "repeat", "on_place", "on_command"] as ScheduleKind[]).map(
-                (k) => (
+              {(["on_demand", "once", "repeat", "on_place", "on_command"] as ScheduleKind[])
+                .filter((k) => k !== "on_place" || PLACE_AGENTS.includes(draft.agent))
+                .map((k) => (
                   <button
                     type="button"
                     key={k}
@@ -1493,8 +1502,7 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
                             ? "Place"
                             : "On command"}
                   </button>
-                ),
-              )}
+                ))}
             </div>
             {draft.kind === "on_demand" && (
               <p className="ted-hint">No schedule — run it yourself from the task list.</p>

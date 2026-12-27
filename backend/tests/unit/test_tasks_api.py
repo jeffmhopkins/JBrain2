@@ -656,3 +656,28 @@ async def test_a_place_task_needs_the_owners_standing_yes_to_follow_his_location
     )
     await tasks_api.create_task(_request(repo), PRINCIPAL, brain)  # type: ignore[arg-type]
     assert repo.fields["place_transition"] == "exit"
+
+
+def test_a_place_trigger_runs_only_as_an_agent_that_can_follow_location() -> None:
+    with pytest.raises(ValidationError):
+        _body(
+            prompt="x",
+            agent="teacher",
+            schedule_kind="on_place",
+            place_entity_id=_PLACE,
+            place_transition="enter",
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_brain_place_task_is_told_to_turn_on_the_location_scope() -> None:
+    brain = _body(
+        prompt="x",
+        agent="curator",
+        schedule_kind="on_place",
+        place_entity_id=_PLACE,
+        place_transition="enter",
+    )
+    with pytest.raises(HTTPException) as refused:
+        await tasks_api.create_task(_request(RecordingRepo()), PRINCIPAL, brain)  # type: ignore[arg-type]
+    assert "location scope" in refused.value.detail

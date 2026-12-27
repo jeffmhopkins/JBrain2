@@ -782,6 +782,41 @@ describe("TasksScreen", () => {
     expect(body?.allowances?.tools_on).toContain("location");
   });
 
+  it("offers a place trigger only to the agents that can follow location", async () => {
+    vi.spyOn(api, "listLocationPlaces").mockResolvedValue(PLACES);
+    const createTask = vi.spyOn(api, "createTask").mockResolvedValue(COMMAND_TASK);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    fireEvent.change(screen.getByPlaceholderText(/Tell the agent/), {
+      target: { value: "Say hi." },
+    });
+    openRow("Schedule");
+    fireEvent.click(screen.getByRole("tab", { name: "Place" }));
+    openRow("Agent");
+    // To Curator, the yes moves to its location scope.
+    fireEvent.click(screen.getByRole("button", { name: /Curator/ }));
+    openRow("Schedule");
+    fireEvent.change(await screen.findByLabelText("Place"), { target: { value: HOME_ID } });
+    fireEvent.click(screen.getByText("Save task"));
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    const body = createTask.mock.calls[0]?.[0];
+    expect(body?.schedule_kind).toBe("on_place");
+    expect(body?.domain_scopes).toContain("location");
+  });
+
+  it("drops a place trigger when the task moves to an agent that can't follow location", async () => {
+    vi.spyOn(api, "listLocationPlaces").mockResolvedValue(PLACES);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    openRow("Schedule");
+    fireEvent.click(screen.getByRole("tab", { name: "Place" }));
+    openRow("Agent");
+    fireEvent.click(screen.getByRole("button", { name: /Teacher/ }));
+    openRow("Schedule");
+    expect(screen.queryByRole("tab", { name: "Place" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "On demand" })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("says so when there are no saved places to pick", async () => {
     vi.spyOn(api, "listLocationPlaces").mockResolvedValue([]);
     mount();

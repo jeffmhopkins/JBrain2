@@ -108,7 +108,7 @@ class Task(Base):
     # find it still armed.
     command_once: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # The saved place and the crossing that fire this task, when `schedule_kind == "on_place"`
-    # (migration 0406), and the newest crossing it has read, so each is read once.
+    # (migration 0407), and the newest crossing it has read, so each is read once.
     place_entity_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     place_transition: Mapped[str | None] = mapped_column(Text, nullable=True)
     place_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

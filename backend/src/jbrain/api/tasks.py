@@ -207,6 +207,9 @@ class TaskBody(BaseModel):
         elif self.schedule_kind == "on_place":
             if self.place_entity_id is None or self.place_transition is None:
                 raise ValueError("a place trigger needs a place and arrive or leave")
+            # Only these two can hold the owner's yes to follow his location.
+            if self.agent not in ("jerv", "curator"):
+                raise ValueError("a place trigger runs only as Jerv or Curator")
             self.schedule_freq = None
             self.schedule_time = None
             self.run_at = None
@@ -481,13 +484,14 @@ def _check_place(body: TaskBody, allowances: TaskAllowances) -> TaskAllowances:
     if body.schedule_kind != "on_place":
         return allowances
     if body.agent == "jerv":
-        allowed = LOCATION_GROUP in allowances.tools_on
-    else:
-        allowed = "location" in body.domain_scopes
-    if not allowed:
+        if LOCATION_GROUP not in allowances.tools_on:
+            raise HTTPException(
+                status_code=422,
+                detail="A place trigger needs My location history turned on in Without asking.",
+            )
+    elif "location" not in body.domain_scopes:
         raise HTTPException(
-            status_code=422,
-            detail="A place trigger needs My location history turned on in the task's settings.",
+            status_code=422, detail="A place trigger needs the location scope turned on."
         )
     return allowances
 

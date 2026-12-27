@@ -59,7 +59,13 @@ async def _owner(maker: async_sessionmaker) -> SessionContext:
 
 
 async def _cross(
-    maker: async_sessionmaker, *, place: str, transition: str, subject: str, at: datetime
+    maker: async_sessionmaker,
+    *,
+    place: str,
+    transition: str,
+    subject: str,
+    at: datetime,
+    captured: datetime | None = None,
 ) -> None:
     eid = await wf_events.emit_event(
         maker,
@@ -71,7 +77,7 @@ async def _cross(
             "place_geofence_id": str(uuid.uuid4()),
             "place_entity_id": place,
             "transition": transition,
-            "captured_at": at.isoformat(),
+            "captured_at": (captured or at).isoformat(),
         },
     )
     assert eid is not None
@@ -180,3 +186,24 @@ async def test_a_place_task_needs_a_place_and_a_run_can_say_place(
     # Owner-only, like every task row.
     token = SessionContext(principal_kind="capability_token", domain_scopes=("location",))
     assert await repo.claim_crossings(token, subjects=[PHONE]) == []
+
+
+async def test_a_fix_dated_ahead_by_the_phone_is_timed_by_when_the_box_heard_it(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    repo = TaskRepo(maker)
+    t0 = datetime.now(UTC) - timedelta(hours=2)
+    shop = str(uuid.uuid4())  # its own place, so the other tests' armed tasks stay out
+    await _place_task(repo, owner, now=t0, place_entity_id=shop)
+    heard = t0 + timedelta(minutes=1)
+    await _cross(
+        maker,
+        place=shop,
+        transition="enter",
+        subject=PHONE,
+        at=heard,
+        captured=heard + timedelta(days=1),
+    )
+    (crossing,) = await repo.claim_crossings(owner, subjects=[PHONE])
+    assert crossing.at == heard

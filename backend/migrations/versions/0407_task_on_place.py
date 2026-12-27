@@ -59,9 +59,19 @@ def upgrade() -> None:
         "ALTER TABLE app.task_runs ADD CONSTRAINT task_runs_trigger_check"
         f" CHECK (trigger IN {_TRIGGERS_NEW})"
     )
+    # Every tick reads each place task's newest crossing; without this it walks the whole
+    # append-only event log once per armed task a minute.
+    op.execute(
+        """
+        CREATE INDEX events_geofence_place_idx ON app.events
+            ((payload->>'place_entity_id'), occurred_at DESC)
+        WHERE type = 'location.geofence_transition'
+        """
+    )
 
 
 def downgrade() -> None:
+    op.execute("DROP INDEX IF EXISTS app.events_geofence_place_idx")
     op.execute("DELETE FROM app.task_runs WHERE trigger = 'place'")
     op.execute("ALTER TABLE app.task_runs DROP CONSTRAINT task_runs_trigger_check")
     op.execute(

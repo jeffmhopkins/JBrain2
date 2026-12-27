@@ -503,7 +503,9 @@ class TaskRepo:
                     Crossing(
                         task=_info(row),
                         place_name=hit.place_name or "a saved place",
-                        at=hit.captured_at or hit.newest,
+                        # The phone's own clock dates the fix; one set ahead would make any
+                        # crossing look fresh, so the box's receipt time caps it.
+                        at=min(hit.captured_at or hit.newest, hit.newest),
                     )
                 )
         return found
