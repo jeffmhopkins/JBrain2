@@ -45478,6 +45478,8 @@ button.msgref:focus-visible,
   border: 1px solid var(--border);
   border-radius: var(--r-box);
   box-shadow: var(--shadow-card);
+  /* Sideways is the swipe that clears it (AssistApp's useSwipeAway); up and down still scroll. */
+  touch-action: pan-y;
 }
 
 /* The card's glass, under its words rather than on the card itself. Blurring a backdrop whose
@@ -45504,6 +45506,9 @@ button.msgref:focus-visible,
 /* Its own compositor layer, so a scroll moves pixels already drawn. The words fade into the
    card's edges rather than end cut through a line (owner, 2026-12-25). */
 .assist-turns {
+  /* Again here: a scroller turns panning back on for itself, and a sideways drag on the words
+     would be the browser's pan, not the card's swipe. */
+  touch-action: pan-y;
   display: flex;
   flex: 1;
   flex-direction: column;

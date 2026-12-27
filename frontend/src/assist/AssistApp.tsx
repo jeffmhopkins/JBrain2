@@ -262,6 +262,112 @@ function useScreenHold(onTap: () => void, onHold: () => boolean) {
   };
 }
 
+/** How far the answer card is swiped, as a share of its width, before it goes. */
+const SWIPE_AWAY = 0.3;
+
+/** A quicker flick throws it however short, in px/ms, once past this many px. */
+const FLICK_SPEED = 0.5;
+const FLICK_MIN = 40;
+
+/** How long the swiped card takes to slide off. */
+const SWIPE_OUT_MS = 180;
+
+/** A sideways swipe that throws the answer card off, for a fresh chat (owner, 2026-12-27: "if I
+ *  side-swipe the response bubble, it should just kind of clear the previous conversation").
+ *  Up and down stays the card's own scroll (`touch-action: pan-y`), and a turn still being
+ *  written springs back: it is the one thing that can't be thrown away half done. `onThrow`
+ *  runs as the card is let go, `onGone` once it has slid off. */
+function useSwipeAway(onThrow: () => void, onGone: () => void, locked: boolean) {
+  const [dx, setDx] = useState(0);
+  const [leaving, setLeaving] = useState(0);
+  const start = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    sideways: boolean;
+    last: { x: number; t: number };
+    speed: number;
+  } | null>(null);
+  const latest = useRef({ onThrow, onGone });
+  latest.current = { onThrow, onGone };
+  useEffect(() => {
+    if (!leaving) return;
+    const t = setTimeout(() => {
+      setLeaving(0);
+      setDx(0);
+      latest.current.onGone();
+    }, SWIPE_OUT_MS);
+    return () => clearTimeout(t);
+  }, [leaving]);
+  // Read from the event, not state: the last moves may not have rendered yet.
+  const drag = (x: number, s0: { x: number }) => (locked ? (x - s0.x) / 4 : x - s0.x);
+  const end = (e: React.PointerEvent<HTMLElement>, cancelled: boolean) => {
+    const s0 = start.current;
+    if (!s0 || s0.id !== e.pointerId) return;
+    start.current = null;
+    const moved = drag(e.clientX, s0);
+    const width = e.currentTarget.offsetWidth || 1;
+    const flicked = Math.abs(s0.speed) > FLICK_SPEED && Math.abs(moved) > FLICK_MIN;
+    if (!cancelled && s0.sideways && !locked && (Math.abs(moved) > width * SWIPE_AWAY || flicked)) {
+      // A flick goes the way it was flicked, even back over where the finger started.
+      setLeaving((flicked ? s0.speed : moved) > 0 ? 1 : -1);
+      latest.current.onThrow();
+    } else {
+      setDx(0);
+    }
+  };
+  return {
+    // Transform only: below full opacity the card's glass would lose its blur.
+    style: (leaving
+      ? {
+          transform: `translateX(${leaving * 110}%)`,
+          transition: `transform ${SWIPE_OUT_MS}ms ease-in`,
+        }
+      : dx
+        ? { transform: `translateX(${dx}px)` }
+        : undefined) as CSSProperties | undefined,
+    handlers: {
+      onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+        // A second finger leaves the first one's drag alone (captured, so its release comes).
+        if (leaving || start.current?.sideways || (e.pointerType === "mouse" && e.button !== 0))
+          return;
+        setDx(0);
+        start.current = {
+          id: e.pointerId,
+          x: e.clientX,
+          y: e.clientY,
+          sideways: false,
+          last: { x: e.clientX, t: e.timeStamp },
+          speed: 0,
+        };
+      },
+      onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+        const s0 = start.current;
+        if (!s0 || s0.id !== e.pointerId) return;
+        const mx = e.clientX - s0.x;
+        const my = e.clientY - s0.y;
+        // Two moves in the same millisecond read as fast, not as no speed at all.
+        s0.speed = (e.clientX - s0.last.x) / Math.max(1, e.timeStamp - s0.last.t);
+        s0.last = { x: e.clientX, t: e.timeStamp };
+        if (!s0.sideways) {
+          // Decided once, past a slop: mostly sideways is a swipe, anything else is left alone.
+          if (Math.hypot(mx, my) < 10) return;
+          if (Math.abs(mx) < Math.abs(my) * 1.5) {
+            start.current = null;
+            return;
+          }
+          s0.sideways = true;
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        }
+        // A turn still being written follows the finger only a little, then springs back.
+        setDx(drag(e.clientX, s0));
+      },
+      onPointerUp: (e: React.PointerEvent<HTMLElement>) => end(e, false),
+      onPointerCancel: (e: React.PointerEvent<HTMLElement>) => end(e, true),
+    },
+  };
+}
+
 export function AssistApp(): ReactNode {
   // The app's own box, opening on Research as the app does; the mic is there but off.
   const [seg, setSeg] = useState<SegState>({ row: "main", mode: "research" });
@@ -484,6 +590,22 @@ export function AssistApp(): ReactNode {
     setTurns([]);
     setError("");
   };
+  // The chat it held stays in the app's chat list; only the sheet lets go of it. The chat goes
+  // the moment the card is thrown, so a question sent while it slides starts the new one; the
+  // card's words go once it is off, unless such a question has put its own there.
+  const sends = useRef(0);
+  const sendsAtThrow = useRef(0);
+  const swipe = useSwipeAway(
+    () => {
+      sendsAtThrow.current = sends.current;
+      setSession(null);
+      setBackdrop(null);
+    },
+    () => {
+      if (sends.current === sendsAtThrow.current) startFresh();
+    },
+    busy,
+  );
 
   const changeSeg = (next: SegState) => {
     const talking = (m: string) => m === "research" || m === "fullbrain";
@@ -506,6 +628,7 @@ export function AssistApp(): ReactNode {
     const body = newChat(mode);
     // The other tab's chat is another agent's: a send there begins one of its own.
     const current = session && session.agent === body.agent ? session : null;
+    sends.current += 1;
     if (!current && session) startFresh();
     setBusy(true);
     setError("");
@@ -778,7 +901,7 @@ export function AssistApp(): ReactNode {
       {camera && <AssistCamera grab={grab} onClose={closeCamera} onFail={cameraFailed} />}
       <section className="assist-sheet" aria-label="jerv" ref={sheetRef}>
         {answered && !camera && (
-          <div className="assist-card">
+          <div className="assist-card" style={swipe.style} {...swipe.handlers}>
             <div
               className="assist-turns"
               ref={list}

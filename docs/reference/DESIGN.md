@@ -2229,7 +2229,12 @@ whatever is on screen, not the app.
   *Open in JBrain*, a quiet steel link in the corner. Errors and *Saved to your notes.* are small glass pills.
   The words fade into the card's top and bottom edges rather than end cut through a line, the
   card's glass sits on a layer under them so a scroll never re-blurs it, and the card follows a
-  growing reply only while it is scrolled to its end.
+  growing reply only while it is scrolled to its end. A sideways swipe (past 30% of its width,
+  or any quick flick) throws the card off, 180 ms, and the next question starts a new chat (owner, 2026-12-27: *"if I
+  side-swipe the response bubble, it should just kind of clear the previous conversation"*); the
+  old chat stays in the app's list; a question sent while it slides is the new chat's first. Up and
+  down stays the card's scroll (`touch-action: pan-y`, on its scrolling words too), and
+  a reply still being written only leans a little with the finger and springs back.
   A failure says *Couldn't reach the box. Try again.* in `--warn-text` and hands the words and
   picture back to the box; a cut-off answer points to the chat. An Entry says *Saved to your
   notes.*, or *Saved. JBrain sends it when it's next open.* when it waits in the app's outbox.
