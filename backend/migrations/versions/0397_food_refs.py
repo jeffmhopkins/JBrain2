@@ -3,13 +3,17 @@
 
 `food_refs` is public reference data, not anybody's record, so it has no domain: a domain
 column would have nothing true to say, and fencing it by one would hide the table from the
-narrowed estimate job that reads it. It is owner-only like the box's other domainless tables.
-Reading is `is_owner()`, which a narrowed session still satisfies (the estimate job and Jerv's
-chats run narrowed); writing is `is_full_owner()`, which only the import job, a system job,
-holds, so no chat can rewrite what a food is said to contain.
+narrowed estimate job that reads it.
+
+Reading is open to every app session (`USING (true)`), and that is a measured choice, not a
+shortcut. Postgres runs a policy's test before any of the query's own conditions that are not
+LEAKPROOF, and the full-text `@@` is not, so under an `is_owner()` read policy every lookup
+scanned all 4 million rows (1.5 s, measured on the real tables) instead of using the index.
+Nothing in the table is private: it is the two public downloads, row for row. Writing stays
+`is_full_owner()`, so no chat, key or narrowed job can change what a food is said to contain.
 
 `food_ref_sources` is the import's own state, one row per source, shown on the PWA's Food
-references sheet. Same policy.
+references sheet: owner-only to read, full owner to write.
 
 Revision ID: 0397
 Revises: 0396
@@ -83,13 +87,23 @@ def upgrade() -> None:
         )
         """
     )
-    for table in ("food_refs", "food_ref_sources"):
+    reads = {"food_refs": "true", "food_ref_sources": "app.is_owner()"}
+    for table, read in reads.items():
         op.execute(f"ALTER TABLE app.{table} ENABLE ROW LEVEL SECURITY")
         op.execute(f"ALTER TABLE app.{table} FORCE ROW LEVEL SECURITY")
-        op.execute(f"CREATE POLICY {table}_read ON app.{table} FOR SELECT USING (app.is_owner())")
+        op.execute(f"CREATE POLICY {table}_read ON app.{table} FOR SELECT USING ({read})")
+        # One policy per write, not FOR ALL: a FOR ALL policy would join the read policy on
+        # SELECT too, and its function call would be the test that blocks the index again.
         op.execute(
-            f"CREATE POLICY {table}_write ON app.{table} FOR ALL"
+            f"CREATE POLICY {table}_insert ON app.{table} FOR INSERT"
+            " WITH CHECK (app.is_full_owner())"
+        )
+        op.execute(
+            f"CREATE POLICY {table}_update ON app.{table} FOR UPDATE"
             " USING (app.is_full_owner()) WITH CHECK (app.is_full_owner())"
+        )
+        op.execute(
+            f"CREATE POLICY {table}_delete ON app.{table} FOR DELETE USING (app.is_full_owner())"
         )
         op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON app.{table} TO jbrain_app")
     op.execute("GRANT USAGE ON SEQUENCE app.food_refs_id_seq TO jbrain_app")

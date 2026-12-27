@@ -799,14 +799,18 @@ The box keeps its copy private, so nothing is owed beyond credit: the PWA names 
   or barcode), `kind` (`generic` for USDA Foundation, SR Legacy and FNDDS; `branded` for USDA
   Branded and every Open Food Facts row), `name`, `brand`, `barcode`, per-100 g `kcal`,
   `protein_g`, `carbs_g`, `fat_g`, and `portions` (a short text such as "1 cup = 246 g; 1 large =
-  50 g", or the label's serving). A generated `search tsvector` (English, name plus brand) with a GIN
-  index, a btree on `barcode` for the later scanner, and UNIQUE `(source, source_id)`. Reference
-  data is nobody's personal data and has no domain, so the table is owner-only like the box's other
-  domainless tables: SELECT for `app.is_owner()` (a narrowed estimate job and Jerv's narrowed chat
-  read it), INSERT, UPDATE and DELETE for `app.is_full_owner()` only (the import job). An RLS
-  isolation test covers both halves. **`app.food_ref_sources`** holds one row per source: state
-  (`idle`, `downloading`, `importing`, `ready`, `failed`), bytes done and total, rows, the release
-  it holds, when it finished, and the last error. Same policy.
+  50 g", or the label's serving). A generated `search tsvector` (English, name plus brand) and
+  `head` (the name before its first comma, which in USDA's naming is the food itself) with one GIN
+  index per kind, a btree on `barcode` for the later scanner, and UNIQUE `(source, source_id)`.
+  Reference data is nobody's personal data and has no domain. **Anyone reads it, only the full
+  owner writes it** (`USING (true)` for SELECT; INSERT, UPDATE and DELETE for
+  `app.is_full_owner()`, which only the import holds). The open read is measured, not convenient:
+  Postgres runs a policy's test before a query's non-LEAKPROOF conditions, `@@` is one, and under
+  an `is_owner()` read every lookup scanned all 4 million rows (1.5 s) instead of using the index.
+  **`app.food_ref_sources`** holds one row per source: state (`idle`, `downloading`,
+  `importing`, `ready`, `failed`), bytes done and total, rows, the release it holds, when it
+  started and finished, and the last error; owner-only to read, full owner to write. The RLS
+  test covers both tables, and that a lookup's plan uses the index.
 - **Rows kept.** A row needs a name and an energy figure between 0 and 900 kcal per 100 g (pure fat
   is 900); macros that add up to more than 100 g per 100 g are dropped as entry errors. An Open
   Food Facts row with only kJ is converted (÷ 4.184). USDA energy is nutrient 1008, else the

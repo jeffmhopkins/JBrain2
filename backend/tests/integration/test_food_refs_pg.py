@@ -1,11 +1,13 @@
 """Food references against real Postgres (migration 0397; FOOD_TRACKER_PLAN.md F7a).
 
-The two tables are owner-only with no domain (CLAUDE.md rule 3): a narrowed owner session, which
-is what the estimate job and Jerv's chats run as, reads them; only a full owner writes them; a
-non-owner sees nothing. Then the import end to end, on small files shaped like the real
+RLS (CLAUDE.md rule 3): the food rows are the two public downloads, readable by any session (an
+owner-only read policy cost the search its index); only a full owner writes them. The import's
+state is owner-only to read. A narrowed owner session, which is what the estimate job and Jerv's
+chats run as, writes neither. Then the import end to end, on small files shaped like the real
 downloads: through the blob store, a child parser process and COPY, swapped in, looked up.
 """
 
+import asyncio
 import csv
 import gzip
 import hashlib
@@ -14,6 +16,7 @@ import zipfile
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import text
@@ -29,6 +32,7 @@ from jbrain.db.session import SessionContext, scoped_session
 from jbrain.food import refs
 from jbrain.storage import FsBlobStore
 from tests.conftest import docker_available
+from tests.integration.test_food_api_pg import _client
 from tests.integration.test_rls import OWNER, UNSCOPED, database_url  # noqa: F401
 
 pytestmark = [
@@ -80,15 +84,49 @@ async def test_narrowed_owner_reads_but_cannot_write(maker: async_sessionmaker) 
 
 
 @pytest.mark.parametrize("ctx", [TOKEN, UNSCOPED])
-async def test_non_owner_sees_nothing(maker: async_sessionmaker, ctx: SessionContext) -> None:
+async def test_non_owner_reads_the_public_rows_only(
+    maker: async_sessionmaker, ctx: SessionContext
+) -> None:
     await _seed(maker)
     async with scoped_session(maker, OWNER) as s:
         await s.execute(
             text("INSERT INTO app.food_ref_sources (source) VALUES ('usda') ON CONFLICT DO NOTHING")
         )
     async with scoped_session(maker, ctx) as s:
-        assert (await s.execute(text("SELECT count(*) FROM app.food_refs"))).scalar() == 0
+        assert (await s.execute(text("SELECT count(*) FROM app.food_refs"))).scalar() == 1
         assert (await s.execute(text("SELECT count(*) FROM app.food_ref_sources"))).scalar() == 0
+        await s.execute(text("DELETE FROM app.food_refs"))
+        await s.execute(text("UPDATE app.food_refs SET kcal = 0"))
+    async with scoped_session(maker, OWNER) as s:
+        assert (await s.execute(text("SELECT kcal FROM app.food_refs"))).scalar() == 143
+    with pytest.raises(DBAPIError):
+        async with scoped_session(maker, ctx) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO app.food_refs (source, source_id, kind, name, kcal)"
+                    " VALUES ('off', '2', 'branded', 'Fake', 1)"
+                )
+            )
+
+
+async def test_a_lookup_uses_the_index(maker: async_sessionmaker) -> None:
+    """The reason the read policy is open: a policy test ahead of `@@` forces a full scan."""
+    await _seed(maker)
+    async with scoped_session(maker, NARROWED) as s:
+        await s.execute(text("SET LOCAL enable_seqscan = off"))
+        plan = "\n".join(
+            (
+                await s.execute(
+                    text(
+                        "EXPLAIN SELECT * FROM app.food_refs WHERE kind = 'branded'"
+                        " AND search @@ CAST(:t AS tsquery)"
+                    ),
+                    {"t": "'egg'"},
+                )
+            ).scalars()
+        )
+    assert "food_refs_branded_idx" in plan
+    assert "current_setting" not in plan
 
 
 def _csv(rows: list[list[str]]) -> bytes:
@@ -396,3 +434,41 @@ async def test_lookup_food_tool(maker: async_sessionmaker, tmp_path: Path) -> No
         )
     framed = await handler({"query": "toast"}, jerv)
     assert framed.count("</untrusted_external_data>") == 1
+
+
+async def test_the_refs_routes(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    await _seed(maker)
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(text("DELETE FROM app.food_ref_sources"))
+    client = await _client(database_url, maker, tmp_path)
+    try:
+
+        async def offline(url: str) -> AsyncGenerator[bytes]:
+            raise OSError("the box is offline")
+            yield b""
+
+        cast(Any, client.app).state.food_ref_imports = refs.Imports(get=offline)
+        listed = client.get("/api/food/refs").json()
+        assert [s["id"] for s in listed] == ["usda", "off"]
+        assert listed[0]["state"] == "idle"
+        assert listed[0]["size_bytes"] == refs.USDA.expected
+        assert client.post("/api/food/refs/nope").status_code == 404
+        assert client.post("/api/food/refs/usda").status_code == 202
+        usda: dict = {}
+        for _ in range(50):
+            usda = client.get("/api/food/refs").json()[0]
+            if usda["state"] == "failed":
+                break
+            await asyncio.sleep(0.1)
+        assert usda["state"] == "failed"
+        assert usda["error"] == "the box is offline"
+        found = client.get("/api/food/refs/lookup", params={"q": "egg"}).json()
+        assert found[0]["name"] == "Egg, whole, raw"
+        assert client.delete("/api/food/refs/usda").status_code == 204
+        assert client.get("/api/food/refs/lookup", params={"q": "egg"}).json() == []
+    finally:
+        client.__exit__(None, None, None)

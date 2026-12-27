@@ -405,8 +405,8 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         query = str(arguments.get("query") or "").strip()[:200]
         if not query:
             return ToolOutput("Give the food's name to look up.")
-        # Reference data has no domain: the owner's chat reads it as itself, and a key that is
-        # not the owner's reads nothing (the table's owner-only policy).
+        # Public reference data with no domain: the chat's own session reads it, whatever its
+        # scopes (migration 0397).
         found = await refs.lookup(maker, ctx.session, query)
         installed = bool(found) or await refs.installed(maker, ctx.session)
         n = len(found)
