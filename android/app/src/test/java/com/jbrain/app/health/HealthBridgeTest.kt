@@ -372,6 +372,37 @@ class HealthBridgeTest {
     }
 
     @Test
+    fun `heart sends a day's slices in order, once each, and only when they were read`() {
+        fake.held += HealthBridge.HEART_RATE
+        val t = java.time.Instant.parse("2026-12-25T03:00:00Z")
+        fake.heart = mapOf(
+            LocalDate.of(2026, 12, 25) to HealthBridge.Heart(
+                null, 48.0, 60.0, 90.0,
+                samples = listOf(
+                    HealthBridge.Sample(t.plusSeconds(300), 52.6),
+                    HealthBridge.Sample(t, 55.0),
+                    HealthBridge.Sample(t, 99.0),
+                    HealthBridge.Sample(t.plusSeconds(600), 400.0),
+                ),
+            ),
+            LocalDate.of(2026, 12, 24) to HealthBridge.Heart(null, 50.0, 60.0, 80.0),
+            // Slices alone still make a day; read and empty, with no figures, does not.
+            LocalDate.of(2026, 12, 23) to HealthBridge.Heart(
+                null, null, null, null, samples = listOf(HealthBridge.Sample(t.minusSeconds(172_800), 61.0)),
+            ),
+            LocalDate.of(2026, 12, 22) to HealthBridge.Heart(null, null, null, null, samples = emptyList()),
+        )
+        val days = bridge.handle("health.heart", range("2026-12-20", "2026-12-26")).getJSONArray("days")
+        assertEquals(listOf("2026-12-23", "2026-12-24", "2026-12-25"), (0 until days.length()).map { days.getJSONObject(it).getString("date") })
+        assertFalse(days.getJSONObject(1).has("samples"))
+        val samples = days.getJSONObject(2).getJSONArray("samples")
+        assertEquals(2, samples.length())
+        assertEquals(t.epochSecond, samples.getJSONArray(0).getLong(0))
+        assertEquals(55L, samples.getJSONArray(0).getLong(1))
+        assertEquals(53L, samples.getJSONArray(1).getLong(1))
+    }
+
+    @Test
     fun `an unknown call is named so`() {
         assertEquals(HealthBridge.UNKNOWN, bridge.handle("health.write", JSONObject()).getString("fix"))
     }

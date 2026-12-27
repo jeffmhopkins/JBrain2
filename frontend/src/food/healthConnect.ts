@@ -109,8 +109,12 @@ export function parseSessions(raw: unknown): SleepSession[] {
   });
 }
 
-/** The bridge's heart-rate days: a figure kept only where a heart beats at it, a day only with
- *  at least one. */
+/** The bridge's heart-rate days: a figure or a slice kept only where a heart beats at it, a day
+ *  only with at least one of either. */
+function beats(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v) && v >= 20 && v <= 250;
+}
+
 export function parseHeart(raw: unknown): HeartDay[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((d: unknown) => {
@@ -120,9 +124,15 @@ export function parseHeart(raw: unknown): HeartDay[] {
     const day: HeartDay = { date: row.date };
     for (const k of ["resting", "min", "avg", "max"] as const) {
       const v = row[k];
-      if (typeof v === "number" && Number.isFinite(v) && v >= 20 && v <= 250) day[k] = v;
+      if (beats(v)) day[k] = v;
     }
-    return Object.keys(day).length > 1 ? [day] : [];
+    if (Array.isArray(row.samples)) {
+      day.samples = row.samples.flatMap((p: unknown): [number, number][] =>
+        Array.isArray(p) && Number.isInteger(p[0]) && beats(p[1]) ? [[p[0], Math.round(p[1])]] : [],
+      );
+    }
+    const figures = Object.keys(day).some((k) => k !== "date" && k !== "samples");
+    return figures || (day.samples?.length ?? 0) > 0 ? [day] : [];
   });
 }
 

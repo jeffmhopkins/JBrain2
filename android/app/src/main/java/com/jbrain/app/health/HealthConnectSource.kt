@@ -13,10 +13,12 @@ import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.jbrain.app.Trail
+import java.time.Duration
 import java.time.LocalDate
 import java.time.Period
 import java.time.ZoneId
@@ -158,21 +160,56 @@ class HealthConnectSource(
             timeRangeSlicer = Period.ofDays(1),
         )
         val groups = runBlocking { client.aggregateGroupByPeriod(request) }
+        val sampled = if (HealthBridge.HEART_RATE in held) slices(from, to) else null
         return groups.associate { group ->
             val r = group.result
-            group.startTime.toLocalDate() to HealthBridge.Heart(
+            val day = group.startTime.toLocalDate()
+            day to HealthBridge.Heart(
                 resting = r[RestingHeartRateRecord.BPM_AVG]?.toDouble(),
                 min = r[HeartRateRecord.BPM_MIN]?.toDouble(),
                 avg = r[HeartRateRecord.BPM_AVG]?.toDouble(),
                 max = r[HeartRateRecord.BPM_MAX]?.toDouble(),
+                samples = sampled?.takeIf { day in it.first }?.let { it.second[day].orEmpty() },
             )
         }
+    }
+
+    /** The [HealthBridge.SAMPLE_MINUTES]-minute averages of each day from [from] to [to] that is
+     * among the last [HealthBridge.SAMPLE_DAYS] days ending today, by local day, read a week at a
+     * time so no one request asks for thousands of slices. Today, not [to]: a backfill chunk ends
+     * a month back and reads none. First: the days read. */
+    private fun slices(from: LocalDate, to: LocalDate): Pair<Set<LocalDate>, Map<LocalDate, List<HealthBridge.Sample>>> {
+        val zone = ZoneId.systemDefault()
+        val first = maxOf(from, LocalDate.now(zone).minusDays(HealthBridge.SAMPLE_DAYS - 1))
+        val out = mutableMapOf<LocalDate, MutableList<HealthBridge.Sample>>()
+        var start = first
+        while (start <= to) {
+            val end = minOf(start.plusDays(WEEK), to.plusDays(1))
+            val request = AggregateGroupByDurationRequest(
+                metrics = setOf(HeartRateRecord.BPM_AVG),
+                timeRangeFilter = TimeRangeFilter.between(
+                    start.atStartOfDay(zone).toInstant(),
+                    end.atStartOfDay(zone).toInstant(),
+                ),
+                timeRangeSlicer = Duration.ofMinutes(HealthBridge.SAMPLE_MINUTES),
+            )
+            runBlocking { client.aggregateGroupByDuration(request) }.forEach { group ->
+                val bpm = group.result[HeartRateRecord.BPM_AVG] ?: return@forEach
+                // The zone the request's day boundaries were drawn in, as the daily figures are.
+                val day = group.startTime.atZone(zone).toLocalDate()
+                out.getOrPut(day) { mutableListOf() } += HealthBridge.Sample(group.startTime, bpm.toDouble())
+            }
+            start = end
+        }
+        return generateSequence(first) { it.plusDays(1) }.takeWhile { it <= to }.toSet() to out
     }
 
     /** Origins that are no watch: this app (it writes nothing, but would not count) and the platform. */
     private val notWorn = setOf(this.context.packageName, "android")
 
     companion object {
+        private const val WEEK = 7L
+
         /** The ask Health Connect's screen is answering, should the activity that showed it go. */
         @Volatile private var pending: CompletableFuture<Set<String>>? = null
 
