@@ -1,6 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ImageSettings, KvPoolSlot, LlmSettings, LocalModelInfo } from "../api/client";
+import type {
+  DictationEngines,
+  ImageSettings,
+  KvPoolSlot,
+  LlmSettings,
+  LocalModelInfo,
+} from "../api/client";
 import { fmtTokens } from "../components/KvPoolSheet";
 import { LLMSettingsScreen, engineModelName } from "./LLMSettingsScreen";
 import { fmtTokens as fmtUsageTokens } from "./aiUsage";
@@ -304,6 +310,29 @@ describe("LLMSettingsScreen", () => {
       return s;
     }
 
+    // Dictation's two engines, as the speech service reports them.
+    const speech: DictationEngines = {
+      active: "parakeet",
+      engines: [
+        {
+          id: "parakeet",
+          label: "Parakeet TDT v2 · after each pause",
+          live: false,
+          available: true,
+          loaded: true,
+          disk_gb: 0.65,
+        },
+        {
+          id: "parakeet-unified",
+          label: "Parakeet Unified · live words",
+          live: true,
+          available: true,
+          loaded: false,
+          disk_gb: 0.65,
+        },
+      ],
+    };
+
     // Serves the seed and records every write; `handle` answers a write itself first.
     function stubModels(
       s: LlmSettings,
@@ -326,6 +355,7 @@ describe("LLMSettingsScreen", () => {
             return ok({ enabled: false, reachable: false, models: [], memory: null });
           if (path === "/api/ops/local-provision/status")
             return ok({ state: "running", exit_code: null, log_tail: "[local-llm] ↓" });
+          if (path === "/api/dictate/engines") return ok(speech);
           calls.push(`${method} ${path}`);
           const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : null;
           const answer = handle(method, path, body);
@@ -491,6 +521,114 @@ describe("LLMSettingsScreen", () => {
       expect(within(models).getByText("No models of this kind on the box.")).toBeInTheDocument();
       fireEvent.click(within(models).getByRole("button", { name: "Text" }));
       expect(within(models).getByText("Qwen3.8 Flash-Next")).toBeInTheDocument();
+    });
+  });
+
+  describe("Speech rows", () => {
+    function stubSpeech(start: DictationEngines, refuse = false) {
+      let state = start;
+      const puts: unknown[] = [];
+      const ok = (o: unknown, status = 200) =>
+        new Response(JSON.stringify(o), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>(async (input, init) => {
+          const path = String(input);
+          const method = (init?.method ?? "GET").toUpperCase();
+          if (path === "/api/settings/llm") return ok(initialSettings());
+          if (path === "/api/ops/llm-usage") return ok(USAGE);
+          if (path === "/api/settings/image")
+            return ok({ enabled: false, reachable: false, models: [], memory: null });
+          if (path === "/api/dictate/engines") return ok(state);
+          if (path === "/api/dictate/engine" && method === "PUT") {
+            const body = JSON.parse(String(init?.body)) as { id: DictationEngines["active"] };
+            puts.push(body);
+            if (refuse) return ok({ detail: "no" }, 500);
+            state = { ...state, active: body.id };
+            return ok(state);
+          }
+          throw new Error(`Unexpected fetch: ${method} ${path}`);
+        }),
+      );
+      return puts;
+    }
+
+    const both = (unifiedBuilt = true): DictationEngines => ({
+      active: "parakeet",
+      engines: [
+        {
+          id: "parakeet",
+          label: "Parakeet TDT v2 · after each pause",
+          live: false,
+          available: true,
+          loaded: true,
+          disk_gb: 0.65,
+        },
+        {
+          id: "parakeet-unified",
+          label: "Parakeet Unified · live words",
+          live: true,
+          available: unifiedBuilt,
+          loaded: false,
+          disk_gb: 0.65,
+        },
+      ],
+    });
+
+    async function speechRow(name: string) {
+      const models = await screen.findByRole("region", { name: "Models" });
+      fireEvent.click(within(models).getByRole("button", { name: "Speech" }));
+      const label = await within(models).findByText(name);
+      const row = label.closest(".llm-model-row");
+      if (!(row instanceof HTMLElement)) throw new Error(`no row for ${name}`);
+      return { models, row };
+    }
+
+    it("lists both engines under Speech, one in use, and switches with Use", async () => {
+      const puts = stubSpeech(both());
+      render(<LLMSettingsScreen />);
+      const { models, row } = await speechRow("Parakeet Unified · live words");
+      const batch = within(models).getByText("Parakeet TDT v2 · after each pause");
+      expect(
+        within(batch.closest(".llm-model-row") as HTMLElement).getByText("In use"),
+      ).toBeTruthy();
+      expect(within(row).getByText(/words while you talk/)).toBeInTheDocument();
+      expect(within(models).queryByText("Qwen3-VL 30B")).toBeNull();
+      fireEvent.click(within(row).getByRole("button", { name: /Use Parakeet Unified/ }));
+      await waitFor(() => expect(within(row).getByText("In use")).toBeInTheDocument());
+      expect(puts).toEqual([{ id: "parakeet-unified" }]);
+      expect(
+        within(batch.closest(".llm-model-row") as HTMLElement).getByRole("button"),
+      ).toBeTruthy();
+    });
+
+    it("can't pick an engine the box hasn't built yet, and says how to get it", async () => {
+      stubSpeech(both(false));
+      render(<LLMSettingsScreen />);
+      const { row } = await speechRow("Parakeet Unified · live words");
+      expect(within(row).getByText(/Ops → Update/)).toBeInTheDocument();
+      expect(within(row).getByRole("button", { name: /Use Parakeet Unified/ })).toBeDisabled();
+    });
+
+    it("says so under the row when the switch fails", async () => {
+      stubSpeech(both(), true);
+      render(<LLMSettingsScreen />);
+      const { row } = await speechRow("Parakeet Unified · live words");
+      fireEvent.click(within(row).getByRole("button", { name: /Use Parakeet Unified/ }));
+      expect(await within(row).findByRole("alert")).toHaveTextContent("Couldn't switch");
+    });
+
+    it("shows the engines on the Catalog tab as built in, with nothing to do", async () => {
+      stubSpeech(both());
+      render(<LLMSettingsScreen />);
+      const models = await screen.findByRole("region", { name: "Models" });
+      fireEvent.click(within(models).getByRole("tab", { name: /Catalog/ }));
+      const { row } = await speechRow("Parakeet Unified · live words");
+      expect(within(row).getByText(/built in/)).toBeInTheDocument();
+      expect(within(row).queryByRole("button")).toBeNull();
     });
   });
 

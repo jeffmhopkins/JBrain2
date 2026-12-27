@@ -1953,6 +1953,24 @@ export interface AttachmentExtract {
 }
 
 /** Server-synced user settings (extensible object). */
+// The box's dictation engines (`api/dictate.py`): Parakeet TDT hears each phrase once it ends;
+// Parakeet Unified shows the words while they are said (docs/plans/LIVE_DICTATION_PLAN.md).
+export type DictationEngineId = "parakeet" | "parakeet-unified";
+
+export interface DictationEngine {
+  id: DictationEngineId;
+  label: string;
+  live: boolean;
+  available: boolean;
+  loaded: boolean;
+  disk_gb: number;
+}
+
+export interface DictationEngines {
+  active: DictationEngineId;
+  engines: DictationEngine[];
+}
+
 export interface AppSettings {
   // The owner's IANA display timezone (e.g. "America/New_York"), or null when
   // unset. Server-rendered times (the agent's appointment prose) localize to it
@@ -13108,6 +13126,18 @@ export const api = {
       signal: abortAfter(25_000),
     });
     return ((await response.json()) as { text: string }).text;
+  },
+
+  // Dictation's two engines (Models → Speech): which one hears dictation, and whether each is
+  // baked into the box and loaded. One is chosen; neither is downloaded or removed here.
+  async dictationEngines(): Promise<DictationEngines> {
+    const response = await request("/api/dictate/engines");
+    return (await response.json()) as DictationEngines;
+  },
+
+  async chooseDictationEngine(id: DictationEngineId): Promise<DictationEngines> {
+    const response = await request("/api/dictate/engine", jsonInit("PUT", { id }));
+    return (await response.json()) as DictationEngines;
   },
 
   // How smoothly this device drew one streamed reply (`frameMeter.ts`). Best-effort: a lost

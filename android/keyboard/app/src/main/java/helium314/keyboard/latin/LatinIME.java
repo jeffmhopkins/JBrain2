@@ -1330,6 +1330,8 @@ public class LatinIME extends InputMethodService implements
             // JBrain Keyboard: listens here, keys up, rather than switching to another input method.
             if (mJBrainVoice.available()) mJBrainVoice.toggle();
             else mRichImm.switchToShortcutIme(this);
+        } else {
+            mJBrainVoice.typing(); // JBrain Keyboard: live words step aside for a key
         }
         InputTransaction completeInputTransaction =
                 mInputLogic.onCodeInput(mSettings.getCurrent(), event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
@@ -1339,6 +1341,7 @@ public class LatinIME extends InputMethodService implements
 
     public void onTextInput(@Nullable String rawText) {
         if (rawText == null) return;
+        mJBrainVoice.typing(); // JBrain Keyboard
         // TODO: have the keyboard pass the correct key code when we need it.
         Event event = Event.createSoftwareTextEvent(rawText, KeyCode.MULTIPLE_CODE_POINTS, null);
         InputTransaction completeInputTransaction = mInputLogic.onTextInput(mSettings.getCurrent(),

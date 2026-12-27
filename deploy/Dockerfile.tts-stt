@@ -312,6 +312,68 @@ for name, sha in want.items():
         raise SystemExit(f"[parakeet] giving up on {name}")
 PY
 
+# Parakeet Unified 0.6B (nvidia/parakeet-unified-en-0.6b, NVIDIA Open Model License), dictation's
+# live choice (docs/plans/LIVE_DICTATION_PLAN.md): words shown while a phrase is still being said,
+# served by stt_live.py through tts_server.py's /stt/live. Decoded by sherpa-onnx (k2-fsa,
+# Apache-2.0), whose online recognizer keeps the buffered-streaming window and decoder state
+# between chunks; it brings its own onnxruntime library, which sits beside Kokoro's in one process
+# without trouble. Installed into BOTH interpreters, because the entrypoint runs tts_server on
+# whichever one is healthy. The weights are csukuangfj2's sherpa-onnx int8 export with 560 ms of
+# latency, pinned and hashed like Parakeet TDT's. NON-FATAL, both steps: without them /stt/live
+# answers 503 and dictation falls back to Parakeet TDT for every phrase. Keep the version in step
+# with nothing else (no other image uses it), and the filenames with stt_live.py's FILES (the test
+# guards it).
+RUN pip install --no-cache-dir --break-system-packages sherpa-onnx==2.0.4 \
+ || echo >&2 "!!!!! [stt-live] sherpa-onnx install FAILED on system python: no live words there"
+RUN [ ! -x /opt/tts-venv/bin/python ] \
+ || uv pip install --python /opt/tts-venv --no-cache sherpa-onnx==2.0.4 \
+ || echo >&2 "!!!!! [stt-live] sherpa-onnx install FAILED in the tts venv: no live words there"
+RUN python3 - <<'PY' \
+ || { echo >&2 "!!!!! [stt-live] ========================================================="; \
+      echo >&2 "!!!!! [stt-live] Parakeet Unified weight fetch FAILED — /opt/parakeet-unified"; \
+      echo >&2 "!!!!! [stt-live] removed; live dictation words are off until the next build"; \
+      echo >&2 "!!!!! [stt-live] ========================================================="; \
+      rm -rf /opt/parakeet-unified; }
+import hashlib
+import time
+import urllib.request
+from pathlib import Path
+
+repo = "csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-streaming-560ms"
+rev = "8099915bb06eb0393eeb52fbae86eb622f3d97ec"
+want = {
+    "encoder.int8.onnx": "134f6bb7507ab4e24726fc4a343eafa5ddf9f7e5f604651380612bd9abe7c2fb",
+    "encoder.int8.weights": "aa6a09d9d6d40f7a10806b3ca7601216ad961f6a4ce531546535a22a7b904b41",
+    "decoder.int8.onnx": "34fea72425d2506600772ba191a6d3f99c0710abdb68d9a3dc89fa8cb2aa473a",
+    "joiner.int8.onnx": "869f43f7d24595c55581ad3bf249a935fb8a71389fbdaa7504b9f46f93140f8a",
+    "tokens.txt": "dc0b4584ab2e4ddbf888425c076c61b736e7356a015250db7d307e6f1a8188ff",
+}
+d = Path("/opt/parakeet-unified")
+d.mkdir(parents=True, exist_ok=True)
+for name, sha in want.items():
+    url = f"https://huggingface.co/{repo}/resolve/{rev}/{name}"
+    dest = d / name
+    for attempt in range(4):
+        try:
+            print(f"[stt-live] fetching {name} (attempt {attempt + 1})", flush=True)
+            tmp = d / f"{name}.part"
+            urllib.request.urlretrieve(url, tmp)
+            digest = hashlib.sha256()
+            with tmp.open("rb") as f:
+                for block in iter(lambda: f.read(1 << 20), b""):
+                    digest.update(block)
+            if digest.hexdigest() != sha:
+                tmp.unlink()
+                raise ValueError(f"{name} does not match its pinned SHA-256")
+            tmp.rename(dest)
+            break
+        except Exception as exc:  # noqa: BLE001
+            print(f"[stt-live] {name} failed: {exc}", flush=True)
+            time.sleep(2 * (attempt + 1))
+    else:
+        raise SystemExit(f"[stt-live] giving up on {name}")
+PY
+
 # No app COPY: tts_server.py + entrypoint.sh are bind-mounted at /tts and launched via the
-# compose entrypoint. Only the baked Kokoro, CED, CAM++ and Parakeet weights and their runtimes
+# compose entrypoint. Only the baked Kokoro, CED, CAM++ and both Parakeets' weights and their runtimes
 # live in the image.

@@ -48,6 +48,7 @@ from typing import Any
 # path; loaded by file path (the api's tests) it is not.
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stt_live  # noqa: E402
 import stt_parakeet  # noqa: E402
 
 try:
@@ -643,6 +644,7 @@ def tts_health() -> dict[str, Any]:
         "tagger_available": _tagger_available(),
         "voiceprint_available": voiceprint is not None and voiceprint.available(),
         **stt_parakeet.health(),
+        **stt_live.health(),
     }
 
 
@@ -1113,6 +1115,12 @@ def multipart_file(content_type: str, body: bytes) -> bytes | None:
     return None
 
 
+# Dictation's live words (`Handler._live`). One call carries at most a few seconds of audio; the
+# api sends a fraction of a second at a time.
+LIVE_PATH = "/stt/live"
+LIVE_MAX_BYTES = 16000 * 2 * 10
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -1198,6 +1206,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path.split("?", 1)[0] == "/v1/audio/transcriptions":
             self._transcribe()
+            return
+        live = self.path.split("?", 1)[0]
+        if live == LIVE_PATH or live.startswith(LIVE_PATH + "/"):
+            self._live()
             return
         # The app pushes {"kind": "tts_debug", "on": bool} while a debug-console token is
         # live, switching on the verbose per-clip trace. Latched like the wall's flags.
@@ -1306,6 +1318,48 @@ class Handler(BaseHTTPRequestHandler):
         seconds = round(len(samples or []) / CED_RATE, 2)
         body = json.dumps({"voices": voices, "turns": got["turns"], "seconds": seconds}).encode()
         self._send(200, body, "application/json")
+
+    def _live(self) -> None:
+        """Dictation's live words (`stt_live`): `POST /stt/live` opens a phrase and answers its
+        id; `POST /stt/live/<id>` hears the next 16 kHz mono s16 audio and answers the words so
+        far; `POST /stt/live/<id>/end` hears the last of it and answers the whole phrase's words,
+        and the phrase is gone. Each answer is `{"text"}` (`{"id"}` for the open); 404 for a
+        phrase that is not open, 503 when the model is not there or busy past its wait."""
+        parts = self.path.split("?", 1)[0][len(LIVE_PATH) :].strip("/").split("/")
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            n = -1
+        if n < 0 or n > LIVE_MAX_BYTES:
+            self.close_connection = True
+            self._send(413 if n > LIVE_MAX_BYTES else 400, b"bad audio", "text/plain")
+            return
+        pcm = self.rfile.read(n) if n else b""
+        if parts == [""]:
+            key = stt_live.open_session()
+            if key is None:
+                self._send(503, b"live stt unavailable", "text/plain")
+            else:
+                self._send(200, json.dumps({"id": key}).encode(), "application/json")
+            return
+        if len(parts) > 2 or (len(parts) == 2 and parts[1] != "end") or not parts[0].isalnum():
+            self._send(404, b"not found", "text/plain")
+            return
+        last = len(parts) == 2
+        text = stt_live.finish(parts[0], pcm) if last else stt_live.feed(parts[0], pcm)
+        if text is None:
+            self._send(503, b"live stt unavailable", "text/plain")
+            return
+        self._send(200, json.dumps({"text": text}).encode(), "application/json")
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        """A phrase given up on (`/stt/live/<id>`): its session is let go at once."""
+        path = self.path.split("?", 1)[0]
+        if not path.startswith(LIVE_PATH + "/"):
+            self._send(404, b"not found", "text/plain")
+            return
+        stt_live.drop(path[len(LIVE_PATH) + 1 :])
+        self._send(204, b"", "text/plain")
 
     def _transcribe(self) -> None:
         """OpenAI's audio transcription route, answered by Parakeet in the verbose_json shape.
