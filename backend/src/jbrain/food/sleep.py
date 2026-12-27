@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from fractions import Fraction
 
 from jbrain.food.views import NightOut, SleepStageOut
 
@@ -80,16 +81,27 @@ def _staged(r: SessionRow) -> bool:
     return any(st.stage in _ASLEEP or st.stage in _AWAKE for st in r.stages)
 
 
+# A staged session wins an overlap with a stage-less one when it spans at least this share
+# of it: near the same night, the watch's stages are the better record; much shorter (its
+# battery died at 2 AM), the stage-less night is the truer total.
+STAGED_SHARE = Fraction(4, 5)
+
+
+def _rank(r: SessionRow) -> tuple[Fraction, bool]:
+    # Exact, so a session at exactly the share ties and the staged one wins the tie.
+    span = Fraction(int((r.end_at - r.start_at).total_seconds()))
+    return (span / STAGED_SHARE if _staged(r) else span), _staged(r)
+
+
 def _distinct(rows: Sequence[SessionRow]) -> list[SessionRow]:
     """The sessions that recorded different sleep. Two apps (the watch's and a phone's own
     tracker) can both write the same night; summed, it would read as twice the sleep. So of
-    any overlapping sessions one is kept: a staged one before a stage-less one, then the
-    longest. A stage-less session counts its whole span as asleep, so a phone's bedtime guess
-    a few minutes longer than the watch's night would otherwise win and read the watch's
-    awake stretches as sleep."""
+    any overlapping sessions one is kept, the longest, a staged one counted as if
+    1/STAGED_SHARE as long: a stage-less session counts its whole span as asleep, so a
+    phone's bedtime guess a few minutes longer than the watch's night must not win and read
+    the watch's awake stretches as sleep."""
     kept: list[SessionRow] = []
-    ranked = sorted(rows, key=lambda r: (_staged(r), r.end_at - r.start_at, r.end_at), reverse=True)
-    for r in ranked:
+    for r in sorted(rows, key=lambda r: (*_rank(r), r.end_at), reverse=True):
         if all(r.end_at <= k.start_at or r.start_at >= k.end_at for k in kept):
             kept.append(r)
     return kept

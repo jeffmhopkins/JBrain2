@@ -156,3 +156,21 @@ def test_a_staged_nap_never_stands_in_for_a_stage_less_night() -> None:
 
 def _st_utc(a: str, b: str, stage: str) -> SleepStageOut:
     return SleepStageOut(start=_utc(a), end=_utc(b), stage=stage)  # type: ignore[arg-type]
+
+
+def test_a_watch_that_died_early_never_replaces_the_whole_night() -> None:
+    # The watch's battery died at 01:30: its staged session covers 2h of a 7h night the phone
+    # recorded without stages. Under 80% of the span, the longer stage-less night stands.
+    watch = _session(_utc("04:30"), _utc("06:30"), [_st_utc("04:30", "06:30", "deep")], "watch")
+    phone = _session(_utc("04:00"), _utc("11:00"), [], "phone")
+    for rows in ([watch, phone], [phone, watch]):
+        night = night_of(rows)
+        assert (night.asleep_min, night.sessions, night.source) == (420, 1, "phone")
+
+
+def test_the_staged_share_is_the_boundary() -> None:
+    phone = _session(_utc("03:00"), _utc("08:00"), [], "phone")  # 300 min
+    near = _session(_utc("03:00"), _utc("07:00"), [_st_utc("03:00", "07:00", "light")], "w")
+    short = _session(_utc("03:00"), _utc("06:59"), [_st_utc("03:00", "06:59", "light")], "w")
+    assert night_of([phone, near]).source == "w"  # 240 = 80% of 300
+    assert night_of([phone, short]).source == "phone"

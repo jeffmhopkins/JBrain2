@@ -409,15 +409,19 @@ const mins = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)
 const staged = (s: SleepSession) =>
   s.stages.some((st) => ASLEEP.has(st.stage) || AWAKE.has(st.stage));
 
-/** What the box's night_of makes of the sessions ending on `date`: of overlapping sessions a
- *  staged one is kept before a stage-less one, then the longest; the rest are summed. */
+/** The box's overlap rank (food/sleep.py `_rank`): a staged session counts as 5/4 as long, so
+ *  it wins only when it spans at least 80% of a stage-less one. Integer, so a tie is exact. */
+const rank = (s: SleepSession) => mins(s.start, s.end) * (staged(s) ? 5 : 4);
+
+/** What the box's night_of makes of the sessions ending on `date`: of overlapping sessions the
+ *  best-ranked is kept; the rest are summed. */
 function night(date: string): Night | null {
   const ranked = [...sleeps.values()]
     .filter((s) => s.night === date)
     .sort(
       (a, b) =>
+        rank(b) - rank(a) ||
         Number(staged(b)) - Number(staged(a)) ||
-        mins(b.start, b.end) - mins(a.start, a.end) ||
         Date.parse(b.end) - Date.parse(a.end),
     );
   const own: SleepSession[] = [];
