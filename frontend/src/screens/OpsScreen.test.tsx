@@ -990,6 +990,32 @@ describe("OpsScreen", () => {
     expect(screen.getAllByText("Updating…")).toHaveLength(1);
   });
 
+  it("still says Updating… under a Server row switched off", async () => {
+    serve((path) => {
+      if (path === "/api/ops/update/status")
+        return json({ state: "running", exit_code: null, log_tail: "[update] building images" });
+      if (path === "/api/ops/updates")
+        return json({
+          server: {
+            sha: "abc",
+            describe: "v1",
+            built: "2026-12-24T15:00:00Z",
+            behind: 2,
+            auto: false,
+          },
+          phone: { version: 152, running: 152, auto: true },
+          watch: { version: 163, running: 163, auto: true },
+          wanted: false,
+        });
+      return null;
+    });
+    render(<OpsScreen />);
+    await openUpdates();
+    await screen.findByText("[update] building images");
+    expect(screen.getByText("Left out of Update now")).toBeInTheDocument();
+    expect(screen.getAllByText("Updating…")).toHaveLength(1);
+  });
+
   it("closed, says in one line what has an update waiting", async () => {
     const updates = (behind: number, phone: number, watchOn = true) => ({
       server: { sha: "abc", describe: "v1", built: "2026-12-24T15:00:00Z", behind, auto: true },

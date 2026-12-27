@@ -727,6 +727,14 @@ function UpdateControl() {
     const el = logRef.current;
     if (el !== null && stick.current && !logLive) el.scrollTop = el.scrollHeight;
   }, [shownLog, logLive]);
+  // Under the Server row when the rows are listed; at the card's foot when they aren't. A move
+  // between the two mounts a fresh box at its top, so a followed log is pinned again.
+  const underServer = u !== null && u !== "failed" && u.server !== undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin when the box moves or reopens
+  useLayoutEffect(() => {
+    const el = logRef.current;
+    if (el !== null && stick.current) el.scrollTop = el.scrollHeight;
+  }, [underServer, open]);
 
   function markSeen() {
     const ended = finishedAt.current;
@@ -800,12 +808,10 @@ function UpdateControl() {
     </h2>
   );
   if (!open) return <div className="ops-update-row">{head}</div>;
-  // Under the Server row when the rows are listed; below everything when they aren't.
-  const underServer = u !== null && u !== "failed" && u.server !== undefined;
   const run = (phase.step === "running" || phase.step === "done") && (
     <div key="run" className="ops-update-run">
-      {/* The Server row already says Updating…; only a restart or the outcome adds to it. */}
-      {phase.step === "running" && (phase.unreachable || !underServer) && (
+      {/* A Server row that says Updating… needs no second one; only a restart adds to it. */}
+      {phase.step === "running" && (phase.unreachable || !underServer || !u.server.auto) && (
         <p className="muted">{phase.unreachable ? "Stack restarting — hold on…" : "Updating…"}</p>
       )}
       {phase.step === "done" && (
