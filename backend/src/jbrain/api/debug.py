@@ -836,8 +836,8 @@ class ToolEvalRequest(BaseModel):
     repeats: int = Field(default=5, ge=1, le=_TOOL_EVAL_MAX_REPEATS)
     # Case names to run (all when empty), so a long run can be split or one case re-run.
     cases: list[str] = Field(default_factory=list)
-    # Tools that keep their full description in mode b.
-    hot: list[str] = Field(default_factory=lambda: sorted(tool_selection.DEFAULT_HOT))
+    # The core mode b keeps in full; the live CORE unless a trial names another.
+    hot: list[str] = Field(default_factory=lambda: sorted(tool_catalog.CORE))
     persona: Literal["jerv"] = "jerv"
 
 

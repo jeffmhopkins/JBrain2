@@ -10,7 +10,7 @@ import pytest
 
 from jbrain.agent import tool_catalog as tc
 from jbrain.agent.agents import JERV_TOOLS, agent_for_owner_reply
-from jbrain.agent.loop import ToolContext
+from jbrain.agent.loop import INSIDE_TOOLS, ToolContext
 from jbrain.agent.priming import prime_inputs
 from jbrain.agent.readtools import TOOLS_DIR
 from jbrain.agent.toolfile import load_tool
@@ -96,6 +96,12 @@ def test_the_catalog_is_built_the_same_on_every_call() -> None:
 def test_jervs_opening_prompt_stays_inside_its_budget() -> None:
     system, tools = _jerv()
     assert len(system) + _chars(tools) <= PREFIX_BUDGET_CHARS
+
+
+def test_reading_a_guide_is_not_outside_text() -> None:
+    # A guide is the box's own sidecar; counting it would gate future_task and widget,
+    # which the catalog lists in one line, behind an ask card.
+    assert tc.EXPLAIN in INSIDE_TOOLS
 
 
 def test_read_video_says_it_is_the_way_to_change_a_video() -> None:

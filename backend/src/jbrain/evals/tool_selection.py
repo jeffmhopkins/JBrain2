@@ -61,8 +61,6 @@ Mode = Literal["today", "full", "b"]
 HelperMode = Literal["beside", "serial"]
 MODES: tuple[Mode, ...] = ("today", "full", "b")
 
-DEFAULT_HOT: frozenset[str] = frozenset({"web_search", "web_fetch"})
-
 
 @dataclass(frozen=True)
 class SelectionCase:
