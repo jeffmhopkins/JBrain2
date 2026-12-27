@@ -7,6 +7,7 @@ import pytest
 
 from jbrain.food.repo import FoodRepo
 from jbrain.food.trends import (
+    StageMinutes,
     daily_totals,
     day_start,
     in_one_unit,
@@ -60,6 +61,21 @@ def test_daily_totals_count_only_finished_estimates() -> None:
         (21, None, 1, None),
         (22, None, 0, None),
     ]
+
+
+def test_daily_totals_carry_each_nights_stage_minutes() -> None:
+    night = StageMinutes(deep_min=90, light_min=240, rem_min=80, awake_min=25)
+    rows = daily_totals(
+        [], date(2026, 12, 20), date(2026, 12, 21), 0, stages={date(2026, 12, 21): night}
+    )
+    first, second = rows
+    assert (first.deep_min, first.light_min, first.rem_min, first.awake_min) == (None,) * 4
+    assert (second.deep_min, second.light_min, second.rem_min, second.awake_min) == (
+        90,
+        240,
+        80,
+        25,
+    )
 
 
 def test_mixed_units_read_in_the_newest_unit() -> None:

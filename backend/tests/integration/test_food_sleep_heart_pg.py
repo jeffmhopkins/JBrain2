@@ -80,6 +80,14 @@ async def test_sleep_sync_shows_on_today_trends_and_the_log_and_clears(
         trends = client.get("/api/food/trends", params={"days": 7}).json()
         slept = {d["date"]: d["asleep_min"] for d in trends["days"]}
         assert slept[TODAY.isoformat()] == 490 and slept[YESTERDAY.isoformat()] == 450
+        # The night sheet's comparison reads each night's stages from the same rows.
+        row = next(d for d in trends["days"] if d["date"] == TODAY.isoformat())
+        assert (row["light_min"], row["deep_min"], row["rem_min"], row["awake_min"]) == (
+            240,
+            120,
+            90,
+            30,
+        )
 
         log = client.get("/api/food/log", params={"days": 14, "kinds": "sleep"}).json()
         assert [d["date"] for d in log["days"]] == [TODAY.isoformat(), YESTERDAY.isoformat()]
@@ -213,9 +221,80 @@ async def test_heart_sync_shows_on_today_trends_and_the_log_and_clears(
         client.__exit__(None, None, None)
 
 
+def _ts(day: date, hour: int, minute: int = 0) -> int:
+    return int(datetime(day.year, day.month, day.day, hour, minute, tzinfo=UTC).timestamp())
+
+
+async def test_the_night_carries_its_heart_slices_and_a_backfill_keeps_them(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        assert client.delete("/api/food/heart").status_code == 204
+        assert client.delete("/api/food/sleep").status_code == 204
+        sleep = {"sessions": [_night("n1", TODAY)]}
+        assert client.put("/api/food/sleep", json=sleep).status_code == 200
+        window = {"from": YESTERDAY.isoformat(), "to": TODAY.isoformat()}
+        days = [
+            # The evening before bed, and two slices in bed, one sent twice.
+            {"date": YESTERDAY.isoformat(), "min": 50, "samples": [[_ts(YESTERDAY, 22), 80]]},
+            {
+                "date": YESTERDAY.isoformat(),
+                "min": 50,
+                "samples": [
+                    [_ts(YESTERDAY, 22), 80],
+                    [_ts(YESTERDAY, 23, 30), 62],
+                    [_ts(YESTERDAY, 23, 30), 64],
+                ],
+            },
+            {
+                "date": TODAY.isoformat(),
+                "min": 48,
+                "samples": [[_ts(TODAY, 8), 90], [_ts(TODAY, 3), 51]],
+            },
+        ]
+        put = client.put("/api/food/heart", json={"days": days, **window})
+        assert put.status_code == 200, put.text
+
+        def line() -> list[tuple[str, int]]:
+            day = client.get("/api/food/day", params={"date": TODAY.isoformat()}).json()
+            return [(s["at"], s["bpm"]) for s in day["heart_samples"]]
+
+        # Only bed to wake, in time order; the later of a repeated slice wins.
+        expected = [
+            (datetime.fromtimestamp(_ts(YESTERDAY, 23, 30), UTC).isoformat(), 64),
+            (datetime.fromtimestamp(_ts(TODAY, 3), UTC).isoformat(), 51),
+        ]
+        got = line()
+        assert [b for _, b in got] == [b for _, b in expected]
+        assert [datetime.fromisoformat(a) for a, _ in got] == [
+            datetime.fromisoformat(a) for a, _ in expected
+        ]
+
+        # A backfill chunk sends the days' figures with no slices: the line stays.
+        bare = [{"date": d["date"], "min": d["min"]} for d in days[1:]]
+        assert client.put("/api/food/heart", json={"days": bare, **window}).status_code == 200
+        assert [b for _, b in line()] == [64, 51]
+        # Slices read and empty do clear it.
+        empty = [{**d, "samples": []} for d in bare]
+        assert client.put("/api/food/heart", json={"days": empty, **window}).status_code == 200
+        assert line() == []
+
+        # No night, no line.
+        day = client.get("/api/food/day", params={"date": YESTERDAY.isoformat()}).json()
+        assert day["sleep"] is None and day["heart_samples"] == []
+    finally:
+        client.__exit__(None, None, None)
+
+
 @pytest.mark.parametrize(
     "body",
     [
+        {"days": [{"date": TODAY.isoformat(), "samples": [[_ts(TODAY, 3), 300]]}]},
+        {"days": [{"date": TODAY.isoformat(), "samples": [[_ts(TODAY, 3) + 3 * 86400, 60]]}]},
+        {"days": [{"date": TODAY.isoformat(), "samples": [[_ts(TODAY, 0), 60]] * 1441}]},
         {"days": [{"date": TODAY.isoformat(), "resting": 19}]},
         {"days": [{"date": TODAY.isoformat(), "max": 251}]},
         {

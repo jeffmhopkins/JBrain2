@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package helium314.keyboard.latin
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class JBrainWrittenTest {
+    @Test fun howListsOnlyWhatStillStandsInTheText() {
+        val how = JBrainVoice.how(
+            "I stop what food on the weekend",
+            said = listOf("I stop what", "deleted since", "I stop what"),
+            swiped = listOf("food", "weekend", "week"),
+        )
+        assertEquals(listOf("I stop what") to listOf("food", "weekend"), how)
+    }
+
+    @Test fun allTypedSaysNothing() {
+        assertNull(JBrainVoice.how("typed by hand", listOf("other"), listOf("words")))
+    }
+
+    @Test fun aHeldMarkTakesThePlaceOfTheRecognizersOwn() {
+        assertEquals("Is this working?", JBrainVoice.endWith("Is this working.", "?"))
+        assertEquals("Is this working, ", JBrainVoice.endWith("Is this working ", ","))
+        assertEquals("Hi!", JBrainVoice.endWith("Hi", "!"))
+        assertEquals("Really?! ", JBrainVoice.endWith("Really.", "?! "))
+        assertEquals("Testing 123. ", JBrainVoice.endWith("Testing 123.", " "))
+        assertEquals("Testing 123. ", JBrainVoice.endWith("Testing 123", JBrainVoice.DOUBLE_SPACE))
+        assertEquals("Is it? ", JBrainVoice.endWith("Is it?", JBrainVoice.DOUBLE_SPACE))
+    }
+
+    @Test fun anAskSaidTwiceButForItsPunctuationIsOne() {
+        assertTrue(JBrainAskRecent.same("Write me a haiku", "write me a haiku."))
+        assertFalse(JBrainAskRecent.same("Write me a haiku", "Write me a poem"))
+    }
+
+    @Test fun aHeldMarkWaitsForItsOwnPhrase() {
+        assertTrue(JBrainVoice.samePhrase("Is this work", "Is this working."))
+        assertFalse(JBrainVoice.samePhrase("Is this work", "Hello, testing 123."))
+        assertTrue(JBrainVoice.samePhrase("$5 for it", "Five dollars for it"))
+    }
+}

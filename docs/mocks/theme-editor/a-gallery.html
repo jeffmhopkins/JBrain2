@@ -1,0 +1,77 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Theme A · Gallery and color list</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="chrome.css"><link rel="stylesheet" href="theme.css">
+<style>
+.pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pcard { border: 1.5px solid var(--border); border-radius: 14px; padding: 6px; cursor: pointer; background: var(--surface); position: relative; }
+.pcard.on { border-color: var(--steel); }
+.pcard .nm { display: flex; align-items: center; gap: 6px; padding: 6px 4px 2px; font-size: var(--fs-secondary); }
+.pcard .nm .ic { width: 15px; height: 15px; }
+.pcard .tick { position: absolute; top: 12px; right: 12px; width: 22px; height: 22px; border-radius: 50%; background: var(--steel); color: var(--bg); display: grid; place-items: center; }
+.pcard .tick .ic { width: 14px; height: 14px; stroke-width: 2.5; }
+.pcard.new { display: grid; place-items: center; min-height: 140px; color: var(--text-2); border-style: dashed; background: none; font-size: var(--fs-secondary); text-align: center; gap: 4px; }
+.slot { font-size: 10px; color: var(--text-2); display: inline-flex; align-items: center; gap: 2px; }
+.slot .ic { width: 12px; height: 12px; }
+.acts { display: flex; gap: 8px; }
+.acts .btn { flex: 1; min-height: 40px; font-size: var(--fs-secondary); }
+</style></head><body>
+<p class="dir">Theme A · Gallery and color list</p>
+<p class="dirsub">Device settings → Theme opens its own screen. Every theme is a card showing a live slice of the app in its colors: the three you have today, three new starters (Black, Midnight, Paper) and your own. Below the gallery, the twelve colors as a plain list, grouped Surfaces, Text, Accents; tap one for the picker. Changing a built-in theme doesn't touch it: a bar offers <i>Save as new</i> or <i>Undo</i>. Your own themes change in place. <i>Follow phone</i> keeps today's System behavior, with a dark and a light pick. A theme can also carry a chat background: one picture or a set, each new conversation taking the next one and keeping it, under a Darkness slider. Generate takes one idea and a count (1, 4 or 10) and fills in on the box while you keep chatting. Try: pick Midnight, tap Background, drag the square; open Northern lights' background, drag Darkness, Generate 4. <i>New pictures every night</i> keeps the idea and a count on the theme and makes a fresh set at 2 AM; chats already opened keep theirs, and a failed night keeps today's set.</p>
+<div class="frames">
+  <div><p class="cap"><b>Opened</b> · Dark+ picked, as on your phone now.</p><div class="phone" data-mock></div></div>
+  <div><p class="cap"><b>Editing</b> · Dark+'s Accent being changed; the picker shows the readability checks it affects.</p><div class="phone" data-mock data-open="picker"></div></div>
+  <div><p class="cap"><b>A picture theme</b> · Northern lights, six generated pictures at 55% dark.</p><div class="phone" data-mock data-open="scroll"></div></div>
+  <div><p class="cap"><b>Background sheet</b> · the set, darkness, add a photo or generate more.</p><div class="phone" data-mock data-open="bg"></div></div>
+  <div><p class="cap"><b>Every night</b> · the same sheet scrolled down: a fresh set made from the theme's idea while the box sleeps.</p><div class="phone" data-mock data-open="night"></div></div>
+  <div><p class="cap"><b>Follow phone</b> · Paper for light, Midnight for dark; this frame is on Paper.</p><div class="phone" data-mock data-mode="system" data-active="paper"></div></div>
+</div>
+<script src="theme.js"></script>
+<script>
+const render = (api, body) => {
+  const { st, icon, TOKENS } = api;
+  const c = api.colors(), act = api.active();
+  if (st.mode === 'system' && !st.slot) { st.slot = api.isLight(c) ? 'light' : 'dark'; st.lightId = 'paper'; st.darkId = 'midnight'; }
+  const card = (p) => `<div class="pcard ${p.id === st.activeId ? 'on' : ''}" data-p="${p.id}">${api.sample(p.id === st.activeId ? c : p.c, { mini: true, bg: p.id === st.activeId ? api.bg() : p.bg })}
+      <div class="nm"><span class="grow ell">${p.name}${p.id === st.activeId && api.dirty() ? ' · edited' : ''}</span>
+      ${st.mode === 'system' && p.id === st.darkId ? `<span class="slot">${icon('moon')}</span>` : ''}${st.mode === 'system' && p.id === st.lightId ? `<span class="slot">${icon('sun')}</span>` : ''}</div>
+      ${p.id === st.activeId ? `<span class="tick">${icon('check')}</span>` : ''}</div>`;
+  const groups = ['Surfaces', 'Text', 'Accents'];
+  const base = ThemeMock.PRESETS.find((p) => p.id === (st.draft ? st.draft.baseId : st.activeId));
+  const bad = api.failing(c);
+  body.innerHTML = `
+    <div class="seg"><button data-m="fixed" class="${st.mode === 'fixed' ? 'on' : ''}">One theme</button><button data-m="system" class="${st.mode === 'system' ? 'on' : ''}">Follow phone</button></div>
+    ${st.mode === 'system' ? `<div class="seg"><button data-s="dark" class="${st.slot === 'dark' ? 'on' : ''}">${'When dark · ' + api.preset(st.darkId).name}</button><button data-s="light" class="${st.slot === 'light' ? 'on' : ''}">${'When light · ' + api.preset(st.lightId).name}</button></div>` : ''}
+    <div class="lab glab">Built in</div>
+    <div class="pgrid">${st.presets.filter((p) => p.builtin).map(card).join('')}</div>
+    <div class="lab glab">Yours</div>
+    <div class="pgrid">${st.presets.filter((p) => !p.builtin).map(card).join('')}<div class="pcard new" data-new><div>${icon('plus')}<br>Copy ${act.name}</div></div></div>
+    ${api.dirty() ? `<div class="dbar"><span class="grow">${act.name} is built in. Keep these colors?</span><button class="btn ghost" data-undo>Undo</button><button class="btn primary" data-save>Save as new</button></div>` : ''}
+    ${!act.builtin ? `<div class="acts"><button class="btn ghost" data-rename>${icon('edit')}Rename</button><button class="btn ghost" data-share>${icon('share')}Share</button><button class="btn danger" data-del>${icon('trash')}Delete</button></div>` : ''}
+    <div class="lab glab">Chat background · ${act.name}</div>
+    <div class="card">${api.bgRow()}</div>
+    ${api.bg() && api.bg().set.length ? `<div class="convs">${[0, 1, 2].map((i) => api.chatShot(i)).join('')}</div><p class="note" style="padding-top:0">Three open conversations, each keeping the picture it started with.</p>` : ''}
+    <div class="lab glab">Colors · ${act.name}</div>
+    ${groups.map((g) => `<div class="card">${TOKENS.filter((t) => t.group === g).map((t) => `<div class="crow" data-k="${t.k}"><span class="sw-dot" style="background:${c[t.k]}"></span><div class="grow"><div class="nm">${t.label}</div><div class="wh">${t.what}</div></div>${base && base.c[t.k] !== c[t.k] ? '<span class="chg"></span>' : ''}<span class="hx">${c[t.k]}</span>${icon('chev')}</div>`).join('')}</div>`).join('')}
+    ${bad.length ? `<div class="warnline">${icon('warn')}<span>${bad.map((b) => b.label).join(', ')} may be hard to read.</span></div>` : `<p class="note">Every word clears the readability checks.</p>`}
+  `;
+  body.querySelectorAll('[data-p]').forEach((el) => (el.onclick = () => { api.pick(el.dataset.p); if (st.mode === 'system') { if (st.slot === 'dark') st.darkId = el.dataset.p; else st.lightId = el.dataset.p; api.rerender(true); } }));
+  body.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { st.mode = b.dataset.m; st.slot = null; api.rerender(true); }));
+  body.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { st.slot = b.dataset.s; api.pick(st.slot === 'dark' ? st.darkId : st.lightId); }));
+  api.wireBgRow(body);
+  body.querySelectorAll('[data-k]').forEach((r) => (r.onclick = () => api.picker(r.dataset.k)));
+  const q = (s) => body.querySelector(s);
+  if (q('[data-new]')) q('[data-new]').onclick = () => api.saveSheet();
+  if (q('[data-save]')) q('[data-save]').onclick = () => api.saveSheet();
+  if (q('[data-undo]')) q('[data-undo]').onclick = () => api.discard();
+  if (q('[data-del]')) q('[data-del]').onclick = () => api.openSheet('Delete ' + act.name + '?', `<p class="sm dim" style="margin:0">This phone goes back to Dark+. Other phones using it keep their own copy.</p>`, `<button class="btn ghost" data-c>Cancel</button><button class="btn danger" data-d>Delete</button>`, (sh) => { sh.querySelector('[data-c]').onclick = api.closeSheet; sh.querySelector('[data-d]').onclick = () => api.remove(act.id); });
+  if (q('[data-share]')) q('[data-share]').onclick = () => api.toast('Copied a theme link. Open it on another phone to add “' + act.name + '”.');
+  if (q('[data-rename]')) q('[data-rename]').onclick = () => api.openSheet('Rename', `<input class="input" data-n value="${act.name}">`, `<button class="btn primary block" data-ok>Save</button>`, (sh) => { sh.querySelector('[data-ok]').onclick = () => { act.name = sh.querySelector('[data-n]').value || act.name; api.closeSheet(); api.rerender(true); }; });
+};
+render.open = (api, what) => {
+  if (what === 'picker') { api.setColor('steel', '#8fb8e8'); api.rerender(); api.picker('steel'); }
+  if (what === 'bg') { api.pick('mine-2'); api.bgSheet(); }
+  if (what === 'night') { api.pick('mine-2'); api.bgSheet(); setTimeout(() => { const b = api.phone.querySelector('.sbody'); b.scrollTop = 9999; }, 60); }
+  if (what === 'scroll') { api.pick('mine-2'); setTimeout(() => { const b = api.phone.querySelector('[data-body]'); b.scrollTop = b.querySelector('[data-bgrow]').offsetTop - 120; }, 30); }
+};
+ThemeMock.boot(render);
+</script>
+</body></html>

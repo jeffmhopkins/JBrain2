@@ -101,6 +101,7 @@ import type {
   SweepTrigger,
   Task,
   TaskAttachment,
+  ThemeOut,
   VideoDetail,
   WikiArticleOut,
   WikiLandingOut,
@@ -1821,6 +1822,28 @@ const attachmentExtracts = new Map<string, AttachmentExtract[]>();
 const analyzingAttachments = new Set<string>();
 // Notes with a note-level re-run in flight (409s a second POST).
 const analyzingNotes = new Set<string>();
+
+// The owner's own themes (GET /api/themes, PUT/DELETE /api/themes/{id}): one to show the Yours row.
+let THEMES: ThemeOut[] = [
+  {
+    id: "mine-kitchen",
+    name: "Kitchen at night",
+    colors: {
+      bg: "#100d0b",
+      surface: "#1a1613",
+      "surface-2": "#231e1a",
+      border: "#3a322b",
+      text: "#ece4da",
+      "text-2": "#a89a8b",
+      "text-3": "#6a5f55",
+      steel: "#d0a070",
+      green: "#8fbc9a",
+      amber: "#c9a36a",
+      rose: "#cf8a8f",
+      violet: "#a493c9",
+    },
+  },
+];
 
 // The first server-synced settings object (theme/text-size stay local).
 const SETTINGS: AppSettings = {
@@ -8511,6 +8534,20 @@ export const mockFetch: typeof fetch = async (input, init) => {
     }
   }
   if (path === "/api/map-places" || path.startsWith("/api/map-places/")) return mockMapPlaces();
+  if (path === "/api/themes" && method === "GET") return json({ themes: THEMES });
+  const themeId = path.match(/^\/api\/themes\/([a-z0-9-]+)$/)?.[1];
+  if (themeId && method === "PUT") {
+    const body = JSON.parse(String(init?.body)) as Omit<ThemeOut, "id">;
+    const theme = { id: themeId, ...body };
+    THEMES = THEMES.some((t) => t.id === themeId)
+      ? THEMES.map((t) => (t.id === themeId ? theme : t))
+      : [...THEMES, theme];
+    return json({ themes: THEMES });
+  }
+  if (themeId && method === "DELETE") {
+    THEMES = THEMES.filter((t) => t.id !== themeId);
+    return json({ themes: THEMES });
+  }
   if (path === "/api/settings" && method === "GET") return json(SETTINGS);
   if (path === "/api/settings" && method === "PUT") {
     const patch = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -9712,8 +9749,12 @@ export const mockFetch: typeof fetch = async (input, init) => {
       wanted: false,
     });
   if (path === "/api/ops/updates/auto") return json(JSON.parse(String(init?.body ?? "{}")));
-  if (path === "/api/ops/updates/now" && init?.method === "POST")
+  if (path === "/api/ops/updates/now" && init?.method === "POST") {
+    // Started for real, so the card's run log streams in the mock as it does on the box.
+    mockUpdate.state = "running";
+    mockUpdate.ticks = 0;
     return json({ server: "started" }, 202);
+  }
   if (path === "/api/ops/update" && init?.method === "POST") {
     mockUpdate.state = "running";
     mockUpdate.ticks = 0;

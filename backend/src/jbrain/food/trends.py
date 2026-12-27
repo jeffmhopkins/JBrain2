@@ -6,12 +6,22 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
+from typing import TypedDict
 
 from jbrain.food.logic import to_unit
 from jbrain.food.views import AveragePointOut, MealOut, TrendDayOut, WeightOut
 
 DEFAULT_UNIT = "lb"
 AVERAGE_DAYS = 7
+
+
+class StageMinutes(TypedDict):
+    """A night's minutes per stage, as a trend day carries them."""
+
+    deep_min: int
+    light_min: int
+    rem_min: int
+    awake_min: int
 
 
 def day_start(day: date, tz_offset_minutes: int) -> datetime:
@@ -35,6 +45,7 @@ def daily_totals(
     burned: Mapping[date, float] | None = None,
     asleep: Mapping[date, int] | None = None,
     resting: Mapping[date, int] | None = None,
+    stages: Mapping[date, StageMinutes] | None = None,
 ) -> list[TrendDayOut]:
     """One row per local day. Only a finished estimate counts toward the sums: a meal
     still estimating, or whose estimate failed, has calories nobody knows yet. `burned`
@@ -42,6 +53,7 @@ def daily_totals(
     burned = burned or {}
     asleep = asleep or {}
     resting = resting or {}
+    stages = stages or {}
     logged: dict[date, int] = {}
     sums: dict[date, list[float]] = {}
     for meal in meals:
@@ -56,6 +68,7 @@ def daily_totals(
     for day in span(first, last):
         acc = sums.get(day)
         kcal, protein, carbs, fat = (round(v, 1) for v in acc) if acc else (None,) * 4
+        night = stages.get(day)
         rows.append(
             TrendDayOut(
                 date=day,
@@ -67,6 +80,10 @@ def daily_totals(
                 burned_kcal=burned.get(day),
                 asleep_min=asleep.get(day),
                 resting_bpm=resting.get(day),
+                deep_min=night["deep_min"] if night else None,
+                light_min=night["light_min"] if night else None,
+                rem_min=night["rem_min"] if night else None,
+                awake_min=night["awake_min"] if night else None,
             )
         )
     return rows

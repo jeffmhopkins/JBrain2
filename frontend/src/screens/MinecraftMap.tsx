@@ -1438,7 +1438,11 @@ export function MapPage({ host, at }: { host: MapHost; at?: MapIntent | undefine
             tk.current = null;
             redraw();
           });
-    mo?.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    // Themes past Dark+ / Light change only inline colors, under the same data-theme.
+    mo?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "style"],
+    });
     return () => mo?.disconnect();
   }, [redraw]);
 

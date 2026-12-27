@@ -52,11 +52,41 @@ Dual theme, dark-first. Implementation:
 
 - All colors are CSS custom properties on `:root`, overridden by
   `[data-theme="light"]`. Components reference tokens only.
-- Default follows `prefers-color-scheme`; Device settings → This phone → Theme overrides it
-  (`system | dark | dark-bright | light`), persisted locally and (later) as a
-  user setting.
-- `dark-bright` ("Dark+") is a dark variant that inherits every dark neutral
-  and only lifts `--border` to `#464A52` for stronger, brighter hairlines.
+- **Themes are presets of twelve colors** (owner, 2026-12-27 — binding mock
+  `docs/mocks/theme-editor/a-gallery.html`, direction A). The twelve: Background
+  (`--bg`), Cards (`--surface`), Raised (`--surface-2`), Lines (`--border`), Text,
+  Secondary text, Faint text (`--text`, `--text-2`, `--text-3`), Accent (`--steel`), Good
+  (`--green`), Warning (`--amber`), Danger (`--rose`) and jerv (`--violet`). Everything else
+  a theme changes is derived from them (`frontend/src/themeColors.ts` `themeVars`): the 13%
+  tints, the scrim, the composer floor, and the light-theme accent words deepened toward
+  `--text` as the `[data-theme="light"]` block does. Lanes, map, media and entity colors are
+  not part of a theme.
+- **Built-ins:** Dark, Dark+ (`dark-bright`) and Light paint from tokens.css through
+  `[data-theme]` as before; Black, Midnight and Paper are color sets painted inline. The
+  owner's own themes (`mine-…` ids) are copies saved from any theme, kept in one owner-only
+  `app.settings` key and synced across phones (`GET /api/themes`, then `PUT` / `DELETE
+  /api/themes/{id}` one theme at a time, so two phones never undo each other). The phone
+  caches the list for first paint and queues any write the box hasn't taken; a sync lays
+  that queue over the box's list, and the queue is sent again when the phone comes back
+  online or the app is reopened. A write the box refuses for good (a 51st theme) is dropped
+  with a line saying so, so it never holds up later ones. Deleting the theme this phone wears
+  puts it on Dark+ or Light by the deleted theme's background; a pick naming a theme deleted
+  on another phone (whose colors this phone no longer has) wears Dark.
+  An inline theme sets its custom properties on `<html>` over `[data-theme]` set to `dark` or
+  `light` by its background's luminance, so per-light/dark stylesheet rules still apply.
+- **Editor:** Device settings → This phone → Theme, opened in place like every setting:
+  *One theme* / *Follow phone* (Follow phone keeps a dark pick and a light pick, default
+  Dark / Light), the built-in and own theme cards (each a slice of the app in its colors),
+  then the twelve colors grouped Surfaces / Text / Accents, each opening a shade square, hue
+  strip and hex field in place with the readability checks it affects. Changing a built-in
+  never changes it: the edit previews live as a draft with *Undo* / *Save as new*. An own
+  theme changes in place and saves after a pause; it can be renamed or deleted (two taps).
+  Which theme a phone wears stays on that phone. The cards' app slice is a fixed miniature
+  (9–11px type, 8–14px radii) that does not follow the text-size setting: it is a swatch of
+  the colors, not text to read.
+- **Readability checks** (`checks`): text on background and secondary text on cards at 4.5:1,
+  accent words on cards at 3:1, faint text at 2.2:1, lines against cards at 1.15:1. A failing
+  check warns; it never blocks a save.
 - A shared Minecraft map link (`/mc/s/{token}`) defaults to Dark+ when the
   viewer has no saved theme; it is not persisted, and a saved pick still wins.
 - The PWA `theme-color` meta updates with the active theme.
@@ -1198,7 +1228,7 @@ worth of scrolling). The pattern the old Settings grid used:
   open it"); open, a row each for the server, the phone app, the JBrain Keyboard and the watch (the keyboard has no switch of its own: the phone app installs it, so it goes with the phone's; what is new and the versions, or *Left out of Update now* for one switched off, and inside
   the app *Install it now*, *Update the keyboard* (its setup screen) and *Update the watch* for a build that didn't install itself; the *Include* switches, which only pick what Update now does, moved to Server settings → Updates in the settings sweep W2, and the card's note ends *The switches: Server settings → Updates.*) over the **one
   Update now** (its caption names what it will do, *The server, then the phone, the keyboard and the watch*, and with every
-  switch off it is disabled; tap, *Tap again to update*, the log, *Reload app* — the only update control in the PWA; a
+  switch off it is disabled; tap, *Tap again to update*, the log, which opens out of the Server row it belongs to, under it and above the phone's (owner 2026-12-27; at the card's foot only when the rows couldn't be read), *Reload app* — the only update control in the PWA; a
   server already on the latest main is left alone; it asks the box on every open and return to the foreground, so a
   running update is picked back up after the app was closed, and a result under an hour old
   shows once with *Dismiss*; the log streams in like a reply (owner 2026-12-22): each three-second read's tail is joined onto the last, its new lines let out a word at a time over about the wait for the next read (`pacedText.ts`), each word fading in at a tool's pace and the box following its end by the pixel, unless scrolled up); the **History** graphs with their range picker.
@@ -2229,7 +2259,12 @@ whatever is on screen, not the app.
   *Open in JBrain*, a quiet steel link in the corner. Errors and *Saved to your notes.* are small glass pills.
   The words fade into the card's top and bottom edges rather than end cut through a line, the
   card's glass sits on a layer under them so a scroll never re-blurs it, and the card follows a
-  growing reply only while it is scrolled to its end.
+  growing reply only while it is scrolled to its end. A sideways swipe (past 30% of its width,
+  or any quick flick) throws the card off, 180 ms, and the next question starts a new chat (owner, 2026-12-27: *"if I
+  side-swipe the response bubble, it should just kind of clear the previous conversation"*); the
+  old chat stays in the app's list; a question sent while it slides is the new chat's first. Up and
+  down stays the card's scroll (`touch-action: pan-y`, on its scrolling words too), and
+  a reply still being written only leans a little with the finger and springs back.
   A failure says *Couldn't reach the box. Try again.* in `--warn-text` and hands the words and
   picture back to the box; a cut-off answer points to the chat. An Entry says *Saved to your
   notes.*, or *Saved. JBrain sends it when it's next open.* when it waits in the app's outbox.

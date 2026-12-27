@@ -21,6 +21,7 @@ import type {
   FoodRefSource,
   FoodTrends,
   HeartDay,
+  HeartSample,
   ItemPatch,
   LogDay,
   Meal,
@@ -316,6 +317,10 @@ function trends(count: number, tz: number): FoodTrends {
         fat_g: null,
         burned_kcal: burnedKcal,
         asleep_min: night(date)?.asleep_min ?? null,
+        deep_min: night(date)?.deep_min ?? null,
+        light_min: night(date)?.light_min ?? null,
+        rem_min: night(date)?.rem_min ?? null,
+        awake_min: night(date)?.awake_min ?? null,
         resting_bpm: restingOn(date),
       };
     }
@@ -330,6 +335,10 @@ function trends(count: number, tz: number): FoodTrends {
       fat_g: sum("fat_g"),
       burned_kcal: burnedKcal,
       asleep_min: night(date)?.asleep_min ?? null,
+      deep_min: night(date)?.deep_min ?? null,
+      light_min: night(date)?.light_min ?? null,
+      rem_min: night(date)?.rem_min ?? null,
+      awake_min: night(date)?.awake_min ?? null,
       resting_bpm: restingOn(date),
     };
   });
@@ -488,7 +497,21 @@ function day(date: string, tz: number): FoodDay {
     needs_review: that.filter((m) => !m.approved_at),
     sleep: night(date),
     resting_bpm: restingOn(date),
+    heart_samples: nightHeart(night(date)),
   };
+}
+
+/** Five-minute heart rate over a mock night, by the stage each slice falls in. */
+function nightHeart(n: Night | null): HeartSample[] {
+  if (!n) return [];
+  const BPM: Partial<Record<SleepStage, number>> = { deep: 50, light: 56, rem: 63, sleeping: 56 };
+  const out: HeartSample[] = [];
+  for (let t = Date.parse(n.start_at); t <= Date.parse(n.end_at); t += 5 * 60_000) {
+    const st = n.stages.find((x) => Date.parse(x.start) <= t && t < Date.parse(x.end));
+    const base = (st && BPM[st.stage]) ?? 68;
+    out.push({ at: new Date(t).toISOString(), bpm: base + Math.round(Math.sin(t / 7e5) * 3) });
+  }
+  return out;
 }
 
 function log(before: string, count: number, tz: number, kinds: string[]): FoodLog {

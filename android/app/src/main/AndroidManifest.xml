@@ -288,6 +288,7 @@
             android:name=".dictate.VoiceService"
             android:exported="true">
             <meta-data android:name="com.jbrain.voice.LISTEN_WITH" android:value="true" />
+            <meta-data android:name="com.jbrain.voice.REWRITE_HOW" android:value="true" />
         </service>
 
         <!-- JBrain Keyboard's quiet updates: Android's answer, from the installer's PendingIntent alone. -->

@@ -544,18 +544,27 @@ function UpdateKeyboard() {
 /** The rows (owner 2026-12-24, mock docs/mocks/update-controls/ A): what is new for each.
  *  Which of them Update now takes in is a standing choice, so its switches are Server settings →
  *  Updates (settings sweep W2). */
-function UpdateTargets({ u, running }: { u: Known; running: boolean }) {
+function UpdateTargets({
+  u,
+  running,
+  serverRun,
+}: {
+  u: Known;
+  running: boolean;
+  /** The run's status and log, opened right under the Server row (owner 2026-12-27). */
+  serverRun: ReactNode;
+}) {
   if (u === "failed") {
     return <p className="ops-updates-note">The box didn't say what's new. Open Ops again.</p>;
   }
   if (u === null) return null;
   return (
     <div className="ops-updates">
-      {rowsOf(u).map((t) => {
+      {rowsOf(u).flatMap((t) => {
         const lines = targetLines(t.id, u, running);
         // Switched off, the row says so rather than offering what Update now won't install.
         const line = u[t.id].auto ? lines : { ...lines, text: "Left out of Update now", tone: "" };
-        return (
+        const row = (
           <div key={t.id} className="ops-updates-row">
             <span className="ops-updates-ico">
               <TargetIcon kind={t.icon} />
@@ -574,6 +583,7 @@ function UpdateTargets({ u, running }: { u: Known; running: boolean }) {
             </span>
           </div>
         );
+        return t.id === "server" && serverRun ? [row, serverRun] : [row];
       })}
     </div>
   );
@@ -717,6 +727,14 @@ function UpdateControl() {
     const el = logRef.current;
     if (el !== null && stick.current && !logLive) el.scrollTop = el.scrollHeight;
   }, [shownLog, logLive]);
+  // Under the Server row when the rows are listed; at the card's foot when they aren't. A move
+  // between the two mounts a fresh box at its top, so a followed log is pinned again.
+  const underServer = u !== null && u !== "failed" && u.server !== undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin when the box moves or reopens
+  useLayoutEffect(() => {
+    const el = logRef.current;
+    if (el !== null && stick.current) el.scrollTop = el.scrollHeight;
+  }, [underServer, open]);
 
   function markSeen() {
     const ended = finishedAt.current;
@@ -790,10 +808,28 @@ function UpdateControl() {
     </h2>
   );
   if (!open) return <div className="ops-update-row">{head}</div>;
+  const run = (phase.step === "running" || phase.step === "done") && (
+    <div key="run" className="ops-update-run">
+      {/* A Server row that says Updating… needs no second one; only a restart adds to it. */}
+      {phase.step === "running" && (phase.unreachable || !underServer || !u.server.auto) && (
+        <p className="muted">{phase.unreachable ? "Stack restarting — hold on…" : "Updating…"}</p>
+      )}
+      {phase.step === "done" && (
+        <p className={phase.ok ? "muted" : "ops-error"}>
+          {phase.ok ? "Update complete." : "Update failed — see log."}
+        </p>
+      )}
+      {/* One element for both views, so reopening mid-update or finishing keeps the
+          follow position instead of remounting at the top. */}
+      <pre className="ops-update-log" ref={logRef} onScroll={onLogScroll} data-stream-runway="">
+        {shownLog}
+      </pre>
+    </div>
+  );
   return (
     <div className="ops-update-row">
       {head}
-      <UpdateTargets u={u} running={phase.step === "running"} />
+      <UpdateTargets u={u} running={phase.step === "running"} serverRun={underServer && run} />
       {phase.step === "idle" && (
         <button
           type="button"
@@ -848,21 +884,7 @@ function UpdateControl() {
           from the line on its screen.
         </p>
       )}
-      {phase.step === "running" && (
-        <p className="muted">{phase.unreachable ? "Stack restarting — hold on…" : "Updating…"}</p>
-      )}
-      {phase.step === "done" && (
-        <p className={phase.ok ? "muted" : "ops-error"}>
-          {phase.ok ? "Update complete." : "Update failed — see log."}
-        </p>
-      )}
-      {/* One element for both views, so reopening mid-update or finishing keeps the
-          follow position instead of remounting at the top. */}
-      {(phase.step === "running" || phase.step === "done") && (
-        <pre className="ops-update-log" ref={logRef} onScroll={onLogScroll} data-stream-runway="">
-          {shownLog}
-        </pre>
-      )}
+      {!underServer && run}
       {phase.step === "done" && (
         <>
           {phase.ok && (
