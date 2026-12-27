@@ -36,7 +36,7 @@ Each is marked `JBrain Keyboard` where it is made.
   formal as icons (`jbrain_ic_*`, a tooltip on a long press names one, except Clean up, whose long
   press holds it on, the ring its only sign: ringed in the accent, it then runs on its own on what each listening typed
   once the mic goes off, `JBrainAi.PREF_AUTO_CLEAN`), the owner's own buttons by their first
-  letters, Undo, and the mic, which lights while listening with a ring that grows with the voice
+  letters, Undo, and the mic, with Clean up pinned just left of it outside the buttons that scroll, which lights while listening with a ring that grows with the voice
   and turns amber while the box is still hearing what was said (`IHeard.working`, the watch's
   amber); a rewrite lights and pulses its own button until the text comes back;
   `JBrainAi.kt` and `JBrainAiScreen.kt` (new) are the keyboard's noise gate, its accent color (the

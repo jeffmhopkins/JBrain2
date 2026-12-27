@@ -1042,6 +1042,7 @@ public class LatinIME extends InputMethodService implements
             super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, composingSpanStart, composingSpanEnd);
         // JBrain Keyboard: the owner moved the cursor while live words showed. They are taken out
         // before anything here can commit them as text, and that move makes the next update.
+        mJBrainVoice.selectionReported(newSelStart, newSelEnd);
         if (!mInputLogic.mConnection.isBelatedExpectedUpdate(oldSelStart, newSelStart, oldSelEnd, newSelEnd,
                 composingSpanStart, composingSpanEnd)
                 && mJBrainVoice.cursorMoved(newSelStart, newSelEnd, composingSpanStart, composingSpanEnd)) return;
