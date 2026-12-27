@@ -1,11 +1,14 @@
 // Today's meals in one card (FOOD_TRACKER_PLAN.md "Today, direction A"; binding mock
 // docs/mocks/food-tracker/today/dir-a.html): a strip of the waking day with a dot per meal, then
 // the meals grouped by slot under one heading each (its time range, and its total when it holds
-// more than one). A thumbnail shows only for a meal with a photo; the second line is always the
-// protein, "fixed by you" a pencil mark on it and a favourite a star.
+// more than one). A meal with no photo shows a food icon picked from its words in the photo's
+// place (FoodIcon); the second line is always the protein, "fixed by you" a pencil mark on it
+// and a favourite a star.
 
 import { type ReactNode, useRef } from "react";
 import { PencilIcon } from "../components/icons";
+import { FoodIcon } from "./FoodIcon";
+import { iconForMeal } from "./foodIcons";
 import { clockTime, kcalText, mealLabel, mealTitle } from "./format";
 import type { Meal, MealLabel } from "./types";
 
@@ -182,7 +185,11 @@ function Entry({
       {...press}
     >
       <span className="fm-t">{clockTime(meal.eaten_at)}</span>
-      {photo && <img className="fm-thumb" src={photo} alt="" />}
+      {photo ? (
+        <img className="fm-thumb" src={photo} alt="" />
+      ) : (
+        <FoodIcon id={iconForMeal(meal)} className="fm-thumb" />
+      )}
       <span className="fm-nm">
         {meal.status === "estimating" && !unsaved ? (
           <span className="food-pending" aria-hidden="true" />

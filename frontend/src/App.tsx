@@ -9,6 +9,7 @@ import { CastFloat } from "./components/CastFloat";
 import { EditLayer } from "./components/EditLayer";
 import { Launcher, type LauncherTarget } from "./components/Launcher";
 import { MoveDomainSheet } from "./components/MoveDomainSheet";
+import { ScreenErrorBoundary } from "./components/ScreenErrorBoundary";
 import { Settle } from "./components/Settle";
 import { TopBar } from "./components/TopBar";
 import { WatchFloat } from "./components/WatchFloat";
@@ -1026,7 +1027,11 @@ export function App() {
               {/* Cards open the list detail layer; listsKey remounts on its close. */}
               {card === "lists" && <ListsScreen key={listsKey} onOpenList={setListView} />}
               {/* Owner-only location surface: Devices / Timeline / Map. */}
-              {card === "location" && <LocationScreen />}
+              {card === "location" && (
+                <ScreenErrorBoundary name="Location">
+                  <LocationScreen />
+                </ScreenErrorBoundary>
+              )}
               {/* jmolt's own screen: account, review queue, nightly schedule. */}
               {card === "jmolt" && <JmoltScreen />}
               {/* Public share links for uploaded files. */}

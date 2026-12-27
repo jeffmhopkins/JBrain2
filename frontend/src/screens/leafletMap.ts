@@ -342,6 +342,9 @@ export function createLocationMap(
     // minute-by-minute re-read would otherwise re-fit away the owner's pan and zoom.
     const tileSpots: L.LatLng[] = [];
     for (const tile of state.tiles ?? []) {
+      // A Tile with no position (L.latLng(null) is null) would throw deep in Leaflet and
+      // take the whole screen down with it.
+      if (!Number.isFinite(tile.lat) || !Number.isFinite(tile.lon)) continue;
       const c = L.latLng(tile.lat, tile.lon);
       if (tile.selected && tile.accuracyM) {
         L.circle(c, {

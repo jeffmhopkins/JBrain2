@@ -473,9 +473,8 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   );
   // Keyed on the spot to about 10 m, not the object: each minute's re-read is a new object,
   // and a new frame would undo the owner's pan and zoom.
-  const tileAt = pickedTile?.last_heard
-    ? `${pickedTile.last_heard.lat.toFixed(4)},${pickedTile.last_heard.lon.toFixed(4)}`
-    : null;
+  const pickedSpot = mapTiles.find((t) => t.id === pickedTile?.id) ?? null;
+  const tileAt = pickedSpot ? `${pickedSpot.lat.toFixed(4)},${pickedSpot.lon.toFixed(4)}` : null;
   const tileFrame = useMemo(() => {
     if (!tileAt) return null;
     const [lat, lon] = tileAt.split(",").map(Number);

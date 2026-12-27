@@ -1943,6 +1943,17 @@ tinted by the type's accent (see "Entity-type accents") on entity rows and the
 entity hub header. The glyph carries the *type*; the row's dot still carries the
 *domain*.
 
+**Food icons** — the stand-in for a meal photo on JHealth's Today and Log (`food/FoodIcon.tsx`,
+owner's pick 2026-12-27 of three styles: "outline on a tinted tile"). 49 outline glyphs
+(`food/foodIconArt.ts`): Lucide's food icons plus a dozen drawn in the same idiom for foods Lucide
+lacks (taco, wrap, fries, pasta…). Each sits in one of five families whose tint fills the tile and
+whose `-text` token draws the glyph, the entity-disc pattern: drinks steel, breakfast and dairy
+violet, meals rose, snacks and sweets amber, fruit and veg green. `food/foodIcons.ts` picks the
+glyph in the browser from the meal's words (first item in title order, else the typed note, else
+the plain plate), by whole word, with the last match before the first *with* or comma winning
+(else the last anywhere), so *shrimp enchiladas with cheese sauce* is a wrap. A real photo always wins. Nothing is
+stored, so meals logged before the icons existed have one too.
+
 ## Voice & microcopy
 
 Terse, factual, lowercase-calm with em-dashes; say what the system is doing
@@ -5336,7 +5347,11 @@ The phone pairs in Device settings → Phones & watch, so the screen mints no pa
   place there and scrolls to the top of the page under the map. Tapping a row or a marker frames it and swaps the list for its card: the recent
   places it was heard and by what, a warning line when it was left behind, and a disabled
   *Ring · coming later*. *All Tiles* or a second tap goes back. The list is re-read every
-  minute while shown. Only the owner's own Tiles ever reach the box.
+  minute while shown. Only the owner's own Tiles ever reach the box. A sighting with no
+  position (the box hears a Tile before it knows its own place: *Near the box*) is listed but
+  stays off the map, which shows the Tile at its newest sighting that had one, if any. The
+  screen sits in a `ScreenErrorBoundary`: a drawing error says *The Location screen hit an
+  error* with the message and *Try again*, never a black screen.
 
 - **No app-open presence toast** (retired 2026-12-23, owner: *"I don't want the 'last known
   position' notification when I login, the location setting is enough"*). The L7b corner
