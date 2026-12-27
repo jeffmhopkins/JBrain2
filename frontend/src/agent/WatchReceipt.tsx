@@ -2,11 +2,13 @@
 // the card a `widget watch` leaves in the chat. It reads the watch's newest state on mount, so an
 // old turn's receipt says paused or ended rather than what it said when drawn. A running watch has
 // Pause (or Resume) and Stop; one Dave asked for has Allow and Don't, bound to the cadence, end and
-// rules the card showed (`digest`). The server holds every rule.
+// rules the card showed (`digest`). The server holds every rule. It names its watch
+// (`data-watch`), so a tap on the watch elsewhere opens the chat here (`watchJump.ts`).
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ApiError, type WatchStanding, type WatchState, api } from "../api/client";
 import type { ViewProps } from "./views/registry";
+import { watchTitle } from "./watchWords";
 
 function str(v: unknown): string {
   return typeof v === "string" ? v : "";
@@ -21,6 +23,7 @@ function seed(data: Record<string, unknown>): WatchState | null {
     session_id: str(data.session_id),
     widget_id: str(data.widget_id),
     name: str(data.name) || "widget",
+    title: str(data.title),
     state: (["asking", "watching", "paused", "ended"].includes(state)
       ? state
       : "watching") as WatchStanding,
@@ -122,9 +125,9 @@ export function WatchReceiptCard({ data }: ViewProps): ReactNode {
   if (!first || !watch) return null;
   if (unread)
     return (
-      <div className="pc-receipt ft-receipt wr-unread">
+      <div className="pc-receipt ft-receipt wr-unread" data-watch={watch.id}>
         <span className="pc-receipt-txt" role="alert">
-          Couldn’t read where the <b>{watch.name}</b> watch stands.
+          Couldn’t read where the <b>{watchTitle(watch)}</b> watch stands.
         </span>
         <button type="button" className="wr-retry" onClick={() => id && void read(id)}>
           Try again
@@ -134,21 +137,21 @@ export function WatchReceiptCard({ data }: ViewProps): ReactNode {
   const digest = first.digest;
   if (watch.state === "ended")
     return (
-      <div className="pc-receipt ft-receipt wr-ended">
+      <div className="pc-receipt ft-receipt wr-ended" data-watch={watch.id}>
         <span className="pc-receipt-txt">
-          <b>Not watching</b> · {watch.name}
+          <b>Not watching</b> · {watchTitle(watch)}
         </span>
       </div>
     );
   const asking = watch.state === "asking";
   const stale = asking && watch.digest !== digest;
   return (
-    <div className={`wr-card ${watch.state}`}>
+    <div className={`wr-card ${watch.state}`} data-watch={watch.id}>
       <div className="wr-head">
         <span className={`wg-dot ${watch.state}`} aria-hidden="true" />
         <span className="wr-title">
           {asking ? "Watch " : watch.state === "paused" ? "Paused " : "Watching "}
-          <span className="wg-name">{watch.name}</span>
+          <span className="wg-name">{watchTitle(watch)}</span>
           {asking ? "?" : ""}
         </span>
         <output className="wr-chip">{cadence(watch.every_seconds)}</output>

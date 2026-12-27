@@ -37,6 +37,7 @@ from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.tool_artifacts import artifact_domain, artifact_scopes
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
+from jbrain.agent.widgets import pretty_name
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.image_gen.catalog import RETIRED_HIDDEN_IDS
 from jbrain.models.agent import ArtifactLabel
@@ -289,6 +290,13 @@ def _from_view(view: dict[str, Any]) -> ChatArtifact | None:
             label = _str(d.get("label"))
             title = f"{n} crop{'' if n == 1 else 's'} · {label or 'regions'}"
             return ChatArtifact(f"crops:{sid}:{label}", "image", title, "made")
+        case "widget_card":
+            # One per widget however many runs drew it, as the panel keys it.
+            wid = _str(d.get("widget_id"))
+            if not wid:
+                return None
+            title = _str(d.get("title")) or pretty_name(_str(d.get("name")))
+            return ChatArtifact(f"widget:{wid}", "image", title, "made")
         case _:
             return None
 

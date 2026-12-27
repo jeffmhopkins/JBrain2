@@ -85,6 +85,7 @@ from jbrain.agent.widgets import (
     check_hold,
     check_name,
     check_sources,
+    check_title,
     drop_lock,
     fetch_sources,
     html_key,
@@ -152,6 +153,7 @@ def approval_view(
             "session_id": widget.session_id,
             "widget_id": widget.id,
             "name": widget.name,
+            "title": widget.shown_title,
             "change": change,
             "sources": [
                 {
@@ -661,6 +663,7 @@ def card_view(widget: Widget, ran: WidgetRun, ran_at: datetime) -> ViewPayload |
             "session_id": widget.session_id,
             "widget_id": widget.id,
             "name": widget.name,
+            "title": widget.shown_title,
             "image_id": image_id,
             "as_of": as_of,
             "fetched_at": fetched,
@@ -684,6 +687,7 @@ def receipt_view(
             "session_id": watch.session_id,
             "widget_id": widget.id,
             "name": widget.name,
+            "title": widget.shown_title,
             "every_seconds": watch.every_seconds,
             "expires_at": watch.expires_at.isoformat(),
             "push_when": watch.push_when,
@@ -1017,6 +1021,7 @@ def build_widget_handlers(
             return ToolOutput(f"controls: {exc}", result_brief="refused")
         alert_template = check_alert_template(arguments.get("alert_template"))
         alert_hold = check_hold(arguments.get("alert_hold"))
+        title = check_title(arguments.get("title"))
         sources = await check_sources(
             arguments.get("sources"), ctx, controls=controls, host_check=host_check
         )
@@ -1076,8 +1081,15 @@ def build_widget_handlers(
             alert_template=alert_template,
             alert_hold=alert_hold,
             files=files,
+            title=title,
         )
         widget = saved.widget
+        renamed = (
+            f" The title stays {widget.shown_title!r}: only the owner's own turn renames an"
+            " approved widget, since it is the title of their push."
+            if saved.title_kept
+            else ""
+        )
         if saved.outcome == "saved":
             waits = (
                 " New sources asked about earlier still wait for the owner's answer on their"
@@ -1089,7 +1101,7 @@ def build_widget_handlers(
                 f"Saved the widget {widget.name}: {len(widget.sources)} source(s) from"
                 f" {_hosts(widget.sources)}{_files_note(widget.files)}.{checked} Run it with"
                 f" widget run name={widget.name}, now and whenever the card should be"
-                f" current.{waits}",
+                f" current.{waits}{renamed}",
                 result_brief="saved",
             )
         outside = ""
@@ -1111,8 +1123,8 @@ def build_widget_handlers(
                 if reads
                 else ""
             )
-            + f"{checked} Tell the owner what it will fetch and why. You'll hear what they"
-            " answered at the start of your next turn.",
+            + f"{checked}{renamed} Tell the owner what it will fetch and why. You'll hear what"
+            " they answered at the start of your next turn.",
             view=approval_view(widget, before=saved.before, reason=reason, outside=outside),
             result_brief="asked",
         )

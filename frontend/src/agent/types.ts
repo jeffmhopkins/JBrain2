@@ -852,6 +852,9 @@ export interface AgentSession {
    *  Chats row's and the top bar's timer chip. */
   reminder_count?: number;
   next_reminder_at?: string | null;
+  /** The chat's open watches as its Chats row's pill shows them (list view only); null with
+   *  none, so the pill goes when the last watch ends (api/widgets.py WatchPill). */
+  watch_pill?: WatchPill | null;
   /** Whether jerv may schedule work here, and whether its future tasks show on the Tasks page
    * (the Settings tab's Future tasks section, FUTURE_TASKS_PLAN §6). */
   future_tasks_policy?: FutureTasksPolicy;
@@ -1068,3 +1071,12 @@ export interface SessionPolicy {
 export type HealthStatsAnswer = "once" | "chat";
 
 export type FutureTasksPolicy = "ask" | "yes" | "never";
+
+/** A Chats row's watch pill: how many open watches, the word that matters most of them, and
+ *  the soonest-ending running one's start and end for its ring and time left. */
+export interface WatchPill {
+  count: number;
+  state: "failing" | "pushed" | "watching" | "paused" | "asking";
+  started_at: string;
+  expires_at: string;
+}

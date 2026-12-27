@@ -18,13 +18,16 @@ Stop, and Allow or Don't on an ask, bound to the cadence, end and rules the card
 The chat panel's Tasks tab (W4, §7) reads the chat's watches and widgets in one go each
 (`/sessions/{id}/watches`, `/sessions/{id}/widgets`) under the chat's narrowed context, and acts
 through the receipt's and the card's own routes. The Tasks page's *Watching* chip reads every
-chat's open watches (`GET /agent/watches`) under the owner's whole context.
+chat's open watches (`GET /agent/watches`) under the owner's whole context; the floating watch
+button reads the same list, and the chats list's watch pill (`watch_pills`) is folded from it.
 """
 
 import uuid
 from datetime import UTC, date, datetime
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
+from zoneinfo import ZoneInfo
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -37,7 +40,7 @@ from jbrain.agent.watches import (
     WatchRefused,
     WatchRepo,
 )
-from jbrain.agent.watchlane import owner_today, owner_zone
+from jbrain.agent.watchlane import error_words, owner_today, owner_tz, owner_zone
 from jbrain.agent.widgetcontrols import ask_of, fill_message
 from jbrain.agent.widgets import (
     MAX_WIDGETS_PER_CHAT,
@@ -52,6 +55,8 @@ from jbrain.agent.widgettools import WidgetRun, WidgetRunner
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.db.session import SessionContext
+
+log = structlog.get_logger()
 
 router = APIRouter(prefix="/sessions", dependencies=[Depends(owner_only)])
 cards = APIRouter(prefix="/agent/widgets", dependencies=[Depends(owner_only)])
@@ -91,6 +96,8 @@ class WidgetOut(BaseModel):
 
     id: str
     name: str
+    # The name the owner reads: the widget's title, else its slug prettified.
+    title: str = ""
     approved: bool
     waiting: bool
     sources: list[SourceOut]
@@ -103,6 +110,7 @@ class WidgetOut(BaseModel):
         return cls(
             id=w.id,
             name=w.name,
+            title=w.shown_title,
             approved=w.approved,
             waiting=w.waiting,
             sources=[SourceOut(name=s.name, url=s.url) for s in shown],
@@ -204,6 +212,7 @@ class CardOut(BaseModel):
     id: str
     session_id: str
     name: str
+    title: str = ""
     approved: bool
     running: bool
     image_id: str | None
@@ -235,6 +244,7 @@ class CardOut(BaseModel):
             id=w.id,
             session_id=w.session_id,
             name=w.name,
+            title=w.shown_title,
             approved=w.approved,
             running=is_running(w.id),
             image_id=(ran.image_id if ran is not None else None) or w.last_image_id,
@@ -281,8 +291,20 @@ async def _watch_of(request: Request, scoped: SessionContext, widget: Widget) ->
 
 async def _today(request: Request, ctx: SessionContext) -> date:
     """The owner's calendar day, in the zone the watch lane counts its caps in."""
+    return (await _day(request, ctx))[0]
+
+
+async def _day(request: Request, ctx: SessionContext) -> tuple[date, ZoneInfo]:
+    """The owner's calendar day and its zone: what "pushed today" is read in."""
     store = getattr(request.app.state, "settings_store", None)
-    return owner_today(datetime.now(UTC), await owner_zone(store, ctx))
+    tz_name = await owner_zone(store, ctx)
+    return owner_today(datetime.now(UTC), tz_name), owner_tz(tz_name)
+
+
+def pushed_on(last_push_at: datetime | None, today: date, tz: ZoneInfo) -> bool:
+    """Whether a watch pushed on the owner's day `today`: the one rule the pill, the Tasks rows,
+    the floating button and the receipt colour amber by (an older push is news, not a warning)."""
+    return last_push_at is not None and last_push_at.astimezone(tz).date() == today
 
 
 def _run_ctx(scoped: SessionContext, widget: Widget) -> ToolContext:
@@ -393,9 +415,26 @@ class WatchOut(BaseModel):
     # bar, and its next run while it runs.
     started_at: str | None = None
     next_run_at: str | None = None
+    # The widget's title as the owner reads it, and the watch's newest push and its words, for
+    # the Tasks tab's "Pushed 9:12 AM: ..." line.
+    title: str = ""
+    last_push_at: str | None = None
+    last_push_line: str | None = None
+    # When it was paused, and the widget's last good run, for "Paused at ..." and a failing
+    # watch's "last good 8:40 AM".
+    paused_at: str | None = None
+    last_ok_at: str | None = None
+    # Whether its newest push was on the owner's day (`pushed_on`).
+    pushed_today: bool = False
 
     @classmethod
-    def of(cls, w: Watch, widget: Widget | None, today: date | None = None) -> "WatchOut":
+    def of(
+        cls,
+        w: Watch,
+        widget: Widget | None,
+        today: date | None = None,
+        tz: ZoneInfo | None = None,
+    ) -> "WatchOut":
         now = datetime.now(UTC)
         line = WatchLine.of(w, today)
         state = w.state(now)
@@ -419,6 +458,16 @@ class WatchOut(BaseModel):
             last_run_at=w.last_watch_run_at.isoformat() if w.last_watch_run_at else None,
             started_at=(w.approved_at or w.created_at).isoformat(),
             next_run_at=w.fire_at.isoformat() if state == "watching" else None,
+            title=widget.shown_title if widget is not None else "",
+            last_push_at=w.last_push_at.isoformat() if w.last_push_at else None,
+            last_push_line=w.last_push_line,
+            paused_at=w.paused_at.isoformat() if w.paused_at else None,
+            last_ok_at=(
+                widget.last_ok_at.isoformat()
+                if widget is not None and widget.last_ok_at is not None
+                else None
+            ),
+            pushed_today=pushed_on(w.last_push_at, today or now.date(), tz or ZoneInfo("UTC")),
         )
 
 
@@ -450,7 +499,7 @@ async def _watch(
 @watches.get("/{watch_id}")
 async def get_watch(request: Request, principal: PrincipalDep, watch_id: str) -> WatchOut:
     scoped, watch, widget = await _watch(request, principal, watch_id)
-    return WatchOut.of(watch, widget, await _today(request, scoped))
+    return WatchOut.of(watch, widget, *await _day(request, scoped))
 
 
 @watches.post("/{watch_id}/{verb}")
@@ -473,7 +522,7 @@ async def change_watch(
         done = await repo.resume(scoped, watch.session_id, watch.id, now=now)
     if done is None:
         raise HTTPException(status_code=409, detail="This watch has ended or isn't running.")
-    return WatchOut.of(done, widget, await _today(request, scoped))
+    return WatchOut.of(done, widget, *await _day(request, scoped))
 
 
 @watches.post("/{watch_id}/answer/{verb}")
@@ -504,7 +553,7 @@ async def answer_watch(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if done is None:
         raise HTTPException(status_code=404, detail="no watch waiting for you")
-    return WatchOut.of(done, widget, await _today(request, scoped))
+    return WatchOut.of(done, widget, *await _day(request, scoped))
 
 
 # --- the chat panel's Tasks tab and the Tasks page's Watching chip (W4) ----------------------
@@ -526,8 +575,8 @@ async def chat_watches(
         return []
     rows = _open_watches(await repo.chat(scoped, session_id), datetime.now(UTC))
     widgets = {w.id: w for w in await _repo(request).list(scoped, session_id)}
-    today = await _today(request, scoped)
-    return [WatchOut.of(w, widgets.get(w.widget_id), today) for w in rows]
+    today, tz = await _day(request, scoped)
+    return [WatchOut.of(w, widgets.get(w.widget_id), today, tz) for w in rows]
 
 
 class ChatWidgetsOut(BaseModel):
@@ -557,7 +606,9 @@ async def chat_widgets(
 
 
 class BoxWatchOut(BaseModel):
-    """One open watch on the Tasks page's *Watching* view: enough to name it and open its chat."""
+    """One open watch on the Tasks page's *Watching* view and the floating watch button: its
+    name, its widget's newest picture, where it stands and its newest news, and its chat. Its
+    id is the jump target too: the app opens the chat at the receipt card that names it."""
 
     id: str
     session_id: str
@@ -568,9 +619,23 @@ class BoxWatchOut(BaseModel):
     every_seconds: int
     expires_at: str
     failing: bool
+    widget_id: str = ""
+    title: str = ""
+    image_id: str | None = None
+    push_when: str = ""
+    started_at: str | None = None
+    last_run_at: str | None = None
+    last_error: str | None = None
+    last_push_at: str | None = None
+    last_push_line: str | None = None
+    paused_at: str | None = None
+    last_ok_at: str | None = None
+    pushed_today: bool = False
 
     @classmethod
-    def of(cls, item: Listed, now: datetime) -> "BoxWatchOut":
+    def of(
+        cls, item: Listed, now: datetime, today: date | None = None, tz: ZoneInfo | None = None
+    ) -> "BoxWatchOut":
         w = item.watch
         return cls(
             id=w.id,
@@ -582,6 +647,20 @@ class BoxWatchOut(BaseModel):
             every_seconds=w.every_seconds,
             expires_at=w.expires_at.isoformat(),
             failing=w.dead,
+            widget_id=w.widget_id,
+            title=item.widget_title,
+            image_id=item.image_id,
+            push_when=w.push_when,
+            started_at=(w.approved_at or w.created_at).isoformat(),
+            last_run_at=w.last_watch_run_at.isoformat() if w.last_watch_run_at else None,
+            # The box-wide list names the cause in the box's words, as the push did: the raw
+            # error can carry a feed's text or an address.
+            last_error=error_words(w.last_error) if w.last_error else None,
+            last_push_at=w.last_push_at.isoformat() if w.last_push_at else None,
+            last_push_line=w.last_push_line,
+            paused_at=w.paused_at.isoformat() if w.paused_at else None,
+            last_ok_at=item.last_ok_at.isoformat() if item.last_ok_at else None,
+            pushed_today=pushed_on(w.last_push_at, today or now.date(), tz or ZoneInfo("UTC")),
         )
 
 
@@ -599,5 +678,73 @@ async def box_watches(request: Request, principal: PrincipalDep) -> BoxWatchesOu
     if repo is None:
         return BoxWatchesOut(watches=[], max=MAX_ON_BOX)
     now = datetime.now(UTC)
-    rows = [BoxWatchOut.of(item, now) for item in await repo.listed(ctx_for(principal), now=now)]
+    ctx = ctx_for(principal)
+    today, tz = await _day(request, ctx)
+    rows = [BoxWatchOut.of(item, now, today, tz) for item in await repo.listed(ctx, now=now)]
     return BoxWatchesOut(watches=[r for r in rows if r.state != "ended"], max=MAX_ON_BOX)
+
+
+# --- the chats list's watch pill ------------------------------------------------------------
+
+
+class WatchPill(BaseModel):
+    """What a Chats row's watch pill shows: how many open watches the chat holds, the one word
+    that matters most of them (failing, then pushed today, then watching, then paused or
+    asking), and the time the soonest-ending running one has left, as its start and end."""
+
+    count: int
+    state: Literal["failing", "pushed", "watching", "paused", "asking"]
+    started_at: str
+    expires_at: str
+
+
+_PILL_RANK: Final = ("failing", "pushed", "watching", "paused", "asking")
+
+
+def _pill_state(w: Watch, now: datetime, today: date, tz: ZoneInfo) -> str:
+    state = w.state(now)
+    if state in ("paused", "asking"):
+        return state
+    if w.dead:
+        return "failing"
+    if pushed_on(w.last_push_at, today, tz):
+        return "pushed"
+    return "watching"
+
+
+async def watch_pills(
+    request: Request, ctx: SessionContext, *, now: datetime | None = None
+) -> dict[str, WatchPill]:
+    """Each chat's watch pill, by chat id, for the chats list. Read under the context the
+    list itself is read with, so a chat the list can't show lends no pill. A failed read lends
+    none: the pill never keeps the chats list from loading."""
+    repo = _watches(request)
+    if repo is None:
+        return {}
+    now = now or datetime.now(UTC)
+    try:
+        listed = await repo.listed(ctx, now=now)
+    except Exception:  # noqa: BLE001
+        log.warning("widgets.watch_pills_failed", exc_info=True)
+        return {}
+    tz_name = await owner_zone(getattr(request.app.state, "settings_store", None), ctx)
+    tz = owner_tz(tz_name)
+    today = owner_today(now, tz_name)
+    by_chat: dict[str, list[Watch]] = {}
+    for item in listed:
+        if item.watch.state(now) != "ended":
+            by_chat.setdefault(item.watch.session_id, []).append(item.watch)
+    out: dict[str, WatchPill] = {}
+    for chat, rows in by_chat.items():
+        states = [_pill_state(w, now, today, tz) for w in rows]
+        top = min(states, key=_PILL_RANK.index)
+        # The ring counts down the running one that ends first; with none running, the first.
+        running = [w for w in rows if w.state(now) == "watching"] or rows
+        soonest = min(running, key=lambda w: w.expires_at)
+        out[chat] = WatchPill(
+            count=len(rows),
+            state=cast(Any, top),
+            started_at=(soonest.approved_at or soonest.created_at).isoformat(),
+            expires_at=soonest.expires_at.isoformat(),
+        )
+    return out

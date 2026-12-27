@@ -22,6 +22,7 @@ import { ChatShareSheet } from "./ChatShareSheet";
 import { KeptShelf, useKept } from "./KeptShelf";
 import { SearchOffIcon, SearchableSwitch } from "./PastChats";
 import { TimerChip } from "./TimerChip";
+import { WatchPillChip } from "./WatchPill";
 import type { AgentSession, SessionCreate } from "./types";
 
 // Backend domain codes paired with their calm display labels (DESIGN.md speaks
@@ -843,6 +844,7 @@ function SessionRow({
                       <span className="fb-sr-only">shared</span>
                     </span>
                   ) : null}
+                  {session.watch_pill ? <WatchPillChip pill={session.watch_pill} /> : null}
                   {session.reminder_count && session.next_reminder_at ? (
                     // Timers going: the chip takes the turn count's place, since when the
                     // next one fires is what this row is worth a glance for now.

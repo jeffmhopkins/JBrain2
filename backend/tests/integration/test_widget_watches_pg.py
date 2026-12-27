@@ -716,3 +716,86 @@ async def test_the_downgrade_drops_watch_rows_before_their_kind(
             module.upgrade()
     finally:
         engine.dispose()
+
+
+async def test_a_push_is_kept_on_its_row_and_the_box_list_names_the_widget_by_its_title(
+    widgets: WidgetRepo,
+    watches: WatchRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid, owner = await _owner(maker)
+    session_id, scoped, domain, w = await _widget_in(widgets, sessions, owner, ("health",))
+    await widgets.save(
+        scoped,
+        session_id,
+        domain_code=domain,
+        name=w.name,
+        sources=NEAR,
+        code="print(1)",
+        pad=False,
+        width=720,
+        theme="dark",
+        outright=True,
+        now=_now(),
+        title="Where's the ISS",
+    )
+    made = await _set(watches, scoped, session_id, domain, w.id)
+    at = _now()
+    await watches.record(
+        owner,
+        made.id,
+        RunOutcome(
+            error=None,
+            alert_state={},
+            counts=Counts(at.date(), 1, 0),
+            pushed="N100DZ 4.1 nm from the pad " + "x" * 400,
+            pushed_at=at,
+        ),
+    )
+    got = await watches.get(scoped, made.id)
+    assert got is not None and got.last_push_at == at
+    assert got.last_push_line is not None and len(got.last_push_line) == 300
+    # A quiet run after it leaves the push in place.
+    await watches.record(owner, made.id, RunOutcome(error=None, alert_state={}, counts=Counts()))
+    again = await watches.get(scoped, made.id)
+    assert again is not None and again.last_push_at == at
+    [item] = [i for i in await watches.listed(owner, now=_now()) if i.watch.id == made.id]
+    assert item.widget_title == "Where's the ISS" and item.image_id is None
+    # Behind the health firewall the push and the title stay with the row.
+    assert [i for i in await watches.listed(read_context(pid, ("general",)), now=_now())] == []
+
+
+_MIGRATION_0403 = (
+    Path(__file__).parents[2] / "migrations" / "versions" / "0403_widget_title_watch_push.py"
+)
+
+
+def test_the_title_and_push_columns_go_and_come_back_with_their_migration(
+    database_url: str,  # noqa: F811
+    _pg_cluster: _Cluster,  # noqa: F811
+) -> None:
+    spec = importlib.util.spec_from_file_location("migration_0403_pg", _MIGRATION_0403)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    dbname = database_url.rsplit("/", 1)[-1]
+    engine = sqlalchemy.create_engine(_admin_url(_pg_cluster, dbname, driver="psycopg"))
+    columns = text(
+        "SELECT table_name || '.' || column_name FROM information_schema.columns"
+        " WHERE table_schema = 'app' AND column_name IN"
+        " ('title', 'last_push_at', 'last_push_line')"
+        " AND table_name IN ('chat_widgets', 'chat_reminders')"
+    )
+    both = {"chat_widgets.title", "chat_reminders.last_push_at", "chat_reminders.last_push_line"}
+    try:
+        with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+            assert both <= set(conn.execute(columns).scalars())
+            module.downgrade()
+            gone = set(conn.execute(columns).scalars())
+            # chat_reminders keeps its own, older `title` column; these three go.
+            assert not (both & gone)
+            module.upgrade()
+            assert both <= set(conn.execute(columns).scalars())
+    finally:
+        engine.dispose()

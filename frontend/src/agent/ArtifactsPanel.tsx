@@ -51,6 +51,7 @@ import {
 import { ArtifactLabelBar, type FinalRef, type LabelChange } from "./ArtifactLabelBar";
 import { PadFileView, PadShelf, usePadFiles } from "./PadFiles";
 import { SharedPadShelf } from "./SharedPads";
+import { useLive } from "./WidgetCard";
 import { artifactFile, downloadArtifact } from "./artifactDownload";
 import {
   type Artifact,
@@ -68,6 +69,7 @@ import type { LinkedItem } from "./types";
 import { fromTurn } from "./useFullBrain";
 import { Lightbox } from "./views/Lightbox";
 import { DocumentCard } from "./views/documentCard";
+import { getLiveWidget, loadLiveWidget } from "./views/liveWidget";
 import { NarrationCard } from "./views/narrationCard";
 import { ToolView } from "./views/registry";
 import { MAX_WAVE_BYTES, loadPeaks } from "./waveform";
@@ -181,6 +183,22 @@ function LinkedShelf({
       </ul>
     </div>
   );
+}
+
+/** A widget's tile shows its newest picture, read through the card store (the same one its
+ *  cards in the chat show), so every run replaces it rather than adding a tile. */
+function useWidgetPicture(a: Artifact, small = true): string | null {
+  const id =
+    "view" in a && a.view.view === "widget_card" ? String(a.view.data.widget_id ?? "") : "";
+  const live = useLive(id || null);
+  useEffect(() => {
+    if (id && !getLiveWidget(id)) void loadLiveWidget(id);
+  }, [id]);
+  if (!id || !("view" in a)) return null;
+  const seeded = typeof a.view.data.image_id === "string" ? a.view.data.image_id : null;
+  const image = live?.state.image_id ?? seeded;
+  if (!image) return null;
+  return small ? generatedImageSmallUrl(image) : generatedImageUrl(image);
 }
 
 function stillSrc(a: Artifact): string | null {
@@ -354,10 +372,11 @@ export function canAddToTask(a: Artifact): boolean {
 }
 
 /** Whether the box can keep this past its chat (`kept_artifacts.can_keep`): a narration plays
- * from its chat's manifest, a plan card reads the chat's plan, and a crop set its source
- * picture through the chat, and all three go with the chat. */
+ * from its chat's manifest, a plan card reads the chat's plan, a crop set its source picture
+ * through the chat, and a widget is a live view of the chat's widget, and all four go with the
+ * chat. */
 export function canKeep(key: string): boolean {
-  return !["narr:", "plan:", "crops:"].some((p) => key.startsWith(p));
+  return !["narr:", "plan:", "crops:", "widget:"].some((p) => key.startsWith(p));
 }
 
 /** A change as the box applies it (`ArtifactLabelRepo.set`), so the shelf shows at once what
@@ -1138,7 +1157,8 @@ function ArtifactTile({
   // The small version, or the full file once the small one failed (a GIF, which the box
   // leaves whole, or a box too busy to make it): the tile never shows a broken picture.
   const [smallFailed, setSmallFailed] = useState(false);
-  const src = smallFailed ? stillSrc(a) : tileSrc(a);
+  const widgetPic = useWidgetPicture(a, !smallFailed);
+  const src = widgetPic ?? (smallFailed ? stillSrc(a) : tileSrc(a));
   // A render's card is stored when the render starts, so its payload may say "rendering"
   // with no length long after the video finished: ask the video's status, and keep asking
   // while it renders, so the tile gains its poster and length when the render lands.

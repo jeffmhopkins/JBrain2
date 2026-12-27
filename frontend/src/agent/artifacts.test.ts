@@ -53,6 +53,31 @@ describe("collectArtifacts", () => {
     expect(got[1]).toMatchObject({ made: "canvas" });
   });
 
+  it("shelves a widget once, as its newest card, however many runs drew it", () => {
+    const run = (image: string) =>
+      view("widget_card", {
+        widget_id: "w1",
+        name: "wheres-the-iss",
+        title: "Where's the ISS",
+        image_id: image,
+      });
+    const got = collectArtifacts([
+      assistant(run("img-1")),
+      assistant(run("img-2")),
+      assistant(view("widget_card", { widget_id: "w2", name: "moon-phase", image_id: "m" })),
+      assistant(run("img-3")),
+    ]);
+    expect(got.map((a) => a.key)).toEqual(["widget:w1", "widget:w2"]);
+    expect(got[0]).toMatchObject({ kind: "image", made: "widget", title: "Where's the ISS" });
+    // The newest card stands for it; its tile reads the widget's newest picture from the store.
+    expect(
+      "view" in (got[0] as object) && (got[0] as { view: ViewPayload }).view.data.image_id,
+    ).toBe("img-3");
+    expect(got[1]?.title).toBe("Moon phase");
+    // A widget's picture is never a chat attachment, so it can't be one of a widget's files.
+    expect(got.some((a) => "attachmentId" in a)).toBe(false);
+  });
+
   it("shelves each recording of narration as one audio tile, however many lines", () => {
     const got = collectArtifacts([
       assistant(

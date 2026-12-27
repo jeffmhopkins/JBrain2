@@ -75,6 +75,8 @@ describe("widget_approval card", () => {
       />,
     );
     expect(screen.getByText(/Dave wants a widget named/)).toBeTruthy();
+    // Named as the owner reads it: its slug prettified when it has no title.
+    expect(screen.getByText("Airspace sweep")).toBeTruthy();
     expect(screen.getByText(/read outside text/)).toBeTruthy();
     expect(screen.queryByText("adds the new address")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Don’t" }));

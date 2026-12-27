@@ -180,3 +180,383 @@
   border-radius: 999px;
   padding: 2px 8px;
 }
+
+/* The watch rows (Rows A of docs/mocks/widgets/watch-layouts.html, the owner's pick): one card
+   per watch, like its receipt in the chat. In the chat panel's Tasks tab and on the Tasks page,
+   so not scoped to .fb-shell. The dot, the cadence pill, the news line and the bar share one
+   tone: green running, amber once it pushed, red failing, grey paused or asking. A tap on the
+   card opens the chat at the turn that set it. */
+.ct-was {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--font-scale));
+}
+.ct-wa {
+  padding: calc(12px * var(--font-scale)) calc(14px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  color: var(--text);
+}
+.ct-wa.jumps {
+  cursor: pointer;
+}
+.ct-wa-h {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+}
+.ct-ldot {
+  flex: none;
+  width: calc(9px * var(--font-scale));
+  height: calc(9px * var(--font-scale));
+  border-radius: 50%;
+  background: var(--green);
+}
+.ct-ldot.amb,
+.ct-wa-bar i.amb {
+  background: var(--amber);
+}
+.ct-ldot.bad,
+.ct-wa-bar i.bad {
+  background: var(--danger);
+}
+.ct-ldot.grey,
+.ct-wa-bar i.grey {
+  background: var(--text-3);
+}
+.ct-wa-t {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+b.ct-wa-t {
+  cursor: default;
+}
+.ct-pill {
+  flex: none;
+  padding: calc(3px * var(--font-scale)) calc(9px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--green-tint);
+  color: var(--ok-text);
+  font-size: var(--fs-secondary);
+  white-space: nowrap;
+}
+.ct-pill.amb {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.ct-pill.bad {
+  background: var(--danger-tint);
+  color: var(--danger-text);
+}
+.ct-pill.grey {
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.ct-wa-chat {
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+}
+.ct-wa-c {
+  margin: calc(4px * var(--font-scale)) 0 calc(2px * var(--font-scale));
+  color: var(--text-2);
+  font-size: var(--fs-note);
+}
+.ct-wa-l {
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+  overflow-wrap: anywhere;
+}
+.ct-wa-l.amb,
+.watch-float-news.amb {
+  color: var(--warn-text);
+}
+.ct-wa-l.bad,
+.watch-float-news.bad {
+  color: var(--danger-text);
+}
+.ct-wa-bar {
+  height: calc(4px * var(--font-scale));
+  margin: calc(10px * var(--font-scale)) 0 calc(4px * var(--font-scale));
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.ct-wa-bar i {
+  display: block;
+  height: 100%;
+  background: var(--green);
+}
+.ct-wa-bl {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+.ct-wa-b {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: calc(8px * var(--font-scale));
+  margin-top: calc(10px * var(--font-scale));
+}
+.wr-btn.stop.armed {
+  background: var(--danger-tint);
+}
+/* A jump lands on the receipt that set the watch: it lights as a jumped-to message does. */
+.fb-shell .tool-view [data-watch] {
+  transition: box-shadow 0.25s;
+}
+.fb-shell .tool-view [data-watch].msg-flash {
+  box-shadow: 0 0 0 3px rgba(127, 167, 201, 0.45);
+}
+
+/* The floating watch button (components/WatchFloat.tsx; screens f1-f3 of watch-layouts.html):
+   the cast button's size and look, a ring for the time left with an eye in it. It stacks under
+   the tucked timer bell and the cast button at their CSS spots, so the three never overlap. */
+.watch-float {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 56px + 6px * var(--font-scale));
+  right: calc(14px * var(--font-scale));
+  z-index: 70;
+  width: calc(46px * var(--font-scale));
+  height: calc(46px * var(--font-scale));
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--surface-2), 0 6px 18px rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  animation: cast-float-in 0.18s ease;
+}
+.shell:has(> .cast-float:not([data-snap-moved])) > .watch-float,
+.shell:has(.screen-home:not(.screen-hidden) .fb-shell > .rem-tuck:not([data-snap-moved]))
+  > .watch-float {
+  top: calc(env(safe-area-inset-top, 0px) + 56px + 60px * var(--font-scale));
+}
+.shell:has(> .cast-float:not([data-snap-moved])):has(
+    .screen-home:not(.screen-hidden) .fb-shell > .rem-tuck:not([data-snap-moved])
+  )
+  > .watch-float {
+  top: calc(env(safe-area-inset-top, 0px) + 56px + 114px * var(--font-scale));
+}
+/* The chat's pinned helpers make room for the watch button as they do for the cast button's,
+   so it never covers the bar's end. */
+.shell:has(> .watch-float) .fb-shell .fb-hsm-pin {
+  padding-right: calc(68px * var(--font-scale));
+}
+.watch-float.amb {
+  border-color: color-mix(in srgb, var(--amber) 55%, transparent);
+}
+.watch-float.bad {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+}
+.watch-float.fired {
+  animation: watch-float-pulse 1.6s ease-in-out infinite;
+}
+@keyframes watch-float-pulse {
+  50% {
+    box-shadow: 0 0 0 7px var(--amber-tint), 0 6px 18px rgba(0, 0, 0, 0.45);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .watch-float,
+  .watch-float.fired {
+    animation: none;
+  }
+}
+.watch-float-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: calc(15px * var(--font-scale));
+  padding: 0 calc(4px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--steel);
+  color: #0b1520;
+  font-size: calc(10px * var(--font-scale));
+  font-weight: 700;
+  line-height: calc(15px * var(--font-scale));
+  text-align: center;
+}
+.watch-float-badge.amb {
+  background: var(--amber);
+  color: #111;
+}
+.watch-float-badge.bad {
+  background: var(--danger);
+  color: #fff;
+}
+.wf-ring {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ok-text);
+  --wf-tone: var(--green);
+}
+.wf-ring.amb {
+  color: var(--warn-text);
+  --wf-tone: var(--amber);
+}
+.wf-ring.bad {
+  color: var(--danger-text);
+  --wf-tone: var(--danger);
+}
+.wf-ring.grey {
+  color: var(--text-3);
+  --wf-tone: var(--text-3);
+}
+.wf-ring svg {
+  position: absolute;
+  inset: 0;
+}
+.wf-trk {
+  fill: none;
+  stroke: var(--surface-2);
+  stroke-width: 3;
+}
+.wf-arc {
+  fill: none;
+  stroke: var(--wf-tone);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.wf-glyph {
+  position: relative;
+  display: inline-flex;
+  font-weight: 700;
+  line-height: 1;
+}
+.watch-float-row {
+  display: flex;
+  gap: calc(10px * var(--font-scale));
+  padding: calc(11px * var(--font-scale)) calc(14px * var(--font-scale));
+  border-bottom: 1px solid var(--border);
+}
+.watch-float-row:last-child {
+  border-bottom: 0;
+}
+.watch-float-pic {
+  flex: none;
+  width: calc(96px * var(--font-scale));
+  aspect-ratio: 3 / 2;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-2);
+  color: var(--text-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.watch-float-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.watch-float-row.paused .watch-float-pic img {
+  filter: grayscale(0.8) brightness(0.7);
+}
+.watch-float-words {
+  flex: 1;
+  min-width: 0;
+}
+.watch-float-t {
+  display: flex;
+  align-items: baseline;
+  gap: calc(8px * var(--font-scale));
+}
+.watch-float-t b {
+  min-width: 0;
+  font-size: var(--fs-note);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.watch-float-left {
+  margin-left: auto;
+  color: var(--ok-text);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.watch-float-left.amb {
+  color: var(--warn-text);
+}
+.watch-float-left.bad {
+  color: var(--danger-text);
+}
+.watch-float-left.grey {
+  color: var(--text-3);
+}
+.watch-float-news {
+  margin-top: calc(2px * var(--font-scale));
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  overflow-wrap: anywhere;
+}
+.watch-float-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6px * var(--font-scale));
+  margin-top: calc(8px * var(--font-scale));
+}
+.watch-float-acts .wr-btn {
+  flex: none;
+  padding: 0 calc(12px * var(--font-scale));
+}
+
+/* A Chats row's watch pill (agent/WatchPill.tsx; screen cl of watch-layouts.html), where the
+   timer chip sits: a small ring, then the time left or the word that matters. */
+.watch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4px * var(--font-scale));
+  padding: calc(2px * var(--font-scale)) calc(8px * var(--font-scale)) calc(2px * var(--font-scale))
+    calc(3px * var(--font-scale));
+  border: 1px solid var(--green);
+  border-radius: var(--r-pill);
+  color: var(--ok-text);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.watch-pill.amb {
+  border-color: var(--amber);
+  color: var(--warn-text);
+}
+.watch-pill.bad {
+  border-color: var(--danger);
+  color: var(--danger-text);
+}
+.watch-pill.grey {
+  border-color: var(--text-3);
+  color: var(--text-3);
+}
+.watch-pill .wf-glyph {
+  font-size: calc(8px * var(--font-scale));
+}
+.watch-pill .wf-glyph svg {
+  width: calc(8px * var(--font-scale));
+  height: calc(8px * var(--font-scale));
+}

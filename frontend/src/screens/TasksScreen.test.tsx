@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pendingWatchJump } from "../agent/watchJump";
 import {
   type BoxWatch,
   type FutureTaskBoard,
@@ -930,11 +931,19 @@ describe("TasksScreen: Upcoming (future tasks)", () => {
     expect(chip.textContent).toBe("Watching 3");
     fireEvent.click(chip);
     expect(screen.getByText(/3 of 10 watches on the box, in 2 chats/)).toBeTruthy();
-    expect(screen.getByText("Airspace sweep, Countdown · 1 paused")).toBeTruthy();
-    expect(screen.getByText("HR · 1 failing")).toBeTruthy();
-    // The rows themselves stay in each chat: a tap opens it.
-    fireEvent.click(screen.getByRole("button", { name: /Launch night/ }));
+    // One card per watch, as its chat's Tasks tab draws it, with the chat it lives in.
+    expect(screen.getAllByText("in Launch night")).toHaveLength(2);
+    expect(screen.getByText("in Pulse")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Resume Countdown" })).toBeTruthy();
+    expect(screen.getByText(/^Failing/)).toBeTruthy();
+    // A tap opens its chat at the turn that set it.
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Airspace sweep: open the chat where you set this watch",
+      }),
+    );
     expect(onOpenSession).toHaveBeenCalledWith("c-launch", "jerv");
+    expect(pendingWatchJump("c-launch")).toBe("wa1");
   });
 
   it("goes back to All when the last watch ends while Watching is open", async () => {

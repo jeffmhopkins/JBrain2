@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 4
+version: 5
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -20,6 +20,12 @@ params:
       description: >-
         The widget's short name in this chat: lowercase letters, digits and dashes, e.g.
         "airspace-sweep". Needed for every action but list.
+    title:
+      type: string
+      description: >-
+        For save, optional: the name the owner reads on the card, the Tasks tab and a watch's
+        push, e.g. "Where's the ISS" (60 characters at most, no site or address). Saving again
+        without one keeps it.
     sources:
       type: array
       items:
@@ -120,7 +126,7 @@ params:
         8,000 ft". Empty when nothing wakes you.
   required: [action]
 examples:
-  - {action: save, name: "airspace-sweep", sources: [{name: "near.json", url: "https://api.adsb.lol/v2/point/34.63/-120.61/30"}], code: "import json\nd = json.load(open('artifacts/near.json'))\nac = sorted(d.get('ac', []), key=lambda a: a.get('dst', 99))[:4]\nrows = ''.join(f\"<tr><td>{a.get('flight','?').strip()}</td><td>{a.get('dst',0):.1f} nm</td></tr>\" for a in ac)\nprint(json.dumps({'html': f'<table>{rows}</table>', 'values': {'closest': ac[0].get('flight') if ac else None}, 'as_of': str(d.get('now'))}))"}
+  - {action: save, name: "airspace-sweep", title: "Airspace sweep", sources: [{name: "near.json", url: "https://api.adsb.lol/v2/point/34.63/-120.61/30"}], code: "import json\nd = json.load(open('artifacts/near.json'))\nac = sorted(d.get('ac', []), key=lambda a: a.get('dst', 99))[:4]\nrows = ''.join(f\"<tr><td>{a.get('flight','?').strip()}</td><td>{a.get('dst',0):.1f} nm</td></tr>\" for a in ac)\nprint(json.dumps({'html': f'<table>{rows}</table>', 'values': {'closest': ac[0].get('flight') if ac else None}, 'as_of': str(d.get('now'))}))"}
   - {action: save, name: "airspace-sweep", sources: [{name: "near.json", url: "https://api.adsb.lol/v2/point/34.63/-120.61/{radius}"}], controls: [{type: number, name: radius, label: Radius, min: 10, max: 60, step: 5, unit: nm, default: 30}, {type: ask, label: "Ask Dave", message: "Tell me about the closest plane inside {radius} nm"}], code: "import json\nc = json.load(open('artifacts/controls.json'))['inputs']\nd = json.load(open('artifacts/near.json'))\nprint(json.dumps({'html': f\"<p>{len(d.get('ac', []))} planes in {c['radius']} nm</p>\", 'as_of': str(d.get('now'))}))"}
   - {action: run, name: "airspace-sweep"}
   - {action: watch, name: "airspace-sweep", every_minutes: 2, until: "2026-12-26T18:15:00-08:00", push_when: "a plane inside 10 nm of SLC-4E", wake_when: "a plane inside 5 nm, under 8,000 ft"}

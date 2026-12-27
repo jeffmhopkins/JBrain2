@@ -815,6 +815,35 @@ describe("SessionsPanel", () => {
     expect(screen.getByText("1 turn")).toBeInTheDocument();
   });
 
+  it("a chat with an open watch shows its pill beside the turn count, and none once it ends", () => {
+    const now = Date.now();
+    const pill = {
+      count: 2,
+      state: "pushed" as const,
+      started_at: new Date(now - 30 * 60_000).toISOString(),
+      expires_at: new Date(now + 75 * 60_000).toISOString(),
+    };
+    render(
+      <SessionsPanel
+        sessions={[
+          session({ title: "ISS", turn_count: 4, watch_pill: pill }),
+          session({ id: "s2", title: "Weather", turn_count: 1, watch_pill: null }),
+        ]}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={vi.fn()}
+        onRescope={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("img", { name: "2 watches: pushed" })).toBeInTheDocument();
+    expect(screen.getByText("4 turns")).toBeInTheDocument();
+    expect(document.querySelectorAll(".watch-pill")).toHaveLength(1);
+  });
+
   it("the rail's scope action re-scopes the chat (and doesn't open it)", () => {
     const onOpen = vi.fn();
     const onRescope = vi.fn();

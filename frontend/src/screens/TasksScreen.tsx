@@ -2174,6 +2174,7 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
               rows={watching.watches}
               max={watching.max}
               onOpenChat={(sid, agent) => onOpenSession(sid, agent as TaskAgent)}
+              onChanged={() => void refresh()}
             />
           ) : (
             <p className="muted runs-empty">No watches run on the box now.</p>

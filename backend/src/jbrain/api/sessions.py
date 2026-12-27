@@ -53,6 +53,7 @@ from jbrain.api.blob_cache import if_none_match
 from jbrain.api.chat_search import could_ask, may_ask, searching
 from jbrain.api.deps import OwnerDep, PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
+from jbrain.api.widgets import WatchPill, watch_pills
 from jbrain.db.session import scoped_session
 from jbrain.llm import engine as engines
 from jbrain.llm import local_catalog, slot_roles
@@ -153,6 +154,9 @@ class SessionOut(BaseModel):
     # null for old rows): the Chats row marks the ones the box began, not the owner.
     origin: str | None = None
     from_assistant: bool = False
+    # The chat's open watches as its Chats row's pill shows them (list view only): null with
+    # none, so the pill is gone the moment the last one ends.
+    watch_pill: WatchPill | None = None
 
 
 def retention_due_at(info: AgentSessionInfo) -> datetime | None:
@@ -236,9 +240,11 @@ async def list_sessions(request: Request, principal: PrincipalDep) -> list[Sessi
     ctx = ctx_for(principal)
     out = [session_out(i) for i in await repo.list(ctx)]
     timers = await _reminders(request).summary(ctx)
+    pills = await watch_pills(request, ctx)
     for s in out:
         if (count := timers.get(s.id)) is not None:
             s.reminder_count, s.next_reminder_at = count
+        s.watch_pill = pills.get(s.id)
     return out
 
 

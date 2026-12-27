@@ -1,9 +1,11 @@
 // The chat panel's Tasks tab (docs/plans/WIDGETS_PLAN.md §7, W4; owner's pick: layout A of
-// docs/mocks/widgets/tasks-tab.html): everything this chat runs on its own, grouped. Watching is
-// one row per watch with its cadence, end, last run, today's pushes and wakes and last error, a
-// Pause switch and a tap-twice Stop; Upcoming is the chat's future tasks with Cancel (the list
-// that used to sit in the Settings row's sheet); Widgets is each widget's picture with Run (one
-// run, no Dave turn) and its controls in the card's own bottom sheet. Every action goes through
+// docs/mocks/widgets/tasks-tab.html; its watch rows are Rows A of watch-layouts.html): everything
+// this chat runs on its own, grouped. Watching is one card per watch like its receipt in the chat
+// (title, cadence, what it watches, its newest news, a labeled time bar, Pause or Resume and a
+// tap-twice Stop), and a tap on it opens the chat at the turn that set it; Upcoming is the chat's
+// future tasks with Cancel; Widgets lists only the widgets no watch runs (a watched one shows once,
+// as its watch), each picture with Run (one run, no Dave turn) and its controls in the card's own
+// bottom sheet. Every action goes through
 // the routes the receipt and the card use, so the tab, the cards and the Tasks page never
 // disagree, and the server holds every rule.
 
@@ -19,6 +21,17 @@ import {
 import { ARM_MS, UpcomingRows, useChatFutureTasks } from "./FutureTasks";
 import { ControlsSheet, type WidgetAsk, WidgetAskContext, dataTime, useLive } from "./WidgetCard";
 import { loadLiveWidget, putLiveWidget, runLiveWidget } from "./views/liveWidget";
+import {
+  type WatchLike,
+  cadencePill,
+  clockOf,
+  leftFraction,
+  newsLine,
+  timeLeft,
+  useMinute,
+  watchTitle,
+  watchTone,
+} from "./watchWords";
 
 /** While a watch runs, the tab reads its rows again about this often, so the last run and
  * today's counts move while the owner looks. */
@@ -103,60 +116,43 @@ function clock(at: Date): string {
   return at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-/** "until 6:15 PM", or with its weekday when it ends on another day. */
-function until(iso: string): string {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return iso;
-  const sameDay = at.toDateString() === new Date().toDateString();
-  return sameDay ? clock(at) : `${at.toLocaleDateString([], { weekday: "short" })} ${clock(at)}`;
-}
-
-function every(seconds: number): string {
-  if (seconds % 60 !== 0) return `Every ${seconds} s`;
-  const min = seconds / 60;
-  return min === 1 ? "Every minute" : `Every ${min} min`;
-}
-
-/** The row's line: how often, until when, and when it last ran; or why it isn't running. */
-export function watchRowLine(w: WatchState): string {
-  if (w.state === "paused")
-    return `Paused · until ${until(w.expires_at)} · tap the switch to resume`;
-  if (w.state === "asking") return "Waits for your OK on its card in the chat";
-  const ran = w.last_run_at ? ` · ran ${clock(new Date(w.last_run_at))}` : " · not run yet";
-  return `${every(w.every_seconds)} · until ${until(w.expires_at)}${ran}`;
-}
-
-/** "1 push · 1 wake today", or that none went out. */
-export function todayLine(w: WatchState): string {
-  const parts: string[] = [];
-  if (w.pushes_today) parts.push(`${w.pushes_today} push${w.pushes_today > 1 ? "es" : ""}`);
-  if (w.wakes_today) parts.push(`${w.wakes_today} wake${w.wakes_today > 1 ? "s" : ""}`);
-  return parts.length ? `${parts.join(" · ")} today` : "Nothing pushed today";
-}
-
-/** How far through its time it is, 0-100, for the bar under the row. */
-function elapsed(w: WatchState, now: number): number {
-  const start = w.started_at ? Date.parse(w.started_at) : Number.NaN;
-  const end = Date.parse(w.expires_at);
-  if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return 0;
-  return Math.round(Math.min(1, Math.max(0, (now - start) / (end - start))) * 100);
-}
+/** What a watch row needs: the chat's own rows and the box's list both carry it. */
+export type RowWatch = WatchLike & {
+  id: string;
+  session_id: string;
+  widget_id?: string | undefined;
+  push_when?: string | undefined;
+};
 
 function why(err: unknown): string {
   return err instanceof ApiError ? err.message : "Couldn’t reach the box. Try again.";
 }
 
-function WatchRow({ watch, onChanged }: { watch: WatchState; onChanged: () => void }): ReactNode {
+/** One watch as a small copy of its in-chat card (Rows A of watch-layouts.html, the owner's
+ *  pick): what it watches, its newest news, a labeled bar of its time, and Pause or Resume with
+ *  a tap-twice Stop. A tap anywhere but the buttons opens the chat at the turn that set it. */
+export function WatchRow<W extends RowWatch>({
+  watch,
+  onChanged,
+  onJump,
+  chatTitle,
+}: {
+  watch: W;
+  onChanged: () => void;
+  onJump?: ((watch: W) => void) | undefined;
+  /** Its chat's title, where the rows come from every chat (the Tasks page). */
+  chatTitle?: string | undefined;
+}): ReactNode {
   const [busy, setBusy] = useState(false);
   const [armed, setArmed] = useState(false);
   const [error, setError] = useState("");
+  const now = useMinute();
   useEffect(() => {
     if (!armed) return;
     const t = window.setTimeout(() => setArmed(false), ARM_MS);
     return () => window.clearTimeout(t);
   }, [armed]);
-  const on = watch.state === "watching";
-  const canSwitch = on || watch.state === "paused";
+  const canSwitch = watch.state === "watching" || watch.state === "paused";
 
   async function act(verb: "pause" | "resume" | "stop"): Promise<void> {
     if (busy) return;
@@ -169,56 +165,80 @@ function WatchRow({ watch, onChanged }: { watch: WatchState; onChanged: () => vo
     }
     setBusy(false);
     // The widget's cards carry its watch line too.
-    void loadLiveWidget(watch.widget_id);
+    if (watch.widget_id) void loadLiveWidget(watch.widget_id);
     onChanged();
   }
 
-  const name = watch.name || "Widget";
+  const name = watchTitle(watch);
+  const tone = watchTone(watch);
+  const pill = cadencePill(watch);
+  const news = newsLine(watch);
+  const left = Math.round(leftFraction(watch, now) * 100);
+  const started = clockOf(watch.started_at);
+  const jump = onJump ? () => onJump(watch) : undefined;
   return (
-    <div className="ct-row">
-      <div className="ct-main">
-        <div className="ct-title">
-          <span className={`wg-dot ${watch.state}`} aria-hidden="true" />
-          {name}
-        </div>
-        <div className="ct-sub">{watchRowLine(watch)}</div>
-        <div className={`ct-stat${watch.pushes_today || watch.wakes_today ? " amb" : ""}`}>
-          {todayLine(watch)}
-        </div>
-        {watch.last_error && (
-          <div className="ct-err">
-            {watch.failing ? "Failing, still trying: " : "Last run: "}
-            {watch.last_error}
-          </div>
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the title is the keyboard path to the jump; the card's tap is a pointer shortcut.
+    <div className={`ct-wa ${watch.state}${jump ? " jumps" : ""}`} onClick={jump}>
+      <div className="ct-wa-h">
+        <span className={`ct-ldot ${tone}`} aria-hidden="true" />
+        {jump ? (
+          <button
+            type="button"
+            className="ct-wa-t"
+            aria-label={`${name}: open the chat where you set this watch`}
+            onClick={(e) => {
+              e.stopPropagation();
+              jump();
+            }}
+          >
+            {name}
+          </button>
+        ) : (
+          <b className="ct-wa-t">{name}</b>
         )}
-        {on && (
-          <div className="ct-bar" aria-hidden="true">
-            <i style={{ width: `${elapsed(watch, Date.now())}%` }} />
-          </div>
-        )}
-        {error && (
-          <p className="pc-error" role="alert">
-            {error}
-          </p>
-        )}
+        <span className={`ct-pill ${pill.tone}`}>{pill.text}</span>
       </div>
-      <div className="ct-side">
+      {chatTitle !== undefined && (
+        <div className="ct-wa-chat">in {chatTitle || "Untitled chat"}</div>
+      )}
+      {watch.push_when && <div className="ct-wa-c">{watch.push_when}</div>}
+      <div className={`ct-wa-l ${news.tone}`}>{news.text}</div>
+      {watch.state !== "asking" && (
+        <>
+          <div className="ct-wa-bar" aria-hidden="true">
+            <i className={tone} style={{ width: `${left}%` }} />
+          </div>
+          <div className="ct-wa-bl">
+            <span>{started ? `Started ${started}` : ""}</span>
+            <span>
+              {watch.state === "paused"
+                ? `ends ${clockOf(watch.expires_at)}`
+                : timeLeft(watch.expires_at, now)}
+            </span>
+          </div>
+        </>
+      )}
+      {error && (
+        <p className="pc-error" role="alert">
+          {error}
+        </p>
+      )}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: only keeps the buttons' taps from also jumping. */}
+      <div className="ct-wa-b" onClick={(e) => e.stopPropagation()}>
         {canSwitch && (
           <button
             type="button"
-            role="switch"
-            aria-label={`Watch ${name}`}
-            aria-checked={on}
+            className="wr-btn"
             disabled={busy}
-            className={`settings-switch${on ? " on" : ""}`}
-            onClick={() => void act(on ? "pause" : "resume")}
+            aria-label={`${watch.state === "paused" ? "Resume" : "Pause"} ${name}`}
+            onClick={() => void act(watch.state === "paused" ? "resume" : "pause")}
           >
-            <span className="knob" />
+            {watch.state === "paused" ? "Resume" : "Pause"}
           </button>
         )}
         <button
           type="button"
-          className={`plan-mini ct-stop${armed ? " armed" : ""}`}
+          className={`wr-btn stop${armed ? " armed" : ""}`}
           aria-label={armed ? `Tap again to stop ${name}` : `Stop ${name}`}
           disabled={busy}
           onClick={() => {
@@ -239,11 +259,9 @@ function WatchRow({ watch, onChanged }: { watch: WatchState; onChanged: () => vo
 
 function WidgetRow({
   first,
-  watched,
   onOpen,
 }: {
   first: WidgetCardState;
-  watched: boolean;
   onOpen: (id: string) => void;
 }): ReactNode {
   const live = useLive(first.id);
@@ -258,12 +276,13 @@ function WidgetRow({
         ? `Data as of ${clock(at)}`
         : "Not run yet";
   const error = live?.error || state.error;
+  const name = watchTitle(state);
   return (
     <div className="ct-row">
       <button
         type="button"
         className="ct-open"
-        aria-label={`Open ${state.name}’s controls`}
+        aria-label={`Open ${name}’s controls`}
         onClick={() => onOpen(state.id)}
       >
         <span className="ct-thumb">
@@ -276,11 +295,8 @@ function WidgetRow({
           )}
         </span>
         <span className="ct-main">
-          <span className="ct-title">{state.name}</span>
-          <span className="ct-sub">
-            {sub}
-            {watched ? " · watched" : ""}
-          </span>
+          <span className="ct-title">{name}</span>
+          <span className="ct-sub">{sub}</span>
           {error && <span className="ct-err">{error}</span>}
         </span>
       </button>
@@ -288,7 +304,7 @@ function WidgetRow({
         <button
           type="button"
           className="plan-mini ct-run"
-          aria-label={`Run ${state.name}`}
+          aria-label={`Run ${name}`}
           aria-busy={running}
           disabled={!state.approved || running}
           onClick={() => void runLiveWidget(state.id)}
@@ -314,10 +330,13 @@ export function ChatTasks({
   chatId,
   data,
   ask,
+  onJump,
 }: {
   chatId: string | null;
   data: ChatTasksData;
   ask: WidgetAsk | null;
+  /** Opens the chat at the turn that set a watch. */
+  onJump?: ((watch: WatchState) => void) | undefined;
 }): ReactNode {
   const [open, setOpen] = useState<string | null>(null);
   const live = useLive(open);
@@ -332,16 +351,18 @@ export function ChatTasks({
       </div>
     );
   }
+  // A watched widget shows once, as its watch: the Widgets group is only the unwatched ones.
   const watchedIds = new Set(watches.map((w) => w.widget_id));
+  const unwatched = widgets.filter((w) => !watchedIds.has(w.id));
   return (
     <WidgetAskContext.Provider value={ask}>
       <div className="panel-body cp-settings ct-tab">
         {watches.length > 0 && (
           <>
             <Header name="Watching" count={String(watches.length)} />
-            <div className="cp-group">
+            <div className="ct-was">
               {watches.map((w) => (
-                <WatchRow key={w.id} watch={w} onChanged={data.reload} />
+                <WatchRow key={w.id} watch={w} onChanged={data.reload} onJump={onJump} />
               ))}
             </div>
           </>
@@ -354,29 +375,25 @@ export function ChatTasks({
             </div>
           </>
         )}
-        {widgets.length > 0 && (
+        {unwatched.length > 0 && (
           <>
             <Header
-              name="Widgets"
+              name={watches.length > 0 ? "Widgets not watched" : "Widgets"}
               count={
-                data.widgetsMax !== null
+                data.widgetsMax !== null && watches.length === 0
                   ? `${widgets.length} of ${data.widgetsMax}`
-                  : String(widgets.length)
+                  : String(unwatched.length)
               }
             />
             <div className="cp-group">
-              {widgets.map((w) => (
-                <WidgetRow
-                  key={w.id}
-                  first={w}
-                  watched={watchedIds.has(w.id)}
-                  onOpen={(id) => setOpen(id)}
-                />
+              {unwatched.map((w) => (
+                <WidgetRow key={w.id} first={w} onOpen={(id) => setOpen(id)} />
               ))}
             </div>
           </>
         )}
         <p className="cp-note">
+          {watches.length > 0 ? "Tap a watch to jump to where you set it up in the chat. " : ""}
           Everything this chat runs on its own. The Tasks page lists watches from every chat.
         </p>
         {open !== null && live && <ControlsSheet live={live} onClose={() => setOpen(null)} />}

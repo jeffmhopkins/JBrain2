@@ -464,6 +464,60 @@ on-box run of a real watch with the owner is still to do, so W4 stays open):
   level's cooldown end, and the day's caps used; widgets show their sources as hosts, not
   addresses. `runbooks/DEBUG_ACCESS.md` documents both.
 
+**As built, the watch UI** (owner's asks after the first real watch, 2026-12-27; clickable mock
+`mocks/widgets/watch-layouts.html`, built by `gen_watch_layouts.py`; picked: Rows A, the bubble
+f1-f3 and the chats pill cl):
+
+- **A widget's title.** `chat_widgets.title` (migration `0403_widget_title_watch_push`, at most 60
+  characters, covered by the widget's own RLS policy): the name the owner reads, *Where's the ISS*
+  where the slug *wheres-the-iss* was shown. `widget.tool` v5 takes `title` on save (a plain
+  string, no site in it, since it is a push's title; control, line-break, bidi and zero-width
+  characters are taken out first); a save without one keeps it, and on an approved widget only the
+  owner's own clean turn changes it (another turn's title is not applied, and the tool output says
+  so). A set title is bound into the approval digest (`ask_digest`, only when set, so an untitled
+  card drawn before still answers), so a re-save that only renames a widget makes the open card's
+  Allow stale (409). Without one the slug shows
+  prettified (*Wheres the iss*). It names the widget on the card, the approval card, the receipt,
+  the Tasks rows, the floating button, the Artifacts tab and **the push**: a watch's push, its
+  dead-man word and its ended word are titled with it behind a fixed prefix, *Watch · Where's the
+  ISS* (`watchlane.PUSH_PREFIX`), so an agent-written title can't pass on the lock screen as another
+  notice of the box's; no longer *wheres-the-iss watch*.
+- **A watch's last push.** `chat_reminders.last_push_at` and `last_push_line` (the push's own
+  body, at most 300 characters), written with the run's alert state before the push goes out.
+  `WatchOut` (the chat's rows, the receipt) and `BoxWatchOut` (`GET /api/agent/watches`) carry them,
+  the title, `paused_at`, the widget's `last_ok_at`, and on the box list the widget's newest picture,
+  `push_when`, `started_at` and `last_run_at`, all under the same contexts as before. Both serve
+  `pushed_today` (the push fell on the owner's day), and the box list serves a failing watch's cause
+  in the box's own words (`error_words`), never the run's raw error.
+- **The Tasks tab's rows are Rows A**: one card per watch like its receipt (section 7 of
+  `reference/DESIGN.md`, "Tasks"): title, cadence pill, the `push_when` words, the newest news, a
+  labeled time bar, Pause or Resume and a tap-twice Stop. *Widgets not watched* lists only widgets
+  with no watch. The Tasks page's *Watching* filter draws the same cards with their chat.
+- **Tap to jump.** A tap on a watch card, the Tasks page's card or the bubble's *Go to chat* opens
+  the chat at the receipt card of the turn that set the watch (`frontend/src/agent/watchJump.ts`).
+  The receipt names its watch (`data-watch`), so the watch id is the whole target and no column is
+  needed: the transcript loads whole, and the first receipt naming the watch is where it was set.
+  A jump waits up to 12 s for its chat and card, then lapses.
+- **The push opens the chat at the watch.** The push's tap target stays `chat:<id>`: the Android
+  app's own allow-list (`Tapped.kt`) takes only that form, so a new form would open nothing on a
+  phone not yet updated. The PWA, opening a chat from a tap, reads the box's watches and lands on
+  the chat's watch whose newest push is later than the chat's last turn (a wake's turn comes after
+  its push, and then the chat's foot is where to land). With the chat's row unread (the chats list
+  failed to load) it guesses no watch and opens the chat at its foot.
+- **The floating watch button** (`frontend/src/components/WatchFloat.tsx`): `reference/DESIGN.md`
+  "The floating watch button". Owner-only, beside the cast button in `App.tsx`.
+- **The chats list's pill**: `SessionOut.watch_pill` on `GET /api/sessions` (count, the word that
+  matters most, the soonest-ending running watch's start and end), read under the list's own
+  context, the widgets joined in the one read (no read per watch) and the owner's zone read once; a
+  failed watch read lends no pill and never fails the list.
+- **A widget in the Artifacts tab**: one item per widget (`widget:<id>`) from its `widget_card`
+  views, its tile the widget's newest picture through the card store (so `chat_widgets.last_image_id`,
+  never an attachment per run), opening the card with its refresh. A widget's pictures are generated
+  images, never chat attachments, so no widget's `files` can name one; a widget item can't be kept
+  past its chat (`kept_artifacts.UNKEEPABLE_PREFIXES`). jerv's artifact tools (`artifact_labels`)
+  fold the same `widget:<id>` items, so `find_artifacts`, `name_artifact` and the label block see
+  them.
+
 ## 8. Waves
 
 - **W0 ✅, owner picks the mocks.** Card A/B/C, Controls A/B/C and Tasks A/B/C in `mocks/widgets/`.

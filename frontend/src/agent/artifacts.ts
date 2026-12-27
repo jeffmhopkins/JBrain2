@@ -7,6 +7,7 @@
 
 import type { TranscriptMessage } from "./transcript";
 import type { ChatAttachment, ViewPayload } from "./types";
+import { prettyName } from "./watchWords";
 
 export type ArtifactKind = "image" | "audio" | "video" | "report" | "document" | "plan" | "file";
 
@@ -45,6 +46,8 @@ export type Artifact =
       origin: "made";
       title: string;
       view: ViewPayload;
+      /** What made it when it isn't a plain view: a widget's newest picture. */
+      made?: string;
       mine?: boolean;
       plan?: string;
       by?: string;
@@ -241,6 +244,22 @@ function fromView(v: ViewPayload): Artifact | null {
       if (!id) return null;
       const file = { id, filename: str(d.filename), media_type: str(d.media_type) };
       return fromUpload({ ...file, size_bytes: num(d.size_bytes) }, "web");
+    }
+    case "widget_card": {
+      // One item per widget, whatever number of runs drew it: keyed by the widget, so the
+      // newest card stands for them all, and its tile and its open card show the widget's
+      // newest picture (chat_widgets.last_image_id, through the card store), not the run's.
+      // Not a chat attachment, so it is never one of a widget's `files`.
+      const id = str(d.widget_id);
+      if (!id) return null;
+      return {
+        key: `widget:${id}`,
+        kind: "image",
+        origin: "made",
+        title: str(d.title) || prettyName(str(d.name)),
+        made: "widget",
+        view: v,
+      };
     }
     case "image_set": {
       const id = str(d.source_id);
