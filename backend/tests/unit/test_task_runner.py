@@ -435,7 +435,7 @@ async def test_allowances_become_grants_on_the_runs_own_chat_for_the_window() ->
         TOOL_GROUPS["radio"] | {"shared_pads"} | HEALTH_TOOLS | LOCATION_TOOLS
     ]
     assert executor.health == [HealthStatsPass(allowed=False, task=True)]
-    # And a task never reads location, whatever its chat's switch says.
+    # Location history too, until the task's own switch is on.
     assert executor.location == [LocationPass(allowed=False, task=True)]
 
 
@@ -447,6 +447,26 @@ async def test_a_task_with_health_statistics_on_reads_them() -> None:
     await runner.run(OWNER, task, trigger="manual")
     assert not HEALTH_TOOLS & executor.hidden[0]
     assert executor.health == [HealthStatsPass(allowed=True, task=True)]
+
+
+@pytest.mark.asyncio
+async def test_a_task_with_location_history_on_reads_it_and_nothing_else_opt_in() -> None:
+    executor = HiddenExecutor()
+    runner = _runner(executor=executor)
+    task = _task(allowances=TaskAllowances(tools_on=("location",)))
+    await runner.run(OWNER, task, trigger="manual")
+    assert not LOCATION_TOOLS & executor.hidden[0]
+    assert executor.location == [LocationPass(allowed=True, task=True)]
+    assert executor.health == [HealthStatsPass(allowed=False, task=True)]
+
+
+@pytest.mark.asyncio
+async def test_only_a_jerv_task_reads_its_location_switch() -> None:
+    executor = HiddenExecutor()
+    runner = _runner(executor=executor)
+    task = _task(agent="curator", allowances=TaskAllowances(tools_on=("location",)))
+    await runner.run(OWNER, task, trigger="manual")
+    assert executor.location == [LocationPass(allowed=False, task=True)]
 
 
 class FakeCameras:
