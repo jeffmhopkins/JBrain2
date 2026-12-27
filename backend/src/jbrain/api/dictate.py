@@ -15,6 +15,7 @@ listening's event stream; the final words still come back here.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Literal, cast
 
 import structlog
@@ -173,49 +174,37 @@ async def dictate(
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > 2 * MAX_PHRASE_BYTES:
         raise HTTPException(status_code=413, detail="phrase too long")
-    # Read as it comes: JBrain Keyboard streams a phrase while it is being said (chunked, no
-    # length), so a runaway upload is cut here rather than held whole.
     live: dictate_live.LivePhrase | None = None
     channel: dictate_live.Channel | None = None
-    if listen and await active_engine(request, owner) == dictate_live.LIVE:
+    if (
+        listen
+        and settings.brain_tts_url
+        and await active_engine(request, owner) == dictate_live.LIVE
+    ):
         channel = dictate_live.channels.get(listen)
         live = dictate_live.LivePhrase(settings.brain_tts_url, channel, n)
-    body = bytearray()
     try:
-        async for chunk in request.stream():
-            body += chunk
-            if len(body) > 2 * MAX_PHRASE_BYTES:
-                raise HTTPException(status_code=413, detail="phrase too long")
-            if live is not None and len(body) <= MAX_PHRASE_BYTES:
-                live.push(chunk)
-    except ClientDisconnect:
-        # The phone gave up on the phrase mid-way (too little of it was speech): nothing to hear.
-        log.info("dictate.dropped", bytes=len(body))
-        if live is not None and channel is not None:
-            await live.abandon()
-            dictate_live.done(channel, n)
-        return Heard(text="")
-    except BaseException:
+        pcm = await _read_phrase(request, live)
+        if pcm is None:
+            return Heard(text="")
         if live is not None:
-            await live.abandon()
-        raise
-    pcm = bytes(body)
-    if len(pcm) > MAX_PHRASE_BYTES:
-        log.info("dictate.trimmed", bytes=len(pcm), kept=MAX_PHRASE_BYTES)
-        pcm = pcm[:MAX_PHRASE_BYTES]
-    pcm = pcm[: len(pcm) - len(pcm) % 2]
-    if live is not None and channel is not None:
-        if pcm:
-            words = await live.finish()
-        else:
-            await live.abandon()
-            words = None
-        dictate_live.done(channel, n)
-        if words is not None:
-            return Heard(text=words.strip())
-        # The live engine failed somewhere along the phrase: the batch one hears it whole.
-    if not pcm:
-        raise HTTPException(status_code=400, detail="no audio")
+            if pcm:
+                words = await live.finish()
+            else:
+                await live.abandon()
+                words = None
+            live = None
+            if words is not None:
+                return Heard(text=words.strip())
+            # The live engine failed somewhere along the phrase: the batch one hears it whole.
+        if not pcm:
+            raise HTTPException(status_code=400, detail="no audio")
+    finally:
+        if live is not None:
+            await asyncio.shield(live.abandon())
+        if channel is not None:
+            # However the phrase ended, the phone stops showing its live words.
+            dictate_live.done(channel, n)
     client = SttClient(settings.stt_url, timeout=min(settings.stt_timeout, TIMEOUT_S))
     try:
         result = await client.transcribe(
@@ -227,3 +216,26 @@ async def dictate(
         log.warning("dictate.stt_failed", error=repr(exc))
         raise HTTPException(status_code=502, detail="speech recognition failed") from exc
     return Heard(text=(result.text or "").strip())
+
+
+async def _read_phrase(request: Request, live: dictate_live.LivePhrase | None) -> bytes | None:
+    """The phrase's audio, read as it comes and handed to [live] as it arrives; None when the
+    phone gave up on it mid-way. Read as it comes because JBrain Keyboard streams a phrase while
+    it is being said (chunked, no length), so a runaway upload is cut here, not held whole."""
+    body = bytearray()
+    try:
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > 2 * MAX_PHRASE_BYTES:
+                raise HTTPException(status_code=413, detail="phrase too long")
+            if live is not None and len(body) <= MAX_PHRASE_BYTES:
+                live.push(chunk)
+    except ClientDisconnect:
+        # The phone gave up on the phrase mid-way (too little of it was speech): nothing to hear.
+        log.info("dictate.dropped", bytes=len(body))
+        return None
+    pcm = bytes(body)
+    if len(pcm) > MAX_PHRASE_BYTES:
+        log.info("dictate.trimmed", bytes=len(pcm), kept=MAX_PHRASE_BYTES)
+        pcm = pcm[:MAX_PHRASE_BYTES]
+    return pcm[: len(pcm) - len(pcm) % 2]

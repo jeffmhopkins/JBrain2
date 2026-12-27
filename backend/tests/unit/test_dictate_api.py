@@ -384,3 +384,70 @@ async def test_a_live_engine_far_behind_the_speaker_hands_the_phrase_over(tts: _
     phrase.push(b"\x00" * dictate_live.BYTES_PER_S * 2)
     assert await phrase.finish() is None
     assert not any(path.endswith("/end") for _, path, _ in tts.calls)
+
+
+def test_a_full_queue_keeps_each_phrases_end() -> None:
+    channel = dictate_live.Channel()
+    dictate_live.done(channel, 0)
+    for i in range(dictate_live.QUEUE_DEPTH + 3):
+        channel.put({"n": 1, "text": str(i)})
+    waiting = [channel.queue.get_nowait() for _ in range(channel.queue.qsize())]
+    assert waiting[0] == {"n": 0, "done": True}
+    assert waiting[-1] == {"n": 1, "text": str(dictate_live.QUEUE_DEPTH + 2)}
+    assert len(waiting) == dictate_live.QUEUE_DEPTH
+
+
+def test_a_listening_being_read_is_never_evicted() -> None:
+    chans = dictate_live.Channels()
+    for i in range(dictate_live.MAX_CHANNELS):
+        chans.get(f"listen-{i}").readers = 1
+    extra = chans.get("one-too-many")
+    assert "one-too-many" not in chans._by_id
+    extra.put({"n": 0, "text": "nowhere"})  # harmless: nobody reads it
+    assert all(f"listen-{i}" in chans._by_id for i in range(dictate_live.MAX_CHANNELS))
+
+
+def test_a_refused_live_phrase_still_ends_its_live_words(
+    tts: _TtsStt, heard: list[dict[str, Any]]
+) -> None:
+    client, _ = _live_app()
+    big = b"\x00" * (dictate.MAX_PHRASE_BYTES // 2)
+    r = client.post("/api/dictate?listen=listen-413&n=4", content=iter([big] * 6))
+    assert r.status_code == 413
+    assert _drain("listen-413")[-1] == {"n": 4, "done": True}
+
+
+def test_without_a_speech_service_a_tagged_phrase_is_not_heard_live(
+    heard: list[dict[str, Any]],
+) -> None:
+    client, _ = _live_app()
+    client.app.state.settings.brain_tts_url = ""  # type: ignore[attr-defined]
+    r = client.post("/api/dictate?listen=listen-nourl&n=0", content=b"\x01\x00" * 800)
+    assert r.json() == {"text": "Send."}
+
+
+async def test_a_live_end_slower_than_its_budget_hands_the_phrase_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/end"):
+            await asyncio.sleep(5)
+        if request.url.path == "/stt/live":
+            return httpx.Response(200, json={"id": "abc"})
+        return httpx.Response(200, json={"text": "x"})
+
+    real = httpx.AsyncClient
+
+    def client(*a: Any, **kw: Any) -> httpx.AsyncClient:
+        kw["transport"] = httpx.MockTransport(slow)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(dictate_live.httpx, "AsyncClient", client)
+    monkeypatch.setattr(dictate_live, "FINISH_S", 0.2)
+    phrase = dictate_live.LivePhrase("http://tts:8801", dictate_live.Channel(), 0)
+    phrase.push(b"\x00" * 100)
+    started = asyncio.get_running_loop().time()
+    assert await phrase.finish() is None
+    assert asyncio.get_running_loop().time() - started < 2

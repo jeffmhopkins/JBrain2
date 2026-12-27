@@ -1952,7 +1952,6 @@ export interface AttachmentExtract {
   words: { text: string; start_ms: number; end_ms: number; confidence: number }[] | null;
 }
 
-/** Server-synced user settings (extensible object). */
 // The box's dictation engines (`api/dictate.py`): Parakeet TDT hears each phrase once it ends;
 // Parakeet Unified shows the words while they are said (docs/plans/LIVE_DICTATION_PLAN.md).
 export type DictationEngineId = "parakeet" | "parakeet-unified";
@@ -1971,6 +1970,7 @@ export interface DictationEngines {
   engines: DictationEngine[];
 }
 
+/** Server-synced user settings (extensible object). */
 export interface AppSettings {
   // The owner's IANA display timezone (e.g. "America/New_York"), or null when
   // unset. Server-rendered times (the agent's appointment prose) localize to it

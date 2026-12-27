@@ -96,4 +96,29 @@ class LiveWordsTest {
         live.stop()
         assertEquals(emptyList<String>(), shown)
     }
+
+    @Test
+    fun `a phrase whose words landed shows no late live words`() {
+        val live = words()
+        live.tag()
+        live.tag()
+        live.heard("""{"n": 0, "text": "first"}""")
+        live.landed()
+        live.heard("""{"n": 0, "text": "first late"}""")
+        live.heard("""{"n": 1, "text": "second"}""")
+        live.landed()
+        live.landed() // nothing left to land: no harm
+        assertEquals(listOf("first", "", "second", ""), shown)
+    }
+
+    @Test
+    fun `a phrase the box already finished is passed over when the next one lands`() {
+        val live = words()
+        live.tag()
+        live.tag()
+        live.heard("""{"n": 0, "done": true}""")
+        live.heard("""{"n": 1, "text": "kept"}""")
+        live.landed()
+        assertEquals(listOf("kept", ""), shown)
+    }
 }

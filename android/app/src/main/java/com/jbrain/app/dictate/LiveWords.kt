@@ -44,7 +44,19 @@ class LiveWords(
         clear()
     }
 
-    /** Words landed or something went wrong: nothing live stays on screen over them. */
+    /** A phrase's words landed from its upload. Phrases land in the order said, so it is the
+     * earliest one not yet done: marked done here too, so a live update for it that the stream
+     * delivers after its words can't show again beside them. */
+    fun landed() = synchronized(lock) {
+        val n = (0 until count.get()).firstOrNull { it !in done } ?: return@synchronized
+        done += n
+        if (showing == n) {
+            showing = null
+            show("")
+        }
+    }
+
+    /** Something went wrong: nothing live stays on screen over it. */
     fun clear() = synchronized(lock) {
         if (showing != null) {
             showing = null

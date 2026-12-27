@@ -40,9 +40,9 @@ beside Kokoro's onnxruntime in one process without trouble.
 | The choice | One setting, `dictation_engine` = `parakeet` (default) or `parakeet-unified`, through `GET /api/dictate/engines` and `PUT /api/dictate/engine`. It changes dictation only: voice notes, the room panel and every other recording stay on Parakeet TDT. |
 | Where it is chosen | LLM Settings → Models gets a **Speech** filter. Both engines show there with a speech chip; the one in use says *In use*, the other offers *Use* (greyed until the box has built it). On Catalog they show as built in, with nothing to download. The rows reuse the Models card's own row, chip and button, so no new surface was mocked. |
 | How live words travel | The phone already streams each phrase to `POST /api/dictate` while it is said. Each upload now carries `?listen=<id>&n=<k>`, and the phone opens one server-sent event stream per listening, `GET /api/dictate/live?listen=<id>`. The api passes each phrase's audio on to `/stt/live` (at least 0.16 s per call; while a call is out, what arrives waits for the next, so a slow model falls behind without queueing calls) and publishes `{n, text}` on each change and `{n, done}` at the end. The phrase's final words still come back on its upload, so a lost event stream loses only the live words. A box with the batch engine chosen answers `{"live": false}` and the phone closes the stream. |
-| Fallback | Any live failure (no model, a 503, a timeout) hands the whole phrase to Parakeet TDT on the same request. So does a live engine more than 1.5 s behind the speaker when the phrase ends (unsent plus in-flight audio): waiting for it would be slower than the batch engine's whole-phrase decode. |
+| Fallback | Any live failure (no model, a 503, a call past 8 s) hands the whole phrase to Parakeet TDT on the same request. So does a live engine more than 1.5 s behind the speaker when the phrase ends (unsent plus in-flight audio), and a phrase end that takes the live engine more than 4 s: the phone gives up on a phrase at 25 s and sends it again, so the live wait and the batch decode (20 s at most) must both fit under that. Every phrase that was heard live sends its `done`, however it ended (a refusal, a dropped upload, a fallback). |
 | The final words | The live engine's own, at 6.5%. Redoing each phrase on Parakeet TDT at the end (6.0%) was offered as an idea and not asked for; L3 if the live finals read worse in use. |
-| In the keyboard | The words show in the field as composing text (underlined, not yet the field's own), the way Gboard does, read once at the start of each phrase for where they go. When the phrase's words land they replace it through the usual placement. Composing text is taken away on any status, on done, on leaving the field, and when a key is pressed; after a key press no more live words show until that phrase lands. Inside a word or over a selection, no live words show, because the phrase will replace them. |
+| In the keyboard | The words show in the field as composing text (underlined, not yet the field's own), the way Gboard does, read once at the start of each phrase for where they go. When the phrase's words land they replace it through the usual placement. Composing text is taken away on any status, on done, on leaving the field, and when a key is pressed, a word is swiped, a suggestion is picked or a hardware key is pressed; after that no more live words show until that phrase lands. A tap that moves the cursor takes the live words out of the composing span before the typing engine can commit them, and puts the cursor back where the owner tapped. Before replacing or clearing them, the keyboard checks the field still ends with exactly what it showed; if not (the app rewrote the field), it leaves the field alone. Inside a word or over a selection, no live words show, because the phrase will replace them. The phone marks a phrase done when its words land, so a late live update can't show beside them. |
 | On the phone's own model | Untouched: it hears whole phrases. With the box unreachable, the offline fallback (PR #2943) takes the phrase; the keyboard clears any live words on its status line. |
 
 ## 3. Waves
@@ -57,6 +57,13 @@ beside Kokoro's onnxruntime in one process without trouble.
   older keyboard never hears it), and JBrain Keyboard's composing-text live words.
 - Tests: the session lifecycle, caps, reap and gain on a scripted recognizer; the routes; the
   Dockerfile pin; the api's live path, fallbacks and choice; the Speech rows; `LiveWords`.
+
+Known gaps, for L2 on a real device:
+
+- Leaving a field mid-phrase: the framework may commit the field's composing text on the way out
+  before the keyboard's `hidden()` clears it, leaving the half-heard words behind.
+- `/stt/live` has no authentication, like every `tts-stt` route; anything on `growbot_lane`
+  could hold its six sessions and starve live words (dictation then falls back to TDT).
 
 ### L2: measured on the box ◻️
 

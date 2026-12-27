@@ -834,7 +834,8 @@ services:
         # The base providing ffmpeg and the distro; Kokoro and Parakeet are layered on top.
         TTS_STT_BASE: ${TTS_STT_IMAGE:-ghcr.io/mostlygeek/llama-swap:vulkan}
     restart: unless-stopped
-    # Kokoro's pool, Parakeet and the tagger take a few GB together; the rest is decoded audio,
+    # Kokoro's pool, both Parakeets (TDT ~0.7 GB, Unified ~0.8 GB while dictating live) and the
+    # tagger take a few GB together; the rest is decoded audio,
     # which stt_parakeet.py bounds (two long recordings and four short clips at once). The cap
     # keeps a runaway here from taking the whole box's memory with it.
     mem_limit: ${TTS_STT_MEM_LIMIT:-8g}

@@ -105,7 +105,10 @@ class VoiceService : Service() {
             } else {
                 toBox
             },
-            heard = { words -> Spoken.apply(words).takeIf { it.isNotEmpty() }?.let { runCatching { heard.phrase(it) } } },
+            heard = { words ->
+                live?.landed()
+                Spoken.apply(words).takeIf { it.isNotEmpty() }?.let { runCatching { heard.phrase(it) } }
+            },
             trouble = { why ->
                 live?.clear()
                 trail.note("keyboard.trouble", "why" to why.name)

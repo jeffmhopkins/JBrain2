@@ -32,7 +32,11 @@ DEFAULT_ENGINE = BATCH
 
 # Each call to tts-stt is a fraction of a second of audio; one that takes this long means the
 # model is wedged or the box is starved, and the phrase falls back to the batch engine.
-CALL_TIMEOUT_S = 15.0
+CALL_TIMEOUT_S = 8.0
+# The most a phrase's end waits on the live engine before the batch engine hears it. The phone
+# gives up on a phrase at 25 s and sends it again, so the live wait and the batch decode (up to
+# `dictate.TIMEOUT_S`) must both fit under that.
+FINISH_S = 4.0
 # Audio is passed on at least this much at a time: the model's chunk is 0.16 s, and fewer, larger
 # calls cost less than many tiny ones. While a call is out, everything that arrives waits for the
 # next, so a model slower than speech falls behind without queueing calls.
@@ -60,13 +64,22 @@ class Channel:
 
     def put(self, event: dict[str, object]) -> None:
         self.used = time.monotonic()
-        while True:
-            try:
-                self.queue.put_nowait(event)
-                return
-            except asyncio.QueueFull:
-                with contextlib.suppress(asyncio.QueueEmpty):
-                    self.queue.get_nowait()
+        if self.queue.full():
+            # The oldest live words go; a phrase's end is kept, or the phone would go on showing
+            # words for a phrase that has landed.
+            waiting = _drain(self.queue)
+            first_words = next((i for i, e in enumerate(waiting) if "done" not in e), 0)
+            del waiting[first_words]
+            for e in waiting:
+                self.queue.put_nowait(e)
+        self.queue.put_nowait(event)
+
+
+def _drain(queue: asyncio.Queue[dict[str, object]]) -> list[dict[str, object]]:
+    out = []
+    while not queue.empty():
+        out.append(queue.get_nowait())
+    return out
 
 
 class Channels:
@@ -80,8 +93,12 @@ class Channels:
         channel = self._by_id.get(listen)
         if channel is None:
             if len(self._by_id) >= MAX_CHANNELS:
-                oldest = min(self._by_id, key=lambda k: self._by_id[k].used)
-                del self._by_id[oldest]
+                idle = [k for k, c in self._by_id.items() if c.readers == 0]
+                if not idle:
+                    # Every listening is being read: this one's words go nowhere rather than
+                    # take a stream away from a phone that is still showing it.
+                    return Channel()
+                del self._by_id[min(idle, key=lambda k: self._by_id[k].used)]
             channel = self._by_id[listen] = Channel()
         channel.used = time.monotonic()
         return channel
@@ -175,7 +192,14 @@ class LivePhrase:
         self._ending = True
         self._wake.set()
         try:
-            return await self._pump
+            return await asyncio.wait_for(asyncio.shield(self._pump), FINISH_S)
+        except TimeoutError:
+            log.info("dictate.live_slow_end", waited_s=FINISH_S)
+            await self.abandon()
+            return None
+        except asyncio.CancelledError:
+            await asyncio.shield(self.abandon())
+            raise
         finally:
             await self._client.aclose()
 
@@ -189,6 +213,7 @@ class LivePhrase:
         if self._id is not None:
             with contextlib.suppress(Exception):
                 await self._client.delete(f"{self._base}/{self._id}")
+            self._id = None
         await self._client.aclose()
 
     async def _run(self) -> str | None:
