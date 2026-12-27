@@ -5,13 +5,14 @@ them, so the server stores and checks only the twelve. The list rides one app.se
 (owner-only RLS) so a theme made on one phone shows on the others. The built-in themes live
 in the frontend and are never stored. Which theme a phone wears stays on that phone.
 
-PUT replaces the whole list: the phone holds the list it edited, and a partial patch would
-need per-theme merge rules for no gain at this size.
+Writes go one theme at a time (PUT and DELETE /themes/{id}), so two phones editing
+different themes never undo each other: a whole-list write would put back whatever the
+other phone had deleted, or drop what it had just added.
 """
 
 from typing import Annotated, Any, cast
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -28,7 +29,7 @@ from jbrain.settings_store import THEMES_KEY
 
 router = APIRouter(dependencies=[Depends(owner_only)])
 
-# Mirrors COLOR_KEYS in frontend/src/theme.ts; the CSS token each one sets is `--<key>`.
+# Mirrors COLOR_KEYS in frontend/src/themeColors.ts; the CSS token each one sets is `--<key>`.
 COLOR_KEYS = frozenset(
     {
         "bg",
@@ -50,11 +51,13 @@ MAX_THEMES = 50
 Hex = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 
 
-class Theme(BaseModel):
+# "mine-" keeps an own theme's id from ever shadowing a built-in one.
+ID_PATTERN = r"^mine-[a-z0-9]{1,24}$"
+
+
+class ThemeBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # "mine-" keeps an own theme's id from ever shadowing a built-in one.
-    id: str = Field(pattern=r"^mine-[a-z0-9]{1,24}$")
     name: str = Field(min_length=1, max_length=40)
     colors: dict[str, Hex]
 
@@ -73,6 +76,10 @@ class Theme(BaseModel):
         if set(v) != COLOR_KEYS:
             raise ValueError(f"colors must be exactly {sorted(COLOR_KEYS)}")
         return {k: c.lower() for k, c in v.items()}
+
+
+class Theme(ThemeBody):
+    id: str = Field(pattern=ID_PATTERN)
 
 
 class Themes(BaseModel):
@@ -106,7 +113,34 @@ async def read_themes(principal: PrincipalDep, store: SettingsStoreDep) -> Theme
     return Themes(themes=_stored(await store.get(ctx_for(principal), THEMES_KEY, [])))
 
 
-@router.put("/themes")
-async def write_themes(body: Themes, principal: PrincipalDep, store: SettingsStoreDep) -> Themes:
-    await store.upsert(ctx_for(principal), THEMES_KEY, [t.model_dump() for t in body.themes])
-    return body
+ThemeId = Annotated[str, Path(pattern=ID_PATTERN)]
+
+
+@router.put("/themes/{theme_id}")
+async def write_theme(
+    theme_id: ThemeId, body: ThemeBody, principal: PrincipalDep, store: SettingsStoreDep
+) -> Themes:
+    """Add or replace one theme; the others stay exactly as stored."""
+    ctx = ctx_for(principal)
+    themes = _stored(await store.get(ctx, THEMES_KEY, []))
+    theme = Theme(id=theme_id, **body.model_dump())
+    at = next((i for i, t in enumerate(themes) if t.id == theme_id), None)
+    if at is not None:
+        themes[at] = theme
+    elif len(themes) >= MAX_THEMES:
+        raise HTTPException(status_code=409, detail=f"at most {MAX_THEMES} themes")
+    else:
+        themes.append(theme)
+    await store.upsert(ctx, THEMES_KEY, [t.model_dump() for t in themes])
+    return Themes(themes=themes)
+
+
+@router.delete("/themes/{theme_id}")
+async def delete_theme(
+    theme_id: ThemeId, principal: PrincipalDep, store: SettingsStoreDep
+) -> Themes:
+    """Remove one theme. Removing one that is already gone succeeds: another phone got there."""
+    ctx = ctx_for(principal)
+    themes = [t for t in _stored(await store.get(ctx, THEMES_KEY, [])) if t.id != theme_id]
+    await store.upsert(ctx, THEMES_KEY, [t.model_dump() for t in themes])
+    return Themes(themes=themes)

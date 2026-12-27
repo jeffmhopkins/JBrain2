@@ -1,13 +1,55 @@
 // The owner's own themes between this phone and the box. Kept apart from theme.ts so the
 // screens that paint a theme without a session (the debug console, a shared map) never pull
 // in the API client.
+//
+// A change is kept on the phone at once and queued as a pending write for that one theme
+// (a save or a delete), stored so it outlives a closed app or a box that was down. Every
+// read of the box's list lays the pending writes over it, so a sync can never take back a
+// change the box hasn't heard about yet; each write leaves the queue only once the box has
+// taken it.
 
 import { api } from "./api/client";
 import { getOwnThemes, setOwnThemes } from "./theme";
 import { type Theme, asColors } from "./themeColors";
 
-// Bumped by every local change, so a read that left before it can't put the old list back.
-let edits = 0;
+const PENDING_KEY = "jbrain.themes.pending";
+
+/** Theme id → the theme to save, or null to delete it. */
+type Pending = Record<string, Theme | null>;
+
+// Bumped by every local change and every write the box takes, so a read that left before
+// either can't paint an older list.
+let generation = 0;
+let flushing: Promise<boolean> | null = null;
+
+function readPending(): Pending {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PENDING_KEY) ?? "{}") as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const out: Pending = {};
+    for (const [id, t] of Object.entries(raw as Record<string, unknown>)) {
+      if (t === null) out[id] = null;
+      else if (t && typeof t === "object") {
+        const colors = asColors((t as Record<string, unknown>).colors);
+        const name = (t as Record<string, unknown>).name;
+        if (colors && typeof name === "string") out[id] = { id, name, colors };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writePending(p: Pending): void {
+  if (Object.keys(p).length === 0) localStorage.removeItem(PENDING_KEY);
+  else localStorage.setItem(PENDING_KEY, JSON.stringify(p));
+}
+
+/** Whether a change is still waiting for the box. */
+export function hasUnsavedThemes(): boolean {
+  return Object.keys(readPending()).length > 0;
+}
 
 function fromBox(list: { id: string; name: string; colors: Record<string, string> }[]): Theme[] {
   const out: Theme[] = [];
@@ -18,26 +60,76 @@ function fromBox(list: { id: string; name: string; colors: Record<string, string
   return out;
 }
 
-/** Read the box's list into the cache. A failure, or an edit made meanwhile, keeps ours. */
-export async function syncOwnThemes(): Promise<Theme[]> {
-  const at = edits;
-  try {
-    const themes = fromBox(await api.getThemes());
-    if (at !== edits) return getOwnThemes();
-    if (JSON.stringify(themes) !== JSON.stringify(getOwnThemes())) setOwnThemes(themes);
-    return themes;
-  } catch {
-    return getOwnThemes();
+function overlay(box: Theme[], pending: Pending): Theme[] {
+  const out: Theme[] = [];
+  for (const t of box) {
+    const p = pending[t.id];
+    if (p === undefined) out.push(t);
+    else if (p) out.push(p);
   }
+  for (const [id, p] of Object.entries(pending)) {
+    if (p && !box.some((t) => t.id === id)) out.push(p);
+  }
+  return out;
 }
 
-/** Keep a changed list on this phone and paint it, before the box has it. */
-export function keepOwnThemes(themes: Theme[]): void {
-  edits += 1;
-  setOwnThemes(themes);
+/** Send every pending write. True when the box has them all. */
+export function flushThemes(): Promise<boolean> {
+  if (flushing) return flushing;
+  flushing = (async () => {
+    try {
+      for (;;) {
+        const pending = readPending();
+        const next = Object.entries(pending)[0];
+        if (!next) return true;
+        const [id, theme] = next;
+        if (theme) await api.putTheme(theme);
+        else await api.deleteTheme(id);
+        // Only clear it if it wasn't changed again while the write was out.
+        const now = readPending();
+        if (JSON.stringify(now[id]) === JSON.stringify(theme)) {
+          delete now[id];
+          writePending(now);
+        }
+        generation += 1;
+      }
+    } catch {
+      return false;
+    }
+  })();
+  // Cleared after the assignment above: with nothing to send the body finishes before it.
+  const run = flushing;
+  void run.then(() => {
+    if (flushing === run) flushing = null;
+  });
+  return run;
 }
 
-/** Write the whole list to the box. */
-export async function pushOwnThemes(themes: Theme[]): Promise<void> {
-  await api.putThemes(themes);
+/** Read the box's list into the cache, under any writes it hasn't taken, then send those. */
+export async function syncOwnThemes(): Promise<Theme[]> {
+  const at = generation;
+  try {
+    const box = fromBox(await api.getThemes());
+    if (at === generation) {
+      const themes = overlay(box, readPending());
+      if (JSON.stringify(themes) !== JSON.stringify(getOwnThemes())) setOwnThemes(themes);
+    }
+  } catch {
+    // Offline or the box is down: the cache stands.
+  }
+  if (hasUnsavedThemes()) void flushThemes();
+  return getOwnThemes();
+}
+
+/** Keep one theme's change on this phone (painted at once) and queue it for the box. */
+export function keepTheme(id: string, theme: Theme | null): void {
+  generation += 1;
+  const list = getOwnThemes();
+  const next = theme
+    ? list.some((t) => t.id === id)
+      ? list.map((t) => (t.id === id ? theme : t))
+      : [...list, theme]
+    : list.filter((t) => t.id !== id);
+  setOwnThemes(next);
+  writePending({ ...readPending(), [id]: theme });
 }

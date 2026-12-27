@@ -169,8 +169,9 @@ describe("theme manager", () => {
   it("falls back when a picked theme is gone or the cache is junk", () => {
     stubMatchMedia(true);
     localStorage.setItem("jbrain.theme", "mine-gone");
-    expect(getThemePref()).toBe("system");
-    expect(resolveTheme("mine-gone", true)).toBe("dark");
+    expect(getThemePref()).toBe("mine-gone");
+    expect(resolveTheme("mine-gone", false)).toBe("dark");
+    expect(currentThemeId()).toBe("dark");
     localStorage.setItem("jbrain.theme.system", JSON.stringify({ dark: "mine-gone", light: 4 }));
     expect(getSystemPair()).toEqual({ dark: "dark", light: "light" });
     localStorage.setItem("jbrain.theme.system", "{not json");

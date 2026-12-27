@@ -63,8 +63,11 @@ Dual theme, dark-first. Implementation:
   not part of a theme.
 - **Built-ins:** Dark, Dark+ (`dark-bright`) and Light paint from tokens.css through
   `[data-theme]` as before; Black, Midnight and Paper are color sets painted inline. The
-  owner's own themes (`mine-…` ids) are copies saved from any theme, synced across phones by
-  `/api/themes` (one owner-only `app.settings` key) and cached on the phone for first paint.
+  owner's own themes (`mine-…` ids) are copies saved from any theme, kept in one owner-only
+  `app.settings` key and synced across phones (`GET /api/themes`, then `PUT` / `DELETE
+  /api/themes/{id}` one theme at a time, so two phones never undo each other). The phone
+  caches the list for first paint and queues any write the box hasn't taken; a sync lays
+  that queue over the box's list. A pick naming a theme deleted elsewhere wears Dark.
   An inline theme sets its custom properties on `<html>` over `[data-theme]` set to `dark` or
   `light` by its background's luminance, so per-light/dark stylesheet rules still apply.
 - **Editor:** Device settings → This phone → Theme, opened in place like every setting:
@@ -74,7 +77,9 @@ Dual theme, dark-first. Implementation:
   strip and hex field in place with the readability checks it affects. Changing a built-in
   never changes it: the edit previews live as a draft with *Undo* / *Save as new*. An own
   theme changes in place and saves after a pause; it can be renamed or deleted (two taps).
-  Which theme a phone wears stays on that phone.
+  Which theme a phone wears stays on that phone. The cards' app slice is a fixed miniature
+  (9–11px type, 8–14px radii) that does not follow the text-size setting: it is a swatch of
+  the colors, not text to read.
 - **Readability checks** (`checks`): text on background and secondary text on cards at 4.5:1,
   accent words on cards at 3:1, faint text at 2.2:1, lines against cards at 1.15:1. A failing
   check warns; it never blocks a save.

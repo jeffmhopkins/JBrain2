@@ -45,22 +45,40 @@ def test_no_themes_until_one_is_saved(client: Box) -> None:
     assert test_client.get("/api/themes").json() == {"themes": []}
 
 
-def test_put_round_trips_and_lowercases(client: Box) -> None:
+def _put(test_client: TestClient, theme: dict[str, Any]) -> Any:
+    body = {k: v for k, v in theme.items() if k != "id"}
+    return test_client.put(f"/api/themes/{theme['id']}", json=body)
+
+
+def test_put_adds_replaces_and_lowercases(client: Box) -> None:
     test_client, store = client
-    theme = _theme(colors={**COLORS, "bg": "#ABCDEF"}, name="  Kitchen   at night ")
-    resp = test_client.put("/api/themes", json={"themes": [theme, _theme("b")]})
+    resp = _put(
+        test_client, _theme(colors={**COLORS, "bg": "#ABCDEF"}, name="  Kitchen   at night ")
+    )
     assert resp.status_code == 200
-    saved = resp.json()["themes"]
-    assert saved[0]["colors"]["bg"] == "#abcdef"
-    assert saved[0]["name"] == "Kitchen at night"
-    assert [t["id"] for t in store.values[THEMES_KEY]] == ["mine-a", "mine-b"]  # type: ignore[union-attr]
-    assert test_client.get("/api/themes").json()["themes"] == saved
+    saved = resp.json()["themes"][0]
+    assert saved["colors"]["bg"] == "#abcdef"
+    assert saved["name"] == "Kitchen at night"
+    _put(test_client, _theme("b"))
+    _put(test_client, _theme("a", name="Renamed"))
+    themes = test_client.get("/api/themes").json()["themes"]
+    assert [(t["id"], t["name"]) for t in themes] == [("mine-a", "Renamed"), ("mine-b", "Theme b")]
+    assert len(store.values[THEMES_KEY]) == 2  # type: ignore[arg-type]
+
+
+def test_writes_touch_one_theme_so_two_phones_never_undo_each_other(client: Box) -> None:
+    test_client, _ = client
+    _put(test_client, _theme("a"))
+    # Phone B adds one while phone A (which never saw it) deletes another: both survive.
+    _put(test_client, _theme("b"))
+    assert test_client.delete("/api/themes/mine-a").json()["themes"][0]["id"] == "mine-b"
+    # Deleting what is already gone is fine: another phone got there first.
+    assert test_client.delete("/api/themes/mine-a").status_code == 200
 
 
 @pytest.mark.parametrize(
     "bad",
     [
-        _theme(id="dark"),  # would shadow a built-in
         _theme(name="   "),
         _theme(name="x" * 41),
         _theme(colors={k: v for k, v in COLORS.items() if k != "violet"}),
@@ -72,15 +90,22 @@ def test_put_round_trips_and_lowercases(client: Box) -> None:
 )
 def test_put_refuses_a_bad_theme(client: Box, bad: dict[str, Any]) -> None:
     test_client, store = client
-    assert test_client.put("/api/themes", json={"themes": [bad]}).status_code == 422
+    assert _put(test_client, bad).status_code == 422
     assert THEMES_KEY not in store.values
 
 
-def test_put_refuses_duplicates_and_too_many(client: Box) -> None:
+@pytest.mark.parametrize("bad_id", ["dark", "mine-", "mine-UPPER", "mine-" + "a" * 25])
+def test_an_id_must_be_an_own_theme_id(client: Box, bad_id: str) -> None:
     test_client, _ = client
-    assert test_client.put("/api/themes", json={"themes": [_theme(), _theme()]}).status_code == 422
-    many = [_theme(str(i)) for i in range(MAX_THEMES + 1)]
-    assert test_client.put("/api/themes", json={"themes": many}).status_code == 422
+    assert _put(test_client, _theme(id=bad_id)).status_code == 422
+    assert test_client.delete(f"/api/themes/{bad_id}").status_code == 422
+
+
+def test_put_refuses_one_past_the_cap(client: Box) -> None:
+    test_client, store = client
+    store.values[THEMES_KEY] = [_theme(str(i)) for i in range(MAX_THEMES)]
+    assert _put(test_client, _theme("new")).status_code == 409
+    assert _put(test_client, _theme("0", name="Still editable")).status_code == 200
 
 
 def test_a_bad_stored_entry_drops_alone(client: Box) -> None:

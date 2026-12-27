@@ -1823,8 +1823,7 @@ const analyzingAttachments = new Set<string>();
 // Notes with a note-level re-run in flight (409s a second POST).
 const analyzingNotes = new Set<string>();
 
-// The first server-synced settings object (theme/text-size stay local).
-// The owner's own themes (GET/PUT /api/themes): one to show the Yours row.
+// The owner's own themes (GET /api/themes, PUT/DELETE /api/themes/{id}): one to show the Yours row.
 let THEMES: ThemeOut[] = [
   {
     id: "mine-kitchen",
@@ -1846,6 +1845,7 @@ let THEMES: ThemeOut[] = [
   },
 ];
 
+// The first server-synced settings object (theme/text-size stay local).
 const SETTINGS: AppSettings = {
   owner_timezone: null,
   owner_callsign: null,
@@ -8535,8 +8535,17 @@ export const mockFetch: typeof fetch = async (input, init) => {
   }
   if (path === "/api/map-places" || path.startsWith("/api/map-places/")) return mockMapPlaces();
   if (path === "/api/themes" && method === "GET") return json({ themes: THEMES });
-  if (path === "/api/themes" && method === "PUT") {
-    THEMES = (JSON.parse(String(init?.body)) as { themes: ThemeOut[] }).themes;
+  const themeId = path.match(/^\/api\/themes\/([a-z0-9-]+)$/)?.[1];
+  if (themeId && method === "PUT") {
+    const body = JSON.parse(String(init?.body)) as Omit<ThemeOut, "id">;
+    const theme = { id: themeId, ...body };
+    THEMES = THEMES.some((t) => t.id === themeId)
+      ? THEMES.map((t) => (t.id === themeId ? theme : t))
+      : [...THEMES, theme];
+    return json({ themes: THEMES });
+  }
+  if (themeId && method === "DELETE") {
+    THEMES = THEMES.filter((t) => t.id !== themeId);
     return json({ themes: THEMES });
   }
   if (path === "/api/settings" && method === "GET") return json(SETTINGS);

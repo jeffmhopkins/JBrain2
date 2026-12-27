@@ -8423,9 +8423,16 @@ export const api = {
     return ((await response.json()) as { themes: ThemeOut[] }).themes;
   },
 
-  /** Replace the owner's whole list of themes. */
-  async putThemes(themes: ThemeOut[]): Promise<ThemeOut[]> {
-    const response = await request("/api/themes", jsonInit("PUT", { themes }));
+  /** Add or replace one of the owner's themes; the box answers with the whole list. */
+  async putTheme(theme: ThemeOut): Promise<ThemeOut[]> {
+    const { id, ...body } = theme;
+    const response = await request(`/api/themes/${encodeURIComponent(id)}`, jsonInit("PUT", body));
+    return ((await response.json()) as { themes: ThemeOut[] }).themes;
+  },
+
+  /** Remove one of the owner's themes; one already gone is no error. */
+  async deleteTheme(id: string): Promise<ThemeOut[]> {
+    const response = await request(`/api/themes/${encodeURIComponent(id)}`, { method: "DELETE" });
     return ((await response.json()) as { themes: ThemeOut[] }).themes;
   },
 

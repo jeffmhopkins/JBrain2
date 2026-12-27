@@ -29,11 +29,13 @@ import {
   isLightColors,
   themeVars,
 } from "../themeColors";
-import { keepOwnThemes, pushOwnThemes, syncOwnThemes } from "../themeSync";
+import { flushThemes, hasUnsavedThemes, keepTheme, syncOwnThemes } from "../themeSync";
 import { PickOne } from "./PickOne";
 import { ConfirmButton } from "./SettingsControls";
 
 const SAVE_AFTER_MS = 700;
+// Any of these ends a drag; a cancelled one must not leave the square following the mouse.
+const ENDS = ["pointerup", "pointercancel", "lostpointercapture"] as const;
 
 /** What Device settings shows beside "Theme" while the line is closed. */
 export function themeLabel(pref = getThemePref()): string {
@@ -70,7 +72,7 @@ function ThemeCard({
       type="button"
       className={`th-card${on ? " on" : ""}`}
       aria-pressed={on}
-      aria-label={`${theme.name}${marks ? `, ${marks}` : ""}`}
+      aria-label={`${theme.name}${edited ? ", edited" : ""}${marks ? `, ${marks}` : ""}`}
       onClick={onPick}
     >
       <span
@@ -145,12 +147,12 @@ function ColorPicker({
     el.setPointerCapture?.(e.pointerId);
     go(e);
     const move = (ev: PointerEvent) => go(ev);
-    const up = () => {
+    const end = () => {
       el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
+      for (const type of ENDS) el.removeEventListener(type, end);
     };
     el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
+    for (const type of ENDS) el.addEventListener(type, end);
   }
 
   return (
@@ -163,7 +165,7 @@ function ColorPicker({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(v * 100)}
-        aria-valuetext={value}
+        aria-valuetext={`${value}, ${Math.round(s * 100)}% color, ${Math.round(v * 100)}% bright`}
         style={{
           background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${h} 100% 50%))`,
         }}
@@ -188,6 +190,7 @@ function ColorPicker({
         aria-valuemin={0}
         aria-valuemax={360}
         aria-valuenow={Math.round(h)}
+        aria-valuetext={`hue ${Math.round(h)} degrees`}
         onPointerDown={(e) => drag(e.currentTarget, e, (x) => set([x * 359.9, s, v]))}
         onKeyDown={(e) => {
           if (e.key === "ArrowRight") set([(h + 5) % 360, s, v]);
@@ -238,7 +241,8 @@ export function ThemeEditor({ onLabel }: { onLabel: (label: string) => void }): 
   const [openColor, setOpenColor] = useState<ColorKey | null>(null);
   const [naming, setNaming] = useState<{ mode: "save" | "rename"; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const pending = useRef<Theme[] | null>(null);
+  const labelRef = useRef(onLabel);
+  labelRef.current = onLabel;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const follow = pref === "system";
@@ -251,7 +255,10 @@ export function ThemeEditor({ onLabel }: { onLabel: (label: string) => void }): 
   useEffect(() => {
     let live = true;
     void syncOwnThemes().then((list) => {
-      if (live) setOwn(list);
+      if (!live) return;
+      setOwn(list);
+      // Another phone may have renamed or deleted what this one wears.
+      labelRef.current(themeLabel());
     });
     return () => {
       live = false;
@@ -262,7 +269,7 @@ export function ThemeEditor({ onLabel }: { onLabel: (label: string) => void }): 
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
-      if (pending.current) void pushOwnThemes(pending.current).catch(() => {});
+      void flushThemes();
       repaint();
     },
     [],
@@ -272,17 +279,21 @@ export function ThemeEditor({ onLabel }: { onLabel: (label: string) => void }): 
     if (draft) previewColors(draft.colors);
   }, [draft]);
 
-  function persist(list: Theme[], now = false) {
-    setOwn(list);
-    keepOwnThemes(list);
+  // Keep one theme's change on the phone at once; the box hears of it after a pause (a drag
+  // across the shade square is one save, not a hundred) or at once for a deliberate act.
+  function persist(id: string, theme: Theme | null, now = false) {
+    keepTheme(id, theme);
+    setOwn(getOwnThemes());
     setError(null);
     if (timer.current) clearTimeout(timer.current);
-    pending.current = list;
     const go = () => {
-      pending.current = null;
-      pushOwnThemes(list).catch(() =>
-        setError("Couldn't save to the box. It's kept on this phone."),
-      );
+      void flushThemes().then((ok) => {
+        if (!ok && hasUnsavedThemes()) {
+          setError(
+            "Couldn't reach the box. It's kept on this phone and saves when the box is back.",
+          );
+        }
+      });
     };
     if (now) go();
     else timer.current = setTimeout(go, SAVE_AFTER_MS);
@@ -317,28 +328,24 @@ export function ThemeEditor({ onLabel }: { onLabel: (label: string) => void }): 
       setDraft({ baseId: view.id, colors: { ...colors, [key]: hex } });
       return;
     }
-    persist(own.map((t) => (t.id === view.id ? { ...t, colors: { ...t.colors, [key]: hex } } : t)));
+    persist(view.id, { ...view, colors: { ...view.colors, [key]: hex } });
   }
 
   function saveAsNew(name: string) {
     const theme: Theme = { id: newId(), name, colors };
-    persist([...own, theme], true);
+    persist(theme.id, theme, true);
     setNaming(null);
     pick(theme.id);
   }
 
   function rename(name: string) {
-    persist(
-      own.map((t) => (t.id === view.id ? { ...t, name } : t)),
-      true,
-    );
+    persist(view.id, { ...view, name }, true);
     setNaming(null);
     if (!follow) onLabel(name);
   }
 
   function remove() {
-    const list = own.filter((t) => t.id !== view.id);
-    persist(list, true);
+    persist(view.id, null, true);
     // What this phone wore goes back to the built-in it most likely started from.
     const fallback = isLightColors(view.colors) ? "light" : "dark-bright";
     if (follow) {
@@ -394,6 +401,7 @@ export function ThemeEditor({ onLabel }: { onLabel: (label: string) => void }): 
             setDraft(null);
             setOpenColor(null);
             setSlot(k);
+            repaint();
           }}
           options={[
             { key: "dark", label: `When dark · ${themeById(pair.dark)?.name ?? "Dark"}` },
@@ -514,7 +522,7 @@ export function ThemeEditor({ onLabel }: { onLabel: (label: string) => void }): 
                     <span className="th-crow-n">{c.label}</span>
                     <span className="th-crow-w">{c.what}</span>
                   </span>
-                  {changed && <span className="th-changed" aria-label="changed" />}
+                  {changed && <span className="th-changed" role="img" aria-label="changed" />}
                   <span className="th-crow-x">{colors[c.key]}</span>
                 </button>
                 {open && (

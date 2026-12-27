@@ -69,9 +69,10 @@ export function themeById(id: string): Theme | undefined {
   return allThemes().find((t) => t.id === id);
 }
 
+/** The stored pick. One naming a theme since deleted (on another phone) stays a pick of
+ *  one theme, so the phone wears Dark rather than flipping to follow the phone's mode. */
 export function getThemePref(): ThemePref {
-  const stored = localStorage.getItem(STORAGE_KEY);
-  return stored && themeById(stored) ? stored : "system";
+  return localStorage.getItem(STORAGE_KEY) ?? "system";
 }
 
 export function getSystemPair(): SystemPair {
