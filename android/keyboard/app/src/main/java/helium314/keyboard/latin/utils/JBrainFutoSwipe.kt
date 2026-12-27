@@ -47,6 +47,7 @@ object JBrainFutoSwipe {
     // Spellings offered for one set of letters (its, it's); the engine ranks letters, not spellings.
     private const val SPELLINGS = 2
     private const val RETRY_MS = 60_000L
+    private const val RARER = 40 // on the dictionary's 0-255 scale
     // The strip ranks by score; these keep the engine's order and sit well above the floor
     // Suggest drops as garbage.
     private const val SCORE_TOP = 1_000_000
@@ -145,8 +146,15 @@ object JBrainFutoSwipe {
         }
         val words = all.keys.toTypedArray()
         val freqs = FloatArray(words.size) { all.getValue(words[it]).values.max().coerceIn(1, 255).toFloat() }
-        val spellings = all.filter { (alpha, forms) -> forms.size > 1 || alpha !in forms }
-            .mapValues { (_, forms) -> forms.entries.sortedByDescending { it.value }.map { it.key } }
+        // A second spelling is offered only when it is a different word (us, not US) and not much
+        // rarer than the first, so it doesn't push the engine's own second guess down the strip.
+        val spellings = all.mapValues { (_, forms) ->
+            val sorted = forms.entries.sortedByDescending { it.value }
+            val top = sorted.first()
+            listOf(top.key) + sorted.drop(1).filter {
+                top.value - it.value < RARER && !it.key.equals(top.key, ignoreCase = true)
+            }.map { it.key }
+        }.filter { (alpha, forms) -> forms.size > 1 || forms[0] != alpha }
         return Vocab(letters, locale, words, freqs, spellings)
     }
 
@@ -164,8 +172,11 @@ object JBrainFutoSwipe {
 
     private val builder = Executors.newSingleThreadExecutor()
     private var decoder: SwipeDecoder? = null
+    // When the engine last failed to start; it stops every swipe for RETRY_MS.
     private var failedAt = 0L
     private val failed get() = failedAt != 0L && System.currentTimeMillis() - failedAt < RETRY_MS
+    // When a language's words last failed to build; only that language waits.
+    private val buildFailedAt = HashMap<Pair<String, Locale>, Long>()
     private var dir: File? = null
     private var vocab: Vocab? = null
     private var building: Pair<String, Locale>? = null
@@ -237,6 +248,7 @@ object JBrainFutoSwipe {
 
     private fun startBuilding(context: Context, letters: String, locale: Locale) {
         if (building == letters to locale) return
+        buildFailedAt[letters to locale]?.let { if (System.currentTimeMillis() - it < RETRY_MS) return }
         building = letters to locale
         val app = context.applicationContext
         builder.execute {
@@ -249,7 +261,7 @@ object JBrainFutoSwipe {
                     failedAt = if (opened == null) System.currentTimeMillis() else 0L
                 }
             }
-            val made = if (synchronized(this) { failed }) null else runCatching { build(app, letters, locale) }
+            val made = if (synchronized(this) { decoder == null }) null else runCatching { build(app, letters, locale) }
                 .onFailure { Log.w(TAG, "could not build FUTO Swipe's words", it) }.getOrNull()
             synchronized(this) {
                 if (made != null && building == letters to locale) {
@@ -260,20 +272,19 @@ object JBrainFutoSwipe {
                 } else if (made != null) {
                     nativeFreeTrie(made.second) // another language was asked for meanwhile
                 }
-                // A failure waits RETRY_MS before the next try, so a broken dictionary isn't read again
-                // on every swipe.
-                if (made == null) failedAt = System.currentTimeMillis()
-                else if (decoder != null) failedAt = 0L
+                // A failed build waits RETRY_MS before that language tries again, so a broken
+                // dictionary isn't read on every swipe.
+                if (made == null && decoder != null) buildFailedAt[letters to locale] = System.currentTimeMillis()
+                else buildFailedAt.remove(letters to locale)
                 if (building == letters to locale) building = null
             }
         }
     }
 
     private fun build(context: Context, letters: String, locale: Locale): Pair<Vocab, Long> {
-        val main = mainWords(context, locale)
-        // No main dictionary (not readable yet, or none for the language): not a vocabulary to keep.
-        check(main.any()) { "no main dictionary for $locale" }
-        val words = vocabOf(letters, locale, main + personalWords(context, locale))
+        // A language without a main dictionary still swipes the personal dictionary's words.
+        val words = vocabOf(letters, locale, mainWords(context, locale) + personalWords(context, locale))
+        check(words.words.isNotEmpty()) { "no words for $locale" }
         val handle = nativeNewTrie(letters, words.words, words.freqs)
         check(handle != 0L) { "trie" }
         Log.i(TAG, "${words.words.size} words for $locale")

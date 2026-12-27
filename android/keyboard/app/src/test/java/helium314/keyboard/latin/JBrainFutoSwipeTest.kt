@@ -83,12 +83,15 @@ class JBrainFutoSwipeTest {
 
     @Test fun wordsAreReducedToTheLettersAndMappedBack() {
         val vocab = JBrainFutoSwipe.vocabOf("abcdefghijklmnopqrstuvwxyz", Locale.ENGLISH, sequenceOf(
-            "the" to 230, "don't" to 200, "dont" to 90, "I" to 220, "café" to 150, "Jeff" to 120, "e-mail" to 140,
+            "the" to 230, "don't" to 200, "dont" to 90, "we're" to 180, "were" to 200, "us" to 210, "US" to 150, "I" to 220, "café" to 150, "Jeff" to 120, "e-mail" to 140,
         ))
         val freqs = vocab.words.zip(vocab.freqs.toList()).toMap()
-        assertEquals(setOf("the", "dont", "i", "cafe", "jeff", "email"), freqs.keys)
+        assertEquals(setOf("the", "dont", "were", "us", "i", "cafe", "jeff", "email"), freqs.keys)
         assertEquals(200f, freqs["dont"])
-        assertEquals(listOf("don't", "dont"), vocab.spellings("dont"))
+        // dont is far rarer than don't, so only don't; were and we're are close, so both.
+        assertEquals(listOf("don't"), vocab.spellings("dont"))
+        assertEquals(listOf("were", "we're"), vocab.spellings("were"))
+        assertEquals(listOf("us"), vocab.spellings("us"))
         assertEquals(listOf("I"), vocab.spellings("i"))
         assertEquals(listOf("Jeff"), vocab.spellings("jeff"))
         assertEquals(listOf("e-mail"), vocab.spellings("email"))
