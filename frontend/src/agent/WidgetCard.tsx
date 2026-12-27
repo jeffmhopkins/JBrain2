@@ -2,8 +2,9 @@
 // docs/mocks/widgets/card-b-corner.png and card-stale.png, and controls C, controls-c-sheet.png).
 // The picture a widget run drew, with a time chip at its bottom-right that is also its refresh,
 // and, when the widget declares controls, a Controls chip that opens them in a bottom sheet. The
-// chips sit in a row under the picture, card B's corner kept but off the picture, so they never
-// cover what it shows (owner's first real widget, 2026-12-27). A failed run says so in one plain
+// chips sit in one row under the picture with the watch line between them, card B's corner kept
+// but off the picture, so they never cover what it shows (owner, 2026-12-27); on a narrow phone
+// the watch line gives way with an ellipsis and the chips keep their size. A failed run says so in one plain
 // line, with the error behind *Details*. Every
 // card of a widget shows its newest run (liveWidget.ts), so an old turn's card is never a stale
 // copy pretending to be current. The server holds every rule: values are checked there, and the
@@ -271,6 +272,12 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
             <span aria-hidden="true">⚙</span> Controls
           </button>
         )}
+        {state.watch && (
+          <p className="wg-watch" title={watchLine(state.watch)}>
+            <span className={`wg-dot ${state.watch.state}`} aria-hidden="true" />
+            <span className="wg-watch-text">{watchLine(state.watch)}</span>
+          </p>
+        )}
         <button
           type="button"
           className={`wg-chip wg-time${stale && !running ? " stale" : ""}${running ? " spin" : ""}`}
@@ -286,12 +293,6 @@ export function WidgetCardView({ data }: ViewProps): ReactNode {
         </button>
       </div>
       {stale && at && <p className="wg-foot">Stale · data as of {time}</p>}
-      {state.watch && (
-        <p className="wg-watch">
-          <span className={`wg-dot ${state.watch.state}`} aria-hidden="true" />
-          {watchLine(state.watch)}
-        </p>
-      )}
       {failed && <FailedLine error={failed} shownAt={state.image_id ? goodTime(state) : null} />}
       {refused && (
         <p className="wg-err" role="alert">

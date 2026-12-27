@@ -4663,7 +4663,10 @@ pages withhold the card.
 From W3 a watched widget's card shows its watch under the picture (`.wg-watch`, `--text-2`, an
 8px dot: `--green` watching, `--amber` paused or asking): *Watching every 2 min until 6:15 PM ·
 1 push, 1 wake today*, *Watch paused · until 6:15 PM*, or *Watch waits for your OK*; the same
-line heads its controls sheet. It goes stale after twice the watch's cadence rather than 15
+line heads its controls sheet. On the card it sits on the chips' own row (owner, 2026-12-27),
+between *⚙ Controls* and the time chip at the right end: it takes the room left and truncates
+with an ellipsis on a narrow phone (the whole line is its `title`), and neither chip ever shrinks
+or overlaps it. A widget with no watch has only the chips on that row. It goes stale after twice the watch's cadence rather than 15
 minutes. While on screen in a visible tab the card pings the box (`viewed`) about every 4
 minutes (and again when the tab comes back), so a watch run draws its picture; a picture a watch
 run left undrawn comes back with the ping. While its watch runs, the card also fetches its newest

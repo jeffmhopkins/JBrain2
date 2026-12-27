@@ -617,10 +617,12 @@ class WidgetRunner:
 
 
 def _file_ref(item: object) -> tuple[str, str]:
-    """(the attachment ref, the name asked for or ""), from `"att:<id>"` or
+    """(the attachment ref, the name asked for or ""), from `"att:<id>"`, `"att:<id> as
+    tle.txt"` (the tool's documented form, a plain string for grammars that take no unions) or
     `{"ref": "att:<id>", "name": "tle.txt"}`."""
     if isinstance(item, str):
-        return item.strip(), ""
+        ref, sep, name = item.strip().partition(" as ")
+        return ref.strip(), name.strip() if sep else ""
     if isinstance(item, dict):
         return str(item.get("ref") or "").strip(), str(item.get("name") or "").strip()
     return "", ""

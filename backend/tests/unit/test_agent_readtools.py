@@ -2106,7 +2106,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "widget.tool": (
             "widget",
             4,
-            "c17b203da7c9e44419864824453c043c656a0b045c186005925877231f298f38",
+            "edbab8b85cbce59f820b7d7b0f41cacfc45db8be4c788c59909b88ada948cc8b",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

@@ -532,11 +532,13 @@ picture's corner. Fixed:
 2. **The card says a failure plainly**: *This version didn't run. Showing the last good picture,
    from 8:30 AM.* (or *The widget didn't run.*), the error behind *Details*, wrapped inside its
    padded box. Python's warning lines are dropped from the kept stderr tail.
-3. **The time chip and Controls moved to a row under the picture**, card B's bottom-right kept.
+3. **The time chip and Controls moved to a row under the picture**, card B's bottom-right kept;
+   a watched card's watch line sits on that same row between them and truncates first.
 4. **`save_file` keeps an SVG as text** (`text/plain`, `.txt`), never as a picture the app would
    draw, since an SVG can carry script.
 5. **`files`**: a widget reads up to 5 of the chat's own files (2 MB in all), section 3 and
-   section 4 item 7. The tool takes `"att:<id>"` or `{"ref": "att:<id>", "name": "tle.txt"}`; the
+   section 4 item 7. The tool takes `"att:<id>"` or `"att:<id> as tle.txt"` to pick the name (a plain string, since
+   jerv's local grammar path is unproven with a union in a tool schema); the
    ask card shows each file's short id (`att:<id8>`) and size, so two files named alike differ.
 6. **Dave hears the card's answer.** An Allow or Don't is kept (`chat_widget_answers`) and his
    next turn in the chat starts with a data-framed line per answer, told once and recorded with

@@ -423,6 +423,18 @@ describe("widget_card, its watch (W3)", () => {
     expect(screen.getAllByText(line)).toHaveLength(2);
   });
 
+  it("puts the watch line on the chips' row, between Controls and the time chip", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ watch: watch(), controls: CONTROLS }));
+    const { container } = render(<ToolView payload={view(payload)} />);
+    await screen.findByRole("button", { name: /Controls/ });
+    const bar = container.querySelector(".wg-bar");
+    const kids = Array.from(bar?.children ?? []).map((el) => el.className);
+    expect(kids).toEqual(["wg-chip", "wg-watch", expect.stringContaining("wg-time")]);
+    // The full line rides its title, since a narrow phone truncates it.
+    expect(bar?.querySelector(".wg-watch")?.getAttribute("title")).toMatch(/^Watching every/);
+    expect(container.querySelectorAll(".wg-watch")).toHaveLength(1);
+  });
+
   it("a paused or asking watch says so", async () => {
     const { watchLine } = await import("./WidgetCard");
     expect(watchLine(watch({ state: "paused" }))).toMatch(/^Watch paused · until /);

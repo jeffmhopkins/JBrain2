@@ -42491,6 +42491,23 @@ button.lyc-pill {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+/* The watch line between the chips: it takes the room left and truncates, so the chips never
+   shrink or overlap it on a narrow phone (the full line is its title and the sheet's header). */
+.wg-bar .wg-watch {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.wg-watch-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wg-bar .wg-chip {
+  flex: none;
 }
 .wg-chip {
   min-height: 44px;

@@ -1501,6 +1501,11 @@ async def test_a_file_may_be_given_its_own_name() -> None:
         SessionContext(principal_kind="owner"), SID, [{"ref": ATT, "name": "tle.txt"}], taken=set()
     )
     assert got == (widgets.WidgetFile("tle.txt", ATT, "iss tle.txt", 120),)
+    # The tool's own string form names it the same way.
+    named = await runner.resolve_files(
+        SessionContext(principal_kind="owner"), SID, [f"att:{ATT[:8]}  as  tle.txt"], taken=set()
+    )
+    assert named == got
 
 
 @pytest.mark.parametrize(

@@ -65,18 +65,13 @@ params:
     files:
       type: array
       items:
-        anyOf:
-          - type: string
-          - type: object
-            properties:
-              ref: {type: string}
-              name: {type: string}
+        type: string
       description: >-
         For save, optional: up to 5 of this chat's files (uploads or save_file downloads, as
         att:<id>, the way run_python's artifacts takes them), 2 MB in all, handed to every run
         as artifacts/<name>; the save's result names each path (att-<id8>-<stem>.<ext>, as
-        run_python names them). To pick the name, give {"ref": "att:<id>", "name":
-        "tle.txt"} instead (a short file name, one extension). A file deleted later
+        run_python names them). To pick the name, write "att:<id> as tle.txt" (a short file
+        name, one extension). A file deleted later
         makes the run fail until you save without it. Adding or changing files needs the
         owner's OK like a new source, unless the owner's own clean turn saves it.
     pad:
