@@ -74,9 +74,10 @@ Each is marked `JBrain Keyboard` where it is made.
 - `JBrainSwipe.kt` (new), `JniUtils.java`: with no swipe library yet, the keyboard takes it from the
   JBrain app's provider (`content://com.jbrain.app.swipe/library`) and keeps it only if it hashes to
   the checksum HeliBoard already expects. The keyboard still has no internet permission.
-- FUTO Swipe, the swipe engine (Gesture typing → Swipe engine). Google's library was dropped as a
-  choice on 2026-12-27 (the owner: FUTO swipes better), and a phone still set to it gets FUTO; it
-  swipes only in a build that carries neither FUTO nor CleverKeys, and still loads for typing. `futo-swipe/build.sh` builds FUTO's GPL-3.0 swipe library (gitlab.futo.org/keyboard/swipe-library,
+- FUTO Swipe, the default swipe engine (Gesture typing → Swipe engine). Google's library was
+  dropped as a choice on 2026-12-27 (the owner: FUTO swipes better), and a phone still set to it
+  gets FUTO. Google's library still loads for typing, and swipes only in a build that carries
+  neither FUTO nor CleverKeys. `futo-swipe/build.sh` builds FUTO's GPL-3.0 swipe library (gitlab.futo.org/keyboard/swipe-library,
   ExecuTorch underneath) for arm64 from a pinned commit, adds `futo-swipe/jbrain_trie_jni.cpp` to it,
   and fetches its models by checksum from a pinned Hugging Face revision; the Gradle build runs it
   (`futoSwipe`, before `preBuild`) and packs `futo-swipe/out/` into the APK. The models are under the
@@ -94,7 +95,7 @@ Each is marked `JBrain Keyboard` where it is made.
   so a swipe's points sit where the keys are) and `proguard-rules.pro` (the classes the library's
   native half builds). The build's codegen venv comes from pinned, checksummed wheels, since what it
   runs ends up in the published APK.
-- CleverKeys' swipe model, a third engine in the same picker (CleverKeys under Swipe engine).
+- CleverKeys' swipe model, the other choice in the same picker (CleverKeys under Swipe engine).
   `tribixbite/cleverkeys/swipe` holds CleverKeys' (https://github.com/tribixbite/CleverKeys, GPL-3.0)
   featurizer, emission model, trie and beam search, copied from a pinned commit (headers name it; two
   marked edits drop references to its files not copied). Its encoder (`cleverkeys_swipe/ctc_swipe_encoder.onnx`,
