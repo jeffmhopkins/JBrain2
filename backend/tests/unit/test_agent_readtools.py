@@ -2516,7 +2516,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "read_sleep.tool": (
             "read_sleep",
             3,
-            "a7d62c8502f3086d56e1bb4a7d25d3e32b26273e8e4b53b5940c840a8b660bab",
+            "8ff9c2a51a8897130505ed902bcba1e301f9042b1f59f3b9c428cbc186ebdbdf",
         ),
         "read_heart_rate.tool": (
             "read_heart_rate",

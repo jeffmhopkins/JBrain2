@@ -826,7 +826,7 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
   this week better" to a 14-day read. All of it stays inside the data frame as before.
 - **The sleep card on request.** The owner, 2026-12-27: *"Make sure that calling the sleep
   component is optional by the agent."* `read_sleep` v3 attaches its chart only when Jerv passes
-  `card: true` (its sidecar: a question about one night never needs one). Each staged night of up
+  `card: true`, which it sets when seeing the nights helps more than a sentence. Each staged night of up
   to three also gets a *wake-ups* line with every wake-up's clock start and end, and a span of two
   nights or more says how the newest compares with the others' average, so Jerv quotes the
   direction instead of working it out (it once called a longer night "short of" the average).
