@@ -61,9 +61,10 @@ export default defineConfig({
         // The Android app answers /__app/ itself (android StartPage.kt); this worker sits in front
         // of it, and its fallback would keep the phone from ever signing in again.
         navigateFallbackDenylist: [/^\/s\//, /^\/api\//, /^\/coder-vnc\.html/, /^\/__app\//],
-        // The main chunk crossed Workbox's 2 MiB default; past the limit it is silently left out
-        // of the precache, and the installed PWA would no longer open offline.
-        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        // The main chunk crossed Workbox's 2 MiB default (and 3 MiB on 2026-12-27); past the
+        // limit it is left out of the precache, and the installed PWA would no longer open
+        // offline. Code-splitting the main chunk is the lasting fix.
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
       manifest: {
         name: "JBrain",

@@ -24,6 +24,7 @@ import "./styles/tokens.css";
 import "./styles.css";
 // JHealth on its own: styles.css sits at biome's 1 MiB file limit.
 import "./styles/food.css";
+import "./styles/location-tiles.css";
 import "./styles/widget-tasks.css";
 import "./styles/widget-library.css";
 

@@ -50,7 +50,7 @@ from jbrain.llm import LlmRouter, UserMessage
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.locations.turnposition import OwnerTurnPosition
 from jbrain.notify import Notification, NotifyBus, notify_owner
-from jbrain.tasks.allowances import HEALTH_GROUP, WINDOW_S
+from jbrain.tasks.allowances import HEALTH_GROUP, LOCATION_GROUP, WINDOW_S
 from jbrain.tasks.attachments import RunAttachments, RunFiles
 from jbrain.tasks.repo import TaskInfo, TaskRunInfo, TaskRunRepo
 
@@ -262,12 +262,13 @@ class LoopTurnExecutor:
         # none, and a `shared:` name refuses there.
         if shared_pads is not None:
             loop.allow_shared_pads(shared_pads)
-        # A task run's health statistics pass (its Health statistics group). Every other
+        # A task run's health statistics pass (its Without asking switch). Every other
         # background turn leaves it None, and the tools read the chat's own switch.
         if health_stats is not None:
             loop.allow_health_stats(health_stats)
-        # A task run or a relay never reads location; every other background turn leaves it
-        # None, and the tools read the chat's own switch.
+        # A task run reads location only by its own Without asking switch, and a relay never
+        # does; every other background turn leaves it None, and the tools read the chat's own
+        # switch.
         if location_access is not None:
             loop.allow_location_access(location_access)
         takes_video = sees and await self.router.supports_video("agent.turn")
@@ -624,7 +625,13 @@ class TaskRunner:
                         health_stats=HealthStatsPass(
                             allowed=HEALTH_GROUP in task.allowances.tools_on, task=True
                         ),
-                        location_access=LocationPass(allowed=False, task=True),
+                        # Only jerv reads location by this pass; a stale document on
+                        # another agent's task opens nothing.
+                        location_access=LocationPass(
+                            allowed=task.agent == "jerv"
+                            and LOCATION_GROUP in task.allowances.tools_on,
+                            task=True,
+                        ),
                     )
                 )
             self._active.setdefault(task.id, []).append(turn)

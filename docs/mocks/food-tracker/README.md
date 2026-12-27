@@ -21,3 +21,8 @@ docked bar, and approve-before-log with favourites (plan waves F4 and F5).
 `trends-graphs/` holds the Trends redesign, picked 2026-12-27: **A, glow bands** (option B range
 capsules and C focus were the others), and the night sheet with a lane per sleep stage (plan wave
 F7). `mock.html` is interactive on a phone: pinch, drag, hold, double-tap.
+
+`today/` holds the Today tab's redesign, picked 2026-12-27: **A, the balance ring** (B day ribbon
+and C tiles were the others). Eaten and burned as two arcs over the owner's own usual-by-now
+range, the sleep card's stage bar unchanged, weight as a slim row, and the meals in one card by
+slot with a day strip.

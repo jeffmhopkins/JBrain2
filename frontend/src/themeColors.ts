@@ -55,6 +55,8 @@ export interface Background {
   /** The phone's screen in device pixels, which pictures are made to fill. */
   size?: { w: number; h: number };
   images: string[];
+  /** The picture the box gives the next new chat, as an index into `images`. */
+  next?: number;
 }
 
 export interface Theme {
@@ -89,6 +91,7 @@ export function asBackground(v: unknown): Background | undefined {
       ? { size: { w: size.w as number, h: size.h as number } }
       : {}),
     images,
+    ...(int(r.next, 0, 10_000) ? { next: r.next as number } : {}),
   };
 }
 

@@ -19,6 +19,7 @@ import {
   type LocationVisit,
   type PlaceGeofence,
   type SharingState,
+  type TileTracker,
   api,
 } from "../api/client";
 import { PickOne } from "../components/PickOne";
@@ -40,11 +41,13 @@ import {
   PlacesSheet,
   defaultFilePlaceNote,
 } from "./LocationPlaces";
+import { ShowFilters, TileCard, TileList, toMapTiles } from "./LocationTiles";
 import { type Band, TimeBar, dayLabel } from "./LocationTimeBar";
 import { DEFAULT_HOT_MINUTES } from "./heatTrail";
 import {
   type LatLon,
   type LocationMapHandle,
+  type MapTile,
   type TileScheme,
   createLocationMap,
   readTileScheme,
@@ -71,6 +74,8 @@ export interface LocationDeps {
   listFixes: (subjectId: string, since: string, until: string) => Promise<LocationFix[]>;
   listVisits: (since: string, until: string) => Promise<LocationVisit[] | null>;
   getSharing: () => Promise<LocationSharing | null>;
+  /** The owner's linked Tiles; empty hides the Tiles filter. */
+  listTiles: () => Promise<TileTracker[]>;
   setSharing: (state: SharingState, until: string | null) => Promise<LocationSharing>;
   filePlaceNote: (place: PlaceNoteInput) => Promise<void>;
   reverseGeocode: (lat: number, lon: number) => Promise<string | null>;
@@ -134,6 +139,7 @@ const LIVE: LocationDeps = {
   listFixes: api.listLocationFixes,
   listVisits: api.listLocationVisits,
   getSharing: api.getLocationSharing,
+  listTiles: api.listTiles,
   setSharing: api.setLocationSharing,
   filePlaceNote: defaultFilePlaceNote,
   reverseGeocode: api.reverseGeocode,
@@ -141,6 +147,26 @@ const LIVE: LocationDeps = {
   deviceLocation: browserLocation,
   now: () => Date.now(),
 };
+
+// Tiles are re-read this often while shown, so "Right here" doesn't outlive the signal.
+export const TILE_POLL_MS = 60_000;
+const SHOW_KEY = "jbrain.location.show";
+
+interface Show {
+  you: boolean;
+  tiles: boolean;
+}
+
+export function readShow(): Show {
+  try {
+    const v = JSON.parse(localStorage.getItem(SHOW_KEY) ?? "null") as Partial<Show> | null;
+    const you = v?.you !== false;
+    const tiles = v?.tiles !== false;
+    return you || tiles ? { you, tiles } : { you: true, tiles: true };
+  } catch {
+    return { you: true, tiles: true };
+  }
+}
 
 type Span = "day" | "week" | "month";
 const SPAN_LABEL: Record<Span, string> = { day: "Day", week: "Week", month: "Month" };
@@ -228,6 +254,24 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   // Set when pointer-up already acted, so the click that may follow doesn't act twice.
   const foldDone = useRef(false);
   const geocoded = useRef(new Set<string>());
+  const [tiles, setTiles] = useState<TileTracker[]>([]);
+  const [show, setShowState] = useState<Show>(readShow);
+  const [tileSel, setTileSel] = useState<string | null>(null);
+  function setShow(next: Show): void {
+    setShowState(next);
+    localStorage.setItem(SHOW_KEY, JSON.stringify(next));
+    if (!next.tiles) setTileSel(null);
+    // A stop framed on a map that no longer shows the day would hide the Tiles.
+    if (!next.you) {
+      setSel(null);
+      setFrame(null);
+      setScrub(null);
+    }
+  }
+  // With no Tile linked there is no filter, so You is always shown.
+  const hasTiles = tiles.length > 0;
+  const showYou = show.you || !hasTiles;
+  const showTiles = show.tiles && hasTiles;
 
   useEffect(() => {
     let stale = false;
@@ -238,6 +282,12 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       .catch(() => {
         if (!stale) setMeta({ phase: "error" });
       });
+    // Tiles are optional too: none linked, an older box, or a failed read hides the filter.
+    d.listTiles()
+      .then((t) => {
+        if (!stale) setTiles(t);
+      })
+      .catch(() => undefined);
     // The switch is optional: a box without it (or a failed read) just shows no chip.
     d.getSharing()
       .then((s) => {
@@ -248,6 +298,25 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       stale = true;
     };
   }, [d]);
+
+  useEffect(() => {
+    if (!showTiles) return;
+    let stale = false;
+    const t = setInterval(() => {
+      d.listTiles()
+        .then((next) => {
+          if (stale) return;
+          setTiles(next);
+          // A Tile gone from the list takes its card with it, so it can't reopen by itself.
+          setTileSel((id) => (id && next.some((x) => x.id === id) ? id : null));
+        })
+        .catch(() => undefined);
+    }, TILE_POLL_MS);
+    return () => {
+      stale = true;
+      clearInterval(t);
+    };
+  }, [showTiles, d]);
 
   // Re-read only the places while a save is pending: a full reload would also re-fetch
   // the day and wipe the tapped stop and the scrubbed time every tick.
@@ -396,7 +465,33 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
     const at = span === "day" || scrub !== null ? positionAt(fixes, scrubAt) : null;
     return at ? { ...at, label: clock(scrubAt), color: steel() } : null;
   }, [span, fixes, scrub, scrubAt]);
-  const shownPlaces = showPlaces ? places : NONE;
+  const shownPlaces = showPlaces && showYou ? places : NONE;
+  const pickedTile = showTiles ? (tiles.find((t) => t.id === tileSel) ?? null) : null;
+  const mapTiles: MapTile[] = useMemo(
+    () => (showTiles ? toMapTiles(tiles, places, tileSel, d.now()) : NONE),
+    [showTiles, tiles, places, tileSel, d],
+  );
+  // Keyed on the spot to about 10 m, not the object: each minute's re-read is a new object,
+  // and a new frame would undo the owner's pan and zoom.
+  const tileAt = pickedTile?.last_heard
+    ? `${pickedTile.last_heard.lat.toFixed(4)},${pickedTile.last_heard.lon.toFixed(4)}`
+    : null;
+  const tileFrame = useMemo(() => {
+    if (!tileAt) return null;
+    const [lat, lon] = tileAt.split(",").map(Number);
+    return [{ lat: lat ?? 0, lon: lon ?? 0 }];
+  }, [tileAt]);
+
+  function pickTile(id: string): void {
+    if (tileSel === id) {
+      setTileSel(null);
+      return;
+    }
+    setTileSel(id);
+    setSel(null);
+    setFrame(null);
+    if (folded) setFolded(false);
+  }
 
   function pickVisit(i: number): void {
     if (sel === i) {
@@ -407,6 +502,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
     const v = named[i];
     if (!v) return;
     setSel(i);
+    setTileSel(null);
     setFrame(framePoints(v, fixes));
     setScrub(
       v.kind === "stay" ? Math.min(v.end, v.start + (v.end - v.start) / 2) : (v.start + v.end) / 2,
@@ -437,7 +533,15 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
 
   return (
     <main className={`screen-body lr${folded ? " lr-folded" : ""}`}>
-      <div className="lr-top">
+      {hasTiles && (
+        <ShowFilters
+          you={showYou}
+          tiles={showTiles}
+          onYou={(on) => setShow({ you: on, tiles: showTiles })}
+          onTiles={(on) => setShow({ you: showYou, tiles: on })}
+        />
+      )}
+      <div className="lr-top" hidden={!showYou}>
         <PickOne
           label="Span"
           className="lr-span"
@@ -466,12 +570,14 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
         <div className="lr-map">
           <LeafletMap
             mode={layer}
-            fixes={fixes}
+            fixes={showYou ? fixes : NONE}
             places={shownPlaces}
             tileScheme={tileScheme}
-            selected={dot}
-            fitTo={frame}
+            selected={showYou ? dot : null}
+            fitTo={tileFrame ?? frame}
             heat={heat}
+            tiles={mapTiles}
+            onTile={pickTile}
           />
           <button
             type="button"
@@ -523,62 +629,85 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       </div>
 
       <div className="lr-below" id="lr-below" hidden={folded}>
-        {followed && phone && followed.id !== phone.id && (
-          <div className="lr-row lr-follow">
-            <span className="lr-grow">Replaying {followed.label}</span>
-            <button type="button" className="lr-btn" onClick={() => setFollowId(null)}>
-              Back to {phone.label}
-            </button>
-          </div>
-        )}
-        {fixes.length >= FIX_PAGE && (
-          <p className="loc-sheet-note">
-            Too many fixes for one view, so this stops at{" "}
-            {new Date(fixes[fixes.length - 1]?.captured_at ?? range.until).toLocaleDateString()}.
-          </p>
-        )}
-        {!followed ? (
-          <p className="analysis-quiet">
-            No phone is sending your location yet. Pair the JBrain app in Settings, Devices.
-          </p>
-        ) : data.phase === "loading" ? (
-          <p className="analysis-quiet">loading…</p>
-        ) : data.phase === "error" ? (
-          <p className="analysis-quiet">couldn't load this range. Check the connection.</p>
-        ) : span === "day" ? (
-          <DayView
-            day={day}
+        {pickedTile ? (
+          <TileCard
+            tile={pickedTile}
+            places={places}
             now={d.now()}
-            range={range}
-            fixes={fixes}
-            visits={named}
-            scrub={scrubAt}
-            sel={sel}
-            onDay={(next) => setDay(next)}
-            onScrub={(t) => {
-              setScrub(t);
-              setSel(null);
-            }}
-            onPick={pickVisit}
-            onSaveStay={(stay) => {
-              // A stop already inside a saved place opens that place; any other starts a
-              // new one with the pin on the stop.
-              const known = placeContaining(stay.lat, stay.lon, places);
-              setEditing(known ?? { stop: { lat: stay.lat, lon: stay.lon } });
-            }}
+            onBack={() => setTileSel(null)}
           />
         ) : (
-          <SpanView
-            span={span}
-            visits={named}
-            fixes={fixes}
-            range={range}
-            scrub={scrub}
-            onScrub={(t) => {
-              setScrub(t);
-              setSel(null);
-            }}
-          />
+          showTiles && (
+            <TileList
+              tiles={tiles}
+              places={places}
+              now={d.now()}
+              heading={showYou}
+              onPick={pickTile}
+            />
+          )
+        )}
+        {showYou && (
+          <>
+            {followed && phone && followed.id !== phone.id && (
+              <div className="lr-row lr-follow">
+                <span className="lr-grow">Replaying {followed.label}</span>
+                <button type="button" className="lr-btn" onClick={() => setFollowId(null)}>
+                  Back to {phone.label}
+                </button>
+              </div>
+            )}
+            {fixes.length >= FIX_PAGE && (
+              <p className="loc-sheet-note">
+                Too many fixes for one view, so this stops at{" "}
+                {new Date(fixes[fixes.length - 1]?.captured_at ?? range.until).toLocaleDateString()}
+                .
+              </p>
+            )}
+            {!followed ? (
+              <p className="analysis-quiet">
+                No phone is sending your location yet. Pair the JBrain app in Settings, Devices.
+              </p>
+            ) : data.phase === "loading" ? (
+              <p className="analysis-quiet">loading…</p>
+            ) : data.phase === "error" ? (
+              <p className="analysis-quiet">couldn't load this range. Check the connection.</p>
+            ) : span === "day" ? (
+              <DayView
+                day={day}
+                now={d.now()}
+                range={range}
+                fixes={fixes}
+                visits={named}
+                scrub={scrubAt}
+                sel={sel}
+                onDay={(next) => setDay(next)}
+                onScrub={(t) => {
+                  setScrub(t);
+                  setSel(null);
+                }}
+                onPick={pickVisit}
+                onSaveStay={(stay) => {
+                  // A stop already inside a saved place opens that place; any other starts a
+                  // new one with the pin on the stop.
+                  const known = placeContaining(stay.lat, stay.lon, places);
+                  setEditing(known ?? { stop: { lat: stay.lat, lon: stay.lon } });
+                }}
+              />
+            ) : (
+              <SpanView
+                span={span}
+                visits={named}
+                fixes={fixes}
+                range={range}
+                scrub={scrub}
+                onScrub={(t) => {
+                  setScrub(t);
+                  setSel(null);
+                }}
+              />
+            )}
+          </>
         )}
       </div>
 
@@ -1509,6 +1638,8 @@ function LeafletMap({
   selected,
   fitTo,
   heat,
+  tiles,
+  onTile,
 }: {
   mode: "trail" | "heat";
   fixes: LocationFix[];
@@ -1517,13 +1648,20 @@ function LeafletMap({
   selected: { lat: number; lon: number; label: string; color: string } | null;
   fitTo: { lat: number; lon: number }[] | null;
   heat: HeatTuning;
+  tiles: MapTile[];
+  onTile: (id: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // The map is built once; a ref keeps its tap handler on the latest pick.
+  const tapTile = useRef(onTile);
+  tapTile.current = onTile;
   const handle = useRef<LocationMapHandle | null>(null);
 
   useEffect(() => {
     if (!ref.current) return;
-    handle.current = createLocationMap(ref.current);
+    handle.current = createLocationMap(ref.current, undefined, undefined, readTileScheme(), (id) =>
+      tapTile.current(id),
+    );
     return () => {
       handle.current?.destroy();
       handle.current = null;
@@ -1545,8 +1683,9 @@ function LeafletMap({
       heatHotMinutes: dials.current.hotMinutes,
       selected: latest.current,
       fitTo,
+      tiles,
     });
-  }, [mode, fixes, places, fitTo]);
+  }, [mode, fixes, places, fitTo, tiles]);
 
   useEffect(() => {
     handle.current?.tuneHeat(heat.radius, heat.hotMinutes);

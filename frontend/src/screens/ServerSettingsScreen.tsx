@@ -26,6 +26,7 @@ import { EngineLines, engineSummary, useEngineSettings, useEngineWord } from "./
 import { ExternalLlmLine } from "./ExternalLlmLine";
 import { MapPlacesLines, mapPlacesSummary, useMapPlaces } from "./MapPlacesSettings";
 import { NetworkLines, networkSummary, useNetwork } from "./NetworkSettings";
+import { TileLine, useTiles } from "./TileSettings";
 import { AutoUpdateLines, autoSummary, useAutoUpdates } from "./UpdateSettings";
 import {
   VoiceLines,
@@ -92,6 +93,7 @@ export function ServerSettingsScreen({
 
   const voice = useVoiceSettings();
   const web = useWebSearch();
+  const tiles = useTiles();
   const mapPlaces = useMapPlaces();
   const jcontrol = useJControlAccess();
   const network = useNetwork();
@@ -235,6 +237,7 @@ export function ServerSettingsScreen({
     jcontrol.access?.enabled && "JControl",
     gmail?.connected && "Gmail",
     feed?.enabled && "Calendar",
+    tiles.tiles?.linked && "Tile",
   ].filter(Boolean);
 
   return (
@@ -387,6 +390,7 @@ export function ServerSettingsScreen({
           <JControlAccessLine j={jcontrol} />
           <GmailLine gmail={gmail} setGmail={setGmail} notice={gmailNotice} />
           <CalendarFeedLine feed={feed} setFeed={setFeed} />
+          <TileLine t={tiles} />
         </SettingsCategory>
       </SettingsSection>
 

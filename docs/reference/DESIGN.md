@@ -90,7 +90,10 @@ Dual theme, dark-first. Implementation:
   so words keep their theme's contrast; bubbles and the reminder strip turn to frosted glass
   over it, like the omnibox. Each conversation is given one picture from the set by the box
   the first time it opens (round robin, `POST /api/themes/{id}/background/pick`) and keeps it
-  on every phone; a new chat not saved yet shows the set's first. The theme's *Chat
+  on every phone; a new chat not saved yet shows the set's next (the one the box will give
+  it). Whenever the picture changes (a new chat taking its own, switching chats or themes, a
+  new set) the new one is loaded in full and then cross-fades in over the old in 900ms
+  (`ChatBackdropLayer.tsx`); with reduced motion it simply replaces it. The theme's *Chat
   background* row (thumbs, then in place: the Darkness slider, the set as phone-shaped tiles
   with a remove mark each, *Photo*, *Generate*, *New pictures every night*, *Remove the
   background*) saves its settings like a color; the pictures are the box's alone
@@ -100,8 +103,10 @@ Dual theme, dark-first. Implementation:
   chatting goes on, at the phone's own screen size in device pixels
   (`chatBackdrop.ts` `phoneSize`): the render core draws each at its `phone` aspect (9:20)
   at its largest size and the box scales it to cover the phone, cropped, never stretched
-  (`jbrain/theme_backgrounds.py`); the prompt keeps the lower half and centre calm for the
-  omnibox and the chat text. *New pictures every night* makes a fresh set of the theme's
+  (`jbrain/theme_backgrounds.py`); the prompt asks for a lower half that is deeper and calmer.
+  It describes only the picture, never the interface or what to leave out: the image model
+  (no negative prompt) draws whatever is named, so naming a message box or a watermark drew
+  them, and an idea's own "no …" clauses are taken out before it is drawn. *New pictures every night* makes a fresh set of the theme's
   count from its idea at 02:30 owner-local (the `nightly_theme_backgrounds` automation on
   Ops; clear of the 01:00 tool review, the 02:13 wiki jobs and the tasks from 03:00); a set
   replaces the old only once one picture is made, so a failed night keeps today's, and a
@@ -3112,25 +3117,60 @@ A launcher card (**JHealth**; the owner renamed *Food & weight* on 2026-12-27, a
 shortcut, the tabs' group name and the job label say JHealth too) that opens on one local day. It brings its own top bar
 (`screens/FoodScreen.tsx`): the back chevron carries the day as its title (*Today*, *Yesterday*,
 else *Wed, Dec 23*), and previous/next chevrons step the day (next is disabled on today), beside
-the house vitals readout. Below it, in order: the **Eaten** card (the day's kcal at 40px/300, then
-*N entries · N estimating · N not estimated · N to review · 4-week average N*, each part shown
-only when it has something to count; only approved meals count), the **weight** card (that day's weigh-in with its
-time and the 7-day average, or *No weigh-in yet*; the whole card opens the weight sheet), and the
-meals as cards under a micro uppercase *Lunch · 12:29 PM* line: a 56px photo thumb, the first
-three lines' names as one sentence, a second line (*fixed by you* when the owner corrected a line,
-*remembered* when every line is a usual, else the protein), and the kcal. A meal still being
-estimated shows a pulsing bar and *Estimating…*; one not yet approved reads *Needs review · tap to
-approve* in `--warn-text` on a dashed border, and a logged one carries a ★ button beside it. The
+the house vitals readout. Below it, in order (since "Today, direction A", owner's pick 2026-12-27,
+binding mock `docs/mocks/food-tracker/today/dir-a.html`):
+the **energy** hero (`food/EnergyCard.tsx`): *Energy today* (*Energy that day* looking back) with
+*Health Connect · live* (*complete*) on the right; a 172px ring of two 1.5π arcs on one shared
+scale, burned outer in `--green`, eaten inner in `--amber`, each a 7px stroke over a 15px blurred
+copy (glow 0.55, 0.28 in light) on a `--surface-2` track, with the owner's own last-7-days range
+at this hour shaded behind it (the lane's colour at 20%) and a `--text` tick at its average; in
+the middle *so far* (*the day*), the difference at 30px/650 and *more burned than eaten* or
+*more eaten than burned* (*burned, nothing eaten yet* on an empty morning; with no burn sent, the
+kcal eaten). Beside it the two figures at 22px with a glowing dot and their usual line (*usual by
+11:17a **274***, *N-day avg* looking back, *usually nothing yet* before the week usually ate, *no
+week to compare yet*, *not sent from Health Connect*). A hairline foot: *tick = your N-day avg ·
+shade = its range · burned scaled to the hour* (the box has one burn total a day, so a past day's
+burn by now is its total scaled to the hour, and the page says so) and the day's protein. The
+difference is the day's own arithmetic, never a deficit to act on: no goal or target appears.
+Then **Last night** (below), **weight** as a slim row (`food/WeightRow.tsx`: *Weight · 11:13a*,
+the weigh-in at 20px, *7-day avg 255.8 · level* or *· +0.3* on the right; *not weighed yet* at
+55% opacity; the row opens the weight sheet), and **Meals** in one card (`food/MealsCard.tsx`):
+*N entries · N estimating · N not estimated · N to review · N kcal* on the right; a strip of the
+waking day (6a, noon, 6p, mid) with a `--amber` dot per counted meal sized by its kcal and, on
+today, the day gone in `--text-3` up to a now dot; then one heading per slot in the order the day
+reached it (*BREAKFAST* micro caps, the time range, and the slot's total only when it holds more
+than one), each meal a 44px-tall row: its time, a 44px thumb only when it has a photo, the first
+three lines' names, and a second line that is always the protein, with a `--steel-text` pencil
+*fixed* when the owner corrected a line and a `--warn-text` ★ when it was logged from a
+favourite; the kcal on the right. A meal still being estimated shows a pulsing bar and
+*Estimating…*; one not yet approved reads *Needs review · tap to approve* in `--warn-text`. A held
+press makes a logged meal a favourite, as does *Make a favourite* in its sheet. An empty day
+reads *Nothing logged yet. Photo or Type below.* (*Nothing was logged this day.*). The
 **Photo** column of the docked bar (below) opens JBrain's own full-screen viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
 **Phone camera** pill across the top, the lens's zoom stops (from 1× or its widest, among 0.5, 1,
 2, 5, 10, where the browser lets a page zoom) over a 76px shutter, and Flip beside it. The system
 camera through `<input capture="environment">` opened Android's camera in its photo-for-an-app
 mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so it is now only the
 **Phone camera** hand-off and the fallback where the page can't open a camera. Send to Panel's
-**Take photo** opens the same viewfinder.
+**Take photo** opens the same viewfinder. On Food the slot left of the shutter, where a phone
+camera keeps its gallery, is **Choose from phone** (`ImageIcon` in a 48px `photo-camera-btn`; also
+a pill under *Use the phone camera* when the lens fails): an `<input accept="image/*">` with no
+`capture`, so Android opens its photo picker, handed off like the phone's camera. Photo still opens
+the camera in one tap, and the shortcut's `/food/camera` still lands on it. A chosen picture's meal
+is at its taken time (EXIF DateTimeOriginal with OffsetTimeOriginal, read on the phone by
+`food/photoTime.ts`, else the file's date, never later than now), and Today moves to that day;
+one taken more than 3 days ago is logged now, and its hint reads *Photo taken Dec 19, logged now ·
+**Use that time*** (a `--steel-text` text button that moves it). Where the page can't open a
+camera, Photo opens an *Add a photo* sheet: **Camera** (primary) and **Choose from phone**, 48px
+each with their icons.
+The review sheet carries an **Eaten** line under the words (*Eaten Yesterday 8:10 AM* in
+`--text-2`, *Change* in `--steel-text`, 44px tall): a tap opens a `datetime-local` with Cancel and
+Save (`PUT /meals/{id}/time`). Under it, for a chosen picture only, a `food-hint` says where the
+time came from (*From when the photo was taken.*, *From the picture's file date. Check it's
+right.*, or *The picture had no time on it. Set when you ate it.*).
 
-- **No goal or target appears anywhere** — no line, ring or "remaining" figure. The owner set
-  none (plan §8).
+- **No goal or target appears anywhere** — no goal line, goal ring or "remaining" figure; the
+  energy ring's only yardstick is the owner's own week. The owner set none (plan §8).
 - **Three tabs** (F4; binding mocks `docs/mocks/food-tracker/health-tabs/`, direction A with C's
   Trends cursor): *Today / Trends / Log* as the house segmented control under the top bar, not a
   bottom nav. The tab rides the address (`?tab=trends`, `?tab=log`; Today has none), so Back and a
@@ -3208,9 +3248,8 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
   so the camera button pulses (a steel ring; a static outline under reduced motion) until it is
   tapped; it opens the picker directly only when the launch still carries user activation.
 - **Calories burned** (F3, from Android Health Connect through the phone app's `health.v1`
-  bridge; `food/healthConnect.ts`): the Eaten card gains a hairline-separated line *Burned
-  **2,480*** with a `--text-3` micro note *Health Connect, resting included* (*so far ·* on today),
-  shown only on a day the box holds a figure for. On a phone whose Health Connect has not granted
+  bridge; `food/healthConnect.ts`): the energy hero's burned lane, shown only on a day the box
+  holds a figure for. On a phone whose Health Connect has not granted
   it, Today shows a one-time card under Eaten (*Calories burned*, one sentence on what is read and
   where it goes, **Connect Health Connect** in steel tint and *Not now*); *Not now*, or a second
   refusal on Android's screen (Android asks twice), puts it away (`jbrain.food.healthPrompt`); one
@@ -3228,12 +3267,12 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
   the stats, a quiet *Clear calories burned* text button behind the two-tap arm. No deficit,
   surplus or net figure appears: the owner set no target.
 - **Sleep and heart rate** (F5, from the same bridge's `health.sleep` and `health.heart`): Today
-  shows a *Last night* card under Eaten (*That night* on a past day): the asleep time as the
-  headline with *asleep · 11:10 PM → 6:50 AM*, the longest session's stages as one 10px rounded
+  shows a *Last night* card under the energy hero (*That night* on a past day): the asleep time as
+  the headline, a *+26m vs 7-day* chip against the 7 nights before, the longest session's stages as one 10px rounded
   bar (deep `--violet`, light `--violet` at 45%, REM `--teal`, awake `--amber`; Health Connect's
   *sleeping* and *unknown* read as light, *out of bed* and *awake in bed* as awake), a micro key
-  with each band's minutes, and the hairline *Resting heart rate **58** bpm · Health Connect*
-  line. The card hides until the phone has sent either. Trends gains a **Sleep** card as its
+  with each band's minutes, bed and wake in micro `--text-3` at the bar's two ends, and the
+  hairline *Resting heart rate **58 bpm** · 7-day 61* line. The card hides until the phone has sent either. Trends gains a **Sleep** card as its
   third row on the shared axis (*Nh MMm asleep · nightly avg*, `--violet` bars, a dashed 8h
   reference line, weekly averages past 90 days; a night is filed under the day it ended, so
   today's bar is last night), the readout reads *Day · Slept Nh MMm · Eaten … · Weight …*
@@ -3248,8 +3287,8 @@ mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so i
   rate, from JHealth.* and the note *They're off in this chat until you allow them.* Only the
   newest waiting card carries the buttons: **Just once** (`plan-approve`, *This reply only*) and
   **All chat** (`plan-mini`, which turns the chat's switch on); its chip reads *Needs your OK*,
-  then *Asked*, or *On in this chat*. A shared transcript withholds it. A task's Tools gain the
-  *Health statistics* opt-in group, off by default.
+  then *Asked*, or *On in this chat*. A shared transcript withholds it. A task's *Without
+  asking* carries its own *Health statistics* switch, off by default.
 - **Asking before Jerv reads your location** (`location_access_ask`, `agent/LocationAccess.tsx`):
   the health card's twin with a map pin in the badge, titled *Read your location history?*, the
   body *Where your phone has been: your stops, how long, and when you were at a place.* and the
@@ -5262,6 +5301,25 @@ through. `LocationScreen` is now one screen, top to bottom:
 
 The phone pairs in Device settings → Phones & watch, so the screen mints no pairing codes.
 
+- **Your Tiles** (owner 2026-12-27: mock A of `docs/mocks/location-tiles/`, "instead of a
+  radio tab, it's more like a filter. So it can show my location or the tiles or both").
+  Once a Tile is linked (`GET /api/tile-trackers` lists any; none, an older box, or a failed
+  read shows nothing new), a **Show: You · Tiles** row sits above the span bar. These are
+  two filters that switch on and off on their own, not a pick-one: on is a steel-tinted chip
+  with a steel outline and a ticked box, off an empty outline and an empty box
+  (`aria-pressed`), so the state can't be missed. The last one on can't be switched off.
+  The pick is kept on the device. With You off, the span bar, sharing chip, trail, saved places
+  and day are hidden. With Tiles on, each heard Tile is a solid square marker
+  with its name. Its edge says green, heard now by the box or phone (`signal` under five minutes
+  old), steel, heard earlier, dashed amber, *Left at …* (the phone last heard it ten minutes or
+  more ago), or dashed gray, old (Tile's network, or a day or more). The fold lists every Tile
+  (name, where, *Heard by the box / your phone / Tile's network · 2 min ago*, and *Right here ·
+  Nearby · In range · Faint* with bars while near), under a *Tiles* label above the day when You
+  is on too. Tapping a row or a marker frames it and swaps the list for its card: the recent
+  places it was heard and by what, a warning line when it was left behind, and a disabled
+  *Ring · coming later*. *All Tiles* or a second tap goes back. The list is re-read every
+  minute while shown. Only the owner's own Tiles ever reach the box.
+
 - **No app-open presence toast** (retired 2026-12-23, owner: *"I don't want the 'last known
   position' notification when I login, the location setting is enough"*). The L7b corner
   toast that rose on app open with the owner's latest place is gone; the Location screen
@@ -5480,10 +5538,16 @@ showing its current value and opening the shared `Sheet` with that setting's con
   Kitchen* (or *Casts to 2 TVs*, *Searches past chats*, or both) in `--ok-text`, or *Nothing,
   asks first*. A group switched off in Tools replaces its control with a line saying so. An amber note says the limits: only the task's own runs, only 30
   minutes from a run's start, and a scheduled run that starts more than 30 minutes late asks.
+  Above that note, *Your data* (owner, 2026-12-27: standing permissions belong in the task's own
+  screen) holds a switch each for *My location history* and *Health statistics*, both off by
+  default; on, every run reads them with no card until switched off here, and with Web on a
+  hint says what it reads can reach a web search. The value then adds *reads your location
+  and health statistics*, and the task's card a line *Reads your location on every run.*
   Below, *Always asks* lists deleting things and sending details off the box, locked.
 - **Tools** (jerv only) — a switch per tool group (web, casting, past chats, making, reminders,
-  radio, PC, helpers), shown as *All tools* or *7 of 8 groups*. A group that's off is never
-  offered to that task's runs.
+  radio, PC, cameras, helpers), shown as *All tools* or *8 of 9 groups*. A group that's off is
+  never offered to that task's runs. Your own data is not here: it is switched on in *Without
+  asking*.
 - **Pads** (jerv only; `docs/archive/SHARED_PADS_PLAN.md` S4) — first an *Its own pad* switch
   (a pad only this task's runs write, kept from one run to the next), with *Open <name>*
   once the pad exists, opening the shared-pads sheet on it without its Chats tab; a switch on

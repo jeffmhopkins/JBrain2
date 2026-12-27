@@ -556,7 +556,9 @@ function draftFrom(task: Task | null): Draft {
     castTvs: task.allowances?.cast_tvs ?? [],
     searchChats: task.allowances?.search_chats ?? false,
     toolsOff: task.allowances?.tools_off ?? [],
-    toolsOn: (task.allowances?.tools_on ?? []).filter((g): g is OptInGroup => g === "health"),
+    toolsOn: (task.allowances?.tools_on ?? []).filter((g): g is OptInGroup =>
+      OPT_IN_GROUPS.some((o) => o.id === g),
+    ),
     sharedPads: task.allowances?.shared_pads ?? {},
     taskPad: task.allowances?.task_pad ?? false,
   };
@@ -667,16 +669,33 @@ const TOOL_GROUPS: { id: ToolGroup; title: string; desc?: string }[] = [
   { id: "helpers", title: "Helpers", desc: "Sub-agents jerv starts for a big job." },
 ];
 
-type OptInGroup = "health";
+type OptInGroup = "health" | "location";
 
-/** Groups a task's runs get only once switched on; the box owns which tools each holds. */
-const OPT_IN_GROUPS: { id: OptInGroup; title: string; desc?: string }[] = [
+/** Your own data a task's runs may read, each off until switched on in Without asking (owner,
+ * 2026-12-27: standing permissions belong in the task's own screen). The box owns which tools
+ * each holds; jerv can never switch one on itself. */
+const OPT_IN_GROUPS: { id: OptInGroup; title: string; desc: string; reads: string }[] = [
+  {
+    id: "location",
+    title: "My location history",
+    desc: "Where your phone has been: your stops, how long, and when you were at a place. Yours only.",
+    reads: "your location",
+  },
   {
     id: "health",
     title: "Health statistics",
-    desc: "Your food, weight, sleep and heart rate from JHealth. Off unless you turn it on.",
+    desc: "Your food, weight, sleep and heart rate from JHealth.",
+    reads: "your health statistics",
   },
 ];
+
+/** "your location and health statistics", in the order the sheet lists them. */
+function readsPhrase(on: readonly string[]): string {
+  const picked = OPT_IN_GROUPS.filter((g) => on.includes(g.id));
+  // Both on: one "your" for the pair.
+  if (picked.length === 2) return "your location and health statistics";
+  return picked.map((g) => g.reads).join(" and ");
+}
 
 function agentSummary(d: Draft): string {
   if (d.agent !== "curator") return AGENT_LABEL[d.agent];
@@ -720,8 +739,12 @@ function cardAllowance(task: Task): string | null {
   if (allow.search_chats && !allow.tools_off.includes("chats")) {
     parts.push(parts.length ? "searches past chats" : "Searches past chats");
   }
-  if (!parts.length) return null;
-  return `${parts.join(" and ")} without asking, for 30 minutes from each run's start.`;
+  const timed = parts.length
+    ? `${parts.join(" and ")} without asking, for 30 minutes from each run's start.`
+    : "";
+  const reads = readsPhrase(allow.tools_on ?? []);
+  const data = reads ? `Reads ${reads} on every run.` : "";
+  return [timed, data].filter(Boolean).join(" ") || null;
 }
 
 function tvName(id: string, tvs: CastTv[] | null): string {
@@ -738,12 +761,14 @@ function allowedSummary(d: Draft, tvs: CastTv[] | null): string {
   if (d.searchChats && !d.toolsOff.includes("chats")) {
     parts.push(parts.length ? "searches past chats" : "Searches past chats");
   }
+  const reads = readsPhrase(d.toolsOn);
+  if (reads) parts.push(parts.length ? `reads ${reads}` : `Reads ${reads}`);
   return parts.length ? parts.join(", ") : "Nothing, asks first";
 }
 
 function toolsSummary(d: Draft): string {
-  const all = TOOL_GROUPS.length + OPT_IN_GROUPS.length;
-  const on = TOOL_GROUPS.length - d.toolsOff.length + d.toolsOn.length;
+  const all = TOOL_GROUPS.length;
+  const on = all - d.toolsOff.length;
   return on === all ? "All tools" : `${on} of ${all} groups`;
 }
 
@@ -992,10 +1017,35 @@ function AllowedFields({
           sending what it found somewhere, so switch Web off in Tools if the task doesn't need it.
         </p>
       )}
+      <span className="ted-lab ted-sublab">Your data</span>
+      <div className="ted-deliv">
+        {OPT_IN_GROUPS.map((g) => (
+          <DeliveryRow
+            key={g.id}
+            title={g.title}
+            desc={g.desc}
+            on={draft.toolsOn.includes(g.id)}
+            onToggle={() =>
+              set({
+                toolsOn: draft.toolsOn.includes(g.id)
+                  ? draft.toolsOn.filter((x) => x !== g.id)
+                  : [...draft.toolsOn, g.id],
+              })
+            }
+          />
+        ))}
+      </div>
+      {draft.toolsOn.length > 0 && !draft.toolsOff.includes("web") && (
+        <p className="ted-hint">
+          What a run reads here can reach a web search, like a stop's name in a search for its
+          hours. Switch Web off in Tools if the task doesn't need it.
+        </p>
+      )}
       <p className="ted-warn ted-window">
-        Only in this task's own runs, and only for 30 minutes from when a run starts. After that the
-        run's chat asks again, and a scheduled run that starts more than 30 minutes late asks from
-        the start. A radio command that starts this task gets the same.
+        Only in this task's own runs. Your data is read on every run until you switch it off here.
+        The rest lasts 30 minutes from when a run starts: after that the run's chat asks again, and
+        a scheduled run that starts more than 30 minutes late asks from the start. A radio command
+        that starts this task gets the same.
       </p>
       <span className="ted-lab ted-sublab">Always asks</span>
       <div className="ted-deliv">
@@ -1043,24 +1093,10 @@ function ToolsFields({
             }
           />
         ))}
-        {OPT_IN_GROUPS.map((g) => (
-          <DeliveryRow
-            key={g.id}
-            title={g.title}
-            desc={g.desc}
-            on={draft.toolsOn.includes(g.id)}
-            onToggle={() =>
-              set({
-                toolsOn: draft.toolsOn.includes(g.id)
-                  ? draft.toolsOn.filter((x) => x !== g.id)
-                  : [...draft.toolsOn, g.id],
-              })
-            }
-          />
-        ))}
       </div>
       <p className="ted-hint">
-        A group that's off isn't offered to jerv on this task's runs at all.
+        A group that's off isn't offered to jerv on this task's runs at all. Your location and
+        health statistics are switched on in Without asking.
       </p>
     </div>
   );

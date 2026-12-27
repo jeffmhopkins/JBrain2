@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiles A · You / Tiles switch</title>
+<link rel="stylesheet" href="../location-redesign/tokens.css"><link rel="stylesheet" href="../location-redesign/loc.css"><link rel="stylesheet" href="tiles.css">
+<style>.topbar .pick { width: 150px; } .topbar .pick button { min-height: 36px; }</style></head><body>
+<p class="dir">Tiles A · A You / Tiles switch at the top of the Location screen</p>
+<p class="dirsub">The Location screen gets one new control in its header: <b>You</b> or <b>Tiles</b>. You is today's screen, untouched. Tiles swaps the same map and fold over to your Tiles: every Tile is a square marker on the map (green edge when the box or your phone can hear it now, dashed amber when it was left somewhere), and the fold lists them with where each one is, who heard it last, and the signal when it is close. Tap a Tile and the map frames it and the fold turns into its card: the last few places it was heard, and a Ring button that stays greyed out until ringing arrives. Try: switch You / Tiles, tap a Tile, tap it again to go back to the list.</p>
+<p class="made-up">All Tiles, places and times on this page are made up. Only your own Tiles are shown.</p>
+<div class="frames">
+  <div><p class="cap"><b>Dark · Tiles</b> · all five Tiles; the Backpack was left at the Office.</p><div class="phone" data-theme="dark" data-mock data-state='{"who":"tiles"}'></div></div>
+  <div><p class="cap"><b>Light · Backpack tapped</b> · the map frames the Office; the fold is its card.</p><div class="phone" data-theme="light" data-mock data-state='{"who":"tiles","tile":"backpack"}'></div></div>
+  <div><p class="cap"><b>Dark · Keys tapped</b> · heard by the box a minute ago, right here.</p><div class="phone" data-theme="dark" data-mock data-state='{"who":"tiles","tile":"keys"}'></div></div>
+  <div><p class="cap"><b>Dark · You</b> · today's screen, unchanged apart from the switch.</p><div class="phone" data-theme="dark" data-mock data-state='{"who":"you"}'></div></div>
+</div>
+<script src="tiles.js"></script>
+<script src="loc.js"></script>
+<script>
+const T = window.Tiles;
+LocMock.onTile = (st, id) => { st.tile = st.tile === id ? null : id; st.focus = st.tile ? T.focusTile(T.byId(st.tile)) : null; st._refit = true; };
+LocMock.boot((st, a) => {
+  if (st.who === 'tiles') { st.tiles = true; st.you = true; st.labels = false; st.places = false; st.box = [470, 690, 1100, 1235]; if (st.tile && !st.focus) st.focus = T.focusTile(T.byId(st.tile)); }
+  else { st.tiles = false; st.labels = true; st.places = true; st.box = null; }
+  const sw = a.pick('who', [['you', 'You'], ['tiles', 'Tiles']], st.who, 'sm');
+  const top = st.who === 'tiles'
+    ? `<div class="lr-top sm dim" style="min-height:54px"><span class="grow">5 Tiles · 3 at home · <span class="warn">Backpack left at Office</span></span></div>`
+    : `<div class="lr-top">${a.pick('span', [['day', 'Day'], ['week', 'Week'], ['month', 'Month']], st.span)}${a.shareChip(st)}</div>`;
+  const t = st.tile && T.byId(st.tile);
+  const below = st.who === 'tiles'
+    ? (t ? `<button class="btn quiet" data-tile="${t.id}" style="align-self:flex-start;padding-left:4px">${T.ti('back')}All Tiles</button>${T.detail(t)}` : `<div>${T.TILES.map((x) => T.row(x, st)).join('')}</div>`)
+    : T.dayBelow(st, a);
+  return `<div class="topbar"><button class="ibtn" aria-label="Back">${T.ti('back')}</button><span class="ttl">Location</span>${sw}</div>
+  ${top}
+  <div class="stick"><div class="map" data-mode="${st.who === 'tiles' ? 'tiles' : 'trail'}" style="height:${st.who === 'tiles' ? 400 : 470}px"></div>
+    <button class="mbtn" style="right:12px;top:12px" data-open="layers" aria-label="Map options">${a.icon('layers')}</button>${T.zoom()}</div>
+  <div class="fold"></div>
+  <div class="below">${below}</div>
+  <div class="scrim" data-close></div>
+  ${a.sheet('share', 'Location sharing', a.shareBody(st))}
+  ${a.sheet('layers', 'Map', a.layersBody(st))}`;
+});
+</script></body></html>

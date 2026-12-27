@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tiles C · A Tiles card that opens its own screen</title>
+<link rel="stylesheet" href="../location-redesign/tokens.css"><link rel="stylesheet" href="../location-redesign/loc.css"><link rel="stylesheet" href="tiles.css"></head><body>
+<p class="dir">Tiles C · A Tiles card on the Location screen opens a Tiles screen of its own</p>
+<p class="dirsub">Your day's map stays only about you. At the top of the fold, above the day strip, sits one small <b>Your Tiles</b> card that answers the usual question in a line ("Keys, Wallet and Car are home") and calls out anything left behind in amber. Tap it and a Tiles screen opens: its own map with every Tile on it, then the list. Tap a Tile and its card slides up with where it was heard and by what. Back returns you to your day. Try: tap the card, tap a Tile, go back.</p>
+<p class="made-up">All Tiles, places and times on this page are made up. Only your own Tiles are shown.</p>
+<div class="frames">
+  <div><p class="cap"><b>Dark · Location</b> · the Your Tiles card at the top of the fold.</p><div class="phone" data-theme="dark" data-mock></div></div>
+  <div><p class="cap"><b>Dark · Tiles screen</b> · what the card opens.</p><div class="phone" data-theme="dark" data-mock data-state='{"screen":"tiles"}'></div></div>
+  <div><p class="cap"><b>Light · Tiles screen</b> · same, in the light theme.</p><div class="phone" data-theme="light" data-mock data-state='{"screen":"tiles"}'></div></div>
+  <div><p class="cap"><b>Dark · Wallet tapped</b> · heard by your phone two minutes ago, with you.</p><div class="phone" data-theme="dark" data-mock data-state='{"screen":"tiles","tile":"wallet","open":"tile"}'></div></div>
+</div>
+<script src="tiles.js"></script>
+<script src="loc.js"></script>
+<script>
+const T = window.Tiles;
+LocMock.onTile = (st, id) => {
+  if (id === 'open') { st.screen = 'tiles'; st.tile = null; st.open = null; st.focus = null; st._refit = true; return; }
+  if (id === 'home') { st.screen = 'loc'; st.tile = null; st.open = null; st.focus = null; st._refit = true; return; }
+  st.tile = st.tile === id ? null : id; st.open = st.tile ? 'tile' : null;
+  st.focus = st.tile ? T.focusTile(T.byId(st.tile)) : null; st._refit = true;
+};
+LocMock.boot((st, a) => {
+  if (st.open !== 'tile' && st.tile) { st.tile = null; st.focus = null; st._refit = true; }
+  if (st.tile && !st.focus) st.focus = T.focusTile(T.byId(st.tile));
+  if (st.screen === 'tiles') {
+    st.tiles = true; st.you = true; st.labels = false; st.places = false; st.box = [470, 690, 1100, 1235];
+    const t = st.tile && T.byId(st.tile);
+    return `<div class="topbar"><button class="ibtn" data-tile="home" aria-label="Back">${T.ti('back')}</button><span class="ttl">Tiles</span><button class="ibtn" aria-label="Add a Tile">${T.ti('plus')}</button></div>
+    <div class="stick"><div class="map" data-mode="tiles" style="height:360px"></div>${T.zoom()}</div>
+    <div class="below" style="padding-top:8px"><div class="sm dim">5 Tiles · 3 at home · <span class="warn">Backpack left at Office</span></div><div>${T.TILES.map((x) => T.row(x, st, `<span class="dim3">${T.ti('chev')}</span>`)).join('')}</div></div>
+    ${t ? `<div class="sheet" data-sheet="tile"><div class="grab" data-tile="${t.id}"></div><div class="sbody">${T.detail(t)}</div></div>` : ''}`;
+  }
+  st.tiles = false; st.labels = true; st.places = true; st.box = null;
+  const card = `<div class="card pad tcard" data-tile="open">
+      <div class="row"><span class="lab grow">Your Tiles</span><span class="dim3 row" style="gap:2px">5${T.ti('chev')}</span></div>
+      <div class="row" style="gap:10px"><span class="tile-ic near" style="width:32px;height:32px;border-radius:10px">${T.ti('tag')}</span><span class="grow">Keys, Wallet and Car are home</span></div>
+      <div class="alert-line">${T.ti('alert')}<span class="grow">Backpack was left at the Office, 5:18 PM</span></div>
+    </div>`;
+  return `${T.header(st, a)}
+  <div class="lr-top">${a.pick('span', [['day', 'Day'], ['week', 'Week'], ['month', 'Month']], st.span)}${a.shareChip(st)}</div>
+  <div class="stick"><div class="map" style="height:380px"></div>
+    <button class="mbtn" style="right:12px;top:12px" data-open="layers" aria-label="Map options">${a.icon('layers')}</button>${T.zoom()}</div>
+  <div class="fold"></div>
+  <div class="below">${card}${T.dayBelow(st, a)}</div>
+  <div class="scrim" data-close></div>
+  ${a.sheet('share', 'Location sharing', a.shareBody(st))}
+  ${a.sheet('layers', 'Map', a.layersBody(st))}`;
+});
+</script></body></html>

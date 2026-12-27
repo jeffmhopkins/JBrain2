@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException
 from starlette.requests import Request
 
 from jbrain.api import debug
+from tests.unit.fakes import FakeSettingsStore
 
 
 class _Settings:
@@ -28,6 +29,7 @@ def _request(answer: httpx.Response | Exception) -> tuple[Request, list[dict[str
 
     app = FastAPI()
     app.state.supervisor_client = _Client()
+    app.state.settings_store = FakeSettingsStore()
     req = Request({"type": "http", "app": app, "headers": [], "method": "POST", "path": "/"})
     return req, calls
 
@@ -41,7 +43,13 @@ async def test_passes_the_scan_through_and_sizes_the_timeout_to_it() -> None:
 
     out = await debug.ble_scan(debug.BleScanIn(seconds=20), req, _Settings(), None)  # type: ignore[arg-type]
 
-    assert out == {"ok": True, "tiles": [], "other_devices": 4}
+    assert out == {
+        "ok": True,
+        "tiles": [],
+        "other_devices": 4,
+        "linked": False,
+        "other_tiles": [],
+    }
     (call,) = calls
     assert call["path"] == "/ble/scan"
     assert call["json"] == {"seconds": 20}

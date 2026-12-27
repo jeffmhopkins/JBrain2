@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { BrainGlyph } from "../agent/glyphs";
 import { Sheet } from "../components/Sheet";
 import { CheckIcon, ChevronRightIcon, StarIcon } from "../components/icons";
-import { clockTime, kcalText, mealLabel } from "./format";
+import { clockTime, dayTitle, kcalText, localDate, localInput, mealLabel } from "./format";
 import type { FoodItem, Meal } from "./types";
 
 interface MealSheetProps {
@@ -36,6 +36,38 @@ interface MealSheetProps {
   onLogZero?: (() => Promise<void>) | undefined;
   /** Save a retyped description: a meal still waiting is counted again from it. */
   onRetext?: ((text: string) => Promise<void>) | undefined;
+  /** Move the meal to when it was eaten, an ISO time. */
+  onRetime?: ((eatenAt: string) => Promise<void>) | undefined;
+  /** A picture chosen from the phone: where its time came from, said beside it. */
+  taken?: Taken | undefined;
+}
+
+/** Where a chosen picture's meal time came from. `old`: taken days ago, so logged now, with
+ *  the photo's time (`at`) one tap away. */
+export type Taken = { from: "photo" | "file" | "now" } | { from: "old"; at: string };
+
+/** Retiming reaches back a year at most (the box refuses further). */
+const RETIME_BACK_MS = 365 * 24 * 3600_000;
+
+const TAKEN_HINT = {
+  photo: "From when the photo was taken.",
+  file: "From the picture's file date. Check it's right.",
+  now: "The picture had no time on it. Set when you ate it.",
+} as const;
+
+/** "Dec 19", or "Dec 19, 2025" for another year. */
+function takenDay(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
+  });
+}
+
+/** "Today 8:10 AM", "Yesterday …", or a short weekday date. */
+function eatenText(iso: string): string {
+  return `${dayTitle(localDate(new Date(iso)), localDate())} ${clockTime(iso)}`;
 }
 
 function grams(n: number | null): string {
@@ -93,10 +125,14 @@ export function MealSheet({
   onAddLine,
   onLogZero,
   onRetext,
+  onRetime,
+  taken,
 }: MealSheetProps) {
   const [armed, setArmed] = useState(false);
   // The description being retyped, or null while it is shown as said.
   const [draft, setDraft] = useState<string | null>(null);
+  // When it was eaten, being changed (a `datetime-local` value), or null while shown.
+  const [when, setWhen] = useState<string | null>(null);
   // A note with clarification answers on it can't be retyped without dropping them.
   const retextable = onRetext !== undefined && meal.note_editable !== false;
   const [busy, setBusy] = useState(false);
@@ -230,6 +266,78 @@ export function MealSheet({
             </button>
           )
         )}
+
+        {onRetime &&
+          !saving &&
+          !unsaved &&
+          (when !== null ? (
+            <div className="food-est-edit">
+              <input
+                className="food-est-when-input"
+                type="datetime-local"
+                aria-label="When you ate it"
+                value={when}
+                min={localInput(new Date(Date.now() - RETIME_BACK_MS))}
+                max={localInput(new Date())}
+                onChange={(e) => setWhen(e.target.value)}
+              />
+              <div className="food-hc-row">
+                <button
+                  type="button"
+                  className="food-btn"
+                  disabled={busy}
+                  onClick={() => setWhen(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="food-btn food-btn-primary"
+                  disabled={busy || when === "" || Number.isNaN(new Date(when).getTime())}
+                  onClick={() =>
+                    run(async () => {
+                      await onRetime(new Date(when).toISOString());
+                      setWhen(null);
+                    })
+                  }
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="food-est-when">
+              <button
+                type="button"
+                className="food-est-when-btn"
+                aria-label={`Change when you ate it: ${eatenText(meal.eaten_at)}`}
+                onClick={() => setWhen(localInput(new Date(meal.eaten_at)))}
+              >
+                <span>Eaten {eatenText(meal.eaten_at)}</span>
+                <span className="food-est-when-change">Change</span>
+              </button>
+              {taken?.from === "old" ? (
+                <p className="food-hint">
+                  Photo taken {takenDay(taken.at)}, logged now
+                  {Date.now() - Date.parse(taken.at) <= RETIME_BACK_MS && (
+                    <>
+                      {" · "}
+                      <button
+                        type="button"
+                        className="food-est-when-use"
+                        disabled={busy}
+                        onClick={() => run(() => onRetime(taken.at))}
+                      >
+                        Use that time
+                      </button>
+                    </>
+                  )}
+                </p>
+              ) : (
+                taken && <p className="food-hint">{TAKEN_HINT[taken.from]}</p>
+              )}
+            </div>
+          ))}
 
         {refusal !== null && meal.status !== "ready" ? (
           <p className="food-hint" aria-live="polite">

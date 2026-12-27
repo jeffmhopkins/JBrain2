@@ -29,8 +29,8 @@ OFF = (
     " chat's settings, or ask in a chat on their phone."
 )
 OFF_TASK = (
-    "Not read: this task's Health statistics tool group is off. Say the task can't read them"
-    " until the owner turns that group on in the task's Tools."
+    "Not read: this task isn't allowed the owner's health statistics. Say the task can't read them"
+    " until the owner turns on Health statistics in the task's Without asking."
 )
 HELPERS_FIRST = (
     "Not asked yet: asking ends your turn, which would stop your helpers. Collect them all with"

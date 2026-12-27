@@ -12,6 +12,7 @@ from jbrain.agent.health_pass import HEALTH_TOOLS
 from jbrain.agent.location_pass import LOCATION_TOOLS
 from jbrain.tasks.allowances import (
     HEALTH_GROUP,
+    LOCATION_GROUP,
     OPT_IN_GROUPS,
     TOOL_GROUPS,
     WINDOW_S,
@@ -27,16 +28,20 @@ def test_the_empty_document_allows_nothing_and_hides_only_the_pad_tool() -> None
     assert allow.hidden_tools() == frozenset({"shared_pads"}) | HEALTH_TOOLS | LOCATION_TOOLS
 
 
-def test_a_task_is_never_offered_jervs_location_reads() -> None:
-    # A chat's Location switch and card are the only way in; no group switches them on.
-    every = validate({"tools_on": ["health"], "task_pad": True})
-    assert every.hidden_tools() >= LOCATION_TOOLS
+def test_location_history_is_off_for_a_task_until_the_owner_switches_it_on() -> None:
+    assert parse({"tools_on": ["health"]}).hidden_tools() >= LOCATION_TOOLS
+    on = validate({"tools_on": ["location"]})
+    assert on.tools_on == (LOCATION_GROUP,)
+    assert not on.hidden_tools() & LOCATION_TOOLS
+    # Switching location on opens nothing else that is opt-in.
+    assert on.hidden_tools() >= HEALTH_TOOLS
 
 
 def test_health_statistics_are_off_for_a_task_until_its_group_is_switched_on() -> None:
     # The owner, 2026-12-27: health statistics off by default, per chat and per task.
     tracker = {"read_food_log", "read_weight", "read_sleep", "read_heart_rate"}
-    assert OPT_IN_GROUPS == {HEALTH_GROUP: HEALTH_TOOLS} and tracker == HEALTH_TOOLS
+    assert OPT_IN_GROUPS == {HEALTH_GROUP: HEALTH_TOOLS, LOCATION_GROUP: LOCATION_TOOLS}
+    assert tracker == HEALTH_TOOLS
     assert tracker <= TaskAllowances().hidden_tools()
     on = validate({"tools_on": ["health"]})
     assert on.tools_on == ("health",) and not tracker & on.hidden_tools()
@@ -156,8 +161,7 @@ ALWAYS_OFFERED = frozenset(
 
 def test_every_jerv_tool_is_in_a_group_or_reviewed_as_always_offered() -> None:
     grouped = frozenset().union(*TOOL_GROUPS.values(), *OPT_IN_GROUPS.values())
-    # The location reads are in neither: a task is never offered them.
-    assert JERV_TOOLS - grouped - LOCATION_TOOLS == ALWAYS_OFFERED
+    assert JERV_TOOLS - grouped == ALWAYS_OFFERED
 
 
 def test_the_databases_window_is_the_runners() -> None:

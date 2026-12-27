@@ -274,6 +274,7 @@ from jbrain.api import (
 )
 from jbrain.api import tavily_settings as tavily_settings_api
 from jbrain.api import themes as themes_api
+from jbrain.api import tile_settings as tile_settings_api
 from jbrain.api import widget_library as widget_library_api
 from jbrain.api import widgets as widgets_api
 from jbrain.api.debug_activity import DebugActivity
@@ -3455,6 +3456,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(tavily_settings_api.router, prefix="/api")
     app.include_router(brave_settings_api.router, prefix="/api")
     app.include_router(reddit_settings_api.router, prefix="/api")
+    app.include_router(tile_settings_api.router, prefix="/api")
     app.include_router(camera_settings_api.router, prefix="/api")
     app.include_router(camera_audio_api.router, prefix="/api")
     app.include_router(door_talk_api.router, prefix="/api")
