@@ -69,7 +69,7 @@ class HealthBridge(private val source: Source, private val today: () -> LocalDat
         val available = source.availability()
         return when (call) {
             "health.status" -> if (available != Availability.READY) {
-                ok().put("available", available.wire).put("granted", false).put("scope", NONE)
+                ok().put("available", available.wire).put("granted", false).put("scope", NONE).put("history", false)
             } else {
                 scoped(ok().put("available", available.wire))
             }
@@ -129,7 +129,9 @@ class HealthBridge(private val source: Source, private val today: () -> LocalDat
             held.containsAll(source.offered()) -> ALL
             else -> PARTIAL
         }
-        return o.put("granted", calories).put("scope", scope)
+        // `history`: Health Connect gives more than its 30 days before the first grant, so the page
+        // can read the watch's year once (the backfill).
+        return o.put("granted", calories).put("scope", scope).put("history", HISTORY in held)
     }
 
     private fun ok() = JSONObject().put("ok", true)

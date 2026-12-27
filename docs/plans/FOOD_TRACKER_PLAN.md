@@ -165,7 +165,12 @@ Photos are shown through the existing attachment blob route.
   Connect read type, so other data can be integrated later: it now does (`ANDROID_APP_PLAN.md`
   design change 11 lists them), but the box sync stays calories-only; copying any other type to the
   box is a later decision of the owner's. With calories held and some types not, Today offers
-  *Allow more health data* once and Trends keeps it. It needs the phone app's next build (Ops → Update signs it; the app installs it)
+  *Allow more health data* once and Trends keeps it. Health Connect gives a new app only the 30
+  days before its first grant; with `READ_HEALTH_DATA_HISTORY` held (`history` in the bridge's
+  answers) the page reads the watch's last 365 days once, in 60-day windows each sent with its own
+  `from`/`to` (so the box's delete-what-wasn't-sent stays inside each window), marks it done
+  (`jbrain.food.burned.backfilled`) and returns to the 30-day sync; a chunk that fails leaves the
+  year to the next visit. It needs the phone app's next build (Ops → Update signs it; the app installs it)
   and one tap on Health Connect's permission screen. Then: USDA FoodData Central on the box so calories come from grams × a public
   table rather than the model's figure; barcode scanning in the phone app (ZXing is already there)
   against a local Open Food Facts copy; Android Health Connect weigh-ins if the owner has a scale.

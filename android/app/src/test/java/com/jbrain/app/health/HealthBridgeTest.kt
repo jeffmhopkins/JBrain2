@@ -103,6 +103,26 @@ class HealthBridgeTest {
     }
 
     @Test
+    fun `history says whether the watch's older days can be read`() {
+        fake.granted = true
+        assertFalse(bridge.handle("health.status", JSONObject()).getBoolean("history"))
+        fake.offered = HealthBridge.CORE_READS.toSet() + HealthBridge.HISTORY
+        val asked = bridge.handle("health.request", JSONObject())
+        assertTrue(HealthBridge.HISTORY in fake.lastAsk)
+        assertTrue(asked.getBoolean("history"))
+        assertTrue(bridge.handle("health.status", JSONObject()).getBoolean("history"))
+        fake.available = Availability.NOT_INSTALLED
+        assertFalse(bridge.handle("health.status", JSONObject()).getBoolean("history"))
+    }
+
+    @Test
+    fun `a year read in the page's chunks is within the bridge's range`() {
+        fake.granted = true
+        assertTrue(bridge.handle("health.daily", range("2025-12-27", "2026-02-24")).getBoolean("ok"))
+        assertTrue(bridge.handle("health.daily", range("2025-12-27", "2026-12-26")).getBoolean("ok"))
+    }
+
+    @Test
     fun `a type the phone does not offer never keeps it partial`() {
         fake.offered = setOf(HealthBridge.CALORIES, "android.permission.health.READ_STEPS")
         fake.held += fake.offered

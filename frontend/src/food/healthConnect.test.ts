@@ -2,12 +2,16 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import type { NativeBridge } from "../watchWalk";
+import { localDate, shiftDate } from "./format";
 import {
+  BACKFILLED_KEY,
+  BACKFILL_CHUNK_DAYS,
   DAY_CHECK_MS,
   MORE_DISMISSED_KEY,
   MORE_REFUSED_KEY,
   PROMPT_DISMISSED_KEY,
   REFUSED_KEY,
+  backfillBurned,
   healthBridge,
   parseDays,
   syncBurned,
@@ -236,6 +240,113 @@ describe("useBurnedSync", () => {
     vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
     const { result } = renderHook(() => useBurnedSync(() => {}));
     await waitFor(() => expect(result.current.state).toBe("on"));
+    expect(result.current.more).toBe("none");
+  });
+
+  it("reads a year in windowed chunks once history is allowed, then goes back to 30 days", async () => {
+    const call = bridge({
+      "health.status": { ok: true, available: "ready", granted: true, scope: "all", history: true },
+      "health.daily": { ok: true, days: [] },
+    });
+    const put = vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    const synced = vi.fn();
+    renderHook(() => useBurnedSync(synced));
+    await waitFor(() => expect(localStorage.getItem(BACKFILLED_KEY)).not.toBeNull());
+    const windows = put.mock.calls.map(([, w]) => w as { from: string; to: string });
+    expect(windows).toHaveLength(Math.ceil(365 / BACKFILL_CHUNK_DAYS));
+    const today = localDate();
+    expect(windows[0]?.from).toBe(shiftDate(today, -364));
+    expect(windows.at(-1)?.to).toBe(today);
+    // Back to back, no gap and no overlap, each within the box's limit.
+    for (let i = 1; i < windows.length; i++) {
+      expect(windows[i]?.from).toBe(shiftDate(windows[i - 1]?.to ?? "", 1));
+    }
+    const daily = call.mock.calls.filter(([n]) => n === "health.daily");
+    expect(daily.map(([, w]) => w)).toEqual(windows);
+    expect(synced).toHaveBeenCalled();
+
+    put.mockClear();
+    renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]?.[1]).toEqual({ from: shiftDate(today, -29), to: today });
+  });
+
+  it("tries the year again next visit when a chunk fails midway, and never backfills without history", async () => {
+    let calls = 0;
+    const call = vi.fn(async (name: string) => {
+      if (name === "health.status")
+        return { ok: true, available: "ready", granted: true, scope: "all", history: true };
+      calls += 1;
+      return calls === 3 ? { ok: false, fix: "UNVERIFIED" } : { ok: true, days: [] };
+    });
+    window.__jbrainNative = { version: 1, capabilities: () => ["health.v1"], call };
+    const put = vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    const first = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(calls).toBe(3));
+    await act(async () => {});
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem(BACKFILLED_KEY)).toBeNull();
+    first.unmount();
+    renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(localStorage.getItem(BACKFILLED_KEY)).toBe(localDate()));
+
+    localStorage.clear();
+    put.mockClear();
+    bridge({
+      "health.status": {
+        ok: true,
+        available: "ready",
+        granted: true,
+        scope: "partial",
+        history: false,
+      },
+      "health.daily": { ok: true, days: [] },
+    });
+    renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(localStorage.getItem(BACKFILLED_KEY)).toBeNull();
+  });
+
+  it("chunks exactly the year, the last chunk ending today", async () => {
+    bridge({ "health.daily": { ok: true, days: [{ date: "2026-12-27", kcal: 900 }] } });
+    const put = vi.spyOn(api, "foodPutBurned").mockResolvedValue(1);
+    expect(await backfillBurned(healthBridge() as NativeBridge, "2026-12-27")).toBe(7);
+    expect(put.mock.calls[0]?.[1]).toEqual({ from: "2025-12-28", to: "2026-02-25" });
+    expect(put.mock.calls.at(-1)?.[1]).toEqual({ from: "2026-12-23", to: "2026-12-27" });
+    // A day outside a chunk's window never rides along in it.
+    expect(put.mock.calls[0]?.[0]).toEqual([]);
+    expect(put.mock.calls.at(-1)?.[0]).toEqual([{ date: "2026-12-27", kcal: 900 }]);
+  });
+
+  it("counts a connect that left other types off as the first ask for the rest", async () => {
+    bridge({
+      "health.status": { ok: true, available: "ready", granted: false, scope: "none" },
+      "health.request": { ok: true, granted: true, scope: "partial" },
+      "health.daily": { ok: true, days: [] },
+    });
+    vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    const { result } = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(result.current.state).toBe("ask"));
+    await act(async () => {
+      await result.current.connect();
+    });
+    expect(result.current.more).toBe("off");
+    expect(localStorage.getItem(MORE_REFUSED_KEY)).toBe("1");
+  });
+
+  it("goes back to Connect when calories was turned off on the Allow more screen", async () => {
+    bridge({
+      "health.status": { ok: true, available: "ready", granted: true, scope: "partial" },
+      "health.request": { ok: true, granted: false, scope: "none" },
+      "health.daily": { ok: true, days: [] },
+    });
+    vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    const { result } = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(result.current.more).toBe("ask"));
+    await act(async () => {
+      await result.current.allowMore();
+    });
+    expect(result.current.state).toBe("off");
     expect(result.current.more).toBe("none");
   });
 
