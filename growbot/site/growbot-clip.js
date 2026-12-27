@@ -35,7 +35,9 @@
 
    A reply held back because someone seemed to start talking (the page's floor yield) is kept
    for HELD_MAX_MS (hold). If no words come of it, which in a cab is road noise, it is said once
-   the ear has been quiet for HELD_QUIET_MS; words heard or a newer turn let it go. On that drive
+   the ear, the transcriber and his own voice have all been quiet for HELD_QUIET_MS. Real words
+   start a person's turn, and any new turn lets it go (turnStart); an empty or noise transcript
+   starts none, so it does not. A pause, a hidden page or another tab owning the soul drops it. On that drive
    10 clip replies were lost to the floor this way, his first watch's answer among them.
 
    The frames live in this page's memory only: they ride the one request that takes them and
@@ -110,10 +112,11 @@
     return {
       hold: function (now, it) { item = it ? { it: it, t: now } : null; busyT = now; },
       cancel: function () { var had = !!item; item = null; return had; },
-      /* `s`: busy (the ear is open or recording), inFlight, asleep. The item to say, or null. */
+      /* `s`: busy (someone may be talking, a transcript is on its way, or he is speaking),
+         inFlight, stop (asleep, paused, hidden, or the soul is another tab's). The item, or null. */
       tick: function (now, s) {
         if (!item) return null;
-        if (now - item.t > HELD_MAX_MS || (s && s.asleep)) { item = null; return null; }
+        if (now - item.t > HELD_MAX_MS || (s && s.stop)) { item = null; return null; }
         if (s && s.busy) { busyT = now; return null; }
         if ((s && s.inFlight) || now - busyT < HELD_QUIET_MS) return null;
         var it = item.it; item = null; return it;
@@ -216,22 +219,29 @@
      take and label; heardText calls heard; a reply's "watch" calls self. */
   var canvas = null, clipper = make({ log: function (k, d) { try { root.logEv(k, d); } catch (e) {} } });
   var held = makeHeld();
-  /* The held reply's ear check. Says it through the page's own speak, puts it in the turn record
-     the yield left empty, and keeps it for the repeat check, as a reply said at once is. */
+  /* The held reply's ear check: the page's own tests of someone talking (the ear, the 5 s it
+     holds for a transcript, a person's turn just asked), a transcript in flight, and his own
+     voice or a queued line. Says it through the page's speak and puts it in the turn record the
+     yield left quiet. The repeat check already kept it when the reply landed. */
+  function heldBusy() {
+    var talk = typeof root._personTalking === "function" ? root._personTalking() : !!root.vadOn || !!root.recording;
+    var mouth = typeof root._speechBusy === "function" ? root._speechBusy() : false;
+    return talk || !!root._sttBusy || root._sttOvl > 0 || mouth;
+  }
+  function heldStop() {
+    var owned = typeof root.soulOwned === "function" ? root.soulOwned() : true;
+    return root.energyState === "asleep" || !!root.dreaming || !!root.paused || !!root.document.hidden || !owned;
+  }
   function heldTick() {
     var it;
-    try {
-      it = held.tick(Date.now(), { busy: !!root.vadOn || !!root.recording, inFlight: !!root.inFlight,
-        asleep: root.energyState === "asleep" || !!root.dreaming });
-    } catch (e) { return; }
+    try { it = held.tick(Date.now(), { busy: heldBusy(), inFlight: !!root.inFlight, stop: heldStop() }); } catch (e) { return; }
     if (!it) return;
     try {
-      if (it.tr) it.tr.a = it.tr.a === "(stayed quiet)" ? it.say : it.say + " " + it.tr.a;
+      if (it.tr && it.tr.a === "(stayed quiet)") it.tr.a = it.say;
       var el = root.document.getElementById("say");
       if (el) el.textContent = it.say;
       root.speak(it.say, it.emo, it.lang);
       root.lastSpokeT = Date.now();
-      if (typeof root.gbSaidKeep === "function") root.gbSaidKeep(it.say);
       if (typeof root.saveSoul === "function") root.saveSoul(root._live);
       root.logEv("held_said", { ms: Date.now() - it.t });
     } catch (e) {}
@@ -254,9 +264,7 @@
       var ask = clipper.tick(s, function () { return grab(video, low); });
       if (ask && think) { try { think(ask.think, ask.why); } catch (e) {} }
     },
-    /* A person's words: "watch this", and a held reply is no longer wanted. */
-    heard: function (txt) { if (held.cancel()) { try { root.logEv("held_drop", { why: "heard" }); } catch (e) {} }
-      return clipper.heard(txt, Date.now()); },
+    heard: function (txt) { return clipper.heard(txt, Date.now()); },
     /* His reply's "watch":true. `fromWatch`: the turn took a clip his own watch filmed, and
        cannot set off another. `forPerson`: the turn answers his person. */
     self: function (fromWatch, forPerson) { return clipper.self(Date.now(), !!fromWatch, !!forPerson); },

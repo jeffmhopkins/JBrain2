@@ -290,9 +290,9 @@ def test_a_held_reply_is_said_once_the_ear_is_quiet_and_no_words_came() -> None:
         "console.log(JSON.stringify(["
         # Road noise: the ear stays open a second, closes, nothing is heard: said 2 s on.
         "play([[500,ear],[1000,ear],[1500,quiet],[3000,quiet],[3500,quiet],[4000,quiet]]),"
-        # A turn in flight waits; asleep lets it go.
+        # A turn in flight waits; asleep, paused or hidden lets it go.
         "play([[2500,{busy:false,inFlight:true}],[2750,quiet]]),"
-        "play([[2500,{busy:false,asleep:true}],[3000,quiet]]),"
+        "play([[2500,{busy:false,stop:true}],[3000,quiet]]),"
         # Too old: an ear open for the whole window lets it go.
         "play([[5000,ear],[10001,quiet],[12500,quiet]])]))"
     )
@@ -303,18 +303,47 @@ def test_a_held_reply_is_said_once_the_ear_is_quiet_and_no_words_came() -> None:
     assert old == {"out": [], "left": False}
 
 
-def test_a_held_reply_is_let_go_when_words_come_or_a_turn_starts() -> None:
+def test_a_held_reply_is_let_go_when_a_turn_starts() -> None:
     got = _node(
         "const h=C.makeHeld(); h.hold(0,{say:'hi'}); const had=h.cancel();"
         "console.log(JSON.stringify([had,h.tick(5000,{busy:false}),h.cancel()]))"
     )
     assert got == [True, None, False]
     page = (_SITE / "growbot-clip.js").read_text(encoding="utf-8")
-    heard = page[page.index("    heard: function (txt) {") :][:300]
-    assert "held.cancel()" in heard
-    start = page[page.index("root.gbClip = {") :]
-    start = start[start.index("    turnStart: function () {") :][:200]
+    half = page[page.index("root.gbClip = {") :]
+    # Real words start a person's turn, which lets it go; an empty or noise transcript starts
+    # none, so heard() must not (that was the drive's road noise).
+    heard = half[half.index("    heard: function (txt) {") :][:200]
+    assert "held" not in heard.split("\n")[0]
+    start = half[half.index("    turnStart: function () {") :][:200]
     assert "held.cancel()" in start
+
+
+def test_the_held_reply_waits_for_the_pages_own_talking_and_transcript_checks() -> None:
+    """Review of the first cut: vadOn alone is off during the 5 s a transcript is awaited, so
+    the stale line was said under the person's own turn."""
+    src = (_SITE / "growbot-clip.js").read_text(encoding="utf-8")
+    busy = src[src.index("  function heldBusy() {") : src.index("  function heldStop() {")]
+    for word in (
+        "root._personTalking()",
+        "root._sttBusy",
+        "root._sttOvl > 0",
+        "root._speechBusy()",
+    ):
+        assert word in busy
+    stop = src[src.index("  function heldStop() {") : src.index("  function heldTick() {")]
+    for word in (
+        'root.energyState === "asleep"',
+        "root.dreaming",
+        "root.paused",
+        "root.document.hidden",
+        "root.soulOwned()",
+    ):
+        assert word in stop
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    for name in ("_personTalking", "_speechBusy", "soulOwned"):
+        assert f"function {name}(" in page
+    assert "window._sttBusy=" in page and "var _sttSnap=null,_sttOvl" in page
 
 
 def test_the_page_records_clip_turns_and_holds_floor_yields() -> None:
@@ -324,13 +353,19 @@ def test_the_page_records_clip_turns_and_holds_floor_yields() -> None:
         'if((kind!=="tick"||(extra&&extra.clip)) && (!(extra&&extra.beat) || said || phoneDir)){'
         in page
     )
-    # Motion clips with no turn between share one slot of the ring.
+    # Motion clips with no turn between share one slot of the ring, and a quiet one keeps the
+    # words the slot had.
     assert 'if(extra&&extra.clip==="motion") _tr.mc=1;' in page
-    assert "||(_tr.mc&&_lastTr&&_lastTr.mc))" in page
+    assert "_gbMcQuiet=_gbMcSame&&!_tr.h&&!gbSayOf(_tr.a);" in page
+    assert "||(_gbMcSame&&!_gbMcQuiet))" in page
     # Only the floor yield (an autonomous turn while the ear is open) is held to say later.
     assert 'if(!_gbHuman&&vadOn){ _yieldSaid=1; _gbFloorHeld=1; _voiceNote("yielded");' in page
     record = page[page.index("var _gbWn=window.gbClip.watchNote();") :][:400]
-    assert "if(_gbFloorHeld&&said&&!MUTED&&!_streamVoiced)" in record
+    # A timer's line has its own hold until it is due, so it is never held here too.
+    assert "if(_gbFloorHeld&&said&&!MUTED&&!_streamVoiced&&!_gbHold){ _tr.h=1;" in record
+    # The watch note rides beside the reply in the history, never inside its say.
+    assert "if(_gbWn) _tr.wn=_gbWn;" in record
+    assert 'gbClaimNote(r))+(t.wn?"\\n"+t.wn:""); }' in page
     assert "window.gbClip.hold({say:said,emo:o&&o.emotion,lang:_replyLang,tr:_tr})" in record
     # The record is written before it is pushed and kept, so the save carries the words.
     think = page[page.index("function think(event,kind,extra){") :]

@@ -7283,7 +7283,7 @@ def test_history_drops_quiet_turns_and_marks_moves_it_only_claimed() -> None:
     assert "did: nothing" in claimed and "did: nothing" in way
     assert "did: nothing" in curly
     assert walked == "" and chat == "" and following == ""
-    assert '(did: "+t.d+")":gbClaimNote(r)); }' in page
+    assert '(did: "+t.d+")":gbClaimNote(r))' in page
     h = page.index("function gbHist(now){")
     hist = page[h : h + 1500]
     assert 'return !(String(x.a||"")==="(stayed quiet)"&&!x.w&&!x.d); }' in hist

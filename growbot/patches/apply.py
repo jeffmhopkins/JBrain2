@@ -6780,19 +6780,30 @@ DRIVE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "if(_tr.b&&_lastTr&&_lastTr.b) _live.scratch.traces[_live.scratch.traces.length-1]=_tr;",
-        'if(extra&&extra.clip==="motion") _tr.mc=1;'
-        " if((_tr.b&&_lastTr&&_lastTr.b)||(_tr.mc&&_lastTr&&_lastTr.mc))"
-        " _live.scratch.traces[_live.scratch.traces.length-1]=_tr;",
+        # A quiet motion clip (nothing said, nothing held to say) keeps the slot's words.
+        'if(extra&&extra.clip==="motion") _tr.mc=1; var _gbMcSame=_tr.mc&&_lastTr&&_lastTr.mc,'
+        " _gbMcQuiet=_gbMcSame&&!_tr.h&&!gbSayOf(_tr.a);"
+        " if((_tr.b&&_lastTr&&_lastTr.b)||(_gbMcSame&&!_gbMcQuiet))"
+        " _live.scratch.traces[_live.scratch.traces.length-1]=_tr;"
+        " else if(_gbMcQuiet){}",
         1,
     ),
     (
         "v3/next.html",
         "      var _lastTr=_live.scratch.traces[_live.scratch.traces.length-1];",
-        "      try{ if(window.gbClip){ var _gbWn=window.gbClip.watchNote();"
-        ' if(_gbWn) _tr.a=(_tr.a==="(stayed quiet)"?"":_tr.a+" ")+_gbWn;'
-        " if(_gbFloorHeld&&said&&!MUTED&&!_streamVoiced)"
-        " window.gbClip.hold({say:said,emo:o&&o.emotion,lang:_replyLang,tr:_tr}); } }catch(_gbHw){}"
+        # The watch note rides beside the reply, as "(did: ...)" does, never inside its say. A
+        # timer's line (_gbHold) has its own hold until it is due.
+        "      try{ if(window.gbClip){ var _gbWn=window.gbClip.watchNote(); if(_gbWn) _tr.wn=_gbWn;"
+        " if(_gbFloorHeld&&said&&!MUTED&&!_streamVoiced&&!_gbHold){ _tr.h=1;"
+        " window.gbClip.hold({say:said,emo:o&&o.emotion,lang:_replyLang,tr:_tr}); } } }catch(_gbHw){}"
         "\n      var _lastTr=_live.scratch.traces[_live.scratch.traces.length-1];",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'return JSON.stringify(r)+(note?"\\n"+a:"")+(t.d?"\\n(did: "+t.d+")":gbClaimNote(r)); }',
+        'return JSON.stringify(r)+(note?"\\n"+a:"")+(t.d?"\\n(did: "+t.d+")":gbClaimNote(r))'
+        '+(t.wn?"\\n"+t.wn:""); }',
         1,
     ),
     (
