@@ -45451,6 +45451,8 @@ button.msgref:focus-visible,
   border: 1px solid var(--border);
   border-radius: var(--r-box);
   box-shadow: var(--shadow-card);
+  /* Sideways is the swipe that clears it (AssistApp's useSwipeAway); up and down still scroll. */
+  touch-action: pan-y;
 }
 
 /* The card's glass, under its words rather than on the card itself. Blurring a backdrop whose

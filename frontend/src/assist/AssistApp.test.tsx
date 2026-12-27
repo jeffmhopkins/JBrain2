@@ -154,6 +154,62 @@ describe("AssistApp", () => {
     expect(api.uploadChatAttachment).not.toHaveBeenCalled();
   });
 
+  it("clears the answer on a sideways swipe, and the next question starts a new chat", async () => {
+    serveShot(false);
+    const { container } = render(<AssistApp />);
+    type("Weather?");
+    await send();
+    await screen.findByText(/Wed 7 PM/);
+    const card = container.querySelector(".assist-card") as HTMLElement;
+    const swipe = (x: number, y: number) => {
+      fireEvent.pointerDown(card, { pointerId: 1, clientX: 100, clientY: 100 });
+      fireEvent.pointerMove(card, { pointerId: 1, clientX: 100 + x / 2, clientY: 100 + y / 2 });
+      fireEvent.pointerMove(card, { pointerId: 1, clientX: 100 + x, clientY: 100 + y });
+      fireEvent.pointerUp(card, { pointerId: 1, clientX: 100 + x, clientY: 100 + y });
+    };
+    // Up and down is the card's own scroll.
+    swipe(10, 200);
+    await act(() => new Promise((r) => setTimeout(r, 250)));
+    expect(screen.getByText(/Wed 7 PM/)).toBeInTheDocument();
+    swipe(-200, 12);
+    await waitFor(() => expect(screen.queryByText(/Wed 7 PM/)).not.toBeInTheDocument());
+    expect(container.querySelector(".assist-card")).toBeNull();
+    type("Is it Tuesday?");
+    await send();
+    await screen.findByText(/Wed 7 PM/);
+    expect(api.createSession).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(api.chat).mock.calls[1]?.[0]).toEqual({
+      session_id: "s1",
+      message: "Is it Tuesday?",
+    });
+  });
+
+  it("springs a turn still being written back rather than clearing it", async () => {
+    serveShot(false);
+    let finish: () => void = () => undefined;
+    vi.mocked(api.chat).mockImplementation(async function* () {
+      yield { type: "run", run_id: "r1" } as ChatEvent;
+      yield { type: "text_delta", text: "Halfway" } as ChatEvent;
+      await new Promise<void>((r) => {
+        finish = r;
+      });
+      yield { type: "done", stop_reason: "end" } as ChatEvent;
+    });
+    const { container } = render(<AssistApp />);
+    type("Long one");
+    await send();
+    await screen.findByText(/Halfway/);
+    const card = container.querySelector(".assist-card") as HTMLElement;
+    fireEvent.pointerDown(card, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(card, { pointerId: 1, clientX: 200, clientY: 100 });
+    fireEvent.pointerMove(card, { pointerId: 1, clientX: 340, clientY: 100 });
+    fireEvent.pointerUp(card, { pointerId: 1, clientX: 340, clientY: 100 });
+    await act(() => new Promise((r) => setTimeout(r, 250)));
+    expect(screen.getByText(/Halfway/)).toBeInTheDocument();
+    expect(card.style.transform).toBe("");
+    await act(async () => finish());
+  });
+
   it("asks the Brain in a Curator chat of its own", async () => {
     serveShot(false);
     render(<AssistApp />);

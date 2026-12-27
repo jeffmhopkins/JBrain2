@@ -262,6 +262,81 @@ function useScreenHold(onTap: () => void, onHold: () => boolean) {
   };
 }
 
+/** How far the answer card is swiped, as a share of its width, before it goes. */
+export const SWIPE_AWAY = 0.3;
+
+/** A sideways swipe that throws the answer card off, for a fresh chat (owner, 2026-12-27: "if I
+ *  side-swipe the response bubble, it should just kind of clear the previous conversation").
+ *  Up and down stays the card's own scroll (`touch-action: pan-y`), and a turn still being
+ *  written springs back: it is the one thing that can't be thrown away half done. */
+function useSwipeAway(onAway: () => void, locked: boolean) {
+  const [dx, setDx] = useState(0);
+  const [leaving, setLeaving] = useState(0);
+  const start = useRef<{ id: number; x: number; y: number; sideways: boolean } | null>(null);
+  const latest = useRef(onAway);
+  latest.current = onAway;
+  useEffect(() => {
+    if (!leaving) return;
+    const t = setTimeout(() => {
+      setLeaving(0);
+      setDx(0);
+      latest.current();
+    }, SWIPE_OUT_MS);
+    return () => clearTimeout(t);
+  }, [leaving]);
+  const end = (e: React.PointerEvent<HTMLElement>, cancelled: boolean) => {
+    const s0 = start.current;
+    if (!s0 || s0.id !== e.pointerId) return;
+    start.current = null;
+    const width = e.currentTarget.offsetWidth || 1;
+    if (!cancelled && s0.sideways && !locked && Math.abs(dx) > width * SWIPE_AWAY) {
+      setLeaving(dx > 0 ? 1 : -1);
+    } else {
+      setDx(0);
+    }
+  };
+  return {
+    style: (leaving
+      ? {
+          transform: `translateX(${leaving * 110}%)`,
+          opacity: 0,
+          transition: `transform ${SWIPE_OUT_MS}ms ease-in, opacity ${SWIPE_OUT_MS}ms ease-in`,
+        }
+      : dx
+        ? { transform: `translateX(${dx}px)`, opacity: Math.max(0.3, 1 - Math.abs(dx) / 400) }
+        : undefined) as CSSProperties | undefined,
+    handlers: {
+      onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+        if (leaving || (e.pointerType === "mouse" && e.button !== 0)) return;
+        start.current = { id: e.pointerId, x: e.clientX, y: e.clientY, sideways: false };
+      },
+      onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+        const s0 = start.current;
+        if (!s0 || s0.id !== e.pointerId) return;
+        const mx = e.clientX - s0.x;
+        const my = e.clientY - s0.y;
+        if (!s0.sideways) {
+          // Decided once, past a slop: mostly sideways is a swipe, anything else is left alone.
+          if (Math.hypot(mx, my) < 10) return;
+          if (Math.abs(mx) < Math.abs(my) * 1.5) {
+            start.current = null;
+            return;
+          }
+          s0.sideways = true;
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        }
+        // A turn still being written follows the finger only a little, then springs back.
+        setDx(locked ? mx / 4 : mx);
+      },
+      onPointerUp: (e: React.PointerEvent<HTMLElement>) => end(e, false),
+      onPointerCancel: (e: React.PointerEvent<HTMLElement>) => end(e, true),
+    },
+  };
+}
+
+/** How long the swiped card takes to slide off. */
+const SWIPE_OUT_MS = 180;
+
 export function AssistApp(): ReactNode {
   // The app's own box, opening on Research as the app does; the mic is there but off.
   const [seg, setSeg] = useState<SegState>({ row: "main", mode: "research" });
@@ -484,6 +559,8 @@ export function AssistApp(): ReactNode {
     setTurns([]);
     setError("");
   };
+  // The chat it held stays in the app's chat list; only the sheet lets go of it.
+  const swipe = useSwipeAway(startFresh, busy);
 
   const changeSeg = (next: SegState) => {
     const talking = (m: string) => m === "research" || m === "fullbrain";
@@ -778,7 +855,7 @@ export function AssistApp(): ReactNode {
       {camera && <AssistCamera grab={grab} onClose={closeCamera} onFail={cameraFailed} />}
       <section className="assist-sheet" aria-label="jerv" ref={sheetRef}>
         {answered && !camera && (
-          <div className="assist-card">
+          <div className="assist-card" style={swipe.style} {...swipe.handlers}>
             <div
               className="assist-turns"
               ref={list}
