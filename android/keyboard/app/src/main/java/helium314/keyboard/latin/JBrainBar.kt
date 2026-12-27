@@ -70,6 +70,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     // the recent asks were "really hard to see". The panel grows the strip above the keys instead.
     private var asking = false
     private var stripHeight = 0
+    // A floating keyboard's own top, moved up while the panel is open so it grows upward.
+    private var floatingTop = -1
     private val askPanel = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(8f), dp(4f), dp(8f), dp(10f))
@@ -96,7 +98,17 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         setPadding(dp(18f), dp(12f), dp(18f), dp(12f))
         minHeight = dp(56f)
         hint = context.getString(R.string.jbrain_ask_hint)
-        background = chipBackground(radius = 26f)
+        background = chipBackground(radius = 26f).apply { setStroke(dp(1f), ColorUtils.setAlphaComponent(ink, 0x33)) }
+        // Landscape leaves little room above the keys for a tall box.
+        if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) maxLines = 2
+        addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            // A line more or fewer as the ask wraps: the strip follows, after the text has laid out.
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (asking) post { if (asking) fit() }
+            }
+        })
     }
 
     init {
@@ -184,7 +196,8 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         })
         titles.addView(askAbout)
         head.addView(titles, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        askPanel.addView(head, LinearLayout.LayoutParams(MATCH_PARENT, dp(52f)))
+        head.minimumHeight = dp(52f) // grows past it at a large font size rather than clip the line under the title
+        askPanel.addView(head, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         val box = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         box.addView(field, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -192,7 +205,11 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         box.addView(round(R.drawable.sym_keyboard_send_rounded, R.string.jbrain_ask_send) {
             field.onEditorAction(EditorInfo.IME_ACTION_SEND)
         }.apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(accent.fill) }
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(accent.fill)
+                setStroke(dp(1f), ColorUtils.setAlphaComponent(ink, 0x33)) // a pale accent on a light strip
+            }
             setColorFilter(accent.icon)
             layoutParams = LinearLayout.LayoutParams(dp(48f), dp(48f)).apply { marginStart = dp(4f) }
         })
@@ -213,6 +230,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         setPadding(dp(16f), 0, dp(16f), 0)
         background = GradientDrawable().apply {
             cornerRadius = dp(20f).toFloat()
+            setColor(chipColor)
             setStroke(dp(1f), ColorUtils.setAlphaComponent(ink, 0x55))
         }
         layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, dp(40f)).apply { marginEnd = dp(8f) }
@@ -224,9 +242,41 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
      * app above moves up for the panel. */
     private fun tall(on: Boolean) {
         val strip = parent as? View ?: return
-        if (on) stripHeight = strip.layoutParams.height
-        strip.layoutParams = strip.layoutParams.apply { height = if (on) WRAP_CONTENT else stripHeight }
-        layoutParams = layoutParams?.apply { height = if (on) WRAP_CONTENT else MATCH_PARENT }
+        if (on) {
+            if (strip.layoutParams.height > 0) stripHeight = strip.layoutParams.height
+            return fit()
+        }
+        strip.layoutParams = strip.layoutParams.apply { height = stripHeight }
+        layoutParams = layoutParams?.apply { height = MATCH_PARENT }
+        floating()?.let { (root, lp) ->
+            if (floatingTop >= 0) root.layoutParams = lp.apply { topMargin = floatingTop }
+        }
+        floatingTop = -1
+    }
+
+    // A height in pixels, measured, not WRAP_CONTENT: the suggestion strip under the panel would
+    // wrap to the whole window and push the keys off it.
+    private fun fit() {
+        val strip = parent as? View ?: return
+        val width = strip.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        askPanel.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val high = maxOf(stripHeight, askPanel.measuredHeight)
+        if (strip.layoutParams.height == high) return
+        strip.layoutParams = strip.layoutParams.apply { height = high }
+        layoutParams = layoutParams?.apply { height = high }
+        // A floating keyboard is placed by its top: grown downward it could leave the screen.
+        floating()?.let { (root, lp) ->
+            if (floatingTop < 0) floatingTop = lp.topMargin
+            root.layoutParams = lp.apply { topMargin = maxOf(0, floatingTop - (high - stripHeight)) }
+        }
+    }
+
+    private fun floating(): Pair<View, MarginLayoutParams>? {
+        if (!Settings.getValues().mIsFloatingKeyboard) return null
+        // Placed by FloatingKeyboardUtils.setFloating on the InputView, the strip's frame's parent.
+        val root = generateSequence(parent) { it.parent }.firstOrNull { it is InputView } as? View ?: return null
+        val lp = root.layoutParams as? MarginLayoutParams ?: return null
+        return root to lp
     }
 
     private fun openAsk() {
