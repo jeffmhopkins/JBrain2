@@ -12,6 +12,7 @@
     <string name="jbrain_ask_send">Rewrite</string>
     <string name="jbrain_ask_title">Ask JBrain</string>
     <string name="jbrain_ask_hint">What should it do?</string>
+    <string name="jbrain_ask_about_empty">Writes what you ask for into the box</string>
     <string name="jbrain_ask_about_all">About everything in the box</string>
     <string name="jbrain_ask_about_lines">About the %1$d highlighted lines</string>
     <string name="jbrain_ask_about_selection">About the highlighted text</string>

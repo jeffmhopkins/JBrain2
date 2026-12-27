@@ -29,6 +29,7 @@ output:
               type: number
           required:
           - condition
+          - icd10
           - ruled_out
           - confidence
     required:

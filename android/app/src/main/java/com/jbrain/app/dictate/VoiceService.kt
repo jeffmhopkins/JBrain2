@@ -50,6 +50,11 @@ class VoiceService : Service() {
             if (!ours()) return
             rewrites.execute { rewriteNow(text, CUSTOM, heard, instruction) }
         }
+
+        override fun rewriteHow(text: String, preset: String, instruction: String?, how: String?, heard: IHeard) {
+            if (!ours()) return
+            rewrites.execute { rewriteNow(text, preset, heard, instruction, how) }
+        }
     }
 
     override fun onBind(intent: Intent): IBinder = binder
@@ -193,13 +198,19 @@ class VoiceService : Service() {
         )
     }
 
-    private fun rewriteNow(text: String, preset: String, heard: IHeard, instruction: String? = null) {
-        if (text.isBlank() || text.length > MAX_REWRITE) {
+    private fun rewriteNow(text: String, preset: String, heard: IHeard, instruction: String? = null, how: String? = null) {
+        // Blank only for an ask writing into an empty box.
+        val writes = preset == CUSTOM && !instruction.isNullOrBlank()
+        if ((text.isBlank() && !writes) || text.length > MAX_REWRITE) {
             runCatching { heard.status("failed") }
             return
         }
         val body = JSONObject().put("text", text).put("preset", preset)
-            .apply { if (instruction != null) put("instruction", instruction) }.toString()
+            .apply {
+                if (instruction != null) put("instruction", instruction)
+                // Passed through as the keyboard built it; a malformed one is simply left out.
+                how?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { put("how", it) }
+            }.toString()
         val result = runCatching { (application as App).box.call("POST", DictateIme.REWRITE, body, DictateIme.REWRITE_TIMEOUT_MS) }
         val (code, answer) = result.getOrElse {
             trail.failed("keyboard.rewrite_failed", it)

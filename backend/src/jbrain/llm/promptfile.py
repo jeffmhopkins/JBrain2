@@ -70,6 +70,22 @@ class PromptFile:
         return _VAR.sub(lambda m: str(variables[m.group(1)]), self.body)
 
 
+def _optional_properties(schema: Any, where: str = "") -> list[str]:
+    """Every object property the schema leaves out of its `required`, by JSON path."""
+    found: list[str] = []
+    if isinstance(schema, dict):
+        props = schema.get("properties")
+        if isinstance(props, dict):
+            required = set(schema.get("required") or [])
+            found += [f"{where}/{name}" for name in props if name not in required]
+        for key, sub in schema.items():
+            found += _optional_properties(sub, f"{where}/{key}")
+    elif isinstance(schema, list):
+        for i, sub in enumerate(schema):
+            found += _optional_properties(sub, f"{where}[{i}]")
+    return found
+
+
 def load_prompt(path: Path) -> PromptFile:
     """Parse and validate a `.prompt` file. Fails (PromptError) on a malformed
     frontmatter, a missing required field, an unknown strength tier, or a body
@@ -106,6 +122,14 @@ def load_prompt(path: Path) -> PromptFile:
     schema = output.get("schema")
     if schema is not None and not isinstance(schema, dict):
         raise PromptError(f"{path}: output.schema must be a mapping (JSON Schema)")
+    if schema is not None:
+        optional = _optional_properties(schema)
+        if optional:
+            raise PromptError(
+                f"{path}: output.schema leaves {optional} out of `required`; the schema is sent"
+                " strict, which the local engine refuses (HTTP 400) unless every property is"
+                " required. Make a field that may be absent nullable instead."
+            )
 
     config = dict(meta.get("config") or {})
     raw_sampling = config.get("sampling")

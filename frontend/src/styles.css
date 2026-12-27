@@ -45002,6 +45002,33 @@ span.cm-link {
 .ops-updates-row:first-child {
   border-top: 0;
 }
+/* The run's log opens out of the Server row it belongs to, rather than at the card's foot. */
+.ops-update-run {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 0 12px 46px;
+  animation: ops-update-run-open 0.28s ease-out;
+  overflow: hidden;
+}
+.ops-update-run > p {
+  margin: 0;
+}
+@keyframes ops-update-run-open {
+  from {
+    max-height: 0;
+    opacity: 0;
+  }
+  to {
+    max-height: 50vh;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ops-update-run {
+    animation: none;
+  }
+}
 .ops-updates-ico {
   width: 34px;
   height: 34px;

@@ -39,6 +39,7 @@ output:
           - protein_g
           - carbs_g
           - fat_g
+          - usual
     required:
     - items
 ---

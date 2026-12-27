@@ -40,7 +40,11 @@ Each is marked `JBrain Keyboard` where it is made.
   once the mic goes off, `JBrainAi.PREF_AUTO_CLEAN`), the owner's own buttons by their first
   letters, Undo, and the mic, with Clean up pinned just left of it outside the buttons that scroll, which lights while listening with a ring that grows with the voice
   and turns amber while the box is still hearing what was said (`IHeard.working`, the watch's
-  amber); a rewrite lights and pulses its own button until the text comes back;
+  amber); a rewrite lights and pulses its own button until the text comes back, and goes with how the
+  text was written (`IVoice.rewriteHow`: the phrases dictated and the words swiped that still stand
+  in it, so Clean up looks for each kind's slips where they are). A period, comma, ? or ! pressed
+  while a phrase's live words show is held for that phrase's end (`JBrainVoice.holds`), in place of
+  the recognizer's own;
   `JBrainAi.kt` and `JBrainAiScreen.kt` (new) are the keyboard's noise gate, its accent color (the
   swipe trail, the lit mic, a rewrite's busy button) and the owner's own buttons (up to eight, each
   a name and an instruction), under Settings → Voice and AI buttons; `JBrainButtonActivity.kt`
@@ -48,8 +52,11 @@ Each is marked `JBrain Keyboard` where it is made.
   dictated mid-sentence loses the engine's capital when its first word is a plain dictionary
   word (`LatinIME.jbrainKnowsWord`);
   `JBrainMicActivity.kt` (new) asks for the microphone. `JBrainAsk.kt` (new) and `JBrainBar.kt`: the Ask chip opens a panel above the keys
-  (a title, a large box and the recent asks on their own row, the strip growing to fit) for an instruction typed or said each time, applied to the highlighted text (or all of it) like an own
-  button; `LatinIME.getCurrentInputConnection` turns the keys into that box while it is open, and the AI
+  (a title, a large box and the recent asks on their own row, the strip growing to fit, a down arrow
+  over Send to close it, and the recent asks in a last row as tall as the bar that ends in the mic, so
+  the mic stays in the bar's spot) for an instruction typed or said each time, applied to the highlighted text
+  (or all of it) like an own button, or, in an empty box, writing what it asks for; recent asks that
+  differ only by capitals or punctuation are kept once; `LatinIME.getCurrentInputConnection` turns the keys into that box while it is open, and the AI
   buttons read the app's field through `jbrainAppConnection`. `onCreateInlineSuggestionsRequest` asks for
   no autofill chips over a multi-line (message) field. `JBrainUnseen.kt` (new) keeps the keyboard's own screens and
   the Ask box out of the phone's autofill and content capture. `JBrainBackspace.wordStep`: each step of

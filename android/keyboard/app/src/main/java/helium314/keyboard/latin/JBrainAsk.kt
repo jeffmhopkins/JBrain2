@@ -72,12 +72,19 @@ object JBrainAskRecent {
     private const val KEEP = 3
 
     fun all(prefs: SharedPreferences): List<String> =
-        prefs.getString(PREF, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+        // Deduplicated on reading too, for the pairs kept before [same] did it.
+        prefs.getString(PREF, null)?.split('\n')?.filter { it.isNotBlank() }?.distinctBy(::key).orEmpty()
 
     fun add(prefs: SharedPreferences, said: String) {
         val one = said.replace('\n', ' ').trim()
         if (one.isEmpty()) return
-        val next = (listOf(one) + all(prefs).filter { it != one }).take(KEEP)
+        val next = (listOf(one) + all(prefs).filter { !same(it, one) }).take(KEEP)
         prefs.edit { putString(PREF, next.joinToString("\n")) }
     }
+
+    /** One ask said twice, but for its capitals, punctuation or spacing ("Write me a haiku" and
+     * "write me a haiku."): kept once, as said last. */
+    fun same(a: String, b: String): Boolean = key(a) == key(b)
+
+    private fun key(said: String) = said.lowercase().filter { it.isLetterOrDigit() }
 }

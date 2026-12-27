@@ -9712,8 +9712,12 @@ export const mockFetch: typeof fetch = async (input, init) => {
       wanted: false,
     });
   if (path === "/api/ops/updates/auto") return json(JSON.parse(String(init?.body ?? "{}")));
-  if (path === "/api/ops/updates/now" && init?.method === "POST")
+  if (path === "/api/ops/updates/now" && init?.method === "POST") {
+    // Started for real, so the card's run log streams in the mock as it does on the box.
+    mockUpdate.state = "running";
+    mockUpdate.ticks = 0;
     return json({ server: "started" }, 202);
+  }
   if (path === "/api/ops/update" && init?.method === "POST") {
     mockUpdate.state = "running";
     mockUpdate.ticks = 0;
