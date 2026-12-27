@@ -54,6 +54,7 @@ OCF_SET_EXT_SCAN_PARAMS = 0x0041
 OCF_SET_EXT_SCAN_ENABLE = 0x0042
 # _IOW('H', 201, int): the kernel's HCIDEVUP.
 HCIDEVUP = 0x400448C9
+HCIDEVDOWN = 0x400448CA
 # Linux's own numbers, spelled out: the python:3.12-slim image the helper runs is
 # built without BlueZ headers, so its `socket` module has no Bluetooth constants and
 # cannot parse a Bluetooth address — the bind goes through libc instead.
@@ -247,8 +248,13 @@ def _bind_hci(sock: socket.socket, dev_id: int) -> None:
 class _Hci:
     def __init__(self, dev_id: int) -> None:
         self.sock = socket.socket(AF_BLUETOOTH, socket.SOCK_RAW, BTPROTO_HCI)
+        self.dev_id = dev_id
+        # True only when this scan powered the adapter up, so `close` can put it back
+        # the way it found it. EALREADY (already up) and a refusal both leave it alone.
+        self.raised = False
         with contextlib.suppress(OSError):
             fcntl.ioctl(self.sock.fileno(), HCIDEVUP, dev_id)
+            self.raised = True
         _bind_hci(self.sock, dev_id)
         events = (1 << EVT_CMD_COMPLETE) | (1 << EVT_CMD_STATUS)
         flt = struct.pack(
@@ -256,6 +262,12 @@ class _Hci:
         )
         self.sock.setsockopt(SOL_HCI, HCI_FILTER, flt)
         self.pending: list[bytes] = []
+
+    def close(self) -> None:
+        if self.raised:
+            with contextlib.suppress(OSError):
+                fcntl.ioctl(self.sock.fileno(), HCIDEVDOWN, self.dev_id)
+        self.sock.close()
 
     def command(self, ocf: int, params: bytes, timeout_s: float = 2.0) -> int | None:
         """Send one LE command and return its status byte, or None if no answer came.
@@ -283,19 +295,20 @@ class _Hci:
 
 
 def _start(hci: _Hci) -> tuple[str, list[str]]:
-    """Turn on an active scan, legacy commands first and the extended set when the
+    """Turn on a passive scan: a Tile's 0xFEED data is in the advert itself, so the
+    box never needs to transmit. Legacy commands first, the extended set when the
     controller refuses those (it disallows mixing once the kernel has used the
     extended ones). If both refuse, the kernel is likely already scanning, and its
     reports reach a raw socket all the same, so listening still goes ahead."""
     notes: list[str] = []
     hci.command(OCF_SET_SCAN_ENABLE, b"\x00\x00")
-    legacy = struct.pack("<BHHBB", 0x01, SCAN_UNITS, SCAN_UNITS, 0x00, 0x00)
+    legacy = struct.pack("<BHHBB", 0x00, SCAN_UNITS, SCAN_UNITS, 0x00, 0x00)
     st = hci.command(OCF_SET_SCAN_PARAMS, legacy)
     if st == 0 and hci.command(OCF_SET_SCAN_ENABLE, b"\x01\x00") == 0:
         return "legacy", notes
     notes.append(f"legacy scan refused (status {st})")
     hci.command(OCF_SET_EXT_SCAN_ENABLE, b"\x00" * 6)
-    ext = struct.pack("<BBBBHH", 0x00, 0x00, 0x01, 0x01, SCAN_UNITS, SCAN_UNITS)
+    ext = struct.pack("<BBBBHH", 0x00, 0x00, 0x01, 0x00, SCAN_UNITS, SCAN_UNITS)
     st = hci.command(OCF_SET_EXT_SCAN_PARAMS, ext)
     if st == 0 and hci.command(OCF_SET_EXT_SCAN_ENABLE, b"\x01\x00" + b"\x00" * 4) == 0:
         return "extended", notes
@@ -317,12 +330,13 @@ def scan(seconds: float, dev_id: int = 0) -> dict[str, Any]:
         return out
     tally = Tally()
     t0 = time.monotonic()
-    mode, notes = _start(hci)
-    out.update(mode=mode, notes=notes)
+    mode = "listen_only"
     try:
+        mode, notes = _start(hci)
+        out.update(mode=mode, notes=notes)
         while (left := seconds - (time.monotonic() - t0)) > 0:
             while hci.pending:
-                for addr, rssi, data in parse_le_meta(hci.pending.pop()):
+                for addr, rssi, data in parse_le_meta(hci.pending.pop(0)):
                     tally.add(addr, rssi, data, time.monotonic() - t0)
             ready, _, _ = select.select([hci.sock], [], [], min(left, 0.5))
             if not ready:
@@ -331,13 +345,18 @@ def scan(seconds: float, dev_id: int = 0) -> dict[str, Any]:
             if len(pkt) > 3 and pkt[0] == HCI_EVENT_PKT and pkt[1] == EVT_LE_META:
                 for addr, rssi, data in parse_le_meta(pkt[3:]):
                     tally.add(addr, rssi, data, time.monotonic() - t0)
+    except OSError as exc:
+        # A downed or rfkill-blocked radio fails its first send with ENETDOWN. The
+        # adapter list is what explains that, so it must still reach the caller.
+        out.update(tally.report(), error=f"hci{dev_id} stopped answering: {exc}")
+        return out
     finally:
         with contextlib.suppress(OSError):
             if mode == "legacy":
                 hci.command(OCF_SET_SCAN_ENABLE, b"\x00\x00")
             elif mode == "extended":
                 hci.command(OCF_SET_EXT_SCAN_ENABLE, b"\x00" * 6)
-        hci.sock.close()
+        hci.close()
     out.update(tally.report(), ok=True)
     return out
 

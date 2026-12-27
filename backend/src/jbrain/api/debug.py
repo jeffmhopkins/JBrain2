@@ -3131,7 +3131,7 @@ async def ble_scan(
             "/ble/scan",
             json={"seconds": body.seconds},
             headers={"Authorization": f"Bearer {settings.supervisor_token}"},
-            timeout=body.seconds + 40.0,
+            timeout=body.seconds + 30.0,
         )
     except httpx.HTTPError as exc:
         raise HTTPException(503, f"supervisor unreachable: {exc}") from exc

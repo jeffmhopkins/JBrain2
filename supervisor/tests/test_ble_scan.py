@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import struct
 from pathlib import Path
 from typing import Any
@@ -224,3 +225,66 @@ def test_one_scan_at_a_time() -> None:
     assert scans._lock.acquire()
     with pytest.raises(BleScanBusyError):
         scans.run(5)
+
+
+class _FakeHci:
+    """A socketpair stands in for the HCI socket, so select and recv are real."""
+
+    def __init__(self, packets: list[bytes], fail: bool = False) -> None:
+        self.sock, self.peer = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        for pkt in packets:
+            self.peer.send(pkt)
+        self.pending: list[bytes] = []
+        self.fail = fail
+        self.closed = False
+
+    def command(self, _ocf: int, _params: bytes, timeout_s: float = 2.0) -> int:
+        if self.fail:
+            raise OSError(100, "Network is down")
+        return 0
+
+    def close(self) -> None:
+        self.closed = True
+        self.sock.close()
+        self.peer.close()
+
+
+def test_a_scan_folds_what_the_socket_hears(monkeypatch: pytest.MonkeyPatch) -> None:
+    event = bytes([ble_scan.HCI_EVENT_PKT, ble_scan.EVT_LE_META, 0])
+    fake = _FakeHci([event + _legacy_report(ADDR, TILE_AD, -55)])
+    fake.pending.append(_legacy_report(bytes(6), PHONE_AD, -40))
+    monkeypatch.setattr(ble_scan, "_Hci", lambda _d: fake)
+    monkeypatch.setattr(ble_scan, "adapters", lambda: [])
+
+    out = ble_scan.scan(0.3)
+
+    assert out["ok"] is True and out["mode"] == "legacy"
+    assert out["other_devices"] == 1
+    assert out["tiles"][0]["rssi_max"] == -55
+    assert fake.closed
+
+
+def test_a_downed_radio_still_reports_its_adapters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = _FakeHci([], fail=True)
+    monkeypatch.setattr(ble_scan, "_Hci", lambda _d: fake)
+    blocked = [{"name": "hci0", "rfkill_blocked": True}]
+    monkeypatch.setattr(ble_scan, "adapters", lambda: blocked)
+
+    out = ble_scan.scan(1)
+
+    assert out["ok"] is False
+    assert "stopped answering" in out["error"]
+    assert out["adapters"] == blocked
+    assert fake.closed
+
+
+def test_a_socket_that_will_not_open_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(_d: int) -> None:
+        raise OSError(97, "Address family not supported by protocol")
+
+    monkeypatch.setattr(ble_scan, "_Hci", refuse)
+    monkeypatch.setattr(ble_scan, "adapters", lambda: [])
+    out = ble_scan.scan(1)
+    assert out["ok"] is False and "host network namespace" in out["error"]
