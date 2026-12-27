@@ -1950,8 +1950,8 @@ lacks (taco, wrap, fries, pasta…). Each sits in one of five families whose tin
 whose `-text` token draws the glyph, the entity-disc pattern: drinks steel, breakfast and dairy
 violet, meals rose, snacks and sweets amber, fruit and veg green. `food/foodIcons.ts` picks the
 glyph in the browser from the meal's words (first item in title order, else the typed note, else
-the plain plate), by whole word, with the last match before the first *with* / *and* / comma
-winning, so *shrimp enchiladas with cheese sauce* is a wrap. A real photo always wins. Nothing is
+the plain plate), by whole word, with the last match before the first *with* or comma winning
+(else the last anywhere), so *shrimp enchiladas with cheese sauce* is a wrap. A real photo always wins. Nothing is
 stored, so meals logged before the icons existed have one too.
 
 ## Voice & microcopy

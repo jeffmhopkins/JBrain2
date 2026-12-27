@@ -5,17 +5,46 @@
 // round caps. Data, not markup (like `components/aprsGlyphs.ts`), so a bad shape is a type
 // error and nothing needs `dangerouslySetInnerHTML`.
 //
-// Lucide glyphs: ISC License, Copyright (c) 2026 Lucide Icons and Contributors. Permission to
-// use, copy, modify, and/or distribute this software for any purpose with or without fee is
-// hereby granted, provided that the above copyright notice and this permission notice appear
-// in all copies. THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.
+// Lucide glyphs (none of those used here are among the Feather-derived ones), ISC License:
+//
+// Copyright (c) 2026 Lucide Icons and Contributors
+//
+// Permission to use, copy, modify, and/or distribute this software for any
+// purpose with or without fee is hereby granted, provided that the above
+// copyright notice and this permission notice appear in all copies.
+//
+// THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+// WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+// ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+// WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+// ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+// OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 /** Which colour family the tile takes: it tells a drink from a meal before the name is read. */
 export type FoodIconCategory = "drink" | "breakfast" | "meal" | "sweet" | "produce";
 
+/** The SVG attributes a glyph uses, named as React wants them (so no `stroke-width`). */
+type GlyphAttr =
+  | "d"
+  | "x"
+  | "y"
+  | "x1"
+  | "x2"
+  | "y1"
+  | "y2"
+  | "width"
+  | "height"
+  | "rx"
+  | "ry"
+  | "cx"
+  | "cy"
+  | "r"
+  | "transform";
+
 export interface FoodGlyphNode {
   t: "path" | "circle" | "rect" | "ellipse" | "line";
-  a: Record<string, string>;
+  a: Partial<Record<GlyphAttr, string>>;
 }
 
 export interface FoodGlyph {

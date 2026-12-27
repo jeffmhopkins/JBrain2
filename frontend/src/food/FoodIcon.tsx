@@ -16,7 +16,7 @@ const CLASS: Record<FoodIconCategory, string> = {
 export function FoodIcon({
   id,
   className,
-  size = 22,
+  size = 24,
 }: {
   id: FoodIconId;
   /** The tile's box (size, radius), shared with the photo it stands in for. */

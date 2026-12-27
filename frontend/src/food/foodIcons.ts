@@ -20,6 +20,8 @@ const WORDS: Record<FoodIconId, string[]> = {
   ],
   tea: ["tea", "chai", "matcha"],
   soda: [
+    "root beer",
+    "ginger ale",
     "soda",
     "cola",
     "coke",
@@ -34,7 +36,7 @@ const WORDS: Record<FoodIconId, string[]> = {
     "red bull",
   ],
   water: ["water", "seltzer", "la croix"],
-  milk: ["milk", "creamer", "kefir"],
+  milk: ["hot chocolate", "cocoa", "milk", "creamer", "kefir"],
   shake: ["shake", "milkshake", "protein drink", "premier protein"],
   beer: ["beer", "ale", "lager", "ipa", "stout", "pilsner"],
   wine: ["wine", "champagne", "prosecco", "sangria"],
@@ -54,11 +56,23 @@ const WORDS: Record<FoodIconId, string[]> = {
   egg: ["egg", "omelet", "omelette", "frittata", "scramble"],
   toast: ["toast", "bread", "biscuit", "english muffin", "garlic bread"],
   pancakes: ["pancake", "waffle", "crepe", "flapjack"],
-  cereal: ["cereal", "oatmeal", "oats", "porridge", "granola", "muesli", "grits"],
+  cereal: [
+    "corn flakes",
+    "flakes",
+    "krispies",
+    "cheerios",
+    "cereal",
+    "oatmeal",
+    "oats",
+    "porridge",
+    "granola",
+    "muesli",
+    "grits",
+  ],
   yogurt: ["yogurt", "yoghurt", "parfait", "pudding", "cottage cheese"],
   croissant: ["croissant", "pastry", "danish", "scone"],
   cheese: ["cheese", "cheddar", "brie", "mozzarella"],
-  meal: ["meal", "plate", "platter", "leftovers", "casserole", "dinner", "lunch"],
+  meal: ["pot pie", "meal", "plate", "platter", "leftovers", "casserole", "dinner", "lunch"],
   burger: ["burger", "hamburger", "cheeseburger", "whopper", "big mac", "slider"],
   pizza: ["pizza", "calzone", "flatbread"],
   sandwich: ["sandwich", "sub", "hoagie", "panini", "blt", "grilled cheese", "melt"],
@@ -76,9 +90,10 @@ const WORDS: Record<FoodIconId, string[]> = {
     "chimichanga",
     "tamale",
   ],
-  hotdog: ["hot dog", "hotdog", "sausage", "bratwurst", "brat", "corn dog"],
+  hotdog: ["chili dog", "hot dog", "hotdog", "sausage", "bratwurst", "brat", "corn dog"],
   fries: ["fries", "french fries", "tater tot", "hash brown"],
   pasta: [
+    "spaghetti and meatballs",
     "pasta",
     "spaghetti",
     "lasagna",
@@ -126,14 +141,34 @@ const WORDS: Record<FoodIconId, string[]> = {
     "bacon",
   ],
   chicken: ["chicken", "wing", "nugget", "tender", "turkey", "drumstick", "rotisserie"],
-  fish: ["fish", "salmon", "tuna", "cod", "tilapia", "sushi", "sardine", "halibut", "trout"],
-  shrimp: ["shrimp", "prawn", "lobster", "crab", "scallop", "crawfish"],
+  fish: [
+    "fish and chips",
+    "fish",
+    "salmon",
+    "tuna",
+    "cod",
+    "tilapia",
+    "sushi",
+    "sardine",
+    "halibut",
+    "trout",
+  ],
+  shrimp: ["crab cake", "shrimp", "prawn", "lobster", "crab", "scallop", "crawfish"],
   beans: ["bean", "lentil", "chickpea", "hummus", "tofu", "edamame"],
   cookie: ["cookie", "biscotti", "shortbread", "brownie"],
   cake: ["cake", "cheesecake", "pie", "tart", "cobbler"],
   cupcake: ["cupcake", "muffin"],
   donut: ["donut", "doughnut", "bagel", "cinnamon roll"],
-  icecream: ["ice cream", "gelato", "frozen yogurt", "froyo", "sundae", "popsicle", "sorbet"],
+  icecream: [
+    "ice cream sandwich",
+    "ice cream",
+    "gelato",
+    "frozen yogurt",
+    "froyo",
+    "sundae",
+    "popsicle",
+    "sorbet",
+  ],
   candy: [
     "candy",
     "chocolate",
@@ -228,16 +263,23 @@ function idOf(found: string): FoodIconId | undefined {
   )?.id;
 }
 
-// What a name is about comes before its first "with", "and", comma or bracket: "shrimp
-// enchiladas with cheese sauce" is enchiladas, not cheese.
-const TRIMMINGS = /\s(?:with|and|on|in|over|topped|plus|w\/)\s|[,;(&+]/i;
+// What a name is about comes before its first "with", comma or bracket: "shrimp enchiladas with
+// cheese sauce" is enchiladas, not cheese. "And" is not a cut: it joins the name of one food
+// as often as two ("salt and vinegar chips", "sweet and sour chicken").
+const TRIMMINGS = /\s(?:with|on|in|over|topped|plus|w\/)\s|[,;(+]/i;
 
 /** The icon one food name calls for, or null when no word in it is known. English puts the
  *  thing last ("chicken sandwich", "apple juice"), so the last word that matches in the head of
- *  the name wins. A match may start in the head and run past it ("mac and cheese"). */
+ *  the name wins. A match may start in the head and run past it ("chicken in a biscuit"); a
+ *  name whose head knows no word is searched whole. */
 export function iconForName(name: string): FoodIconId | null {
   const cut = name.search(TRIMMINGS);
-  const head = cut < 0 ? name.length : cut;
+  return (
+    lastMatch(name, cut < 0 ? name.length : cut) ?? (cut < 0 ? null : lastMatch(name, name.length))
+  );
+}
+
+function lastMatch(name: string, head: number): FoodIconId | null {
   let best: { end: number; len: number; id: FoodIconId } | null = null;
   for (const m of name.matchAll(PATTERN)) {
     const at = m.index ?? 0;
