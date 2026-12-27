@@ -31,4 +31,5 @@ export const SHARE_WITHHELD_VIEWS: ReadonlyMap<string, string> = new Map([
   ["past_chats_results", "Past chats not included in shared chats"],
   ["plan_card", "Plan not included in shared chats"],
   ["future_task", "Future task not included in shared chats"],
+  ["meal_card", "Meal not included in shared chats"],
 ]);

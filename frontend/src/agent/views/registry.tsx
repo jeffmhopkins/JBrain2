@@ -48,6 +48,7 @@ import { ChatMessageCard, ChatQuestionCard } from "../ChatMessage";
 import { CoderAskCard } from "../CoderAskCard";
 import { DeepestRunCard } from "../DeepResearchProgress";
 import { FutureTaskCard } from "../FutureTasks";
+import { MealCard } from "../MealCard";
 import { PastChatsAsk, PastChatsFound } from "../PastChats";
 import { ReportPlayer, type ReportReadAloud } from "../ReportPlayer";
 import { SharedPadReceipt } from "../SharedPads";
@@ -4680,6 +4681,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   linked_document_edit: DocumentCard,
   // jerv's save_file: a file kept from the web, playable or downloadable (savedFileCard.tsx).
   saved_file: SavedFileCard,
+  // jerv's log_food: the meal he counted, with the owner's Approve and log (MealCard.tsx).
+  meal_card: MealCard,
   deepest_run: DeepestRun,
   chart: ChartCard,
   lab_chart: ChartCard,
