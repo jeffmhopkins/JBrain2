@@ -9,6 +9,7 @@ import { useId, useMemo } from "react";
 import {
   type Bucket,
   type Pt,
+  TRAIL_DAYS,
   bandPath,
   bucketDays,
   buckets,
@@ -118,9 +119,11 @@ export function BandChart(p: BandChartProps) {
     const when = bucketLabel(held, p.dateOf);
     const one = held.e - held.s === 1;
     const own = one ? values[held.s] : null;
+    // Under a week the band is the trailing week's (withTrail), so the readout says so.
+    const trail = held.e - held.s < TRAIL_DAYS ? "week to here " : "";
     readout = one
-      ? `${when} · ${own == null ? "none" : p.fmt(own)}`
-      : `${when} · ${p.fmt(held.min)} – ${p.fmt(held.max)} · avg ${p.fmt(held.avg)}`;
+      ? `${when} · ${own == null ? "none" : p.fmt(own)} · ${trail}avg ${p.fmt(held.avg)}`
+      : `${when} · ${trail}${p.fmt(held.min)} – ${p.fmt(held.max)} · avg ${p.fmt(held.avg)}`;
     if (heldBurned) readout += ` · burned ${p.fmt(heldBurned.avg)}`;
   }
   const pillX = at === null ? 0 : X(at + 0.5);
@@ -136,7 +139,14 @@ export function BandChart(p: BandChartProps) {
           {readout}
         </output>
       )}
-      <div ref={touch} className="fb-touch">
+      <div
+        ref={touch}
+        className="fb-touch"
+        role="application"
+        aria-label={`${p.label}, arrow keys read a day`}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard-operable like InteractiveChart (←/→ step the day, Esc lets go)
+        tabIndex={0}
+      >
         <svg
           className="fb-svg"
           width={width}

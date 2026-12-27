@@ -42,7 +42,9 @@ export function SleepCard({
           {onOpen && sleep.stages.length > 0 && (
             // Stretched over the whole card: the card is the target, its text stays text.
             <button type="button" className="food-sleep-open" onClick={onOpen}>
-              <span>See the night ›</span>
+              <span>
+                See the night <span aria-hidden="true">›</span>
+              </span>
             </button>
           )}
           <span className="food-lab">{isToday ? "Last night" : "That night"}</span>

@@ -163,6 +163,23 @@ describe("TrendsView", () => {
     expect(await screen.findByText("No sleep on record for this night")).toBeInTheDocument();
   });
 
+  it("reads days from the keyboard, starting at today and letting go on Escape", async () => {
+    vi.spyOn(api, "foodTrends").mockResolvedValue(trends());
+    render(<TrendsView onBack={() => {}} />);
+    const chart = await screen.findByRole("application", { name: /^Weight/ });
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.getAllByTestId("fb-cursor")).toHaveLength(2));
+    expect(
+      within(screen.getByRole("region", { name: "Weight" })).getByRole("status"),
+    ).toHaveTextContent("183.0 lb");
+    // Two days back sits in a two-day bucket with no weigh-in: nothing to read out.
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    expect(within(screen.getByRole("region", { name: "Weight" })).queryByRole("status")).toBeNull();
+    fireEvent.keyDown(chart, { key: "Escape" });
+    await waitFor(() => expect(screen.queryAllByTestId("fb-cursor")).toHaveLength(0));
+  });
+
   it("pans every chart together with one drag", async () => {
     vi.spyOn(api, "foodTrends").mockResolvedValue(trends());
     render(<TrendsView onBack={() => {}} />);

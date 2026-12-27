@@ -87,8 +87,10 @@ function Body({
   onCleared: () => void;
   health: BurnedSync | undefined;
 }) {
-  const today = localDate();
   const days = trends.days;
+  // The span's last day is the box's today, still being eaten and burned. Read from the data, not
+  // the clock, so a tab left open past midnight doesn't start counting a half day.
+  const today = days.at(-1)?.date ?? localDate();
   const n = days.length;
   const ctl = useChartWindow(n, { a: n - DEFAULT_SPAN.days, b: n }, MIN_SPAN);
   const [cursor, setCursor] = useState<number | null>(null);

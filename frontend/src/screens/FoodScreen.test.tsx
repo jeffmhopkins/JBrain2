@@ -589,7 +589,7 @@ describe("FoodScreen", () => {
     };
     const day = vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate(), sleep }));
     render(<FoodScreen onClose={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "See the night ›" }));
+    fireEvent.click(await screen.findByRole("button", { name: "See the night" }));
     const lanes = await screen.findByRole("img", { name: "Sleep stages through the night" });
     expect(within(lanes).getAllByTestId("sn-block")).toHaveLength(3);
     expect(day).toHaveBeenLastCalledWith(localDate(), expect.any(Number));

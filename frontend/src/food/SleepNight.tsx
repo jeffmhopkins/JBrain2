@@ -5,15 +5,26 @@
 // read a stretch. Under it the night's numbers and each stage against the last 30 nights. Health
 // Connect has no restlessness record, so there is no lane for it.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { api } from "../api/client";
 import { Sheet } from "../components/Sheet";
 import { BAND } from "./SleepCard";
 import { useChartWindow, useGestures, useWidth } from "./chartWindow";
-import { clockTime, dayTitle, localDate, minutesText, shiftDate, tzOffsetFor } from "./format";
+import {
+  clockTime,
+  dayTitle,
+  localDate,
+  minutesText,
+  shiftDate,
+  tzOffsetFor,
+  tzOffsetMinutes,
+} from "./format";
 import type { Night, TrendDay } from "./types";
 
 type Lane = "awake" | "rem" | "light" | "deep";
+/** The comparison's nights: the 30 before the one shown, read with room for gaps. */
+const COMPARE_NIGHTS = 30;
+const RECENT_READ = 60;
 const LANES: Lane[] = ["awake", "rem", "light", "deep"];
 const LANE_NAME: Record<Lane, string> = {
   awake: "Awake",
@@ -77,6 +88,19 @@ export function SleepNight({
   const today = localDate();
   const [date, setDate] = useState(initial);
   const [night, setNight] = useState<Night | null | undefined>(undefined);
+  // Opened from Today there is no year at hand: read the recent nights for the comparison.
+  const [own, setOwn] = useState<TrendDay[] | undefined>(undefined);
+  useEffect(() => {
+    if (recent) return;
+    let gone = false;
+    api
+      .foodTrends(RECENT_READ, tzOffsetMinutes())
+      .then((t) => !gone && setOwn(t.days))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [recent]);
   useEffect(() => {
     let gone = false;
     setNight(undefined);
@@ -131,7 +155,9 @@ export function SleepNight({
             ›
           </button>
         </div>
-        {night && night.stages.length > 0 && <NightBody night={night} recent={recent} />}
+        {night && night.stages.length > 0 && (
+          <NightBody key={night.night} night={night} recent={recent ?? own} />
+        )}
       </div>
     </Sheet>
   );
@@ -191,6 +217,7 @@ function Lanes({
   onCursor: (m: number | null) => void;
   night: Night;
 }) {
+  const uid = useId().replace(/:/g, "");
   const [box, width] = useWidth<HTMLDivElement>();
   const touch = useGestures({ ctl, insetLeft: 0, insetRight: 0, cursor, onCursor, outSpan: ctl.n });
   const { a, b } = ctl.w;
@@ -209,7 +236,17 @@ function Lanes({
   return (
     <div className="sn-lanes" ref={box}>
       {held && (
-        <output className="fb-readout" style={{ left: X(cursor ?? 0) }}>
+        <output
+          className="fb-readout"
+          style={{ left: Math.max(4, Math.min(width - 4, X(cursor ?? 0))) }}
+          data-edge={
+            X(cursor ?? 0) < width * 0.25
+              ? "start"
+              : X(cursor ?? 0) > width * 0.75
+                ? "end"
+                : undefined
+          }
+        >
           {clockTime(at(held.s))} – {clockTime(at(held.e))} · {LANE_NAME[held.lane]}{" "}
           {minutesText(held.e - held.s)}
         </output>
@@ -222,6 +259,11 @@ function Lanes({
           role="img"
           aria-label="Sleep stages through the night"
         >
+          <defs>
+            <clipPath id={`${uid}c`}>
+              <rect x={0} y={0} width={width} height={H} />
+            </clipPath>
+          </defs>
           {LANES.map((l) => (
             <g key={l}>
               <rect
@@ -238,38 +280,40 @@ function Lanes({
               </text>
             </g>
           ))}
-          {list.slice(0, -1).map((x, i) => {
-            const next = list[i + 1] as Stretch;
-            const y1 = laneY(x.lane) + LANE_H / 2;
-            const y2 = laneY(next.lane) + LANE_H / 2;
-            return (
-              <line
-                key={`j${x.s}`}
-                className={`sn-join sn-join-${next.lane}`}
-                x1={X(x.e)}
-                x2={X(x.e)}
-                y1={y1}
-                y2={y2}
-              />
-            );
-          })}
-          {list.map((x) => {
-            const x1 = X(x.s);
-            const w = Math.max(2, X(x.e) - x1);
-            if (x1 > width || x1 + w < 0) return null;
-            return (
-              <rect
-                key={`s${x.s}`}
-                className={`sn-block sn-${x.lane}`}
-                data-testid="sn-block"
-                x={x1}
-                y={laneY(x.lane)}
-                width={w}
-                height={LANE_H}
-                rx={Math.min(7, w / 2)}
-              />
-            );
-          })}
+          <g clipPath={`url(#${uid}c)`}>
+            {list.slice(0, -1).map((x, i) => {
+              const next = list[i + 1] as Stretch;
+              const y1 = laneY(x.lane) + LANE_H / 2;
+              const y2 = laneY(next.lane) + LANE_H / 2;
+              return (
+                <line
+                  key={`j${x.s}`}
+                  className={`sn-join sn-join-${next.lane}`}
+                  x1={X(x.e)}
+                  x2={X(x.e)}
+                  y1={y1}
+                  y2={y2}
+                />
+              );
+            })}
+            {list.map((x) => {
+              const x1 = X(x.s);
+              const w = Math.max(2, X(x.e) - x1);
+              if (x1 > width || x1 + w < 0) return null;
+              return (
+                <rect
+                  key={`s${x.s}`}
+                  className={`sn-block sn-${x.lane}`}
+                  data-testid="sn-block"
+                  x={x1}
+                  y={laneY(x.lane)}
+                  width={w}
+                  height={LANE_H}
+                  rx={Math.min(7, w / 2)}
+                />
+              );
+            })}
+          </g>
           <text className="fb-axis" x={0} y={axisY}>
             {clockTime(at(a))}
           </text>
@@ -298,7 +342,9 @@ function Lanes({
 
 /** This night's minutes per stage as bars, a tick at the recent nights' average. */
 function Against({ night, recent }: { night: Night; recent: TrendDay[] }) {
-  const past = recent.filter((d) => d.date !== night.night && d.deep_min != null).slice(-30);
+  const past = recent
+    .filter((d) => d.date < night.night && d.deep_min != null)
+    .slice(-COMPARE_NIGHTS);
   if (past.length < 3) return null;
   const mean = (l: Lane) =>
     past.reduce((s, d) => s + ((d[`${l}_min` as keyof TrendDay] as number | null) ?? 0), 0) /

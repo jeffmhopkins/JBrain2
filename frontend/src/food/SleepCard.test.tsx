@@ -44,7 +44,7 @@ describe("SleepCard (F5)", () => {
   it("opens the night from anywhere on the card, once there are stages to show", () => {
     const open = vi.fn();
     const { rerender } = render(<SleepCard sleep={night} restingBpm={58} isToday onOpen={open} />);
-    fireEvent.click(screen.getByRole("button", { name: "See the night ›" }));
+    fireEvent.click(screen.getByRole("button", { name: "See the night" }));
     expect(open).toHaveBeenCalledTimes(1);
     rerender(<SleepCard sleep={{ ...night, stages: [] }} restingBpm={58} isToday onOpen={open} />);
     expect(screen.queryByRole("button")).toBeNull();

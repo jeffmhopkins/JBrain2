@@ -84,7 +84,7 @@ describe("SleepNight", () => {
 
   it("reads a stretch from a tap and steps to the night before", async () => {
     const day = vi.spyOn(api, "foodDay").mockResolvedValue({ sleep: night } as unknown as FoodDay);
-    render(<SleepNight date="2026-12-26" onClose={() => {}} />);
+    render(<SleepNight date="2026-12-26" recent={[]} onClose={() => {}} />);
     const lanes = await screen.findByRole("img", { name: "Sleep stages through the night" });
     const touch = lanes.parentElement as HTMLElement;
     touch.getBoundingClientRect = () => ({ left: 0, width: 340, top: 0, height: 240 }) as DOMRect;
@@ -97,9 +97,20 @@ describe("SleepNight", () => {
     await waitFor(() => expect(day).toHaveBeenLastCalledWith("2026-12-25", expect.any(Number)));
   });
 
+  it("reads the recent nights itself when opened from Today, comparing only earlier ones", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue({ sleep: night } as unknown as FoodDay);
+    const later = { ...(recent[0] as TrendDay), date: "2026-12-27" };
+    const read = vi
+      .spyOn(api, "foodTrends")
+      .mockResolvedValue({ days: [...recent, later], weights: [], weight_avg7: [], unit: "lb" });
+    render(<SleepNight date="2026-12-26" onClose={() => {}} />);
+    expect(await screen.findByText("Against your last 10 nights")).toBeInTheDocument();
+    expect(read).toHaveBeenCalledWith(60, expect.any(Number));
+  });
+
   it("says when there is no night, and stops at today", async () => {
     vi.spyOn(api, "foodDay").mockResolvedValue({ sleep: null } as unknown as FoodDay);
-    render(<SleepNight date={localDate()} onClose={() => {}} />);
+    render(<SleepNight date={localDate()} recent={[]} onClose={() => {}} />);
     expect(await screen.findByText("No sleep on record for this night")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Night after" })).toBeDisabled();
     expect(screen.getByText("Last night")).toBeInTheDocument();

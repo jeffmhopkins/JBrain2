@@ -13,6 +13,8 @@ const reducedMotion = () =>
 
 export interface WindowControl {
   w: Window;
+  /** The window as of now, ahead of the render that will show it (a gesture reads this). */
+  live: () => Window;
   n: number;
   minSpan: number;
   /** Jump to a window now (mid-gesture). */
@@ -82,7 +84,8 @@ export function useChartWindow(n: number, initial: Window, minSpan: number): Win
   // A new span of data (a reload with more days) re-clamps the window.
   useEffect(() => put(cur.current), [put]);
   useEffect(() => stop, [stop]);
-  return { w, n, minSpan, set, animateTo, fling };
+  const live = useCallback(() => cur.current, []);
+  return { w, live, n, minSpan, set, animateTo, fling };
 }
 
 export interface GestureOptions {
@@ -122,7 +125,8 @@ export function bindGestures(el: HTMLElement, opts: { current: GestureOptions })
     const p = plot();
     return (x - p.left) / p.width;
   };
-  const at = (x: number, w = opts.current.ctl.w) => w.a + frac(x) * (w.b - w.a);
+  const at = (x: number, w = opts.current.ctl.live()) => w.a + frac(x) * (w.b - w.a);
+  const day = (x: number) => Math.max(0, Math.min(opts.current.ctl.n - 1, Math.floor(at(x))));
   const pair = () => [...pts.values()] as [PointerEvent, PointerEvent];
 
   const down = (e: PointerEvent) => {
@@ -135,24 +139,30 @@ export function bindGestures(el: HTMLElement, opts: { current: GestureOptions })
       scrub = false;
       downAt = performance.now();
       trail = [[downAt, e.clientX]];
-      start = { w: ctl.w, x: e.clientX };
-      ctl.set(ctl.w);
+      // Catching a coasting or easing window stops it where it is.
+      ctl.set(ctl.live());
+      start = { w: ctl.live(), x: e.clientX };
       holdT = setTimeout(() => {
         if (moved) return;
         scrub = true;
-        opts.current.onCursor(Math.floor(at(e.clientX)));
+        opts.current.onCursor(day(e.clientX));
       }, HOLD_MS);
-    } else if (pts.size === 2) {
-      const [p, q] = pair();
+    } else {
       scrub = false;
       moved = true;
-      start = {
-        w: ctl.w,
-        x: 0,
-        dist: Math.abs(p.clientX - q.clientX) || 1,
-        mid: frac((p.clientX + q.clientX) / 2),
-      };
+      pinchFrom();
     }
+  };
+
+  /** A pinch measured from the first two fingers down, from the window as it is now. */
+  const pinchFrom = () => {
+    const [p, q] = pair();
+    start = {
+      w: opts.current.ctl.live(),
+      x: 0,
+      dist: Math.abs(p.clientX - q.clientX) || 1,
+      mid: frac((p.clientX + q.clientX) / 2),
+    };
   };
 
   const move = (e: PointerEvent) => {
@@ -163,7 +173,7 @@ export function bindGestures(el: HTMLElement, opts: { current: GestureOptions })
       const dx = e.clientX - start.x;
       if (Math.abs(dx) > SLOP_PX) moved = true;
       if (scrub) {
-        onCursor(Math.max(0, Math.min(ctl.n - 1, Math.floor(at(e.clientX)))));
+        onCursor(day(e.clientX));
         return;
       }
       if (!moved) return;
@@ -172,7 +182,7 @@ export function bindGestures(el: HTMLElement, opts: { current: GestureOptions })
       ctl.set({ a: start.w.a + shift, b: start.w.b + shift });
       trail.push([performance.now(), e.clientX]);
       if (trail.length > 6) trail.shift();
-    } else if (pts.size === 2 && start.dist !== undefined && start.mid !== undefined) {
+    } else if (pts.size >= 2 && start.dist !== undefined && start.mid !== undefined) {
       const [p, q] = pair();
       const dist = Math.abs(p.clientX - q.clientX) || 1;
       const anchorDay = start.w.a + start.mid * (start.w.b - start.w.a);
@@ -193,11 +203,15 @@ export function bindGestures(el: HTMLElement, opts: { current: GestureOptions })
     if (pts.size === 1) {
       // One finger left after a pinch: carry on as a pan from here.
       const [rest] = [...pts.values()] as [PointerEvent];
-      start = { w: ctl.w, x: rest.clientX };
+      start = { w: ctl.live(), x: rest.clientX };
       trail = [];
       return;
     }
-    if (pts.size) return;
+    if (pts.size) {
+      // A third finger lifted: the pinch goes on between the two left, from here.
+      pinchFrom();
+      return;
+    }
     const now = performance.now();
     if (scrub) {
       scrub = false;
@@ -208,39 +222,62 @@ export function bindGestures(el: HTMLElement, opts: { current: GestureOptions })
       const last = trail[trail.length - 1];
       if (first && last && last !== first && now - last[0] < 80) {
         const pxPerMs = (last[1] - first[1]) / Math.max(1, last[0] - first[0]);
-        ctl.fling(((-pxPerMs * 16) / plot().width) * (ctl.w.b - ctl.w.a));
+        ctl.fling(((-pxPerMs * 16) / plot().width) * (ctl.live().b - ctl.live().a));
       }
       return;
     }
     if (e.type === "pointercancel" || now - downAt > TAP_MS) return;
     if (now - lastTap < 300) {
       lastTap = 0;
-      const span = ctl.w.b - ctl.w.a;
+      const span = ctl.live().b - ctl.live().a;
       const next = span <= ctl.minSpan * 1.5 ? outSpan : span / 2;
       onCursor(null);
-      ctl.animateTo(zoomWindow(ctl.w, next / span, frac(e.clientX), ctl.n, ctl.minSpan));
+      ctl.animateTo(zoomWindow(ctl.live(), next / span, frac(e.clientX), ctl.n, ctl.minSpan));
       return;
     }
     lastTap = now;
-    const day = Math.max(0, Math.min(ctl.n - 1, Math.floor(at(e.clientX))));
-    onCursor(cursor === day ? null : day);
+    const d = day(e.clientX);
+    onCursor(cursor === d ? null : d);
   };
 
   const wheel = (e: WheelEvent) => {
     const { ctl } = opts.current;
-    const span = ctl.w.b - ctl.w.a;
+    const span = ctl.live().b - ctl.live().a;
     if (e.ctrlKey || Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
       // Plain vertical wheel scrolls the page; only a pinch (ctrl) zooms.
       if (!e.ctrlKey) return;
       e.preventDefault();
-      ctl.set(zoomWindow(ctl.w, Math.exp(e.deltaY * 0.01), frac(e.clientX), ctl.n, ctl.minSpan));
+      ctl.set(
+        zoomWindow(ctl.live(), Math.exp(e.deltaY * 0.01), frac(e.clientX), ctl.n, ctl.minSpan),
+      );
     } else {
       e.preventDefault();
       const shift = (e.deltaX / plot().width) * span;
-      ctl.set({ a: ctl.w.a + shift, b: ctl.w.b + shift });
+      ctl.set({ a: ctl.live().a + shift, b: ctl.live().b + shift });
     }
   };
 
+  // Keyboard: arrows step the day (into view if it would leave it), Escape lets go.
+  const key = (e: KeyboardEvent) => {
+    const { ctl, cursor, onCursor } = opts.current;
+    if (e.key === "Escape" && cursor !== null) {
+      onCursor(null);
+      return;
+    }
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const w = ctl.live();
+    const step = e.key === "ArrowLeft" ? -1 : 1;
+    const next = Math.max(
+      0,
+      Math.min(ctl.n - 1, (cursor ?? Math.ceil(w.b) - 1) + (cursor === null ? 0 : step)),
+    );
+    if (next < w.a) ctl.set({ a: next, b: next + (w.b - w.a) });
+    else if (next >= w.b) ctl.set({ a: next + 1 - (w.b - w.a), b: next + 1 });
+    onCursor(next);
+  };
+
+  el.addEventListener("keydown", key);
   el.addEventListener("pointerdown", down);
   el.addEventListener("pointermove", move);
   el.addEventListener("pointerup", up);
@@ -248,6 +285,7 @@ export function bindGestures(el: HTMLElement, opts: { current: GestureOptions })
   el.addEventListener("wheel", wheel, { passive: false });
   return () => {
     clearTimeout(holdT);
+    el.removeEventListener("keydown", key);
     el.removeEventListener("pointerdown", down);
     el.removeEventListener("pointermove", move);
     el.removeEventListener("pointerup", up);
