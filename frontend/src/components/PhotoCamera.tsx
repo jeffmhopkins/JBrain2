@@ -62,8 +62,27 @@ export function PhotoCamera({
   }, []);
   const [away, setAway] = useState(false);
   useBackLayer(onClose);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  // Handed off: close once the page is back from the phone's camera, and only while this camera
+  // is up, so a Back out of the dark screen leaves nothing behind to close a later one.
+  useEffect(() => {
+    if (!away) return;
+    const back = () => {
+      if (document.visibilityState !== "hidden") closeRef.current();
+    };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [away]);
 
   useEffect(() => {
+    // Away, the cleanup has stopped the lens, and a start still waiting is dropped.
+    if (away) return;
     let live = true;
     setPlaying(false);
     setFailed(false);
@@ -91,7 +110,7 @@ export function PhotoCamera({
       const v = preview.current;
       if (v) v.srcObject = null;
     };
-  }, [camera, facing]);
+  }, [camera, facing, away]);
 
   async function shoot() {
     const c = cam.current;
@@ -116,7 +135,8 @@ export function PhotoCamera({
   }
 
   function phoneCamera() {
-    // Let go of the lens first, or the phone's camera app can find it busy.
+    // Let go of the lens now, before the effect's cleanup, or the phone's camera app can find it
+    // busy.
     cam.current?.stop();
     cam.current = null;
     setAway(true);
@@ -130,7 +150,22 @@ export function PhotoCamera({
 
   // On the body, so no transformed sheet it opens from can trap its fixed, full-screen box.
   if (away)
-    return createPortal(<section className="photo-camera" aria-label="Camera" />, document.body);
+    return createPortal(
+      // Still a way out where the page never loses focus (a cancelled picker over the page).
+      <section className="photo-camera" aria-label="Camera">
+        <div className="photo-camera-top">
+          <button
+            type="button"
+            className="photo-camera-btn"
+            aria-label="Close camera"
+            onClick={onClose}
+          >
+            <XIcon size={20} />
+          </button>
+        </div>
+      </section>,
+      document.body,
+    );
   return createPortal(
     <section className="photo-camera" aria-label="Camera">
       <video
@@ -201,16 +236,4 @@ export function PhotoCamera({
     </section>,
     document.body,
   );
-}
-
-/** Runs `fn` once the page is back from the phone's camera app (or its file chooser). */
-export function whenBack(fn: () => void): void {
-  const back = () => {
-    if (document.visibilityState === "hidden") return;
-    window.removeEventListener("focus", back);
-    document.removeEventListener("visibilitychange", back);
-    fn();
-  };
-  window.addEventListener("focus", back);
-  document.addEventListener("visibilitychange", back);
 }

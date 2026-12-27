@@ -134,6 +134,41 @@ describe("PhotoCamera", () => {
     expect(screen.queryByLabelText("Viewfinder")).toBeNull();
   });
 
+  it("drops a camera still starting when it hands off, and closes once the page is back", async () => {
+    let started: (c: Awaited<ReturnType<StartCamera>>) => void = () => undefined;
+    const stop = vi.fn();
+    const camera: StartCamera = () =>
+      new Promise((r) => {
+        started = r;
+      });
+    const onClose = vi.fn();
+    render(
+      <PhotoCamera camera={camera} onPhoto={vi.fn()} onClose={onClose} onPhoneCamera={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Phone camera" }));
+    await act(async () => started({ stream: null, stop, grab: vi.fn() }));
+    expect(stop).toHaveBeenCalledTimes(1);
+    // The dark screen keeps its X, for a picker cancelled without the page losing focus.
+    expect(screen.getByRole("button", { name: "Close camera" })).toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves nothing listening once it closes from the dark screen", async () => {
+    const camera: StartCamera = async () => ({ stream: null, stop: vi.fn(), grab: vi.fn() });
+    const onClose = vi.fn();
+    const { unmount } = render(
+      <PhotoCamera camera={camera} onPhoto={vi.fn()} onClose={onClose} onPhoneCamera={vi.fn()} />,
+    );
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Phone camera" }));
+    unmount();
+    window.dispatchEvent(new Event("focus"));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("stops the camera when it closes", async () => {
     const stop = vi.fn();
     const camera: StartCamera = async () => ({ stream: null, stop, grab: vi.fn() });

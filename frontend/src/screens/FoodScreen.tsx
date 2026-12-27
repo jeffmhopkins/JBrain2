@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, foodPhotoUrl } from "../api/client";
-import { PhotoCamera, whenBack } from "../components/PhotoCamera";
+import { PhotoCamera } from "../components/PhotoCamera";
 import { TopBarVitals } from "../components/TopBarVitals";
 import {
   BarChartIcon,
@@ -597,10 +597,8 @@ export function FoodScreen({
             setShooting(false);
             void onPhoto(f);
           }}
-          onPhoneCamera={() => {
-            fileRef.current?.click();
-            whenBack(() => setShooting(false));
-          }}
+          // The camera closes itself once the page is back from the phone's camera.
+          onPhoneCamera={() => fileRef.current?.click()}
         />
       )}
 
