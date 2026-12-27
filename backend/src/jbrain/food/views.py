@@ -36,6 +36,8 @@ class MealOut(BaseModel):
     carbs_g: float
     fat_g: float
     items: list[ItemOut]
+    # None while the meal waits for the owner's Approve and log; it counts nowhere until set.
+    approved_at: datetime | None = None
 
 
 class WeightOut(BaseModel):
@@ -75,6 +77,8 @@ class DayOut(BaseModel):
     # Total calories burned that day, resting included, from Health Connect; None when the
     # phone has sent none (a plain browser, or no watch data for the day).
     burned_kcal: float | None = None
+    # Meals on this day still waiting for approval, shown as Needs review and in no total.
+    needs_review: list[MealOut] = []
 
 
 class TrendDayOut(BaseModel):
@@ -98,3 +102,37 @@ class TrendsOut(BaseModel):
     weights: list[WeightOut]
     weight_avg7: list[AveragePointOut]
     unit: WeightUnit
+
+
+class FavouriteItemOut(BaseModel):
+    position: int
+    name: str
+    grams: float
+    kcal: float
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+
+
+class FavouriteOut(BaseModel):
+    id: str
+    name: str
+    kcal: float
+    times_used: int
+    last_used_at: datetime | None
+    items: list[FavouriteItemOut]
+
+
+class LogDayOut(BaseModel):
+    date: date
+    meals: list[MealOut]
+    weights: list[WeightOut]
+    burned_kcal: float | None
+
+
+class LogOut(BaseModel):
+    """The Log tab: whole local days, newest first. `next_before` pages further back, None
+    when nothing older is logged."""
+
+    days: list[LogDayOut]
+    next_before: date | None

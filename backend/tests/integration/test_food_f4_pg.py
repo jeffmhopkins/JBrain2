@@ -1,0 +1,363 @@
+"""Food tracker F4 end to end against real Postgres (docs/plans/FOOD_TRACKER_PLAN.md F4):
+approve before log with the meal's note held out of ingest, favourites, the Log tab's
+read, fixing a weigh-in, and migration 0394's backfill and downgrade."""
+
+import importlib.util
+import uuid
+from datetime import date
+from pathlib import Path
+
+import pytest
+import sqlalchemy
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from jbrain import queue
+from jbrain.db.session import scoped_session
+from jbrain.food.repo import FoodRepo
+from jbrain.ingest.pipeline import IngestPipeline
+from jbrain.notes.repo import SqlNotesRepo
+from jbrain.notes.service import NoteUpdate
+from jbrain.storage import FsBlobStore
+from jbrain.workflow.dispatcher import WouldEnqueue, _already_active
+from tests.conftest import docker_available
+from tests.integration.test_food_api_pg import ANSWER, _client, _count, _jpeg, _run_estimates
+from tests.integration.test_food_api_pg import maker as maker  # noqa: F401
+from tests.integration.test_rls import (  # noqa: F401
+    OWNER,
+    _admin_url,
+    _Cluster,
+    _pg_cluster,
+    database_url,
+)
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
+]
+
+DAY = {"date": "2026-12-20", "tz_offset_minutes": -360}
+MORNING = "2026-12-20T08:15:00-06:00"
+
+
+def _photo_meal(client, eaten_at: str = MORNING) -> dict:  # noqa: ANN001
+    out = client.post(
+        "/api/food/meals",
+        data={"client_id": f"m-{uuid.uuid4()}", "eaten_at": eaten_at, "tz_offset_minutes": "-360"},
+        files={"photo": ("plate.jpg", _jpeg(), "image/jpeg")},
+    )
+    assert out.status_code == 201, out.text
+    return out.json()
+
+
+async def _state(maker: async_sessionmaker, note_id: str) -> str:
+    async with scoped_session(maker, OWNER) as s:
+        return (
+            await s.execute(
+                text("SELECT ingest_state FROM app.notes WHERE id = :i"), {"i": note_id}
+            )
+        ).scalar_one()
+
+
+async def test_a_held_note_stays_out_of_ingest_and_out_of_view(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        meal = _photo_meal(client)
+        note_id = meal["note_id"]
+        assert await _state(maker, note_id) == "held"
+        # Neither safety net enqueues it: the sweep keys on pending, and a re-delivered
+        # note.created is skipped by the dispatcher's state check.
+        await queue.backfill_pending_notes(maker, queue.SYSTEM_CTX)
+        jobs = (
+            "SELECT count(*) FROM app.jobs WHERE kind = 'ingest_note' AND payload->>'note_id' = :n"
+        )
+        assert await _count(maker, jobs, n=note_id) == 0
+        would = WouldEnqueue(
+            kind="ingest_note",
+            payload={"note_id": note_id},
+            principal_id="p",
+            domain_code="health",
+            trigger_id="t",
+            pipeline="ingest",
+        )
+        assert await _already_active(maker, would)
+        # A job queued by any other path is refused by the handler itself.
+        await IngestPipeline(maker, FsBlobStore(tmp_path)).ingest_note({"note_id": note_id})
+        assert await _state(maker, note_id) == "held"
+        chunks = "SELECT count(*) FROM app.chunks WHERE note_id = :n"
+        assert await _count(maker, chunks, n=note_id) == 0
+
+        # Edits, an added answer and a domain move all keep it held.
+        notes = SqlNotesRepo(maker)
+        await notes.update_note(OWNER, note_id, NoteUpdate(body="eggs, edited"))
+        assert await _state(maker, note_id) == "held"
+        await notes.append_clarification(OWNER, note_id, question="How many?", answer="Two")
+        assert await _state(maker, note_id) == "held"
+        await IngestPipeline(maker, FsBlobStore(tmp_path)).ingest_note({"note_id": note_id})
+        assert await _count(maker, chunks, n=note_id) == 0
+        await notes.update_note(OWNER, note_id, NoteUpdate(domain="health"))
+        assert await _state(maker, note_id) == "held"
+
+        # Out of the note stream, the notes API and the agent's note read.
+        listed = await notes.list_notes(OWNER, limit=50, before=None)
+        assert note_id not in {n.id for n in listed}
+        assert client.get(f"/api/notes/{note_id}").status_code == 404
+        assert client.get("/api/notes").status_code == 200
+        assert note_id not in {n["id"] for n in client.get("/api/notes").json()["notes"]}
+
+        # Discard deletes a held note, with nothing derived from it to purge.
+        assert client.delete(f"/api/food/meals/{meal['id']}").status_code == 204
+        assert await _count(maker, chunks, n=note_id) == 0
+        facts = "SELECT count(*) FROM app.facts WHERE note_id = :n"
+        assert await _count(maker, facts, n=note_id) == 0
+    finally:
+        client.__exit__(None, None, None)
+
+
+async def test_approve_refuses_a_meal_that_counts_nothing(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        meal = _photo_meal(client)
+        approve = f"/api/food/meals/{meal['id']}/approve"
+        assert client.post(approve).status_code == 409  # still counting
+        await _run_estimates(maker, tmp_path, '{"items": []}')
+        assert client.get(f"/api/food/meals/{meal['id']}").json()["status"] == "ready"
+        assert client.post(approve).status_code == 409  # nothing in it
+
+        failed = _photo_meal(client)
+        async with scoped_session(maker, OWNER) as s:
+            await s.execute(
+                text("UPDATE app.food_meals SET status = 'failed' WHERE id = :i"),
+                {"i": failed["id"]},
+            )
+        assert client.post(f"/api/food/meals/{failed['id']}/approve").status_code == 409
+        # Filled in by hand (water: one 0 kcal line), the owner's count is logged.
+        client.post(f"/api/food/meals/{failed['id']}/items", json={"name": "Water", "kcal": 0})
+        logged = client.post(f"/api/food/meals/{failed['id']}/approve")
+        assert logged.status_code == 200, logged.text
+        assert logged.json()["status"] == "ready" and logged.json()["kcal"] == 0.0
+        assert client.post(f"/api/food/meals/{uuid.uuid4()}/approve").status_code == 404
+    finally:
+        client.__exit__(None, None, None)
+
+
+async def test_an_unapproved_meal_counts_in_no_total_or_trend(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        # A date of its own (the database is shared), read through the repo: /trends only
+        # reaches back from today.
+        meal = _photo_meal(client, "2021-05-05T08:15:00-06:00")
+        await _run_estimates(maker, tmp_path, ANSWER)
+        repo = FoodRepo(maker)
+        day = (await repo.trends(OWNER, date(2021, 5, 5), 7, -360)).days[-1]
+        assert not day.kcal and day.meals == 0
+        client.post(f"/api/food/meals/{meal['id']}/approve")
+        day = (await repo.trends(OWNER, date(2021, 5, 5), 7, -360)).days[-1]
+        assert day.kcal == 290.0 and day.meals == 1
+    finally:
+        client.__exit__(None, None, None)
+
+
+async def test_favourites_round_trip(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        meal = _photo_meal(client)
+        await _run_estimates(maker, tmp_path, ANSWER)
+        make = {"meal_id": meal["id"], "name": "Big breakfast"}
+        # Only a logged meal can be a favourite.
+        assert client.post("/api/food/favourites", json=make).status_code == 409
+        client.post(f"/api/food/meals/{meal['id']}/approve")
+        made = client.post("/api/food/favourites", json=make)
+        assert made.status_code == 201, made.text
+        fav = made.json()
+        assert fav["kcal"] == 290.0 and [i["name"] for i in fav["items"]] == ["fried eggs", "toast"]
+        # Each line is remembered as a usual too, so a later photo is counted the same way.
+        assert {u["name"] for u in client.get("/api/food/usuals").json()} == {"fried eggs", "toast"}
+        # Names are unique case-blind.
+        dup = {"meal_id": meal["id"], "name": "BIG breakfast"}
+        assert client.post("/api/food/favourites", json=dup).status_code == 409
+        assert client.post("/api/food/favourites", json={**make, "name": " "}).status_code == 422
+
+        renamed = client.patch(f"/api/food/favourites/{fav['id']}", json={"name": "Usual fry-up"})
+        assert renamed.json()["name"] == "Usual fry-up"
+
+        # One tap logs it at once, approved, idempotent on its client_id.
+        body = {"client_id": f"f-{uuid.uuid4()}", "eaten_at": MORNING, "tz_offset_minutes": -360}
+        logged = client.post(f"/api/food/favourites/{fav['id']}/log", json=body)
+        assert logged.status_code == 201, logged.text
+        again = client.post(f"/api/food/favourites/{fav['id']}/log", json=body)
+        assert again.json()["id"] == logged.json()["id"]
+        out = logged.json()
+        assert out["status"] == "ready" and out["approved_at"] is not None and out["kcal"] == 290.0
+        announced = (
+            "SELECT count(*) FROM app.events WHERE type = 'note.created'"
+            " AND payload->>'note_id' = :n"
+        )
+        assert await _count(maker, announced, n=out["note_id"]) == 1
+        note = client.get(f"/api/notes/{out['note_id']}").json()
+        assert note["body"] == "Usual fry-up (favourite): fried eggs 100 g, toast 40 g"
+        listed = client.get("/api/food/favourites").json()
+        assert [(f["name"], f["times_used"]) for f in listed] == [("Usual fry-up", 1)]
+        day = client.get("/api/food/day", params=DAY).json()
+        assert day["totals"]["kcal"] == 580.0
+
+        # Undo is the meal delete.
+        assert client.delete(f"/api/food/meals/{out['id']}").status_code == 204
+        assert client.get("/api/food/day", params=DAY).json()["totals"]["kcal"] == 290.0
+
+        assert client.delete(f"/api/food/favourites/{fav['id']}").status_code == 204
+        assert client.delete(f"/api/food/favourites/{fav['id']}").status_code == 404
+        gone = {"client_id": f"f-{uuid.uuid4()}"}
+        assert client.post(f"/api/food/favourites/{fav['id']}/log", json=gone).status_code == 404
+        lines = "SELECT count(*) FROM app.food_favourite_items WHERE favourite_id = :f"
+        assert await _count(maker, lines, f=fav["id"]) == 0
+    finally:
+        client.__exit__(None, None, None)
+
+
+async def test_the_log_reads_days_newest_first_with_filters(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        # Dates no other test logs on: the database is shared across this module.
+        waiting = _photo_meal(client, "2020-03-10T08:15:00-06:00")
+        early = _photo_meal(client, "2020-02-20T12:00:00-06:00")
+        await _run_estimates(maker, tmp_path, ANSWER)
+        client.post(f"/api/food/meals/{early['id']}/approve")
+        weight = client.post(
+            "/api/food/weight",
+            json={
+                "client_id": f"w-{uuid.uuid4()}",
+                "value": 183.4,
+                "unit": "lb",
+                "measured_at": "2020-03-09T13:00:00+00:00",
+            },
+        ).json()
+        params = {"before": "2020-03-11", "days": 14, "tz_offset_minutes": -360}
+        log = client.get("/api/food/log", params=params).json()
+        assert [d["date"] for d in log["days"]] == ["2020-03-10", "2020-03-09"]
+        assert [m["id"] for m in log["days"][0]["meals"]] == [waiting["id"]]
+        assert [w["id"] for w in log["days"][1]["weights"]] == [weight["id"]]
+        # Something older is logged, so the page offers to go on from that day.
+        assert log["next_before"] == "2020-02-21"
+        older = client.get("/api/food/log", params={**params, "before": log["next_before"]}).json()
+        assert [m["id"] for d in older["days"] for m in d["meals"]] == [early["id"]]
+        assert older["next_before"] is None
+
+        review = client.get("/api/food/log", params={**params, "kinds": "review"}).json()
+        assert [m["id"] for d in review["days"] for m in d["meals"]] == [waiting["id"]]
+        meals = client.get("/api/food/log", params={**params, "kinds": "meal"}).json()
+        assert meals["days"] == []
+        weights = client.get("/api/food/log", params={**params, "kinds": "weight"}).json()
+        assert [d["date"] for d in weights["days"]] == ["2020-03-09"]
+        assert client.get("/api/food/log", params={**params, "kinds": "sleep"}).status_code == 422
+    finally:
+        client.__exit__(None, None, None)
+
+
+async def test_fixing_a_weigh_in_keeps_its_note_in_step(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        entry = client.post(
+            "/api/food/weight",
+            json={"client_id": f"w-{uuid.uuid4()}", "value": 183.4, "unit": "lb"},
+        ).json()
+        fixed = client.patch(f"/api/food/weight/{entry['id']}", json={"value": 138.4})
+        assert fixed.status_code == 200, fixed.text
+        assert fixed.json()["value"] == 138.4 and fixed.json()["unit"] == "lb"
+        note = client.get(f"/api/notes/{entry['note_id']}").json()
+        assert note["body"] == "Weight 138.4 lb"
+        assert await _state(maker, entry["note_id"]) == "pending"
+        jobs = (
+            "SELECT count(*) FROM app.jobs WHERE kind = 'ingest_note' AND payload->>'note_id' = :n"
+        )
+        assert await _count(maker, jobs, n=entry["note_id"]) >= 1
+        kg = client.patch(f"/api/food/weight/{entry['id']}", json={"unit": "kg", "value": 62.8})
+        assert client.get(f"/api/notes/{entry['note_id']}").json()["body"] == "Weight 62.8 kg"
+        assert kg.json()["unit"] == "kg"
+        assert client.patch(f"/api/food/weight/{entry['id']}", json={"value": 1}).status_code == 422
+        assert (
+            client.patch(f"/api/food/weight/{uuid.uuid4()}", json={"value": 80}).status_code == 404
+        )
+
+        # A note the owner has answered on is more than its reading: not rewritten here.
+        await SqlNotesRepo(maker).append_clarification(
+            OWNER, entry["note_id"], question="Before breakfast?", answer="Yes"
+        )
+        assert (
+            client.patch(f"/api/food/weight/{entry['id']}", json={"value": 80}).status_code == 409
+        )
+    finally:
+        client.__exit__(None, None, None)
+
+
+_MIGRATION = (
+    Path(__file__).parents[2] / "migrations" / "versions" / "0394_food_approve_favourites.py"
+)
+
+
+async def test_the_migration_backfills_approval_and_downgrades_with_rows(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+    _pg_cluster: _Cluster,  # noqa: F811
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        waiting = _photo_meal(client)
+        await _run_estimates(maker, tmp_path, ANSWER)
+        logged = _photo_meal(client)
+        await _run_estimates(maker, tmp_path, ANSWER)
+        client.post(f"/api/food/meals/{logged['id']}/approve")
+        client.post("/api/food/favourites", json={"meal_id": logged["id"], "name": "Fry-up"})
+    finally:
+        client.__exit__(None, None, None)
+    spec = importlib.util.spec_from_file_location("migration_0394_pg", _MIGRATION)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    dbname = database_url.rsplit("/", 1)[-1]
+    engine = sqlalchemy.create_engine(_admin_url(_pg_cluster, dbname, driver="psycopg"))
+    try:
+        with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+            module.downgrade()
+            # Back under F1 every meal is logged, so the waiting one's note ingests.
+            state = conn.execute(
+                text("SELECT ingest_state FROM app.notes WHERE id = :i"),
+                {"i": waiting["note_id"]},
+            ).scalar_one()
+            assert state == "pending"
+            module.upgrade()
+            # Every meal already on the log is backfilled as approved.
+            unapproved = conn.execute(
+                text("SELECT count(*) FROM app.food_meals WHERE approved_at IS NULL")
+            ).scalar_one()
+            assert unapproved == 0
+            assert conn.execute(text("SELECT count(*) FROM app.food_favourites")).scalar_one() == 0
+    finally:
+        engine.dispose()

@@ -83,8 +83,8 @@ async def _seed(maker: async_sessionmaker, now: datetime) -> None:
                 await s.execute(
                     text(
                         "INSERT INTO app.food_meals (source_note_id, eaten_at, meal_label,"
-                        " status, kcal, protein_g, carbs_g, fat_g)"
-                        " VALUES (:n, :at, 'lunch', :st, :k, 10, 20, 5) RETURNING id"
+                        " status, kcal, protein_g, carbs_g, fat_g, approved_at)"
+                        " VALUES (:n, :at, 'lunch', :st, :k, 10, 20, 5, now()) RETURNING id"
                     ),
                     {"n": note, "at": at, "st": status, "k": kcal},
                 )
@@ -213,7 +213,8 @@ async def _general_meal(maker: async_sessionmaker, at: datetime, name: str) -> N
         await s.execute(
             text(
                 "INSERT INTO app.food_meals (source_note_id, eaten_at, meal_label, status,"
-                " kcal, domain_code) VALUES (:n, :at, 'lunch', 'estimating', 0, 'general')"
+                " kcal, domain_code, approved_at)"
+                " VALUES (:n, :at, 'lunch', 'estimating', 0, 'general', now())"
             ),
             {"n": note, "at": at},
         )

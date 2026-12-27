@@ -10,6 +10,7 @@ from jbrain.api.deps import OwnerDep, PrincipalDep, owner_only
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.note_conversation import WAITING_ON_OWNER, NoteConversationRepo, NoteThread
+from jbrain.models.notes import INGEST_HELD
 from jbrain.notes.service import (
     ClarificationsAltered,
     NoteInfo,
@@ -423,7 +424,8 @@ async def unhide_note(note_id: str, principal: PrincipalDep, repo: NotesRepoDep)
 @router.get("/notes/{note_id}")
 async def get_note(note_id: str, principal: PrincipalDep, repo: NotesRepoDep) -> NoteOut:
     note = await repo.get_note(ctx_for(principal), note_id)
-    if note is None:
+    # A held note is a meal awaiting approval: the Food page reads it through /api/food.
+    if note is None or note.ingest_state == INGEST_HELD:
         raise HTTPException(status_code=404, detail="note not found")
     return note_out(note, include_location=principal.kind == "owner")
 

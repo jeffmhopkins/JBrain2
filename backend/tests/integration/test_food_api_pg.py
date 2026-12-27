@@ -157,10 +157,22 @@ async def test_photo_meal_round_trip(
         assert meal["photo_attachment_id"] is not None
         assert meal["note_text"] is None and meal["items"] == []
 
-        # The note behind it is an ordinary health note waiting on its photo.
-        note = client.get(f"/api/notes/{meal['note_id']}").json()
-        assert note["domain"] == "health" and note["destination"] == "Food"
-        assert note["body"] == "Meal photo" and len(note["attachments"]) == 1
+        # The note behind it is a health note held out of ingest and the notes API until
+        # the owner approves the meal.
+        assert client.get(f"/api/notes/{meal['note_id']}").status_code == 404
+        async with scoped_session(maker, OWNER) as s:
+            row = (
+                await s.execute(
+                    text(
+                        "SELECT domain_code, destination, body, ingest_state,"
+                        " (SELECT count(*) FROM app.attachments a WHERE a.note_id = n.id) AS n"
+                        " FROM app.notes n WHERE id = :i"
+                    ),
+                    {"i": meal["note_id"]},
+                )
+            ).one()
+        assert (row.domain_code, row.destination, row.body) == ("health", "Food", "Meal photo")
+        assert row.ingest_state == "held" and row.n == 1
 
         # The outbox retrying the same capture gets the same meal, not a second one.
         again = client.post("/api/food/meals", data=form, files=files)
@@ -238,12 +250,41 @@ async def test_photo_meal_round_trip(
             ("Sourdough toast", 120.0, "usual")
         ]
 
+        # Until approved it is Needs review on Today, in no total, and its note is held.
+        day = client.get(
+            "/api/food/day", params={"date": "2026-12-20", "tz_offset_minutes": -360}
+        ).json()
+        assert day["meals"] == [] and day["totals"]["kcal"] == 0.0
+        assert [m["id"] for m in day["needs_review"]] == [meal["id"]]
+        assert day["needs_review"][0]["approved_at"] is None
+
+        announced = (
+            "SELECT count(*) FROM app.events WHERE type = 'note.created'"
+            " AND payload->>'note_id' = :n"
+        )
+        assert await _count(maker, announced, n=meal["note_id"]) == 0
+        approved = client.post(f"/api/food/meals/{meal['id']}/approve")
+        assert approved.status_code == 200, approved.text
+        assert approved.json()["approved_at"] is not None
+        # Approval releases the note to ingest and announces it, once.
+        assert client.post(f"/api/food/meals/{meal['id']}/approve").status_code == 200
+        assert await _count(maker, announced, n=meal["note_id"]) == 1
+        assert (
+            await _count(
+                maker,
+                "SELECT count(*) FROM app.notes WHERE id = :n AND ingest_state = 'pending'",
+                n=meal["note_id"],
+            )
+            == 1
+        )
+        assert client.get(f"/api/notes/{meal['note_id']}").status_code == 200
+
         # Today, on the owner's clock.
         day = client.get(
             "/api/food/day", params={"date": "2026-12-20", "tz_offset_minutes": -360}
         ).json()
         assert [m["id"] for m in day["meals"]] == [meal["id"]]
-        assert day["totals"]["kcal"] == 120.0
+        assert day["totals"]["kcal"] == 120.0 and day["needs_review"] == []
         other = client.get(
             "/api/food/day", params={"date": "2026-12-21", "tz_offset_minutes": -360}
         ).json()
@@ -840,7 +881,7 @@ class _RacingRepo(FoodRepo):
         return await super().create_weight(ctx, **kw)
 
 
-async def test_the_creator_losing_the_row_race_still_announces_and_drops_its_photo(
+async def test_the_creator_losing_the_row_race_drops_its_photo_and_announces_nothing(
     database_url: str,  # noqa: F811
     maker: async_sessionmaker,
     tmp_path: Path,
@@ -857,11 +898,16 @@ async def test_the_creator_losing_the_row_race_still_announces_and_drops_its_pho
         )
         assert out.status_code == 201, out.text
         meal = out.json()
-        note = client.get(f"/api/notes/{meal['note_id']}").json()
+        async with scoped_session(maker, OWNER) as s:
+            left = (
+                await s.execute(
+                    text("SELECT id::text, filename FROM app.attachments WHERE note_id = :n"),
+                    {"n": meal["note_id"]},
+                )
+            ).all()
         # Only the winner's photo is left on the note, and it is the meal's.
-        assert [a["id"] for a in note["attachments"]] == [meal["photo_attachment_id"]]
-        assert note["attachments"][0]["filename"] == "twin.jpg"
-        # This request created the note, so it is the one that must announce it.
+        assert [(a.id, a.filename) for a in left] == [(meal["photo_attachment_id"], "twin.jpg")]
+        # The note is held until approval, so neither request announces it.
         assert (
             await _count(
                 maker,
@@ -869,7 +915,7 @@ async def test_the_creator_losing_the_row_race_still_announces_and_drops_its_pho
                 " AND payload->>'note_id' = :n",
                 n=meal["note_id"],
             )
-            == 1
+            == 0
         )
         assert (
             await _count(
