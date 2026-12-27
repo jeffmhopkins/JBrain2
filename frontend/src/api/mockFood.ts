@@ -600,7 +600,7 @@ function patchItem(item: FoodItem, patch: ItemPatch): FoodItem {
   return next;
 }
 
-// The food tables (F7a): a download walks downloading, importing, ready over a few polls.
+// The food tables (F8a): a download walks downloading, importing, ready over a few polls.
 const REF_INFO: Record<
   FoodRefSource["id"],
   Pick<FoodRefSource, "title" | "licence" | "size_bytes">

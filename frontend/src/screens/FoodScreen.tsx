@@ -193,6 +193,9 @@ export function FoodScreen({
   // Photos deleted while still uploading: their meal is deleted again once the box answers.
   const cancelled = useRef(new Set<string>());
   const pollStart = useRef(new Map<string, number>());
+  // The last account seen per meal: while it keeps growing the box is still working the
+  // meal out, so the give-up clock starts over rather than calling a busy estimate stale.
+  const lastAnalysis = useRef(new Map<string, string>());
   const polling = useRef(false);
   const objectUrls = useRef(new Set<string>());
   // Calories burned from the phone's Health Connect: a sync that saved something reads the day again.
@@ -301,7 +304,13 @@ export function FoodScreen({
             continue;
           }
           try {
-            putMeal(await api.foodMeal(id));
+            const next = await api.foodMeal(id);
+            const said = next.analysis ?? "";
+            if (said !== (lastAnalysis.current.get(id) ?? "")) {
+              lastAnalysis.current.set(id, said);
+              pollStart.current.set(id, Date.now());
+            }
+            putMeal(next);
           } catch {
             // a missed poll is retried on the next round
           }

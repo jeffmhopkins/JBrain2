@@ -1736,6 +1736,7 @@ class LlmRouter:
         fill_slot: bool = False,
         owner_watching: bool = False,
         stop_args: Callable[[ToolCallChunk], bool] | None = None,
+        local_only: bool = False,
     ) -> AsyncIterator[StreamPart]:
         """Stream a tool-aware turn for the agent loop (StreamPart events). Usage
         is recorded once from the closing LlmTurn — the streamed text chunks
@@ -1750,6 +1751,9 @@ class LlmRouter:
         )
         if effort_override is not None and _reasoning_capable(provider, model):
             reasoning_effort = effort_override
+        # `complete`'s guard, on the route this stream is actually sent down.
+        if local_only and provider != local_catalog.LOCAL_PROVIDER:
+            raise LlmError(f"{task} is local-only and resolved to {provider}:{model}")
         resolved_sampling = self._resolve_sampling(provider, model, reasoning_effort, sampling)
         client = self._clients[provider]
         # Closed explicitly: an owner's Stop closes THIS generator, and the inner one's own

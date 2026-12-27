@@ -45,6 +45,8 @@ from jbrain.external.research_corpus import (
     EMBED_RESEARCH_REPORT_SPEC,
     TITLE_RESEARCH_REPORT_SPEC,
 )
+from jbrain.food import refs as food_refs
+from jbrain.food.analyze import searxng_search
 from jbrain.food.estimate import FOOD_ESTIMATE_SPEC, FoodEstimator
 from jbrain.gmail.provider import GmailClientProvider
 from jbrain.gmail.triage import TRIAGE_INBOX_SPEC, triage_inbox_handler
@@ -85,6 +87,7 @@ from jbrain.toolreview.repo import ToolReviewRepo
 from jbrain.transcribe import STT_MODEL, SttClient
 from jbrain.usage import SqlUsageRecorder, TokenScope
 from jbrain.vision import RapidOcrClient
+from jbrain.web.search import SearxngClient
 from jbrain.wiki.actions import WIKI_SPECS, wiki_handlers
 from jbrain.wiki.lint import WIKI_LINT_SPEC, wiki_lint_handler
 from jbrain.wiki.rewriter import LlmRewriter
@@ -1033,8 +1036,15 @@ async def run() -> None:
             ),
         ).intake,
         "emr_parse": EmrImportPipeline(maker, blobs, analyzer).parse,
-        # The food tracker's meal estimate, enqueued by /api/food narrowed to health.
-        "food_estimate": FoodEstimator(maker, blobs, router).estimate,
+        # The food tracker's meal estimate, enqueued by /api/food narrowed to its domain. It
+        # checks the downloaded food tables and, a couple of times, the box's own SearXNG.
+        "food_estimate": FoodEstimator(
+            maker,
+            blobs,
+            router,
+            library=food_refs.Tables(maker),
+            web=searxng_search(SearxngClient(settings.searxng_url)),
+        ).estimate,
         # Retroactive predicate normalization; trigger is the Phase-5 engine.
         "consolidate_predicates": Consolidator(maker).run,
         # Keep the canonical_predicates index in step with the schema registry.

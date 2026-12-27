@@ -14673,7 +14673,7 @@ export const api = {
     return (await response.json()) as WeightEntry[];
   },
 
-  /** The box's food tables (F7a): USDA FoodData Central and Open Food Facts. */
+  /** The box's food tables (F8a): USDA FoodData Central and Open Food Facts. */
   async foodRefs(): Promise<FoodRefSource[]> {
     const response = await request("/api/food/refs");
     return (await response.json()) as FoodRefSource[];

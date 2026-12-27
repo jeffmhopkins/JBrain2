@@ -1,6 +1,9 @@
-"""The meal estimate: one `vision.meal` call over the photo and the owner's note,
-clamped and snapped to the owner's usuals, written back as the meal's lines
-(docs/plans/FOOD_TRACKER_PLAN.md §4).
+"""The meal estimate over the photo and the owner's note, clamped and snapped to the owner's
+usuals, written back as the meal's lines (docs/plans/FOOD_TRACKER_PLAN.md §4, F8b).
+
+With the food tables downloaded or web search wired, the estimate is `food.analyze`'s tool
+loop, its reasoning written to the meal live. Without either, or when the loop ends without
+an estimate, it is one `vision.meal` call, whose reasoning is kept the same way.
 
 Runs as the `food_estimate` worker action, narrowed to the meal's domain (`general` since F5), so
 the job can read nothing outside it. A failure marks the meal `failed` rather than
@@ -17,6 +20,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext
+from jbrain.food.analyze import Gone, Library, Trace, WebSearch, analyze
 from jbrain.food.logic import ItemDraft, local_time, parse_estimate
 from jbrain.food.repo import EstimateInput, FoodRepo
 from jbrain.ingest.imageprep import downscale_for_vision
@@ -67,15 +71,25 @@ def user_text(inp: EstimateInput) -> str:
     return "\n\n".join(parts)
 
 
+def _images(inp: EstimateInput, photo: bytes | None) -> list[LlmImage]:
+    if photo is None:
+        return []
+    data, media_type = downscale_for_vision(photo, inp.photo_media_type or "image/jpeg")
+    return [LlmImage(media_type=media_type, data=base64.b64encode(data).decode("ascii"))]
+
+
 async def estimate_items(
     router: LlmRouter,
     inp: EstimateInput,
     photo: bytes | None,
 ) -> list[ItemDraft]:
-    images: list[LlmImage] = []
-    if photo is not None:
-        data, media_type = downscale_for_vision(photo, inp.photo_media_type or "image/jpeg")
-        images.append(LlmImage(media_type=media_type, data=base64.b64encode(data).decode("ascii")))
+    return (await _single(router, inp, _images(inp, photo)))[0]
+
+
+async def _single(
+    router: LlmRouter, inp: EstimateInput, images: list[LlmImage]
+) -> tuple[list[ItemDraft], str]:
+    """The one-call estimate and the reasoning the model gave for it."""
     result = await router.complete(
         MEAL_TASK,
         system=_PROMPT.render(),
@@ -88,16 +102,57 @@ async def estimate_items(
         # off the box, rather than follow one somebody moved to a cloud model.
         local_only=True,
     )
-    return parse_estimate(result.parsed, inp.usuals)
+    return parse_estimate(result.parsed, inp.usuals), result.reasoning
 
 
 class FoodEstimator:
     def __init__(
-        self, maker: async_sessionmaker[AsyncSession], blobs: BlobStore, router: LlmRouter
+        self,
+        maker: async_sessionmaker[AsyncSession],
+        blobs: BlobStore,
+        router: LlmRouter,
+        *,
+        library: Library | None = None,
+        web: WebSearch | None = None,
     ) -> None:
         self._repo = FoodRepo(maker)
         self._blobs = blobs
         self._router = router
+        self._library = library
+        self._web = web
+
+    async def _work_out(
+        self, ctx: SessionContext, inp: EstimateInput, images: list[LlmImage], trace: Trace
+    ) -> list[ItemDraft]:
+        library = self._library
+        if library is not None and not await library.installed(ctx):
+            library = None
+        if library is not None or self._web is not None:
+            try:
+                drafts = await analyze(
+                    self._router,
+                    ctx,
+                    task=MEAL_TASK,
+                    strength=MEAL_STRENGTH,
+                    user_text=user_text(inp),
+                    images=images,
+                    usuals=inp.usuals,
+                    library=library,
+                    web=self._web,
+                    trace=trace,
+                )
+            except Gone:
+                raise
+            except Exception as exc:  # noqa: BLE001 — the loop is the better estimate, not the only one
+                log.warning("food.analyze_failed", meal_id=inp.meal_id, error=repr(exc))
+                drafts = None
+            if drafts is not None:
+                return drafts
+            trace.step("Estimating from the photo and note in one pass instead")
+            await trace.flush(force=True)
+        drafts, reasoning = await _single(self._router, inp, images)
+        trace.think(reasoning)
+        return drafts
 
     async def estimate(self, payload: dict[str, Any], ctx: SessionContext) -> None:
         meal_id = str(payload["meal_id"])
@@ -105,12 +160,18 @@ class FoodEstimator:
         if inp is None:
             log.info("food.estimate_skipped", meal_id=meal_id, reason="meal gone")
             return
+        trace = Trace(lambda text: self._repo.set_analysis(ctx, meal_id, text))
         try:
             photo = await self._blobs.get(inp.photo_sha256) if inp.photo_sha256 else None
-            drafts = await estimate_items(self._router, inp, photo)
+            drafts = await self._work_out(ctx, inp, _images(inp, photo), trace)
             provider, model = await self._router.effective_spec(MEAL_TASK, MEAL_STRENGTH)
+        except Gone:
+            log.info("food.estimate_skipped", meal_id=meal_id, reason="meal gone or re-asked")
+            return
         except Exception as exc:  # noqa: BLE001 — any failure is the sheet's Try again, not a retry loop
             log.warning("food.estimate_failed", meal_id=meal_id, error=repr(exc))
-            await self._repo.fail_estimate(ctx, meal_id)
+            await self._repo.fail_estimate(ctx, meal_id, trace.text)
             return
-        await self._repo.apply_estimate(ctx, meal_id, drafts, f"{provider}:{model}")
+        await self._repo.apply_estimate(
+            ctx, meal_id, drafts, f"{provider}:{model}", analysis=trace.text
+        )

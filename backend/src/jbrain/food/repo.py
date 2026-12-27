@@ -85,6 +85,8 @@ USUALS_DOMAIN = FOOD_DOMAIN
 # A favourite is a one-tap shortcut; past a few hundred the sheet is a list nobody scrolls,
 # and the cap keeps a runaway client from filling the table.
 MAX_FAVOURITES = 200
+# The estimate's running account (F8b), as the column's CHECK holds it.
+MAX_ANALYSIS = 40_000
 
 
 class FoodConflict(Exception):
@@ -163,10 +165,13 @@ def meal_out(meal: FoodMeal) -> MealOut:
                 carbs_g=i.carbs_g,
                 fat_g=i.fat_g,
                 source=i.source,  # type: ignore[arg-type]  # CHECK-constrained
+                ref_source=i.ref_source,  # type: ignore[arg-type]  # CHECK-constrained
+                ref_name=i.ref_name,
             )
             for i in meal.items
         ],
         approved_at=meal.approved_at,
+        analysis=meal.analysis or "",
     )
 
 
@@ -415,12 +420,16 @@ class FoodRepo:
             await session.refresh(meal, ["items"])
             return meal_out(meal)
 
-    async def fail_estimate(self, ctx: SessionContext, meal_id: str) -> MealOut | None:
+    async def fail_estimate(
+        self, ctx: SessionContext, meal_id: str, analysis: str | None = None
+    ) -> MealOut | None:
         async with scoped_session(self._maker, ctx) as session:
             meal = await self._awaiting_estimate(session, meal_id)
             if meal is None:
                 return None
             meal.status = "failed"
+            if analysis is not None:
+                meal.analysis = analysis[:MAX_ANALYSIS]
             meal.updated_at = datetime.now(UTC)
             return meal_out(meal)
 
@@ -437,8 +446,20 @@ class FoodRepo:
             if meal.status == "ready":
                 raise FoodConflict("meal is already estimated")
             meal.status = "estimating"
+            # A new estimate tells its own story: the last one's would read as this one's.
+            meal.analysis = ""
             meal.updated_at = datetime.now(UTC)
             return meal_out(meal)
+
+    async def set_analysis(self, ctx: SessionContext, meal_id: str, analysis: str) -> bool:
+        """Write the estimate's running account while the meal still awaits it. False once
+        the meal is gone or no longer estimating, so the writer stops."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._awaiting_estimate(session, meal_id)
+            if meal is None:
+                return False
+            meal.analysis = analysis[:MAX_ANALYSIS]
+            return True
 
     async def estimate_input(self, ctx: SessionContext, meal_id: str) -> EstimateInput | None:
         """None when the meal or its note is gone: a deleted meal is not estimated."""
@@ -481,7 +502,12 @@ class FoodRepo:
             )
 
     async def apply_estimate(
-        self, ctx: SessionContext, meal_id: str, drafts: Sequence[ItemDraft], model: str
+        self,
+        ctx: SessionContext,
+        meal_id: str,
+        drafts: Sequence[ItemDraft],
+        model: str,
+        analysis: str | None = None,
     ) -> MealOut | None:
         """Replace the meal's lines with the estimate's. A re-run replaces rather than
         appends, so retrying never doubles a plate."""
@@ -507,6 +533,9 @@ class FoodRepo:
                         fat_g=d.fat_g,
                         source=d.source,
                         usual_id=usual_id,
+                        ref_source=d.ref_source,
+                        ref_id=d.ref_id,
+                        ref_name=d.ref_name,
                         domain_code=meal.domain_code,
                     )
                 )
@@ -518,6 +547,8 @@ class FoodRepo:
                 )
             meal.status = "ready"
             meal.model = model
+            if analysis is not None:
+                meal.analysis = analysis[:MAX_ANALYSIS]
             _retotal(meal)
             await session.flush()
             return meal_out(meal)
@@ -557,6 +588,9 @@ class FoodRepo:
             if kcal is not None:
                 item.kcal = kcal
             if name is not None:
+                if name.strip().lower() != item.name.strip().lower():
+                    # Another food now: the table row the estimate used no longer describes it.
+                    item.ref_source = item.ref_id = item.ref_name = None
                 item.name = name
             item.source = "owner"
             if remember:

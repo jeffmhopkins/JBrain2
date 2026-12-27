@@ -1,4 +1,4 @@
-"""The food tables' parser (FOOD_TRACKER_PLAN.md F7a): what a row of each download becomes, and
+"""The food tables' parser (FOOD_TRACKER_PLAN.md F8a): what a row of each download becomes, and
 what is dropped as an entry error rather than shown to the model as a reference."""
 
 import gzip

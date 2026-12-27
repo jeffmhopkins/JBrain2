@@ -89,6 +89,8 @@ class FoodMeal(Base):
     proposed_by_owner: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    # How the estimate was worked out (F8b): reasoning, lookups and searches, written live.
+    analysis: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
     # The favourite it was made from, so approving a proposed one counts a use of it.
     favourite_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -134,6 +136,11 @@ class FoodItem(Base):
     usual_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("app.food_usuals.id", ondelete="SET NULL"), nullable=True
     )
+    # The food-table row the estimate based the line on (F8b); not keyed, so it outlives
+    # a removed or reimported table.
+    ref_source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ref_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ref_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     domain_code: Mapped[str] = mapped_column(
         Text, ForeignKey("app.domains.code"), default=FOOD_DOMAIN
     )

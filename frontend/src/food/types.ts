@@ -16,6 +16,9 @@ export interface FoodItem {
   carbs_g: number | null;
   fat_g: number | null;
   source: ItemSource;
+  /** The food table the estimate based this line on (F8b), and that row's name. */
+  ref_source?: "usda" | "off" | null;
+  ref_name?: string | null;
 }
 
 export interface Meal {
@@ -33,6 +36,9 @@ export interface Meal {
   items: FoodItem[];
   /** Null while the meal waits for Approve and log (F4): it counts in no total until then. */
   approved_at: string | null;
+  /** How the estimate was worked out (F8b): the model's reasoning and its lookups, live while
+   *  estimating and kept afterwards. Empty for a meal counted before it existed. */
+  analysis?: string;
 }
 
 export interface WeightEntry {
@@ -243,7 +249,7 @@ export interface WeightPatch {
   measured_at?: string;
 }
 
-/** One of the box's public food tables (F7a) and where its download stands. */
+/** One of the box's public food tables (F8a) and where its download stands. */
 export interface FoodRefSource {
   id: "usda" | "off";
   title: string;

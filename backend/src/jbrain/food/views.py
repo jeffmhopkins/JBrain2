@@ -66,6 +66,9 @@ class ItemOut(BaseModel):
     carbs_g: float
     fat_g: float
     source: ItemSource
+    # The food-table row the estimate based this line on (F8b), else None.
+    ref_source: Literal["usda", "off"] | None = None
+    ref_name: str | None = None
 
 
 class MealOut(BaseModel):
@@ -83,6 +86,8 @@ class MealOut(BaseModel):
     items: list[ItemOut]
     # None while the meal waits for the owner's Approve and log; it counts nowhere until set.
     approved_at: datetime | None = None
+    # How the estimate was worked out (F8b): live while estimating, kept afterwards.
+    analysis: str = ""
 
 
 class WeightOut(BaseModel):

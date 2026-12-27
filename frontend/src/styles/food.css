@@ -1311,7 +1311,7 @@
   color: inherit;
 }
 
-/* Food references (F7a): the box's food tables, each with its state and actions. */
+/* Food references (F8a): the box's food tables, each with its state and actions. */
 .food-refs {
   display: flex;
   flex-direction: column;
@@ -1565,4 +1565,42 @@
   height: 10px;
   margin-right: 6px;
   vertical-align: middle;
+}
+
+/* How a meal was worked out (F8b): the estimate's reasoning and lookups in chat's thinking
+   register (the violet mark and tinted mono box of `.fb-thinking-trace`), so the two read alike. */
+.food-analysis {
+  text-align: left;
+}
+.food-analysis-sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: var(--fs-secondary);
+  color: var(--violet);
+  list-style: none;
+}
+.food-analysis-sum::-webkit-details-marker {
+  display: none;
+}
+.food-analysis-ic {
+  width: 16px;
+  height: 16px;
+}
+.food-analysis-trace {
+  margin-top: 6px;
+  padding: 9px 11px;
+  max-height: 220px;
+  overflow: auto;
+  overflow-anchor: none;
+  background: var(--violet-tint);
+  border-radius: 10px;
+  font: 12.5px / 1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.food-fix-basis {
+  text-align: left;
 }

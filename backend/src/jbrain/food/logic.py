@@ -30,6 +30,10 @@ class ItemDraft:
     fat_g: float
     source: str
     usual_id: str | None = None
+    # The food-table row the line was based on (F8b): "usda" or "off", its id, its name.
+    ref_source: str | None = None
+    ref_id: str | None = None
+    ref_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -115,10 +119,28 @@ def from_usual(usual: UsualRef) -> ItemDraft:
     )
 
 
-def parse_estimate(payload: object, usuals: Sequence[UsualRef]) -> list[ItemDraft]:
+@dataclass(frozen=True)
+class Basis:
+    """A food-table row the model was shown, which a line may name as its basis."""
+
+    source: str
+    id: str
+    name: str
+
+
+def ref_key(raw: str) -> str:
+    """How a model's `ref` is matched: "[USDA 171287]", "usda 171287" and "USDA  171287"
+    are one."""
+    return " ".join(raw.strip().strip("[]").lower().split())
+
+
+def parse_estimate(
+    payload: object, usuals: Sequence[UsualRef], bases: Mapping[str, Basis] | None = None
+) -> list[ItemDraft]:
     """The model's answer as storable lines. A line the model tied to a usual (its
     `usual` field, else its own name) takes the usual's numbers: the owner weighed that
-    once, which beats any guess from a photo."""
+    once, which beats any guess from a photo. A line's `ref` counts only when it names a
+    row the model was actually shown (`bases`), so a made-up id is never shown as a source."""
     if not isinstance(payload, dict):
         raise ValueError("estimate is not an object")
     rows = payload.get("items")
@@ -135,7 +157,16 @@ def parse_estimate(payload: object, usuals: Sequence[UsualRef]) -> list[ItemDraf
         usual = find_usual(named if isinstance(named, str) else None, usuals) or find_usual(
             draft.name, usuals
         )
-        drafts.append(from_usual(usual) if usual is not None else draft)
+        if usual is not None:
+            drafts.append(from_usual(usual))
+            continue
+        ref = row.get("ref")
+        basis = (bases or {}).get(ref_key(ref)) if isinstance(ref, str) else None
+        if basis is not None:
+            draft = replace(
+                draft, ref_source=basis.source, ref_id=basis.id, ref_name=basis.name[:300]
+            )
+        drafts.append(draft)
     return drafts
 
 

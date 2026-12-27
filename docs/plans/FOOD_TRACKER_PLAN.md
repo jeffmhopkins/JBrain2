@@ -1,10 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-<<<<<<< HEAD
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7◻️
-=======
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅
->>>>>>> df11d5963220a103f9defe632f7fdd5558d2eafb
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -96,6 +92,8 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
   numbers, writes the items and totals, and sets `ready`. A failure sets `failed`; the sheet offers
   *Try again*.
 - A meal with no photo (a note only, such as "2 eggs and toast") is estimated from the text alone.
+- Since F8b, with the food tables downloaded, the estimate is a short tool loop that checks them
+  and may search the web twice before it hands in the lines; this single call is its fallback.
 
 ## 5. API (`/api/food`, owner session, all queries RLS-scoped)
 
@@ -153,7 +151,10 @@ scopes of its own (Jerv's, a spoken one, a task run's) now reads the tracker und
 - `read_food_log` (sidecar v2) carries each day's calories burned on its day line and their
   average over finished days, under the same grant; the sidecar tells the model never to call
   eaten minus burned a deficit to act on.
-- Nothing leaves the box: the vision model is local, and no nutrition or barcode service is called.
+- The photo and note never leave the box: the vision model is local (`local_only`, refused on a
+  cloud route), and the food tables are a local copy (F8). The one thing that does leave is a meal
+  estimate's web search (F8b): at most two per meal, through the box's own SearXNG with no hosted
+  tier, carrying only a few words of a food's name, cleaned in code whatever the model wrote.
   Calories burned go phone → box only: the phone app reads Health Connect and the page sends the
   days to the box; no Google or Fitbit service is called.
 
@@ -777,8 +778,41 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
 - the tool is absent for personas outside the allowlist;
 - `panel_labels` and `toolSummary.ts` stay equal.
 
-<<<<<<< HEAD
-### F7 · Food references: USDA and Open Food Facts on the box, searched by the model
+### F7 · Trends redrawn as bands, and the night sheet
+
+The owner, 2026-12-27: *"Trends graphs should be better as far as pinch zoom and pan, we need better
+graph/plot types (min/max/averag) type"*, then *"Can I get sleep more like this? Maybe when
+clicked?"* (a lane-per-stage sleep chart). Three directions were mocked
+(`../mocks/food-tracker/trends-graphs/mock.html`); he picked **A, glow bands**, and the sleep sheet
+as mocked.
+
+- **Trends** reads 365 days once (`TREND_DAYS`) and every chart looks through one window
+  (`food/chartWindow.ts`): drag pans, two fingers pinch around their midpoint, a flick coasts, a
+  hold scrubs, a tap sets or clears the day, a double-tap zooms in; ctrl+wheel and a sideways wheel
+  on a desktop. The chips (1W, 1M, 3M, 6M, 1Y) ease the window instead of re-reading.
+- **Each row** (`food/BandChart.tsx`, arithmetic in `food/bands.ts`) is a glowing average inside
+  its low-to-high band, the middle half deeper. Buckets grow from a day to a month as the window
+  widens so none is thinner than 5 px; under a week the band and line are the trailing week's, so a
+  zoomed-in chart still has a band. Calories draw burned as a dashed line with the gap shaded green
+  (deficit) or rose (surplus). Rows: weight, calories, sleep, resting heart rate. Today's calories
+  eaten and burned stay out of every average, as before.
+- **The night sheet** (`food/SleepNight.tsx`) opens from Today's last-night card or from a night held
+  on Trends: one lane per stage (Awake, REM, Light, Deep) joined where the stage changes, pinch to
+  zoom into the night, hold to read a stretch; in bed, efficiency, time to fall asleep, wake-ups,
+  and each stage against the recent nights. `GET /trends` days gain `deep_min`, `light_min`,
+  `rem_min` and `awake_min` for that comparison. Health Connect has no restlessness record, so
+  there is no lane for it.
+- **Overnight heart rate** runs under the lanes on the same clock and window: a rose line with its
+  low marked, and the slice under a held finger read beside its label. `health.heart` adds each
+  recent day's five-minute averages (`AggregateGroupByDurationRequest`, `HeartRateRecord.BPM_AVG`,
+  a week per request) as `samples: [[epoch second, bpm], …]`, on the 31 days ending today only,
+  so a year's backfill chunk carries none. They ride on that day's `heart_daily` row (migration
+  0397, `samples jsonb`), so its RLS policy covers them: `PUT /heart` takes at most 1,440 a day,
+  each within a day of its date, and a day sent without `samples` keeps the ones stored, while an
+  empty list clears them. `GET /day` adds `heart_samples` (`{at, bpm}`) from bed to wake of its
+  night. Needs the phone app update as well as the box's.
+
+### F8 · Food references: USDA and Open Food Facts on the box, searched by the model
 
 The owner, 2026-12-27: *"is there a way for us to have an open source database of foods … that it
 actually either queries or can download"*, then *"add both and make sure that we're also allowing
@@ -799,7 +833,7 @@ ODbL asks for attribution and share-alike only when a database made from it is s
 The box keeps its copy private, so nothing is owed beyond credit: the PWA names *Open Food Facts
 (ODbL)* wherever one of its rows is shown.
 
-#### F7a · The reference store, its download, and `lookup_food`
+#### F8a · The reference store, its download, and `lookup_food`
 
 - **`app.food_refs`**, one row per reference food: `source` (`usda` or `off`), `source_id` (FDC id
   or barcode), `kind` (`generic` for USDA Foundation, SR Legacy and FNDDS; `branded` for USDA
@@ -860,76 +894,55 @@ The box keeps its copy private, so nothing is owed beyond credit: the PWA names 
 - **`lookup_food`** for Jerv and Brain: `{query}` returns up to four plain and four branded
   matches per 100 g with portions, framed as data. Read-only, `general`-free (reference data), allowlisted with `log_food`.
 
-#### F7b · The estimate looks foods up, may search the web twice, and shows its reasoning
+#### F8b · The estimate looks foods up, may search the web twice, and shows its reasoning
 
-- **The estimate becomes a short tool loop** on the same on-box vision model (`local_only`): the
-  photo and note as today, plus three tools: `lookup_food(name)` (the table above, at most eight
-  calls), `web_search(query)` (at most two per meal, through `web/search.py`'s chain, SearXNG
-  first), and `submit_estimate(items)`, whose schema is `vision.meal`'s items plus a per-line
-  `basis` (`{source: usda|off|web|usual|model, id, name}`). The prompt says the tables are
-  references: use a match's per-100 g figures when it is the same food, adjust them when it is close
-  (a different cut, cooked versus raw, added butter), and use its own judgement when nothing fits.
-  Grams stay the model's estimate from the photo and note.
-- **Searches carry only a food's name**, never the time, the note, the owner's stats or the photo.
-  A search's results come back framed as data (`neutralize_boundary`), and a failed search is
-  told to the model as an error it can work around. With no references installed and no search
-  available, the loop still runs with whatever tools answer.
-- **The old path stays the fallback.** If the loop errors, runs past six rounds, or ends without a
-  usable `submit_estimate`, the estimate falls back to today's single `vision.meal` call. An
-  estimate always comes back.
-- **Each line records its basis** in new nullable `food_items` columns `ref_source`, `ref_id`,
-  `ref_name`. A usual still wins over everything, as today.
-- **The reasoning** (`food_meals.analysis`, text, nullable): while the loop runs, the model's
-  reasoning deltas, each lookup and search with what it found, and the final pick are appended to
-  the meal row about once a second. The estimate sheet polls while *Estimating…* and shows it as
-  chats show reasoning (the same collapsible thinking block, open while it streams), and keeps it
-  as *How this was worked out* once the count is in, so the owner can read why before approving.
-  It is cleared when the meal is estimated again.
-- **Tests:** the loop's happy path, the eight-lookup and two-search caps, a search that fails, a
-  loop that never submits (falls back), a hostile search snippet (framed), only the food's name
-  reaching the search client, the basis columns, the analysis text growing and surviving, and the
-  sheet streaming then keeping it.
-=======
-### F7 · Trends redrawn as bands, and the night sheet
+As built (`food/analyze.py`, migration `food_meal_analysis`):
 
-The owner, 2026-12-27: *"Trends graphs should be better as far as pinch zoom and pan, we need better
-graph/plot types (min/max/averag) type"*, then *"Can I get sleep more like this? Maybe when
-clicked?"* (a lane-per-stage sleep chart). Three directions were mocked
-(`../mocks/food-tracker/trends-graphs/mock.html`); he picked **A, glow bands**, and the sleep sheet
-as mocked.
-
-- **Trends** reads 365 days once (`TREND_DAYS`) and every chart looks through one window
-  (`food/chartWindow.ts`): drag pans, two fingers pinch around their midpoint, a flick coasts, a
-  hold scrubs, a tap sets or clears the day, a double-tap zooms in; ctrl+wheel and a sideways wheel
-  on a desktop. The chips (1W, 1M, 3M, 6M, 1Y) ease the window instead of re-reading.
-- **Each row** (`food/BandChart.tsx`, arithmetic in `food/bands.ts`) is a glowing average inside
-  its low-to-high band, the middle half deeper. Buckets grow from a day to a month as the window
-  widens so none is thinner than 5 px; under a week the band and line are the trailing week's, so a
-  zoomed-in chart still has a band. Calories draw burned as a dashed line with the gap shaded green
-  (deficit) or rose (surplus). Rows: weight, calories, sleep, resting heart rate. Today's calories
-  eaten and burned stay out of every average, as before.
-- **The night sheet** (`food/SleepNight.tsx`) opens from Today's last-night card or from a night held
-  on Trends: one lane per stage (Awake, REM, Light, Deep) joined where the stage changes, pinch to
-  zoom into the night, hold to read a stretch; in bed, efficiency, time to fall asleep, wake-ups,
-  and each stage against the recent nights. `GET /trends` days gain `deep_min`, `light_min`,
-  `rem_min` and `awake_min` for that comparison. Health Connect has no restlessness record, so
-  there is no lane for it.
-- **Overnight heart rate** runs under the lanes on the same clock and window: a rose line with its
-  low marked, and the slice under a held finger read beside its label. `health.heart` adds each
-  recent day's five-minute averages (`AggregateGroupByDurationRequest`, `HeartRateRecord.BPM_AVG`,
-  a week per request) as `samples: [[epoch second, bpm], …]`, on the 31 days ending today only,
-  so a year's backfill chunk carries none. They ride on that day's `heart_daily` row (migration
-  0397, `samples jsonb`), so its RLS policy covers them: `PUT /heart` takes at most 1,440 a day,
-  each within a day of its date, and a day sent without `samples` keeps the ones stored, while an
-  empty list clears them. `GET /day` adds `heart_samples` (`{at, bpm}`) from bed to wake of its
-  night. Needs the phone app update as well as the box's.
->>>>>>> df11d5963220a103f9defe632f7fdd5558d2eafb
+- **The estimate is a short tool loop** on the same on-box vision model, through
+  `router.converse_stream` with `local_only` (added to the stream for this; a cloud route is
+  refused, as `complete` refuses one). The `vision.meal` route and its slot role are unchanged;
+  the system prompt is `food/prompts/vision_meal_tools.prompt`. Three tools: `lookup_food(query)`
+  (offered only when a table is downloaded, at most eight calls), `web_search(query)` (at most two
+  per meal), and `submit_estimate(items)`, whose items are `vision.meal`'s plus a nullable `ref`,
+  the bracketed id of the match a line is based on. Every property is required, nullable where
+  optional, per the strict-schema rule. The prompt says the matches are evidence, not answers: the
+  model uses one when it fits, adjusts it when it nearly fits, and estimates alone when nothing
+  does. Its numbers are stored as it gives them, never recomputed from the table.
+- **A `ref` counts only when it names a row the model was shown** in this run's lookups; a made-up
+  id is dropped. A usual still wins over everything.
+- **Searches carry only a food's name.** `search_text` keeps the first line, drops any word that
+  looks like a time, date, phone number or code (three digits running, or a digit beside
+  punctuation) and any symbol, and caps it at eight words and 80 characters. The worker searches
+  through its own `SearxngClient` with no Brave or Tavily tier, so nothing goes to a paid API.
+  Results come back framed as data, and a failed search is told to the model as one less reference.
+- **The single call stays the fallback.** With no table downloaded and no search wired, the
+  estimate is the single `vision.meal` call as before. If the loop raises, runs six rounds, or ends
+  without a usable estimate (one reminder to call `submit_estimate` first; JSON written as text is
+  also taken), the single call answers. An estimate always comes back.
+- **Each line records its basis** in nullable `food_items.ref_source` (`usda`/`off`), `ref_id`
+  and `ref_name`, whole or absent (a CHECK). Not a foreign key, so it outlives a removed table.
+  Renaming a line drops its basis; changing its grams keeps it. The fix sheet shows *Based on
+  USDA: …*.
+- **The reasoning** (`food_meals.analysis`, text, at most 40,000 characters): the model's
+  reasoning as it streams, each lookup and search as a `›` line with what it found, and the
+  outcome, written to the meal at most once a second while it is `estimating`. The single call's
+  reasoning is kept the same way, once it answers. A failed estimate keeps its account; a new one
+  starts it empty. The meal sheet shows it in chat's thinking register (violet mark, tinted mono
+  box), open and following while it streams, then folded under the lines as *How this was worked
+  out*. While the account keeps growing, the screen keeps polling past its two-minute give-up.
+- **A meal deleted or re-asked mid-loop** stops the loop at its next write, and nothing is applied.
+- **Tests:** `test_food_analyze.py` (the happy path with the model's own numbers kept, a made-up
+  `ref` dropped, the caps, a failed search, tables not downloaded, no references at all, a model
+  that never hands in, JSON as text, the round cap, a deleted meal, a cloud route refused, the
+  search text cleaning, the once-a-second writes), `test_food_analysis_pg.py` (the account and
+  basis on the meal, a rename dropping it, the CHECKs, a failed estimate's account cleared by Try
+  again), and the sheet tests (`MealSheet.test.tsx`, `FixLineSheet.test.tsx`).
 
 ## 8. Open choices for the owner
 
 - A calorie or protein target, and whether to show one at all (none is shown until set).
 - Whether a scale should feed weigh-ins (F3).
-- Whether to scan barcodes against the Open Food Facts copy F7 downloads.
+- Whether to scan barcodes against the Open Food Facts copy F8 downloads.
 - The card's title: still "Food & weight", or "Body" as the mocks have it, or something else (F4).
 - How long a meal can wait as *Needs review* (F4). Today it waits until he approves or discards
   it. A nudge after a day, or a discard after a week, are both easy.

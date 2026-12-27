@@ -4,7 +4,8 @@
 // A logged meal shows the same lines, a star to make it a favourite, and Delete. Both deletes
 // sit behind a second tap.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { BrainGlyph } from "../agent/glyphs";
 import { Sheet } from "../components/Sheet";
 import { CheckIcon, ChevronRightIcon, StarIcon } from "../components/icons";
 import { clockTime, kcalText, mealLabel } from "./format";
@@ -37,6 +38,45 @@ interface MealSheetProps {
 
 function grams(n: number | null): string {
   return n === null ? "–" : `${Math.round(n)} g`;
+}
+
+/** The estimate's own account (F8b): open and following the newest words while the box
+ *  works the meal out, then folded away under the lines as how it was worked out. */
+function Analysis({ text, live }: { text: string; live: boolean }) {
+  const [open, setOpen] = useState(live);
+  const box = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  useEffect(() => {
+    if (!live) setOpen(false);
+  }, [live]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each new piece of text re-follows.
+  useEffect(() => {
+    const el = box.current;
+    if (el && live && follow.current) el.scrollTop = el.scrollHeight;
+  }, [text, live]);
+  return (
+    <details
+      className="food-analysis"
+      open={open}
+      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+    >
+      <summary className="food-analysis-sum">
+        <BrainGlyph className="food-analysis-ic" />
+        <span>{live ? "Working it out…" : "How this was worked out"}</span>
+      </summary>
+      <div
+        className="food-analysis-trace"
+        ref={box}
+        aria-live={live ? "polite" : undefined}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        }}
+      >
+        {text}
+      </div>
+    </details>
+  );
 }
 
 export function MealSheet({
@@ -82,6 +122,7 @@ export function MealSheet({
   // A failed count can still be logged by hand: its lines are the owner's, added here.
   const showItems = (ready || meal.status === "failed") && items.length > 0;
   const canEdit = !logged && !saving && !unsaved && meal.status !== "estimating";
+  const analysis = meal.analysis?.trim() ?? "";
 
   return (
     <Sheet title={`${mealLabel(meal.meal_label)} · ${clockTime(meal.eaten_at)}`} onClose={onClose}>
@@ -135,15 +176,21 @@ export function MealSheet({
           </p>
         ) : meal.status === "estimating" ? (
           <>
-            <div className="food-skel" aria-hidden="true">
-              <span className="food-pending" />
-              <span className="food-pending" />
-              <span className="food-pending" />
-            </div>
+            {analysis ? (
+              <Analysis text={analysis} live />
+            ) : (
+              <div className="food-skel" aria-hidden="true">
+                <span className="food-pending" />
+                <span className="food-pending" />
+                <span className="food-pending" />
+              </div>
+            )}
             <p className="food-hint" aria-live="polite">
               {stale
                 ? "This is taking longer than usual."
-                : "Estimating… the lines land here in a few seconds."}
+                : analysis
+                  ? "Checking the food tables… the lines land here when it's done."
+                  : "Estimating… the lines land here in a few seconds."}
             </p>
           </>
         ) : meal.status === "failed" ? (
@@ -194,6 +241,8 @@ export function MealSheet({
             </p>
           </>
         )}
+
+        {meal.status !== "estimating" && analysis && <Analysis text={analysis} live={false} />}
 
         {canEdit && (onAddLine || onLogZero) && (
           <div className="food-hc-row">

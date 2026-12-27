@@ -1,5 +1,5 @@
 """Food references: the box's own copy of USDA FoodData Central and Open Food Facts
-(docs/plans/FOOD_TRACKER_PLAN.md F7a).
+(docs/plans/FOOD_TRACKER_PLAN.md F8a).
 
 `food_refs` is public reference data, not anybody's record, so it has no domain: a domain
 column would have nothing true to say, and fencing it by one would hide the table from the

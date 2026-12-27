@@ -1,4 +1,4 @@
-// The box's food tables (FOOD_TRACKER_PLAN.md F7a): USDA FoodData Central and Open Food Facts,
+// The box's food tables (FOOD_TRACKER_PLAN.md F8a): USDA FoodData Central and Open Food Facts,
 // downloaded to the box so a lookup never leaves it. Each can be downloaded, fetched again or
 // removed from here, never from a shell. The estimate and Jerv read them as references.
 
