@@ -239,6 +239,7 @@ _AUTHORS_BRIEF = {
     "song_versions",
     "make_loop",
     "generation_models",
+    "tool_explain",
     "geocode_reverse",
     "gmail_archive",
     "gmail_bulk_label",

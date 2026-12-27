@@ -446,6 +446,13 @@ needs no bump, while adding/changing one is a deliberate bump. A `ToolRegistry`
 discovers and validates sidecars at startup (invalid sidecar or missing handler →
 startup failure), and `schemas_for(scopes)` returns only the tools in scope.
 
+**jerv's list is a catalog** (`agent/tool_catalog.py`, `../plans/TOOL_CATALOG_PLAN.md` T3).
+When the admitted tools include `tool_explain`, `schemas_for` sends the `CORE` set (the most-
+called tools plus the compute tools) in full and every other tool with its exact schema but a
+one-line description; `tool_explain(name)` returns the full text as a tool result. Only jerv
+holds `tool_explain`, so other personas keep full descriptions. The list is the same on every
+call and never changes mid-chat, which keeps the warm prefix (`PROMPT_CACHE.md`) valid.
+
 **Every tool ships its "Worked"-strip polish — a requirement, not a nicety.** The
 PWA renders each call as a collapsible step row: a friendly label plus, inline to
 the right, the call's one human-readable target (the searched query, fetched url,

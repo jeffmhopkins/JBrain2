@@ -1873,7 +1873,9 @@ async def _run_tool_eval(
     task = "agent.turn"
     provider, model = await router_.effective_spec(task, SYSTEM_STRENGTH)
     served = model if provider == "local" else None
-    system, base, _hidden = await prime_inputs(registry, served, body.persona)
+    system, base, _hidden = await prime_inputs(
+        registry, served, body.persona, full=body.mode != "today"
+    )
     tools = tool_selection.build_tools(base, body.mode, frozenset(body.hot))
     offered = {t.name for t in tools}
     wanted = set(body.cases)

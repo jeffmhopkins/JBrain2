@@ -1,7 +1,12 @@
 # Tool Catalog — a scalable tool surface for a growing tool count
 
-> **Status:** In progress (W1, T0 and T1 shipped) · **Last verified:** 2026-12-18 ·
-> **Waves:** W0a◻️ W0b◻️ W1✅ W2◻️ W3◻️ · restart (§11): T0✅ T1✅ T2◻️ T3◻️ T4◻️
+> **Status:** In progress (W1, T0, T1 and T3 shipped) · **Last verified:** 2026-12-27 ·
+> **Waves:** W0a◻️ W0b◻️ W1✅ W2◻️ W3◻️ · restart (§11): T0✅ T1✅ T2◻️ T3✅ T4◻️
+> **T3 shipped 2026-12-27** (§11 "T3 the catalog"): jerv's 25 most-called tools plus `calculate`
+> and `run_python` go in full, every other tool as one line plus its exact schema, and
+> `tool_explain` returns the full text as a tool result. 79.2k → 60.9k prompt tokens, 204 → 201
+> of 228 on the fixture (noise at 3 runs). T2 (summaries as sidecar fields) was skipped: the
+> one-liners live in `agent/tool_catalog.py`.
 > **Restarted 2026-12-17 (§11).** jerv now holds 66 tools, 172.7k characters of description and
 > schema (~43k tokens) on every step, against 44 and 111k in August. T0 shipped the measuring
 > half the plan said must come first: `POST /api/debug/tool-eval` scores jerv's first tool
@@ -337,6 +342,46 @@ the remaining work so the eval exists before anything it gates, and maps onto th
 | **T2** | `summary` and `family` as `ToolSpec` fields, one version-bump wave (settles §5 for route (a): model-facing text stays inside the digest). Each summary probed against the fixture. | W0a | same |
 | **T3** | Mode (b) for jerv behind `catalog_mode`: hot core from T0's usage data keeps full prose, the rest send summary + schema, `tool_guide` serves the prose once per tool per chat. | W2 | passes ≥ T0 `b` baseline (142/155) over 5 runs, prefill down |
 | **T4** | Only if T3 still leaves a real context problem: long-tail schemas behind a fixed `tool_guide` + `use_tool(name, arguments)` pair (server-validated arguments), which keeps the tools array, and so the prefix cache, unchanged. Answers §7 without arming mid-turn. | W3 | T3's gate plus the bad-argument rate |
+
+### T3 the catalog (shipped 2026-12-27)
+
+By 2026-12-27 jerv held 98 tools (55 after T1, nine days earlier) and opened every chat with
+79.2k tokens, about 64k of them tool text and 15k the persona. The warm prefix held: 91% of
+new chats in the two weeks before restored it from Gufo's disk tier (1 GB in ~0.5 s, ~0.6 s to
+first token), and a cold read was ~26 s at ~3.1k tokens/s. So the cost was memory (each chat
+Gufo keeps ready carries its own ~1 GB of prefix rows, 1.55 GiB per 128k at q8), the ~26 s
+after a restart or update, and above all growth, not the warm path.
+
+Usage over 2026-12-13 to 27 (`GET /api/debug/tool-usage`): 25 tools made 90% of 5,207 calls,
+and 28 were never called. Those 25, plus `calculate` (`run_python` is already among them),
+are `tool_catalog.CORE`.
+
+The shape is mode (b) with the trigger moved off the persona: `ToolRegistry.schemas_for`
+briefs every tool outside `CORE` (and the `analyze_stream` constraint carrier) whenever the
+admitted list holds `tool_explain`. jerv holds it, nobody else does, so no persona is cut off
+from text it cannot fetch, and the keeper's prime, a chat re-read and the turn itself all build
+the identical list. Nothing is armed mid-chat: an eval probe whose list differed from the
+primed one re-read 60k tokens every time (~20 s), which is what arming would cost each change
+on this recurrent model. `catalog_mode` on `AgentProfile` was not needed.
+
+Fixture, 76 cases × 3, Qwen4 35B-A3B on the box:
+
+| List | Tools | Tool chars | Mean prompt tokens | Passes |
+|---|---|---|---|---|
+| full (`mode: full`) | 90 | 238.2k | 79.2k | **204 / 228** |
+| catalog (the default, then run as `b` with this core) | 91 | 170.0k | 60.9k | **201 / 228** |
+
+The model never called `tool_explain`. The tail cases (weather, records, radio, time, compute)
+did not move; the differences sat in core tools (helpers against `plan`) and in
+`video_change_caption`, which sent `read_video`'s work to `video_assets` 3/3 under its derived
+first sentence and now has an authored summary. `tests/unit/test_tool_catalog.py` caps jerv's
+opening prompt at 230k characters (persona plus tool text; ~219k at ship), so a new tool lands
+in the tail or the cap is raised on purpose. Re-run the eval after the box updates, `mode: full`
+beside the default, before changing `CORE`.
+
+T4 (the tail's schemas behind a fixed `use_tool`) would take the prefix to about 42k but sends
+arguments the model cannot see a schema for; it waits until growth puts the prefix back near
+79k.
 
 ### T1 merge and trim (shipped 2026-12-17, measured 2026-12-18)
 

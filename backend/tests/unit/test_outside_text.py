@@ -35,6 +35,7 @@ def test_the_clean_list_is_exactly_the_reviewed_one() -> None:
         "update_task",
         "name_artifact",
         "generation_models",
+        "tool_explain",
         "music_status",
         "video_status",
         "stop_music",

@@ -138,6 +138,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "track_score",
             "song_versions",
             "generation_models",
+            "tool_explain",
             "transcribe",
             "analyze_video",
             "video_assets",

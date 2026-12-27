@@ -1038,6 +1038,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # The chat's artifacts by name (migration 0316): its own state, no domain past it.
         "name_artifact",
         "find_artifacts",
+        # The catalog's full text for a tool listed in one line (agent/toolguide.py).
+        "tool_explain",
         *web,
     }
     assert registry.names() == shipped
@@ -2527,6 +2529,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "lookup_food",
             1,
             "0f8831e4021e280053d80d372609d134aede164e49a85e6a7cfd5b049014998e",
+        ),
+        # The full text of a tool the catalog lists in one line (TOOL_CATALOG_PLAN.md T3).
+        "tool_explain.tool": (
+            "tool_explain",
+            1,
+            "52c8c877b2c6436e97743f1831cb2fcc7a920ffa8e28af17539f2d093b993447",
         ),
     }
     # Every shipped sidecar must appear above — a new `.tool` cannot slip in

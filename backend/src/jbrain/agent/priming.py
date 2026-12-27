@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Collection
 from typing import Any, Protocol
 
+from jbrain.agent import tool_catalog
 from jbrain.agent.agents import (
     AGENTS,
     JERV_LIGHT_AGENT,
@@ -106,12 +107,14 @@ async def prime_inputs(
     agent: str = JERV,
     *,
     on_request: Collection[str] = (),
+    full: bool = False,
 ) -> tuple[str, list[LlmTool], frozenset[str]]:
     """`agent`'s prime prefix: (system prompt, tool objects, hidden set). Mirrors
     `api.agent`'s turn assembly for a persona that reads no knowledge base: an empty read
     scope and the tools of a turn the owner typed (`agent_for_owner_reply`), which is the turn
     a new chat opens with. A prompt that needs runtime text is `PersonaPrompt`'s. `on_request` is
-    what a chat already under way was offered besides."""
+    what a chat already under way was offered besides. `full` is the tool-selection eval's
+    baseline: every description in full and no `tool_explain`, a list no turn is sent."""
     profile = agent_for_owner_reply(agent)
     # crop_regions is model-gated (readtools.canvas_hidden_for_model), and this prefix
     # must match the turn's tool block exactly or the KV prefix it primed is useless from
@@ -136,6 +139,8 @@ async def prime_inputs(
         | video_hidden(watches_video)
         | vision_hidden(sees_images)
     )
+    if full:
+        hidden |= {tool_catalog.EXPLAIN}
     tools = registry.schemas_for((), profile.tools, profile.extra_tools, hidden)
     return profile.prompt, tools, hidden
 

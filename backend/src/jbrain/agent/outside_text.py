@@ -42,6 +42,7 @@ OUTSIDE_TEXT_CLEAN = frozenset(
         "update_task",
         "name_artifact",
         "generation_models",
+        "tool_explain",
         "music_status",
         "video_status",
         "stop_music",

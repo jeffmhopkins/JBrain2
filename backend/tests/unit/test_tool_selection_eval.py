@@ -17,6 +17,7 @@ from starlette.requests import Request
 from jbrain import model_calls
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.loop import TURN_MAX_TOKENS
+from jbrain.agent.tool_catalog import AUTHORED
 from jbrain.agent.tool_usage import PersonaTurns, ToolUsage
 from jbrain.api import debug
 from jbrain.evals import tool_selection as ts
@@ -80,7 +81,7 @@ def test_the_fixture_keeps_no_tool_controls() -> None:
 
 
 def test_every_authored_summary_names_a_jerv_tool() -> None:
-    assert set(ts.AUTHORED) <= JERV_TOOLS
+    assert set(AUTHORED) <= JERV_TOOLS
 
 
 def test_today_is_the_live_list_unchanged() -> None:
@@ -101,7 +102,7 @@ def test_mode_b_shortens_only_descriptions_outside_the_hot_core() -> None:
     by_name = {t.name: t for t in out}
     assert by_name["web_search"].description == long
     assert by_name["analyze_stream"].description == long  # its prose carries a constraint
-    assert by_name["weather"].description == ts.AUTHORED["weather"]
+    assert by_name["weather"].description == AUTHORED["weather"]
     assert by_name["zzz_unlisted"].description == "First sentence here."
     # Every tool stays callable with its exact schema, in the same order, plus the explainer.
     assert [t.name for t in out] == [*[t.name for t in base], "tool_explain"]
@@ -211,8 +212,10 @@ async def test_the_eval_route_scores_the_fixture_with_jervs_own_prompt_and_tools
 ) -> None:
     seen: dict[str, Any] = {}
 
-    async def fake_prime(_registry: Any, served: str | None, agent: str) -> Any:
-        seen["served"], seen["agent"] = served, agent
+    async def fake_prime(
+        _registry: Any, served: str | None, agent: str, *, full: bool = False
+    ) -> Any:
+        seen["served"], seen["agent"], seen["full"] = served, agent, full
         return "JERV PROMPT", [_tool("weather"), _tool("web_search")], frozenset()
 
     monkeypatch.setattr(debug, "prime_inputs", fake_prime)
@@ -230,7 +233,8 @@ async def test_the_eval_route_scores_the_fixture_with_jervs_own_prompt_and_tools
     job = request.app.state.debug_jobs[submitted.job_id]
     assert job["status"] == "done", job["error"]
     out = cast(debug.ToolEvalOut, job["result"])
-    assert seen == {"served": "qwen4-test", "agent": "jerv"}
+    # Mode b is briefed from the full list, so its hot set is the only core in play.
+    assert seen == {"served": "qwen4-test", "agent": "jerv", "full": True}
     assert (out.passes, out.runs) == (2, 4)
     assert [c.name for c in out.cases] == ["forecast", "thanks"]
     assert out.cases[1].picks == {"weather": 2}
@@ -259,7 +263,7 @@ async def test_the_eval_route_scores_the_fixture_with_jervs_own_prompt_and_tools
 async def test_a_helper_case_is_sent_its_own_run_mode_and_others_the_boxes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def fake_prime(_registry: Any, _served: str | None, _agent: str) -> Any:
+    async def fake_prime(_registry: Any, _served: str | None, _agent: str, **_: Any) -> Any:
         return "P", [_tool("weather"), _tool("web_search"), _tool("spawn_subagent")], frozenset()
 
     monkeypatch.setattr(debug, "prime_inputs", fake_prime)
@@ -297,7 +301,7 @@ async def test_a_helper_case_is_sent_its_own_run_mode_and_others_the_boxes(
 async def test_a_case_whose_tools_the_box_lacks_is_skipped_not_missed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def fake_prime(_registry: Any, _served: str | None, _agent: str) -> Any:
+    async def fake_prime(_registry: Any, _served: str | None, _agent: str, **_: Any) -> Any:
         return "P", [_tool("weather")], frozenset()
 
     monkeypatch.setattr(debug, "prime_inputs", fake_prime)
@@ -320,7 +324,7 @@ async def test_a_case_whose_tools_the_box_lacks_is_skipped_not_missed(
 
 
 async def test_only_one_eval_runs_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake_prime(_registry: Any, _served: str | None, _agent: str) -> Any:
+    async def fake_prime(_registry: Any, _served: str | None, _agent: str, **_: Any) -> Any:
         return "P", [_tool("weather")], frozenset()
 
     monkeypatch.setattr(debug, "prime_inputs", fake_prime)

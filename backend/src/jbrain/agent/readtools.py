@@ -79,6 +79,7 @@ from jbrain.agent.rpgtools import build_rpg_handlers
 from jbrain.agent.runlog import AgentRunLog
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.agent.spawn import SpawnRef, SpawnService
+from jbrain.agent.toolguide import ExplainRef
 from jbrain.agent.toolregistry import ToolRegistry, load_registry
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.analysis.neighborhood import (
@@ -1320,6 +1321,7 @@ def build_registry(
     can never ship unwired."""
     spawn_ref = SpawnRef()
     news_briefing_ref = NewsBriefingRef()
+    explain_ref = ExplainRef()
     registry = load_registry(
         TOOLS_DIR,
         {
@@ -1550,6 +1552,9 @@ def build_registry(
             "tell_helper": spawn_ref.tell,
             # The daily briefing engine, late-bound below once a router exists.
             "news_briefing": news_briefing_ref,
+            # The full text of a tool the catalog lists in one line (agent/tool_catalog.py),
+            # late-bound below: it reads the registry being built.
+            "tool_explain": explain_ref,
             # A chat's pad (agent/padtools.py): named text files jerv edits in place, over the
             # owner-only `chat_pad_files` table; always wired (the table always exists).
             **build_pad_handlers(maker),
@@ -1593,6 +1598,7 @@ def build_registry(
             | OPTIONAL_FOOD_LOG_TOOL
         ),
     )
+    explain_ref.registry = registry
     # Wire the spawn service now that the registry exists (children run on it). It
     # needs the LLM router; when none is configured the ref stays unbound and a spawn
     # call refuses cleanly rather than erroring.

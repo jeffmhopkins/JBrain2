@@ -201,6 +201,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # Which models the music and image tools run on, read before researching how to
         # prompt them.
         "generation_models",
+        # The full text of a tool the catalog lists in one line (agent/tool_catalog.py).
+        # Holding it is what puts a turn's tool list in catalog form.
+        "tool_explain",
         "transcribe",
         "analyze_video",
         # Make a video on the videorender sidecar (HTML_VIDEO_PLAN.md §5): gather the chat's
