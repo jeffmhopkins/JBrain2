@@ -133,6 +133,8 @@ async def test_read_list_surfaces_a_list_card_view() -> None:
     out = await handlers(FakeLists(one=one))["read_list"]({"list_id": "L1"}, CTX)
     assert isinstance(out, ToolOutput)
     assert out.view is not None and out.view.view == "list_card"
+    quiet = await handlers(FakeLists(one=one))["read_list"]({"list_id": "L1", "show": False}, CTX)
+    assert isinstance(quiet, ToolOutput) and quiet.view is None and str(quiet) == str(out)
     # Data-only slots the PWA's checklist renders — never model markup.
     assert out.view.data == {
         "list_id": "L1",

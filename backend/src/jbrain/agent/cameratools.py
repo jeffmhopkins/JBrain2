@@ -144,7 +144,7 @@ def build_camera_handlers(
         )
 
     async def _look(
-        cam: ThinginoCamera, camera: CameraConfig, ctx: ToolContext, lead: str
+        cam: ThinginoCamera, camera: CameraConfig, ctx: ToolContext, lead: str, show: bool = True
     ) -> tuple[ToolOutput | str, str | None]:
         """The still as a tool answer, and its image id once kept."""
         frame = await cam.snapshot()
@@ -173,7 +173,7 @@ def build_camera_handlers(
             )
             out = ToolOutput(
                 summary,
-                view=chat_image_view(row),
+                view=chat_image_view(row) if show else None,
                 result_brief=f"image_id {image_id}",
                 images=(picture,),
             )
@@ -182,7 +182,11 @@ def build_camera_handlers(
             f"{lead}Took a still from camera {camera.name} (image_id {image_id}). Use"
             f" {look_hint(image_id, can_see=ctx.can_see_images)} to look at it."
         )
-        out = ToolOutput(summary, view=chat_image_view(row), result_brief=f"image_id {image_id}")
+        out = ToolOutput(
+            summary,
+            view=chat_image_view(row) if show else None,
+            result_brief=f"image_id {image_id}",
+        )
         return out, image_id
 
     async def _save_view(camera: CameraConfig, arguments: dict, ctx: ToolContext) -> str:
@@ -223,7 +227,9 @@ def build_camera_handlers(
             return camera
         try:
             async with camera_factory(camera) as cam:
-                answer, image_id = await _look(cam, camera, ctx, "")
+                answer, image_id = await _look(
+                    cam, camera, ctx, "", show=arguments.get("show", True) is not False
+                )
                 # Where it looked, for the log; a camera with no motors still gives a still.
                 pan = tilt = None
                 with contextlib.suppress(CameraError):
@@ -290,7 +296,13 @@ def build_camera_handlers(
                     # The move has landed: a still that fails now is the still's failure,
                     # not the move's.
                     try:
-                        answer, image_id = await _look(cam, camera, ctx, lead + " ")
+                        answer, image_id = await _look(
+                            cam,
+                            camera,
+                            ctx,
+                            lead + " ",
+                            show=arguments.get("show", True) is not False,
+                        )
                     except CameraError as exc:
                         answer = f"{lead} Couldn't get a still afterwards: {exc}."
                 (from_pan, from_tilt), (to_pan, to_tilt) = (

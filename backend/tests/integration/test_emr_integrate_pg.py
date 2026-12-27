@@ -231,6 +231,10 @@ async def test_read_labs_tool_returns_records_and_firewalls(maker, tmp_path):  #
         assert trend.view.view == "lab_chart"
         assert trend.view.data["domain"] == "health"
         assert len(trend.view.data["series"][0]["points"]) >= 2
+    quiet = await handlers["read_labs"](
+        {"analyte": "platelet", "trend": True, "show": False}, owner
+    )
+    assert isinstance(quiet, ToolOutput) and quiet.view is None and str(quiet) == str(trend)
     # A general-only scope sees nothing — the firewall is the tooth (§5, §7.2): no rows,
     # and therefore no view can leak a health reading through the render channel.
     general = SessionContext(principal_kind="capability_token", domain_scopes=("general",))

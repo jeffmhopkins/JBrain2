@@ -690,7 +690,7 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         text = food_log_text(rows, meals, tz, first, last, today) + note
         n = len(meals)
         brief = f"{n} meal{'' if n == 1 else 's'}" if n else "none logged"
-        view = food_chart_view(rows)
+        view = food_chart_view(rows) if arguments.get("show", True) is not False else None
         if view is not None:
             return ToolOutput(text, view=view, result_brief=brief)
         return ToolOutput(text, result_brief=brief)
@@ -712,7 +712,11 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         text = weight_text(weights, averages, unit, tz, first, last) + note
         n = len(weights)
         brief = f"{n} weigh-in{'' if n == 1 else 's'}" if n else "none on record"
-        view = weight_chart_view(weights, averages, unit)
+        view = (
+            weight_chart_view(weights, averages, unit)
+            if arguments.get("show", True) is not False
+            else None
+        )
         if view is not None:
             return ToolOutput(text, view=view, result_brief=brief)
         return ToolOutput(text, result_brief=brief)
@@ -742,7 +746,7 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         text = heart_text(rows, first, last) + note
         n = len(rows)
         brief = f"{n} day{'' if n == 1 else 's'}" if n else "none on record"
-        view = heart_chart_view(rows)
+        view = heart_chart_view(rows) if arguments.get("show", True) is not False else None
         if view is not None:
             return ToolOutput(text, view=view, result_brief=brief)
         return ToolOutput(text, result_brief=brief)

@@ -147,7 +147,7 @@ def build_appointment_handlers(appointments: AppointmentsRepo) -> dict[str, Tool
         # The text is the model's; the card is the owner's tappable appointment.
         return ToolOutput(
             format_appointment(appt, ctx.timezone),
-            view=appointment_card(appt),
+            view=appointment_card(appt) if arguments.get("show", True) is not False else None,
             # WHEN it is: the one fact an appointment is opened for.
             result_brief=_when(appt, ctx.timezone),
         )

@@ -123,9 +123,14 @@ def build_hurricane_handlers(
             return _NO_STORMS
         nearest, distance, bearing = _nearest(storms, hit)
         detail = await _gather_detail(gis_client, nws_client, surge_client, nearest, hit)
+        shown = arguments.get("show", True) is not False
         return ToolOutput(
-            _summarize(hit, nearest, distance, bearing, len(storms), detail),
-            view=hurricane_view(hit, nearest, distance, bearing, len(storms), detail),
+            _summarize(hit, nearest, distance, bearing, len(storms), detail, shown),
+            view=(
+                hurricane_view(hit, nearest, distance, bearing, len(storms), detail)
+                if shown
+                else None
+            ),
             result_brief=f"{nearest.name} {round(distance)} mi",
         )
 
@@ -461,13 +466,14 @@ def _summarize(
     bearing: str,
     active_count: int,
     detail: StormDetail,
+    shown: bool = True,
 ) -> str:
     """A concise observation for the model. Names the nearest storm, where it is, its
     strength and motion, then the OFFICIAL alert (if any) and the derived arrival —
     flagged approximate — and notes the card carries the rest. Binds the model to the
     honesty boundary: official warnings come from NWS where it covers the point; surge,
     rainfall, and arrival timing are approximate or banded, and evacuation follows
-    official orders, not this card."""
+    official orders, not this tool."""
     move = movement(storm)
     motion = f"moving {move}" if move != "stationary" else "nearly stationary"
     parts = [
@@ -489,13 +495,16 @@ def _summarize(
     if detail.coverage == "global":
         parts.append(
             "This point is outside NWS coverage, so no official watches/warnings or local "
-            "timeline are available — the card shows the storm and its forecast track only."
+            "timeline are available."
+        )
+    if shown:
+        parts.append(
+            "The app is showing a hurricane card with the storm's vitals, forecast track, and "
+            "(where NWS covers the place) the official alert and a local wind/rain timeline."
         )
     parts.append(
-        "The app is showing a hurricane card with the storm's vitals, forecast track, and "
-        "(where NWS covers the place) the official alert and a local wind/rain timeline. "
         "Surge is a banded estimate and arrival/impact timing is approximate — for "
         "watches, warnings, and especially evacuation decisions, defer to official "
-        "NWS/NHC advisories and local emergency management, not this card."
+        "NWS/NHC advisories and local emergency management, not this tool."
     )
     return " ".join(parts)

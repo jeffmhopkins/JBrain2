@@ -341,6 +341,12 @@ def test_not_configured_reports_clearly() -> None:
 # --- the tool handler: full US assembly ------------------------------------
 
 
+async def test_show_false_returns_the_storm_without_a_card() -> None:
+    out = await _tool(_handler())({"location": "Tampa, FL", "show": False}, CTX)
+    assert isinstance(out, ToolOutput) and out.view is None and out.result_brief
+    assert "card" not in out and "defer to official" in out
+
+
 async def test_full_us_assembly_builds_every_tab() -> None:
     out = await _tool(_handler())({"location": "Tampa, FL"}, CTX)
     assert isinstance(out, ToolOutput)

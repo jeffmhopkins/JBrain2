@@ -55,6 +55,13 @@ async def test_weather_routes_by_when(arguments: dict, picked: str, rng: str | N
         assert passed["range"] == rng
 
 
+@pytest.mark.parametrize("when", ["today", "week", "storm"])
+async def test_weather_passes_show_through(when: str) -> None:
+    tool, seen = _weather()
+    await tool["weather"]({"when": when, "show": False}, CTX)
+    assert seen[-1][1]["show"] is False
+
+
 async def test_news_with_a_category_reads_the_feeds_and_without_one_searches() -> None:
     handlers = build_web_handlers(SearxngClient(""), WebFetcher())  # no feeds wired
     assert "news_search" not in handlers and "news_feed" not in handlers

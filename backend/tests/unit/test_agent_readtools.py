@@ -1219,8 +1219,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "read_list.tool": (
             "read_list",
-            1,
-            "d8d8ba35f781e7485b395a4c47b6f10a21beb020b28a86039a5e6a907579d562",
+            2,
+            "c10af93b2a238b8811c599e17c63b70adeec696477f144e77b48ad404fcabbba",
         ),
         "create_list.tool": (
             "create_list",
@@ -1294,8 +1294,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "read_labs.tool": (
             "read_labs",
-            1,
-            "d0eb90ac9c6e5953509d9ada921025adb5e3509a679880d6852c90e11c3b0cdc",
+            2,
+            "1ef5711ff422c89d3a4afe51d28c309d9f7c11487f495de94f57e087124a4174",
         ),
         "read_encounters.tool": (
             "read_encounters",
@@ -1304,8 +1304,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "read_appointment.tool": (
             "read_appointment",
-            1,
-            "5dc14fae478e6696019b6da85fae655c6e10ac6c36fe1c6a9d2e78dcdb94ee95",
+            2,
+            "6b69d63372c148b38627546053b092dd9079995774945ce88773c7ed2a0254d5",
         ),
         "manage_appointment.tool": (
             "manage_appointment",
@@ -1721,8 +1721,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "transcribe.tool": (
             "transcribe",
-            4,
-            "449460d004f2be5ec26c070bdecfa9daa5e354f8bfdb2c256abafe09e483d00b",
+            5,
+            "d67dc09a5667ef8b267dc784351315037e07fcd9c81bc7fa7cbdcf0b32246e6f",
         ),
         "analyze_video.tool": (
             "analyze_video",
@@ -1826,8 +1826,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # look v2 / move v3: the camera setup path named is Device settings → Cameras.
         "camera_look.tool": (
             "camera_look",
-            2,
-            "a11738c8623799c73cd7e24fbd0806ef3c4a462ab6cad65b75f23e6550883979",
+            3,
+            "4bfc2c7810da35343a00d554540cf5c78ab29c93fd851aca1016332d7ec7b444",
         ),
         # W3g: the motion the cameras recorded in a window, and a few of its stills.
         "camera_events.tool": (
@@ -1838,8 +1838,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2 (W3a): saved views — `view` goes to one by name, `save_view` names where it points.
         "camera_move.tool": (
             "camera_move",
-            3,
-            "0e251a3b3a8bb304a53117bb22b39587eb1b490db5b0bbe440fffbd3457af816",
+            4,
+            "9b32595d0a6be9bc1d997ae1bff0f9950a54cbec4b9fcad5cae532f1cd0ebf69",
         ),
         # DOOR_TALK_PLAN.md A1: speaking and hearing through a camera, on a timed card.
         "camera_say.tool": (
@@ -1891,8 +1891,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v5 takes weather_history and hurricane as `when: past|storm` (TOOL_CATALOG_PLAN.md T1).
         "weather.tool": (
             "weather",
-            5,
-            "c49616eea4516f6e5e3f119b0629a6d311738b224b09034734160665dfda5194",
+            6,
+            "59b8087ee22ed1f33ea6eef22a2e1eed94e8ba1b882432105e3771155f1e4fde",
         ),
         "gmail_search.tool": (
             "gmail_search",
@@ -2112,8 +2112,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # owner reads on the card, the Tasks tab and the push.
         "widget.tool": (
             "widget",
-            5,
-            "4309065dd3aa9cbd4e1bf53b56d752b4f28bd63cbe40e8256fd6565c322e6d24",
+            6,
+            "09f7dbfd724008d8666bc1c1ab62019897deab083457ac1fd5997f81827cd58b",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
@@ -2132,8 +2132,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "crop_regions.tool": (
             "crop_regions",
-            5,
-            "a1135600b57db9fe19bb8425dedd0864683a88f8bda8475e80bf2ef78e8eec2b",
+            6,
+            "46bd7609cfe31a9fb5f4391c7c37d6e30f6054c297e4fee670c24e17eb07818f",
         ),
         "prefs_read.tool": (
             "prefs_read",
@@ -2500,13 +2500,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # read_food_log v4: the tracker is JHealth, once "Food & weight", and both names mean it.
         "read_food_log.tool": (
             "read_food_log",
-            4,
-            "f14ccb2500a3ec65d097926a9fd039410ff04c24bc8698780518f8b611013889",
+            5,
+            "1881d7a904cfe4647e40ef8ccd48c140a715fe365d1c6bdc5b2f9e7f7a69aa57",
         ),
         "read_weight.tool": (
             "read_weight",
-            2,
-            "54e9658f989d7a59bb1a84174334b4fb158e711421420556c70bb9d14bc541f5",
+            3,
+            "355b54c96cd5ee259f722b806f95339b0197604833261265b2f1d77f9f6af618",
         ),
         # F5: the watch's sleep and heart rate through Health Connect, watch estimates and
         # no medical advice, one spoken sentence. v2: wake-ups, fell asleep, the timeline, the
@@ -2521,8 +2521,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "read_heart_rate.tool": (
             "read_heart_rate",
-            1,
-            "173caa59ab686da60a53cb21997a4572170d3f22c8901efba02ab834f001d0c6",
+            2,
+            "5a8c2482776395201986e1d60d2223cfa3c8f77b312c4de34135b2be195c7b6f",
         ),
         # A meal from the chat (F6): proposed with a card, approved only by the owner.
         "log_food.tool": (
