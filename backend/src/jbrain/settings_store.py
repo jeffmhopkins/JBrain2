@@ -224,6 +224,10 @@ OWNER_TIMEZONE_KEY = "owner_timezone"
 # A FILTER, never an identity: a callsign is plain bytes in a frame and forges trivially
 # (deploy/sdr/packets.py). Nothing may gate an action on it.
 OWNER_CALLSIGN_KEY = "owner_callsign"
+
+# The owner's own themes (Device settings → Theme, api/themes.py): a list of {id, name,
+# colors}, synced so every phone offers them. Which theme a phone wears stays on that phone.
+THEMES_KEY = "themes"
 # The owner's Minecraft gamertag, set on the Minecraft screen. A Minecraft_Dave chat starts
 # out about this player (docs/plans/MINECRAFT_BEDROCK_PLAN.md §P1); unset, the chat has no
 # player and its goal, log and memory writes refuse rather than guess. Like the callsign,

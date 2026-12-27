@@ -1,0 +1,73 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Theme B · Edit on the screen</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="chrome.css"><link rel="stylesheet" href="theme.css">
+<style>
+.stage { flex: none; position: sticky; top: -4px; z-index: 2; background: var(--bg); padding: 4px 0 8px; margin: -4px 0 0; }
+.stage .chs { height: 330px; }
+.stage [data-tok] { cursor: pointer; outline-offset: 2px; border-radius: 6px; }
+.stage [data-tok].sel { outline: 2px dashed var(--steel); }
+.hint { font-size: var(--fs-micro); color: var(--text-3); text-align: center; padding-top: 6px; }
+.pchips { flex: none; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+.pchip { flex: none; display: flex; align-items: center; gap: 8px; border: 1.5px solid var(--border); border-radius: 999px; padding: 4px 12px 4px 4px; cursor: pointer; font-size: var(--fs-secondary); background: var(--surface); }
+.pchip.on { border-color: var(--steel); color: var(--steel-text); }
+.pchip .pd { width: 26px; height: 26px; border-radius: 50%; overflow: hidden; display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border); background-size: cover; background-position: center; }
+.tokgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.tok { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 2px; border-radius: 12px; cursor: pointer; border: 1.5px solid transparent; font-size: var(--fs-micro); color: var(--text-2); text-align: center; }
+.tok.sel { border-color: var(--steel); background: var(--steel-tint); color: var(--text); }
+.tok .sw-dot { width: 32px; height: 32px; }
+.inline-bg { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+.inline-bg .strip { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.inline-bg .strip i { flex: none; width: 34px; height: 60px; border-radius: 7px; background-size: cover; background-position: center; border: 1px solid var(--border); }
+.inline-bg .strip .add { display: grid; place-items: center; border-style: dashed; color: var(--text-2); cursor: pointer; }
+.inline-bg .strip .add .ic { width: 16px; height: 16px; }
+</style></head><body>
+<p class="dir">Theme B · Edit on the screen</p>
+<p class="dirsub">The chat screen itself sits at the top, in the theme's colors and over its background picture, and stays pinned while you scroll. Tap anything on it (the title, an answer, your bubble, the omnibox, the faint hint) and that color is selected and opens in the picker; or pick it from the grid of twelve swatches below. Themes are a row of chips across the top. The background lives right under the screen: its pictures as a strip, darkness as a slider, and the add and generate buttons. Built-in themes fork on first change, as in A. Try: tap the answer text on the screen, drag Darkness, tap the dice.</p>
+<div class="frames">
+  <div><p class="cap"><b>Opened</b> · Dark+, no picture yet.</p><div class="phone" data-mock></div></div>
+  <div><p class="cap"><b>Picture theme</b> · Northern lights; the answer text is selected.</p><div class="phone" data-mock data-active="mine-2" data-open="sel"></div></div>
+  <div><p class="cap"><b>Picker</b> · tapped the omnibox, its Raised color opens.</p><div class="phone" data-mock data-active="mine-2" data-open="pick"></div></div>
+  <div><p class="cap"><b>Light</b> · Paper, with a photo of your own at 35%.</p><div class="phone" data-mock data-active="paper" data-open="paperbg"></div></div>
+</div>
+<script src="theme.js"></script>
+<script>
+const render = (api, body) => {
+  const { st, icon, TOKENS } = api;
+  const c = api.colors(), act = api.active(), bg = api.bg();
+  const dot = (p) => p.bg && p.bg.set.length ? `<span class="pd" style="background-image:url(${p.bg.set[0]})"></span>` : `<span class="pd">${['bg', 'surface', 'steel', 'text'].map((k) => `<i style="background:${p.c[k]}"></i>`).join('')}</span>`;
+  const bad = api.failing(c);
+  body.innerHTML = `
+    <div class="pchips">${st.presets.map((p) => `<div class="pchip ${p.id === st.activeId ? 'on' : ''}" data-p="${p.id}">${dot(p)}${p.name}${p.id === st.activeId && api.dirty() ? ' ·' : ''}</div>`).join('')}<div class="pchip" data-new>${icon('plus')}New</div></div>
+    <div class="stage">${api.chatShot(0)}<div class="hint">Tap any part of the screen to change its color</div></div>
+    ${api.dirty() ? `<div class="dbar"><span class="grow">Changed ${act.name}</span><button class="btn ghost" data-undo>Undo</button><button class="btn primary" data-save>Save as new</button></div>` : ''}
+    <div class="card inline-bg">
+      <div class="row"><span class="lab grow">Background</span><span class="xs dim">${bg && bg.set.length > 1 ? 'Next picture goes to the next chat' : ''}</span></div>
+      <div class="strip">${(bg ? bg.set : []).map((x) => `<i style="background-image:url(${x.startsWith('gen:') ? '' : x})"></i>`).join('')}<i class="add" data-photo>${icon('plus')}</i><i class="add" data-gen>${icon('dice')}</i></div>
+      ${bg && bg.set.length ? `<div class="row"><span class="sm dim" style="width:72px">Darkness</span><input type="range" class="rng grow" min="20" max="90" step="5" value="${bg.dim}" data-dim><span class="mono sm dim" data-dv style="width:36px;text-align:right">${bg.dim}%</span></div>` : '<span class="sm dim3">No picture: the plain background color.</span>'}
+    </div>
+    <div class="card" style="padding:10px"><div class="tokgrid">${TOKENS.map((t) => `<div class="tok ${st.sel === t.k ? 'sel' : ''}" data-k="${t.k}"><span class="sw-dot" style="background:${c[t.k]}"></span>${t.label}</div>`).join('')}</div></div>
+    ${bad.length ? `<div class="warnline">${icon('warn')}<span>${bad.map((b) => b.label).join(', ')} may be hard to read.</span></div>` : `<p class="note">Every word clears the readability checks.</p>`}
+  `;
+  // Map parts of the chat screen to the colors they wear.
+  const stage = body.querySelector('.stage .chs');
+  const parts = [['.chs-top', 'text'], ['.chs-bot', 'text-2'], ['.chs-me', 'surface-2'], ['.chs-omni', 'surface'], ['.chs-in', 'text-3'], ['.chs-tabs', 'border']];
+  if (!bg || !bg.set.length) parts.push(['.chs-msgs', 'bg']);
+  parts.forEach(([sel, k]) => { const el = stage.querySelector(sel); el.dataset.tok = k; if (st.sel === k) el.classList.add('sel'); el.onclick = (e) => { e.stopPropagation(); st.sel = k; api.rerender(true); api.picker(k); }; });
+  body.querySelectorAll('[data-k]').forEach((t) => (t.onclick = () => { st.sel = t.dataset.k; api.rerender(true); api.picker(t.dataset.k); }));
+  body.querySelectorAll('[data-p]').forEach((el) => (el.onclick = () => api.pick(el.dataset.p)));
+  const q = (s) => body.querySelector(s);
+  q('[data-new]').onclick = () => api.saveSheet();
+  if (q('[data-save]')) q('[data-save]').onclick = () => api.saveSheet();
+  if (q('[data-undo]')) q('[data-undo]').onclick = () => api.discard();
+  q('[data-photo]').onclick = () => api.bgSheet();
+  q('[data-gen]').onclick = () => api.genSheet();
+  const dim = q('[data-dim]');
+  if (dim) { dim.oninput = () => { bg.dim = +dim.value; q('[data-dv]').textContent = bg.dim + '%'; const d = stage.querySelector('.bgdim'); const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.bg.slice(i, i + 2), 16)); d.style.background = `rgba(${r},${g},${b},${bg.dim / 100})`; }; dim.onchange = () => api.setBg({ ...bg }); }
+};
+render.open = (api, what) => {
+  if (what === 'sel') { api.st.sel = 'text-2'; api.rerender(); }
+  if (what === 'pick') { api.st.sel = 'surface'; api.rerender(); api.picker('surface'); }
+  if (what === 'paperbg') { api.setBg({ set: ['img/forest.jpg'], dim: 35 }); }
+};
+ThemeMock.boot(render);
+</script>
+</body></html>

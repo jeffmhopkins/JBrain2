@@ -101,6 +101,7 @@ import type {
   SweepTrigger,
   Task,
   TaskAttachment,
+  ThemeOut,
   VideoDetail,
   WikiArticleOut,
   WikiLandingOut,
@@ -1823,6 +1824,28 @@ const analyzingAttachments = new Set<string>();
 const analyzingNotes = new Set<string>();
 
 // The first server-synced settings object (theme/text-size stay local).
+// The owner's own themes (GET/PUT /api/themes): one to show the Yours row.
+let THEMES: ThemeOut[] = [
+  {
+    id: "mine-kitchen",
+    name: "Kitchen at night",
+    colors: {
+      bg: "#100d0b",
+      surface: "#1a1613",
+      "surface-2": "#231e1a",
+      border: "#3a322b",
+      text: "#ece4da",
+      "text-2": "#a89a8b",
+      "text-3": "#6a5f55",
+      steel: "#d0a070",
+      green: "#8fbc9a",
+      amber: "#c9a36a",
+      rose: "#cf8a8f",
+      violet: "#a493c9",
+    },
+  },
+];
+
 const SETTINGS: AppSettings = {
   owner_timezone: null,
   owner_callsign: null,
@@ -8511,6 +8534,11 @@ export const mockFetch: typeof fetch = async (input, init) => {
     }
   }
   if (path === "/api/map-places" || path.startsWith("/api/map-places/")) return mockMapPlaces();
+  if (path === "/api/themes" && method === "GET") return json({ themes: THEMES });
+  if (path === "/api/themes" && method === "PUT") {
+    THEMES = (JSON.parse(String(init?.body)) as { themes: ThemeOut[] }).themes;
+    return json({ themes: THEMES });
+  }
   if (path === "/api/settings" && method === "GET") return json(SETTINGS);
   if (path === "/api/settings" && method === "PUT") {
     const patch = JSON.parse(String(init?.body)) as Record<string, unknown>;

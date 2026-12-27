@@ -2644,6 +2644,290 @@ fieldset.settings-field > legend {
   color: var(--text-2);
 }
 
+/* Device settings → Theme (components/ThemeEditor.tsx; DESIGN.md "Theming", binding mock
+   docs/mocks/theme-editor/a-gallery.html). Opened in place like every other setting: the
+   cards, the colors and each color's picker all unfold inside the Theme line. */
+.th {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--font-scale));
+}
+.th-lab {
+  margin: calc(6px * var(--font-scale)) 0 0;
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.th-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(8px * var(--font-scale));
+}
+.th-card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--font-scale));
+  padding: calc(5px * var(--font-scale));
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  text-align: left;
+  min-width: 0;
+}
+.th-card.on {
+  border-color: var(--steel);
+}
+.th-card-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 calc(6px * var(--font-scale));
+  padding: calc(2px * var(--font-scale)) calc(4px * var(--font-scale));
+  font-size: var(--fs-secondary);
+}
+.th-card.on .th-card-name {
+  color: var(--steel-text);
+  font-weight: 600;
+}
+.th-card-ed,
+.th-card-marks {
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  color: var(--text-3);
+}
+.th-new {
+  align-items: center;
+  justify-content: center;
+  min-height: calc(110px * var(--font-scale));
+  border-style: dashed;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  text-align: center;
+}
+/* A slice of the app in the card's own colors: the custom properties are set inline. */
+.th-mini {
+  display: block;
+  padding: 7px;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+}
+.th-mini-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.th-mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.th-mini-lab,
+.th-mini-meta {
+  font-size: 9px;
+  color: var(--text-3);
+  letter-spacing: 0.04em;
+}
+.th-mini-meta {
+  color: var(--text-2);
+  letter-spacing: 0;
+}
+.th-mini-chip {
+  font-size: 9px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--violet-tint);
+  color: var(--violet-text);
+}
+.th-mini-body {
+  font-size: 11px;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.th-mini-dots {
+  display: flex;
+  gap: 4px;
+  padding-top: 2px;
+}
+.th-mini-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.th-draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8px * var(--font-scale));
+  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
+  border-radius: var(--r-input);
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  font-size: var(--fs-secondary);
+}
+.sl-btn-sm.th-primary {
+  background: var(--steel-tint);
+  border-color: transparent;
+  color: var(--steel-text);
+  font-weight: 600;
+}
+.th-draft .sl-btn-sm.th-primary {
+  background: var(--steel);
+  color: var(--bg);
+}
+.th-colors {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  overflow: hidden;
+}
+.th-crow-wrap + .th-crow-wrap {
+  border-top: 1px solid var(--border);
+}
+.th-crow {
+  display: flex;
+  align-items: center;
+  gap: calc(12px * var(--font-scale));
+  width: 100%;
+  min-height: calc(56px * var(--font-scale));
+  padding: 0 calc(12px * var(--font-scale));
+  background: none;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+}
+.th-dot,
+.th-now {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--text) 22%, transparent);
+}
+.th-crow-t {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.th-crow-n {
+  font-size: var(--fs-note);
+}
+.th-crow-w {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.th-crow-x {
+  font-family: var(--font-mono);
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.th-changed {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--steel);
+}
+.th-crow-body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--font-scale));
+  padding: 0 calc(12px * var(--font-scale)) calc(12px * var(--font-scale));
+}
+.th-pick {
+  display: flex;
+  flex-direction: column;
+  gap: calc(12px * var(--font-scale));
+}
+.th-sq {
+  position: relative;
+  height: 160px;
+  border-radius: 12px;
+  touch-action: none;
+  cursor: crosshair;
+}
+.th-hue {
+  position: relative;
+  height: 22px;
+  border-radius: 11px;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  touch-action: none;
+  cursor: pointer;
+}
+.th-sq i,
+.th-hue i {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.4);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.th-hue i {
+  top: 50%;
+}
+.th-hexrow {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+}
+.th-now {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+.th-hex {
+  flex: 1;
+  font-family: var(--font-mono);
+}
+.th-check {
+  display: flex;
+  gap: calc(8px * var(--font-scale));
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.th-check > span:first-child {
+  color: var(--ok-text);
+}
+.th-check.bad,
+.th-check.bad > span:first-child {
+  color: var(--warn-text);
+}
+.th-check-l {
+  flex: 1;
+}
+.th-check-r {
+  font-family: var(--font-mono);
+}
+.th-warn {
+  margin: 0;
+  padding: calc(8px * var(--font-scale)) calc(12px * var(--font-scale));
+  border-radius: var(--r-input);
+  background: var(--amber-tint);
+  color: var(--warn-text);
+  font-size: var(--fs-secondary);
+}
+
 /* jmolt's review queue: staged writes the owner releases or discards while autonomy is
    off. Content is rendered as inert text (M15) — no HTML, links defanged. */
 .settings-subsection {

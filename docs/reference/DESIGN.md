@@ -52,11 +52,32 @@ Dual theme, dark-first. Implementation:
 
 - All colors are CSS custom properties on `:root`, overridden by
   `[data-theme="light"]`. Components reference tokens only.
-- Default follows `prefers-color-scheme`; Device settings → This phone → Theme overrides it
-  (`system | dark | dark-bright | light`), persisted locally and (later) as a
-  user setting.
-- `dark-bright` ("Dark+") is a dark variant that inherits every dark neutral
-  and only lifts `--border` to `#464A52` for stronger, brighter hairlines.
+- **Themes are presets of twelve colors** (owner, 2026-12-27 — binding mock
+  `docs/mocks/theme-editor/a-gallery.html`, direction A). The twelve: Background
+  (`--bg`), Cards (`--surface`), Raised (`--surface-2`), Lines (`--border`), Text,
+  Secondary text, Faint text (`--text`, `--text-2`, `--text-3`), Accent (`--steel`), Good
+  (`--green`), Warning (`--amber`), Danger (`--rose`) and jerv (`--violet`). Everything else
+  a theme changes is derived from them (`frontend/src/themeColors.ts` `themeVars`): the 13%
+  tints, the scrim, the composer floor, and the light-theme accent words deepened toward
+  `--text` as the `[data-theme="light"]` block does. Lanes, map, media and entity colors are
+  not part of a theme.
+- **Built-ins:** Dark, Dark+ (`dark-bright`) and Light paint from tokens.css through
+  `[data-theme]` as before; Black, Midnight and Paper are color sets painted inline. The
+  owner's own themes (`mine-…` ids) are copies saved from any theme, synced across phones by
+  `/api/themes` (one owner-only `app.settings` key) and cached on the phone for first paint.
+  An inline theme sets its custom properties on `<html>` over `[data-theme]` set to `dark` or
+  `light` by its background's luminance, so per-light/dark stylesheet rules still apply.
+- **Editor:** Device settings → This phone → Theme, opened in place like every setting:
+  *One theme* / *Follow phone* (Follow phone keeps a dark pick and a light pick, default
+  Dark / Light), the built-in and own theme cards (each a slice of the app in its colors),
+  then the twelve colors grouped Surfaces / Text / Accents, each opening a shade square, hue
+  strip and hex field in place with the readability checks it affects. Changing a built-in
+  never changes it: the edit previews live as a draft with *Undo* / *Save as new*. An own
+  theme changes in place and saves after a pause; it can be renamed or deleted (two taps).
+  Which theme a phone wears stays on that phone.
+- **Readability checks** (`checks`): text on background and secondary text on cards at 4.5:1,
+  accent words on cards at 3:1, faint text at 2.2:1, lines against cards at 1.15:1. A failing
+  check warns; it never blocks a save.
 - A shared Minecraft map link (`/mc/s/{token}`) defaults to Dark+ when the
   viewer has no saved theme; it is not persisted, and a saved pick still wins.
 - The PWA `theme-color` meta updates with the active theme.

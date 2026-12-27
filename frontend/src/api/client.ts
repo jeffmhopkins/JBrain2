@@ -2036,6 +2036,14 @@ export interface DictationEngines {
   engines: DictationEngine[];
 }
 
+/** One of the owner's own themes as the box stores it (api/themes.py): twelve colors keyed
+ *  by token name. The phone checks the shape again before it paints one (theme.ts). */
+export interface ThemeOut {
+  id: string;
+  name: string;
+  colors: Record<string, string>;
+}
+
 /** Server-synced user settings (extensible object). */
 export interface AppSettings {
   // The owner's IANA display timezone (e.g. "America/New_York"), or null when
@@ -8407,6 +8415,18 @@ export const api = {
   async updateSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
     const response = await request("/api/settings", jsonInit("PUT", patch));
     return (await response.json()) as AppSettings;
+  },
+
+  /** The owner's own themes (Device settings → Theme), synced across phones. */
+  async getThemes(): Promise<ThemeOut[]> {
+    const response = await request("/api/themes");
+    return ((await response.json()) as { themes: ThemeOut[] }).themes;
+  },
+
+  /** Replace the owner's whole list of themes. */
+  async putThemes(themes: ThemeOut[]): Promise<ThemeOut[]> {
+    const response = await request("/api/themes", jsonInit("PUT", { themes }));
+    return ((await response.json()) as { themes: ThemeOut[] }).themes;
   },
 
   // The Kokoro voice ids installed on the box ("kokoro-<voice>"), proxied through the api from
