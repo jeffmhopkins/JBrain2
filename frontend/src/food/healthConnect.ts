@@ -315,6 +315,20 @@ export type MoreState = "none" | "ask" | "off";
 
 /** How often an open page looks whether the local day has turned over. */
 export const DAY_CHECK_MS = 60_000;
+/** How often an open, visible page syncs again: the watch hands Health Connect last night's
+ *  sleep some time after waking, so a page opened first thing would otherwise wait for the
+ *  owner to leave and come back before it showed. */
+export const RESYNC_MS = 10 * 60_000;
+
+/** Forgets that `type`'s year was read, so the next sync with history reads it again. */
+export function forgetBackfill(type: HealthType): void {
+  try {
+    localStorage.removeItem(backfilledKey(type));
+    localStorage.removeItem(backfillTriesKey(type));
+  } catch {
+    // Private mode kept neither.
+  }
+}
 
 /** Syncs on opening, on coming back to the screen, and whenever the local day turns over;
  *  `onSynced` hears of each sync the box took, so the screen reads its days again. */
@@ -322,6 +336,10 @@ export function useBurnedSync(onSynced: () => void) {
   const [state, setState] = useState<HealthState>("none");
   const [more, setMore] = useState<MoreState>("none");
   const [today, setToday] = useState(localDate);
+  // The types the phone holds the reads for, as its last status said.
+  const [held, setHeld] = useState<HealthType[]>([]);
+  // What the last read of the past year saved, for Trends to say; null until one ran.
+  const [yearSaved, setYearSaved] = useState<number | null>(null);
   // A sync per return to the screen, since the watch may have synced meanwhile.
   const [visits, setVisits] = useState(0);
   const told = useRef(onSynced);
@@ -345,15 +363,20 @@ export function useBurnedSync(onSynced: () => void) {
       if (saved !== null) told.current();
     }
     if (!history) return;
+    let read = false;
+    let saved = 0;
     for (const type of types) {
       if (backfilled(type) || failedThisVisit.current.has(type)) continue;
       const older = await backfillType(b, type, day);
+      read = true;
+      saved += older ?? 0;
       // A chunk that failed leaves the year to the next visit, a few times, then as far as
       // it got.
       if (older === null) failedThisVisit.current.add(type);
       if (older !== null || outOfTries(type)) markBackfilled(type, day);
       told.current();
     }
+    if (read) setYearSaved(saved);
   }, []);
 
   const sync = useCallback(
@@ -385,9 +408,13 @@ export function useBurnedSync(onSynced: () => void) {
       setVisits((v) => v + 1);
     };
     const timer = setInterval(look, DAY_CHECK_MS);
+    const again = setInterval(() => {
+      if (document.visibilityState === "visible") setVisits((v) => v + 1);
+    }, RESYNC_MS);
     document.addEventListener("visibilitychange", back);
     return () => {
       clearInterval(timer);
+      clearInterval(again);
       document.removeEventListener("visibilitychange", back);
     };
   }, []);
@@ -401,6 +428,7 @@ export function useBurnedSync(onSynced: () => void) {
       if (!b) return;
       const status = await b.call("health.status").catch(() => null);
       if (gone || !status?.ok || status.available !== "ready") return;
+      setHeld(heldTypes(status));
       if (!status.granted) {
         setState(dismissed() ? "off" : "ask");
         // Calories off is not everything off: sleep or heart rate still held still syncs.
@@ -487,7 +515,37 @@ export function useBurnedSync(onSynced: () => void) {
     setMore("off");
   }, []);
 
-  return { state, connect, dismiss, refused, more, allowMore, dismissMore, moreRefused };
+  /** Today's "Check again": the same sync a return to the screen makes. */
+  const checkAgain = useCallback(() => setVisits((v) => v + 1), []);
+
+  /** Trends' "Read the past year again": every held type's year is read now, as on the first
+   *  visit with history, its tries counted afresh. */
+  const rereadYear = useCallback(async () => {
+    const b = healthBridge();
+    if (!b) return;
+    const status = await b.call("health.status").catch(() => null);
+    if (!status?.ok || status.available !== "ready") return;
+    const types = heldTypes(status);
+    for (const type of types) forgetBackfill(type);
+    failedThisVisit.current.clear();
+    setYearSaved(null);
+    await sync(b, localDate(), status.history === true, types);
+  }, [sync]);
+
+  return {
+    state,
+    connect,
+    dismiss,
+    refused,
+    more,
+    allowMore,
+    dismissMore,
+    moreRefused,
+    held,
+    checkAgain,
+    rereadYear,
+    yearSaved,
+  };
 }
 
 export type BurnedSync = ReturnType<typeof useBurnedSync>;

@@ -637,6 +637,7 @@ export function FoodScreen({
                 sleep={shown.sleep ?? null}
                 restingBpm={shown.resting_bpm ?? null}
                 isToday={isToday}
+                onCheckAgain={health.held.includes("sleep") ? health.checkAgain : undefined}
               />
               {health.state === "ask" && (
                 <section className="food-card food-pad food-hc" aria-label="Health Connect">

@@ -293,6 +293,7 @@ function Body({
           )}
         </div>
       )}
+      {health?.held.length ? <ReadYear health={health} /> : null}
       {anyBurned && (
         <ClearType
           label="Clear calories burned"
@@ -302,6 +303,40 @@ function Body({
       )}
       {slept !== null && (
         <ClearType label="Clear sleep" clear={() => api.foodClearSleep()} onCleared={onCleared} />
+      )}
+    </>
+  );
+}
+
+/** Reads the watch's past year from Health Connect again, every type the phone holds: for a
+ *  first read that came back short. Says what it saved, since a phone without the history
+ *  permission (or a Health Connect that holds no more) answers with nothing new. */
+function ReadYear({ health }: { health: BurnedSync }) {
+  const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="ft-clear"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          setAsked(true);
+          health
+            .rereadYear()
+            .catch(() => undefined)
+            .finally(() => setBusy(false));
+        }}
+      >
+        {busy ? "Reading the past year…" : "Read the past year again"}
+      </button>
+      {asked && !busy && health.yearSaved !== null && (
+        <p className="ft-hc-hint" role="status">
+          {health.yearSaved === 0
+            ? "Health Connect had nothing older to add."
+            : `Saved ${health.yearSaved} more from Health Connect.`}
+        </p>
       )}
     </>
   );

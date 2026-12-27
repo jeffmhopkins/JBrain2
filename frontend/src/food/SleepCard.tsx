@@ -22,12 +22,17 @@ export function SleepCard({
   sleep,
   restingBpm,
   isToday,
+  onCheckAgain,
 }: {
   sleep: Night | null;
   restingBpm: number | null;
   isToday: boolean;
+  /** Set when the phone syncs sleep: today with no night yet says so instead of hiding, since
+   *  the watch hands last night to Health Connect some time after waking. */
+  onCheckAgain?: (() => void) | undefined;
 }) {
-  if (!sleep && restingBpm === null) return null;
+  const waiting = !sleep && isToday && onCheckAgain !== undefined;
+  if (!sleep && restingBpm === null && !waiting) return null;
   const first = sleep?.stages[0];
   const span = sleep?.stages.length
     ? Date.parse(sleep.stages.at(-1)?.end ?? "") - Date.parse(first?.start ?? "")
@@ -75,6 +80,17 @@ export function SleepCard({
               )}
             </span>
           )}
+        </>
+      )}
+      {waiting && (
+        <>
+          <span className="food-lab">Last night</span>
+          <p className="food-sleep-wait">
+            Not in from your watch yet. It usually arrives a little after you wake.
+          </p>
+          <button type="button" className="food-btn" onClick={onCheckAgain}>
+            Check again
+          </button>
         </>
       )}
       {restingBpm !== null && (

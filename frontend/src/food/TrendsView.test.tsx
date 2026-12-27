@@ -47,6 +47,10 @@ const SYNC: BurnedSync = {
   allowMore: async () => {},
   dismissMore: () => {},
   moreRefused: false,
+  held: [],
+  checkAgain: () => {},
+  rereadYear: async () => {},
+  yearSaved: null,
 };
 
 describe("TrendsView", () => {
@@ -117,6 +121,19 @@ describe("TrendsView", () => {
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByTestId("ft-burned")).toBeNull());
     expect(screen.queryByRole("button", { name: "Clear calories burned" })).toBeNull();
+  });
+
+  it("reads the past year again from Health Connect and says what came back", async () => {
+    vi.spyOn(api, "foodTrends").mockResolvedValue(trends(42));
+    const rereadYear = vi.fn(async () => {});
+    const health = { ...SYNC, state: "on" as const, held: ["sleep" as const], rereadYear };
+    const { rerender } = render(<TrendsView onBack={() => {}} health={health} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Read the past year again" }));
+    expect(rereadYear).toHaveBeenCalledTimes(1);
+    rerender(<TrendsView onBack={() => {}} health={{ ...health, yearSaved: 0 }} />);
+    expect(await screen.findByText("Health Connect had nothing older to add.")).toBeInTheDocument();
+    rerender(<TrendsView onBack={() => {}} health={{ ...SYNC, state: "on" as const }} />);
+    expect(screen.queryByRole("button", { name: "Read the past year again" })).toBeNull();
   });
 
   it("keeps Allow more health data while some types are not allowed, with the hint after a no", async () => {

@@ -1232,3 +1232,12 @@
   grid-column: 3;
   color: inherit;
 }
+/* Today before the watch has sent last night (food/SleepCard.tsx): one quiet line and a retry. */
+.food-sleep-wait {
+  margin: 4px 0 10px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.food-sleep .food-btn {
+  align-self: flex-start;
+}

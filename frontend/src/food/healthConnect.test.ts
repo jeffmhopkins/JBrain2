@@ -13,6 +13,7 @@ import {
   MORE_REFUSED_KEY,
   PROMPT_DISMISSED_KEY,
   REFUSED_KEY,
+  RESYNC_MS,
   backfillBurned,
   backfillTriesKey,
   backfilledKey,
@@ -627,5 +628,67 @@ describe("sleep and heart rate (F5)", () => {
     );
     expect(most).toBe(1);
     expect(localStorage.getItem(backfillTriesKey("burned"))).toBe("1");
+  });
+
+  it("syncs again every RESYNC_MS while the page is open, for a night the watch sends late", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date(2026, 11, 27, 7, 23));
+    const call = bridge({
+      "health.status": {
+        ok: true,
+        available: "ready",
+        granted: true,
+        types: { burned: true, sleep: true, heart: false },
+      },
+      "health.daily": { ok: true, days: [] },
+      "health.sleep": { ok: true, sessions: [] },
+    });
+    vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    vi.spyOn(api, "foodPutSleep").mockResolvedValue(0);
+    const { result } = renderHook(() => useBurnedSync(() => {}));
+    const sleeps = () => call.mock.calls.filter(([n]) => n === "health.sleep");
+    await waitFor(() => expect(sleeps()).toHaveLength(1));
+    expect(result.current.held).toEqual(["burned", "sleep"]);
+    expect(sleeps()[0]?.[1]).toEqual({ from: "2026-11-28", to: "2026-12-27" });
+    await act(async () => {
+      vi.advanceTimersByTime(RESYNC_MS);
+    });
+    await waitFor(() => expect(sleeps()).toHaveLength(2));
+    await act(async () => {
+      result.current.checkAgain();
+    });
+    await waitFor(() => expect(sleeps()).toHaveLength(3));
+  });
+
+  it("reads the past year again on asking, and says what it saved", async () => {
+    const call = bridge({
+      "health.status": {
+        ok: true,
+        available: "ready",
+        granted: true,
+        history: true,
+        types: { burned: true, sleep: true, heart: false },
+      },
+      "health.daily": { ok: true, days: [] },
+      "health.sleep": { ok: true, sessions: [] },
+    });
+    vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    vi.spyOn(api, "foodPutSleep").mockResolvedValue(0);
+    localStorage.setItem(backfilledKey("burned"), "2026-12-01");
+    localStorage.setItem(backfilledKey("sleep"), "2026-12-01");
+    localStorage.setItem(backfillTriesKey("sleep"), "2");
+    const { result } = renderHook(() => useBurnedSync(() => {}));
+    const year = () =>
+      call.mock.calls.filter(([n, a]) => n === "health.sleep" && a?.to !== localDate());
+    await waitFor(() => expect(result.current.state).toBe("on"));
+    await act(async () => {});
+    expect(year()).toHaveLength(0);
+    await act(async () => {
+      await result.current.rereadYear();
+    });
+    expect(year().length).toBeGreaterThan(0);
+    expect(localStorage.getItem(backfilledKey("sleep"))).toBe(localDate());
+    expect(localStorage.getItem(backfillTriesKey("sleep"))).toBeNull();
+    expect(result.current.yearSaved).toBe(0);
   });
 });
