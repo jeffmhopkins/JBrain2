@@ -50,6 +50,23 @@ class RescueTest {
     }
 
     @Test
+    fun silenceBeforeTheFirstSoundIsLeftOut() {
+        val rescue = Rescue()
+        repeat(100) { rescue.frame(bytes(1), frame(0f)) }
+        repeat(40) { rescue.frame(bytes(2), frame(0.05f)) }
+        val pcm = rescue.pcm()
+        val lead = (Ear.PREROLL_MS / 20).toInt()
+        assertEquals((lead + 40) * Ear.FRAME * 2, pcm.size)
+        assertEquals(1.toByte(), pcm[0])
+        assertEquals(2.toByte(), pcm[lead * Ear.FRAME * 2])
+    }
+
+    @Test
+    fun theCapIsOneBoxPhrase() {
+        assertEquals(Ear.MAX_PHRASE_MS * 32, Rescue.MAX_BYTES.toLong())
+    }
+
+    @Test
     fun aLongListeningKeepsOnlyTheCap() {
         val rescue = Rescue(maxBytes = Ear.FRAME * 2 * 3)
         repeat(10) { rescue.frame(bytes(it), frame(0.05f)) }

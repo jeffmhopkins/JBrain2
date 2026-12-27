@@ -8,6 +8,7 @@ import kotlin.math.sqrt
  * (owner, 2026-12-27), so [pcm] is sent to the box as one instead. */
 class Rescue(private val maxBytes: Int = MAX_BYTES) {
     private val all = ByteArrayOutputStream()
+    private val lead = ArrayDeque<ByteArray>()
     private var loudFrames = 0
 
     /** Phrases the gate kept this listening, told by [counting]. */
@@ -20,11 +21,23 @@ class Rescue(private val maxBytes: Int = MAX_BYTES) {
 
     val loudMs: Int get() = loudFrames * FRAME_MS
 
-    /** One raw frame from the mic (s16 bytes and its samples), before the gate's lift. */
+    /** One raw frame from the mic (s16 bytes and its samples), before the gate's lift. Kept from
+     * just before its first loud frame, so a slow start doesn't spend the box's 30 s on silence. */
     fun frame(bytes: ByteArray, samples: FloatArray) {
         var sum = 0.0
         for (s in samples) sum += s.toDouble() * s
-        if (sqrt(sum / samples.size) > LOUD_RMS) loudFrames++
+        val loud = sqrt(sum / samples.size) > LOUD_RMS
+        if (loud) loudFrames++
+        if (loudFrames == 0) {
+            lead.addLast(bytes.copyOf())
+            if (lead.size * FRAME_MS > Ear.PREROLL_MS) lead.removeFirst()
+            return
+        }
+        while (lead.isNotEmpty()) keep(lead.removeFirst())
+        keep(bytes)
+    }
+
+    private fun keep(bytes: ByteArray) {
         if (all.size() + bytes.size <= maxBytes) all.write(bytes)
     }
 
@@ -54,7 +67,7 @@ class Rescue(private val maxBytes: Int = MAX_BYTES) {
         private const val LOUD_RMS = 0.0056
         // This much of it with no phrase kept is speech the gate missed.
         const val MIN_LOUD_MS = 600
-        // Two minutes of 16 kHz s16: the most a rescue sends.
-        const val MAX_BYTES = 120 * 32_000
+        // The box hears at most one phrase's length (`MAX_PHRASE_MS`) in a call, in 16 kHz s16.
+        const val MAX_BYTES = (Ear.MAX_PHRASE_MS * 32).toInt()
     }
 }

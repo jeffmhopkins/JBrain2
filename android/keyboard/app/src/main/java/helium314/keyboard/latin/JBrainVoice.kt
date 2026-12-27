@@ -469,7 +469,8 @@ class JBrainVoice(private val ime: LatinIME) {
 
         override fun status(what: String) {
             if (fromApp()) main.post {
-                if (mine == session) {
+                // A note from a listening that has since been followed by another is stale.
+                if (mine == session && listen == listening) {
                     clearLive()
                     typeHeld()
                     trouble(what)

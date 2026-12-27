@@ -7,7 +7,7 @@ oneway interface IHeard {
 
     /** Something the keyboard shows in its strip: "sending", "unreachable", "no_stt", "refused",
      * "failed", or "on_phone" / "on_phone_box_failed" (the box couldn't be reached, or couldn't
-     * hear, so the phone's own model did). */
+     * hear, so the phone's own model did), or "nothing_heard" (a listening gave no words). */
     void status(String what);
 
     void rewritten(String text);

@@ -9,6 +9,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import com.jbrain.app.App
 import com.jbrain.app.Trail
+import com.jbrain.app.notify.BoxSession
 import com.jbrain.voice.IHeard
 import com.jbrain.voice.IVoice
 import java.io.DataInputStream
@@ -190,7 +191,8 @@ class VoiceService : Service() {
         hearing.close()
         if (rescue.needed) {
             sendWhole(hearBox, rescue, heard)
-        } else if (rescue.kept == 0 && frames * FRAME_MS >= NOTHING_MS) {
+        } else if (rescue.kept == 0 && firstSound >= 0 && frames * FRAME_MS >= NOTHING_MS) {
+            // A mic that gave only silence has had its own note from the keyboard already.
             runCatching { heard.status(NOTHING_HEARD) }
         }
         live?.stop()
@@ -229,7 +231,13 @@ class VoiceService : Service() {
         runCatching { heard.working(0) }
         val trouble = when {
             words.isNotEmpty() -> null
-            status == null -> "unreachable"
+            status == null -> when (val e = answer.exceptionOrNull()) {
+                is Hearing.Lost -> e.why.name.lowercase()
+                is BoxSession.Refused -> "refused"
+                else -> "unreachable"
+            }
+            status == 401 || status == 403 -> "refused"
+            status == 503 -> "no_stt"
             status != 200 -> "failed"
             else -> NOTHING_HEARD
         }
