@@ -76,22 +76,32 @@ class SessionRow:
     source: str | None
 
 
+def _staged(r: SessionRow) -> bool:
+    return any(st.stage in _ASLEEP or st.stage in _AWAKE for st in r.stages)
+
+
 def _distinct(rows: Sequence[SessionRow]) -> list[SessionRow]:
     """The sessions that recorded different sleep. Two apps (the watch's and a phone's own
-    tracker) can both write the same night; summed, it would read as twice the sleep. So the
-    longest of any overlapping sessions is kept and the rest dropped, longest first."""
+    tracker) can both write the same night; summed, it would read as twice the sleep. So of
+    any overlapping sessions one is kept: a staged one before a stage-less one, then the
+    longest. A stage-less session counts its whole span as asleep, so a phone's bedtime guess
+    a few minutes longer than the watch's night would otherwise win and read the watch's
+    awake stretches as sleep."""
     kept: list[SessionRow] = []
-    for r in sorted(rows, key=lambda r: (r.end_at - r.start_at, r.end_at), reverse=True):
+    ranked = sorted(rows, key=lambda r: (_staged(r), r.end_at - r.start_at, r.end_at), reverse=True)
+    for r in ranked:
         if all(r.end_at <= k.start_at or r.start_at >= k.end_at for k in kept):
             kept.append(r)
     return kept
 
 
 def night_of(rows: Sequence[SessionRow]) -> NightOut:
-    """The sessions that ended on one local day, overlaps collapsed (`_distinct`), summed."""
+    """The sessions that ended on one local day, overlaps collapsed (`_distinct`), summed. Bed,
+    wake and stages are the main sleep's, the longest kept, so a staged nap never stands in
+    for a night only a stage-less session recorded."""
     assert rows, "a night has at least one session"
     kept = _distinct(rows)
-    longest = kept[0]
+    longest = max(kept, key=lambda r: (r.end_at - r.start_at, r.end_at))
     return NightOut(
         night=longest.night,
         start_at=longest.start_at,

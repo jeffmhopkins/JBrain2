@@ -787,6 +787,15 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
 - **The year's history.** Health Connect on the owner's phone holds nothing before 2026-11-26:
   the watch's older history lives in Google's own app, not in Health Connect. The box keeps
   every day it has been sent, so the record grows from here.
+- **A short read never wipes the box.** A sync sends its window, which deletes the stored days
+  in it that the phone didn't send, only when the phone answered with at least one day, and the
+  window starts at the earliest day it returned. An empty answer (a permission dropped, Health
+  Connect still waking) sends nothing; burned, sleep and heart alike.
+- **Asleep is the watch's night.** Of overlapping sessions the box keeps a staged one before a
+  stage-less one, then the longest (`food/sleep.py` `_distinct`). A stage-less session counts its
+  whole span as asleep, so a longer bedtime guess from another app would otherwise win and read
+  the watch's awake stretches as sleep. Awake, out of bed and awake in bed never count as asleep.
+  The owner's 2026-12-26 night is the test: 5h 05m asleep, awake 32m.
 
 ## 8. Open choices for the owner
 

@@ -397,16 +397,35 @@ function mockNight(
 const ASLEEP = new Set<SleepStage>(["sleeping", "light", "deep", "rem"]);
 const AWAKE = new Set<SleepStage>(["awake", "out_of_bed", "awake_in_bed"]);
 
-/** What the box's night_of makes of the sessions ending on `date` (the mock's never overlap). */
+const mins = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 60_000);
+const staged = (s: SleepSession) =>
+  s.stages.some((st) => ASLEEP.has(st.stage) || AWAKE.has(st.stage));
+
+/** What the box's night_of makes of the sessions ending on `date`: of overlapping sessions a
+ *  staged one is kept before a stage-less one, then the longest; the rest are summed. */
 function night(date: string): Night | null {
-  const own = [...sleeps.values()].filter((s) => s.night === date);
+  const ranked = [...sleeps.values()]
+    .filter((s) => s.night === date)
+    .sort(
+      (a, b) =>
+        Number(staged(b)) - Number(staged(a)) ||
+        mins(b.start, b.end) - mins(a.start, a.end) ||
+        Date.parse(b.end) - Date.parse(a.end),
+    );
+  const own: SleepSession[] = [];
+  for (const s of ranked)
+    if (
+      own.every(
+        (k) => Date.parse(s.end) <= Date.parse(k.start) || Date.parse(s.start) >= Date.parse(k.end),
+      )
+    )
+      own.push(s);
   if (own.length === 0) return null;
-  const mins = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 60_000);
   const by = (pick: (st: SleepStage) => boolean) =>
     own.reduce(
       (n, s) =>
         n +
-        (s.stages.length === 0
+        (!staged(s)
           ? pick("sleeping")
             ? mins(s.start, s.end)
             : 0
