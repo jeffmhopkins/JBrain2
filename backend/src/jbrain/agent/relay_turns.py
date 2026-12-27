@@ -38,6 +38,7 @@ from jbrain.agent.chat_message_pass import EDIT_LINKED, AskBackPass
 from jbrain.agent.chat_relays import MAX_ITEMS, ChatRelays, Item, ItemIn, Relay
 from jbrain.agent.clock import now_block
 from jbrain.agent.continuation import TURN_STARTING_TTL_S, recent_work
+from jbrain.agent.health_pass import HealthStatsPass
 from jbrain.agent.history_replay import transcript_sites
 from jbrain.agent.item_edits import ItemEdits
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
@@ -621,6 +622,9 @@ class RelayRunner:
                         # Reading a message, it may ask the owner about it; never on a reply.
                         ask_back=granted,
                         reveal=reveal,
+                        # Another chat's words: an "on" chat must not read the owner's health
+                        # statistics on behalf of one whose switch is off, so a relay reads none.
+                        health_stats=HealthStatsPass(allowed=False),
                     )
                 )
             live.task = turn_task

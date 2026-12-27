@@ -66,6 +66,9 @@ export function useHealthStats(fb: FullBrain, onScreen: boolean): HealthStats | 
           await api.answerHealthStats(chatId, given);
           if (given === "chat") fb.reloadSessions();
           if (!(await fb.send(HEALTH_REPLY[given]))) {
+            // The reply a Just once was for never started: take the pass back so a later
+            // turn doesn't read under it.
+            if (given === "once") await api.answerHealthStats(chatId, "drop");
             setError("Jerv is busy. Ask again when it’s done.");
           }
         } catch (err) {

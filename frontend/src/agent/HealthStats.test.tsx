@@ -146,6 +146,7 @@ describe("useHealthStats", () => {
     const { result } = renderHook(() => useHealthStats(brain, true));
     act(() => result.current?.answer("once"));
     await waitFor(() => expect(result.current?.error).toMatch(/busy/));
+    expect(api.answerHealthStats).toHaveBeenLastCalledWith("s1", "drop");
   });
 
   it("is nothing off screen", () => {

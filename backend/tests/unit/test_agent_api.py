@@ -130,6 +130,12 @@ class FakeAgentSessions:
         self.health_once.add(session_id)
         return True
 
+    async def drop_health_once(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        if session_id not in self._by_id:
+            return False
+        self.health_once.discard(session_id)
+        return True
+
     async def claim_health_once(self, ctx, session_id):  # type: ignore[no-untyped-def]
         if session_id in self.health_once:
             self.health_once.discard(session_id)
@@ -6945,3 +6951,35 @@ def test_health_statistics_are_off_until_the_switch_or_the_cards_answer(
     assert bad.status_code == 422
     gone = client.post(f"/api/sessions/{uuid.uuid4()}/health-stats", json={"answer": "once"})
     assert gone.status_code == 404
+
+
+def test_a_just_once_is_spent_only_by_the_owners_typed_turn(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pass the owner tapped for the screen's reply: a spoken turn neither reads under it nor
+    spends it, and a reply that came back busy takes it back (drop)."""
+    from jbrain.agent.health_pass import HealthStatsPass
+
+    login(client, repo)
+    sid = client.post("/api/sessions", json={"agent": "jerv"}).json()["id"]
+    passes = _spy_health(monkeypatch)
+
+    def turn(**extra: Any) -> None:
+        body = {"session_id": sid, "message": "how did I sleep", "history": [], **extra}
+        assert client.post("/api/chat", json=body).status_code == 200
+
+    def answer(given: str) -> int:
+        return client.post(f"/api/sessions/{sid}/health-stats", json={"answer": given}).status_code
+
+    assert answer("once") == 204
+    turn(spoken=True)
+    assert passes[-1] == HealthStatsPass(allowed=False, can_ask=False)
+    assert sid in sessions_store.health_once
+    turn()
+    assert passes[-1] == HealthStatsPass(allowed=True, can_ask=True)
+    assert answer("once") == 204 and answer("drop") == 204
+    turn()
+    assert passes[-1] == HealthStatsPass(allowed=False, can_ask=True)

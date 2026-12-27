@@ -259,10 +259,17 @@ class SessionPatch(BaseModel):
 async def update_session(
     request: Request, principal: PrincipalDep, session_id: str, body: SessionPatch
 ) -> Response:
-    """Rename a chat, or let later chats search it or not. The switch goes first: a refused one
-    (422, a chat no other may ever search) renames nothing."""
+    """Rename a chat, or let later chats search it or not. The switches go first: a refused one
+    (404 for health statistics off a root chat, 422 for a chat no other may ever search)
+    renames nothing."""
     ctx = ctx_for(principal)
     repo = get_agent_sessions(request)
+    # A helper or a debug chat has no switch of its own (`_owners_own_chat`): 404, nothing else
+    # changed.
+    if body.health_stats is not None and not await repo.set_health_stats(
+        ctx, session_id, body.health_stats
+    ):
+        raise HTTPException(status_code=404, detail="no such chat")
     if body.searchable is not None:
         try:
             await repo.set_searchable(ctx, session_id, body.searchable)
@@ -289,15 +296,14 @@ async def update_session(
         await repo.set_future_tasks(
             ctx, session_id, policy=body.future_tasks_policy, listed=body.future_tasks_listed
         )
-    if body.health_stats is not None:
-        await repo.set_health_stats(ctx, session_id, body.health_stats)
     if body.title is not None:
         await repo.rename(ctx, session_id, body.title)
     return Response(status_code=204)
 
 
 class HealthStatsAnswer(BaseModel):
-    answer: Literal["once", "chat"]
+    # "drop": the app's reply after a Just once came back busy, so the pass is taken back.
+    answer: Literal["once", "chat", "drop"]
 
 
 @router.post("/{session_id}/health-stats", status_code=204)
@@ -312,6 +318,8 @@ async def answer_health_stats(
     ctx = ctx_for(principal)
     if body.answer == "chat":
         done = await repo.set_health_stats(ctx, sid, True)
+    elif body.answer == "drop":
+        done = await repo.drop_health_once(ctx, sid)
     else:
         done = await repo.grant_health_once(ctx, sid)
     if not done:

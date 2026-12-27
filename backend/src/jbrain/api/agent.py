@@ -2010,9 +2010,14 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     loop.allow_chat_search(past_chats, by_note=past_chats_on)
     loop.allow_chat_message(chat_message)
     loop.speak_aloud(body.spoken)
-    # Health statistics: the chat's switch, or the Just once the owner tapped on its card,
-    # spent by this turn whether or not it reads. Only a screen can show the card.
-    health_on = session.health_stats or await sessions.claim_health_once(owner_ctx, str(session.id))
+    # Health statistics: the chat's switch, or the Just once the owner tapped on its card, spent
+    # by this turn whether or not it reads. Only his own typed turn spends it: the card's reply
+    # is one, and a spoken or debug turn would otherwise read under a pass meant for the screen.
+    health_on = session.health_stats or (
+        not body.spoken
+        and owner_spoke(request, body, session)
+        and await sessions.claim_health_once(owner_ctx, str(session.id))
+    )
     loop.allow_health_stats(HealthStatsPass(allowed=health_on, can_ask=not body.spoken))
     shared_pads = await _shared_pad_pass(request, owner_ctx, session, body)
     loop.allow_shared_pads(shared_pads)

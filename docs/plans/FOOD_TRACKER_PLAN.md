@@ -833,8 +833,12 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
     stamp (within 10 minutes, cleared on use) and reads this turn only. Both go through
     `POST /api/sessions/{id}/health-stats` `{answer: "once" | "chat"}`.
   - **No card possible.** A spoken turn (the desk panel, the watch) gets a short refusal unless
-    the switch is on. A chat's background turns (plan steps, reminders, watch wakes, relays)
-    read the chat's own switch. A helper is refused and told to let its parent ask.
+    the switch is on, and never spends a Just once; nor does a debug turn or a server-composed
+    one. A chat's own background turns (plan steps, reminders, watch wakes) read the chat's own
+    switch. A relay turn (another chat's message) reads none, so a chat switched on can't read
+    for one switched off. A helper is refused and told to let its parent ask; a helper or a
+    debug chat has no switch (`agent/session._owners_own_chat`: 404). A *Just once* whose reply
+    came back busy is taken back (`{answer: "drop"}`).
   - **Tasks** have their own setting: the *Health statistics* group in a task's Tools
     (`OPT_IN_GROUPS`, `tools_on: ["health"]`), off by default, so a default task offers 9 of 10
     groups. With it off the four tools are hidden from the run.

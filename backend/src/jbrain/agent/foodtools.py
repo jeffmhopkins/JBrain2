@@ -494,8 +494,9 @@ def health_gate(ctx: ToolContext, granted: HealthStatsPass) -> ToolOutput | None
 
 
 async def _chat_switch(maker: async_sessionmaker[AsyncSession], ctx: ToolContext) -> bool:
-    """A background turn's pass (a plan step, a reminder, the watch, a relay): its chat's own
-    switch, with nobody to ask. Read as the turn's own owner context; any other reads none."""
+    """A background turn's pass (a plan step, a reminder, the watch; a relay passes its own
+    refusal): its chat's own switch, with nobody to ask. Read as the turn's own owner context;
+    any other reads none."""
     session = ctx.chat_session or ctx.session
     if ctx.agent_session_id is None or session.principal_kind != "owner":
         return False

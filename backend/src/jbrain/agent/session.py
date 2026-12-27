@@ -14,7 +14,20 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import cast, column, delete, exists, func, select, table, text, update
+from sqlalchemy import (
+    ColumnElement,
+    and_,
+    cast,
+    column,
+    delete,
+    exists,
+    func,
+    or_,
+    select,
+    table,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
@@ -278,6 +291,15 @@ _LAPSED = (
     "   WHERE r.session_id = app.agent_sessions.id"
     "     AND r.fired_at IS NULL AND r.canceled_at IS NULL)"
 )
+
+
+def _owners_own_chat() -> ColumnElement[bool]:
+    """A chat whose switch the owner may turn: a root chat outside the debug console. A helper
+    asks through its parent, and a debug chat's turns are the token holder's, not his."""
+    return and_(
+        AgentSession.parent_session_id.is_(None),
+        or_(AgentSession.origin.is_(None), AgentSession.origin != "debug"),
+    )
 
 
 def _uuid_or_none(value: str) -> uuid.UUID | None:
@@ -681,14 +703,15 @@ class AgentSessionRepo:
 
     async def set_health_stats(self, ctx: SessionContext, session_id: str, on: bool) -> bool:
         """The chat's Health statistics switch. Off also drops a Just once not yet claimed, so
-        a pass given before the owner switched it off never reads after. False: no such chat."""
+        a pass given before the owner switched it off never reads after. False: no such chat, or a
+        helper or debug chat (`_owners_own_chat`)."""
         sid = _uuid_or_none(session_id)
         if sid is None:
             return False
         async with scoped_session(self._maker, ctx) as session:
             done = await session.execute(
                 update(AgentSession)
-                .where(AgentSession.id == sid)
+                .where(AgentSession.id == sid, _owners_own_chat())
                 .values(health_stats=on, health_once_at=None)
                 .returning(AgentSession.id)
             )
@@ -702,8 +725,23 @@ class AgentSessionRepo:
         async with scoped_session(self._maker, ctx) as session:
             done = await session.execute(
                 update(AgentSession)
-                .where(AgentSession.id == sid)
+                .where(AgentSession.id == sid, _owners_own_chat())
                 .values(health_once_at=func.now())
+                .returning(AgentSession.id)
+            )
+            return done.first() is not None
+
+    async def drop_health_once(self, ctx: SessionContext, session_id: str) -> bool:
+        """A Just once whose reply never started (the chat was busy): cleared, so a later turn
+        doesn't read under a pass the owner gave for that reply."""
+        sid = _uuid_or_none(session_id)
+        if sid is None:
+            return False
+        async with scoped_session(self._maker, ctx) as session:
+            done = await session.execute(
+                update(AgentSession)
+                .where(AgentSession.id == sid, _owners_own_chat())
+                .values(health_once_at=None)
                 .returning(AgentSession.id)
             )
             return done.first() is not None

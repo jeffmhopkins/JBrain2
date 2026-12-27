@@ -11693,7 +11693,8 @@ export const api = {
   },
 
   /** Just once (the next reply may read them) or All chat (the chat's switch on). */
-  async answerHealthStats(sessionId: string, answer: HealthStatsAnswer): Promise<void> {
+  /** "drop" takes back a Just once whose reply came back busy. */
+  async answerHealthStats(sessionId: string, answer: HealthStatsAnswer | "drop"): Promise<void> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/health-stats`;
     await request(path, jsonInit("POST", { answer }));
   },

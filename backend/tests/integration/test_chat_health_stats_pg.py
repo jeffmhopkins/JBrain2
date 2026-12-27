@@ -2,7 +2,8 @@
 once (docs/plans/FOOD_TRACKER_PLAN.md, "Health statistics per chat").
 
 Off for every chat; a Just once is spent by one turn and goes stale after ten minutes; turning
-the switch off drops one still waiting; a background turn reads the chat's switch as its owner.
+the switch off drops one still waiting; a background turn reads the chat's switch as its owner;
+a helper or a debug chat has no switch.
 """
 
 from __future__ import annotations
@@ -103,3 +104,28 @@ async def test_a_background_turn_reads_its_chats_switch_as_the_owner(
         await _chat_switch(maker, ToolContext(session=stranger, scopes=(), agent_session_id=sid))
         is False
     )
+
+
+async def test_a_helper_or_a_debug_chat_has_no_switch(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    """A helper asks through its parent and a debug chat's turns are the token holder's, so
+    neither can be switched on or handed a Just once, nor have one dropped."""
+    repo = AgentSessionRepo(maker)
+    root = (await repo.create(owner, domain_scopes=["general"], agent="jerv", origin="pwa")).id
+    helper = (
+        await repo.create(
+            owner, domain_scopes=["general"], agent="jerv", parent_session_id=root, depth=1
+        )
+    ).id
+    debug = (await repo.create(owner, domain_scopes=["general"], agent="jerv", origin="debug")).id
+    for sid in (helper, debug):
+        assert await repo.set_health_stats(owner, sid, True) is False
+        assert await repo.grant_health_once(owner, sid) is False
+        assert await repo.drop_health_once(owner, sid) is False
+        assert await repo.claim_health_once(owner, sid) is False
+        info = await repo.get(owner, sid)
+        assert info is not None and info.health_stats is False
+    assert await repo.grant_health_once(owner, root) is True
+    assert await repo.drop_health_once(owner, root) is True
+    assert await repo.claim_health_once(owner, root) is False  # dropped, so nothing to spend
