@@ -824,7 +824,7 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
   just once/all chat (include all health stat)"*. `read_food_log`, `read_weight`, `read_sleep`
   and `read_heart_rate` (`agent/health_pass.HEALTH_TOOLS`) read only when the turn's
   `HealthStatsPass` allows it; `log_food` keeps its own approval.
-  - **The switch** is `agent_sessions.health_stats` (migration `0397_chat_health_stats`, default
+  - **The switch** is `agent_sessions.health_stats` (migration `0398_chat_health_stats`, default
     false), shown in the chat's settings sheet as *Health statistics* (*Asks first* · *On*) on a
     root jerv or Brain chat, and set by `PATCH /api/sessions/{id}`.
   - **The card.** While it is off, a read in a typed turn returns a `health_stats_ask` card and
