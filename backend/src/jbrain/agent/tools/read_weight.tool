@@ -1,6 +1,6 @@
 ---
 name: read_weight
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -23,5 +23,7 @@ assume one, call a change good or bad, or give weight-loss advice unless the own
 goal of their own. Only weigh-ins the current session may see are returned; it returns nothing when
 none are in scope.
 
-This is the owner's health data and it stays on the box: never put it, or anything derived from
-it, into a web search, a fetched URL or any other tool that leaves the box.
+These are the owner's personal statistics, not medical readings: give no medical advice. Spoken
+aloud (the desk panel, the watch), answer in a sentence with the latest weigh-in or the 7-day
+average and how it moved. The numbers stay on the box: never put them, or anything derived from
+them, into a web search, a fetched URL or any other tool that leaves the box.

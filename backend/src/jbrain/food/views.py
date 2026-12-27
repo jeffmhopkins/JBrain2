@@ -9,6 +9,43 @@ from pydantic import BaseModel
 MealStatus = Literal["estimating", "ready", "failed"]
 ItemSource = Literal["model", "usual", "owner"]
 WeightUnit = Literal["lb", "kg"]
+# Health Connect's sleep stage types, by the names the phone bridge gives them.
+SleepStage = Literal[
+    "awake", "sleeping", "out_of_bed", "light", "deep", "rem", "awake_in_bed", "unknown"
+]
+
+
+class SleepStageOut(BaseModel):
+    start: datetime
+    end: datetime
+    stage: SleepStage
+
+
+class NightOut(BaseModel):
+    """One local night, the date the owner woke: every session ending that day summed (a nap
+    counts on the day it ends). Bed and wake are the first session's start and the last's
+    end; `stages` is the longest session's, for the stages bar."""
+
+    night: date
+    start_at: datetime
+    end_at: datetime
+    asleep_min: int
+    awake_min: int
+    light_min: int
+    deep_min: int
+    rem_min: int
+    sessions: int
+    stages: list[SleepStageOut] = []
+    # The app that wrote it (Health Connect's data origin): the owner's watch app, or another.
+    source: str | None = None
+
+
+class HeartDayOut(BaseModel):
+    date: date
+    resting_bpm: int | None
+    min_bpm: int | None
+    avg_bpm: int | None
+    max_bpm: int | None
 
 
 class ItemOut(BaseModel):
@@ -79,6 +116,10 @@ class DayOut(BaseModel):
     burned_kcal: float | None = None
     # Meals on this day still waiting for approval, shown as Needs review and in no total.
     needs_review: list[MealOut] = []
+    # Last night (the night that ended this day) and the day's resting heart rate, from
+    # Health Connect (F5); None when the phone has sent none.
+    sleep: NightOut | None = None
+    resting_bpm: int | None = None
 
 
 class TrendDayOut(BaseModel):
@@ -90,6 +131,8 @@ class TrendDayOut(BaseModel):
     carbs_g: float | None
     fat_g: float | None
     burned_kcal: float | None = None
+    asleep_min: int | None = None
+    resting_bpm: int | None = None
 
 
 class AveragePointOut(BaseModel):
@@ -128,6 +171,8 @@ class LogDayOut(BaseModel):
     meals: list[MealOut]
     weights: list[WeightOut]
     burned_kcal: float | None
+    sleep: NightOut | None = None
+    resting_bpm: int | None = None
 
 
 class LogOut(BaseModel):

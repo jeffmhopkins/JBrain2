@@ -167,6 +167,13 @@ _UNTAGGED_OK = frozenset(
         "remove_list_item",
         # A label on the chat's own artifact: nothing past the chat itself.
         "name_artifact",
+        # The owner's statistics, `general` since FOOD_TRACKER_PLAN F5 ("fully accessible by
+        # jerv"): no firewalled domain on the step. No `domains:` line either, which would
+        # hide them from a scope-less turn (toolregistry._visible).
+        "read_food_log",
+        "read_weight",
+        "read_sleep",
+        "read_heart_rate",
     }
 )
 

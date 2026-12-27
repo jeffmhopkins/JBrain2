@@ -14,7 +14,7 @@ from jbrain.analysis.purge import purge_note_artifacts
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.ingest.chunker import PARAGRAPH
 from jbrain.ingest.extract import KIND_TEXT_LAYER
-from jbrain.models.food import FoodMeal, WeightEntry
+from jbrain.models.food import FOOD_DOMAIN, FoodMeal, WeightEntry
 from jbrain.models.notes import (
     CLARIFICATION_ADDITION,
     CLARIFICATION_ANSWER,
@@ -221,9 +221,9 @@ class SqlNotesRepo:
                         .where(FoodMeal.source_note_id == note.id)
                         .values(domain_code=changes.domain)
                     )
-                    if changes.domain != "health":
-                        # The estimate runs narrowed to health and can no longer see the
-                        # meal; left `estimating` it would spin on the sheet for good.
+                    if changes.domain != FOOD_DOMAIN:
+                        # The estimate runs narrowed to the tracker's domain and can no
+                        # longer see the meal; left `estimating` it would spin for good.
                         await session.execute(
                             update(FoodMeal)
                             .where(

@@ -992,6 +992,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "read_encounters",
         "read_food_log",
         "read_weight",
+        "read_sleep",
+        "read_heart_rate",
         "recall",
         "memory_read",
         "memory_edit",
@@ -2483,19 +2485,31 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "b8d63b8bc7295114d95e3e6b35ca49a397ce7861d2c7b1a4833b77f2b50879e5",
         ),
-        # The food and weight logs (FOOD_TRACKER_PLAN.md §6). Their prose carries the two
-        # rules the owner's data needs read with: estimates are rough per meal and closer
-        # over a week, and no target exists unless the owner states one. v2: a day's
-        # calories burned from the watch (F3), never framed as a deficit to act on.
+        # The owner's statistics (FOOD_TRACKER_PLAN.md §6, F5). Their prose carries the
+        # rules the data needs read with: estimates are rough per meal and closer over a week,
+        # no target exists unless the owner states one, burned is never a deficit to act on.
+        # v3/v2 (F5): personal statistics, not medical readings, with a spoken-answer hint.
         "read_food_log.tool": (
             "read_food_log",
-            2,
-            "b406167cf79b1d8ed8b2e130e4077afbf19a85868842b6f6a711bdac726d1572",
+            3,
+            "e1f06360624d2321e77b146d1f95c6022e6b53321709f60859f2d8a1c6feb298",
         ),
         "read_weight.tool": (
             "read_weight",
+            2,
+            "54e9658f989d7a59bb1a84174334b4fb158e711421420556c70bb9d14bc541f5",
+        ),
+        # F5: the watch's sleep and heart rate through Health Connect, watch estimates and
+        # no medical advice, one spoken sentence.
+        "read_sleep.tool": (
+            "read_sleep",
             1,
-            "c7ebcb6acc681c53a7f79cbef35b3af7903dd82b14450657ab5b1f0392cd725e",
+            "2dbd4678762cc4bb9acf64535ba6ecefa5b897f07d8c42684672d59dbd4f8fbf",
+        ),
+        "read_heart_rate.tool": (
+            "read_heart_rate",
+            1,
+            "173caa59ab686da60a53cb21997a4572170d3f22c8901efba02ab834f001d0c6",
         ),
     }
     # Every shipped sidecar must appear above — a new `.tool` cannot slip in

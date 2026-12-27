@@ -334,6 +334,8 @@ _AUTHORS_BRIEF = {
     "remove_external_video",
     "remove_list_item",
     "read_weight",
+    "read_sleep",
+    "read_heart_rate",
     "remove_research_report",
     "radio",
     "request_rebuild",

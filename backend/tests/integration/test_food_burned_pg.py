@@ -1,7 +1,8 @@
 """Calories burned from Health Connect (FOOD_TRACKER_PLAN.md F3) against real Postgres:
 the PUT /burned sync and its limits, burned_kcal on Today and Trends, the clear-all
-DELETE, the health firewall on `app.energy_burned` (migration 0393, CLAUDE.md rule 3),
-and the line read_food_log gives the model, through jerv's grant and nowhere wider."""
+DELETE, the domain firewall on `app.energy_burned` (migrations 0393 and 0395, which moved
+it to `general`; CLAUDE.md rule 3), and the line read_food_log gives the model: to Jerv's
+unscoped turn, and not to a chat narrowed to health."""
 
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
@@ -244,21 +245,21 @@ async def _visible(maker: async_sessionmaker, ctx: SessionContext) -> int:
         return (await s.execute(text("SELECT count(*) FROM app.energy_burned"))).scalar_one()
 
 
-async def test_energy_burned_enforces_the_health_firewall(maker: async_sessionmaker) -> None:
+async def test_energy_burned_holds_to_its_domain(maker: async_sessionmaker) -> None:
     row = await _seed(maker)
     assert await _visible(maker, OWNER) == 1
-    assert await _visible(maker, HEALTH_ONLY) == 1
-    assert await _visible(maker, GENERAL_ONLY) == 0
+    assert await _visible(maker, GENERAL_ONLY) == 1
+    assert await _visible(maker, HEALTH_ONLY) == 0
     assert await _visible(maker, UNSCOPED) == 0
-    async with scoped_session(maker, GENERAL_ONLY) as s:
+    async with scoped_session(maker, HEALTH_ONLY) as s:
         changed = await s.execute(
             text("UPDATE app.energy_burned SET kcal = 0 WHERE id = :id"), {"id": row}
         )
         gone = await s.execute(text("DELETE FROM app.energy_burned"))
         assert changed.rowcount == 0  # type: ignore[attr-defined]
         assert gone.rowcount == 0  # type: ignore[attr-defined]
-    # The repo's clear, under a scope without health, clears nothing.
-    assert await FoodRepo(maker).clear_burned(GENERAL_ONLY) == 0
+    # The repo's clear, under a scope without general, clears nothing.
+    assert await FoodRepo(maker).clear_burned(HEALTH_ONLY) == 0
     assert await _visible(maker, OWNER) == 1
 
 
@@ -266,11 +267,11 @@ async def test_energy_burned_enforces_the_health_firewall(maker: async_sessionma
     ("ctx", "statement"),
     [
         (
-            GENERAL_ONLY,
+            HEALTH_ONLY,
             "INSERT INTO app.energy_burned (day, kcal, domain_code)"
-            " VALUES ('2026-12-21', 100, 'health')",
+            " VALUES ('2026-12-21', 100, 'general')",
         ),
-        (HEALTH_ONLY, "UPDATE app.energy_burned SET domain_code = 'general'"),
+        (GENERAL_ONLY, "UPDATE app.energy_burned SET domain_code = 'health'"),
     ],
 )
 async def test_with_check_blocks_a_write_across_the_firewall(
@@ -282,12 +283,12 @@ async def test_with_check_blocks_a_write_across_the_firewall(
             await s.execute(text(statement))
 
 
-async def test_a_general_only_sync_cannot_write(maker: async_sessionmaker) -> None:
+async def test_a_health_only_sync_cannot_write(maker: async_sessionmaker) -> None:
     with pytest.raises(ProgrammingError):
-        await FoodRepo(maker).save_burned(GENERAL_ONLY, [(date(2026, 12, 20), 100.0)])
+        await FoodRepo(maker).save_burned(HEALTH_ONLY, [(date(2026, 12, 20), 100.0)])
 
 
-async def test_read_food_log_gives_burned_to_jerv_and_not_to_a_general_chat(
+async def test_read_food_log_gives_burned_to_jerv_and_not_to_a_health_chat(
     maker: async_sessionmaker,
 ) -> None:
     today = datetime.now(UTC).date()
@@ -299,7 +300,5 @@ async def test_read_food_log_gives_burned_to_jerv_and_not_to_a_general_chat(
     )
     log = await handlers[READ_FOOD_LOG](window, jerv)
     assert "burned 2480 kcal" in log and "Average burned 2480 kcal/day" in log
-    general = ToolContext(
-        session=read_context(OWNER.principal_id, ("general",)), scopes=("general",)
-    )
-    assert "burned" not in await handlers[READ_FOOD_LOG](window, general)
+    health = ToolContext(session=read_context(OWNER.principal_id, ("health",)), scopes=("health",))
+    assert "burned" not in await handlers[READ_FOOD_LOG](window, health)

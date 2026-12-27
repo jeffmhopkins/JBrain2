@@ -33,11 +33,15 @@ def daily_totals(
     last: date,
     tz_offset_minutes: int,
     burned: Mapping[date, float] | None = None,
+    asleep: Mapping[date, int] | None = None,
+    resting: Mapping[date, int] | None = None,
 ) -> list[TrendDayOut]:
     """One row per local day. Only a finished estimate counts toward the sums: a meal
     still estimating, or whose estimate failed, has calories nobody knows yet. `burned`
     is Health Connect's total per day, already keyed by the phone's local day."""
     burned = burned or {}
+    asleep = asleep or {}
+    resting = resting or {}
     logged: dict[date, int] = {}
     sums: dict[date, list[float]] = {}
     for meal in meals:
@@ -61,6 +65,8 @@ def daily_totals(
                 carbs_g=carbs,
                 fat_g=fat,
                 burned_kcal=burned.get(day),
+                asleep_min=asleep.get(day),
+                resting_bpm=resting.get(day),
             )
         )
     return rows

@@ -11,7 +11,7 @@ from jbrain.agent.loop import AgentResult
 from jbrain.agent.session import AgentSessionInfo
 from jbrain.db.session import SessionContext
 from jbrain.notify import NotifyBus
-from jbrain.tasks.allowances import OPT_IN_GROUPS, TOOL_GROUPS, WINDOW_S, TaskAllowances
+from jbrain.tasks.allowances import TOOL_GROUPS, WINDOW_S, TaskAllowances
 from jbrain.tasks.repo import TaskInfo
 from jbrain.tasks.runner import STOPPED_ERROR, ExecutedTurn, TaskRunner
 
@@ -422,8 +422,7 @@ async def test_allowances_become_grants_on_the_runs_own_chat_for_the_window() ->
     )
     await runner.run(OWNER, _allowing(), trigger="manual")
     assert grants.cast == [("sess-1", "kitchen", WINDOW_S), ("sess-1", "living", WINDOW_S)]
-    # The food and weight logs stay hidden too: an opt-in group this task never switched on.
-    assert executor.hidden == [TOOL_GROUPS["radio"] | OPT_IN_GROUPS["health"] | {"shared_pads"}]
+    assert executor.hidden == [TOOL_GROUPS["radio"] | {"shared_pads"}]
 
 
 class FakeCameras:

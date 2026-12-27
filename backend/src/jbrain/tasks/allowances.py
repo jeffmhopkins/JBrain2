@@ -100,12 +100,12 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
 }
 
 # The groups a task gets only once the owner switches them ON (`tools_on`), the reverse of
-# TOOL_GROUPS: an unattended run reads the owner's health logs only where he asked it to, and
-# a task saved before the group existed stays without it.
-OPT_IN_GROUPS: dict[str, frozenset[str]] = {
-    # The food and weight logs (docs/plans/FOOD_TRACKER_PLAN.md §6).
-    "health": frozenset({"read_food_log", "read_weight"}),
-}
+# TOOL_GROUPS: a task saved before such a group existed stays without it.
+#
+# None today: the tracker's statistics, the one group there was, are `general` since F5 and
+# always offered like the clock (FOOD_TRACKER_PLAN.md F5). A stored `tools_on: ["health"]`
+# names no group any more and is dropped on load.
+OPT_IN_GROUPS: dict[str, frozenset[str]] = {}
 
 # A TV id is the cast sidecar's own short id; the cap keeps a junk document small.
 _MAX_TVS = 32

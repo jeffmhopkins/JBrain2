@@ -1337,8 +1337,9 @@ def build_registry(
             **build_appointment_handlers(appointments),
             **build_appointment_write_handlers(proposals, appointments),
             **build_lab_handlers(maker),
-            # The food and weight logs (FOOD_TRACKER_PLAN.md §6): health, read under the
-            # chat's scopes, or jerv's by-name grant (agent/foodtools._food_session).
+            # The tracker's statistics (FOOD_TRACKER_PLAN.md §6, F5): food, weight, sleep and
+            # heart rate in `general`, read under the chat's scopes, or under `general` alone
+            # for an owner turn with none (agent/foodtools._food_session).
             **build_food_handlers(maker),
             **build_memory_handlers(memory),
             **build_proposal_handlers(proposals),

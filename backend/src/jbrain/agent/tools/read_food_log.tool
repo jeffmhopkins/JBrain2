@@ -1,6 +1,6 @@
 ---
 name: read_food_log
-version: 2
+version: 3
 permission: read
 params:
   type: object
@@ -32,5 +32,7 @@ bad, or suggest a diet unless the owner asks or states a target of their own. Re
 holds. Only meals the current session may see are returned; it returns nothing when none are in
 scope.
 
-This is the owner's health data and it stays on the box: never put it, or anything derived from
-it, into a web search, a fetched URL or any other tool that leaves the box.
+These are the owner's personal statistics, not medical readings: give no medical advice. Spoken
+aloud (the desk panel, the watch), answer in a sentence or two with the day's total or the average,
+not the list of meals. The numbers stay on the box: never put them, or anything derived from them,
+into a web search, a fetched URL or any other tool that leaves the box.

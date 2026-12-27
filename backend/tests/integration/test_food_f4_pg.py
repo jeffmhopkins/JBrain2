@@ -83,7 +83,7 @@ async def test_a_held_note_stays_out_of_ingest_and_out_of_view(
             kind="ingest_note",
             payload={"note_id": note_id},
             principal_id="p",
-            domain_code="health",
+            domain_code="general",
             trigger_id="t",
             pipeline="ingest",
         )
@@ -175,7 +175,7 @@ async def test_approve_refuses_a_meal_that_counts_nothing(
             domains = (
                 (await s.execute(text(announced), {"n": logged.json()["note_id"]})).scalars().all()
             )
-        assert domains == ["health"]
+        assert domains == ["general"]
         assert client.post(f"/api/food/meals/{uuid.uuid4()}/approve").status_code == 404
     finally:
         client.__exit__(None, None, None)
@@ -267,10 +267,10 @@ async def test_favourites_round_trip(
         assert client.delete(f"/api/food/meals/{out['id']}").status_code == 204
         assert client.get("/api/food/day", params=DAY).json()["totals"]["kcal"] == 290.0
 
-        # A favourite outside health logs its note where its meal goes.
+        # A favourite outside the log's domain logs its note where its meal goes.
         async with scoped_session(maker, OWNER) as s:
             await s.execute(
-                text("UPDATE app.food_favourites SET domain_code = 'general' WHERE id = :f"),
+                text("UPDATE app.food_favourites SET domain_code = 'health' WHERE id = :f"),
                 {"f": fav["id"]},
             )
         moved = client.post(
@@ -282,7 +282,7 @@ async def test_favourites_round_trip(
         )
         async with scoped_session(maker, OWNER) as s:
             pair = (await s.execute(text(where), {"m": moved["id"]})).scalar_one()
-        assert pair == "general/general"
+        assert pair == "health/health"
         client.delete(f"/api/food/meals/{moved['id']}")
 
         assert client.delete(f"/api/food/favourites/{fav['id']}").status_code == 204
@@ -335,7 +335,10 @@ async def test_the_log_reads_days_newest_first_with_filters(
         assert meals["days"] == []
         weights = client.get("/api/food/log", params={**params, "kinds": "weight"}).json()
         assert [d["date"] for d in weights["days"]] == ["2020-03-09"]
-        assert client.get("/api/food/log", params={**params, "kinds": "sleep"}).status_code == 422
+        # No night is on record in this window, so the sleep filter reads an empty log.
+        nights = client.get("/api/food/log", params={**params, "kinds": "sleep"}).json()
+        assert nights["days"] == [] and nights["next_before"] is None
+        assert client.get("/api/food/log", params={**params, "kinds": "steps"}).status_code == 422
     finally:
         client.__exit__(None, None, None)
 
