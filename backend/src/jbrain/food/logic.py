@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 MAX_GRAMS = 3000.0
 MAX_KCAL = 5000.0
@@ -50,6 +50,21 @@ class UsualRef:
 def local_time(at: datetime, tz_offset_minutes: int) -> datetime:
     """`at` on the owner's wall clock, as a naive datetime (the offset is minutes east)."""
     return (at + timedelta(minutes=tz_offset_minutes)).replace(tzinfo=None)
+
+
+# A meal time before this, or further back than `OLDEST_MEAL_BACK`, is a broken clock or a typo,
+# not a meal: refused rather than filed under a day nobody will ever look at. The app's routes
+# and Jerv's log_food hold to the same bounds.
+EARLIEST_MEAL = datetime(2000, 1, 1, tzinfo=UTC)
+OLDEST_MEAL_BACK = timedelta(days=366)
+MEAL_TOO_OLD = "eaten_at is more than a year ago"
+
+
+def meal_time_refusal(at: datetime, now: datetime | None = None) -> str | None:
+    """Why an aware meal time is refused, or None when it is one a meal could have."""
+    if at < EARLIEST_MEAL or at < (now or datetime.now(UTC)) - OLDEST_MEAL_BACK:
+        return MEAL_TOO_OLD
+    return None
 
 
 def meal_label(at: datetime, tz_offset_minutes: int) -> str:

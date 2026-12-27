@@ -7,11 +7,13 @@ import type {
   LocationFix,
   LocationSharing,
   PlaceGeofence,
+  TileTracker,
 } from "../api/client";
 import { placeNoteBody } from "./LocationPlaces";
 import {
   type LocationDeps,
   LocationScreen,
+  TILE_POLL_MS,
   TRACK_RECHECK_MS,
   duration,
   effectiveState,
@@ -19,13 +21,16 @@ import {
   pauseUntil,
   pickDevice,
   readHeatTuning,
+  readShow,
   relativeTime,
 } from "./LocationScreen";
 
 // Leaflet needs a real layout engine; stub the map glue so the screen's behavior is what's
 // under test. The `update` spy shows the state handed to the map.
-const { mapUpdate, mapSelect, mapTune, pinMap } = vi.hoisted(() => ({
+const { mapUpdate, mapSelect, mapTune, pinMap, tileTap } = vi.hoisted(() => ({
   mapUpdate: vi.fn(),
+  // The map's Tile tap handler, as the screen handed it over.
+  tileTap: { current: (_: string) => {} },
   mapSelect: vi.fn(),
   mapTune: vi.fn(),
   // The place editor's pin map: the test drags the pin by calling its onMove.
@@ -46,14 +51,23 @@ vi.mock("./leafletMap", () => ({
     pinMap.onMove = onMove;
     return { moveTo: pinMap.moveTo, setRadius: vi.fn(), destroy: vi.fn() };
   },
-  createLocationMap: () => ({
-    update: mapUpdate,
-    select: mapSelect,
-    tuneHeat: mapTune,
-    centerOn: vi.fn(),
-    setScheme: vi.fn(),
-    destroy: vi.fn(),
-  }),
+  createLocationMap: (
+    _el: HTMLElement,
+    _onSelect: unknown,
+    _onPoint: unknown,
+    _scheme: unknown,
+    onTile?: (id: string) => void,
+  ) => {
+    if (onTile) tileTap.current = onTile;
+    return {
+      update: mapUpdate,
+      select: mapSelect,
+      tuneHeat: mapTune,
+      centerOn: vi.fn(),
+      setScheme: vi.fn(),
+      destroy: vi.fn(),
+    };
+  },
   readTileScheme: () => "dark",
   writeTileScheme: vi.fn(),
 }));
@@ -158,6 +172,7 @@ function deps(over: Partial<LocationDeps> = {}): LocationDeps {
     listFixes: vi.fn(async () => dayFixes()),
     listVisits: vi.fn(async () => null),
     getSharing: vi.fn(async () => sharingOn),
+    listTiles: vi.fn(async () => []),
     setSharing: vi.fn(async (state, until) => ({ state, until, changed_at: "" })),
     filePlaceNote: vi.fn(async () => {}),
     reverseGeocode: vi.fn(async () => "12 Market St"),
@@ -1058,5 +1073,160 @@ describe("placeNoteBody", () => {
     expect(body).toContain("longitude -74");
     // Worded like jerv's save_place, which the box also reads the fence straight off.
     expect(body).toContain('Record it as a Place named "Home"');
+  });
+});
+
+const keys: TileTracker = {
+  id: "k",
+  name: "Keys",
+  last_heard: {
+    at: new Date(NOW - MIN).toISOString(),
+    lat: 40,
+    lon: -74,
+    accuracy_m: 20,
+    by: "box",
+    place_name: null,
+  },
+  signal: { rssi: -55, at: new Date(NOW - MIN).toISOString(), by: "box" },
+  recent: [],
+};
+const bag: TileTracker = {
+  id: "b",
+  name: "Backpack",
+  last_heard: {
+    at: new Date(NOW - 90 * MIN).toISOString(),
+    lat: 40.02,
+    lon: -74,
+    accuracy_m: null,
+    by: "phone",
+    place_name: null,
+  },
+  signal: null,
+  recent: [],
+};
+
+describe("LocationScreen, Tiles", () => {
+  beforeEach(() => localStorage.removeItem("jbrain.location.show"));
+
+  it("shows no filter until a Tile is linked", async () => {
+    render(<LocationScreen deps={deps()} />);
+    expect(await screen.findByText("Office")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tiles" })).toBeNull();
+    expect(lastMap().tiles).toEqual([]);
+  });
+
+  it("shows the Tiles beside the day, on the map and in the list", async () => {
+    render(<LocationScreen deps={deps({ listTiles: vi.fn(async () => [keys, bag]) })} />);
+    const filter = await screen.findByRole("button", { name: "Tiles" });
+    expect(filter).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "You" })).toHaveAttribute("aria-pressed", "true");
+    const list = screen.getByRole("region", { name: "Tiles" });
+    expect(within(list).getByText("Right here")).toBeInTheDocument();
+    expect(within(list).getByText("Left at Office")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(lastMap().tiles.map((t: { id: string; state: string }) => [t.id, t.state])).toEqual([
+        ["k", "near"],
+        ["b", "left"],
+      ]),
+    );
+    // The day is still there under the Tiles.
+    expect(screen.getByText(/Since midnight/)).toBeInTheDocument();
+  });
+
+  it("shows only the Tiles with You off, and keeps the pick for next time", async () => {
+    render(<LocationScreen deps={deps({ listTiles: vi.fn(async () => [keys]) })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "You" }));
+    expect(screen.getByRole("button", { name: "You" })).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() => expect(lastMap().fixes).toEqual([]));
+    expect(lastMap().places).toEqual([]);
+    expect(screen.queryByText(/Since midnight/)).toBeNull();
+    expect(screen.queryByRole("group", { name: "Span" })).toBeNull();
+    expect(readShow()).toEqual({ you: false, tiles: true });
+    // Tiles is the only one on, so it stays on.
+    fireEvent.click(screen.getByRole("button", { name: "Tiles" }));
+    expect(screen.getByRole("button", { name: "Tiles" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("hides the Tiles with Tiles off", async () => {
+    render(<LocationScreen deps={deps({ listTiles: vi.fn(async () => [keys]) })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Tiles" }));
+    expect(screen.queryByRole("region", { name: "Tiles" })).toBeNull();
+    await waitFor(() => expect(lastMap().tiles).toEqual([]));
+  });
+
+  it("frames a tapped Tile and shows its card, from the list or the map", async () => {
+    render(<LocationScreen deps={deps({ listTiles: vi.fn(async () => [keys, bag]) })} />);
+    const list = await screen.findByRole("region", { name: "Tiles" });
+    fireEvent.click(within(list).getByText("Keys"));
+    const card = screen.getByRole("region", { name: "Keys" });
+    expect(within(card).getByText("Heard by the box")).toBeInTheDocument();
+    await waitFor(() => expect(lastMap().fitTo).toEqual([{ lat: 40, lon: -74 }]));
+    fireEvent.click(within(card).getByRole("button", { name: /All Tiles/ }));
+    expect(screen.getByRole("region", { name: "Tiles" })).toBeInTheDocument();
+    act(() => tileTap.current("b"));
+    expect(screen.getByRole("region", { name: "Backpack" })).toBeInTheDocument();
+    // Tapping the same marker again closes its card.
+    act(() => tileTap.current("b"));
+    expect(screen.queryByRole("region", { name: "Backpack" })).toBeNull();
+  });
+
+  it("reads the Tiles again while they're shown", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const listTiles = vi.fn(async () => [keys]);
+      render(<LocationScreen deps={deps({ listTiles })} />);
+      await screen.findByRole("button", { name: "Tiles" });
+      await act(async () => {
+        vi.advanceTimersByTime(TILE_POLL_MS);
+      });
+      expect(listTiles).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets go of a framed stop when You is switched off", async () => {
+    render(<LocationScreen deps={deps({ listTiles: vi.fn(async () => [keys]) })} />);
+    fireEvent.click(await screen.findByText("Office"));
+    await waitFor(() => expect(lastMap().fitTo).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "You" }));
+    await waitFor(() => expect(lastMap().fitTo).toBeNull());
+  });
+
+  it("closes a Tile's card when a re-read no longer lists it, and keeps the frame steady", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const listTiles = vi.fn(async () => [keys, bag]);
+      render(<LocationScreen deps={deps({ listTiles })} />);
+      const list = await screen.findByRole("region", { name: "Tiles" });
+      fireEvent.click(within(list).getByText("Keys"));
+      await waitFor(() => expect(lastMap().fitTo).toEqual([{ lat: 40, lon: -74 }]));
+      const framed = lastMap().fitTo;
+      // The same spot read again is the same frame, so the map keeps the owner's view.
+      listTiles.mockResolvedValueOnce([{ ...keys }, bag]);
+      await act(async () => {
+        vi.advanceTimersByTime(TILE_POLL_MS);
+      });
+      expect(lastMap().fitTo).toBe(framed);
+      listTiles.mockResolvedValueOnce([bag]);
+      await act(async () => {
+        vi.advanceTimersByTime(TILE_POLL_MS);
+      });
+      expect(screen.queryByRole("region", { name: "Keys" })).toBeNull();
+      listTiles.mockResolvedValueOnce([keys, bag]);
+      await act(async () => {
+        vi.advanceTimersByTime(TILE_POLL_MS);
+      });
+      expect(screen.queryByRole("region", { name: "Keys" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("falls back to both shown when the saved pick is unreadable or empty", () => {
+    localStorage.setItem("jbrain.location.show", "{");
+    expect(readShow()).toEqual({ you: true, tiles: true });
+    localStorage.setItem("jbrain.location.show", JSON.stringify({ you: false, tiles: false }));
+    expect(readShow()).toEqual({ you: true, tiles: true });
   });
 });

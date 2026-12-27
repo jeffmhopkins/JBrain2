@@ -25,6 +25,7 @@ from jbrain.locations.pairing import CODE_TTL, RedeemedDevice
 from jbrain.settings_store import (
     LLM_ENGINE_REPLAY_OFF_KEY,
     SqlSettingsStore,
+    _tile_rows,  # pyright: ignore[reportPrivateUsage]
     parse_chat_retention,
 )
 
@@ -510,6 +511,24 @@ class FakeSettingsStore:
             self.values["reddit_client_id"] = client_id
         if secret is not None:
             self.values["reddit_client_secret"] = secret
+
+    async def tile_trackers(self, ctx: object) -> list[dict[str, str]]:
+        return _tile_rows(self.values.get("tile_trackers", []))
+
+    async def set_tile_trackers(self, ctx: object, rows: list[dict[str, str]]) -> None:
+        self.values["tile_trackers"] = rows
+
+    async def tile_credentials(self, ctx: object) -> tuple[str, str]:
+        email = self.values.get("tile_email", "")
+        password = self.values.get("tile_password", "")
+        return (
+            email if isinstance(email, str) else "",
+            password if isinstance(password, str) else "",
+        )
+
+    async def set_tile_credentials(self, ctx: object, email: str, password: str) -> None:
+        self.values["tile_email"] = email
+        self.values["tile_password"] = password
 
     async def brave_api_key(self, ctx: object) -> str:
         raw = self.values.get("brave_api_key", "")

@@ -108,7 +108,7 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `PATCH /items/{id}` (`grams?`, `name?`, `kcal?`, `remember?`) | owner fix: grams rescale kcal and macros by the line's own density; sets `source=owner`; `remember` upserts a usual; totals recomputed |
 | `DELETE /items/{id}` | removes a line; totals recomputed |
 | `POST /meals/{id}/items` (`name`, `grams?`, `kcal?`, `plain?` F4) | adds a line the model missed (a usual's numbers when the name matches, unless `plain`) |
-| `GET /day?date=&tz_offset_minutes=` | Today: approved meals with items (and, since F4, the waiting ones as `needs_review`), totals, that day's latest weigh-in, the 7-day weight average, the 28-day daily calorie average, and that day's `burned_kcal` (F3, null when none) |
+| `GET /day?date=&tz_offset_minutes=` | Today: approved meals with items (and, since F4, the waiting ones as `needs_review`), totals, that day's latest weigh-in, the 7-day weight average, the 28-day daily calorie average, and that day's `burned_kcal` (F3, null when none); since "Today, direction A" also `typical_eaten`, `typical_burned`, `typical_at`, `asleep_avg7`, `resting_avg7`, and each meal's `favourite` |
 | `POST /weight` (`client_id`, `value`, `unit`, `measured_at?`) | creates the health note (destination `Weight`, body e.g. `Weight 183.4 lb`) and the row |
 | `GET /weight?days=` · `DELETE /weight/{id}` | the series; delete removes the note |
 | `GET /usuals` · `DELETE /usuals/{id}` | the remembered foods |
@@ -861,9 +861,56 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
     for one switched off. A helper is refused and told to let its parent ask; a helper or a
     debug chat has no switch (`agent/session._owners_own_chat`: 404). A *Just once* whose reply
     came back busy is taken back (`{answer: "drop"}`).
-  - **Tasks** have their own setting: the *Health statistics* group in a task's Tools
-    (`OPT_IN_GROUPS`, `tools_on: ["health"]`), off by default, so a default task offers 9 of 10
-    groups. With it off the four tools are hidden from the run.
+  - **Tasks** have their own setting: a *Health statistics* switch in the task's *Without
+    asking*, under *Your data* (`OPT_IN_GROUPS`, `tools_on: ["health"]`; moved out of Tools on
+    2026-12-27), off by default. With it off the four tools are hidden from the run.
+- **A picture already on the phone.** The owner, 2026-12-27: Photo went straight to the camera,
+  with no way to attach a picture already taken. The viewfinder's gallery slot (left of the
+  shutter) is *Choose from phone*, an `accept="image/*"` input without `capture`; Photo and the
+  `/food/camera` shortcut still open the camera. The picked picture's meal is at its taken time:
+  EXIF DateTimeOriginal plus OffsetTimeOriginal read on the phone before the picture is shrunk
+  (which drops EXIF), a time with no offset read on the phone's clock (fields out of range, a
+  camera with no clock set, count as none), else IFD0's DateTime or the file's date, both said as
+  the file's date since they record a write, not the shot; one later than now is logged now. A
+  picture taken more than 3 days ago is logged now too, as what he is most likely eating, and the
+  review says *Photo taken Dec 19, logged now · Use that time* (one tap moves it there; offered
+  within the year the box accepts). The review sheet's *Eaten* line changes it for any meal:
+  `PUT /api/food/meals/{id}/time` `{eaten_at, tz_offset_minutes}` (both required) moves the meal
+  and recomputes its label from the new time; the count and lines stay. A time more than 5
+  minutes ahead, before 2000, more than a year back, or off the calendar once shifted by its
+  offset is 422, on capture and favourite logs as well. The meal's note keeps the time it was
+  captured at. Where the page can't open a camera, Photo opens a small *Add a photo* sheet with
+  *Camera* and *Choose from phone*.
+
+### Today, direction A · the balance ring (2026-12-27)
+
+The owner, 2026-12-27: *"I think we can re imagine the ui on this tab … I like the sleep bar
+though, just nor sure on the cards"*. Three directions were mocked
+(`../mocks/food-tracker/today/`); he picked **A** (*"Today tab a"*).
+
+- **The hero** (`food/EnergyCard.tsx`) draws eaten and burned as two arcs on one scale, each over
+  his own usual range with a tick at its average, and the difference in the middle. "Usual" is
+  only ever his own last 7 complete days: on his today, by the same local hour; on a past day, those
+  days whole. No goal or target appears, and the difference is never called a deficit.
+- **`GET /day`** carries it (`food/typical.py`, pure): `typical_eaten` and `typical_burned`
+  (`{avg, lo, hi, days, scaled}`), `typical_at` (his local "HH:MM" on his today, else null). Eaten is
+  exact: each window day that logged any approved, counted meal, summed to the hour on its own
+  clock; a day with nothing logged is unknown and left out, as the 4-week average leaves it out.
+  **Burned is an honest stand-in, not an hourly figure**: Health Connect sends the box one total a
+  day, so a past day's burn by now is its whole-day total scaled by the share of the day gone
+  (`scaled: true`), and the hero's footnote says *burned scaled to the hour*. Resting energy, most
+  of a day's burn, accrues evenly, which is why the scaling is fair; an hourly read from the phone
+  would replace it. `asleep_avg7` and `resting_avg7` are the 7 nights and resting rates before the
+  day, beside the sleep card's figures, and each meal gains `favourite` (logged from one).
+  Known limit, as with the 4-week average and the trends: the whole window is read on the viewed
+  day's one offset, so across a DST change that week's hours sit an hour off.
+- **Sleep** keeps its stage bar unchanged, gains a *vs 7-day* chip and bed and wake under the bar,
+  and the resting line reads *Resting heart rate N bpm · 7-day N*.
+- **Weight** is a slim row (`food/WeightRow.tsx`) and **meals** one card (`food/MealsCard.tsx`): a
+  strip of when he ate, one heading per slot with its time range and (with more than one) its total,
+  a thumbnail only for a photo, the second line always the protein, *fixed* a pencil mark and a
+  favourite a star. The ★ button beside each meal went with the old rows; a held press or the sheet's
+  *Make a favourite* make one. The docked bar is unchanged, Choose from phone included.
 
 ### F7 · Trends redrawn as bands, and the night sheet
 

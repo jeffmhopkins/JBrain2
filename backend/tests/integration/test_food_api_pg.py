@@ -46,6 +46,10 @@ pytestmark = [
     pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
 ]
 
+# A week back, inside the year a meal time may reach, so the tests never age out.
+SHOWN = (datetime.now(UTC).date() - timedelta(days=7)).isoformat()
+SHOWN_NEXT = (datetime.now(UTC).date() - timedelta(days=6)).isoformat()
+
 ANSWER = {
     "items": [
         {
@@ -153,7 +157,7 @@ async def test_photo_meal_round_trip(
         form = {
             "client_id": f"meal-{uuid.uuid4()}",
             "tz_offset_minutes": "-360",
-            "eaten_at": "2026-12-20T08:15:00-06:00",
+            "eaten_at": f"{SHOWN}T08:15:00-06:00",
         }
         files = {"photo": ("plate.jpg", _jpeg(), "image/jpeg")}
         created = client.post("/api/food/meals", data=form, files=files)
@@ -258,9 +262,7 @@ async def test_photo_meal_round_trip(
         ]
 
         # Until approved it is Needs review on Today, in no total, and its note is held.
-        day = client.get(
-            "/api/food/day", params={"date": "2026-12-20", "tz_offset_minutes": -360}
-        ).json()
+        day = client.get("/api/food/day", params={"date": SHOWN, "tz_offset_minutes": -360}).json()
         assert day["meals"] == [] and day["totals"]["kcal"] == 0.0
         assert [m["id"] for m in day["needs_review"]] == [meal["id"]]
         assert day["needs_review"][0]["approved_at"] is None
@@ -287,13 +289,11 @@ async def test_photo_meal_round_trip(
         assert client.get(f"/api/notes/{meal['note_id']}").status_code == 200
 
         # Today, on the owner's clock.
-        day = client.get(
-            "/api/food/day", params={"date": "2026-12-20", "tz_offset_minutes": -360}
-        ).json()
+        day = client.get("/api/food/day", params={"date": SHOWN, "tz_offset_minutes": -360}).json()
         assert [m["id"] for m in day["meals"]] == [meal["id"]]
         assert day["totals"]["kcal"] == 120.0 and day["needs_review"] == []
         other = client.get(
-            "/api/food/day", params={"date": "2026-12-21", "tz_offset_minutes": -360}
+            "/api/food/day", params={"date": SHOWN_NEXT, "tz_offset_minutes": -360}
         ).json()
         assert other["meals"] == [] and other["kcal_avg28"] == 120.0
 
@@ -343,7 +343,7 @@ async def test_note_only_meal_and_a_failed_estimate(
             data={
                 "client_id": f"m-{uuid.uuid4()}",
                 "note": " 2 eggs and toast ",
-                "eaten_at": "2026-12-20T19:00:00",
+                "eaten_at": f"{SHOWN}T19:00:00",
             },
         ).json()
         assert meal["note_text"] == "2 eggs and toast" and meal["photo_attachment_id"] is None

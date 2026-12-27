@@ -922,8 +922,9 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   wakes) read that chat's switch; a relay turn reads none (another chat's words can't read
   through this chat's switch); a helper is told to leave the read to its parent, and a helper or
   debug chat has no switch to turn on. Only the owner's own typed turn spends a *Just once*. A
-  task run reads them only once its *Health statistics* group is on (`tasks/allowances.py`
-  `OPT_IN_GROUPS`, `tools_on: ["health"]`, off by default) (`../plans/FOOD_TRACKER_PLAN.md`
+  task run reads them only once its *Health statistics* switch is on (the task's *Without
+  asking*, *Your data*; `tasks/allowances.py` `OPT_IN_GROUPS`, `tools_on: ["health"]`, off by
+  default) (`../plans/FOOD_TRACKER_PLAN.md`
   "Health statistics per chat"). `log_food` keeps its own approval and is not behind the switch.
   **The owner's own location history** sits behind the same kind of switch (owner, 2026-12-27,
   `agent/location_pass.py`): `agent_sessions.location_access` (a Jerv chat's *Location history*
@@ -937,8 +938,13 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   full owner with place names held to `general` + `location`; a stop inside a fence those hide
   is told as "a private place", never by the map's shop beside it. The
   household tools (`where_is`, `device_status`, `home_status`) and `save_place` stay Brain-only.
-  Background turns read the chat's switch, a relay reads none, and a task is never offered them
-  (`TaskAllowances.hidden_tools`). Brain chats are unchanged: their `location` scope decides.
+  Background turns read the chat's switch and a relay reads none. A Jerv task reads them only
+  once the owner switches on *My location history* in that task's *Without asking* (owner,
+  2026-12-27: standing permissions belong in the task's own screen; `tools_on: ["location"]`,
+  off by default, hidden by `TaskAllowances.hidden_tools` until then). The run gets
+  `LocationPass(allowed=True, task=True)` for its whole turn, still the owner's own device
+  only; Jerv can never switch it on itself, and a later turn in the run's chat asks as any chat
+  does. Brain chats are unchanged: their `location` scope decides.
   Jerv has the internet, so a stop's name, street address or time it reads can reach a web
   query; `position_gate` still refuses the owner's raw coordinates in any outbound call. The
   stop names come from the on-box Overture map places and the offline town list, never an

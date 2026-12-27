@@ -93,6 +93,8 @@ class MealOut(BaseModel):
     # False once its note carries clarification answers, or a waiting meal moved out of the
     # food log (its recount could not see it): retyping it is refused (409).
     note_editable: bool = True
+    # Logged from a favourite: Today marks it with a star.
+    favourite: bool = False
 
 
 class WeightOut(BaseModel):
@@ -121,6 +123,19 @@ class TotalsOut(BaseModel):
     fat_g: float
 
 
+class TypicalOut(BaseModel):
+    """The owner's own last 7 complete days at this hour (food/typical.py): never a goal."""
+
+    avg: float
+    lo: float
+    hi: float
+    # How many of those days had any: a day with nothing logged (or no burn sent) is unknown.
+    days: int
+    # Burned only: each day's whole-day total scaled to the hour, since Health Connect sends
+    # one total a day. The page says so.
+    scaled: bool = False
+
+
 class DayOut(BaseModel):
     date: date
     meals: list[MealOut]
@@ -140,6 +155,14 @@ class DayOut(BaseModel):
     resting_bpm: int | None = None
     # The heart-rate slices from bed to wake of `sleep`, for the night sheet's line (F7).
     heart_samples: list[HeartSampleOut] = []
+    # Today, direction A: the last 7 complete days by this hour when the day is the owner's
+    # today (`typical_at`, his local "HH:MM"), else those days whole. None with no such days.
+    typical_eaten: TypicalOut | None = None
+    typical_burned: TypicalOut | None = None
+    typical_at: str | None = None
+    # The 7 nights and resting rates before this day, beside the sleep card's figures.
+    asleep_avg7: float | None = None
+    resting_avg7: float | None = None
 
 
 class TrendDayOut(BaseModel):

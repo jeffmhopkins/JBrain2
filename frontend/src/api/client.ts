@@ -886,6 +886,28 @@ export interface LocationSharing {
   changed_at: string;
 }
 
+/** Where one of the owner's Tiles was heard: by the box's radio, by the owner's phone, or
+ * by Tile's own network of other people's phones. */
+export interface TileSighting {
+  at: string;
+  lat: number;
+  lon: number;
+  accuracy_m: number | null;
+  by: "box" | "phone" | "network";
+  place_name: string | null;
+}
+
+/** One of the owner's linked Tiles, from GET /api/tile-trackers. Only the owner's own: the
+ * family's Tiles are never stored. `signal` is set only while the box or the phone
+ * heard it moments ago; `recent` is newest first. */
+export interface TileTracker {
+  id: string;
+  name: string;
+  last_heard: TileSighting | null;
+  signal: { rssi: number; at: string; by: "box" | "phone" } | null;
+  recent: TileSighting[];
+}
+
 /** A stop or a trip, from GET /api/locations/visits (worked out from fixes on the box). A
  * stay is named by saved place first, else its street address; lat/lon are for drawing. */
 export type LocationVisit =
@@ -2718,6 +2740,15 @@ export interface RedditPatch {
   secret?: string;
 }
 
+/** The Tile (Life360) sign-in and the Tiles it linked (GET /api/settings/tiles). The
+ * password and each Tile's key never come back; `email` shows which account is linked. */
+export interface TileSettings {
+  email: string;
+  password_present: boolean;
+  linked: boolean;
+  tiles: { name: string; archetype: string }[];
+}
+
 /** Result of POST /api/settings/reddit/test: a token fetched and one post read. */
 export interface RedditTestResult {
   ok: boolean;
@@ -4512,9 +4543,9 @@ export interface TaskAllowances {
   shared_pads?: Record<string, "read" | "edit">;
   /** The task's own pad, which only its runs write, kept between runs. */
   task_pad?: boolean;
-  /** Groups a run gets only once switched on, the reverse of `tools_off`: the food and
-   * weight logs, health data an unattended run reads only where the owner asked. */
-  tools_on?: string[];
+  /** The owner's own data a run reads only once switched on in Without asking, the reverse of
+   * `tools_off`: health statistics and location history. */
+  tools_on?: ("health" | "location")[];
   tools_off: (
     | "web"
     | "cast"
@@ -8895,6 +8926,23 @@ export const api = {
     return (await response.json()) as RedditTestResult;
   },
 
+  // The owner's Tiles. Link signs in to Tile and stores the pair only once Tile accepts it;
+  // an empty body signs in again with the stored pair. Unlink forgets the sign-in and keys.
+  async getTileSettings(): Promise<TileSettings> {
+    const response = await request("/api/settings/tiles");
+    return (await response.json()) as TileSettings;
+  },
+
+  async linkTiles(creds: { email?: string; password?: string }): Promise<TileSettings> {
+    const response = await request("/api/settings/tiles/link", jsonInit("POST", creds));
+    return (await response.json()) as TileSettings;
+  },
+
+  async unlinkTiles(): Promise<TileSettings> {
+    const response = await request("/api/settings/tiles", { method: "DELETE" });
+    return (await response.json()) as TileSettings;
+  },
+
   // jmolt's Moltbook account + switches. Status hides the key (key_set boolean only);
   // register runs the platform handshake and returns only claim material; patch flips
   // the autonomy/kill switches or disconnects the account.
@@ -12476,6 +12524,29 @@ export const api = {
     return (await response.json()) as LocationDigest;
   },
 
+  // The owner's linked Tiles. Empty when none is linked or the box predates Tiles (404),
+  // so the Location screen hides its Tiles filter. Sightings are optional per Tile.
+  async listTiles(): Promise<TileTracker[]> {
+    try {
+      const response = await request("/api/tile-trackers");
+      const rows = ((await response.json()) as { tiles: Partial<TileTracker>[] }).tiles ?? [];
+      return rows
+        .filter((t): t is Partial<TileTracker> & { id: string; name: string } =>
+          Boolean(t.id && t.name),
+        )
+        .map((t) => ({
+          id: t.id,
+          name: t.name,
+          last_heard: t.last_heard ?? null,
+          signal: t.signal ?? null,
+          recent: t.recent ?? [],
+        }));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return [];
+      throw e;
+    }
+  },
+
   // The sharing switch. Null when the box predates it (404), so the screen hides the
   // control instead of offering one that does nothing.
   async getLocationSharing(): Promise<LocationSharing | null> {
@@ -14618,6 +14689,15 @@ export const api = {
     const response = await request(
       `/api/food/meals/${encodeURIComponent(id)}/note`,
       jsonInit("PUT", { note }),
+    );
+    return (await response.json()) as Meal;
+  },
+
+  /** Move a meal to when it was eaten: its count stays, its label follows the time. */
+  async foodRetimeMeal(id: string, eatenAt: string, tzOffsetMinutes: number): Promise<Meal> {
+    const response = await request(
+      `/api/food/meals/${encodeURIComponent(id)}/time`,
+      jsonInit("PUT", { eaten_at: eatenAt, tz_offset_minutes: tzOffsetMinutes }),
     );
     return (await response.json()) as Meal;
   },

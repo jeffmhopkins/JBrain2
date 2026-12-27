@@ -1,0 +1,48 @@
+/* Tile pieces shared by the three Tile directions, on top of loc.css. */
+.made-up { display: inline-block; margin: 0 0 18px; padding: 6px 12px; border: 1px dashed #5a5e66; border-radius: 99px; color: #c9ccd1; font-size: 13px; }
+.lr-top { display: flex; gap: 8px; align-items: center; padding: 0 16px 10px; flex: none; }
+.lr-top .pick { flex: 1; }
+.stick { position: relative; flex: none; }
+.stick .map { width: 100%; }
+.fold { height: 26px; display: grid; place-items: center; flex: none; border-top: 1px solid var(--border); }
+.fold::before { content: ""; width: 36px; height: 4px; border-radius: 2px; background: var(--border); }
+.below { flex: 1; overflow-y: auto; min-height: 0; padding: 4px 16px 20px; display: flex; flex-direction: column; gap: 12px; scrollbar-width: none; }
+.below::-webkit-scrollbar { display: none; }
+.below > * { flex-shrink: 0; }
+.zoom { position: absolute; right: 12px; bottom: 26px; z-index: 3; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.zoom button { width: 40px; height: 38px; border: 0; background: none; color: var(--text); display: grid; place-items: center; }
+.zoom button + button { border-top: 1px solid var(--border); }
+.scrub { position: relative; height: 10px; border-radius: 5px; background: var(--surface-2); }
+.scrub i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--steel); opacity: .7; }
+.scrub b { position: absolute; top: -7px; width: 4px; height: 24px; border-radius: 2px; background: var(--text); transform: translateX(-2px); }
+
+.xs-ic { width: 14px !important; height: 14px !important; vertical-align: -2px; margin-right: 4px; }
+.tile-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-2); border: 1.5px solid var(--border); color: var(--text); flex: none; }
+.tile-ic.near { border-color: var(--green); }
+.tile-ic.left { border-color: var(--amber); border-style: dashed; }
+.trow { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); cursor: pointer; }
+.trow:first-child { border-top: 0; }
+.trow .tn { font-weight: 500; font-size: var(--fs-note); }
+.trow .th { font-size: var(--fs-secondary); color: var(--text-2); }
+.trow .th.dim3 { color: var(--text-3); font-size: var(--fs-micro); }
+.trow.sel .tn { color: var(--steel-text); }
+.tr2 { text-align: right; flex: none; }
+.bars { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-micro); color: var(--ok-text); white-space: nowrap; }
+.bars svg { width: 16px; height: 16px; }
+.later { font-size: var(--fs-micro); font-weight: 500; color: var(--text-3); border: 1px solid var(--border); border-radius: 99px; padding: 0 7px; vertical-align: 2px; }
+
+/* Direction B: Tile chips under the map. */
+.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 10px 16px 2px; flex: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: var(--r-pill); padding: 0 12px 0 8px; min-height: 36px; font: inherit; font-size: var(--fs-secondary); white-space: nowrap; cursor: pointer; flex: none; }
+.chip .ic { width: 16px; height: 16px; }
+.chip .pip { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+.chip .pip.left { background: var(--amber); }
+.chip .pip.old { background: var(--text-3); }
+.chip.on { background: var(--surface-2); border-color: var(--text-3); font-weight: 600; }
+
+/* Direction C: the Tiles card at the top of the fold. */
+.tcard { display: flex; flex-direction: column; gap: 10px; cursor: pointer; }
+.tcard .faces { display: flex; gap: 6px; }
+.tcard .face { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-secondary); color: var(--text-2); }
+.alert-line { display: flex; align-items: center; gap: 8px; font-size: var(--fs-secondary); color: var(--warn-text); }

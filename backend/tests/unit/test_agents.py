@@ -893,9 +893,12 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v127: a check is a reviewer, never a task with no role; a desk file alone will do.
         # v128: Reddit threads are found by web_search; a hard-blocked page is final.
         # v129: a fetch-compute-draw loop that will repeat is saved as a widget.
+        # v130: the owner's own location history, behind a per-chat switch.
+        # v131: trimmed by a third, mostly where it repeated the tools' own descriptions;
+        # the compute and citation rules are unchanged (TOOL_CATALOG_PLAN.md T3).
         "jerv": (
-            "agent-jerv-v130",
-            "7cd3dd5b38644d514e42469be1378723d2817015014ef264ec1dff14c4756317",
+            "agent-jerv-v131",
+            "ac13a94bd7ffad1830b3358f44562034bba07601b37f0f79c717a7db7c67eacd",
         ),
         "archivist": (
             "agent-archivist-v16",

@@ -110,12 +110,15 @@ async def test_the_debug_console_reads_why_a_watch_did_or_didnt_fire(
     )
     await widgets.record_run(health, w.id, now=now, error="x" * 400)
     debug_key, _ = await service.mint_capability(SqlAuthRepo(maker), "claude", ttl_hours=1)
+    # No sandbox, so no watch lane: the watch is due now, and a lane started by the app would
+    # rerun the widget against an unreachable sandbox and overwrite the errors set above.
     app = create_app(
         Settings(
             secure_cookies=False,
             database_url=database_url,
             debug_access_enabled=True,
             blob_dir=str(tmp_path),
+            pysandbox_url="",
         )
     )
     dbg = {"Authorization": f"Bearer {debug_key}"}
