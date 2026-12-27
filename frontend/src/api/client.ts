@@ -4466,7 +4466,9 @@ export interface AutomationsResponse {
 export type TaskAgent = "jerv" | "curator" | "teacher" | "archivist" | "jmolt_observer";
 /** The fourth kind, `on_command`, is fired by a verified radio packet rather than the
  * clock (docs/plans/APRS_CONTROL_PLAN.md P4) — so it never carries a next-run time. */
-export type ScheduleKind = "on_demand" | "once" | "repeat" | "on_command";
+export type ScheduleKind = "on_demand" | "once" | "repeat" | "on_command" | "on_place";
+/** Arriving at ("enter") or leaving ("exit") a saved place, for an `on_place` task. */
+export type PlaceTransition = "enter" | "exit";
 export type ScheduleFreq = "daily" | "weekdays" | "weekly";
 
 /** A saved task — a prompt + persona + schedule + delivery. `next_run_at`/`last_run_at`
@@ -4521,6 +4523,9 @@ export interface Task {
   /** Too many failures: the command accepts nothing until the owner unlocks it. */
   command_locked: boolean;
   command_last_at: string | null;
+  /** The saved place and the crossing that fire an `on_place` task. */
+  place_entity_id?: string | null;
+  place_transition?: PlaceTransition | null;
   next_run_at: string | null;
   last_run_at: string | null;
   /** The most recent run, embedded by the server so the card's "latest result" band
@@ -4582,6 +4587,8 @@ export interface TaskInput {
   command_from: string | null;
   command_until: string | null;
   command_once: boolean;
+  place_entity_id?: string | null;
+  place_transition?: PlaceTransition | null;
   allowances?: TaskAllowances;
 }
 

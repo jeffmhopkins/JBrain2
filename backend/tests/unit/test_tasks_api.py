@@ -598,3 +598,61 @@ async def test_an_edit_keeps_the_allowance_keys_an_older_app_leaves_out() -> Non
 
 
 _PAD = "6f1c2d3e-0000-4000-8000-000000000001"
+
+
+_PLACE = "11111111-1111-4111-8111-111111111111"
+
+
+def _body(**fields: object) -> TaskBody:
+    # JSON-shaped, as the API receives it: an id string, an unchecked direction.
+    return TaskBody.model_validate(fields)
+
+
+def test_a_place_trigger_needs_a_place_and_a_direction() -> None:
+    with pytest.raises(ValidationError):
+        _body(prompt="x", schedule_kind="on_place", place_entity_id=_PLACE)
+    with pytest.raises(ValidationError):
+        _body(prompt="x", schedule_kind="on_place", place_transition="enter")
+    with pytest.raises(ValidationError):
+        _body(prompt="x", schedule_kind="on_place", place_entity_id=_PLACE, place_transition="near")
+    body = _body(
+        prompt="x",
+        schedule_kind="on_place",
+        place_entity_id=_PLACE,
+        place_transition="exit",
+        schedule_time="07:00",
+    )
+    assert body.schedule_time is None and body.place_transition == "exit"
+    # Another kind drops the place, so nothing stays armed.
+    other = _body(prompt="x", place_entity_id=_PLACE, place_transition="enter")
+    assert other.place_entity_id is None and other.place_transition is None
+
+
+@pytest.mark.asyncio
+async def test_a_place_task_needs_the_owners_standing_yes_to_follow_his_location() -> None:
+    repo = RecordingRepo()
+    bare = _body(
+        prompt="x", schedule_kind="on_place", place_entity_id=_PLACE, place_transition="enter"
+    )
+    with pytest.raises(HTTPException) as refused:
+        await tasks_api.create_task(_request(repo), PRINCIPAL, bare)  # type: ignore[arg-type]
+    assert refused.value.status_code == 422 and "My location history" in refused.value.detail
+    with pytest.raises(HTTPException):
+        await tasks_api.replace_task(_request(repo), PRINCIPAL, "task-1", bare)  # type: ignore[arg-type]
+
+    allowed = bare.model_copy(update={"allowances": {"tools_on": ["location"]}})
+    await tasks_api.create_task(_request(repo), PRINCIPAL, allowed)  # type: ignore[arg-type]
+    assert repo.fields["place_entity_id"] == _PLACE
+    assert repo.fields["place_transition"] == "enter"
+    assert "location" in repo.fields["allowances"].tools_on
+
+    brain = _body(
+        prompt="x",
+        agent="curator",
+        domain_scopes=["location"],
+        schedule_kind="on_place",
+        place_entity_id=_PLACE,
+        place_transition="exit",
+    )
+    await tasks_api.create_task(_request(repo), PRINCIPAL, brain)  # type: ignore[arg-type]
+    assert repo.fields["place_transition"] == "exit"

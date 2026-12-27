@@ -719,6 +719,78 @@ describe("TasksScreen", () => {
     latest_run: null,
   };
 
+  const HOME_ID = "11111111-1111-4111-8111-111111111111";
+  const PLACES = [
+    {
+      place_entity_id: HOME_ID,
+      name: "Home",
+      enabled: true,
+      center: { lat: 0, lon: 0 },
+      radius_m: 100,
+      polygon: null,
+    },
+    {
+      place_entity_id: "off",
+      name: "Old office",
+      enabled: false,
+      center: { lat: 0, lon: 0 },
+      radius_m: 100,
+      polygon: null,
+    },
+  ];
+
+  it("heads a place task with where and which way", async () => {
+    vi.spyOn(api, "listLocationPlaces").mockResolvedValue(PLACES);
+    mount([
+      {
+        ...COMMAND_TASK,
+        name: "Dad's home",
+        schedule_kind: "on_place",
+        command_word: null,
+        place_entity_id: HOME_ID,
+        place_transition: "enter",
+      },
+    ]);
+    expect(await screen.findByText("When I arrive at Home")).toBeInTheDocument();
+  });
+
+  it("saves a place trigger with its place and direction, and turns on location", async () => {
+    vi.spyOn(api, "listLocationPlaces").mockResolvedValue(PLACES);
+    const createTask = vi.spyOn(api, "createTask").mockResolvedValue(COMMAND_TASK);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    fireEvent.change(screen.getByPlaceholderText(/Tell the agent/), {
+      target: { value: "Cast Dad's home to the living room TV." },
+    });
+    openRow("Schedule");
+    fireEvent.click(screen.getByRole("tab", { name: "Place" }));
+    // Nothing picked yet: armed against nowhere, so it can't be saved.
+    expect(screen.getByText("Save task")).toBeDisabled();
+    const pick = await screen.findByLabelText("Place");
+    // A switched-off place isn't offered.
+    expect(screen.queryByRole("option", { name: "Old office" })).toBeNull();
+    fireEvent.change(pick, { target: { value: HOME_ID } });
+    fireEvent.click(screen.getByRole("button", { name: "I leave" }));
+    expect(screen.getAllByText(/My location history/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText("Save task"));
+
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    const body = createTask.mock.calls[0]?.[0];
+    expect(body?.schedule_kind).toBe("on_place");
+    expect(body?.place_entity_id).toBe(HOME_ID);
+    expect(body?.place_transition).toBe("exit");
+    expect(body?.allowances?.tools_on).toContain("location");
+  });
+
+  it("says so when there are no saved places to pick", async () => {
+    vi.spyOn(api, "listLocationPlaces").mockResolvedValue([]);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    openRow("Schedule");
+    fireEvent.click(screen.getByRole("tab", { name: "Place" }));
+    expect(await screen.findByText(/No saved places yet/)).toBeInTheDocument();
+  });
+
   it("heads a command task with the word rather than a clock", async () => {
     mount([COMMAND_TASK]);
     // The word is what the owner keys into a radio, so it is the headline; "armed"

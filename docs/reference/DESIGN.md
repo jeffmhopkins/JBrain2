@@ -5496,7 +5496,12 @@ showing its current value and opening the shared `Sheet` with that setting's con
 
 - **Agent** — the five agent cards (and, for the curator, the *Reads* presets and the radio
   warning), shown as *Jerv* or *Curator · everything*.
-- **Schedule** — the kind tabs and their fields, shown as *Weekdays · 6:45 AM*.
+- **Schedule** — the kind tabs and their fields, shown as *Weekdays · 6:45 AM*. The **Place**
+  tab (`on_place`, owner 2026-12-27) picks *I arrive* / *I leave* (a pick-one) and one of the
+  enabled saved places from a select, and its hint says it runs once per crossing about a
+  minute after, skips one heard more than 15 minutes late, and turns on *My location history*
+  (a Brain task: the location scope). Picking the tab switches that permission on. A place task
+  can't be saved until a place is picked; its card heads *When I arrive at Home*, meta *armed*.
 - **Without asking** (jerv only) — the house's TVs as chips; a picked one may be cast to with
   no card. Under them, a *Search my past chats* switch (off by default) lets the run search
   past chats with no ask card (only chats open to search, until the run ends); with Web still

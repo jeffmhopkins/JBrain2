@@ -961,7 +961,15 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   Jerv has the internet, so a stop's name, street address or time it reads can reach a web
   query; `position_gate` still refuses the owner's raw coordinates in any outbound call. The
   stop names come from the on-box Overture map places and the offline town list, never an
-  outside geocoder. Jerv (and Brain, by its wildcard) also holds one
+  outside geocoder. A **standing task can fire on a crossing** (`schedule_kind = "on_place"`,
+  migration 0407, `tasks/place_trigger.py`): the tasks tick reads each enabled place task's
+  newest unread `location.geofence_transition` event for its place and direction by one of the
+  owner's own devices (`SqlDeviceRepo.owner_device_subjects`), moving the task's `place_seen_at`
+  cursor past it under the row lock, and runs it with a line before the prompt saying what set
+  it off (*arrived at Home at 5:42 PM*). It runs only when the fix is under 15 minutes old, the
+  task didn't run in the last 10, and the task may follow location (a Jerv task's *My location
+  history* group, a Brain task's location scope; the API refuses a place task without it).
+  Arming, re-aiming or re-enabling one starts its cursor at that moment. Jerv (and Brain, by its wildcard) also holds one
   tracker write, **`log_food`** (F6, `agent/foodlogtools.py`): a meal proposed from this chat's
   own `general` photo or the owner's words lands held and unapproved, stamped with the chat and
   run that proposed it, and shows as a `meal_card` whose buttons are the owner's routes. The
