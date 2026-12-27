@@ -219,8 +219,9 @@
      take and label; heardText calls heard; a reply's "watch" calls self. */
   var canvas = null, clipper = make({ log: function (k, d) { try { root.logEv(k, d); } catch (e) {} } });
   var held = makeHeld();
-  /* The held reply's ear check: the ear open or recording, a person's turn just asked, a
-     transcript in flight, and his own voice or a queued line. Not the 5 s vadHoldUntil keeps
+  /* The held reply's ear check: the ear open or recording, a person's turn just asked, a clip
+     still on its way to words (_songAskBusy: judge, pitch score, transcript, namer), and his own
+     voice or a queued line. Not the 5 s vadHoldUntil keeps
      after every clip: _sttBusy covers the transcript itself, and that flat 5 s outlived the
      hold in the cab, where road noise closes a clip every few seconds. Says it through the page's speak and puts it in the turn record the
      yield left quiet. The repeat check already kept it when the reply landed. */
@@ -228,7 +229,8 @@
     var n = Date.now(), human = root._humanT > 0 && n - root._humanT >= 0 && n - root._humanT < 5000;
     var talk = !!root.vadOn || !!root._pcmLive || !!root.recording || human;
     var mouth = typeof root._speechBusy === "function" ? root._speechBusy() : false;
-    return talk || !!root._sttBusy || root._sttOvl > 0 || mouth;
+    var onWay = typeof root._songAskBusy === "function" ? !!root._songAskBusy() : false;
+    return talk || onWay || !!root._sttBusy || root._sttOvl > 0 || mouth;
   }
   function heldStop() {
     var owned = typeof root.soulOwned === "function" ? root.soulOwned() : true;

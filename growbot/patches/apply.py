@@ -6785,7 +6785,8 @@ DRIVE_PATCHES: list[tuple[str, str, str, int]] = [
         # one after words gets its own slot, which history skips and the next clip takes, so the
         # words stay.
         'if(extra&&extra.clip==="motion") _tr.mc=1; var _gbMcSame=_tr.mc&&_lastTr&&_lastTr.mc'
-        "&&((gbSayOf(_tr.a)&&!_lastTr.h)||!(gbSayOf(_lastTr.a)||_lastTr.w||_lastTr.d||_lastTr.wn||_lastTr.h));"
+        "&&((gbSayOf(_tr.a)&&!(_lastTr.h||_lastTr.w||_lastTr.d||_lastTr.wn))"
+        "||!(gbSayOf(_lastTr.a)||_lastTr.w||_lastTr.d||_lastTr.wn||_lastTr.h));"
         " if((_tr.b&&_lastTr&&_lastTr.b)||_gbMcSame)"
         " _live.scratch.traces[_live.scratch.traces.length-1]=_tr;",
         1,

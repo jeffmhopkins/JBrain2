@@ -329,6 +329,7 @@ def test_the_held_reply_waits_for_the_pages_own_talking_and_transcript_checks() 
         "root._pcmLive",
         "root.recording",
         "root._humanT",
+        "root._songAskBusy()",
         "root._sttBusy",
         "root._sttOvl > 0",
         "root._speechBusy()",
@@ -347,7 +348,7 @@ def test_the_held_reply_waits_for_the_pages_own_talking_and_transcript_checks() 
         assert word in stop
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert ",_pcmLive" in page and "var _humanT" in page
-    for name in ("_speechBusy", "soulOwned"):
+    for name in ("_speechBusy", "soulOwned", "_songAskBusy"):
         assert f"function {name}(" in page
     assert "window._sttBusy=" in page and "var _sttSnap=null,_sttOvl" in page
 
@@ -363,7 +364,8 @@ def test_the_page_records_clip_turns_and_holds_floor_yields() -> None:
     # words the slot had.
     assert 'if(extra&&extra.clip==="motion") _tr.mc=1;' in page
     assert (
-        "var _gbMcSame=_tr.mc&&_lastTr&&_lastTr.mc&&((gbSayOf(_tr.a)&&!_lastTr.h)"
+        "var _gbMcSame=_tr.mc&&_lastTr&&_lastTr.mc&&((gbSayOf(_tr.a)"
+        "&&!(_lastTr.h||_lastTr.w||_lastTr.d||_lastTr.wn))"
         "||!(gbSayOf(_lastTr.a)||_lastTr.w||_lastTr.d||_lastTr.wn||_lastTr.h));" in page
     )
     assert "if((_tr.b&&_lastTr&&_lastTr.b)||_gbMcSame)" in page
