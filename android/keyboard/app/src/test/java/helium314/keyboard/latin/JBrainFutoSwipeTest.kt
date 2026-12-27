@@ -58,6 +58,12 @@ class JBrainFutoSwipeTest {
         assertFalse(JBrainFutoSwipe.layoutOf(azerty)!!.isQwerty)
     }
 
+    @Test fun aShiftedTurkishBoardKeepsDotlessI() {
+        val tr = Locale.forLanguageTag("tr")
+        val keys = listOf('I', 'İ', 'A').mapIndexed { i, c -> JBrainFutoSwipe.Key(c.code, i * 100, 0, 100, 100) }
+        assertEquals("aiı", JBrainFutoSwipe.layoutOf(keys, tr)!!.letters)
+    }
+
     @Test fun noLettersNoLayout() {
         assertNull(JBrainFutoSwipe.layoutOf(listOf(JBrainFutoSwipe.Key('1'.code, 0, 0, 100, 100))))
     }
@@ -82,19 +88,19 @@ class JBrainFutoSwipeTest {
         val freqs = vocab.words.zip(vocab.freqs.toList()).toMap()
         assertEquals(setOf("the", "dont", "i", "cafe", "jeff", "email"), freqs.keys)
         assertEquals(200f, freqs["dont"])
-        assertEquals("don't", vocab.surface("dont"))
-        assertEquals("I", vocab.surface("i"))
-        assertEquals("Jeff", vocab.surface("jeff"))
-        assertEquals("e-mail", vocab.surface("email"))
-        assertEquals("the", vocab.surface("the"))
+        assertEquals(listOf("don't", "dont"), vocab.spellings("dont"))
+        assertEquals(listOf("I"), vocab.spellings("i"))
+        assertEquals(listOf("Jeff"), vocab.spellings("jeff"))
+        assertEquals(listOf("e-mail"), vocab.spellings("email"))
+        assertEquals(listOf("the"), vocab.spellings("the"))
     }
 
     @Test fun anAccentTheLayoutLacksIsSwipedAsItsLetter() {
         val vocab = JBrainFutoSwipe.vocabOf("abcdefghijklmnopqrstuvwxyz", Locale.ENGLISH,
             sequenceOf("café" to 150, "naïve" to 120, "straße" to 100))
         assertEquals(setOf("cafe", "naive"), vocab.words.toSet())
-        assertEquals("café", vocab.surface("cafe"))
-        assertEquals("naïve", vocab.surface("naive"))
+        assertEquals(listOf("café"), vocab.spellings("cafe"))
+        assertEquals(listOf("naïve"), vocab.spellings("naive"))
     }
 
     @Test fun tooManyLettersForTheTrieIsNoLayout() {

@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import android.provider.UserDictionary
 import com.android.inputmethod.latin.BinaryDictionary
 import helium314.keyboard.keyboard.Keyboard
+import androidx.core.os.UserManagerCompat
 import helium314.keyboard.latin.BuildConfig
 import helium314.keyboard.latin.NgramContext
 import helium314.keyboard.latin.common.ComposedData
@@ -43,6 +44,9 @@ object JBrainFutoSwipe {
     private const val LM_VOCAB = "hungry_jellyfish/vocab.txt"
     private const val TOP_K = 6
     const val MAX_LETTERS = 48
+    // Spellings offered for one set of letters (its, it's); the engine ranks letters, not spellings.
+    private const val SPELLINGS = 2
+    private const val RETRY_MS = 60_000L
     // The strip ranks by score; these keep the engine's order and sit well above the floor
     // Suggest drops as garbage.
     private const val SCORE_TOP = 1_000_000
@@ -82,9 +86,10 @@ object JBrainFutoSwipe {
     class Key(val code: Int, val x: Int, val y: Int, val width: Int, val height: Int)
 
     @JvmStatic
-    fun layoutOf(keys: List<Key>): Layout? {
+    fun layoutOf(keys: List<Key>, locale: Locale = Locale.ROOT): Layout? {
+        // Lowercased for the language: a shifted Turkish İ and I are two letters, i and ı.
         val letters = keys.filter { Character.isLetter(it.code) && it.width > 0 && it.height > 0 }
-            .groupBy { Character.toLowerCase(it.code) }.mapValues { it.value.first() }
+            .groupBy { String(Character.toChars(it.code)).lowercase(locale).codePointAt(0) }.mapValues { it.value.first() }
             .toSortedMap()
         // The library's trie holds at most 48 letters a node (trie.hpp MAX_CHARS).
         if (letters.size < 2 || letters.size > MAX_LETTERS) return null
@@ -104,18 +109,19 @@ object JBrainFutoSwipe {
 
     /** The words the trie holds, reduced to the layout's letters, and the word each stands for. */
     class Vocab(val letters: String, val locale: Locale, val words: Array<String>, val freqs: FloatArray,
-                private val surfaces: Map<String, String>) {
-        fun surface(alpha: String): String = surfaces[alpha] ?: alpha
+                private val spellings: Map<String, List<String>>) {
+        /** The words these letters spell, commonest first (were, we're). */
+        fun spellings(alpha: String): List<String> = spellings[alpha] ?: listOf(alpha)
     }
 
     /** [entries] are (word, 0-255 probability). A letter the layout lacks is swiped as its base
      * letter when the layout has that (é as e), else the word can't be swiped and is left out;
      * apostrophes and hyphens are skipped over, as swiping does. For two
-     * words with the same letters (dont, don't) the commoner one is the one offered. */
+     * words with the same letters (were, we're) both are offered, the commoner first. */
     @JvmStatic
     fun vocabOf(letters: String, locale: Locale, entries: Sequence<Pair<String, Int>>): Vocab {
         val allowed = letters.codePoints().toArray().toHashSet()
-        val best = HashMap<String, Pair<String, Int>>()
+        val all = HashMap<String, HashMap<String, Int>>()
         for ((word, freq) in entries) {
             val sb = StringBuilder()
             var ok = true
@@ -134,13 +140,14 @@ object JBrainFutoSwipe {
             }
             if (!ok || sb.isEmpty()) continue
             val alpha = sb.toString()
-            val had = best[alpha]
-            if (had == null || freq > had.second) best[alpha] = word to freq
+            val forms = all.getOrPut(alpha) { HashMap(2) }
+            if (freq > (forms[word] ?: -1)) forms[word] = freq
         }
-        val words = best.keys.toTypedArray()
-        val freqs = FloatArray(words.size) { best.getValue(words[it]).second.coerceIn(1, 255).toFloat() }
-        val surfaces = best.filter { (alpha, v) -> v.first != alpha }.mapValues { it.value.first }
-        return Vocab(letters, locale, words, freqs, surfaces)
+        val words = all.keys.toTypedArray()
+        val freqs = FloatArray(words.size) { all.getValue(words[it]).values.max().coerceIn(1, 255).toFloat() }
+        val spellings = all.filter { (alpha, forms) -> forms.size > 1 || alpha !in forms }
+            .mapValues { (_, forms) -> forms.entries.sortedByDescending { it.value }.map { it.key } }
+        return Vocab(letters, locale, words, freqs, spellings)
     }
 
     /** Points moved into the keys' coordinates (as KeyDetector moves a touch: [dx], [dy]), scaled
@@ -157,12 +164,17 @@ object JBrainFutoSwipe {
 
     private val builder = Executors.newSingleThreadExecutor()
     private var decoder: SwipeDecoder? = null
-    private var failed = false
+    private var failedAt = 0L
+    private val failed get() = failedAt != 0L && System.currentTimeMillis() - failedAt < RETRY_MS
     private var dir: File? = null
     private var vocab: Vocab? = null
     private var building: Pair<String, Locale>? = null
     private var trie = 0L
     private var modeKey: String? = null
+    // Swipe updates come many times a swipe on the same keyboard.
+    private var layoutFor: Keyboard? = null
+    private var layoutLocale: Locale? = null
+    private var lastLayout: Layout? = null
 
     /** Suggestions for a swipe, or null until the engine and its words are ready (Suggest then asks
      * the dictionaries as before). The first call for a language starts building its words. */
@@ -171,8 +183,14 @@ object JBrainFutoSwipe {
                     locale: Locale): SuggestionResults? = synchronized(this) {
         val pointers = composed.mInputPointers
         val n = pointers.pointerSize
-        if (n < 2 || failed) return@synchronized null
-        val layout = layoutOf(keyboard.sortedKeys.map { Key(it.code, it.x, it.y, it.width, it.height) }) ?: return@synchronized null
+        // Its files live in credential-encrypted storage, which a locked phone can't read yet.
+        if (n < 2 || failed || !UserManagerCompat.isUserUnlocked(context)) return@synchronized null
+        val layout = (if (layoutFor === keyboard && layoutLocale == locale) lastLayout else null)
+            ?: layoutOf(keyboard.sortedKeys.map { Key(it.code, it.x, it.y, it.width, it.height) }, locale).also {
+                layoutFor = keyboard
+                layoutLocale = locale
+                lastLayout = it
+            } ?: return@synchronized null
         val words = vocab?.takeIf { it.letters == layout.letters && it.locale == locale }
         if (words == null) {
             startBuilding(context, layout.letters, locale)
@@ -204,9 +222,11 @@ object JBrainFutoSwipe {
             .onFailure { Log.w(TAG, "recognize failed", it) }.getOrNull() ?: return@synchronized null
         val results = SuggestionResults(SuggestedWords.MAX_SUGGESTIONS, ngramContext, false)
         found.forEachIndexed { i, r ->
-            results.add(SuggestedWordInfo(words.surface(r.word), "", SCORE_TOP - i,
-                SuggestedWordInfo.KIND_CORRECTION, SOURCE, SuggestedWordInfo.NOT_AN_INDEX,
-                SuggestedWordInfo.NOT_A_CONFIDENCE))
+            words.spellings(r.word).take(SPELLINGS).forEachIndexed { j, word ->
+                results.add(SuggestedWordInfo(word, "", SCORE_TOP - i * SPELLINGS - j,
+                    SuggestedWordInfo.KIND_CORRECTION, SOURCE, SuggestedWordInfo.NOT_AN_INDEX,
+                    SuggestedWordInfo.NOT_A_CONFIDENCE))
+            }
         }
         results
     }
@@ -226,7 +246,7 @@ object JBrainFutoSwipe {
                     .onFailure { Log.w(TAG, "could not start FUTO Swipe", it) }.getOrNull()
                 synchronized(this) {
                     decoder = opened
-                    failed = opened == null
+                    failedAt = if (opened == null) System.currentTimeMillis() else 0L
                 }
             }
             val made = if (synchronized(this) { failed }) null else runCatching { build(app, letters, locale) }
@@ -240,14 +260,20 @@ object JBrainFutoSwipe {
                 } else if (made != null) {
                     nativeFreeTrie(made.second) // another language was asked for meanwhile
                 }
-                // Left set after a failure, so a broken dictionary isn't read again on every swipe.
-                if (made != null && building == letters to locale) building = null
+                // A failure waits RETRY_MS before the next try, so a broken dictionary isn't read again
+                // on every swipe.
+                if (made == null) failedAt = System.currentTimeMillis()
+                else if (decoder != null) failedAt = 0L
+                if (building == letters to locale) building = null
             }
         }
     }
 
     private fun build(context: Context, letters: String, locale: Locale): Pair<Vocab, Long> {
-        val words = vocabOf(letters, locale, mainWords(context, locale) + personalWords(context, locale))
+        val main = mainWords(context, locale)
+        // No main dictionary (not readable yet, or none for the language): not a vocabulary to keep.
+        check(main.any()) { "no main dictionary for $locale" }
+        val words = vocabOf(letters, locale, main + personalWords(context, locale))
         val handle = nativeNewTrie(letters, words.words, words.freqs)
         check(handle != 0L) { "trie" }
         Log.i(TAG, "${words.words.size} words for $locale")

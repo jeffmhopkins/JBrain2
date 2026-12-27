@@ -69,10 +69,12 @@ fi
 # make that venv from whatever PyPI serves today. This makes it first from pinned, checksummed files,
 # since what it runs ends up in the published APK; the Makefile then leaves it be.
 venv="$work/.venv"
-if [ ! -f "$venv/.pinned" ]; then
+py="$(python3 -c 'import sys; print(f"cp{sys.version_info[0]}{sys.version_info[1]}")')"
+# Names the pins (this script) and the Python, so a change to either makes the venv again.
+pinned="$(cat "$0" | sha256sum | cut -d' ' -f1)-$py"
+if [ "$(cat "$venv/.pinned" 2>/dev/null)" != "$pinned" ]; then
     log "making the codegen venv from pinned wheels"
     rm -rf "$venv"
-    py="$(python3 -c 'import sys; print(f"cp{sys.version_info[0]}{sys.version_info[1]}")')"
     case "$py" in
         cp312) pyyaml="04/ab/fceba584a2f90d2a598200c932c94f1c2ce6f01290a0b0a4971097e46004/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl 16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426" ;;
         cp313) pyyaml="6d/02/123fb71a562339d0d384f474ebd0020cf4abb4520716ba5e68b52aa69a43/pyyaml-6.0.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl 7ff4001d34d9ff63ad938638843db68848258d6c7f5d3590b2fd95ace847002e" ;;
@@ -99,7 +101,7 @@ if [ ! -f "$venv/.pinned" ]; then
     "$venv/bin/python3" -c "import sys, sysconfig, zipfile; z = zipfile.ZipFile(sys.argv[1]); \
         [z.extract(n, sysconfig.get_path('purelib')) for n in z.namelist() if n.startswith('torchgen/')]" "$torch"
     rm -rf "$wheels"
-    touch "$venv/.pinned"
+    echo "$pinned" > "$venv/.pinned"
 fi
 
 # Our one addition: a trie built from the keyboard's own dictionaries, which the library's Kotlin
