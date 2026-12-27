@@ -659,36 +659,4 @@ describe("sleep and heart rate (F5)", () => {
     });
     await waitFor(() => expect(sleeps()).toHaveLength(3));
   });
-
-  it("reads the past year again on asking, and says what it saved", async () => {
-    const call = bridge({
-      "health.status": {
-        ok: true,
-        available: "ready",
-        granted: true,
-        history: true,
-        types: { burned: true, sleep: true, heart: false },
-      },
-      "health.daily": { ok: true, days: [] },
-      "health.sleep": { ok: true, sessions: [] },
-    });
-    vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
-    vi.spyOn(api, "foodPutSleep").mockResolvedValue(0);
-    localStorage.setItem(backfilledKey("burned"), "2026-12-01");
-    localStorage.setItem(backfilledKey("sleep"), "2026-12-01");
-    localStorage.setItem(backfillTriesKey("sleep"), "2");
-    const { result } = renderHook(() => useBurnedSync(() => {}));
-    const year = () =>
-      call.mock.calls.filter(([n, a]) => n === "health.sleep" && a?.to !== localDate());
-    await waitFor(() => expect(result.current.state).toBe("on"));
-    await act(async () => {});
-    expect(year()).toHaveLength(0);
-    await act(async () => {
-      await result.current.rereadYear();
-    });
-    expect(year().length).toBeGreaterThan(0);
-    expect(localStorage.getItem(backfilledKey("sleep"))).toBe(localDate());
-    expect(localStorage.getItem(backfillTriesKey("sleep"))).toBeNull();
-    expect(result.current.yearSaved).toBe(0);
-  });
 });

@@ -784,8 +784,9 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
   note's body; a held note stays held. A meal still waiting is counted again from the new words.
   A logged one keeps its count and lines (fixed line by line), and its note is re-read for search.
   The sheet's quoted words are a tap to edit; a photo-only meal offers *Add what you had*.
-- **Read the past year again.** On Trends, beside Clear, for every type the phone holds: it
-  forgets each type's backfill mark and tries, reads the year now, and says what came back.
+- **The year's history.** Health Connect on the owner's phone holds nothing before 2026-11-26:
+  the watch's older history lives in Google's own app, not in Health Connect. The box keeps
+  every day it has been sent, so the record grows from here.
 
 ## 8. Open choices for the owner
 
