@@ -330,10 +330,27 @@ describe("live words in the composer", () => {
     expect(kept).toEqual({ text: "Plant x today", caret: 7 });
   });
 
-  it("leave an edit elsewhere as it is", () => {
+  it("keep an edit elsewhere, without the live words", () => {
+    const shown = showLive("Plant  today", 6, 6, "hostas");
+    expect(typedOverLive(shown, "Xlant hostas today", 1)).toEqual({
+      text: "Xlant  today",
+      caret: 1,
+    });
+    expect(typedOverLive(shown, "Plant hostas todayy", 19)).toEqual({
+      text: "Plant  todayy",
+      caret: 13,
+    });
+  });
+
+  it("go on a backspace into them, and nothing else does", () => {
     const shown = showLive("Plant ", 6, 6, "hostas");
-    expect(typedOverLive(shown, "Xlant hostas", 1)).toEqual({ text: "Xlant hostas", caret: 1 });
-    expect(typedOverLive(shown, "Plant hosta", 11)).toEqual({ text: "Plant hosta", caret: 11 });
+    expect(typedOverLive(shown, "Plant hosta", 11)).toEqual({ text: "Plant ", caret: 6 });
+  });
+
+  it("give back a word they stood in for", () => {
+    const shown = showLive("plant fens there", 8, 8, "ferns");
+    expect(shown.text).toBe("plant ferns there");
+    expect(typedOverLive(shown, "Xlant ferns there", 1).text).toBe("Xlant fens there");
   });
 });
 

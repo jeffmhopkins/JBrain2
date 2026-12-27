@@ -50,6 +50,10 @@ export class LiveListening {
   readonly id: string;
   private source: EventSource | null = null;
   private readonly done = new Set<number>();
+  // Phrases whose words are still on their way here: the box says a phrase is done as its live
+  // engine finishes, before its answer (or the whole phrase's, after a failure) arrives, and
+  // taking its words away then would leave a gap until they land.
+  private readonly waiting = new Set<number>();
   private showing: number | null = null;
   private closed = false;
 
@@ -72,6 +76,7 @@ export class LiveListening {
 
   /** Phrase [n]'s stream, opened as it begins. */
   open(n: number): LiveStream {
+    this.waiting.add(n);
     let pipe: ReadableStreamDefaultController<Uint8Array> | null = null;
     let over = false;
     const body = new ReadableStream<Uint8Array>({
@@ -118,6 +123,7 @@ export class LiveListening {
   /** Phrase [n]'s words have landed (or it was dropped): its live words go, and a late update
    *  for it never shows again. */
   landed(n: number): void {
+    this.waiting.delete(n);
     this.done.add(n);
     if (this.showing === n) {
       this.showing = null;
@@ -151,7 +157,7 @@ export class LiveListening {
     const n = event.n;
     if (typeof n !== "number" || n < 0) return;
     if (event.done) {
-      this.landed(n);
+      if (!this.waiting.has(n)) this.landed(n);
       return;
     }
     if (this.closed || this.done.has(n) || !event.text) return;

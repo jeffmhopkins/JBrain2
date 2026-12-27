@@ -123,6 +123,17 @@ describe("LiveListening", () => {
     expect(shown).toEqual(["um", ""]);
   });
 
+  it("keeps a phrase's words up until its own words land, whatever the box says first", () => {
+    dictateStream.mockImplementation(() => new Promise(() => {}));
+    const { live, shown } = listening();
+    live.open(1);
+    live.heard('{"n": 1, "text": "Hello"}');
+    live.heard('{"n": 1, "done": true}');
+    expect(shown).toEqual(["Hello"]);
+    live.landed(1);
+    expect(shown).toEqual(["Hello", ""]);
+  });
+
   it("takes its words away when the listening ends", () => {
     const { live, shown, source } = listening();
     live.heard('{"n": 1, "text": "half"}');

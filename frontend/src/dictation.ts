@@ -304,6 +304,18 @@ export function placePhrase(
   selEnd: number,
   phrase: string,
 ): { text: string; caret: number } {
+  const placed = place(text, selStart, selEnd, phrase);
+  return { text: placed.text, caret: placed.caret };
+}
+
+// placePhrase, and where in `text` the phrase went: it replaced [from, to) and its words (with
+// the spaces put either side) run from `from` to `end` in the result.
+function place(
+  text: string,
+  selStart: number,
+  selEnd: number,
+  phrase: string,
+): { text: string; caret: number; from: number; to: number; end: number } {
   let from = Math.max(0, Math.min(selStart, text.length));
   let to = Math.max(from, Math.min(selEnd, text.length));
   if (from === to && isWord(text[from - 1]) && isWord(text[from])) {
@@ -318,7 +330,13 @@ export function placePhrase(
   // would split the sentence in two.
   const words = /^\s*[\p{L}\p{N}]/u.test(after) ? phrase.replace(/\.$/, "") : phrase;
   const head = before + lead + words;
-  return { text: head + trail + after, caret: head.length };
+  return {
+    text: head + trail + after,
+    caret: head.length,
+    from,
+    to,
+    end: head.length + trail.length,
+  };
 }
 
 function isWord(ch: string | undefined): boolean {
@@ -335,28 +353,60 @@ export interface LiveShown {
   /** The composer's text with the live words in it, and the caret just after them. */
   text: string;
   caret: number;
+  /** The base text they replace ([from, to), most often empty), and where they run in `text`. */
+  from: number;
+  to: number;
+  end: number;
 }
 
 export function showLive(base: string, selStart: number, selEnd: number, words: string): LiveShown {
-  const placed = placePhrase(base, selStart, selEnd, words);
-  return { base, selStart, selEnd, text: placed.text, caret: placed.caret };
+  const p = place(base, selStart, selEnd, words);
+  return {
+    base,
+    selStart,
+    selEnd,
+    text: p.text,
+    caret: p.caret,
+    from: p.from,
+    to: p.to,
+    end: p.end,
+  };
 }
 
-/** The owner typed while live words showed (`value` is the composer's new text, `caret` its
- *  cursor): the live words go, and what was typed stays. Typed just after them, as a person
- *  does, it goes where they were about to land, in the text as it was; typed anywhere else,
- *  the two can't be told apart, so the text stays as it is. */
+/** The owner edited the composer while live words showed (`value` is its new text, `caret` its
+ *  cursor): the live words go, and the edit stays, on the text as it was without them. Typed
+ *  just after them, as a person does, it goes where they were about to land. An edit into the
+ *  live words themselves (a backspace on them) only takes them away. */
 export function typedOverLive(
   shown: LiveShown,
   value: string,
   caret: number,
 ): { text: string; caret: number } {
-  const head = shown.text.slice(0, shown.caret);
-  const tail = shown.text.slice(shown.caret);
-  if (!value.startsWith(head) || !value.endsWith(tail) || value.length < shown.text.length) {
-    return { text: value, caret };
+  const old = shown.text;
+  let pre = 0;
+  while (pre < old.length && pre < value.length && old[pre] === value[pre]) pre++;
+  let suf = 0;
+  while (
+    suf < old.length - pre &&
+    suf < value.length - pre &&
+    old[old.length - 1 - suf] === value[value.length - 1 - suf]
+  )
+    suf++;
+  const cutEnd = old.length - suf;
+  const added = value.slice(pre, value.length - suf);
+  const { base, from, to, end } = shown;
+  if (cutEnd <= from) {
+    // Before them: the edit as made, then the text from where they stood.
+    const at = from + (value.length - old.length);
+    return { text: value.slice(0, at) + base.slice(from), caret };
   }
-  const typed = value.slice(head.length, value.length - tail.length);
-  const at = shown.selEnd;
-  return { text: shown.base.slice(0, at) + typed + shown.base.slice(at), caret: at + typed.length };
+  if (pre >= end) {
+    // After them: the text up to where they stood, then the rest as edited.
+    return { text: base.slice(0, to) + value.slice(end), caret: caret - (end - to) };
+  }
+  if (pre >= shown.caret && cutEnd === pre) {
+    // Typed just after the words (before the space put after them).
+    return { text: base.slice(0, to) + added + base.slice(to), caret: to + added.length };
+  }
+  return { text: base, caret: from };
 }

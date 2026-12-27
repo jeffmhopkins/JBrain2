@@ -372,7 +372,6 @@ export function Omnibox({
     liveShown.current = null;
     livePaused.current = true;
     const kept = typedOverLive(shown, value, caret);
-    if (kept.text === value) return setText(value);
     setPlaced(kept.text, kept.caret);
   }
 
@@ -459,6 +458,15 @@ export function Omnibox({
   const conversing = meta.domain === null || conversation === true;
 
   function send() {
+    // Live words are only shown, never sent: the box gets the text as it was without them, and
+    // the phrase's own words land after, as words said after a send always have.
+    const shown = liveIntact();
+    liveShown.current = null;
+    livePaused.current = false;
+    if (shown) {
+      textRef.current = shown.base;
+      setText(shown.base);
+    }
     if (busy) {
       const words = textRef.current.trim();
       // Words are checked on the ref: a settled send runs before the render that would

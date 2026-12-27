@@ -367,6 +367,8 @@ export function useDictation(handlers: Handlers): Dictation {
             clearTimeout(timer);
             close();
             cancelOpen();
+            // Taken by the drain already, so not among the open ones: let go of them too.
+            for (const h of caught) h.stream?.cancel();
           };
           const done = () => {
             drainDone = null;
