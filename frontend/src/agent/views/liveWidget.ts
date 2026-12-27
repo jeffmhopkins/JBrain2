@@ -141,10 +141,30 @@ export async function setLiveValues(
   }
 }
 
+/** The box draws a watch run's picture for 10 minutes after a card was seen (§5): one ping
+ * every few minutes while any card of the widget is on screen keeps that window open. */
+export const VIEW_PING_MS = 4 * 60_000;
+const pinged = new Map<string, number>();
+
+/** Tell the box a card of this widget is on screen, about once a `VIEW_PING_MS`. The answer
+ * carries a picture a watch run left undrawn, which the box draws on this ping. */
+export async function viewedLiveWidget(id: string, now: number = Date.now()): Promise<void> {
+  const last = pinged.get(id);
+  // A little under the card's own interval, so its next tick is never skipped by a few ms.
+  if (last !== undefined && now - last < VIEW_PING_MS - 30_000) return;
+  pinged.set(id, now);
+  try {
+    put(id, { state: await api.widgetViewed(id) });
+  } catch {
+    // A missed ping costs only a picture drawn on the next tap instead.
+  }
+}
+
 /** Tests only: drop the shared cache so cases don't leak into each other. */
 export function resetLiveWidgets(): void {
   store.clear();
   listeners.clear();
   loading.clear();
   runs.clear();
+  pinged.clear();
 }

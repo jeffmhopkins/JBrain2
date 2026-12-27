@@ -118,6 +118,7 @@ class TurnExecutor(Protocol):
         chat_search: ChatSearchPass | None = None,
         shared_pads: SharedPadPass | None = None,
         owner_notes: OwnerInbox | None = None,
+        outside_seed: Sequence[str] = (),
     ) -> ExecutedTurn: ...
 
 
@@ -201,6 +202,7 @@ class LoopTurnExecutor:
         chat_search: ChatSearchPass | None = None,
         shared_pads: SharedPadPass | None = None,
         owner_notes: OwnerInbox | None = None,
+        outside_seed: Sequence[str] = (),
     ) -> ExecutedTurn:
         effort = await self.router.effective_reasoning_effort("agent.turn")
         # The context window the turn runs against — the meter's denominator, resolved exactly
@@ -307,6 +309,9 @@ class LoopTurnExecutor:
                 # What the owner types while a plan step runs rides in on its next tool step,
                 # as on their own chat turn; a turn nobody watches passes none.
                 owner_notes=owner_notes,
+                # What the turn read from outside before its first round (a watch wake's brief
+                # is a feed's numbers), so a save in it asks rather than goes through.
+                outside_seed=outside_seed,
             )
         ) as stream:
             async for event in stream:

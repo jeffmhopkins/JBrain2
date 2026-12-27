@@ -112,6 +112,12 @@ async def test_trends_draw_no_average_when_the_span_has_no_weigh_in(
         return [before]
 
     monkeypatch.setattr(repo, "meals_between", no_meals)
+
+    async def burned(*_a: object) -> dict[date, float]:
+        return {date(2026, 12, 25): 2400.0}
+
     monkeypatch.setattr(repo, "weights_between", weights)
+    monkeypatch.setattr(repo, "burned_between", burned)
     out = await repo.trends(None, date(2026, 12, 26), 7, 0)  # type: ignore[arg-type]
     assert out.weights == [] and out.weight_avg7 == [] and out.unit == "kg"
+    assert [d.burned_kcal for d in out.days][-2:] == [2400.0, None]

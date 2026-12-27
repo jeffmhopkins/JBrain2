@@ -1,6 +1,6 @@
 # JBrain2 — Assistant
 
-> **Status:** Living · **Last verified:** 2026-12-26
+> **Status:** Living · **Last verified:** 2026-12-27
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ASSISTANT.md`; later ones are in git.
 
@@ -869,7 +869,12 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   widget runs only once the owner allows it; its declared controls are approved with the
   sources, the owner alone sets their values on the card, and `widget run` takes none; the
   card's refresh and buttons rerun it with no turn, and its *Ask Dave* message starts a turn
-  that counts as having read outside text; `chat_widgets`, `../plans/WIDGETS_PLAN.md`), and
+  that counts as having read outside text; `widget watch` reruns it on a schedule with no turn,
+  a `chat_reminders` row of kind `watch` run by the api's watch lane, set outright only in the
+  owner's own clean turn and otherwise asked on a receipt card: the box's alert rules push the
+  widget's own alert words with cleaned fields, and a wake gives jerv one turn narrowed to
+  `agents.WATCH_WAKE_TOOLS` (`widget run` on that widget only, `current_time`, `pad_read`),
+  seeded as having read outside text; `chat_widgets`, `../plans/WIDGETS_PLAN.md`), and
   the owner-approved `current_location`, and **no knowledge-base tools** — it runs with empty read
   scopes and writes no episodic memory, so it calls no knowledge
   tool and reads no note, entity, list, appointment, lab or record. The one health exception is

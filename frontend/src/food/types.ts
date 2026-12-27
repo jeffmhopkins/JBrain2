@@ -56,6 +56,9 @@ export interface FoodDay {
   weight_avg7: number | null;
   kcal_avg28: number | null;
   last_weight: WeightEntry | null;
+  /** Total calories burned that day (resting included), from Health Connect; null when the
+   *  phone has sent none. */
+  burned_kcal: number | null;
 }
 
 export interface NewMeal {
@@ -94,6 +97,7 @@ export interface TrendDay {
   protein_g: number | null;
   carbs_g: number | null;
   fat_g: number | null;
+  burned_kcal: number | null;
 }
 
 export interface AveragePoint {
@@ -106,4 +110,10 @@ export interface FoodTrends {
   weights: WeightEntry[];
   weight_avg7: AveragePoint[];
   unit: WeightUnit;
+}
+
+/** One local day's total calories burned, as Health Connect and PUT /api/food/burned carry it. */
+export interface BurnedDay {
+  date: string;
+  kcal: number;
 }

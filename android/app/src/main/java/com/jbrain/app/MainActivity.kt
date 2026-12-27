@@ -42,6 +42,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.health.connect.client.PermissionController
 import androidx.core.view.doOnLayout
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
@@ -49,6 +50,7 @@ import java.io.File
 import com.jbrain.app.assist.AssistQuote
 import com.jbrain.app.assist.AssistSession
 import com.jbrain.app.assist.AssistShot
+import com.jbrain.app.health.HealthConnectSource
 import com.jbrain.app.notify.NotifyService
 import com.jbrain.app.notify.Tapped
 import kotlin.concurrent.thread
@@ -85,6 +87,11 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     private val askPermissions = registerForActivityResult(RequestMultiplePermissions()) {
         asked.also { asked = null }?.invoke()
+    }
+
+    private var healthAsked: ((Set<String>) -> Unit)? = null
+    private val askHealthLauncher = registerForActivityResult(PermissionController.createRequestPermissionResultContract()) {
+        healthAsked.also { healthAsked = null }?.invoke(it)
     }
 
     private val pickFile = registerForActivityResult(StartActivityForResult()) { result ->
@@ -170,6 +177,8 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
         if (assistant) AssistQuote.onPicked = quoteNotice
         // It may have been turned on in the phone's own settings meanwhile.
         if (needsCamera && has(Manifest.permission.CAMERA)) scan()
+        // Health Connect's screen answered an activity that is gone: its waiting ask reads the grant.
+        if (healthAsked == null) HealthConnectSource.settle()
     }
 
     override fun onPause() {
@@ -802,6 +811,16 @@ open class MainActivity : ComponentActivity(), BoxWebView.Host {
     // --- Shared ---
 
     private fun has(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    override fun askHealth(permissions: Set<String>, done: (Set<String>) -> Unit) {
+        // One screen at a time: a second ask while the first is up hears nothing granted.
+        if (healthAsked != null) return done(emptySet())
+        healthAsked = done
+        runCatching { askHealthLauncher.launch(permissions) }.onFailure {
+            healthAsked = null
+            done(emptySet())
+        }
+    }
 
     /** Asks for what is missing, then says which of [permissions] the app holds. Android shows one
      * such question at a time, so one asked meanwhile is answered with how things stand. */

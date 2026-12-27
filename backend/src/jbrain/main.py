@@ -115,6 +115,8 @@ from jbrain.agent.videomaketools import build_video_make_handlers, video_watch
 from jbrain.agent.videotools import build_video_handlers
 from jbrain.agent.videowatchtools import build_video_watch_handlers, whisper_hear
 from jbrain.agent.visiontools import build_compare_handlers
+from jbrain.agent.watches import WatchRepo
+from jbrain.agent.watchlane import SharedFetches, WatchLane, WatchWakeRunner, run_widget_watch_loop
 from jbrain.agent.weatherhistorytools import build_weather_history_handlers
 from jbrain.agent.weathertools import build_weather_handlers, build_weather_umbrella
 from jbrain.agent.webtools import build_web_handlers
@@ -1341,6 +1343,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.future_task_board = FutureTaskBoard(maker, AgentSessionRepo(maker))
         # Its widgets, for the tool and the approval card's routes (migration 0389).
         app.state.widgets = WidgetRepo(maker, AgentSessionRepo(maker))
+        # Their watches (W3): `chat_reminders` rows of kind 'watch'.
+        app.state.watches = WatchRepo(maker)
         # The 24h paywall/bot-wall skip list (docs/archive/DOMAIN_HEALTH_PLAN.md): global SYSTEM
         # reference data (app.blocked_domains), so it needs only the sessionmaker — it reads and
         # records under SYSTEM_CTX. web_fetch short-circuits a listed host and records a fresh
@@ -1917,7 +1921,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             else None
         )
         widget_handlers = (
-            build_widget_handlers(app.state.widgets, app.state.widget_runner)
+            build_widget_handlers(
+                app.state.widgets, app.state.widget_runner, watches=app.state.watches
+            )
             if app.state.widget_runner is not None
             else None
         )
@@ -2609,6 +2615,47 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings_store=app.state.settings_store,
             packages=app.state.camera_packages,
         )
+        # Widget watches (WIDGETS_PLAN.md §6): due watches rerun their widgets with no turn, and
+        # a wake gets Dave one narrowed turn the camera-alert way. Here, not in the worker:
+        # the sandbox, the renderer, the notify bus and the live turns are this process's. Its
+        # own runner shares the run lock with taps but fetches through the lane's per-host
+        # throttle and short per-URL cache.
+        watch_lane: WatchLane | None = None
+        watch_task: asyncio.Task | None = None
+        if app.state.widget_runner is not None:
+            watch_lane = WatchLane(
+                repo=app.state.watches,
+                widgets=app.state.widgets,
+                runner=WidgetRunner(
+                    app.state.widgets,
+                    SharedFetches(web_fetcher),
+                    app.state.pysandbox,
+                    app.state.htmlrender,
+                    maker,
+                    app.state.blob_store,
+                    app.state.agent_image_repo,
+                ),
+                runlog=app.state.agent_runlog,
+                owner_principal_id=lambda: _owner_principal_id(maker),
+                notify=app.state.notify_bus,
+                settings_store=app.state.settings_store,
+                wakes=WatchWakeRunner(
+                    sessions=app.state.agent_sessions,
+                    executor=LoopTurnExecutor(
+                        app.state.llm_router, app.state.agent_registry, position=turn_position
+                    ),
+                    runlog=app.state.agent_runlog,
+                    transcript=app.state.agent_transcript,
+                    live_turns=app.state.live_turns,
+                    owner_principal_id=lambda: _owner_principal_id(maker),
+                    turn_starting=app.state.turn_starting,
+                    max_concurrent=agent._MAX_CONCURRENT_TURNS,
+                    runs=app.state.run_bus,
+                    settings_store=app.state.settings_store,
+                ),
+            )
+            watch_task = asyncio.create_task(run_widget_watch_loop(watch_lane))
+        app.state.watch_lane = watch_lane
         # Package drop-offs (W3g): a person at a camera's door view opens a visit, and once
         # they have gone the before and after stills are compared and left for jerv's look.
         app.state.package_watch = PackageWatch(
@@ -2996,6 +3043,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tool_review_task.cancel()
         reminder_task.cancel()
         await app.state.reminder_runner.drain()
+        if watch_task is not None and watch_lane is not None:
+            watch_task.cancel()
+            await watch_lane.drain()
         camera_alert_task.cancel()
         camera_return_task.cancel()
         camera_package_task.cancel()
@@ -3343,6 +3393,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(future_tasks_api.router, prefix="/api")
     app.include_router(widgets_api.router, prefix="/api")
     app.include_router(widgets_api.cards, prefix="/api")
+    app.include_router(widgets_api.watches, prefix="/api")
     app.include_router(shared_pads_api.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")
     app.include_router(chat_search_api.router, prefix="/api")

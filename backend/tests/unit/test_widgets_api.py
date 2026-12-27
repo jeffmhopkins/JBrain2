@@ -4,12 +4,13 @@ are tests/integration/test_chat_widgets_pg.py; every non-owner cookie is refused
 in test_route_auth_matrix."""
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from jbrain.agent.watches import StaleWatch, Watch, WatchRefused
 from jbrain.agent.widgetcontrols import checked_values, inputs_of, parse_controls
 from jbrain.agent.widgets import Result, Source, StaleProposal, Widget, WidgetBusy, WidgetRefused
 from jbrain.agent.widgettools import WidgetRun
@@ -116,11 +117,82 @@ class FakeRunner:
         )
 
 
+class FakeWatches:
+    """The watch repo's route-facing slice, over one in-memory watch."""
+
+    def __init__(self) -> None:
+        self.row: Watch | None = None
+        self.calls: list[str] = []
+        self.refuse: WatchRefused | None = None
+
+    def _mine(self, watch_id: str) -> Watch | None:
+        return self.row if self.row is not None and self.row.id == watch_id else None
+
+    async def get(self, ctx, watch_id):  # type: ignore[no-untyped-def]
+        return self._mine(watch_id)
+
+    async def for_widget(self, ctx, widget_id):  # type: ignore[no-untyped-def]
+        row = self.row
+        return row if row is not None and row.widget_id == widget_id and row.open else None
+
+    async def stop(self, ctx, session_id, watch_id, *, now):  # type: ignore[no-untyped-def]
+        self.calls.append("stop")
+        row = self._mine(watch_id)
+        if row is None or not row.open:
+            return None
+        self.row = replace(row, canceled_at=now)
+        return self.row
+
+    async def pause(self, ctx, session_id, watch_id, *, now):  # type: ignore[no-untyped-def]
+        self.calls.append("pause")
+        row = self._mine(watch_id)
+        if row is None or row.state(now) != "watching":
+            return None
+        self.row = replace(row, paused_at=now)
+        return self.row
+
+    async def resume(self, ctx, session_id, watch_id, *, now):  # type: ignore[no-untyped-def]
+        self.calls.append("resume")
+        row = self._mine(watch_id)
+        if row is None or row.state(now) != "paused":
+            return None
+        self.row = replace(row, paused_at=None)
+        return self.row
+
+    async def approve(self, ctx, session_id, watch_id, *, digest, now):  # type: ignore[no-untyped-def]
+        self.calls.append("approve")
+        row = self._mine(watch_id)
+        if row is None or not row.asking:
+            return None
+        if row.digest != digest:
+            raise StaleWatch("This watch changed since this card. Answer the newer one.")
+        if self.refuse is not None:
+            raise self.refuse
+        self.row = replace(row, approved_at=now)
+        return self.row
+
+    async def decline(self, ctx, session_id, watch_id, *, digest, now):  # type: ignore[no-untyped-def]
+        self.calls.append("decline")
+        row = self._mine(watch_id)
+        if row is None or not row.asking:
+            return False
+        if row.digest != digest:
+            raise StaleWatch("This watch changed since this card. Answer the newer one.")
+        self.row = replace(row, canceled_at=now)
+        return True
+
+
 @pytest.fixture
 def widgets(client: TestClient) -> FakeWidgets:  # noqa: F811
     fake = FakeWidgets()
     client.app.state.widgets = fake  # type: ignore[attr-defined]
+    client.app.state.watches = FakeWatches()  # type: ignore[attr-defined]
     return fake
+
+
+@pytest.fixture
+def watches(client: TestClient, widgets: FakeWidgets) -> FakeWatches:  # noqa: F811
+    return client.app.state.watches  # type: ignore[attr-defined,no-any-return]
 
 
 @pytest.fixture
@@ -390,3 +462,158 @@ def test_a_widget_its_chats_scope_cannot_read_is_404(
 
     widgets.get = hidden  # type: ignore[method-assign]
     assert client.get(_card()).status_code == 404
+
+
+# --- W3: the viewed ping and the watch receipt ------------------------------------------------
+
+WATCH_ID = "6f1c1f9e-0000-4000-8000-0000000000cc"
+
+
+def _watch(**kw: Any) -> Watch:
+    now = datetime.now(UTC)
+    base: dict[str, Any] = {
+        "id": WATCH_ID,
+        "session_id": SID,
+        "widget_id": WID,
+        "every_seconds": 120,
+        "expires_at": now + timedelta(hours=2),
+        "fire_at": now,
+        "created_at": now,
+        "push_when": "a plane inside 10 nm",
+        "wake_when": "a plane inside 5 nm",
+        "approved_at": now,
+    }
+    return Watch(**(base | kw))
+
+
+class PendingRunner(FakeRunner):
+    def __init__(self) -> None:
+        super().__init__()
+        self.rendered: list[str] = []
+
+    async def render_pending(self, ctx, scoped, widget):  # type: ignore[no-untyped-def]
+        self.rendered.append(widget.id)
+        return "img-drawn"
+
+
+def test_the_viewed_ping_marks_the_card_seen_and_draws_a_waiting_picture(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+    watches: FakeWatches,
+) -> None:
+    assert client.post(f"{_card()}/viewed").status_code == 401
+    login(client, repo)
+    seen: list[str] = []
+
+    async def mark_viewed(ctx, widget_id, *, now):  # type: ignore[no-untyped-def]
+        seen.append(widget_id)
+
+    widgets.mark_viewed = mark_viewed  # type: ignore[attr-defined]
+    runner = PendingRunner()
+    client.app.state.widget_runner = runner  # type: ignore[attr-defined]
+    widgets.row = replace(LIVE, pending=False)
+    assert client.post(f"{_card()}/viewed").status_code == 200
+    # Nothing waits: the ping only marks the card seen.
+    assert seen == [WID] and runner.rendered == []
+    widgets.row = replace(LIVE, pending=True)
+    watches.row = _watch()
+    body = client.post(f"{_card()}/viewed").json()
+    assert runner.rendered == [WID]
+    assert body["watch"]["every_seconds"] == 120 and body["watch"]["state"] == "watching"
+    assert client.post(f"{_card('6f1c1f9e-0000-4000-8000-0000000000bb')}/viewed").status_code == 404
+
+
+def test_the_card_carries_its_watch_line_only_while_the_watch_is_open(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+    watches: FakeWatches,
+) -> None:
+    login(client, repo)
+    widgets.row = LIVE
+    assert client.get(_card()).json()["watch"] is None
+    watches.row = _watch(pushes_today=2, wakes_today=1, alert_day=datetime.now(UTC).date())
+    line = client.get(_card()).json()["watch"]
+    assert line["id"] == WATCH_ID and line["pushes_today"] == 2 and line["wakes_today"] == 1
+    # Yesterday's counts read as none today.
+    watches.row = _watch(pushes_today=2, alert_day=datetime.now(UTC).date() - timedelta(days=1))
+    assert client.get(_card()).json()["watch"]["pushes_today"] == 0
+
+
+def test_the_watch_routes_are_owner_only(
+    client: TestClient,  # noqa: F811
+    watches: FakeWatches,
+) -> None:
+    watches.row = _watch()
+    base = f"/api/agent/watches/{WATCH_ID}"
+    assert client.get(base).status_code == 401
+    for verb in ("pause", "resume", "stop"):
+        assert client.post(f"{base}/{verb}").status_code == 401
+    for verb in ("approve", "decline"):
+        assert client.post(f"{base}/answer/{verb}", json={"digest": "0" * 64}).status_code == 401
+    assert watches.calls == []
+
+
+def test_pause_resume_and_stop_from_the_receipt(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+    watches: FakeWatches,
+) -> None:
+    login(client, repo)
+    widgets.row = LIVE
+    watches.row = _watch()
+    base = f"/api/agent/watches/{WATCH_ID}"
+    got = client.get(base).json()
+    assert got["name"] == "airspace-sweep" and got["state"] == "watching"
+    assert got["push_when"] == "a plane inside 10 nm" and got["hold"] == 1
+    assert client.post(f"{base}/pause").json()["state"] == "paused"
+    # Pausing twice is not a state the verb applies to.
+    assert client.post(f"{base}/pause").status_code == 409
+    assert client.post(f"{base}/resume").json()["state"] == "watching"
+    assert client.post(f"{base}/stop").json()["state"] == "ended"
+    assert client.post(f"{base}/stop").status_code == 409
+    assert client.post(f"{base}/rewind").status_code in (404, 405, 422)
+    assert client.get("/api/agent/watches/nope").status_code == 404
+    assert client.get("/api/agent/watches/6f1c1f9e-0000-4000-8000-0000000000dd").status_code == 404
+
+
+def test_a_watch_ask_is_answered_bound_to_what_the_card_showed(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+    watches: FakeWatches,
+) -> None:
+    login(client, repo)
+    widgets.row = LIVE
+    asking = _watch(approved_at=None, proposed_at=datetime.now(UTC))
+    watches.row = asking
+    base = f"/api/agent/watches/{WATCH_ID}/answer"
+    assert client.get(f"/api/agent/watches/{WATCH_ID}").json()["state"] == "asking"
+    stale = client.post(f"{base}/approve", json={"digest": "f" * 64})
+    assert stale.status_code == 409 and watches.row.approved_at is None
+    watches.refuse = WatchRefused("Its end passed before you answered.")
+    assert client.post(f"{base}/approve", json={"digest": asking.digest}).status_code == 422
+    watches.refuse = None
+    done = client.post(f"{base}/approve", json={"digest": asking.digest})
+    assert done.status_code == 200 and done.json()["state"] == "watching"
+    # Nothing waits any more.
+    assert client.post(f"{base}/decline", json={"digest": asking.digest}).status_code == 404
+    watches.row = asking
+    assert client.post(f"{base}/decline", json={"digest": "f" * 64}).status_code == 409
+    gone = client.post(f"{base}/decline", json={"digest": asking.digest})
+    assert gone.status_code == 200 and gone.json()["state"] == "ended"
+
+
+def test_watch_routes_without_a_repo_say_so(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+) -> None:
+    login(client, repo)
+    client.app.state.watches = None  # type: ignore[attr-defined]
+    assert client.get(f"/api/agent/watches/{WATCH_ID}").status_code == 503
+    widgets.row = LIVE
+    # The card still reads, with no watch line.
+    assert client.get(_card()).json()["watch"] is None

@@ -230,7 +230,7 @@
     <string name="keyboard_phone_body">Your words can be heard by your box, or by this phone itself, so nothing you say leaves it. The phone runs the same Parakeet model the box does: a one-time %1$d MB download from your box, which fetches it once and checks every file.</string>
     <string name="keyboard_phone_none">Not downloaded. Your box hears for now.</string>
     <string name="keyboard_phone_on">On. This phone hears your words.</string>
-    <string name="keyboard_phone_off">Downloaded. Your box hears for now.</string>
+    <string name="keyboard_phone_off">Downloaded. Your box hears, and this phone takes over whenever the box can\'t.</string>
     <string name="keyboard_phone_fetched">Downloading… %1$d%%</string>
     <string name="keyboard_phone_last">Last phrase: %1$.1f s of speech, heard in %2$.1f s.</string>
     <string name="keyboard_phone_get">Download and use it</string>
@@ -241,4 +241,7 @@
     <string name="dictate_private">A private field. Tap the mic to talk.</string>
     <string name="dictate_private_rewrite">This field is private, so nothing in it goes to your box.</string>
     <string name="dictate_finishing">Finishing what you said…</string>
+    <!-- Health Connect's privacy screen (health/HealthPrivacy.kt). -->
+    <string name="health_privacy_title">JBrain and Health Connect</string>
+    <string name="health_privacy_text">JBrain reads one thing from Health Connect: the total calories you burned each day, which your watch puts there. It reads it only while you have the Food page open, and only to show it beside the calories you ate.\n\nThose daily totals go to your own JBrain box at home and nowhere else. No one else, and no other company, gets them. JBrain writes nothing to Health Connect.\n\nTo stop, first turn off JBrain under Health Connect\'s app permissions: while it is on, the phone sends the last 30 days again each time you open the Food page. Then, to remove what your box already holds, tap Clear calories burned at the bottom of the Food page\'s Trends.</string>
 </resources>
