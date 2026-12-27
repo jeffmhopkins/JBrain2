@@ -590,7 +590,7 @@ Only what features use is copied to the box (the owner's "Only as features use i
 - **Jerv's reads**, everywhere: chat, the desk panel aloud, the watch, scheduled tasks and every
   other turn that runs as Jerv:
   - `read_sleep`: nights with asleep time, bed and wake, stage minutes, and the span's averages;
-    it draws a `bar_chart`.
+    it draws a `bar_chart`. (v2 after F6 adds wake-ups, the timeline and week against week.)
   - `read_heart_rate`: daily resting/min/avg/max with the span's average resting rate; it draws a
     `chart`.
   - Both are added to `JERV_TOOLS`, `panel_labels` (kept equal to `toolSummary.ts`), and sidecars
@@ -802,6 +802,14 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
   name, the home-screen shortcut (*JHealth: log a meal*), the job label, the Android privacy text
   and `read_food_log`'s description, which tells Jerv that "food and weight" still means these
   logs. Routes (`/food`, `/api/food/*`), ids, the notes' `Food` destination and table names stay.
+- **Jerv recalls sleep as the screen shows it.** `read_sleep` v2 gives each night its time asleep
+  (the screen's own total), bed, fell asleep, woke and hours in bed, deep / light / REM / awake,
+  and the wake-ups: each awake run between two runs of sleep (`food/sleep.py` `timeline`,
+  `wake_ups`), so lying awake before sleep is none. Up to three nights add the stage timeline with
+  each wake-up's clock time. A span adds the most and least asleep, and 14 days or more the last 7
+  against the 7 before. Its sidecar maps "last night" to the night dated today (and says when it
+  isn't in yet rather than offering an older one), "how often did I wake" to the count, and "was
+  this week better" to a 14-day read. All of it stays inside the data frame as before.
 
 ## 8. Open choices for the owner
 

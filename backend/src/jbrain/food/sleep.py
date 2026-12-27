@@ -118,6 +118,50 @@ def night_of(rows: Sequence[SessionRow]) -> NightOut:
 
 
 @dataclass(frozen=True)
+class Stretch:
+    """A run of one kind in a night's timeline: consecutive stages of the same band merged."""
+
+    start: datetime
+    minutes: int
+    band: str
+
+
+def _band(stage: str) -> str:
+    if stage in _AWAKE:
+        return "awake"
+    return stage if stage in ("light", "deep", "rem") else "asleep" if stage == "sleeping" else ""
+
+
+def timeline(stages: Sequence[SleepStageOut]) -> list[Stretch]:
+    """The night's stages as runs of awake / light / deep / REM, in order, a run of one band
+    merged across stage records. An `unknown` stage breaks no run and starts none."""
+    runs: list[tuple[datetime, datetime, str]] = []
+    for st in sorted(stages[:MAX_STAGES], key=lambda x: x.start):
+        band = _band(st.stage)
+        if not band or st.end <= st.start:
+            continue
+        if runs and runs[-1][2] == band:
+            runs[-1] = (runs[-1][0], max(runs[-1][1], st.end), band)
+        else:
+            runs.append((st.start, st.end, band))
+    return [Stretch(a, round(_minutes(a, b)), band) for a, b, band in runs]
+
+
+def wake_ups(stretches: Sequence[Stretch]) -> int:
+    """How often the owner woke in the night: each awake run between two runs of sleep. Lying
+    awake before first falling asleep, or after the last sleep, is no wake-up."""
+    asleep = [i for i, s in enumerate(stretches) if s.band != "awake"]
+    if not asleep:
+        return 0
+    inner = stretches[asleep[0] : asleep[-1] + 1]
+    return sum(1 for s in inner if s.band == "awake")
+
+
+def fell_asleep(stretches: Sequence[Stretch]) -> datetime | None:
+    return next((s.start for s in stretches if s.band != "awake"), None)
+
+
+@dataclass(frozen=True)
 class SessionIn:
     """One session as the phone sends it; `night` is its end's local date on the phone."""
 

@@ -235,9 +235,11 @@ def _heart(day: int, resting: int | None) -> HeartDayOut:
 def test_sleep_text_and_chart() -> None:
     nights = [_night(20, 420), _night(21, 390)]
     text = sleep_text(nights, UTC, date(2026, 12, 20), date(2026, 12, 21))
-    assert "2026-12-20: asleep 7h 00m, bed 23:10, woke 06:50, awake 0h 20m" in text
-    assert "light 3h 20m, deep 1h 20m, REM 1h 40m" in text
+    assert "2026-12-20: asleep 7h 00m · bed 23:10, woke 06:50 (7h 40m in bed)" in text
+    assert "deep 1h 20m, light 3h 20m, REM 1h 40m, awake 0h 20m" in text
     assert "Average asleep 6h 45m over 2 nights." in text
+    assert "Most asleep 2026-12-20 (7h 00m); least 2026-12-21 (6h 30m)." in text
+    assert "Week against week" not in text and "in yet" not in text
     assert text.count('<untrusted_external_data source="sleep-log">') == 1
     view = sleep_chart_view(nights)
     assert view is not None and view.view == "bar_chart"
@@ -350,3 +352,122 @@ def test_jerv_knows_the_tracker_by_both_names() -> None:
 
     body = " ".join((load_tool(TOOLS_DIR / "read_food_log.tool").description or "").split())
     assert "JHealth" in body and '"food and weight"' in body
+
+
+# The owner's night of 2026-12-26 as the box holds it (Fitbit, 04:23-10:00 UTC, so 23:23-05:00
+# in New York): the screen and their other app both read 5h 05m asleep, awake 32m.
+_REAL = [
+    ("04:23", "04:31", "awake"),
+    ("04:31", "04:46", "light"),
+    ("04:46", "05:13", "deep"),
+    ("05:13", "05:19", "awake"),
+    ("05:19", "05:36", "light"),
+    ("05:36", "05:42", "rem"),
+    ("05:42", "05:49", "light"),
+    ("05:49", "06:02", "rem"),
+    ("06:02", "06:37", "light"),
+    ("06:37", "06:58", "deep"),
+    ("06:58", "07:02", "light"),
+    ("07:02", "07:23", "deep"),
+    ("07:23", "07:28", "awake"),
+    ("07:28", "07:39", "light"),
+    ("07:39", "07:52", "awake"),
+    ("07:52", "07:56", "light"),
+    ("07:56", "08:01", "rem"),
+    ("08:01", "08:04", "light"),
+    ("08:04", "08:09", "rem"),
+    ("08:09", "08:49", "light"),
+    ("08:49", "09:17", "deep"),
+    ("09:17", "10:00", "light"),
+]
+NY = "America/New_York"
+
+
+def _utc(hm: str) -> datetime:
+    h, m = hm.split(":")
+    return datetime(2026, 12, 26, int(h), int(m), tzinfo=UTC)
+
+
+def _real_night() -> NightOut:
+    from jbrain.food.sleep import SessionRow, night_of, stage_minutes
+    from jbrain.food.views import SleepStageOut
+
+    stages = [SleepStageOut(start=_utc(a), end=_utc(b), stage=st) for a, b, st in _REAL]  # type: ignore[arg-type]
+    m = stage_minutes(_utc("04:23"), _utc("10:00"), stages)
+    row = SessionRow(
+        night=date(2026, 12, 26),
+        start_at=_utc("04:23"),
+        end_at=_utc("10:00"),
+        asleep_min=m.asleep,
+        awake_min=m.awake,
+        light_min=m.light,
+        deep_min=m.deep,
+        rem_min=m.rem,
+        stages=stages,
+        source="com.fitbit.FitbitMobile",
+    )
+    return night_of([row])
+
+
+def test_last_night_reads_as_the_screen_does_with_its_wake_ups_and_timeline() -> None:
+    from zoneinfo import ZoneInfo
+
+    night = _real_night()
+    day = date(2026, 12, 26)
+    text = sleep_text([night], ZoneInfo(NY), day, day, day)
+    assert (
+        "2026-12-26: asleep 5h 05m · bed 23:23, fell asleep 23:31, woke 05:00 (5h 37m in bed)"
+        " · deep 1h 37m, light 2h 59m, REM 0h 29m, awake 0h 32m"
+        " · woke up 3 times in the night · from com.fitbit.FitbitMobile"
+    ) in text
+    # Lying awake before sleep is no wake-up; two awake runs split by light sleep are two.
+    assert "2026-12-26 stages from 23:23: awake 8m, light 15m, deep 27m, awake 6m at 00:13," in text
+    assert "awake 5m at 02:23, light 11m, awake 13m at 02:39," in text
+    assert text.endswith("Average asleep 5h 05m over 1 night.")
+    assert "in yet" not in text
+
+
+def test_wake_ups_count_only_awake_runs_between_sleep() -> None:
+    from jbrain.food.sleep import Stretch, wake_ups
+
+    def run(*bands: str) -> list[Stretch]:
+        return [Stretch(_utc("04:00"), 5, b) for b in bands]
+
+    assert wake_ups(run("awake", "light", "awake", "awake", "deep", "awake")) == 2
+    assert wake_ups(run("awake", "awake")) == 0
+    assert wake_ups(run()) == 0
+
+
+def test_a_night_not_in_yet_is_said_so_never_swapped_for_an_older_one() -> None:
+    from zoneinfo import ZoneInfo
+
+    night = _real_night()
+    text = sleep_text(
+        [night], ZoneInfo(NY), date(2026, 12, 26), date(2026, 12, 27), date(2026, 12, 27)
+    )
+    assert "No night dated 2026-12-27 (last night) is in yet" in text
+    empty = sleep_text([], UTC, date(2026, 12, 27), date(2026, 12, 27), date(2026, 12, 27))
+    assert "No sleep is recorded" in empty and "is in yet" in empty
+
+
+def test_two_weeks_compare_week_against_week_and_skip_timelines() -> None:
+    nights = [_night(d, 360 + 10 * (d - 10), None) for d in range(10, 24)]
+    text = sleep_text(nights, UTC, date(2026, 12, 10), date(2026, 12, 23))
+    assert "stages from" not in text  # past three nights, no timeline
+    assert "Most asleep 2026-12-23 (8h 10m); least 2026-12-10 (6h 00m)." in text
+    assert (
+        "Week against week: 2026-12-17 to 2026-12-23: average asleep 7h 40m over 7 nights,"
+        " deep 1h 20m, REM 1h 40m; the week before, 2026-12-10 to 2026-12-16: average asleep"
+        " 6h 30m over 7 nights, deep 1h 20m, REM 1h 40m."
+    ) in text
+
+
+def test_read_sleep_says_which_night_answers_which_question() -> None:
+    from jbrain.agent.readtools import TOOLS_DIR
+    from jbrain.agent.toolfile import load_tool
+
+    body = " ".join((load_tool(TOOLS_DIR / "read_sleep.tool").description or "").split())
+    assert "dated the day the owner WOKE" in body
+    assert "never give an older night as last night" in body
+    assert "from 13 days before today to today" in body
+    assert "never add the stages up yourself" in body

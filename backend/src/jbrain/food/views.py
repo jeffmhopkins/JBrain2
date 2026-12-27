@@ -24,8 +24,9 @@ class SleepStageOut(BaseModel):
 class NightOut(BaseModel):
     """One local night, the date the owner woke: every session ending that day summed (a nap
     counts on the day it ends, as one more of `sessions`). Overlapping sessions, the same sleep
-    written by two apps, count once: the longest is kept. Bed, wake, `stages` and `source` are
-    the longest session's, so an afternoon nap never reads as waking at 15:00."""
+    written by two apps, count once: a staged one before a stage-less one, then the longest.
+    Bed, wake, `stages` and `source` are the longest kept session's, so an afternoon nap never
+    reads as waking at 15:00."""
 
     night: date
     start_at: datetime
