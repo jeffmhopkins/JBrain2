@@ -902,6 +902,7 @@ export function AssistApp(): ReactNode {
             onCamera={camera || busy ? undefined : openCamera}
             withdraw={withdrawn}
             markup={markup}
+            markupChips
             onFilesChange={filesChange}
             onMarked={marked}
           />
