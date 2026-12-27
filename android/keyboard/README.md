@@ -44,7 +44,7 @@ Each is marked `JBrain Keyboard` where it is made.
   text was written (`IVoice.rewriteHow`: the phrases dictated and the words swiped that still stand
   in it, so Clean up looks for each kind's slips where they are). A period, comma, ? or ! pressed
   while a phrase's live words show is held for that phrase's end (`JBrainVoice.holds`), in place of
-  the recognizer's own;
+  the recognizer's own, and so is a space (two make ". "), so the live words stay up;
   `JBrainAi.kt` and `JBrainAiScreen.kt` (new) are the keyboard's noise gate, its accent color (the
   swipe trail, the lit mic, a rewrite's busy button) and the owner's own buttons (up to eight, each
   a name and an instruction), under Settings → Voice and AI buttons; `JBrainButtonActivity.kt`
