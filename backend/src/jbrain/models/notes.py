@@ -28,6 +28,13 @@ INTEGRATION_STATES = frozenset(
 )
 
 
+# A note created waiting on its owner's approval (a meal photo, FOOD_TRACKER_PLAN.md F4,
+# migration 0394): the ingest sweep and the note.created dispatcher act only on `pending`,
+# and the ingest handler refuses a held note, so nothing is chunked, extracted or cited
+# until approval releases it.
+INGEST_HELD = "held"
+
+
 class Note(Base):
     __tablename__ = "notes"
     __table_args__ = {"schema": "app"}

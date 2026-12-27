@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Health tabs A · Stacked cards</title>
+<link rel="stylesheet" href="../tokens.css"><link rel="stylesheet" href="health.css"></head><body>
+<script src="health.js"></script><script src="page.js"></script>
+<script>
+// A · Stacked cards: today's Food screen grown by two cards; Trends is three charts stacked on one
+// time axis; Log is every entry grouped by day.
+RENDER = {
+  today: () => `<div class="body" style="padding-bottom:110px">
+    <div class="card pad" data-act="sheet" data-sheet="sleep" style="display:flex;flex-direction:column;gap:8px;cursor:pointer">
+      <div class="row"><span class="k-sleep">${ic('moon')}</span><div class="grow"><div class="lab">Last night</div><div class="mid">7h 12m</div></div><div class="sm dim" style="text-align:right">11:18 PM<br>6:30 AM</div></div>
+      ${stageBar(TODAY.stages)}${stageLegend(TODAY.stages)}
+    </div>
+    <div class="card pad" style="display:flex;flex-direction:column;gap:10px">
+      <div class="lab">Calories today</div>
+      <div><div class="rowlab"><span><span class="dotk" style="background:var(--amber)"></span>Eaten</span><b>800</b></div><div class="hbar"><i style="width:${800 / 1640 * 100}%;background:var(--amber)"></i></div></div>
+      <div data-act="sheet" data-sheet="burn" style="cursor:pointer"><div class="rowlab"><span><span class="dotk" style="background:var(--rose)"></span>Burned so far</span><b>1,640</b></div><div class="hbar"><i style="width:100%;background:var(--rose)"></i></div></div>
+      <div class="xs dim3">2 entries · 1 estimating · burned from your watch, through Health Connect</div>
+    </div>
+    <div class="card pad row" data-act="sheet" data-sheet="weight" style="cursor:pointer">
+      <span class="k-weight">${ic('scale')}</span>
+      <div class="grow"><div class="lab">Weight · 6:55 AM</div><div class="mid">183.4<small>lb</small></div></div>
+      <div style="text-align:right"><div class="sm dim">7-day avg</div><div style="font-size:var(--fs-title)">${TODAY.avg.toFixed(1)}</div></div>
+    </div>
+    <div class="hr-line" style="padding:0 4px"><span class="k-burn">${ic('heart')}</span>Resting heart rate <b>58 bpm</b><span class="dim3">· optional line</span></div>
+    <div class="tl">${MEALS.map(mealRow).join('')}</div>
+  </div>
+  <div class="fab2" data-act="sheet" data-sheet="weight" style="cursor:pointer">${ic('scale')}Weight</div><div class="fab">${ic('cam')}</div>`,
+  trends: (s) => { const sl = slice(s); const n = sl.length; return `<div class="body">
+    ${spanSeg(s)}
+    <div class="card pad" style="display:flex;flex-direction:column;gap:6px">
+      <div class="row"><div class="grow"><div class="lab">Sleep</div><div class="mid">${hm(mean(sl.slice(0, -1).map((x) => x.sleep)))}<small>a night</small></div></div></div>
+      ${sleepChart(sl, { h: 110 })}
+    </div>
+    <div class="card pad" style="display:flex;flex-direction:column;gap:6px">
+      <div class="row"><div class="grow"><div class="lab">Calories</div><div class="mid">${fmt(mean(sl.slice(0, -1).map((x) => x.eaten)))}<small>eaten · ${fmt(mean(sl.slice(0, -1).map((x) => x.burned)))} burned, daily avg</small></div></div></div>
+      ${calChart(sl, { h: 130 })}
+      <div class="legend"><span><i style="background:var(--amber)"></i>${n > 90 ? "Each week's average eaten" : 'Eaten'}</span><span><i style="background:var(--rose)"></i>Burned</span></div>
+    </div>
+    <div class="card pad" style="display:flex;flex-direction:column;gap:6px">
+      <div class="row"><div class="grow"><div class="lab">Weight</div><div class="mid">${TODAY.avg.toFixed(1)}<small>lb · 7-day avg</small></div></div><div class="sm dim" style="text-align:right">${(WAVG[N - 1] - WAVG[N - n]).toFixed(1)} lb<br><span class="dim3 xs">since ${short(sl[0].d)}</span></div></div>
+      ${weightChart(sl, { h: 130 })}
+    </div>
+    <div class="note">The three charts share one time axis, so a late week of sleep sits over the calories and weight it went with.</div>
+  </div>`; },
+  log: (s) => { const rows = LOG.filter((e) => s.filter === 'all' || e.kind === s.filter); const days = [...new Set(rows.map((e) => e.day))]; return `<div class="body">
+    ${chipsBar(s)}
+    ${days.map((d) => `<div class="when">${d}</div><div class="card" style="padding:2px 14px">${rows.filter((e) => e.day === d).map((e) => `<div class="logrow" data-act="sheet" data-sheet="${e.kind}">${logIco(e)}<div class="t"><div class="ell">${e.title}</div><div class="sm dim ell">${when(e)}</div></div><div class="v">${e.v}<small>${e.u || ''}</small></div></div>`).join('')}</div>`).join('')}
+    <div class="note">Tap an entry to fix or delete it. Sleep and burned come from the watch and are fixed there.</div>
+  </div>`; },
+};
+page('Health tabs · A · Stacked cards', 'Today keeps the Food screen you have and stacks two cards on top: <b>last night</b> (duration, bed and wake, stages) and <b>calories today</b> (eaten against burned so far, as two bars, no target). Trends is three charts in a column on one shared time axis. Log is every entry grouped by day under filter chips. The tabs are the house segmented control under the title.', [
+  { cap: 'Today', note: 'tap sleep, burned or weight for its sheet.', state: { tab: 'today' } },
+  { cap: 'Trends', note: 'six weeks; tap a span.', state: { tab: 'trends' } },
+  { cap: 'Log', note: 'filter chips; tap a row.', state: { tab: 'log' } },
+  { cap: 'Light', note: 'Today.', state: { tab: 'today', theme: 'light' } },
+]);
+</script></body></html>

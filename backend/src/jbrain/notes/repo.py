@@ -1,6 +1,7 @@
 """SQL notes repository. Every query runs on an RLS-scoped session, so
 domain filtering is enforced by Postgres, not by these methods."""
 
+import dataclasses
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -17,6 +18,7 @@ from jbrain.models.food import FoodMeal, WeightEntry
 from jbrain.models.notes import (
     CLARIFICATION_ADDITION,
     CLARIFICATION_ANSWER,
+    INGEST_HELD,
     Attachment,
     AttachmentExtract,
     Chunk,
@@ -34,6 +36,15 @@ from jbrain.notes.service import (
     UnknownDomain,
 )
 from jbrain.queue import enqueue_on
+
+HELD = INGEST_HELD
+
+
+def _restale(note: Note) -> None:
+    """An edit makes the chunks stale and the note due for ingest again, unless it is held:
+    then it stays out of ingest until approval releases it."""
+    if note.ingest_state != HELD:
+        note.ingest_state = "pending"
 
 
 def _attachment_info(a: Attachment) -> AttachmentInfo:
@@ -91,6 +102,7 @@ class SqlNotesRepo:
         provenance: str = "human",
         source_ref: str | None = None,
         wiki_revision_id: uuid.UUID | None = None,
+        held: bool = False,
     ) -> tuple[NoteInfo, bool]:
         # FUTURE: ingestion (`ingest_note`) is enqueued by each caller (the notes
         # API, the proposal executor) rather than here — so a new write path can
@@ -118,6 +130,7 @@ class SqlNotesRepo:
                     provenance=provenance,
                     source_ref=source_ref,
                     wiki_revision_id=wiki_revision_id,
+                    ingest_state=HELD if held else "pending",
                     **captured,
                 )
                 session.add(note)
@@ -142,7 +155,13 @@ class SqlNotesRepo:
             # The home stream excludes hidden notes; they live on in Search.
             query = (
                 select(Note)
-                .where(Note.deleted_at.is_(None), Note.hidden_at.is_(None))
+                .where(
+                    Note.deleted_at.is_(None),
+                    Note.hidden_at.is_(None),
+                    # A held note is a meal the owner has not approved yet: the Food page
+                    # shows it as Needs review, the note stream does not.
+                    Note.ingest_state != HELD,
+                )
                 .order_by(Note.created_at.desc(), Note.id.desc())
                 .limit(limit)
             )
@@ -225,7 +244,7 @@ class SqlNotesRepo:
                 note.updated_at = datetime.now(UTC)
                 # Any edit invalidates chunks/embeddings: back to 'pending'
                 # until the re-enqueued ingest rebuilds them.
-                note.ingest_state = "pending"
+                _restale(note)
                 await session.flush()
                 await session.refresh(note)
                 return _note_info(note)
@@ -298,7 +317,7 @@ class SqlNotesRepo:
             # is the point of taking pairs: a caller looping over the one-pair wrapper
             # would flip the state and enqueue an `ingest_note` per answer, and N
             # re-ingests of one note is exactly the cost the batched ask exists to remove.
-            note.ingest_state = "pending"
+            _restale(note)
             # `updated_at` is deliberately NOT stamped: the body is frozen (D6) and
             # nothing edited it. The append is a new row, not a revision.
             #
@@ -368,7 +387,7 @@ class SqlNotesRepo:
             # from them are stale — the same reset and the same in-transaction enqueue
             # the append does. A redaction whose old chunk stayed in the search index
             # would not be one.
-            note.ingest_state = "pending"
+            _restale(note)
             await enqueue_on(session, "ingest_note", {"note_id": str(note.id)})
             await session.flush()
             await session.refresh(note)
@@ -410,13 +429,17 @@ class SqlNotesRepo:
             note.hidden_at = datetime.now(UTC) if hidden else None
             return True
 
-    async def get_note(self, ctx: SessionContext, note_id: str) -> NoteInfo | None:
+    async def get_note(
+        self, ctx: SessionContext, note_id: str, *, include_held: bool = False
+    ) -> NoteInfo | None:
+        """A held note (a meal awaiting approval) is absent here unless the caller opts in:
+        every notes route, Brain read and analysis pass reaches a note through this, and none
+        of them may touch one the owner has not logged. Only `/api/food` opts in."""
         async with scoped_session(self._maker, ctx) as session:
-            row = (
-                await session.execute(
-                    select(Note).where(Note.id == note_id, Note.deleted_at.is_(None))
-                )
-            ).scalar_one_or_none()
+            query = select(Note).where(Note.id == note_id, Note.deleted_at.is_(None))
+            if not include_held:
+                query = query.where(Note.ingest_state != HELD)
+            row = (await session.execute(query)).scalar_one_or_none()
             return None if row is None else _note_info(row)
 
     async def add_attachment(
@@ -465,10 +488,17 @@ class SqlNotesRepo:
         self, ctx: SessionContext, attachment_id: str
     ) -> AttachmentInfo | None:
         async with scoped_session(self._maker, ctx) as session:
-            row = (
-                await session.execute(select(Attachment).where(Attachment.id == attachment_id))
-            ).scalar_one_or_none()
-            return None if row is None else _attachment_info(row)
+            found = (
+                await session.execute(
+                    select(Attachment, Note.ingest_state)
+                    .join(Note, Note.id == Attachment.note_id)
+                    .where(Attachment.id == attachment_id)
+                )
+            ).one_or_none()
+            if found is None:
+                return None
+            row, state = found
+            return dataclasses.replace(_attachment_info(row), held=state == HELD)
 
     async def list_extracts(
         self, ctx: SessionContext, attachment_id: str

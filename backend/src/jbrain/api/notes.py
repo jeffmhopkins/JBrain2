@@ -10,6 +10,7 @@ from jbrain.api.deps import OwnerDep, PrincipalDep, owner_only
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.note_conversation import WAITING_ON_OWNER, NoteConversationRepo, NoteThread
+from jbrain.models.notes import INGEST_HELD
 from jbrain.notes.service import (
     ClarificationsAltered,
     NoteInfo,
@@ -259,6 +260,9 @@ async def update_note(
     jobs: JobQueueDep,
 ) -> NoteOut:
     ctx = ctx_for(principal)
+    # A held note is a meal awaiting approval: it is edited through /api/food until logged.
+    if await repo.get_note(ctx, note_id) is None:
+        raise HTTPException(status_code=404, detail="note not found")
     changes = NoteUpdate(
         body=body.body,
         domain=body.domain,
@@ -423,7 +427,9 @@ async def unhide_note(note_id: str, principal: PrincipalDep, repo: NotesRepoDep)
 @router.get("/notes/{note_id}")
 async def get_note(note_id: str, principal: PrincipalDep, repo: NotesRepoDep) -> NoteOut:
     note = await repo.get_note(ctx_for(principal), note_id)
-    if note is None:
+    # A held note (a meal awaiting approval) is None here too; the Food page reads it
+    # through /api/food. The state check is for a repo that does not hide one.
+    if note is None or note.ingest_state == INGEST_HELD:
         raise HTTPException(status_code=404, detail="note not found")
     return note_out(note, include_location=principal.kind == "owner")
 
@@ -609,7 +615,9 @@ async def analyze_attachment(
     delete+insert of the caption row — runs OCR only if missing, then
     re-ingests, so the note's lifecycle chip walks again."""
     ctx = ctx_for(principal)
-    if await repo.get_attachment(ctx, attachment_id) is None:
+    found = await repo.get_attachment(ctx, attachment_id)
+    # A held meal's photo is analysed once the meal is logged, never before.
+    if found is None or found.held:
         raise HTTPException(status_code=404, detail="attachment not found")
     if await jobs.has_active(
         ctx, "ocr_attachment", payload_field="attachment_id", value=attachment_id

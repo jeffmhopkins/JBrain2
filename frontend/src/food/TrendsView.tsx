@@ -1,12 +1,13 @@
-// Trends (mock docs/mocks/food-tracker/trends.html): the weight's 7-day average over weigh-in
-// dots, calories as daily bars under each week's average, and two plain stats. Opened from the
-// Food top bar; Back (the chevron or the gesture) returns to Today.
+// Trends (mock docs/mocks/food-tracker/trends.html; F4 health-tabs/dir-a-cards.html): the
+// weight's 7-day average over weigh-in dots and calories as daily bars under each week's
+// average, on one time axis, with a tap cursor whose readout says what that day held, and two
+// plain stats. The Food screen's Trends tab; Back (the gesture) returns to Today.
 
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { CaloriesChart, WeightChart } from "./TrendCharts";
-import { kcalText, localDate, tzOffsetMinutes, weightText } from "./format";
+import { dayTitle, kcalText, localDate, tzOffsetMinutes, weightText } from "./format";
 import type { BurnedSync } from "./healthConnect";
 import {
   DAILY_BARS_MAX,
@@ -116,8 +117,22 @@ function Body({
   const kcal = kcalAverage(trends.days, today);
   const protein = proteinAverage(trends.days, today);
   const daily = trends.days.length <= DAILY_BARS_MAX;
+  const [cursor, setCursor] = useState<number | null>(null);
+  const picked = cursor === null ? null : trends.days[cursor];
   return (
     <>
+      {picked ? (
+        <output className="ft-readout" aria-live="polite">
+          <b>{dayTitle(picked.date, today)}</b>
+          <span>
+            Eaten {picked.kcal === null ? "–" : kcalText(picked.kcal)}
+            {picked.burned_kcal != null ? ` · burned ${kcalText(picked.burned_kcal)}` : ""}
+          </span>
+          <span>{weightOn(trends, picked.date)}</span>
+        </output>
+      ) : (
+        <p className="ft-readout-hint">Tap a chart to read one day</p>
+      )}
       <section className="food-card food-pad ft-card" aria-label="Weight">
         <div className="ft-head">
           <div className="food-grow">
@@ -143,7 +158,13 @@ function Body({
         </div>
         {trends.weights.length > 0 && (
           <>
-            <WeightChart dates={dates} weights={trends.weights} avg={trends.weight_avg7} />
+            <WeightChart
+              dates={dates}
+              weights={trends.weights}
+              avg={trends.weight_avg7}
+              cursor={cursor}
+              onCursor={setCursor}
+            />
             <div className="ft-legend">
               <span>
                 <i className="ft-key ft-key-avg" />
@@ -177,7 +198,7 @@ function Body({
         </div>
         {(kcal !== null || anyBurned) && (
           <>
-            <CaloriesChart days={trends.days} today={today} />
+            <CaloriesChart days={trends.days} today={today} cursor={cursor} onCursor={setCursor} />
             <div className="ft-legend">
               <span>
                 <i className="ft-key ft-key-bar" />
@@ -278,4 +299,12 @@ function ClearBurned({ onCleared }: { onCleared: () => void }) {
       {armed ? "Tap again — clears every day from the box" : "Clear calories burned"}
     </button>
   );
+}
+
+/** The cursor day's weight: its own weigh-in when there is one, else the running average. */
+function weightOn(trends: FoodTrends, date: string): string {
+  const own = trends.weights.filter((w) => localDate(new Date(w.measured_at)) === date).at(-1);
+  if (own) return `Weight ${weightText(own.value)} ${trends.unit}`;
+  const avg = trends.weight_avg7.find((p) => p.date === date);
+  return avg ? `Weight ${weightText(avg.value)} ${trends.unit} · 7-day avg` : "No weigh-in";
 }

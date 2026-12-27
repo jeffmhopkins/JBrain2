@@ -3,6 +3,10 @@
 // an average line and bars under a weekly step, at card height, with nothing to pan. No goal
 // line: the owner set no target. Calories burned (F3, Health Connect) ride the calorie bars as a
 // line, so eaten and burned read on one scale.
+//
+// F4 (health-tabs/dir-a-cards.html with direction C's cursor): both charts share one time axis,
+// a day per equal slot, so a tap or drag on either sets one day across them, drawn as a line on
+// each and read out above them by TrendsView.
 
 import { localDate } from "./format";
 import { DAILY_BARS_MAX, shortDate, weeks } from "./trends";
@@ -12,8 +16,45 @@ const W = 360;
 const L = 30;
 const R = 6;
 
+/** The centre of day `i`'s slot of `n`: one axis for every chart, so a cursor lines up. */
 function xAt(i: number, n: number): number {
-  return L + (n <= 1 ? 0 : (i / (n - 1)) * (W - L - R));
+  return L + ((i + 0.5) * (W - L - R)) / Math.max(1, n);
+}
+
+/** The day slot under a pointer on a chart drawn `W` wide. */
+export function dayAt(clientX: number, box: { left: number; width: number }, n: number): number {
+  const x = ((clientX - box.left) / Math.max(1, box.width)) * W;
+  const i = Math.floor(((x - L) * n) / (W - L - R));
+  return Math.min(n - 1, Math.max(0, i));
+}
+
+export interface CursorProps {
+  /** The day under the cursor, an index into the span's days. */
+  cursor?: number | null | undefined;
+  onCursor?: ((i: number) => void) | undefined;
+}
+
+function pointer(n: number, onCursor: CursorProps["onCursor"]) {
+  if (!onCursor) return {};
+  const at = (e: { clientX: number; currentTarget: Element }) =>
+    onCursor(dayAt(e.clientX, e.currentTarget.getBoundingClientRect(), n));
+  return {
+    onPointerDown: at,
+    onPointerMove: (e: {
+      clientX: number;
+      currentTarget: Element;
+      buttons: number;
+      pointerType: string;
+    }) => {
+      if (e.buttons > 0 || e.pointerType === "touch") at(e);
+    },
+  };
+}
+
+function CursorLine({ i, n, h }: { i: number | null | undefined; n: number; h: number }) {
+  if (i === null || i === undefined || i < 0 || i >= n) return null;
+  const x = xAt(i, n);
+  return <line className="ft-cursor" data-testid="ft-cursor" x1={x} x2={x} y1={4} y2={h - 18} />;
 }
 
 /** Four date labels spread across the span, the last one the span's end. */
@@ -28,11 +69,13 @@ export function WeightChart({
   dates,
   weights,
   avg,
+  cursor,
+  onCursor,
 }: {
   dates: string[];
   weights: WeightEntry[];
   avg: AveragePoint[];
-}) {
+} & CursorProps) {
   const H = 170;
   const index = new Map(dates.map((d, i) => [d, i]));
   const n = dates.length;
@@ -57,7 +100,9 @@ export function WeightChart({
       viewBox={`0 0 ${W} ${H}`}
       role="img"
       aria-label="Weight over the span"
+      {...pointer(n, onCursor)}
     >
+      <CursorLine i={cursor} n={n} h={H} />
       {[lo, Math.round((lo + hi) / 2), hi].map((v) => (
         <g key={v}>
           <line className="ft-grid" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
@@ -112,7 +157,12 @@ function burnedPath(
   return path;
 }
 
-export function CaloriesChart({ days, today }: { days: TrendDay[]; today: string }) {
+export function CaloriesChart({
+  days,
+  today,
+  cursor,
+  onCursor,
+}: { days: TrendDay[]; today: string } & CursorProps) {
   const H = 150;
   const daily = days.length <= DAILY_BARS_MAX;
   const wk = weeks(days, today);
@@ -133,7 +183,9 @@ export function CaloriesChart({ days, today }: { days: TrendDay[]; today: string
       viewBox={`0 0 ${W} ${H}`}
       role="img"
       aria-label={daily ? "Calories each day" : "Calories, weekly average"}
+      {...pointer(days.length, onCursor)}
     >
+      <CursorLine i={cursor} n={days.length} h={H} />
       {ticks.map((k) => (
         <g key={k}>
           <line className="ft-grid" x1={L} x2={W - R} y1={y(k)} y2={y(k)} />

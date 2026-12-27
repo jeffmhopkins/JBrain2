@@ -1,9 +1,12 @@
-// The estimate sheet (mock A frame 2): the meal is already saved, so this only shows what the
-// box made of it and lets a line be fixed. Delete sits behind a second tap.
+// The review sheet (FOOD_TRACKER_PLAN.md F4, logging-flow.html "Review" and "Photo"): what the
+// box counted, line by line, each one fixable. A meal not yet approved counts nowhere until
+// Approve and log; closing the sheet keeps it on the box as Needs review, and Discard deletes it.
+// A logged meal shows the same lines, a star to make it a favourite, and Delete. Both deletes
+// sit behind a second tap.
 
 import { useState } from "react";
 import { Sheet } from "../components/Sheet";
-import { CheckIcon, ChevronRightIcon } from "../components/icons";
+import { CheckIcon, ChevronRightIcon, StarIcon } from "../components/icons";
 import { clockTime, kcalText, mealLabel } from "./format";
 import type { FoodItem, Meal } from "./types";
 
@@ -22,6 +25,14 @@ interface MealSheetProps {
   onFix: (item: FoodItem) => void;
   onRetry: () => Promise<void>;
   onDelete: () => Promise<void>;
+  /** Approve and log; absent once the meal is logged. */
+  onApprove?: (() => Promise<void>) | undefined;
+  /** Open Make a favourite for a logged meal. */
+  onFavourite?: (() => void) | undefined;
+  /** Add a line the count missed, then open it to fix. */
+  onAddLine?: (() => Promise<void>) | undefined;
+  /** Approve a meal that counted nothing (water, black coffee) as one 0 kcal line. */
+  onLogZero?: (() => Promise<void>) | undefined;
 }
 
 function grams(n: number | null): string {
@@ -39,6 +50,10 @@ export function MealSheet({
   onFix,
   onRetry,
   onDelete,
+  onApprove,
+  onFavourite,
+  onAddLine,
+  onLogZero,
 }: MealSheetProps) {
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -61,6 +76,12 @@ export function MealSheet({
     refusal === null &&
     (unsaved || meal.status === "failed" || (meal.status === "estimating" && stale));
   const items = [...meal.items].sort((a, b) => a.position - b.position);
+  const logged = meal.approved_at !== null;
+  const canApprove =
+    !logged && !saving && !unsaved && meal.status !== "estimating" && items.length > 0;
+  // A failed count can still be logged by hand: its lines are the owner's, added here.
+  const showItems = (ready || meal.status === "failed") && items.length > 0;
+  const canEdit = !logged && !saving && !unsaved && meal.status !== "estimating";
 
   return (
     <Sheet title={`${mealLabel(meal.meal_label)} · ${clockTime(meal.eaten_at)}`} onClose={onClose}>
@@ -75,11 +96,13 @@ export function MealSheet({
             <span className="food-chip food-chip-warn">Not saved</span>
           ) : saving ? (
             <span className="food-chip">Saving…</span>
-          ) : (
+          ) : logged ? (
             <span className="food-chip food-chip-ok">
               <CheckIcon size={13} />
-              Saved
+              Logged
             </span>
+          ) : (
+            <span className="food-chip food-chip-warn">Needs review</span>
           )}
         </div>
 
@@ -140,7 +163,7 @@ export function MealSheet({
           </button>
         )}
 
-        {ready && items.length > 0 && (
+        {showItems && (
           <>
             <div className="food-items">
               {items.map((item) => (
@@ -172,6 +195,46 @@ export function MealSheet({
           </>
         )}
 
+        {canEdit && (onAddLine || onLogZero) && (
+          <div className="food-hc-row">
+            {onAddLine && (
+              <button
+                type="button"
+                className="food-btn"
+                disabled={busy}
+                onClick={() => void run(onAddLine)}
+              >
+                Add a line
+              </button>
+            )}
+            {onLogZero && items.length === 0 && (
+              <button
+                type="button"
+                className="food-btn"
+                disabled={busy}
+                onClick={() => void run(onLogZero)}
+              >
+                Log as 0 kcal
+              </button>
+            )}
+          </div>
+        )}
+        {!logged && onApprove && (
+          <button
+            type="button"
+            className="food-btn food-btn-primary food-btn-block"
+            disabled={busy || !canApprove}
+            onClick={() => void run(onApprove)}
+          >
+            {meal.status === "estimating" ? "Counting…" : "Approve and log"}
+          </button>
+        )}
+        {logged && onFavourite && meal.status === "ready" && items.length > 0 && (
+          <button type="button" className="food-btn food-btn-block" onClick={onFavourite}>
+            <StarIcon size={16} /> Make a favourite
+          </button>
+        )}
+
         {error && (
           <p className="food-error-line" role="alert">
             {error}
@@ -191,7 +254,13 @@ export function MealSheet({
           }}
           onBlur={() => setArmed(false)}
         >
-          {armed ? "Tap again — deletes this meal and its note" : "Delete meal"}
+          {logged
+            ? armed
+              ? "Tap again — deletes this meal and its note"
+              : "Delete meal"
+            : armed
+              ? "Tap again — discards this meal and its photo"
+              : "Discard"}
         </button>
       </div>
     </Sheet>

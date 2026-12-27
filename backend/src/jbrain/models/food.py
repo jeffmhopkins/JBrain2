@@ -1,9 +1,10 @@
-"""Food and weight tracker ORM models (migrations 0390, 0393; docs/plans/FOOD_TRACKER_PLAN.md §3).
+"""Food and weight tracker ORM models (migrations 0390, 0393, 0394; FOOD_TRACKER_PLAN.md §3).
 
 Every row hangs off a health note: the note is the source, these are the tracker's
 reading of it. Each row carries its own `domain_code` so RLS can fence it without a
-join, and a note's domain move carries it along (notes/repo.py). The one exception is
-`EnergyBurned`, the watch's daily totals, which no note stands behind.
+join, and a note's domain move carries it along (notes/repo.py). The exceptions are
+`EnergyBurned`, the watch's daily totals, and the favourites, shortcuts the owner saved:
+no note stands behind either.
 """
 
 import uuid
@@ -65,6 +66,8 @@ class FoodMeal(Base):
     carbs_g: Mapped[float] = mapped_column(Float, default=0.0)
     fat_g: Mapped[float] = mapped_column(Float, default=0.0)
     model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # NULL while the meal waits for the owner's approval: then it counts nowhere (F4).
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"), default="health")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -135,3 +138,47 @@ class EnergyBurned(Base):
     domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"), default="health")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FoodFavourite(Base):
+    """A whole named meal the owner logs again in one tap (migration 0394)."""
+
+    __tablename__ = "food_favourites"
+    __table_args__ = {"schema": "app"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(Text)
+    times_used: Mapped[int] = mapped_column(Integer, default=0)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"), default="health")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    items: Mapped[list["FoodFavouriteItem"]] = relationship(
+        order_by="FoodFavouriteItem.position",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+
+class FoodFavouriteItem(Base):
+    __tablename__ = "food_favourite_items"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["favourite_id", "domain_code"],
+            ["app.food_favourites.id", "app.food_favourites.domain_code"],
+            onupdate="CASCADE",
+            ondelete="CASCADE",
+        ),
+        {"schema": "app"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    favourite_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    name: Mapped[str] = mapped_column(Text)
+    grams: Mapped[float] = mapped_column(Float, default=0.0)
+    kcal: Mapped[float] = mapped_column(Float, default=0.0)
+    protein_g: Mapped[float] = mapped_column(Float, default=0.0)
+    carbs_g: Mapped[float] = mapped_column(Float, default=0.0)
+    fat_g: Mapped[float] = mapped_column(Float, default=0.0)
+    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"), default="health")

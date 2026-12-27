@@ -1,4 +1,4 @@
-"""RLS isolation for the food tracker's four tables (migration 0390, CLAUDE.md rule 3).
+"""RLS isolation for the food tracker's tables (migrations 0390, 0394; CLAUDE.md rule 3).
 
 Each row is health data in its own right: a general-only or unscoped session sees none
 of them, and the WITH CHECK half refuses a general-only session writing one.
@@ -32,7 +32,10 @@ async def maker(database_url: str) -> AsyncIterator[async_sessionmaker]:  # noqa
 
 
 async def seed_tracker(maker: async_sessionmaker) -> dict[str, str]:
-    ids = {k: str(uuid.uuid4()) for k in ("meal_note", "weight_note", "meal", "item", "usual")}
+    ids = {
+        k: str(uuid.uuid4())
+        for k in ("meal_note", "weight_note", "meal", "item", "usual", "fav", "fav_item")
+    }
     ids["weight"] = str(uuid.uuid4())
     async with scoped_session(maker, OWNER) as s:
         for key, body in (("meal_note", "2 eggs"), ("weight_note", "Weight 183.4 lb")):
@@ -70,6 +73,17 @@ async def seed_tracker(maker: async_sessionmaker) -> dict[str, str]:
             ),
             {"id": ids["weight"], "nid": ids["weight_note"]},
         )
+        await s.execute(
+            text("INSERT INTO app.food_favourites (id, name) VALUES (:id, :name)"),
+            {"id": ids["fav"], "name": f"coffee {ids['fav']}"},
+        )
+        await s.execute(
+            text(
+                "INSERT INTO app.food_favourite_items (id, favourite_id, name, grams, kcal)"
+                " VALUES (:id, :fid, 'coffee', 350, 40)"
+            ),
+            {"id": ids["fav_item"], "fid": ids["fav"]},
+        )
     return ids
 
 
@@ -87,6 +101,8 @@ async def _visible(maker: async_sessionmaker, ctx: SessionContext, table: str, r
         ("food_items", "item"),
         ("food_usuals", "usual"),
         ("weight_entries", "weight"),
+        ("food_favourites", "fav"),
+        ("food_favourite_items", "fav_item"),
     ],
 )
 async def test_tracker_tables_enforce_the_health_firewall(
@@ -109,6 +125,9 @@ async def test_tracker_tables_enforce_the_health_firewall(
         " VALUES (:meal, 'sneaky', 'owner', 'health')",
         "INSERT INTO app.weight_entries (source_note_id, measured_at, value, unit, domain_code)"
         " VALUES (:meal_note, now(), 100, 'kg', 'health')",
+        "INSERT INTO app.food_favourites (name, domain_code) VALUES ('sneaky', 'health')",
+        "INSERT INTO app.food_favourite_items (favourite_id, name, domain_code)"
+        " VALUES (:fav, 'sneaky', 'health')",
     ],
 )
 async def test_with_check_blocks_a_cross_firewall_write(
@@ -117,7 +136,10 @@ async def test_with_check_blocks_a_cross_firewall_write(
     ids = await seed_tracker(maker)
     with pytest.raises(ProgrammingError):
         async with scoped_session(maker, GENERAL_ONLY) as s:
-            await s.execute(text(statement), {"meal_note": ids["meal_note"], "meal": ids["meal"]})
+            await s.execute(
+                text(statement),
+                {"meal_note": ids["meal_note"], "meal": ids["meal"], "fav": ids["fav"]},
+            )
 
 
 async def test_general_only_cannot_alter_or_delete_health_rows(
@@ -140,6 +162,8 @@ async def test_general_only_cannot_alter_or_delete_health_rows(
         ("food_items", "item"),
         ("food_usuals", "usual"),
         ("weight_entries", "weight"),
+        ("food_favourites", "fav"),
+        ("food_favourite_items", "fav_item"),
     ],
 )
 async def test_health_only_cannot_relabel_a_row_out_of_health(
@@ -161,6 +185,8 @@ async def test_health_only_cannot_relabel_a_row_out_of_health(
         ("food_usuals", "usual", "kcal = 0"),
         ("food_meals", "meal", "kcal = 0"),
         ("weight_entries", "weight", "value = 100"),
+        ("food_favourites", "fav", "times_used = 9"),
+        ("food_favourite_items", "fav_item", "kcal = 0"),
     ],
 )
 async def test_general_only_update_and_delete_touch_nothing(
@@ -211,3 +237,17 @@ async def test_moving_a_meal_carries_its_items(maker: async_sessionmaker) -> Non
         )
     assert await _visible(maker, GENERAL_ONLY, "food_items", ids["item"]) == 1
     assert await _visible(maker, HEALTH_ONLY, "food_items", ids["item"]) == 0
+
+
+async def test_a_general_line_cannot_join_a_health_favourite(maker: async_sessionmaker) -> None:
+    """As a meal's lines: the composite key holds a favourite's line to its domain."""
+    ids = await seed_tracker(maker)
+    with pytest.raises(IntegrityError):
+        async with scoped_session(maker, OWNER) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO app.food_favourite_items (favourite_id, name, domain_code)"
+                    " VALUES (:fav, 'stray', 'general')"
+                ),
+                {"fav": ids["fav"]},
+            )

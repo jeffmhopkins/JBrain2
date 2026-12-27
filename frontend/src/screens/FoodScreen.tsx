@@ -1,24 +1,29 @@
-// Food & weight (docs/plans/FOOD_TRACKER_PLAN.md F1; binding mocks docs/mocks/food-tracker/,
-// the owner's "B with A"): the Today page of mock B, with mock A's estimate and fix-a-line
-// sheets. A photo is saved as a meal the moment it is taken and shows as "Estimating…" until
-// the box's vision model answers; nothing waits on a confirm.
+// Food & weight (docs/plans/FOOD_TRACKER_PLAN.md F1-F4; binding mocks docs/mocks/food-tracker/
+// and its health-tabs/): three tabs, Today / Trends / Log, over the docked bar (Weight,
+// Favourites, Type, Photo). Today is F1's page (mock B with A's sheets). A photo or a typed
+// meal goes to the box at once and is counted there, but it is logged only when the owner
+// approves the count; until then it waits on Today as Needs review, so leaving loses nothing.
+// A logged meal can be starred (or held) to save it as a favourite, logged again in one tap.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, foodPhotoUrl } from "../api/client";
 import { PhotoCamera } from "../components/PhotoCamera";
 import { TopBarVitals } from "../components/TopBarVitals";
 import {
-  BarChartIcon,
-  CameraIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ImageIcon,
   ScaleIcon,
+  StarIcon,
 } from "../components/icons";
 import { type StartCamera, cameraSupported, startCamera } from "../faceCam";
+import { DockedBar } from "../food/DockedBar";
+import { FavouritesSheet, MakeFavouriteSheet } from "../food/FavouriteSheets";
 import { FixLineSheet } from "../food/FixLineSheet";
+import { LogTab } from "../food/LogTab";
 import { MealSheet } from "../food/MealSheet";
 import { TrendsView } from "../food/TrendsView";
+import { TypeSheet, slotTime } from "../food/TypeSheet";
 import { WeightSheet } from "../food/WeightSheet";
 import { flushCancels, queueCancel } from "../food/cancelQueue";
 import {
@@ -36,7 +41,7 @@ import {
   weightText,
 } from "../food/format";
 import { useBurnedSync } from "../food/healthConnect";
-import type { FoodDay, Meal, WeightUnit } from "../food/types";
+import type { Favourite, FoodDay, Meal, MealLabel, WeightUnit } from "../food/types";
 import type { SyncStatus } from "../notes/useNotes";
 import { FOOD_PHOTO_MAX, shrinkPhoto } from "../voicePhoto";
 
@@ -48,16 +53,49 @@ export const POLL_MS = 2000;
 // polling a job that is not coming back.
 export const POLL_GIVE_UP_MS = 120_000;
 const PENDING = "pending-";
+// A held press on a logged meal opens Make a favourite, as its star does.
+export const LONG_PRESS_MS = 550;
+export const TOAST_MS = 6000;
+
+export type FoodTab = "today" | "trends" | "log";
+const TABS: Array<{ key: FoodTab; label: string }> = [
+  { key: "today", label: "Today" },
+  { key: "trends", label: "Trends" },
+  { key: "log", label: "Log" },
+];
+
+/** The tab kept in the address (`?tab=`), so Back and a reload land where the owner was. */
+function readTab(): FoodTab {
+  const t = new URLSearchParams(globalThis.location?.search ?? "").get("tab");
+  return t === "trends" || t === "log" ? t : "today";
+}
+
+function writeTab(tab: FoodTab): void {
+  const url = new URL(window.location.href);
+  if (tab === "today") url.searchParams.delete("tab");
+  else url.searchParams.set("tab", tab);
+  window.history.replaceState(window.history.state, "", url);
+}
 
 type SheetState =
   | { kind: "meal"; id: string }
   | { kind: "fix"; mealId: string; itemId: string }
   | { kind: "weight" }
+  | { kind: "type" }
+  | { kind: "favourites" }
+  | { kind: "makeFav"; mealId: string }
   | null;
 
+interface Toast {
+  text: string;
+  undo?: () => Promise<void>;
+}
+
+/** A capture on its way to the box: a photo, a typed sentence, or both. */
 interface PendingPhoto {
   clientId: string;
-  blob: Blob;
+  blob?: Blob;
+  note?: string;
   eatenAt: string;
 }
 
@@ -87,6 +125,7 @@ function blankMeal(id: string, eatenAt: string): Meal {
     carbs_g: null,
     fat_g: null,
     items: [],
+    approved_at: null,
   };
 }
 
@@ -109,11 +148,22 @@ export function FoodScreen({
   camera = startCamera,
 }: FoodScreenProps) {
   const today = localDate();
-  const [view, setView] = useState<"today" | "trends">("today");
+  const [tab, setTabState] = useState<FoodTab>(readTab);
+  const setTab = useCallback((next: FoodTab) => {
+    setTabState(next);
+    writeTab(next);
+  }, []);
+  const [favourites, setFavourites] = useState<Favourite[]>([]);
+  const [toast, setToast] = useState<Toast | null>(null);
+  // Bumped when something was logged or fixed here, so the Log tab reads its first page again.
+  const [logged, setLogged] = useState(0);
   // A browser opens the file picker only inside a tap, and a shortcut launch is not one, so
   // the shortcut usually lands here with the camera button pulsing for the owner's one tap.
   const [cue, setCue] = useState(false);
   const [date, setDate] = useState(today);
+  // The dock logs onto the day Today shows; on the Log tab, whose day picker is hidden,
+  // it logs onto today, never onto a past day left open on the Today tab.
+  const logDate = tab === "today" ? date : today;
   // Tagged with the date it was read for, so another day's meals never show under this one.
   const [day, setDay] = useState<FoodDay | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -185,11 +235,12 @@ export function FoodScreen({
       .foodDay(date, tzOffsetFor(date))
       .then((d) => {
         if (gone) return;
-        setDay({ ...d, date });
+        // A meal waiting for approval sits on the day's list too, marked Needs review.
+        setDay({ ...d, date, meals: [...d.meals, ...(d.needs_review ?? [])] });
         // A fresh read is the box's current word, so an earlier refusal no longer stands.
         setRefused(new Map());
         flush();
-        const seen = new Set(d.meals.map((m) => m.id));
+        const seen = new Set([...d.meals, ...(d.needs_review ?? [])].map((m) => m.id));
         setLocal((list) => list.filter((m) => !seen.has(m.id)));
       })
       .catch((e: unknown) => {
@@ -274,7 +325,8 @@ export function FoodScreen({
     try {
       meal = await api.foodCreateMeal({
         clientId: job.clientId,
-        photo: job.blob,
+        ...(job.blob ? { photo: job.blob } : {}),
+        ...(job.note ? { note: job.note } : {}),
         eatenAt: job.eatenAt,
         tzOffsetMinutes: tzOffsetMinutes(new Date(job.eatenAt)),
       });
@@ -326,6 +378,92 @@ export function FoodScreen({
     await save(pid);
   }
 
+  /** A typed meal: sent like a photo with no picture, counted from the words on the box. */
+  async function onTyped(text: string, slot: MealLabel) {
+    const clientId = crypto.randomUUID();
+    const pid = `${PENDING}${clientId}`;
+    const base = logDate === today ? new Date() : new Date(noonOf(logDate));
+    const when = slotTime(slot, guessLabel(base), base);
+    const eatenAt = when.toISOString();
+    pendingPhotos.current.set(pid, { clientId, note: text, eatenAt });
+    setLocal((list) => [
+      ...list,
+      { ...blankMeal(pid, eatenAt), meal_label: slot, note_text: text },
+    ]);
+    setDate(logDate);
+    setSheet({ kind: "meal", id: pid });
+    await save(pid);
+  }
+
+  function say(next: Toast) {
+    setToast(next);
+  }
+
+  // A toast stays long enough to reach Undo, then goes.
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const loadFavourites = useCallback(() => {
+    api
+      .foodFavourites()
+      .then(setFavourites)
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(loadFavourites, []);
+
+  async function approve(id: string) {
+    const meal = await api.foodApproveMeal(id);
+    putMeal(meal);
+    setSheet(null);
+    setLogged((n) => n + 1);
+    say({ text: `Logged · ${kcalText(meal.kcal)} kcal` });
+  }
+
+  async function addLine(meal: Meal) {
+    const next = await api.foodAddItem(meal.id, { name: "Something else", kcal: 0, plain: true });
+    putMeal(next);
+    const added = next.items.find((i) => !meal.items.some((o) => o.id === i.id));
+    if (added) setSheet({ kind: "fix", mealId: next.id, itemId: added.id });
+  }
+
+  /** Approve can't log a meal that counts nothing, so "nothing" is said as one 0 kcal line. */
+  async function logZero(meal: Meal) {
+    const name = meal.note_text?.trim().slice(0, 200) || "Nothing counted";
+    putMeal(await api.foodAddItem(meal.id, { name, kcal: 0, plain: true }));
+    await approve(meal.id);
+  }
+
+  async function logFavourite(f: Favourite) {
+    const meal = await api.foodLogFavourite(f.id, {
+      client_id: crypto.randomUUID(),
+      ...(logDate === today ? {} : { eaten_at: noonOf(logDate) }),
+      tz_offset_minutes: logDate === today ? tzOffsetMinutes() : tzOffsetFor(logDate),
+    });
+    setSheet(null);
+    setReloads((n) => n + 1);
+    setLogged((n) => n + 1);
+    loadFavourites();
+    say({
+      text: `Logged ${f.name} · ${kcalText(meal.kcal)} kcal`,
+      undo: async () => {
+        await api.foodDeleteMeal(meal.id);
+        setReloads((n) => n + 1);
+        setLogged((n) => n + 1);
+      },
+    });
+  }
+
+  async function makeFavourite(meal: Meal, name: string) {
+    await api.foodCreateFavourite(meal.id, name);
+    setSheet(null);
+    loadFavourites();
+    say({ text: `Saved "${name}" as a favourite` });
+  }
+
   async function retryEstimate(id: string) {
     let meal: Meal;
     try {
@@ -375,6 +513,7 @@ export function FoodScreen({
       await api.foodDeleteMeal(id);
       setDay((d) => d && { ...d, meals: d.meals.filter((m) => m.id !== id) });
       setLocal((list) => list.filter((m) => m.id !== id));
+      setLogged((n) => n + 1);
     }
     dropPhoto(id);
     setSheet(null);
@@ -385,11 +524,18 @@ export function FoodScreen({
       client_id: clientId,
       value,
       unit,
-      ...(date === today ? {} : { measured_at: noonOf(date) }),
+      ...(logDate === today ? {} : { measured_at: noonOf(logDate) }),
     });
     setSheet(null);
     setReloads((n) => n + 1);
+    setLogged((n) => n + 1);
     flush();
+  }
+
+  function takePhoto() {
+    setCue(false);
+    if (cameraSupported()) setShooting(true);
+    else fileRef.current?.click();
   }
 
   const photoOf = (m: Meal): string | null =>
@@ -398,219 +544,250 @@ export function FoodScreen({
   const fixMeal = sheet?.kind === "fix" ? meals.find((m) => m.id === sheet.mealId) : undefined;
   const fixItem =
     sheet?.kind === "fix" ? fixMeal?.items.find((i) => i.id === sheet.itemId) : undefined;
+  const favMeal = sheet?.kind === "makeFav" ? meals.find((m) => m.id === sheet.mealId) : undefined;
   const isToday = date === today;
 
   const vitals = syncStatus && <TopBarVitals syncStatus={syncStatus} onOpen={onOpenVitals} />;
-
-  if (view === "trends") {
-    return (
-      <section className="subscreen food-screen">
-        <header className="food-top">
-          <button
-            type="button"
-            className="back-btn"
-            onClick={() => setView("today")}
-            aria-label="Back to Today"
-          >
-            <ChevronLeftIcon size={22} />
-            <span className="screen-title">Trends</span>
-          </button>
-          <div className="food-top-right">{vitals}</div>
-        </header>
-        <main className="food-body ft-body">
-          <TrendsView onBack={() => setView("today")} health={health} refresh={burnedSyncs} />
-        </main>
-      </section>
-    );
-  }
 
   return (
     <section className="subscreen food-screen">
       <header className="food-top">
         <button type="button" className="back-btn" onClick={onClose} aria-label="Back">
           <ChevronLeftIcon size={22} />
-          <span className="screen-title">{dayTitle(date, today)}</span>
+          <span className="screen-title">
+            {tab === "today" ? dayTitle(date, today) : tab === "trends" ? "Trends" : "Log"}
+          </span>
         </button>
         <div className="food-top-right">
-          <button
-            type="button"
-            className="food-day-btn"
-            aria-label="Previous day"
-            onClick={() => setDate((d) => shiftDate(d, -1))}
-          >
-            <ChevronLeftIcon />
-          </button>
-          <button
-            type="button"
-            className="food-day-btn"
-            aria-label="Next day"
-            disabled={isToday}
-            onClick={() => setDate((d) => (d < today ? shiftDate(d, 1) : d))}
-          >
-            <ChevronRightIcon />
-          </button>
-          <button
-            type="button"
-            className="food-day-btn"
-            aria-label="Trends"
-            onClick={() => setView("trends")}
-          >
-            <BarChartIcon />
-          </button>
+          {tab === "today" && (
+            <>
+              <button
+                type="button"
+                className="food-day-btn"
+                aria-label="Previous day"
+                onClick={() => setDate((d) => shiftDate(d, -1))}
+              >
+                <ChevronLeftIcon />
+              </button>
+              <button
+                type="button"
+                className="food-day-btn"
+                aria-label="Next day"
+                disabled={isToday}
+                onClick={() => setDate((d) => (d < today ? shiftDate(d, 1) : d))}
+              >
+                <ChevronRightIcon />
+              </button>
+            </>
+          )}
           {vitals}
         </div>
       </header>
+      <fieldset className="seg-row food-tabs" aria-label="Food & weight">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            aria-pressed={tab === t.key}
+            className={`seg${tab === t.key ? " seg-on" : ""}`}
+            onClick={() => setTab(t.key)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </fieldset>
 
-      <main className="food-body">
-        {error ? (
-          <div className="food-card food-pad food-error" role="alert">
-            <p>Couldn't load this day — {error}</p>
-            <button type="button" className="food-btn" onClick={() => setReloads((n) => n + 1)}>
-              Try again
-            </button>
-          </div>
-        ) : shown ? (
-          <>
-            <EatenCard
-              meals={meals}
-              avg28={shown.kcal_avg28}
-              burned={shown.burned_kcal ?? null}
-              isToday={isToday}
-            />
-            {health.state === "ask" && (
-              <section className="food-card food-pad food-hc" aria-label="Health Connect">
-                <span className="food-lab">Calories burned</span>
-                <p className="food-hc-text">
-                  Show what your watch says you burned each day beside what you ate. Health Connect
-                  asks about every type it holds; calories burned is all JBrain needs, and the only
-                  one it sends to your box today.
+      {tab === "trends" ? (
+        <main className="food-body ft-body">
+          <TrendsView onBack={() => setTab("today")} health={health} refresh={burnedSyncs} />
+        </main>
+      ) : tab === "log" ? (
+        <main className="food-body">
+          <LogTab
+            refresh={logged}
+            onOpenMeal={(m) => {
+              // A meal opens on its own day, where its sheet's fixes and approval land.
+              setDate(localDate(new Date(m.eaten_at)));
+              // Read fresh: the Log may hold a newer copy than the day last read here.
+              setReloads((n) => n + 1);
+              setTab("today");
+              setSheet({ kind: "meal", id: m.id });
+            }}
+          />
+        </main>
+      ) : (
+        <main className="food-body">
+          {error ? (
+            <div className="food-card food-pad food-error" role="alert">
+              <p>Couldn't load this day — {error}</p>
+              <button type="button" className="food-btn" onClick={() => setReloads((n) => n + 1)}>
+                Try again
+              </button>
+            </div>
+          ) : shown ? (
+            <>
+              <EatenCard
+                meals={meals}
+                avg28={shown.kcal_avg28}
+                burned={shown.burned_kcal ?? null}
+                isToday={isToday}
+              />
+              {health.state === "ask" && (
+                <section className="food-card food-pad food-hc" aria-label="Health Connect">
+                  <span className="food-lab">Calories burned</span>
+                  <p className="food-hc-text">
+                    Show what your watch says you burned each day beside what you ate. Health
+                    Connect asks about every type it holds; calories burned is all JBrain needs, and
+                    the only one it sends to your box today.
+                  </p>
+                  <div className="food-hc-row">
+                    <button
+                      type="button"
+                      className="food-btn food-btn-primary"
+                      onClick={() => void health.connect()}
+                    >
+                      Connect Health Connect
+                    </button>
+                    <button type="button" className="food-btn" onClick={health.dismiss}>
+                      Not now
+                    </button>
+                  </div>
+                </section>
+              )}
+              {health.state === "on" && health.more === "ask" && (
+                <section className="food-card food-pad food-hc" aria-label="More health data">
+                  <span className="food-lab">More health data</span>
+                  <p className="food-hc-text">
+                    Calories burned is connected. Allow the rest of what Health Connect holds
+                    (sleep, steps, heart rate and more) so it can be used later; it stays on this
+                    phone until a feature uses it.
+                  </p>
+                  <div className="food-hc-row">
+                    <button
+                      type="button"
+                      className="food-btn food-btn-primary"
+                      onClick={() => void health.allowMore()}
+                    >
+                      Allow more health data
+                    </button>
+                    <button type="button" className="food-btn" onClick={health.dismissMore}>
+                      Not now
+                    </button>
+                  </div>
+                </section>
+              )}
+              <button
+                type="button"
+                className="food-card food-pad food-weight-card"
+                onClick={() => setSheet({ kind: "weight" })}
+              >
+                <span className="food-weight-ico">
+                  <ScaleIcon />
+                </span>
+                <span className="food-grow">
+                  {shown.weight ? (
+                    <>
+                      <span className="food-lab">
+                        Weight · {clockTime(shown.weight.measured_at)}
+                      </span>
+                      <span className="food-mid">
+                        {weightText(shown.weight.value)}
+                        <small>{shown.weight.unit}</small>
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="food-lab">Weight</span>
+                      <span className="food-weight-none">No weigh-in yet</span>
+                    </>
+                  )}
+                </span>
+                {shown.weight_avg7 !== null && (
+                  <span className="food-avg">
+                    <span className="food-avg-lab">7-day avg</span>
+                    <span className="food-avg-v">{weightText(shown.weight_avg7)}</span>
+                  </span>
+                )}
+              </button>
+              {meals.length === 0 ? (
+                <p className="food-empty">
+                  {isToday
+                    ? "Nothing logged yet — take a photo or type what you ate."
+                    : "Nothing was logged this day."}
                 </p>
-                <div className="food-hc-row">
-                  <button
-                    type="button"
-                    className="food-btn food-btn-primary"
-                    onClick={() => void health.connect()}
-                  >
-                    Connect Health Connect
-                  </button>
-                  <button type="button" className="food-btn" onClick={health.dismiss}>
-                    Not now
-                  </button>
+              ) : (
+                <div className="food-tl">
+                  {meals.map((m) => (
+                    <MealRow
+                      key={m.id}
+                      meal={m}
+                      photo={photoOf(m)}
+                      unsaved={unsaved.has(m.id)}
+                      stale={stale.has(m.id)}
+                      onOpen={() => setSheet({ kind: "meal", id: m.id })}
+                      onHold={
+                        m.approved_at !== null && m.status === "ready" && m.items.length > 0
+                          ? () => setSheet({ kind: "makeFav", mealId: m.id })
+                          : undefined
+                      }
+                    />
+                  ))}
                 </div>
-              </section>
-            )}
-            {health.state === "on" && health.more === "ask" && (
-              <section className="food-card food-pad food-hc" aria-label="More health data">
-                <span className="food-lab">More health data</span>
-                <p className="food-hc-text">
-                  Calories burned is connected. Allow the rest of what Health Connect holds (sleep,
-                  steps, heart rate and more) so it can be used later; it stays on this phone until
-                  a feature uses it.
-                </p>
-                <div className="food-hc-row">
-                  <button
-                    type="button"
-                    className="food-btn food-btn-primary"
-                    onClick={() => void health.allowMore()}
-                  >
-                    Allow more health data
-                  </button>
-                  <button type="button" className="food-btn" onClick={health.dismissMore}>
-                    Not now
-                  </button>
-                </div>
-              </section>
-            )}
+              )}
+            </>
+          ) : null}
+        </main>
+      )}
+
+      {tab !== "trends" && (
+        <>
+          <div className="food-dock-fade" aria-hidden="true" />
+          <DockedBar
+            cue={cue}
+            onWeight={() => setSheet({ kind: "weight" })}
+            onFavourites={() => {
+              loadFavourites();
+              setSheet({ kind: "favourites" });
+            }}
+            onType={() => {
+              loadFavourites();
+              setSheet({ kind: "type" });
+            }}
+            onPhoto={takePhoto}
+          />
+        </>
+      )}
+      <input
+        ref={fileRef}
+        className="food-file"
+        type="file"
+        accept="image/*"
+        capture="environment"
+        data-testid="food-camera"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void onPhoto(f);
+        }}
+      />
+      {toast && (
+        <output className="food-toast">
+          <span className="food-grow">{toast.text}</span>
+          {toast.undo && (
             <button
               type="button"
-              className="food-card food-pad food-weight-card"
-              onClick={() => setSheet({ kind: "weight" })}
+              className="food-toast-undo"
+              onClick={() => {
+                const undo = toast.undo;
+                setToast(null);
+                void undo?.().catch(() => undefined);
+              }}
             >
-              <span className="food-weight-ico">
-                <ScaleIcon />
-              </span>
-              <span className="food-grow">
-                {shown.weight ? (
-                  <>
-                    <span className="food-lab">Weight · {clockTime(shown.weight.measured_at)}</span>
-                    <span className="food-mid">
-                      {weightText(shown.weight.value)}
-                      <small>{shown.weight.unit}</small>
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="food-lab">Weight</span>
-                    <span className="food-weight-none">No weigh-in yet</span>
-                  </>
-                )}
-              </span>
-              {shown.weight_avg7 !== null && (
-                <span className="food-avg">
-                  <span className="food-avg-lab">7-day avg</span>
-                  <span className="food-avg-v">{weightText(shown.weight_avg7)}</span>
-                </span>
-              )}
+              Undo
             </button>
-            {meals.length === 0 ? (
-              <p className="food-empty">
-                {isToday
-                  ? "Nothing logged yet — tap the camera to add a meal."
-                  : "Nothing was logged this day."}
-              </p>
-            ) : (
-              <div className="food-tl">
-                {meals.map((m) => (
-                  <MealRow
-                    key={m.id}
-                    meal={m}
-                    photo={photoOf(m)}
-                    unsaved={unsaved.has(m.id)}
-                    stale={stale.has(m.id)}
-                    onOpen={() => setSheet({ kind: "meal", id: m.id })}
-                  />
-                ))}
-              </div>
-            )}
-          </>
-        ) : null}
-      </main>
-
-      <div className="food-fabs">
-        <button
-          type="button"
-          className="food-fab-weight"
-          onClick={() => setSheet({ kind: "weight" })}
-        >
-          <ScaleIcon />
-          Weight
-        </button>
-        <button
-          type="button"
-          className={`food-fab-cam${cue ? " food-fab-cue" : ""}`}
-          aria-label="Photograph a meal"
-          onClick={() => {
-            setCue(false);
-            if (cameraSupported()) setShooting(true);
-            else fileRef.current?.click();
-          }}
-        >
-          <CameraIcon size={28} />
-        </button>
-        <input
-          ref={fileRef}
-          className="food-file"
-          type="file"
-          accept="image/*"
-          capture="environment"
-          data-testid="food-camera"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (f) void onPhoto(f);
-          }}
-        />
-      </div>
+          )}
+        </output>
+      )}
 
       {shooting && (
         <PhotoCamera
@@ -639,6 +816,10 @@ export function FoodScreen({
             openMeal.id.startsWith(PENDING) ? save(openMeal.id) : retryEstimate(openMeal.id)
           }
           onDelete={() => deleteMeal(openMeal.id)}
+          onApprove={() => approve(openMeal.id)}
+          onFavourite={() => setSheet({ kind: "makeFav", mealId: openMeal.id })}
+          onAddLine={() => addLine(openMeal)}
+          onLogZero={() => logZero(openMeal)}
         />
       )}
       {fixMeal && fixItem && (
@@ -655,9 +836,40 @@ export function FoodScreen({
       {sheet?.kind === "weight" && shown && (
         <WeightSheet
           last={shown.last_weight}
-          when={isToday ? "now" : dayTitle(date, today)}
+          when={logDate === today ? "now" : dayTitle(logDate, today)}
           onClose={() => setSheet(null)}
           onSave={saveWeight}
+        />
+      )}
+      {sheet?.kind === "type" && (
+        <TypeSheet
+          guessed={guessLabel(new Date())}
+          favourites={favourites}
+          onClose={() => setSheet(null)}
+          onCount={onTyped}
+          onFavourite={logFavourite}
+        />
+      )}
+      {sheet?.kind === "favourites" && (
+        <FavouritesSheet
+          favourites={favourites}
+          onClose={() => setSheet(null)}
+          onLog={logFavourite}
+          onRename={async (f, name) => {
+            await api.foodRenameFavourite(f.id, name);
+            loadFavourites();
+          }}
+          onDelete={async (f) => {
+            await api.foodDeleteFavourite(f.id);
+            setFavourites((list) => list.filter((x) => x.id !== f.id));
+          }}
+        />
+      )}
+      {favMeal && (
+        <MakeFavouriteSheet
+          meal={favMeal}
+          onClose={() => setSheet({ kind: "meal", id: favMeal.id })}
+          onSave={(name) => makeFavourite(favMeal, name)}
         />
       )}
     </section>
@@ -675,13 +887,17 @@ function EatenCard({
   burned: number | null;
   isToday: boolean;
 }) {
-  const total = meals.reduce((s, m) => s + (m.status === "ready" ? (m.kcal ?? 0) : 0), 0);
-  const entries = meals.filter((m) => m.status === "ready").length;
-  const estimating = meals.filter((m) => m.status === "estimating").length;
-  const failed = meals.filter((m) => m.status === "failed").length;
+  // Only what the owner approved counts; the rest is waiting for him, not eaten yet.
+  const logged = meals.filter((m) => m.approved_at !== null);
+  const waiting = meals.length - logged.length;
+  const total = logged.reduce((s, m) => s + (m.status === "ready" ? (m.kcal ?? 0) : 0), 0);
+  const entries = logged.filter((m) => m.status === "ready").length;
+  const estimating = logged.filter((m) => m.status === "estimating").length;
+  const failed = logged.filter((m) => m.status === "failed").length;
   const parts = [`${entries} ${entries === 1 ? "entry" : "entries"}`];
   if (estimating > 0) parts.push(`${estimating} estimating`);
   if (failed > 0) parts.push(`${failed} not estimated`);
+  if (waiting > 0) parts.push(`${waiting} to review`);
   if (avg28 !== null) parts.push(`4-week average ${kcalText(avg28)}`);
   return (
     <div className="food-card food-pad food-eaten">
@@ -707,13 +923,44 @@ function MealRow({
   unsaved,
   stale,
   onOpen,
+  onHold,
 }: {
   meal: Meal;
   photo: string | null;
   unsaved: boolean;
   stale: boolean;
   onOpen: () => void;
+  /** A held press: Make a favourite, offered on a logged meal only. */
+  onHold?: (() => void) | undefined;
 }) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const held = useRef(false);
+  const release = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  const press = onHold
+    ? {
+        onPointerDown: () => {
+          held.current = false;
+          release();
+          timer.current = setTimeout(() => {
+            held.current = true;
+            onHold();
+          }, LONG_PRESS_MS);
+        },
+        onPointerUp: release,
+        onPointerLeave: release,
+        onPointerCancel: release,
+        // Android's own long press and a desktop right-click arrive as this.
+        onContextMenu: (e: { preventDefault: () => void }) => {
+          e.preventDefault();
+          release();
+          held.current = true;
+          onHold();
+        },
+      }
+    : {};
   let body: JSX.Element;
   if (unsaved) {
     body = (
@@ -739,11 +986,14 @@ function MealRow({
       </span>
     );
   } else {
+    const waiting = meal.approved_at === null;
     body = (
       <>
         <span className="food-meal-t">
           <span className="food-ell">{mealTitle(meal)}</span>
-          <span className="food-meal-sub">{mealSub(meal)}</span>
+          <span className={`food-meal-sub${waiting ? " food-review" : ""}`}>
+            {waiting ? "Needs review · tap to approve" : mealSub(meal)}
+          </span>
         </span>
         <span className="food-meal-k">{kcalText(meal.kcal)}</span>
       </>
@@ -754,16 +1004,41 @@ function MealRow({
       <div className="food-when">
         {mealLabel(meal.meal_label)} · {clockTime(meal.eaten_at)}
       </div>
-      <button type="button" className="food-card food-meal" onClick={onOpen} data-meal={meal.id}>
-        {photo ? (
-          <img className="food-thumb" src={photo} alt="" />
-        ) : (
-          <span className="food-thumb food-thumb-none" aria-hidden="true">
-            <ImageIcon />
-          </span>
+      <div className="food-meal-wrap">
+        <button
+          type="button"
+          className={`food-card food-meal${meal.approved_at === null ? " food-meal-waiting" : ""}`}
+          onClick={() => {
+            // The click that ends a held press is not a tap on the row.
+            if (held.current) {
+              held.current = false;
+              return;
+            }
+            onOpen();
+          }}
+          data-meal={meal.id}
+          {...press}
+        >
+          {photo ? (
+            <img className="food-thumb" src={photo} alt="" />
+          ) : (
+            <span className="food-thumb food-thumb-none" aria-hidden="true">
+              <ImageIcon />
+            </span>
+          )}
+          {body}
+        </button>
+        {onHold && (
+          <button
+            type="button"
+            className="food-meal-star"
+            aria-label={`Make ${mealTitle(meal)} a favourite`}
+            onClick={onHold}
+          >
+            <StarIcon size={16} />
+          </button>
         )}
-        {body}
-      </button>
+      </div>
     </>
   );
 }

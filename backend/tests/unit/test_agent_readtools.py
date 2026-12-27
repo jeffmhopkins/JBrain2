@@ -1,6 +1,7 @@
 """The read-only tools: result formatting, RLS-scope passthrough to the
 services, and the shipped sidecars bound + pinned to their versions."""
 
+import dataclasses
 import json
 from datetime import UTC, datetime
 
@@ -409,6 +410,15 @@ async def test_read_note_found_surfaces_a_source() -> None:
 
 async def test_read_note_missing_has_no_source() -> None:
     out = await handlers(stored=note(note_id="abc"))["read_note"]({"note_id": "other"}, CTX)
+    assert isinstance(out, ToolOutput)
+    assert "in scope" in out and out.sources == ()
+
+
+async def test_read_note_hides_a_held_meal_note() -> None:
+    """A meal photo's note is held until the owner approves the meal (FOOD_TRACKER_PLAN.md F4):
+    not yet a note of his record, so the agent reads nothing of it."""
+    held = dataclasses.replace(note(note_id="abc", body="Meal photo"), ingest_state="held")
+    out = await handlers(stored=held)["read_note"]({"note_id": "abc"}, CTX)
     assert isinstance(out, ToolOutput)
     assert "in scope" in out and out.sources == ()
 

@@ -39,7 +39,7 @@ from jbrain.ingest.extract import (
 )
 from jbrain.ingest.ocr import MAX_OCR_BYTES
 from jbrain.ingest.transcribe_job import DEFAULT_TRANSCRIBE_MAX_BYTES
-from jbrain.models.notes import AttachmentExtract, Chunk, Note
+from jbrain.models.notes import INGEST_HELD, AttachmentExtract, Chunk, Note
 from jbrain.notes.compose import compose_body
 from jbrain.queue import SYSTEM_CTX
 from jbrain.storage import BlobStore
@@ -186,6 +186,11 @@ class IngestPipeline:
             ).scalar_one_or_none()
             if note is None or note.deleted_at is not None:
                 log.info("ingest.skipped", note_id=note_id, reason="missing or deleted")
+                return
+            if note.ingest_state == INGEST_HELD:
+                # Waiting on the owner's approval (a meal photo): a job queued by any path
+                # (a clarification, an attachment) must not index what he may still discard.
+                log.info("ingest.skipped", note_id=note_id, reason="held")
                 return
             note.ingest_state = "processing"
             # D7: the composed text, so a clarification block is a CHUNK of this note.

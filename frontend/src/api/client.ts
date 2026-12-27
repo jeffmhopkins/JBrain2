@@ -48,14 +48,18 @@ import type {
 import type { ExternalMint, ExternalSession } from "../externalLlm";
 import type {
   BurnedDay,
+  Favourite,
   FoodDay,
+  FoodLog,
   FoodTrends,
   ItemPatch,
+  LogKind,
   Meal,
   NewItem,
   NewMeal,
   NewWeight,
   WeightEntry,
+  WeightPatch,
 } from "../food/types";
 import type {
   IntakeConfig,
@@ -14535,5 +14539,76 @@ export const api = {
 
   async foodDeleteWeight(id: string): Promise<void> {
     await request(`/api/food/weight/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  /** Fix a weigh-in: the box rewrites its note's text with it. */
+  async foodPatchWeight(id: string, patch: WeightPatch): Promise<WeightEntry> {
+    const response = await request(
+      `/api/food/weight/${encodeURIComponent(id)}`,
+      jsonInit("PATCH", patch),
+    );
+    return (await response.json()) as WeightEntry;
+  },
+
+  /** Approve and log (F4): the meal starts counting. 409 while it is still being counted, or
+   *  with nothing in it. */
+  async foodApproveMeal(id: string): Promise<Meal> {
+    const response = await request(`/api/food/meals/${encodeURIComponent(id)}/approve`, {
+      method: "POST",
+    });
+    return (await response.json()) as Meal;
+  },
+
+  /** The Log tab: `days` local days before `before` (through today when absent). */
+  async foodLog(
+    tzOffsetMinutes: number,
+    { before, days = 14, kinds }: { before?: string; days?: number; kinds?: LogKind[] } = {},
+  ): Promise<FoodLog> {
+    const q = new URLSearchParams({
+      days: String(days),
+      tz_offset_minutes: String(tzOffsetMinutes),
+    });
+    if (before) q.set("before", before);
+    if (kinds?.length) q.set("kinds", kinds.join(","));
+    const response = await request(`/api/food/log?${q}`);
+    return (await response.json()) as FoodLog;
+  },
+
+  async foodFavourites(): Promise<Favourite[]> {
+    const response = await request("/api/food/favourites");
+    return (await response.json()) as Favourite[];
+  },
+
+  /** Save a logged meal's lines under a name; 409 when the name is taken. */
+  async foodCreateFavourite(mealId: string, name: string): Promise<Favourite> {
+    const response = await request(
+      "/api/food/favourites",
+      jsonInit("POST", { meal_id: mealId, name }),
+    );
+    return (await response.json()) as Favourite;
+  },
+
+  async foodRenameFavourite(id: string, name: string): Promise<Favourite> {
+    const response = await request(
+      `/api/food/favourites/${encodeURIComponent(id)}`,
+      jsonInit("PATCH", { name }),
+    );
+    return (await response.json()) as Favourite;
+  },
+
+  async foodDeleteFavourite(id: string): Promise<void> {
+    await request(`/api/food/favourites/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  /** Log a favourite now, with no review; the meal it returns is what Undo deletes. */
+  async foodLogFavourite(
+    id: string,
+    entry: { client_id: string; eaten_at?: string; tz_offset_minutes: number },
+  ): Promise<Meal> {
+    const response = await request(
+      `/api/food/favourites/${encodeURIComponent(id)}/log`,
+      jsonInit("POST", entry),
+    );
+    return (await response.json()) as Meal;
   },
 };

@@ -171,4 +171,22 @@ describe("TrendsView", () => {
     expect(await screen.findByRole("region", { name: "Weight" })).toBeInTheDocument();
     expect(read).toHaveBeenCalledTimes(2);
   });
+
+  it("sets one day across both charts from a tap on either, and reads it out", async () => {
+    vi.spyOn(api, "foodTrends").mockResolvedValue(trends(42));
+    render(<TrendsView onBack={() => {}} />);
+    const chart = await screen.findByRole("img", { name: /^Calories/ });
+    expect(screen.getByText("Tap a chart to read one day")).toBeInTheDocument();
+    // jsdom lays nothing out, so the chart is given the box a phone would.
+    chart.getBoundingClientRect = () => ({ left: 0, width: 320 }) as DOMRect;
+    fireEvent.pointerDown(chart, { clientX: 319 });
+    const readout = await screen.findByRole("status");
+    expect(readout).toHaveTextContent("Today");
+    expect(readout).toHaveTextContent("Eaten 2,200");
+    expect(readout).toHaveTextContent("Weight 183.4 lb");
+    expect(screen.getAllByTestId("ft-cursor")).toHaveLength(2);
+
+    fireEvent.pointerDown(chart, { clientX: 0 });
+    expect(screen.getByRole("status")).toHaveTextContent("Weight 186.8 lb");
+  });
 });

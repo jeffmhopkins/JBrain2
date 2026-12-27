@@ -97,6 +97,7 @@ from jbrain.lists.service import ListsRepo
 from jbrain.locations import SqlLocationRepo
 from jbrain.locations.appsource import SqlAppSource
 from jbrain.mapplaces import SqlMapPlaces
+from jbrain.models.notes import INGEST_HELD
 from jbrain.notes.service import NoteInfo, NotesRepo
 from jbrain.sdr.aprslog import RECENT_DEFAULT, SEARCH_PATTERN_MAX, AprsReader
 from jbrain.sdr.classify import classify
@@ -1004,7 +1005,8 @@ def build_read_handlers(
         if not note_id:
             return ToolOutput("read_note needs a note_id.")
         note = await notes.get_note(ctx.session, note_id)
-        if note is None:
+        # A held note is a meal the owner has not approved: not a note of his record yet.
+        if note is None or note.ingest_state == INGEST_HELD:
             return ToolOutput("No note with that id is in scope.")
         # The note body is the original record; the graph knows what has since
         # changed — append the currency overlay so the agent doesn't quote a value
