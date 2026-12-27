@@ -96,6 +96,19 @@ async def delete_theme(
     return Themes(themes=themes)
 
 
+@router.delete("/themes/{theme_id}/background")
+async def remove_background(
+    theme_id: ThemeId, principal: PrincipalDep, store: ThemeStoreDep, painter: PainterDep
+) -> Themes:
+    """Back to the plain background color: the settings go, and every picture with them. A
+    chat that wore one goes plain too, so nothing keeps the pictures."""
+    ctx = ctx_for(principal)
+    held = await store.clear_background(ctx, theme_id)
+    if painter is not None:
+        await painter.forget(held)
+    return Themes(themes=await store.themes(ctx))
+
+
 class GenerateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

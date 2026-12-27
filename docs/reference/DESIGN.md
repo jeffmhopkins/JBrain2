@@ -84,6 +84,29 @@ Dual theme, dark-first. Implementation:
   Which theme a phone wears stays on that phone. The cards' app slice is a fixed miniature
   (9–11px type, 8–14px radii) that does not follow the text-size setting: it is a swatch of
   the colors, not text to read.
+- **Chat background** (owner, 2026-12-27; mock A's Background sheet, unfolded in place): an
+  own theme can carry a set of pictures shown behind the open chat (`.fb-shell.has-bg`), with
+  the theme's `--bg` laid over the picture at the theme's *Darkness* (20–90%, default 55%),
+  so words keep their theme's contrast; bubbles and the reminder strip turn to frosted glass
+  over it, like the omnibox. Each conversation is given one picture from the set by the box
+  the first time it opens (round robin, `POST /api/themes/{id}/background/pick`) and keeps it
+  on every phone; a new chat not saved yet shows the set's first. The theme's *Chat
+  background* row (thumbs, then in place: the Darkness slider, the set as phone-shaped tiles
+  with a remove mark each, *Photo*, *Generate*, *New pictures every night*, *Remove the
+  background*) saves its settings like a color; the pictures are the box's alone
+  (`jbrain/theme_store.py`): only the photo, generate and remove routes change the set, so a
+  stale save can never drop one. A built-in theme keeps a plain background and offers *Make
+  a copy*. *Generate* takes an idea and a count (1, 4 or 10) and makes them on the box while
+  chatting goes on, at the phone's own screen size in device pixels
+  (`chatBackdrop.ts` `phoneSize`): the render core draws each at its `phone` aspect (9:20)
+  at its largest size and the box scales it to cover the phone, cropped, never stretched
+  (`jbrain/theme_backgrounds.py`); the prompt keeps the lower half and centre calm for the
+  omnibox and the chat text. *New pictures every night* makes a fresh set of the theme's
+  count from its idea at 02:30 owner-local (the `nightly_theme_backgrounds` automation on
+  Ops; clear of the 01:00 tool review, the 02:13 wiki jobs and the tasks from 03:00); a set
+  replaces the old only once one picture is made, so a failed night keeps today's, and a
+  replaced picture a chat still wears is kept for that chat. Removing a picture by hand
+  takes it off its chats too.
 - **Readability checks** (`checks`): text on background and secondary text on cards at 4.5:1,
   accent words on cards at 3:1, faint text at 2.2:1, lines against cards at 1.15:1. A failing
   check warns; it never blocks a save.

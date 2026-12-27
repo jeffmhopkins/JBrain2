@@ -215,3 +215,20 @@ def test_a_photo_is_sniffed_fitted_and_removable(client: Box) -> None:
         ).status_code
         == 422
     )
+
+
+def test_removing_the_background_takes_its_pictures_and_picks(client: Box) -> None:
+    test_client, store = client
+    _, rows = _painter(test_client, store, None)
+    _put(test_client, _theme(background={"dim": 40}))
+    url = "/api/themes/mine-a/background/photo"
+    image_id = test_client.post(url, files={"file": ("x.png", _png(), "image/png")}).json()["id"]
+    test_client.post("/api/themes/mine-a/background/pick", json={"session_id": "s1"})
+    resp = test_client.delete("/api/themes/mine-a/background")
+    assert resp.status_code == 200 and resp.json()["themes"][0]["background"] is None
+    assert image_id not in rows.rows
+    assert test_client.get("/api/themes/backgrounds/picks").json() == {}
+    # The phone's next save without a background leaves it gone.
+    _put(test_client, _theme())
+    assert test_client.get("/api/themes").json()["themes"][0]["background"] is None
+    assert test_client.delete("/api/themes/mine-gone/background").status_code == 200

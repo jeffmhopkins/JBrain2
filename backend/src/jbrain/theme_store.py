@@ -219,6 +219,22 @@ class ThemeStore:
             held = gone[0].background.images if gone and gone[0].background else []
             return kept, list(held)
 
+    async def clear_background(self, ctx: SessionContext, theme_id: str) -> list[str]:
+        """Take the theme's background away, settings and pictures; returns the pictures."""
+        async with self._lock:
+            themes = await self.themes(ctx)
+            theme = next((t for t in themes if t.id == theme_id), None)
+            if theme is None or theme.background is None:
+                return []
+            held = list(theme.background.images)
+            theme.background = None
+            await self._save(ctx, themes)
+            picks = await self.picks(ctx)
+            kept = {k: v for k, v in picks.items() if not k.startswith(f"{theme_id}/")}
+            if len(kept) != len(picks):
+                await self._settings().upsert(ctx, PICKS_KEY, kept)
+            return held
+
     async def change_pictures(
         self,
         ctx: SessionContext,

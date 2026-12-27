@@ -42,10 +42,65 @@ export const COLOR_INFO: readonly ColorInfo[] = [
   { key: "violet", label: "jerv", what: "jerv's chips and marks", group: "Accents" },
 ];
 
+/** A theme's chat background (api/themes.py). The phone sets everything but `images` and
+ *  `next`, which only the box changes: it makes, adds and removes the pictures. */
+export interface Background {
+  /** The theme's background color laid over the picture, in percent (20 to 90). */
+  dim: number;
+  /** What to make pictures of. */
+  idea: string;
+  /** How many a set holds when made, by hand or each night (1 to 10). */
+  count: number;
+  nightly: boolean;
+  /** The phone's screen in device pixels, which pictures are made to fill. */
+  size?: { w: number; h: number };
+  images: string[];
+}
+
 export interface Theme {
   id: string;
   name: string;
   colors: Colors;
+  background?: Background;
+}
+
+export const DIM_MIN = 20;
+export const DIM_MAX = 90;
+export const COUNT_MAX = 10;
+export const IDEA_MAX = 300;
+
+/** A stored or synced background, checked; anything off shape is no background. */
+export function asBackground(v: unknown): Background | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const r = v as Record<string, unknown>;
+  const int = (x: unknown, lo: number, hi: number) =>
+    typeof x === "number" && Number.isInteger(x) && x >= lo && x <= hi;
+  if (!int(r.dim, DIM_MIN, DIM_MAX) || !int(r.count, 1, COUNT_MAX)) return undefined;
+  const images = Array.isArray(r.images)
+    ? (r.images as unknown[]).filter((i): i is string => typeof i === "string")
+    : [];
+  const size = r.size as Record<string, unknown> | undefined;
+  return {
+    dim: r.dim as number,
+    idea: typeof r.idea === "string" ? r.idea.slice(0, IDEA_MAX) : "",
+    count: r.count as number,
+    nightly: r.nightly === true,
+    ...(size && int(size.w, 320, 2160) && int(size.h, 480, 4096)
+      ? { size: { w: size.w as number, h: size.h as number } }
+      : {}),
+    images,
+  };
+}
+
+/** One stored theme, checked: a bad entry is null, a bad background is dropped alone. */
+export function asTheme(v: unknown, id?: string): Theme | null {
+  if (!v || typeof v !== "object") return null;
+  const r = v as Record<string, unknown>;
+  const tid = id ?? r.id;
+  const colors = asColors(r.colors);
+  if (typeof tid !== "string" || typeof r.name !== "string" || !colors) return null;
+  const background = asBackground(r.background);
+  return { id: tid, name: r.name, colors, ...(background ? { background } : {}) };
 }
 
 const ACCENTS = {

@@ -1,0 +1,94 @@
+// The picture behind an open chat (DESIGN.md "Theming", "Chat background"). The theme this
+// phone wears may carry a set of pictures; each conversation is given one of them by the box
+// the first time it opens, and keeps it for good, on every phone. Picks are cached here so a
+// chat opens with its picture already painted.
+
+import { useEffect, useState } from "react";
+import { api, generatedImageUrl } from "./api/client";
+import { THEME_EVENT, currentThemeId, themeById } from "./theme";
+import type { Theme } from "./themeColors";
+
+const PICKS_KEY = "jbrain.theme.picks";
+const PICKS_KEPT = 500;
+
+export interface Backdrop {
+  url: string;
+  /** The theme's background laid over the picture, in percent. */
+  dim: number;
+}
+
+function readPicks(): Record<string, string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PICKS_KEY) ?? "{}") as unknown;
+    return raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, string>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function keepPick(key: string, imageId: string | null): void {
+  const picks = readPicks();
+  delete picks[key];
+  if (imageId) picks[key] = imageId;
+  const keys = Object.keys(picks);
+  for (const k of keys.slice(0, Math.max(0, keys.length - PICKS_KEPT))) delete picks[k];
+  localStorage.setItem(PICKS_KEY, JSON.stringify(picks));
+}
+
+function wornTheme(): Theme | undefined {
+  return themeById(currentThemeId());
+}
+
+/** The phone's screen in device pixels, portrait: what a picture is made to fill. */
+export function phoneSize(): { w: number; h: number } {
+  const dpr = window.devicePixelRatio || 1;
+  const a = Math.round(window.screen.width * dpr);
+  const b = Math.round(window.screen.height * dpr);
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  return { w: clamp(Math.min(a, b), 320, 2160), h: clamp(Math.max(a, b), 480, 4096) };
+}
+
+/**
+ * The picture for `sessionId` under the theme this phone wears, or null when that theme has
+ * none. A chat not saved yet shows the set's first picture until the box gives it its own.
+ */
+export function useChatBackdrop(sessionId: string | null): Backdrop | null {
+  const [theme, setTheme] = useState(wornTheme);
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const on = () => setTheme(wornTheme());
+    window.addEventListener(THEME_EVENT, on);
+    return () => window.removeEventListener(THEME_EVENT, on);
+  }, []);
+
+  const bg = theme?.background;
+  const images = bg?.images ?? [];
+  const key = theme && sessionId ? `${theme.id}/${sessionId}` : null;
+  const cached = key ? readPicks()[key] : undefined;
+  // A cached pick outside the set is asked about again: a removed picture moves the chat on,
+  // while one from an older nightly set it still wears comes back the same.
+  const stale = !cached || !images.includes(cached);
+
+  useEffect(() => {
+    if (!theme || !key || !sessionId || images.length === 0 || !stale) return;
+    let live = true;
+    api
+      .pickThemePicture(theme.id, sessionId)
+      .then((imageId) => {
+        keepPick(key, imageId);
+        if (live) bump((n) => n + 1);
+      })
+      .catch(() => {
+        // Offline or the box is down: the cached pick, or the set's first, stands.
+      });
+    return () => {
+      live = false;
+    };
+  }, [theme, key, sessionId, images.length, stale]);
+
+  if (!bg || images.length === 0) return null;
+  const imageId = cached ?? images[0];
+  return imageId ? { url: generatedImageUrl(imageId), dim: bg.dim } : null;
+}
