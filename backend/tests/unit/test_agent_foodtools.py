@@ -251,6 +251,7 @@ def test_sleep_text_and_chart() -> None:
     assert "deep 1h 20m, light 3h 20m, REM 1h 40m, awake 0h 20m" in text
     assert "Average asleep 6h 45m over 2 nights." in text
     assert "Most asleep 2026-12-20 (7h 00m); least 2026-12-21 (6h 30m)." in text
+    assert "Newest night 2026-12-21: asleep 6h 30m, 0h 30m less than the 7h 00m average" in text
     assert "Week against week" not in text and "in yet" not in text
     assert text.count('<untrusted_external_data source="sleep-log">') == 1
     view = sleep_chart_view(nights)
@@ -258,6 +259,20 @@ def test_sleep_text_and_chart() -> None:
     assert view.data["domain"] == "general" and view.data["series"][0]["values"] == [7.0, 6.5]
     assert sleep_chart_view(nights[:1]) is None
     assert "No sleep is recorded" in sleep_text([], UTC, date(2026, 12, 1), date(2026, 12, 2))
+
+
+def test_a_longer_newest_night_reads_as_more_than_the_others_average() -> None:
+    # The live miss: 6h 57m called "short of" a 6h 27m average that included it.
+    nights = [_night(25, 438), _night(26, 305), _night(27, 417)]
+    text = sleep_text(nights, UTC, date(2026, 12, 25), date(2026, 12, 27))
+    assert (
+        "Newest night 2026-12-27: asleep 6h 57m, 0h 45m more than the 6h 12m average of the"
+        " other 2 nights."
+    ) in text
+    same = sleep_text(
+        [_night(20, 420), _night(21, 420)], UTC, date(2026, 12, 20), date(2026, 12, 21)
+    )
+    assert "asleep 7h 00m, the same as the 7h 00m average of the other 1 night." in same
 
 
 def test_a_hostile_source_name_stays_inside_the_sleep_frame() -> None:
@@ -443,6 +458,8 @@ def test_last_night_reads_as_the_screen_does_with_its_wake_ups_and_timeline() ->
     # Lying awake before sleep is no wake-up; two awake runs split by light sleep are two.
     assert "2026-12-26 stages from 23:23: awake 8m, light 15m, deep 27m, awake 6m at 00:13," in text
     assert "awake 5m at 02:23, light 11m, awake 13m at 02:39," in text
+    assert "2026-12-26 wake-ups: 00:13-00:19 (6m), 02:23-02:28 (5m), 02:39-02:52 (13m)" in text
+    assert "Newest night" not in text  # one night has nothing to compare against
     assert text.endswith("Average asleep 5h 05m over 1 night.")
     assert "in yet" not in text
 

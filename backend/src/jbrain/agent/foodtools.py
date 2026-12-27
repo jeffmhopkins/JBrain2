@@ -35,7 +35,7 @@ from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.food import refs
 from jbrain.food.repo import FoodRepo
-from jbrain.food.sleep import fell_asleep, timeline, wake_ups
+from jbrain.food.sleep import Stretch, fell_asleep, timeline, wake_ups
 from jbrain.food.trends import (
     AVERAGE_DAYS,
     daily_totals,
@@ -334,7 +334,23 @@ def _timeline_line(n: NightOut, zone: tzinfo) -> str | None:
         else f"{r.band} {r.minutes}m"
         for i, r in enumerate(runs)
     ]
-    return f"  {n.night} stages from {_clock(runs[0].start, zone)}: " + ", ".join(parts)
+    line = f"  {n.night} stages from {_clock(runs[0].start, zone)}: " + ", ".join(parts)
+    woke = _wake_up_spans(runs, zone)
+    return f"{line}\n  {n.night} wake-ups: {woke}" if woke else line
+
+
+def _wake_up_spans(runs: list[Stretch], zone: tzinfo) -> str:
+    """Each wake-up as clock start to end, so "when was I waking up?" is read, not summed."""
+    asleep = [i for i, r in enumerate(runs) if r.band != "awake"]
+    if not asleep:
+        return ""
+    inner = runs[asleep[0] : asleep[-1] + 1]
+    return ", ".join(
+        f"{_clock(r.start, zone)}-{_clock(r.start + timedelta(minutes=r.minutes), zone)}"
+        f" ({r.minutes}m)"
+        for r in inner
+        if r.band == "awake"
+    )
 
 
 def _avg(values: list[int]) -> int:
@@ -389,6 +405,18 @@ def sleep_text(
         f" night{'' if count == 1 else 's'}."
     )
     if count > 1:
+        newest, others = nights[-1], nights[:-1]
+        typical = _avg([n.asleep_min for n in others])
+        gap = newest.asleep_min - typical
+        than = (
+            "the same as" if gap == 0 else f"{_hm(abs(gap))} {'more' if gap > 0 else 'less'} than"
+        )
+        # Worked out here: the model once called a longer night "short of" the average.
+        out.append(
+            f"Newest night {newest.night}: asleep {_hm(newest.asleep_min)}, {than} the"
+            f" {_hm(typical)} average of the other {len(others)}"
+            f" night{'' if len(others) == 1 else 's'}."
+        )
         best = max(nights, key=lambda n: (n.asleep_min, n.night))
         worst = min(nights, key=lambda n: (n.asleep_min, n.night))
         out.append(
@@ -601,7 +629,8 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         text = sleep_text(rows, _zone(ctx.timezone), first, last, today) + note
         n = len(rows)
         brief = f"{n} night{'' if n == 1 else 's'}" if n else "none on record"
-        view = sleep_chart_view(rows)
+        # The card only when Jerv asks for one: most sleep questions are answered in words.
+        view = sleep_chart_view(rows) if arguments.get("card") is True else None
         if view is not None:
             return ToolOutput(text, view=view, result_brief=brief)
         return ToolOutput(text, result_brief=brief)
