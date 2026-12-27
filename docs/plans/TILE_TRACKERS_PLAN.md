@@ -29,7 +29,9 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   only after Tile accepts the pair, and the saved password is only ever sent with the saved email. A
   scan then names the owner's Tiles; every other Tile, and every Tile before any are linked, is
   reported by signal alone, with no address or broadcast ID. Only version-2 (hashed) adverts are
-  matched. A Google-sign-in account sets a password first (Forgot password on
+  matched. `GET /api/tile-trackers` lists the linked Tiles (id, name, archetype) for the Location
+  screen, with `last_heard`, `signal` and `recent` left empty until T2 fills them. A Google-sign-in
+  account sets a password first (Forgot password on
   life360.com). Built; on-box sign-in pending.
 - **T2 ◻️ Sightings.** A `tile_sightings` table in the `location` domain (RLS, isolation test): one
   row per Tile per place visit, holding tile id, source (`box` / `phone` / `tile_cloud`), place

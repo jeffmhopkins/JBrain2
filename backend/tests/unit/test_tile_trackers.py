@@ -161,6 +161,7 @@ def test_requires_auth() -> None:
         assert anon.get("/api/settings/tiles").status_code == 401
         assert anon.post("/api/settings/tiles/link", json={}).status_code == 401
         assert anon.delete("/api/settings/tiles").status_code == 401
+        assert anon.get("/api/tile-trackers").status_code == 401
 
 
 def test_linking_keeps_keys_never_the_password_and_never_echoes_a_key(
@@ -269,3 +270,25 @@ def test_a_linked_scan_names_mine_and_strips_identity_from_the_rest() -> None:
     assert [t["name"] for t in out["tiles"]] == ["Keys"]
     assert out["other_tiles"] == [{"rssi_max": -61, "rssi_median": -61, "heard": 3}]
     assert "AA:1" not in repr(out)
+
+
+def test_the_location_screen_list_has_names_and_ids_but_no_key(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore],
+) -> None:
+    test_client, _, store = client
+    assert test_client.get("/api/tile-trackers").json() == {"tiles": []}
+    store.values[TILE_TRACKERS_KEY] = [ROW]
+    resp = test_client.get("/api/tile-trackers")
+    assert resp.json() == {
+        "tiles": [
+            {
+                "id": UUID,
+                "name": "Keys",
+                "archetype": "KEYS",
+                "last_heard": None,
+                "signal": None,
+                "recent": [],
+            }
+        ]
+    }
+    assert KEY not in resp.text

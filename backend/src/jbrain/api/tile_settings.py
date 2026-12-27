@@ -93,6 +93,31 @@ async def link_tiles(
     return await _status(principal, store)
 
 
+class TileOut(BaseModel):
+    id: str
+    name: str
+    archetype: str
+    # Filled by the sightings wave (TILE_TRACKERS_PLAN.md T2) behind the location firewall;
+    # the shape is agreed with the Location screen now so it can render names before then.
+    last_heard: dict[str, object] | None = None
+    signal: dict[str, object] | None = None
+    recent: list[dict[str, object]] = Field(default_factory=list)
+
+
+class TileListOut(BaseModel):
+    tiles: list[TileOut]
+
+
+@router.get("/tile-trackers")
+async def list_tiles(principal: OwnerDep, store: SettingsStoreDep) -> TileListOut:
+    """The owner's linked Tiles for the Location screen. No key and no sign-in, ever. Not
+    under /tiles, which is the map's tile server."""
+    rows = await store.tile_trackers(ctx_for(principal))
+    return TileListOut(
+        tiles=[TileOut(id=r["tile_uuid"], name=r["name"], archetype=r["archetype"]) for r in rows]
+    )
+
+
 @router.delete("/settings/tiles")
 async def unlink_tiles(principal: OwnerDep, store: SettingsStoreDep) -> TilesOut:
     ctx = ctx_for(principal)
