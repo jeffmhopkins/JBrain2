@@ -84,6 +84,16 @@ export interface Phrase {
   pcm: Int16Array;
   startMs: number;
   endMs: number;
+  /** The phrase's own number in this cutter, as its live stream was told ([PhraseLive]). */
+  n: number;
+}
+
+/** A phrase's audio as it is said, for live words: [began] as the phrase opens (with the
+ *  pre-roll as its first [audio]), each frame after, then [ended], kept or dropped as a click. */
+export interface PhraseLive {
+  began: (n: number) => void;
+  audio: (n: number, pcm: Int16Array) => void;
+  ended: (n: number, kept: boolean) => void;
 }
 
 /** Cuts a stream of 16 kHz samples into phrases at each pause.
@@ -102,8 +112,11 @@ export class PhraseCutter {
   private lastVoice = 0;
   private lastEnd: number;
   private clock: number;
+  private count = 0;
   /** The newest frame's level, 0..1, for the meter. */
   level = 0;
+  /** Told of each phrase while it is said; set to stream phrases for live words. */
+  live: PhraseLive | null = null;
 
   constructor(startMs = 0, gate: Gate = DEFAULT_GATE) {
     this.rule = GATE_RULES[gate];
@@ -191,6 +204,7 @@ export class PhraseCutter {
 
     if (this.phrase) {
       this.phrase.push(copy);
+      this.live?.audio(this.count, toPcm16([copy]));
       // Once open, a phrase keeps hearing at half the level that opened it: a soft word between
       // louder ones is still speech, not the pause that ends the phrase, and it counts toward
       // minVoicedMs, which is what had soft phrases dropped as clicks. A soft stretch held for
@@ -210,6 +224,9 @@ export class PhraseCutter {
     if (voiced) {
       this.phrase = this.preroll;
       this.preroll = [];
+      this.count += 1;
+      this.live?.began(this.count);
+      this.live?.audio(this.count, toPcm16(this.phrase));
       this.phraseStart = now - this.phrase.length * FRAME_MS;
       this.voicedMs = FRAME_MS;
       this.lastVoice = now;
@@ -223,12 +240,14 @@ export class PhraseCutter {
     const voicedMs = this.voicedMs;
     this.phrase = null;
     this.voicedMs = 0;
-    if (voicedMs < this.rule.minVoicedMs) return null;
+    const kept = voicedMs >= this.rule.minVoicedMs;
+    this.live?.ended(this.count, kept);
+    if (!kept) return null;
     // The trailing silence that closed the phrase is not part of it: the next phrase's quiet
     // is counted from the last word, which is what a person means by "a pause".
     const endMs = Math.min(now, this.lastVoice + FRAME_MS);
     this.lastEnd = endMs;
-    return { pcm: toPcm16(frames), startMs: start, endMs };
+    return { pcm: toPcm16(frames), startMs: start, endMs, n: this.count };
   }
 }
 
@@ -304,4 +323,40 @@ export function placePhrase(
 
 function isWord(ch: string | undefined): boolean {
   return ch !== undefined && /[\p{L}\p{N}'’]/u.test(ch);
+}
+
+/** Live words shown in the composer as a phrase is said, as JBrain Keyboard shows them in a
+ *  field: placed where the phrase will land, over the text as it was (`base`), and taken away
+ *  again unchanged when its own words land (or when the owner types). */
+export interface LiveShown {
+  base: string;
+  selStart: number;
+  selEnd: number;
+  /** The composer's text with the live words in it, and the caret just after them. */
+  text: string;
+  caret: number;
+}
+
+export function showLive(base: string, selStart: number, selEnd: number, words: string): LiveShown {
+  const placed = placePhrase(base, selStart, selEnd, words);
+  return { base, selStart, selEnd, text: placed.text, caret: placed.caret };
+}
+
+/** The owner typed while live words showed (`value` is the composer's new text, `caret` its
+ *  cursor): the live words go, and what was typed stays. Typed just after them, as a person
+ *  does, it goes where they were about to land, in the text as it was; typed anywhere else,
+ *  the two can't be told apart, so the text stays as it is. */
+export function typedOverLive(
+  shown: LiveShown,
+  value: string,
+  caret: number,
+): { text: string; caret: number } {
+  const head = shown.text.slice(0, shown.caret);
+  const tail = shown.text.slice(shown.caret);
+  if (!value.startsWith(head) || !value.endsWith(tail) || value.length < shown.text.length) {
+    return { text: value, caret };
+  }
+  const typed = value.slice(head.length, value.length - tail.length);
+  const at = shown.selEnd;
+  return { text: shown.base.slice(0, at) + typed + shown.base.slice(at), caret: at + typed.length };
 }

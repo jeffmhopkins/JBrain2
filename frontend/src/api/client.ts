@@ -13196,6 +13196,28 @@ export const api = {
     return ((await response.json()) as { text: string }).text;
   },
 
+  // One phrase streamed to the box while it is said (`liveDictation.ts`), tagged with its
+  // listening and number so the box's live words for it reach `/api/dictate/live`; the words
+  // come back on this request once the phrase ends. Rejects where the browser can't stream a
+  // request body (HTTP/1.1, an older engine), and the caller then sends the phrase whole.
+  async dictateStream(
+    listen: string,
+    n: number,
+    body: ReadableStream<Uint8Array>,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const init = {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body,
+      // Required to send a stream as a request body; not yet in TypeScript's RequestInit.
+      duplex: "half",
+      signal,
+    } as RequestInit;
+    const response = await request(`/api/dictate?listen=${listen}&n=${n}`, init);
+    return ((await response.json()) as { text: string }).text;
+  },
+
   // Dictation's two engines (Models → Speech): which one hears dictation, and whether each is
   // baked into the box and loaded. One is chosen; neither is downloaded or removed here.
   async dictationEngines(): Promise<DictationEngines> {

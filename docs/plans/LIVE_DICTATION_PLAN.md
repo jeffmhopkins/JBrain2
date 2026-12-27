@@ -1,6 +1,6 @@
 # Live dictation: words while you talk (Parakeet Unified on the box)
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** L1✅ L2◻️ L3◻️
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** L1✅ L1b✅ L2◻️ L3◻️
 
 The owner, 2026-12-27: "the goal is to have a gboard type experience". Gboard shows the words of a
 phrase while it is still being said; JBrain dictation showed nothing until each pause, because
@@ -57,6 +57,19 @@ beside Kokoro's onnxruntime in one process without trouble.
   older keyboard never hears it), and JBrain Keyboard's composing-text live words.
 - Tests: the session lifecycle, caps, reap and gain on a scripted recognizer; the routes; the
   Dockerfile pin; the api's live path, fallbacks and choice; the Speech rows; `LiveWords`.
+
+### L1b: the composer's live words ✅
+
+The web app's composer (the omnibox, in the Android app and the browser alike) shows live words
+too (owner, 2026-12-27: "replacing the dictation button in the Omni box ... to use the streaming
+service"). `liveDictation.ts` streams each phrase as it is said (a `fetch` with a stream body,
+`duplex: "half"`, which needs HTTP/2, so only where `canStreamUploads()` says the browser can)
+to the same `POST /api/dictate?listen=&n=` the keyboard uses, and reads the same
+`GET /api/dictate/live`. `PhraseCutter.live` reports each phrase as it opens, its audio, and how
+it ended. The omnibox shows the words in the box where the phrase will land (`showLive`), puts
+the text back as it was when the phrase's own words land, and steps aside when the owner types
+(`typedOverLive`), as the keyboard does. A stream that fails sends the phrase whole, so the
+words always come.
 
 Known gaps, for L2 on a real device:
 

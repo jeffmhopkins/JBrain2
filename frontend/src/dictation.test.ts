@@ -11,6 +11,8 @@ import {
   heardLevel,
   isGate,
   placePhrase,
+  showLive,
+  typedOverLive,
 } from "./dictation";
 
 const ms = (n: number) => (RATE * n) / 1000;
@@ -312,5 +314,44 @@ describe("heardLevel", () => {
   it("moves ordinary speech most of the way, where the linear level moved it a third", () => {
     // RMS 0.03 is ordinary speech at arm's length: 0.24 linear.
     expect(heardLevel(0.24)).toBeGreaterThan(0.7);
+  });
+});
+
+describe("live words in the composer", () => {
+  it("show where the phrase will land, over the text as it was", () => {
+    const shown = showLive("Plant ", 6, 6, "hostas and");
+    expect(shown).toMatchObject({ base: "Plant ", text: "Plant hostas and", caret: 16 });
+  });
+
+  it("let what the owner typed just after them stay, at the cursor as it was", () => {
+    const shown = showLive("Plant  today", 6, 6, "hostas");
+    expect(shown.text).toBe("Plant hostas today");
+    const kept = typedOverLive(shown, "Plant hostasx today", 13);
+    expect(kept).toEqual({ text: "Plant x today", caret: 7 });
+  });
+
+  it("leave an edit elsewhere as it is", () => {
+    const shown = showLive("Plant ", 6, 6, "hostas");
+    expect(typedOverLive(shown, "Xlant hostas", 1)).toEqual({ text: "Xlant hostas", caret: 1 });
+    expect(typedOverLive(shown, "Plant hosta", 11)).toEqual({ text: "Plant hosta", caret: 11 });
+  });
+});
+
+describe("PhraseCutter's live phrases", () => {
+  it("tells of each phrase as it opens, its audio, and how it ended", () => {
+    const events: string[] = [];
+    let samples = 0;
+    const c = new PhraseCutter();
+    c.live = {
+      began: (n) => events.push(`began ${n}`),
+      audio: (_n, pcm) => {
+        samples += pcm.length;
+      },
+      ended: (n, kept) => events.push(`ended ${n} ${kept}`),
+    };
+    const phrases = c.push(voice(600)).concat(c.push(silence(1200)));
+    expect(events).toEqual(["began 1", "ended 1 true"]);
+    expect(phrases[0]?.n).toBe(1);
+    expect(samples).toBeGreaterThanOrEqual(phrases[0]?.pcm.length ?? 0);
   });
 });

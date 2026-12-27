@@ -10,7 +10,7 @@ const fake = {
   level: 0.5,
   writing: 0,
   error: "",
-  handlers: null as null | { onText: (t: string) => void },
+  handlers: null as null | { onText: (t: string) => void; onLive?: (t: string) => void },
   start: vi.fn(),
   stop: vi.fn(),
   pause: vi.fn(),
@@ -64,6 +64,7 @@ function box(
 
 const composer = () => screen.getByLabelText("Composer") as HTMLTextAreaElement;
 const hear = (t: string) => act(() => fake.handlers?.onText(t));
+const liveWords = (t: string) => act(() => fake.handlers?.onLive?.(t));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -392,5 +393,41 @@ describe("Omnibox hold-to-dictate", () => {
     rerender(box({ micAlways: true }));
     expect(screen.queryByRole("button", { name: "Start listening" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pause listening" })).toBeInTheDocument();
+  });
+});
+
+describe("live words", () => {
+  it("show in the box as a phrase is said, then give way to its own words", () => {
+    render(box());
+    fireEvent.change(composer(), { target: { value: "Plant " } });
+    composer().setSelectionRange(6, 6);
+    liveWords("hostas");
+    expect(composer().value).toBe("Plant hostas");
+    liveWords("hostas and ferns");
+    expect(composer().value).toBe("Plant hostas and ferns");
+    liveWords("");
+    hear("Hostas and ferns.");
+    expect(composer().value).toBe("Plant Hostas and ferns.");
+  });
+
+  it("make way for the phrase's words even before they are taken away", () => {
+    render(box());
+    liveWords("Hello");
+    hear("Hello there.");
+    expect(composer().value).toBe("Hello there.");
+  });
+
+  it("step aside when the owner types, until that phrase lands", () => {
+    render(box());
+    fireEvent.change(composer(), { target: { value: "Plant " } });
+    composer().setSelectionRange(6, 6);
+    liveWords("hostas");
+    fireEvent.change(composer(), { target: { value: "Plant hostasx", selectionStart: 13 } });
+    expect(composer().value).toBe("Plant x");
+    liveWords("hostas and");
+    expect(composer().value).toBe("Plant x");
+    liveWords("");
+    liveWords("ferns");
+    expect(composer().value).toBe("Plant x ferns");
   });
 });
