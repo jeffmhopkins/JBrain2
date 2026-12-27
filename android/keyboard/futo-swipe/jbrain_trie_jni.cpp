@@ -21,6 +21,11 @@ Java_helium314_keyboard_latin_utils_JBrainFutoSwipe_nativeNewTrie(
     if (!letters_c) return 0;
     auto* trie = new Trie(std::string(letters_c));
     env->ReleaseStringUTFChars(letters, letters_c);
+    // A node's children are a fixed array, which insert indexes unchecked.
+    if (trie->num_chars() > swipe_decoder::MAX_CHARS) {
+        delete trie;
+        return 0;
+    }
 
     const jsize n = env->GetArrayLength(words);
     if (env->GetArrayLength(freqs) != n) {

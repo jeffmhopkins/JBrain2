@@ -65,6 +65,43 @@ if [ "$(git -C "$work" rev-parse HEAD 2>/dev/null)" != "$SWIPE_COMMIT" ]; then
     git -C "$work" submodule update -q --init --recursive --depth 1
 fi
 
+# ExecuTorch generates its kernels with Python (torchgen and its helpers); the library's Makefile would
+# make that venv from whatever PyPI serves today. This makes it first from pinned, checksummed files,
+# since what it runs ends up in the published APK; the Makefile then leaves it be.
+venv="$work/.venv"
+if [ ! -f "$venv/.pinned" ]; then
+    log "making the codegen venv from pinned wheels"
+    rm -rf "$venv"
+    py="$(python3 -c 'import sys; print(f"cp{sys.version_info[0]}{sys.version_info[1]}")')"
+    case "$py" in
+        cp312) pyyaml="04/ab/fceba584a2f90d2a598200c932c94f1c2ce6f01290a0b0a4971097e46004/pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl 16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426" ;;
+        cp313) pyyaml="6d/02/123fb71a562339d0d384f474ebd0020cf4abb4520716ba5e68b52aa69a43/pyyaml-6.0.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl 7ff4001d34d9ff63ad938638843db68848258d6c7f5d3590b2fd95ace847002e" ;;
+        *) log "needs Python 3.12 or 3.13 (found $py)"; exit 1 ;;
+    esac
+    wheels="$work/wheels"
+    mkdir -p "$wheels"
+    printf '%s\n' \
+        "5c/ca/22ec0453672516eea31f2fc245505b7aef435e5b4b9d76a08b846fafc0c9/cmake-4.5.1-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl 05f9049726eea26e73392069898c454035e0e27b81a0b17bbaab92250e38fe08" \
+        "49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl 481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8" \
+        "$pyyaml" | while read -r path sum; do
+        f="$wheels/${path##*/}"
+        curl -sSfL --retry 4 -o "$f" "https://files.pythonhosted.org/packages/$path"
+        echo "$sum  $f" | sha256sum -c --quiet -
+    done
+    python3 -m venv "$venv"
+    "$venv/bin/python3" -m pip install -q --no-index --no-deps "$wheels"/*.whl
+    # torchgen alone, out of the torch release ExecuTorch v1.2.0 pins (pure Python, so any of its
+    # wheels carries the same files).
+    torch="$wheels/torch.whl"
+    curl -sSfL --retry 4 -o "$torch" \
+        "https://download.pytorch.org/whl/cpu/torch-2.10.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl"
+    echo "ee40b8a4b4b2cf0670c6fd4f35a7ef23871af956fecb238fbf5da15a72650b1d  $torch" | sha256sum -c --quiet -
+    "$venv/bin/python3" -c "import sys, sysconfig, zipfile; z = zipfile.ZipFile(sys.argv[1]); \
+        [z.extract(n, sysconfig.get_path('purelib')) for n in z.namelist() if n.startswith('torchgen/')]" "$torch"
+    rm -rf "$wheels"
+    touch "$venv/.pinned"
+fi
+
 # Our one addition: a trie built from the keyboard's own dictionaries, which the library's Kotlin
 # interface takes as native handles but offers no way to make.
 cp "$here/jbrain_trie_jni.cpp" "$work/jni/"

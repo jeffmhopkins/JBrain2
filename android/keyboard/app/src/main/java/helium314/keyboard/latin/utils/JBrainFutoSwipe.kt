@@ -17,7 +17,9 @@ import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.suggestions.SuggestedWords
 import helium314.keyboard.latin.suggestions.SuggestionResults
 import org.futo.ml.inference.SwipeDecoder
+import helium314.keyboard.keyboard.PointerTracker
 import java.io.File
+import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -40,6 +42,7 @@ object JBrainFutoSwipe {
     private const val LM = "hungry_jellyfish/context_lm.pte"
     private const val LM_VOCAB = "hungry_jellyfish/vocab.txt"
     private const val TOP_K = 6
+    const val MAX_LETTERS = 48
     // The strip ranks by score; these keep the engine's order and sit well above the floor
     // Suggest drops as garbage.
     private const val SCORE_TOP = 1_000_000
@@ -83,7 +86,8 @@ object JBrainFutoSwipe {
         val letters = keys.filter { Character.isLetter(it.code) && it.width > 0 && it.height > 0 }
             .groupBy { Character.toLowerCase(it.code) }.mapValues { it.value.first() }
             .toSortedMap()
-        if (letters.size < 2) return null
+        // The library's trie holds at most 48 letters a node (trie.hpp MAX_CHARS).
+        if (letters.size < 2 || letters.size > MAX_LETTERS) return null
         val left = letters.values.minOf { it.x }.toFloat()
         val top = letters.values.minOf { it.y }.toFloat()
         val width = letters.values.maxOf { it.x + it.width } - left
@@ -104,8 +108,9 @@ object JBrainFutoSwipe {
         fun surface(alpha: String): String = surfaces[alpha] ?: alpha
     }
 
-    /** [entries] are (word, 0-255 probability). A word with a letter the layout lacks can't be
-     * swiped, so it is left out; apostrophes and hyphens are skipped over, as swiping does. For two
+    /** [entries] are (word, 0-255 probability). A letter the layout lacks is swiped as its base
+     * letter when the layout has that (é as e), else the word can't be swiped and is left out;
+     * apostrophes and hyphens are skipped over, as swiping does. For two
      * words with the same letters (dont, don't) the commoner one is the one offered. */
     @JvmStatic
     fun vocabOf(letters: String, locale: Locale, entries: Sequence<Pair<String, Int>>): Vocab {
@@ -118,7 +123,13 @@ object JBrainFutoSwipe {
                 when {
                     cp in allowed -> sb.appendCodePoint(cp)
                     cp == '\''.code || cp == '’'.code || cp == '-'.code -> {}
-                    else -> { ok = false; break }
+                    else -> {
+                        // é on a layout without it is swiped as e, as Gboard does.
+                        val base = Normalizer.normalize(String(Character.toChars(cp)), Normalizer.Form.NFD)
+                            .codePoints().filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }.toArray()
+                        if (base.isNotEmpty() && base.all { it in allowed }) base.forEach { sb.appendCodePoint(it) }
+                        else { ok = false; break }
+                    }
                 }
             }
             if (!ok || sb.isEmpty()) continue
@@ -132,13 +143,14 @@ object JBrainFutoSwipe {
         return Vocab(letters, locale, words, freqs, surfaces)
     }
 
-    /** Points scaled to the letter keys' box and timed from the swipe's first point. */
+    /** Points moved into the keys' coordinates (as KeyDetector moves a touch: [dx], [dy]), scaled
+     * to the letter keys' box, and timed from the swipe's first point. */
     @JvmStatic
-    fun pathOf(layout: Layout, xs: IntArray, ys: IntArray, times: IntArray, n: Int): SwipeDecoder.SwipeSeg {
+    fun pathOf(layout: Layout, xs: IntArray, ys: IntArray, times: IntArray, n: Int, dx: Int = 0, dy: Int = 0): SwipeDecoder.SwipeSeg {
         val t0 = times[0]
         return SwipeDecoder.SwipeSeg(
-            FloatArray(n) { (xs[it] - layout.left) / layout.width },
-            FloatArray(n) { (ys[it] - layout.top) / layout.height },
+            FloatArray(n) { (xs[it] + dx - layout.left) / layout.width },
+            FloatArray(n) { (ys[it] + dy - layout.top) / layout.height },
             FloatArray(n) { (times[it] - t0).toFloat() },
         )
     }
@@ -154,25 +166,24 @@ object JBrainFutoSwipe {
 
     /** Suggestions for a swipe, or null until the engine and its words are ready (Suggest then asks
      * the dictionaries as before). The first call for a language starts building its words. */
-    @Synchronized
     @JvmStatic
     fun suggestions(context: Context, composed: ComposedData, ngramContext: NgramContext, keyboard: Keyboard,
-                    locale: Locale): SuggestionResults? {
+                    locale: Locale): SuggestionResults? = synchronized(this) {
         val pointers = composed.mInputPointers
         val n = pointers.pointerSize
-        if (n < 2 || failed) return null
-        val layout = layoutOf(keyboard.sortedKeys.map { Key(it.code, it.x, it.y, it.width, it.height) }) ?: return null
+        if (n < 2 || failed) return@synchronized null
+        val layout = layoutOf(keyboard.sortedKeys.map { Key(it.code, it.x, it.y, it.width, it.height) }) ?: return@synchronized null
         val words = vocab?.takeIf { it.letters == layout.letters && it.locale == locale }
         if (words == null) {
             startBuilding(context, layout.letters, locale)
-            return null
+            return@synchronized null
         }
-        val engine = decoder ?: return null
+        val engine = decoder ?: return@synchronized null
         val english = locale.language == "en"
         val wantDecoder = layout.isQwerty && english
         val key = layout.key + wantDecoder + english + trie
         if (key != modeKey) {
-            val base = dir ?: return null
+            val base = dir ?: return@synchronized null
             val ok = engine.setMode(
                 letters = layout.letters, cx = layout.cx, cy = layout.cy,
                 tries = longArrayOf(nativeITrie(trie)),
@@ -182,21 +193,22 @@ object JBrainFutoSwipe {
             )
             if (!ok) {
                 Log.w(TAG, "the engine refused the layout")
-                return null
+                return@synchronized null
             }
             modeKey = key
         }
         engine.setContext(previousWords(ngramContext))
-        val path = pathOf(layout, pointers.xCoordinates, pointers.yCoordinates, pointers.times, n)
+        val path = pathOf(layout, pointers.xCoordinates, pointers.yCoordinates, pointers.times, n,
+            PointerTracker.sJBrainTouchCorrectionX, PointerTracker.sJBrainTouchCorrectionY)
         val found = runCatching { engine.recognize(path.x, path.y, path.t, topK = TOP_K) }
-            .onFailure { Log.w(TAG, "recognize failed", it) }.getOrNull() ?: return null
+            .onFailure { Log.w(TAG, "recognize failed", it) }.getOrNull() ?: return@synchronized null
         val results = SuggestionResults(SuggestedWords.MAX_SUGGESTIONS, ngramContext, false)
         found.forEachIndexed { i, r ->
             results.add(SuggestedWordInfo(words.surface(r.word), "", SCORE_TOP - i,
                 SuggestedWordInfo.KIND_CORRECTION, SOURCE, SuggestedWordInfo.NOT_AN_INDEX,
                 SuggestedWordInfo.NOT_A_CONFIDENCE))
         }
-        return results
+        results
     }
 
     /** Oldest first, as the context model reads a sentence. */
@@ -225,6 +237,8 @@ object JBrainFutoSwipe {
                     trie = made.second
                     vocab = made.first
                     modeKey = null
+                } else if (made != null) {
+                    nativeFreeTrie(made.second) // another language was asked for meanwhile
                 }
                 // Left set after a failure, so a broken dictionary isn't read again on every swipe.
                 if (made != null && building == letters to locale) building = null

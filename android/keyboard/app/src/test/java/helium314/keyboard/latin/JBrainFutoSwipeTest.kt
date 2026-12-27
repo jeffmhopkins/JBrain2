@@ -80,13 +80,36 @@ class JBrainFutoSwipeTest {
             "the" to 230, "don't" to 200, "dont" to 90, "I" to 220, "café" to 150, "Jeff" to 120, "e-mail" to 140,
         ))
         val freqs = vocab.words.zip(vocab.freqs.toList()).toMap()
-        assertEquals(setOf("the", "dont", "i", "jeff", "email"), freqs.keys)
+        assertEquals(setOf("the", "dont", "i", "cafe", "jeff", "email"), freqs.keys)
         assertEquals(200f, freqs["dont"])
         assertEquals("don't", vocab.surface("dont"))
         assertEquals("I", vocab.surface("i"))
         assertEquals("Jeff", vocab.surface("jeff"))
         assertEquals("e-mail", vocab.surface("email"))
         assertEquals("the", vocab.surface("the"))
+    }
+
+    @Test fun anAccentTheLayoutLacksIsSwipedAsItsLetter() {
+        val vocab = JBrainFutoSwipe.vocabOf("abcdefghijklmnopqrstuvwxyz", Locale.ENGLISH,
+            sequenceOf("café" to 150, "naïve" to 120, "straße" to 100))
+        assertEquals(setOf("cafe", "naive"), vocab.words.toSet())
+        assertEquals("café", vocab.surface("cafe"))
+        assertEquals("naïve", vocab.surface("naive"))
+    }
+
+    @Test fun tooManyLettersForTheTrieIsNoLayout() {
+        // a-z and the Cyrillic а-я: 58 lowercase letters.
+        val keys = (('a'..'z') + ('а'..'я')).mapIndexed { i, c -> JBrainFutoSwipe.Key(c.code, i * 10, 0, 10, 10) }
+        assertTrue(keys.size > JBrainFutoSwipe.MAX_LETTERS)
+        assertNull(JBrainFutoSwipe.layoutOf(keys))
+    }
+
+    @Test fun aPathIsMovedIntoTheKeysCoordinatesFirst() {
+        val layout = JBrainFutoSwipe.layoutOf(qwerty())!!
+        // The view's touch lands 20px right and 30px below where the key detector reads it.
+        val path = JBrainFutoSwipe.pathOf(layout, intArrayOf(70, 970), intArrayOf(145, 145), intArrayOf(0, 10), 2, -20, -30)
+        assertEquals(layout.cx[layout.letters.indexOf('q')], path.x[0], 1e-4f)
+        assertEquals(layout.cy[layout.letters.indexOf('p')], path.y[1], 1e-4f)
     }
 
     @Test fun aLetterOnTheLayoutKeepsItsWord() {

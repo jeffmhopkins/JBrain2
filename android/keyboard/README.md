@@ -84,9 +84,14 @@ Each is marked `JBrain Keyboard` where it is made.
   interface, unchanged. `JBrainFutoSwipe.kt` (new) feeds it the letter keys' centers and the swipe,
   both scaled to the letter keys' box, and a trie of the main dictionary's and personal dictionary's
   words for the language; the QWERTY decoder and the English context model are added for QWERTY
-  English. Hooked in at `Suggest.kt` (a swipe's suggestions; the dictionaries answer until FUTO's
-  words are built, a few seconds after the first swipe in a language) and `JniUtils.java`
-  (`sHaveGoogleGestureLib`).
+  English; a letter the layout lacks is swiped as its base letter (café as cafe). Hooked in at
+  `Suggest.kt` (a swipe's suggestions; until FUTO's words are built, a few seconds after the first
+  swipe in a language, the dictionaries answer when Google's library is loaded and nothing does
+  otherwise, since the open engine has no gesture code and crashes on a batch lookup),
+  `JniUtils.java` (`sHaveGoogleGestureLib`), `PointerTracker.setKeyDetector` (the touch correction,
+  so a swipe's points sit where the keys are) and `proguard-rules.pro` (the classes the library's
+  native half builds). The build's codegen venv comes from pinned, checksummed wheels, since what it
+  runs ends up in the published APK.
 - Removed: HeliBoard's gesture-data study (NLNet), which could record swipes into a local
   table for the owner to email to its researchers. Its screens, utilities, toolbar key, keyboard
   indicator, mail-attachment provider and test are gone, and `Database.kt` (version 4) drops the
