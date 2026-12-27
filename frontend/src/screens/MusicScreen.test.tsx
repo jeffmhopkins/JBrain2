@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type GeneratedMusicOut, type ImageSettings, api } from "../api/client";
+import { ApiError, type GeneratedMusicOut, type ImageSettings, api } from "../api/client";
+import { clearLastValues, readLastValue, setLastValueOwner, writeLastValue } from "../lastValue";
 import { MOODS, MusicScreen } from "./MusicScreen";
 
 function track(over: Partial<GeneratedMusicOut>): GeneratedMusicOut {
@@ -224,6 +225,28 @@ describe("MusicScreen", () => {
     expect(screen.getByRole("region", { name: "Saturday Morning" })).toBeInTheDocument();
     expect(get).toHaveBeenCalledWith("chat1");
     expect(consumed).toHaveBeenCalled();
+  });
+
+  it("opens the shelf on the last visit's tracks, then keeps the fresh list", async () => {
+    setLastValueOwner("owner-1");
+    writeLastValue("music.library", [track({ id: "kept", title: "Kept Song" })]);
+    stubFetch({ library: [track({ id: "new", title: "New Song" })] });
+    try {
+      render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+      // Counted on the first paint, before the box has answered.
+      expect(screen.getByRole("tab", { name: /^Songs\s*1$/ })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
+      expect(screen.getByText("Kept Song")).toBeInTheDocument();
+
+      expect(await screen.findByText("New Song")).toBeInTheDocument();
+      expect(screen.queryByText("Kept Song")).toBeNull();
+      expect(readLastValue<{ id: string }[]>("music.library")?.value.map((t) => t.id)).toEqual([
+        "new",
+      ]);
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
   });
 
   it("a mood preset fills the tags, tempo, key and time signature", async () => {
@@ -738,6 +761,18 @@ describe("MusicScreen", () => {
     await waitFor(() => expect(listCalls()).toBe(2));
   });
 
+  it("a quiet re-check that overtakes the opening read still says music is off", async () => {
+    stubFetch({ generate: () => new Response("gateway timeout", { status: 524 }) });
+    vi.spyOn(api, "listGeneratedMusic")
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockRejectedValue(new ApiError(404, "no music"));
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "Combat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+
+    expect(await screen.findByText("music is off on this box")).toBeInTheDocument();
+  });
+
   it("shows the no-room refusal's detail verbatim, with a retry", async () => {
     const detail =
       "Not enough free memory to render beside the loaded language model: 2.4 GB free above " +
@@ -808,6 +843,81 @@ describe("MusicScreen", () => {
     fireEvent.click(within(alert).getByRole("button", { name: /Try again/ }));
     await waitFor(() => expect(calls).toBe(2));
     expect(jobBodies(fetchMock).at(-1)?.freeLlm).toBe(false);
+  });
+
+  it("a delete on the kept shelf stays deleted when the older list lands", async () => {
+    const keep = track({ id: "keep", prompt: "starport bustle, warm keys" });
+    const doomed = track({ id: "doomed", prompt: "combat, driving percussion" });
+    setLastValueOwner("owner-1");
+    writeLastValue("music.library", [keep, doomed]);
+    stubFetch({ library: [keep, doomed] });
+    let first: (l: GeneratedMusicOut[]) => void = () => {};
+    const list = vi
+      .spyOn(api, "listGeneratedMusic")
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            first = r;
+          }),
+      )
+      .mockResolvedValue([keep]);
+    try {
+      render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+      fireEvent.click(await libraryRow("Open Combat · driving percussion"));
+      fireEvent.click(screen.getByRole("button", { name: "Delete track" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Tap again to delete this track" }),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole("tab", { name: /^Songs\s*1$/ })).toBeInTheDocument(),
+      );
+
+      // The read asked for before the delete answers with the track still in it.
+      await act(async () => first([keep, doomed]));
+
+      await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+      await waitFor(() =>
+        expect(readLastValue<{ id: string }[]>("music.library")?.value.map((t) => t.id)).toEqual([
+          "keep",
+        ]),
+      );
+      expect(screen.getByRole("tab", { name: /^Songs\s*1$/ })).toBeInTheDocument();
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
+  });
+
+  it("a failed read keeps the kept shelf and says it didn't refresh", async () => {
+    setLastValueOwner("owner-1");
+    writeLastValue("music.library", [track({ id: "kept", title: "Kept Song" })]);
+    stubFetch({});
+    vi.spyOn(api, "listGeneratedMusic").mockRejectedValue(new ApiError(500, "down"));
+    try {
+      render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+      fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
+
+      expect(await screen.findByText(/didn't refresh; this is the last list/)).toBeInTheDocument();
+      expect(screen.getByText("Kept Song")).toBeInTheDocument();
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
+  });
+
+  it("a delete of a track the box no longer has drops the row", async () => {
+    const m = stubFetch({ library: [track({ id: "gone", prompt: "combat, driving percussion" })] });
+    const del = vi.spyOn(api, "deleteGeneratedMusic").mockRejectedValue(new ApiError(404, "gone"));
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(await libraryRow("Open Combat · driving percussion"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete track" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Tap again to delete this track" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /^Songs\s*0?$/ })).toBeInTheDocument(),
+    );
+    expect(del).toHaveBeenCalledWith("gone");
+    expect(m).toHaveBeenCalled();
   });
 
   it("delete is a tap-again confirm that drops the row", async () => {

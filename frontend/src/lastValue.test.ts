@@ -141,6 +141,21 @@ describe("lastValue", () => {
     expect(readLastValue("ops.metrics")?.value).toEqual({ n: 2 });
   });
 
+  it("takes an updater, and handing back the copy keeps its age", () => {
+    setLastValueOwner("p1");
+    const at = Date.now() - 1000;
+    writeLastValue("ops.metrics", [1], at);
+    const { result } = renderHook(() => useLastValue<number[]>("ops.metrics"));
+
+    act(() => result.current[1]((prev) => prev ?? []));
+    expect(result.current[2]).toBe(at);
+    expect(readLastValue("ops.metrics")?.at).toBe(at);
+
+    act(() => result.current[1]((prev) => [...(prev ?? []), 2]));
+    expect(result.current[0]).toEqual([1, 2]);
+    expect(result.current[2]).toBeNull();
+  });
+
   it("opens empty with nothing kept", () => {
     setLastValueOwner("p1");
 

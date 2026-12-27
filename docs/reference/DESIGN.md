@@ -35,10 +35,12 @@ Components use **tokens only** — no raw hex values outside the token sheet.
 5. **Honest status, always visible.** Connectivity, sync, and server state are
    surfaced persistently (status dot + banner), never hidden behind a tap.
    The app must feel trustworthy about what it is and isn't doing.
-6. **Open on the last value, never on a blank.** A screen whose numbers come from
+6. **Open on the last value, never on a blank.** A screen whose numbers or lists come from
    the box paints the last answer it got (`frontend/src/lastValue.ts`,
-   `useLastValue`) and swaps in the fresh read when it lands, saying how old the
-   copy is while it waits ("from 3 min ago"). A key is added to that file's
+   `useLastValue`) and swaps in the fresh read when it lands. A live reading says
+   how old the copy is while it waits ("from 3 min ago"); a list the owner can act
+   on drops any read asked for before their last change, so a delete or rename
+   made on the copy is never put back. A key is added to that file's
    `KEPT` list deliberately: never for a firewalled domain (health, finance,
    location), never for a state someone could act on as current (an update
    running, a service up). Copies are per principal, at most a day old, and
