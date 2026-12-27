@@ -178,7 +178,10 @@ export function heldTypes(answer: Record<string, unknown>): HealthType[] {
   return HEALTH_TYPES.filter((k) => t[k] === true);
 }
 
-/** `prune` sends the window too, so the box drops the rows in it the phone no longer has. */
+/** `prune` sends a window too, so the box drops the rows in it the phone no longer has. The
+ *  window is only as old as the oldest day the phone answered with, and there is none when it
+ *  answered with nothing: a phone whose permission was revoked, a new phone or a wiped Health
+ *  Connect reads empty or short, and the box's saved days are not the phone's to unsay. */
 async function send(
   b: NativeBridge,
   type: HealthType,
@@ -190,7 +193,10 @@ async function send(
   const answer = await b.call(spec.call, { from, to });
   if (!answer.ok) return null;
   const rows = spec.read(answer).filter((r) => spec.day(r) >= from && spec.day(r) <= to);
-  return prune ? spec.put(rows, { from, to }) : spec.put(rows);
+  if (rows.length === 0) return 0;
+  if (!prune) return spec.put(rows);
+  const oldest = rows.map(spec.day).reduce((a, d) => (d < a ? d : a));
+  return spec.put(rows, { from: oldest, to });
 }
 
 /** Reads `type`'s last SYNC_DAYS ending `today` and sends them to the box with that window, so a
