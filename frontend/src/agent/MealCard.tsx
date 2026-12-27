@@ -76,7 +76,7 @@ function fromMeal(meal: Meal, loggedNow: boolean): MealCardData {
 const kcal = (v: number) => `${Math.round(v).toLocaleString("en-US")} kcal`;
 const LABELS = new Set<string>(["breakfast", "lunch", "dinner", "snack"]);
 
-/** "Lunch · 12:00p": the meal's slot as Today names it, at its time in the app's clock. */
+/** "Lunch · 12p": the meal's slot as Today names it, at its time in the app's clock. */
 export function mealHeading(label: string, eatenAt: string): string {
   const key = label.toLowerCase();
   const name = LABELS.has(key)
@@ -170,7 +170,7 @@ export function MealCard({ data }: { data: Record<string, unknown> }): ReactNode
   if (gone === "undone")
     return (
       <Fold>
-        <b>Undone</b> · {heading} is off today’s log
+        <b>Undone</b> · {heading}
       </Fold>
     );
 

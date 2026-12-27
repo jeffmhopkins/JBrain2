@@ -211,7 +211,8 @@ CARD_SHOWS_LINES = (
 
 
 def _card(meal: MealOut, lead: str, *, spoken: bool, logged_now: bool = False) -> ToolOutput:
-    if not spoken:
+    # A counting or failed card shows no lines yet, so the claim would be false there.
+    if not spoken and meal.items:
         lead = f"{lead} {CARD_SHOWS_LINES}"
     return ToolOutput(
         meal_text(meal, lead),
