@@ -234,6 +234,7 @@ class JBrainVoice(private val ime: LatinIME) {
             shown()
             if (!bound) {
                 state = State.OFF
+                startWhenBound = false
                 show(ime.getString(R.string.jbrain_voice_no_app))
                 return
             }
@@ -347,10 +348,19 @@ class JBrainVoice(private val ime: LatinIME) {
                     val now = SystemClock.elapsedRealtime()
                     if (!heardSound && rms > SOUND) {
                         heardSound = true
-                        main.post { if (recording() && !hearing) { hearing = true; changed() } }
+                        main.post {
+                            if (recording() && !hearing) {
+                                hearing = true
+                                if (note == ime.getString(R.string.jbrain_voice_mic_silent)) {
+                                    main.removeCallbacks(clearNote)
+                                    clearNote.run()
+                                }
+                                changed()
+                            }
+                        }
                     }
                     // Still nothing but zeros: say so once, rather than spin on in silence.
-                    if (!heardSound && !toldSilent && now - began > SILENT_MS) {
+                    if (!heardSound && !toldSilent && !muted && now - began > SILENT_MS) {
                         toldSilent = true
                         main.post { if (recording() && !hearing) show(ime.getString(R.string.jbrain_voice_mic_silent)) }
                     }
