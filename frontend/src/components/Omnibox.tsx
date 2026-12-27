@@ -23,7 +23,7 @@ import { asksBeforeSending } from "../agent/shelf";
 import type { AppointmentRef } from "../agent/types";
 import type { ContextUsage } from "../agent/useFullBrain";
 import { type ModelLoad, api } from "../api/client";
-import { placePhrase } from "../dictation";
+import { type LiveShown, placePhrase, showLive, typedOverLive } from "../dictation";
 import { useGrowBox } from "../growBox";
 import { MarkupSheet } from "../markup/MarkupSheet";
 import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/modes";
@@ -284,7 +284,13 @@ export function Omnibox({
   // first replaces it. `textRef` because several phrases can land in one drain, before a render.
   const textRef = useRef(text);
   textRef.current = text;
-  const caretAfter = useRef<number | null>(null);
+  // Where the selection goes once the text just set has rendered (setting a textarea's value
+  // moves it to the end); until then it is where the next phrase lands, not the element's.
+  const caretAfter = useRef<{ s: number; e: number } | null>(null);
+  // Live words showing in the box as a phrase is said (`showLive`), and, once the owner typed
+  // over them, held back until that phrase's own words land.
+  const liveShown = useRef<LiveShown | null>(null);
+  const livePaused = useRef(false);
   // A send while busy goes to the running turn: only words, so staged files wait for it.
   const midTurnRef = useRef(false);
   const sendRef = useRef<() => void>(() => {});
@@ -308,19 +314,70 @@ export function Omnibox({
     for (const p of heldPhrases.current.splice(0)) placeAtCaret(p);
   }
 
-  function placeAtCaret(phrase: string) {
+  function selection(): { s: number; e: number } {
+    const pending = caretAfter.current;
+    if (pending) return pending;
     const el = inputRef.current;
-    const cur = textRef.current;
-    const placed = placePhrase(
-      cur,
-      el?.selectionStart ?? cur.length,
-      el?.selectionEnd ?? cur.length,
-      phrase,
-    );
-    textRef.current = placed.text;
-    caretAfter.current = placed.caret;
-    setText(placed.text);
+    const len = textRef.current.length;
+    return { s: el?.selectionStart ?? len, e: el?.selectionEnd ?? len };
   }
+
+  function setPlaced(next: string, s: number, e = s) {
+    textRef.current = next;
+    caretAfter.current = { s, e };
+    setText(next);
+  }
+
+  // The live words, if they still show as they were put there; anything else changed them.
+  function liveIntact(): LiveShown | null {
+    const shown = liveShown.current;
+    return shown && textRef.current === shown.text ? shown : null;
+  }
+
+  function placeAtCaret(phrase: string) {
+    // Its live words make way: the phrase lands where they stood, over the text they hid.
+    const shown = liveIntact();
+    liveShown.current = null;
+    const base = shown ? shown.base : textRef.current;
+    const sel = shown ? { s: shown.selStart, e: shown.selEnd } : selection();
+    const placed = placePhrase(base, sel.s, sel.e, phrase);
+    setPlaced(placed.text, placed.caret);
+  }
+
+  function showLiveWords(words: string) {
+    const shown = liveShown.current;
+    if (!words) {
+      // The phrase's own words have landed (or it was dropped): live words may show again.
+      livePaused.current = false;
+      const intact = liveIntact();
+      liveShown.current = null;
+      if (intact) setPlaced(intact.base, intact.selStart, intact.selEnd);
+      return;
+    }
+    if (livePaused.current || composing.current) return;
+    if (shown && !liveIntact()) {
+      liveShown.current = null;
+      livePaused.current = true;
+      return;
+    }
+    const sel = shown ? { s: shown.selStart, e: shown.selEnd } : selection();
+    const next = showLive(shown ? shown.base : textRef.current, sel.s, sel.e, words);
+    liveShown.current = next;
+    setPlaced(next.text, next.caret);
+  }
+
+  function typed(value: string, caret: number) {
+    const shown = liveShown.current;
+    if (!shown) return setText(value);
+    liveShown.current = null;
+    livePaused.current = true;
+    const kept = typedOverLive(shown, value, caret);
+    // Left as typed when nothing needs taking out: a rewrite mid-word can upset a keyboard's
+    // composing.
+    if (kept.text === value) return setText(value);
+    setPlaced(kept.text, kept.caret);
+  }
+
   const dictation = useDictation({
     onText: (phrase) => {
       if (composing.current) {
@@ -329,6 +386,7 @@ export function Omnibox({
       }
       placeAtCaret(phrase);
     },
+    onLive: showLiveWords,
   });
   const hold = useHoldToDictate(dictation);
 
@@ -339,7 +397,7 @@ export function Omnibox({
     const at = caretAfter.current;
     if (at === null) return;
     caretAfter.current = null;
-    inputRef.current?.setSelectionRange(at, at);
+    inputRef.current?.setSelectionRange(at.s, at.e);
   }, [text]);
 
   // The box grows with what is typed, staged and banner'd, so the scroller needs its live height.
@@ -403,6 +461,15 @@ export function Omnibox({
   const conversing = meta.domain === null || conversation === true;
 
   function send() {
+    // Live words are only shown, never sent: the box gets the text as it was without them, and
+    // the phrase's own words land after, as words said after a send always have.
+    const shown = liveIntact();
+    liveShown.current = null;
+    livePaused.current = false;
+    if (shown) {
+      textRef.current = shown.base;
+      setText(shown.base);
+    }
     if (busy) {
       const words = textRef.current.trim();
       // Words are checked on the ref: a settled send runs before the render that would
@@ -757,7 +824,9 @@ export function Omnibox({
                   : (placeholder ?? meta.placeholder)
             }
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) =>
+              typed(e.target.value, e.target.selectionStart ?? e.target.value.length)
+            }
             aria-label="Composer"
           />
 

@@ -5,6 +5,45 @@ import { IDLE_OFF_MS, RATE } from "./dictation";
 const dictate = vi.fn<(pcm: ArrayBuffer) => Promise<string>>();
 vi.mock("./api/client", () => ({ api: { dictate: (pcm: ArrayBuffer) => dictate(pcm) } }));
 
+// Live words: off unless a test turns them on, with a fake listening standing in for the box.
+let streaming = false;
+const liveShows: ((t: string) => void)[] = [];
+const opened: { n: number; pcm: number; end: () => Promise<string | null>; cancelled: boolean }[] =
+  [];
+let streamAnswer: string | null = "Live words.";
+vi.mock("./liveDictation", () => ({
+  canStreamUploads: () => streaming,
+  LiveListening: class {
+    landedN: number[] = [];
+    constructor(show: (t: string) => void) {
+      liveShows.push(show);
+    }
+    open(n: number) {
+      const s = {
+        n,
+        pcm: 0,
+        cancelled: false,
+        end: () => Promise.resolve(streamAnswer),
+      };
+      opened.push(s);
+      return {
+        push: (pcm: Int16Array) => {
+          s.pcm += pcm.length;
+        },
+        end: () => s.end(),
+        cancel: () => {
+          s.cancelled = true;
+        },
+      };
+    }
+    landed(n: number) {
+      this.landedN.push(n);
+      liveShows.at(-1)?.("");
+    }
+    close() {}
+  },
+}));
+
 const { DRAIN_BLOCKS, DRAIN_MS, useDictation } = await import("./useDictation");
 
 // A fake mic: the processor's handler is captured so the test can play audio into it at 16 kHz.
@@ -74,6 +113,10 @@ async function settle() {
 
 beforeEach(() => {
   onChunk = null;
+  streaming = false;
+  liveShows.length = 0;
+  opened.length = 0;
+  streamAnswer = "Live words.";
   dictate.mockReset();
   Object.defineProperty(window, "AudioContext", { value: FakeCtx, configurable: true });
   Object.defineProperty(navigator, "mediaDevices", {
@@ -100,6 +143,42 @@ async function listen() {
 }
 
 describe("useDictation", () => {
+  it("streams each phrase while it is said, and lands the words it answers", async () => {
+    streaming = true;
+    const { onText } = await listen();
+    play("voice", 600);
+    expect(opened.map((o) => o.n)).toEqual([1]);
+    expect(opened[0]?.pcm).toBeGreaterThan(ms(500));
+    liveShows[0]?.("Live");
+    play("quiet", 1200);
+    await settle();
+    expect(onText).toHaveBeenCalledWith("Live words.");
+    expect(dictate).not.toHaveBeenCalled();
+  });
+
+  it("sends a phrase whole when its stream failed", async () => {
+    streaming = true;
+    streamAnswer = null;
+    dictate.mockResolvedValue("Whole.");
+    const { onText } = await listen();
+    play("voice", 600);
+    play("quiet", 1200);
+    await settle();
+    await settle();
+    expect(dictate).toHaveBeenCalledTimes(1);
+    expect(onText).toHaveBeenCalledWith("Whole.");
+  });
+
+  it("drops a click's stream without a word", async () => {
+    streaming = true;
+    await listen();
+    play("voice", 40);
+    play("quiet", 1200);
+    await settle();
+    expect(opened[0]?.cancelled).toBe(true);
+    expect(dictate).not.toHaveBeenCalled();
+  });
+
   it("writes a phrase down once the box has heard it", async () => {
     dictate.mockResolvedValue("Plant ferns.");
     const { onText } = await listen();
