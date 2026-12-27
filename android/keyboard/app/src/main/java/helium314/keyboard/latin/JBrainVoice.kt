@@ -24,6 +24,7 @@ import android.view.inputmethod.ExtractedTextRequest
 import com.jbrain.voice.IHeard
 import com.jbrain.voice.IVoice
 import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.prefs
 import java.io.IOException
 import kotlin.math.log10
@@ -605,7 +606,8 @@ class JBrainVoice(private val ime: LatinIME) {
      * took the live words away, and the phrase landed after it (owner, 2026-12-27). Two spaces
      * are a period and a space, as the keyboard's own double-space does. */
     fun holds(code: Int): Boolean {
-        if (!liveShown) return false
+        // Only while words can still come: live words left up by an app that died are typed over.
+        if (!liveShown || (state == State.OFF && transcribing == 0)) return false
         val now = held
         if (code == ' '.code) {
             when {
@@ -614,7 +616,8 @@ class JBrainVoice(private val ime: LatinIME) {
                     heldPassed = 0
                     held = " "
                 }
-                now == " " -> held = ". "
+                // The double-space period, if the keyboard's own setting has it.
+                now == " " && Settings.getValues().mUseDoubleSpacePeriod -> held = DOUBLE_SPACE
                 !now.endsWith(' ') -> held = "$now "
             }
             return true
@@ -641,7 +644,7 @@ class JBrainVoice(private val ime: LatinIME) {
         val mark = held ?: return
         held = null
         val connection = ime.mInputLogic.mConnection
-        if (connection.isConnected) connection.commitText(mark, 1)
+        if (connection.isConnected) connection.commitText(if (mark == DOUBLE_SPACE) ". " else mark, 1)
     }
 
     /** A key was pressed: live words step aside so the key lands where the owner meant. */
@@ -961,6 +964,8 @@ class JBrainVoice(private val ime: LatinIME) {
         val SERVICE = ComponentName("com.jbrain.app", "com.jbrain.app.dictate.VoiceService")
         private const val LISTEN_WITH = "com.jbrain.voice.LISTEN_WITH"
         private const val REWRITE_HOW = "com.jbrain.voice.REWRITE_HOW"
+        /** Two spaces held: the double-space period. */
+        const val DOUBLE_SPACE = "  "
         private val HELD_KEYS = setOf('.'.code, ','.code, '?'.code, '!'.code)
 
         /** The phrase landing is the one whose live words showed: their first words begin alike
@@ -975,7 +980,9 @@ class JBrainVoice(private val ime: LatinIME) {
          * this working." and "?" make "is this working?". */
         fun endWith(text: String, mark: String): String {
             val words = text.trimEnd()
-            // A space alone: after the phrase, its own punctuation kept.
+            // A space alone: after the phrase, its own punctuation kept. Two: a period, unless the
+            // phrase ends a sentence already ("Is it?" stays a question).
+            if (mark == DOUBLE_SPACE) return if (words.endsWith('.') || words.endsWith('?') || words.endsWith('!')) "$words " else "${words.trimEnd(',', ';', ':')}. "
             if (mark.isBlank()) return "$words "
             val bare = words.trimEnd('.', ',', '?', '!', ';', ':')
             // A space held after the mark stands for the phrase's own trailing space.
