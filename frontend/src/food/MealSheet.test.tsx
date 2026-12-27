@@ -40,6 +40,12 @@ describe("MealSheet description", () => {
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
   });
 
+  it("offers no edit once the meal's note carries clarification answers", () => {
+    sheet(lunch({ note_text: COFFEE, photo_attachment_id: null, note_editable: false }));
+    expect(screen.queryByRole("button", { name: /Edit what you had/ })).toBeNull();
+    expect(screen.getByText(`"${COFFEE}"`)).toBeInTheDocument();
+  });
+
   it("keeps a logged meal's count, and a typed meal can't be left with no words", () => {
     sheet(lunch({ note_text: COFFEE, photo_attachment_id: null }));
     fireEvent.click(screen.getByRole("button", { name: `Edit what you had: ${COFFEE}` }));

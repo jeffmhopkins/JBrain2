@@ -132,3 +132,35 @@ async def test_an_estimate_counted_before_a_retext_never_lands_after_it(
         assert [i["name"] for i in got["items"]] == ["fried eggs", "toast"]
     finally:
         client.__exit__(None, None, None)
+
+
+async def test_a_meal_whose_note_has_answers_is_not_editable_and_retext_is_refused(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        meal = _typed(client, "a sandwich")
+        assert meal["note_editable"] is True
+        async with scoped_session(maker, OWNER) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO app.note_clarifications (note_id, question, answer, domain_code)"
+                    " VALUES (CAST(:n AS uuid), 'Which bread?', 'rye', 'general')"
+                ),
+                {"n": meal["note_id"]},
+            )
+        got = client.get(f"/api/food/meals/{meal['id']}").json()
+        assert got["note_editable"] is False
+        from datetime import datetime, timedelta
+
+        eaten = datetime.fromisoformat(meal["eaten_at"]) - timedelta(minutes=300)
+        params = {"date": eaten.date().isoformat(), "tz_offset_minutes": -300}
+        day = client.get("/api/food/day", params=params).json()
+        assert [m["note_editable"] for m in day["needs_review"] if m["id"] == meal["id"]] == [False]
+        out = client.put(f"/api/food/meals/{meal['id']}/note", json={"note": "a rye sandwich"})
+        assert out.status_code == 409
+        assert client.get(f"/api/food/meals/{meal['id']}").json()["note_text"] == "a sandwich"
+    finally:
+        client.__exit__(None, None, None)

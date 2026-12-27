@@ -21,13 +21,15 @@ from sqlalchemy import (
     Numeric,
     Text,
     UniqueConstraint,
+    exists,
     func,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from jbrain.models.core import Base
+from jbrain.models.notes import NoteClarification
 
 # The tracker's domain since F5 (migration 0395; the owner, 2026-12-27: "this is just personal
 # statistics … Health domain is reserved for like medical records"). Every tracker row and the
@@ -105,6 +107,15 @@ class FoodMeal(Base):
         order_by="FoodItem.position, FoodItem.created_at",
         cascade="all, delete-orphan",
         lazy="selectin",
+    )
+    # Whether its note carries clarification answers: then the note's text is more than the
+    # meal's words, and retyping them would drop the answers (notes' ClarificationsAltered),
+    # so the sheet offers no edit. Read with every SELECT of the meal; one made in this
+    # session has none.
+    note_answered: Mapped[bool] = column_property(
+        exists().where(NoteClarification.note_id == source_note_id),
+        # Kept across a flush of the meal's own columns: an answer is never added through it.
+        expire_on_flush=False,
     )
 
 

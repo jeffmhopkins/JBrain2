@@ -61,6 +61,8 @@ export function MealSheet({
   const [armed, setArmed] = useState(false);
   // The description being retyped, or null while it is shown as said.
   const [draft, setDraft] = useState<string | null>(null);
+  // A note with clarification answers on it can't be retyped without dropping them.
+  const retextable = onRetext !== undefined && meal.note_editable !== false;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -170,7 +172,7 @@ export function MealSheet({
             </div>
           </div>
         ) : meal.note_text?.trim() ? (
-          onRetext && !saving && !unsaved ? (
+          retextable && !saving && !unsaved ? (
             <button
               type="button"
               className="food-est-note food-est-note-edit"
@@ -183,7 +185,7 @@ export function MealSheet({
             <p className="food-est-note">"{meal.note_text.trim()}"</p>
           )
         ) : (
-          onRetext &&
+          retextable &&
           !saving &&
           !unsaved && (
             <button type="button" className="food-est-add" onClick={() => setDraft("")}>

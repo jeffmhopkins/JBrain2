@@ -166,6 +166,9 @@ def meal_out(meal: FoodMeal) -> MealOut:
             for i in meal.items
         ],
         approved_at=meal.approved_at,
+        # Read only if loaded: touching an unloaded column_property would lazy-load, which an
+        # async session can't; a meal made in this session has no answers yet.
+        note_editable=not meal.__dict__.get("note_answered", False),
     )
 
 

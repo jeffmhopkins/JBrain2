@@ -77,6 +77,8 @@ class MealOut(BaseModel):
     items: list[ItemOut]
     # None while the meal waits for the owner's Approve and log; it counts nowhere until set.
     approved_at: datetime | None = None
+    # False once its note carries clarification answers: retyping it is refused (409).
+    note_editable: bool = True
 
 
 class WeightOut(BaseModel):
