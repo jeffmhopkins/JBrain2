@@ -16,6 +16,7 @@ import java.io.EOFException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 /** JBrain Keyboard's way to the box (`IVoice`): the keyboard records, as the input method on screen
@@ -88,7 +89,20 @@ class VoiceService : Service() {
             box = if (onPhone) {
                 PhoneEar.Here(this, toBox) { trail.failed("keyboard.phone_ear_failed", it) }
             } else {
-                toBox
+                // The box hears, and the phone stands in whenever the box can't, once its model is here.
+                val told = AtomicBoolean(false)
+                Spare(
+                    toBox,
+                    canHear = { PhoneEar.ready(this) && !PhoneEar.broken },
+                    hear = { PhoneEar.hear(this, it) },
+                    fellOver = { why ->
+                        // Once a listening: the strip says so, and the trail says why.
+                        if (told.compareAndSet(false, true)) {
+                            trail.note("keyboard.fell_over", "why" to why)
+                            runCatching { heard.status(FELL_OVER) }
+                        }
+                    },
+                )
             },
             heard = { words -> Spoken.apply(words).takeIf { it.isNotEmpty() }?.let { runCatching { heard.phrase(it) } } },
             trouble = { why ->
@@ -152,6 +166,8 @@ class VoiceService : Service() {
         const val MAX_REWRITE = DictateIme.MAX_REWRITE
         const val MAX_ANSWER = 64 * 1024
         const val CUSTOM = "custom"
+        /** Told to the keyboard (`IHeard.status`) when the phone heard what the box couldn't. */
+        const val FELL_OVER = "on_phone"
         val KEYBOARD_GATE = Ear.Gate.LOW
         // The keyboard's raw mic against the browser's, with its automatic gain (+12 dB).
         const val LIFT = 4.0

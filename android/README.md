@@ -87,7 +87,10 @@ list) and the Keystore key (`DeviceKey`).
   leaves the phone. The model (660 MB) comes from the box (`/api/owner-devices/models/parakeet`, backend
   `phone_models.py`), which fetched it once from its pinned source; both ends keep a file only if it hashes to the pin.
   It slots into `Hearing` as its box, so phrases are cut, ordered and counted alike, and hands phrases to the box if
-  the model won't load. The model is freed after five idle minutes. The box stays the default, and leaves the model
+  the model won't load. Downloaded but not picked, it still stands in for the box (`dictate/Spare`): a phrase the box
+  can't answer (no answer, or a 5xx) is heard on the phone, the box is left alone for a minute before it is tried
+  again, and the keyboard's strip says once a listening that the phone is hearing. A box that refused the phone's
+  sign-in is not stood in for, so that stays visible. The model is freed after five idle minutes. The box stays the default, and leaves the model
   out of its backups and exports, since it can fetch it again. The same choice and download are offered in JBrain Keyboard's
   own settings through `dictate/HearingChoice`, a provider that answers only an app signed with the app's key.
 - **JBrain Keyboard (`keyboard`, `com.jbrain.keyboard`).** HeliBoard, built from source here under its own GPL-3.0

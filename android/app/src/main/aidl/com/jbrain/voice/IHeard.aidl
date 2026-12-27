@@ -6,7 +6,7 @@ oneway interface IHeard {
     void phrase(String text);
 
     /** Something the keyboard shows in its strip: "sending", "unreachable", "no_stt", "refused",
-     * "failed". */
+     * "failed", or "on_phone" (the box couldn't hear, so the phone's own model did). */
     void status(String what);
 
     void rewritten(String text);
