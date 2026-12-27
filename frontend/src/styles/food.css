@@ -1678,6 +1678,7 @@ button.food-est-note {
   font-variant-numeric: tabular-nums;
 }
 .fe-ctr small {
+  display: block;
   font-size: var(--fs-micro);
   color: var(--text-2);
   line-height: 1.3;

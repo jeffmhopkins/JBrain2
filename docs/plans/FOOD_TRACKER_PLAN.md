@@ -108,7 +108,7 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 | `PATCH /items/{id}` (`grams?`, `name?`, `kcal?`, `remember?`) | owner fix: grams rescale kcal and macros by the line's own density; sets `source=owner`; `remember` upserts a usual; totals recomputed |
 | `DELETE /items/{id}` | removes a line; totals recomputed |
 | `POST /meals/{id}/items` (`name`, `grams?`, `kcal?`, `plain?` F4) | adds a line the model missed (a usual's numbers when the name matches, unless `plain`) |
-| `GET /day?date=&tz_offset_minutes=` | Today: approved meals with items (and, since F4, the waiting ones as `needs_review`), totals, that day's latest weigh-in, the 7-day weight average, the 28-day daily calorie average, and that day's `burned_kcal` (F3, null when none) |
+| `GET /day?date=&tz_offset_minutes=` | Today: approved meals with items (and, since F4, the waiting ones as `needs_review`), totals, that day's latest weigh-in, the 7-day weight average, the 28-day daily calorie average, and that day's `burned_kcal` (F3, null when none); since "Today, direction A" also `typical_eaten`, `typical_burned`, `typical_at`, `asleep_avg7`, `resting_avg7`, and each meal's `favourite` |
 | `POST /weight` (`client_id`, `value`, `unit`, `measured_at?`) | creates the health note (destination `Weight`, body e.g. `Weight 183.4 lb`) and the row |
 | `GET /weight?days=` · `DELETE /weight/{id}` | the series; delete removes the note |
 | `GET /usuals` · `DELETE /usuals/{id}` | the remembered foods |
@@ -858,6 +858,34 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
   its label from the new time; the count and lines stay, a time more than 5 minutes ahead is 422,
   and the meal's note keeps the time it was captured at. Where the page can't open a camera,
   Photo is still the phone's camera alone.
+
+### Today, direction A · the balance ring (2026-12-27)
+
+The owner, 2026-12-27: *"I think we can re imagine the ui on this tab … I like the sleep bar
+though, just nor sure on the cards"*. Three directions were mocked
+(`../mocks/food-tracker/today/`); he picked **A** (*"Today tab a"*).
+
+- **The hero** (`food/EnergyCard.tsx`) draws eaten and burned as two arcs on one scale, each over
+  his own usual range with a tick at its average, and the difference in the middle. "Usual" is
+  only ever his own last 7 complete days: on his today, by the same local hour; on a past day, those
+  days whole. No goal or target appears, and the difference is never called a deficit.
+- **`GET /day`** carries it (`food/typical.py`, pure): `typical_eaten` and `typical_burned`
+  (`{avg, lo, hi, days, scaled}`), `typical_at` (his local "HH:MM" on his today, else null). Eaten is
+  exact: each window day that logged any approved, counted meal, summed to the hour on its own
+  clock; a day with nothing logged is unknown and left out, as the 4-week average leaves it out.
+  **Burned is an honest stand-in, not an hourly figure**: Health Connect sends the box one total a
+  day, so a past day's burn by now is its whole-day total scaled by the share of the day gone
+  (`scaled: true`), and the hero's footnote says *burned scaled to the hour*. Resting energy, most
+  of a day's burn, accrues evenly, which is why the scaling is fair; an hourly read from the phone
+  would replace it. `asleep_avg7` and `resting_avg7` are the 7 nights and resting rates before the
+  day, beside the sleep card's figures, and each meal gains `favourite` (logged from one).
+- **Sleep** keeps its stage bar unchanged, gains a *vs 7-day* chip and bed and wake under the bar,
+  and the resting line reads *Resting heart rate N bpm · 7-day N*.
+- **Weight** is a slim row (`food/WeightRow.tsx`) and **meals** one card (`food/MealsCard.tsx`): a
+  strip of when he ate, one heading per slot with its time range and (with more than one) its total,
+  a thumbnail only for a photo, the second line always the protein, *fixed* a pencil mark and a
+  favourite a star. The ★ button beside each meal went with the old rows; a held press or the sheet's
+  *Make a favourite* make one. The docked bar is unchanged, Choose from phone included.
 
 ### F7 · Trends redrawn as bands, and the night sheet
 

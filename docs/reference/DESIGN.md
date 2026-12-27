@@ -3111,15 +3111,35 @@ A launcher card (**JHealth**; the owner renamed *Food & weight* on 2026-12-27, a
 shortcut, the tabs' group name and the job label say JHealth too) that opens on one local day. It brings its own top bar
 (`screens/FoodScreen.tsx`): the back chevron carries the day as its title (*Today*, *Yesterday*,
 else *Wed, Dec 23*), and previous/next chevrons step the day (next is disabled on today), beside
-the house vitals readout. Below it, in order: the **Eaten** card (the day's kcal at 40px/300, then
-*N entries · N estimating · N not estimated · N to review · 4-week average N*, each part shown
-only when it has something to count; only approved meals count), the **weight** card (that day's weigh-in with its
-time and the 7-day average, or *No weigh-in yet*; the whole card opens the weight sheet), and the
-meals as cards under a micro uppercase *Lunch · 12:29 PM* line: a 56px photo thumb, the first
-three lines' names as one sentence, a second line (*fixed by you* when the owner corrected a line,
-*remembered* when every line is a usual, else the protein), and the kcal. A meal still being
-estimated shows a pulsing bar and *Estimating…*; one not yet approved reads *Needs review · tap to
-approve* in `--warn-text` on a dashed border, and a logged one carries a ★ button beside it. The
+the house vitals readout. Below it, in order (since "Today, direction A", owner's pick 2026-12-27,
+binding mock `docs/mocks/food-tracker/today/dir-a.html`):
+the **energy** hero (`food/EnergyCard.tsx`): *Energy today* (*Energy that day* looking back) with
+*Health Connect · live* (*complete*) on the right; a 172px ring of two 1.5π arcs on one shared
+scale, burned outer in `--green`, eaten inner in `--amber`, each a 7px stroke over a 15px blurred
+copy (glow 0.55, 0.28 in light) on a `--surface-2` track, with the owner's own last-7-days range
+at this hour shaded behind it (the lane's colour at 20%) and a `--text` tick at its average; in
+the middle *so far* (*the day*), the difference at 30px/650 and *more burned than eaten* or
+*more eaten than burned* (*burned, nothing eaten yet* on an empty morning; with no burn sent, the
+kcal eaten). Beside it the two figures at 22px with a glowing dot and their usual line (*usual by
+11:17a **274***, *N-day avg* looking back, *usually nothing yet* before the week usually ate, *no
+week to compare yet*, *not sent from Health Connect*). A hairline foot: *tick = your N-day avg ·
+shade = its range · burned scaled to the hour* (the box has one burn total a day, so a past day's
+burn by now is its total scaled to the hour, and the page says so) and the day's protein. The
+difference is the day's own arithmetic, never a deficit to act on: no goal or target appears.
+Then **Last night** (below), **weight** as a slim row (`food/WeightRow.tsx`: *Weight · 11:13a*,
+the weigh-in at 20px, *7-day avg 255.8 · level* or *· +0.3* on the right; *not weighed yet* at
+55% opacity; the row opens the weight sheet), and **Meals** in one card (`food/MealsCard.tsx`):
+*N entries · N estimating · N not estimated · N to review · N kcal* on the right; a strip of the
+waking day (6a, noon, 6p, mid) with a `--amber` dot per counted meal sized by its kcal and, on
+today, the day gone in `--text-3` up to a now dot; then one heading per slot in the order the day
+reached it (*BREAKFAST* micro caps, the time range, and the slot's total only when it holds more
+than one), each meal a 44px-tall row: its time, a 44px thumb only when it has a photo, the first
+three lines' names, and a second line that is always the protein, with a `--steel-text` pencil
+*fixed* when the owner corrected a line and a `--warn-text` ★ when it was logged from a
+favourite; the kcal on the right. A meal still being estimated shows a pulsing bar and
+*Estimating…*; one not yet approved reads *Needs review · tap to approve* in `--warn-text`. A held
+press makes a logged meal a favourite, as does *Make a favourite* in its sheet. An empty day
+reads *Nothing logged yet. Photo or Type below.* (*Nothing was logged this day.*). The
 **Photo** column of the docked bar (below) opens JBrain's own full-screen viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
 **Phone camera** pill across the top, the lens's zoom stops (from 1× or its widest, among 0.5, 1,
 2, 5, 10, where the browser lets a page zoom) over a 76px shutter, and Flip beside it. The system
@@ -3218,9 +3238,8 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   so the camera button pulses (a steel ring; a static outline under reduced motion) until it is
   tapped; it opens the picker directly only when the launch still carries user activation.
 - **Calories burned** (F3, from Android Health Connect through the phone app's `health.v1`
-  bridge; `food/healthConnect.ts`): the Eaten card gains a hairline-separated line *Burned
-  **2,480*** with a `--text-3` micro note *Health Connect, resting included* (*so far ·* on today),
-  shown only on a day the box holds a figure for. On a phone whose Health Connect has not granted
+  bridge; `food/healthConnect.ts`): the energy hero's burned lane, shown only on a day the box
+  holds a figure for. On a phone whose Health Connect has not granted
   it, Today shows a one-time card under Eaten (*Calories burned*, one sentence on what is read and
   where it goes, **Connect Health Connect** in steel tint and *Not now*); *Not now*, or a second
   refusal on Android's screen (Android asks twice), puts it away (`jbrain.food.healthPrompt`); one
@@ -3238,12 +3257,12 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   the stats, a quiet *Clear calories burned* text button behind the two-tap arm. No deficit,
   surplus or net figure appears: the owner set no target.
 - **Sleep and heart rate** (F5, from the same bridge's `health.sleep` and `health.heart`): Today
-  shows a *Last night* card under Eaten (*That night* on a past day): the asleep time as the
-  headline with *asleep · 11:10 PM → 6:50 AM*, the longest session's stages as one 10px rounded
+  shows a *Last night* card under the energy hero (*That night* on a past day): the asleep time as
+  the headline, a *+26m vs 7-day* chip against the 7 nights before, the longest session's stages as one 10px rounded
   bar (deep `--violet`, light `--violet` at 45%, REM `--teal`, awake `--amber`; Health Connect's
   *sleeping* and *unknown* read as light, *out of bed* and *awake in bed* as awake), a micro key
-  with each band's minutes, and the hairline *Resting heart rate **58** bpm · Health Connect*
-  line. The card hides until the phone has sent either. Trends gains a **Sleep** card as its
+  with each band's minutes, bed and wake in micro `--text-3` at the bar's two ends, and the
+  hairline *Resting heart rate **58 bpm** · 7-day 61* line. The card hides until the phone has sent either. Trends gains a **Sleep** card as its
   third row on the shared axis (*Nh MMm asleep · nightly avg*, `--violet` bars, a dashed 8h
   reference line, weekly averages past 90 days; a night is filed under the day it ended, so
   today's bar is last night), the readout reads *Day · Slept Nh MMm · Eaten … · Weight …*
