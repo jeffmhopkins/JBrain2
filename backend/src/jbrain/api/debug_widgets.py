@@ -10,6 +10,7 @@ full addresses: this is for where a watch stands, and the owner reads the values
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
 from urllib.parse import urlsplit
@@ -34,12 +35,24 @@ from jbrain.db.session import SessionContext
 router = APIRouter(prefix="/debug")
 
 CLIP = 200
+_URL = re.compile(r"https?://[^\s)\]>,;'\"]+")
 
 
 def _clip(text: str | None) -> str | None:
     if text is None:
         return None
     return text if len(text) <= CLIP else text[:CLIP] + "…"
+
+
+def _redact(error: str | None) -> str | None:
+    """A run's error as the debug view may show it. A fetch error names the full address it
+    asked for, with the owner's control values and maybe a key in the query, so each address
+    goes down to its host; a failed run's stderr tail can echo firewalled data, so it is
+    dropped. Then clipped."""
+    if error is None:
+        return None
+    head = error.split("\nstderr:", 1)[0]
+    return _clip(_URL.sub(lambda m: urlsplit(m.group(0)).hostname or "", head))
 
 
 def _iso(at: datetime | None) -> str | None:
@@ -81,7 +94,7 @@ def _widget(w: Widget, chat_title: str, domain: str) -> dict[str, Any]:
         "code_by_owner": w.code_by_owner,
         "last_run_at": _iso(w.last_run_at),
         "last_ok_at": _iso(w.last_ok_at),
-        "last_error": _clip(w.last_error),
+        "last_error": _redact(w.last_error),
         "as_of": last.get("as_of"),
         "image_id": w.last_image_id,
         "viewed_at": _iso(w.viewed_at),
@@ -171,7 +184,7 @@ def _watch(item: Listed, now: datetime, today: date) -> dict[str, Any]:
         "failures_in_row": w.failures_in_row,
         "failing": w.dead,
         "dead_told_at": _iso(w.dead_told_at),
-        "last_error": _clip(w.last_error),
+        "last_error": _redact(w.last_error),
         "push_when": w.push_when,
         "wake_when": w.wake_when,
         "code_changed": w.code_changed,

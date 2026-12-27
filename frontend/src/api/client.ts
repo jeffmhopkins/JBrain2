@@ -11376,15 +11376,18 @@ export const api = {
     return (await (await request(path)).json()) as WatchState[];
   },
 
-  /** This chat's widgets as their cards show them, for its Tasks tab. */
-  async chatWidgets(sessionId: string): Promise<WidgetCardState[]> {
+  /** This chat's widgets as their cards show them, and the chat's cap, for its Tasks tab. */
+  async chatWidgets(sessionId: string): Promise<{ widgets: WidgetCardState[]; max: number }> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/widgets`;
-    return (await (await request(path)).json()) as WidgetCardState[];
+    return (await (await request(path)).json()) as { widgets: WidgetCardState[]; max: number };
   },
 
-  /** Every chat's open watches, for the Tasks page's *Watching* chip. */
-  async boxWatches(): Promise<BoxWatch[]> {
-    return (await (await request("/api/agent/watches")).json()) as BoxWatch[];
+  /** Every chat's open watches and the box's cap, for the Tasks page's *Watching* chip. */
+  async boxWatches(): Promise<{ watches: BoxWatch[]; max: number }> {
+    return (await (await request("/api/agent/watches")).json()) as {
+      watches: BoxWatch[];
+      max: number;
+    };
   },
 
   /** A watch as it stands now, for its receipt card. */

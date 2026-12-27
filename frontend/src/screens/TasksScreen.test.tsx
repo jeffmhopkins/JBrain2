@@ -105,7 +105,7 @@ function mount(
   watches: BoxWatch[] = [],
 ) {
   vi.spyOn(api, "tasks").mockResolvedValue(tasks);
-  vi.spyOn(api, "boxWatches").mockResolvedValue(watches);
+  const box = vi.spyOn(api, "boxWatches").mockResolvedValue({ watches, max: 10 });
   vi.spyOn(api, "taskGroups").mockResolvedValue(groups);
   if (board) vi.spyOn(api, "futureTaskBoard").mockResolvedValue(board);
   else vi.spyOn(api, "futureTaskBoard").mockRejectedValue(new Error("offline"));
@@ -114,7 +114,7 @@ function mount(
   const onClose = vi.fn();
   const onOpenSession = vi.fn();
   const { unmount } = render(<TasksScreen onClose={onClose} onOpenSession={onOpenSession} />);
-  return { onClose, onOpenSession, unmount };
+  return { onClose, onOpenSession, unmount, box };
 }
 
 describe("TasksScreen", () => {
@@ -938,6 +938,29 @@ describe("TasksScreen: Upcoming (future tasks)", () => {
     // The rows themselves stay in each chat: a tap opens it.
     fireEvent.click(screen.getByRole("button", { name: /Launch night/ }));
     expect(onOpenSession).toHaveBeenCalledWith("c-launch", "jerv");
+  });
+
+  it("goes back to All when the last watch ends while Watching is open", async () => {
+    const { box } = mount(undefined, undefined, null, [
+      {
+        id: "wa1",
+        session_id: "c-launch",
+        chat_title: "Launch night",
+        agent: "jerv",
+        name: "Airspace sweep",
+        state: "watching",
+        every_seconds: 120,
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        failing: false,
+      },
+    ]);
+    fireEvent.click(await screen.findByRole("tab", { name: /^Watching/ }));
+    expect(screen.getByText(/1 of 10 watches on the box/)).toBeTruthy();
+    box.mockResolvedValue({ watches: [], max: 10 });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(screen.queryByRole("tab", { name: /^Watching/ })).toBeNull());
+    expect(screen.getByRole("tab", { name: /^All/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText("Morning brief")).toBeTruthy();
   });
 
   it("shows no Watching chip while nothing is watched", async () => {

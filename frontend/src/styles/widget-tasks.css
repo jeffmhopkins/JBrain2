@@ -1,0 +1,182 @@
+/* Widgets W4 (docs/plans/WIDGETS_PLAN.md §7): the chat panel's Tasks tab and the Tasks page's
+   Watching chip. Its own file because styles.css is at biome's size limit; imported right after
+   it in main.tsx, so these rules still follow the .task-chip and .cp-* rules they refine. */
+
+/* The chat panel's Tasks tab (agent/ChatTasks.tsx; WIDGETS_PLAN §7, layout A of
+   docs/mocks/widgets/tasks-tab.html): uppercase group headers with a count, then one row per
+   watch, future task or widget, its actions on the right. Amber is a push or wake today, rose
+   a Stop or Cancel armed for its second tap. */
+.fb-shell .ct-hdr {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  margin: calc(16px * var(--font-scale)) calc(4px * var(--font-scale)) calc(8px * var(--font-scale));
+}
+.fb-shell .ct-gname {
+  margin: 0;
+  font-size: calc(12px * var(--font-scale));
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.fb-shell .ct-gcount {
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text-3);
+  background: var(--surface-2);
+  border-radius: 999px;
+  padding: calc(2px * var(--font-scale)) calc(8px * var(--font-scale));
+}
+.fb-shell .ct-row,
+.fb-shell .ct-tab .ft-row {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
+}
+.fb-shell .ct-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  padding: 0;
+  background: none;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  min-height: 44px;
+}
+.fb-shell .ct-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2px * var(--font-scale));
+}
+.fb-shell .ct-title {
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  font-size: var(--fs-note);
+  font-weight: 600;
+  color: var(--text);
+}
+.fb-shell .ct-sub,
+.fb-shell .ct-stat {
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.fb-shell .ct-stat.amb {
+  color: var(--warn-text);
+}
+.fb-shell .ct-err {
+  font-size: var(--fs-secondary);
+  color: var(--danger-text);
+}
+.fb-shell .ct-bar {
+  height: calc(3px * var(--font-scale));
+  margin-top: calc(6px * var(--font-scale));
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.fb-shell .ct-bar i {
+  display: block;
+  height: 100%;
+  background: var(--green);
+}
+.fb-shell .ct-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: calc(8px * var(--font-scale));
+}
+.fb-shell .ct-side .plan-mini,
+.fb-shell .ct-cancel {
+  min-height: 44px;
+  min-width: calc(64px * var(--font-scale));
+}
+.fb-shell .ct-stop.armed,
+.fb-shell .ct-cancel.armed {
+  color: var(--danger-text);
+  background: var(--danger-tint);
+}
+.fb-shell .ct-thumb {
+  flex: none;
+  width: calc(64px * var(--font-scale));
+  aspect-ratio: 64 / 44;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.fb-shell .ct-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fb-shell .ct-nothumb {
+  color: var(--text-3);
+}
+
+/* The Watching chip and its view (tasks/Watching.tsx; WIDGETS_PLAN §7): green, the colour a
+   running watch's dot is, and one line per chat that holds one. */
+.task-chip.watching,
+.task-chip.watching .task-chip-n {
+  color: var(--ok-text);
+}
+.task-chip.watching.on {
+  background: var(--green-tint);
+  border-color: var(--green);
+}
+.tw-lead {
+  margin: 4px 4px 10px;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.tw-list {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  overflow: hidden;
+}
+.tw-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 14px;
+  background: none;
+  border: 0;
+  text-align: left;
+  color: var(--text);
+}
+.tw-row + .tw-row {
+  border-top: 1px solid var(--border);
+}
+.tw-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tw-meta small {
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tw-n {
+  font-size: 12px;
+  color: var(--ok-text);
+  background: var(--green-tint);
+  border-radius: 999px;
+  padding: 2px 8px;
+}

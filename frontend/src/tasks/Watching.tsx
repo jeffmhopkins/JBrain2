@@ -6,9 +6,6 @@ import type { ReactNode } from "react";
 import type { BoxWatch } from "../api/client";
 import { ChevronRightIcon } from "../components/icons";
 
-/** The box's cap on watches, as the server counts it (watches.MAX_ON_BOX). */
-export const BOX_MAX = 10;
-
 interface ChatGroup {
   id: string;
   title: string;
@@ -49,16 +46,19 @@ function standing(g: ChatGroup): string {
 
 export function WatchingSection({
   rows,
+  max,
   onOpenChat,
 }: {
   rows: BoxWatch[];
+  /** The box's cap on watches, as the server reports it. */
+  max: number;
   onOpenChat: (sessionId: string, agent: string) => void;
 }): ReactNode {
   const groups = byChat(rows);
   return (
     <section className="tw" aria-label="Watching">
       <p className="tw-lead">
-        {rows.length} of {BOX_MAX} watches on the box, in {groups.length}{" "}
+        {rows.length} of {max} watches on the box, in {groups.length}{" "}
         {groups.length === 1 ? "chat" : "chats"}. Pause or stop one in its chat’s Tasks tab.
       </p>
       <div className="tw-list">

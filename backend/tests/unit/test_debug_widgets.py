@@ -178,3 +178,21 @@ def test_each_watch_says_why_it_will_or_wont_run_next(
     assert stopped["ended_at"] == now.isoformat()
     bad = client.get("/api/debug/watches?ended_hours=1000", headers=_auth(key))
     assert bad.status_code == 422
+
+
+def test_an_error_names_hosts_not_addresses_and_drops_the_stderr_tail(
+    debug_client: tuple[TestClient, str],  # noqa: F811
+) -> None:
+    client, key = debug_client
+    leaky = "source near.json (https://api.x/v1/point?key=SECRET&lat=34.6): 403"
+    _install(client, _watch(last_error=leaky))
+    state = _state(client)
+    w, title, domain = state.widgets.rows[0]
+    crash = "the code failed: exit 1\nstderr: Traceback ... heart_rate=171 for Quorra"
+    state.widgets.rows = [(replace(w, last_error=crash), title, domain)]
+    got = client.get("/api/debug/watches", headers=_auth(key)).json()["watches"][0]["last_error"]
+    assert got == "source near.json (api.x): 403"
+    assert "SECRET" not in got and "/v1" not in got
+    wrow = client.get("/api/debug/widgets", headers=_auth(key)).json()["widgets"][0]
+    assert wrow["last_error"] == "the code failed: exit 1"
+    assert debug_widgets._redact(None) is None

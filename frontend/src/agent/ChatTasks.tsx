@@ -7,7 +7,7 @@
 // the routes the receipt and the card use, so the tab, the cards and the Tasks page never
 // disagree, and the server holds every rule.
 
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   type ChatReminder,
@@ -20,8 +20,6 @@ import { ARM_MS, UpcomingRows, useChatFutureTasks } from "./FutureTasks";
 import { ControlsSheet, type WidgetAsk, WidgetAskContext, dataTime, useLive } from "./WidgetCard";
 import { loadLiveWidget, putLiveWidget, runLiveWidget } from "./views/liveWidget";
 
-/** The plan's per-chat widget cap, as the server counts it (widgets.MAX_WIDGETS_PER_CHAT). */
-const WIDGETS_MAX = 5;
 /** While a watch runs, the tab reads its rows again about this often, so the last run and
  * today's counts move while the owner looks. */
 export const TASKS_POLL_MS = 30_000;
@@ -29,6 +27,8 @@ export const TASKS_POLL_MS = 30_000;
 export interface ChatTasksData {
   watches: WatchState[];
   widgets: WidgetCardState[];
+  /** The chat's widget cap, as the box counts it; null until read. */
+  widgetsMax: number | null;
   upcoming: ChatReminder[];
   /** Watches and future tasks: what runs on its own, the tab's count. */
   count: number;
@@ -49,6 +49,7 @@ export function useChatTasks(
     chat: string;
     watches: WatchState[];
     widgets: WidgetCardState[];
+    max: number;
   } | null>(null);
   const { rows, reload: reloadUpcoming } = useChatFutureTasks(chatId ?? "", jerv);
   const [ask, setAsk] = useState(0);
@@ -60,10 +61,10 @@ export function useChatTasks(
     let live = true;
     const read = () =>
       Promise.all([api.chatWatches(chatId), api.chatWidgets(chatId)]).then(
-        ([watches, widgets]) => {
+        ([watches, { widgets, max }]) => {
           if (!live) return;
           for (const w of widgets) putLiveWidget(w);
-          setGot({ chat: chatId, watches, widgets });
+          setGot({ chat: chatId, watches, widgets, max });
         },
         () => undefined,
       );
@@ -74,8 +75,15 @@ export function useChatTasks(
       if (every) clearInterval(every);
     };
   }, [chatId, jerv, shown, busy, ask, watching]);
+  // The hook reads the list on mount itself; this is only for a turn ending (it may have booked
+  // one) or the panel opening again, so the first run is skipped.
+  const seen = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: busy is the re-read trigger
   useEffect(() => {
+    if (!seen.current) {
+      seen.current = true;
+      return;
+    }
     if (shown) void reloadUpcoming();
   }, [busy, shown, reloadUpcoming]);
   const watches = mine?.watches ?? [];
@@ -84,6 +92,7 @@ export function useChatTasks(
   return {
     watches,
     widgets: mine?.widgets ?? [],
+    widgetsMax: mine?.max ?? null,
     upcoming,
     count: watches.length + upcoming.length,
     reload,
@@ -347,7 +356,14 @@ export function ChatTasks({
         )}
         {widgets.length > 0 && (
           <>
-            <Header name="Widgets" count={`${widgets.length} of ${WIDGETS_MAX}`} />
+            <Header
+              name="Widgets"
+              count={
+                data.widgetsMax !== null
+                  ? `${widgets.length} of ${data.widgetsMax}`
+                  : String(widgets.length)
+              }
+            />
             <div className="cp-group">
               {widgets.map((w) => (
                 <WidgetRow

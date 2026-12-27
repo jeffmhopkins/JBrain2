@@ -3,6 +3,7 @@ controls (§5, §5b), with the repo and the runner faked. Its SQL and RLS
 are tests/integration/test_chat_widgets_pg.py; every non-owner cookie is refused route by route
 in test_route_auth_matrix."""
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -14,7 +15,9 @@ from jbrain.agent.watches import Listed, StaleWatch, Watch, WatchRefused
 from jbrain.agent.widgetcontrols import checked_values, inputs_of, parse_controls
 from jbrain.agent.widgets import Result, Source, StaleProposal, Widget, WidgetBusy, WidgetRefused
 from jbrain.agent.widgettools import WidgetRun
+from jbrain.auth import keys
 from jbrain.db.session import SessionContext
+from tests.unit.fakes import FakePrincipal
 from tests.unit.test_agent_api import (  # noqa: F401
     FakeAgentSessions,
     FakeAuthRepo,
@@ -139,6 +142,7 @@ class FakeWatches:
         return row if row is not None and row.widget_id == widget_id and row.open else None
 
     async def chat(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        self.calls.append("chat")
         row = self.row
         return [row] if row is not None and row.session_id == session_id and row.open else []
 
@@ -671,6 +675,9 @@ def test_the_tasks_tab_reads_the_chats_watches_with_their_stats(
     watches.row = replace(watches.row, paused_at=datetime.now(UTC))
     [paused] = client.get(f"/api/sessions/{SID}/watches").json()
     assert paused["state"] == "paused" and paused["next_run_at"] is None
+    # Past its end and not swept yet by the lane: it holds no place, so it isn't listed.
+    watches.row = _watch(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    assert client.get(f"/api/sessions/{SID}/watches").json() == []
     # Another chat, or one the owner's context can't see, is a 404.
     assert (
         client.get("/api/sessions/6f1c1f9e-0000-4000-8000-0000000000ee/watches").status_code == 404
@@ -686,14 +693,20 @@ def test_the_tasks_tab_reads_the_chats_widgets_as_their_cards_show_them(
 ) -> None:
     login(client, repo)
     widgets.row = LIVE
-    [card] = client.get(f"/api/sessions/{SID}/widgets").json()
+    body = client.get(f"/api/sessions/{SID}/widgets").json()
+    assert body["max"] == 5
+    [card] = body["widgets"]
     assert card["id"] == WID and card["image_id"] == "img-old" and card["watch"] is None
     assert card["as_of"] == "2026-12-26T19:59:00Z"
     watches.row = _watch()
-    [card] = client.get(f"/api/sessions/{SID}/widgets").json()
+    [card] = client.get(f"/api/sessions/{SID}/widgets").json()["widgets"]
     assert card["watch"]["id"] == WATCH_ID
+    # Past its end and not swept yet: no watch line.
+    watches.row = _watch(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+    [card] = client.get(f"/api/sessions/{SID}/widgets").json()["widgets"]
+    assert card["watch"] is None
     widgets.row = None
-    assert client.get(f"/api/sessions/{SID}/widgets").json() == []
+    assert client.get(f"/api/sessions/{SID}/widgets").json()["widgets"] == []
 
 
 def test_the_watching_chip_lists_every_chats_open_watches(
@@ -703,9 +716,11 @@ def test_the_watching_chip_lists_every_chats_open_watches(
     watches: FakeWatches,
 ) -> None:
     login(client, repo)
-    assert client.get("/api/agent/watches").json() == []
+    assert client.get("/api/agent/watches").json() == {"watches": [], "max": 10}
     watches.row = _watch()
-    [row] = client.get("/api/agent/watches").json()
+    body = client.get("/api/agent/watches").json()
+    assert body["max"] == 10
+    [row] = body["watches"]
     assert row == {
         "id": WATCH_ID,
         "session_id": SID,
@@ -719,7 +734,7 @@ def test_the_watching_chip_lists_every_chats_open_watches(
     }
     # Past its end and not swept yet: it holds no place, so the chip doesn't count it.
     watches.row = _watch(expires_at=datetime.now(UTC) - timedelta(minutes=1))
-    assert client.get("/api/agent/watches").json() == []
+    assert client.get("/api/agent/watches").json()["watches"] == []
 
 
 def test_the_tasks_routes_without_a_watch_repo_read_empty(
@@ -731,5 +746,27 @@ def test_the_tasks_routes_without_a_watch_repo_read_empty(
     widgets.row = LIVE
     client.app.state.watches = None  # type: ignore[attr-defined]
     assert client.get(f"/api/sessions/{SID}/watches").json() == []
-    assert client.get("/api/agent/watches").json() == []
-    assert client.get(f"/api/sessions/{SID}/widgets").json()[0]["watch"] is None
+    assert client.get("/api/agent/watches").json() == {"watches": [], "max": 10}
+    assert client.get(f"/api/sessions/{SID}/widgets").json()["widgets"][0]["watch"] is None
+
+
+# A session-holding non-owner (the matrix covers every kind route by route).
+@pytest.mark.parametrize("kind", ["intake_link"])
+def test_a_signed_in_non_owner_is_refused_the_tasks_routes(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    widgets: FakeWidgets,
+    watches: FakeWatches,
+    kind: str,
+) -> None:
+    watches.row = _watch()
+    repo.principals.append(FakePrincipal(id="p-x", kind=kind, key_hash="k", label="x"))
+    asyncio.run(repo.create_session("p-x", keys.hash_token("tok-x"), "x"))
+    cookie = {"cookie": "jbrain_session=tok-x"}
+    for path in (
+        f"/api/sessions/{SID}/watches",
+        f"/api/sessions/{SID}/widgets",
+        "/api/agent/watches",
+    ):
+        assert client.get(path, headers=cookie).status_code == 403
+    assert watches.calls == [] and widgets.calls == []

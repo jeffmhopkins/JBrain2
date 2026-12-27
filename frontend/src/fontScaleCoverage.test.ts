@@ -5,7 +5,10 @@ import { describe, expect, it } from "vitest";
 // as a stylesheet, and under vitest (which stubs CSS modules) the ?raw variant came back
 // empty in a full run — which made the assertions below pass vacuously. vitest's working
 // directory is the frontend package root.
-const CSS = readFileSync("src/styles.css", "utf8");
+// The widgets' Tasks-tab rules live in their own file (styles.css is at biome's size limit) and
+// are held to the same guard.
+const CSS =
+  readFileSync("src/styles.css", "utf8") + readFileSync("src/styles/widget-tasks.css", "utf8");
 
 // The text-size setting (Device settings → This phone → Text size, --font-scale) is only honest if the
 // surfaces it governs are sized in terms of it. The chat surface and the omnibox were

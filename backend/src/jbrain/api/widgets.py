@@ -29,10 +29,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from jbrain.agent.loop import ToolContext
-from jbrain.agent.watches import Listed, StaleWatch, Watch, WatchRefused, WatchRepo
+from jbrain.agent.watches import (
+    MAX_ON_BOX,
+    Listed,
+    StaleWatch,
+    Watch,
+    WatchRefused,
+    WatchRepo,
+)
 from jbrain.agent.watchlane import owner_today, owner_zone
 from jbrain.agent.widgetcontrols import ask_of, fill_message
 from jbrain.agent.widgets import (
+    MAX_WIDGETS_PER_CHAT,
     StaleProposal,
     Widget,
     WidgetBusy,
@@ -502,6 +510,11 @@ async def answer_watch(
 # --- the chat panel's Tasks tab and the Tasks page's Watching chip (W4) ----------------------
 
 
+def _open_watches(rows: list[Watch], now: datetime) -> list[Watch]:
+    # One past its end that the lane hasn't swept yet holds no place: it isn't listed.
+    return [w for w in rows if w.state(now) != "ended"]
+
+
 @router.get("/{session_id}/watches")
 async def chat_watches(
     request: Request, principal: PrincipalDep, session_id: str
@@ -511,24 +524,36 @@ async def chat_watches(
     repo = _watches(request)
     if repo is None:
         return []
-    rows = await repo.chat(scoped, session_id)
+    rows = _open_watches(await repo.chat(scoped, session_id), datetime.now(UTC))
     widgets = {w.id: w for w in await _repo(request).list(scoped, session_id)}
     today = await _today(request, scoped)
     return [WatchOut.of(w, widgets.get(w.widget_id), today) for w in rows]
 
 
+class ChatWidgetsOut(BaseModel):
+    widgets: list[CardOut]
+    # The per-chat cap, so the tab's "2 of 5" is the box's number, not the page's.
+    max: int
+
+
 @router.get("/{session_id}/widgets")
-async def chat_widgets(request: Request, principal: PrincipalDep, session_id: str) -> list[CardOut]:
+async def chat_widgets(
+    request: Request, principal: PrincipalDep, session_id: str
+) -> ChatWidgetsOut:
     """The chat's widgets as their cards show them, each with its watch line, for its Tasks
     tab: the tab's Run and controls go through the card's own routes."""
     scoped = await _scoped(request, principal, session_id)
     repo = _watches(request)
-    watched = {w.widget_id: w for w in await repo.chat(scoped, session_id)} if repo else {}
+    rows = await repo.chat(scoped, session_id) if repo else []
+    watched = {w.widget_id: w for w in _open_watches(rows, datetime.now(UTC))}
     today = await _today(request, scoped)
-    return [
-        CardOut.of(w, watch=watched.get(w.id), today=today)
-        for w in await _repo(request).list(scoped, session_id)
-    ]
+    return ChatWidgetsOut(
+        widgets=[
+            CardOut.of(w, watch=watched.get(w.id), today=today)
+            for w in await _repo(request).list(scoped, session_id)
+        ],
+        max=MAX_WIDGETS_PER_CHAT,
+    )
 
 
 class BoxWatchOut(BaseModel):
@@ -560,13 +585,19 @@ class BoxWatchOut(BaseModel):
         )
 
 
+class BoxWatchesOut(BaseModel):
+    watches: list[BoxWatchOut]
+    # The box-wide cap, for the Tasks page's "3 of 10".
+    max: int
+
+
 @watches.get("")
-async def box_watches(request: Request, principal: PrincipalDep) -> list[BoxWatchOut]:
+async def box_watches(request: Request, principal: PrincipalDep) -> BoxWatchesOut:
     """Every chat's open watches, for the Tasks page's *Watching* chip. One past its end that
     the lane hasn't swept yet is left out: it holds no place."""
     repo = _watches(request)
     if repo is None:
-        return []
+        return BoxWatchesOut(watches=[], max=MAX_ON_BOX)
     now = datetime.now(UTC)
     rows = [BoxWatchOut.of(item, now) for item in await repo.listed(ctx_for(principal), now=now)]
-    return [r for r in rows if r.state != "ended"]
+    return BoxWatchesOut(watches=[r for r in rows if r.state != "ended"], max=MAX_ON_BOX)

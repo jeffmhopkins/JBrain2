@@ -1613,7 +1613,7 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
   const [sheetRow, setSheetRow] = useState<FutureTaskRow | null>(null);
   // Every chat's open watches (WIDGETS_PLAN §7): only a count and the chats that hold them, for
   // the Watching chip. Null until read, or when the read failed, which shows no chip.
-  const [watching, setWatching] = useState<BoxWatch[] | null>(null);
+  const [watching, setWatching] = useState<{ watches: BoxWatch[]; max: number } | null>(null);
 
   // Opening the newest run's session clears that task's "new" band on this device.
   // Persist OUTSIDE the state updater: opening a session unmounts this screen, and
@@ -1655,6 +1655,13 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // The last watch ended or was stopped while its filter was open: back to everything, rather
+  // than an empty view behind a chip that is gone.
+  const noWatches = watching === null || watching.watches.length === 0;
+  useEffect(() => {
+    if (noWatches && filter === WATCHING) setFilter(ALL);
+  }, [noWatches, filter]);
 
   // While anything is running, re-read the list so a finished run's band lands and its Stop
   // goes away without a manual refresh.
@@ -2037,7 +2044,7 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
   const ungroupedCount = tasksInBucket(null).length;
   const hasAny = (tasks?.length ?? 0) > 0;
   const futureCount = upcomingCount(board);
-  const watchCount = watching?.length ?? 0;
+  const watchCount = watching?.watches.length ?? 0;
   const upcoming = (only: boolean) =>
     board !== null && (only || futureCount > 0 || board.ran.length > 0) ? (
       <UpcomingSection
@@ -2162,9 +2169,10 @@ export function TasksScreen({ onClose, onOpenSession }: TasksScreenProps) {
         ) : filter === UPCOMING ? (
           upcoming(true)
         ) : filter === WATCHING ? (
-          watching && watching.length > 0 ? (
+          watching && watching.watches.length > 0 ? (
             <WatchingSection
-              rows={watching}
+              rows={watching.watches}
+              max={watching.max}
               onOpenChat={(sid, agent) => onOpenSession(sid, agent as TaskAgent)}
             />
           ) : (

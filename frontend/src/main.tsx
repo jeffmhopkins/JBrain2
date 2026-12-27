@@ -22,6 +22,7 @@ import { armUpdateChecks } from "./swUpdate";
 import { initTheme } from "./theme";
 import "./styles/tokens.css";
 import "./styles.css";
+import "./styles/widget-tasks.css";
 
 // A player's seat link carries the whole RPG table; loading it only on that path keeps it
 // out of the main bundle, which the service worker precaches only under 2 MiB.

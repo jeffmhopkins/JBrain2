@@ -81,23 +81,36 @@ function Tab({ agent = "jerv", busy = false }: { agent?: string; busy?: boolean 
 beforeEach(() => resetLiveWidgets());
 afterEach(() => vi.restoreAllMocks());
 
-function stub(watches: WatchState[], widgets: WidgetCardState[], tasks: ChatReminder[] = []) {
+function stub(
+  watches: WatchState[],
+  widgets: WidgetCardState[],
+  tasks: ChatReminder[] = [],
+  max = 5,
+) {
   return {
     watches: vi.spyOn(api, "chatWatches").mockResolvedValue(watches),
-    widgets: vi.spyOn(api, "chatWidgets").mockResolvedValue(widgets),
+    widgets: vi.spyOn(api, "chatWidgets").mockResolvedValue({ widgets, max }),
     tasks: vi.spyOn(api, "listFutureTasks").mockResolvedValue(tasks),
   };
 }
 
 describe("the chat's Tasks tab", () => {
   it("groups Watching, Upcoming and Widgets, with the count of what runs on its own", async () => {
-    stub([watch()], [widget(), widget({ id: "w2", name: "Launch countdown" })], [TASK]);
+    const calls = stub(
+      [watch()],
+      [widget(), widget({ id: "w2", name: "Launch countdown" })],
+      [TASK],
+      4,
+    );
     render(<Tab />);
     await screen.findByText("Check the launch result");
+    // The list is read once as the tab mounts, not twice.
+    expect(calls.tasks).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("count").textContent).toBe("2");
     const heads = [...document.querySelectorAll(".ct-gname")].map((h) => h.textContent);
     expect(heads).toEqual(["Watching", "Upcoming", "Widgets"]);
-    expect(screen.getByText("2 of 5")).toBeTruthy();
+    // The cap is the box's, as the route reports it.
+    expect(await screen.findByText("2 of 4")).toBeTruthy();
     expect(screen.getByText("1 push · 1 wake today")).toBeTruthy();
     expect(screen.getByText(/Data as of .* · watched/)).toBeTruthy();
     expect(screen.getByText(/The Tasks page lists watches from every chat/)).toBeTruthy();
@@ -198,6 +211,8 @@ describe("the chat's Tasks tab", () => {
     calls.watches.mockResolvedValue([watch()]);
     rerender(<Tab busy={false} />);
     expect(await screen.findByRole("switch", { name: "Watch Airspace sweep" })).toBeTruthy();
+    // The future tasks are read again too: the turn may have booked one.
+    expect(calls.tasks).toHaveBeenCalledTimes(2);
   });
 });
 
