@@ -1,0 +1,281 @@
+"""The owner's own themes (Device settings → Theme; DESIGN.md "Theming").
+
+A theme is twelve colors and, optionally, a chat background; the app derives every tint,
+scrim and light-theme word color from the twelve, so the server stores and checks only
+those. The list rides one app.settings key (owner-only RLS) so a theme made on one phone
+shows on the others; the built-in themes live in the frontend and are never stored. Which
+theme a phone wears stays on that phone.
+
+Writes go one theme at a time (PUT and DELETE /themes/{id}), so two phones editing
+different themes never undo each other: a whole-list write would put back whatever the
+other phone had deleted, or drop what it had just added. A background's pictures are only
+added and removed by their own routes here (theme_store.py says why).
+"""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.datastructures import UploadFile as StarletteUploadFile
+
+from jbrain.api.deps import PrincipalDep, owner_only
+from jbrain.api.images import sniff_image_type
+from jbrain.api.notes import ctx_for
+from jbrain.theme_backgrounds import (
+    PHOTO_MAX_BYTES,
+    BackgroundPainter,
+    Busy,
+    NotAvailable,
+)
+from jbrain.theme_store import (
+    COUNT_MAX,
+    ID_PATTERN,
+    IDEA_MAX,
+    IMAGE_ID_PATTERN,
+    MAX_THEMES,
+    NoSuchTheme,
+    Size,
+    ThemeBody,
+    Themes,
+    ThemeStore,
+    TooManyThemes,
+)
+
+router = APIRouter(dependencies=[Depends(owner_only)])
+# The multipart framing around the photo itself.
+_FORM_SLACK = 64 * 1024
+
+
+def get_theme_store(request: Request) -> ThemeStore:
+    # One store per app, so its lock covers every request; made on first use so an app built
+    # without the lifespan (unit tests) still gets one over whatever settings store it has.
+    state = request.app.state
+    store = getattr(state, "theme_store", None)
+    if store is None:
+        store = ThemeStore(lambda: state.settings_store)
+        state.theme_store = store
+    return store
+
+
+def get_painter(request: Request) -> BackgroundPainter | None:
+    return getattr(request.app.state, "theme_painter", None)
+
+
+ThemeStoreDep = Annotated[ThemeStore, Depends(get_theme_store)]
+PainterDep = Annotated[BackgroundPainter | None, Depends(get_painter)]
+ThemeId = Annotated[str, Path(pattern=ID_PATTERN)]
+ImageId = Annotated[str, Path(pattern=IMAGE_ID_PATTERN)]
+
+
+def _painter(painter: BackgroundPainter | None) -> BackgroundPainter:
+    if painter is None:
+        raise HTTPException(status_code=503, detail="pictures aren't set up on this box")
+    return painter
+
+
+@router.get("/themes")
+async def read_themes(principal: PrincipalDep, store: ThemeStoreDep) -> Themes:
+    return Themes(themes=await store.themes(ctx_for(principal)))
+
+
+@router.put("/themes/{theme_id}")
+async def write_theme(
+    theme_id: ThemeId, body: ThemeBody, principal: PrincipalDep, store: ThemeStoreDep
+) -> Themes:
+    """Add or replace one theme; the others stay exactly as stored."""
+    try:
+        return Themes(themes=await store.put(ctx_for(principal), theme_id, body))
+    except TooManyThemes:
+        raise HTTPException(status_code=409, detail=f"at most {MAX_THEMES} themes") from None
+
+
+@router.delete("/themes/{theme_id}")
+async def delete_theme(
+    theme_id: ThemeId, principal: PrincipalDep, store: ThemeStoreDep, painter: PainterDep
+) -> Themes:
+    """Remove one theme. Removing one that is already gone succeeds: another phone got there."""
+    themes, held = await store.delete(ctx_for(principal), theme_id)
+    if painter is not None:
+        await painter.stop(theme_id)
+        await painter.forget(held)
+    return Themes(themes=themes)
+
+
+@router.delete("/themes/{theme_id}/background")
+async def remove_background(
+    theme_id: ThemeId, principal: PrincipalDep, store: ThemeStoreDep, painter: PainterDep
+) -> Themes:
+    """Back to the plain background color: the settings go, and every picture with them. A
+    chat that wore one goes plain too, so nothing keeps the pictures."""
+    ctx = ctx_for(principal)
+    held = await store.clear_background(ctx, theme_id)
+    if painter is not None:
+        await painter.stop(theme_id)
+        await painter.forget(held)
+    return Themes(themes=await store.themes(ctx))
+
+
+class GenerateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    idea: str = Field(min_length=1, max_length=IDEA_MAX)
+    count: int = Field(ge=1, le=COUNT_MAX)
+    size: Size | None = None
+
+
+class JobOut(BaseModel):
+    id: str
+    theme_id: str
+    count: int
+    made: int
+    failed: int
+    state: str
+    error: str
+    nightly: bool
+
+
+class Jobs(BaseModel):
+    # Whether pictures can be made on this box at all (an image model is set up).
+    available: bool
+    jobs: list[JobOut]
+
+
+async def _jobs(painter: BackgroundPainter | None) -> Jobs:
+    if painter is None:
+        return Jobs(available=False, jobs=[])
+    return Jobs(
+        available=painter.available(),
+        jobs=[
+            JobOut(
+                id=j.id,
+                theme_id=j.theme_id,
+                count=j.count,
+                made=len(j.made),
+                failed=j.failed,
+                state=j.state,
+                error=j.error,
+                nightly=j.replace,
+            )
+            for j in await painter.jobs()
+        ],
+    )
+
+
+@router.get("/themes/backgrounds/jobs")
+async def read_jobs(painter: PainterDep) -> Jobs:
+    return await _jobs(painter)
+
+
+@router.post("/themes/{theme_id}/background/generate", status_code=202)
+async def generate(
+    theme_id: ThemeId,
+    body: GenerateBody,
+    principal: PrincipalDep,
+    store: ThemeStoreDep,
+    painter: PainterDep,
+) -> Jobs:
+    """Start making `count` pictures from `idea`, added to the theme's set as each lands. The
+    chat goes on meanwhile; GET /themes/backgrounds/jobs says how far it got."""
+    p = _painter(painter)
+    if all(t.id != theme_id for t in await store.themes(ctx_for(principal))):
+        raise HTTPException(status_code=404, detail="no such theme")
+    try:
+        await p.start(theme_id, " ".join(body.idea.split()), body.count, body.size)
+    except NotAvailable:
+        raise HTTPException(
+            status_code=409, detail="This box has no image model to make pictures with."
+        ) from None
+    except Busy:
+        raise HTTPException(
+            status_code=409,
+            detail="A set is already being made. Try again once it's done.",
+        ) from None
+    return await _jobs(p)
+
+
+@router.post("/themes/{theme_id}/background/photo")
+async def add_photo(
+    theme_id: ThemeId,
+    request: Request,
+    principal: PrincipalDep,
+    store: ThemeStoreDep,
+    painter: PainterDep,
+    w: int | None = None,
+    h: int | None = None,
+) -> dict[str, str]:
+    """Add one of the owner's photos to the theme's set, fitted to the phone (`w`×`h`). The
+    form is read here, after the length and the theme are checked, so an oversized or stray
+    upload is turned away before it is spooled to disk."""
+    p = _painter(painter)
+    try:
+        size = Size(w=w, h=h) if w and h else None
+    except ValueError:
+        raise HTTPException(status_code=422, detail="bad screen size") from None
+    declared = request.headers.get("content-length")
+    if declared is None or not declared.isdigit():
+        raise HTTPException(status_code=411, detail="a length is required")
+    if int(declared) > PHOTO_MAX_BYTES + _FORM_SLACK:
+        raise HTTPException(status_code=413, detail="photo too large")
+    if all(t.id != theme_id for t in await store.themes(ctx_for(principal))):
+        raise HTTPException(status_code=404, detail="no such theme")
+    async with request.form(max_files=1, max_fields=1) as form:
+        file = form.get("file")
+        if not isinstance(file, StarletteUploadFile):
+            raise HTTPException(status_code=422, detail="no file")
+        data = await file.read(PHOTO_MAX_BYTES + 1)
+    if len(data) > PHOTO_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="photo too large")
+    # Sniffed from the bytes: the client's Content-Type is not trusted.
+    if sniff_image_type(data[:16]) is None:
+        raise HTTPException(status_code=415, detail="that isn't a photo")
+    try:
+        image_id = await p.add_photo(theme_id, data, size)
+    except NoSuchTheme:
+        raise HTTPException(status_code=404, detail="no such theme") from None
+    except (OSError, ValueError) as e:
+        # Pillow refuses a broken file with OSError; too many pixels is ValueError (fit()).
+        raise HTTPException(status_code=415, detail="couldn't read that photo") from e
+    return {"id": image_id}
+
+
+@router.delete("/themes/{theme_id}/background/{image_id}")
+async def remove_picture(
+    theme_id: ThemeId,
+    image_id: ImageId,
+    principal: PrincipalDep,
+    store: ThemeStoreDep,
+    painter: PainterDep,
+) -> Themes:
+    """Take one picture out of the set, and off every conversation wearing it: removing one
+    says it isn't liked, so those chats move on to the set's next."""
+    p = _painter(painter)
+    try:
+        await p.remove(theme_id, image_id)
+    except NoSuchTheme:
+        raise HTTPException(status_code=404, detail="no such theme") from None
+    return Themes(themes=await store.themes(ctx_for(principal)))
+
+
+class PickBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class Pick(BaseModel):
+    image_id: str | None
+
+
+@router.post("/themes/{theme_id}/background/pick")
+async def pick(
+    theme_id: ThemeId, body: PickBody, principal: PrincipalDep, store: ThemeStoreDep
+) -> Pick:
+    """The picture this conversation wears: the one it was given, or the theme's next, so
+    every open chat has its own and keeps it."""
+    return Pick(image_id=await store.pick(ctx_for(principal), theme_id, body.session_id))
+
+
+@router.get("/themes/backgrounds/picks")
+async def picks(principal: PrincipalDep, store: ThemeStoreDep) -> dict[str, str]:
+    """Every conversation's picture, as {"<theme id>/<session id>": image id}."""
+    return await store.picks(ctx_for(principal))

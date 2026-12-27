@@ -46,7 +46,7 @@ MAX_RULE_CHARS: Final = 160
 DEAD_AFTER: Final = 3
 DEAD_EVERY_SECONDS: Final = 300
 _BOX_LOCK: Final = "widget-watch-box"
-# The column's own cap (migration 0399): a push line is one short line already.
+# The column's own cap (migration 0401): a push line is one short line already.
 MAX_PUSH_LINE: Final = 300
 
 

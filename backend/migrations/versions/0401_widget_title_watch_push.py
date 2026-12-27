@@ -10,15 +10,15 @@ the push's own body, at most 300 characters.
 Both are columns of tables whose RLS policies already cover every column of their rows
 (`chat_widgets` by its stamped domain, `chat_reminders` by its own), so no policy changes.
 
-Revision ID: 0399
-Revises: 0398
+Revision ID: 0401
+Revises: 0400
 Create Date: 2026-12-27
 """
 
 from alembic import op
 
-revision = "0399"
-down_revision = "0398"
+revision = "0401"
+down_revision = "0400"
 branch_labels = None
 depends_on = None
 

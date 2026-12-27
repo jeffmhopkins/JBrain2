@@ -79,6 +79,7 @@ import {
   gmailReturn,
   panelSettings,
 } from "./settingsLinks";
+import { retryThemesWhenBack, syncOwnThemes } from "./themeSync";
 import { useBackGesture } from "./useBackGesture";
 
 // The RPG (rules engine screens, dice, sheets) is the largest screen by far; loading it on
@@ -392,6 +393,14 @@ export function App() {
       stale = true;
     };
   }, [session.status]);
+
+  // The owner's own themes are made on any phone; pick up what another one saved. The cache
+  // in theme.ts painted first, so this only matters when something changed.
+  useEffect(() => {
+    if (!isOwner) return;
+    void syncOwnThemes();
+    return retryThemesWhenBack();
+  }, [isOwner]);
 
   async function logout() {
     try {

@@ -101,6 +101,7 @@ import type {
   SweepTrigger,
   Task,
   TaskAttachment,
+  ThemeOut,
   VideoDetail,
   WikiArticleOut,
   WikiLandingOut,
@@ -1821,6 +1822,35 @@ const attachmentExtracts = new Map<string, AttachmentExtract[]>();
 const analyzingAttachments = new Set<string>();
 // Notes with a note-level re-run in flight (409s a second POST).
 const analyzingNotes = new Set<string>();
+
+// The owner's own themes (GET /api/themes, PUT/DELETE /api/themes/{id}): one to show the Yours row.
+let THEMES: ThemeOut[] = [
+  {
+    id: "mine-kitchen",
+    name: "Kitchen at night",
+    colors: {
+      bg: "#100d0b",
+      surface: "#1a1613",
+      "surface-2": "#231e1a",
+      border: "#3a322b",
+      text: "#ece4da",
+      "text-2": "#a89a8b",
+      "text-3": "#6a5f55",
+      steel: "#d0a070",
+      green: "#8fbc9a",
+      amber: "#c9a36a",
+      rose: "#cf8a8f",
+      violet: "#a493c9",
+    },
+    background: {
+      dim: 55,
+      idea: "Warm kitchen window at night, rain on the glass",
+      count: 4,
+      nightly: true,
+      images: ["mock-gallery-theme-1", "mock-gallery-theme-2", "mock-gallery-theme-3"],
+    },
+  },
+];
 
 // The first server-synced settings object (theme/text-size stay local).
 const SETTINGS: AppSettings = {
@@ -8511,6 +8541,53 @@ export const mockFetch: typeof fetch = async (input, init) => {
     }
   }
   if (path === "/api/map-places" || path.startsWith("/api/map-places/")) return mockMapPlaces();
+  if (path === "/api/themes" && method === "GET") return json({ themes: THEMES });
+  if (path === "/api/themes/backgrounds/jobs") return json({ available: true, jobs: [] });
+  const bgRoute = path.match(/^\/api\/themes\/([a-z0-9-]+)\/background(?:\/([^/]+))?$/);
+  if (bgRoute) {
+    const [, id, rest] = bgRoute;
+    const theme = THEMES.find((t) => t.id === id);
+    if (!theme) return json({ detail: "no such theme" }, 404);
+    const images = theme.background?.images ?? [];
+    if (rest === "pick") {
+      // The mock gives every chat the set's first.
+      return json({ image_id: images[0] ?? null });
+    }
+    if (rest === "photo" || rest === "generate") {
+      // Lands at once here; the box makes them one by one.
+      const made = `mock-gallery-theme-${Date.now().toString(36)}`;
+      theme.background = {
+        ...(theme.background ?? { dim: 55, idea: "", count: 4, nightly: false }),
+        images: [...images, made],
+      };
+      return rest === "photo" ? json({ id: made }) : json({ available: true, jobs: [] }, 202);
+    }
+    if (method === "DELETE" && rest && theme.background)
+      theme.background = { ...theme.background, images: images.filter((i) => i !== rest) };
+    else if (method === "DELETE")
+      THEMES = THEMES.map((t) => (t.id === id ? { id: t.id, name: t.name, colors: t.colors } : t));
+    return json({ themes: THEMES });
+  }
+  const themeId = path.match(/^\/api\/themes\/([a-z0-9-]+)$/)?.[1];
+  if (themeId && method === "PUT") {
+    const body = JSON.parse(String(init?.body)) as Omit<ThemeOut, "id">;
+    const old = THEMES.find((t) => t.id === themeId);
+    const images = old?.background?.images ?? [];
+    const theme: ThemeOut = {
+      id: themeId,
+      name: body.name,
+      colors: body.colors,
+      ...(body.background ? { background: { ...body.background, images } } : {}),
+    };
+    THEMES = THEMES.some((t) => t.id === themeId)
+      ? THEMES.map((t) => (t.id === themeId ? theme : t))
+      : [...THEMES, theme];
+    return json({ themes: THEMES });
+  }
+  if (themeId && method === "DELETE") {
+    THEMES = THEMES.filter((t) => t.id !== themeId);
+    return json({ themes: THEMES });
+  }
   if (path === "/api/settings" && method === "GET") return json(SETTINGS);
   if (path === "/api/settings" && method === "PUT") {
     const patch = JSON.parse(String(init?.body)) as Record<string, unknown>;

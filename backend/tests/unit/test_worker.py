@@ -802,6 +802,9 @@ async def test_run_registers_all_job_handlers(
         # 0318 seeds its nightly schedule and the report's manual trigger.
         "review_tool_use",
         "write_tool_review_report",
+        # The chat's nightly background pictures (theme_backgrounds.py) — in-code only;
+        # migration 0400 seeds its schedule.
+        "refresh_theme_backgrounds",
     }
 
 

@@ -1,6 +1,6 @@
 # Pixel Watch voice app: a spoken back-and-forth with jerv light (in progress)
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** W0🟡 W1✅ W2🟡 W3🟡
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** W0🟡 W1✅ W2🟡 W3🟡
 
 The owner, 2026-12-23: *"Can we start pixel watch app too? With full interactive voice? So a growbot
 style conversation, but with a 'jerv light'?"* A Wear OS app for his Pixel Watch 3 (Wi-Fi and
@@ -28,7 +28,7 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   "Watch" chat a day, titled by the day (origin `watch`, migration 0375; each talk marked where it began), and holds the worker's background work
   (`voice_awake_until`). Limits: a minute of speech a turn, 30 s idle, 20 min a talk, two talks
   at once. **Built third: the reply fields, a watch reminder's turn and the QR contents.**
-  `[[time]]`, `[[calc: …]]` and `[[remind: when | line]]` in jerv light's reply, filled in by the
+  `[[time]]`, `[[calc: …]]`, `[[days: date]]` and `[[remind: when | line]]` in jerv light's reply, filled in by the
   box when the turn ends (`agent/reply_fields.py`, ASSISTANT.md `jerv_light`): the box's clock,
   `calculate`'s grammar, and the `reminder` tool's own set with every limit, its prompt the
   owner's heard words; each reminder set comes to the watch as a JT2 `REMINDER` chip

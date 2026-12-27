@@ -1,0 +1,202 @@
+// The box's food tables (FOOD_TRACKER_PLAN.md F7a): USDA FoodData Central and Open Food Facts,
+// downloaded to the box so a lookup never leaves it. Each can be downloaded, fetched again or
+// removed from here, never from a shell. The estimate and Jerv read them as references.
+
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../api/client";
+import { Sheet } from "../components/Sheet";
+import type { FoodRefSource } from "./types";
+
+const POLL_MS = 2000;
+
+const ABOUT: Record<FoodRefSource["id"], string> = {
+  usda: "Plain foods like eggs, coffee and chicken, measured by the USDA, plus US brands.",
+  off: "Packaged products from around the world with their barcodes, entered by volunteers.",
+};
+
+function size(bytes: number): string {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
+  return `${Math.round(bytes / 1e6)} MB`;
+}
+
+function count(rows: number): string {
+  if (rows >= 1e6) return `${(rows / 1e6).toFixed(1)} million foods`;
+  return `${rows.toLocaleString()} foods`;
+}
+
+function running(s: FoodRefSource): boolean {
+  return s.state === "downloading" || s.state === "importing";
+}
+
+function status(s: FoodRefSource): string {
+  if (s.state === "downloading") {
+    const pct =
+      s.bytes_total > 0 ? Math.min(99, Math.floor((100 * s.bytes_done) / s.bytes_total)) : 0;
+    return `Downloading… ${pct}%`;
+  }
+  if (s.state === "importing") return "Reading it in…";
+  if (s.state === "ready") return `${count(s.rows)}${s.release ? ` · ${s.release}` : ""}`;
+  if (s.state === "failed") return s.error || "The download failed.";
+  return `Not downloaded · ${size(s.size_bytes)}`;
+}
+
+function progress(s: FoodRefSource): number | null {
+  if (!running(s) || s.bytes_total <= 0) return null;
+  return Math.min(1, s.bytes_done / s.bytes_total);
+}
+
+function RefRow({
+  source,
+  onInstall,
+  onRemove,
+}: {
+  source: FoodRefSource;
+  onInstall: () => Promise<void>;
+  onRemove: () => Promise<void>;
+}) {
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const has = source.rows > 0;
+  // A failed first download has no rows, but its error is cleared by removing it too.
+  const removable = has || source.state === "failed";
+  const frac = progress(source);
+
+  async function act(fn: () => Promise<void>) {
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      setBusy(false);
+      setArmed(false);
+    }
+  }
+
+  return (
+    <li className="food-ref">
+      <div className="food-ref-head">
+        <span className="food-ref-title">{source.title}</span>
+        <span className="food-ref-licence">{source.licence}</span>
+      </div>
+      <p className="food-ref-about">{ABOUT[source.id]}</p>
+      <p className={`food-ref-status${source.state === "failed" ? " food-error-line" : ""}`}>
+        {status(source)}
+      </p>
+      {source.state === "ready" && source.error && (
+        // An update that did not finish: the old copy still answers, and this says why.
+        <p className="food-ref-status food-error-line">{source.error}</p>
+      )}
+      {running(source) && (
+        <progress
+          className="food-ref-bar"
+          aria-label={`${source.title} progress`}
+          max={100}
+          {...(frac === null ? {} : { value: Math.round(frac * 100) })}
+        />
+      )}
+      {!running(source) && (
+        <div className="food-ref-actions">
+          <button
+            type="button"
+            className={`food-btn${has ? "" : " food-btn-primary"}`}
+            disabled={busy}
+            onClick={() => void act(onInstall)}
+          >
+            {has
+              ? "Update"
+              : source.state === "failed"
+                ? "Try again"
+                : `Download ${size(source.size_bytes)}`}
+          </button>
+          {removable && (
+            <button
+              type="button"
+              className={`sheet-action sheet-action-danger${armed ? " armed" : ""}`}
+              disabled={busy}
+              onBlur={() => setArmed(false)}
+              onClick={() => {
+                if (!armed) {
+                  setArmed(true);
+                  return;
+                }
+                void act(onRemove);
+              }}
+            >
+              {armed ? "Tap again to remove" : "Remove"}
+            </button>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function FoodRefsSheet({ onClose }: { onClose: () => void }) {
+  const [sources, setSources] = useState<FoodRefSource[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setSources(await api.foodRefs());
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const anyRunning = sources?.some(running) ?? false;
+  useEffect(() => {
+    if (!anyRunning) return;
+    const timer = window.setInterval(() => void load(), POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [anyRunning, load]);
+
+  async function install(id: FoodRefSource["id"]) {
+    try {
+      setSources(await api.foodInstallRef(id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function remove(id: FoodRefSource["id"]) {
+    try {
+      await api.foodRemoveRef(id);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  return (
+    <Sheet title="Food references" onClose={onClose}>
+      <div className="food-refs">
+        <p className="food-hint">
+          Calorie counts check these tables first. They are references: the model still decides, and
+          looking a food up never leaves the box.
+        </p>
+        {sources === null && !error && <p className="food-hint">Loading…</p>}
+        {sources && (
+          <ul className="food-ref-list">
+            {sources.map((s) => (
+              <RefRow
+                key={s.id}
+                source={s}
+                onInstall={() => install(s.id)}
+                onRemove={() => remove(s.id)}
+              />
+            ))}
+          </ul>
+        )}
+        {error && (
+          <p className="food-error-line" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </Sheet>
+  );
+}

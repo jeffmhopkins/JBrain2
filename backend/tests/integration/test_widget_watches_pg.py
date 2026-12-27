@@ -766,8 +766,8 @@ async def test_a_push_is_kept_on_its_row_and_the_box_list_names_the_widget_by_it
     assert [i for i in await watches.listed(read_context(pid, ("general",)), now=_now())] == []
 
 
-_MIGRATION_0399 = (
-    Path(__file__).parents[2] / "migrations" / "versions" / "0399_widget_title_watch_push.py"
+_MIGRATION_0401 = (
+    Path(__file__).parents[2] / "migrations" / "versions" / "0401_widget_title_watch_push.py"
 )
 
 
@@ -775,7 +775,7 @@ def test_the_title_and_push_columns_go_and_come_back_with_their_migration(
     database_url: str,  # noqa: F811
     _pg_cluster: _Cluster,  # noqa: F811
 ) -> None:
-    spec = importlib.util.spec_from_file_location("migration_0399_pg", _MIGRATION_0399)
+    spec = importlib.util.spec_from_file_location("migration_0401_pg", _MIGRATION_0401)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

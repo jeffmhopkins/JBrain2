@@ -57,6 +57,7 @@ function fakeBox(
             : [DEVICE],
         );
       }
+      if (path === "/api/themes") return json({ themes: [] });
       if (path === "/api/sdr/radios") return json({ radios: [] });
       if (path === "/api/jcontrol") return json({ pcs: [] });
       if (path === "/api/endpoint/status") return json({ panels: [] });
@@ -213,9 +214,13 @@ describe("DeviceSettingsScreen this phone", () => {
     fakeBox();
     setup("phone");
     tap("Theme");
+    expect(row("Theme")).toHaveTextContent("Follow phone");
     fireEvent.click(
-      within(screen.getByRole("group", { name: "Theme" })).getByRole("button", { name: "Dark+" }),
+      within(screen.getByRole("group", { name: "Theme mode" })).getByRole("button", {
+        name: "One theme",
+      }),
     );
+    fireEvent.click(screen.getByRole("button", { name: "Dark+" }));
     expect(getThemePref()).toBe("dark-bright");
     expect(row("Theme")).toHaveTextContent("Dark+");
     tap("Text size");

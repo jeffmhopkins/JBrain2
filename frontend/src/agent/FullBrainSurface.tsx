@@ -25,6 +25,7 @@ import {
   useState,
 } from "react";
 import { type ModelLoad, api, faviconUrl } from "../api/client";
+import type { Backdrop } from "../chatBackdrop";
 import { TakeControlButton } from "../coder/JervDesktopSheet";
 import { FadeIn } from "../components/FadeIn";
 import { ClockIcon, WatchIcon } from "../components/icons";
@@ -267,6 +268,8 @@ interface TranscriptProps extends Props {
 
 interface Props {
   fb: FullBrain;
+  /** The theme's picture behind this chat, under its background color (chatBackdrop.ts). */
+  backdrop?: Backdrop | null | undefined;
   /** Seed the composer, for "Ask this chat" on a past-chat link. Absent, links only open. */
   onAskChat?: ((draft: string) => void) | undefined;
   /** Open a source note by id (from a Worked-block card). */
@@ -1112,6 +1115,7 @@ export function FullBrainSurface({
   planWaiting,
   modelLoad,
   messageMenu,
+  backdrop,
 }: Props): ReactNode {
   const { panel, setPanel } = fb;
   // A dock covers the omnibox, so a composer left focused would keep the keyboard up
@@ -1128,7 +1132,17 @@ export function FullBrainSurface({
   // a swipe away on the omnibox — right for Sessions, left for Artifacts. Both open
   // full height, over the top bar and the omnibox, so only back closes them.
   return (
-    <div className="fb-shell">
+    <div
+      className={`fb-shell${backdrop ? " has-bg" : ""}`}
+      style={
+        backdrop
+          ? ({
+              "--bg-dim": `${backdrop.dim}%`,
+              backgroundImage: `linear-gradient(var(--bg-veil), var(--bg-veil)), url("${backdrop.url}")`,
+            } as CSSProperties)
+          : undefined
+      }
+    >
       {fb.active ? (
         <ReminderStrip
           key={fb.active.id}

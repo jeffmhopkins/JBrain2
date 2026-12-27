@@ -80,7 +80,9 @@ function Harness({
   readAloud,
   modelLoad,
   mode = "fullbrain",
+  backdrop,
 }: {
+  backdrop?: { url: string; dim: number } | null;
   d: FullBrainDeps;
   onOpenNote?: (id: string) => void;
   onOpenEntity?: (id: string) => void;
@@ -108,6 +110,7 @@ function Harness({
         // The turn-level tests don't exercise the report player's story playback.
         readAloud={readAloud && { playSections: vi.fn(), progress: null, ...readAloud }}
         modelLoad={modelLoad}
+        backdrop={backdrop}
       />
       <input aria-label="Composer" value={text} onChange={(e) => setText(e.target.value)} />
       <button type="button" onClick={() => fb.send(text, files ? { files } : undefined)}>
@@ -148,6 +151,20 @@ function readerScroll(chat: HTMLElement, top: number): void {
 }
 
 describe("FullBrainSurface", () => {
+  it("lays the theme's background over its picture at the theme's darkness", async () => {
+    const d = deps({ listSessions: vi.fn(async () => []) });
+    const { container, rerender } = render(
+      <Harness d={d} backdrop={{ url: "/api/images/generated/p1", dim: 70 }} />,
+    );
+    const shell = container.querySelector(".fb-shell") as HTMLElement;
+    expect(shell).toHaveClass("has-bg");
+    expect(shell.style.getPropertyValue("--bg-dim")).toBe("70%");
+    expect(shell.style.backgroundImage).toContain('url("/api/images/generated/p1")');
+    rerender(<Harness d={d} backdrop={null} />);
+    expect(shell).not.toHaveClass("has-bg");
+    expect(shell.style.backgroundImage).toBe("");
+  });
+
   it("opens the Sessions panel when there is no active session", async () => {
     render(<Harness d={deps({ listSessions: vi.fn(async () => []) })} />);
     await waitFor(() => expect(document.querySelector(".panel.left.open")).toBeInTheDocument());

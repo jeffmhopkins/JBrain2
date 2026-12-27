@@ -435,7 +435,7 @@ class ChatReminder(Base):
         DateTime(timezone=True), nullable=True
     )
     dead_told_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # A watch's newest push and its words (0399), for its rows' "Pushed 9:12 AM: ..." line.
+    # A watch's newest push and its words (0401), for its rows' "Pushed 9:12 AM: ..." line.
     last_push_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_push_line: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -456,7 +456,7 @@ class ChatWidget(Base):
     )
     domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"))
     name: Mapped[str] = mapped_column(Text)
-    # Added after W4 (0399): the name the owner reads, where the slug was shown; null shows the
+    # Added after W4 (0401): the name the owner reads, where the slug was shown; null shows the
     # slug prettified.
     title: Mapped[str | None] = mapped_column(Text, nullable=True)
     sources: Mapped[list[dict[str, str]]] = mapped_column(JSONB, default=list)
