@@ -67,7 +67,11 @@ Dual theme, dark-first. Implementation:
   `app.settings` key and synced across phones (`GET /api/themes`, then `PUT` / `DELETE
   /api/themes/{id}` one theme at a time, so two phones never undo each other). The phone
   caches the list for first paint and queues any write the box hasn't taken; a sync lays
-  that queue over the box's list. A pick naming a theme deleted elsewhere wears Dark.
+  that queue over the box's list, and the queue is sent again when the phone comes back
+  online or the app is reopened. A write the box refuses for good (a 51st theme) is dropped
+  with a line saying so, so it never holds up later ones. Deleting the theme this phone wears
+  puts it on Dark+ or Light by the deleted theme's background; a pick naming a theme deleted
+  on another phone (whose colors this phone no longer has) wears Dark.
   An inline theme sets its custom properties on `<html>` over `[data-theme]` set to `dark` or
   `light` by its background's luminance, so per-light/dark stylesheet rules still apply.
 - **Editor:** Device settings → This phone → Theme, opened in place like every setting:

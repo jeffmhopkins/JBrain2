@@ -34,6 +34,8 @@ import { PickOne } from "./PickOne";
 import { ConfirmButton } from "./SettingsControls";
 
 const SAVE_AFTER_MS = 700;
+// The box keeps at most this many (api/themes.py MAX_THEMES).
+const MAX_OWN = 50;
 // Any of these ends a drag; a cancelled one must not leave the square following the mouse.
 const ENDS = ["pointerup", "pointercancel", "lostpointercapture"] as const;
 
@@ -287,8 +289,11 @@ export function ThemeEditor({ onLabel }: { onLabel: (label: string) => void }): 
     setError(null);
     if (timer.current) clearTimeout(timer.current);
     const go = () => {
-      void flushThemes().then((ok) => {
-        if (!ok && hasUnsavedThemes()) {
+      void flushThemes().then(({ ok, refused }) => {
+        if (refused) {
+          setError(`The box didn't keep that change: ${refused}`);
+          void syncOwnThemes().then(setOwn);
+        } else if (!ok && hasUnsavedThemes()) {
           setError(
             "Couldn't reach the box. It's kept on this phone and saves when the box is back.",
           );
@@ -414,16 +419,18 @@ export function ThemeEditor({ onLabel }: { onLabel: (label: string) => void }): 
       <p className="th-lab">Yours</p>
       <div className="th-grid">
         {own.map(card)}
-        <button
-          type="button"
-          className="th-card th-new"
-          onClick={() => setNaming({ mode: "save", name: `${view.name} (mine)` })}
-        >
-          <span className="sl-plus" aria-hidden="true">
-            +
-          </span>
-          Copy {view.name}
-        </button>
+        {own.length < MAX_OWN && (
+          <button
+            type="button"
+            className="th-card th-new"
+            onClick={() => setNaming({ mode: "save", name: `${view.name} (mine)` })}
+          >
+            <span className="sl-plus" aria-hidden="true">
+              +
+            </span>
+            Copy {view.name}
+          </button>
+        )}
       </div>
 
       {draft && draft.baseId === view.id && !naming && (

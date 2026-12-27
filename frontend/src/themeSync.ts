@@ -6,9 +6,9 @@
 // (a save or a delete), stored so it outlives a closed app or a box that was down. Every
 // read of the box's list lays the pending writes over it, so a sync can never take back a
 // change the box hasn't heard about yet; each write leaves the queue only once the box has
-// taken it.
+// taken it, or refused it for good.
 
-import { api } from "./api/client";
+import { ApiError, api } from "./api/client";
 import { getOwnThemes, setOwnThemes } from "./theme";
 import { type Theme, asColors } from "./themeColors";
 
@@ -20,7 +20,18 @@ type Pending = Record<string, Theme | null>;
 // Bumped by every local change and every write the box takes, so a read that left before
 // either can't paint an older list.
 let generation = 0;
-let flushing: Promise<boolean> | null = null;
+let flushing: Promise<FlushResult> | null = null;
+
+/** `ok`: the box has every write. `refused`: what it turned down for good (dropped). */
+export interface FlushResult {
+  ok: boolean;
+  refused: string | null;
+}
+
+// A refusal that sending again can't change (a 51st theme, a bad shape). Anything else, the
+// box being down or the phone offline, stays queued for the next try.
+const final = (e: unknown) =>
+  e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status);
 
 function readPending(): Pending {
   try {
@@ -73,28 +84,30 @@ function overlay(box: Theme[], pending: Pending): Theme[] {
   return out;
 }
 
-/** Send every pending write. True when the box has them all. */
-export function flushThemes(): Promise<boolean> {
+/** Send every pending write, one theme at a time. */
+export function flushThemes(): Promise<FlushResult> {
   if (flushing) return flushing;
   flushing = (async () => {
-    try {
-      for (;;) {
-        const pending = readPending();
-        const next = Object.entries(pending)[0];
-        if (!next) return true;
-        const [id, theme] = next;
+    let refused: string | null = null;
+    for (;;) {
+      const next = Object.entries(readPending())[0];
+      if (!next) return { ok: true, refused };
+      const [id, theme] = next;
+      try {
         if (theme) await api.putTheme(theme);
         else await api.deleteTheme(id);
-        // Only clear it if it wasn't changed again while the write was out.
-        const now = readPending();
-        if (JSON.stringify(now[id]) === JSON.stringify(theme)) {
-          delete now[id];
-          writePending(now);
-        }
-        generation += 1;
+      } catch (e) {
+        if (!final(e)) return { ok: false, refused };
+        // Dropped, so it can't hold up every later write; the next sync shows the box's list.
+        refused = e instanceof Error ? e.message : "refused";
       }
-    } catch {
-      return false;
+      // Only clear it if it wasn't changed again while the write was out.
+      const now = readPending();
+      if (JSON.stringify(now[id]) === JSON.stringify(theme)) {
+        delete now[id];
+        writePending(now);
+      }
+      generation += 1;
     }
   })();
   // Cleared after the assignment above: with nothing to send the body finishes before it.
@@ -103,6 +116,19 @@ export function flushThemes(): Promise<boolean> {
     if (flushing === run) flushing = null;
   });
   return run;
+}
+
+/** Try again whenever the phone may have its box back: online again, or the app reopened. */
+export function retryThemesWhenBack(): () => void {
+  const retry = () => {
+    if (document.visibilityState === "visible" && hasUnsavedThemes()) void flushThemes();
+  };
+  window.addEventListener("online", retry);
+  document.addEventListener("visibilitychange", retry);
+  return () => {
+    window.removeEventListener("online", retry);
+    document.removeEventListener("visibilitychange", retry);
+  };
 }
 
 /** Read the box's list into the cache, under any writes it hasn't taken, then send those. */

@@ -77,7 +77,7 @@ import {
   gmailReturn,
   panelSettings,
 } from "./settingsLinks";
-import { syncOwnThemes } from "./themeSync";
+import { retryThemesWhenBack, syncOwnThemes } from "./themeSync";
 import { useBackGesture } from "./useBackGesture";
 
 // The RPG (rules engine screens, dice, sheets) is the largest screen by far; loading it on
@@ -397,6 +397,7 @@ export function App() {
   useEffect(() => {
     if (!isOwner) return;
     void syncOwnThemes();
+    return retryThemesWhenBack();
   }, [isOwner]);
 
   async function logout() {

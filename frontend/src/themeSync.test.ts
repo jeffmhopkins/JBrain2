@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getOwnThemes, setOwnThemes } from "./theme";
 import { BUILTIN_THEMES, type Colors } from "./themeColors";
-import { flushThemes, hasUnsavedThemes, keepTheme, syncOwnThemes } from "./themeSync";
+import {
+  flushThemes,
+  hasUnsavedThemes,
+  keepTheme,
+  retryThemesWhenBack,
+  syncOwnThemes,
+} from "./themeSync";
 
 const DARK = BUILTIN_THEMES[0]?.colors as Colors;
 const theme = (id: string, name = id) => ({ id, name, colors: DARK });
@@ -61,9 +67,53 @@ describe("themeSync", () => {
     await vi.waitFor(() => expect(fake.sent).toContain("PUT /api/themes/mine-a"));
     keepTheme("mine-a", theme("mine-a", "Second"));
     fake.release();
-    expect(await done).toBe(true);
+    expect(await done).toEqual({ ok: true, refused: null });
     // The second name went out too, and only then left the queue.
     expect(fake.sent.filter((s) => s.startsWith("PUT"))).toHaveLength(2);
     expect(hasUnsavedThemes()).toBe(false);
+  });
+
+  it("drops a write the box refuses for good, so it can't hold up the rest", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {} }));
+    const sent: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input, init) => {
+        sent.push(`${init?.method} ${String(input)}`);
+        return String(input).endsWith("mine-full")
+          ? new Response(JSON.stringify({ detail: "at most 50 themes" }), { status: 409 })
+          : new Response(JSON.stringify({ themes: [] }), {
+              headers: { "Content-Type": "application/json" },
+            });
+      }),
+    );
+    keepTheme("mine-full", theme("mine-full"));
+    keepTheme("mine-b", null);
+    expect(await flushThemes()).toEqual({ ok: true, refused: "at most 50 themes" });
+    expect(sent).toEqual(["PUT /api/themes/mine-full", "DELETE /api/themes/mine-b"]);
+    expect(hasUnsavedThemes()).toBe(false);
+  });
+
+  it("keeps a write the box couldn't take, and sends it when the phone is back online", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {} }));
+    let down = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () =>
+        down
+          ? new Response("{}", { status: 503 })
+          : new Response(JSON.stringify({ themes: [] }), {
+              headers: { "Content-Type": "application/json" },
+            }),
+      ),
+    );
+    keepTheme("mine-a", theme("mine-a"));
+    expect((await flushThemes()).ok).toBe(false);
+    expect(hasUnsavedThemes()).toBe(true);
+    const stop = retryThemesWhenBack();
+    down = false;
+    window.dispatchEvent(new Event("online"));
+    await vi.waitFor(() => expect(hasUnsavedThemes()).toBe(false));
+    stop();
   });
 });

@@ -207,4 +207,30 @@ describe("ThemeEditor", () => {
     await waitFor(() => expect(onLabel).toHaveBeenLastCalledWith("Dark"));
     expect(screen.getByText("Colors · Dark")).toBeInTheDocument();
   });
+
+  it("says so when the box refuses a theme, and offers no copy past fifty", async () => {
+    const many = Array.from({ length: 50 }, (_, i) => ({ ...MINE, id: `mine-${i}` }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (_input, init) =>
+        (init?.method ?? "GET") === "GET"
+          ? new Response(JSON.stringify({ themes: many.slice(0, 49) }), {
+              headers: { "Content-Type": "application/json" },
+            })
+          : new Response(JSON.stringify({ detail: "at most 50 themes" }), { status: 409 }),
+      ),
+    );
+    setThemePref("dark");
+    mount();
+    await waitFor(() => expect(getOwnThemes()).toHaveLength(49));
+    fireEvent.click(screen.getByRole("button", { name: /Copy Dark/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(screen.getByText("The box didn't keep that change: at most 50 themes")).toBeVisible(),
+    );
+    cleanup();
+    setOwnThemes(many);
+    mount();
+    expect(screen.queryByRole("button", { name: /Copy Dark/ })).toBeNull();
+  });
 });
