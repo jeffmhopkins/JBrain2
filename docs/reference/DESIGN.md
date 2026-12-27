@@ -3132,7 +3132,7 @@ with a 1px gap. Above each bar its figure and its usual line (*usual by 11:17a *
 avg* looking back, *usually nothing yet*, *no week to compare yet*, *not sent from Health
 Connect*). Under the bars a bracket spans the longer bar's overhang with *burned 330 more* (*ate
 … more*). The card has no footer (owner, 2026-12-27: *"doesn't need that bottom gray line"*): the
-legend and the day's protein are in the sheet. The whole card is one tap target and opens **Energy today**
+legend is gone and the day's protein is in the sheet. The whole card is one tap target and opens **Energy today**
 (`food/EnergyDay.tsx`), a sheet with the same headline and figures over a since-midnight chart:
 12a/6a/noon/6p/12a on dashed hairlines, eaten as an `--amber` step at each meal (a dot per meal),
 burned as a straight `--green` climb to its running total, both 2.6px over a blurred copy, the
