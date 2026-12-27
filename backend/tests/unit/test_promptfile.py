@@ -137,3 +137,24 @@ def test_vision_files_round_trip_and_run_on_the_vision_tier() -> None:
     # Both image tasks declare the vision tier (adapter picks an image model).
     assert ocr.strength == "vision" and OCR_STRENGTH == "vision"
     assert caption.strength == "vision" and DESCRIPTION_STRENGTH == "vision"
+
+
+def test_an_optional_output_property_fails_at_load(tmp_path: Path) -> None:
+    # The adapter sends output schemas strict; the box's engine answered the meal estimate's
+    # optional `usual` with HTTP 400 on every call, so no typed or photo meal was ever counted.
+    path = _write(
+        tmp_path,
+        "---\nname: t\nversion: v1\nstrength: low\noutput:\n  format: json\n  schema:\n"
+        "    type: object\n    properties:\n      items:\n        type: array\n"
+        "        items:\n          type: object\n          properties:\n"
+        "            name: {type: string}\n            usual: {type: [string, 'null']}\n"
+        "          required: [name]\n    required: [items]\n---\nbody\n",
+    )
+    with pytest.raises(PromptError, match="usual"):
+        load_prompt(path)
+
+
+def test_every_shipped_prompt_schema_requires_all_its_properties() -> None:
+    src = Path(__file__).parents[2] / "src/jbrain"
+    for path in sorted(src.rglob("*.prompt")):
+        load_prompt(path)
