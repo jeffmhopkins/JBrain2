@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅)
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅)
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -12,9 +12,11 @@ read these two logs and nothing else in health (§6).
 - **Food & weight** is a launcher card that opens on **Today**: the day's running calories, this
   morning's weight with its 7-day average, and the day's meals as photos (mock B). A camera button
   and a Weight button sit in the corner.
-- **Camera** opens the phone's camera straight away (the system camera through
-  `<input capture="environment">`; mock A's custom viewfinder is not reachable from a PWA). The
-  shot is saved at once as a meal and appears on Today as *Estimating…*.
+- **Camera** opens JBrain's own full-screen viewfinder straight away (`getUserMedia`, with zoom
+  stops and Flip). It was first the system camera through `<input capture="environment">`, but
+  Android opens that in a cramped 4:3 capture mode (owner, 2026-12-27), so the system camera is now
+  a **Phone camera** button on the viewfinder and the fallback where a page can't open a camera.
+  The shot is saved at once as a meal and appears on Today as *Estimating…*.
 - The **estimate sheet** (mock A frame 2) shows the items, grams, calories and protein, carbs and
   fat once the box's vision model answers. It is already saved; nothing needs confirming.
 - **Fix a line** (mock A frame 3): change the grams with a stepper, rename the item, remove it,

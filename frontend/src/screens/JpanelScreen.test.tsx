@@ -1132,6 +1132,27 @@ describe("send to panel", () => {
     await screen.findByRole("heading", { name: "Review" });
   }
 
+  it("takes a photo in its own full-screen camera, with the phone's camera one tap away", async () => {
+    // A camera the page can ask for, refused: the viewfinder offers the phone's camera instead.
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: vi.fn(async () => Promise.reject(new Error("NotAllowedError"))) },
+      configurable: true,
+    });
+    try {
+      fetchMock.mockImplementation(box());
+      await openComposer();
+      fireEvent.click(screen.getByRole("button", { name: "Take photo" }));
+      expect(screen.getByLabelText("Viewfinder")).toBeInTheDocument();
+      const phone = screen.getByTestId("pn-phone-camera") as HTMLInputElement;
+      const click = vi.spyOn(phone, "click").mockImplementation(() => {});
+      fireEvent.click(await screen.findByRole("button", { name: "Use the phone camera" }));
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(screen.queryByLabelText("Viewfinder")).toBeNull();
+    } finally {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    }
+  });
+
   it("lists what was sent to the display, with how each ended", async () => {
     const asked: string[] = [];
     fetchMock.mockImplementation(
