@@ -188,7 +188,9 @@ function NightBody({
     <>
       <Lanes list={list} ctl={ctl} t0={t0} cursor={cursor} onCursor={setCursor} night={night} />
       <NightHeart heart={heart} t0={t0} ctl={ctl} cursor={cursor} />
-      <p className="ft-readout-hint">Pinch to zoom into the night · hold to read a stage and its heart rate</p>
+      <p className="ft-readout-hint">
+        Pinch to zoom into the night · hold to read a stage and its heart rate
+      </p>
       <div className="sn-stats">
         <div className="ft-stat">
           <b>{minutesText(total)}</b>
