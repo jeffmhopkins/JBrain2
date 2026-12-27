@@ -89,6 +89,16 @@ describe("useChatBackdrop", () => {
     expect(result.current).toBeNull();
   });
 
+  it("shows a new chat the set's next picture, the one the box will give it", () => {
+    box(() => PIC(3));
+    const theme = withPictures([PIC(1), PIC(2), PIC(3)]);
+    const bg = theme.background as NonNullable<Theme["background"]>;
+    setOwnThemes([{ ...theme, background: { ...bg, next: 2 } }]);
+    setThemePref("mine-a");
+    const { result } = renderHook(() => useChatBackdrop(null));
+    expect(result.current?.url).toContain(PIC(3));
+  });
+
   it("reads the phone's screen in device pixels, portrait", () => {
     vi.stubGlobal("screen", { width: 915, height: 412 });
     vi.stubGlobal("devicePixelRatio", 2.625);

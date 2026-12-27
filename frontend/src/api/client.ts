@@ -2080,6 +2080,7 @@ export interface ThemeOut {
     nightly: boolean;
     size?: { w: number; h: number };
     images: string[];
+    next?: number;
   };
 }
 
@@ -8484,7 +8485,9 @@ export const api = {
   async putTheme(theme: ThemeOut): Promise<ThemeOut[]> {
     const { id, background, ...rest } = theme;
     // The pictures are the box's to change (their own routes below); a save never sends them.
-    const body = background ? { ...rest, background: { ...background, images: undefined } } : rest;
+    const body = background
+      ? { ...rest, background: { ...background, images: undefined, next: undefined } }
+      : rest;
     const response = await request(`/api/themes/${encodeURIComponent(id)}`, jsonInit("PUT", body));
     return ((await response.json()) as { themes: ThemeOut[] }).themes;
   },

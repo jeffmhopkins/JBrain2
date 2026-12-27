@@ -18,6 +18,7 @@ from jbrain.theme_backgrounds import (
     NotAvailable,
     fit,
     nightly_handler,
+    positive_idea,
     prompt_for,
 )
 from jbrain.theme_store import (
@@ -219,7 +220,36 @@ def test_each_picture_of_a_set_takes_the_idea_its_own_way() -> None:
     assert len(prompts) == 10
     one = prompt_for("Tide pools at dawn.", 0)
     assert one.startswith("Tide pools at dawn, ")
-    assert "lower half" in one and "No text" in one
+    # Only the picture is described: naming the interface, or what to leave out, draws it.
+    for word in ("phone", "text", "message", "watermark", "screen", "no ", "No "):
+        assert word not in one, word
+
+
+@pytest.mark.parametrize(
+    ("idea", "kept"),
+    [
+        (
+            "Abstract geometric background, no UI components just a fancy wallpaper.",
+            "Abstract geometric background",
+        ),
+        ("Misty forest without any people", "Misty forest"),
+        ("Mountains at dusk. No text.", "Mountains at dusk"),
+        ("Northern lights, but no buildings, wide sky", "Northern lights, wide sky"),
+        ("no words", "Soft abstract color"),
+        ("Nothing but stars", "Nothing but stars"),
+        ("A notebook on a desk", "A notebook on a desk"),
+        ("no-till farm at dawn", "no-till farm at dawn"),
+        ("Cottage, not-so-dark woods", "Cottage, not-so-dark woods"),
+        ("Sunset, never ending ocean", "Sunset, never ending ocean"),
+        ("Mountains. Not a cloud in the sky", "Mountains. Not a cloud in the sky"),
+        ("A city with no cars and neon lights", "A city and neon lights"),
+        ("A world without end and stars", "A world and stars"),
+        ("Tea; no. 5 perfume", "Tea; no. 5 perfume"),
+        ("Snow in Norway, a knot of trees", "Snow in Norway, a knot of trees"),
+    ],
+)
+def test_what_an_idea_asks_to_leave_out_is_never_named(idea: str, kept: str) -> None:
+    assert positive_idea(idea) == kept
 
 
 async def test_a_set_fills_in_as_each_picture_lands(
