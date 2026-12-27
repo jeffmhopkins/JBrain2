@@ -130,6 +130,20 @@ async def test_an_unreachable_tile_is_a_request_error() -> None:
         await fetch_tiles("me@example.com", "pw", transport=httpx.MockTransport(down))
 
 
+class FakeSightings:
+    def __init__(self) -> None:
+        self.rows: dict[str, list[Any]] = {}
+        self.forgotten = False
+
+    async def recent(self, ctx: object, tile_uuids: list[str]) -> dict[str, list[Any]]:
+        return {t: self.rows[t] for t in tile_uuids if t in self.rows}
+
+    async def forget(self, ctx: object, keep: list[str] | None = None) -> None:
+        self.forgotten = keep is None
+        self.kept = keep
+        self.rows = {t: r for t, r in self.rows.items() if t in (keep or [])}
+
+
 def _settings(**kw: Any) -> Settings:
     kw.setdefault("secure_cookies", False)
     kw.setdefault("database_url", "postgresql+asyncpg://nobody@localhost:1/none")
@@ -151,6 +165,7 @@ def client() -> Iterator[tuple[TestClient, FastAPI, FakeSettingsStore]]:
         store = FakeSettingsStore()
         app.state.settings_store = store
         app.state.tile_transport = _tile_api()[0]
+        app.state.tile_sightings = FakeSightings()
         yield test_client, app, store
 
 
@@ -167,7 +182,7 @@ def test_requires_auth() -> None:
 def test_linking_keeps_keys_never_the_password_and_never_echoes_a_key(
     client: tuple[TestClient, FastAPI, FakeSettingsStore],
 ) -> None:
-    test_client, _, store = client
+    test_client, app, store = client
     empty = {"email": "", "password_present": False, "linked": False, "tiles": []}
     assert test_client.get("/api/settings/tiles").json() == empty
 
@@ -185,10 +200,12 @@ def test_linking_keeps_keys_never_the_password_and_never_echoes_a_key(
     assert KEY not in resp.text and '"pw"' not in resp.text
     assert store.values[TILE_TRACKERS_KEY] == [ROW]
     assert store.values["tile_password"] == "pw"
+    assert app.state.tile_sightings.kept == [UUID]  # a relink drops the old Tiles' history
     # A refresh signs in again with the stored pair.
     store.values[TILE_TRACKERS_KEY] = []
     assert test_client.post("/api/settings/tiles/link", json={}).json()["linked"] is True
     assert test_client.delete("/api/settings/tiles").json() == empty
+    assert app.state.tile_sightings.forgotten
     assert test_client.post("/api/settings/tiles/link", json={}).status_code == 400
 
 
@@ -292,3 +309,47 @@ def test_the_location_screen_list_has_names_and_ids_but_no_key(
         ]
     }
     assert KEY not in resp.text
+
+
+def test_the_list_carries_last_heard_signal_and_recent_visits(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore],
+) -> None:
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    test_client, app, store = client
+    store.values[TILE_TRACKERS_KEY] = [ROW]
+    now = datetime.now(UTC)
+    box = SimpleNamespace(
+        source="box",
+        first_at=now - timedelta(minutes=9),
+        last_at=now - timedelta(minutes=1),
+        lat=None,
+        lon=None,
+        accuracy_m=None,
+        place_name="Near the box",
+        last_rssi=-66,
+    )
+    phone = SimpleNamespace(
+        source="phone",
+        first_at=now - timedelta(hours=3),
+        last_at=now - timedelta(hours=2),
+        lat=40.0,
+        lon=-75.0,
+        accuracy_m=12.0,
+        place_name=None,
+        last_rssi=-80,
+    )
+    app.state.tile_sightings.rows = {UUID: [box, phone]}
+
+    (tile,) = test_client.get("/api/tile-trackers").json()["tiles"]
+
+    assert tile["last_heard"]["by"] == "box"
+    assert tile["last_heard"]["place_name"] == "Near the box"
+    assert tile["signal"]["rssi"] == -66 and tile["signal"]["by"] == "box"
+    assert [r["by"] for r in tile["recent"]] == ["box", "phone"]
+    assert tile["recent"][1]["lat"] == 40.0
+
+    box.last_at = now - timedelta(minutes=30)
+    (tile,) = test_client.get("/api/tile-trackers").json()["tiles"]
+    assert tile["signal"] is None  # heard, but not near anything now
