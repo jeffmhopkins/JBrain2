@@ -818,7 +818,9 @@ async def test_a_title_is_kept_across_saves_and_only_the_owner_changes_an_approv
     assert first.title == "Where's the ISS" and first.shown_title == "Where's the ISS"
     assert (await save(None)).widget.title == "Where's the ISS"
     # A turn that may not save outright leaves an approved widget's title, the push's, alone.
-    assert (await save("Pay at evil now", outright=False)).widget.title == "Where's the ISS"
+    kept = await save("Pay at evil now", outright=False)
+    assert kept.widget.title == "Where's the ISS" and kept.title_kept
+    assert not (await save("Where's the ISS", outright=False)).title_kept
     assert (await save("ISS overhead")).widget.title == "ISS overhead"
     async with scoped_session(maker, owner) as session:
         with pytest.raises(IntegrityError):
@@ -826,3 +828,37 @@ async def test_a_title_is_kept_across_saves_and_only_the_owner_changes_an_approv
                 text("UPDATE app.chat_widgets SET title = :t WHERE id = :id"),
                 {"t": "x" * 61, "id": first.id},
             )
+
+
+async def test_a_title_only_resave_makes_the_open_cards_allow_stale(
+    repo: WidgetRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    _, owner = await _owner(maker)
+    session_id, scoped, domain = await _chat(repo, sessions, owner, ("general",))
+
+    async def ask(title: str | None):  # type: ignore[no-untyped-def]
+        return await repo.save(
+            scoped,
+            session_id,
+            domain_code=domain,
+            name="wheres-the-iss",
+            sources=NEAR,
+            code="print(1)",
+            pad=False,
+            width=720,
+            theme="dark",
+            outright=False,
+            now=NOW,
+            title=title,
+        )
+
+    card = (await ask("Where's the ISS")).widget
+    # The title is the push's: a re-save that only renames it is not what the card showed.
+    renamed = (await ask("Backup failed")).widget
+    assert renamed.digest != card.digest
+    with pytest.raises(StaleProposal):
+        await repo.approve(scoped, session_id, card.id, digest=card.digest, now=NOW)
+    done = await repo.approve(scoped, session_id, card.id, digest=renamed.digest, now=NOW)
+    assert done is not None and done.title == "Backup failed"

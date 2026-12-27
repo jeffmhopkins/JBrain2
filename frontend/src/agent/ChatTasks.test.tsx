@@ -144,7 +144,11 @@ describe("the chat's Tasks tab", () => {
     const at = new Date(NOW - 10 * 60_000).toISOString();
     stub(
       [
-        watch({ last_push_at: at, last_push_line: "N100DZ 4.1 nm from the pad" }),
+        watch({
+          last_push_at: at,
+          last_push_line: "N100DZ 4.1 nm from the pad",
+          pushed_today: true,
+        }),
         watch({
           id: "wa2",
           name: "buoy-waves",

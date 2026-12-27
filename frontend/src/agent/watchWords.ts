@@ -23,6 +23,7 @@ export type WatchLike = Pick<
       | "last_push_line"
       | "paused_at"
       | "last_ok_at"
+      | "pushed_today"
     >
   >;
 
@@ -57,14 +58,23 @@ export function cadencePill(w: WatchLike): { text: string; tone: Tone } {
   if (w.state === "paused") return { text: "Paused", tone: "grey" };
   if (w.state === "asking") return { text: "Waits for you", tone: "grey" };
   if (w.failing) return { text: cadence(w.every_seconds), tone: "bad" };
-  return { text: cadence(w.every_seconds), tone: w.last_push_at ? "amb" : "ok" };
+  return { text: cadence(w.every_seconds), tone: w.pushed_today ? "amb" : "ok" };
 }
 
-/** The dot's and the bar's colour: red while failing, amber once it pushed, grey paused. */
+/** The dot's and the bar's colour: red while failing, amber once it pushed today (the owner's
+ *  day, as the box reads it: `pushed_today`), grey paused. An older push is news, not a
+ *  warning, so it colours nothing. */
 export function watchTone(w: WatchLike): Tone {
   if (w.state === "paused" || w.state === "asking") return "grey";
   if (w.failing) return "bad";
-  return w.last_push_at ? "amb" : "ok";
+  return w.pushed_today ? "amb" : "ok";
+}
+
+/** "Dec 26, 9:12 PM": a push from before today names its day. */
+function dayClockOf(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  return `${at.toLocaleDateString([], { month: "short", day: "numeric" })}, ${clockOf(iso)}`;
 }
 
 /** The newest news: failing, paused, pushed, or when it last looked. */
@@ -82,7 +92,8 @@ export function newsLine(w: WatchLike): { text: string; tone: Tone } {
   }
   if (w.last_push_at) {
     const line = w.last_push_line ? `: ${w.last_push_line}` : "";
-    return { text: `Pushed ${clockOf(w.last_push_at)}${line}`, tone: "amb" };
+    if (w.pushed_today) return { text: `Pushed ${clockOf(w.last_push_at)}${line}`, tone: "amb" };
+    return { text: `Pushed ${dayClockOf(w.last_push_at)}${line}`, tone: "ok" };
   }
   const ran = clockOf(w.last_run_at);
   return {

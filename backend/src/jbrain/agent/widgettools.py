@@ -1084,6 +1084,12 @@ def build_widget_handlers(
             title=title,
         )
         widget = saved.widget
+        renamed = (
+            f" The title stays {widget.shown_title!r}: only the owner's own turn renames an"
+            " approved widget, since it is the title of their push."
+            if saved.title_kept
+            else ""
+        )
         if saved.outcome == "saved":
             waits = (
                 " New sources asked about earlier still wait for the owner's answer on their"
@@ -1095,7 +1101,7 @@ def build_widget_handlers(
                 f"Saved the widget {widget.name}: {len(widget.sources)} source(s) from"
                 f" {_hosts(widget.sources)}{_files_note(widget.files)}.{checked} Run it with"
                 f" widget run name={widget.name}, now and whenever the card should be"
-                f" current.{waits}",
+                f" current.{waits}{renamed}",
                 result_brief="saved",
             )
         outside = ""
@@ -1117,8 +1123,8 @@ def build_widget_handlers(
                 if reads
                 else ""
             )
-            + f"{checked} Tell the owner what it will fetch and why. You'll hear what they"
-            " answered at the start of your next turn.",
+            + f"{checked}{renamed} Tell the owner what it will fetch and why. You'll hear what"
+            " they answered at the start of your next turn.",
             view=approval_view(widget, before=saved.before, reason=reason, outside=outside),
             result_brief="asked",
         )

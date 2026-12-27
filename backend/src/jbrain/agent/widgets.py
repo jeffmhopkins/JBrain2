@@ -30,6 +30,7 @@ import hashlib
 import ipaddress
 import json
 import re
+import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -172,6 +173,7 @@ def ask_digest(
     alert_template: str | None = None,
     alert_hold: int = 1,
     files: Sequence[WidgetFile] = (),
+    title: str | None = None,
 ) -> str:
     """What the owner's Allow is bound to: the exact addresses the card showed, with the code,
     the pad flag, the controls (their ranges bound the slots) and the alert words (they reach
@@ -179,7 +181,9 @@ def ask_digest(
     later save put in their place. A widget with no controls and no alert words hashes as it
     did before they existed, so a card drawn then still answers. The hold (how many runs an
     alert must last) is bound only when it is not the default, for the same reason. The chat's
-    files a run reads are bound by name and attachment, and only when there are some."""
+    files a run reads are bound by name and attachment, and only when there are some. So is the
+    title, when it has one: it is the title of the owner's push, so a re-save can't rename the
+    widget under the card he is about to allow."""
     body: dict[str, Any] = {"sources": [s.as_json() for s in sources], "code": code, "pad": pad}
     if files:
         body["files"] = [[f.name, f.attachment_id] for f in files]
@@ -187,6 +191,8 @@ def ask_digest(
         body["alert"] = alert_template
     if alert_hold != watchalerts.DEFAULT_HOLD:
         body["hold"] = alert_hold
+    if title:
+        body["title"] = title
     if controls:
         # Keys sorted: the row comes back from jsonb in Postgres's own key order, and the
         # card's digest and the answer's must be the same string.
@@ -337,6 +343,7 @@ class Widget:
             self.asked_alert_template,
             self.asked_alert_hold,
             self.asked_files,
+            self.title,
         )
 
     @property
@@ -448,8 +455,22 @@ MAX_TITLE_CHARS: Final = 60
 
 def pretty_name(name: str) -> str:
     """ "wheres-the-iss" as "Wheres the iss": what a widget saved without a title shows."""
-    words = name.replace("-", " ").replace("_", " ").strip()
+    # A run of dashes is one space, as the panel's prettyName has it.
+    words = re.sub(r"[-_]+", " ", name).strip()
     return words[:1].upper() + words[1:] if words else "Widget"
+
+
+def _printable(raw: str) -> str:
+    """`raw` with what a notification would render invisibly or out of order taken out: control
+    characters and line breaks become spaces, and the format characters (bidi overrides,
+    zero-width joiners and spaces) go, so a title can't hide words or read backwards."""
+    out = []
+    for ch in raw:
+        kind = unicodedata.category(ch)
+        if kind == "Cf":
+            continue
+        out.append(" " if kind in ("Cc", "Zl", "Zp") else ch)
+    return "".join(out)
 
 
 def check_title(raw: object) -> str | None:
@@ -457,7 +478,7 @@ def check_title(raw: object) -> str | None:
     the title of the owner's push. None when not given; a save without one keeps the last."""
     if raw is None:
         return None
-    title = " ".join(str(raw).split())
+    title = " ".join(_printable(str(raw)).split())
     if not title:
         return None
     if len(title) > MAX_TITLE_CHARS:
@@ -568,6 +589,9 @@ class Saved:
     outcome: str
     # The approved sources before this save, for the card's "+" on an added address.
     before: tuple[Source, ...] = ()
+    # A title this save named but did not set: on an approved widget only the owner's own clean
+    # turn renames it, and the tool says so rather than letting the turn think it took.
+    title_kept: bool = False
 
 
 def _same_files(a: Sequence[WidgetFile], b: Sequence[WidgetFile]) -> bool:
@@ -802,8 +826,11 @@ class WidgetRepo:
                 and _same_files(_files(row.files), files)
             )
             row.width, row.theme, row.updated_at = width, theme, now
+            title_kept = False
             if title is not None and (outright or row.approved_at is None):
                 row.title = title
+            elif title is not None and title != row.title:
+                title_kept = True
             # A watched widget's code and hold decide when the owner's phone is pushed and Dave
             # woken, so only his own clean turn changes them without asking: a page an unattended
             # turn read could otherwise turn every run into a wake.
@@ -856,7 +883,7 @@ class WidgetRepo:
                     row.proposed_at = now
                     outcome = "asked"
             await session.flush()
-            return Saved(_widget(row), outcome, before)
+            return Saved(_widget(row), outcome, before, title_kept)
 
     async def approve(
         self, ctx: SessionContext, session_id: str, widget_id: str, *, digest: str, now: datetime

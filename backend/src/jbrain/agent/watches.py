@@ -46,7 +46,7 @@ MAX_RULE_CHARS: Final = 160
 DEAD_AFTER: Final = 3
 DEAD_EVERY_SECONDS: Final = 300
 _BOX_LOCK: Final = "widget-watch-box"
-# The column's own cap (migration 0401): a push line is one short line already.
+# The column's own cap (migration 0402): a push line is one short line already.
 MAX_PUSH_LINE: Final = 300
 
 
@@ -397,8 +397,11 @@ class WatchRepo:
     @staticmethod
     async def _bound(session: AsyncSession, row: ChatReminder) -> Watch:
         """The watch with its widget's code read beside it: the card's digest binds it."""
+        return WatchRepo._bind(row, await session.get(ChatWidget, row.widget_id))
+
+    @staticmethod
+    def _bind(row: ChatReminder, widget: ChatWidget | None) -> Watch:
         watch = _watch(row)
-        widget = await session.get(ChatWidget, row.widget_id)
         if widget is None:
             return watch
         return replace(
@@ -476,10 +479,7 @@ class WatchRepo:
                         ChatReminder,
                         AgentSession.title,
                         AgentSession.agent,
-                        ChatWidget.name,
-                        ChatWidget.title,
-                        ChatWidget.last_image_id,
-                        ChatWidget.last_ok_at,
+                        ChatWidget,
                     )
                     .join(AgentSession, AgentSession.id == ChatReminder.session_id)
                     .outerjoin(ChatWidget, ChatWidget.id == ChatReminder.widget_id)
@@ -489,17 +489,21 @@ class WatchRepo:
                 )
             ).all()
             out: list[Listed] = []
-            for row, title, agent, name, widget_title, image, ok_at in rows:
+            # The widget comes in the join, not one read per watch: the chats list asks for
+            # this on every load.
+            for row, title, agent, widget in rows:
                 out.append(
                     Listed(
-                        watch=await self._bound(session, row),
+                        watch=self._bind(row, widget),
                         chat_title=title or "",
                         agent=agent or "",
-                        widget_name=name or "",
+                        widget_name=widget.name if widget else "",
                         domain=row.domain_code,
-                        widget_title=(widget_title or pretty_name(name)) if name else "",
-                        image_id=str(image) if image else None,
-                        last_ok_at=ok_at,
+                        widget_title=(widget.title or pretty_name(widget.name)) if widget else "",
+                        image_id=str(widget.last_image_id)
+                        if widget and widget.last_image_id
+                        else None,
+                        last_ok_at=widget.last_ok_at if widget else None,
                     )
                 )
         return out

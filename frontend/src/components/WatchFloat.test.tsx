@@ -78,6 +78,7 @@ describe("the floating watch button", () => {
   it("turns amber with a badge after a push until opened", async () => {
     const pushed = row({
       last_push_at: new Date().toISOString(),
+      pushed_today: true,
       last_push_line: "Over the north",
     });
     boxWatches.mockResolvedValue({ watches: [pushed, row({ id: "wa2", title: "Moon" })], max: 10 });
@@ -132,8 +133,11 @@ describe("the floating watch button", () => {
 describe("its look", () => {
   it("counts only pushes after the owner last looked", () => {
     const at = Date.parse("2026-12-27T17:00:00Z");
-    const rows = [row({ last_push_at: "2026-12-27T17:10:00Z" }), row({ id: "b" })];
+    const push = { last_push_at: "2026-12-27T17:10:00Z" };
+    const rows = [row({ ...push, pushed_today: true }), row({ id: "b" })];
     expect(unseenPushes(rows, at)).toHaveLength(1);
+    // Yesterday's push, unseen or not, lights nothing: amber is for today's.
+    expect(unseenPushes([row({ ...push, pushed_today: false })], at)).toHaveLength(0);
     expect(unseenPushes(rows, at + 3_600_000)).toHaveLength(0);
   });
 

@@ -359,6 +359,11 @@ b.ct-wa-t {
   > .watch-float {
   top: calc(env(safe-area-inset-top, 0px) + 56px + 114px * var(--font-scale));
 }
+/* The chat's pinned helpers make room for the watch button as they do for the cast button's,
+   so it never covers the bar's end. */
+.shell:has(> .watch-float) .fb-shell .fb-hsm-pin {
+  padding-right: calc(68px * var(--font-scale));
+}
 .watch-float.amb {
   border-color: color-mix(in srgb, var(--amber) 55%, transparent);
 }

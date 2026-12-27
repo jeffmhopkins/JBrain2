@@ -369,6 +369,7 @@ class FakeRepo:
         self.visible = True
         self.outcome = "saved"
         self.refuse: WidgetRefused | None = None
+        self.title_kept = False
 
     async def chat(self, ctx: SessionContext, session_id: str):  # type: ignore[no-untyped-def]
         return (ctx, "general") if self.visible else None
@@ -407,7 +408,9 @@ class FakeRepo:
         else:
             w = replace(w, controls=kw.get("controls", ()))
         self.widgets[w.name] = w
-        return Saved(w, "saved" if outright else "asked", before.sources if before else ())
+        return Saved(
+            w, "saved" if outright else "asked", before.sources if before else (), self.title_kept
+        )
 
     async def record_run(self, ctx, widget_id, **kw):  # type: ignore[no-untyped-def]
         self.runs.append({"widget_id": widget_id, **kw})
@@ -686,8 +689,39 @@ async def test_a_save_takes_a_title_the_owner_reads_and_the_card_shows_it(
     assert untitled.view.data["title"] == "Moon phase"  # type: ignore[attr-defined]
 
 
+async def test_a_title_the_save_did_not_set_is_said_so(owners_turn: None) -> None:
+    repo = FakeRepo()
+    tool = _tool(repo)
+    base = {"action": "save", "name": "wheres-the-iss", "sources": [], "code": "print(1)"}
+    assert "title stays" not in await tool({**base, "title": "Where's the ISS"}, _ctx())
+    repo.title_kept = True
+    out = await tool({**base, "title": "Backup failed"}, _ctx())
+    assert "title stays" in out
+    asked = await tool({**base, "title": "Backup failed"}, _ctx(outside_reads=["web_fetch"]))
+    assert "only the owner's own turn renames" in asked
+
+
+def test_a_title_drops_what_would_hide_or_reorder_its_words() -> None:
+    # Bidi overrides, zero-width characters and line breaks never reach a lock screen.
+    assert widgets.check_title("ISS\u202e overhead") == "ISS overhead"
+    assert widgets.check_title("I\u200bS\u200dS\ufeff") == "ISS"
+    assert widgets.check_title("Where's\nthe\u2028ISS\x07") == "Where's the ISS"
+    assert widgets.check_title("\u200b\u2066") is None
+    # Ordinary letters of any script stay.
+    assert widgets.check_title("Estación espacial") == "Estación espacial"
+
+
+def test_a_title_is_bound_into_the_digest_only_when_set() -> None:
+    plain = widgets.ask_digest((), "print(1)", False)
+    # Untitled, it hashes as a card drawn before titles did, so that card still answers.
+    assert widgets.ask_digest((), "print(1)", False, title=None) == plain
+    assert widgets.ask_digest((), "print(1)", False, title="Where's the ISS") != plain
+    assert _widget(title="A").digest != _widget(title="B").digest
+
+
 def test_a_widget_reads_by_its_title_else_its_slug_prettified() -> None:
     assert widgets.pretty_name("wheres-the-iss") == "Wheres the iss"
+    assert widgets.pretty_name("iss--overhead__now") == "Iss overhead now"
     assert widgets.pretty_name("") == "Widget"
     assert _widget(name="wheres-the-iss").shown_title == "Wheres the iss"
     assert _widget(title="Where's the ISS").shown_title == "Where's the ISS"

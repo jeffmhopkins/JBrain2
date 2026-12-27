@@ -187,7 +187,7 @@ function LinkedShelf({
 
 /** A widget's tile shows its newest picture, read through the card store (the same one its
  *  cards in the chat show), so every run replaces it rather than adding a tile. */
-function useWidgetPicture(a: Artifact): string | null {
+function useWidgetPicture(a: Artifact, small = true): string | null {
   const id =
     "view" in a && a.view.view === "widget_card" ? String(a.view.data.widget_id ?? "") : "";
   const live = useLive(id || null);
@@ -197,7 +197,8 @@ function useWidgetPicture(a: Artifact): string | null {
   if (!id || !("view" in a)) return null;
   const seeded = typeof a.view.data.image_id === "string" ? a.view.data.image_id : null;
   const image = live?.state.image_id ?? seeded;
-  return image ? generatedImageSmallUrl(image) : null;
+  if (!image) return null;
+  return small ? generatedImageSmallUrl(image) : generatedImageUrl(image);
 }
 
 function stillSrc(a: Artifact): string | null {
@@ -1156,7 +1157,7 @@ function ArtifactTile({
   // The small version, or the full file once the small one failed (a GIF, which the box
   // leaves whole, or a box too busy to make it): the tile never shows a broken picture.
   const [smallFailed, setSmallFailed] = useState(false);
-  const widgetPic = useWidgetPicture(a);
+  const widgetPic = useWidgetPicture(a, !smallFailed);
   const src = widgetPic ?? (smallFailed ? stillSrc(a) : tileSrc(a));
   // A render's card is stored when the render starts, so its payload may say "rendering"
   // with no length long after the video finished: ask the video's status, and keep asking

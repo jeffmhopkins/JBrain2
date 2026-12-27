@@ -89,13 +89,16 @@ export function useWatchJump(
 
 /** The watch a push into chat `session` was about: the chat's watch whose newest push is later
  *  than the chat's last turn (a wake's turn comes after its push, and then the chat's foot is
- *  where to land). Null when no watch there pushed since. */
+ *  where to land). Null when no watch there pushed since, and when the chat's row wasn't read
+ *  (`lastActive` undefined): with nothing to measure "since" by, every old push would pass. */
 export function pushedWatch(
   watches: readonly { id: string; session_id: string; last_push_at?: string | null }[],
   session: string,
   lastActive: string | undefined,
 ): string | null {
-  const since = lastActive ? Date.parse(lastActive) : 0;
+  if (lastActive === undefined) return null;
+  const since = Date.parse(lastActive);
+  if (Number.isNaN(since)) return null;
   let best: { id: string; at: number } | null = null;
   for (const w of watches) {
     if (w.session_id !== session || !w.last_push_at) continue;

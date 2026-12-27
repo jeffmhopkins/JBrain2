@@ -272,6 +272,8 @@ export interface WatchState {
   /** When it was paused, and the widget's last good run (a failing watch's "last good"). */
   paused_at?: string | null;
   last_ok_at?: string | null;
+  /** Whether its newest push was on the owner's day: the one rule amber is coloured by. */
+  pushed_today?: boolean;
 }
 
 /** One open watch on the Tasks page's *Watching* view (api/widgets.py BoxWatchOut). */
@@ -298,6 +300,8 @@ export interface BoxWatch {
   last_push_line?: string | null;
   paused_at?: string | null;
   last_ok_at?: string | null;
+  /** Whether its newest push was on the owner's day: the one rule amber is coloured by. */
+  pushed_today?: boolean;
 }
 
 export interface FutureTaskState {

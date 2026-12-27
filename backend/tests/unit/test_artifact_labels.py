@@ -179,6 +179,27 @@ def test_match_takes_a_key_an_id_or_a_prefix() -> None:
     assert match_artifact("cccccccc", arts) == []
 
 
+def test_a_widget_is_one_image_artifact_however_many_runs_drew_it() -> None:
+    wid = "cccccccc-4444-4444-8444-444444444444"
+    turns = [
+        TurnRecord(
+            role="assistant",
+            content="ran",
+            tools=[
+                _view("widget_card", widget_id=wid, name="wheres-the-iss", title=""),
+                _view("widget_card", widget_id=wid, name="wheres-the-iss", title="Where's the ISS"),
+                _view("widget_card", widget_id="", name="nameless"),
+            ],
+        )
+    ]
+    [art] = chat_artifacts(turns)
+    # The newest card names it, as the panel's tile does.
+    assert art == ChatArtifact(f"widget:{wid}", "image", "Where's the ISS", "made")
+    untitled = [TurnRecord(role="assistant", content="ran", tools=turns[0].tools[:1])]
+    assert chat_artifacts(untitled)[0].title == "Wheres the iss"
+    assert [a.key for a in match_artifact("widget:cccccccc", [art])] == [art.key]
+
+
 def test_describe_and_block_lead_with_the_key() -> None:
     a = ChatArtifact(f"img:{IMG_A}", "image", "a red fox", "made")
     lb = Label(a.key, "hero", "the lighting he liked", "final")

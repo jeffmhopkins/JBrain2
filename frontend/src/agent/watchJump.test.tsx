@@ -74,6 +74,8 @@ describe("the jump to a watch", () => {
     expect(pushedWatch(rows, "s1", "2026-12-27T16:00:00Z")).toBe("b");
     // A turn after the push (a wake's) lands at the chat's foot instead.
     expect(pushedWatch(rows, "s1", "2026-12-27T17:20:00Z")).toBeNull();
-    expect(pushedWatch(rows, "s3", undefined)).toBeNull();
+    expect(pushedWatch(rows, "s3", "2026-12-27T16:00:00Z")).toBeNull();
+    // A chats list that failed to load (or lacks the chat) gives no "since": no guess.
+    expect(pushedWatch(rows, "s1", undefined)).toBeNull();
   });
 });

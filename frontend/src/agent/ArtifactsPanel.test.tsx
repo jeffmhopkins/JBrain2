@@ -196,6 +196,14 @@ describe("ArtifactsPanel", () => {
     render(<ArtifactsPanel messages={runs} sessionId="s1" onClose={vi.fn()} />);
     const tile = await screen.findByRole("button", { name: /^Wheres the iss · widget · / });
     await waitFor(() => expect(tile.querySelector("img")?.getAttribute("src")).toContain("img-9"));
+    const small = tile.querySelector("img")?.getAttribute("src");
+    // A small version the box couldn't make falls back to the full picture, never a broken tile.
+    fireEvent.error(tile.querySelector("img") as HTMLImageElement);
+    await waitFor(() => {
+      const full = tile.querySelector("img")?.getAttribute("src");
+      expect(full).toContain("img-9");
+      expect(full).not.toBe(small);
+    });
     expect(live).toHaveBeenCalledWith("w1");
     expect(screen.getAllByRole("button", { name: /· widget · / })).toHaveLength(1);
     fireEvent.click(tile);

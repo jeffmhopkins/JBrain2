@@ -2678,8 +2678,12 @@ owner's pick 2026-12-27, since the in-chat receipt "reads clearest"): a dot and 
 watches (its `push_when` words), the newest news (*Checked 9:20 AM · nothing pushed yet*, amber
 *Pushed 9:12 AM: …*, rose *Failing: … · last good 8:40 AM*, *Paused at 9:05 AM*), a labeled bar of its
 time (*Started 8:35 AM* … *1h 15m left*), and **Pause**/**Resume** and **Stop** side by side, Stop
-taking a second tap. Dot, pill, news and bar share one tone: green running, amber once it pushed,
-rose failing, grey paused or asking. A tap on the card (not its buttons; the title is the keyboard
+taking a second tap. Dot, pill, news and bar share one tone: green running, amber once it pushed
+today, rose failing, grey paused or asking. **One "pushed" rule** holds for these rows, the floating
+watch button and the chats list's pill: amber only for a push on the owner's day, in the owner's zone
+(the box serves it as `pushed_today`, computed by `api/widgets.py` `pushed_on`). An older push still
+shows in the news line, with its day (*Pushed Dec 26, 9:12 PM: …*), in the normal tone: it is news,
+not a warning. A tap on the card (not its buttons; the title is the keyboard
 path) opens the chat at the receipt card of the turn that set the watch (`agent/watchJump.ts`, which
 waits for the receipt's `data-watch` to draw, scrolls it to the middle and lights it as a jumped-to
 message is). **Upcoming**, the chat's future tasks on their day blocks with the same tap-twice
@@ -7105,7 +7109,7 @@ Owner: *"watchers should be like a cast or a timer with a little pop-up circle i
   the tucked timer bell and the cast button at their CSS spots, so the three never overlap, and
   drags between the six spots with its own kept spot; dropped on the delete target it stops every
   watch. Several watches share the one button with a count badge.
-- **After a push** it turns amber with a pulse and an amber badge of the pushes since the owner
+- **After a push today** it turns amber with a pulse and an amber badge of the pushes since the owner
   last opened it, until he opens it. **Red with "!"** while any watch is failing; grey with a pause
   glyph while every watch is paused.
 - **A tap drops the cast button's panel**, *Watching N widgets*, one row per watch: the widget's

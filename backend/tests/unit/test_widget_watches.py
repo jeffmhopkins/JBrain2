@@ -671,8 +671,9 @@ async def test_a_push_is_the_template_filled_with_cleaned_fields_and_draws_the_c
     t = _lane(_alert_stdout("push", dist="4.1<a href=https://evil.com>x</a>"))
     assert await t.lane.run_one(CTX, _watch(), now=NOW) == "push"
     [note] = t.bus.notes
-    # The push's title is what the owner reads the widget by, not its slug and "watch".
-    assert note.kind == "widget_alert" and note.title == "Airspace sweep"
+    # The push's title is what the owner reads the widget by, not its slug, behind the prefix
+    # that keeps it from passing as another notice of the box's.
+    assert note.kind == "widget_alert" and note.title == "Watch · Airspace sweep"
     assert note.ref == SID and note.channel == ""
     assert "<" not in note.body and "/" not in note.body and ":" not in note.body
     assert not names_a_site(note.body)
@@ -694,7 +695,11 @@ async def test_a_titled_widgets_push_carries_its_title_and_a_quiet_run_keeps_no_
 ) -> None:
     t = _lane(_alert_stdout("push"), widget_kw={"title": "Where's the ISS"})
     await t.lane.run_one(CTX, _watch(), now=NOW)
-    assert t.bus.notes[0].title == "Where's the ISS"
+    assert t.bus.notes[0].title == "Watch · Where's the ISS"
+    # A title that would read as the box's own notice still says whose it is.
+    fake = _lane(_alert_stdout("push"), widget_kw={"title": "Backup failed"})
+    await fake.lane.run_one(CTX, _watch(), now=NOW)
+    assert fake.bus.notes[0].title == "Watch · Backup failed"
     quiet = _lane(_alert_stdout("none"))
     await quiet.lane.run_one(CTX, _watch(), now=NOW)
     [(_, outcome)] = quiet.repo.records
@@ -776,7 +781,7 @@ async def test_three_failures_in_a_row_push_once_in_the_box_words_and_slow_down(
     await t.lane.run_one(CTX, _watch(failures_in_row=2), now=NOW)
     [note] = t.bus.notes
     assert note.kind == "widget_watch"
-    assert note.title == "Airspace sweep"
+    assert note.title == "Watch · Airspace sweep"
     assert note.body.startswith("Its watch stopped: source near.json answered 503.")
     assert "adsb.lol" not in note.body and f"every {DEAD_EVERY_SECONDS // 60} min" in note.body
     outcome = t.repo.records[-1][1]
@@ -867,7 +872,7 @@ async def test_a_dead_watch_ending_says_so() -> None:
     assert "while it was failing" in note.body and "2:00 PM" in note.body
     t.widgets.visible = False
     await t.lane._tell_ended(CTX, _watch(), NOW, None)
-    assert t.bus.notes[-1].title == "A widget's watch"
+    assert t.bus.notes[-1].title == "Watch · A widget"
     assert t.bus.notes[-1].body.startswith("Its watch ended")
 
 

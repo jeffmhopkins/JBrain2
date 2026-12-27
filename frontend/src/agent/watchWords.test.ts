@@ -40,7 +40,9 @@ describe("a watch's words", () => {
     expect(cadencePill(w({ every_seconds: 90 })).text).toBe("Every 90 s");
     expect(cadencePill(w({ state: "paused" }))).toEqual({ text: "Paused", tone: "grey" });
     expect(cadencePill(w({ failing: true })).tone).toBe("bad");
-    expect(cadencePill(w({ last_push_at: iso(-8) })).tone).toBe("amb");
+    expect(cadencePill(w({ last_push_at: iso(-8), pushed_today: true })).tone).toBe("amb");
+    // A push from before the owner's day is news, not a warning.
+    expect(cadencePill(w({ last_push_at: iso(-8), pushed_today: false })).tone).toBe("ok");
   });
 
   it("says the newest news: failing, paused, pushed or when it last looked", () => {
@@ -49,9 +51,16 @@ describe("a watch's words", () => {
       tone: "ok",
     });
     expect(newsLine(w({ last_run_at: null })).text).toBe("Not run yet · nothing pushed yet");
-    const pushed = newsLine(w({ last_push_at: iso(-8), last_push_line: "N100DZ 4.1 nm" }));
+    const push = { last_push_at: iso(-8), last_push_line: "N100DZ 4.1 nm" };
+    const pushed = newsLine(w({ ...push, pushed_today: true }));
     expect(pushed.tone).toBe("amb");
-    expect(pushed.text).toMatch(/^Pushed .*: N100DZ 4.1 nm$/);
+    expect(pushed.text).toMatch(/^Pushed \d.*: N100DZ 4.1 nm$/);
+    expect(watchTone(w({ ...push, pushed_today: true }))).toBe("amb");
+    // Yesterday's push still reads in the news line, with its day, but colours nothing.
+    const older = newsLine(w({ ...push, pushed_today: false }));
+    expect(older.tone).toBe("ok");
+    expect(older.text).toMatch(/^Pushed \D+ ?\d+, .*: N100DZ 4.1 nm$/);
+    expect(watchTone(w({ ...push, pushed_today: false }))).toBe("ok");
     const failing = newsLine(w({ failing: true, last_error: "503", last_ok_at: iso(-40) }));
     expect(failing.tone).toBe("bad");
     expect(failing.text).toMatch(/^Failing: 503 · last good /);

@@ -216,10 +216,15 @@ def owner_today(now: datetime, tz: str | None) -> date:
     return now.astimezone(owner_tz(tz)).date()
 
 
+#: Every watch push's title starts so: a title is the agent's words, and it must not pass on the
+#: lock screen as some other notice of the box's ("Backup failed", "New sign-in").
+PUSH_PREFIX: Final = "Watch · "
+
+
 def _title(widget: Widget | None) -> str:
     """A push's title: the widget's own title as the owner reads it ("Where's the ISS"), never
-    its slug with "watch" stuck on."""
-    return widget.shown_title if widget is not None else "A widget's watch"
+    its slug, behind the watch prefix."""
+    return PUSH_PREFIX + (widget.shown_title if widget is not None else "A widget")
 
 
 # --- the wake turn --------------------------------------------------------------------------
