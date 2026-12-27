@@ -48,6 +48,8 @@ interface TrackState {
 object Uplink {
     const val FIXES = "/api/locations/app/fixes"
     const val SHARING = "/api/locations/app/sharing"
+    const val TILES = "/api/locations/app/tiles"
+    const val TILE_BATCH = 100
 
     // The box spends one of its per-phone tokens a fix, so a backlog drains a couple of
     // batches at a time instead of tripping its rate limit.
@@ -86,12 +88,27 @@ object Uplink {
         queue: FixQueue,
         state: TrackState,
         status: () -> Status,
+        tiles: TileQueue? = null,
         call: (method: String, path: String, body: String?) -> Http.Answer,
     ): Outcome = try {
-        send(queue, state, status, call)
+        send(queue, state, status, call).also {
+            // The fixes went: a box that drops the Tiles' call is no reason to back off from them.
+            if (it != Outcome.LATER && tiles != null) runCatching { sendTiles(tiles, call) }
+        }
     } catch (_: Exception) {
         // A bad answer, a Keystore that won't sign, a box that drops the line: all a reason to wait.
         Outcome.LATER
+    }
+
+    /** The Tiles the phone heard, after the fixes: a batch leaves only once the box has it. Their
+     * failure leaves the fixes' outcome alone; the next round tries again. */
+    fun sendTiles(tiles: TileQueue, call: (String, String, String?) -> Http.Answer) {
+        val batch = tiles.peek(TILE_BATCH)
+        if (batch.isEmpty()) return
+        when (call("POST", TILES, TileHearing.batchJson(batch)).status) {
+            // A box from before Tiles answers 404: what it can never take mustn't pile up.
+            200, 404, 413, 422 -> tiles.drop(batch.size)
+        }
     }
 
     private fun send(

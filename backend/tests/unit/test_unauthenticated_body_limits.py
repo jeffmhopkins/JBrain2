@@ -42,7 +42,7 @@ def _capped_paths(snippet: str) -> set[str]:
 
 # Session-less but not anonymous: the owner-site guard refuses a request without an enrolled,
 # confirmed phone key before any route reads the body, and the route caps its own body.
-_GUARDED = {"/api/locations/app/fixes", "/api/app/logs"}
+_GUARDED = {"/api/locations/app/fixes", "/api/locations/app/tiles", "/api/app/logs"}
 
 
 def test_caddy_caps_every_unauthenticated_post_and_nothing_else() -> None:
