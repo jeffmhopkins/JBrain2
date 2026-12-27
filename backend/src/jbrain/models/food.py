@@ -11,6 +11,7 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     Date,
     DateTime,
     Float,
@@ -21,6 +22,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -75,6 +77,24 @@ class FoodMeal(Base):
     model: Mapped[str | None] = mapped_column(Text, nullable=True)
     # NULL while the meal waits for the owner's approval: then it counts nowhere (F4).
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The chat and the run whose log_food proposed it (F6); NULL for the PWA's own meals.
+    # A typed "yes" approves only a meal its own chat proposed on its previous answer.
+    proposed_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.agent_sessions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    proposed_turn_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # Whether that turn carried the owner's own words: if not, only his tap logs it.
+    proposed_by_owner: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    # The favourite it was made from, so approving a proposed one counts a use of it.
+    favourite_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("app.food_favourites.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     domain_code: Mapped[str] = mapped_column(
         Text, ForeignKey("app.domains.code"), default=FOOD_DOMAIN
     )

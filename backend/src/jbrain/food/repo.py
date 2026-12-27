@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import Insert
@@ -114,6 +115,26 @@ def _uuid(raw: str) -> uuid.UUID | None:
 
 def _line(row: FoodItem | FoodUsual) -> Line:
     return Line(row.grams, row.kcal, row.protein_g, row.carbs_g, row.fat_g)
+
+
+@dataclass(frozen=True)
+class Provenance:
+    """The chat (agent session) and run whose log_food proposed a meal (F6)."""
+
+    session_id: str
+    turn_id: str
+    # Whether that turn carried the owner's own words (a typed yes may log only such a meal).
+    by_owner: bool = False
+
+
+def _proposed(p: Provenance | None) -> dict[str, Any]:
+    if p is None:
+        return {}
+    return {
+        "proposed_session_id": uuid.UUID(p.session_id),
+        "proposed_turn_id": uuid.UUID(p.turn_id),
+        "proposed_by_owner": p.by_owner,
+    }
 
 
 def meal_out(meal: FoodMeal) -> MealOut:
@@ -298,6 +319,7 @@ class FoodRepo:
         eaten_at: datetime,
         tz_offset_minutes: int,
         note_text: str | None,
+        proposed: Provenance | None = None,
     ) -> tuple[MealOut, bool]:
         """The new meal and True, or — when a racing twin of this capture inserted first —
         that meal and False, so the loser answers with it instead of a unique-key 500."""
@@ -315,6 +337,7 @@ class FoodRepo:
                     note_text=note_text,
                     status="estimating",
                     domain_code=domain,
+                    **_proposed(proposed),
                 ),
             ), True
         except IntegrityError as exc:
@@ -514,11 +537,15 @@ class FoodRepo:
         name: str | None = None,
         kcal: float | None = None,
         remember: bool = False,
+        proposed: Provenance | None = None,
     ) -> MealOut | None:
+        """`proposed`: log_food's edit, allowed only on its own chat's unapproved meal, checked
+        under the meal's lock in this transaction; the meal is then that run's proposal."""
         async with scoped_session(self._maker, ctx) as session:
             item = await self._item(session, item_id)
             if item is None:
                 return None
+            await self._reproposed(session, str(item.meal_id), proposed)
             if remember and item.domain_code != USUALS_DOMAIN:
                 raise FoodConflict("only a food log meal's line can become a usual")
             if grams is not None:
@@ -555,11 +582,29 @@ class FoodRepo:
         await session.flush()
         return usual.id
 
-    async def delete_item(self, ctx: SessionContext, item_id: str) -> MealOut | None:
+    async def _reproposed(
+        self, session: AsyncSession, meal_id: str, proposed: Provenance | None
+    ) -> None:
+        if proposed is None:
+            return
+        meal = await self._meal(session, meal_id, lock=True)
+        if (
+            meal is None
+            or meal.approved_at is not None
+            or str(meal.proposed_session_id) != proposed.session_id
+        ):
+            raise FoodConflict("only this chat's waiting meal can change here")
+        meal.proposed_turn_id = uuid.UUID(proposed.turn_id)
+        meal.proposed_by_owner = proposed.by_owner
+
+    async def delete_item(
+        self, ctx: SessionContext, item_id: str, *, proposed: Provenance | None = None
+    ) -> MealOut | None:
         async with scoped_session(self._maker, ctx) as session:
             item = await self._item(session, item_id)
             if item is None:
                 return None
+            await self._reproposed(session, str(item.meal_id), proposed)
             meal = await self._meal(session, str(item.meal_id))
             assert meal is not None
             meal.items.remove(item)
@@ -576,6 +621,7 @@ class FoodRepo:
         grams: float | None = None,
         kcal: float | None = None,
         plain: bool = False,
+        proposed: Provenance | None = None,
     ) -> MealOut | None:
         """`plain` adds the line as typed, with no usual looked up or counted: the review
         sheet's own placeholders ("Log as 0 kcal", "Add a line") are not the owner naming a
@@ -584,6 +630,7 @@ class FoodRepo:
             meal = await self._meal(session, meal_id)
             if meal is None:
                 return None
+            await self._reproposed(session, meal_id, proposed)
             usual = None if plain else await _usual_by_name(session, name, meal.domain_code)
             if usual is None:
                 line, source = Line(grams or 0.0, kcal or 0.0, 0.0, 0.0, 0.0), "owner"
@@ -1132,6 +1179,12 @@ class FoodRepo:
             now = datetime.now(UTC)
             meal.approved_at = now
             meal.updated_at = now
+            # A favourite Jerv proposed counts as used once it is logged, as a tap's does.
+            if meal.favourite_id is not None:
+                fav = await self._favourite(session, str(meal.favourite_id), lock=True)
+                if fav is not None:
+                    fav.times_used += 1
+                    fav.last_used_at = now
             await session.execute(
                 update(Note)
                 .where(Note.id == meal.source_note_id, Note.ingest_state == INGEST_HELD)
@@ -1139,6 +1192,41 @@ class FoodRepo:
             )
             await session.flush()
             return meal_out(meal), True, note_domain
+
+    async def provenance(self, ctx: SessionContext, meal_id: str) -> Provenance | None:
+        """Which chat and run proposed this meal (F6), or None for one the PWA made or a meal
+        this session cannot see."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id)
+            if meal is None or meal.proposed_session_id is None or meal.proposed_turn_id is None:
+                return None
+            return Provenance(
+                str(meal.proposed_session_id),
+                str(meal.proposed_turn_id),
+                bool(meal.proposed_by_owner),
+            )
+
+    async def proposals_in_run(self, ctx: SessionContext, session_id: str, run_id: str) -> int:
+        """How many meals this chat's run has proposed or changed (log_food's per-turn cap)."""
+        async with scoped_session(self._maker, ctx) as session:
+            return (
+                await session.execute(
+                    select(func.count())
+                    .select_from(FoodMeal)
+                    .where(
+                        FoodMeal.proposed_session_id == uuid.UUID(session_id),
+                        FoodMeal.proposed_turn_id == uuid.UUID(run_id),
+                    )
+                )
+            ).scalar_one()
+
+    async def favourite_by_name(self, ctx: SessionContext, name: str) -> FavouriteOut | None:
+        """The favourite with this name, case-blind, as its unique key holds it."""
+        wanted = name.strip().casefold()
+        for fav in await self.list_favourites(ctx):
+            if fav.name.casefold() == wanted:
+                return fav
+        return None
 
     async def list_favourites(self, ctx: SessionContext) -> list[FavouriteOut]:
         async with scoped_session(self._maker, ctx) as session:
@@ -1258,10 +1346,14 @@ class FoodRepo:
         note_id: str,
         eaten_at: datetime,
         tz_offset_minutes: int,
+        approve: bool = True,
+        proposed: Provenance | None = None,
     ) -> tuple[MealOut, bool] | None:
         """A meal made from the favourite's lines, logged at once: its count was approved
         when the favourite was saved. As `create_meal`, a racing twin's meal comes back with
-        False; None when the favourite is gone."""
+        False; None when the favourite is gone. With `approve` False (Jerv's log_food, when
+        the favourite's name was not the owner's own words) the meal waits for his approval
+        on a held note, and counts as a use only once logged."""
         existing = await self.meal_for_note(ctx, note_id)
         if existing is not None:
             return existing, False
@@ -1287,8 +1379,10 @@ class FoodRepo:
                     meal_label=meal_label(eaten_at, tz_offset_minutes),
                     note_text=None,
                     status="ready",
-                    approved_at=datetime.now(UTC),
+                    approved_at=datetime.now(UTC) if approve else None,
                     domain_code=fav.domain_code,
+                    favourite_id=fav.id,
+                    **_proposed(proposed),
                 )
                 for position, i in enumerate(fav.items):
                     meal.items.append(
@@ -1308,8 +1402,9 @@ class FoodRepo:
                 session.add(meal)
                 # The count moves with the insert, in its transaction: a twin that loses the
                 # row race rolls back and counts nothing.
-                fav.times_used += 1
-                fav.last_used_at = datetime.now(UTC)
+                if approve:
+                    fav.times_used += 1
+                    fav.last_used_at = datetime.now(UTC)
                 await session.flush()
                 await session.refresh(meal, ["items"])
                 return meal_out(meal), True

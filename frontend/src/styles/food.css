@@ -743,6 +743,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 6px 0;
+  font-size: var(--fs-secondary);
 }
 .food-skel .food-pending:nth-child(2) {
   width: 55%;
@@ -1199,4 +1200,35 @@
   place-items: center;
   background: var(--violet-tint);
   color: var(--violet-text);
+}
+/* Jerv's log_food card in chat (F6): the meal's lines and total, the owner's buttons below. */
+.meal-lines {
+  list-style: none;
+  margin: 8px 0 4px;
+  padding: 0;
+}
+.meal-line {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 6px 0;
+  font-size: var(--fs-secondary);
+  border-bottom: 1px solid var(--border);
+}
+.meal-name {
+  overflow-wrap: anywhere;
+}
+.meal-g,
+.meal-k {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.meal-total {
+  border-bottom: 0;
+  font-weight: 600;
+}
+.meal-total .meal-k {
+  grid-column: 3;
+  color: inherit;
 }

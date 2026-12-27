@@ -2511,6 +2511,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "173caa59ab686da60a53cb21997a4572170d3f22c8901efba02ab834f001d0c6",
         ),
+        # A meal from the chat (F6): proposed with a card, approved only by the owner.
+        "log_food.tool": (
+            "log_food",
+            1,
+            "287a0f76f599af0e085d6a51b5b9cfca07717c11f11b21f066e8cfe80e527628",
+        ),
     }
     # Every shipped sidecar must appear above — a new `.tool` cannot slip in
     # unpinned (the gap this closes: propose_merge was registered but never pinned).

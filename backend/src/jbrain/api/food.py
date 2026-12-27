@@ -35,7 +35,8 @@ from jbrain.api.notes import (
 )
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
-from jbrain.food.estimate import FOOD_ESTIMATE_KIND
+from jbrain.food import capture
+from jbrain.food.capture import MEAL_DESTINATION, CaptureDeleted, StoredPhoto
 from jbrain.food.logic import MAX_GRAMS, MAX_KCAL, MAX_WEIGHT, MIN_WEIGHT, weight_body
 from jbrain.food.repo import FoodConflict, FoodRepo
 from jbrain.food.sleep import MAX_STAGES, SessionIn
@@ -56,14 +57,11 @@ from jbrain.food.views import (
 from jbrain.models.food import FOOD_DOMAIN
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.queue import JobEnqueuer
-from jbrain.workflow import events as wf_events
 
 router = APIRouter(prefix="/food", dependencies=[Depends(owner_only)])
 
 DOMAIN = FOOD_DOMAIN
-MEAL_DESTINATION = "Food"
 WEIGHT_DESTINATION = "Weight"
-PHOTO_ONLY_BODY = "Meal photo"
 CANCELLED_BODY = "Cancelled meal capture"
 
 
@@ -97,31 +95,13 @@ def _instant(raw: str | None, tz_offset_minutes: int) -> datetime:
 
 
 async def _announce(maker: SessionMakerDep, ctx: SessionContext, note_id: str, domain: str) -> None:
-    """Drive ingest the way POST /notes does: the note.created event, which the engine
-    dispatcher turns into `ingest_note` (with the pending reconciler as its net)."""
-    await wf_events.emit_event(
-        maker,
-        ctx,
-        type=wf_events.NOTE_CREATED,
-        domain_code=domain,
-        payload={"note_id": note_id},
-        enqueued=wf_events.shadow_enqueued("ingest_note", {"note_id": note_id}),
-        principal_id=ctx.principal_id,
-    )
+    await capture.announce(maker, ctx, note_id, domain)
 
 
 async def _enqueue_estimate(
     jobs: JobEnqueuer, ctx: SessionContext, principal: PrincipalInfo, meal: MealOut
 ) -> None:
-    # Stamped with the tracker's domain — the only one an estimate runs in — so the worker
-    # narrows the job to it; a meal moved out of it is refused before it gets here.
-    await jobs.enqueue(
-        ctx,
-        FOOD_ESTIMATE_KIND,
-        {"meal_id": meal.id},
-        principal_id=principal.id,
-        domain_code=DOMAIN,
-    )
+    await capture.enqueue_estimate(jobs, ctx, principal.id, meal.id)
 
 
 @router.post("/meals", status_code=201)
@@ -152,62 +132,31 @@ async def create_meal(
     if data is None and text is None:
         raise HTTPException(status_code=422, detail="a meal needs a photo or a note")
     at = _instant(eaten_at, tz_offset_minutes)
-    info, created = await notes.create_note(
-        ctx,
-        client_id=client_id,
-        domain=DOMAIN,
-        destination=MEAL_DESTINATION,
-        body=text or PHOTO_ONLY_BODY,
-        created_at=at,
-        tz_offset_minutes=tz_offset_minutes,
-        attachments_expected=1 if data is not None else 0,
-        held=True,
-    )
-    if not created:
-        await _refuse_deleted(notes, ctx, info.id)
-        existing = await food.meal_for_note(ctx, info.id)
-        if existing is not None:
-            return existing
-    # A retry that finds the note without its meal resumes where the first try stopped.
-    attachment_id = info.attachments[0].id if info.attachments else None
-    added_attachment = False
-    if attachment_id is None and data is not None and photo is not None:
-        attachment = await notes.add_attachment(
-            ctx,
-            note_id=info.id,
+    stored = (
+        StoredPhoto(
             sha256=await blobs.put(data),
-            filename=photo.filename or "meal.jpg",
-            media_type=photo.content_type or "image/jpeg",
+            filename=(photo.filename if photo is not None else None) or "meal.jpg",
+            media_type=(photo.content_type if photo is not None else None) or "image/jpeg",
             size_bytes=len(data),
         )
-        attachment_id = attachment.id if attachment is not None else None
-        added_attachment = attachment is not None
+        if data is not None
+        else None
+    )
     try:
-        meal, inserted = await food.create_meal(
+        return await capture.capture_meal(
+            notes,
+            food,
+            jobs,
             ctx,
-            note_id=info.id,
-            domain=info.domain,
-            photo_attachment_id=attachment_id,
+            principal_id=principal.id,
+            client_id=client_id,
+            text=text,
+            photo=stored,
             eaten_at=at,
             tz_offset_minutes=tz_offset_minutes,
-            note_text=text,
         )
-    except FoodConflict as exc:
+    except (FoodConflict, CaptureDeleted) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
-    # The note is held, so nothing announces it here: approval does, once.
-    if not inserted:
-        if added_attachment and attachment_id != meal.photo_attachment_id:
-            # The twin attached its own copy of the photo first, and the meal points at
-            # that one; this copy would be a second picture of the same plate on the note.
-            # Unlinked the way DELETE /attachments does (the content-addressed blob is the
-            # same bytes as the twin's, so it stays), and the note re-ingested without it.
-            assert attachment_id is not None
-            await notes.remove_attachment(ctx, attachment_id)
-            # Ingest refuses a held note, so this only matters once the meal is logged.
-            await jobs.enqueue(ctx, "ingest_note", {"note_id": info.id})
-        return meal
-    await _enqueue_estimate(jobs, ctx, principal, meal)
-    return meal
 
 
 async def _refuse_deleted(notes: SqlNotesRepo, ctx: SessionContext, note_id: str) -> None:
@@ -236,16 +185,12 @@ async def approve_meal(
 ) -> MealOut:
     """Approve and log: the meal starts counting and its note goes to ingest. Idempotent: a
     second tap answers the logged meal and announces nothing."""
-    ctx = ctx_for(principal)
     try:
-        approved = await food.approve_meal(ctx, meal_id)
+        meal = await capture.approve(food, maker, ctx_for(principal), meal_id)
     except FoodConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
-    if approved is None:
+    if meal is None:
         raise HTTPException(status_code=404, detail="meal not found")
-    meal, newly, note_domain = approved
-    if newly:
-        await _announce(maker, ctx, meal.note_id, note_domain)
     return meal
 
 
@@ -784,41 +729,22 @@ async def log_favourite(
 ) -> MealOut:
     """Log a favourite now, with no review: its count was approved when it was saved. The
     meal's id is the Undo (DELETE /meals/{id}). Idempotent on `client_id`."""
-    ctx = ctx_for(principal)
-    found = await food.favourite_note(ctx, favourite_id)
-    if found is None:
-        raise HTTPException(status_code=404, detail="favourite not found")
-    text, domain = found
-    at = _instant(body.eaten_at, body.tz_offset_minutes)
-    # The note in the favourite's own domain, which its meal takes too.
-    info, created = await notes.create_note(
-        ctx,
-        client_id=body.client_id,
-        domain=domain,
-        destination=MEAL_DESTINATION,
-        body=text,
-        created_at=at,
-        tz_offset_minutes=body.tz_offset_minutes,
-    )
-    if not created:
-        await _refuse_deleted(notes, ctx, info.id)
     try:
-        logged = await food.log_favourite(
-            ctx,
+        logged = await capture.log_favourite(
+            notes,
+            food,
+            maker,
+            ctx_for(principal),
             favourite_id,
-            note_id=info.id,
-            eaten_at=at,
+            client_id=body.client_id,
+            eaten_at=_instant(body.eaten_at, body.tz_offset_minutes),
             tz_offset_minutes=body.tz_offset_minutes,
         )
-    except FoodConflict as exc:
+    except (FoodConflict, CaptureDeleted) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     if logged is None:
-        # Deleted between the read and the log: the note made for it goes too.
-        await notes.delete_note(ctx, info.id)
         raise HTTPException(status_code=404, detail="favourite not found")
-    if created:
-        await _announce(maker, ctx, info.id, info.domain)
-    return logged[0]
+    return logged
 
 
 @router.get("/usuals")

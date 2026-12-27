@@ -47,6 +47,7 @@ from jbrain.agent.desktoptools import JervDesktop, build_desktop_handlers
 from jbrain.agent.drawtools import build_canvas_handlers
 from jbrain.agent.externaltools import build_external_handlers
 from jbrain.agent.fetchtools import build_fetch_image_handlers
+from jbrain.agent.foodlogtools import build_food_log_handlers
 from jbrain.agent.future_task_board import FutureTaskBoard
 from jbrain.agent.future_task_turns import FutureTaskLane
 from jbrain.agent.futuretasktools import FutureTaskLaneRepo, FutureTaskRepo
@@ -2127,6 +2128,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             },
             moltbook_handlers=moltbook_handlers,
             moltbook_write_handlers=moltbook_write_handlers,
+            food_log_handlers=build_food_log_handlers(
+                maker=maker,
+                notes=app.state.notes_repo,
+                jobs=app.state.job_queue,
+                attachments=app.state.turn_attachments,
+            ),
             # A render the chat started ends its `wait`, so jerv hears the track, video or
             # narration landed then rather than when the pause runs out.
             wait_watches=[

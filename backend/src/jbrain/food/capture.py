@@ -1,0 +1,220 @@
+"""Logging a meal, shared by `/api/food` and Jerv's `log_food` (FOOD_TRACKER_PLAN.md F4, F6).
+
+A photo or typed meal lands as a held note and an unapproved meal with its estimate queued;
+approval releases the note to ingest and announces it once. The PWA's routes and the agent's
+tool take exactly these steps, so a meal Jerv proposed is the same row the Food page shows
+as Needs review, approved by the same call.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from jbrain.db.session import SessionContext
+from jbrain.food.estimate import FOOD_ESTIMATE_KIND
+from jbrain.food.repo import FoodRepo, Provenance
+from jbrain.food.views import MealOut
+from jbrain.models.food import FOOD_DOMAIN
+from jbrain.notes.repo import SqlNotesRepo
+from jbrain.queue import JobEnqueuer
+from jbrain.workflow import events as wf_events
+
+MEAL_DESTINATION = "Food"
+PHOTO_ONLY_BODY = "Meal photo"
+
+
+class CaptureDeleted(Exception):
+    """The client_id names a capture that was deleted: replaying it makes nothing."""
+
+
+@dataclass(frozen=True)
+class StoredPhoto:
+    """A photo already in the blob store (content-addressed), to hang on the meal's note."""
+
+    sha256: str
+    filename: str
+    media_type: str
+    size_bytes: int
+
+
+async def announce(
+    maker: async_sessionmaker[AsyncSession], ctx: SessionContext, note_id: str, domain: str
+) -> None:
+    """Drive ingest the way POST /notes does: the note.created event, which the engine
+    dispatcher turns into `ingest_note` (with the pending reconciler as its net)."""
+    await wf_events.emit_event(
+        maker,
+        ctx,
+        type=wf_events.NOTE_CREATED,
+        domain_code=domain,
+        payload={"note_id": note_id},
+        enqueued=wf_events.shadow_enqueued("ingest_note", {"note_id": note_id}),
+        principal_id=ctx.principal_id,
+    )
+
+
+async def enqueue_estimate(
+    jobs: JobEnqueuer, ctx: SessionContext, principal_id: str, meal_id: str
+) -> None:
+    # Stamped with the tracker's domain — the only one an estimate runs in — so the worker
+    # narrows the job to it; a meal moved out of it is refused before it gets here.
+    await jobs.enqueue(
+        ctx,
+        FOOD_ESTIMATE_KIND,
+        {"meal_id": meal_id},
+        principal_id=principal_id,
+        domain_code=FOOD_DOMAIN,
+    )
+
+
+async def _alive(notes: SqlNotesRepo, ctx: SessionContext, note_id: str) -> None:
+    """`create_note` hands back the note a client_id already names even when it was
+    deleted; replaying that capture must not hang fresh rows on a deleted note. A held
+    meal note is this path's own, so it counts as there."""
+    if await notes.get_note(ctx, note_id, include_held=True) is None:
+        raise CaptureDeleted("this capture was deleted")
+
+
+async def capture_meal(
+    notes: SqlNotesRepo,
+    food: FoodRepo,
+    jobs: JobEnqueuer,
+    ctx: SessionContext,
+    *,
+    principal_id: str,
+    client_id: str,
+    text: str | None,
+    photo: StoredPhoto | None,
+    eaten_at: datetime,
+    tz_offset_minutes: int,
+    proposed: Provenance | None = None,
+) -> MealOut:
+    """A held note and an unapproved meal with its estimate queued; idempotent on
+    `client_id`. Raises CaptureDeleted when that capture was deleted, FoodConflict when a
+    cancel raced it."""
+    info, created = await notes.create_note(
+        ctx,
+        client_id=client_id,
+        domain=FOOD_DOMAIN,
+        destination=MEAL_DESTINATION,
+        body=text or PHOTO_ONLY_BODY,
+        created_at=eaten_at,
+        tz_offset_minutes=tz_offset_minutes,
+        attachments_expected=1 if photo is not None else 0,
+        held=True,
+    )
+    if not created:
+        await _alive(notes, ctx, info.id)
+        existing = await food.meal_for_note(ctx, info.id)
+        if existing is not None:
+            return existing
+    # A retry that finds the note without its meal resumes where the first try stopped.
+    attachment_id = info.attachments[0].id if info.attachments else None
+    added_attachment = False
+    if attachment_id is None and photo is not None:
+        attachment = await notes.add_attachment(
+            ctx,
+            note_id=info.id,
+            sha256=photo.sha256,
+            filename=photo.filename,
+            media_type=photo.media_type,
+            size_bytes=photo.size_bytes,
+        )
+        attachment_id = attachment.id if attachment is not None else None
+        added_attachment = attachment is not None
+    meal, inserted = await food.create_meal(
+        ctx,
+        note_id=info.id,
+        domain=info.domain,
+        photo_attachment_id=attachment_id,
+        eaten_at=eaten_at,
+        tz_offset_minutes=tz_offset_minutes,
+        note_text=text,
+        proposed=proposed,
+    )
+    # The note is held, so nothing announces it here: approval does, once.
+    if not inserted:
+        if added_attachment and attachment_id != meal.photo_attachment_id:
+            # The twin attached its own copy of the photo first, and the meal points at
+            # that one; this copy would be a second picture of the same plate on the note.
+            # Unlinked the way DELETE /attachments does (the content-addressed blob is the
+            # same bytes as the twin's, so it stays), and the note re-ingested without it.
+            assert attachment_id is not None
+            await notes.remove_attachment(ctx, attachment_id)
+            # Ingest refuses a held note, so this only matters once the meal is logged.
+            await jobs.enqueue(ctx, "ingest_note", {"note_id": info.id})
+        return meal
+    await enqueue_estimate(jobs, ctx, principal_id, meal.id)
+    return meal
+
+
+async def approve(
+    food: FoodRepo,
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    meal_id: str,
+) -> MealOut | None:
+    """Approve and log: the meal starts counting and its note goes to ingest. Idempotent: a
+    second approval answers the logged meal and announces nothing. None when the meal is
+    not there; the repo's FoodConflict when it cannot be logged yet."""
+    approved = await food.approve_meal(ctx, meal_id)
+    if approved is None:
+        return None
+    meal, newly, note_domain = approved
+    if newly:
+        await announce(maker, ctx, meal.note_id, note_domain)
+    return meal
+
+
+async def log_favourite(
+    notes: SqlNotesRepo,
+    food: FoodRepo,
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    favourite_id: str,
+    *,
+    client_id: str,
+    eaten_at: datetime,
+    tz_offset_minutes: int,
+    approve: bool = True,
+    proposed: Provenance | None = None,
+) -> MealOut | None:
+    """A favourite as a meal: logged now (its count was approved when it was saved), or with
+    `approve` False waiting for the owner on a held note. Idempotent on `client_id`; None
+    when the favourite is gone."""
+    found = await food.favourite_note(ctx, favourite_id)
+    if found is None:
+        return None
+    text, domain = found
+    # The note in the favourite's own domain, which its meal takes too.
+    info, created = await notes.create_note(
+        ctx,
+        client_id=client_id,
+        domain=domain,
+        destination=MEAL_DESTINATION,
+        body=text,
+        created_at=eaten_at,
+        tz_offset_minutes=tz_offset_minutes,
+        held=not approve,
+    )
+    if not created:
+        await _alive(notes, ctx, info.id)
+    logged = await food.log_favourite(
+        ctx,
+        favourite_id,
+        note_id=info.id,
+        eaten_at=eaten_at,
+        tz_offset_minutes=tz_offset_minutes,
+        approve=approve,
+        proposed=proposed,
+    )
+    if logged is None:
+        # Deleted between the read and the log: the note made for it goes too.
+        await notes.delete_note(ctx, info.id)
+        return None
+    if created and approve:
+        await announce(maker, ctx, info.id, info.domain)
+    return logged[0]

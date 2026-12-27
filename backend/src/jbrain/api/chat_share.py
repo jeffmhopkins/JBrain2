@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent import chat_shares
 from jbrain.agent.chat_message_pass import ASK_BACK
+from jbrain.agent.foodlogtools import LOG_FOOD, MEAL_CARD_VIEW
 from jbrain.agent.relay_questions import QUESTION_VIEW
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.api.agent import serve_favicon
@@ -105,7 +106,8 @@ async def view_chat_share(
 
 def _withheld(turn: TurnOut) -> TurnOut:
     """A question between two chats and the owner's answer to it stay out, as the card says
-    (CROSS_CHAT_MESSAGES_PLAN.md X4), and so does a document's version another chat wrote (X5b):
+    (CROSS_CHAT_MESSAGES_PLAN.md X4), and so does a document's version another chat wrote (X5b)
+    and a meal `log_food` counted (FOOD_TRACKER_PLAN.md F6):
     the screen withholding them isn't enough when the JSON still carries them."""
     cont = turn.continuation
     edited = cont is not None and "relay_edit" in cont
@@ -114,8 +116,13 @@ def _withheld(turn: TurnOut) -> TurnOut:
     elif cont is not None and isinstance(cont.get("relay"), dict) and "answered" in cont["relay"]:
         cont = {**cont, "relay": {k: v for k, v in cont["relay"].items() if k != "answered"}}
     tools = [
+        # A meal Jerv logged is the owner's food log: its card and the words he gave it stay
+        # out, as the card's own share placeholder says.
+        {**step, "args": {}, "view": None}
+        if step.get("name") == LOG_FOOD
+        or (isinstance(step.get("view"), dict) and step["view"].get("view") == MEAL_CARD_VIEW)
         # The step's args carry the question too, and the step row would show it inline.
-        {**step, "args": {}, "view": {"view": QUESTION_VIEW, "data": {}}}
+        else {**step, "args": {}, "view": {"view": QUESTION_VIEW, "data": {}}}
         if step.get("name") == ASK_BACK
         or (isinstance(step.get("view"), dict) and step["view"].get("view") == QUESTION_VIEW)
         # A document's version another chat wrote is that chat's words.

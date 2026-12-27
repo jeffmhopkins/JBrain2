@@ -438,6 +438,9 @@ OPTIONAL_MINECRAFT_TOOLS = frozenset(
 # build_registry() call without moltbook_handlers (e.g. a unit test) drops the sidecar
 # rather than failing the sidecar↔handler pairing (docs/plans/JMOLT_PLAN.md).
 OPTIONAL_MOLTBOOK_TOOLS = frozenset({"moltbook"})
+# Jerv's `log_food` (FOOD_TRACKER_PLAN.md F6): built in main.py over the notes repo, the job
+# queue and the chat's attachments; optional so a build_registry() call without them drops it.
+OPTIONAL_FOOD_LOG_TOOL = frozenset({"log_food"})
 # jmolt's Moltbook WRITE tools (`web`-class, jmolt-only). Built in main.py over the outbox
 # + settings store; optional so a build_registry() call without them drops the sidecars.
 OPTIONAL_MOLTBOOK_WRITE_TOOLS = frozenset(
@@ -1301,6 +1304,7 @@ def build_registry(
     research_report_handlers: dict[str, ToolHandler] | None = None,
     moltbook_handlers: dict[str, ToolHandler] | None = None,
     moltbook_write_handlers: dict[str, ToolHandler] | None = None,
+    food_log_handlers: dict[str, ToolHandler] | None = None,
     wait_watches: Sequence[Watch] = (),
 ) -> ToolRegistry:
     """The agent's tool registry: every shipped sidecar bound to its handler — the
@@ -1341,6 +1345,8 @@ def build_registry(
             # heart rate in `general`, read under the chat's scopes, or under `general` alone
             # for an owner turn with none (agent/foodtools._food_session).
             **build_food_handlers(maker),
+            # `log_food` (F6): a meal proposed from the chat, logged only on the owner's approval.
+            **(food_log_handlers or {}),
             **build_memory_handlers(memory),
             **build_proposal_handlers(proposals),
             **build_intake_link_handlers(proposals),
@@ -1584,6 +1590,7 @@ def build_registry(
             | OPTIONAL_MINECRAFT_TOOLS
             | OPTIONAL_MOLTBOOK_TOOLS
             | OPTIONAL_MOLTBOOK_WRITE_TOOLS
+            | OPTIONAL_FOOD_LOG_TOOL
         ),
     )
     # Wire the spawn service now that the registry exists (children run on it). It

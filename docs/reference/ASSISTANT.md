@@ -890,7 +890,17 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   readings, to give no medical advice, and that the data never goes into a web query or URL. They
   answer everywhere jerv runs: a turn read aloud (the desk panel, the watch) gets a short spoken
   answer, and a task run always has them, with no opt-in group
-  (`../plans/FOOD_TRACKER_PLAN.md` §6). Every turn is also given the
+  (`../plans/FOOD_TRACKER_PLAN.md` §6). Jerv (and Brain, by its wildcard) also holds one
+  tracker write, **`log_food`** (F6, `agent/foodlogtools.py`): a meal proposed from this chat's
+  own `general` photo or the owner's words lands held and unapproved, stamped with the chat and
+  run that proposed it, and shows as a `meal_card` whose buttons are the owner's routes. The
+  model never approves: a typed yes logs the meal only when the turn's latest owner message is a
+  plain affirmative, the meal was proposed (or last edited) in the chat's previous answer on a
+  turn that carried his words, it has a count, and the turn is a direct owner turn (no helper,
+  relay, ask-back or turn without owner words). A spoken yes stays off (`SPOKEN_APPROVAL`). A
+  favourite logs at once only when his own message names it whole, with no "no" or "don't" ahead.
+  A chat that reads a firewalled domain gives it no photo, and a run proposes at most three meals.
+  Every item name it repeats is framed as data. Every turn is also given the
   **current date/time** as ambient context (non-personal). `current_location` is the
   one owner-approved exception: a `web`-gated, jerv-only on-box read of the owner's
   **coarse, coordinate-free presence** (a place name + freshness), which jerv's prompt

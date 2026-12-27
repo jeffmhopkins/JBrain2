@@ -174,6 +174,8 @@ _UNTAGGED_OK = frozenset(
         "read_weight",
         "read_sleep",
         "read_heart_rate",
+        # A meal proposed into `general` (F6): nothing firewalled on the step.
+        "log_food",
     }
 )
 
@@ -211,3 +213,19 @@ def test_shared_pads_count_but_the_chats_own_pads_do_not() -> None:
     assert sensitivity_reasons([], [[_step("shared_pads", args={"action": "list"})]]) == [
         "shared pads"
     ]
+
+
+def test_a_shared_chat_carries_no_meal_log_food_counted() -> None:
+    from jbrain.api.chat_share import _withheld
+    from jbrain.api.sessions import TurnOut
+
+    card = {"view": "meal_card", "data": {"items": [{"name": "secret eggs"}]}}
+    logged = _step("log_food", args={"text": "secret toast"}, view=card)
+    stray = _step("other_tool", args={"q": "kept"}, view=card)
+    plain = _step("web_search", args={"query": "kept"})
+    turn = TurnOut(role="assistant", content="x", tools=[logged, stray, plain])
+    out = _withheld(turn)
+    assert "secret" not in out.model_dump_json()
+    assert out.tools[0]["view"] is None and out.tools[0]["args"] == {}
+    assert out.tools[1]["view"] is None
+    assert out.tools[2] == plain
