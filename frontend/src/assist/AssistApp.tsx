@@ -309,7 +309,8 @@ function useSwipeAway(onThrow: () => void, onGone: () => void, locked: boolean) 
     const width = e.currentTarget.offsetWidth || 1;
     const flicked = Math.abs(s0.speed) > FLICK_SPEED && Math.abs(moved) > FLICK_MIN;
     if (!cancelled && s0.sideways && !locked && (Math.abs(moved) > width * SWIPE_AWAY || flicked)) {
-      setLeaving(moved > 0 ? 1 : -1);
+      // A flick goes the way it was flicked, even back over where the finger started.
+      setLeaving((flicked ? s0.speed : moved) > 0 ? 1 : -1);
       latest.current.onThrow();
     } else {
       setDx(0);
@@ -327,7 +328,9 @@ function useSwipeAway(onThrow: () => void, onGone: () => void, locked: boolean) 
         : undefined) as CSSProperties | undefined,
     handlers: {
       onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-        if (leaving || (e.pointerType === "mouse" && e.button !== 0)) return;
+        // A second finger leaves the first one's drag alone (captured, so its release comes).
+        if (leaving || start.current?.sideways || (e.pointerType === "mouse" && e.button !== 0))
+          return;
         setDx(0);
         start.current = {
           id: e.pointerId,
@@ -596,6 +599,7 @@ export function AssistApp(): ReactNode {
     () => {
       sendsAtThrow.current = sends.current;
       setSession(null);
+      setBackdrop(null);
     },
     () => {
       if (sends.current === sendsAtThrow.current) startFresh();
