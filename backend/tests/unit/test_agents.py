@@ -117,6 +117,13 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "widget",
             "current_location",
             "nearby_places",
+            # The owner's own location history, behind the chat's Location switch.
+            "where_was_i",
+            "location_history",
+            "location_query",
+            "time_at_place",
+            "find_when_at",
+            "nearby_now",
             # The owner's statistics, `general` since FOOD_TRACKER_PLAN F5.
             "read_food_log",
             "read_weight",
@@ -887,8 +894,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v128: Reddit threads are found by web_search; a hard-blocked page is final.
         # v129: a fetch-compute-draw loop that will repeat is saved as a widget.
         "jerv": (
-            "agent-jerv-v129",
-            "be43a87d18d2d4dc4e8a688e4d15aaa2616888e5e13210b6111e5a010b7b571e",
+            "agent-jerv-v130",
+            "7cd3dd5b38644d514e42469be1378723d2817015014ef264ec1dff14c4756317",
         ),
         "archivist": (
             "agent-archivist-v16",

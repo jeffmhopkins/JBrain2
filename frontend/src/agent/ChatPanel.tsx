@@ -22,6 +22,7 @@ import { ChatTvsSection } from "./ChatTvs";
 import { ConversationModel } from "./ConversationModel";
 import { FutureTasksSection } from "./FutureTasks";
 import { HealthStatsSection } from "./HealthStats";
+import { LocationAccessSection } from "./LocationAccess";
 import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats";
 import { ScopeSheet, agentById, scopeKind } from "./SessionsPanel";
 import { SettingRow, SettingSheet } from "./SettingRow";
@@ -334,6 +335,7 @@ function ChatSettings({
       <div className="cp-group">
         <FutureTasksSection chat={chat} setPolicy={setPolicy} />
         <HealthStatsSection chat={chat} setPolicy={setPolicy} />
+        <LocationAccessSection chat={chat} setPolicy={setPolicy} />
         <ConversationModel effort={fb.effortOverride} onChooseEffort={fb.setEffortOverride} />
         {showSearch && (
           <SettingRow

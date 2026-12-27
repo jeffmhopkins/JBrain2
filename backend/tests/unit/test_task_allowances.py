@@ -9,6 +9,7 @@ import pytest
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.chat_search_asks import TASK_WINDOW
 from jbrain.agent.health_pass import HEALTH_TOOLS
+from jbrain.agent.location_pass import LOCATION_TOOLS
 from jbrain.tasks.allowances import (
     HEALTH_GROUP,
     OPT_IN_GROUPS,
@@ -23,7 +24,13 @@ from jbrain.tasks.allowances import (
 def test_the_empty_document_allows_nothing_and_hides_only_the_pad_tool() -> None:
     allow = parse({})
     assert allow == TaskAllowances()
-    assert allow.hidden_tools() == frozenset({"shared_pads"}) | HEALTH_TOOLS
+    assert allow.hidden_tools() == frozenset({"shared_pads"}) | HEALTH_TOOLS | LOCATION_TOOLS
+
+
+def test_a_task_is_never_offered_jervs_location_reads() -> None:
+    # A chat's Location switch and card are the only way in; no group switches them on.
+    every = validate({"tools_on": ["health"], "task_pad": True})
+    assert every.hidden_tools() >= LOCATION_TOOLS
 
 
 def test_health_statistics_are_off_for_a_task_until_its_group_is_switched_on() -> None:
@@ -87,7 +94,7 @@ def test_validate_refuses_what_parse_would_drop(raw: dict) -> None:
 
 def test_a_switched_off_group_hides_exactly_its_tools() -> None:
     hidden = TaskAllowances(tools_off=("cast", "pc"), tools_on=("health",)).hidden_tools()
-    assert hidden == TOOL_GROUPS["cast"] | TOOL_GROUPS["pc"] | {"shared_pads"}
+    assert hidden == TOOL_GROUPS["cast"] | TOOL_GROUPS["pc"] | {"shared_pads"} | LOCATION_TOOLS
     assert "cast_to_tv" in hidden and "web_search" not in hidden
 
 
@@ -149,7 +156,8 @@ ALWAYS_OFFERED = frozenset(
 
 def test_every_jerv_tool_is_in_a_group_or_reviewed_as_always_offered() -> None:
     grouped = frozenset().union(*TOOL_GROUPS.values(), *OPT_IN_GROUPS.values())
-    assert JERV_TOOLS - grouped == ALWAYS_OFFERED
+    # The location reads are in neither: a task is never offered them.
+    assert JERV_TOOLS - grouped - LOCATION_TOOLS == ALWAYS_OFFERED
 
 
 def test_the_databases_window_is_the_runners() -> None:

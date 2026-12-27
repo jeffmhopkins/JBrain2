@@ -27,6 +27,7 @@ from jbrain.agent.chat_search_pass import ChatSearchPass
 from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import ChatEvent, UsageEvent
 from jbrain.agent.health_pass import HealthStatsPass
+from jbrain.agent.location_pass import LocationPass
 from jbrain.agent.loop import AgentLoop, AgentResult, guardrails_for_effort
 from jbrain.agent.owner_notes import OwnerInbox
 from jbrain.agent.readtools import canvas_hidden_tools, compose_hidden_tools
@@ -121,6 +122,7 @@ class TurnExecutor(Protocol):
         health_stats: HealthStatsPass | None = None,
         owner_notes: OwnerInbox | None = None,
         outside_seed: Sequence[str] = (),
+        location_access: LocationPass | None = None,
     ) -> ExecutedTurn: ...
 
 
@@ -206,6 +208,7 @@ class LoopTurnExecutor:
         owner_notes: OwnerInbox | None = None,
         outside_seed: Sequence[str] = (),
         health_stats: HealthStatsPass | None = None,
+        location_access: LocationPass | None = None,
     ) -> ExecutedTurn:
         effort = await self.router.effective_reasoning_effort("agent.turn")
         # The context window the turn runs against — the meter's denominator, resolved exactly
@@ -263,6 +266,10 @@ class LoopTurnExecutor:
         # background turn leaves it None, and the tools read the chat's own switch.
         if health_stats is not None:
             loop.allow_health_stats(health_stats)
+        # A task run or a relay never reads location; every other background turn leaves it
+        # None, and the tools read the chat's own switch.
+        if location_access is not None:
+            loop.allow_location_access(location_access)
         takes_video = sees and await self.router.supports_video("agent.turn")
         watches = sees and await self.router.watches_video("agent.turn")
         loop.see_tool_videos(takes_video, stills=watches and not takes_video)
@@ -617,6 +624,7 @@ class TaskRunner:
                         health_stats=HealthStatsPass(
                             allowed=HEALTH_GROUP in task.allowances.tools_on, task=True
                         ),
+                        location_access=LocationPass(allowed=False, task=True),
                     )
                 )
             self._active.setdefault(task.id, []).append(turn)

@@ -306,3 +306,23 @@ def test_extra_tools_still_respects_domain_visibility(tmp_path: Path) -> None:
     registry = ToolRegistry([health_dp])
     assert registry.allowed_names({"general"}, None, frozenset({"prefs_read"})) == set()
     assert registry.allowed_names({"health"}, None, frozenset({"prefs_read"})) == {"prefs_read"}
+
+
+def test_jervs_location_reads_pass_its_empty_scopes_and_nothing_else_does() -> None:
+    # Jerv names its location reads on its closed list and holds no domain, so the registry
+    # admits them past scope (each handler holds them to the chat's switch). A wildcard persona
+    # still needs the scope, and a household tool on the list still needs it too.
+    from jbrain.agent import tools as tool_dir
+    from jbrain.agent.location_pass import LOCATION_TOOLS
+
+    folder = Path(str(tool_dir.__file__)).parent
+    names = ["location_history", "where_was_i", "where_is", "home_status"]
+    registry = ToolRegistry(
+        [RegisteredTool(toolfile=load_tool(folder / f"{n}.tool"), handler=noop) for n in names]
+    )
+    allow = {*LOCATION_TOOLS, "where_is", "home_status"}
+    jerv = {t.name for t in registry.schemas_for((), allow)}
+    assert jerv == {"location_history", "where_was_i"}
+    assert registry.allowed_names((), allow) == jerv
+    assert registry.schemas_for(()) == []
+    assert {t.name for t in registry.schemas_for(("location",))} == set(names)

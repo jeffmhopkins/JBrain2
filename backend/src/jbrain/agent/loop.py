@@ -51,6 +51,7 @@ from jbrain.agent.crew import WAIT_TOOL, HelperCrew, HelperLink
 from jbrain.agent.head_math import MAX_NUDGES
 from jbrain.agent.head_math import nudge as head_math_nudge
 from jbrain.agent.health_pass import HealthStatsPass
+from jbrain.agent.location_pass import LocationPass
 from jbrain.agent.outside_text import reads_outside
 from jbrain.agent.owner_notes import (
     OwnerInbox,
@@ -604,6 +605,9 @@ class ToolContext:
     # Whether this turn may read the owner's health statistics (agent/health_pass.py). None, as
     # every loop but /chat and the task runner leaves it, is off with nobody to ask.
     health_stats: HealthStatsPass | None = None
+    # Whether a Jerv turn may read the owner's own location history (agent/location_pass.py).
+    # None, as every loop but /chat and the task runner leaves it, reads the chat's switch.
+    location_access: LocationPass | None = None
     depth: int = 0
     agent_tools: frozenset[str] = frozenset()
     # The persona's own closed allowlist, None for a wildcard persona (curator) and for
@@ -1326,6 +1330,7 @@ class AgentLoop:
         self._ask_back: AskBackPass | None = None
         self._shared_pads: SharedPadPass | None = None
         self._health_stats: HealthStatsPass | None = None
+        self._location_access: LocationPass | None = None
         self._notes_may_ask = False
         self._spoken = False
 
@@ -1350,6 +1355,10 @@ class AgentLoop:
     def allow_health_stats(self, granted: HealthStatsPass | None) -> None:
         """This turn's pass for the tracker's statistics reads."""
         self._health_stats = granted
+
+    def allow_location_access(self, granted: LocationPass | None) -> None:
+        """This turn's pass for Jerv's location history reads."""
+        self._location_access = granted
 
     def allow_shared_pads(self, granted: SharedPadPass | None) -> None:
         """This turn's pass for shared pads: `shared:` names and `shared_pads`."""
@@ -1643,6 +1652,7 @@ class AgentLoop:
             persona_tools=frozenset(tools_allow) if tools_allow is not None else None,
             spoken=self._spoken,
             health_stats=self._health_stats,
+            location_access=self._location_access,
             model_override=self._model_override,
             can_see_images=self._tool_images,
             can_see_video=self._tool_videos,
@@ -2069,6 +2079,7 @@ class AgentLoop:
             persona_tools=frozenset(tools_allow) if tools_allow is not None else None,
             spoken=self._spoken,
             health_stats=self._health_stats,
+            location_access=self._location_access,
             model_override=self._model_override,
             can_see_images=self._tool_images,
             can_see_video=self._tool_videos,
@@ -2982,6 +2993,7 @@ class AgentLoop:
             persona_tools=frozenset(tools_allow) if tools_allow is not None else None,
             spoken=self._spoken,
             health_stats=self._health_stats,
+            location_access=self._location_access,
             model_override=self._model_override,
             can_see_images=self._tool_images,
             can_see_video=self._tool_videos,

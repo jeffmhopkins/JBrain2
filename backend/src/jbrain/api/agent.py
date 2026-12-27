@@ -100,6 +100,7 @@ from jbrain.agent.inline_video import (
 )
 from jbrain.agent.item_edits import ItemEdits
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
+from jbrain.agent.location_pass import LocationPass
 from jbrain.agent.loop import AgentLoop, ToolContext, guardrails_for_effort, outside_seed
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryService
@@ -2065,6 +2066,13 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         and await sessions.claim_health_once(owner_ctx, str(session.id))
     )
     loop.allow_health_stats(HealthStatsPass(allowed=health_on, can_ask=not body.spoken))
+    # Location for Jerv (agent/location_pass.py): the same switch-or-Just-once, on its own column.
+    location_on = session.location_access or (
+        not body.spoken
+        and owner_spoke(request, body, session)
+        and await sessions.claim_location_once(owner_ctx, str(session.id))
+    )
+    loop.allow_location_access(LocationPass(allowed=location_on, can_ask=not body.spoken))
     shared_pads = await _shared_pad_pass(request, owner_ctx, session, body)
     loop.allow_shared_pads(shared_pads)
     # A chat another lent a document to edit is offered the tool that writes its new version.

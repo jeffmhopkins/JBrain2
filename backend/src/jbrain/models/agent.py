@@ -89,6 +89,12 @@ class AgentSession(Base):
     # weight, sleep and heart rate, and a Just once tapped and not yet claimed by a reply.
     health_stats: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     health_once_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Location for Jerv (migration 0404): whether this chat's Jerv turns may read the owner's own
+    # location history, and a Just once tapped and not yet claimed by a reply.
+    location_access: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    location_once_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # The last completed turn's context fill (its fullest step's prompt + output) and
     # the window it ran against — persisted so reopening the chat restores the
     # context-usage meter at once (token counts aren't in the stored transcript). Null
@@ -500,7 +506,7 @@ class ChatWidget(Base):
     # by); a change from any but the owner's clean turn waits in `proposed_files`.
     files: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
     proposed_files: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
-    # The library item it was added from (0404), for the library's "used in N chats"; a
+    # The library item it was added from (0405), for the library's "used in N chats"; a
     # removed item clears it and leaves the widget.
     library_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -512,7 +518,7 @@ class ChatWidget(Base):
 
 
 class WidgetLibraryItem(Base):
-    """A widget saved to the box-wide library (0404, WIDGETS_PLAN.md "Widget library"): a
+    """A widget saved to the box-wide library (0405, WIDGETS_PLAN.md "Widget library"): a
     self-contained copy, its files and picture held as the library's own blob digests so the
     chat it came from can go. Never its pad or the owner's control values. Domain stamped from
     the chat it was saved from, under the same `has_domain_scope` policy as `chat_widgets`."""
