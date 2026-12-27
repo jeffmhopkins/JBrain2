@@ -29,6 +29,11 @@ list) and the Keystore key (`DeviceKey`).
   Copy, Download and Share image menu (`Pictures`; only the box's own pictures, and only where the page has no hold menu
   of its own), and `window.__jbrainTrackLocation()`, which asks for location leave (then "all the time") and starts the
   tracker.
+- **Calories burned.** The versioned bridge's `health.v1` (`health/HealthBridge.kt`, `HealthConnectSource`) lets the
+  box's Food page read Health Connect's total calories burned for each local day, which the owner's watch fills through
+  the Google Health app, and nothing else: one read permission, asked on Health Connect's own screen when the page's
+  *Connect Health Connect* is tapped. Health Connect shows `health/HealthPrivacy` as the app's privacy screen. The page
+  sends the days to the box (`PUT /api/food/burned`); the app sends nothing itself.
 - **Attaching.** A page's file picker opens the phone's chooser with the camera beside the files whenever the picker
   takes pictures or names no type at all, as the omnibox's paperclip does (`PhotoPick`), asking for the camera first if
   it isn't held; `capture` goes straight to the camera.
@@ -87,7 +92,12 @@ list) and the Keystore key (`DeviceKey`).
   leaves the phone. The model (660 MB) comes from the box (`/api/owner-devices/models/parakeet`, backend
   `phone_models.py`), which fetched it once from its pinned source; both ends keep a file only if it hashes to the pin.
   It slots into `Hearing` as its box, so phrases are cut, ordered and counted alike, and hands phrases to the box if
-  the model won't load. The model is freed after five idle minutes. The box stays the default, and leaves the model
+  the model won't load. Downloaded but not picked, it still stands in for the box (`dictate/Spare`): a phrase the
+  box can't answer (no answer, or a 5xx, after `Hearing`'s usual second try) is heard on the phone, the box is left
+  alone for a minute before it is tried again, the keyboard's strip says once a listening that the phone is hearing
+  (and whether the box was unreachable or its speech-to-text failing), and the trail keeps the box's own failure
+  (`keyboard.fell_over`). A box that refused the phone's sign-in is not stood in for, so that stays visible. The
+  model is freed after five idle minutes. The box stays the default, and leaves the model
   out of its backups and exports, since it can fetch it again. The same choice and download are offered in JBrain Keyboard's
   own settings through `dictate/HearingChoice`, a provider that answers only an app signed with the app's key.
 - **JBrain Keyboard (`keyboard`, `com.jbrain.keyboard`).** HeliBoard, built from source here under its own GPL-3.0

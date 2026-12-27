@@ -72,6 +72,9 @@ class DayOut(BaseModel):
     weight_avg7: float | None
     kcal_avg28: float | None
     last_weight: WeightOut | None
+    # Total calories burned that day, resting included, from Health Connect; None when the
+    # phone has sent none (a plain browser, or no watch data for the day).
+    burned_kcal: float | None = None
 
 
 class TrendDayOut(BaseModel):
@@ -82,6 +85,7 @@ class TrendDayOut(BaseModel):
     protein_g: float | None
     carbs_g: float | None
     fat_g: float | None
+    burned_kcal: float | None = None
 
 
 class AveragePointOut(BaseModel):

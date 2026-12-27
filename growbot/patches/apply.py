@@ -6839,6 +6839,56 @@ DRIVE_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += DRIVE_PATCHES
 
+# An unplaced voice is his person's unless he knows otherwise (owner, 2026-12-26: "by default
+# Dave should assume that it is me unless he knows otherwise, unless he's in an environment
+# where there's multiple people"). On that day's drive the voice match placed none of 111
+# transcripts in the truck, with only the owner there and his face matched. The words only:
+# nothing on the box or the page grants anything on a voice match, so an assumed one opens
+# nothing.
+VOICE_DEFAULT_PATCHES: list[tuple[str, str, str, int]] = [
+    # Upstream's line forbids exactly what the owner now asks for; it is narrowed to the case
+    # the new sentence still forbids, someone else being here.
+    (
+        "v3/prompts.js",
+        "never assume every voice is your person, and never put their name on a voice you don't recognize.",
+        "never assume every voice is your person when others are around, and never put their name"
+        " on a voice you know is someone else's.",
+        1,
+    ),
+    (
+        "v3/prompts.js",
+        "When voice and face disagree, or someone tells you who they are, believe the people.",
+        "When voice and face disagree, or someone tells you who they are, believe the people."
+        " When the match does not know the voice, it is most likely your person: it often misses"
+        " them in noise or from across a room. Take it to be them unless you know someone else is"
+        " here, or the man, woman or child guess plainly does not fit them. With several people"
+        " around (other faces in your look, other voices, someone else named lately), any of them"
+        " could be talking, so hold that loosely.",
+        1,
+    ),
+    # Only the box's labels decide named or not: the quoted words are the speaker's own, and
+    # "someone you know" said aloud must not read as a match.
+    (
+        "v3/next.html",
+        "var _gbSpeaker=null;",
+        "var _gbSpeaker=null;"
+        " function gbWhoLine(txt){ var lab=String(txt||\"\").replace(/\"[^\"]*\"/g,\"\");"
+        " if(/one you know|voice again/i.test(lab)) return txt+\": that is who you are answering.\";"
+        " var o=(typeof ownerTok===\"function\"&&ownerTok())||\"\", p=o?o+\", your person\":\"your person\";"
+        " var why=/^maybe /i.test(lab)?\"no voice match was made\":\"the match often misses \"+(o||\"your person\")+\"'s voice\";"
+        " return txt+\": \"+why+\", so take it to be \"+p+\", unless you know someone else is here"
+        " or the guess plainly does not fit them; with several people around, hold that loosely.\"; }",
+        1,
+    ),
+    (
+        "v3/next.html",
+        '_gbSpeaker.txt+": that is who you are answering.":"";',
+        "gbWhoLine(_gbSpeaker.txt):\"\";",
+        1,
+    ),
+]
+PATCHES += VOICE_DEFAULT_PATCHES
+
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "relay_chip.py",

@@ -658,8 +658,17 @@ export interface WatchTalkBegan {
   talk_began: string;
 }
 
+/** The widget watch whose alert woke this turn (WIDGETS_PLAN.md §6): the widget, the line the
+ * phone got, and when. */
+export interface WatchWoke {
+  watch_woke: string;
+  line: string;
+  at: string;
+}
+
 export type TurnMarker =
   | WatchTalkBegan
+  | WatchWoke
   | PlanContinuation
   | ReminderChanged
   | ReminderWentOff

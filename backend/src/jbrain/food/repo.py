@@ -9,7 +9,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import Insert
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -39,8 +41,12 @@ from jbrain.food.views import (
     UsualOut,
     WeightOut,
 )
-from jbrain.models.food import FoodItem, FoodMeal, FoodUsual, WeightEntry
+from jbrain.models.food import EnergyBurned, FoodItem, FoodMeal, FoodUsual, WeightEntry
 from jbrain.models.notes import Attachment, Note
+
+# Calories burned are the watch's health data, kept in health like the rest of the tracker.
+BURNED_DOMAIN = "health"
+BURNED_SOURCE = "health_connect"
 
 # Usuals are the owner's health data and the estimate runs narrowed to health, so a meal
 # anywhere else neither reads nor writes them.
@@ -645,6 +651,83 @@ class FoodRepo:
             ).scalars()
             return [weight_out(r) for r in rows]
 
+    async def save_burned(
+        self,
+        ctx: SessionContext,
+        days: Sequence[tuple[date, float]],
+        *,
+        window: tuple[date, date] | None = None,
+    ) -> int:
+        """Upsert each day's total. A later sync of the same day replaces it: today's is a
+        running total, and a past day's moves when the watch syncs late. With `window`, a
+        stored day inside it that was not sent is gone from the phone too, and is deleted in
+        the same transaction."""
+        latest: dict[date, float] = {}
+        for day, kcal in days:
+            latest[day] = round(kcal, 1)
+        if window is not None:
+            async with scoped_session(self._maker, ctx) as session:
+                await self._drop_unsent(session, window, set(latest))
+                if latest:
+                    await session.execute(self._upsert(latest))
+            return len(latest)
+        if not latest:
+            return 0
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(self._upsert(latest))
+        return len(latest)
+
+    @staticmethod
+    async def _drop_unsent(
+        session: AsyncSession, window: tuple[date, date], sent: set[date]
+    ) -> None:
+        first, last = window
+        stmt = delete(EnergyBurned).where(
+            EnergyBurned.domain_code == BURNED_DOMAIN,
+            EnergyBurned.day >= first,
+            EnergyBurned.day <= last,
+        )
+        if sent:
+            stmt = stmt.where(EnergyBurned.day.not_in(sent))
+        await session.execute(stmt)
+
+    @staticmethod
+    def _upsert(latest: dict[date, float]) -> Insert:
+        rows = [
+            {"day": d, "kcal": k, "source": BURNED_SOURCE, "domain_code": BURNED_DOMAIN}
+            for d, k in sorted(latest.items())
+        ]
+        stmt = pg_insert(EnergyBurned).values(rows)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[EnergyBurned.domain_code, EnergyBurned.day],
+            set_={
+                "kcal": stmt.excluded.kcal,
+                "source": stmt.excluded.source,
+                "updated_at": func.now(),
+            },
+        )
+        return stmt
+
+    async def burned_between(
+        self, ctx: SessionContext, first: date, last: date
+    ) -> dict[date, float]:
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                await session.execute(
+                    select(EnergyBurned.day, EnergyBurned.kcal).where(
+                        EnergyBurned.domain_code == BURNED_DOMAIN,
+                        EnergyBurned.day >= first,
+                        EnergyBurned.day <= last,
+                    )
+                )
+            ).all()
+        return {day: float(kcal) for day, kcal in rows}
+
+    async def clear_burned(self, ctx: SessionContext) -> int:
+        async with scoped_session(self._maker, ctx) as session:
+            result = await session.execute(delete(EnergyBurned))
+            return int(result.rowcount or 0)  # type: ignore[attr-defined]
+
     async def trends(
         self, ctx: SessionContext, last: date, days: int, tz_offset_minutes: int
     ) -> TrendsOut:
@@ -655,10 +738,11 @@ class FoodRepo:
         end = day_start(last + timedelta(days=1), tz_offset_minutes)
         meals = await self.meals_between(ctx, start, end)
         weights = await self.weights_between(ctx, start - timedelta(days=AVERAGE_DAYS - 1), end)
+        burned = await self.burned_between(ctx, first, last)
         unit, converted = in_one_unit(weights)
         listed = [w for w in converted if w.measured_at >= start]
         return TrendsOut(
-            days=daily_totals(meals, first, last, tz_offset_minutes),
+            days=daily_totals(meals, first, last, tz_offset_minutes, burned),
             weights=listed,
             # Weigh-ins only from before the span would draw an average line with no points
             # under it; the read_weight tool shows none then, and the chart matches.
@@ -710,6 +794,14 @@ class FoodRepo:
                     select(WeightEntry).order_by(WeightEntry.measured_at.desc()).limit(1)
                 )
             ).scalar_one_or_none()
+            burned = (
+                await session.execute(
+                    # Only ever written in health; the key is per domain, so one day is one row.
+                    select(EnergyBurned.kcal).where(
+                        EnergyBurned.domain_code == BURNED_DOMAIN, EnergyBurned.day == day
+                    )
+                )
+            ).scalar_one_or_none()
         sums = totals(Line(0.0, m.kcal, m.protein_g, m.carbs_g, m.fat_g) for m in meal_views)
         by_day: dict[date, float] = {}
         for eaten_at, kcal in history:
@@ -731,4 +823,5 @@ class FoodRepo:
             weight_avg7=avg7,
             kcal_avg28=round(sum(by_day.values()) / len(by_day), 1) if by_day else None,
             last_weight=weight_out(last) if last is not None else None,
+            burned_kcal=float(burned) if burned is not None else None,
         )

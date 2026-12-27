@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 2
+version: 3
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -13,12 +13,13 @@ params:
       description: >-
         save keeps a widget by name (saving again over the same name changes it); run fetches
         its sources, runs its code and shows its card; list shows this chat's widgets; delete
-        removes one.
+        removes one. watch reruns it on a schedule with no turn of yours, pushing the owner's
+        phone when its alert crosses; unwatch stops that; pause and resume hold and restart it.
     name:
       type: string
       description: >-
         The widget's short name in this chat: lowercase letters, digits and dashes, e.g.
-        "airspace-sweep". Needed for save, run and delete.
+        "airspace-sweep". Needed for every action but list.
     sources:
       type: array
       items:
@@ -37,9 +38,12 @@ params:
       description: >-
         For save: Python that reads each source from artifacts/<name> (and artifacts/meta.json:
         each source's final url, status, bytes and fetched_at) and ends with
-        print(json.dumps({"html": ..., "values": {...}, "as_of": ...})) on one line. html is
-        the card (HTML or inline SVG, no scripts, no outside images), values are the numbers
-        you want back, as_of is the data's own time from the feed. For a long html, write that
+        print(json.dumps({"html": ..., "values": {...}, "as_of": ..., "alert": ...})) on one
+        line. html is the card (HTML or inline SVG, no scripts, no outside images), values are
+        the numbers you want back, as_of is the data's own time from the feed. alert is for a
+        watch: {"level": "none" | "push" | "wake", "key": "N100DZ", "fields": {"tail":
+        "N100DZ", "dist_nm": 4.1}}, or {"alerts": [...]} for several keys; key names the one
+        thing that crossed (one plane), so it fires once per key. For a long html, write that
         JSON to widget.json instead of printing it. At most 20 kB.
     controls:
       type: array
@@ -68,11 +72,46 @@ params:
     theme:
       type: string
       description: For save, the card's page ground, dark (default) or light.
+    alert_template:
+      type: string
+      description: >-
+        For save, optional: the one line a watch pushes to the owner's phone, with {field}
+        slots filled from the alert's fields, e.g. "{tail} {dist_nm} nm from the pad,
+        {alt_ft} ft". The box cuts each field to letters, digits and .-_ (40 characters), and
+        the line may name no site or address. Changing it needs the owner's OK like a source.
+    alert_hold:
+      type: integer
+      description: >-
+        For save, optional: how many runs in a row an alert must hold before it fires, 1
+        (default) to 3, so one noisy reading doesn't ping.
+    every_minutes:
+      type: number
+      description: For watch, how often it runs, 1 to 60 minutes.
+    until:
+      type: string
+      description: >-
+        For watch: when it ends, an ISO time with its offset, at most 48 hours ahead (e.g.
+        launch plus one hour). Or give for_hours instead.
+    for_hours:
+      type: number
+      description: For watch, instead of until, how many hours from now it runs (at most 48).
+    push_when:
+      type: string
+      description: >-
+        For watch: in a few words, what pushes the owner, as the receipt card shows it, e.g.
+        "a plane inside 10 nm of SLC-4E". Your code decides it; this only describes it.
+    wake_when:
+      type: string
+      description: >-
+        For watch: in a few words, what wakes you for a turn, e.g. "a plane inside 5 nm, under
+        8,000 ft". Empty when nothing wakes you.
   required: [action]
 examples:
   - {action: save, name: "airspace-sweep", sources: [{name: "near.json", url: "https://api.adsb.lol/v2/point/34.63/-120.61/30"}], code: "import json\nd = json.load(open('artifacts/near.json'))\nac = sorted(d.get('ac', []), key=lambda a: a.get('dst', 99))[:4]\nrows = ''.join(f\"<tr><td>{a.get('flight','?').strip()}</td><td>{a.get('dst',0):.1f} nm</td></tr>\" for a in ac)\nprint(json.dumps({'html': f'<table>{rows}</table>', 'values': {'closest': ac[0].get('flight') if ac else None}, 'as_of': str(d.get('now'))}))"}
   - {action: save, name: "airspace-sweep", sources: [{name: "near.json", url: "https://api.adsb.lol/v2/point/34.63/-120.61/{radius}"}], controls: [{type: number, name: radius, label: Radius, min: 10, max: 60, step: 5, unit: nm, default: 30}, {type: ask, label: "Ask Dave", message: "Tell me about the closest plane inside {radius} nm"}], code: "import json\nc = json.load(open('artifacts/controls.json'))['inputs']\nd = json.load(open('artifacts/near.json'))\nprint(json.dumps({'html': f\"<p>{len(d.get('ac', []))} planes in {c['radius']} nm</p>\", 'as_of': str(d.get('now'))}))"}
   - {action: run, name: "airspace-sweep"}
+  - {action: watch, name: "airspace-sweep", every_minutes: 2, until: "2026-12-26T18:15:00-08:00", push_when: "a plane inside 10 nm of SLC-4E", wake_when: "a plane inside 5 nm, under 8,000 ft"}
+  - {action: unwatch, name: "airspace-sweep"}
   - {action: list}
   - {action: delete, name: "airspace-sweep"}
 ---
@@ -96,3 +135,13 @@ and controls, takes effect at once.
 The run's card shows in the chat with its time, and the owner can refresh it or work its
 controls himself, with no turn of yours. `widget run` takes no inputs: it runs with the values
 the owner last set.
+
+To keep watching without the owner asking, `widget watch` it: every 1 to 60 minutes until an
+end within 48 hours, the box reruns it with no turn of yours, and each run's `alert` goes
+through the box's rules: it fires when a key crosses (once per key until it clears for two
+runs), at most one push per run, every 10 minutes per key, 12 pushes and 4 wakes a day. A push
+is the widget's alert_template filled from the alert's fields; a wake also gives you one turn
+here holding only `widget run` on that widget, the clock and the pad: say what you see. Three
+failed runs in a row tell the owner it stopped. A chat holds 3 watches, the box 10, one per
+widget. In the owner's own clean turn a watch starts at once; otherwise the owner gets a
+receipt card to allow it.

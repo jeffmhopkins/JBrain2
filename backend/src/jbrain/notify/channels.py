@@ -27,6 +27,9 @@ _BY_KIND: Final[dict[str, str]] = {
     "reply": "replies",
     "needs_you": "needs_you",
     "reminder": "reminders",
+    # A widget watch's push (a wake names `needs_you` on the note itself) and its dead-man word.
+    "widget_alert": "reminders",
+    "widget_watch": "health",
     "camera_motion": "camera",
     "jmolt_alert": "needs_you",
     "jmolt_status": "health",

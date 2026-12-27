@@ -136,7 +136,15 @@ async def test_trends_series(
     assert set(body) == {"days", "weights", "weight_avg7", "unit"}
     days = body["days"]
     assert len(days) == 7 and days[-1]["date"] == now.date().isoformat()
-    assert set(days[0]) == {"date", "kcal", "meals", "protein_g", "carbs_g", "fat_g"}
+    assert set(days[0]) == {
+        "date",
+        "kcal",
+        "meals",
+        "protein_g",
+        "carbs_g",
+        "fat_g",
+        "burned_kcal",
+    }
     by_date = {d["date"]: d for d in days}
     two_ago = by_date[(now - timedelta(days=2)).date().isoformat()]
     assert two_ago["kcal"] == 1000.0 and two_ago["meals"] == 2 and two_ago["protein_g"] == 20.0

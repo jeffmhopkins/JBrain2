@@ -45,7 +45,8 @@ EXECUTOR_ROLES = {
     # future-task lane's, nested in the reminder runner's call so `ast.walk` meets it last
     # (FUTURE_TASKS_PLAN §5: the scheduled slot). And jerv light's hand-off runner's: the new
     # jerv chat's turn runs while the owner is on his watch, not in the chat (agent/handoff.py).
-    "main.py": [None, None, None, None, None, None, None, "SlotRole.WORKSHOP", None],
+    # Last, the widget watch lane's wake runner: a watch's wake is background work too.
+    "main.py": [None, None, None, None, None, None, None, "SlotRole.WORKSHOP", None, None],
     "analysis/converse.py": ["SlotRole.WORKSHOP", "SlotRole.WORKSHOP"],
     # A crisis drill is a headless background run like a task; named so the slot is a choice.
     "drill/runner.py": ["SlotRole.SCHEDULED"],

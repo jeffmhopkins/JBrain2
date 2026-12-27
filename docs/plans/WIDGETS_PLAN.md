@@ -1,6 +1,6 @@
 # Widgets: saved fetch-and-draw jobs, refresh with one tap, and watches that wake only on change
 
-> **Status:** In progress · **Last verified:** 2026-12-26 · **Waves:** W0✅ W1✅ W2✅ W3◻️ W4◻️ W5◻️
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5◻️
 
 On 2026-12-26 the owner had Dave (jerv, the agent behind the Research tab) watch the airspace around SLC-4E
 before a Falcon 9 launch: two tail numbers, a radius sweep on the free adsb.lol feed, and a map
@@ -109,6 +109,18 @@ no LLM doesn't have, so W3 adds kind `widget` in its migration. (Moved from W1: 
 tool call inside a turn, which the turn's run log already records, so the new kind is first
 needed by the watch lane.)
 
+As built in W3 (its migration, `widget_watches`): the watch columns are `widget_id` (cascades
+from the widget), `every_seconds` (60 to 3600), `expires_at`, `paused_at`, `push_when` and
+`wake_when` (Dave's receipt lines, 160 characters, never sent anywhere), `alert_state` (per key:
+the level it last fired at, the hold count and level, clear runs, since, last fire, times
+cleared), `alert_day` with `pushes_today` and `wakes_today`, `failures_in_row`,
+`last_watch_run_at` and `dead_told_at`. `fire_at` is the next run. CHECKs hold a watch row to its
+widget, cadence and end and keep `widget_id` off every other kind, and a partial unique index
+holds a widget to one open watch. An ask is the row with `proposed_at` set and `approved_at`
+null, as a future task's. On `chat_widgets`: `proposed_alert_template` (the alert words wait with
+an open ask, and are in the digest), `alert_hold` (1 to 3), `viewed_at` and `pending_html`. A
+watch run's line in the run log is kind `widget`, `pipeline` `widget:<name>`, written closed.
+
 ### The script's contract
 
 A run hands the sandbox `artifacts/<name>` (the fetched bodies) and `artifacts/meta.json`
@@ -198,6 +210,13 @@ Renders cost a Chromium page in `htmlrender` (1 GB limit). A scheduled run re-re
 when the HTML changed **and** the card was viewed in the last 10 minutes or an alert fired;
 otherwise it records the result and renders on the next view or tap.
 
+As built in W3: the card pings `POST /api/agent/widgets/{id}/viewed` (owner-only) while it is on
+screen (an IntersectionObserver, about every 4 minutes), which stamps `viewed_at` and draws a
+picture a watch run left in `pending_html`. A watch run whose HTML changed with no view in the
+last 10 minutes keeps the HTML there; one that fires an alert draws at once, since the push sends
+the owner to the card. A watched card goes stale after twice the watch's cadence, and shows
+*Watching every 2 min until 6:15 PM · 1 push, 1 wake today* under the picture and in its sheet.
+
 **As built in W2.** Card **B**: the time chip ("↻ 3:23 PM", from `as_of` when it is an ISO time,
 else `fetched_at`) sits on the picture's corner and is the refresh; there is no separate button
 or "Data as of" line until the card is stale, when the chip turns amber and reads "stale", the
@@ -277,8 +296,8 @@ the box owns, the pattern Home Assistant (`numeric_state`) and Grafana alerting 
   fire again.
 - **Hold for N runs** (default 1, Dave may set 2 or 3) before firing, so one noisy reading
   doesn't ping.
-- **Re-arm after it clears** for 2 runs in a row.
-- **Cooldown** of 10 minutes per key, and daily caps per watch: 12 pushes, 4 wakes.
+- **Re-arm after it clears** for 2 runs in a row (per level, as built: below a level re-arms it).
+- **Cooldown** of 10 minutes per key and level, and daily caps per watch: 12 pushes, 4 wakes.
 - **Roll-up**: several keys crossing in one run are one push.
 
 Two levels:
@@ -298,6 +317,72 @@ from the task, "launch plus one hour"); created outright only in the owner's own
 adsb.lol answered 503") and the watch keeps trying at a slower pace until it expires; the
 card and the Tasks row show the last error. A watch running when the box restarts resumes on
 the next tick; one whose `expires_at` passed while down ends with one push saying so.
+
+**As built in W3** (`agent/watchalerts.py`, `agent/watches.py`, `agent/watchlane.py`):
+
+- **Where it runs.** The watch lane runs in the api's lifespan beside the reminder and
+  camera-alert runners, not in the worker: the sandbox and renderer clients, the notify bus
+  that reaches the phone and the live-turn registry a wake streams through are the api's. Each
+  10-second tick closes the watches past their end, then claims up to 2 due ones box-wide
+  (`claim_due` moves `fire_at` on in the claiming statement, so a watch runs once per slot) and
+  runs each through the same `WidgetRunner` a tap uses, so a widget never runs twice at once (a
+  run that finds it busy is skipped, not counted as a failure). Its fetcher shares a fetch of one
+  URL for 8 s, asks a host at most once a second, and leaves a host that answered 429 alone for
+  2 minutes.
+- **The alert.** A run's `alert` is one `{level, key, fields}` object or `{"alerts": [...]}`
+  for several keys (at most 20). Hold fires at the lowest level every held run reached; a key
+  held through a cooldown fires once it ends if it still reads the same. The point is never to
+  miss a plane coming close, so each level is its own:
+  - **Cooldown per level.** A push's 10 minutes never hold back a wake: a key pushed at 8:00
+    that reads in the wake band at 8:01 wakes at 8:01.
+  - **Re-arm per level** (the lead's call). A key that reads below a level for 2 runs in a row
+    re-arms that level: a wake that drops to the push band and comes back to the wake band
+    wakes again once its own 10-minute cooldown has passed, within the day's caps; reading
+    clear re-arms both. A wake still cooling stays held (and pushes instead if the key has not
+    pushed since it re-armed).
+  - **Caps counted apart.** 12 push-only runs and 4 wakes a day. A wake counts only toward the
+    wake cap, and the push cap never swallows one (a push riding on a wake is free); a wake
+    past its cap goes out as a push if the key has not pushed, and a push past its cap is
+    swallowed and counted as fired, so it does not ping when the day turns over. The day is the
+    owner's calendar day, on the lane and on the card's counts alike.
+  - **Saved before sent.** The run's new alert state is recorded before the push goes out, so a
+    failed save sends nothing and the next run decides again: a push is never sent twice.
+- **The push.** The widget's `alert_template` (one line, 160 characters, `{field}` slots, no
+  site, checked at save and in the digest) filled from the first key that fired, with *(+N
+  more)* for the rest; a field still reading as a site after cleaning is left empty, since
+  cleaning keeps dots, and the filled line is checked again, since two clean slots can spell
+  one (`{a}.{b}` with *evil* and *com*): then the box's own words go instead. With no template, the box's own *‹name› crossed its alert line*. Kind
+  `widget_alert` (channel `reminders`; a wake's on `needs_you`, ending *Dave is looking.*),
+  opening the chat. The dead-man and the late-expiry words are kind `widget_watch` (`health`),
+  built from the error's kind (*source near.json answered 503*, *its code failed*), never its
+  text. A push from a health or finance chat carries the widget's name and its cleaned values
+  to the phone's lock screen, the same as a reminder from such a chat carries its words: the
+  owner chose to watch it there.
+- **The code of a watched widget.** Unwatched, a code-only re-save of an approved widget saves
+  from any turn (it can't change what leaves the box). Watched, the code decides each run's
+  level and fields, so a hostile page read by an unattended turn could otherwise make every
+  run a wake: a code or `alert_hold` change to a widget with an open watch (asked for or
+  running) saves outright only from the owner's own clean turn, and otherwise waits as an ask
+  (`proposed_code`, `proposed_alert_hold`) bound to the digest, which now covers the hold when
+  it is not the default. The card names the change (*code* or *hold*). A watch ask's own digest
+binds the widget's code and hold as they stood (`widgets.code_key`), so a turn that re-saves
+the code while nothing watches it and then asks for a watch can't have an older card start new
+code; and `chat_widgets.code_by_owner` records whether the code was last set by the owner's clean
+turn or his Allow, so the watch card says *Its code changed since you last approved it* when not.
+- **The wake.** `WatchWakeRunner`: one wake turn at a time box-wide, under the box-wide turn
+  cap, a 5-minute wall clock, dropped after waiting 5 minutes (the push already went), a newer
+  alert replacing one not yet run. The profile is jerv on `agents.WATCH_WAKE_TOOLS` = `widget`
+  (the tool refuses every action but `run`, and every widget but the watched one, through the
+  `widgets.watch_wake` context variable; nothing saves), `current_time` and `pad_read`. `canvas`
+  is left out: a widget has no bound scene to scope it to. The brief is the widget's values and
+  the run before's, fenced as data; the turn starts with `outside_seed=("watch",)`, and its
+  answer is recorded with the divider marker `{"watch_woke", "line", "at"}` (*Watch woke Dave ·
+  …*) and marked outside.
+- **The caps.** 3 watches a chat and 10 on the box (an ask holds a place; the box count runs
+  under the owner's full context), one per widget; every 1 to 60 minutes; an end within 48 hours,
+  required. Setting a widget's watch again changes it in place; a running one only from the
+  owner's own clean turn. `widget pause` and `unwatch` work from any turn, `resume` only from
+  the owner's (the receipt has Resume).
 
 ## 7. Where the owner sees and controls it
 
@@ -347,11 +432,15 @@ by the chat's Tasks tab, which gets its own mock first in W4.
   `frontend/src/agent/WidgetCard.tsx` and its store `views/liveWidget.ts`. Diverged: the refresh
   is the time chip itself (card B), not a separate button; render-only-when-viewed waits for
   W3's schedules, and W2 skips a render only when the HTML is unchanged.
-- **W3, watches.** `kind = 'watch'` on `chat_reminders`; the worker's watch lane; the alert
-  state machine with hold, re-arm, cooldown, caps and roll-up; push and wake (the wake through
-  the camera-alerts runner pattern); the dead-man push; the chat receipt. Tests: every state
-  transition, caps, expiry, restart, and a woken turn that cannot add sources.
-- **W4, the chat's Tasks tab and sign-off.** A mock first: the chat panel's new **Tasks** tab
+- **W3 ✅, watches.** `kind = 'watch'` on `chat_reminders`; the watch lane (in the api, beside the
+  reminder runner; section 6 "As built"); the alert state machine with hold, re-arm, cooldown,
+  caps and roll-up; push and wake (the wake through the camera-alerts runner pattern); the
+  dead-man push; render only when viewed or alerting; the chat receipt (`watch_receipt`, with
+  Pause, Resume and Stop, or Allow and Don't on an ask, on `/api/agent/watches/{id}`). Tests:
+  every state transition, caps, expiry, restart, and a woken turn that cannot add sources. Built
+  in `agent/watchalerts.py`, `agent/watches.py`, `agent/watchlane.py`, the watch actions of the
+  `widget` tool, the watch routes in `api/widgets.py` and `frontend/src/agent/WatchReceipt.tsx`.
+- **W4, the chat's Tasks tab and sign-off.** A mock first (three layouts, clickable: `mocks/widgets/tasks-tab.html`, built by `gen_tasks_tab.py`): the chat panel's new **Tasks** tab
   beside Artifacts, Settings and Sub agents, holding the chat's watches and future tasks
   (section 7), and the compact *Watching* chip and filter on the Tasks page. Then both built to
   the picked mock, the debug routes, and an on-box run of a real watch (the airspace sweep, or
