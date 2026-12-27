@@ -35,6 +35,7 @@ from fastapi.responses import (
 from pydantic import BaseModel, ConfigDict, Field
 
 from supervisor import host_metrics, usb_devices, watchdog
+from supervisor.ble_scan import BleScanBusyError, BleScans
 from supervisor.coder import CoderProbes, ProbeBusyError, ProbeUnavailableError
 from supervisor.coder_desktop import (
     DesktopProbeBusyError,
@@ -254,6 +255,11 @@ class UsbDeviceOut(BaseModel):
     drivers: list[str]
     is_sdr: bool
     sdr_name: str | None
+
+
+class BleScanRequest(BaseModel):
+    # Bounded so one call fits inside the api's proxy timeout and the tunnel's ~100 s.
+    seconds: int = Field(default=15, ge=3, le=60)
 
 
 class UsbResponse(BaseModel):
@@ -634,6 +640,7 @@ def create_app(
     sessions: CoderSessions | None = None,
     desktop: DesktopProbes | None = None,
     reencoder: CoderReencoder | None = None,
+    ble: BleScans | None = None,
 ) -> FastAPI:
     """Build the supervisor app around an injected gateway.
 
@@ -643,7 +650,7 @@ def create_app(
     `/disk/cleanup`, and without `coder` the `/coder/*` routes (without `smokes`,
     the C1 smoke, list and egress ACL routes; without `sessions`, the C2 session
     lifecycle routes; without `desktop`, the C6a desktop probe; without `reencoder`,
-    the C6b screenshot re-encode)."""
+    the C6b screenshot re-encode; without `ble`, the Bluetooth scan)."""
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -992,6 +999,17 @@ def create_app(
                 else None
             ),
         )
+
+    @authed.post("/ble/scan")
+    def ble_scan(body: BleScanRequest) -> dict[str, Any]:
+        # The helper's JSON passes through as-is: it already dropped every device
+        # that is not a Tile down to a count, so there is nothing left to filter here.
+        if ble is None:
+            raise HTTPException(status_code=503, detail="Bluetooth scan not configured")
+        try:
+            return ble.run(body.seconds)
+        except BleScanBusyError as busy:
+            raise HTTPException(status_code=409, detail=str(busy)) from busy
 
     @authed.get("/usb")
     def usb() -> UsbResponse:

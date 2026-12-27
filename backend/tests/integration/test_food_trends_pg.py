@@ -25,7 +25,7 @@ from jbrain.agent.foodtools import (
     build_food_handlers,
 )
 from jbrain.agent.health_pass import HealthStatsPass
-from jbrain.agent.loop import AgentLoop, ToolContext
+from jbrain.agent.loop import AgentLoop, ToolContext, ToolOutput
 from jbrain.agent.session import read_context
 from jbrain.agent.toolfile import load_tool
 from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry
@@ -208,7 +208,9 @@ async def test_tracker_tools_read_general_for_any_owner_turn(maker: async_sessio
     assert "oatmeal" in log and "salad" in log and "estimate pending" in log
     assert "health-lasagna" not in log
     assert "82.6 kg" in await handlers[READ_WEIGHT](window, jerv)
-    assert "7h 30m" in await handlers[READ_SLEEP](window, jerv)
+    words = await handlers[READ_SLEEP](window, jerv)
+    assert isinstance(words, ToolOutput) and "7h 30m" in words
+    assert words.view is None  # no card unless Jerv asks for one
     assert "58 bpm" in await handlers[READ_HEART_RATE](window, jerv)
     # The widening lives in the handlers: the turn's own session still reads nothing.
     async with scoped_session(maker, jerv.session) as s:

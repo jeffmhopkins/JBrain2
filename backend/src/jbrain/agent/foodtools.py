@@ -35,7 +35,7 @@ from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.food import refs
 from jbrain.food.repo import FoodRepo
-from jbrain.food.sleep import fell_asleep, timeline, wake_ups
+from jbrain.food.sleep import Stretch, fell_asleep, timeline, wake_ups
 from jbrain.food.trends import (
     AVERAGE_DAYS,
     daily_totals,
@@ -334,7 +334,23 @@ def _timeline_line(n: NightOut, zone: tzinfo) -> str | None:
         else f"{r.band} {r.minutes}m"
         for i, r in enumerate(runs)
     ]
-    return f"  {n.night} stages from {_clock(runs[0].start, zone)}: " + ", ".join(parts)
+    line = f"  {n.night} stages from {_clock(runs[0].start, zone)}: " + ", ".join(parts)
+    woke = _wake_up_spans(runs, zone)
+    return f"{line}\n  {n.night} wake-ups: {woke}" if woke else line
+
+
+def _wake_up_spans(runs: list[Stretch], zone: tzinfo) -> str:
+    """Each wake-up as clock start to end, so "when was I waking up?" is read, not summed."""
+    asleep = [i for i, r in enumerate(runs) if r.band != "awake"]
+    if not asleep:
+        return ""
+    inner = runs[asleep[0] : asleep[-1] + 1]
+    return ", ".join(
+        f"{_clock(r.start, zone)}-{_clock(r.end or r.start + timedelta(minutes=r.minutes), zone)}"
+        f" ({r.minutes}m)"
+        for r in inner
+        if r.band == "awake"
+    )
 
 
 def _avg(values: list[int]) -> int:
@@ -389,6 +405,18 @@ def sleep_text(
         f" night{'' if count == 1 else 's'}."
     )
     if count > 1:
+        newest, others = nights[-1], nights[:-1]
+        typical = _avg([n.asleep_min for n in others])
+        gap = newest.asleep_min - typical
+        than = (
+            "the same as" if gap == 0 else f"{_hm(abs(gap))} {'more' if gap > 0 else 'less'} than"
+        )
+        # Worked out here: the model once called a longer night "short of" the average.
+        out.append(
+            f"Newest night {newest.night}: asleep {_hm(newest.asleep_min)}, {than} the"
+            f" {_hm(typical)} average of the other {len(others)}"
+            f" night{'' if len(others) == 1 else 's'}."
+        )
         best = max(nights, key=lambda n: (n.asleep_min, n.night))
         worst = min(nights, key=lambda n: (n.asleep_min, n.night))
         out.append(
@@ -408,26 +436,123 @@ def sleep_text(
     return "\n".join(out)
 
 
-def sleep_chart_view(nights: list[NightOut]) -> ViewPayload | None:
-    if len(nights) < 2:
+# The cards Jerv can pick (SleepChatCard.tsx), each sized to one question. None is the default:
+# the tool's text is the answer, and a card is something Jerv adds when seeing helps.
+SLEEP_CARDS = ("night", "wakeups", "nights", "trend", "compare")
+# A schedule row per night carries its stage runs; past this many the rows stay plain bars,
+# so a month's read can't swell the stored turn.
+CARD_RUN_NIGHTS = 14
+CARD_MAX_NIGHTS = 62
+
+
+def _flag(value: object) -> bool:
+    """A model-supplied boolean, accepting the string form a model often emits."""
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "1", "yes")
+    return value is True
+
+
+def _card_night(n: NightOut, runs: bool) -> dict[str, Any]:
+    stretches = timeline(n.stages)
+    out: dict[str, Any] = {
+        "night": n.night.isoformat(),
+        "start_at": n.start_at.isoformat(),
+        "end_at": n.end_at.isoformat(),
+        "asleep_min": n.asleep_min,
+        "awake_min": n.awake_min,
+        "light_min": n.light_min,
+        "deep_min": n.deep_min,
+        "rem_min": n.rem_min,
+        "wake_ups": wake_ups(stretches) if stretches else None,
+    }
+    if runs:
+        out["runs"] = [
+            {"start": r.start.isoformat(), "end": (r.end or r.start).isoformat(), "band": r.band}
+            for r in stretches
+        ]
+    return out
+
+
+def _card_week(nights: list[NightOut], first: date, last: date) -> dict[str, Any] | None:
+    rows = [n for n in nights if first <= n.night <= last]
+    if not rows:
         return None
-    return ViewPayload(
-        view="bar_chart",
-        surface="inline",
-        data={
-            "domain": FOOD_DOMAIN,
-            "title": "Hours asleep",
-            "unit": "h",
-            "categories": [{"label": n.night.strftime("%b %d")} for n in nights],
-            "series": [
-                {
-                    "name": "Asleep",
-                    "key": 0,
-                    "values": [round(n.asleep_min / 60, 1) for n in nights],
-                }
-            ],
-        },
-    )
+    staged = [n for n in rows if n.light_min or n.deep_min or n.rem_min]
+    wakes = [wake_ups(timeline(n.stages)) for n in rows if n.stages]
+    return {
+        "first": first.isoformat(),
+        "last": last.isoformat(),
+        "nights": len(rows),
+        "asleep_min": _avg([n.asleep_min for n in rows]),
+        "deep_min": _avg([n.deep_min for n in staged]) if staged else None,
+        "rem_min": _avg([n.rem_min for n in staged]) if staged else None,
+        "awake_min": _avg([n.awake_min for n in rows]),
+        "wake_ups": round(sum(wakes) / len(wakes), 1) if wakes else None,
+    }
+
+
+def _off(value: str) -> bool:
+    return value.strip().lower() in ("false", "0", "no", "none", "off")
+
+
+def _card_kind(raw: object, count: int) -> str | None:
+    if isinstance(raw, str) and raw.strip().lower() in SLEEP_CARDS:
+        return raw.strip().lower()
+    # A bare true (v3's form): the card that fits the span.
+    if _flag(raw):
+        return "nights" if count > 1 else "night"
+    return None
+
+
+def sleep_card(
+    nights: list[NightOut], arguments: dict, first: date, last: date
+) -> tuple[ViewPayload | None, str]:
+    """The card Jerv asked for, or none; the second value says why none, for Jerv to read."""
+    raw = arguments.get("card")
+    kind = _card_kind(raw, len(nights))
+    if kind is None:
+        if isinstance(raw, str) and raw.strip() and not _off(raw):
+            # Said, so Jerv doesn't tell the owner about a card that was never drawn.
+            shown = neutralize_boundary(repr(raw.strip()[:40]))
+            return None, f"No card: {shown} is not one; pick {', '.join(SLEEP_CARDS)}."
+        return None, ""
+    if not nights:
+        return None, "No card: there is no night to show."
+    data: dict[str, Any] = {"domain": FOOD_DOMAIN, "kind": kind}
+    newest = nights[-1]
+    if kind in ("night", "wakeups"):
+        if kind == "wakeups" and not newest.stages:
+            return None, f"No card: {newest.night} has no stage timeline to show wake-ups on."
+        data["nights"] = [_card_night(newest, runs=True)]
+        if kind == "night" and len(nights) > 1:
+            others = nights[:-1]
+            data["others"] = {
+                "count": len(others),
+                "asleep_min": _avg([n.asleep_min for n in others]),
+            }
+    elif kind in ("nights", "trend"):
+        if len(nights) < 2:
+            return None, "No card: that card needs two nights or more; the night card shows one."
+        shown = nights[-CARD_MAX_NIGHTS:]
+        runs = kind == "nights" and len(shown) <= CARD_RUN_NIGHTS
+        data["nights"] = [_card_night(n, runs=runs) for n in shown]
+    else:
+        this_first = last - timedelta(days=6)
+        this = _card_week(nights, this_first, last)
+        prior = _card_week(nights, this_first - timedelta(days=7), this_first - timedelta(days=1))
+        if this is None or prior is None:
+            if (last - first).days < 13:
+                return None, (
+                    "No card: compare needs nights in both weeks; read from 13 days before the"
+                    " last night to it."
+                )
+            empty = "this week" if this is None else "the week before"
+            return (
+                None,
+                f"No card: no nights are recorded in {empty}, so there is nothing to compare.",
+            )
+        data["weeks"] = {"this": this, "prior": prior}
+    return ViewPayload(view="sleep_card", surface="inline", data=data), ""
 
 
 def heart_text(days: list[HeartDayOut], first: date, last: date) -> str:
@@ -601,7 +726,9 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         text = sleep_text(rows, _zone(ctx.timezone), first, last, today) + note
         n = len(rows)
         brief = f"{n} night{'' if n == 1 else 's'}" if n else "none on record"
-        view = sleep_chart_view(rows)
+        view, no_card = sleep_card(rows, arguments, first, last)
+        if no_card:
+            text += f"\n{no_card}"
         if view is not None:
             return ToolOutput(text, view=view, result_brief=brief)
         return ToolOutput(text, result_brief=brief)
