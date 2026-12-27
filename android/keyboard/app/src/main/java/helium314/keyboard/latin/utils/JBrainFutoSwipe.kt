@@ -31,10 +31,12 @@ import java.util.concurrent.Executors
  * Everything runs on the phone. */
 object JBrainFutoSwipe {
     const val PREF_ENGINE = "jbrain_swipe_engine"
+    // Google's library, no longer a choice (owner 2026-12-27: FUTO swipes better); it runs only in
+    // a build that carries neither engine below.
     const val ENGINE_GOOGLE = "google"
     const val ENGINE_FUTO = "futo"
     const val ENGINE_CLEVERKEYS = "cleverkeys" // JBrainCleverSwipe
-    const val DEFAULT_ENGINE = ENGINE_GOOGLE
+    const val DEFAULT_ENGINE = ENGINE_FUTO
 
     private const val TAG = "JBrainFutoSwipe"
     private const val ASSETS = "futo_swipe"
@@ -62,19 +64,18 @@ object JBrainFutoSwipe {
         context.assets.list(ASSETS)?.contains(ENCODER.substringBefore('/')) == true
     }.getOrDefault(false).also { bundled = it }
 
-    /** The engine that runs: the owner's choice where this APK has it, and FUTO Swipe (else
-     * CleverKeys') in place of Google's when Google's library isn't on the phone. */
+    /** The engine that runs: CleverKeys' when chosen and in this APK, else FUTO Swipe; a stored
+     * "google" from before it was dropped reads as the default. */
     @JvmStatic
-    fun engine(context: Context, prefs: SharedPreferences): String {
-        val chosen = prefs.getString(PREF_ENGINE, DEFAULT_ENGINE)
-        if (chosen == ENGINE_FUTO && isBundled(context)) return ENGINE_FUTO
-        if (chosen == ENGINE_CLEVERKEYS && JBrainCleverSwipe.isBundled(context)) return ENGINE_CLEVERKEYS
-        if (JniUtils.sHaveGoogleGestureLib) return ENGINE_GOOGLE
-        return when {
-            isBundled(context) -> ENGINE_FUTO
-            JBrainCleverSwipe.isBundled(context) -> ENGINE_CLEVERKEYS
-            else -> ENGINE_GOOGLE
-        }
+    fun engine(context: Context, prefs: SharedPreferences): String =
+        pick(prefs.getString(PREF_ENGINE, DEFAULT_ENGINE), isBundled(context), JBrainCleverSwipe.isBundled(context))
+
+    @JvmStatic
+    fun pick(chosen: String?, futo: Boolean, clever: Boolean): String = when {
+        chosen == ENGINE_CLEVERKEYS && clever -> ENGINE_CLEVERKEYS
+        futo -> ENGINE_FUTO
+        clever -> ENGINE_CLEVERKEYS
+        else -> ENGINE_GOOGLE
     }
 
     /** Keys as the engine wants them: the layout's letters, lowercase, in codepoint order (the

@@ -74,13 +74,12 @@ fun createGestureTypingSettings(context: Context) = listOf(
     },
     Setting(context, JBrainFutoSwipe.PREF_ENGINE, R.string.jbrain_swipe_engine) { def ->
         val ctx = LocalContext.current
-        // Only the engines this phone and this APK have.
+        // Only the engines this APK has; Google's is no longer offered.
         val engines = listOfNotNull(
-            if (JniUtils.sHaveGoogleGestureLib) ctx.getString(R.string.jbrain_swipe_engine_google) to JBrainFutoSwipe.ENGINE_GOOGLE else null,
             if (JBrainFutoSwipe.isBundled(ctx)) ctx.getString(R.string.jbrain_swipe_engine_futo) to JBrainFutoSwipe.ENGINE_FUTO else null,
             if (JBrainCleverSwipe.isBundled(ctx)) ctx.getString(R.string.jbrain_swipe_engine_cleverkeys) to JBrainFutoSwipe.ENGINE_CLEVERKEYS else null,
         )
-        // A stored engine this phone or APK lacks (a restored backup) would leave nothing marked.
+        // A stored engine this APK lacks (Google's, or a restored backup) would leave nothing marked.
         val stored = ctx.prefs().getString(def.key, null)
         if (stored != null && engines.none { it.second == stored }) ctx.prefs().edit { remove(def.key) }
         // One setting drawing two rows needs a column (the screen stacks a setting's children).
