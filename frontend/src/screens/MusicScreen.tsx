@@ -456,6 +456,14 @@ export function MusicScreen({
   const [render, setRender] = useState<RenderState>({ phase: "idle" });
   // Opens on the list the last visit read, so the shelf is full at once.
   const [library, setLibrary] = useLastValue<GeneratedMusicOut[]>("music.library");
+  // The kept shelf can be acted on before the fresh read lands, so every local change counts
+  // here, and a list asked for before the latest change is dropped for a new read rather than
+  // put back over it (a deleted track coming back, a rename reverting).
+  const libraryEdits = useRef(0);
+  const editLibrary = (next: (prev: GeneratedMusicOut[] | null) => GeneratedMusicOut[]) => {
+    libraryEdits.current += 1;
+    setLibrary(next);
+  };
   const [libraryError, setLibraryError] = useState(false);
   const [gate, setGate] = useState<Gate>("unknown");
   const [installSize, setInstallSize] = useState<number | null>(null);
@@ -499,10 +507,15 @@ export function MusicScreen({
   function loadLibrary(quiet = false): () => void {
     let stale = false;
     if (!quiet) setLibraryError(false);
+    const edits = libraryEdits.current;
     api
       .listGeneratedMusic()
       .then((list) => {
         if (stale) return;
+        if (edits !== libraryEdits.current) {
+          loadLibrary(true);
+          return;
+        }
         setLibrary(list);
         setGate((g) => (g === "disabled" ? "ready" : g));
       })
@@ -678,7 +691,7 @@ export function MusicScreen({
           setRender((r) => (r.phase === "running" ? { ...r, step, total } : r)),
       });
       if (leaving.current.signal.aborted) return;
-      setLibrary((prev) => [result, ...(prev ?? []).filter((t) => t.id !== result.id)]);
+      editLibrary((prev) => [result, ...(prev ?? []).filter((t) => t.id !== result.id)]);
       setFresh(result.id);
       setRender({ phase: "done", result });
       // Named after the render, in a request of its own (owner, 2026-12-14: "our
@@ -738,7 +751,7 @@ export function MusicScreen({
   async function makeLoop(t: GeneratedMusicOut, bars: number | null): Promise<string | null> {
     try {
       const out = await api.makeMusicLoop(t.id, bars);
-      setLibrary((prev) => [out.track, ...(prev ?? [])]);
+      editLibrary((prev) => [out.track, ...(prev ?? [])]);
       setFresh(out.track.id);
       setDetail(out.track);
       return out.seamOk ? null : "The join may be audible; another length may loop cleaner.";
@@ -813,7 +826,7 @@ export function MusicScreen({
 
   // The track as the server now has it (a star, a name, tags): swapped in wherever it shows.
   function filed(t: GeneratedMusicOut): void {
-    setLibrary((prev) => (prev ?? []).map((x) => (x.id === t.id ? t : x)));
+    editLibrary((prev) => (prev ?? []).map((x) => (x.id === t.id ? t : x)));
     setDetailState((d) => (d?.id === t.id ? t : d));
     setRender((r) => (r.phase === "done" && r.result.id === t.id ? { ...r, result: t } : r));
   }
@@ -822,7 +835,7 @@ export function MusicScreen({
   // thinking may have landed since, and this row predates it.
   function named(t: GeneratedMusicOut): void {
     const rename = (x: GeneratedMusicOut) => (x.id === t.id ? { ...x, title: t.title } : x);
-    setLibrary((prev) => (prev ?? []).map(rename));
+    editLibrary((prev) => (prev ?? []).map(rename));
     setDetailState((d) => (d ? rename(d) : d));
     setRender((r) => (r.phase === "done" ? { ...r, result: rename(r.result) } : r));
   }
@@ -838,12 +851,14 @@ export function MusicScreen({
   async function remove(t: GeneratedMusicOut): Promise<void> {
     try {
       await api.deleteGeneratedMusic(t.id);
-    } catch {
-      return; // leave the row where it is if the delete didn't land
+    } catch (err) {
+      // Already gone (deleted elsewhere, or a kept copy's track): the row goes all the same.
+      // Any other failure leaves the row where it is, since the delete didn't land.
+      if (!(err instanceof ApiError && err.status === 404)) return;
     }
     player.forget(t.id);
     if (t.cover) replaceCover(t.id);
-    setLibrary((prev) => (prev ?? []).filter((x) => x.id !== t.id));
+    editLibrary((prev) => (prev ?? []).filter((x) => x.id !== t.id));
     setRender((r) => (r.phase === "done" && r.result.id === t.id ? { phase: "idle" } : r));
     setDetailState(null);
     setSongOpen(false);
@@ -1456,7 +1471,7 @@ export function MusicScreen({
               redoPart={redoPart}
               onOpen={setDetail}
               onMade={(t) => {
-                setLibrary((prev) => [t, ...(prev ?? [])]);
+                editLibrary((prev) => [t, ...(prev ?? [])]);
                 setFresh(t.id);
                 setDetail(t);
               }}
@@ -1474,7 +1489,15 @@ export function MusicScreen({
               <span className="musect">songs</span>
               {tracks.length > 0 && <span className="mucnt">{tracks.length} tracks</span>}
             </div>
-            {libraryError ? (
+            {libraryError && tracks.length > 0 ? (
+              <div className="muempty">
+                The library didn't refresh; this is the last list.{" "}
+                <button type="button" className="mulink" onClick={() => loadLibrary()}>
+                  Try again
+                </button>
+              </div>
+            ) : null}
+            {libraryError && tracks.length === 0 ? (
               <div className="muempty">
                 The library didn't load.{" "}
                 <button type="button" className="mulink" onClick={() => loadLibrary()}>

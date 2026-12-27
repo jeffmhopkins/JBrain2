@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type GeneratedMusicOut, type ImageSettings, api } from "../api/client";
+import { ApiError, type GeneratedMusicOut, type ImageSettings, api } from "../api/client";
 import { clearLastValues, readLastValue, setLastValueOwner, writeLastValue } from "../lastValue";
 import { MOODS, MusicScreen } from "./MusicScreen";
 
@@ -831,6 +831,59 @@ describe("MusicScreen", () => {
     fireEvent.click(within(alert).getByRole("button", { name: /Try again/ }));
     await waitFor(() => expect(calls).toBe(2));
     expect(jobBodies(fetchMock).at(-1)?.freeLlm).toBe(false);
+  });
+
+  it("a delete on the kept shelf stays deleted when the older list lands", async () => {
+    const keep = track({ id: "keep", prompt: "starport bustle, warm keys" });
+    const doomed = track({ id: "doomed", prompt: "combat, driving percussion" });
+    setLastValueOwner("owner-1");
+    writeLastValue("music.library", [keep, doomed]);
+    stubFetch({ library: [keep, doomed] });
+    let first: (l: GeneratedMusicOut[]) => void = () => {};
+    const list = vi
+      .spyOn(api, "listGeneratedMusic")
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            first = r;
+          }),
+      )
+      .mockResolvedValue([keep]);
+    try {
+      render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+      fireEvent.click(await libraryRow("Open Combat · driving percussion"));
+      fireEvent.click(screen.getByRole("button", { name: "Delete track" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Tap again to delete this track" }),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole("tab", { name: /^Songs\s*1$/ })).toBeInTheDocument(),
+      );
+
+      // The read asked for before the delete answers with the track still in it.
+      await act(async () => first([keep, doomed]));
+
+      await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+      expect(screen.getByRole("tab", { name: /^Songs\s*1$/ })).toBeInTheDocument();
+    } finally {
+      clearLastValues();
+      setLastValueOwner(null);
+    }
+  });
+
+  it("a delete of a track the box no longer has drops the row", async () => {
+    const m = stubFetch({ library: [track({ id: "gone", prompt: "combat, driving percussion" })] });
+    const del = vi.spyOn(api, "deleteGeneratedMusic").mockRejectedValue(new ApiError(404, "gone"));
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(await libraryRow("Open Combat · driving percussion"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete track" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Tap again to delete this track" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /^Songs\s*0?$/ })).toBeInTheDocument(),
+    );
+    expect(del).toHaveBeenCalledWith("gone");
+    expect(m).toHaveBeenCalled();
   });
 
   it("delete is a tap-again confirm that drops the row", async () => {
