@@ -273,6 +273,13 @@ async def _usual_by_name(session: AsyncSession, name: str, domain: str) -> FoodU
     ).scalar_one_or_none()
 
 
+class _Unset:
+    """No `counted` text given: the caller is not an estimate job racing a retext."""
+
+
+_UNSET = _Unset()
+
+
 class FoodRepo:
     def __init__(self, maker: async_sessionmaker[AsyncSession]):
         self._maker = maker
@@ -288,13 +295,20 @@ class FoodRepo:
             query = query.with_for_update()
         return (await session.execute(query)).scalar_one_or_none()
 
-    async def _awaiting_estimate(self, session: AsyncSession, meal_id: str) -> FoodMeal | None:
+    async def _awaiting_estimate(
+        self, session: AsyncSession, meal_id: str, counted: str | None | _Unset = _UNSET
+    ) -> FoodMeal | None:
         """The meal, row-locked, if an estimate is still wanted. A duplicate or late job
         (two re-estimate taps, a retried job) finds it already `ready` — perhaps with the
         owner's fixes on it — and must leave it alone; the lock keeps two jobs from both
-        seeing `estimating`."""
+        seeing `estimating`. `counted` is the text the job counted from: once the owner
+        retyped the meal, that job's answer (or failure) is stale and the newer job's wins."""
         meal = await self._meal(session, meal_id, lock=True)
-        return meal if meal is not None and meal.status == "estimating" else None
+        if meal is None or meal.status != "estimating":
+            return None
+        if not isinstance(counted, _Unset) and counted != meal.note_text:
+            return None
+        return meal
 
     async def get_meal(self, ctx: SessionContext, meal_id: str) -> MealOut | None:
         async with scoped_session(self._maker, ctx) as session:
@@ -414,9 +428,11 @@ class FoodRepo:
             await session.refresh(meal, ["items"])
             return meal_out(meal)
 
-    async def fail_estimate(self, ctx: SessionContext, meal_id: str) -> MealOut | None:
+    async def fail_estimate(
+        self, ctx: SessionContext, meal_id: str, counted: str | None | _Unset = _UNSET
+    ) -> MealOut | None:
         async with scoped_session(self._maker, ctx) as session:
-            meal = await self._awaiting_estimate(session, meal_id)
+            meal = await self._awaiting_estimate(session, meal_id, counted)
             if meal is None:
                 return None
             meal.status = "failed"
@@ -497,12 +513,17 @@ class FoodRepo:
             )
 
     async def apply_estimate(
-        self, ctx: SessionContext, meal_id: str, drafts: Sequence[ItemDraft], model: str
+        self,
+        ctx: SessionContext,
+        meal_id: str,
+        drafts: Sequence[ItemDraft],
+        model: str,
+        counted: str | None | _Unset = _UNSET,
     ) -> MealOut | None:
         """Replace the meal's lines with the estimate's. A re-run replaces rather than
-        appends, so retrying never doubles a plate."""
+        appends, so retrying never doubles a plate. `counted`: see `_awaiting_estimate`."""
         async with scoped_session(self._maker, ctx) as session:
-            meal = await self._awaiting_estimate(session, meal_id)
+            meal = await self._awaiting_estimate(session, meal_id, counted)
             if meal is None:
                 return None
             meal.items.clear()

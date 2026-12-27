@@ -102,3 +102,33 @@ async def test_a_logged_meal_keeps_its_count_and_changes_only_its_words(
         assert await _estimates(maker, meal["id"]) == 0
     finally:
         client.__exit__(None, None, None)
+
+
+async def test_an_estimate_counted_before_a_retext_never_lands_after_it(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """The job that read the old words finishes (or fails) after the owner retyped them: its
+    answer is dropped and the meal waits for the job the retext queued."""
+    from jbrain.food.logic import ItemDraft
+    from jbrain.food.repo import FoodRepo
+
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        meal = _typed(client, "a coffee")
+        repo = FoodRepo(maker)
+        old = await repo.estimate_input(OWNER, meal["id"])
+        assert old is not None and old.note_text == "a coffee"
+        out = client.put(f"/api/food/meals/{meal['id']}/note", json={"note": "two coffees"})
+        assert out.status_code == 200, out.text
+        stale = [ItemDraft("coffee", 240, 5, 0, 0, 0, "model")]
+        assert await repo.apply_estimate(OWNER, meal["id"], stale, "old", old.note_text) is None
+        assert await repo.fail_estimate(OWNER, meal["id"], old.note_text) is None
+        assert client.get(f"/api/food/meals/{meal['id']}").json()["status"] == "estimating"
+        await _run_estimates(maker, tmp_path, ANSWER)
+        got = client.get(f"/api/food/meals/{meal['id']}").json()
+        assert got["status"] == "ready" and got["note_text"] == "two coffees"
+        assert [i["name"] for i in got["items"]] == ["fried eggs", "toast"]
+    finally:
+        client.__exit__(None, None, None)
