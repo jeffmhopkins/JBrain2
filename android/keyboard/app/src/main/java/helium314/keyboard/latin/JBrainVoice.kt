@@ -202,7 +202,9 @@ class JBrainVoice(private val ime: LatinIME) {
         unbind()
     }
 
-    fun toggle() = if (state == State.OFF) start() else stop()
+    // The owner's own stop (the mic tapped off, or left on in silence): with Clean up held on,
+    // what this listening typed is cleaned once its last words land.
+    fun toggle() = if (state == State.OFF) start() else stop(clean = true)
 
     fun start() {
         val editor = ime.currentInputEditorInfo
@@ -228,7 +230,8 @@ class JBrainVoice(private val ime: LatinIME) {
         begin()
     }
 
-    fun stop() {
+    fun stop(clean: Boolean = false) {
+        if (clean && state != State.OFF && JBrainAi.autoClean(ime.prefs())) cleanWhenDone = listening
         startWhenBound = false
         micId++
         main.removeCallbacks(stillTaken)
@@ -247,6 +250,10 @@ class JBrainVoice(private val ime: LatinIME) {
         val voice = service ?: return stop()
         // Half-typed words first: a phrase would otherwise land inside the composing one.
         ime.mInputLogic.finishInput()
+        runStart = -1
+        runMoved = false
+        cleanWhenDone = -1
+        listening++
         val pipe = try {
             ParcelFileDescriptor.createPipe()
         } catch (e: IOException) {
@@ -254,8 +261,9 @@ class JBrainVoice(private val ime: LatinIME) {
         }
         val mine = session
         try {
-            if (listensWith()) voice.listenWith(pipe[0], JBrainAi.gate(ime.prefs()), heard(mine))
-            else voice.listen(pipe[0], heard(mine))
+            val heard = heard(mine, listening)
+            if (listensWith()) voice.listenWith(pipe[0], JBrainAi.gate(ime.prefs()), heard)
+            else voice.listen(pipe[0], heard)
         } catch (e: Exception) {
             pipe.forEach { it.close() }
             stop()
@@ -315,7 +323,7 @@ class JBrainVoice(private val ime: LatinIME) {
                     // A mic left on in a pocket is what this guards against; the silence of a mic another
                     // app holds isn't that.
                     if (rms > QUIET || muted) quietSince = now
-                    if (now - quietSince > IDLE_OFF_MS) main.post { if (recording()) stop() }
+                    if (now - quietSince > IDLE_OFF_MS) main.post { if (recording()) stop(clean = true) }
                     if (now - checkedAt > SILENCED_CHECK_MS) {
                         checkedAt = now
                         // Another app holding the mic leaves this one reading zeros with no error, so ask.
@@ -394,7 +402,7 @@ class JBrainVoice(private val ime: LatinIME) {
         if (mine) micTaken(true) else main.postDelayed(stillTaken, NOTE_MS / 2)
     }
 
-    private fun heard(mine: Int) = object : IHeard.Stub() {
+    private fun heard(mine: Int, listen: Int) = object : IHeard.Stub() {
         override fun phrase(text: String) {
             if (fromApp()) main.post {
                 if (mine == session) {
@@ -421,6 +429,10 @@ class JBrainVoice(private val ime: LatinIME) {
                     clearLive()
                     livePaused = false
                     heardAll(0)
+                    if (cleanWhenDone == listen) {
+                        cleanWhenDone = -1
+                        cleanDictated()
+                    }
                 }
             }
         }
@@ -475,6 +487,8 @@ class JBrainVoice(private val ime: LatinIME) {
     private var liveText = ""
     private var liveBefore = ""
     private var liveAfter = ""
+    /** Where the live words start in the field, so the field's own late word of them is known. */
+    private var liveStart = -1
     /** The owner typed while a phrase was showing: no more live words until it lands. */
     private var livePaused = false
 
@@ -490,6 +504,7 @@ class JBrainVoice(private val ime: LatinIME) {
             if (connection.hasSelection()) return
             liveBefore = connection.getTextBeforeCursor(CONTEXT, 0)?.toString().orEmpty()
             liveAfter = connection.getTextAfterCursor(CONTEXT, 0)?.toString().orEmpty()
+            liveStart = connection.expectedSelectionStart
         }
         val place = place(liveBefore, liveAfter, false, text, ime::jbrainKnowsWord)
         if (place.deleteBefore > 0 || place.deleteAfter > 0) return
@@ -530,6 +545,16 @@ class JBrainVoice(private val ime: LatinIME) {
      * for the words taken out before it. True when that was done, so the update is not handled
      * again; the field's answer to it arrives as a fresh one. */
     fun cursorMoved(selStart: Int, selEnd: Int, composingStart: Int, composingEnd: Int): Boolean {
+        // The field telling, late, of an earlier set of these live words: the cursor at the end of
+        // a span that starts where they do. Live words change faster than some fields answer, and a
+        // shorter guess between two longer ones reads as a move; taken for one, the words stopped
+        // for the rest of the phrase. Swallowed whole, so the typing engine's cache isn't set back.
+        // Checked with no live words showing too: the field's late word of the last live set can
+        // arrive after its phrase has landed, and is no move. Handled here only while they show.
+        if (ownUpdate(liveStart, selStart, selEnd, composingStart, composingEnd)) return liveShown
+        // Anything else moved the cursor (a tap, an arrow, the app): the next phrase starts a run of
+        // its own, and what was said before the move is not cleaned from wherever it now is.
+        runMoved = true
         if (!liveShown) return false
         liveShown = false
         livePaused = true
@@ -558,6 +583,15 @@ class JBrainVoice(private val ime: LatinIME) {
     // before the cursor from before that phrase landed, which ran two phrases together.
     private var lastTyped: String? = null
     private var lastTypedEnd = -1
+    // Where this listening's words begin, for Clean up held on: from the first phrase's first word
+    // to the cursor, with whatever the owner typed at its end in between. A move of the cursor
+    // ([cursorMoved]) starts it again at the next phrase, so other text is never swept in.
+    private var runStart = -1
+    private var runMoved = false
+    // Each listening's own number, so a late answer for an earlier one is never taken for it.
+    private var listening = 0
+    // The listening whose words are cleaned once its last ones land; -1 for none.
+    private var cleanWhenDone = -1
 
     private fun type(text: String) {
         val connection = ime.mInputLogic.mConnection
@@ -576,6 +610,9 @@ class JBrainVoice(private val ime: LatinIME) {
         if (place.deleteAfter > 0) ime.jbrainTypingConnection()?.deleteSurroundingText(0, place.deleteAfter)
         connection.commitText(place.text, 1)
         connection.endBatchEdit()
+        val landed = at - place.deleteBefore + (place.text.length - place.text.trimStart().length)
+        if (runStart < 0 || landed < runStart || runMoved) runStart = landed
+        runMoved = false
         lastTyped = place.text
         lastTypedEnd = at - place.deleteBefore + place.text.length
         lastRewrite = null
@@ -600,6 +637,28 @@ class JBrainVoice(private val ime: LatinIME) {
         val text = selected.ifEmpty { whole }
         if (text.isBlank()) return show(ime.getString(R.string.jbrain_rewrite_empty))
         if (text.length > MAX_REWRITE) return show(ime.getString(R.string.jbrain_rewrite_long))
+        send(voice, text, preset, instruction, key) { out -> replace(text, out, wasSelection = selected.isNotEmpty()) }
+    }
+
+    /** What this listening said, cleaned as the Clean up button would, once its last words have
+     * landed: only from its first word to the cursor, and only while the field still reads so. */
+    private fun cleanDictated() {
+        val start = runStart
+        runStart = -1
+        val ic = ime.jbrainAppConnection() ?: return
+        val editor = ime.currentInputEditorInfo
+        val connection = ime.mInputLogic.mConnection
+        if (start < 0 || runMoved || rewriting != null || state != State.OFF) return
+        if (keepsOut(editor?.inputType ?: 0) || isPrivate(editor?.imeOptions ?: 0)) return
+        val voice = service ?: return
+        val end = connection.expectedSelectionStart
+        if (connection.hasSelection() || end <= start || end - start > MAX_REWRITE) return
+        val text = ic.getTextBeforeCursor(end - start, 0)?.toString() ?: return
+        if (text.length != end - start || text.isBlank()) return
+        send(voice, text, CLEAN_UP, null, CLEAN_UP) { out -> replaceBefore(text, out) }
+    }
+
+    private fun send(voice: IVoice, text: String, preset: String, instruction: String?, key: String, landed: (String) -> Unit) {
         // A phrase landing mid-rewrite would be lost under the replacement.
         stop()
         // The tapped button shows it is working; the bar keeps every other button where it is.
@@ -630,7 +689,7 @@ class JBrainVoice(private val ime: LatinIME) {
                 main.post {
                     if (rewriteId != mine || rewriting == null) return@post
                     rewriting = null
-                    replace(text, out, wasSelection = selected.isNotEmpty())
+                    landed(out)
                 }
             }
             override fun done() = Unit
@@ -665,6 +724,34 @@ class JBrainVoice(private val ime: LatinIME) {
         lastRewrite = Rewrite(original, out)
         lastTyped = null
         changed() // the text changing is the answer; Undo lights up beside it
+    }
+
+    /** [original], just before the cursor, swapped for [out]; Undo puts it back as for a button. */
+    private fun replaceBefore(original: String, out: String) {
+        val ic = ime.jbrainAppConnection() ?: return
+        ic.beginBatchEdit()
+        if (ic.getTextBeforeCursor(original.length, 0)?.toString() != original) {
+            ic.endBatchEdit()
+            return show(ime.getString(R.string.jbrain_rewrite_moved))
+        }
+        // The space either side is the field's, not the words': a model trims it, and the cleaned
+        // words would then run into the text after them.
+        val lead = original.takeWhile(Char::isWhitespace)
+        val trail = original.takeLastWhile(Char::isWhitespace)
+        val words = lead + out.trim() + trail
+        ic.deleteSurroundingText(original.length, 0)
+        ic.commitText(words, 1)
+        ic.endBatchEdit()
+        lastRewrite = Rewrite(original, words)
+        lastTyped = null
+        changed()
+    }
+
+    /** Clean up held on or off (a long press on it), said on the bar. */
+    fun toggleAutoClean() {
+        val on = !JBrainAi.autoClean(ime.prefs())
+        JBrainAi.setAutoClean(ime.prefs(), on)
+        show(ime.getString(if (on) R.string.jbrain_auto_clean_on else R.string.jbrain_auto_clean_off))
     }
 
     fun undo() {
@@ -707,12 +794,19 @@ class JBrainVoice(private val ime: LatinIME) {
         private const val NOTE_MS = 4_000L
         private const val CONTEXT = 64
         private const val MAX_REWRITE = 4000
+        const val CLEAN_UP = "clean_up"
 
         /** The app the mic permission was asked for in, and when: granted, listening starts as the
          * keyboard comes back there. */
         @Volatile var askedIn: Pair<String, Long>? = null
         private const val ASK_MS = 60_000L
         private const val REWRITE_WAIT_MS = 100_000L
+
+        /** A field's selection update that only reports live words the keyboard set: a cursor at
+         * the end of a composing span starting at [liveStart]. A tap anywhere else is the owner's. */
+        fun ownUpdate(liveStart: Int, selStart: Int, selEnd: Int, composingStart: Int, composingEnd: Int): Boolean =
+            liveStart >= 0 && composingStart == liveStart && composingEnd > composingStart &&
+                selStart == selEnd && selEnd == composingEnd
 
         fun place(before: String, after: String, selected: Boolean, phrase: String, knows: (String) -> Boolean = { false }): Place {
             var cutBefore = 0

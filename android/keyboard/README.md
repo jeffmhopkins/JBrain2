@@ -32,7 +32,9 @@ Each is marked `JBrain Keyboard` where it is made.
   ordinary app's, and when another app holds it anyway (a call always does) it starts once more to
   take it back, then says another app is using the microphone for as long as that lasts;
   `JBrainBar.kt` (new) is the strip over the suggestions: settings, Clean up, Shorten and More
-  formal as icons (`jbrain_ic_*`, a tooltip on a long press names one), the owner's own buttons by their first
+  formal as icons (`jbrain_ic_*`, a tooltip on a long press names one, except Clean up, whose long
+  press holds it on: ringed in the accent, it then runs on its own on what each listening typed
+  once the mic goes off, `JBrainAi.PREF_AUTO_CLEAN`), the owner's own buttons by their first
   letters, Undo, and the mic, which lights while listening with a ring that grows with the voice
   and turns amber while the box is still hearing what was said (`IHeard.working`, the watch's
   amber); a rewrite lights and pulses its own button until the text comes back;

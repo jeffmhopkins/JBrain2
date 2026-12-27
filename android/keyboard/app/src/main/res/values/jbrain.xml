@@ -63,6 +63,8 @@
     <string name="jbrain_mic">Voice typing</string>
     <string name="jbrain_settings">Keyboard settings</string>
     <string name="jbrain_clean_up">Clean up</string>
+    <string name="jbrain_auto_clean_on">Clean up is on: it runs each time you stop dictating. Long press it again to turn it off.</string>
+    <string name="jbrain_auto_clean_off">Clean up is back to running only when you tap it.</string>
     <string name="jbrain_shorten">Shorten</string>
     <string name="jbrain_formal">More formal</string>
     <string name="jbrain_undo">Undo</string>

@@ -35,6 +35,18 @@ class LiveWordsTest {
     }
 
     @Test
+    fun `the trail's line counts what the box sent to show`() {
+        val live = words()
+        assertEquals(null, live.boxLive)
+        live.heard("""{"live": true}""")
+        live.heard("""{"n": 0, "text": "Hel"}""")
+        live.heard("""{"n": 0, "text": "Hello"}""")
+        assertEquals(true, live.boxLive)
+        assertEquals(2, live.shown)
+        assertEquals(null, live.openMs)
+    }
+
+    @Test
     fun `words for a phrase already done never come back`() {
         val live = words()
         live.heard("""{"n": 2, "done": true}""")

@@ -28,7 +28,7 @@ ENGINE_KEY = "dictation_engine"
 BATCH = "parakeet"
 LIVE = "parakeet-unified"
 ENGINES = (BATCH, LIVE)
-DEFAULT_ENGINE = BATCH
+DEFAULT_ENGINE = LIVE
 
 # Each call to tts-stt is a fraction of a second of audio; one that takes this long means the
 # model is wedged or the box is starved, and the phrase falls back to the batch engine.
@@ -173,12 +173,20 @@ class LivePhrase:
         self._id: str | None = None
         self._text = ""
         self._inflight = 0
+        # What the phrase's log line reports: whether, and how soon, the phone had words to show.
+        self._started = time.monotonic()
+        self._heard_bytes = 0
+        self._partials = 0
+        self._first_partial_s: float | None = None
+        self._calls = 0
+        self._slowest_s = 0.0
         self._pump = asyncio.create_task(self._run())
 
     def push(self, pcm: bytes) -> None:
         if self._failed:
             return
         self._pending += pcm
+        self._heard_bytes += len(pcm)
         if len(self._pending) >= MIN_SEND_BYTES:
             self._wake.set()
 
@@ -188,14 +196,18 @@ class LivePhrase:
             # A model this far behind the speaker would make the phrase's words wait for all of
             # it; the batch engine hears the whole phrase in a fraction of that.
             log.info("dictate.live_behind", seconds=round(behind, 1))
+            self._report(None)
             await self.abandon()
             return None
         self._ending = True
         self._wake.set()
         try:
-            return await asyncio.wait_for(asyncio.shield(self._pump), FINISH_S)
+            words = await asyncio.wait_for(asyncio.shield(self._pump), FINISH_S)
+            self._report(words)
+            return words
         except TimeoutError:
             log.info("dictate.live_slow_end", waited_s=FINISH_S)
+            self._report(None)
             await self.abandon()
             return None
         except asyncio.CancelledError:
@@ -244,16 +256,40 @@ class LivePhrase:
             return None
 
     async def _send(self, url: str, pcm: bytes) -> str:
+        began = time.monotonic()
         resp = await self._client.post(
             url, content=pcm, headers={"Content-Type": "application/octet-stream"}
         )
         resp.raise_for_status()
+        self._calls += 1
+        self._slowest_s = max(self._slowest_s, time.monotonic() - began)
         return str(resp.json()["text"])
 
     def _publish(self, text: str) -> None:
         if text and text != self._text:
             self._text = text
+            self._partials += 1
+            if self._first_partial_s is None:
+                self._first_partial_s = time.monotonic() - self._started
             self._channel.put({"n": self._n, "text": text})
+
+    def _report(self, words: str | None) -> None:
+        # One line a phrase, so a listening that showed no live words can be told apart: none
+        # made (model slow or silent), or made with no phone reading the stream (readers 0).
+        log.info(
+            "dictate.live_phrase",
+            n=self._n,
+            ok=words is not None,
+            audio_s=round(self._heard_bytes / BYTES_PER_S, 2),
+            partials=self._partials,
+            first_partial_s=None
+            if self._first_partial_s is None
+            else round(self._first_partial_s, 2),
+            calls=self._calls,
+            slowest_call_s=round(self._slowest_s, 2),
+            readers=self._channel.readers,
+            took_s=round(time.monotonic() - self._started, 2),
+        )
 
 
 def done(channel: Channel, n: int) -> None:

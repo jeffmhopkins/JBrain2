@@ -164,6 +164,7 @@ class VoiceService : Service() {
         cutter.flush()
         hearing.close()
         live?.stop()
+        live?.let { trail.note("keyboard.live", "open_ms" to it.openMs, "box_live" to it.boxLive, "shown" to it.shown) }
         runCatching { heard.done() }
         trail.note("keyboard.listened")
     }

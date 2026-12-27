@@ -119,7 +119,16 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         tools.addView(round(R.drawable.sym_keyboard_settings_rounded, R.string.jbrain_settings) {
             ime.onCodeInput(KeyCode.SETTINGS, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
         })
-        preset("clean_up", R.drawable.jbrain_ic_clean, R.string.jbrain_clean_up)
+        preset(JBrainVoice.CLEAN_UP, R.drawable.jbrain_ic_clean, R.string.jbrain_clean_up).apply {
+            // Held on or off by a long press, in place of its name's tooltip: on, it runs on its
+            // own each time dictation stops, and wears the accent's ring while it does.
+            tooltipText = null
+            setOnLongClickListener {
+                AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(this, HapticEvent.KEY_PRESS)
+                voice.toggleAutoClean()
+                true
+            }
+        }
         preset("shorten", R.drawable.jbrain_ic_shorten, R.string.jbrain_shorten)
         preset("formal", R.drawable.jbrain_ic_formal, R.string.jbrain_formal)
         // Read once: a change to them reloads the keyboard, which builds a new bar.
@@ -172,6 +181,7 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         chips.visibility = if (note != null) INVISIBLE else VISIBLE
         undo.alpha = if (voice.canUndo()) 1f else 0.4f
         working(presets[voice.rewriting])
+        ringClean()
         val look = if (voice.transcribing > 0) transcribing else accent
         lit(mic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
         lit(askMic, look.takeIf { live || voice.transcribing > 0 }, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
@@ -324,10 +334,11 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         voice.rewrite(CUSTOM, said, ASK)
     }
 
-    private fun preset(key: String, icon: Int, name: Int) {
+    private fun preset(key: String, icon: Int, name: Int): View {
         val button = icon(icon, name) { voice.rewrite(key) }
         presets[key] = button
         chips.addView(button)
+        return button
     }
 
     /** One of the owner's own buttons, by its initials; a long press opens it to change, copy or
@@ -345,6 +356,20 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         }
         presets[key] = button
         chips.addView(button)
+    }
+
+    // Clean up's look while held on, kept so the meter's redraws don't build a new one each time.
+    private var cleanLook: android.graphics.drawable.Drawable? = null
+    private var cleanOn = false
+
+    private fun ringClean() {
+        val clean = presets[JBrainVoice.CLEAN_UP] ?: return
+        if (clean == busy) return
+        val on = JBrainAi.autoClean(context.prefs())
+        if (on == cleanOn && clean.background === cleanLook) return
+        cleanOn = on
+        cleanLook = chipBackground(ring = accent.fill.takeIf { on })
+        clean.background = cleanLook
     }
 
     /** Lights [now] (the button whose rewrite is out) and puts the one before it back. */
@@ -400,9 +425,10 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         ellipsize = TextUtils.TruncateAt.END
     }
 
-    private fun chipBackground(fill: Int = chipColor, radius: Float = 7f) = GradientDrawable().apply {
+    private fun chipBackground(fill: Int = chipColor, radius: Float = 7f, ring: Int? = null) = GradientDrawable().apply {
         cornerRadius = dp(radius).toFloat() // 7: the keys' own corner
         setColor(fill)
+        if (ring != null) setStroke(dp(2f), ring)
     }
 
     private fun chip(words: String, tapped: () -> Unit) = TextView(context).apply {
