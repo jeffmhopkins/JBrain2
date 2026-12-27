@@ -41,6 +41,15 @@ describe("SleepCard (F5)", () => {
     expect(card).toHaveTextContent("Resting heart rate 58bpm");
   });
 
+  it("opens the night from anywhere on the card, once there are stages to show", () => {
+    const open = vi.fn();
+    const { rerender } = render(<SleepCard sleep={night} restingBpm={58} isToday onOpen={open} />);
+    fireEvent.click(screen.getByRole("button", { name: "See the night ›" }));
+    expect(open).toHaveBeenCalledTimes(1);
+    rerender(<SleepCard sleep={{ ...night, stages: [] }} restingBpm={58} isToday onOpen={open} />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("shows the resting rate alone, and nothing with neither", () => {
     const { rerender } = render(<SleepCard sleep={null} restingBpm={61} isToday={false} />);
     expect(screen.queryByText("Last night")).toBeNull();
@@ -67,19 +76,14 @@ function trends(): FoodTrends {
 }
 
 describe("Trends sleep row (F5)", () => {
-  it("draws hours asleep on the shared axis, and reads Slept out first", async () => {
+  it("bands hours asleep with the nightly average and the shortest to longest night", async () => {
     vi.spyOn(api, "foodTrends").mockResolvedValue(trends());
     render(<TrendsView onBack={() => {}} />);
     const sleep = await screen.findByRole("region", { name: "Sleep" });
-    expect(within(sleep).getAllByTestId("ft-sleep-bar")).toHaveLength(21);
-    expect(within(sleep).getByText(/nightly avg, 6 wks/)).toBeInTheDocument();
-    const chart = within(sleep).getByRole("img", { name: "Hours asleep each night" });
-    chart.getBoundingClientRect = () => ({ left: 0, width: 320 }) as DOMRect;
-    fireEvent.pointerDown(chart, { clientX: 319 });
-    const readout = await screen.findByRole("status");
-    expect(readout).toHaveTextContent(/Today.*Slept 7h 30m.*Eaten 2,200/);
-    fireEvent.pointerDown(chart, { clientX: 0 });
-    expect(screen.getByRole("status")).toHaveTextContent("No night");
+    // Twenty nights of 7h and last night's 7h 30m.
+    expect(within(sleep).getByText("7h 01m")).toBeInTheDocument();
+    expect(within(sleep).getByText("7h 00m – 7h 30m")).toBeInTheDocument();
+    expect(within(sleep).getByRole("img", { name: "Hours asleep" })).toBeInTheDocument();
   });
 
   it("hides the row and Slept when no night is on record", async () => {

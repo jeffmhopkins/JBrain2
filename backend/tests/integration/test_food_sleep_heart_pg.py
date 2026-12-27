@@ -80,6 +80,14 @@ async def test_sleep_sync_shows_on_today_trends_and_the_log_and_clears(
         trends = client.get("/api/food/trends", params={"days": 7}).json()
         slept = {d["date"]: d["asleep_min"] for d in trends["days"]}
         assert slept[TODAY.isoformat()] == 490 and slept[YESTERDAY.isoformat()] == 450
+        # The night sheet's comparison reads each night's stages from the same rows.
+        row = next(d for d in trends["days"] if d["date"] == TODAY.isoformat())
+        assert (row["light_min"], row["deep_min"], row["rem_min"], row["awake_min"]) == (
+            240,
+            120,
+            90,
+            30,
+        )
 
         log = client.get("/api/food/log", params={"days": 14, "kinds": "sleep"}).json()
         assert [d["date"] for d in log["days"]] == [TODAY.isoformat(), YESTERDAY.isoformat()]

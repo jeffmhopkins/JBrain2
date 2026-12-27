@@ -7,7 +7,7 @@ import { clockTime, minutesText } from "./format";
 import type { Night, SleepStage } from "./types";
 
 /** The bar's four bands: Health Connect's eight stages folded the way the box sums them. */
-const BAND: Record<SleepStage, "awake" | "light" | "deep" | "rem"> = {
+export const BAND: Record<SleepStage, "awake" | "light" | "deep" | "rem"> = {
   awake: "awake",
   out_of_bed: "awake",
   awake_in_bed: "awake",
@@ -22,10 +22,13 @@ export function SleepCard({
   sleep,
   restingBpm,
   isToday,
+  onOpen,
 }: {
   sleep: Night | null;
   restingBpm: number | null;
   isToday: boolean;
+  /** Opens the night's stage lanes (SleepNight). */
+  onOpen?: (() => void) | undefined;
 }) {
   if (!sleep && restingBpm === null) return null;
   const first = sleep?.stages[0];
@@ -36,6 +39,12 @@ export function SleepCard({
     <section className="food-card food-pad food-sleep" aria-label="Sleep and heart rate">
       {sleep && (
         <>
+          {onOpen && sleep.stages.length > 0 && (
+            // Stretched over the whole card: the card is the target, its text stays text.
+            <button type="button" className="food-sleep-open" onClick={onOpen}>
+              <span>See the night ›</span>
+            </button>
+          )}
           <span className="food-lab">{isToday ? "Last night" : "That night"}</span>
           <span className="food-mid">
             {minutesText(sleep.asleep_min)}

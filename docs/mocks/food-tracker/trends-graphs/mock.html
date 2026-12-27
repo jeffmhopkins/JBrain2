@@ -1,0 +1,969 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Trends graphs — three options</title><meta name="claude:search" content="An interactive phone mock of a health Trends screen with three chart styles to compare: glowing average lines inside low-to-high bands, range capsules with stacked sleep stages and a year heatmap, and a focus view with one big chart, live stats and a brush. A sleep night view shows one lane per stage joined where the stage changes, with overnight heart rate. Pinch to zoom, drag to pan and hold to read across weight, calories, sleep and heart rate. Uses made-up sample data."><style>
+:root {
+  color-scheme: dark;
+  --bg: #0e0f11;
+  --surface: #17181b;
+  --surface-2: #1e2024;
+  --border: #26282c;
+  --text: #e6e7e9;
+  --text-2: #9a9da3;
+  --text-3: #5c5f66;
+  --surface-composer: #141518;
+  --scrim: rgba(14, 15, 17, 0.6);
+  --steel: #7fa7c9;
+  --steel-tint: rgba(127, 167, 201, 0.13);
+  --green: #8fbc9a;
+  --green-tint: rgba(143, 188, 154, 0.13);
+  --amber: #c9a36a;
+  --amber-tint: rgba(201, 163, 106, 0.13);
+  --rose: #cf8a8f;
+  --rose-tint: rgba(207, 138, 143, 0.13);
+  --violet: #a493c9;
+  --violet-tint: rgba(164, 147, 201, 0.13);
+  --teal: #6fb6b1;
+  --accent: var(--steel);
+  --accent-tint: var(--steel-tint);
+  --ok: var(--green);
+  --warn: var(--amber);
+  --danger: var(--rose);
+  --danger-tint: var(--rose-tint);
+  --info: var(--steel);
+  --ok-text: var(--green);
+  --warn-text: var(--amber);
+  --danger-text: var(--rose);
+  --steel-text: var(--steel);
+  --violet-text: var(--violet);
+  --font-scale: 0.75;
+  --fs-micro: calc(12px * var(--font-scale));
+  --fs-head: calc(13px * var(--font-scale));
+  --fs-secondary: calc(14px * var(--font-scale));
+  --fs-note: calc(15px * var(--font-scale));
+  --fs-body: calc(16px * var(--font-scale));
+  --fs-title: calc(18px * var(--font-scale));
+  --fs-screen: calc(22px * var(--font-scale));
+  --fs-hero: calc(28px * var(--font-scale));
+  --r-input: 12px;
+  --r-seg: 14px;
+  --r-card: 16px;
+  --r-box: 16px;
+  --r-pill: 999px;
+  --shadow-card: none;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #f0f0ee;
+  --border: #e2e2df;
+  --text: #1a1b1e;
+  --text-2: #5c5f66;
+  --text-3: #9a9da3;
+  --surface-composer: #ffffff;
+  --scrim: rgba(247, 247, 245, 0.6);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --ok-text: color-mix(in srgb, var(--green) 46%, var(--text));
+  --warn-text: color-mix(in srgb, var(--amber) 50%, var(--text));
+  --danger-text: color-mix(in srgb, var(--rose) 54%, var(--text));
+  --steel-text: color-mix(in srgb, var(--steel) 52%, var(--text));
+  --violet-text: color-mix(in srgb, var(--violet) 52%, var(--text));
+}
+</style></head><body>
+<style>
+/* Mock chrome below. Tokens above are lifted from frontend/src/styles/tokens.css. */
+:root { --font-scale: 0.9; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body { max-width: 430px; margin: 0 auto; padding: 0 14px 40px; font-size: var(--fs-body); }
+.picker { position: sticky; top: 0; z-index: 5; background: var(--scrim); backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px); margin: 0 -14px; padding: 10px 14px 8px; border-bottom: 1px solid var(--border); }
+.picker-row { display: flex; gap: 6px; align-items: center; }
+.picker button { flex: 1; border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
+  border-radius: var(--r-pill); padding: 7px 4px; font: inherit; white-space: nowrap; font-size: var(--fs-micro) !important; font-size: var(--fs-secondary); }
+.picker button.on { background: var(--accent-tint); color: var(--steel-text); border-color: color-mix(in srgb, var(--steel) 45%, transparent); }
+.picker .theme { flex: 0 0 36px; padding: 7px 0; }
+.picker button { min-width: 0; }
+.picker-note { color: var(--text-3); font-size: var(--fs-micro); margin-top: 6px; text-align: center; }
+header { display: flex; align-items: center; gap: 10px; padding: 16px 2px 10px; }
+header h1 { font-size: var(--fs-screen); margin: 0; font-weight: 600; }
+.back { color: var(--text-2); font-size: var(--fs-screen); }
+.seg-row { display: flex; border: 1px solid var(--border); border-radius: var(--r-seg); overflow: hidden; margin: 0 0 10px; }
+.seg-row button { flex: 1; background: none; border: 0; border-left: 1px solid var(--border); color: var(--text-2);
+  padding: 10px 0; font: inherit; font-size: var(--fs-note); transition: background .2s, color .2s; }
+.seg-row button:first-child { border-left: 0; }
+.seg-row button.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.seg-row button.near { color: var(--text); }
+.hint { text-align: center; color: var(--text-3); font-size: var(--fs-secondary); margin: 4px 0 12px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 14px 14px 12px;
+  margin-bottom: 12px; box-shadow: var(--shadow-card); position: relative; overflow: hidden; }
+.eyebrow { font-size: var(--fs-micro); letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); font-weight: 600; }
+.big { font-size: var(--fs-hero); font-weight: 500; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.big small { font-size: var(--fs-note); color: var(--text-2); font-weight: 400; margin-left: 4px; letter-spacing: 0; }
+.sub { color: var(--text-2); font-size: var(--fs-secondary); font-variant-numeric: tabular-nums; }
+.row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+canvas { display: block; width: 100%; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-2); font-size: var(--fs-micro); margin-top: 6px; }
+.legend i { display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.legend i.band { height: 8px; opacity: .45; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 2px; }
+.stat { background: var(--surface-2); border-radius: 10px; padding: 7px 8px; }
+.stat b { display: block; font-size: var(--fs-body); font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat span { font-size: var(--fs-micro); color: var(--text-3); text-transform: uppercase; letter-spacing: .06em; }
+.chips { display: flex; gap: 8px; overflow-x: auto; margin: 0 -14px 10px; padding: 2px 14px; scrollbar-width: none; }
+.chip { flex: 0 0 auto; border: 1px solid var(--border); background: var(--surface); border-radius: 14px; padding: 8px 10px 6px;
+  min-width: 104px; text-align: left; font: inherit; color: var(--text); }
+.chip.on { border-color: var(--c); box-shadow: 0 0 0 1px var(--c) inset, 0 6px 24px -10px var(--c); }
+.chip .eyebrow { color: var(--c); }
+.chip b { display: block; font-size: var(--fs-title); font-weight: 500; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.chip canvas { height: 22px; touch-action: auto; pointer-events: none; }
+.mini-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 2px; }
+.mini-head b { font-weight: 500; font-variant-numeric: tabular-nums; font-size: var(--fs-note); }
+.tap { cursor: pointer; } .tap:active { transform: scale(.99); }
+.stages { display: flex; gap: 1px; height: 10px; margin: 8px 0 6px; border-radius: 5px; overflow: hidden; }
+.stages i { display: block; height: 100%; }
+.rhr { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; color: var(--text-2); font-size: var(--fs-note); }
+.rhr b { color: var(--text); margin: 0 4px; } .rhr span { color: var(--text-3); font-size: var(--fs-micro); }
+.sheet { position: fixed; inset: 0; z-index: 20; background: var(--scrim); display: flex; align-items: flex-end; justify-content: center;
+  opacity: 0; pointer-events: none; transition: opacity .25s; }
+.sheet.on { opacity: 1; pointer-events: auto; }
+.sheet-card { width: 100%; max-width: 430px; max-height: 94vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 22px 22px 0 0; padding: 8px 16px 22px; transform: translateY(40px); transition: transform .3s cubic-bezier(.2,.8,.2,1); }
+.sheet.on .sheet-card { transform: none; }
+.grab { width: 38px; height: 4px; border-radius: 2px; background: var(--border); margin: 2px auto 10px; }
+.sheet-head { align-items: center; margin-bottom: 6px; } .sheet-title { flex: 1; text-align: center; }
+.nav { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); font-size: 20px; }
+.nav:disabled { opacity: .3; }
+.vs { display: grid; grid-template-columns: 62px 1fr 64px; align-items: center; gap: 8px; font-size: var(--fs-secondary); margin: 7px 0; color: var(--text-2); }
+.vs .track { position: relative; height: 8px; border-radius: 4px; background: var(--surface-2); }
+.vs .fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
+.vs .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: var(--text); }
+.vs b { color: var(--text); font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+.close { width: 100%; margin-top: 14px; padding: 12px; border-radius: var(--r-input); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; }
+.see-night { display: none; margin-top: 8px; border: 1px solid color-mix(in srgb, var(--violet) 50%, transparent); background: var(--violet-tint);
+  color: var(--violet-text); border-radius: var(--r-pill); padding: 6px 12px; font: inherit; font-size: var(--fs-secondary); }
+.see-night.on { display: inline-block; }
+.pane { display: none; } .pane.on { display: block; }
+.heat-tabs { display: flex; gap: 6px; margin: 8px 0; }
+.heat-tabs button { border: 1px solid var(--border); background: none; color: var(--text-2); border-radius: var(--r-pill);
+  padding: 4px 10px; font: inherit; font-size: var(--fs-micro); }
+.heat-tabs button.on { color: var(--text); background: var(--surface-2); }
+</style>
+
+<div class="picker">
+  <div class="picker-row">
+    <button data-opt="A" class="on">A Glow</button>
+    <button data-opt="B">B Capsules</button>
+    <button data-opt="C">C Focus</button>
+    <button data-opt="S">Sleep</button>
+    <button class="theme" id="theme" title="Light / dark">☾</button>
+  </div>
+  <div class="picker-note">Mock with a year of made-up data. Pinch, drag, flick, hold to read, double-tap to zoom.</div>
+</div>
+
+<header><span class="back">‹</span><h1>Trends</h1></header>
+<div class="seg-row"><button>Today</button><button class="on">Trends</button><button>Log</button></div>
+<div class="seg-row" id="spans"></div>
+<div class="hint" id="hint">Pinch to zoom · drag to pan · hold to read a day</div>
+
+<!-- A: every metric is a glowing average line inside its min–max band; the band re-buckets as you zoom. -->
+<section class="pane on" id="pane-A">
+  <div class="card"><div class="eyebrow">Weight</div>
+    <div class="row"><div class="big" data-big="weight"></div><div class="sub" data-sub="weight"></div></div>
+    <canvas data-chart="A" data-metric="weight" height="170"></canvas>
+    <div class="legend"><span><i style="background:var(--steel)"></i>Average</span><span><i class="band" style="background:var(--steel)"></i>Low–high range</span><span><i class="band" style="background:var(--steel);opacity:.8"></i>Middle half</span></div>
+  </div>
+  <div class="card"><div class="eyebrow">Calories</div>
+    <div class="row"><div class="big" data-big="eaten"></div><div class="sub" data-sub="net"></div></div>
+    <canvas data-chart="A" data-metric="eaten" height="170"></canvas>
+    <div class="legend"><span><i style="background:var(--amber)"></i>Eaten</span><span><i style="background:var(--green)"></i>Burned · Health Connect</span><span><i class="band" style="background:var(--green)"></i>Deficit</span></div>
+  </div>
+  <div class="card"><div class="eyebrow">Sleep</div>
+    <div class="row"><div class="big" data-big="sleep"></div><div class="sub" data-sub="sleep"></div></div>
+    <canvas data-chart="A" data-metric="sleep" height="150"></canvas>
+    <button class="see-night"></button>
+  </div>
+  <div class="card"><div class="eyebrow">Heart rate · resting</div>
+    <div class="row"><div class="big" data-big="hr"></div><div class="sub" data-sub="hr"></div></div>
+    <canvas data-chart="A" data-metric="hr" height="130"></canvas>
+  </div>
+</section>
+
+<!-- B: each bucket is a capsule from its low to its high with the average as a dot; sleep stacks its stages; a year heatmap jumps you anywhere. -->
+<section class="pane" id="pane-B">
+  <div class="card"><div class="eyebrow">Weight</div>
+    <div class="row"><div class="big" data-big="weight"></div><div class="sub" data-sub="weight"></div></div>
+    <canvas data-chart="B" data-metric="weight" height="170"></canvas>
+    <div class="legend"><span><i style="background:var(--steel)"></i>Low → high, dot is the average</span><span><i style="background:var(--green)"></i>Down vs last</span><span><i style="background:var(--rose)"></i>Up</span></div>
+  </div>
+  <div class="card"><div class="eyebrow">Calories</div>
+    <div class="row"><div class="big" data-big="eaten"></div><div class="sub" data-sub="net"></div></div>
+    <canvas data-chart="B" data-metric="eaten" height="170"></canvas>
+    <div class="legend"><span><i style="background:var(--amber)"></i>Eaten range</span><span><i style="background:var(--green)"></i>Burned</span><span><i class="band" style="background:var(--green)"></i>Deficit</span><span><i class="band" style="background:var(--rose)"></i>Surplus</span></div>
+  </div>
+  <div class="card"><div class="eyebrow">Sleep stages</div>
+    <div class="row"><div class="big" data-big="sleep"></div><div class="sub" data-sub="sleep"></div></div>
+    <canvas data-chart="B" data-metric="sleep" height="160"></canvas>
+    <button class="see-night"></button>
+    <div class="legend"><span><i style="background:#6f5bb0"></i>Deep</span><span><i style="background:var(--violet)"></i>REM</span><span><i style="background:color-mix(in srgb,var(--violet) 45%,var(--surface-2))"></i>Light</span><span><i style="background:var(--text-3)"></i>Awake</span></div>
+  </div>
+  <div class="card"><div class="eyebrow">Heart rate</div>
+    <div class="row"><div class="big" data-big="hr"></div><div class="sub" data-sub="hrday"></div></div>
+    <canvas data-chart="B" data-metric="hr" height="170"></canvas>
+    <div class="legend"><span><i style="background:var(--rose)"></i>Day's low → high</span><span><i style="background:var(--text)"></i>Resting</span><span><i class="band" style="background:var(--rose)"></i>Workout zone</span></div>
+  </div>
+  <div class="card"><div class="eyebrow">The year at a glance</div>
+    <div class="heat-tabs" id="heat-tabs"></div>
+    <canvas id="heat" height="118" style="touch-action:auto"></canvas>
+    <div class="legend"><span>Tap a week to jump there · outline is what the charts show</span></div>
+  </div>
+</section>
+
+<!-- C: one hero chart for the metric you pick, live stats for the window, a brush over the year, and the rest as synced strips. -->
+<section class="pane" id="pane-C">
+  <div class="chips" id="chips"></div>
+  <div class="card" style="padding-bottom:10px">
+    <div class="row"><div class="eyebrow" id="c-label"></div><div class="sub" id="c-window"></div></div>
+    <div class="big" id="c-big"></div>
+    <div class="stats" id="c-stats"></div>
+    <canvas data-chart="C" id="c-hero" height="250"></canvas>
+    <canvas id="c-brush" height="54" style="margin-top:6px"></canvas>
+  </div>
+  <div class="card" id="c-strips"></div>
+</section>
+
+<!-- Sleep: Today's compact card stays as built; tapping it (or a night on Trends) opens the night. -->
+<section class="pane" id="pane-S">
+  <div class="card tap" id="last-night">
+    <div class="row"><div class="eyebrow">Last night</div><span class="sub">Tap for the night ›</span></div>
+    <div class="big"><span id="ln-big"></span><small id="ln-sub"></small></div>
+    <div class="stages" id="ln-bar"></div>
+    <div class="legend" id="ln-key"></div>
+    <div class="rhr">Resting heart rate <b>54</b> <span>bpm · Health Connect</span></div>
+  </div>
+  <div class="hint">On Trends, hold a night on the sleep chart and tap “See the night of …”.</div>
+</section>
+
+<div class="sheet" id="sheet" aria-hidden="true">
+  <div class="sheet-card">
+    <div class="grab"></div>
+    <div class="row sheet-head">
+      <button class="nav" id="n-prev" aria-label="Night before">‹</button>
+      <div class="sheet-title"><div class="eyebrow" id="n-date"></div><div class="big"><span id="n-big"></span><small id="n-sub"></small></div></div>
+      <button class="nav" id="n-next" aria-label="Night after">›</button>
+    </div>
+    <canvas id="lanes" height="236"></canvas>
+    <div class="hint" style="margin:4px 0 10px">Pinch to zoom into the night · hold to read a stage</div>
+    <div class="eyebrow">Heart rate overnight</div>
+    <canvas id="nhr" height="70"></canvas>
+    <div class="stats" id="n-stats"></div>
+    <div class="eyebrow" style="margin-top:12px">Against your last 30 nights</div>
+    <div id="n-vs"></div>
+    <button class="close" id="n-close">Done</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+// ---------- data: a year of believable days, seeded so screenshots repeat ----------
+const N = 365, TODAY = new Date(2026, 11, 27);
+let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+const gauss = () => { let u = 0, v = 0; while (!u) u = rnd(); while (!v) v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+const dateOf = i => new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate() - (N - 1 - i));
+const D = { weight: [], eaten: [], burned: [], sleep: [], deep: [], rem: [], light: [], awake: [], hr: [], hrLo: [], hrHi: [] };
+for (let i = 0; i < N; i++) {
+  const t = i / N, dow = dateOf(i).getDay(), wknd = dow === 0 || dow === 6;
+  D.weight.push(rnd() < 0.3 ? null : 206 - 13 * t + 2.2 * Math.sin(t * 9) + (wknd ? 0.8 : 0) + gauss() * 0.7);
+  D.eaten.push(rnd() < 0.08 ? null : Math.max(900, 2250 + (wknd ? 420 : 0) + 180 * Math.sin(t * 20) + gauss() * 330));
+  D.burned.push(Math.max(2200, 3030 + (rnd() < 0.3 ? 380 : 0) + 120 * Math.sin(t * 6) + gauss() * 160));
+  const tot = Math.min(9.4, Math.max(3.6, 6.3 + (wknd ? 0.7 : 0) + 0.4 * Math.sin(t * 14) + gauss() * 0.75));
+  const deep = tot * (0.14 + rnd() * 0.05), rem = tot * (0.2 + rnd() * 0.05), awake = 0.15 + rnd() * 0.35;
+  D.sleep.push(tot); D.deep.push(deep); D.rem.push(rem); D.awake.push(awake); D.light.push(tot - deep - rem);
+  D.hr.push(rnd() < 0.05 ? null : 61 - 4 * t + (D.sleep[i] < 5.5 ? 3 : 0) + gauss() * 1.6);
+  // The whole day's range from the watch: lowest while asleep, highest on a walk or workout.
+  D.hrLo.push(D.hr[i] == null ? null : D.hr[i] - 4 - rnd() * 3);
+  D.hrHi.push(D.hr[i] == null ? null : 105 + (rnd() < 0.35 ? 45 : 0) + gauss() * 10);
+}
+const hm = h => `${Math.floor(h)}h ${String(Math.round((h % 1) * 60)).padStart(2, "0")}m`;
+const M = {
+  weight: { label: "Weight", unit: "lb", c: "--steel", fmt: v => v.toFixed(1), lowGood: true },
+  eaten: { label: "Calories", unit: "kcal", c: "--amber", fmt: v => Math.round(v).toLocaleString("en-US") },
+  burned: { label: "Burned", unit: "kcal", c: "--green", fmt: v => Math.round(v).toLocaleString("en-US") },
+  sleep: { label: "Sleep", unit: "", c: "--violet", fmt: hm },
+  hr: { label: "Resting HR", unit: "bpm", c: "--rose", fmt: v => Math.round(v) + "", lowGood: true },
+};
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const dShort = i => { const d = dateOf(i); return `${MON[d.getMonth()]} ${d.getDate()}`; };
+
+// ---------- view: one shared window over the year, so every chart pans together ----------
+const V = { a: N - 91, b: N, ta: N - 91, tb: N, vel: 0, cursor: null, opt: "A", metric: "weight", heat: "weight" };
+const SPANS = [["1W", 7], ["1M", 30], ["3M", 91], ["6M", 182], ["1Y", 365]];
+const MINSPAN = 5;
+function clampView(a, b) {
+  let s = Math.min(N, Math.max(MINSPAN, b - a));
+  a = Math.max(0, Math.min(N - s, a)); return [a, a + s];
+}
+function setView(a, b, animate) {
+  [a, b] = clampView(a, b);
+  V.ta = a; V.tb = b; if (!animate) { V.a = a; V.b = b; } kick();
+}
+// Bucket size grows with the span so a bucket never gets thinner than `minPx` on screen.
+const STEPS = [1, 2, 3, 7, 14, 30];
+function bucketDays(w, minPx) { const ppd = w / (V.b - V.a); return STEPS.find(s => s * ppd >= minPx) || 30; }
+function stats(vals) {
+  const v = vals.filter(x => x != null).sort((p, q) => p - q);
+  if (!v.length) return null;
+  const q = f => v[Math.min(v.length - 1, Math.floor(f * (v.length - 1) + 0.5))];
+  return { min: v[0], max: v[v.length - 1], avg: v.reduce((s, x) => s + x, 0) / v.length, q1: q(0.25), q3: q(0.75), n: v.length };
+}
+function buckets(arr, a, b, bd) {
+  const out = [], first = Math.max(0, Math.floor(a / bd) * bd - bd);
+  for (let s = first; s < Math.min(N, b + bd); s += bd) {
+    const st = stats(arr.slice(s, Math.min(N, s + bd)));
+    if (st) out.push({ s, e: Math.min(N, s + bd), ...st });
+  }
+  return out;
+}
+// At one day per bucket a bucket's low and high are the same number, so the band shows the
+// trailing week's spread instead and still reads as "how much it moves around here".
+function roll(bs, key) {
+  return bs.map(b => { if (b.e - b.s > 1) return b; const w = stats(D[key].slice(Math.max(0, b.s - 6), b.s + 1)); return { ...b, min: w.min, max: w.max, q1: w.q1, q3: w.q3 }; });
+}
+const windowStats = key => stats(D[key].slice(Math.floor(V.a), Math.ceil(V.b)));
+
+// ---------- canvas helpers ----------
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function rgba(hex, a) {
+  if (hex.startsWith("color-mix") || hex.startsWith("rgb")) return hex;
+  const h = hex.replace("#", ""); const n = parseInt(h, 16);
+  return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+}
+function fit(cv) {
+  // The CSS height lives in data-h: assigning cv.height rewrites the height attribute at DPR > 1.
+  if (!cv.dataset.h) cv.dataset.h = cv.getAttribute("height");
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = +cv.dataset.h;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + "px"; }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); return [g, w, h];
+}
+function niceTicks(lo, hi, n) {
+  const raw = (hi - lo) / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p, out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(v);
+  return out;
+}
+function smoothPath(g, pts, move = true) {
+  if (!pts.length) return;
+  if (move) g.moveTo(pts[0][0], pts[0][1]); else g.lineTo(pts[0][0], pts[0][1]);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    g.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]);
+  }
+}
+function roundRect(g, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
+
+// Y ranges ease toward what is on screen, so zooming into a calm week stretches it instead of jumping.
+const YR = new Map();
+function yRange(id, lo, hi, padFrac = 0.12) {
+  const pad = (hi - lo || Math.abs(hi) * 0.05 || 1) * padFrac, t = [lo - pad, hi + pad];
+  let r = YR.get(id); if (!r) { r = t.slice(); YR.set(id, r); }
+  r[0] += (t[0] - r[0]) * 0.22; r[1] += (t[1] - r[1]) * 0.22;
+  if (Math.abs(r[0] - t[0]) + Math.abs(r[1] - t[1]) > (t[1] - t[0]) * 0.002) kick();
+  return r;
+}
+
+// One frame: axes, dates, cursor. Each style draws its marks between.
+function frame(g, w, h, lo, hi, opts = {}) {
+  const L = opts.L ?? 34, R = 8, T = opts.T ?? 26, B = opts.B ?? 20;
+  const X = d => L + ((d - V.a) / (V.b - V.a)) * (w - L - R);
+  const Y = v => T + (1 - (v - lo) / (hi - lo)) * (h - T - B);
+  g.font = `${11 * parseFloat(css("--font-scale")) / 0.9}px system-ui, sans-serif`;
+  g.textBaseline = "middle"; g.lineWidth = 1;
+  if (!opts.noY) for (const v of niceTicks(lo, hi, opts.ticks ?? 3)) {
+    const y = Y(v); if (y < T - 4 || y > h - B + 2) continue;
+    g.strokeStyle = css("--border"); g.setLineDash([2, 4]); g.beginPath(); g.moveTo(L, y); g.lineTo(w - R, y); g.stroke(); g.setLineDash([]);
+    g.fillStyle = css("--text-3"); g.textAlign = "right"; g.fillText(opts.yfmt ? opts.yfmt(v) : (Math.abs(v) >= 1000 ? (v / 1000).toFixed(v % 1000 ? 1 : 0) + "k" : +v.toFixed(1)), L - 6, y);
+  }
+  if (!opts.noX) {
+    const span = V.b - V.a, every = [1, 2, 7, 14, 30, 61, 91].find(s => (w - L - R) / span * s > 40) || 91;
+    g.fillStyle = css("--text-3"); g.textAlign = "center";
+    for (let d = Math.ceil(V.a); d < V.b; d++) {
+      const dt = dateOf(d), ok = every >= 30 ? dt.getDate() === 1 && (every === 30 || dt.getMonth() % (every / 30 | 0) === 0) : every >= 7 ? dt.getDay() === 1 && (every === 7 || Math.round(d / 7) % 2 === 0) : d % every === 0;
+      if (!ok) continue;
+      const x = X(d + 0.5); if (x < L + 12 || x > w - R - 12) continue;
+      g.fillText(every >= 30 ? MON[dt.getMonth()] + (dt.getMonth() === 0 ? " '" + String(dt.getFullYear()).slice(2) : "") : dShort(d), x, h - 8);
+      g.strokeStyle = rgba(css("--text-3"), 0.25); g.beginPath(); g.moveTo(x, h - B); g.lineTo(x, h - B + 4); g.stroke();
+    }
+  }
+  return { X, Y, L, R, T, B };
+}
+function cursorLine(g, f, h) {
+  if (V.cursor == null || V.cursor < V.a || V.cursor >= V.b) return null;
+  const x = f.X(V.cursor + 0.5);
+  g.strokeStyle = css("--text-2"); g.globalAlpha = 0.55; g.setLineDash([3, 3]);
+  g.beginPath(); g.moveTo(x, f.T - 6); g.lineTo(x, h - f.B); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  return x;
+}
+// A frosted readout pill pinned to the top of the chart, sliding with the cursor.
+function pill(g, w, x, lines, color) {
+  g.font = `600 ${11.5 * parseFloat(css("--font-scale")) / 0.9}px system-ui, sans-serif`;
+  const tw = Math.max(...lines.map(l => g.measureText(l).width)) + 18, th = 20;
+  const px = Math.max(4, Math.min(w - tw - 4, x - tw / 2));
+  g.shadowColor = "rgba(0,0,0,.25)"; g.shadowBlur = 10;
+  g.fillStyle = css("--surface-2"); roundRect(g, px, 2, tw, th, 10); g.fill(); g.shadowBlur = 0;
+  g.strokeStyle = rgba(color, 0.6); g.stroke();
+  g.fillStyle = css("--text"); g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(lines[0], px + tw / 2, 12);
+}
+function pulse(g, x, y, color) {
+  const t = (performance.now() % 1600) / 1600;
+  g.fillStyle = rgba(color, 0.35 * (1 - t)); g.beginPath(); g.arc(x, y, 4 + 10 * t, 0, 7); g.fill();
+  g.fillStyle = color; g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill();
+  g.strokeStyle = css("--surface"); g.lineWidth = 1.5; g.stroke(); g.lineWidth = 1;
+  animating = true;
+}
+const bucketLabel = (s, e) => e - s <= 1 ? dShort(s) : `${dShort(s)} – ${dShort(e - 1)}`;
+
+// ---------- option A: glow bands ----------
+function drawA(cv) {
+  const key = cv.dataset.metric, m = M[key], col = css(m.c), [g, w, h] = fit(cv);
+  const bd = bucketDays(w, 5), bs = roll(buckets(D[key], V.a, V.b, bd), key);
+  const extra = key === "eaten" ? buckets(D.burned, V.a, V.b, bd) : [];
+  const vis = bs.concat(extra).filter(b => b.e > V.a && b.s < V.b);
+  if (!vis.length) return;
+  const [lo, hi] = yRange(cv, Math.min(...vis.map(b => b.min)), Math.max(...vis.map(b => b.max)));
+  const f = frame(g, w, h, lo, hi, { yfmt: key === "sleep" ? v => v + "h" : null });
+  g.save(); g.beginPath(); g.rect(f.L, 0, w - f.L - f.R, h); g.clip();
+  const cx = b => f.X((b.s + b.e) / 2);
+  const band = (bs, k1, k2, fill) => {
+    g.beginPath(); smoothPath(g, bs.map(b => [cx(b), f.Y(b[k2])]));
+    smoothPath(g, bs.slice().reverse().map(b => [cx(b), f.Y(b[k1])]), false); g.closePath(); g.fillStyle = fill; g.fill();
+  };
+  if (key === "eaten") {
+    // Shade the gap between eaten and burned averages: green where you burned more.
+    const pe = bs.map(b => [cx(b), f.Y(b.avg)]), pb = extra.map(b => [cx(b), f.Y(b.avg)]);
+    g.save(); g.beginPath(); smoothPath(g, pb); g.lineTo(w, h); g.lineTo(0, h); g.closePath(); g.clip();
+    g.beginPath(); smoothPath(g, pe); smoothPath(g, pb.slice().reverse(), false); g.closePath();
+    const gr = g.createLinearGradient(0, f.T, 0, h - f.B); gr.addColorStop(0, rgba(css("--green"), 0.0)); gr.addColorStop(1, rgba(css("--green"), 0.0));
+    g.restore();
+    g.beginPath(); smoothPath(g, pe); smoothPath(g, pb.slice().reverse(), false); g.closePath();
+    g.fillStyle = rgba(css("--green"), 0.10); g.fill();
+  }
+  const top = g.createLinearGradient(0, f.T, 0, h - f.B);
+  top.addColorStop(0, rgba(col, 0.26)); top.addColorStop(1, rgba(col, 0.08));
+  band(bs, "min", "max", top);
+  band(bs, "q1", "q3", rgba(col, 0.22));
+  if (bd === 1) { // single days: show the actual readings as dots
+    g.fillStyle = rgba(col, 0.75);
+    for (const b of bs) { g.beginPath(); g.arc(cx(b), f.Y(b.avg), 2, 0, 7); g.fill(); }
+  }
+  // The average line, smoothed over a week when each bucket is one day.
+  const avgPts = bd === 1 ? bs.map((b, i) => { const st = stats(D[key].slice(Math.max(0, b.s - 6), b.s + 1)); return [cx(b), f.Y(st.avg)]; }) : bs.map(b => [cx(b), f.Y(b.avg)]);
+  g.shadowColor = col; g.shadowBlur = 12; g.strokeStyle = col; g.lineWidth = 2.2; g.lineJoin = "round";
+  g.beginPath(); smoothPath(g, avgPts); g.stroke(); g.shadowBlur = 0;
+  if (key === "eaten") {
+    const gc = css("--green"); g.strokeStyle = gc; g.lineWidth = 1.6; g.setLineDash([5, 4]);
+    g.beginPath(); smoothPath(g, extra.map(b => [cx(b), f.Y(b.avg)])); g.stroke(); g.setLineDash([]);
+  }
+  g.lineWidth = 1;
+  const last = bs[bs.length - 1];
+  if (last && last.e >= N && V.b >= N - 0.5) pulse(g, cx(last), avgPts[avgPts.length - 1][1], col);
+  g.restore();
+  const x = cursorLine(g, f, h);
+  if (x != null) {
+    const b = bs.find(b => V.cursor >= b.s && V.cursor < b.e);
+    if (b) {
+      g.fillStyle = col; g.beginPath(); g.arc(cx(b), f.Y(b.avg), 4, 0, 7); g.fill();
+      const fm = m.fmt;
+      pill(g, w, x, [bd === 1 ? `${bucketLabel(b.s, b.e)} · ${fm(b.avg)}` : `${bucketLabel(b.s, b.e)} · ${fm(b.min)} – ${fm(b.max)} · avg ${fm(b.avg)}`], col);
+    }
+  }
+}
+
+// ---------- option B: range capsules ----------
+function drawB(cv) {
+  const key = cv.dataset.metric, m = M[key], col = css(m.c), [g, w, h] = fit(cv);
+  const bd = bucketDays(w, key === "sleep" ? 6 : 9);
+  let bs = buckets(D[key], V.a, V.b, bd);
+  if (key === "hr") { // range is the day's low to high, the dot is resting
+    const lo = buckets(D.hrLo, V.a, V.b, bd), hi = buckets(D.hrHi, V.a, V.b, bd);
+    bs = bs.map(b => ({ ...b, rest: b.avg, min: lo.find(x => x.s === b.s).min, max: hi.find(x => x.s === b.s).max }));
+  }
+  const vis = bs.filter(b => b.e > V.a && b.s < V.b); if (!vis.length) return;
+  const burned = key === "eaten" ? buckets(D.burned, V.a, V.b, bd) : [];
+  let lo = Math.min(...vis.map(b => b.min)), hi = Math.max(...vis.map(b => b.max));
+  if (key === "eaten") { hi = Math.max(hi, ...burned.map(b => b.avg)); }
+  if (key === "sleep") lo = 0;
+  const [ylo, yhi] = yRange(cv, lo, hi, key === "sleep" ? 0.04 : 0.1);
+  const f = frame(g, w, h, key === "sleep" ? 0 : ylo, yhi, { yfmt: key === "sleep" ? v => v + "h" : null });
+  g.save(); g.beginPath(); g.rect(f.L, 0, w - f.L - f.R, h); g.clip();
+  const slot = f.X(bd) - f.X(0), cw = Math.max(2.5, Math.min(16, slot * 0.58));
+  const cx = b => f.X((b.s + b.e) / 2);
+  if (key === "eaten") {
+    // Deficit / surplus as a soft column behind each capsule.
+    for (let i = 0; i < bs.length; i++) {
+      const b = bs[i], u = burned.find(x => x.s === b.s); if (!u) continue;
+      const def = u.avg > b.avg, y1 = f.Y(Math.max(u.avg, b.avg)), y2 = f.Y(Math.min(u.avg, b.avg));
+      g.fillStyle = rgba(css(def ? "--green" : "--rose"), 0.16);
+      g.fillRect(cx(b) - slot / 2 + 0.5, y1, slot - 1, y2 - y1);
+    }
+    g.strokeStyle = css("--green"); g.lineWidth = 2; g.lineJoin = "round"; g.beginPath();
+    burned.forEach((u, i) => { const x1 = f.X(u.s), x2 = f.X(u.e), y = f.Y(u.avg); i ? g.lineTo(x1, y) : g.moveTo(x1, y); g.lineTo(x2, y); });
+    g.stroke(); g.lineWidth = 1;
+  }
+  if (key === "sleep") {
+    const deep = css("--violet"), parts = [["deep", "#6f5bb0"], ["rem", deep], ["light", rgba(deep, 0.45)], ["awake", rgba(css("--text-3"), 0.7)]];
+    for (const b of bs) {
+      let y0 = 0, x = cx(b) - cw / 2;
+      const seg = parts.map(([k, c]) => [stats(D[k].slice(b.s, b.e)).avg, c]);
+      g.save(); roundRect(g, x, f.Y(seg.reduce((s, p) => s + p[0], 0)), cw, f.Y(0) - f.Y(seg.reduce((s, p) => s + p[0], 0)), Math.min(5, cw / 2)); g.clip();
+      for (const [v, c] of seg) { g.fillStyle = c; g.fillRect(x, f.Y(y0 + v), cw, f.Y(y0) - f.Y(y0 + v) + 0.5); y0 += v; }
+      g.restore();
+      if (bd > 1) { // whisker: shortest to longest night in the bucket
+        g.strokeStyle = rgba(css("--text"), 0.5); g.beginPath(); g.moveTo(cx(b), f.Y(b.min)); g.lineTo(cx(b), f.Y(b.max)); g.stroke();
+        g.beginPath(); g.moveTo(cx(b) - 2.5, f.Y(b.max)); g.lineTo(cx(b) + 2.5, f.Y(b.max)); g.stroke();
+      }
+    }
+    g.strokeStyle = rgba(css("--text-2"), 0.6); g.setLineDash([4, 4]); g.beginPath(); g.moveTo(f.L, f.Y(8)); g.lineTo(w, f.Y(8)); g.stroke(); g.setLineDash([]);
+  } else {
+    let prev = null;
+    if (key === "hr") { const y = f.Y(130); if (y > f.T) { g.fillStyle = rgba(css("--rose"), 0.08); g.fillRect(f.L, 0, w, y); g.fillStyle = css("--text-3"); g.textAlign = "left"; g.fillText("workout zone", f.L + 4, f.T - 12); } }
+    for (const b of bs) {
+      const x = cx(b), y1 = f.Y(b.max), y2 = f.Y(b.min);
+      const trend = prev == null ? col : (b.avg < prev) === !!m.lowGood ? css("--green") : css("--rose");
+      const tint = key === "eaten" || key === "hr" ? col : trend;
+      const gr = g.createLinearGradient(0, y1, 0, y2); gr.addColorStop(0, rgba(tint, 0.85)); gr.addColorStop(1, rgba(tint, 0.35));
+      g.fillStyle = gr; roundRect(g, x - cw / 2, y1 - cw / 2, cw, Math.max(cw, y2 - y1 + cw), cw / 2); g.fill();
+      g.fillStyle = css("--surface"); g.beginPath(); g.arc(x, f.Y(b.avg), Math.max(2, cw * 0.36), 0, 7); g.fill();
+      g.fillStyle = key === "eaten" ? col : key === "hr" ? css("--text") : trend; g.beginPath(); g.arc(x, f.Y(b.avg), Math.max(1.4, cw * 0.24), 0, 7); g.fill();
+      prev = b.avg;
+    }
+  }
+  g.restore();
+  const x = cursorLine(g, f, h);
+  if (x != null) {
+    const b = bs.find(b => V.cursor >= b.s && V.cursor < b.e);
+    if (b && key === "hr") pill(g, w, x, [`${bucketLabel(b.s, b.e)} · ${Math.round(b.min)}–${Math.round(b.max)} bpm · resting ${Math.round(b.rest)}`], col);
+    else if (b) pill(g, w, x, [key === "sleep" ? `${bucketLabel(b.s, b.e)} · ${hm(b.avg)} · deep ${hm(stats(D.deep.slice(b.s, b.e)).avg)}` : bd === 1 ? `${bucketLabel(b.s, b.e)} · ${m.fmt(b.avg)}` : `${bucketLabel(b.s, b.e)} · ${m.fmt(b.min)}–${m.fmt(b.max)} · avg ${m.fmt(b.avg)}`], col);
+  }
+}
+
+// Year heatmap: one column per week, one row per weekday, tinted by the metric.
+function drawHeat() {
+  const cv = document.getElementById("heat"), key = V.heat, m = M[key], col = css(m.c), [g, w, h] = fit(cv);
+  const cols = 53, L = 16, cell = (w - L - 2) / cols, top = 14, size = cell;
+  const want = Math.round(top + 7 * size + 4); if (+cv.dataset.h !== want) { cv.dataset.h = want; return kick(); }
+  const v = D[key].filter(x => x != null), lo = Math.min(...v), hi = Math.max(...v);
+  const start = N - 1 - (dateOf(N - 1).getDay()) - 52 * 7;
+  g.font = `${10 * parseFloat(css("--font-scale")) / 0.9}px system-ui`; g.fillStyle = css("--text-3"); g.textBaseline = "middle";
+  ["M", "W", "F"].forEach((s, i) => g.fillText(s, 2, top + (1 + i * 2) * size + size / 2));
+  for (let c = 0; c < cols; c++) for (let r = 0; r < 7; r++) {
+    const d = start + c * 7 + r; if (d < 0 || d >= N) continue;
+    if (r === 0 && dateOf(d).getDate() <= 7) { g.fillStyle = css("--text-3"); g.textAlign = "left"; g.fillText(MON[dateOf(d).getMonth()], L + c * cell, 6); }
+    const val = D[key][d], t = val == null ? null : (val - lo) / (hi - lo || 1);
+    g.fillStyle = t == null ? css("--surface-2") : rgba(col, 0.12 + 0.88 * (m.lowGood ? 1 - t : t));
+    roundRect(g, L + c * cell + 0.8, top + r * size + 0.8, cell - 1.6, size - 1.6, 2); g.fill();
+  }
+  const ca = Math.floor((V.a - start) / 7), cb = Math.ceil((V.b - start) / 7);
+  g.strokeStyle = css("--text"); g.lineWidth = 1.5; roundRect(g, L + ca * cell, top - 1, (cb - ca) * cell, size * 7 + 2, 4); g.stroke(); g.lineWidth = 1;
+  cv.onclick = e => {
+    const r = cv.getBoundingClientRect(), c = Math.floor((e.clientX - r.left - L) / cell), s = V.b - V.a, mid = start + c * 7 + 3.5;
+    setView(mid - s / 2, mid + s / 2, true);
+  };
+}
+
+// ---------- option C: focus ----------
+function drawC() {
+  const cv = document.getElementById("c-hero"), key = V.metric, m = M[key], col = css(m.c), [g, w, h] = fit(cv);
+  const bd = bucketDays(w, 4), bs = roll(buckets(D[key], V.a, V.b, bd), key), vis = bs.filter(b => b.e > V.a && b.s < V.b);
+  if (!vis.length) return;
+  const [lo, hi] = yRange(cv, Math.min(...vis.map(b => b.min)), Math.max(...vis.map(b => b.max)), 0.16);
+  const f = frame(g, w, h, lo, hi, { T: 30, ticks: 4, yfmt: key === "sleep" ? v => v + "h" : null });
+  g.save(); g.beginPath(); g.rect(f.L, 0, w - f.L - f.R, h); g.clip();
+  const cx = b => f.X((b.s + b.e) / 2);
+  const avg = bd === 1 ? bs.map(b => [cx(b), f.Y(stats(D[key].slice(Math.max(0, b.s - 3), b.s + 4)).avg)]) : bs.map(b => [cx(b), f.Y(b.avg)]);
+  // Area under the average, fading to nothing; the low-high band sits behind it like fog.
+  g.beginPath(); smoothPath(g, bs.map(b => [cx(b), f.Y(b.max)])); smoothPath(g, bs.slice().reverse().map(b => [cx(b), f.Y(b.min)]), false); g.closePath();
+  g.fillStyle = rgba(col, 0.13); g.fill();
+  const area = g.createLinearGradient(0, f.T, 0, h - f.B); area.addColorStop(0, rgba(col, 0.42)); area.addColorStop(1, rgba(col, 0));
+  g.beginPath(); smoothPath(g, avg); g.lineTo(avg[avg.length - 1][0], h - f.B); g.lineTo(avg[0][0], h - f.B); g.closePath(); g.fillStyle = area; g.fill();
+  if (bd === 1) { g.fillStyle = rgba(col, 0.9); for (const b of bs) { g.beginPath(); g.arc(cx(b), f.Y(b.avg), 1.8, 0, 7); g.fill(); } }
+  g.shadowColor = col; g.shadowBlur = 16; g.strokeStyle = col; g.lineWidth = 2.6; g.lineJoin = "round";
+  g.beginPath(); smoothPath(g, avg); g.stroke(); g.shadowBlur = 0; g.lineWidth = 1;
+  // Mark the high and low of what is on screen.
+  const days = []; for (let d = Math.ceil(V.a); d < Math.floor(V.b); d++) if (D[key][d] != null) days.push(d);
+  if (days.length > 2) {
+    const hiD = days.reduce((p, d) => D[key][d] > D[key][p] ? d : p), loD = days.reduce((p, d) => D[key][d] < D[key][p] ? d : p);
+    for (const [d, up] of [[hiD, true], [loD, false]]) {
+      const x = f.X(d + 0.5), y = f.Y(D[key][d]);
+      g.fillStyle = css("--surface"); g.strokeStyle = col; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill(); g.stroke(); g.lineWidth = 1;
+      const label = `${up ? "▲" : "▼"} ${m.fmt(D[key][d])}`;
+      g.font = `600 ${10.5 * parseFloat(css("--font-scale")) / 0.9}px system-ui`; g.textAlign = x > w - 60 ? "right" : x < f.L + 40 ? "left" : "center";
+      g.fillStyle = css("--text-2"); g.fillText(label, x, up ? y - 11 : y + 12);
+    }
+  }
+  const last = bs[bs.length - 1]; if (last && last.e >= N && V.b >= N - 0.5) pulse(g, cx(last), avg[avg.length - 1][1], col);
+  g.restore();
+  const x = cursorLine(g, f, h);
+  if (x != null) { const b = bs.find(b => V.cursor >= b.s && V.cursor < b.e); if (b) { g.fillStyle = col; g.beginPath(); g.arc(cx(b), f.Y(b.avg), 4.5, 0, 7); g.fill(); g.strokeStyle = css("--surface"); g.lineWidth = 2; g.stroke(); g.lineWidth = 1; } }
+  drawBrush(); drawStrips(); headC(bs, bd);
+}
+function headC(bs, bd) {
+  const key = V.metric, m = M[key], st = windowStats(key), cur = V.cursor != null && bs.find(b => V.cursor >= b.s && V.cursor < b.e);
+  document.getElementById("c-label").textContent = m.label;
+  document.getElementById("c-label").style.color = css(m.c);
+  document.getElementById("c-window").textContent = cur ? bucketLabel(cur.s, cur.e) : `${dShort(Math.floor(V.a))} – ${V.b >= N - 0.5 ? "Today" : dShort(Math.ceil(V.b) - 1)}`;
+  const big = cur ? cur.avg : st.avg;
+  document.getElementById("c-big").innerHTML = `${m.fmt(big)}<small>${m.unit} ${cur ? (cur.e - cur.s > 1 ? "avg" : "") : "avg in view"}</small>`;
+  const first = stats(D[key].slice(Math.floor(V.a), Math.floor(V.a) + 7)), lastw = stats(D[key].slice(Math.ceil(V.b) - 7, Math.ceil(V.b)));
+  const delta = first && lastw ? lastw.avg - first.avg : 0, good = (delta < 0) === !!m.lowGood;
+  const s = cur || st;
+  document.getElementById("c-stats").innerHTML =
+    `<div class="stat"><span>Low</span><b>${m.fmt(s.min)}</b></div><div class="stat"><span>Avg</span><b>${m.fmt(s.avg)}</b></div><div class="stat"><span>High</span><b>${m.fmt(s.max)}</b></div>` +
+    `<div class="stat"><span>Change</span><b style="color:${css(good ? "--ok-text" : "--danger-text")}">${delta > 0 ? "+" : delta < 0 ? "−" : ""}${key === "sleep" ? hm(Math.abs(delta)) : m.fmt(Math.abs(delta))}</b></div>`;
+}
+function drawBrush() {
+  const cv = document.getElementById("c-brush"), key = V.metric, col = css(M[key].c), [g, w, h] = fit(cv);
+  const L = 34, R = 8, bs = buckets(D[key], 0, N, 7), lo = Math.min(...bs.map(b => b.min)), hi = Math.max(...bs.map(b => b.max));
+  const X = d => L + d / N * (w - L - R), Y = v => 6 + (1 - (v - lo) / (hi - lo)) * (h - 12);
+  g.beginPath(); smoothPath(g, bs.map(b => [X((b.s + b.e) / 2), Y(b.max)])); smoothPath(g, bs.slice().reverse().map(b => [X((b.s + b.e) / 2), Y(b.min)]), false); g.closePath();
+  g.fillStyle = rgba(css("--text-3"), 0.22); g.fill();
+  g.strokeStyle = rgba(css("--text-2"), 0.7); g.beginPath(); smoothPath(g, bs.map(b => [X((b.s + b.e) / 2), Y(b.avg)])); g.stroke();
+  const xa = X(V.a), xb = X(V.b);
+  g.fillStyle = css("--scrim"); g.fillRect(L, 0, xa - L, h); g.fillRect(xb, 0, w - R - xb, h);
+  g.fillStyle = rgba(col, 0.12); roundRect(g, xa, 1, xb - xa, h - 2, 8); g.fill();
+  g.strokeStyle = col; g.lineWidth = 1.5; g.stroke(); g.lineWidth = 1;
+  g.fillStyle = col; for (const x of [xa, xb]) { roundRect(g, x - 2.5, h / 2 - 10, 5, 20, 3); g.fill(); }
+  cv._map = { L, R, w };
+}
+function drawStrips() {
+  const host = document.getElementById("c-strips");
+  const keys = Object.keys(M).filter(k => k !== V.metric);
+  if (host.dataset.for !== V.metric) {
+    host.dataset.for = V.metric;
+    host.innerHTML = keys.map(k => `<div style="margin:2px 0 8px"><div class="mini-head"><span class="eyebrow" style="color:var(${M[k].c})">${M[k].label}</span><b data-strip-val="${k}"></b></div><canvas data-chart="S" data-metric="${k}" height="46"></canvas></div>`).join("");
+    host.querySelectorAll("canvas").forEach(bindGestures);
+  }
+  host.querySelectorAll("canvas").forEach(cv => {
+    const key = cv.dataset.metric, col = css(M[key].c), [g, w, h] = fit(cv);
+    const bs = roll(buckets(D[key], V.a, V.b, bucketDays(w, 4)), key), vis = bs.filter(b => b.e > V.a && b.s < V.b); if (!vis.length) return;
+    const [lo, hi] = yRange(cv, Math.min(...vis.map(b => b.min)), Math.max(...vis.map(b => b.max)), 0.08);
+    const f = frame(g, w, h, lo, hi, { T: 3, B: 3, noX: true, noY: true });
+    const cx = b => f.X((b.s + b.e) / 2);
+    g.beginPath(); smoothPath(g, bs.map(b => [cx(b), f.Y(b.max)])); smoothPath(g, bs.slice().reverse().map(b => [cx(b), f.Y(b.min)]), false); g.closePath();
+    g.fillStyle = rgba(col, 0.2); g.fill();
+    g.strokeStyle = col; g.lineWidth = 1.8; g.beginPath(); smoothPath(g, bs.map(b => [cx(b), f.Y(b.avg)])); g.stroke(); g.lineWidth = 1;
+    cursorLine(g, f, h);
+    const cur = V.cursor != null && bs.find(b => V.cursor >= b.s && V.cursor < b.e), st = cur || windowStats(key);
+    host.querySelector(`[data-strip-val="${key}"]`).textContent = `${M[key].fmt(st.avg)} ${M[key].unit}`;
+  });
+}
+function drawChips() {
+  document.querySelectorAll(".chip").forEach(ch => {
+    const key = ch.dataset.k, st = windowStats(key);
+    ch.classList.toggle("on", key === V.metric);
+    ch.querySelector("b").textContent = `${M[key].fmt(st.avg)}`;
+    const cv = ch.querySelector("canvas"), [g, w, h] = fit(cv), bs = buckets(D[key], 0, N, 14);
+    const lo = Math.min(...bs.map(b => b.avg)), hi = Math.max(...bs.map(b => b.avg));
+    g.strokeStyle = css(M[key].c); g.lineWidth = 1.5; g.beginPath();
+    smoothPath(g, bs.map(b => [(b.s + b.e) / 2 / N * w, 2 + (1 - (b.avg - lo) / (hi - lo)) * (h - 4)])); g.stroke();
+  });
+}
+
+// ---------- headline numbers for A and B ----------
+function heads() {
+  const w = windowStats("weight"), e = windowStats("eaten"), b = windowStats("burned"), s = windowStats("sleep"), r = windowStats("hr");
+  const first = stats(D.weight.slice(Math.floor(V.a), Math.floor(V.a) + 7)), last = stats(D.weight.slice(Math.ceil(V.b) - 7, Math.ceil(V.b)));
+  const dw = first && last ? last.avg - first.avg : 0;
+  const set = (sel, html) => document.querySelectorAll(sel).forEach(n => n.innerHTML = html);
+  set('[data-big="weight"]', `${last ? last.avg.toFixed(1) : "–"}<small>lb · 7-day avg</small>`);
+  set('[data-sub="weight"]', `<span style="color:var(${dw < 0 ? "--ok-text" : "--danger-text"})">${dw < 0 ? "▼" : "▲"} ${Math.abs(dw).toFixed(1)} lb</span> in view`);
+  set('[data-big="eaten"]', `${M.eaten.fmt(e.avg)}<small>kcal/day</small>`);
+  const net = b.avg - e.avg;
+  set('[data-sub="net"]', `<span style="color:var(${net > 0 ? "--ok-text" : "--danger-text"})">${net > 0 ? "−" : "+"}${M.eaten.fmt(Math.abs(net))}</span>/day vs ${M.burned.fmt(b.avg)} burned`);
+  set('[data-big="sleep"]', `${hm(s.avg)}<small>nightly avg</small>`);
+  set('[data-sub="sleep"]', `${hm(s.min)} – ${hm(s.max)}`);
+  set('[data-big="hr"]', `${Math.round(r.avg)}<small>bpm resting · avg</small>`);
+  const lo = stats(D.hrLo.slice(Math.floor(V.a), Math.ceil(V.b))), hi = stats(D.hrHi.slice(Math.floor(V.a), Math.ceil(V.b)));
+  set('[data-sub="hrday"]', `${Math.round(lo.min)} – ${Math.round(hi.max)} bpm all day`);
+  set('[data-sub="hr"]', `${Math.round(r.min)} – ${Math.round(r.max)} bpm`);
+  const span = V.b - V.a;
+  document.querySelectorAll("#spans button").forEach(bt => {
+    const d = +bt.dataset.d; bt.classList.toggle("on", Math.abs(span - d) < 0.5 && V.b >= N - 0.5); bt.classList.toggle("near", Math.abs(span - d) / d < 0.15);
+  });
+}
+
+// ---------- gestures: drag pans, pinch zooms around the fingers, flick coasts, hold scrubs, double-tap zooms ----------
+function bindGestures(cv) {
+  const P = new Map(); let g0 = null, holdT = null, scrub = false, lastTap = 0, moved = false, tDown = 0, hist = [];
+  const plot = () => { const r = cv.getBoundingClientRect(); return { left: r.left + 34, width: r.width - 42 }; };
+  const dayAt = x => { const p = plot(); return V.a + ((x - p.left) / p.width) * (V.b - V.a); };
+  cv.addEventListener("pointerdown", e => {
+    cv.setPointerCapture(e.pointerId); P.set(e.pointerId, e); V.vel = 0; moved = false; tDown = performance.now(); hist = [[tDown, e.clientX]];
+    clearTimeout(holdT);
+    if (P.size === 1) {
+      g0 = { a: V.a, b: V.b, x: e.clientX };
+      holdT = setTimeout(() => { if (!moved) { scrub = true; V.cursor = Math.floor(dayAt(e.clientX)); navigator.vibrate?.(8); kick(); } }, 280);
+    } else if (P.size === 2) {
+      const [p1, p2] = [...P.values()]; scrub = false;
+      g0 = { a: V.a, b: V.b, dist: Math.abs(p1.clientX - p2.clientX) || 1, mid: dayAt((p1.clientX + p2.clientX) / 2) };
+    }
+  });
+  cv.addEventListener("pointermove", e => {
+    if (!P.has(e.pointerId)) return; P.set(e.pointerId, e);
+    if (P.size === 1) {
+      const dx = e.clientX - g0.x; if (Math.abs(dx) > 6) moved = true;
+      if (scrub) { V.cursor = Math.max(0, Math.min(N - 1, Math.floor(dayAt(e.clientX)))); kick(); return; }
+      if (!moved) return; clearTimeout(holdT);
+      const span = g0.b - g0.a, dd = -dx / plot().width * span;
+      setView(g0.a + dd, g0.b + dd); hist.push([performance.now(), e.clientX]); if (hist.length > 6) hist.shift();
+    } else if (P.size === 2) {
+      moved = true; clearTimeout(holdT);
+      const [p1, p2] = [...P.values()], dist = Math.abs(p1.clientX - p2.clientX) || 1, k = g0.dist / dist;
+      const span = Math.min(N, Math.max(MINSPAN, (g0.b - g0.a) * k)), p = plot();
+      const frac = ((p1.clientX + p2.clientX) / 2 - p.left) / p.width;
+      setView(g0.mid - frac * span, g0.mid - frac * span + span);
+    }
+  });
+  const up = e => {
+    if (!P.has(e.pointerId)) return; P.delete(e.pointerId); clearTimeout(holdT);
+    if (P.size === 1) { const p = [...P.values()][0]; g0 = { a: V.a, b: V.b, x: p.clientX }; return; }
+    if (P.size) return;
+    const now = performance.now();
+    if (scrub) { scrub = false; return; }
+    if (moved && hist.length > 1) { // flick: coast with the last finger speed
+      const [t0, x0] = hist[0], [t1, x1] = hist[hist.length - 1];
+      if (now - t1 < 80) V.vel = -((x1 - x0) / Math.max(1, t1 - t0)) / plot().width * (V.b - V.a) * 16;
+      kick(); return;
+    }
+    if (!moved && now - tDown < 250) {
+      if (now - lastTap < 300) { // double-tap: zoom in 2x around the tap, or out if already tight
+        const d = dayAt(e.clientX), s = V.b - V.a, ns = s <= 10 ? 91 : s / 2; setView(d - ns / 2, d + ns / 2, true); V.cursor = null; lastTap = 0; return;
+      }
+      lastTap = now; const d = Math.floor(dayAt(e.clientX));
+      V.cursor = V.cursor === d ? null : d; kick();
+    }
+  };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+  cv.addEventListener("wheel", e => { // desktop trackpad: pinch arrives as ctrl+wheel, two-finger swipe as deltaX
+    e.preventDefault(); const d = dayAt(e.clientX), s = V.b - V.a;
+    if (e.ctrlKey || Math.abs(e.deltaY) > Math.abs(e.deltaX)) { const ns = Math.min(N, Math.max(MINSPAN, s * Math.exp(e.deltaY * 0.004))), fr = (d - V.a) / s; setView(d - fr * ns, d - fr * ns + ns); }
+    else setView(V.a + e.deltaX / plot().width * s, V.b + e.deltaX / plot().width * s);
+  }, { passive: false });
+}
+// Brush: drag the window to pan, drag an edge handle to resize.
+(function brush() {
+  const cv = document.getElementById("c-brush"); let mode = null, x0 = 0, a0 = 0, b0 = 0;
+  const day = x => { const m = cv._map, r = cv.getBoundingClientRect(); return ((x - r.left - m.L) / (r.width - m.L - m.R)) * N; };
+  cv.addEventListener("pointerdown", e => {
+    cv.setPointerCapture(e.pointerId); const d = day(e.clientX), tol = 14 / cv.clientWidth * N;
+    mode = Math.abs(d - V.a) < tol ? "a" : Math.abs(d - V.b) < tol ? "b" : d > V.a && d < V.b ? "move" : "jump";
+    if (mode === "jump") { const s = V.b - V.a; setView(d - s / 2, d + s / 2, true); mode = "move"; }
+    x0 = d; a0 = V.ta; b0 = V.tb;
+  });
+  cv.addEventListener("pointermove", e => {
+    if (!mode) return; const dd = day(e.clientX) - x0;
+    if (mode === "move") setView(a0 + dd, b0 + dd); else if (mode === "a") setView(Math.min(a0 + dd, b0 - MINSPAN), b0); else setView(a0, Math.max(b0 + dd, a0 + MINSPAN));
+  });
+  cv.addEventListener("pointerup", () => mode = null); cv.addEventListener("pointercancel", () => mode = null);
+})();
+
+// ---------- render loop: eases the view to its target, coasts flicks, redraws when something moves ----------
+let dirty = true, animating = false, raf = 0;
+function kick() { dirty = true; if (!raf) raf = requestAnimationFrame(tick); }
+function tick() {
+  raf = 0; animating = false;
+  if (V.vel) {
+    const [a, b] = clampView(V.a + V.vel, V.b + V.vel); if (a === V.a) V.vel = 0;
+    V.a = V.ta = a; V.b = V.tb = b; V.vel *= 0.93; if (Math.abs(V.vel) < 0.01) V.vel = 0; animating = true;
+  }
+  if (Math.abs(V.a - V.ta) + Math.abs(V.b - V.tb) > 0.01) { V.a += (V.ta - V.a) * 0.2; V.b += (V.tb - V.b) * 0.2; animating = true; }
+  else { V.a = V.ta; V.b = V.tb; }
+  const pane = document.getElementById("pane-" + V.opt);
+  pane.querySelectorAll('canvas[data-chart="A"]').forEach(drawA);
+  pane.querySelectorAll('canvas[data-chart="B"]').forEach(drawB);
+  if (V.opt === "B") drawHeat();
+  if (V.opt === "C") { drawC(); drawChips(); }
+  heads();
+  if (animating || dirty) { dirty = false; if (animating) raf = requestAnimationFrame(tick); }
+}
+
+// ---------- wiring ----------
+document.getElementById("spans").innerHTML = SPANS.map(([l, d]) => `<button data-d="${d}">${l}</button>`).join("");
+document.querySelectorAll("#spans button").forEach(b => b.onclick = () => { V.cursor = null; setView(N - +b.dataset.d, N, true); });
+document.querySelectorAll(".picker [data-opt]").forEach(b => b.onclick = () => showOpt(b.dataset.opt));
+function showOpt(o) {
+  V.opt = o; document.querySelectorAll(".picker [data-opt]").forEach(x => x.classList.toggle("on", x.dataset.opt === o));
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "pane-" + o)); YR.clear(); kick();
+  // The sleep pane stands for the Today tab, where the Last night card lives.
+  const today = o === "S"; document.querySelector("header h1").textContent = today ? "Today" : "Trends";
+  document.querySelectorAll(".seg-row")[0].querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", today ? i === 0 : i === 1));
+  for (const id of ["spans", "hint"]) document.getElementById(id).style.display = today ? "none" : "";
+}
+document.getElementById("theme").onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === "light" ? "" : "light"; kick(); };
+document.getElementById("heat-tabs").innerHTML = ["weight", "eaten", "sleep", "hr"].map(k => `<button data-k="${k}" class="${k === V.heat ? "on" : ""}">${M[k].label}</button>`).join("");
+document.querySelectorAll("#heat-tabs button").forEach(b => b.onclick = () => { V.heat = b.dataset.k; document.querySelectorAll("#heat-tabs button").forEach(x => x.classList.toggle("on", x === b)); kick(); });
+document.getElementById("chips").innerHTML = Object.keys(M).map(k => `<button class="chip" data-k="${k}" style="--c:var(${M[k].c})"><div class="eyebrow">${M[k].label}</div><b></b><canvas height="22"></canvas></button>`).join("");
+document.querySelectorAll(".chip").forEach(c => c.onclick = () => { V.metric = c.dataset.k; YR.delete(document.getElementById("c-hero")); kick(); });
+document.querySelectorAll('canvas[data-chart]').forEach(bindGestures);
+new ResizeObserver(kick).observe(document.body);
+// Screenshot hooks: ?opt=B&theme=light&span=30&cursor=350&metric=sleep
+const q = new URLSearchParams(location.search);
+if (q.get("theme")) document.documentElement.dataset.theme = q.get("theme");
+if (q.get("metric")) V.metric = q.get("metric");
+if (q.get("span")) { const s = +q.get("span"), end = +(q.get("end") || N); setView(end - s, end); }
+if (q.get("cursor")) V.cursor = +q.get("cursor");
+showOpt(q.get("opt") || "A");
+// ---------- sleep night: one lane per stage, joined where the stage changes ----------
+const STAGE = {
+  awake: { label: "Awake", c: "--amber" }, rem: { label: "REM", c: "--teal" },
+  light: { label: "Light", c: "--violet", mix: 0.5 }, deep: { label: "Deep", c: "--violet" },
+};
+const LANES = ["awake", "rem", "light", "deep"];
+const stageCol = k => STAGE[k].mix ? rgba(css(STAGE[k].c), STAGE[k].mix) : css(STAGE[k].c);
+const clock = m => { const t = ((m % 1440) + 1440) % 1440, h = Math.floor(t / 60), mm = Math.round(t % 60); return `${(h + 11) % 12 + 1}:${String(mm).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+// A night built from 90-minute cycles: deep front-loaded, REM growing toward morning, a few wake-ups.
+function night(i) {
+  let z = 1000 + i * 7919; const r = () => ((z = (z * 16807) % 2147483647) - 1) / 2147483646;
+  const start = -70 + Math.round(r() * 50), segs = [];
+  let t = 0; const push = (stage, d) => { d = Math.max(2, Math.round(d)); const last = segs[segs.length - 1]; if (last && last.stage === stage) last.e += d; else segs.push({ stage, s: t, e: t + d }); t += d; };
+  push("awake", 6 + r() * 14);
+  const total = D.sleep[i] * 60 + D.awake[i] * 60;
+  for (let c = 0; t < total - 20; c++) {
+    push("light", 18 + r() * 25);
+    if (c < 4) push("deep", Math.max(4, (42 - c * 11) * (0.7 + r() * 0.6)));
+    push("light", 8 + r() * 15);
+    if (r() < 0.35) push("awake", 2 + r() * 6);
+    if (c > 0) push("rem", 8 + c * 7 * (0.6 + r() * 0.8));
+  }
+  push("light", 6 + r() * 10); push("awake", 3 + r() * 5);
+  const sum = k => segs.filter(x => x.stage === k).reduce((n, x) => n + x.e - x.s, 0);
+  const wakes = segs.filter((x, j) => x.stage === "awake" && j > 0 && j < segs.length - 1).length;
+  // Heart rate every 4 minutes: lowest in deep, up in REM and when awake.
+  const hr = []; for (let m = 0; m <= t; m += 4) { const st = (segs.find(x => m >= x.s && m < x.e) || segs[segs.length - 1]).stage;
+    hr.push([m, (D.hr[i] ?? 57) - 3 + { deep: -2, light: 1, rem: 5, awake: 9 }[st] + Math.sin(m / 37) * 1.5 + (r() - 0.5) * 3]); }
+  return { i, start, end: t, segs, hr, wakes, min: Object.fromEntries(LANES.map(k => [k, sum(k)])) };
+}
+const NV = { a: 0, b: 1, n: null, cursor: null };
+function openNight(i) {
+  i = Math.max(0, Math.min(N - 1, i)); NV.n = night(i); NV.a = 0; NV.b = NV.n.end; NV.cursor = null;
+  document.getElementById("sheet").classList.add("on"); document.getElementById("sheet").setAttribute("aria-hidden", "false");
+  YR.delete(document.getElementById("nhr")); drawNight();
+}
+function drawNight() {
+  const n = NV.n; if (!n) return;
+  const asleep = n.end - n.min.awake, d = dateOf(n.i), prev = dateOf(n.i - 1);
+  document.getElementById("n-date").textContent = `${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][prev.getDay()]} ${dShort(n.i - 1)} → ${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][d.getDay()]} ${d.getDate()}`;
+  document.getElementById("n-big").textContent = hm(asleep / 60);
+  document.getElementById("n-sub").textContent = " asleep";
+  document.getElementById("n-date").textContent += ` · ${clock(n.start)} – ${clock(n.start + n.end)}`;
+  document.getElementById("n-next").disabled = n.i >= N - 1;
+  const cv = document.getElementById("lanes"), [g, w, h] = fit(cv);
+  const L = 2, R = 2, laneH = 24, gap = 30, top = 22, X = m => L + (m - NV.a) / (NV.b - NV.a) * (w - L - R);
+  const laneY = k => top + LANES.indexOf(k) * (laneH + gap);
+  const fs = parseFloat(css("--font-scale")) / 0.9;
+  // Lane tracks and labels.
+  for (const k of LANES) {
+    const y = laneY(k);
+    g.fillStyle = css("--surface-2"); roundRect(g, L, y, w - L - R, laneH, laneH / 2); g.fill();
+    g.font = `500 ${13 * fs}px system-ui, sans-serif`; g.fillStyle = css("--text"); g.textAlign = "left"; g.textBaseline = "alphabetic";
+    const label = `${STAGE[k].label} · `, tw = g.measureText(label).width;
+    g.fillText(label, L + 2, y - 7); g.fillStyle = css("--text-2"); g.fillText(hm(n.min[k] / 60).replace(/^0h /, ""), L + 2 + tw, y - 7);
+  }
+  g.save(); g.beginPath(); g.rect(L, 0, w - L - R, h); g.clip();
+  // Joins first, so the blocks sit on top of them.
+  g.lineWidth = 1.5;
+  for (let j = 0; j < n.segs.length - 1; j++) {
+    const a = n.segs[j], b = n.segs[j + 1], x = X(a.e), ya = laneY(a.stage) + laneH / 2, yb = laneY(b.stage) + laneH / 2;
+    const gr = g.createLinearGradient(0, ya, 0, yb); gr.addColorStop(0, rgba(stageCol(a.stage), 0.5)); gr.addColorStop(1, rgba(stageCol(b.stage), 0.5));
+    g.strokeStyle = gr; g.beginPath(); g.moveTo(x, ya); g.lineTo(x, yb); g.stroke();
+  }
+  for (const sg of n.segs) {
+    const x1 = X(sg.s), x2 = X(sg.e); if (x2 < 0 || x1 > w) continue;
+    const y = laneY(sg.stage), col = stageCol(sg.stage);
+    g.shadowColor = col; g.shadowBlur = 10; g.fillStyle = col;
+    roundRect(g, x1, y, Math.max(2, x2 - x1), laneH, Math.min(7, (x2 - x1) / 2)); g.fill(); g.shadowBlur = 0;
+  }
+  g.restore();
+  // Clock along the bottom: start, end and round hours between.
+  const ay = top + 4 * (laneH + gap) - gap + 18;
+  g.font = `${11 * fs}px system-ui, sans-serif`; g.fillStyle = css("--text-3"); g.textBaseline = "middle";
+  const span = NV.b - NV.a, step = span > 300 ? 120 : span > 150 ? 60 : span > 60 ? 30 : 10;
+  for (let m = Math.ceil((n.start + NV.a) / step) * step; m < n.start + NV.b; m += step) {
+    const x = X(m - n.start); if (x < 75 || x > w - 75) continue; g.textAlign = "center"; g.fillText(clock(m), x, ay);
+  }
+  g.textAlign = "left"; g.fillText(clock(n.start + NV.a), L, ay); g.textAlign = "right"; g.fillText(clock(n.start + NV.b), w - R, ay);
+  if (NV.cursor != null) {
+    const x = X(NV.cursor), sg = n.segs.find(s => NV.cursor >= s.s && NV.cursor < s.e);
+    g.strokeStyle = css("--text-2"); g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x, top - 4); g.lineTo(x, ay - 10); g.stroke(); g.setLineDash([]);
+    if (sg) pill(g, w, x, [`${clock(n.start + sg.s)} – ${clock(n.start + sg.e)} · ${STAGE[sg.stage].label} ${sg.e - sg.s} min`], stageCol(sg.stage));
+  }
+  // Overnight heart rate on the same clock.
+  const hc = document.getElementById("nhr"), [hg, hw, hh] = fit(hc), pts = n.hr.filter(p => p[0] >= NV.a - 8 && p[0] <= NV.b + 8);
+  const [lo, hi] = yRange(hc, Math.min(...pts.map(p => p[1])), Math.max(...pts.map(p => p[1])), 0.15);
+  const HX = m => L + (m - NV.a) / (NV.b - NV.a) * (hw - L - R), HY = v => 6 + (1 - (v - lo) / (hi - lo)) * (hh - 12);
+  const rc = css("--rose"), xy = pts.map(p => [HX(p[0]), HY(p[1])]);
+  const ar = hg.createLinearGradient(0, 0, 0, hh); ar.addColorStop(0, rgba(rc, 0.35)); ar.addColorStop(1, rgba(rc, 0));
+  hg.beginPath(); smoothPath(hg, xy); hg.lineTo(xy[xy.length - 1][0], hh); hg.lineTo(xy[0][0], hh); hg.closePath(); hg.fillStyle = ar; hg.fill();
+  hg.strokeStyle = rc; hg.lineWidth = 1.8; hg.shadowColor = rc; hg.shadowBlur = 8; hg.beginPath(); smoothPath(hg, xy); hg.stroke(); hg.shadowBlur = 0;
+  const low = pts.reduce((p, q) => q[1] < p[1] ? q : p);
+  hg.fillStyle = css("--text-2"); hg.font = `600 ${10.5 * fs}px system-ui`; hg.textAlign = "center"; hg.fillText(`▼ ${Math.round(low[1])} bpm`, Math.max(30, Math.min(hw - 30, HX(low[0]))), Math.min(hh - 4, HY(low[1]) + 12));
+  if (NV.cursor != null) { hg.strokeStyle = css("--text-2"); hg.setLineDash([3, 3]); hg.beginPath(); hg.moveTo(HX(NV.cursor), 0); hg.lineTo(HX(NV.cursor), hh); hg.stroke(); hg.setLineDash([]); }
+  // Stats and the 30-night comparison.
+  const eff = Math.round(asleep / n.end * 100), onset = n.segs[0].stage === "awake" ? n.segs[0].e - n.segs[0].s : 0;
+  document.getElementById("n-stats").innerHTML = [["In bed", hm(n.end / 60)], ["Efficiency", eff + "%"], ["To sleep", onset + " min"], ["Woke up", n.wakes + "×"]]
+    .map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join("");
+  const past = []; for (let j = Math.max(0, n.i - 30); j < n.i; j++) past.push(night(j));
+  document.getElementById("n-vs").innerHTML = LANES.map(k => {
+    const avg = past.reduce((s, p) => s + p.min[k], 0) / Math.max(1, past.length), max = Math.max(n.min[k], avg) * 1.25 || 1;
+    return `<div class="vs"><span>${STAGE[k].label}</span><div class="track"><div class="fill" style="width:${n.min[k] / max * 100}%;background:${stageCol(k)}"></div><div class="tick" style="left:${avg / max * 100}%"></div></div><b>${hm(n.min[k] / 60).replace(/^0h /, "")}</b></div>`;
+  }).join("") + `<div class="legend"><span><i style="background:var(--text);width:2px;height:10px"></i>Your 30-night average</span></div>`;
+}
+// Night gestures: drag pans, pinch zooms, hold or tap reads a stage.
+(function nightGestures() {
+  const cv = document.getElementById("lanes"), P = new Map(); let g0 = null, moved = false, holdT = null, scrub = false;
+  const at = x => { const r = cv.getBoundingClientRect(); return NV.a + (x - r.left) / r.width * (NV.b - NV.a); };
+  const set = (a, b) => { const n = NV.n, s = Math.min(n.end, Math.max(20, b - a)); a = Math.max(0, Math.min(n.end - s, a)); NV.a = a; NV.b = a + s; drawNight(); };
+  cv.addEventListener("pointerdown", e => {
+    cv.setPointerCapture(e.pointerId); P.set(e.pointerId, e); moved = false; clearTimeout(holdT);
+    if (P.size === 1) { g0 = { a: NV.a, b: NV.b, x: e.clientX }; holdT = setTimeout(() => { if (!moved) { scrub = true; NV.cursor = at(e.clientX); drawNight(); } }, 260); }
+    else { const [p, q] = [...P.values()]; scrub = false; g0 = { a: NV.a, b: NV.b, d: Math.abs(p.clientX - q.clientX) || 1, mid: at((p.clientX + q.clientX) / 2) }; }
+  });
+  cv.addEventListener("pointermove", e => {
+    if (!P.has(e.pointerId)) return; P.set(e.pointerId, e);
+    if (P.size === 1) {
+      const dx = e.clientX - g0.x; if (Math.abs(dx) > 6) moved = true;
+      if (scrub) { NV.cursor = at(e.clientX); drawNight(); return; }
+      if (moved) { clearTimeout(holdT); const dd = -dx / cv.clientWidth * (g0.b - g0.a); set(g0.a + dd, g0.b + dd); }
+    } else {
+      moved = true; clearTimeout(holdT); const [p, q] = [...P.values()], s = (g0.b - g0.a) * g0.d / (Math.abs(p.clientX - q.clientX) || 1);
+      const r = cv.getBoundingClientRect(), fr = ((p.clientX + q.clientX) / 2 - r.left) / r.width; set(g0.mid - fr * s, g0.mid - fr * s + s);
+    }
+  });
+  const up = e => { P.delete(e.pointerId); clearTimeout(holdT); if (!P.size) { if (!moved && !scrub) { const m = at(e.clientX); NV.cursor = NV.cursor != null && Math.abs(NV.cursor - m) < 3 ? null : m; drawNight(); } scrub = false; } };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+  cv.addEventListener("wheel", e => { e.preventDefault(); const m = at(e.clientX), s = (NV.b - NV.a) * Math.exp(e.deltaY * 0.004), fr = (m - NV.a) / (NV.b - NV.a); set(m - fr * s, m - fr * s + s); }, { passive: false });
+})();
+const closeNight = () => { const s = document.getElementById("sheet"); s.classList.remove("on"); s.setAttribute("aria-hidden", "true"); };
+document.getElementById("n-close").onclick = closeNight;
+document.getElementById("sheet").onclick = e => { if (e.target.id === "sheet") closeNight(); };
+document.getElementById("n-prev").onclick = () => openNight(NV.n.i - 1);
+document.getElementById("n-next").onclick = () => openNight(NV.n.i + 1);
+document.getElementById("last-night").onclick = () => openNight(N - 1);
+document.querySelectorAll(".see-night").forEach(b => b.onclick = () => openNight(V.cursor));
+// Today's compact card, as built: one striped bar.
+(function lastNight() {
+  const n = night(N - 1), asleep = n.end - n.min.awake;
+  document.getElementById("ln-big").textContent = hm(asleep / 60);
+  document.getElementById("ln-sub").textContent = ` asleep · ${clock(n.start)} → ${clock(n.start + n.end)}`;
+  const col = { deep: "var(--violet)", light: "color-mix(in srgb, var(--violet) 45%, transparent)", rem: "var(--teal)", awake: "var(--amber)" };
+  document.getElementById("ln-bar").innerHTML = n.segs.map(s => `<i style="flex:${s.e - s.s};background:${col[s.stage]}"></i>`).join("");
+  document.getElementById("ln-key").innerHTML = ["deep", "light", "rem", "awake"].map(k => `<span><i style="background:${col[k]};width:8px;height:8px"></i>${STAGE[k].label} ${hm(n.min[k] / 60).replace(/^0h /, "")}</span>`).join("");
+})();
+// The Trends sleep charts offer the held night.
+setInterval(() => document.querySelectorAll(".see-night").forEach(b => {
+  const on = V.cursor != null && (V.opt === "A" || V.opt === "B"); b.classList.toggle("on", on);
+  if (on) b.textContent = `See the night of ${dShort(V.cursor)} ›`;
+}), 200);
+if (q.get("night")) openNight(N - 1 - +q.get("night"));
+
+</script>
+</body></html>
