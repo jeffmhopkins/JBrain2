@@ -2523,7 +2523,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "287a0f76f599af0e085d6a51b5b9cfca07717c11f11b21f066e8cfe80e527628",
         ),
-        # The box's food tables (F7a): reference data, read-only.
+        # The box's food tables (F8a): reference data, read-only.
         "lookup_food.tool": (
             "lookup_food",
             1,

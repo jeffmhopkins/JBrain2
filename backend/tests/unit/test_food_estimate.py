@@ -133,7 +133,14 @@ class _Repo:
         assert ctx is CTX
         return self.inp
 
-    async def fail_estimate(self, ctx: SessionContext, meal_id: str, counted: object) -> None:
+    async def fail_estimate(
+        self,
+        ctx: SessionContext,
+        meal_id: str,
+        counted: object,
+        analysis: str | None = None,
+        run: int | None = None,
+    ) -> None:
         self.statuses.append("failed")
         self.counted.append(counted)
 
@@ -144,6 +151,8 @@ class _Repo:
         drafts: list[ItemDraft],
         model: str,
         counted: object,
+        analysis: str | None = None,
+        run: int | None = None,
     ) -> None:
         self.applied.append((list(drafts), model))
         self.counted.append(counted)

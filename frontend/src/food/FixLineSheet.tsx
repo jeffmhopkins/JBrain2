@@ -18,6 +18,9 @@ interface FixLineSheetProps {
   onDone: (meal: Meal) => void;
 }
 
+// The tables a line's basis can name, as the Food references sheet titles them.
+const REF_NAMES = { usda: "USDA", off: "Open Food Facts" } as const;
+
 export function FixLineSheet({ meal, item, onClose, onDone }: FixLineSheetProps) {
   const [grams, setGrams] = useState(Math.round(item.grams ?? 0));
   const [name, setName] = useState("");
@@ -88,6 +91,11 @@ export function FixLineSheet({ meal, item, onClose, onDone }: FixLineSheetProps)
             </span>
           )}
         </div>
+        {item.ref_source && item.ref_name && (
+          <p className="food-hint food-fix-basis">
+            Based on {REF_NAMES[item.ref_source]}: {item.ref_name}
+          </p>
+        )}
         <input
           className="food-input"
           value={name}

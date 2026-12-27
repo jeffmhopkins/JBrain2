@@ -824,7 +824,7 @@ async def delete_usual(usual_id: str, principal: PrincipalDep, food: FoodRepoDep
     return Response(status_code=204)
 
 
-# --- Food references (F7a): the box's copy of USDA FoodData Central and Open Food Facts ---------
+# --- Food references (F8a): the box's copy of USDA FoodData Central and Open Food Facts ---------
 
 
 class RefSourceOut(BaseModel):

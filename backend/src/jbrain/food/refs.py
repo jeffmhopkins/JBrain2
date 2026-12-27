@@ -1,5 +1,5 @@
 """The box's own copy of two public food tables, and the lookup the estimate and Jerv use
-(docs/plans/FOOD_TRACKER_PLAN.md F7a).
+(docs/plans/FOOD_TRACKER_PLAN.md F8a).
 
 USDA FoodData Central is strong on plain foods (an egg, black coffee, a chicken thigh) and US
 brands; Open Food Facts on packaged products worldwide, with barcodes. They are references, not
@@ -734,3 +734,16 @@ async def _import(
         await session.execute(text("DELETE FROM app.food_refs WHERE source = 'usda'"))
         result = await session.execute(text(_INSERT_USDA))
         return int(getattr(result, "rowcount", 0) or 0)
+
+
+class Tables:
+    """The food tables as the meal estimate reads them (`food.analyze.Library`)."""
+
+    def __init__(self, maker: async_sessionmaker[AsyncSession]) -> None:
+        self._maker = maker
+
+    async def installed(self, ctx: SessionContext) -> bool:
+        return await installed(self._maker, ctx)
+
+    async def lookup(self, ctx: SessionContext, query: str) -> list[FoodRef]:
+        return await lookup(self._maker, ctx, query)

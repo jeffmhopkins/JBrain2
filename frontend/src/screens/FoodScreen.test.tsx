@@ -542,11 +542,12 @@ describe("FoodScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("this meal is no longer in health")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    expect(read).toHaveBeenCalledTimes(1);
+    // One read for the opened meal's account, one for the 409's word; then no polling.
+    expect(read).toHaveBeenCalledTimes(2);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_MS * 3);
     });
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("opens the Trends tab, writes it to the address, and comes back to Today", async () => {

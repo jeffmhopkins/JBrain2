@@ -193,6 +193,10 @@ export function FoodScreen({
   // Photos deleted while still uploading: their meal is deleted again once the box answers.
   const cancelled = useRef(new Set<string>());
   const pollStart = useRef(new Map<string, number>());
+  // The last account seen per meal: while it keeps growing the box is still working the
+  // meal out, so the give-up clock starts over rather than calling a busy estimate stale.
+  const lastAnalysis = useRef(new Map<string, string>());
+  const [accounts, setAccounts] = useState(() => new Map<string, string>());
   const polling = useRef(false);
   const objectUrls = useRef(new Set<string>());
   // Calories burned from the phone's Health Connect: a sync that saved something reads the day again.
@@ -259,6 +263,10 @@ export function FoodScreen({
   }, [date, reloads]);
 
   const putMeal = useCallback((meal: Meal) => {
+    // Lists leave a meal's account out (it can run to 40,000 characters); keep the last one
+    // a meal's own GET brought, so a day refresh doesn't blank an open sheet's.
+    const said = meal.analysis;
+    if (typeof said === "string") setAccounts((a) => new Map(a).set(meal.id, said));
     setDay((d) =>
       d?.meals.some((m) => m.id === meal.id)
         ? { ...d, meals: d.meals.map((m) => (m.id === meal.id ? meal : m)) }
@@ -301,7 +309,13 @@ export function FoodScreen({
             continue;
           }
           try {
-            putMeal(await api.foodMeal(id));
+            const next = await api.foodMeal(id);
+            const said = next.analysis ?? "";
+            if (said !== (lastAnalysis.current.get(id) ?? "")) {
+              lastAnalysis.current.set(id, said);
+              pollStart.current.set(id, Date.now());
+            }
+            putMeal(next);
           } catch {
             // a missed poll is retried on the next round
           }
@@ -556,6 +570,27 @@ export function FoodScreen({
   const photoOf = (m: Meal): string | null =>
     photos[m.id] ?? (m.photo_attachment_id ? foodPhotoUrl(m.photo_attachment_id) : null);
   const openMeal = sheet?.kind === "meal" ? meals.find((m) => m.id === sheet.id) : undefined;
+  const openId = openMeal?.id ?? null;
+  const openAccount = openId === null ? undefined : accounts.get(openId);
+  const openCounted = openMeal !== undefined && openMeal.status !== "estimating";
+  // A counted meal opened from a list has no account yet: its own GET carries it, once. One
+  // still estimating gets it from the poll.
+  useEffect(() => {
+    if (openId === null || openId.startsWith(PENDING) || !openCounted) return;
+    if (openAccount !== undefined) return;
+    let gone = false;
+    api
+      .foodMeal(openId)
+      .then((m) => {
+        if (!gone) putMeal(m);
+      })
+      .catch(() => {
+        // the sheet still shows its lines; the account is only extra
+      });
+    return () => {
+      gone = true;
+    };
+  }, [openId, openCounted, openAccount, putMeal]);
   const fixMeal = sheet?.kind === "fix" ? meals.find((m) => m.id === sheet.mealId) : undefined;
   const fixItem =
     sheet?.kind === "fix" ? fixMeal?.items.find((i) => i.id === sheet.itemId) : undefined;
@@ -834,7 +869,7 @@ export function FoodScreen({
 
       {openMeal && (
         <MealSheet
-          meal={openMeal}
+          meal={{ ...openMeal, analysis: openMeal.analysis ?? openAccount ?? null }}
           photo={photoOf(openMeal)}
           saving={openMeal.id.startsWith(PENDING) && !unsaved.has(openMeal.id)}
           unsaved={unsaved.has(openMeal.id)}
