@@ -1,6 +1,7 @@
 package com.jbrain.app.dictate
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.core.content.edit
 import com.jbrain.app.App
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
@@ -17,6 +18,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import org.json.JSONObject
 
 /** The keyboard's words heard on the phone itself, by the same Parakeet the box runs (sherpa-onnx's
@@ -221,11 +224,15 @@ object PhoneEar {
         chores.execute(::free)
     }
 
-    // On this object's own lock, as [hear] is: never freed mid-phrase.
-    @Synchronized
-    private fun free() = synchronized(loading) {
-        loaded?.release()
-        loaded = null
+    // The model is asked one thing at a time (a phrase's words, or a glimpse of one being said):
+    // one decode already spreads over the cores. Freeing takes the same lock: never mid-phrase.
+    private val decoding = ReentrantLock()
+
+    private fun free() = decoding.withLock {
+        synchronized(loading) {
+            loaded?.release()
+            loaded = null
+        }
     }
 
     /** The last phrase heard here: how long it was said and how long it took, for the setup screen
@@ -233,41 +240,76 @@ object PhoneEar {
     @Volatile var last: Pair<Long, Long>? = null
         private set
 
-    /** One phrase's words. One at a time: the model already spreads one decode over the cores. */
-    @Synchronized
-    fun hear(context: Context, pcm: ByteArray): String {
-        val began = android.os.SystemClock.elapsedRealtime()
-        val samples = FloatArray(pcm.size / 2)
-        val shorts = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        for (i in samples.indices) samples[i] = shorts.get(i) / 32768f
-        val levelled = Ear.level(samples)
+    /** One phrase's words. */
+    fun hear(context: Context, pcm: ByteArray): String = decoding.withLock {
+        val began = SystemClock.elapsedRealtime()
         synchronized(idleLock) { idle?.cancel(false) }
-        val model = recognizer(context)
-        val stream = model.createStream()
         try {
-            stream.acceptWaveform(levelled, Ear.RATE)
-            model.decode(stream)
-            val words = model.getResult(stream).text.trim()
-            last = samples.size * 1000L / Ear.RATE to android.os.SystemClock.elapsedRealtime() - began
-            return words
+            val words = decode(recognizer(context), pcm)
+            last = pcm.size / 2 * 1000L / Ear.RATE to SystemClock.elapsedRealtime() - began
+            words
         } finally {
-            stream.release()
             idleLater()
         }
     }
+
+    /** A phrase's words so far, for [Glimpse]; null rather than wait, when the model is busy or not
+     * yet loaded (a glimpse is never worth holding up a phrase's own words, or a load). */
+    fun glance(pcm: ByteArray): String? {
+        if (broken || loaded == null || !decoding.tryLock()) return null
+        try {
+            return loaded?.let { decode(it, pcm) }
+        } finally {
+            decoding.unlock()
+        }
+    }
+
+    // Callers hold [decoding].
+    private fun decode(model: OfflineRecognizer, pcm: ByteArray): String {
+        val samples = FloatArray(pcm.size / 2)
+        val shorts = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        for (i in samples.indices) samples[i] = shorts.get(i) / 32768f
+        val stream = model.createStream()
+        try {
+            stream.acceptWaveform(Ear.level(samples), Ear.RATE)
+            model.decode(stream)
+            return model.getResult(stream).text.trim()
+        } finally {
+            stream.release()
+        }
+    }
+
+    // Glimpses run here, off the line that carries the audio: a decode takes longer than a frame.
+    private val glimpser = Executors.newSingleThreadExecutor { Thread(it, "phone-ear-glimpse").apply { isDaemon = true } }
+
+    /** Live words for one phrase heard here, shown on [screen]. */
+    fun glimpse(screen: Glimpse.Screen, pace: Glimpse.Pace) =
+        Glimpse(screen, ::glance, glimpser, pace, SystemClock::elapsedRealtime)
 
     /** [Hearing]'s road to the words, with the model where the box would be, and the box itself
      * ([toBox]) once the model won't load or decode, so the owner's words still arrive. */
     class Here(
         private val context: Context,
         private val toBox: Hearing.Box,
+        /** Each phrase's live words while it is said, or null for none. */
+        private val glimpse: (() -> Glimpse)? = null,
         private val fellBack: (Throwable) -> Unit,
     ) : Hearing.Box {
         override fun open(): Hearing.Line = if (broken) toBox.open() else object : Hearing.Line {
             private val pcm = ByteArrayOutputStream()
-            override fun write(pcm: ByteArray) = this.pcm.write(pcm)
-            override fun finish(): Pair<Int, String> = whole(pcm.toByteArray())
-            override fun cancel() = Unit
+            private val live = glimpse?.invoke()
+            override fun write(pcm: ByteArray) {
+                this.pcm.write(pcm)
+                live?.write(pcm)
+            }
+            override fun finish(): Pair<Int, String> = try {
+                whole(pcm.toByteArray())
+            } finally {
+                live?.stop()
+            }
+            override fun cancel() {
+                live?.stop()
+            }
         }
 
         override fun whole(pcm: ByteArray): Pair<Int, String> {

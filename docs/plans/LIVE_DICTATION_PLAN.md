@@ -43,7 +43,7 @@ beside Kokoro's onnxruntime in one process without trouble.
 | Fallback | Any live failure (no model, a 503, a call past 8 s) hands the whole phrase to Parakeet TDT on the same request. So does a live engine more than 1.5 s behind the speaker when the phrase ends (unsent plus in-flight audio), and a phrase end that takes the live engine more than 4 s: the phone gives up on a phrase at 25 s and sends it again, so the live wait and the batch decode (20 s at most) must both fit under that. Every phrase that was heard live sends its `done`, however it ended (a refusal, a dropped upload, a fallback). |
 | The final words | The live engine's own, at 6.5%. Redoing each phrase on Parakeet TDT at the end (6.0%) was offered as an idea and not asked for; L3 if the live finals read worse in use. |
 | In the keyboard | The words show in the field as composing text (underlined, not yet the field's own), the way Gboard does, read once at the start of each phrase for where they go. When the phrase's words land they replace it through the usual placement. Composing text is taken away on any status, on done, on leaving the field, and when a key is pressed, a word is swiped, a suggestion is picked or a hardware key is pressed; after that no more live words show until that phrase lands. A tap that moves the cursor takes the live words out of the composing span before the typing engine can commit them, and puts the cursor back where the owner tapped. Before replacing or clearing them, the keyboard checks the field still ends with exactly what it showed; if not (the app rewrote the field), it leaves the field alone. Inside a word or over a selection, no live words show, because the phrase will replace them. The phone marks a phrase done when its words land, so a late live update can't show beside them. |
-| On the phone's own model | Untouched: it hears whole phrases. With the box unreachable, the offline fallback (PR #2943) takes the phrase; the keyboard clears any live words on its status line. |
+| On the phone's own model | Live words by hearing the phrase so far again, about once a second, on the Parakeet TDT already on the phone (`Glimpse.kt`), both when the keyboard is set to the phone and in the box-down fallback window (`Spare`). Parakeet Unified itself was measured for the phone first and left on the box (L3). Each glimpse waits twice as long as the last took, the model is never asked twice at once (a glimpse skips while a phrase's own words decode), and a phrase's live words go when its words land. The first phrase after the box falters is still heard whole only. |
 
 ## 3. Waves
 
@@ -85,6 +85,13 @@ Known gaps, for L2 on a real device:
 ### L3: after the owner's verdict ◻️
 
 - If the finals read worse: redo each phrase on Parakeet TDT at the end.
-- If the owner says go: live words on the phone's own model (the coordinator's note: feasibility,
-  download size, battery and accuracy first).
+- Live words on the phone's own model ✅ (the owner, 2026-12-27: "Are we getting the streaming
+  parakeet on the local version of the keyboard, also?"). Measured in a 4-core dev container that
+  decodes a 5 s phrase on the phone's TDT in 0.33 s (about the estimate for the owner's Pixel):
+  Unified's 560 ms export took 20 s for 10 s of speech; its 1120 ms export kept up at 0.62x real
+  time on 4 threads (0.83x on 2) with 2.5 cores busy throughout, and would add a second 650 MB
+  download and a second model's memory. Hearing the phrase so far again each second on TDT cost
+  5 s for a 12 s phrase, under half the 1120 ms export's, with its words so far close to its
+  finals. The trail notes `keyboard.glimpsed` (live words shown) once a listening. Still to see
+  on the owner's phone: heat and battery over a long dictation.
 - Then this plan archives.

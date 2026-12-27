@@ -44,7 +44,12 @@ class SpareTest {
     private val phoneFailures = mutableListOf<Throwable>()
     private val shared = Spare.Down()
 
-    private fun spare(box: Box, model: Boolean = true, hear: (ByteArray) -> String = { heardHere += it.size; "from the phone" }) =
+    private fun spare(
+        box: Box,
+        model: Boolean = true,
+        glimpse: (() -> Glimpse)? = null,
+        hear: (ByteArray) -> String = { heardHere += it.size; "from the phone" },
+    ) =
         Spare(
             box,
             canHear = { model },
@@ -54,7 +59,27 @@ class SpareTest {
             warm = { warmed++ },
             down = shared,
             clock = { now },
+            glimpse = glimpse,
         )
+
+    private val shown = Collections.synchronizedList(mutableListOf<String>())
+    private val glimpses = Collections.synchronizedList(mutableListOf<Int>())
+    private fun glimpser(): () -> Glimpse {
+        val screen = Glimpse.Screen { shown += it }
+        val pace = Glimpse.Pace()
+        return { Glimpse(screen, { glimpses += it.size; "so far" }, { it.run() }, pace, { 0L }) }
+    }
+
+    private fun listenLong(box: Hearing.Box): Pair<List<String>, List<Hearing.Trouble>> {
+        val heard = Collections.synchronizedList(mutableListOf<String>())
+        val trouble = Collections.synchronizedList(mutableListOf<Hearing.Trouble>())
+        val h = Hearing(box, { heard += it }, { trouble += it })
+        h.began()
+        h.audio(ByteArray(Glimpse.STEP_BYTES))
+        h.ended(true)
+        h.close()
+        return heard to trouble
+    }
 
     // One listening at a time: phrases said together dial at once, before any has failed.
     private fun listen(box: Hearing.Box): Pair<List<String>, List<Hearing.Trouble>> {
@@ -191,5 +216,37 @@ class SpareTest {
         val (heard, _) = listen(spare(Box(fail = "dial")) { "  " })
         assertTrue(heard.isEmpty())
         assertTrue(fell.isEmpty())
+    }
+
+    @Test fun in_the_window_the_phone_shows_live_words_then_types_its_own() {
+        val box = Box(fail = "dial")
+        listen(spare(box))
+        val (heard, trouble) = listenLong(spare(box, glimpse = glimpser()))
+        assertEquals(listOf("from the phone"), heard)
+        assertTrue(trouble.isEmpty())
+        assertEquals(listOf(Glimpse.STEP_BYTES), glimpses)
+        // Shown while said, gone as its words land.
+        assertEquals(listOf("so far", ""), shown)
+        assertEquals(1, box.dials)
+    }
+
+    @Test fun in_the_window_a_live_phrase_nobody_can_hear_is_lost_once_not_sent_whole_again() {
+        val box = Box(fail = "dial")
+        listen(spare(box))
+        box.fail = "read"
+        val fails: (ByteArray) -> String = { throw OutOfMemoryError() }
+        val (heard, trouble) = listenLong(spare(box, glimpse = glimpser(), hear = fails))
+        assertTrue(heard.isEmpty())
+        assertEquals(listOf(Hearing.Trouble.UNREACHABLE), trouble)
+        // The box asked once, after the phone failed; Hearing did not send it whole a second time.
+        assertEquals(listOf(Glimpse.STEP_BYTES), box.wholes)
+        assertEquals(listOf("so far", ""), shown)
+    }
+
+    @Test fun a_reachable_box_never_glimpses_on_the_phone() {
+        val (heard, _) = listenLong(spare(Box(), glimpse = glimpser()))
+        assertEquals(listOf("from the box"), heard)
+        assertTrue(glimpses.isEmpty())
+        assertTrue(shown.isEmpty())
     }
 }
