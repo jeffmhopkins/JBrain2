@@ -594,24 +594,34 @@ class JBrainVoice(private val ime: LatinIME) {
 
     // Punctuation pressed while a phrase's words were still coming in: it goes at that phrase's end,
     // where it was meant, not before words already said (owner, 2026-12-27).
-    // With the live words it was pressed over, so an earlier phrase landing first doesn't take it.
+    // With the live words it was pressed over, so an earlier phrase landing first doesn't take it,
+    // and how many phrases have landed since: a second one takes it even if its words changed.
     private var held: String? = null
     private var heldOver = ""
+    private var heldPassed = 0
 
     /** A punctuation key while live words show: held for the end of their phrase, so the key
      * isn't typed now. So is a space just after it: typed now, it would put the mark down first. */
     fun holds(code: Int): Boolean {
         if (!liveShown) return false
-        if (code == ' '.code && held != null) return true
+        val now = held
+        if (code == ' '.code && now != null) {
+            if (!now.endsWith(' ')) held = "$now "
+            return true
+        }
         if (code !in HELD_KEYS) return false
-        held = String(Character.toChars(code))
-        heldOver = liveText
+        val mark = String(Character.toChars(code))
+        if (now == null) {
+            heldOver = liveText
+            heldPassed = 0
+        }
+        held = now?.trimEnd()?.plus(mark) ?: mark
         return true
     }
 
     private fun withHeld(text: String): String {
         val mark = held ?: return text
-        if (!samePhrase(heldOver, text)) return text
+        if (!samePhrase(heldOver, text) && heldPassed++ == 0) return text
         held = null
         return endWith(text, mark)
     }
@@ -780,7 +790,8 @@ class JBrainVoice(private val ime: LatinIME) {
         // Ask in an empty box writes what it asks for, where there is nothing to rewrite (owner,
         // 2026-12-27); the box is told of no text at all, not of stray spaces. Only a box read as
         // empty: a field that can't say what it holds, or a blank highlight, is not one.
-        if (writes && instruction != null && selected.isEmpty() && read != null && whole.isBlank())
+        if (writes && instruction != null && selected.isEmpty() && whole.isBlank() &&
+            (read != null || (ic.getTextBeforeCursor(1, 0).isNullOrEmpty() && ic.getTextAfterCursor(1, 0).isNullOrEmpty())))
             return send(voice, "", preset, instruction, key) { out -> replace(whole, out, wasSelection = false) }
         if (text.isBlank()) return show(ime.getString(R.string.jbrain_rewrite_empty))
         if (text.length > MAX_REWRITE) return show(ime.getString(R.string.jbrain_rewrite_long))
@@ -946,7 +957,8 @@ class JBrainVoice(private val ime: LatinIME) {
          * (the final hearing may change a later one). */
         fun samePhrase(live: String, landing: String): Boolean {
             fun first(t: String) = t.trim().takeWhile { it.isLetterOrDigit() || it == '\'' }.lowercase()
-            return first(live).isNotEmpty() && first(live) == first(landing)
+            // Live words that start with no word ("$5", a quote) can't be told apart: taken as these.
+            return first(live).isEmpty() || first(live) == first(landing)
         }
 
         /** [text] ending in [mark] in place of the recognizer's own punctuation at its end: "is
@@ -954,7 +966,9 @@ class JBrainVoice(private val ime: LatinIME) {
         fun endWith(text: String, mark: String): String {
             val words = text.trimEnd()
             val bare = words.trimEnd('.', ',', '?', '!', ';', ':')
-            return if (bare.isEmpty()) words + mark else bare + mark + text.substring(words.length)
+            // A space held after the mark stands for the phrase's own trailing space.
+            val tail = text.substring(words.length).ifEmpty { if (mark.endsWith(' ')) " " else "" }
+            return (if (bare.isEmpty()) words else bare) + mark.trimEnd() + tail
         }
         // Enough for a message's worth of phrases and swiped words.
         private const val RECENT = 60

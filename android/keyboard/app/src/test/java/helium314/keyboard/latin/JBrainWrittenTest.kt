@@ -25,6 +25,7 @@ class JBrainWrittenTest {
         assertEquals("Is this working?", JBrainVoice.endWith("Is this working.", "?"))
         assertEquals("Is this working, ", JBrainVoice.endWith("Is this working ", ","))
         assertEquals("Hi!", JBrainVoice.endWith("Hi", "!"))
+        assertEquals("Really?! ", JBrainVoice.endWith("Really.", "?! "))
     }
 
     @Test fun anAskSaidTwiceButForItsPunctuationIsOne() {
@@ -35,6 +36,6 @@ class JBrainWrittenTest {
     @Test fun aHeldMarkWaitsForItsOwnPhrase() {
         assertTrue(JBrainVoice.samePhrase("Is this work", "Is this working."))
         assertFalse(JBrainVoice.samePhrase("Is this work", "Hello, testing 123."))
-        assertFalse(JBrainVoice.samePhrase("", "Anything"))
+        assertTrue(JBrainVoice.samePhrase("$5 for it", "Five dollars for it"))
     }
 }
