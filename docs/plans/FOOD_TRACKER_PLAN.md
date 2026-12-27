@@ -800,7 +800,7 @@ as mocked.
 - **Overnight heart rate** runs under the lanes on the same clock and window: a rose line with its
   low marked, and the slice under a held finger read beside its label. `health.heart` adds each
   recent day's five-minute averages (`AggregateGroupByDurationRequest`, `HeartRateRecord.BPM_AVG`,
-  a week per request) as `samples: [[epoch second, bpm], …]`, on the last 31 days before today only,
+  a week per request) as `samples: [[epoch second, bpm], …]`, on the 31 days ending today only,
   so a year's backfill chunk carries none. They ride on that day's `heart_daily` row (migration
   0397, `samples jsonb`), so its RLS policy covers them: `PUT /heart` takes at most 1,440 a day,
   each within a day of its date, and a day sent without `samples` keeps the ones stored, while an
