@@ -4,6 +4,8 @@ import { api } from "../api/client";
 import type { NativeBridge } from "../watchWalk";
 import {
   DAY_CHECK_MS,
+  MORE_DISMISSED_KEY,
+  MORE_REFUSED_KEY,
   PROMPT_DISMISSED_KEY,
   REFUSED_KEY,
   healthBridge,
@@ -174,6 +176,67 @@ describe("useBurnedSync", () => {
     expect(localStorage.getItem(PROMPT_DISMISSED_KEY)).toBe("1");
     const later = renderHook(() => useBurnedSync(() => {}));
     await waitFor(() => expect(later.result.current.state).toBe("off"));
+  });
+
+  it("asks for more health data on Today when only calories is allowed, and syncs regardless", async () => {
+    bridge({
+      "health.status": { ok: true, available: "ready", granted: true, scope: "partial" },
+      "health.request": { ok: true, granted: true, scope: "all" },
+      "health.daily": { ok: true, days: [] },
+    });
+    const put = vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    const { result } = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(result.current.more).toBe("ask"));
+    expect(result.current.state).toBe("on");
+    await waitFor(() => expect(put).toHaveBeenCalled());
+    await act(async () => {
+      await result.current.allowMore();
+    });
+    expect(result.current.more).toBe("none");
+  });
+
+  it("puts Allow more away after Not now, or after Android's second no, keeping it for Trends", async () => {
+    bridge({
+      "health.status": { ok: true, available: "ready", granted: true, scope: "partial" },
+      "health.request": { ok: true, granted: true, scope: "partial" },
+      "health.daily": { ok: true, days: [] },
+    });
+    vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    const first = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(first.result.current.more).toBe("ask"));
+    await act(async () => {
+      await first.result.current.allowMore();
+    });
+    expect(first.result.current.more).toBe("off");
+    expect(first.result.current.moreRefused).toBe(true);
+    expect(first.result.current.state).toBe("on");
+    expect(localStorage.getItem(MORE_DISMISSED_KEY)).toBeNull();
+    const second = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(second.result.current.more).toBe("ask"));
+    await act(async () => {
+      await second.result.current.allowMore();
+    });
+    expect(localStorage.getItem(MORE_REFUSED_KEY)).toBe("2");
+    expect(localStorage.getItem(MORE_DISMISSED_KEY)).toBe("1");
+    const third = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(third.result.current.more).toBe("off"));
+    localStorage.clear();
+    const fourth = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(fourth.result.current.more).toBe("ask"));
+    act(() => fourth.result.current.dismissMore());
+    expect(fourth.result.current.more).toBe("off");
+    expect(localStorage.getItem(MORE_DISMISSED_KEY)).toBe("1");
+  });
+
+  it("offers nothing more once every type is allowed", async () => {
+    bridge({
+      "health.status": { ok: true, available: "ready", granted: true, scope: "all" },
+      "health.daily": { ok: true, days: [] },
+    });
+    vi.spyOn(api, "foodPutBurned").mockResolvedValue(0);
+    const { result } = renderHook(() => useBurnedSync(() => {}));
+    await waitFor(() => expect(result.current.state).toBe("on"));
+    expect(result.current.more).toBe("none");
   });
 
   it("forgets an earlier refusal once the owner grants it", async () => {

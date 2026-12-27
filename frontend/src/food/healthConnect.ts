@@ -16,6 +16,9 @@ export const SYNC_DAYS = 30;
 export const PROMPT_DISMISSED_KEY = "jbrain.food.healthPrompt";
 /** Refusals on Android's screen so far: it asks twice before it stops showing at all. */
 export const REFUSED_KEY = "jbrain.food.healthRefused";
+/** The same two for "Allow more health data": calories held, other types still to allow. */
+export const MORE_DISMISSED_KEY = "jbrain.food.healthMorePrompt";
+export const MORE_REFUSED_KEY = "jbrain.food.healthMoreRefused";
 
 /** The phone's bridge, when it can read Health Connect. */
 export function healthBridge(): NativeBridge | null {
@@ -55,40 +58,44 @@ export async function syncBurned(b: NativeBridge, today: string): Promise<number
  *  `off`: not granted and the prompt put away (Trends still offers Connect). `on`: granted. */
 export type HealthState = "none" | "ask" | "off" | "on";
 
-function dismissed(): boolean {
+function dismissed(key = PROMPT_DISMISSED_KEY): boolean {
   try {
-    return localStorage.getItem(PROMPT_DISMISSED_KEY) === "1";
+    return localStorage.getItem(key) === "1";
   } catch {
     return false;
   }
 }
 
-function putAway(): void {
+function putAway(key = PROMPT_DISMISSED_KEY): void {
   try {
-    localStorage.setItem(PROMPT_DISMISSED_KEY, "1");
+    localStorage.setItem(key, "1");
   } catch {
     // Private mode: the prompt comes back next visit, which is harmless.
   }
 }
 
-function forgetRefusals(): void {
+function forgetRefusals(key = REFUSED_KEY): void {
   try {
-    localStorage.removeItem(REFUSED_KEY);
+    localStorage.removeItem(key);
   } catch {
     // Private mode kept no count either.
   }
 }
 
 /** Counts a refusal; true once Android has had its two asks. */
-function refusedTwice(): boolean {
+function refusedTwice(key = REFUSED_KEY): boolean {
   try {
-    const n = Number(localStorage.getItem(REFUSED_KEY) ?? 0) + 1;
-    localStorage.setItem(REFUSED_KEY, String(n));
+    const n = Number(localStorage.getItem(key) ?? 0) + 1;
+    localStorage.setItem(key, String(n));
     return n >= 2;
   } catch {
     return false;
   }
 }
+
+/** "Allow more health data", with calories already held: `none` when everything the phone offers
+ *  is allowed (or calories isn't), `ask` for Today's card, `off` once put away (Trends keeps it). */
+export type MoreState = "none" | "ask" | "off";
 
 /** How often an open page looks whether the local day has turned over. */
 export const DAY_CHECK_MS = 60_000;
@@ -97,6 +104,7 @@ export const DAY_CHECK_MS = 60_000;
  *  `onSynced` hears of each sync the box took, so the screen reads its days again. */
 export function useBurnedSync(onSynced: () => void) {
   const [state, setState] = useState<HealthState>("none");
+  const [more, setMore] = useState<MoreState>("none");
   const [today, setToday] = useState(localDate);
   // A sync per return to the screen, since the watch may have synced meanwhile.
   const [visits, setVisits] = useState(0);
@@ -137,6 +145,9 @@ export function useBurnedSync(onSynced: () => void) {
         return;
       }
       setState("on");
+      setMore(
+        status.scope === "partial" ? (dismissed(MORE_DISMISSED_KEY) ? "off" : "ask") : "none",
+      );
       if (!gone) await sync(b, today);
     })();
     return () => {
@@ -154,6 +165,8 @@ export function useBurnedSync(onSynced: () => void) {
       forgetRefusals();
       setRefused(false);
       setState("on");
+      // Just asked for the lot: what was left out is not offered again on Today this visit.
+      setMore(answer.scope === "partial" ? "off" : "none");
       await sync(b, today);
       return;
     }
@@ -169,7 +182,31 @@ export function useBurnedSync(onSynced: () => void) {
     setState("off");
   }, []);
 
-  return { state, connect, dismiss, refused };
+  const [moreRefused, setMoreRefused] = useState(false);
+
+  /** Health Connect's screen again for the types still not allowed; calories keeps syncing
+   *  whatever the answer. The same two asks as Connect, then Trends alone with the hint. */
+  const allowMore = useCallback(async () => {
+    const b = healthBridge();
+    if (!b) return;
+    const answer = await b.call("health.request").catch(() => null);
+    if (answer?.ok && answer.scope === "all") {
+      forgetRefusals(MORE_REFUSED_KEY);
+      setMoreRefused(false);
+      setMore("none");
+      return;
+    }
+    if (refusedTwice(MORE_REFUSED_KEY)) putAway(MORE_DISMISSED_KEY);
+    setMoreRefused(true);
+    setMore("off");
+  }, []);
+
+  const dismissMore = useCallback(() => {
+    putAway(MORE_DISMISSED_KEY);
+    setMore("off");
+  }, []);
+
+  return { state, connect, dismiss, refused, more, allowMore, dismissMore, moreRefused };
 }
 
 export type BurnedSync = ReturnType<typeof useBurnedSync>;

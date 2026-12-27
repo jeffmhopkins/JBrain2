@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
 import { TrendsView } from "./TrendsView";
 import { localDate, shiftDate } from "./format";
+import type { BurnedSync } from "./healthConnect";
 import type { FoodTrends } from "./types";
 
 afterEach(() => vi.restoreAllMocks());
@@ -36,6 +37,17 @@ function trends(count: number): FoodTrends {
     unit: "lb",
   };
 }
+
+const SYNC: BurnedSync = {
+  state: "none",
+  connect: async () => {},
+  dismiss: () => {},
+  refused: false,
+  more: "none",
+  allowMore: async () => {},
+  dismissMore: () => {},
+  moreRefused: false,
+};
 
 describe("TrendsView", () => {
   it("shows six weeks by default: the weight's move, the daily average and the stats", async () => {
@@ -107,10 +119,25 @@ describe("TrendsView", () => {
     expect(screen.queryByRole("button", { name: "Clear calories burned" })).toBeNull();
   });
 
+  it("keeps Allow more health data while some types are not allowed, with the hint after a no", async () => {
+    vi.spyOn(api, "foodTrends").mockResolvedValue(trends(42));
+    const allowMore = vi.fn(async () => {});
+    const health = { ...SYNC, state: "on" as const, more: "off" as const, allowMore };
+    const { rerender } = render(<TrendsView onBack={() => {}} health={health} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Allow more health data" }));
+    expect(allowMore).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/App permissions → JBrain/)).toBeNull();
+    rerender(<TrendsView onBack={() => {}} health={{ ...health, moreRefused: true }} />);
+    expect(screen.getByText(/Health Connect → App permissions → JBrain/)).toBeInTheDocument();
+    rerender(<TrendsView onBack={() => {}} health={{ ...health, more: "none" }} />);
+    expect(screen.queryByRole("button", { name: "Allow more health data" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Connect Health Connect" })).toBeNull();
+  });
+
   it("offers Connect Health Connect again once Today's prompt was put away", async () => {
     vi.spyOn(api, "foodTrends").mockResolvedValue(trends(42));
     const connect = vi.fn(async () => {});
-    const health = { state: "off" as const, connect, dismiss: () => {}, refused: true };
+    const health = { ...SYNC, state: "off" as const, connect, refused: true };
     const { rerender } = render(<TrendsView onBack={() => {}} health={health} />);
     fireEvent.click(await screen.findByRole("button", { name: "Connect Health Connect" }));
     expect(connect).toHaveBeenCalledTimes(1);
@@ -121,12 +148,7 @@ describe("TrendsView", () => {
 
   it("reads the span again after a sync and when Health Connect turns on", async () => {
     const read = vi.spyOn(api, "foodTrends").mockResolvedValue(trends(42));
-    const off = {
-      state: "off" as const,
-      connect: async () => {},
-      dismiss: () => {},
-      refused: false,
-    };
+    const off = { ...SYNC, state: "off" as const };
     const { rerender } = render(<TrendsView onBack={() => {}} health={off} refresh={0} />);
     await screen.findByRole("region", { name: "Weight" });
     expect(read).toHaveBeenCalledTimes(1);

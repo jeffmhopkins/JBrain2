@@ -231,6 +231,18 @@ function Body({
           )}
         </div>
       )}
+      {health?.state === "on" && health.more !== "none" && (
+        <div className="ft-hc">
+          <button type="button" className="food-btn" onClick={() => void health.allowMore()}>
+            Allow more health data
+          </button>
+          {health.moreRefused && (
+            <p className="ft-hc-hint">
+              If nothing opens, allow it in Health Connect → App permissions → JBrain.
+            </p>
+          )}
+        </div>
+      )}
       {anyBurned && <ClearBurned onCleared={onCleared} />}
     </>
   );
