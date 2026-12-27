@@ -63,16 +63,23 @@ describe("FoodScreen", () => {
     vi.spyOn(api, "foodMeal").mockResolvedValue(lunch({ id: "m-est", status: "estimating" }));
     render(<FoodScreen onClose={() => {}} />);
 
-    expect(await screen.findAllByText("610")).toHaveLength(2);
+    const energy = await screen.findByRole("region", { name: "Energy today" });
+    // The middle and the Eaten figure: with no burn there is no difference to show.
+    await waitFor(() => expect(within(energy).getAllByText("610")).toHaveLength(2));
     expect(day).toHaveBeenCalledWith(localDate(), expect.any(Number));
     expect(screen.getByText("Today", { selector: ".screen-title" })).toBeInTheDocument();
-    expect(screen.getByText("Eaten today")).toBeInTheDocument();
-    expect(screen.getByText("1 entry · 1 estimating · 4-week average 2,230")).toBeInTheDocument();
+    // With no burn sent, the middle is what was eaten, and burned says it isn't in.
+    expect(within(energy).getByText("not sent from Health Connect")).toBeInTheDocument();
+    expect(within(energy).getByText("42 g protein")).toBeInTheDocument();
+    const meals = screen.getByRole("region", { name: "Meals" });
+    expect(within(meals).getByText("1 entry · 1 estimating · 610 kcal")).toBeInTheDocument();
     expect(screen.getByText("183.4")).toBeInTheDocument();
-    expect(screen.getByText("183.6")).toBeInTheDocument();
-    expect(screen.getByText("Steak, eggs, greens")).toBeInTheDocument();
-    expect(screen.getByText("42 g protein")).toBeInTheDocument();
-    expect(screen.getByText("Breakfast · 7:40 AM")).toBeInTheDocument();
+    expect(screen.getByText("7-day avg 183.6 · −0.2")).toBeInTheDocument();
+    expect(within(meals).getByText("Steak, eggs, greens")).toBeInTheDocument();
+    expect(within(meals).getByText("42 g protein")).toBeInTheDocument();
+    expect(within(meals).getByText("Breakfast")).toBeInTheDocument();
+    // The slot heading's range (one meal) and the entry's own time.
+    expect(within(meals).getAllByText("7:40 AM")).toHaveLength(2);
     expect(screen.getByText("Estimating…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next day" })).toBeDisabled();
   });
@@ -82,8 +89,12 @@ describe("FoodScreen", () => {
     vi.spyOn(api, "foodMeal").mockResolvedValue(lunch({ id: "m-est", status: "estimating" }));
     const put = vi.spyOn(api, "foodPutBurned");
     render(<FoodScreen onClose={() => {}} />);
-    expect(await screen.findByText("1,430")).toBeInTheDocument();
-    expect(screen.getByText(/so far · Health Connect, resting included/)).toBeInTheDocument();
+    const energy = await screen.findByRole("region", { name: "Energy today" });
+    expect(await within(energy).findByText("1,430")).toBeInTheDocument();
+    expect(within(energy).getByText("Health Connect · live")).toBeInTheDocument();
+    // 1,430 burned against 610 eaten.
+    expect(within(energy).getByText("820")).toBeInTheDocument();
+    expect(within(energy).getByText("more burned than eaten")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Health Connect" })).toBeNull();
     expect(put).not.toHaveBeenCalled();
   });
@@ -108,7 +119,7 @@ describe("FoodScreen", () => {
       await waitFor(() =>
         expect(put).toHaveBeenCalledWith(days, expect.objectContaining({ to: localDate() })),
       );
-      expect(await screen.findByText("1,200")).toBeInTheDocument();
+      expect(await screen.findByText("burned, nothing eaten yet")).toBeInTheDocument();
       expect(read).toHaveBeenCalledTimes(2);
       expect(screen.queryByRole("region", { name: "Health Connect" })).toBeNull();
     } finally {
@@ -143,7 +154,7 @@ describe("FoodScreen", () => {
   it("says when there is no weigh-in and walks back a day", async () => {
     const day = vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
     render(<FoodScreen onClose={() => {}} />);
-    expect(await screen.findByText("No weigh-in yet")).toBeInTheDocument();
+    expect(await screen.findByText("not weighed yet")).toBeInTheDocument();
     expect(screen.getByText(/Nothing logged yet/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
     await waitFor(() => expect(screen.getByText("Yesterday")).toBeInTheDocument());

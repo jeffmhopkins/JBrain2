@@ -9,40 +9,31 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, foodPhotoUrl } from "../api/client";
 import { PhotoCamera } from "../components/PhotoCamera";
 import { TopBarVitals } from "../components/TopBarVitals";
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  DatabaseIcon,
-  ImageIcon,
-  ScaleIcon,
-  StarIcon,
-} from "../components/icons";
+import { ChevronLeftIcon, ChevronRightIcon, DatabaseIcon } from "../components/icons";
 import { type StartCamera, cameraSupported, startCamera } from "../faceCam";
 import { DockedBar } from "../food/DockedBar";
+import { EnergyCard } from "../food/EnergyCard";
 import { FavouritesSheet, MakeFavouriteSheet } from "../food/FavouriteSheets";
 import { FixLineSheet } from "../food/FixLineSheet";
 import { FoodRefsSheet } from "../food/FoodRefsSheet";
 import { LogTab } from "../food/LogTab";
 import { MealSheet } from "../food/MealSheet";
+import { MealsCard } from "../food/MealsCard";
 import { SleepCard } from "../food/SleepCard";
 import { SleepNight } from "../food/SleepNight";
 import { TrendsView } from "../food/TrendsView";
 import { TypeSheet, slotTime } from "../food/TypeSheet";
+import { WeightRow } from "../food/WeightRow";
 import { WeightSheet } from "../food/WeightSheet";
 import { flushCancels, queueCancel } from "../food/cancelQueue";
 import {
-  clockTime,
   dayTitle,
   kcalText,
   localDate,
-  mealLabel,
-  mealSub,
-  mealTitle,
   noonOf,
   shiftDate,
   tzOffsetFor,
   tzOffsetMinutes,
-  weightText,
 } from "../food/format";
 import { useBurnedSync } from "../food/healthConnect";
 import { type TakenAt, photoTakenAt } from "../food/photoTime";
@@ -59,7 +50,7 @@ export const POLL_MS = 2000;
 export const POLL_GIVE_UP_MS = 120_000;
 const PENDING = "pending-";
 // A held press on a logged meal opens Make a favourite, as its star does.
-export const LONG_PRESS_MS = 550;
+export { LONG_PRESS_MS } from "../food/MealsCard";
 export const TOAST_MS = 6000;
 
 export type FoodTab = "today" | "trends" | "log";
@@ -287,6 +278,10 @@ export function FoodScreen({
     ...(shown?.meals ?? []),
     ...local.filter((m) => !inDay.has(m.id) && localDate(new Date(m.eaten_at)) === date),
   ].sort((a, b) => a.eaten_at.localeCompare(b.eaten_at));
+  // Only what the owner approved and the box counted: the rest is waiting, not eaten yet.
+  const counted = meals.filter((m) => m.approved_at !== null && m.status === "ready");
+  const eatenKcal = counted.reduce((sum, m) => sum + (m.kcal ?? 0), 0);
+  const eatenProtein = counted.reduce((sum, m) => sum + (m.protein_g ?? 0), 0);
   const waitingIds = meals
     .filter(
       (m) =>
@@ -715,15 +710,20 @@ export function FoodScreen({
             </div>
           ) : shown ? (
             <>
-              <EatenCard
-                meals={meals}
-                avg28={shown.kcal_avg28}
+              <EnergyCard
+                eaten={eatenKcal}
                 burned={shown.burned_kcal ?? null}
+                protein={eatenProtein}
+                typicalEaten={shown.typical_eaten ?? null}
+                typicalBurned={shown.typical_burned ?? null}
+                typicalAt={isToday ? (shown.typical_at ?? null) : null}
                 isToday={isToday}
               />
               <SleepCard
                 sleep={shown.sleep ?? null}
                 restingBpm={shown.resting_bpm ?? null}
+                asleepAvg7={shown.asleep_avg7 ?? null}
+                restingAvg7={shown.resting_avg7 ?? null}
                 isToday={isToday}
                 onCheckAgain={health.held.includes("sleep") ? health.checkAgain : undefined}
                 onOpen={() => setNight(shown.date)}
@@ -772,64 +772,24 @@ export function FoodScreen({
                   </div>
                 </section>
               )}
-              <button
-                type="button"
-                className="food-card food-pad food-weight-card"
-                onClick={() => setSheet({ kind: "weight" })}
-              >
-                <span className="food-weight-ico">
-                  <ScaleIcon />
-                </span>
-                <span className="food-grow">
-                  {shown.weight ? (
-                    <>
-                      <span className="food-lab">
-                        Weight · {clockTime(shown.weight.measured_at)}
-                      </span>
-                      <span className="food-mid">
-                        {weightText(shown.weight.value)}
-                        <small>{shown.weight.unit}</small>
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="food-lab">Weight</span>
-                      <span className="food-weight-none">No weigh-in yet</span>
-                    </>
-                  )}
-                </span>
-                {shown.weight_avg7 !== null && (
-                  <span className="food-avg">
-                    <span className="food-avg-lab">7-day avg</span>
-                    <span className="food-avg-v">{weightText(shown.weight_avg7)}</span>
-                  </span>
-                )}
-              </button>
-              {meals.length === 0 ? (
-                <p className="food-empty">
-                  {isToday
-                    ? "Nothing logged yet — take a photo or type what you ate."
-                    : "Nothing was logged this day."}
-                </p>
-              ) : (
-                <div className="food-tl">
-                  {meals.map((m) => (
-                    <MealRow
-                      key={m.id}
-                      meal={m}
-                      photo={photoOf(m)}
-                      unsaved={unsaved.has(m.id)}
-                      stale={stale.has(m.id)}
-                      onOpen={() => setSheet({ kind: "meal", id: m.id })}
-                      onHold={
-                        m.approved_at !== null && m.status === "ready" && m.items.length > 0
-                          ? () => setSheet({ kind: "makeFav", mealId: m.id })
-                          : undefined
-                      }
-                    />
-                  ))}
-                </div>
-              )}
+              <WeightRow
+                weight={shown.weight}
+                avg7={shown.weight_avg7}
+                onOpen={() => setSheet({ kind: "weight" })}
+              />
+              <MealsCard
+                meals={meals}
+                isToday={isToday}
+                photoOf={photoOf}
+                unsaved={unsaved}
+                stale={stale}
+                onOpen={(m) => setSheet({ kind: "meal", id: m.id })}
+                onHold={(m) =>
+                  m.approved_at !== null && m.status === "ready" && m.items.length > 0
+                    ? () => setSheet({ kind: "makeFav", mealId: m.id })
+                    : undefined
+                }
+              />
             </>
           ) : null}
         </main>
@@ -987,172 +947,5 @@ export function FoodScreen({
         />
       )}
     </section>
-  );
-}
-
-function EatenCard({
-  meals,
-  avg28,
-  burned,
-  isToday,
-}: {
-  meals: Meal[];
-  avg28: number | null;
-  burned: number | null;
-  isToday: boolean;
-}) {
-  // Only what the owner approved counts; the rest is waiting for him, not eaten yet.
-  const logged = meals.filter((m) => m.approved_at !== null);
-  const waiting = meals.length - logged.length;
-  const total = logged.reduce((s, m) => s + (m.status === "ready" ? (m.kcal ?? 0) : 0), 0);
-  const entries = logged.filter((m) => m.status === "ready").length;
-  const estimating = logged.filter((m) => m.status === "estimating").length;
-  const failed = logged.filter((m) => m.status === "failed").length;
-  const parts = [`${entries} ${entries === 1 ? "entry" : "entries"}`];
-  if (estimating > 0) parts.push(`${estimating} estimating`);
-  if (failed > 0) parts.push(`${failed} not estimated`);
-  if (waiting > 0) parts.push(`${waiting} to review`);
-  if (avg28 !== null) parts.push(`4-week average ${kcalText(avg28)}`);
-  return (
-    <div className="food-card food-pad food-eaten">
-      <span className="food-lab">{isToday ? "Eaten today" : "Eaten"}</span>
-      <span className="food-big">
-        {kcalText(total)}
-        <small>kcal</small>
-      </span>
-      <span className="food-eaten-sub">{parts.join(" · ")}</span>
-      {burned !== null && (
-        <span className="food-burned">
-          Burned <b>{kcalText(burned)}</b>
-          <small>{isToday ? "so far · " : ""}Health Connect, resting included</small>
-        </span>
-      )}
-    </div>
-  );
-}
-
-function MealRow({
-  meal,
-  photo,
-  unsaved,
-  stale,
-  onOpen,
-  onHold,
-}: {
-  meal: Meal;
-  photo: string | null;
-  unsaved: boolean;
-  stale: boolean;
-  onOpen: () => void;
-  /** A held press: Make a favourite, offered on a logged meal only. */
-  onHold?: (() => void) | undefined;
-}) {
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const held = useRef(false);
-  const release = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-  };
-  const press = onHold
-    ? {
-        onPointerDown: () => {
-          held.current = false;
-          release();
-          timer.current = setTimeout(() => {
-            held.current = true;
-            onHold();
-          }, LONG_PRESS_MS);
-        },
-        onPointerUp: release,
-        onPointerLeave: release,
-        onPointerCancel: release,
-        // Android's own long press and a desktop right-click arrive as this.
-        onContextMenu: (e: { preventDefault: () => void }) => {
-          e.preventDefault();
-          release();
-          held.current = true;
-          onHold();
-        },
-      }
-    : {};
-  let body: JSX.Element;
-  if (unsaved) {
-    body = (
-      <span className="food-meal-t">
-        <span className="food-ell">Not saved yet</span>
-        <span className="food-meal-sub">Couldn't reach the box — tap to try again</span>
-      </span>
-    );
-  } else if (meal.status === "estimating") {
-    body = (
-      <span className="food-meal-t">
-        <span className="food-pending" aria-hidden="true" />
-        <span className="food-meal-sub">
-          {stale ? "Taking longer than usual — tap to try again" : "Estimating…"}
-        </span>
-      </span>
-    );
-  } else if (meal.status === "failed") {
-    body = (
-      <span className="food-meal-t">
-        <span className="food-ell">{meal.note_text?.trim() || "Couldn't estimate"}</span>
-        <span className="food-meal-sub">Tap to try again</span>
-      </span>
-    );
-  } else {
-    const waiting = meal.approved_at === null;
-    body = (
-      <>
-        <span className="food-meal-t">
-          <span className="food-ell">{mealTitle(meal)}</span>
-          <span className={`food-meal-sub${waiting ? " food-review" : ""}`}>
-            {waiting ? "Needs review · tap to approve" : mealSub(meal)}
-          </span>
-        </span>
-        <span className="food-meal-k">{kcalText(meal.kcal)}</span>
-      </>
-    );
-  }
-  return (
-    <>
-      <div className="food-when">
-        {mealLabel(meal.meal_label)} · {clockTime(meal.eaten_at)}
-      </div>
-      <div className="food-meal-wrap">
-        <button
-          type="button"
-          className={`food-card food-meal${meal.approved_at === null ? " food-meal-waiting" : ""}`}
-          onClick={() => {
-            // The click that ends a held press is not a tap on the row.
-            if (held.current) {
-              held.current = false;
-              return;
-            }
-            onOpen();
-          }}
-          data-meal={meal.id}
-          {...press}
-        >
-          {photo ? (
-            <img className="food-thumb" src={photo} alt="" />
-          ) : (
-            <span className="food-thumb food-thumb-none" aria-hidden="true">
-              <ImageIcon />
-            </span>
-          )}
-          {body}
-        </button>
-        {onHold && (
-          <button
-            type="button"
-            className="food-meal-star"
-            aria-label={`Make ${mealTitle(meal)} a favourite`}
-            onClick={onHold}
-          >
-            <StarIcon size={16} />
-          </button>
-        )}
-      </div>
-    </>
   );
 }

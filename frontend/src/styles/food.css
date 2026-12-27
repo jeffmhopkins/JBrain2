@@ -96,36 +96,6 @@
   font-size: var(--fs-secondary);
   font-variant-numeric: normal;
 }
-.food-eaten {
-  display: flex;
-  flex-direction: column;
-}
-.food-eaten-sub {
-  color: var(--text-2);
-  font-size: var(--fs-secondary);
-}
-/* Calories burned from Health Connect (F3): one line under the Eaten figure, the kcal in the
-   same --green the Trends line uses. */
-.food-burned {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 6px;
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-  font-size: var(--fs-secondary);
-  color: var(--text-2);
-}
-.food-burned b {
-  font-weight: 500;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-.food-burned small {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-}
 .food-hc-text {
   margin: 4px 0 10px;
   color: var(--text-2);
@@ -135,13 +105,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.food-weight-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 44px;
 }
 .food-weight-ico {
   display: inline-flex;
@@ -157,19 +120,6 @@
   color: var(--text-2);
   padding-top: 2px;
 }
-.food-avg {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-}
-.food-avg-lab {
-  font-size: var(--fs-secondary);
-  color: var(--text-2);
-}
-.food-avg-v {
-  font-size: var(--fs-title);
-  font-variant-numeric: tabular-nums;
-}
 .food-empty {
   margin: 12px 0 0;
   color: var(--text-3);
@@ -179,35 +129,6 @@
 .food-error p {
   margin: 0 0 12px;
   color: var(--text-2);
-}
-.food-tl {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.food-when {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  font-weight: 600;
-  margin: 6px 2px -2px;
-}
-.food-meal {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 10px 12px;
-  min-height: 44px;
-}
-.food-thumb {
-  width: 56px;
-  height: 56px;
-  border-radius: var(--r-input);
-  object-fit: cover;
-  flex: none;
-  background: var(--surface-2);
 }
 .food-thumb-none {
   display: grid;
@@ -332,27 +253,6 @@
   color: var(--steel-text);
   font: inherit;
   font-weight: 600;
-}
-.food-meal-wrap {
-  position: relative;
-}
-.food-meal-star {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  background: none;
-  color: var(--text-3);
-}
-.food-meal-wrap .food-meal-k {
-  margin-right: 28px;
-}
-.food-meal-waiting {
-  border-style: dashed;
 }
 .food-review {
   color: var(--warn-text);
@@ -1680,4 +1580,377 @@ button.food-est-note {
   color: var(--text);
   font: inherit;
   font-size: var(--fs-secondary);
+}
+
+/* Today, direction A (FOOD_TRACKER_PLAN.md; binding mock docs/mocks/food-tracker/today/dir-a.html).
+   The hero: eaten (--amber, inner) and burned (--green, outer) as two glowing arcs on one scale,
+   each over the owner's own 7-day range (the shade) with a tick at its average. Everything else
+   steps down a size. */
+.fe-card {
+  padding: 16px 16px 14px;
+}
+.fe-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fe-src {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.fe-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.fe-ring {
+  position: relative;
+  width: 172px;
+  height: 172px;
+  flex: none;
+}
+.fe-ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.fe-lane {
+  fill: none;
+  stroke-linecap: round;
+}
+.fe-burned {
+  --fe: var(--green);
+}
+.fe-eaten {
+  --fe: var(--amber);
+}
+.fe-track {
+  stroke: var(--surface-2);
+  stroke-width: 12;
+}
+.fe-range {
+  stroke: var(--fe);
+  stroke-opacity: 0.2;
+  stroke-width: 12;
+}
+.fe-glow {
+  stroke: var(--fe);
+  stroke-width: 15;
+  opacity: 0.55;
+}
+[data-theme="light"] .fe-glow {
+  opacity: 0.28;
+}
+.fe-val {
+  stroke: var(--fe);
+  stroke-width: 7;
+}
+.fe-dot {
+  fill: var(--fe);
+  opacity: 0.6;
+}
+.fe-tick {
+  stroke: var(--text);
+  stroke-width: 2;
+  opacity: 0.85;
+}
+.fe-ctr {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding-top: 4px;
+}
+.fe-ctr b {
+  font-size: calc(30px * var(--font-scale));
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.fe-ctr small {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  line-height: 1.3;
+  max-width: 110px;
+}
+.fe-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.fe-stat {
+  display: flex;
+  flex-direction: column;
+}
+.fe-l {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-micro);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  font-weight: 650;
+  color: var(--fe);
+}
+.fe-eaten .fe-l {
+  color: var(--warn-text);
+}
+.fe-burned .fe-l {
+  color: var(--ok-text);
+}
+.fe-pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fe);
+  box-shadow: 0 0 8px var(--fe);
+}
+.fe-v {
+  font-size: calc(22px * var(--font-scale));
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.fe-v small {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  font-weight: 500;
+  margin-left: 3px;
+}
+.fe-u {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.fe-u b {
+  color: var(--text-2);
+  font-weight: 550;
+}
+.fe-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+/* Sleep against the week: a chip beside the figure, bed and wake under the bar. */
+.food-sleep-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.food-sleep-cmp {
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.food-ends {
+  display: flex;
+  justify-content: space-between;
+  margin: -2px 0 6px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.food-resting {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.food-resting b {
+  color: var(--text);
+  font-weight: 600;
+}
+/* Weight as a slim row. */
+.fw-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 14px;
+}
+.fw-v {
+  display: block;
+  margin-top: 4px;
+  font-size: calc(20px * var(--font-scale));
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+.fw-v small {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  font-weight: 500;
+  margin-left: 3px;
+}
+.fw-dash {
+  color: var(--text-3);
+}
+.fw-none {
+  opacity: 0.55;
+}
+.fw-u {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+/* Meals in one card: the day strip, then a heading per slot. */
+.fm-card {
+  padding: 14px 16px;
+}
+.fm-empty {
+  margin: 8px 0 2px;
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+  text-align: center;
+}
+.fm-strip {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 6px 0 8px;
+  overflow: visible;
+}
+.fm-strip text {
+  font-size: 10px;
+  fill: var(--text-3);
+}
+.fm-strip-day,
+.fm-strip-gone {
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.fm-strip-day {
+  stroke: var(--border);
+}
+.fm-strip-gone {
+  stroke: var(--text-3);
+}
+.fm-strip-now {
+  fill: var(--text);
+}
+.fm-strip-dot {
+  fill: var(--amber);
+  opacity: 0.85;
+}
+.fm-slot {
+  padding: 2px 0;
+}
+.fm-slot + .fm-slot {
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+  padding-top: 10px;
+}
+.fm-slot-h {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.fm-slot-h b {
+  font-size: var(--fs-secondary);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  font-weight: 650;
+}
+.fm-slot-h span {
+  flex: 1;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.fm-slot-h em {
+  font-style: normal;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.fm-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.fm-t {
+  width: 60px;
+  flex: none;
+  white-space: nowrap;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.fm-thumb {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--surface-2);
+}
+.fm-nm {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.fm-nm small {
+  margin-top: 1px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.fm-k {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.fm-k small {
+  font-weight: 400;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.fm-fixed {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--steel-text);
+}
+.fm-fav {
+  color: var(--warn-text);
+}
+.fm-waiting .fm-nm small {
+  color: var(--warn-text);
 }

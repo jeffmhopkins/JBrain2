@@ -69,6 +69,20 @@ export function clockTime(iso: string): string {
   return new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
 
+/** A clock time the short way the Today page writes it: "11:17a", "6p". From "HH:MM". */
+export function shortClock(hhmm: string): string {
+  const [h = 0, m = 0] = hhmm.split(":").map(Number);
+  const hour = h % 12 || 12;
+  const half = h < 12 ? "a" : "p";
+  return m === 0 ? `${hour}${half}` : `${hour}:${String(m).padStart(2, "0")}${half}`;
+}
+
+/** The local "HH:MM" of an ISO time, for `shortClock`. */
+export function localHHMM(iso: string): string {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 /** Minutes as the house writes a duration: "7h 05m", or "45m" under an hour. */
 export function minutesText(min: number): string {
   const m = Math.round(min);
