@@ -6839,6 +6839,42 @@ DRIVE_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += DRIVE_PATCHES
 
+# An unplaced voice is his person's unless he knows otherwise (owner, 2026-12-26: "by default
+# Dave should assume that it is me unless he knows otherwise, unless he's in an environment
+# where there's multiple people"). On that day's drive the voice match placed none of 111
+# transcripts in the truck, with only the owner there and his face matched. The words only:
+# nothing on the box or the page grants anything on a voice match, so an assumed one opens
+# nothing.
+VOICE_DEFAULT_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/prompts.js",
+        "When voice and face disagree, or someone tells you who they are, believe the people.",
+        "When voice and face disagree, or someone tells you who they are, believe the people."
+        " When the match does not know the voice, it is most likely your person: it often misses"
+        " them in noise or from across a room. Take it to be them unless you know someone else is"
+        " here. With several people around (other faces in your look, other voices, someone else"
+        " named lately), any of them could be talking, so hold that loosely.",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "var _gbSpeaker=null;",
+        "var _gbSpeaker=null;"
+        " function gbWhoLine(txt){ if(/one you know|voice again/i.test(txt)) return txt+\": that is who you are answering.\";"
+        " var o=(typeof ownerTok===\"function\"&&ownerTok())||\"\";"
+        " return txt+\": the match often misses \"+(o||\"your person\")+\"'s voice, so take it to be \"+(o?o+\", your person\":\"your person\")+\","
+        " unless you know someone else is here; with several people around, hold that loosely.\"; }",
+        1,
+    ),
+    (
+        "v3/next.html",
+        '_gbSpeaker.txt+": that is who you are answering.":"";',
+        "gbWhoLine(_gbSpeaker.txt):\"\";",
+        1,
+    ),
+]
+PATCHES += VOICE_DEFAULT_PATCHES
+
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "relay_chip.py",
