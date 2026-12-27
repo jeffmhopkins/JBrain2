@@ -372,6 +372,9 @@ export function Omnibox({
     liveShown.current = null;
     livePaused.current = true;
     const kept = typedOverLive(shown, value, caret);
+    // Left as typed when nothing needs taking out: a rewrite mid-word can upset a keyboard's
+    // composing.
+    if (kept.text === value) return setText(value);
     setPlaced(kept.text, kept.caret);
   }
 

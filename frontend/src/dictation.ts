@@ -383,6 +383,22 @@ export function typedOverLive(
   caret: number,
 ): { text: string; caret: number } {
   const old = shown.text;
+  const { base, from, to, end } = shown;
+  // Read the plainest way first: the edit sits wholly before the live words, wholly after them,
+  // or between them and the space put after them, which is where a person types next.
+  if (value.endsWith(old.slice(from))) {
+    const at = value.length - (old.length - from);
+    return { text: value.slice(0, at) + base.slice(from), caret: Math.min(caret, at) };
+  }
+  if (value.startsWith(old.slice(0, end))) {
+    return { text: base.slice(0, to) + value.slice(end), caret: Math.max(to, caret - (end - to)) };
+  }
+  const head = old.slice(0, shown.caret);
+  const tail = old.slice(shown.caret);
+  if (value.length >= old.length && value.startsWith(head) && value.endsWith(tail)) {
+    const added = value.slice(head.length, value.length - tail.length);
+    return { text: base.slice(0, to) + added + base.slice(to), caret: to + added.length };
+  }
   let pre = 0;
   while (pre < old.length && pre < value.length && old[pre] === value[pre]) pre++;
   let suf = 0;
@@ -393,20 +409,11 @@ export function typedOverLive(
   )
     suf++;
   const cutEnd = old.length - suf;
+  // Inside the live words (a backspace on them): only they go.
+  if (pre >= from && cutEnd <= end) return { text: base, caret: from };
+  // Across them (a selection replaced): the edit, on the text as it was around them.
   const added = value.slice(pre, value.length - suf);
-  const { base, from, to, end } = shown;
-  if (cutEnd <= from) {
-    // Before them: the edit as made, then the text from where they stood.
-    const at = from + (value.length - old.length);
-    return { text: value.slice(0, at) + base.slice(from), caret };
-  }
-  if (pre >= end) {
-    // After them: the text up to where they stood, then the rest as edited.
-    return { text: base.slice(0, to) + value.slice(end), caret: caret - (end - to) };
-  }
-  if (pre >= shown.caret && cutEnd === pre) {
-    // Typed just after the words (before the space put after them).
-    return { text: base.slice(0, to) + added + base.slice(to), caret: to + added.length };
-  }
-  return { text: base, caret: from };
+  const start = Math.min(pre, from);
+  const rest = cutEnd > end ? to + (cutEnd - end) : to;
+  return { text: base.slice(0, start) + added + base.slice(rest), caret: start + added.length };
 }

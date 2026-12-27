@@ -347,6 +347,17 @@ describe("live words in the composer", () => {
     expect(typedOverLive(shown, "Plant hosta", 11)).toEqual({ text: "Plant ", caret: 6 });
   });
 
+  it("keep a letter typed just before them", () => {
+    const shown = showLive("Plant ", 6, 6, "hostas");
+    expect(typedOverLive(shown, "Plant hhostas", 7)).toEqual({ text: "Plant h", caret: 7 });
+  });
+
+  it("let a select-all delete stay deleted", () => {
+    const shown = showLive("Plant  today", 6, 6, "hostas");
+    expect(typedOverLive(shown, "", 0)).toEqual({ text: "", caret: 0 });
+    expect(typedOverLive(shown, "x", 1)).toEqual({ text: "x", caret: 1 });
+  });
+
   it("give back a word they stood in for", () => {
     const shown = showLive("plant fens there", 8, 8, "ferns");
     expect(shown.text).toBe("plant ferns there");
