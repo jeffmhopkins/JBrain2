@@ -56,21 +56,33 @@ describe("photoTime", () => {
       const got = exifTakenAt(
         buf(jpeg({ original: "2026:12:26 08:10:00", offset: "-05:00", little })),
       );
-      expect(got?.toISOString()).toBe("2026-12-26T13:10:00.000Z");
+      expect(got?.at.toISOString()).toBe("2026-12-26T13:10:00.000Z");
+      expect(got?.original).toBe(true);
     }
   });
 
   it("reads a time with no offset on this phone's clock", () => {
     const got = exifTakenAt(buf(jpeg({ original: "2026:12:26 08:10:00" })));
-    expect(got?.getTime()).toBe(new Date(2026, 11, 26, 8, 10, 0).getTime());
+    expect(got?.at.getTime()).toBe(new Date(2026, 11, 26, 8, 10, 0).getTime());
   });
 
   it("falls back to the picture's saved time, and finds nothing in a picture without EXIF", () => {
     const got = exifTakenAt(buf(jpeg({ saved: "2026:12:25 19:00:00" })));
-    expect(got?.getTime()).toBe(new Date(2026, 11, 25, 19, 0, 0).getTime());
+    expect(got).toEqual({ at: new Date(2026, 11, 25, 19, 0, 0), original: false });
     expect(exifTakenAt(buf(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 2])))).toBeNull();
     expect(exifTakenAt(buf(new Uint8Array([0x89, 0x50, 0x4e, 0x47])))).toBeNull();
     expect(exifInstant("not a time", null)).toBeNull();
+    // A camera with no clock: zeros, or fields Date would roll into another day.
+    for (const bad of [
+      "0000:00:00 00:00:00",
+      "2026:13:01 08:00:00",
+      "2026:12:32 08:00:00",
+      "2026:12:26 24:00:00",
+      "2026:12:26 08:60:00",
+      "2026:12:26 08:00:61",
+    ]) {
+      expect(exifInstant(bad, null)).toBeNull();
+    }
   });
 
   it("uses the file's date when the picture has none, and nothing later than now", async () => {
@@ -83,6 +95,11 @@ describe("photoTime", () => {
       at: new Date("2026-12-26T08:10:00Z"),
       from: "photo",
     });
+    // Only IFD0's DateTime (the file's last write) is a file date, not the photo's.
+    const resaved = new File([jpeg({ saved: "2026:12:25 19:00:00" })], "r.jpg", {
+      lastModified: now.getTime() - 60_000,
+    });
+    expect((await photoTakenAt(resaved, now))?.from).toBe("file");
     const png = new File(["png"], "b.png", { type: "image/png", lastModified: 1_000_000 });
     expect(await photoTakenAt(png, now)).toEqual({ at: new Date(1_000_000), from: "file" });
     const ahead = new File([jpeg({ original: "2027:01:01 08:00:00" })], "c.jpg", {

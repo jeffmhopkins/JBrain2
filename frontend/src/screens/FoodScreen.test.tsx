@@ -283,6 +283,38 @@ describe("FoodScreen", () => {
     expect(within(screen.getByRole("dialog")).queryByText(/file date/)).toBeNull();
   });
 
+  it("logs a picture taken days ago now, with its own time one tap away", async () => {
+    vi.spyOn(api, "foodDay").mockImplementation(async (date) => foodDay({ date }));
+    const taken = new Date(Date.now() - 5 * 86_400_000);
+    const saved = lunch({ approved_at: null, id: "m-old" });
+    const create = vi.spyOn(api, "foodCreateMeal").mockResolvedValue(saved);
+    vi.spyOn(api, "foodMeal").mockResolvedValue(saved);
+    const retime = vi
+      .spyOn(api, "foodRetimeMeal")
+      .mockResolvedValue({ ...saved, eaten_at: taken.toISOString() });
+    render(<FoodScreen onClose={() => {}} shrink={async (f) => f} />);
+    await screen.findByText(/Nothing logged yet/);
+    const before = Date.now();
+    const photo = new File(["png"], "old.png", {
+      type: "image/png",
+      lastModified: taken.getTime(),
+    });
+    fireEvent.change(screen.getByTestId("food-library"), { target: { files: [photo] } });
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(Date.parse(create.mock.calls[0]?.[0].eatenAt ?? "")).toBeGreaterThanOrEqual(
+      before - 1000,
+    );
+    const sheet = await screen.findByRole("dialog");
+    const day = taken.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    expect(within(sheet).getByText(new RegExp(`Photo taken ${day}`))).toHaveTextContent(
+      "logged now",
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Use that time" }));
+    await waitFor(() =>
+      expect(retime).toHaveBeenCalledWith("m-old", taken.toISOString(), expect.any(Number)),
+    );
+  });
+
   it("logs a photo taken here at the moment it was taken", async () => {
     vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
     const create = vi
@@ -687,6 +719,50 @@ describe("FoodScreen", () => {
     expect(cam).toHaveClass("food-fab-cue");
     fireEvent.click(cam);
     expect(cam).not.toHaveClass("food-fab-cue");
+  });
+
+  it("offers the phone's camera or its photos where the page can't open a camera", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    const clicked: string[] = [];
+    vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (
+      this: HTMLInputElement,
+    ) {
+      clicked.push(this.dataset.testid ?? "");
+    });
+    render(<FoodScreen onClose={() => {}} />);
+    await screen.findByText(/Nothing logged yet/);
+    fireEvent.click(screen.getByRole("button", { name: "Photograph a meal" }));
+    let sheet = screen.getByRole("dialog", { name: "Add a photo" });
+    fireEvent.click(within(sheet).getByRole("button", { name: /Choose from phone/ }));
+    expect(clicked).toEqual(["food-library"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Photograph a meal" }));
+    sheet = screen.getByRole("dialog", { name: "Add a photo" });
+    fireEvent.click(within(sheet).getByRole("button", { name: /Camera/ }));
+    expect(clicked).toEqual(["food-library", "food-camera"]);
+  });
+
+  it("opens the phone's photos from its own camera's gallery slot", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: vi.fn() },
+      configurable: true,
+    });
+    try {
+      vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+      const camera = vi.fn(async () => ({ stream: null, stop: vi.fn(), grab: vi.fn() }));
+      const clicked: string[] = [];
+      vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (
+        this: HTMLInputElement,
+      ) {
+        clicked.push(this.dataset.testid ?? "");
+      });
+      render(<FoodScreen onClose={() => {}} camera={camera} cameraCue />);
+      await act(async () => undefined);
+      fireEvent.click(screen.getByRole("button", { name: "Choose from phone" }));
+      expect(clicked).toEqual(["food-library"]);
+    } finally {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    }
   });
 
   it("opens its own full-screen camera where the page can, and logs the still it takes", async () => {

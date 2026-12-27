@@ -39,14 +39,31 @@ interface MealSheetProps {
   /** Move the meal to when it was eaten, an ISO time. */
   onRetime?: ((eatenAt: string) => Promise<void>) | undefined;
   /** A picture chosen from the phone: where its time came from, said beside it. */
-  takenFrom?: "photo" | "file" | "now" | undefined;
+  taken?: Taken | undefined;
 }
+
+/** Where a chosen picture's meal time came from. `old`: taken days ago, so logged now, with
+ *  the photo's time (`at`) one tap away. */
+export type Taken = { from: "photo" | "file" | "now" } | { from: "old"; at: string };
+
+/** Retiming reaches back a year at most (the box refuses further). */
+const RETIME_BACK_MS = 365 * 24 * 3600_000;
 
 const TAKEN_HINT = {
   photo: "From when the photo was taken.",
   file: "From the picture's file date. Check it's right.",
   now: "The picture had no time on it. Set when you ate it.",
 } as const;
+
+/** "Dec 19", or "Dec 19, 2025" for another year. */
+function takenDay(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
+  });
+}
 
 /** "Today 8:10 AM", "Yesterday …", or a short weekday date. */
 function eatenText(iso: string): string {
@@ -109,7 +126,7 @@ export function MealSheet({
   onLogZero,
   onRetext,
   onRetime,
-  takenFrom,
+  taken,
 }: MealSheetProps) {
   const [armed, setArmed] = useState(false);
   // The description being retyped, or null while it is shown as said.
@@ -298,7 +315,26 @@ export function MealSheet({
                 <span>Eaten {eatenText(meal.eaten_at)}</span>
                 <span className="food-est-when-change">Change</span>
               </button>
-              {takenFrom && <p className="food-hint">{TAKEN_HINT[takenFrom]}</p>}
+              {taken?.from === "old" ? (
+                <p className="food-hint">
+                  Photo taken {takenDay(taken.at)}, logged now
+                  {Date.now() - Date.parse(taken.at) <= RETIME_BACK_MS && (
+                    <>
+                      {" · "}
+                      <button
+                        type="button"
+                        className="food-est-when-use"
+                        disabled={busy}
+                        onClick={() => run(() => onRetime(taken.at))}
+                      >
+                        Use that time
+                      </button>
+                    </>
+                  )}
+                </p>
+              ) : (
+                taken && <p className="food-hint">{TAKEN_HINT[taken.from]}</p>
+              )}
             </div>
           ))}
 

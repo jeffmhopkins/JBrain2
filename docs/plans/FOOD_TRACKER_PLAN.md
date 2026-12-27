@@ -852,12 +852,18 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
   shutter) is *Choose from phone*, an `accept="image/*"` input without `capture`; Photo and the
   `/food/camera` shortcut still open the camera. The picked picture's meal is at its taken time:
   EXIF DateTimeOriginal plus OffsetTimeOriginal read on the phone before the picture is shrunk
-  (which drops EXIF), a time with no offset read on the phone's clock, else the file's date; one
-  later than now is logged now. The review sheet's *Eaten* line changes it for any meal:
-  `PUT /api/food/meals/{id}/time` `{eaten_at, tz_offset_minutes}` moves the meal and recomputes
-  its label from the new time; the count and lines stay, a time more than 5 minutes ahead is 422,
-  and the meal's note keeps the time it was captured at. Where the page can't open a camera,
-  Photo is still the phone's camera alone.
+  (which drops EXIF), a time with no offset read on the phone's clock (fields out of range, a
+  camera with no clock set, count as none), else IFD0's DateTime or the file's date, both said as
+  the file's date since they record a write, not the shot; one later than now is logged now. A
+  picture taken more than 3 days ago is logged now too, as what he is most likely eating, and the
+  review says *Photo taken Dec 19, logged now · Use that time* (one tap moves it there; offered
+  within the year the box accepts). The review sheet's *Eaten* line changes it for any meal:
+  `PUT /api/food/meals/{id}/time` `{eaten_at, tz_offset_minutes}` (both required) moves the meal
+  and recomputes its label from the new time; the count and lines stay. A time more than 5
+  minutes ahead, before 2000, more than a year back, or off the calendar once shifted by its
+  offset is 422, on capture and favourite logs as well. The meal's note keeps the time it was
+  captured at. Where the page can't open a camera, Photo opens a small *Add a photo* sheet with
+  *Camera* and *Choose from phone*.
 
 ### Today, direction A · the balance ring (2026-12-27)
 

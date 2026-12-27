@@ -1,7 +1,7 @@
 """Today's "usual by now" on GET /api/food/day against real Postgres (FOOD_TRACKER_PLAN.md,
 "Today, direction A"): the last 7 complete days' eaten to this hour, their burn scaled to it,
-and the 7 nights and resting rates before the day. Pinned to a fixed `now` in March 2025, a
-span no other test writes."""
+and the 7 nights and resting rates before the day. Pinned to a fixed `now` 90 days back, a
+span no other test writes (and inside the year a meal time may reach back)."""
 
 import uuid
 from datetime import UTC, date, datetime, timedelta
@@ -23,8 +23,8 @@ pytestmark = [
     pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
 ]
 
-DAY = date(2025, 3, 10)
-NOW = datetime(2025, 3, 10, 12, 0, tzinfo=UTC)
+DAY = datetime.now(UTC).date() - timedelta(days=90)
+NOW = datetime(DAY.year, DAY.month, DAY.day, 12, 0, tzinfo=UTC)
 
 
 def _at(day: date, hour: int, minute: int = 0) -> str:
@@ -93,7 +93,7 @@ async def test_the_day_carries_the_owners_own_week_at_this_hour(
         assert whole.typical_burned.avg == 2700.0
 
         # A day whose week holds nothing has no "usual" at all, never a zero.
-        empty = await repo.day(owner, date(2025, 1, 5), 0, now=NOW)
+        empty = await repo.day(owner, DAY - timedelta(days=150), 0, now=NOW)
         assert empty.typical_eaten is None and empty.typical_burned is None
         # The route carries the fields; the favourite flag rides on every meal.
         got = client.get("/api/food/day", params={"date": d1.isoformat()}).json()

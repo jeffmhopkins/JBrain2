@@ -8,8 +8,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, foodPhotoUrl } from "../api/client";
 import { PhotoCamera } from "../components/PhotoCamera";
+import { Sheet } from "../components/Sheet";
 import { TopBarVitals } from "../components/TopBarVitals";
-import { ChevronLeftIcon, ChevronRightIcon, DatabaseIcon } from "../components/icons";
+import {
+  CameraIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  DatabaseIcon,
+  ImageIcon,
+} from "../components/icons";
 import { type StartCamera, cameraSupported, startCamera } from "../faceCam";
 import { DockedBar } from "../food/DockedBar";
 import { EnergyCard } from "../food/EnergyCard";
@@ -17,7 +24,7 @@ import { FavouritesSheet, MakeFavouriteSheet } from "../food/FavouriteSheets";
 import { FixLineSheet } from "../food/FixLineSheet";
 import { FoodRefsSheet } from "../food/FoodRefsSheet";
 import { LogTab } from "../food/LogTab";
-import { MealSheet } from "../food/MealSheet";
+import { MealSheet, type Taken } from "../food/MealSheet";
 import { MealsCard } from "../food/MealsCard";
 import { SleepCard } from "../food/SleepCard";
 import { SleepNight } from "../food/SleepNight";
@@ -36,7 +43,7 @@ import {
   tzOffsetMinutes,
 } from "../food/format";
 import { useBurnedSync } from "../food/healthConnect";
-import { type TakenAt, photoTakenAt } from "../food/photoTime";
+import { LOG_NOW_AFTER_MS, photoTakenAt } from "../food/photoTime";
 import type { Favourite, FoodDay, Meal, MealLabel, WeightUnit } from "../food/types";
 import type { SyncStatus } from "../notes/useNotes";
 import { FOOD_PHOTO_MAX, shrinkPhoto } from "../voicePhoto";
@@ -81,6 +88,7 @@ type SheetState =
   | { kind: "favourites" }
   | { kind: "makeFav"; mealId: string }
   | { kind: "refs" }
+  | { kind: "photoPick" }
   | null;
 
 interface Toast {
@@ -183,7 +191,7 @@ export function FoodScreen({
   const libraryRef = useRef<HTMLInputElement>(null);
   // Meals from a picture chosen from the phone, by meal id, and where their time came from:
   // the review says so beside the time, which the owner may need to change.
-  const [picked, setPicked] = useState<ReadonlyMap<string, TakenAt["from"] | "now">>(new Map());
+  const [picked, setPicked] = useState<ReadonlyMap<string, Taken>>(new Map());
   // Our own full-screen viewfinder where the page can open the camera, else the phone's app.
   const [shooting, setShooting] = useState(false);
   const pendingPhotos = useRef(new Map<string, PendingPhoto>());
@@ -397,13 +405,20 @@ export function FoodScreen({
     }
     const clientId = crypto.randomUUID();
     const pid = `${PENDING}${clientId}`;
-    const at = taken?.at ?? new Date();
+    const now = new Date();
+    // Days old, it's most likely what he's eating now: logged now, its own time one tap away.
+    const old = taken !== null && now.getTime() - taken.at.getTime() > LOG_NOW_AFTER_MS;
+    const at = taken && !old ? taken.at : now;
     const eatenAt = at.toISOString();
     const url = URL.createObjectURL(blob);
     objectUrls.current.add(url);
     pendingPhotos.current.set(pid, { clientId, blob, eatenAt });
     setPhotos((p) => ({ ...p, [pid]: url }));
-    if (chosen) setPicked((m) => new Map(m).set(pid, taken?.from ?? "now"));
+    if (chosen) {
+      const how: Taken =
+        taken && old ? { from: "old", at: taken.at.toISOString() } : { from: taken?.from ?? "now" };
+      setPicked((m) => new Map(m).set(pid, how));
+    }
     setLocal((list) => [...list, { ...blankMeal(pid, eatenAt), meal_label: guessLabel(at) }]);
     setDate(localDate(at));
     setSheet({ kind: "meal", id: pid });
@@ -496,7 +511,6 @@ export function FoodScreen({
     say({ text: `Saved "${name}" as a favourite` });
   }
 
-  /** The owner retyped what he had: a meal still waiting is counted again, so it polls anew. */
   /** Move a meal to when it was eaten; Today follows it to that day. */
   async function retime(id: string, eatenAt: string) {
     const meal = await api.foodRetimeMeal(id, eatenAt, tzOffsetMinutes(new Date(eatenAt)));
@@ -512,6 +526,7 @@ export function FoodScreen({
     setLogged((n) => n + 1);
   }
 
+  /** The owner retyped what he had: a meal still waiting is counted again, so it polls anew. */
   async function retext(id: string, text: string) {
     const meal = await api.foodRetextMeal(id, text);
     if (meal.status === "estimating") pollStart.current.set(id, Date.now());
@@ -590,7 +605,8 @@ export function FoodScreen({
   function takePhoto() {
     setCue(false);
     if (cameraSupported()) setShooting(true);
-    else fileRef.current?.click();
+    // No viewfinder of our own, so no gallery slot beside its shutter: ask which, in one tap.
+    else setSheet({ kind: "photoPick" });
   }
 
   const photoOf = (m: Meal): string | null =>
@@ -891,7 +907,7 @@ export function FoodScreen({
           onLogZero={() => logZero(openMeal)}
           onRetext={(text) => retext(openMeal.id, text)}
           onRetime={(at) => retime(openMeal.id, at)}
-          takenFrom={picked.get(openMeal.id)}
+          taken={picked.get(openMeal.id)}
         />
       )}
       {fixMeal && fixItem && (
@@ -924,6 +940,32 @@ export function FoodScreen({
         />
       )}
       {sheet?.kind === "refs" && <FoodRefsSheet onClose={() => setSheet(null)} />}
+      {sheet?.kind === "photoPick" && (
+        <Sheet title="Add a photo" onClose={() => setSheet(null)}>
+          <div className="food-pick">
+            <button
+              type="button"
+              className="food-btn food-btn-primary food-pick-btn"
+              onClick={() => {
+                setSheet(null);
+                fileRef.current?.click();
+              }}
+            >
+              <CameraIcon size={18} /> Camera
+            </button>
+            <button
+              type="button"
+              className="food-btn food-pick-btn"
+              onClick={() => {
+                setSheet(null);
+                libraryRef.current?.click();
+              }}
+            >
+              <ImageIcon size={18} /> Choose from phone
+            </button>
+          </div>
+        </Sheet>
+      )}
       {sheet?.kind === "favourites" && (
         <FavouritesSheet
           favourites={favourites}

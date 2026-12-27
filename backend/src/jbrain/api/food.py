@@ -82,6 +82,12 @@ def get_sql_notes(request: Request) -> SqlNotesRepo:
 SqlNotesDep = Annotated[SqlNotesRepo, Depends(get_sql_notes)]
 
 
+# A meal time before this, or further back than `OLDEST_BACK`, is a broken clock or a typo,
+# not a meal: refused rather than filed under a day nobody will ever look at.
+EARLIEST_MEAL = datetime(2000, 1, 1, tzinfo=UTC)
+OLDEST_BACK = timedelta(days=366)
+
+
 def _instant(raw: str | None, tz_offset_minutes: int) -> datetime:
     """A client time as an aware instant. A bare local time is read on the client's own
     clock, which is what a phone that drops the offset meant."""
@@ -89,11 +95,17 @@ def _instant(raw: str | None, tz_offset_minutes: int) -> datetime:
         return datetime.now(UTC)
     try:
         parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
-    except ValueError:
+        at = (
+            (parsed - timedelta(minutes=tz_offset_minutes)).replace(tzinfo=UTC)
+            if parsed.tzinfo is None
+            else parsed.astimezone(UTC)
+        )
+    except (ValueError, OverflowError):
+        # OverflowError: year 1 or 9999 shifted by its offset runs off the calendar.
         raise HTTPException(status_code=422, detail="eaten_at is not an ISO time") from None
-    if parsed.tzinfo is None:
-        return (parsed - timedelta(minutes=tz_offset_minutes)).replace(tzinfo=UTC)
-    return parsed
+    if at < EARLIEST_MEAL or at < datetime.now(UTC) - OLDEST_BACK:
+        raise HTTPException(status_code=422, detail="eaten_at is more than a year ago")
+    return at
 
 
 async def _announce(maker: SessionMakerDep, ctx: SessionContext, note_id: str, domain: str) -> None:
@@ -237,7 +249,8 @@ async def retext_meal(
 
 class MealTime(BaseModel):
     eaten_at: str = Field(min_length=1, max_length=64)
-    tz_offset_minutes: int = Field(default=0, ge=-1080, le=1080)
+    # Required: a bare local time read on the wrong offset moves the meal by hours.
+    tz_offset_minutes: int = Field(ge=-1080, le=1080)
 
 
 # A phone's clock and the box's can disagree by a little; a meal eaten later than this isn't one.

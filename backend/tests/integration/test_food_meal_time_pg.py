@@ -57,14 +57,30 @@ async def test_a_meal_moves_to_when_it_was_eaten(
         assert got["kcal"] == logged["kcal"] and got["approved_at"] == logged["approved_at"]
         assert client.get(f"/api/food/meals/{meal['id']}").json()["meal_label"] == "dinner"
 
+        def put(mid: str, eaten_at: str, **extra: object) -> int:
+            body = {"eaten_at": eaten_at, "tz_offset_minutes": -300, **extra}
+            return client.put(f"/api/food/meals/{mid}/time", json=body).status_code
+
         ahead = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
-        future = client.put(f"/api/food/meals/{meal['id']}/time", json={"eaten_at": ahead})
-        assert future.status_code == 422
-        bad = client.put(f"/api/food/meals/{meal['id']}/time", json={"eaten_at": "soon"})
-        assert bad.status_code == 422
-        missing = client.put(
-            f"/api/food/meals/{uuid.uuid4()}/time", json={"eaten_at": f"{yesterday}T12:00:00"}
+        assert put(meal["id"], ahead) == 422
+        assert put(meal["id"], "soon") == 422
+        # Off the calendar once shifted by its offset, before 2000, or over a year back.
+        assert put(meal["id"], "0001-01-01T00:00:00", tz_offset_minutes=60) == 422
+        assert put(meal["id"], "9999-12-31T23:59:00", tz_offset_minutes=-60) == 422
+        assert put(meal["id"], "1999-12-31T12:00:00+00:00") == 422
+        long_ago = (datetime.now(UTC) - timedelta(days=400)).isoformat()
+        assert put(meal["id"], long_ago) == 422
+        # The offset is required: a bare time on a guessed offset moves the meal by hours.
+        no_tz = client.put(
+            f"/api/food/meals/{meal['id']}/time", json={"eaten_at": f"{yesterday}T12:00:00"}
         )
-        assert missing.status_code == 404
+        assert no_tz.status_code == 422
+        assert put(str(uuid.uuid4()), f"{yesterday}T12:00:00") == 404
+        # A capture's time is held to the same bounds.
+        made_old = client.post(
+            "/api/food/meals",
+            data={"client_id": f"m-{uuid.uuid4()}", "note": "eggs", "eaten_at": long_ago},
+        )
+        assert made_old.status_code == 422
     finally:
         client.__exit__(None, None, None)

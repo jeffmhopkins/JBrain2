@@ -3152,15 +3152,19 @@ a pill under *Use the phone camera* when the lens fails): an `<input accept="ima
 `capture`, so Android opens its photo picker, handed off like the phone's camera. Photo still opens
 the camera in one tap, and the shortcut's `/food/camera` still lands on it. A chosen picture's meal
 is at its taken time (EXIF DateTimeOriginal with OffsetTimeOriginal, read on the phone by
-`food/photoTime.ts`, else the file's date, never later than now), and Today moves to that day.
+`food/photoTime.ts`, else the file's date, never later than now), and Today moves to that day;
+one taken more than 3 days ago is logged now, and its hint reads *Photo taken Dec 19, logged now ·
+**Use that time*** (a `--steel-text` text button that moves it). Where the page can't open a
+camera, Photo opens an *Add a photo* sheet: **Camera** (primary) and **Choose from phone**, 48px
+each with their icons.
 The review sheet carries an **Eaten** line under the words (*Eaten Yesterday 8:10 AM* in
 `--text-2`, *Change* in `--steel-text`, 44px tall): a tap opens a `datetime-local` with Cancel and
 Save (`PUT /meals/{id}/time`). Under it, for a chosen picture only, a `food-hint` says where the
 time came from (*From when the photo was taken.*, *From the picture's file date. Check it's
 right.*, or *The picture had no time on it. Set when you ate it.*).
 
-- **No goal or target appears anywhere** — no line, ring or "remaining" figure. The owner set
-  none (plan §8).
+- **No goal or target appears anywhere** — no goal line, goal ring or "remaining" figure; the
+  energy ring's only yardstick is the owner's own week. The owner set none (plan §8).
 - **Three tabs** (F4; binding mocks `docs/mocks/food-tracker/health-tabs/`, direction A with C's
   Trends cursor): *Today / Trends / Log* as the house segmented control under the top bar, not a
   bottom nav. The tab rides the address (`?tab=trends`, `?tab=log`; Today has none), so Back and a

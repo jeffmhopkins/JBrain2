@@ -4,10 +4,17 @@
 // falls back to the file's own date. Only JPEG carries EXIF this way, and a picture shrunk by the
 // page loses it, so this reads the file as picked.
 
-/** A picture's taken time, and where it came from: the picture's own record, or the file. */
+/** A picture's taken time, and where it came from: the camera's own record of the shot, or a
+ *  date that only says when the file was written (IFD0 DateTime, or the file's own date). */
 export interface TakenAt {
   at: Date;
   from: "photo" | "file";
+}
+
+/** An EXIF time and whether it is the camera's DateTimeOriginal. */
+export interface ExifTime {
+  at: Date;
+  original: boolean;
 }
 
 // Enough for the APP1 segment, which sits at the front and is capped at 64 KB.
@@ -59,7 +66,24 @@ export function exifInstant(stamp: string, offset: string | null): Date | null {
   const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(stamp.trim());
   if (!m) return null;
   const [, y, mo, d, h, mi, s] = m.map(Number) as [number, ...number[]];
-  if (!y || !mo || !d) return null;
+  // A camera with no clock set writes zeros or nonsense; Date would roll 13:45 into next year.
+  if (
+    y === undefined ||
+    mo === undefined ||
+    d === undefined ||
+    h === undefined ||
+    mi === undefined ||
+    s === undefined ||
+    y < 1900 ||
+    mo < 1 ||
+    mo > 12 ||
+    d < 1 ||
+    d > 31 ||
+    h > 23 ||
+    mi > 59 ||
+    s > 60
+  )
+    return null;
   const off = offset ? /^([+-])(\d{2}):(\d{2})$/.exec(offset.trim()) : null;
   if (off) {
     const sign = off[1] === "-" ? -1 : 1;
@@ -71,8 +95,8 @@ export function exifInstant(stamp: string, offset: string | null): Date | null {
   return Number.isNaN(at.getTime()) ? null : at;
 }
 
-/** The EXIF taken time in a JPEG's first bytes, or null. */
-export function exifTakenAt(buf: ArrayBuffer): Date | null {
+/** The EXIF time in a JPEG's first bytes, or null. */
+export function exifTakenAt(buf: ArrayBuffer): ExifTime | null {
   const view = new DataView(buf);
   if (view.byteLength < 4 || view.getUint16(0) !== 0xffd8) return null;
   let at = 2;
@@ -90,7 +114,7 @@ export function exifTakenAt(buf: ArrayBuffer): Date | null {
   return null;
 }
 
-function fromTiff(view: DataView, tiff: number): Date | null {
+function fromTiff(view: DataView, tiff: number): ExifTime | null {
   if (tiff + 8 > view.byteLength) return null;
   const order = view.getUint16(tiff);
   if (order !== 0x4949 && order !== 0x4d4d) return null;
@@ -107,10 +131,12 @@ function fromTiff(view: DataView, tiff: number): Date | null {
   const original = pick(exif, TAG_ORIGINAL);
   if (original) {
     const taken = exifInstant(original, pick(exif, TAG_OFFSET_ORIGINAL));
-    if (taken) return taken;
+    if (taken) return { at: taken, original: true };
   }
+  // IFD0 DateTime is when the file was last written (an editor, a resave), not the shot.
   const saved = pick(ifd0, TAG_DATETIME);
-  return saved ? exifInstant(saved, null) : null;
+  const at = saved ? exifInstant(saved, null) : null;
+  return at ? { at, original: false } : null;
 }
 
 // An older WebView's Blob has no arrayBuffer(); FileReader reads it everywhere.
@@ -124,10 +150,14 @@ function readHead(blob: Blob): Promise<ArrayBuffer> {
   });
 }
 
+/** Older than this, a chosen picture is logged now: picking last week's photo is far more often
+ *  "this is what I'm eating" than a meal being filed late, and the review offers its time. */
+export const LOG_NOW_AFTER_MS = 3 * 24 * 3600_000;
+
 /** When the picture was taken: its EXIF time, else the file's date. Null when neither is a
  *  time a meal could have been eaten at (none, or later than now). */
 export async function photoTakenAt(file: File, now: Date = new Date()): Promise<TakenAt | null> {
-  let taken: Date | null = null;
+  let taken: ExifTime | null = null;
   try {
     taken = exifTakenAt(await readHead(file.slice(0, HEAD_BYTES)));
   } catch {
@@ -136,7 +166,9 @@ export async function photoTakenAt(file: File, now: Date = new Date()): Promise<
   // A phone's clock can run a little ahead of the box's; a picture "taken" later than that
   // has a wrong clock, and its meal is logged now instead.
   const ahead = now.getTime() + 5 * 60_000;
-  if (taken && taken.getTime() <= ahead) return { at: taken, from: "photo" };
+  if (taken && taken.at.getTime() <= ahead) {
+    return { at: taken.at, from: taken.original ? "photo" : "file" };
+  }
   if (file.lastModified > 0 && file.lastModified <= ahead) {
     return { at: new Date(file.lastModified), from: "file" };
   }

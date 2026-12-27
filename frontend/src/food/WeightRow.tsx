@@ -28,7 +28,7 @@ export function WeightRow({
       onClick={onOpen}
       aria-label={weight ? undefined : "Weight: not weighed yet"}
     >
-      <span>
+      <span className="fw-left">
         <span className="food-lab">
           Weight{weight ? ` · ${shortClock(localHHMM(weight.measured_at))}` : ""}
         </span>
