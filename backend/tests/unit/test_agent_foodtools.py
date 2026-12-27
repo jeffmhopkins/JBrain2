@@ -376,7 +376,8 @@ async def test_handlers_read_under_the_granted_context(monkeypatch: pytest.Monke
         quiet = await handlers[name]({"from": span[0], "to": span[1], "show": False}, ctx)
         assert isinstance(quiet, ToolOutput) and quiet.view is None, name
         loud = await handlers[name]({"from": span[0], "to": span[1]}, ctx)
-        assert str(quiet) == str(loud) and loud.view is not None, name
+        assert isinstance(loud, ToolOutput) and loud.view is not None, name
+        assert str(quiet) == str(loud)
     assert all(tuple(s.domain_scopes) == ("general",) for _, s in repo.calls)  # type: ignore[attr-defined]
 
 
