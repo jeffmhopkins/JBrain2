@@ -971,7 +971,11 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   relay, ask-back or turn without owner words). A spoken yes stays off (`SPOKEN_APPROVAL`). A
   favourite logs at once only when his own message names it whole, with no "no" or "don't" ahead.
   A chat that reads a firewalled domain gives it no photo, and a run proposes at most three meals.
-  Every item name it repeats is framed as data. Every turn is also given the
+  Every item name it repeats is framed as data. Its result tells him the card already shows
+  every line, so he answers in one sentence rather than relisting them (not on a spoken turn,
+  which has no card). It takes no `show`: it writes a meal rather than reading data, and its card
+  is the owner's Approve and log, which a data-only call would hide; the food log is read with
+  `read_food_log`. Every turn is also given the
   **current date/time** as ambient context (non-personal). `current_location` is the
   one owner-approved exception: a `web`-gated, jerv-only on-box read of the owner's
   **coarse, coordinate-free presence** (a place name + freshness), which jerv's prompt
