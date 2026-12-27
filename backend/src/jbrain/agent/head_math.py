@@ -28,13 +28,17 @@ from jbrain.agent.agents import MATH_TOOLS
 # that much mental math is what the prompt allows.
 _NUM: Final = r"(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)(?:e[-+]?\d+)?"
 _WORKED: Final = re.compile(
-    rf"(?<![\w.,])({_NUM})\s*(?:\*\*|[*/×÷^])\s*\(?\s*({_NUM})\s*\)?\s*(?:=|≈|~=)\s*-?{_NUM}",
+    # One `\s*` on each side of an optional bracket: two adjacent ones split a long blank run
+    # every possible way and go quadratic.
+    rf"(?<![\w.,])({_NUM})\s*(?:\*\*|[*/×÷^])\s*(?:\(\s*)?({_NUM})(?:\s*\))?\s*(?:=|≈|~=)\s*-?{_NUM}",
     re.IGNORECASE,
 )
 #: Worked figures in one step's thinking before it counts as working by hand.
 MIN_WORKED: Final = 3
 #: Notes in one turn: a reminder that repeats every step is noise the model learns to skip.
 MAX_NUDGES: Final = 2
+#: Thinking read per step: the newest stretch is where the step decided what to call.
+MAX_SCAN_CHARS: Final = 40_000
 _EXAMPLE_CHARS: Final = 60
 
 
@@ -59,7 +63,7 @@ def nudge(reasoning: str, called: Iterable[str], allowed: Iterable[str]) -> str 
     hand, called neither compute tool, and this turn holds one of them."""
     if MATH_TOOLS.isdisjoint(allowed) or not MATH_TOOLS.isdisjoint(called):
         return None
-    worked = worked_figures(reasoning)
+    worked = worked_figures(reasoning[-MAX_SCAN_CHARS:])
     if len(worked) < MIN_WORKED:
         return None
     example = " ".join(worked[0].split())[:_EXAMPLE_CHARS]

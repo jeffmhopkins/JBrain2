@@ -1,6 +1,8 @@
 """The head-math nudge (agent/head_math.py): what counts as arithmetic worked by hand, when the
 note is due, and the loop folding it into jerv's next tool result. No model or database."""
 
+import time
+
 from jbrain.agent.head_math import MAX_NUDGES, MIN_WORKED, nudge, worked_figures
 from jbrain.agent.loop import AgentLoop, ToolContext
 from jbrain.llm import LlmTurn, LlmUsage, ToolCall, ToolResultMessage, UserMessage
@@ -24,6 +26,13 @@ def test_multi_digit_products_and_quotients_count() -> None:
 def test_powers_and_thousands_separators_count_whole() -> None:
     assert worked_figures("2**16 = 65536") == ["2**16 = 65536"]
     assert worked_figures("6,371 * 2 = 12,742") == ["6,371 * 2 = 12,742"]
+
+
+def test_a_long_blank_run_stays_linear() -> None:
+    start = time.monotonic()
+    assert worked_figures("12 * 34" + " " * 50_000 + "x") == []
+    assert worked_figures("3 * ( 3072 ) = 9216") != []
+    assert time.monotonic() - start < 1
 
 
 def test_single_digit_sums_ranges_and_unworked_ratios_do_not() -> None:
