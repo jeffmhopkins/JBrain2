@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package helium314.keyboard.latin
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class JBrainWrittenTest {
+    @Test fun howListsOnlyWhatStillStandsInTheText() {
+        val how = JBrainVoice.how(
+            "I stop what food on the weekend",
+            said = listOf("I stop what", "deleted since", "I stop what"),
+            swiped = listOf("food", "weekend", "week"),
+        )
+        assertEquals(listOf("I stop what") to listOf("food", "weekend"), how)
+    }
+
+    @Test fun allTypedSaysNothing() {
+        assertNull(JBrainVoice.how("typed by hand", listOf("other"), listOf("words")))
+    }
+
+    @Test fun aHeldMarkTakesThePlaceOfTheRecognizersOwn() {
+        assertEquals("Is this working?", JBrainVoice.endWith("Is this working.", "?"))
+        assertEquals("Is this working, ", JBrainVoice.endWith("Is this working ", ","))
+        assertEquals("Hi!", JBrainVoice.endWith("Hi", "!"))
+    }
+
+    @Test fun anAskSaidTwiceButForItsPunctuationIsOne() {
+        assertTrue(JBrainAskRecent.same("Write me a haiku", "write me a haiku."))
+        assertFalse(JBrainAskRecent.same("Write me a haiku", "Write me a poem"))
+    }
+}

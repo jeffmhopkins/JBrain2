@@ -9,6 +9,7 @@ rewritten, never obeyed. The phone never sends a password field's text (`Ear.kee
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -30,6 +31,19 @@ PRESETS: tuple[Preset, ...] = ("clean_up", "shorten", "formal", "custom")
 MAX_CHARS = 4000
 # The owner's own button's instruction, set in the keyboard's settings: a sentence or two.
 MAX_INSTRUCTION = 500
+# The keyboard keeps this many phrases said and words swiped (JBrainVoice.RECENT).
+MAX_HOW = 60
+
+
+@dataclass(frozen=True)
+class How:
+    """Which parts of the text the keyboard took down by voice and which words were swiped;
+    everything else was typed key by key. Each kind slips its own way, so Clean up is told."""
+
+    said: list[str] = field(default_factory=list)
+    swiped: list[str] = field(default_factory=list)
+
+
 # Room for the rewrite plus a local model's thinking ahead of it.
 _MAX_TOKENS = 4096
 
@@ -105,16 +119,41 @@ def _strip(answer: str) -> str:
     return text
 
 
+def _how(how: How | None, text: str) -> str:
+    """The keyboard's word on how the text was written, fenced as the text is (it is the text),
+    or nothing when it has none."""
+    if how is None:
+        return ""
+    said = [p for p in how.said if p.strip() and p in text]
+    swiped = [w for w in how.swiped if w.strip() and w in text]
+    if not said and not swiped:
+        return ""
+    lines = ["How it was written:"]
+    if said:
+        lines.append("Said aloud:")
+        lines += [f"- {' '.join(neutralize_boundary(p).split())}" for p in said]
+    if swiped:
+        words = (" ".join(neutralize_boundary(w).split()) for w in swiped)
+        lines.append("Swiped: " + ", ".join(words))
+    return f"\n\n<{FEED_TAG}>\n" + "\n".join(lines) + f"\n</{FEED_TAG}>"
+
+
 async def rewrite(
-    router: Completer, text: str, preset: Preset, instruction: str | None = None
+    router: Completer,
+    text: str,
+    preset: Preset,
+    instruction: str | None = None,
+    how: How | None = None,
 ) -> str:
     """The rewritten text; raises when the model gave back nothing usable."""
-    fenced = f"<{FEED_TAG}>\n{neutralize_boundary(text)}\n</{FEED_TAG}>"
+    fenced = f"<{FEED_TAG}>\n{neutralize_boundary(text)}\n</{FEED_TAG}>" + _how(how, text)
     ask = f"Rewrite: {preset}"
     if preset == "custom":
         # The owner typed this into their own keyboard's settings, so it is theirs to follow;
         # kept to one line so it can't close the text's fence or add a line of its own.
         ask += f"\nInstruction: {' '.join(neutralize_boundary(instruction or '').split())}"
+        if not text.strip():
+            ask += "\nThe box is empty: write what the instruction asks for."
     for _ in range(_ATTEMPTS):
         with model_calls.about(
             activity=model_calls.ASSISTANT, kind="Keyboard", purpose="Rewriting text"
