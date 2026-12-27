@@ -186,3 +186,16 @@ describe("widget_approval card, the pad", () => {
     expect(screen.getByText("Each run also reads and saves this chat’s pad.")).toBeTruthy();
   });
 });
+
+describe("widget_approval card, the alert words (W3)", () => {
+  it("shows a watch's push line word for word and names a change to it", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    render(
+      <ToolView
+        payload={view({ ...base, change: "alert", alert_template: "{tail} {dist_nm} nm out" })}
+      />,
+    );
+    expect(screen.getByText(/Dave wants to change what a watch’s push says for/)).toBeTruthy();
+    expect(screen.getByText("{tail} {dist_nm} nm out")).toBeTruthy();
+  });
+});

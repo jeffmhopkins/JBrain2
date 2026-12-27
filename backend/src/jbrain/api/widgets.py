@@ -8,7 +8,12 @@ Allow a 409, never an approval of addresses the owner did not see.
 
 The widget card's routes (`cards`, under `/agent/widgets/{id}`) are its refresh and its controls:
 a run with no LLM turn, one at a time, and the owner's values for the inputs. They are the only
-writer of those values, so a turn never sets what fills a URL slot.
+writer of those values, so a turn never sets what fills a URL slot. The card's `viewed` ping tells
+the watch lane someone is looking (a watch run then draws its picture) and draws one a watch run
+left undrawn.
+
+The watch receipt's routes (`watches`, under `/agent/watches/{id}`, W3) are its Pause, Resume and
+Stop, and Allow or Don't on an ask, bound to the cadence, end and rules the card showed.
 """
 
 import uuid
@@ -19,6 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from jbrain.agent.loop import ToolContext
+from jbrain.agent.watches import StaleWatch, Watch, WatchRefused, WatchRepo
 from jbrain.agent.widgetcontrols import ask_of, fill_message
 from jbrain.agent.widgets import (
     StaleProposal,
@@ -35,10 +41,15 @@ from jbrain.db.session import SessionContext
 
 router = APIRouter(prefix="/sessions", dependencies=[Depends(owner_only)])
 cards = APIRouter(prefix="/agent/widgets", dependencies=[Depends(owner_only)])
+watches = APIRouter(prefix="/agent/watches", dependencies=[Depends(owner_only)])
 
 
 def _repo(request: Request) -> WidgetRepo:
     return cast(WidgetRepo, request.app.state.widgets)
+
+
+def _watches(request: Request) -> WatchRepo | None:
+    return cast(WatchRepo | None, getattr(request.app.state, "watches", None))
 
 
 def _key(value: str, what: str) -> str:
@@ -145,10 +156,34 @@ async def decline_widget(
 # --- the widget card: refresh and controls ---------------------------------------------------
 
 
+class WatchLine(BaseModel):
+    """The widget's watch, for the card sheet's "Watching every 2 min until 6:15 PM" line."""
+
+    id: str
+    state: str
+    every_seconds: int
+    expires_at: str
+    pushes_today: int
+    wakes_today: int
+
+    @classmethod
+    def of(cls, w: Watch) -> "WatchLine":
+        now = datetime.now(UTC)
+        today = w.alert_day == now.date()
+        return cls(
+            id=w.id,
+            state=w.state(now),
+            every_seconds=w.every_seconds,
+            expires_at=w.expires_at.isoformat(),
+            pushes_today=w.pushes_today if today else 0,
+            wakes_today=w.wakes_today if today else 0,
+        )
+
+
 class CardOut(BaseModel):
     """The widget card's newest state: the picture, the times its chip shows, the last run's
-    error, the approved controls with the owner's values, and the ask button's message filled
-    with them (shown word for word before it posts)."""
+    error, the approved controls with the owner's values, the ask button's message filled
+    with them (shown word for word before it posts), and its watch, if any."""
 
     id: str
     session_id: str
@@ -164,9 +199,10 @@ class CardOut(BaseModel):
     controls: list[dict[str, Any]]
     values: dict[str, Any]
     ask: str | None
+    watch: WatchLine | None = None
 
     @classmethod
-    def of(cls, w: Widget, ran: WidgetRun | None = None) -> "CardOut":
+    def of(cls, w: Widget, ran: WidgetRun | None = None, watch: Watch | None = None) -> "CardOut":
         last = w.last_result or {}
         result = ran.result if ran is not None else None
         ask = ask_of(w.controls)
@@ -188,6 +224,7 @@ class CardOut(BaseModel):
             controls=list(w.controls),
             values=values,
             ask=fill_message(ask["message"], values) if ask is not None else None,
+            watch=WatchLine.of(watch) if watch is not None and watch.open else None,
         )
 
 
@@ -215,10 +252,40 @@ async def _card(request: Request, principal: Any, widget_id: str) -> tuple[Sessi
     return scoped, widget
 
 
+async def _watch_of(request: Request, scoped: SessionContext, widget: Widget) -> Watch | None:
+    repo = _watches(request)
+    return await repo.for_widget(scoped, widget.id) if repo is not None else None
+
+
+def _run_ctx(scoped: SessionContext, widget: Widget) -> ToolContext:
+    # The run's own context: the chat's narrowed scope, and the pad as the chat's root turn
+    # holds it, since a pad widget reads and writes the same pad its turns do.
+    return ToolContext(
+        session=scoped,
+        scopes=tuple(scoped.domain_scopes),
+        agent_session_id=widget.session_id,
+        agent_tools=frozenset({"pad_read"}),
+    )
+
+
 @cards.get("/{widget_id}")
 async def widget_card(request: Request, principal: PrincipalDep, widget_id: str) -> CardOut:
-    _, widget = await _card(request, principal, widget_id)
-    return CardOut.of(widget)
+    scoped, widget = await _card(request, principal, widget_id)
+    return CardOut.of(widget, watch=await _watch_of(request, scoped, widget))
+
+
+@cards.post("/{widget_id}/viewed")
+async def widget_viewed(request: Request, principal: PrincipalDep, widget_id: str) -> CardOut:
+    """The card is on the owner's screen: for the next 10 minutes a watch run draws its picture
+    (§5), and a picture a watch run left undrawn is drawn now."""
+    scoped, widget = await _card(request, principal, widget_id)
+    repo = _repo(request)
+    await repo.mark_viewed(scoped, widget.id, now=datetime.now(UTC))
+    runner = cast(WidgetRunner | None, getattr(request.app.state, "widget_runner", None))
+    if runner is not None and widget.pending:
+        await runner.render_pending(_run_ctx(scoped, widget), scoped, widget)
+        widget = await repo.get(scoped, widget.session_id, widget.id) or widget
+    return CardOut.of(widget, watch=await _watch_of(request, scoped, widget))
 
 
 @cards.post("/{widget_id}/run")
@@ -231,14 +298,7 @@ async def run_widget(
     if runner is None:
         raise HTTPException(status_code=503, detail="This box has no Python sandbox to run it.")
     scoped, widget = await _card(request, principal, widget_id)
-    # The run's own context: the chat's narrowed scope, and the pad as the chat's root turn
-    # holds it, since a pad widget reads and writes the same pad its turns do.
-    ctx = ToolContext(
-        session=scoped,
-        scopes=tuple(scoped.domain_scopes),
-        agent_session_id=widget.session_id,
-        agent_tools=frozenset({"pad_read"}),
-    )
+    ctx = _run_ctx(scoped, widget)
     action = body.action if body is not None else None
     try:
         ran = await runner.run(ctx, scoped, widget, action=action)
@@ -248,7 +308,7 @@ async def run_widget(
         status = 422 if action is not None and widget.approved else 409
         raise HTTPException(status_code=status, detail=str(exc)) from exc
     fresh = await _repo(request).get(scoped, widget.session_id, widget.id)
-    return CardOut.of(fresh or widget, ran)
+    return CardOut.of(fresh or widget, ran, await _watch_of(request, scoped, widget))
 
 
 @cards.put("/{widget_id}/controls")
@@ -267,3 +327,135 @@ async def set_controls(
     if done is None:
         raise HTTPException(status_code=404, detail="no such widget")
     return CardOut.of(done)
+
+
+# --- the watch receipt: pause, resume, stop, and an ask's answer ----------------------------
+
+
+class WatchOut(BaseModel):
+    """Where a watch stands, for its receipt card."""
+
+    id: str
+    session_id: str
+    widget_id: str
+    name: str
+    state: str
+    every_seconds: int
+    expires_at: str
+    push_when: str
+    wake_when: str
+    hold: int
+    digest: str
+    pushes_today: int
+    wakes_today: int
+    failing: bool
+    last_error: str | None
+    last_run_at: str | None
+
+    @classmethod
+    def of(cls, w: Watch, widget: Widget | None) -> "WatchOut":
+        now = datetime.now(UTC)
+        line = WatchLine.of(w)
+        return cls(
+            id=w.id,
+            session_id=w.session_id,
+            widget_id=w.widget_id,
+            name=widget.name if widget is not None else "",
+            state=w.state(now),
+            every_seconds=w.every_seconds,
+            expires_at=w.expires_at.isoformat(),
+            push_when=w.push_when,
+            wake_when=w.wake_when,
+            hold=widget.alert_hold if widget is not None else 1,
+            digest=w.digest,
+            pushes_today=line.pushes_today,
+            wakes_today=line.wakes_today,
+            failing=w.dead,
+            last_error=w.last_error,
+            last_run_at=w.last_watch_run_at.isoformat() if w.last_watch_run_at else None,
+        )
+
+
+def _watch_repo(request: Request) -> WatchRepo:
+    repo = _watches(request)
+    if repo is None:
+        raise HTTPException(status_code=503, detail="Watches aren't available on this box.")
+    return repo
+
+
+async def _watch(
+    request: Request, principal: Any, watch_id: str
+) -> tuple[SessionContext, Watch, Widget | None]:
+    """The watch and its chat's narrowed context: found under the owner's context, then read
+    again under the chat's, as a widget card's routes do."""
+    key = _key(watch_id, "watch")
+    repo = _watch_repo(request)
+    found = await repo.get(ctx_for(principal), key)
+    if found is None:
+        raise HTTPException(status_code=404, detail="no such watch")
+    scoped = await _scoped(request, principal, found.session_id)
+    watch = await repo.get(scoped, key)
+    if watch is None:
+        raise HTTPException(status_code=404, detail="no such watch")
+    widget = await _repo(request).get(scoped, watch.session_id, watch.widget_id)
+    return scoped, watch, widget
+
+
+@watches.get("/{watch_id}")
+async def get_watch(request: Request, principal: PrincipalDep, watch_id: str) -> WatchOut:
+    _, watch, widget = await _watch(request, principal, watch_id)
+    return WatchOut.of(watch, widget)
+
+
+@watches.post("/{watch_id}/{verb}")
+async def change_watch(
+    request: Request,
+    principal: PrincipalDep,
+    watch_id: str,
+    verb: Literal["pause", "resume", "stop"],
+) -> WatchOut:
+    """The receipt's Pause, Resume and Stop. 409 when the watch isn't in a state the verb
+    applies to (already ended, or still an ask)."""
+    scoped, watch, widget = await _watch(request, principal, watch_id)
+    repo = _watch_repo(request)
+    now = datetime.now(UTC)
+    if verb == "stop":
+        done = await repo.stop(scoped, watch.session_id, watch.id, now=now)
+    elif verb == "pause":
+        done = await repo.pause(scoped, watch.session_id, watch.id, now=now)
+    else:
+        done = await repo.resume(scoped, watch.session_id, watch.id, now=now)
+    if done is None:
+        raise HTTPException(status_code=409, detail="This watch has ended or isn't running.")
+    return WatchOut.of(done, widget)
+
+
+@watches.post("/{watch_id}/answer/{verb}")
+async def answer_watch(
+    request: Request,
+    principal: PrincipalDep,
+    watch_id: str,
+    verb: Literal["approve", "decline"],
+    body: Answer,
+) -> WatchOut:
+    """The receipt's Allow or Don't on a watch Dave asked for, bound to what the card showed."""
+    scoped, watch, widget = await _watch(request, principal, watch_id)
+    repo = _watch_repo(request)
+    now = datetime.now(UTC)
+    try:
+        if verb == "approve":
+            done = await repo.approve(
+                scoped, watch.session_id, watch.id, digest=body.digest, now=now
+            )
+        else:
+            declined = await repo.decline(
+                scoped, watch.session_id, watch.id, digest=body.digest, now=now
+            )
+            done = await repo.get(scoped, watch.id) if declined else None
+    except StaleWatch as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except WatchRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if done is None:
+        raise HTTPException(status_code=404, detail="no watch waiting for you")
+    return WatchOut.of(done, widget)

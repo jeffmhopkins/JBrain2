@@ -97,6 +97,33 @@ class AgentRunLog:
             await session.flush()
             return str(run.id)
 
+    async def widget_run(
+        self,
+        ctx: SessionContext,
+        *,
+        session_id: str,
+        widget_name: str,
+        started_at: datetime,
+        ok: bool,
+        stop_reason: str,
+    ) -> str:
+        """One scheduled widget run, written closed (WIDGETS_PLAN.md §3, W3): a watch run has no
+        LLM, no steps and no prompt version (the CHECK requires one only of kind `agent`), and
+        a quiet watch must still leave a line in the run log."""
+        async with scoped_session(self._maker, ctx) as session:
+            run = Run(
+                kind="widget",
+                session_id=uuid.UUID(session_id),
+                pipeline=f"widget:{widget_name}",
+                status="done" if ok else "error",
+                stop_reason=stop_reason,
+                started_at=started_at,
+                ended_at=datetime.now(UTC),
+            )
+            session.add(run)
+            await session.flush()
+            return str(run.id)
+
     async def stamp(self, ctx: SessionContext, run_id: str, call_stamp: dict[str, Any]) -> None:
         """Record what the run was asked to do, once the route is resolved.
 

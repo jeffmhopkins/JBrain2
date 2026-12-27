@@ -51,6 +51,7 @@ import { FutureTaskCard } from "../FutureTasks";
 import { PastChatsAsk, PastChatsFound } from "../PastChats";
 import { ReportPlayer, type ReportReadAloud } from "../ReportPlayer";
 import { SharedPadReceipt } from "../SharedPads";
+import { WatchReceiptCard } from "../WatchReceipt";
 import { WidgetApprovalCard } from "../WidgetApproval";
 import { WidgetCardView } from "../WidgetCard";
 import { type CiteTarget, Markdown } from "../markdown";
@@ -4701,6 +4702,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   // jerv's widget save that waits for the owner: every address, Allow or Don't (WidgetApproval.tsx).
   widget_approval: WidgetApprovalCard,
   widget_card: WidgetCardView,
+  // A widget watch's receipt: cadence, end, rules, Pause and Stop, or Allow on an ask.
+  watch_receipt: WatchReceiptCard,
   // A shared pad change: the pad, its version, View and Undo (SharedPads.tsx).
   shared_pad_receipt: SharedPadReceipt,
 };

@@ -2,13 +2,14 @@
 subjects a session may read (docs/reference/ASSISTANT.md "Session capabilities")."""
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -414,6 +415,26 @@ class ChatReminder(Base):
     run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     outcome: Mapped[str | None] = mapped_column(Text, nullable=True)
     notify_done: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # A widget watch (W3) is this row with `kind = 'watch'`: `fire_at` is its next
+    # run, `widget_id` what it reruns, `alert_state` the per-key alert state machine
+    # (`agent/watchalerts.py`) with the day's push and wake counts beside it.
+    widget_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.chat_widgets.id", ondelete="CASCADE"), nullable=True
+    )
+    every_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    push_when: Mapped[str | None] = mapped_column(Text, nullable=True)
+    wake_when: Mapped[str | None] = mapped_column(Text, nullable=True)
+    alert_state: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    alert_day: Mapped[date | None] = mapped_column(Date, nullable=True)
+    pushes_today: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
+    wakes_today: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
+    failures_in_row: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
+    last_watch_run_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    dead_told_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ChatWidget(Base):
@@ -457,6 +478,12 @@ class ChatWidget(Base):
     proposed_pad: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     control_values: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     last_html_sha: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Added in W3. The alert words wait with an open ask like the code does; `pending_html` is
+    # a watch run's picture left undrawn because nobody had the card open.
+    proposed_alert_template: Mapped[str | None] = mapped_column(Text, nullable=True)
+    alert_hold: Mapped[int] = mapped_column(SmallInteger, default=1, server_default="1")
+    viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pending_html: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

@@ -28,8 +28,10 @@ interface CardData {
   sessionId: string;
   widgetId: string;
   name: string;
-  change: "new" | "sources" | "controls" | "pad";
+  change: "new" | "sources" | "controls" | "pad" | "alert";
   pad: boolean;
+  /** The one line a watch would push to the owner's phone, `{field}` slots and all. */
+  alertTemplate: string;
   sources: Source[];
   controls: WidgetControl[];
   digest: string;
@@ -137,10 +139,14 @@ function parse(data: Record<string, unknown>): CardData | null {
     widgetId: str(data.widget_id),
     name: str(data.name),
     change:
-      data.change === "sources" || data.change === "controls" || data.change === "pad"
+      data.change === "sources" ||
+      data.change === "controls" ||
+      data.change === "pad" ||
+      data.change === "alert"
         ? data.change
         : "new",
     pad: data.pad === true,
+    alertTemplate: str(data.alert_template),
     sources,
     controls,
     digest: str(data.digest),
@@ -281,7 +287,9 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
         <output className="ft-chip amb">Needs you</output>
       </div>
       <p className="ft-words wg-words">
-        {card.change === "pad" ? (
+        {card.change === "alert" ? (
+          <>Dave wants to change what a watch’s push says for </>
+        ) : card.change === "pad" ? (
           <>Dave wants to let this chat’s pad files into </>
         ) : card.change === "controls" ? (
           <>Dave wants to change the controls of </>
@@ -325,6 +333,12 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
             <li key={"name" in c ? c.name : `${c.type}:${c.label}`}>{controlLine(c)}</li>
           ))}
         </ul>
+      )}
+      {card.alertTemplate && (
+        <p className="ft-fine wg-alertline">
+          A watch’s push says <q className="wg-askq">{card.alertTemplate}</q>, each {"{slot}"}{" "}
+          filled from the feed as letters and numbers only.
+        </p>
       )}
       {card.pad && <p className="ft-fine">Each run also reads and saves this chat’s pad.</p>}
       <p className="ft-fine">{why(card.reason)}</p>

@@ -29,6 +29,14 @@ from jbrain.agent.htmltools import DEFAULT_PAD, RENDER_SCALE
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.pythontools import load_chat_pad, save_chat_pad
 from jbrain.agent.remindertools import owner_turn
+from jbrain.agent.watches import (
+    Watch,
+    WatchRefused,
+    WatchRepo,
+    check_every,
+    check_rule,
+    check_until,
+)
 from jbrain.agent.widgetcontrols import (
     CONTROLS_FILE,
     ControlError,
@@ -55,6 +63,8 @@ from jbrain.agent.widgets import (
     WidgetBusy,
     WidgetRefused,
     WidgetRepo,
+    check_alert_template,
+    check_hold,
     check_name,
     check_sources,
     drop_lock,
@@ -66,6 +76,7 @@ from jbrain.agent.widgets import (
     run_lock,
     strip_result_file,
     utcnow,
+    watch_wake,
 )
 from jbrain.htmlrender import HtmlRenderClient, HtmlRenderError
 from jbrain.models.pad import PadRepo
@@ -84,6 +95,7 @@ log = structlog.get_logger()
 
 APPROVAL_VIEW: Final = "widget_approval"
 CARD_VIEW: Final = "widget_card"
+RECEIPT_VIEW: Final = "watch_receipt"
 PROVENANCE_WIDGET: Final = "widget"
 _STDERR_TAIL = 600
 
@@ -102,6 +114,12 @@ def approval_view(
         change = "sources" if asked != widget.sources else "controls"
         if change == "controls" and controls == widget.controls and widget.asked_pad != widget.pad:
             change = "pad"
+        elif (
+            change == "controls"
+            and controls == widget.controls
+            and widget.asked_alert_template != widget.alert_template
+        ):
+            change = "alert"
     return ViewPayload(
         view=APPROVAL_VIEW,
         data={
@@ -123,6 +141,8 @@ def approval_view(
             "controls": list(controls),
             # Whether each run would get the chat's pad files, which is in the digest too.
             "pad": widget.asked_pad,
+            # The words a watch would push to the owner's phone, slots and all: in the digest.
+            "alert_template": widget.asked_alert_template,
             "digest": widget.digest,
             "reason": reason,
             **({"outside": outside} if outside else {}),
@@ -142,6 +162,9 @@ class WidgetRun:
     fetched_at: str | None = None
     html_sha: str | None = None
     reused: bool = False
+    # A watch run nobody was looking at leaves its new picture undrawn (§5): this is its HTML,
+    # kept on the row and drawn on the next view or tap.
+    pending_html: str | None = None
 
 
 class WidgetRunner:
@@ -175,9 +198,11 @@ class WidgetRunner:
         widget: Widget,
         *,
         action: str | None = None,
+        render: bool = True,
     ) -> WidgetRun:
         """One run with the owner's current input values. `action` is the button the owner
-        pressed (the card's route only; Dave's `widget run` passes none)."""
+        pressed (the card's route only; Dave's `widget run` passes none). `render` False is a
+        watch run with nobody looking: a changed picture is left undrawn for the next view."""
         if not widget.approved:
             raise WidgetRefused(
                 f"{widget.name} waits for the owner's OK on its card, so it can't run yet."
@@ -189,17 +214,51 @@ class WidgetRunner:
             raise WidgetBusy(f"{widget.name} is already running; its result is on the way.")
         try:
             async with lock:
-                return await self._locked(ctx, scoped, widget, action)
+                return await self._locked(ctx, scoped, widget, action, render)
+        finally:
+            drop_lock(widget.id, lock)
+
+    async def render_pending(
+        self, ctx: ToolContext, scoped: SessionContext, widget: Widget
+    ) -> str | None:
+        """Draw the picture a watch run left undrawn, now that the card is on screen. None when
+        nothing waits, a run holds the widget (it draws its own), or the render failed (the
+        old picture stays, and the next view tries again)."""
+        if not widget.pending:
+            return None
+        lock = run_lock(widget.id)
+        if lock.locked():
+            return None
+        try:
+            async with lock:
+                html = await self._repo.pending_html(scoped, widget.id)
+                if html is None:
+                    return None
+                key = html_key(html, widget.width, widget.theme)
+                drawn, _notes, error = await self._draw(ctx, widget, html)
+                if drawn is None:
+                    if error is not None:
+                        log.info("agent.widget_pending_render_failed", error=error[:200])
+                    return None
+                await self._repo.record_render(
+                    scoped, widget.id, image_id=drawn, html_sha=key, html=html
+                )
+                return drawn
         finally:
             drop_lock(widget.id, lock)
 
     async def _locked(
-        self, ctx: ToolContext, scoped: SessionContext, widget: Widget, action: str | None
+        self,
+        ctx: ToolContext,
+        scoped: SessionContext,
+        widget: Widget,
+        action: str | None,
+        render: bool = True,
     ) -> WidgetRun:
         now = utcnow()
         try:
             async with asyncio.timeout(RUN_WALL_SECONDS):
-                ran = await self._run(ctx, widget, action)
+                ran = await self._run(ctx, widget, action, render)
         except TimeoutError:
             ran = WidgetRun(error=f"the run took over {RUN_WALL_SECONDS:.0f} s and was stopped")
         stored = None
@@ -213,10 +272,13 @@ class WidgetRunner:
             result=stored,
             image_id=ran.image_id,
             html_sha=ran.html_sha,
+            pending_html=ran.pending_html,
         )
         return ran
 
-    async def _run(self, ctx: ToolContext, widget: Widget, action: str | None) -> WidgetRun:
+    async def _run(
+        self, ctx: ToolContext, widget: Widget, action: str | None, render: bool = True
+    ) -> WidgetRun:
         if self._fetcher is None and widget.sources:
             return WidgetRun(error="this box has no web fetcher, so the sources can't be read")
         # Read from the row the run was loaded from: the owner's values, never a turn's.
@@ -288,12 +350,33 @@ class WidgetRunner:
                 html_sha=key,
                 reused=True,
             )
-        if not self._htmlrender.configured:
-            notes.append("This box has no HTML renderer, so no card was drawn.")
+        if not render:
+            return WidgetRun(
+                result=result, notes=tuple(notes), fetched_at=fetched_at, pending_html=result.html
+            )
+        image_id, drawn_notes, error = await self._draw(ctx, widget, result.html)
+        notes.extend(drawn_notes)
+        if error is not None:
+            return WidgetRun(error=error, notes=tuple(notes))
+        if image_id is None:
             return WidgetRun(result=result, notes=tuple(notes), fetched_at=fetched_at)
+        return WidgetRun(
+            result=result,
+            image_id=image_id,
+            notes=tuple(notes),
+            fetched_at=fetched_at,
+            html_sha=key,
+        )
+
+    async def _draw(
+        self, ctx: ToolContext, widget: Widget, html: str
+    ) -> tuple[str | None, list[str], str | None]:
+        """(image id, notes, error): the HTML drawn in `htmlrender` and kept as a chat image."""
+        if not self._htmlrender.configured:
+            return None, ["This box has no HTML renderer, so no card was drawn."], None
         try:
             shot = await self._htmlrender.render(
-                result.html,
+                html,
                 width=widget.width,
                 transparent=False,
                 theme=widget.theme,
@@ -312,16 +395,11 @@ class WidgetRunner:
                 agent_session_id=ctx.agent_session_id,
             )
         except (HtmlRenderError, UndecodableImage, ImageTooLarge) as exc:
-            return WidgetRun(error=f"the card didn't render: {exc}", notes=tuple(notes))
+            return None, [], f"the card didn't render: {exc}"
+        notes = []
         if shot.clipped:
             notes.append("The card ran past the size cap and its bottom was cut off.")
-        return WidgetRun(
-            result=result,
-            image_id=str(row.id),
-            notes=tuple(notes),
-            fetched_at=fetched_at,
-            html_sha=key,
-        )
+        return str(row.id), notes, None
 
 
 def _meta(widget: Widget, fetched: list[Fetched]) -> bytes:
@@ -353,6 +431,32 @@ def card_view(widget: Widget, ran: WidgetRun, ran_at: datetime) -> ViewPayload |
             "ran_at": ran_at.isoformat(),
             "error": ran.error,
             "controls": bool(widget.controls),
+        },
+    )
+
+
+def receipt_view(
+    watch: Watch, widget: Widget, *, now: datetime, reason: str = "", outside: str = ""
+) -> ViewPayload:
+    """The watch receipt (docs/mocks/widgets/watch-receipt.png): cadence, end, the push and wake
+    rules in Dave's words, and how often it fires; Pause and Stop, or Allow and Don't on an ask.
+    The card reads the watch's newest state on mount."""
+    return ViewPayload(
+        view=RECEIPT_VIEW,
+        data={
+            "watch_id": watch.id,
+            "session_id": watch.session_id,
+            "widget_id": widget.id,
+            "name": widget.name,
+            "every_seconds": watch.every_seconds,
+            "expires_at": watch.expires_at.isoformat(),
+            "push_when": watch.push_when,
+            "wake_when": watch.wake_when,
+            "hold": widget.alert_hold,
+            "state": watch.state(now),
+            "digest": watch.digest,
+            **({"reason": reason} if reason else {}),
+            **({"outside": outside} if outside else {}),
         },
     )
 
@@ -408,8 +512,15 @@ def _ran_text(widget: Widget, ran: WidgetRun) -> str:
     return "\n".join(parts) + tail
 
 
+_ACTIONS: Final = ("save", "run", "list", "delete", "watch", "unwatch", "pause", "resume")
+
+
 def build_widget_handlers(
-    repo: WidgetRepo, runner: WidgetRunner, *, host_check: HostCheck = resolve_public
+    repo: WidgetRepo,
+    runner: WidgetRunner,
+    *,
+    host_check: HostCheck = resolve_public,
+    watches: WatchRepo | None = None,
 ) -> dict[str, ToolHandler]:
     async def widget_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
         action = str(arguments.get("action") or "").strip().lower()
@@ -420,14 +531,25 @@ def build_widget_handlers(
         if resolved is None:
             return "This chat's widgets can't be reached from here."
         scoped, domain = resolved
+        woken = watch_wake.get()
         try:
+            if woken is not None and action != "run":
+                # A wake turn starts from a stranger's feed: it may look again, never change a
+                # widget or its watch (§4.5).
+                return ToolOutput(
+                    "On a watch's wake turn only widget run on the watched widget works. Say"
+                    " what you saw; the owner decides anything more.",
+                    result_brief="refused",
+                )
             if action == "list":
                 # A list shows each run's data time and error, which came from its feeds.
                 ctx.outside_reads.append("widget")
                 return await _list(scoped, session_id)
-            if action not in ("save", "run", "delete"):
-                return f"action must be save, run, list or delete, not {action!r}."
+            if action not in _ACTIONS:
+                return f"action must be one of {', '.join(_ACTIONS)}, not {action!r}."
             name = check_name(arguments.get("name"))
+            if action in ("watch", "unwatch", "pause", "resume"):
+                return await _watch(action, arguments, ctx, scoped, session_id, domain, name)
             if action == "delete":
                 if not await repo.delete(scoped, session_id, name):
                     return f"No widget {name!r} in this chat."
@@ -436,6 +558,11 @@ def build_widget_handlers(
                 widget = await repo.named(scoped, session_id, name)
                 if widget is None:
                     return f"No widget {name!r} in this chat (widget list shows them)."
+                if woken is not None and widget.id != woken:
+                    return ToolOutput(
+                        "On a watch's wake turn only the watched widget runs.",
+                        result_brief="refused",
+                    )
                 # Marked before the fetch, as the loop marks any other outside read, so a save
                 # later in this turn (or beside it) asks rather than saves outright.
                 ctx.outside_reads.append("widget")
@@ -458,8 +585,120 @@ def build_widget_handlers(
                     result_brief=_brief(ran),
                 )
             return await _save(arguments, ctx, scoped, session_id, domain, name)
-        except WidgetRefused as exc:
+        except (WidgetRefused, WatchRefused) as exc:
             return ToolOutput(str(exc), result_brief="refused")
+
+    async def _watch(
+        action: str,
+        arguments: dict,
+        ctx: ToolContext,
+        scoped: SessionContext,
+        session_id: str,
+        domain: str,
+        name: str,
+    ) -> ToolOutput | str:
+        if watches is None:
+            return "Watches aren't available on this box."
+        widget = await repo.named(scoped, session_id, name)
+        if widget is None:
+            return f"No widget {name!r} in this chat (widget list shows them)."
+        now = utcnow()
+        if action == "watch":
+            return await _set_watch(arguments, ctx, scoped, session_id, domain, widget, now)
+        current = await watches.for_widget(scoped, widget.id)
+        if current is None:
+            return f"{widget.name} has no watch."
+        if action == "unwatch":
+            await watches.stop(scoped, session_id, current.id, now=now)
+            return ToolOutput(f"Stopped the watch on {widget.name}.", result_brief="stopped")
+        if action == "pause":
+            done = await watches.pause(scoped, session_id, current.id, now=now)
+            if done is None:
+                return f"{widget.name}'s watch isn't running, so there is nothing to pause."
+            return ToolOutput(
+                f"Paused the watch on {widget.name}; it keeps its end time.",
+                view=receipt_view(done, widget, now=now),
+                result_brief="paused",
+            )
+        if not may_save(ctx):
+            # Turning pushes back on is the owner's: the receipt card has Resume.
+            return ToolOutput(
+                f"Only the owner resumes a watch from here: ask them to tap Resume on"
+                f" {widget.name}'s watch card.",
+                result_brief="refused",
+            )
+        done = await watches.resume(scoped, session_id, current.id, now=now)
+        if done is None:
+            return f"{widget.name}'s watch isn't paused."
+        return ToolOutput(
+            f"Resumed the watch on {widget.name}.",
+            view=receipt_view(done, widget, now=now),
+            result_brief="resumed",
+        )
+
+    async def _set_watch(
+        arguments: dict,
+        ctx: ToolContext,
+        scoped: SessionContext,
+        session_id: str,
+        domain: str,
+        widget: Widget,
+        now: datetime,
+    ) -> ToolOutput | str:
+        assert watches is not None
+        if not widget.approved:
+            return ToolOutput(
+                f"{widget.name} waits for the owner's OK on its card; it can be watched once"
+                " it runs.",
+                result_brief="refused",
+            )
+        every = check_every(arguments.get("every_minutes"))
+        until = check_until(arguments.get("until"), arguments.get("for_hours"), now)
+        push_when = check_rule(arguments.get("push_when"), "push_when")
+        wake_when = check_rule(arguments.get("wake_when"), "wake_when")
+        outright = may_save(ctx)
+        watch = await watches.set(
+            scoped,
+            session_id,
+            domain_code=domain,
+            widget_id=widget.id,
+            every_seconds=every,
+            expires_at=until,
+            push_when=push_when,
+            wake_when=wake_when,
+            propose=not outright,
+            set_by="owner_turn" if outright else "turn",
+            now=now,
+        )
+        cadence = f"every {every // 60} min" if every % 60 == 0 else f"every {every} s"
+        words = (
+            ""
+            if widget.alert_template
+            else (
+                " It has no alert_template, so a push says only that it crossed its line; save the"
+                " widget with one to have pushes name what crossed."
+            )
+        )
+        if outright:
+            return ToolOutput(
+                f"Watching {widget.name} {cadence} until {until.isoformat()}. It runs with no"
+                " turn; the box pushes when the code's alert crosses and wakes you for one turn"
+                f" on a wake.{words}",
+                view=receipt_view(watch, widget, now=now),
+                result_brief="watching",
+            )
+        outside = ""
+        if owner_turn.get() and ctx.read_outside:
+            reason, outside = "outside", outside_source(ctx.outside_reads)
+        else:
+            reason = "not_owner"
+        return ToolOutput(
+            f"Asked the owner to allow watching {widget.name} {cadence} until"
+            f" {until.isoformat()}: the card in the chat shows the cadence, the end and the rules,"
+            f" and it starts once they tap Allow.{words}",
+            view=receipt_view(watch, widget, now=now, reason=reason, outside=outside),
+            result_brief="asked",
+        )
 
     async def _list(scoped: SessionContext, session_id: str) -> ToolOutput:
         widgets = await repo.list(scoped, session_id)
@@ -518,6 +757,8 @@ def build_widget_handlers(
             controls = parse_controls(arguments.get("controls"))
         except ControlError as exc:
             return ToolOutput(f"controls: {exc}", result_brief="refused")
+        alert_template = check_alert_template(arguments.get("alert_template"))
+        alert_hold = check_hold(arguments.get("alert_hold"))
         sources = await check_sources(
             arguments.get("sources"), ctx, controls=controls, host_check=host_check
         )
@@ -535,6 +776,8 @@ def build_widget_handlers(
             outright=outright,
             now=utcnow(),
             controls=controls,
+            alert_template=alert_template,
+            alert_hold=alert_hold,
         )
         widget = saved.widget
         if saved.outcome == "saved":

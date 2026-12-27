@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-26
+> **Status:** Living · **Last verified:** 2026-12-27
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DESIGN.md`; later ones are in git.
 
@@ -4484,7 +4484,9 @@ them under the addresses (`.wg-ctls`): each input with its range and default (a 
 word for word, since it can fill the Ask Dave message), each button, and the Ask Dave message
 word for word in quotes; *Dave wants to change the controls of …* when only they changed, and
 *Dave wants to let this chat's pad files into …* with *Each run also reads and saves this
-chat's pad.* when the ask turns the pad on.
+chat's pad.* when the ask turns the pad on. From W3 a widget with alert words shows *A watch's
+push says "…", each {slot} filled from the feed as letters and numbers only.*, and *Dave wants
+to change what a watch's push says for …* when only they changed.
 
 ### `widget_card` tool-view (plan: `docs/plans/WIDGETS_PLAN.md` §5, §5b — binding mocks: `docs/mocks/widgets/card-b-corner.png`, `card-stale.png`, `controls-c-sheet.png`)
 
@@ -4510,6 +4512,31 @@ box's words. *Ask Dave* stores them and opens a second sheet, *Send this to Dave
 when the widget was saved, filled with your settings:* over the message the box filled, word for
 word, and *Cancel* / *Send*; *Send* posts it as the owner's message, marked `widget_ask`. Share
 pages withhold the card.
+
+From W3 a watched widget's card shows its watch under the picture (`.wg-watch`, `--text-2`, an
+8px dot: `--green` watching, `--amber` paused or asking): *Watching every 2 min until 6:15 PM ·
+1 push, 1 wake today*, *Watch paused · until 6:15 PM*, or *Watch waits for your OK*; the same
+line heads its controls sheet. It goes stale after twice the watch's cadence rather than 15
+minutes. While on screen the card pings the box (`viewed`) about every 4 minutes, so a watch run
+draws its picture; a picture a watch run left undrawn comes back with the ping.
+
+### `watch_receipt` tool-view (plan: `docs/plans/WIDGETS_PLAN.md` §6, §7 — binding mock: `docs/mocks/widgets/watch-receipt.png`)
+
+The card `widget watch` leaves in the chat (`agent/WatchReceipt.tsx`, `.wr-*`). A `--r-card`
+card: a 10px dot and *Watching airspace-sweep* (the name mono), with an *Every 2 min* pill on
+the right (`--green-tint`/`--ok-text`; amber while paused or asking), then a two-column list in
+`--fs-note`, labels `--text-3`: *Until* (the time, with the weekday when not today), *Push* and
+*Wake Dave* (Dave's words, shown only when set), and *Fires* (*once per alert, again only after
+it clears*, with *after 2 runs in a row,* in front when the widget holds). Two full-width 44px
+buttons: **Pause** (or **Resume**) on `--surface-2` and a rose-outlined **Stop**. A watch Dave
+asked for reads *Watch airspace-sweep?* with an amber border, the why line (*a run you didn't
+start*, or *after Dave read outside text*), and **Allow** (green) / **Don't** (rose), bound to the
+cadence, end and rules the card showed; a newer ask disables them with *A newer card asks about
+this watch.* A failing watch adds a `--danger-tint` line, *Its last runs failed; it keeps trying
+every 5 min.* with the box's error. The card reads the watch on mount and after every tap, and a
+stopped, declined or expired one folds to *Not watching · airspace-sweep* (`.pc-receipt`). Share
+pages withhold it. The turn a wake started has the hairline *Watch woke Dave · N100DZ 4.1 nm from
+the pad* (`fb-watch-woke`, `--steel-text`) above it (`woken-turn.png`).
 
 ### `plan_card` tool-view (build plan `docs/archive/JERV_PLANNING_TOOL_PLAN.md` — binding mock: `docs/mocks/jerv-planning-mock.html`)
 

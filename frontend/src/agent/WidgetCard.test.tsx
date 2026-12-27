@@ -340,3 +340,79 @@ describe("widget_card, W2 review", () => {
     });
   });
 });
+
+describe("widget_card, its watch (W3)", () => {
+  const watch = (over: Partial<NonNullable<WidgetCardState["watch"]>> = {}) => ({
+    id: "wa1",
+    state: "watching" as const,
+    every_seconds: 120,
+    expires_at: new Date(NOW.getTime() + 2 * 3600_000).toISOString(),
+    pushes_today: 1,
+    wakes_today: 1,
+    ...over,
+  });
+
+  it("shows the watch line under the card and in its sheet", async () => {
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state({ watch: watch(), controls: CONTROLS }));
+    render(<ToolView payload={view(payload)} />);
+    const until = clock(new Date(NOW.getTime() + 2 * 3600_000));
+    const line = `Watching every 2 min until ${until} · 1 push, 1 wake today`;
+    expect(await screen.findByText(line)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Controls/ }));
+    expect(screen.getAllByText(line)).toHaveLength(2);
+  });
+
+  it("a paused or asking watch says so", async () => {
+    const { watchLine } = await import("./WidgetCard");
+    expect(watchLine(watch({ state: "paused" }))).toMatch(/^Watch paused · until /);
+    expect(watchLine(watch({ state: "asking", every_seconds: 60 }))).toBe(
+      "Watch waits for your OK · every minute",
+    );
+    expect(watchLine(watch({ every_seconds: 90, pushes_today: 3, wakes_today: 0 }))).toMatch(
+      /every 90 s until .* · 3 pushes today$/,
+    );
+  });
+
+  it("a watched card goes stale after twice its cadence, not fifteen minutes", async () => {
+    const old = new Date(NOW.getTime() - 5 * 60_000);
+    vi.spyOn(api, "widgetCard").mockResolvedValue(
+      state({ as_of: old.toISOString(), fetched_at: old.toISOString(), watch: watch() }),
+    );
+    render(<ToolView payload={view({ ...payload, as_of: old.toISOString() })} />);
+    expect(await screen.findByRole("button", { name: /stale/ })).toBeTruthy();
+  });
+
+  it("pings the box while the card is on screen, at most once every few minutes", async () => {
+    const observers: ((entries: { isIntersecting: boolean }[]) => void)[] = [];
+    class FakeObserver {
+      constructor(cb: (entries: { isIntersecting: boolean }[]) => void) {
+        observers.push(cb);
+      }
+      observe(): void {}
+      disconnect(): void {}
+    }
+    vi.stubGlobal("IntersectionObserver", FakeObserver);
+    vi.spyOn(api, "widgetCard").mockResolvedValue(state());
+    const viewed = vi.spyOn(api, "widgetViewed").mockResolvedValue(state({ image_id: "img-2" }));
+    render(<ToolView payload={view(payload)} />);
+    await waitFor(() => expect(observers.length).toBeGreaterThan(0));
+    act(() => observers[0]?.([{ isIntersecting: true }]));
+    await waitFor(() => expect(viewed).toHaveBeenCalledTimes(1));
+    // The picture a watch run left undrawn comes back with the ping.
+    await waitFor(() => expect(screen.getByRole("img").getAttribute("src")).toContain("img-2"));
+    act(() => observers[0]?.([{ isIntersecting: true }]));
+    expect(viewed).toHaveBeenCalledTimes(1);
+    const { VIEW_PING_MS } = await import("./views/liveWidget");
+    await act(async () => {
+      vi.advanceTimersByTime(VIEW_PING_MS + 1000);
+    });
+    await waitFor(() => expect(viewed).toHaveBeenCalledTimes(2));
+    vi.unstubAllGlobals();
+  });
+
+  it("a failed ping is quiet", async () => {
+    const { viewedLiveWidget } = await import("./views/liveWidget");
+    vi.spyOn(api, "widgetViewed").mockRejectedValue(new Error("offline"));
+    await viewedLiveWidget("w1");
+  });
+});
