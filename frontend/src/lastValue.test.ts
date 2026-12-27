@@ -99,6 +99,33 @@ describe("lastValue", () => {
     expect(readLastValue("ops.metrics")?.value).toEqual({ n: 3 });
   });
 
+  it("clears again when the app sees the sign-out land", () => {
+    setLastValueOwner("p1");
+    writeLastValue("ops.metrics", { n: 1 });
+
+    setLastValueOwner(null);
+    setLastValueOwner("p1");
+
+    expect(readLastValue("ops.metrics")).toBeNull();
+  });
+
+  it("drops a copy stamped ahead of this device's clock", () => {
+    setLastValueOwner("p1");
+    writeLastValue("ops.metrics", { n: 1 }, 5000);
+
+    expect(readLastValue("ops.metrics", 1000)).toBeNull();
+  });
+
+  it("hands back the same setter on every render when no trim is given", () => {
+    setLastValueOwner("p1");
+    const { result, rerender } = renderHook(() => useLastValue("ops.metrics"));
+    const first = result.current[1];
+
+    rerender();
+
+    expect(result.current[1]).toBe(first);
+  });
+
   it("opens the hook on the copy, then marks a fresh value as not kept", () => {
     setLastValueOwner("p1");
     writeLastValue("ops.metrics", { n: 1 }, Date.now() - 5000);

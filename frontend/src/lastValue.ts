@@ -62,8 +62,14 @@ function keys(s: Storage): string[] {
  *  A different principal than the copies were kept for drops them all. */
 export function setLastValueOwner(principalId: string | null): void {
   if (principalId === owner) return;
+  const was = owner;
   owner = principalId;
-  if (principalId === null) return;
+  // Signed out: clear again here, because the app can re-render as still signed in while the
+  // sign-out's own clear waits on the box, and a poll in that window writes a fresh copy.
+  if (principalId === null) {
+    if (was !== null) clearLastValues();
+    return;
+  }
   const s = storage();
   if (!s) return;
   const mine = `${PREFIX}${principalId}:`;
@@ -104,7 +110,9 @@ export function readLastValue<T>(key: LastValueKey, now = Date.now()): Kept<T> |
     const text = s.getItem(k);
     if (text === null) return null;
     const got = JSON.parse(text) as Stored;
-    if (got.v !== KEPT[key] || typeof got.at !== "number" || now - got.at > MAX_AGE_MS) {
+    // A copy stamped ahead of this clock would never age out, so it is dropped too.
+    const age = typeof got.at === "number" ? now - got.at : Number.NaN;
+    if (got.v !== KEPT[key] || !(age >= 0 && age <= MAX_AGE_MS)) {
       s.removeItem(k);
       return null;
     }
@@ -125,6 +133,9 @@ export function writeLastValue<T>(key: LastValueKey, value: T, now = Date.now())
   }
 }
 
+// Module scope so a screen that passes no trim still gets a stable setter.
+const asIs = <T>(value: T): T => value;
+
 /** `useState` for a value the box gives, opened on the last kept copy.
  *
  *  `keptAt` is the copy's time while what is on screen is still that copy, and null once a
@@ -135,7 +146,7 @@ export function writeLastValue<T>(key: LastValueKey, value: T, now = Date.now())
  *  be stable (module scope), and it is where a part not fit to outlive the session is left out. */
 export function useLastValue<T>(
   key: LastValueKey,
-  keep: (value: T) => T = (value) => value,
+  keep: (value: T) => T = asIs,
 ): [value: T | null, set: (value: T) => void, keptAt: number | null] {
   const [state, setState] = useState<{ value: T | null; keptAt: number | null }>(() => {
     const kept = readLastValue<T>(key);
