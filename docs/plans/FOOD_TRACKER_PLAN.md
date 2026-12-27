@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6◻️
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -644,6 +644,27 @@ Only what features use is copied to the box (the owner's "Only as features use i
     is skipped).
 
 ### F6 · Jerv logs food
+
+✅ **Built 2026-12-27** (migration `0396_food_meal_provenance`). As built, where it differs
+from the text below:
+
+- **One capture path.** `food/capture.py` holds the steps `/api/food`'s create, approve and
+  favourite routes take, and `log_food` (`agent/foodlogtools.py`) calls the same functions, so a
+  meal Jerv proposed is the same row Today shows as *Needs review*.
+- **`proposed_turn_id` is the proposing run's id**, the `run_id` the chat's assistant turn is
+  recorded with; it is not a foreign key. A yes is checked against the run behind the chat's
+  latest recorded answer, and the proposing run itself never approves.
+- **Helpers are refused the whole tool**, not only approval (`ctx.depth > 0`): a helper's chat is
+  not the owner's.
+- **A favourite by name logs at once only on a direct, typed owner turn.** A spoken turn, a relay,
+  an ask-back or a turn with no owner words (a task run) proposes it instead, under the same
+  `SPOKEN_APPROVAL` flag as a spoken yes. A task run is offered `log_food` (it can only propose).
+- **Edits** take `{line, grams?, kcal?, name?, remove?}`; with no `line`, a named line is added.
+- **The card** (`meal_card`, `agent/MealCard.tsx`) re-reads the meal when it renders and polls
+  while the count is coming, so a replayed chat shows the meal as it is now; Discard takes two
+  taps; a favourite logged at once has Undo. It is withheld from chat shares.
+- **A chat with no `general` scope** (a health-only Brain chat) refuses before anything else and
+  points to the Food page.
 
 From the phone's assistant sheet (power button) or any chat, the owner can:
 

@@ -4803,6 +4803,20 @@ lines behind a fade with *Show all N lines*. Opened from the Artifacts panel it 
 under the labelled action row described there. A share that falls back to copying says so in
 a quiet status line.
 
+### `meal_card` tool-view
+
+Jerv's `log_food` (`agent/foodlogtools.py`, FOOD_TRACKER_PLAN F6) shows the meal it proposed as
+this view: `{meal_id, status, approved, logged_now, meal_label, eaten_at, note_text, kcal,
+protein_g, carbs_g, fat_g, items:[{id, name, grams, kcal, source}]}`. It is the future-task ask
+card's frame (`plan-card ft-card`): the meal label and a *Needs review* (amber) or *Logged*
+(green) chip, then one row per line (name, grams, kcal, tabular figures) and a bold total, or
+*Counting calories…* while the estimate runs. *Approve and log* (disabled until there is a count)
+and a two-tap *Discard* call `POST /api/food/meals/{id}/approve` and `DELETE /api/food/meals/{id}`
+as the owner, the Food page's own routes; a favourite logged at once shows *Undo* instead. The
+card re-reads the meal when it renders and polls while it is counting, so a replay shows it as it
+is now, folding to a one-line *Discarded* or *Undone* receipt. Names are a vision model's read of a
+photo and render as text only. Withheld from chat shares.
+
 ### `saved_file` tool-view
 
 jerv's `save_file` (`agent/savetools.py`) keeps a file from the web (a song, a clip, a PDF, a
