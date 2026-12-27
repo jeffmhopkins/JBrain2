@@ -20,7 +20,7 @@ from jbrain.agent.foodtools import (
     food_log_text,
     heart_chart_view,
     heart_text,
-    sleep_chart_view,
+    sleep_card,
     sleep_text,
     weight_chart_view,
     weight_text,
@@ -251,13 +251,82 @@ def test_sleep_text_and_chart() -> None:
     assert "deep 1h 20m, light 3h 20m, REM 1h 40m, awake 0h 20m" in text
     assert "Average asleep 6h 45m over 2 nights." in text
     assert "Most asleep 2026-12-20 (7h 00m); least 2026-12-21 (6h 30m)." in text
+    assert "Newest night 2026-12-21: asleep 6h 30m, 0h 30m less than the 7h 00m average" in text
     assert "Week against week" not in text and "in yet" not in text
     assert text.count('<untrusted_external_data source="sleep-log">') == 1
-    view = sleep_chart_view(nights)
-    assert view is not None and view.view == "bar_chart"
-    assert view.data["domain"] == "general" and view.data["series"][0]["values"] == [7.0, 6.5]
-    assert sleep_chart_view(nights[:1]) is None
     assert "No sleep is recorded" in sleep_text([], UTC, date(2026, 12, 1), date(2026, 12, 2))
+
+
+def test_the_sleep_card_shows_only_when_asked_for() -> None:
+    nights = [_night(20, 420), _night(21, 390)]
+    first, last = date(2026, 12, 20), date(2026, 12, 21)
+    for none in ({}, {"card": False}, {"card": "no"}, {"card": "none"}):
+        assert sleep_card(nights, none, first, last) == (None, "")
+    view, why = sleep_card(nights, {"card": "pie"}, first, last)
+    assert view is None and why.startswith("No card: 'pie' is not one; pick night,")
+    for asked, kind in ((True, "nights"), ("true", "nights"), ("Trend", "trend")):
+        view, why = sleep_card(nights, {"card": asked}, first, last)
+        assert view is not None and why == ""
+        assert view.view == "sleep_card" and view.data["kind"] == kind
+        assert view.data["domain"] == "general"
+    one, _ = sleep_card(nights[:1], {"card": True}, first, last)
+    assert one is not None and one.data["kind"] == "night"
+
+
+def test_each_sleep_card_carries_what_it_draws() -> None:
+    real = _real_night()
+    nights = [_night(25, 438), real.model_copy(update={"night": date(2026, 12, 26)})]
+    first, last = date(2026, 12, 25), date(2026, 12, 26)
+
+    night, _ = sleep_card(nights, {"card": "night"}, first, last)
+    assert night is not None
+    shown = night.data["nights"]
+    assert len(shown) == 1 and shown[0]["night"] == "2026-12-26" and shown[0]["wake_ups"] == 3
+    assert shown[0]["runs"][0]["band"] == "awake" and "end" in shown[0]["runs"][0]
+    assert night.data["others"] == {"count": 1, "asleep_min": 438}
+
+    wakes, _ = sleep_card(nights, {"card": "wakeups"}, first, last)
+    assert wakes is not None and wakes.data["nights"][0]["runs"]
+    bare, why = sleep_card(nights[:1], {"card": "wakeups"}, first, first)
+    assert bare is None and "no stage timeline" in why
+
+    rows, _ = sleep_card(nights, {"card": "nights"}, first, last)
+    assert rows is not None and [n["night"] for n in rows.data["nights"]] == [
+        "2026-12-25",
+        "2026-12-26",
+    ]
+    trend, _ = sleep_card(nights, {"card": "trend"}, first, last)
+    assert trend is not None and "runs" not in trend.data["nights"][0]
+    solo, why = sleep_card(nights[:1], {"card": "trend"}, first, first)
+    assert solo is None and "two nights or more" in why
+
+
+def test_the_compare_card_needs_both_weeks() -> None:
+    nights = [_night(d, 360 + 10 * (d - 10), None) for d in range(10, 24)]
+    view, _ = sleep_card(nights, {"card": "compare"}, date(2026, 12, 10), date(2026, 12, 23))
+    assert view is not None
+    weeks = view.data["weeks"]
+    assert weeks["this"]["first"] == "2026-12-17" and weeks["this"]["asleep_min"] == 460
+    assert weeks["prior"]["last"] == "2026-12-16" and weeks["prior"]["asleep_min"] == 390
+    week = date(2026, 12, 17)
+    short, why = sleep_card(nights[-7:], {"card": "compare"}, week, date(2026, 12, 23))
+    assert short is None and "13 days before" in why
+    gap, why = sleep_card(nights[-7:], {"card": "compare"}, date(2026, 12, 10), date(2026, 12, 23))
+    assert gap is None and "no nights are recorded in the week before" in why
+
+
+def test_a_longer_newest_night_reads_as_more_than_the_others_average() -> None:
+    # The live miss: 6h 57m called "short of" a 6h 27m average that included it.
+    nights = [_night(25, 438), _night(26, 305), _night(27, 417)]
+    text = sleep_text(nights, UTC, date(2026, 12, 25), date(2026, 12, 27))
+    assert (
+        "Newest night 2026-12-27: asleep 6h 57m, 0h 45m more than the 6h 12m average of the"
+        " other 2 nights."
+    ) in text
+    same = sleep_text(
+        [_night(20, 420), _night(21, 420)], UTC, date(2026, 12, 20), date(2026, 12, 21)
+    )
+    assert "asleep 7h 00m, the same as the 7h 00m average of the other 1 night." in same
 
 
 def test_a_hostile_source_name_stays_inside_the_sleep_frame() -> None:
@@ -443,6 +512,8 @@ def test_last_night_reads_as_the_screen_does_with_its_wake_ups_and_timeline() ->
     # Lying awake before sleep is no wake-up; two awake runs split by light sleep are two.
     assert "2026-12-26 stages from 23:23: awake 8m, light 15m, deep 27m, awake 6m at 00:13," in text
     assert "awake 5m at 02:23, light 11m, awake 13m at 02:39," in text
+    assert "2026-12-26 wake-ups: 00:13-00:19 (6m), 02:23-02:28 (5m), 02:39-02:52 (13m)" in text
+    assert "Newest night" not in text  # one night has nothing to compare against
     assert text.endswith("Average asleep 5h 05m over 1 night.")
     assert "in yet" not in text
 

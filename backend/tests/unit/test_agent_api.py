@@ -70,6 +70,7 @@ class FakeAgentSessions:
         self.recorded_slots: dict[str, dict[str, int]] = {}
         # Chats holding a Just once the next turn may claim.
         self.health_once: set[str] = set()
+        self.location_once: set[str] = set()
 
     def add(self, info: AgentSessionInfo) -> None:
         self._by_id[info.id] = info
@@ -139,6 +140,31 @@ class FakeAgentSessions:
     async def claim_health_once(self, ctx, session_id):  # type: ignore[no-untyped-def]
         if session_id in self.health_once:
             self.health_once.discard(session_id)
+            return True
+        return False
+
+    async def set_location_access(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
+        if session_id not in self._by_id:
+            return False
+        self._by_id[session_id] = replace(self._by_id[session_id], location_access=on)
+        self.location_once.discard(session_id)
+        return True
+
+    async def grant_location_once(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        if session_id not in self._by_id:
+            return False
+        self.location_once.add(session_id)
+        return True
+
+    async def drop_location_once(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        if session_id not in self._by_id:
+            return False
+        self.location_once.discard(session_id)
+        return True
+
+    async def claim_location_once(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        if session_id in self.location_once:
+            self.location_once.discard(session_id)
             return True
         return False
 
@@ -3432,7 +3458,7 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v130") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v131") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
 
 
 def test_a_builders_session_takes_no_chat_turn(
@@ -6983,3 +7009,68 @@ def test_a_just_once_is_spent_only_by_the_owners_typed_turn(
     assert answer("once") == 204 and answer("drop") == 204
     turn()
     assert passes[-1] == HealthStatsPass(allowed=False, can_ask=True)
+
+
+def test_jervs_location_is_off_until_the_switch_or_the_cards_answer(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The health card's twin on its own switch: off by default and askable on a screen, Just
+    once spent by the next typed turn alone (never a spoken one), drop takes it back, and All
+    chat and the Settings switch are the chat's switch. Health's switch leaves it alone."""
+    from jbrain.agent.location_pass import LocationPass
+    from jbrain.agent.loop import AgentLoop
+
+    login(client, repo)
+    sid = client.post("/api/sessions", json={"agent": "jerv"}).json()["id"]
+    passes: list[object] = []
+    real = AgentLoop.allow_location_access
+
+    def spy(self: AgentLoop, granted: Any) -> None:
+        passes.append(granted)
+        real(self, granted)
+
+    monkeypatch.setattr(AgentLoop, "allow_location_access", spy)
+
+    def turn(**extra: Any) -> None:
+        body = {"session_id": sid, "message": "where did I have lunch", "history": [], **extra}
+        assert client.post("/api/chat", json=body).status_code == 200
+
+    def answer(given: str) -> int:
+        path = f"/api/sessions/{sid}/location-access"
+        return client.post(path, json={"answer": given}).status_code
+
+    def flag() -> bool:
+        chat = next(s for s in client.get("/api/sessions").json() if s["id"] == sid)
+        return chat["location_access"]
+
+    assert flag() is False
+    turn()
+    assert answer("once") == 204 and flag() is False
+    turn(spoken=True)
+    assert sid in sessions_store.location_once
+    turn()
+    turn()
+    assert passes == [
+        LocationPass(allowed=False, can_ask=True),
+        LocationPass(allowed=False, can_ask=False),
+        LocationPass(allowed=True, can_ask=True),
+        LocationPass(allowed=False, can_ask=True),
+    ]
+    assert answer("once") == 204 and answer("drop") == 204
+    turn()
+    assert passes[-1] == LocationPass(allowed=False, can_ask=True)
+    assert client.patch(f"/api/sessions/{sid}", json={"health_stats": True}).status_code == 204
+    assert flag() is False
+    assert answer("chat") == 204 and flag() is True
+    turn(spoken=True)
+    assert passes[-1] == LocationPass(allowed=True, can_ask=False)
+    assert client.patch(f"/api/sessions/{sid}", json={"location_access": False}).status_code == 204
+    assert flag() is False
+    assert answer("always") == 422
+    gone = client.post(f"/api/sessions/{uuid.uuid4()}/location-access", json={"answer": "once"})
+    assert gone.status_code == 404
+    missing = client.patch(f"/api/sessions/{uuid.uuid4()}", json={"location_access": True})
+    assert missing.status_code == 404

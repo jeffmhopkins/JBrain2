@@ -841,6 +841,9 @@ export interface AgentSession {
   /** Health statistics (food, weight, sleep, heart rate) on in this chat; off, Jerv asks first
    *  with a card (FOOD_TRACKER_PLAN.md "Health statistics per chat"). */
   health_stats?: boolean;
+  /** Jerv may read the owner's own location history in this chat; off, it asks first with a
+   *  card (agent/location_pass.py). */
+  location_access?: boolean;
   /** Kept this many days after the last message, then archived or deleted; null is forever
    * (docs/archive/CHAT_PANEL_TABS_PLAN.md W2). */
   retention_days?: number | null;
@@ -1065,6 +1068,7 @@ export interface SessionPolicy {
   future_tasks_policy?: FutureTasksPolicy;
   future_tasks_listed?: boolean;
   health_stats?: boolean;
+  location_access?: boolean;
 }
 
 /** The owner's tap on the health statistics card: this reply only, or the whole chat. */

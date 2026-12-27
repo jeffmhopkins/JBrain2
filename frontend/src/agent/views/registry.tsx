@@ -49,10 +49,12 @@ import { CoderAskCard } from "../CoderAskCard";
 import { DeepestRunCard } from "../DeepResearchProgress";
 import { FutureTaskCard } from "../FutureTasks";
 import { HealthStatsAsk } from "../HealthStats";
+import { LocationAccessAsk } from "../LocationAccess";
 import { MealCard } from "../MealCard";
 import { PastChatsAsk, PastChatsFound } from "../PastChats";
 import { ReportPlayer, type ReportReadAloud } from "../ReportPlayer";
 import { SharedPadReceipt } from "../SharedPads";
+import { SleepChatCard } from "../SleepChatCard";
 import { WatchReceiptCard } from "../WatchReceipt";
 import { WidgetApprovalCard } from "../WidgetApproval";
 import { WidgetCardView } from "../WidgetCard";
@@ -2971,8 +2973,8 @@ function MultiReadout({
   if (selX == null) {
     return (
       <div className="tv-cc-readout tv-bar-readout">
-        <span className="tv-cc-rd">Tap</span>
-        <span className="tv-cc-rv">a point to read every line at that date.</span>
+        {/* One sentence: split into the label and value columns it wrapped as two. */}
+        <span className="tv-cc-rv">Tap a point to read every line at that date.</span>
       </div>
     );
   }
@@ -3361,8 +3363,7 @@ function BarReadout({
   if (sel == null) {
     return (
       <div className="tv-cc-readout tv-bar-readout">
-        <span className="tv-cc-rd">Tap</span>
-        <span className="tv-cc-rv">a bar to read its value and share of the total.</span>
+        <span className="tv-cc-rv">Tap a bar to read its value and share of the total.</span>
       </div>
     );
   }
@@ -4684,6 +4685,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   saved_file: SavedFileCard,
   // jerv's log_food: the meal he counted, with the owner's Approve and log (MealCard.tsx).
   meal_card: MealCard,
+  // read_sleep's card, when Jerv picks one: night, wake-ups, schedule, trend or compare.
+  sleep_card: SleepChatCard,
   deepest_run: DeepestRun,
   chart: ChartCard,
   lab_chart: ChartCard,
@@ -4693,6 +4696,7 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   past_chats_ask: PastChatsAsk,
   // Jerv's ask to read the owner's health statistics, off in this chat (HealthStats.tsx).
   health_stats_ask: HealthStatsAsk,
+  location_access_ask: LocationAccessAsk,
   chat_message: ChatMessageCard,
   chat_question: ChatQuestionCard,
   past_chats_results: PastChatsFound,

@@ -42,6 +42,7 @@ from jbrain.agent.health_pass import HealthStatsPass
 from jbrain.agent.history_replay import transcript_sites
 from jbrain.agent.item_edits import ItemEdits
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
+from jbrain.agent.location_pass import LocationPass
 from jbrain.agent.owner_notes import defang_owner_marker
 from jbrain.agent.relay_notes import RelayRead, defang_relay_header
 from jbrain.agent.relay_questions import Question, RelayQuestions, Shown
@@ -625,6 +626,7 @@ class RelayRunner:
                         # Another chat's words: an "on" chat must not read the owner's health
                         # statistics on behalf of one whose switch is off, so a relay reads none.
                         health_stats=HealthStatsPass(allowed=False),
+                        location_access=LocationPass(allowed=False),
                     )
                 )
             live.task = turn_task

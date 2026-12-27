@@ -1,0 +1,207 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Sleep cards in chat: options</title>
+<link rel="stylesheet" href="../tokens.css" />
+<style>
+  /* --teal is the Today tab's REM colour (food.css); tokens.css here predates it. */
+  :root { --teal: #7cc4b8; --font-scale: 1; }
+  body { margin: 0; background: #08090a; color: var(--text); padding: 28px 28px 40px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--text-2); font-size: 14px; margin: 0 0 22px; }
+  .row { display: flex; gap: 22px; align-items: flex-start; }
+  .col { width: 390px; flex: none; }
+  .tag { font-size: 13px; color: var(--text-2); margin: 0 0 8px 4px; letter-spacing: .02em; }
+  .tag b { color: var(--text); font-weight: 600; }
+  .phone { background: var(--bg); border: 1px solid var(--border); border-radius: 28px; padding: 18px 14px 20px; }
+  .you { margin: 0 0 12px auto; max-width: 78%; background: var(--surface-2); border: 1px solid var(--border);
+         border-radius: 18px; padding: 10px 14px; font-size: 15px; line-height: 1.35; width: fit-content; }
+  .jerv { font-size: 15px; line-height: 1.45; color: var(--text); margin: 10px 2px 0; }
+  .jerv p { margin: 0 0 6px; }
+
+  /* The card: one surface, no tabs, sized to its one job. */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 12px 14px 12px; }
+  .lab { font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--text-2); display: flex; justify-content: space-between; }
+  .lab span:last-child { letter-spacing: 0; text-transform: none; color: var(--text-3); }
+  .big { font-size: 26px; font-weight: 600; letter-spacing: -.01em; margin: 3px 0 0; }
+  .big small { font-size: 14px; font-weight: 400; color: var(--text-2); margin-left: 4px; }
+  .note { font-size: 13px; color: var(--text-2); margin-top: 2px; }
+  .up { color: var(--ok-text); } .down { color: var(--warn-text); }
+  .key { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); margin-top: 8px; }
+  .key i { display: inline-block; width: 8px; height: 8px; border-radius: 3px; margin-right: 5px; vertical-align: 0; }
+  .d { background: var(--violet); } .l { background: color-mix(in srgb, var(--violet) 45%, transparent); }
+  .r { background: var(--teal); } .a { background: var(--amber); }
+  svg { display: block; overflow: visible; }
+  .axis { font-size: 10.5px; fill: var(--text-3); }
+  .wl { list-style: none; padding: 0; margin: 8px 0 0; font-size: 13px; }
+  .wl li { display: flex; justify-content: space-between; padding: 4px 0; border-top: 1px solid var(--border); color: var(--text-2); }
+  .wl li b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .cmp { display: grid; grid-template-columns: 62px 1fr 64px; gap: 6px 10px; align-items: center; font-size: 13px; margin-top: 8px; }
+  .cmp .t { height: 8px; border-radius: 4px; background: var(--surface-2); position: relative; }
+  .cmp .t b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+  .cmp .t em { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--text); border-radius: 1px; }
+  .cmp .v { text-align: right; font-variant-numeric: tabular-nums; }
+  .cmp .n { color: var(--text-2); }
+  .size { font-size: 12px; color: var(--text-3); margin: 10px 4px 0; line-height: 1.4; }
+</style>
+</head>
+<body>
+<h1>Sleep cards in chat: one card per job, Jerv picks which (or none)</h1>
+<p class="sub">Glow lines and the Today tab's stage colours. No Chart / Table / Stats tabs. Times in h&nbsp;m, never 7.3. Last night (cards 1 and 2) is your real Dec 26→27 night from the box; the week numbers are made up.</p>
+
+<div class="row">
+  <!-- 1. One night -->
+  <div class="col">
+    <p class="tag"><b>1 · One night</b> “How did I sleep last night?”</p>
+    <div class="phone">
+      <div class="you">How did I sleep last night?</div>
+      <div class="card">
+        <div class="lab"><span>Last night</span><span>Sat Dec 26 → Sun 27</span></div>
+        <div class="big">6h 57m<small>asleep · 10:59 PM → 7:09 AM</small></div>
+        <svg id="nightBar" width="330" height="40"></svg>
+        <div class="key">
+          <span><i class="d"></i>Deep 1h 14m</span><span><i class="l"></i>Light 5h 12m</span>
+          <span><i class="r"></i>REM 31m</span><span><i class="a"></i>Awake 1h 13m</span>
+        </div>
+        <div class="note" style="margin-top:6px">Woke 9 times · <span class="up">45m more</span> than the 6h 12m of the two nights before</div>
+      </div>
+      <div class="jerv"><p>6h 57m asleep, 10:59 PM to 7:09 AM. You slept straight through until about 4, then woke 9 times before 6.</p></div>
+    </div>
+    <p class="size">About 150 px tall. The Today bar, shrunk, with the stage key and one comparison line the box works out.</p>
+  </div>
+
+  <!-- 2. Wake-ups -->
+  <div class="col">
+    <p class="tag"><b>2 · Wake-ups</b> “When was I waking up most?”</p>
+    <div class="phone">
+      <div class="you">When was I waking up most last night?</div>
+      <div class="card">
+        <div class="lab"><span>Wake-ups · last night</span><span>1h 13m awake</span></div>
+        <div class="big">9 times<small>8 of them 3:58 – 5:17 AM</small></div>
+        <svg id="wakeBar" width="330" height="58"></svg>
+        <ul class="wl">
+          <li><span>3:58 – 5:17 AM · 8 wake-ups</span><b>57m</b></li>
+          <li><span>5:51 – 5:58 AM</span><b>7m</b></li>
+        </ul>
+      </div>
+      <div class="jerv"><p>Almost all between 4 and 5:20 AM: eight short wake-ups, 57 minutes awake. Before 4 you slept straight through.</p></div>
+    </div>
+    <p class="size">About 180 px. The night as one dim lane with only the awake stretches lit; wake-ups close together grouped into one line.</p>
+  </div>
+
+  <!-- 3a. Several nights: schedule -->
+  <div class="col">
+    <p class="tag"><b>3A · Several nights, schedule</b> “How’s my week been?”</p>
+    <div class="phone">
+      <div class="you">How have I been sleeping this week?</div>
+      <div class="card">
+        <div class="lab"><span>Last 7 nights</span><span>Dec 21 – 27</span></div>
+        <div class="big">6h 31m<small>average asleep</small></div>
+        <svg id="sched" width="330" height="176"></svg>
+      </div>
+      <div class="jerv"><p>Averaging 6h 31m. Christmas night was the short one at 5h 05m; the 25th was best at 7h 18m.</p></div>
+    </div>
+    <p class="size">About 250 px. Each night a row from bed to wake on one clock, in its stages, so late bedtimes show too.</p>
+  </div>
+
+  <!-- 3b. Several nights: glow -->
+  <div class="col">
+    <p class="tag"><b>3B · Several nights, Glow</b> same question</p>
+    <div class="phone">
+      <div class="you">How have I been sleeping this week?</div>
+      <div class="card">
+        <div class="lab"><span>Sleep · last 7 nights</span><span>5h 05m – 7h 18m</span></div>
+        <div class="big">6h 31m<small>nightly avg</small></div>
+        <svg id="glow" width="330" height="118"></svg>
+      </div>
+      <div class="jerv"><p>Averaging 6h 31m. Christmas night was the short one at 5h 05m; the 25th was best at 7h 18m.</p></div>
+    </div>
+    <p class="size">About 190 px. Trends’ Glow sleep line, cut to the nights asked about, each night labelled in h m.</p>
+  </div>
+
+  <!-- 4. Week vs week -->
+  <div class="col">
+    <p class="tag"><b>4 · Compare</b> “Was this week better than last?”</p>
+    <div class="phone">
+      <div class="you">Was this week better than last week?</div>
+      <div class="card">
+        <div class="lab"><span>This week against last</span><span>Dec 21–27 · 14–20</span></div>
+        <div class="big">+22m<small>more asleep a night</small></div>
+        <div class="cmp" id="cmp"></div>
+        <div class="key" style="margin-top:8px"><span><i style="background:var(--text);width:2px"></i>Last week</span></div>
+      </div>
+      <div class="jerv"><p>A bit more sleep, 6h 31m against 6h 09m, with more deep and fewer wake-ups.</p></div>
+    </div>
+    <p class="size">About 170 px. The night view’s “against your last 30 nights” rows, reused.</p>
+  </div>
+</div>
+
+<script>
+const NS = "http://www.w3.org/2000/svg";
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const C = { deep: css("--violet"), light: "rgba(164,147,201,.45)", rem: css("--teal"), awake: css("--amber"), track: css("--surface-2"), t3: css("--text-3"), t2: css("--text-2") };
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; }
+function glow(svg, id, sd) { const d = el("defs", {}, svg); const f = el("filter", { id, x: "-20%", y: "-50%", width: "140%", height: "200%" }, d); el("feGaussianBlur", { stdDeviation: sd, result: "b" }, f); const m = el("feMerge", {}, f); el("feMergeNode", { in: "b" }, m); el("feMergeNode", { in: "SourceGraphic" }, m); }
+
+// Last night, minutes from 22:59: Jeff's real Dec 27 stages from the box.
+const night = [["awake",7],["light",12],["deep",9],["light",1],["deep",19],["light",21],["rem",7],["light",19],["deep",3],["light",11],["deep",19],["light",2],["deep",13],["light",12],["rem",20],["light",11],["rem",4],["light",40],["deep",11],["light",58],["awake",11],["light",6],["awake",5],["light",2],["awake",7],["light",1],["awake",8],["light",1],["awake",7],["light",1],["awake",5],["light",10],["awake",8],["light",1],["awake",6],["light",34],["awake",7],["light",69],["awake",2]];
+const total = night.reduce((s, [, m]) => s + m, 0);
+
+// 1: the Today bar with glow.
+(() => { const s = document.getElementById("nightBar"); glow(s, "g1", 2.2); const W = 330; let x = 0;
+  const g = el("g", { filter: "url(#g1)" }, s);
+  for (const [b, m] of night) { const w = m / total * W; el("rect", { x: x + .5, y: 10, width: Math.max(1, w - 1), height: 16, rx: 3, fill: C[b] }, g); x += w; }
+  [["10:59 PM", 0, "start"], ["3 AM", 241 / total * W, "middle"], ["7:09 AM", W, "end"]].forEach(([t, xx, a]) => { const e = el("text", { x: xx, y: 39, class: "axis", "text-anchor": a }, s); e.textContent = t; });
+})();
+
+// 2: wake-ups lit on a dim lane, ticks at each.
+(() => { const s = document.getElementById("wakeBar"); glow(s, "g2", 2.5); const W = 330; let x = 0;
+  el("rect", { x: 0, y: 12, width: W, height: 18, rx: 9, fill: C.track }, s);
+  const g = el("g", { filter: "url(#g2)" }, s); let i = 0;
+  for (const [b, m] of night) { const w = m / total * W;
+    if (b === "awake" && i > 0 && i < night.length - 1) el("rect", { x, y: 12, width: Math.max(3, w), height: 18, rx: 4, fill: C.awake }, g);
+    else el("rect", { x, y: 18, width: w, height: 6, fill: "rgba(164,147,201,.18)" }, s);
+    x += w; i++; }
+  for (let h = 0; h <= 8; h++) { const m = h * 60 + 1; if (m > total) break; const xx = m / total * W; el("line", { x1: xx, x2: xx, y1: 34, y2: 38, stroke: C.t3 }, s);
+    if (h % 2 === 1) { const e = el("text", { x: xx, y: 51, class: "axis", "text-anchor": "middle" }, s); e.textContent = ["", "12 AM", "", "2 AM", "", "4 AM", "", "6 AM"][h]; } }
+})();
+
+// 3A: each night a row on a shared 10 PM–9 AM clock.
+(() => { const s = document.getElementById("sched"); glow(s, "g3", 1.6); const W = 330, L = 52, R = 50, X0 = 22 * 60, X1 = 33 * 60;
+  const nights = [["Mon 21", 23*60+40, 6*60+41, 381], ["Tue 22", 23*60+5, 6*60+30, 412], ["Wed 23", 24*60+20, 7*60+2, 362], ["Thu 24", 23*60+12, 6*60+48, 398], ["Fri 25", 22*60+50, 7*60+0, 438], ["Sat 26", 24*60+5, 5*60+40, 305], ["Sun 27", 22*60+59, 7*60+9, 417]];
+  const xs = (m) => L + (m - X0) / (X1 - X0) * (W - L - R);
+  nights.forEach(([lab, bed, wake, asleep], i) => { const y = 6 + i * 22, a = xs(bed), b = xs(wake + 24 * 60);
+    const t = el("text", { x: 0, y: y + 10, class: "axis", fill: i === 6 ? css("--text") : C.t2 }, s); t.textContent = lab; if (i === 6) t.setAttribute("style", "fill:var(--text)");
+    const g = el("g", { filter: "url(#g3)" }, s); let x = a; const span = b - a;
+    const seq = i === 6 ? night : night.map(([bb, m], k) => [bb, m * (0.8 + ((k * 7 + i * 3) % 5) / 10)]);
+    const tot = seq.reduce((q, [, m]) => q + m, 0);
+    for (const [bb, m] of seq) { const w = m / tot * span; el("rect", { x, y, width: Math.max(.8, w - .4), height: 13, rx: 2, fill: C[bb] }, g); x += w; }
+    const v = el("text", { x: W, y: y + 10, class: "axis", "text-anchor": "end" }, s); v.textContent = `${Math.floor(asleep / 60)}h ${String(asleep % 60).padStart(2, "0")}m`; v.setAttribute("style", i === 6 ? "fill:var(--text)" : "fill:var(--text-2)"); });
+  [["10 PM", 22*60], ["12 AM", 24*60], ["3 AM", 27*60], ["6 AM", 30*60], ["9 AM", 33*60]].forEach(([t, m]) => { const xx = xs(m); el("line", { x1: xx, x2: xx, y1: 2, y2: 158, stroke: "rgba(255,255,255,.05)" }, s); const e = el("text", { x: xx, y: 172, class: "axis", "text-anchor": "middle" }, s); e.textContent = t; });
+})();
+
+// 3B: the Glow line, one labelled dot a night.
+(() => { const s = document.getElementById("glow"); glow(s, "g4", 3); const W = 330, H = 86, top = 14;
+  const v = [381, 412, 362, 398, 438, 305, 417], labs = ["21", "22", "23", "24", "25", "26", "27"], lo = 270, hi = 470;
+  const xs = (i) => 14 + i * (W - 28) / 6, ys = (m) => top + (1 - (m - lo) / (hi - lo)) * H;
+  [300, 360, 420].forEach((m) => { el("line", { x1: 0, x2: W, y1: ys(m), y2: ys(m), stroke: "rgba(255,255,255,.06)", "stroke-dasharray": "3 4" }, s); });
+  const avg = 388; el("line", { x1: 0, x2: W, y1: ys(avg), y2: ys(avg), stroke: "rgba(164,147,201,.35)", "stroke-dasharray": "2 3" }, s);
+  let d = `M${xs(0)},${ys(v[0])}`; for (let i = 1; i < 7; i++) { const cx = (xs(i - 1) + xs(i)) / 2; d += ` C${cx},${ys(v[i - 1])} ${cx},${ys(v[i])} ${xs(i)},${ys(v[i])}`; }
+  const area = d + ` L${xs(6)},${top + H} L${xs(0)},${top + H} Z`;
+  const grad = el("linearGradient", { id: "fa", x1: 0, y1: 0, x2: 0, y2: 1 }, s.querySelector("defs")); el("stop", { offset: 0, "stop-color": "rgba(164,147,201,.28)" }, grad); el("stop", { offset: 1, "stop-color": "rgba(164,147,201,0)" }, grad);
+  el("path", { d: area, fill: "url(#fa)" }, s);
+  el("path", { d, fill: "none", stroke: C.deep, "stroke-width": 2.4, filter: "url(#g4)" }, s);
+  v.forEach((m, i) => { el("circle", { cx: xs(i), cy: ys(m), r: i === 6 ? 4 : 2.6, fill: i === 6 ? "#fff" : C.deep, stroke: C.deep, "stroke-width": 1.5 }, s);
+    const t = el("text", { x: xs(i), y: ys(m) - 8, class: "axis", "text-anchor": "middle" }, s); t.textContent = `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`; t.setAttribute("style", "fill:var(--text-2)");
+    const e = el("text", { x: xs(i), y: top + H + 16, class: "axis", "text-anchor": "middle" }, s); e.textContent = labs[i]; });
+})();
+
+// 4: this week's bars against last week's tick.
+(() => { const rows = [["Asleep", 391, 369, 480, C.deep, "6h 31m"], ["Deep", 74, 61, 120, C.deep, "1h 14m"], ["REM", 38, 44, 120, C.rem, "38m"], ["Awake", 52, 66, 120, C.awake, "52m"], ["Wake-ups", 3.1, 4.0, 6, "#c9a36a", "3.1 a night"]];
+  const box = document.getElementById("cmp");
+  for (const [n, now, before, max, col, txt] of rows) { box.insertAdjacentHTML("beforeend", `<span class="n">${n}</span><span class="t"><b style="width:${now / max * 100}%;background:${col};box-shadow:0 0 8px ${col}"></b><em style="left:${before / max * 100}%"></em></span><span class="v">${txt}</span>`); }
+})();
+</script>
+</body>
+</html>

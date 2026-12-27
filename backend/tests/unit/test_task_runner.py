@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from jbrain.agent.health_pass import HEALTH_TOOLS, HealthStatsPass
+from jbrain.agent.location_pass import LOCATION_TOOLS, LocationPass
 from jbrain.agent.loop import AgentResult
 from jbrain.agent.session import AgentSessionInfo
 from jbrain.db.session import SessionContext
@@ -398,10 +399,14 @@ class HiddenExecutor(FakeExecutor):
         super().__init__()
         self.hidden: list[frozenset[str]] = []
         self.health: list[object] = []
+        self.location: list[object] = []
 
-    async def run_turn(self, *, hidden_tools=frozenset(), health_stats=None, **kw):  # type: ignore[no-untyped-def]
+    async def run_turn(  # type: ignore[no-untyped-def]
+        self, *, hidden_tools=frozenset(), health_stats=None, location_access=None, **kw
+    ):
         self.hidden.append(hidden_tools)
         self.health.append(health_stats)
+        self.location.append(location_access)
         return await super().run_turn(**kw)
 
 
@@ -426,8 +431,12 @@ async def test_allowances_become_grants_on_the_runs_own_chat_for_the_window() ->
     await runner.run(OWNER, _allowing(), trigger="manual")
     assert grants.cast == [("sess-1", "kitchen", WINDOW_S), ("sess-1", "living", WINDOW_S)]
     # Health statistics stay off for a task until its group is switched on.
-    assert executor.hidden == [TOOL_GROUPS["radio"] | {"shared_pads"} | HEALTH_TOOLS]
+    assert executor.hidden == [
+        TOOL_GROUPS["radio"] | {"shared_pads"} | HEALTH_TOOLS | LOCATION_TOOLS
+    ]
     assert executor.health == [HealthStatsPass(allowed=False, task=True)]
+    # And a task never reads location, whatever its chat's switch says.
+    assert executor.location == [LocationPass(allowed=False, task=True)]
 
 
 @pytest.mark.asyncio

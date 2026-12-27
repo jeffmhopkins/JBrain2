@@ -380,7 +380,7 @@ in the tail or the cap is raised on purpose. Re-run the eval after the box updat
 beside the default, before changing `CORE`.
 
 After the box updated (2026-12-27) the keeper's prime measured 61,241 tokens. The persona
-prompt was then cut from 49.5k to 33.3k characters (`agent-jerv-v130`), mostly where it
+prompt was then cut from 49.5k to 33.3k characters (`agent-jerv-v131`), mostly where it
 repeated the tools' own descriptions (web, browse, helpers, media, the pad); the compute and
 citation rules were left as they were.
 

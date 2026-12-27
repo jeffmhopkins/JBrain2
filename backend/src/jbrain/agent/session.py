@@ -42,8 +42,10 @@ from jbrain.models.agent import AgentSession, AgentTurn, Run
 from jbrain.models.plan import AgentSessionPlan
 from jbrain.models.proposals import Proposal
 
-# How long a Just once on the health statistics card waits for the reply it starts.
+# How long a Just once on the health statistics or location card waits for the reply it starts.
 HEALTH_ONCE_WITHIN = "10 minutes"
+# The Just once columns `_claim_once` may name: an allowlist, since it builds its SQL.
+_ONCE_COLUMNS = frozenset({"health_once_at", "location_once_at"})
 _PREVIEW_LEN = 140  # the resume hint on a chat card; longer is clamped in the UI too
 
 
@@ -158,6 +160,8 @@ class AgentSessionInfo:
     future_tasks_listed: bool = True
     # Health statistics: may this chat's turns read the tracker's statistics.
     health_stats: bool = False
+    # Location for Jerv: may this chat's turns read the owner's own location history.
+    location_access: bool = False
 
     @property
     def search_eligible(self) -> bool:
@@ -244,6 +248,7 @@ def _info(
         future_tasks_policy=row.future_tasks_policy,
         future_tasks_listed=row.future_tasks_listed,
         health_stats=row.health_stats,
+        location_access=row.location_access,
     )
 
 
@@ -701,10 +706,11 @@ class AgentSessionRepo:
                 .values(retention_days=days, retention_action=action, kept_from=func.now())
             )
 
-    async def set_health_stats(self, ctx: SessionContext, session_id: str, on: bool) -> bool:
-        """The chat's Health statistics switch. Off also drops a Just once not yet claimed, so
-        a pass given before the owner switched it off never reads after. False: no such chat, or a
-        helper or debug chat (`_owners_own_chat`)."""
+    async def _update_own_chat(
+        self, ctx: SessionContext, session_id: str, **values: object
+    ) -> bool:
+        """One write to the owner's own chat row. False: no such chat, or a helper or debug chat
+        (`_owners_own_chat`)."""
         sid = _uuid_or_none(session_id)
         if sid is None:
             return False
@@ -712,43 +718,16 @@ class AgentSessionRepo:
             done = await session.execute(
                 update(AgentSession)
                 .where(AgentSession.id == sid, _owners_own_chat())
-                .values(health_stats=on, health_once_at=None)
+                .values(**values)
                 .returning(AgentSession.id)
             )
             return done.first() is not None
 
-    async def grant_health_once(self, ctx: SessionContext, session_id: str) -> bool:
-        """The owner's Just once: the next reply in this chat may read the statistics."""
-        sid = _uuid_or_none(session_id)
-        if sid is None:
-            return False
-        async with scoped_session(self._maker, ctx) as session:
-            done = await session.execute(
-                update(AgentSession)
-                .where(AgentSession.id == sid, _owners_own_chat())
-                .values(health_once_at=func.now())
-                .returning(AgentSession.id)
-            )
-            return done.first() is not None
-
-    async def drop_health_once(self, ctx: SessionContext, session_id: str) -> bool:
-        """A Just once whose reply never started (the chat was busy): cleared, so a later turn
-        doesn't read under a pass the owner gave for that reply."""
-        sid = _uuid_or_none(session_id)
-        if sid is None:
-            return False
-        async with scoped_session(self._maker, ctx) as session:
-            done = await session.execute(
-                update(AgentSession)
-                .where(AgentSession.id == sid, _owners_own_chat())
-                .values(health_once_at=None)
-                .returning(AgentSession.id)
-            )
-            return done.first() is not None
-
-    async def claim_health_once(self, ctx: SessionContext, session_id: str) -> bool:
+    async def _claim_once(self, ctx: SessionContext, session_id: str, column: str) -> bool:
         """Spend a Just once on this turn: one write, so two turns can't share it. A pass
         older than `HEALTH_ONCE_WITHIN` (the app closed before its reply) is cleared unused."""
+        if column not in _ONCE_COLUMNS:
+            raise ValueError(f"not a Just once column: {column}")
         if _uuid_or_none(session_id) is None:
             return False
         async with scoped_session(self._maker, ctx) as session:
@@ -757,9 +736,9 @@ class AgentSessionRepo:
             fresh = (
                 await session.execute(
                     text(
-                        "SELECT health_once_at > now() - interval"
+                        f"SELECT {column} > now() - interval"
                         f" '{HEALTH_ONCE_WITHIN}' FROM app.agent_sessions"
-                        " WHERE id = CAST(:sid AS uuid) AND health_once_at IS NOT NULL"
+                        f" WHERE id = CAST(:sid AS uuid) AND {column} IS NOT NULL"
                         " FOR UPDATE"
                     ),
                     {"sid": session_id},
@@ -769,12 +748,43 @@ class AgentSessionRepo:
                 return False
             await session.execute(
                 text(
-                    "UPDATE app.agent_sessions SET health_once_at = NULL"
-                    " WHERE id = CAST(:sid AS uuid)"
+                    f"UPDATE app.agent_sessions SET {column} = NULL WHERE id = CAST(:sid AS uuid)"
                 ),
                 {"sid": session_id},
             )
             return bool(fresh)
+
+    async def set_health_stats(self, ctx: SessionContext, session_id: str, on: bool) -> bool:
+        """The chat's Health statistics switch. Off also drops a Just once not yet claimed, so
+        a pass given before the owner switched it off never reads after."""
+        return await self._update_own_chat(ctx, session_id, health_stats=on, health_once_at=None)
+
+    async def grant_health_once(self, ctx: SessionContext, session_id: str) -> bool:
+        """The owner's Just once: the next reply in this chat may read the statistics."""
+        return await self._update_own_chat(ctx, session_id, health_once_at=func.now())
+
+    async def drop_health_once(self, ctx: SessionContext, session_id: str) -> bool:
+        """A Just once whose reply never started (the chat was busy): cleared, so a later turn
+        doesn't read under a pass the owner gave for that reply."""
+        return await self._update_own_chat(ctx, session_id, health_once_at=None)
+
+    async def claim_health_once(self, ctx: SessionContext, session_id: str) -> bool:
+        return await self._claim_once(ctx, session_id, "health_once_at")
+
+    async def set_location_access(self, ctx: SessionContext, session_id: str, on: bool) -> bool:
+        """The chat's Location switch, the health one's twin: off drops an unclaimed Just once."""
+        return await self._update_own_chat(
+            ctx, session_id, location_access=on, location_once_at=None
+        )
+
+    async def grant_location_once(self, ctx: SessionContext, session_id: str) -> bool:
+        return await self._update_own_chat(ctx, session_id, location_once_at=func.now())
+
+    async def drop_location_once(self, ctx: SessionContext, session_id: str) -> bool:
+        return await self._update_own_chat(ctx, session_id, location_once_at=None)
+
+    async def claim_location_once(self, ctx: SessionContext, session_id: str) -> bool:
+        return await self._claim_once(ctx, session_id, "location_once_at")
 
     async def set_past_chats_never(self, ctx: SessionContext, session_id: str, on: bool) -> None:
         """Bar jerv from asking to search past chats here, or lift the bar. Barring also ends

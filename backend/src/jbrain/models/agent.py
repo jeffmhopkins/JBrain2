@@ -89,6 +89,12 @@ class AgentSession(Base):
     # weight, sleep and heart rate, and a Just once tapped and not yet claimed by a reply.
     health_stats: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     health_once_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Location for Jerv (migration 0404): whether this chat's Jerv turns may read the owner's own
+    # location history, and a Just once tapped and not yet claimed by a reply.
+    location_access: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    location_once_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # The last completed turn's context fill (its fullest step's prompt + output) and
     # the window it ran against — persisted so reopening the chat restores the
     # context-usage meter at once (token counts aren't in the stored transcript). Null

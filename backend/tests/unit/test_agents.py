@@ -117,6 +117,13 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "widget",
             "current_location",
             "nearby_places",
+            # The owner's own location history, behind the chat's Location switch.
+            "where_was_i",
+            "location_history",
+            "location_query",
+            "time_at_place",
+            "find_when_at",
+            "nearby_now",
             # The owner's statistics, `general` since FOOD_TRACKER_PLAN F5.
             "read_food_log",
             "read_weight",
@@ -886,11 +893,12 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v127: a check is a reviewer, never a task with no role; a desk file alone will do.
         # v128: Reddit threads are found by web_search; a hard-blocked page is final.
         # v129: a fetch-compute-draw loop that will repeat is saved as a widget.
-        # v130: trimmed by a third, mostly where it repeated the tools' own descriptions;
+        # v130: the owner's own location history, behind a per-chat switch.
+        # v131: trimmed by a third, mostly where it repeated the tools' own descriptions;
         # the compute and citation rules are unchanged (TOOL_CATALOG_PLAN.md T3).
         "jerv": (
-            "agent-jerv-v130",
-            "d10c94c1585516704e58a2cc2822b936fe5668cea5acc3c6dd79718b367c4cc3",
+            "agent-jerv-v131",
+            "ac13a94bd7ffad1830b3358f44562034bba07601b37f0f79c717a7db7c67eacd",
         ),
         "archivist": (
             "agent-archivist-v16",
