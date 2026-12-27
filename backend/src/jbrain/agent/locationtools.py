@@ -41,6 +41,7 @@ from jbrain.agent.location_pass import (
     OFF,
     OFF_TASK,
     OWNER_ONLY,
+    PRIVATE_PLACE,
     LocationPass,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
@@ -425,6 +426,18 @@ async def _name_stops(
         else:
             named.append((stay, _town_name(stay, cities), False))
     return named
+
+
+async def _stay_fences(locations: SqlLocationRepo, ctx: ToolContext) -> list[PlaceGeofence]:
+    """The fences a stay is named by. A closed-list persona (Jerv, which has the internet)
+    also gets the fences its scopes hide, renamed `PRIVATE_PLACE`: unnamed, such a stay would
+    fall through to the map's shop beside it and name the clinic the firewall hides."""
+    shown = await locations.places(ctx.session)
+    if ctx.persona_tools is None:
+        return shown
+    every = await locations.places(replace(ctx.session, domain_scopes=()))
+    kept = {p.place_entity_id for p in shown}
+    return [p if p.place_entity_id in kept else replace(p, name=PRIVATE_PLACE) for p in every]
 
 
 async def _map_place(
@@ -883,7 +896,7 @@ def build_location_handlers(
         data = trail_view_data(trail, timezone=ctx.timezone)
         summary = _format_trail_summary(label, data, ctx.timezone)
         if not trail.is_empty:
-            visits = name_stays(segment(fixes), await locations.places(ctx.session))
+            visits = name_stays(segment(fixes), await _stay_fences(locations, ctx))
             stays = [v for v in visits if isinstance(v, Stay)]
             named = await _name_stops(stays, cities, map_places, ctx.session)
             told, data["stops"] = _stops_told(named, len(stays), fixes, since, ctx.timezone)
@@ -1213,9 +1226,14 @@ async def _jerv_gate(
     Allowed, it reads as the full owner with place names held to `NAME_SCOPES`."""
     if ctx.session.principal_kind != "owner":
         return ToolOutput(_REFUSAL, result_brief="not in this chat", failed=True)
-    subject = str(arguments.get("subject") or "").strip().lower()
-    if subject not in ("", "me", "i", "you"):
+    raw = arguments.get("subject")
+    if raw is not None and not isinstance(raw, str):
         return ToolOutput(OWNER_ONLY, result_brief="yours only", failed=True)
+    if (raw or "").strip().lower() not in ("", "me", "i", "you"):
+        return ToolOutput(OWNER_ONLY, result_brief="yours only", failed=True)
+    # The handler reads the owner's own device by default; nothing it parses differently from
+    # this check (a 0 it would turn into "0") is left for it to look up.
+    arguments = {k: v for k, v in arguments.items() if k != "subject"}
     granted = ctx.location_access
     if granted is None:
         granted = LocationPass(allowed=chat_switch is not None and await chat_switch(ctx))

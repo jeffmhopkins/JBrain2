@@ -36,6 +36,10 @@ ASK_VIEW = "location_access_ask"
 # turns up in its answer, the way a Brain chat without those domains sees none either.
 NAME_SCOPES = ("general", "location")
 
+# How a stay inside a fence of a domain these scopes hide is told: never by its name, and never
+# by the map's shop beside it either.
+PRIVATE_PLACE = "a private place"
+
 ASKED = (
     "Not read yet: location is off in this chat, so the owner is being asked (Just once or All"
     " chat). Your turn ends here; say nothing more."

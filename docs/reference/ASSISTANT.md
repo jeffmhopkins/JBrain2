@@ -933,7 +933,9 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   typed owner turn within 10 minutes, `sessions.claim_location_once`). The registry admits these
   six to Jerv's closed list past its empty scopes (`toolregistry._admits`); the location wrapper
   (`locationtools._owner_only` → `_jerv_gate`) checks the pass first, refuses any `subject` but
-  the owner, then reads as the full owner with place names held to `general` + `location`. The
+  the owner (a non-string one too) and drops it before the handler parses it, then reads as the
+  full owner with place names held to `general` + `location`; a stop inside a fence those hide
+  is told as "a private place", never by the map's shop beside it. The
   household tools (`where_is`, `device_status`, `home_status`) and `save_place` stay Brain-only.
   Background turns read the chat's switch, a relay reads none, and a task is never offered them
   (`TaskAllowances.hidden_tools`). Brain chats are unchanged: their `location` scope decides.

@@ -20,20 +20,23 @@ from jbrain.agent.location_pass import (
     OFF,
     OFF_TASK,
     OWNER_ONLY,
+    PRIVATE_PLACE,
     LocationPass,
 )
 from jbrain.agent.locationtools import build_location_handlers
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.db.session import SessionContext
-from jbrain.locations import LatestPlace, require_full_owner
+from jbrain.locations import LatestPlace, PlaceGeofence, require_full_owner
 from jbrain.models.note_conversation import AWAITING_OWNER
 from tests.unit.test_locationtools import (
     _NOW,
     FakeDevices,
     FakeEntities,
     FakeLocations,
+    _MapPlaces,
     _near,
     _RecordingLocations,
+    _stay,
 )
 
 JERV_SESSION = SessionContext(principal_kind="owner", principal_id="p1", owner_scoped=True)
@@ -56,7 +59,9 @@ def _jerv(
     )
 
 
-def _handlers(locations: FakeLocations, switch_on: bool | None = None):  # noqa: ANN202
+def _handlers(  # noqa: ANN202
+    locations: FakeLocations, switch_on: bool | None = None, map_places: object = None
+):
     asked: list[ToolContext] = []
 
     async def switch(ctx: ToolContext) -> bool:
@@ -70,7 +75,7 @@ def _handlers(locations: FakeLocations, switch_on: bool | None = None):  # noqa:
         None,
         None,
         None,
-        None,
+        map_places,  # type: ignore[arg-type]
         switch if switch_on is not None else None,
     )
     return handlers, asked
@@ -225,3 +230,74 @@ async def test_a_brain_chat_is_untouched_by_the_switch() -> None:
     )
     out = await handlers["where_was_i"]({}, brain)
     assert "You is at Home" in out
+
+
+@pytest.mark.parametrize("subject", [0, False, [], {}, ["Quorra"], 7])
+async def test_a_subject_that_is_not_a_name_is_refused(subject: object) -> None:
+    # The handler would read a 0 as the name "0" and search for it; the gate never lets it.
+    loc = _home()
+    handlers, _ = _handlers(loc)
+    out = await handlers["location_history"]({"subject": subject}, _jerv(LocationPass(True)))
+    assert isinstance(out, ToolOutput) and str(out) == OWNER_ONLY
+    assert loc.within_calls == []
+
+
+class _Entities(FakeEntities):
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked: list[str] = []
+
+    async def list_entities(self, ctx, q=None, kind=None, limit=200):  # noqa: ANN001
+        self.asked.append(q or "")
+        return []
+
+
+async def test_the_handler_never_looks_a_subject_up_for_jerv() -> None:
+    entities = _Entities()
+    handlers = build_location_handlers(
+        _home(),  # type: ignore[arg-type]
+        FakeDevices(owner_subjects=["s-me"]),  # type: ignore[arg-type]
+        entities,  # type: ignore[arg-type]
+    )
+    out = await handlers["location_history"]({"subject": " me "}, _jerv(LocationPass(True)))
+    assert str(out) != OWNER_ONLY and entities.asked == []
+
+
+class _ScopedFences(FakeLocations):
+    """Fences filtered the way `_named_in_scope` filters them: a session with scopes sees only
+    the fences of its domains, one with none sees all."""
+
+    def __init__(self, fences: dict[str, PlaceGeofence], **kwargs) -> None:  # noqa: ANN003
+        super().__init__(**kwargs)
+        self._by_domain = fences
+
+    async def places(self, ctx):  # noqa: ANN001
+        scopes = tuple(ctx.domain_scopes)
+        return [f for d, f in self._by_domain.items() if not scopes or d in scopes]
+
+
+def _circle(eid: str, name: str, lat: float) -> PlaceGeofence:
+    return PlaceGeofence(
+        place_entity_id=eid,
+        name=name,
+        enabled=True,
+        center=(lat, -105.0),
+        radius_m=150.0,
+        polygon=None,
+    )
+
+
+async def test_a_stop_in_a_hidden_fence_is_a_private_place_not_the_shop_beside_it() -> None:
+    # A clinic saved under health: Jerv's names are general + location, so the fence is hidden,
+    # and without this the stay would fall to the map's shop beside it and name the clinic.
+    fixes = _stay(0, 30, 40.0) + _stay(60, 40, 41.0)
+    loc = _ScopedFences(
+        {"general": _circle("p-home", "Home", 40.0), "health": _circle("p-doc", "Dr. X", 41.0)},
+        fixes=fixes,
+    )
+    map_places = _MapPlaces()
+    handlers, _ = _handlers(loc, map_places=map_places)
+    out = await handlers["location_history"]({}, _jerv(LocationPass(True)))
+    assert "(30 min): Home" in out and f"(40 min): {PRIVATE_PLACE}" in out
+    assert "Dr. X" not in out and "Corner Grocer" not in out and "Pharmacy" not in out
+    assert map_places.asked == []
