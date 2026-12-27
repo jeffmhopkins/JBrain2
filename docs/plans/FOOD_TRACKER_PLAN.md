@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅)
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4◻️ F5◻️ F6◻️
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -40,7 +40,8 @@ as the trustworthy numbers. The full write-up is the thread's Claude Doc.
 
 ## 3. Storage: notes stay the source
 
-Every meal and weigh-in is a **note** in the `health` domain, destination `Food` or `Weight`, so it
+Every meal and weigh-in is a **note** in the `health` domain (F5 moves the whole tracker to
+`general` on the owner's ruling, §7), destination `Food` or `Weight`, so it
 is searchable, cited and purged like any note. Four tables hold what the tracker reads off its notes (a fifth, F3's `energy_burned`, is below), all
 `domain_code text NOT NULL DEFAULT 'health' REFERENCES app.domains(code)`, ENABLE + FORCE RLS, one
 policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain_app` (the
@@ -111,6 +112,9 @@ Photos are shown through the existing attachment blob route.
 
 ## 6. Who can read it
 
+This is how it stands through F4. F5 moves the tracker to `general`, which ends the per-tool grant,
+the spoken refusal and the task opt-in described here (§7 F5).
+
 - The tables are fenced in Postgres like labs: a general-only or unscoped session sees nothing.
 - **Brain (`curator`)** holds every read tool, so it gets the two new tools automatically.
 - **Jerv** reads no health data today (`JERV_TOOLS`, `reads_knowledge_base=False`). The owner chose
@@ -180,8 +184,368 @@ Photos are shown through the existing attachment blob route.
   against a local Open Food Facts copy; Android Health Connect weigh-ins if the owner has a scale.
   Each is installed from the PWA, never a shell step.
 
+The owner widened the scope on 2026-12-27: Food & weight becomes a small health app with three
+tabs, a new way to log, and sleep and heart rate beside calories and weight. These are F4 to F6.
+The binding mocks are `../mocks/food-tracker/health-tabs/` (direction A "stacked cards" with C's
+Trends cursor; the docked bar, frame 3 of the logging flow). He cares about **sleep, calories and
+weight**; heart rate is there for Jerv to read, plus one line on Today. No goal or target appears
+anywhere. Each wave below is one PR, or one backend and one PWA PR that land together.
+
+### F4 · Three tabs, the docked bar, approve before log, typed meals, favourites
+
+The owner's flow, in his words: *"I would either take a picture or type what the food is. It would
+count the calories and present it to me. If I approve, I can log it. Once it's logged, I can hit
+the little button or long press on it to make it a favorite, and once it's a favorite, I can name
+it and it saves it for easy addition later."*
+
+**Screens** (`FoodScreen.tsx` splits into `food/TodayTab`, `food/TrendsTab` and `food/LogTab`):
+
+- **Tabs.** Today / Trends / Log are the house segmented control under the title
+  (DESIGN.md), not a bottom nav. The tab is kept in the URL (`?tab=`), so Back and the launcher's
+  shortcut land where expected. The *Food* manifest shortcut still opens the camera.
+- **Today** is F1's screen with two cards on top, as in mock A:
+  - **eaten against burned**: calories eaten so far, the watch's burned figure, and the 28-day
+    eaten average;
+  - **last night**, the sleep card, plus the resting heart rate line. Both stay hidden until F5
+    has data for them.
+- **Trends** draws calories (eaten and burned) and weight stacked on one shared time axis. Sleep
+  joins as a third row in F5.
+  - A tap or drag on any row sets a cursor across all rows, with one readout: Day / Slept /
+    Eaten · burned / Weight.
+  - Spans stay 1W to 1Y.
+  - This replaces F2's two separate charts. `TrendCharts.tsx` gains a shared x-scale and the
+    cursor; `InteractiveChart` stays out, for the reason F2 gave.
+- **Log** lists every entry grouped by day, newest first, under filter chips: All, Meals, Weight,
+  Needs review, and Sleep from F5.
+  - It loads 14 days at a time as you scroll.
+  - Tapping a meal opens its review/fix sheet; tapping a weigh-in opens the weight sheet to fix or
+    delete it.
+  - Calories burned shows on the day's header, read-only ("correct it on the watch").
+- **The docked bar** replaces the camera tile and the floating Weight pill. It is a full-width
+  glass bar with four labelled columns, Photo (filled, the primary), Type, Favourites and Weight.
+  - It keeps clear of the gesture handle's bottom 24 px.
+  - The list fades out behind it and is padded so the last entry can scroll clear.
+  - It shows on Today and Log, not on Trends.
+
+**Approve before log.** Photos stop saving straight into the day:
+
+- A **photo** goes up as now (`POST /meals`: note, attachment, meal row, `food_estimate`). The
+  review sheet fills in under the photo as the count arrives. *Approve and log* waits for the
+  count; *Discard* deletes the meal and its note.
+- A **typed** meal is the same with no photo. The Type sheet holds:
+  - a sentence box;
+  - a meal-slot chip (breakfast/lunch/dinner/snack, from the hour, changeable);
+  - the favourites as chips;
+  - *Count calories*.
+
+  It posts `POST /meals` with `note` and no photo, which F1 already estimates from the text alone.
+- **Review** shows the words or photo, the total, and each item with its kcal. One line opens for
+  editing (amount, kcal stepper, Remove) through the existing `PATCH`/`DELETE /items` routes.
+  Lines can be added, and F1's *Remember as my usual* tick stays on the line editor.
+- **Nothing is lost by leaving.** A meal not yet approved stays on the box. It shows on Today and
+  Log as *Needs review*, and is left out of every total, trend, average and Jerv read until
+  approved. Closing the sheet, the app or the phone changes nothing.
+- **Search waits for approval.** `ingest_note` is enqueued on approval, not on capture, so a
+  discarded photo never reaches search, integration or the wiki. Today only the estimate runs at
+  capture.
+
+**Favourites** are whole named meals ("Morning coffee": one or several lines). They build on F1's
+usuals rather than replace them:
+
+- **Usuals stay.** A usual is one food's numbers that the vision model is told to reuse. A
+  favourite is something to log again in one tap.
+- **Making one.** The ★ on a logged meal (or a long press) opens *Make a favourite*: its items and
+  kcal, and a Name field prefilled from the meal.
+  - Saving copies the meal's current lines into the favourite.
+  - It also remembers each line as a usual, so a later photo of the same coffee is counted the
+    same way.
+- **The Favourites sheet** lists them, most used first, with a search box.
+  - One tap logs a favourite now, with no review, since its count was approved once already. A
+    toast offers *Undo*, which deletes that meal.
+  - Swiping a row shows Rename and Delete.
+- **Typing a name.** Typing a favourite's name in the Type box offers it as a match above *Count
+  calories*. The match runs on the client against the list it already holds.
+
+**Storage** (one migration, F1's RLS block for each new table):
+
+- `app.food_meals` gains `approved_at timestamptz NULL`.
+  - Existing rows are backfilled with their `created_at`, so the history the owner already logged
+    stays counted.
+  - Every read that sums or lists meals for totals, trends or the agent filters
+    `approved_at IS NOT NULL`. `/day` also returns the unapproved ones as a separate
+    `needs_review` list.
+- `app.food_favourites`:
+  - `id`, `name` (unique on `lower(name)` within the domain), `times_used`, `last_used_at`,
+    `created_at`;
+  - `domain_code` (see F5 for which domain).
+- `app.food_favourite_items`:
+  - `favourite_id` → favourites ON DELETE CASCADE, `position`, `name`, `grams`, `kcal`, macros;
+  - the same composite domain key as `food_items`.
+- **A favourite has no note.** It is a saved shortcut, like a usual. Logging one makes an ordinary
+  meal note: destination `Food`, body *"Morning coffee (favourite): coffee 350 g, 2% milk 40 g"*,
+  items copied, `status=ready`, `approved_at=now()`, no estimate enqueued. The log stays
+  note-sourced.
+
+**API** (added to §5 when built):
+
+| Route | Does |
+|---|---|
+| `POST /meals/{id}/approve` | sets `approved_at`, enqueues `ingest_note`; 409 while `estimating`; idempotent |
+| `GET /log?before=&days=14&kinds=` | Log tab: days, newest first, each with meals (approved and not), weigh-ins, the day's burned, and nights from F5 |
+| `PATCH /weight/{id}` (`value?`, `unit?`, `measured_at?`) | fix a weigh-in: rewrites the note's body through the notes repo (re-ingested) and the row together |
+| `GET /favourites` · `POST /favourites` (`meal_id`, `name`) · `PATCH /favourites/{id}` (`name`) · `DELETE /favourites/{id}` | the favourites; POST copies the meal's lines and remembers each as a usual |
+| `POST /favourites/{id}/log` (`client_id`, `eaten_at?`, `tz_offset_minutes`) | logs it as an approved meal, idempotent on `client_id`; returns the meal, whose id Undo deletes |
+
+**Tests.**
+
+- **Backend:**
+  - the new tables in the RLS isolation and catalog tests;
+  - an unapproved meal is absent from `/day` totals, `/trends`, `read_food_log` and the 28-day
+    average, and present in `needs_review` and `/log`;
+  - approve refuses while `estimating`, and enqueues ingest exactly once;
+  - discard deletes the note;
+  - the `approved_at` backfill;
+  - favourite create copies lines and upserts usuals, name uniqueness is case-blind, log is
+    idempotent, Undo by meal delete;
+  - weight PATCH keeps the note and row in step.
+- **PWA (vitest):**
+  - tab switching and the `?tab=` round trip;
+  - the docked bar's four actions;
+  - the review sheet's Approve waits on the count, Discard, and leaving keeps the meal as Needs
+    review;
+  - the Type sheet offers a favourite by name;
+  - long press and ★ open Make a favourite;
+  - one tap logs it with Undo;
+  - Log filters and paging;
+  - the Trends cursor reads every row for one day;
+  - both themes.
+
+### F5 · Sleep and heart rate, out of the health domain, Jerv reads it all everywhere
+
+**Which domain.** The owner, 2026-12-27: *"this is just personal statistics and this will actually
+be available in the normal jerv … Health domain is reserved for like medical records and stuff."*
+The tracker moves to **`general`**:
+
+- **Why `general`.** The domains are `general`, `health`, `finance`, `location`, `external` and
+  `jmolt`. Every one but `general` is a firewall by construction:
+  - an owner session narrowed to other scopes cannot see it (`app.has_domain_scope`,
+    migration 0247);
+  - it is in `RESTRICTED_DOMAINS` / `SENSITIVE_SCOPES`, so extraction floors facts into it,
+    reflexion critiques turns that touch it, and notifications from a chat that read it go out
+    `private`.
+- **Why not a new domain.** A new `body` domain would be one more firewall. Jerv, spoken turns and
+  task runs would each still need the per-tool widening grant §6 describes, which is exactly what
+  the owner wants gone.
+- **Why not the others.** `external` holds third-party content and `jmolt` is the Minecraft
+  observer's; neither fits.
+- **`general` matches the ruling.** It is what the owner's ordinary notes use: readable by every
+  owner session that reads anything.
+- **What it brings, which is the point:**
+  - meal and weigh-in notes show in general search;
+  - their facts and entities can be cited in general wiki articles;
+  - a general-only Brain chat sees them;
+  - push notifications about them are no longer forced `private`.
+- **Medical records stay out.** If medical records (`READ_MEDICAL_DATA_*`) are ever synced, they
+  go to `health`, untouched by this move.
+
+**The migration** (one revision, plus a downgrade that moves the rows back):
+
+1. `ALTER … SET DEFAULT 'general'` on `domain_code` of every tracker table: `food_meals`,
+   `food_items`, `food_usuals`, `food_favourites`, `food_favourite_items`, `weight_entries`,
+   `energy_burned`, and F5's new `sleep_sessions` and `heart_daily`. The new tables are created
+   with `general` from the start.
+2. `UPDATE … SET domain_code = 'general'` on all of them. `food_items` follows its meal by the
+   composite key's `ON UPDATE CASCADE`; the favourite items follow their favourite the same way.
+3. **Moving the notes.** The notes behind the tracker move: exactly the notes named by
+   `food_meals.source_note_id` and `weight_entries.source_note_id`. Matching on destination alone
+   would catch an unrelated note filed under `Food`. Every row keyed to those notes that carries
+   its own `domain_code` moves with them in the same transaction:
+   - attachments, attachment extracts and clarifications (as the notes repo's domain move carries
+     them);
+   - **chunks**, moved in place, so search finds the log at once instead of after a re-ingest of
+     the whole history;
+   - any other note-keyed analysis row.
+
+   The migration's test walks the catalog for every `app` table with both a note-id column and
+   `domain_code`, and fails if one exists that the migration does not move, so a table added later
+   cannot be left behind silently.
+4. **Facts already extracted** from those notes are left where they are. The extraction floor puts
+   `bodyweight`, `heartrate` and `restingheartrate` facts in `health` for any note, and that floor
+   stays: it guards inferred health facts from free text, which the owner did not open. The tracker
+   reads its own tables, not facts. (Open question below: skip fact extraction for tracker notes
+   altogether.)
+
+**Code that changes with it:**
+
+- **One constant.** `FOOD_DOMAIN = "general"` (`agent/foodtools.py`, and one constant shared with
+  `api/food.py` and the estimate action). `POST /meals`, `POST /weight` and favourite logging
+  create `general` notes. `food_estimate` is enqueued narrowed to `general`, and the notes repo's
+  "a meal moved out of health stops estimating" guard reads `!= FOOD_DOMAIN`.
+- **The read tools open no grant any more.** `_food_session` becomes the `card_scope` pattern
+  (`agent/jcontroltools.py`): a session with no read scopes (Jerv's) reads as the owner narrowed
+  to `general` alone, never wider. Any other session reads as itself.
+- **Removed:**
+  - `SPOKEN_REFUSAL` and the `ctx.spoken` checks: the owner chose "Yes, everywhere", so the desk
+    panel and the watch answer aloud;
+  - the `health` opt-in group in `tasks/allowances.py` `OPT_IN_GROUPS`, with the PWA task
+    editor's *Food & weight logs* toggle. The tools then sit in no group and are always offered,
+    like the clock. A stored `tools_on: ["health"]` is already dropped on load (unknown groups are
+    filtered there), so no data migration is needed;
+  - the `read_food_log` / `read_weight` rows in `chat_shares.SENSITIVE_TOOLS`. The sidecars
+    declare `general`.
+- **Docs.** The JERV_TOOLS comment and ASSISTANT.md say Jerv reads the owner's food, weight, burned,
+  sleep and heart-rate statistics, and no other knowledge-base data.
+- **Unchanged:**
+  - the meal estimate stays `local_only=True`: the photos are of the owner's home and plate, and
+    the box's vision model reads them as well as any;
+  - the domain move does not change which model Jerv's turns run on. These reads already reach
+    Jerv's chat model today.
+
+**Sleep and heart rate from Health Connect.** The app already holds every read permission (F3).
+Only what features use is copied to the box (the owner's "Only as features use it"):
+
+- **New bridge calls**, on the same `native-health` executor, each paged and bounded as
+  `health.daily` is:
+  - `health.sleep {from, to}`: the `SleepSessionRecord`s whose end falls on a local day in the
+    window. Each comes as `{id, start, end, stages: [{start, end, stage}]}`, where the id is
+    Health Connect's record id and the stages are capped at 300 per session.
+  - `health.heart {from, to}`: per local day, `RestingHeartRateRecord.BPM_AVG` and
+    `HeartRateRecord.BPM_MIN/AVG/MAX`, through `AggregateGroupByPeriodRequest`. A day with no
+    readings is left out, so the box never stores a padded day.
+- **What status says.** `health.status` and `health.request` add `types: {burned, sleep, heart}`,
+  saying which reads are held, so a type that was turned off is skipped rather than synced empty.
+- **The PWA syncer becomes one table of types.** `food/healthConnect.ts` runs one table of types
+  (burned, sleep, heart), each with:
+  - the 30-day sync that sends its window, so the box deletes what the phone no longer holds;
+  - the one-time, add-only year backfill of F3, with its own key, so a type that arrives after
+    burned's year was read still gets its year:
+    `jbrain.food.{burned|sleep|heart}.backfilled` and `….backfillTries`.
+
+  Syncs stay on opening, on returning to the screen, and when the day turns over.
+- **Storage** (both health-free, `general` from creation, F1's RLS block, no note behind them for
+  the reason §3 gives `energy_burned`):
+  - `app.sleep_sessions`:
+    - `hc_id` (UNIQUE with `domain_code`), `night` (the local date of waking), `start_at`, `end_at`;
+    - `asleep_min`, `awake_min`, `light_min`, `deep_min`, `rem_min` (summed from the stages);
+    - `stages jsonb` (the capped array).
+
+    A night can hold more than one session (a nap counts on the day it ends).
+  - `app.heart_daily`:
+    - `day` (UNIQUE with `domain_code`);
+    - `resting_bpm`, `min_bpm`, `avg_bpm`, `max_bpm`: each nullable and bounded 20 to 250.
+- **API** (`/api/food`, kept as the one router; the card's title, "Body" in the mocks, is the
+  owner's call):
+
+| Route | Does |
+|---|---|
+| `PUT /sleep` `{sessions, from?, to?}` | at most 400 nights and 2,000 sessions; each session upserted by `hc_id`; with the window, a stored session whose night is inside it and was not sent is deleted |
+| `PUT /heart` `{days, from?, to?}` | at most 400 days; upsert per day; window semantics as `/burned` |
+| `DELETE /sleep` · `DELETE /heart` | clear one type (Trends' settings), as `DELETE /burned` does |
+| `GET /day`, `GET /trends`, `GET /log` | gain `sleep` (last night: asleep, bed and wake times, stage minutes) and `resting_bpm` per day |
+
+- **Screens:**
+  - Today's *last night* card shows asleep time, bed → wake and the stages bar, plus the resting
+    HR line;
+  - Trends gains the sleep row on the shared axis, with Slept in the cursor's readout;
+  - Log gains the Sleep chip, with nights read-only like burned. The watch rewrites them on every
+    sync, so an edit here would be overwritten.
+- **Jerv's reads**, everywhere: chat, the desk panel aloud, the watch, scheduled tasks and every
+  other turn that runs as Jerv:
+  - `read_sleep`: nights with asleep time, bed and wake, stage minutes, and the span's averages;
+    it draws a `bar_chart`.
+  - `read_heart_rate`: daily resting/min/avg/max with the span's average resting rate; it draws a
+    `chart`.
+  - Both are added to `JERV_TOOLS`, `panel_labels` (kept equal to `toolSummary.ts`), and sidecars
+    pinned with a spoken-answer hint.
+  - `read_food_log` keeps carrying burned. Brain holds all four as a wildcard.
+  - The sidecars tell the model these are watch estimates, not medical readings, and to give no
+    medical advice.
+
+**Tests.**
+
+- **Migration:**
+  - every tracker row and its notes (with attachments, extracts, clarifications and chunks) end in
+    `general`;
+  - an unrelated note under destination `Food` stays put;
+  - the catalog walk for note-keyed tables;
+  - the downgrade restores `health`.
+- **RLS:**
+  - `sleep_sessions` and `heart_daily` in the isolation test (owner narrowed to `health` only sees
+    nothing; narrowed to `general` sees them; a `device_key` sees nothing);
+  - the existing tracker tables' isolation tests flipped to `general`.
+- **Jerv:**
+  - an empty-scope turn reads the logs under `general` and nothing else: a planted `general`
+    entity note is not reachable through these handlers, and a `health` lab row is not either;
+  - a spoken turn gets the real answer;
+  - a task run with no `tools_on` gets the tools;
+  - `SPOKEN_REFUSAL` and the opt-in group are gone.
+- **Sync:**
+  - `PUT /sleep` and `PUT /heart` with and without a window, bounds, and 422s;
+  - Android `HealthBridgeTest` for the two calls (paging, bounds, a day with no readings left out,
+    the stage cap, the `types` flags);
+  - vitest for the per-type syncer (30-day windows, one year backfill per type, a type turned off
+    is skipped).
+
+### F6 · Jerv logs food
+
+From the phone's assistant sheet (power button) or any chat, the owner can:
+
+- say **"log this food"** with a photo;
+- say it in words alone ("two eggs and toast for breakfast"), at the desk panel too.
+
+Either way Jerv shows the items and calories, and logs them when he approves.
+
+- **The tool.** New `log_food`, allowlisted for Jerv and Brain, with two steps on one meal:
+  - `{photo?: <turn attachment id>, text?, eaten_at?}` creates an unapproved meal through
+    `FoodRepo`, exactly as the PWA's Photo and Type do. It is a `general` note, plus the photo
+    copied from the turn's attachment, which is itself `general` for Jerv's empty-scoped chats.
+    The tool then waits for the on-box estimate (`local_only`, at most 90 s, then *still
+    counting*). It returns a **meal card**: items, grams, kcal and the total, with *Approve and
+    log* and *Discard*.
+  - `{approve: meal_id}` approves it.
+- **Approval is the owner's, never the model's.**
+  - **A tap.** The card's buttons call `POST /meals/{id}/approve` or `DELETE /meals/{id}` from the
+    PWA as the owner, the same action as the Food page.
+  - **A spoken or typed "yes".** For a "yes" the handler approves only when all of these hold:
+    - the turn's own owner message is a short affirmative ("yes", "log it", "yep");
+    - the meal was proposed by this chat's previous assistant turn;
+    - the meal is still unapproved.
+
+    That is a deterministic check on the owner's words, not on what the model claims. Text read
+    off a photo cannot forge it, because it never becomes the owner's message.
+  - **An unapproved meal waits.** An unapproved meal Jerv created stays on Today as *Needs
+    review*, like any other, so nothing is lost if the chat moves on.
+- **"Log this" means food.** The `log_food` sidecar says when to call it: the owner asks to log,
+  track or count a meal or drink, or sends a photo of food with "log this", "I had this" or
+  "breakfast". Meanwhile `analyze_image` answers "what is this?". The assistant sheet's prompt
+  carries the attached photo as it does today (PR #2958). No new entry point is needed.
+- **Edits in chat.** "make it two eggs" calls `log_food {meal_id, edit: …}` on an unapproved meal,
+  through the same `PATCH /items` logic, and returns the updated card.
+- **Favourites by name.** "log my morning coffee" matches a favourite by name and logs it at once
+  (its count was approved before), with Undo in the card.
+- **Tests:**
+  - the photo and words paths create an unapproved meal and return the card;
+  - a "yes" turn approves only under all three conditions;
+  - an injected "approve" in the photo's text does nothing;
+  - the card's buttons hit the owner routes;
+  - a favourite by name logs once (idempotent on the turn);
+  - the tool is absent for personas outside the allowlist;
+  - `panel_labels` and `toolSummary.ts` stay equal.
+
 ## 8. Open choices for the owner
 
 - A calorie or protein target, and whether to show one at all (none is shown until set).
 - Whether a scale should feed weigh-ins (F3).
 - Whether barcodes are worth a local Open Food Facts download (F3).
+- The card's title: still "Food & weight", or "Body" as the mocks have it, or something else (F4).
+- How long a meal can wait as *Needs review* (F4). Today it waits until he approves or discards
+  it. A nudge after a day, or a discard after a week, are both easy.
+- Whether a favourite logged in one tap should still offer a quick review when its count is old
+  (F4). The plan logs it at once, with Undo.
+- Whether tracker notes should skip fact extraction entirely (F5). Today a weigh-in can still
+  land a `bodyweight` fact, which the floor files in `health`.
+- Whether a spoken "yes" at the desk panel is enough to log a meal Jerv counted aloud, or approval
+  should wait for a tap on the phone (F6). Proposals are never approved from the panel. This is
+  not a Proposal, but it is the same kind of choice.
+- Whether more Health Connect types (steps, workouts, SpO₂) are copied to the box later (F5 adds
+  only sleep and heart rate).

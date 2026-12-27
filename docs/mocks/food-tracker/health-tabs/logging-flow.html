@@ -1,0 +1,159 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Health tabs · logging flow</title>
+<link rel="stylesheet" href="../tokens.css"><link rel="stylesheet" href="health.css">
+<style>
+/* Android's gesture handle owns the bottom 24px, so nothing tappable sits there. */
+.homeind { position: absolute; left: 50%; bottom: 8px; width: 108px; height: 4px; margin-left: -54px; border-radius: 2px; background: var(--text); opacity: .45; z-index: 6; pointer-events: none; }
+.bb-fade { position: absolute; left: 0; right: 0; bottom: 0; height: 150px; background: linear-gradient(to bottom, transparent, var(--bg) 62%); pointer-events: none; z-index: 2; }
+.glass { background: color-mix(in srgb, var(--surface) 80%, transparent); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border: 1px solid var(--border); }
+.bb { position: absolute; z-index: 3; }
+.bb button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.bb button.glass { background: color-mix(in srgb, var(--surface) 80%, transparent); border: 1px solid var(--border); }
+.bb .ic { width: 24px; height: 24px; }
+.rnd { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; color: var(--text-2) !important; flex: none; }
+
+/* 1 · Omnibox: the home screen's bottom-docked box, here asking what you ate. */
+.bbO { left: 14px; right: 14px; bottom: 32px; display: flex; gap: 8px; align-items: center; }
+.bbO .field { flex: 1; height: 52px; border-radius: 26px; display: flex; align-items: center; padding: 0 6px 0 18px; gap: 6px; color: var(--text-3); font-size: var(--fs-note); }
+.bbO .field span { flex: 1; text-align: left; }
+.bbO .cam { width: 42px; height: 42px; border-radius: 50%; background: var(--steel-tint) !important; color: var(--steel-text) !important; display: grid; place-items: center; }
+
+/* 2 · Four-way split pill. */
+.bbP { left: 50%; transform: translateX(-50%); bottom: 34px; height: 60px; border-radius: 30px; display: flex; padding: 5px; gap: 2px; box-shadow: 0 8px 28px rgba(0,0,0,.28); white-space: nowrap; }
+.bbP button { display: flex; align-items: center; gap: 7px; padding: 0 14px; border-radius: 25px; color: var(--text-2) !important; font-size: var(--fs-note); }
+.bbP .pri { background: var(--steel-tint) !important; color: var(--steel-text) !important; padding: 0 20px; font-weight: 500; }
+
+/* 3 · Docked bar, four labelled columns, Photo filled. */
+.bbD { left: 0; right: 0; bottom: 0; border-width: 1px 0 0; padding: 8px 12px 30px; display: grid; grid-template-columns: repeat(4, 1fr); }
+.bbD button { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: var(--fs-micro); color: var(--text-2) !important; }
+.bbD .ib { width: 52px; height: 34px; border-radius: 17px; display: grid; place-items: center; }
+.bbD .pri .ib { background: var(--steel-tint); color: var(--steel-text); }
+.bbD .pri { color: var(--steel-text) !important; font-weight: 600; }
+
+/* Meal rows grow a star: filled once it is a favourite. Holding the row does the same. */
+.meal .star { width: 40px; height: 40px; margin: -6px -8px -6px 0; display: grid; place-items: center; color: var(--text-3); flex: none; }
+.meal .star.on { color: var(--amber); }
+.meal .star.on svg { fill: currentColor; }
+.meal.held { outline: 2px solid var(--steel); outline-offset: -1px; }
+
+/* Flow sheets. */
+.ta { background: var(--surface-2); border-radius: var(--r-input); padding: 12px 14px; min-height: 96px; font-size: var(--fs-body); line-height: 1.45; color: var(--text); }
+.caret { display: inline-block; width: 2px; height: 1.1em; background: var(--steel); vertical-align: -3px; margin-left: 1px; }
+.quote { border-left: 2px solid var(--steel); padding: 2px 0 2px 10px; font-size: var(--fs-secondary); color: var(--text-2); }
+.it { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+.it:first-child { border-top: 0; }
+.it .nm { flex: 1; min-width: 0; }
+.it .g { font-size: var(--fs-micro); color: var(--text-3); }
+.it .k { font-variant-numeric: tabular-nums; }
+.it .pen { color: var(--text-3); width: 32px; display: grid; place-items: center; }
+.it .pen .ic { width: 16px; height: 16px; }
+.edit { background: var(--surface-2); border-radius: var(--r-input); padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; margin: 2px 0 6px; }
+.edit .row .input { flex: 1; min-height: 40px; color: var(--text); background: var(--surface); }
+.photo { width: 100%; height: 170px; object-fit: cover; border-radius: 16px; }
+.frow { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); }
+.frow:first-child { border-top: 0; }
+.frow .nm { flex: 1; min-width: 0; }
+.frow .add { width: 40px; height: 40px; border-radius: 50%; background: var(--steel-tint); color: var(--steel-text); display: grid; place-items: center; border: 0; }
+.frow .add .ic { width: 20px; height: 20px; }
+.frow.swiped { margin-right: -16px; }
+.frow .acts2 { display: flex; height: 44px; }
+.frow .acts2 span { display: grid; place-items: center; padding: 0 14px; font-size: var(--fs-secondary); }
+.toast2 { position: absolute; left: 16px; right: 16px; bottom: 100px; z-index: 5; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; display: flex; gap: 10px; align-items: center; font-size: var(--fs-note); box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+.sheet { z-index: 7; padding-bottom: 32px; }
+.scrim { z-index: 7; }
+</style></head><body>
+<script src="health.js"></script><script src="page.js"></script>
+<script>
+// Logging flow on direction A's Today: photo or typed meal, estimate, approve, then star to keep it.
+// Nothing reaches the day until Approve; a photo waiting for review is kept if the sheet closes.
+Object.assign(P, {
+  pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
+  star: '<path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+});
+const MEALS2 = [
+  { when: 'Breakfast', t: '7:40 AM', img: 'steak', name: 'Steak and eggs, greens', k: 610, sub: '42 g protein' },
+  { when: 'Snack', t: '10:15 AM', img: null, name: 'Morning latte', k: 190, sub: 'favourite · typed', fav: true },
+  { when: 'Lunch', t: '12:29 PM', img: 'sausage', name: 'Sausage, almonds, fruit', k: 740, sub: 'photo · approved' },
+];
+const mrow = (m, held) => `<div class="when">${m.when} · ${m.t}</div>
+  <div class="card meal${held ? ' held' : ''}" data-act="sheet" data-sheet="name">${m.img ? `<img class="thumb" src="../img/${m.img}.jpg">` : `<div class="thumb" style="display:grid;place-items:center;color:var(--text-3)">${ic('pen')}</div>`}
+  <div class="t"><div class="ell">${m.name}</div><div class="sm dim">${m.sub}</div></div><div class="k">${m.k}</div><span class="star${m.fav ? ' on' : ''}">${ic('star')}</span></div>`;
+const aBody = (pad, held) => `<div class="body" style="padding-bottom:${pad}px">
+    <div class="card pad" style="display:flex;flex-direction:column;gap:8px">
+      <div class="row"><span class="k-sleep">${ic('moon')}</span><div class="grow"><div class="lab">Last night</div><div class="mid">7h 12m</div></div><div class="sm dim" style="text-align:right">11:18 PM<br>6:30 AM</div></div>
+      ${stageBar(TODAY.stages)}
+    </div>
+    <div class="card pad" style="display:flex;flex-direction:column;gap:10px">
+      <div class="lab">Calories today</div>
+      <div><div class="rowlab"><span><span class="dotk" style="background:var(--amber)"></span>Eaten</span><b>1,540</b></div><div class="hbar"><i style="width:${1540 / 1640 * 100}%;background:var(--amber)"></i></div></div>
+      <div><div class="rowlab"><span><span class="dotk" style="background:var(--rose)"></span>Burned so far</span><b>1,640</b></div><div class="hbar"><i style="width:100%;background:var(--rose)"></i></div></div>
+    </div>
+    <div class="card pad row"><span class="k-weight">${ic('scale')}</span><div class="grow"><div class="lab">Weight · 6:55 AM</div><div class="mid">183.4<small>lb</small></div></div><div style="text-align:right"><div class="sm dim">7-day avg</div><div style="font-size:var(--fs-title)">${TODAY.avg.toFixed(1)}</div></div></div>
+    <div class="tl">${MEALS2.map((m, i) => mrow(m, held && i === 0)).join('')}</div>
+  </div>`;
+const BARS = {
+  omni: () => `<div class="bb bbO">
+      <button class="rnd glass" data-act="sheet" data-sheet="favs" aria-label="Favourites">${ic('star')}</button>
+      <button class="field glass" data-act="sheet" data-sheet="type"><span>What did you eat?</span><span class="cam" data-act="sheet" data-sheet="est" style="flex:none">${ic('cam')}</span></button>
+      <button class="rnd glass" data-act="sheet" data-sheet="weight" aria-label="Weight">${ic('scale')}</button></div>`,
+  pill: () => `<div class="bb bbP glass">
+      <button data-act="sheet" data-sheet="weight" aria-label="Weight">${ic('scale')}</button>
+      <button data-act="sheet" data-sheet="favs" aria-label="Favourites">${ic('star')}</button>
+      <button data-act="sheet" data-sheet="type">${ic('pen')}Type</button>
+      <button class="pri" data-act="sheet" data-sheet="est">${ic('cam')}Photo</button></div>`,
+  dock: () => `<div class="bb bbD glass">
+      <button data-act="sheet" data-sheet="weight"><span class="ib">${ic('scale')}</span>Weight</button>
+      <button data-act="sheet" data-sheet="favs"><span class="ib">${ic('star')}</span>Favourites</button>
+      <button data-act="sheet" data-sheet="type"><span class="ib">${ic('pen')}</span>Type</button>
+      <button class="pri" data-act="sheet" data-sheet="est"><span class="ib">${ic('cam')}</span>Photo</button></div>`,
+};
+Object.assign(SHEETS, {
+  type: () => `<div class="row"><div class="lab grow">Type a meal</div><span class="chip">Breakfast · now</span></div>
+    <div class="ta">2 scrambled eggs, a slice of sourdough with butter, black coffee<span class="caret"></span></div>
+    <div class="xs dim3">Or a favourite</div>
+    <div class="chips"><button data-act="sheet" data-sheet="favs">${ic('star')} Morning latte</button><button>Overnight oats</button><button>Protein shake</button></div>
+    <button class="btn primary block" data-act="sheet" data-sheet="review">Count calories</button>
+    <div class="note" style="padding:0">Nothing is logged until you approve the count.</div>`,
+  est: () => `<div class="row"><div class="lab grow">Photo · Lunch · 12:29 PM</div><span class="chip steel">Counting…</span></div>
+    <img class="photo" src="../img/sausage.jpg">
+    <div style="display:flex;flex-direction:column;gap:10px">${[72, 55, 64].map((w) => `<div class="row"><div class="pending grow" style="height:14px;border-radius:6px;max-width:${w}%"></div><div class="pending" style="height:14px;width:36px;border-radius:6px"></div></div>`).join('')}</div>
+    <div class="row" style="gap:8px"><button class="btn ghost" style="flex:1" data-act="close">Discard</button><button class="btn primary" style="flex:2;opacity:.5">Approve and log</button></div>
+    <div class="note" style="padding:0">The photo is kept. Close this and it waits on Today as <b>Needs review</b>.</div>`,
+  review: () => `<div class="row"><div class="lab grow">Breakfast · 7:40 AM</div><span class="chip amber">Needs review</span></div>
+    <div class="quote">2 scrambled eggs, a slice of sourdough with butter, black coffee</div>
+    <div class="big">425<small>kcal</small></div>
+    <div>
+      <div class="it"><div class="nm">Scrambled eggs<div class="g">2 large</div></div><div class="k">200</div><span class="pen">${ic('pen')}</span></div>
+      <div class="it"><div class="nm">Sourdough<div class="g">1 slice, ~50 g</div></div><div class="k">130</div><span class="pen">${ic('pen')}</span></div>
+      <div class="it" style="border-bottom:0"><div class="nm">Butter<div class="g">editing</div></div></div>
+      <div class="edit"><div class="row"><div class="input">2 tsp</div><div class="stepper"><button>−</button><span class="v" style="min-width:56px">90</span><button>+</button></div></div>
+        <div class="row" style="gap:8px"><button class="btn ghost" style="flex:1">${ic('trash')}Remove</button><button class="btn primary" style="flex:1">Done</button></div></div>
+      <div class="it"><div class="nm">Black coffee<div class="g">12 oz</div></div><div class="k">5</div><span class="pen">${ic('pen')}</span></div>
+    </div>
+    <div class="row" style="gap:8px"><button class="btn ghost" style="flex:1" data-act="close">Discard</button><button class="btn primary" style="flex:2" data-act="close">${ic('check')}Approve and log</button></div>`,
+  name: () => `<div class="lab">Make a favourite</div>
+    <div class="row"><img class="thumb" src="../img/steak.jpg" style="width:48px;height:48px;border-radius:12px;object-fit:cover"><div class="grow"><div>Steak and eggs, greens</div><div class="sm dim">610 kcal · steak 6 oz · 2 eggs · greens</div></div></div>
+    <div><div class="xs dim3" style="margin-bottom:6px">Name</div><div class="input" style="color:var(--text)">Steak breakfast<span class="caret"></span></div></div>
+    <button class="btn primary block" data-act="close">${ic('star')}Save favourite</button>
+    <div class="note" style="padding:0">Saved with its items and calories. Add it again by name from ★ Favourites or when typing.</div>`,
+  favs: () => `<div class="row"><div class="lab grow">Favourites</div><span class="sm" style="color:var(--steel-text)">Manage</span></div>
+    <div class="input">${ic('search')}Search by name</div>
+    <div class="xs dim3">Most used</div>
+    <div>${[['Morning latte', 190, 'used 41 times · today'], ['Overnight oats', 380, 'used 22 times · yesterday'], ['Protein shake', 220, 'used 15 times · Dec 24'], ['Steak breakfast', 610, 'new · today']].map(([n, k, u]) => `<div class="frow"><div class="nm"><div class="ell">${n}</div><div class="sm dim">${k} kcal · ${u}</div></div><button class="add" data-act="close" aria-label="Add ${n}">${ic('plus')}</button></div>`).join('')}
+      <div class="frow swiped"><div class="nm"><div class="ell">Apple, medium</div><div class="sm dim">95 kcal · used 6 times</div></div><div class="acts2"><span style="background:var(--surface-2);color:var(--text-2)">Rename</span><span style="background:var(--danger-tint);color:var(--danger-text)">Delete</span></div></div></div>
+    <div class="note" style="padding:0">One tap logs it now, no review. Swipe a row to rename or delete it.</div>`,
+});
+RENDER = { today: (s) => `${aBody(s.bar === 'dock' ? 120 : 110, s.held)}<div class="bb-fade"></div>${BARS[s.bar]()}${s.toast ? `<div class="toast2">${ic('check')}<span class="grow">Logged Morning latte · 190 kcal</span><span style="color:var(--steel-text)">Undo</span></div>` : ''}<div class="homeind"></div>` };
+page('Health tabs · logging a meal on Today', 'Two ways in, <b>a photo or a few typed words</b>; both come back as a count to <b>approve</b> before anything is logged. A logged meal gets a star (or a long press) to <b>make it a favourite</b> with a name, and favourites add again in one tap. The bar holds all four actions: Photo, Type, Favourites, Weight.', [
+  { cap: '1 · Omnibox bar', note: 'type into it; camera inside.', state: { tab: 'today', bar: 'omni', toast: true } },
+  { cap: '2 · Four-way pill', note: 'Type and Photo labelled.', state: { tab: 'today', bar: 'pill' } },
+  { cap: '3 · Docked bar', note: 'four labelled columns, Photo filled.', state: { tab: 'today', bar: 'dock' } },
+  { cap: 'Type a meal', note: 'a sentence, or a favourite chip.', state: { tab: 'today', bar: 'omni', sheet: 'type' } },
+  { cap: 'Review', note: 'items and kcal; tap a line to fix it, then approve.', state: { tab: 'today', bar: 'omni', sheet: 'review' } },
+  { cap: 'Photo', note: 'the same review, filling in; the photo is kept.', state: { tab: 'today', bar: 'omni', sheet: 'est' } },
+  { cap: 'Make a favourite', note: 'star or hold a meal, name it.', state: { tab: 'today', bar: 'omni', sheet: 'name', held: true } },
+  { cap: 'Favourites', note: 'most used first; one tap adds.', state: { tab: 'today', bar: 'omni', sheet: 'favs' } },
+  { cap: 'Light', note: 'Today with the omnibox bar.', state: { tab: 'today', bar: 'omni', theme: 'light' } },
+]);
+</script></body></html>

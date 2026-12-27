@@ -1,6 +1,6 @@
 # Food and weight tracker: three ways to log, plus trends
 
-> **Status:** Living, the owner picked B with A on 2026-12-26 (Today page from B, camera and fix-a-line sheet from A); the plan is `docs/plans/FOOD_TRACKER_PLAN.md` · **Last verified:** 2026-12-26
+> **Status:** Living, the owner picked B with A on 2026-12-26 (Today page from B, camera and fix-a-line sheet from A); the plan is `docs/plans/FOOD_TRACKER_PLAN.md` · **Last verified:** 2026-12-27
 
 Mocks for the food and weight tracker recommended in the plan. Phones are 412 × 915
 (Pixel 10 Pro) using the app's tokens, copied verbatim into `tokens.css`. The plate photos are from
@@ -14,3 +14,6 @@ or calorie target is shown because none has been chosen.
 
 `*.png` files are 2× renders (`NODE_PATH=$(npm root -g) node render.js <this folder> <name>…`; set `W=1800` for A).
 `food.css` and `food.js` hold the shared mock code.
+
+`health-tabs/` holds the next round, picked 2026-12-27: the three tabs (Today, Trends, Log), the
+docked bar, and approve-before-log with favourites (plan waves F4 and F5).
