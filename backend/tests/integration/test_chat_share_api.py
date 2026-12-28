@@ -187,9 +187,12 @@ async def test_chat_share_api_end_to_end(
         assert client.post("/api/auth/session", json={"owner_key": key}).status_code == 204
         # The owner's own reopen does show it.
         mine = client.get(f"/api/sessions/{sid}/transcript").json()
-        assert mine[-1]["plan"] == plan
-        # Two page loads counted; favicon lookups are not views.
-        assert client.get(f"/api/sessions/{sid}/shares").json()[0]["view_count"] == 2
+        (follow_up,) = [t for t in mine if t["content"] == "A follow-up."]
+        assert follow_up["plan"] == plan
+        # And the card's tap, marked, which its chat draws no bubble for.
+        assert mine[-2]["meta"] == {"card_answer": "widget_allow"}
+        # Three page loads counted; favicon lookups are not views.
+        assert client.get(f"/api/sessions/{sid}/shares").json()[0]["view_count"] == 3
 
         assert client.delete(f"/api/sessions/shares/{share_id}").status_code == 204
         assert client.delete(f"/api/sessions/shares/{share_id}").status_code == 404
