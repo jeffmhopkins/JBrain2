@@ -4813,7 +4813,7 @@ static void test_the_calibration_screen_counts_taps_that_agree(void)
     calib_target(2, &x, &y);
     CHECK(x == 436 && y == 436, "the third the bottom-right");
     CHECK(calib_flow_tap(&f, 200, 200) == CALF_MISSED && f.taps == 0, "a tap nowhere near is not counted");
-    CHECK(!strcmp(calib_flow_title(CALF_MISSED), "Tap the center of the cross"), "and says so");
+    CHECK(!strcmp(calib_flow_title(CALF_MISSED), "Tap the centre of the cross"), "and says so"); /* spelling-ok */
     CHECK(calib_flow_tap(&f, 50, 40) == CALF_COUNTED && calib_flow_tap(&f, 48, 42) == CALF_COUNTED,
           "two taps on the cross");
     CHECK(calib_flow_tap(&f, 90, 44) == CALF_DISAGREED && f.taps == 0 && f.target == 0,

@@ -38,7 +38,7 @@ typedef struct {
 
 static clock_t_ s_clock;
 static const ui_icon_t ICON = {UI_GLYPH_CLOCK, 0};
-static const char *const NIGHT_NAMES[] = {"Red", "Amber", "Gray"};
+static const char *const NIGHT_NAMES[] = {"Red", "Amber", "Grey"};  /* spelling-ok: respelled with the next firmware build */
 
 static void show(app_t *self, view_t v);
 

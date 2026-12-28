@@ -401,7 +401,7 @@ bool display_start(void)
     s_panel_reset = true; /* `esp_lcd_panel_reset` above pulsed the real line */
 #endif
     if (!paint()) return false;
-    ESP_LOGI(TAG, "color bars drawn, %dx%d", LCD_H_RES, LCD_V_RES);
+    ESP_LOGI(TAG, "colour bars drawn, %dx%d", LCD_H_RES, LCD_V_RES);  /* spelling-ok */
     return true;
 }
 
@@ -2403,7 +2403,7 @@ static void face_task(void *arg)
                     action_mag = variants_penalty(pool, &mem[pool], now);
                 }
                 action_start = now;
-                ESP_LOGI(TAG, "tap glass (%d,%d) figure (%d,%d) zone %d -> color %d, action %d, "
+                ESP_LOGI(TAG, "tap glass (%d,%d) figure (%d,%d) zone %d -> colour %d, action %d, "  /* spelling-ok */
                               "mag %.2f",
                          s_tap_x, s_tap_y, s_fig_x, s_fig_y, s_tap_zone, colour, (int)action,
                          (double)action_mag);

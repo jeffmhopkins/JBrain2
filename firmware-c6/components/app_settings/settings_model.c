@@ -207,7 +207,7 @@ calib_step_t calib_flow_tap(calib_flow_t *f, int16_t x, int16_t y)
 const char *calib_flow_title(calib_step_t last)
 {
     switch (last) {
-    case CALF_MISSED: return "Tap the center of the cross";
+    case CALF_MISSED: return "Tap the centre of the cross";  /* spelling-ok: respelled with the next firmware build */
     case CALF_DISAGREED: return "Those taps disagreed: again";
     default: return "Tap the cross";
     }

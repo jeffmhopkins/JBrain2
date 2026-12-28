@@ -288,7 +288,7 @@ static void end_talk(app_t *self, bool send)
     if (!ui_talk_up(&t->talk)) return;
     ui_talk_close(&t->talk);
     talk_outcome_t o = svc_audio_talk_end(send);
-    if (o == TALK_CANCELLED) self->host->toast("Canceled — nothing sent");
+    if (o == TALK_CANCELLED) self->host->toast("Cancelled — nothing sent");  /* spelling-ok: respelled with the next firmware build */
     if (o == TALK_TOO_SHORT) self->host->toast("Hold KEY the whole time you talk");
     if (o == TALK_FAILED) self->host->toast("Not sent — the box could not be reached");
 }

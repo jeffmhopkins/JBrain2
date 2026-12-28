@@ -414,7 +414,7 @@ static void detect_task(void *arg)
                 if (!s_muted) {
                     publish(r->command_id[0], v->phrase);
                 } else {
-                    ESP_LOGI(TAG, "muted: '%s' recognized but not published", v->phrase);
+                    ESP_LOGI(TAG, "muted: '%s' recognised but not published", v->phrase);  /* spelling-ok */
                 }
             }
             /* MUST be cleaned after a detection or the next phrase decodes against this

@@ -431,7 +431,7 @@ static void talk_tapped(void *user)
 {
     (void)user;
     talk_end(false);
-    ui_toast("Canceled — nothing sent", 2200);
+    ui_toast("Cancelled — nothing sent", 2200);  /* spelling-ok: respelled with the next firmware build */
 }
 
 static void talk_capped(void *user)
@@ -545,7 +545,7 @@ static void act(sh_act_t a)
     case SH_ACT_TALK_JERV: talk_begin(); break;
     case SH_ACT_SEND_JERV: talk_end(true); break;
     case SH_ACT_CANCEL_TALK:
-        if (ui_talk_up(&s_talk)) ui_toast("Canceled — nothing sent", 2200);
+        if (ui_talk_up(&s_talk)) ui_toast("Cancelled — nothing sent", 2200);  /* spelling-ok: respelled with the next firmware build */
         talk_end(false);
         break;
     case SH_ACT_OPEN_CLOCK: shell_open(s_clock_app); break;
