@@ -101,6 +101,7 @@ SENSITIVE_TOOLS: dict[str, str] = {
     "time_at_place": "location",
     "where_is": "location",
     "where_was_i": "location",
+    "where_are_my_tiles": "location",
     # What it found can come from any chat, whatever that chat had read.
     "search_chats": PAST_CHATS,
     "shared_pads": SHARED_PADS,

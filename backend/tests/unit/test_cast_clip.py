@@ -197,7 +197,7 @@ def test_a_video_the_tv_decodes_keeps_every_frame_as_made(tmp_path: Path) -> Non
 @pytest.mark.parametrize(
     "source",
     [
-        pytest.param({"extra": ("-pix_fmt", "yuv444p")}, id="4:4:4 colour"),
+        pytest.param({"extra": ("-pix_fmt", "yuv444p")}, id="4:4:4 color"),
         pytest.param({"extra": ("-profile:v", "high10", "-pix_fmt", "yuv420p10le")}, id="10-bit"),
         pytest.param({"turn": 90}, id="stored on its side"),
         pytest.param({"extra": ("-c:v", "mpeg4")}, id="not H.264"),

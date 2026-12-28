@@ -7,6 +7,7 @@ here too, since both are SQL.
 """
 
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -15,8 +16,10 @@ from sqlalchemy import CursorResult, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from jbrain.agent.location_pass import NAME_SCOPES
 from jbrain.db.session import SessionContext, device_context, scoped_session
-from jbrain.tile_trackers.sightings import Heard, SqlSightings
+from jbrain.settings_store import SqlSettingsStore
+from jbrain.tile_trackers.sightings import Heard, LinkedTiles, SqlSightings
 from tests.conftest import docker_available
 from tests.integration.test_location_rls import _device, maker  # noqa: F401
 from tests.integration.test_rls import OWNER, UNSCOPED, database_url, scoped_owner  # noqa: F401
@@ -96,3 +99,29 @@ async def test_forget_keeps_only_the_tiles_still_linked(
     assert await store.recent(OWNER, [tile]) == {}
     async with scoped_session(maker, OWNER) as s:
         assert (await s.execute(text("SELECT count(*) FROM app.tile_sightings"))).scalar() == 0
+
+
+async def test_jervs_widened_read_sees_the_tiles_and_a_narrowed_chat_does_not(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    # `where_are_my_tiles` reads as `agent/locationtools._jerv_gate` widens a turn once its
+    # Location switch allows it: the full owner, names held to general + location. The chat's
+    # own narrowed session, which the gate replaces, must still see nothing.
+    store = SqlSightings(maker)
+    settings = SqlSettingsStore(maker)
+    tile = uuid.uuid4().hex
+    await settings.set_tile_trackers(
+        OWNER, [{"tile_uuid": tile, "name": "Keys", "archetype": "", "auth_key": "k"}]
+    )
+    await store.record(OWNER, _heard(tile, place_name="Near the box"))
+    linked = LinkedTiles(settings, store)
+
+    widened = replace(OWNER, owner_scoped=False, domain_scopes=NAME_SCOPES)
+    ((name, visits),) = await linked.whereabouts(widened)
+    assert name == "Keys" and [v.place_name for v in visits] == ["Near the box"]
+    for narrowed in (scoped_owner(*NAME_SCOPES), scoped_owner("general")):
+        # The settings row is the owner's (`is_owner`), so the Tile is listed; its visit is
+        # what the sightings table's firewall hides.
+        assert await linked.whereabouts(narrowed) == [("Keys", [])], narrowed
+    await settings.set_tile_trackers(OWNER, [])
+    await store.forget(OWNER)

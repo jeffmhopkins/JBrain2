@@ -1024,6 +1024,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "time_at_place",
         "find_when_at",
         "save_place",
+        "where_are_my_tiles",
         # The note persona's standing instructions (AGENT_INGEST_CONVERSATION_PLAN D15).
         # Registered — a handler must exist for the sidecar — but reachable by nobody:
         # both are in NEVER_DEFAULT and in no profile's allowlist, so registration here
@@ -1058,6 +1059,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "time_at_place",
         "find_when_at",
         "save_place",
+        "where_are_my_tiles",
     }
     # The standing-instruction tools are `read`/`sensitive`, not `web`, so only
     # NEVER_DEFAULT keeps them out of the wildcard's set — which is the whole reason
@@ -1344,6 +1346,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "ba03b37e3d24dcdefd64ac9a5c8b551d033603156bb284f60541a4147bdbc326",
         ),
         # v2: refused only in a chat without the location domain (2026-12-25).
+        # v1: the owner's Tile Bluetooth trackers, behind the chat's Location switch.
+        "where_are_my_tiles.tool": (
+            "where_are_my_tiles",
+            1,
+            "eeb9ef64862b79defc0ee6d1fe994eb356fd4c093c92801c9565a90f1c66a619",
+        ),
         "where_was_i.tool": (
             "where_was_i",
             2,

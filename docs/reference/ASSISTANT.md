@@ -949,10 +949,12 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   **The owner's own location history** sits behind the same kind of switch (owner, 2026-12-27,
   `agent/location_pass.py`): `agent_sessions.location_access` (a Jerv chat's *Location history*
   setting, migration 0404) is off by default, and while it is off a read of `where_was_i`,
-  `location_history`, `location_query`, `time_at_place`, `find_when_at` or `nearby_now` returns a
+  `location_history`, `location_query`, `time_at_place`, `find_when_at`, `nearby_now` or
+  `where_are_my_tiles` (where the owner's linked Tile Bluetooth trackers were last heard, by the
+  box or the phone, and when; owner, 2026-12-28) returns a
   `location_access_ask` card (*Just once* · *All chat*, `location_once_at` claimed by the next
   typed owner turn within 10 minutes, `sessions.claim_location_once`). The registry admits these
-  six to Jerv's closed list past its empty scopes (`toolregistry._admits`); the location wrapper
+  seven to Jerv's closed list past its empty scopes (`toolregistry._admits`); the location wrapper
   (`locationtools._owner_only` → `_jerv_gate`) checks the pass first, refuses any `subject` but
   the owner (a non-string one too) and drops it before the handler parses it, then reads as the
   full owner with place names held to `general` + `location`; a stop inside a fence those hide
