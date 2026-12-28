@@ -56,6 +56,8 @@ _COUNTS_SQL = text(
         (SELECT count(*) FROM app.temporal_tokens k JOIN t ON t.id = k.note_id)
             AS temporal_tokens,
         (SELECT count(*) FROM app.note_analysis a JOIN t ON t.id = a.note_id) AS analyses,
+        (SELECT count(DISTINCT r.episode_id) FROM app.agent_episode_refs r
+          JOIN t ON t.id = r.note_id) AS episodes,
         (SELECT count(*) FROM app.note_conversations c JOIN t ON t.id = c.note_id
           WHERE c.state = ANY(:live)) AS open_conversations,
         (SELECT count(*) FROM app.entities e JOIN touched ON touched.id = e.id
@@ -100,6 +102,8 @@ class TrackerPurgeReport:
     mentions: int
     temporal_tokens: int
     analyses: int
+    # Agent memory episodes citing one of these notes; each goes WHOLE, as on a delete.
+    episodes: int
     open_conversations: int
     orphan_entities: int
     # Tracker notes the apply actually purged; 0 on a dry run.

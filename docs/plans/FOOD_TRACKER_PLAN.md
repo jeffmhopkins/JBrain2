@@ -92,15 +92,18 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
     the Food page uses.
   - **The marker is the destination**, not a join to the tracker tables: a weigh-in's note is
     written before its `weight_entries` row, and a join would see an ordinary note in between.
-    Capture's destination picker offers neither name.
+    Capture's destination picker offers neither name, and `/api/notes` refuses both with a 400
+    on create and edit, and refuses moving a tracker note to another destination. Should a
+    note still stop being a tracker note some other way, its next ingest flips `skipped` to
+    `stale`, so it is read like any other.
   - **`me.bodyweight`.** No code read that fact: Jerv's `read_weight` and the Food page read
     `weight_entries`, and the wiki only cites facts. Nothing new lands one now.
 - **The purge for what came before.** Notes logged before this were analyzed like any other, and
   that stays until the owner clears it. `POST /api/food/tracker-notes/purge` (owner) and
   `GET /api/debug/tracker-notes` / `POST /api/debug/tracker-notes/purge?apply=true` (debug
   token) run `analysis/tracker_purge.py`. It is a **dry run by default** that counts the notes,
-  chunks, facts, mentions, tokens, analysis rows, open conversations, and the provisional
-  entities only those notes reference. With `apply` it runs `purge_note_artifacts(keep_source=True)`
+  chunks, facts, mentions, tokens, analysis rows, agent episodes, open conversations, and the
+  provisional entities only those notes reference. With `apply` it runs `purge_note_artifacts(keep_source=True)`
   per note (facts with their chain repair and review cards, tokens, mentions, the analysis row,
   episodes, orphaned entities), deletes the chunks, and closes any live conversation as `failed`.
   It keeps the note, its meal or weigh-in, its clarification blocks and the conversation's

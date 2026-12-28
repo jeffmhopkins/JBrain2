@@ -42,6 +42,7 @@ from jbrain.ingest.ocr import MAX_OCR_BYTES
 from jbrain.ingest.transcribe_job import DEFAULT_TRANSCRIBE_MAX_BYTES
 from jbrain.models.notes import (
     INGEST_HELD,
+    INTEGRATION_DONE,
     INTEGRATION_SKIPPED,
     AttachmentExtract,
     Chunk,
@@ -253,7 +254,9 @@ class IngestPipeline:
                         # so would this genuine re-integration. Pre-cutover the direct
                         # integrate enqueue re-ran unconditionally; this preserves that.
                         integration_state=case(
-                            (Note.integration_state == "integrated", "stale"),
+                            # `skipped` too: a note that stopped being a tracker note
+                            # was never read, and now must be.
+                            (Note.integration_state.in_(INTEGRATION_DONE), "stale"),
                             else_=Note.integration_state,
                         ),
                     )
