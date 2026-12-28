@@ -145,12 +145,22 @@ def test_lan_conf_renders_the_growbot_site_on_its_own_port(tmp_path: Path) -> No
 
 def test_proxy_publishes_the_growbot_port() -> None:
     proxy = yaml.safe_load(_COMPOSE.read_text())["services"]["proxy"]
-    assert "8444:8444" in proxy["ports"]
+    assert "0.0.0.0:8444:8444" in proxy["ports"]
+
+
+def test_the_lan_ports_are_ipv4_only() -> None:
+    """Docker relays an IPv6 connection to a published port itself, so Caddy would see its
+    gateway, which the home-only owner sign-in must refuse: the box's own home browsers would
+    then be locked out. IPv4 only, they fall back to the address Caddy sees as it is."""
+    ports = yaml.safe_load(_COMPOSE.read_text())["services"]["proxy"]["ports"]
+    for port in ("443:443", "443:443/udp", "8443:8443", "8444:8444"):
+        assert f"0.0.0.0:{port}" in ports
+        assert port not in ports
 
 
 def test_the_growbot_port_offers_no_http3_it_cannot_answer() -> None:
     # 8444 is published over TCP alone; Caddy's default Alt-Svc h3 would point Chrome at UDP.
     ports = yaml.safe_load(_COMPOSE.read_text())["services"]["proxy"]["ports"]
-    assert "8444:8444/udp" not in ports
+    assert not any(str(p).endswith("8444:8444/udp") for p in ports)
     block = re.search(r"servers :8444 \{(.*?)\}", _CADDYFILE.read_text(), re.S)
     assert block is not None and "protocols h1 h2" in block.group(1)

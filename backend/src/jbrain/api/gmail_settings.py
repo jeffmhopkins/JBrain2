@@ -20,16 +20,18 @@ carries the callback and so sees the state, but the verifier stays on the box, a
 challenge went out from `/connect`, which the owner reaches only from home or the app.
 The redirect_uri is `public_base_url` when set,
 else derived from the request the browser hit — so a tunneled box needs no env edit,
-just a redeploy (connect from the public hostname so it matches the Google client).
+just a redeploy. Connect itself runs from home or the app, whose hosts Google can't redirect
+to, so on a box with no public address set it says to set one rather than derive one.
 """
 
 import base64
 import hashlib
 import html
+import ipaddress
 import secrets
 import time
 from typing import cast
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -206,6 +208,14 @@ async def gmail_connect(
     client_id, client_secret, _ = await get_gmail_provider(request).credentials()
     if not client_id or not client_secret:
         raise HTTPException(status_code=400, detail="Save your Client ID and secret first.")
+    if _home_only_host(await _redirect_uri(request, settings)):
+        # The owner reaches Connect only from home or the app now, so a redirect derived from
+        # the request names a host Google can't send anyone back to.
+        raise HTTPException(
+            status_code=400,
+            detail="Set the box's public address in Server settings → Network first: Google"
+            " sends you back there.",
+        )
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
     stash = {"state": state, "verifier": verifier, "at": time.time()}
@@ -224,6 +234,16 @@ async def gmail_connect(
         }
     )
     return RedirectResponse(f"{_AUTH_URL}?{params}")
+
+
+def _home_only_host(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").lower()
+    if host.endswith((".local", ".home.arpa")):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_private
+    except ValueError:
+        return False
 
 
 def _challenge(verifier: str) -> str:

@@ -80,6 +80,28 @@ class TestFromInternet:
         assert not client_ip.through_caddy(_conn(None))
         assert client_ip.from_internet(_conn(None))
 
+    def test_with_the_boxs_networks_unreadable_the_lan_site_is_the_internet(self) -> None:
+        with client_ip.pinned(proxy=(PROXY,), tunnel=(TUNNEL,), networks=()):
+            assert client_ip.from_internet(_conn(PROXY, x_jbrain_ingress="lan", x_real_ip=HOME))
+
+    def test_an_ipv6_address_on_the_lan_site_is_the_internet(self) -> None:
+        """The LAN ports are IPv4 only and the box reads only its IPv4 container networks, so
+        an IPv6 address there can't be told from a container's."""
+        assert client_ip.from_internet(_conn(PROXY, x_jbrain_ingress="lan", x_real_ip="fd00::5"))
+
+    def test_ipv4_mapped_addresses_read_as_ipv4(self) -> None:
+        assert client_ip.through_caddy(_conn(f"::ffff:{PROXY}"))
+        assert not client_ip.from_internet(
+            _conn(PROXY, x_jbrain_ingress="lan", x_real_ip=f"::ffff:{HOME}")
+        )
+        assert client_ip.in_process(_conn("::ffff:127.0.0.1"))
+
+    def test_an_address_both_lookups_name_is_not_caddy(self) -> None:
+        """A recreated proxy's old address handed to the connector before the next refresh."""
+        with client_ip.pinned(proxy=(PROXY,), tunnel=(PROXY,)):
+            assert not client_ip.through_caddy(_conn(PROXY))
+            assert client_ip.from_internet(_conn(PROXY, x_jbrain_ingress="lan", x_real_ip=HOME))
+
     def test_a_caller_inside_the_api_is_not(self) -> None:
         assert not client_ip.from_internet(_conn("127.0.0.1"))
         assert not client_ip.from_internet(_conn("testclient"))
@@ -357,3 +379,22 @@ def test_a_share_page_answers_the_internet_without_a_sign_in(box: _Box) -> None:
     The token routes read the database, so the dependency check above is their proof here."""
     resp = box.client.get("/s/nope", headers=PUBLIC)
     assert resp.status_code not in (401, 403), resp.text[:200]
+
+
+def test_every_session_lookup_passes_where_the_request_came_from() -> None:
+    """A required keyword proves an argument is passed, not that it is the request's own: no
+    call site in the api may hard-code it."""
+    import re
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[2] / "src" / "jbrain"
+    calls = 0
+    for path in src.rglob("*.py"):
+        for found in re.finditer(r"\binternet=([^,)\s]+)", path.read_text()):
+            calls += 1
+            assert found.group(1) in (
+                "from_internet(request",
+                "from_internet(websocket",
+                "self._internet",
+            ), (path, found.group(0))
+    assert calls >= 7

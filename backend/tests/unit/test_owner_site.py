@@ -105,7 +105,7 @@ def test_proxy_reads_the_site_volume_only() -> None:
     assert not any(str(v).startswith("owner_keys:") for v in proxy["volumes"])
     # On the LAN for the paired phones, so any device there reaches this port: accepting a
     # PROXY header on it would let one forge its address.
-    assert "8443:8443" in proxy["ports"]
+    assert "0.0.0.0:8443:8443" in proxy["ports"]
     caddyfile = (_DEPLOY / "Caddyfile").read_text()
     conf = (_DEPLOY / "proxy-owner-conf.sh").read_text()
     assert "listener_wrappers" not in caddyfile + conf

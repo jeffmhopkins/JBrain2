@@ -81,9 +81,11 @@ async def refresh() -> None:
     """Re-resolve the proxy and tunnel services. Never raises: a failure trusts nothing."""
     for name in (PROXY_SERVICE, TUNNEL_SERVICE):
         addrs = await _resolve(name)
-        # The connector's address only ever counts against a request, so a lookup that fails
-        # keeps the last one rather than forgetting it. The proxy's is never kept: a stale one
-        # could be handed to another container, whose headers would then be believed.
+        # A lookup that fails keeps the connector's last address rather than forgetting it:
+        # it mostly counts against a request (and a stale one can only make `client_ip` read
+        # Cloudflare's header for a container that no longer exists). The proxy's is never
+        # kept: a stale one could be handed to another container, whose headers would then
+        # be believed.
         if name == TUNNEL_SERVICE and not addrs:
             addrs = _resolved.get(name, frozenset())
         if addrs != _resolved.get(name):
@@ -160,8 +162,12 @@ def ingress(conn: HTTPConnection) -> str | None:
 
 def through_caddy(conn: HTTPConnection) -> bool:
     """Whether the TCP peer is the proxy. Anything else reached the api on the box's own
-    container networks: the api publishes no port."""
-    return conn.client is not None and _norm(conn.client.host) in _addrs(PROXY_SERVICE)
+    container networks: the api publishes no port. An address both lookups name (one freed
+    by a recreated proxy and handed to the connector before the next refresh) is not."""
+    if conn.client is None:
+        return False
+    peer = _norm(conn.client.host)
+    return peer in _addrs(PROXY_SERVICE) and peer not in _addrs(TUNNEL_SERVICE)
 
 
 def in_process(conn: HTTPConnection) -> bool:
@@ -203,11 +209,15 @@ def from_internet(conn: HTTPConnection) -> bool:
 
 
 def _on_own_networks(value: str) -> bool:
-    """Whether an address is one of the box's own container networks', or unreadable."""
+    """Whether an address is one of the box's own container networks', or cannot be told apart
+    from one: unreadable, or IPv6, whose container networks are not read (the LAN ports are
+    published on IPv4 alone, so a home device never arrives as one)."""
     ours = _own_networks()
     try:
         address = ipaddress.ip_address(_norm(value) or "")
     except ValueError:
+        return True
+    if address.version != 4:
         return True
     return not ours or any(address in network for network in ours)
 

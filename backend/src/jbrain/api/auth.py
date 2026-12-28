@@ -36,13 +36,19 @@ async def create_session(
     home the owner uses the app, whose phone key Cloudflare never sees. Refused before the key
     is checked, so the internet cannot even learn whether a guess is right."""
     if not await home_only.owner_key_allowed(request):
-        seen = client_ip.client_ip(request) or "unknown"
-        raise HTTPException(status_code=403, detail=f"{AWAY_DETAIL} The box saw {seen}.")
+        raise HTTPException(status_code=403, detail=f"{AWAY_DETAIL}{_seen(request)}")
     try:
         token = await service.login(repo, body.owner_key, body.device_label)
     except InvalidCredentials:
         raise HTTPException(status_code=401, detail="invalid key") from None
     set_session_cookie(response, settings, token, samesite="lax", max_age=60 * 60 * 24 * 365)
+
+
+def _seen(request: Request) -> str:
+    # Only what Caddy reported, which is the asker's own address: a peer that is not Caddy
+    # would be shown a container's.
+    seen = client_ip.client_ip(request) if client_ip.through_caddy(request) else None
+    return f" The box saw {seen}." if seen else ""
 
 
 class SignInHereOut(BaseModel):
@@ -58,7 +64,7 @@ async def sign_in_here(request: Request) -> SignInHereOut:
     where it works. Unauthenticated: it says only whether the asker is on the home network."""
     return SignInHereOut(
         allowed=await home_only.owner_key_allowed(request),
-        seen=client_ip.client_ip(request) or "unknown",
+        seen=(client_ip.client_ip(request) or "") if client_ip.through_caddy(request) else "",
     )
 
 

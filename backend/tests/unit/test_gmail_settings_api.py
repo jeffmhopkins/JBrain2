@@ -403,3 +403,26 @@ def test_the_owners_public_url_wins_over_the_env(
     _save_creds(test_client)
     loc = test_client.get("/api/settings/gmail/connect", follow_redirects=False).headers["location"]
     assert "redirect_uri=https%3A%2F%2Fbrain.example.net%2Fapi%2Fsettings%2Fgmail%2Fcallback" in loc
+
+
+@pytest.mark.parametrize("host", ["jbrain.local", "owner.jbrain.home.arpa", "192.168.1.5"])
+def test_connect_from_a_home_host_with_no_public_address_says_to_set_one(host: str) -> None:
+    app = create_app(_settings())
+    with TestClient(app, base_url=f"https://{host}") as test_client:
+        app.state.auth_repo = FakeAuthRepo()
+        key = asyncio.run(auth_service.rotate_owner_key(app.state.auth_repo))
+        test_client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        store = FakeSettingsStore()
+        app.state.settings_store = store
+        app.state.gmail_provider = GmailClientProvider(
+            store,
+            _settings(),
+            base_url="https://gmail.googleapis.com/gmail/v1",
+            token_url="https://oauth2.googleapis.com/token",
+            transport=_gmail_transport(),
+        )
+        test_client.put("/api/settings/gmail", json={"client_id": "cid", "client_secret": "sec"})
+        resp = test_client.get("/api/settings/gmail/connect", follow_redirects=False)
+        assert resp.status_code == 400
+        assert "public address" in resp.json()["detail"]
+        assert "gmail_oauth_state" not in store.values

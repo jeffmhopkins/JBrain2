@@ -427,8 +427,8 @@ cookie).
 - **F — retire public owner access. ✅ (2026-12-28, ahead of E by the owner's choice:** *"Totally
   okay to lose browser access outside the home. Let's standardize the Android as the only way
   that we're using it remotely."*) As built: `POST /api/auth/session` takes the key only when
-  `home_only.owner_key_allowed` (from home through Caddy, or a peer on the box's own networks
-  that is not the connector), and `auth.service.authenticate` refuses an owner session bound to
+  `home_only.owner_key_allowed` (from home through Caddy and never on the app's own site, or a
+  caller inside the api's own container; any other peer is refused), and `auth.service.authenticate` refuses an owner session bound to
   no phone wherever `client_ip.from_internet` holds (the public site, anything the connector
   carried to any site or straight to the api, anything with Cloudflare's client header), on
   every HTTP route and socket. The sign-in page asks `GET /api/auth/sign-in-here` and points
@@ -439,7 +439,10 @@ cookie).
   where a request entered (through Caddy, which site, no Cloudflare header, on the LAN site an
   address that is none of the box's container networks), never by recognizing the connector,
   whose address is learned by a lookup that can lag a recreated container. Migration 0418 signs
-  out every owner session bound to no phone, since the edge carried all of them. Share links,
+  out every owner session bound to no phone, since the edge carried all of them. The LAN ports
+  (443, 8443, 8444) are published on IPv4 alone: docker relays an IPv6 connection itself, so
+  Caddy saw its gateway for a phone at home (the first enrollment, 2026-12-22), which home-only
+  sign-in must refuse; with no IPv6 listener a browser falls back to IPv4 and shows as itself. Share links,
   intake and seat links, the feed, panels, the external-LLM endpoint and the debug bearer token
   are untouched; the bearer stays until E. Not built: a retirement toggle (the owner wanted it
   gone, and home sign-in is the way back) and the proxy-config rollback (no Caddy change).

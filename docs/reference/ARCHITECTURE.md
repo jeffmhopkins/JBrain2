@@ -273,8 +273,8 @@ derived from an owner-key session, never as a replacement root.
 
 ### Owner access: the app away from home, a browser only at home
 
-The owner key is taken **only from the home network** (`https://jbrain.local`, or the app's
-direct connection at home), and a browser's owner session is **refused through Cloudflare**
+The owner key is taken **only from a browser on the home network** (`https://jbrain.local`;
+never on the app's own site, whose only credential is the phone's key), and a browser's owner session is **refused through Cloudflare**
 (`client_ip.from_internet`; `OWNER_TUNNEL_PLAN.md` wave F, owner 2026-12-28: *"standardize the
 Android as the only way that we're using it remotely"*). Away from home the owner's only way in
 is the Android app (and the watch), whose phone-bound session rides its own end-to-end TLS

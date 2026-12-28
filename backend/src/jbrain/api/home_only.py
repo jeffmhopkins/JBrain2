@@ -30,11 +30,16 @@ async def from_home(conn: HTTPConnection) -> bool:
 
 
 async def owner_key_allowed(conn: HTTPConnection) -> bool:
-    """Whether the owner key may be typed in over this connection: through Caddy from home, or
-    from inside the api's own container. Any other peer is refused outright, so a proxy address
-    not yet learned (or a connector aimed straight at the api) fails closed."""
+    """Whether the owner key may be typed in over this connection: through Caddy from home
+    (never on the app's own site), or from inside the api's own container. Any other peer is
+    refused outright, so a proxy address not yet learned (or a connector aimed straight at the
+    api) fails closed."""
     if client_ip.in_process(conn):
         return True
     if not client_ip.through_caddy(conn) or client_ip.from_internet(conn):
+        return False
+    if client_ip.ingress(conn) == "owner-tunnel":
+        # The app's own site authenticates only the phone's bound session, so a key session
+        # made there could never be used; the page says to pair the phone again instead.
         return False
     return await from_home(conn)
