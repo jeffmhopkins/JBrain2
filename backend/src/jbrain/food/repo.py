@@ -1521,10 +1521,12 @@ class FoodRepo:
         self, ctx: SessionContext, *, meal_id: str, name: str
     ) -> FavouriteOut | None:
         """Save a logged meal's current lines under a name. A line with no usual yet is also
-        remembered as one, so a later photo of the same food is counted the same way."""
+        remembered as one, so a later photo of the same food is counted the same way. The meal
+        itself is left as it is: the phone matches it to the favorite by its lines."""
         try:
             async with scoped_session(self._maker, ctx) as session:
-                meal = await self._meal(session, meal_id)
+                # Locked, so its lines can't change under the copy.
+                meal = await self._meal(session, meal_id, lock=True)
                 if meal is None:
                     return None
                 if meal.approved_at is None:
@@ -1554,12 +1556,6 @@ class FoodRepo:
                         )
                     )
                 await session.flush()
-                # The meal is that favorite now: its row's star and its sheet say so, and a
-                # second Make a favorite isn't offered. Deleting the favorite clears it (SET
-                # NULL). It is logged already, so this counts no use; one it already names
-                # keeps that one.
-                if meal.favourite_id is None:
-                    meal.favourite_id = fav.id
                 if meal.domain_code == USUALS_DOMAIN:
                     # Only a food with no usual yet is remembered: saving a favorite is
                     # not a use of each line, and an existing usual holds the owner's own

@@ -16,9 +16,11 @@ import { iconForMeal } from "./foodIcons";
 import { clockTime, kcalText, mealLabel, mealTitle } from "./format";
 import type { Meal, MealLabel } from "./types";
 
-/** A meal just logged or changed here: its row says so, with Undo when it can be taken back. */
+/** A meal just logged or changed here: its row says so, with Undo when it can be taken back.
+ *  `kind` names what Undo takes back, for its label. */
 export interface DoneNote {
   id: string;
+  kind: "log" | "favorite";
   text: string;
   undo?: () => Promise<void>;
 }
@@ -117,6 +119,9 @@ function Entry({
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
   };
+  // A press still held when the row goes must not open Make a favorite later.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: unmount only; it reads a ref
+  useEffect(() => release, []);
   const press = onHold
     ? {
         onPointerDown: () => {
@@ -230,6 +235,7 @@ export function MealsCard({
   onHold,
   done = null,
   onUndo,
+  onDonePause,
 }: {
   meals: Meal[];
   isToday: boolean;
@@ -241,9 +247,28 @@ export function MealsCard({
   onHold: (m: Meal) => (() => void) | undefined;
   done?: DoneNote | null;
   onUndo?: (d: DoneNote) => void;
+  /** The chip has the pointer or focus (true) or lost both: its time stops while he is on it. */
+  onDonePause?: (paused: boolean) => void;
 }) {
   const card = useRef<HTMLElement>(null);
-  const shownDone = done !== null && meals.some((m) => m.id === done.id) ? done : null;
+  const doneMeal = done === null ? undefined : meals.find((m) => m.id === done.id);
+  const shownDone = doneMeal ? done : null;
+  // Where focus was when the chip went: on it (an Undo press, or Tab), it goes back to the row
+  // rather than falling to the page.
+  const chipFocused = useRef(false);
+  const chipHovered = useRef(false);
+  const lastDone = useRef<DoneNote | null>(null);
+  useEffect(() => {
+    const gone = lastDone.current;
+    lastDone.current = shownDone;
+    if (!gone || gone === shownDone) return;
+    chipHovered.current = false;
+    if (!chipFocused.current) return;
+    chipFocused.current = false;
+    const active = document.activeElement;
+    if (active && active !== document.body && document.contains(active)) return;
+    card.current?.querySelector<HTMLElement>(`[data-meal="${CSS.escape(gone.id)}"]`)?.focus();
+  }, [shownDone]);
   // Brought into view once its row is there: a favorite's row arrives with the day's reload.
   useEffect(() => {
     if (!shownDone) return;
@@ -265,6 +290,10 @@ export function MealsCard({
   if (ready.length > 0) parts.push(`${kcalText(total)} kcal`);
   return (
     <section className="food-card fm-card" aria-label="Meals" ref={card}>
+      {/* Always in the page, so a reader hears each change rather than meeting a new region. */}
+      <p className="fm-live" aria-live="polite">
+        {shownDone && doneMeal ? `${mealTitle(doneMeal)}: ${shownDone.text}` : ""}
+      </p>
       <div className="fe-head">
         <span className="food-lab">Meals</span>
         {meals.length > 0 && <span className="fe-src">{parts.join(" · ")}</span>}
@@ -295,34 +324,57 @@ export function MealsCard({
                   {slot.meals.length > 1 && <em>{kcalText(sum)} kcal</em>}
                 </div>
                 {slot.meals.map((m) => {
-                  const entry = (
-                    <Entry
-                      key={m.id}
-                      meal={m}
-                      photo={photoOf(m)}
-                      unsaved={unsaved.has(m.id)}
-                      stale={stale.has(m.id)}
-                      onOpen={() => onOpen(m)}
-                      onHold={onHold(m)}
-                    />
-                  );
-                  if (shownDone?.id !== m.id) return entry;
+                  const lit = shownDone?.id === m.id ? shownDone : null;
+                  // Every row has the same wrapper, so lighting one never remounts its Entry
+                  // (its focus and any press in progress stay).
                   return (
-                    <div className="fm-done" data-done={m.id} key={m.id}>
-                      {entry}
-                      <output className="fm-done-chip">
-                        <CheckIcon size={14} />
-                        <span>{shownDone.text}</span>
-                        {shownDone.undo && (
-                          <button
-                            type="button"
-                            className="fm-done-undo"
-                            onClick={() => onUndo?.(shownDone)}
-                          >
-                            Undo
-                          </button>
-                        )}
-                      </output>
+                    <div
+                      className={`fm-row${lit ? " fm-done" : ""}`}
+                      data-done={lit ? m.id : undefined}
+                      key={m.id}
+                    >
+                      <Entry
+                        meal={m}
+                        photo={photoOf(m)}
+                        unsaved={unsaved.has(m.id)}
+                        stale={stale.has(m.id)}
+                        onOpen={() => onOpen(m)}
+                        onHold={onHold(m)}
+                      />
+                      {lit && (
+                        <div
+                          className="fm-done-chip"
+                          onPointerEnter={() => {
+                            chipHovered.current = true;
+                            onDonePause?.(true);
+                          }}
+                          onPointerLeave={() => {
+                            chipHovered.current = false;
+                            onDonePause?.(chipFocused.current);
+                          }}
+                          onFocus={() => {
+                            chipFocused.current = true;
+                            onDonePause?.(true);
+                          }}
+                          onBlur={() => {
+                            chipFocused.current = false;
+                            onDonePause?.(chipHovered.current);
+                          }}
+                        >
+                          <CheckIcon size={14} />
+                          <span aria-hidden="true">{lit.text}</span>
+                          {lit.undo && (
+                            <button
+                              type="button"
+                              className="fm-done-undo"
+                              aria-label={lit.kind === "favorite" ? "Undo favorite" : "Undo log"}
+                              onClick={() => onUndo?.(lit)}
+                            >
+                              Undo
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

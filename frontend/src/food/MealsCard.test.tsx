@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LONG_PRESS_MS, MealsCard, slots } from "./MealsCard";
+import { type DoneNote, LONG_PRESS_MS, MealsCard, slots } from "./MealsCard";
 import { item, lunch } from "./testMeals";
 import type { Meal } from "./types";
 
@@ -122,20 +122,122 @@ describe("a meal just logged, said on its own row", () => {
     return seen;
   }
 
-  it("lights only that row, with its chip and Undo, and brings it into view", () => {
+  const logged = (id: string): DoneNote => ({
+    id,
+    kind: "log",
+    text: "Logged",
+    undo: async () => undefined,
+  });
+
+  function cardWith(meals: Meal[], props: Partial<Parameters<typeof MealsCard>[0]>) {
+    const base = {
+      meals,
+      isToday: true,
+      photoOf: () => null,
+      unsaved: new Set<string>(),
+      stale: new Set<string>(),
+      onOpen: vi.fn(),
+      onHold: () => undefined,
+    };
+    const view = render(<MealsCard {...base} {...props} />);
+    return {
+      ...view,
+      again: (next: Partial<Parameters<typeof MealsCard>[0]>) =>
+        view.rerender(<MealsCard {...base} {...props} {...next} />),
+    };
+  }
+
+  it("lights only that row, with its chip and a labeled Undo, and brings it into view", () => {
     const seen = scrolls();
     const onUndo = vi.fn();
-    const done = { id: "b", text: "Logged", undo: async () => undefined };
+    const done = logged("b");
     const { c } = card([coffee("a", 7, 0), coffee("b", 8, 0)], { done, onUndo });
-    const rows = c.querySelectorAll("[data-done]");
-    expect([...rows].map((r) => r.getAttribute("data-done"))).toEqual(["b"]);
-    const chip = within(rows[0] as HTMLElement).getByRole("status");
-    expect(chip).toHaveTextContent("Logged");
-    // The row itself still opens its meal; the chip's Undo is its own button beside it.
-    expect(within(rows[0] as HTMLElement).getAllByRole("button")).toHaveLength(2);
-    fireEvent.click(within(chip).getByRole("button", { name: "Undo" }));
+    const rows = c.querySelectorAll(".fm-row");
+    expect(rows).toHaveLength(2);
+    expect([...c.querySelectorAll(".fm-done")].map((r) => r.getAttribute("data-done"))).toEqual([
+      "b",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Undo log" }));
     expect(onUndo).toHaveBeenCalledWith(done);
     expect(seen).toEqual([{ block: "nearest", behavior: "smooth" }]);
+  });
+
+  it("names a favorite's Undo for what it takes back", () => {
+    scrolls();
+    card([coffee("a", 7, 0)], {
+      done: { id: "a", kind: "favorite", text: "Saved as a favorite", undo: async () => {} },
+    });
+    expect(screen.getByRole("button", { name: "Undo favorite" })).toBeInTheDocument();
+  });
+
+  it("says it in a live region that is there before and after", () => {
+    scrolls();
+    const { again } = cardWith([coffee("a", 7, 0)], {});
+    const live = document.querySelector(".fm-live");
+    expect(live).toHaveAttribute("aria-live", "polite");
+    expect(live).toHaveTextContent("");
+    again({ done: logged("a") });
+    expect(document.querySelector(".fm-live")).toBe(live);
+    expect(live).toHaveTextContent("Black coffee: Logged");
+    again({ done: null });
+    expect(document.querySelector(".fm-live")).toBe(live);
+    expect(live).toHaveTextContent("");
+  });
+
+  it("keeps the row's button through the light, so a press held as the chip clears holds once", () => {
+    vi.useFakeTimers();
+    scrolls();
+    const onHold = vi.fn();
+    const { again } = cardWith([coffee("a", 7, 0)], { done: logged("a"), onHold: () => onHold });
+    const row = document.querySelector('[data-meal="a"]') as HTMLElement;
+    fireEvent.pointerDown(row);
+    act(() => {
+      vi.advanceTimersByTime(LONG_PRESS_MS / 2);
+    });
+    again({ done: null });
+    expect(document.querySelector('[data-meal="a"]')).toBe(row);
+    act(() => {
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+    });
+    expect(onHold).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a press still held when the row goes", () => {
+    vi.useFakeTimers();
+    const onHold = vi.fn();
+    const { again } = cardWith([coffee("a", 7, 0)], { onHold: () => onHold });
+    fireEvent.pointerDown(document.querySelector('[data-meal="a"]') as HTMLElement);
+    again({ meals: [] });
+    act(() => {
+      vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+    });
+    expect(onHold).not.toHaveBeenCalled();
+  });
+
+  it("stops its time while the chip has the pointer or focus", () => {
+    scrolls();
+    const onDonePause = vi.fn();
+    card([coffee("a", 7, 0)], { done: logged("a"), onDonePause });
+    const undo = screen.getByRole("button", { name: "Undo log" });
+    const chip = undo.closest(".fm-done-chip") as HTMLElement;
+    fireEvent.pointerEnter(chip);
+    expect(onDonePause).toHaveBeenLastCalledWith(true);
+    fireEvent.focus(undo);
+    fireEvent.pointerLeave(chip);
+    // Still focused: still paused.
+    expect(onDonePause).toHaveBeenLastCalledWith(true);
+    fireEvent.blur(undo);
+    expect(onDonePause).toHaveBeenLastCalledWith(false);
+  });
+
+  it("gives focus back to the row when the chip goes from under it", () => {
+    scrolls();
+    const { again } = cardWith([coffee("a", 7, 0)], { done: logged("a") });
+    const undo = screen.getByRole("button", { name: "Undo log" });
+    undo.focus();
+    fireEvent.focus(undo);
+    again({ done: null });
+    expect(document.activeElement).toBe(document.querySelector('[data-meal="a"]'));
   });
 
   it("jumps rather than glides under reduced motion", () => {
@@ -143,15 +245,15 @@ describe("a meal just logged, said on its own row", () => {
     vi.spyOn(window, "matchMedia").mockImplementation(
       (q: string) => ({ matches: q.includes("reduce") }) as MediaQueryList,
     );
-    card([coffee("a", 7, 0)], { done: { id: "a", text: "Logged" } });
+    card([coffee("a", 7, 0)], { done: { id: "a", kind: "log", text: "Logged" } });
     expect(seen).toEqual([{ block: "nearest", behavior: "auto" }]);
   });
 
   it("says nothing until its row is on the card", () => {
     const seen = scrolls();
-    const { c } = card([coffee("a", 7, 0)], { done: { id: "gone", text: "Logged" } });
-    expect(c.querySelector("[data-done]")).toBeNull();
-    expect(screen.queryByRole("status")).toBeNull();
+    const { c } = card([coffee("a", 7, 0)], { done: { id: "gone", kind: "log", text: "Logged" } });
+    expect(c.querySelector(".fm-done")).toBeNull();
+    expect(document.querySelector(".fm-live")).toHaveTextContent("");
     expect(seen).toEqual([]);
   });
 });

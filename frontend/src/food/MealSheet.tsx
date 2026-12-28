@@ -36,7 +36,7 @@ interface MealSheetProps {
   onFavourite?: (() => void) | undefined;
   /** The favorite this meal is (`favouriteOf`), named when the list is loaded: said in place of
    *  Make a favorite, so the sheet agrees with the row's star. */
-  favourite?: { name: string | null } | null;
+  favourite?: { name: string | null; from: boolean } | null;
   /** Add a line the count missed, then open it to fix. */
   onAddLine?: (() => Promise<void>) | undefined;
   /** Approve a meal that counted nothing (water, black coffee) as one 0 kcal line. */
@@ -500,7 +500,8 @@ export function MealSheet({
             <StarIcon size={16} filled />
             {favourite.name ? (
               <span>
-                From your favorite: <b>{favourite.name}</b>
+                {favourite.from ? "From your favorite: " : "Matches your favorite: "}
+                <b>{favourite.name}</b>
               </span>
             ) : (
               <span>From one of your favorites</span>

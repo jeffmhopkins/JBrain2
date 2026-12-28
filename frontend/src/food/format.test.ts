@@ -113,17 +113,25 @@ describe("favouriteOf", () => {
     item({ id: "b", name: "Sugar", position: 1, kcal: 5 }),
   ];
 
-  it("names the favorite the meal was logged from or made into", () => {
+  it("names the favorite the meal was logged from", () => {
     const meal = lunch({ favourite: true, favourite_id: "fav-latte" });
-    expect(favouriteOf(meal, [latte])).toEqual({ name: "Morning latte" });
+    expect(favouriteOf(meal, [latte])).toEqual({ name: "Morning latte", from: true });
   });
 
   it("is still a favorite, unnamed, before the list is loaded", () => {
-    expect(favouriteOf(lunch({ favourite: true, favourite_id: "x" }), [])).toEqual({ name: null });
+    expect(favouriteOf(lunch({ favourite: true, favourite_id: "x" }), [])).toEqual({
+      name: null,
+      from: true,
+    });
   });
 
-  it("matches the lines of a favorite, name for name and kcal for kcal", () => {
-    expect(favouriteOf(lunch({ items: lines }), [latte])).toEqual({ name: "Morning latte" });
+  it("matches a logged meal's lines to a favorite, name for name and kcal for kcal", () => {
+    expect(favouriteOf(lunch({ items: lines }), [latte])).toEqual({
+      name: "Morning latte",
+      from: false,
+    });
+    // A meal still waiting for review is never a favorite, whatever it holds.
+    expect(favouriteOf(lunch({ items: lines, approved_at: null }), [latte])).toBeNull();
     const more = [...lines, item({ id: "c", name: "Muffin", position: 2 })];
     expect(favouriteOf(lunch({ items: more }), [latte])).toBeNull();
     const bigger = [lines[0], item({ id: "b", name: "Sugar", position: 1, kcal: 20 })];

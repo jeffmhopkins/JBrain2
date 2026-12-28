@@ -241,6 +241,16 @@
     background: transparent;
   }
 }
+/* The chip's words for a screen reader, in a region that is always there (MealsCard). */
+.fm-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .fm-done-chip {
   display: flex;
   align-items: center;

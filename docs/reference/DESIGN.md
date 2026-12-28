@@ -3245,11 +3245,13 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   long press / a right-click), opens *Make a favorite*: its lines, a Name field prefilled from the
   meal, **Save favorite**. The **Favorites** sheet lists them most used first with a search box;
   a tap logs one now, with no review, and its row says *Logged* with **Undo**, which deletes
-  that meal. A meal that is a favorite (logged from one, made into one, or whose lines match
-  one name for name and kcal for kcal, `favouriteOf`) shows the gold ★ on its row, and its sheet
-  agrees: a line with the ★ filled in `--warn-text`, *From your favorite: **Morning coffee***
-  (*From one of your favorites* until the list loads), in place of *Make a favorite*; a held
-  press on it offers nothing more than a tap (owner, 2026-12-28).
+  that meal. A meal that is a favorite shows the gold ★ on its row, and its sheet agrees: a
+  line with the ★ filled in `--warn-text` in place of *Make a favorite*, reading *From your
+  favorite: **Morning coffee*** for a meal logged from it (*From one of your favorites* until
+  the list loads) and *Matches your favorite: **Picnic lunch*** for a logged meal whose lines
+  match one name for name and kcal for kcal, such as the meal a favorite was made from
+  (`favouriteOf`; a meal waiting for review never matches). A held press on it offers nothing
+  more than a tap (owner, 2026-12-28).
 - **The meal sheet opens on the row's picture** (owner, 2026-12-28: *"The icon should show when I
   expand it into the modal"*): a meal with no photo shows the row's food icon, a 56px tile in its
   category's tint, left of the kcal; one with a photo shows the photo, as the row picks. Each row's ⋯ button opens Rename and Delete
@@ -3260,12 +3262,17 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   `--steel-tint` (a `--r-card` box a little wider than the row, faded in over 160ms ease-out, none
   under reduced motion) and carries a chip under it for 6s (`DONE_MS`): a `--ok-text` ✓, the word
   in `--text-2` and, where it can be taken back, **Undo** in `--steel-text` (a 44px target at the
-  right). The row is scrolled into view (nearest edge, kept clear of the docked bar by its
+  right, named *Undo log* or *Undo favorite*). Every row wears the same wrapper, so lighting one
+  never remounts it (its focus and a press in progress stay). A visually hidden live region,
+  always on the card, says *<meal>: Logged*; the 6s stop while the chip has the pointer or focus
+  and run on from there; and when the chip goes with focus on it (an Undo press), focus returns
+  to the row. The row is scrolled into view (nearest edge, kept clear of the docked bar by its
   `scroll-margin`; a jump under reduced motion), and saying it from the Log moves to Today, where
   the meal is. *Logged* after Approve has no Undo, since no route takes a log back (the meal's
   sheet deletes it); a favorite logged from the bar or the composer says *Logged* · **Undo**
   (deletes the meal); *Make a favorite* says *Saved as a favorite* · **Undo** (deletes the
-  favorite) and shows the row's ★ at once. A delete says nothing: the row going is the answer,
+  favorite, then reads the day and the favorites again) and shows the row's ★ at once from the
+  box's answer. A delete says nothing: the row going is the answer,
   and there is no restore to offer. Saving a weigh-in had no notice and has none; its card
   changes in place.
 - **Log** (F4): a `PickOne` filter bar *All / Meals / Weight / Review / Sleep* (one at a time, so

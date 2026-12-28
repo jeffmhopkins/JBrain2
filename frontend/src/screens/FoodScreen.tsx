@@ -167,6 +167,8 @@ export function FoodScreen({
   }, []);
   const [favourites, setFavourites] = useState<Favourite[]>([]);
   const [done, setDone] = useState<Done | null>(null);
+  const [donePaused, setDonePaused] = useState(false);
+  const doneLeft = useRef<{ of: Done | null; ms: number }>({ of: null, ms: DONE_MS });
   // Bumped when something was logged or fixed here, so the Log tab reads its first page again.
   const [logged, setLogged] = useState(0);
   // A browser opens the file picker only inside a tap, and a shortcut launch is not one, so
@@ -498,15 +500,25 @@ export function FoodScreen({
       setDate(today);
       setTab("today");
     }
+    doneLeft.current = { of: next, ms: DONE_MS };
+    setDonePaused(false);
     setDone(next);
   }
 
-  // Long enough to reach Undo, then the row settles.
+  // Long enough to reach Undo, then the row settles; the time stops while the chip has his
+  // pointer or focus, and runs on from where it stopped.
   useEffect(() => {
-    if (!done) return;
-    const timer = setTimeout(() => setDone(null), DONE_MS);
-    return () => clearTimeout(timer);
-  }, [done]);
+    if (!done || donePaused) return;
+    const left = doneLeft.current.of === done ? doneLeft.current.ms : DONE_MS;
+    const started = Date.now();
+    const timer = setTimeout(() => setDone(null), left);
+    return () => {
+      clearTimeout(timer);
+      if (doneLeft.current.of === done) {
+        doneLeft.current = { of: done, ms: Math.max(0, left - (Date.now() - started)) };
+      }
+    };
+  }, [done, donePaused]);
 
   const loadFavourites = useCallback(() => {
     api
@@ -523,7 +535,7 @@ export function FoodScreen({
     setSheet(null);
     setLogged((n) => n + 1);
     // No route takes a log back, so the chip says it and the meal's sheet can delete it.
-    say({ id: meal.id, text: "Logged" });
+    say({ id: meal.id, kind: "log", text: "Logged" });
   }
 
   async function addLine(meal: Meal) {
@@ -552,6 +564,7 @@ export function FoodScreen({
     loadFavourites();
     say({
       id: meal.id,
+      kind: "log",
       text: "Logged",
       undo: async () => {
         await api.foodDeleteMeal(meal.id);
@@ -564,15 +577,18 @@ export function FoodScreen({
   async function makeFavourite(meal: Meal, name: string) {
     const fav = await api.foodCreateFavourite(meal.id, name);
     setSheet(null);
+    // The box's own answer, so the row's star and its sheet's "Matches your favorite" show at
+    // once; the meal itself is unchanged on the box, which matches it by its lines.
+    setFavourites((list) => [...list.filter((f) => f.id !== fav.id), fav]);
     loadFavourites();
-    putMeal({ ...meal, favourite: true, favourite_id: fav.id });
     say({
       id: meal.id,
+      kind: "favorite",
       text: "Saved as a favorite",
       undo: async () => {
+        // The usuals the favorite remembered for lines that had none stay: they are the
+        // owner's counts for those foods, kept whether or not he wants the favorite.
         await api.foodDeleteFavourite(fav.id);
-        // The box clears the meal's link with the favorite; say so here before the reload.
-        putMeal({ ...meal, favourite: false, favourite_id: null });
         loadFavourites();
         setReloads((n) => n + 1);
       },
@@ -898,6 +914,7 @@ export function FoodScreen({
                 unsaved={unsaved}
                 stale={stale}
                 done={done}
+                onDonePause={setDonePaused}
                 onUndo={(d) => {
                   setDone(null);
                   void d.undo?.().catch(() => undefined);

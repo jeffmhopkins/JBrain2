@@ -96,8 +96,8 @@ class MealOut(BaseModel):
     # False once its note carries clarification answers, or a waiting meal moved out of the
     # food log (its recount could not see it): retyping it is refused (409).
     note_editable: bool = True
-    # Logged from a favorite, or the meal a favorite was made from: Today marks it with a star,
-    # and its sheet names that favorite instead of offering Make a favorite.
+    # Logged from a favorite: Today marks it with a star, and its sheet names that favorite
+    # instead of offering Make a favorite. Cleared when the favorite is deleted.
     favourite: bool = False
     favourite_id: str | None = None
 

@@ -1202,21 +1202,32 @@ row (its cup icon and gold ★) beside its sheet (no icon, an empty star and *Ma
 - **The icon.** The meal sheet shows the row's food icon (`iconForMeal`, `FoodIcon` in a 56px
   tile) left of the kcal when the meal has no photo; a meal with a photo shows the photo, as the
   row picks.
-- **The favorite.** `MealOut.favourite_id` names the favorite a meal was logged from, and
-  *Make a favorite* now links the meal it was made from to the new favorite (a meal already
-  naming one keeps it; deleting the favorite clears the link, `ON DELETE SET NULL`; no
-  migration, the column was F4's). `favouriteOf` (`food/format.ts`) reads that link, else a
-  favorite whose lines the meal matches name for name and kcal for kcal, for meals from before
-  the link. Such a meal is starred on its row, its sheet says *From your favorite: <name>* with
-  the star filled and no *Make a favorite*, and a held press on it opens no Make a favorite. The
-  *Saved as a favorite* chip's Undo deletes the favorite and unlinks the meal, so the offer
-  returns.
-- **Tests:** `test_food_f4_pg.py` (the source meal linked, kept on a second favorite, cleared on
-  delete; a logged favorite's meal names it), `format.test.ts` (`favouriteOf` by link, unnamed
-  before the list loads, by matching lines, not on a mismatch), `MealSheet.test.tsx` (the icon
-  without a photo, the photo with one, the favorite named with no offer, the offer otherwise)
-  and `FoodScreen.f4.test.tsx` (a meal from a favorite named in its sheet, starred, and its long
-  press offering nothing; Make a favorite then Undo turning the sheet's line back into the offer).
+- **The favorite.** `MealOut.favourite_id` names the favorite a meal was logged from (cleared
+  when the favorite is deleted, `ON DELETE SET NULL`; no migration, the column was F4's). Making
+  a favorite leaves its meal as it was (`create_favourite` reads it locked, so its lines can't
+  change under the copy). `favouriteOf` (`food/format.ts`) reads the link (*From your favorite:
+  <name>*), else, for a logged meal only, a favorite whose lines it matches name for name and
+  kcal for kcal (*Matches your favorite: <name>*: the meal it was made from, or the same food
+  logged by hand). Such a meal is starred on its row, its sheet shows that line with the star
+  filled and no *Make a favorite*, and a held press on it opens no Make a favorite. *Saved as a
+  favorite* puts the box's answer into the list at once; its Undo deletes the favorite and reads
+  the day and the favorites again, so the star goes and the offer returns. The usuals the
+  favorite remembered for lines that had none stay after Undo.
+- **From review (PR #3043):** every Meals row has the same wrapper, so lighting one never
+  remounts its row (focus and a held press survive), and a row that goes drops a press still
+  held. The chip speaks through a live region always on the card, its Undo is named *Undo log* or
+  *Undo favorite*, its 6s stop while it has the pointer or focus, and focus returns to the row
+  when it goes from under focus.
+- **Tests:** `test_food_f4_pg.py` (the source meal left unlinked, a logged favorite's meal naming
+  it, the link cleared on delete), `format.test.ts` (`favouriteOf` by link, unnamed before the
+  list loads, by matching lines on a logged meal only, not on a mismatch), `MealSheet.test.tsx`
+  (the icon without a photo, the photo with one, *From* and *Matches* with no offer, the offer
+  otherwise), `MealsCard.test.tsx` (one wrapper for every row, the same button through the light
+  and a held press firing once as the chip clears, a press dropped when the row goes, the live
+  region, the Undo names, the pause on pointer and focus, focus back to the row) and
+  `FoodScreen.f4.test.tsx` (a meal from a favorite named in its sheet, starred, its long press
+  offering nothing; Make a favorite showing *Matches* from the box's answer, then Undo bringing
+  the offer back; the chip's time stopped under the pointer).
 
 ### F7 · Trends redrawn as bands, and the night sheet
 

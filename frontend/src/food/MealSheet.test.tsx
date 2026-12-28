@@ -145,9 +145,17 @@ describe("MealSheet header and favorite", () => {
   });
 
   it("names the favorite a meal is, with the star filled, instead of offering one", () => {
-    open(lunch(), { favourite: { name: "Picnic lunch" } });
+    open(lunch(), { favourite: { name: "Picnic lunch", from: true } });
     expect(screen.getByText("Picnic lunch").closest("p")).toHaveTextContent(
       "From your favorite: Picnic lunch",
+    );
+    expect(screen.queryByRole("button", { name: /Make a favorite/ })).toBeNull();
+  });
+
+  it("says a meal only matching a favorite matches it", () => {
+    open(lunch(), { favourite: { name: "Picnic lunch", from: false } });
+    expect(screen.getByText("Picnic lunch").closest("p")).toHaveTextContent(
+      "Matches your favorite: Picnic lunch",
     );
     expect(screen.queryByRole("button", { name: /Make a favorite/ })).toBeNull();
   });
