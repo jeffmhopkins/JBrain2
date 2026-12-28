@@ -290,10 +290,14 @@ export function bindGestures(el: HTMLElement, opts: { current: GestureOptions })
     const step = e.key === "ArrowLeft" ? -by : by;
     const next = Math.max(
       0,
-      Math.min(ctl.n - by, (cursor ?? Math.ceil(w.b) - by) + (cursor === null ? 0 : step)),
+      Math.min(
+        ctl.n - by,
+        (cursor ?? (fine() ? w.b - by : Math.ceil(w.b) - 1)) + (cursor === null ? 0 : step),
+      ),
     );
+    // Past an edge the window slides just far enough to hold the step (a day, or fine a slice).
     if (next < w.a) ctl.set({ a: next, b: next + (w.b - w.a) });
-    else if (next >= w.b) ctl.set({ a: next + 1 - (w.b - w.a), b: next + 1 });
+    else if (next >= w.b) ctl.set({ a: next + by - (w.b - w.a), b: next + by });
     onCursor(next);
   };
 

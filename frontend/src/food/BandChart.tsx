@@ -90,6 +90,22 @@ function timeAt(x: number, dateOf: (i: number) => Date): Date {
 
 const HOUR_STEPS = [1, 2, 3, 6, 12] as const;
 
+/** The readings from `lo` to `hi`, found by halving: `pts` is sorted by x and can hold a year of
+ *  minutes, and this runs on every frame of a pan. */
+export function between(pts: ReadonlyArray<FinePt>, lo: number, hi: number): FinePt[] {
+  const first = (x: number) => {
+    let a = 0;
+    let b = pts.length;
+    while (a < b) {
+      const m = (a + b) >> 1;
+      if ((pts[m]?.x ?? 0) < x) a = m + 1;
+      else b = m;
+    }
+    return a;
+  };
+  return pts.slice(first(lo), first(hi + Number.EPSILON));
+}
+
 export function compact(v: number): string {
   if (Math.abs(v) >= 1000) return `${(v / 1000).toFixed(v % 1000 ? 1 : 0)}k`;
   return `${Math.round(v * 10) / 10}`;
@@ -132,18 +148,21 @@ export function BandChart(p: BandChartProps) {
   // A little past each edge, so the line runs off the plot instead of stopping short.
   const margin = span * 0.05;
   const finePts =
-    isFine && p.fine ? p.fine.pts.filter((q) => q.x >= w.a - margin && q.x <= w.b + margin) : [];
+    isFine && p.fine ? between(p.fine.pts, w.a - margin, w.b + margin) : ([] as FinePt[]);
   const showFine = finePts.length > 0;
   const fineLine = showFine && !p.fine?.dots;
-  const all = fineLine
-    ? finePts.map((q) => q.v)
-    : [
-        ...vis.flatMap((b) => [b.min, b.max]),
-        ...ovVis.map((b) => b.avg),
-        ...finePts.map((q) => q.v),
-      ];
-  const tlo = all.length ? Math.min(...all) : 0;
-  const thi = all.length ? Math.max(...all) : 1;
+  const all = fineLine ? [] : [...vis.flatMap((b) => [b.min, b.max]), ...ovVis.map((b) => b.avg)];
+  // A loop, not a spread: three days of minutes is past what Math.min(...) should be handed.
+  let tlo = all.length ? Math.min(...all) : Number.POSITIVE_INFINITY;
+  let thi = all.length ? Math.max(...all) : Number.NEGATIVE_INFINITY;
+  for (const q of finePts) {
+    if (q.v < tlo) tlo = q.v;
+    if (q.v > thi) thi = q.v;
+  }
+  if (!Number.isFinite(tlo)) {
+    tlo = 0;
+    thi = 1;
+  }
   const pad = (thi - tlo || Math.abs(thi) * 0.05 || 1) * 0.12;
   const [lo, hi] = useEasedRange(tlo - pad, thi + pad);
 
@@ -199,7 +218,8 @@ export function BandChart(p: BandChartProps) {
         const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h).getTime();
         const x = fineX(i, t, p.dateOf);
         const px = X(x);
-        if (px <= L + 14 || px >= width - R - 14) continue;
+        // A spring-forward day's skipped hour lands on the hour after it: one tick there, not two.
+        if (px <= L + 14 || px >= width - R - 14 || x <= (hourTicks.at(-1)?.x ?? -1)) continue;
         const text = h === 0 ? `${MONTHS[d.getMonth()]} ${d.getDate()}` : shortClock(`${h}:00`);
         hourTicks.push({ x, text });
       }
@@ -226,7 +246,9 @@ export function BandChart(p: BandChartProps) {
         : `${when} · ${p.fmt(held.min)} – ${p.fmt(held.max)} · avg ${p.fmt(held.avg)}`;
     if (heldBurned) readout += ` · burned ${p.fmt(heldBurned.avg)}`;
   }
-  const cursorX = at === null ? 0 : isFine ? X(heldFine?.x ?? at) : X(at + 0.5);
+  // A row with readings follows the finger; one without marks the day it falls in, where its
+  // held dot is.
+  const cursorX = at === null ? 0 : showFine ? X(heldFine?.x ?? at) : X((atDay ?? 0) + 0.5);
   const pillX = cursorX;
 
   return (
@@ -311,17 +333,19 @@ export function BandChart(p: BandChartProps) {
           ))}
           <g clipPath={`url(#${uid}c)`}>
             {fineLine &&
-              segments.map((seg) =>
-                seg.length > 1 ? (
+              segments.map((seg) => {
+                if (seg.length < 2) return null;
+                const d = finePath(seg);
+                return (
                   <g key={seg[0]?.x}>
                     <path
                       className="fb-fine-area"
-                      d={`${finePath(seg)}L${X(seg.at(-1)?.x ?? 0)},${H - B}L${X(seg[0]?.x ?? 0)},${H - B}Z`}
+                      d={`${d}L${X(seg.at(-1)?.x ?? 0)},${H - B}L${X(seg[0]?.x ?? 0)},${H - B}Z`}
                     />
-                    <path className="fb-avg fb-fine" data-testid="fb-fine" d={finePath(seg)} />
+                    <path className="fb-avg fb-fine" data-testid="fb-fine" d={d} />
                   </g>
-                ) : null,
-              )}
+                );
+              })}
             {!fineLine && (
               <>
                 {burned && ovAvg.length > 1 && avg.length > 1 && (
@@ -355,9 +379,10 @@ export function BandChart(p: BandChartProps) {
                 {showFine ? (
                   <>
                     <path className="fb-avg fb-fine" data-testid="fb-fine" d={finePath(finePts)} />
-                    {finePts.map((q) => (
+                    {finePts.map((q, k) => (
                       <circle
-                        key={q.x}
+                        // biome-ignore lint/suspicious/noArrayIndexKey: two weigh-ins can share a moment.
+                        key={k}
                         className="fb-dot fb-fine-dot"
                         cx={X(q.x)}
                         cy={Y(q.v)}

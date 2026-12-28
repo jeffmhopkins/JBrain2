@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { useBackLayer } from "../backLayers";
-import { BandChart, type FinePt, fineX } from "./BandChart";
+import { BandChart, type FinePt, between, fineX } from "./BandChart";
 import { HeartDaySheet, dayBounds } from "./HeartDaySheet";
 import { SleepNight } from "./SleepNight";
 import { summarize } from "./bands";
@@ -129,13 +129,14 @@ function Body({
   const wantDays = fineOn
     ? days
         .slice(fineFrom, fineTo)
-        .filter((d) => d.resting_bpm != null && !minutes.has(d.date) && !asked.current.has(d.date))
+        .filter((d) => !minutes.has(d.date) && !asked.current.has(d.date))
         .map((d) => d.date)
     : [];
   const wantKey = wantDays.join(",");
   useEffect(() => {
     if (!wantKey) return;
     for (const date of wantKey.split(",")) {
+      if (asked.current.has(date)) continue;
       // Asked once: a window that shifts while the read is out doesn't ask again.
       asked.current.add(date);
       const { t0, t1 } = dayBounds(date);
@@ -146,6 +147,16 @@ function Body({
         .catch(() => asked.current.delete(date));
     }
   }, [wantKey]);
+  // A sync or a reload read the year again: today's minutes have grown, so read them again too.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `trends` changing is the signal.
+  useEffect(() => {
+    asked.current.clear();
+    setMinutes(new Map());
+  }, [trends]);
+  // Leaving the hours, a held moment becomes its day again: the rows read days there.
+  useEffect(() => {
+    if (!fineOn && cursor !== null && !Number.isInteger(cursor)) setCursor(Math.floor(cursor));
+  }, [fineOn, cursor]);
   const index = useMemo(() => new Map(days.map((d, i) => [d.date, i])), [days]);
   const fine = useMemo(() => {
     const at = (iso: string): number | null => {
@@ -184,7 +195,7 @@ function Body({
   const sleep = view(series.sleep);
   // Fine, the heart row's figures are the minutes in view, as its line is.
   const heartFine = fineOn
-    ? summarize(fine.heart.filter((q) => q.x >= ctl.w.a && q.x < ctl.w.b).map((q) => q.v))
+    ? summarize(between(fine.heart, ctl.w.a, ctl.w.b).map((q) => q.v))
     : null;
   const heart = heartFine ?? view(series.heart);
   const protein = summarize(shown.filter((d) => d.date !== today).map((d) => d.protein_g));
@@ -394,7 +405,7 @@ function Body({
             )}
           </div>
           <BandChart
-            label={fineOn ? "Heart rate by the minute" : "Resting heart rate"}
+            label={heartFine ? "Heart rate by the minute" : "Resting heart rate"}
             tone="rose"
             values={series.heart}
             dateOf={dateOf}

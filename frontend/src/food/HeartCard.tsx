@@ -35,8 +35,8 @@ export function HeartCard({
     api
       .foodHeartDay(date, tzOffsetMinutes(t0), tzOffsetMinutes(t1))
       .then((d) => !gone && setLine(d))
-      // The line is a garnish here: a failed read leaves the card its resting rate.
-      .catch(() => !gone && setLine(null));
+      // The line is a garnish here: a failed read keeps the line it had, or the resting rate.
+      .catch(() => undefined);
     return () => {
       gone = true;
     };

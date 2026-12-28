@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
+import { between } from "./BandChart";
 import { TrendsView } from "./TrendsView";
 import { localDate, shiftDate } from "./format";
 import type { BurnedSync } from "./healthConnect";
@@ -184,10 +185,11 @@ describe("TrendsView", () => {
 
   it("zoomed in past three days, draws heart rate by the minute on an axis of hours", async () => {
     const t = trends();
-    vi.spyOn(api, "foodTrends").mockResolvedValue({
+    // A fresh year each read, as the box sends.
+    vi.spyOn(api, "foodTrends").mockImplementation(async () => ({
       ...t,
       days: t.days.map((d) => ({ ...d, resting_bpm: 60 })),
-    });
+    }));
     const today = localDate();
     const minutes = vi.spyOn(api, "foodHeartDay").mockImplementation(async (date) => {
       const [y = 0, mo = 1, d = 1] = date.split("-").map(Number);
@@ -197,14 +199,14 @@ describe("TrendsView", () => {
         min_bpm: 60,
         avg_bpm: 70,
         max_bpm: 130,
-        // A minute a sample, 8:00 to 9:00, a climb to 130 at 8:30.
-        samples: Array.from({ length: 60 }, (_, m) => ({
-          at: new Date(y, mo - 1, d, 8, m).toISOString(),
-          bpm: m === 30 ? 130 : 70,
+        // A minute a sample all day, 70 but for 130 at 23:00.
+        samples: Array.from({ length: 1440 }, (_, m) => ({
+          at: new Date(y, mo - 1, d, 0, m).toISOString(),
+          bpm: m === 1380 ? 130 : 70,
         })),
       };
     });
-    render(<TrendsView onBack={() => {}} />);
+    const { rerender } = render(<TrendsView onBack={() => {}} />);
     const heart = await screen.findByRole("region", { name: "Heart rate" });
     expect(minutes).not.toHaveBeenCalled();
     expect(within(heart).queryByTestId("fb-fine")).toBeNull();
@@ -231,6 +233,29 @@ describe("TrendsView", () => {
     expect(within(heart).getByRole("img", { name: "Heart rate by the minute" })).toHaveTextContent(
       /\d+[ap]/,
     );
+    expect(within(heart).getByText("70 – 130 bpm")).toBeInTheDocument();
+
+    // The keyboard reads a minute, and stepping past the right edge keeps the cursor in view.
+    const chart = within(heart).getByRole("application");
+    fireEvent.keyDown(chart, { key: "ArrowLeft" });
+    await waitFor(() =>
+      expect(within(heart).getByRole("status")).toHaveTextContent(/, \d+:\d\d [AP]M · \d+ bpm$/),
+    );
+    for (let k = 0; k < 6; k++) fireEvent.keyDown(chart, { key: "ArrowRight" });
+    await waitFor(() => expect(within(heart).getByTestId("fb-cursor")).toBeInTheDocument());
+
+    // A sync reads the year again, and today's minutes with it.
+    const before = minutes.mock.calls.filter(([d]) => d === today).length;
+    rerender(<TrendsView onBack={() => {}} refresh={1} />);
+    await waitFor(() =>
+      expect(minutes.mock.calls.filter(([d]) => d === today).length).toBeGreaterThan(before),
+    );
+  });
+
+  it("finds the readings in a window by halving", () => {
+    const pts = [0.1, 0.5, 1.2, 2.9, 3.0].map((x) => ({ x, v: x }));
+    expect(between(pts, 0.5, 2.9).map((q) => q.x)).toEqual([0.5, 1.2, 2.9]);
+    expect(between(pts, 4, 5)).toEqual([]);
   });
 
   it("pans every chart together with one drag", async () => {
