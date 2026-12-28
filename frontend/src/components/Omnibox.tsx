@@ -277,7 +277,7 @@ export function Omnibox({
   const dockRef = useRef<HTMLDivElement>(null);
   const touchStartY = useRef<number | null>(null);
   const touchStartX = useRef<number | null>(null);
-  // Long-press state for opening the chat's settings: a pending timer, the press origin (to
+  // Long-press state for opening the chat's panel: a pending timer, the press origin (to
   // cancel on a swipe/scroll), and whether the long press already fired (so the tap
   // that follows the release doesn't also switch tabs).
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);

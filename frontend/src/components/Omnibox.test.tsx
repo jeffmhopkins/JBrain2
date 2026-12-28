@@ -826,6 +826,33 @@ describe("Omnibox", () => {
     }
   });
 
+  it("holds Entry into its long press without the trailing tap toggling the row", () => {
+    vi.useFakeTimers();
+    try {
+      const onLongPressTab = vi.fn();
+      const onSegChange = vi.fn();
+      render(
+        <Omnibox
+          seg={{ row: "main", mode: "entry" }}
+          onSegChange={onSegChange}
+          onSend={vi.fn()}
+          onConversation={vi.fn()}
+          onOpenLauncher={vi.fn()}
+          onLongPressTab={onLongPressTab}
+        />,
+      );
+      const entry = screen.getByRole("tab", { name: "Entry" });
+      fireEvent.pointerDown(entry, { clientX: 10, clientY: 10 });
+      act(() => vi.advanceTimersByTime(500));
+      expect(onLongPressTab).toHaveBeenCalledWith("entry");
+      fireEvent.pointerUp(entry);
+      fireEvent.click(entry);
+      expect(onSegChange).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not fire on a quick tap (release before the hold) and still switches tabs", () => {
     vi.useFakeTimers();
     try {

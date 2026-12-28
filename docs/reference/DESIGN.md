@@ -2164,8 +2164,8 @@ local append with an amber "pending sync" chip until the outbox clears.
 - **Omnibox long press** (or right-click) on a main-row tab opens the chat on screen's
   left-swipe panel at one of its tabs (owner 2026-12-28): **Entry** its **Artifacts**,
   **Research** its **Settings**, **Brain** its **Sub agents**. It is always the open chat's
-  panel, whichever tab is lit. Medical and Financial have no long press, and neither does
-  the capture screen, which has no chat to open.
+  panel, whichever tab is lit. Medical and Financial have no long press, and neither do
+  the capture screen and a note's conversation, which have no chat panel to open.
 - **Per-conversation reasoning pick** (the chat panel's Settings tab): long-pressing
   (or right-clicking) the **Research** tab opens the open chat's left-swipe panel on its
   **Settings** tab (owner 2026-12-22; the bottom sheet that held these is gone). The tab lists no models (owner 2026-12-22: a chat runs on the default

@@ -789,9 +789,10 @@ export function HomeScreen({
         // Long-press a main-row tab → the chat on screen opens its panel at that tab's page:
         // Entry its Artifacts, Research its Settings (model, reasoning), Brain its Sub agents
         // (owner, 2026-12-28). Whichever tab is lit, it is this chat's panel. Only offered on
-        // a conversation surface: the capture screen has no chat to open.
+        // a conversation surface: the capture screen has no chat to open, and a note's
+        // conversation draws no chat panel, so a press there would open one nobody sees.
         onLongPressTab={
-          conversational
+          conversational && !noteOpen
             ? (mode: Mode) => {
                 const tab = LONG_PRESS_TAB[mode];
                 if (tab) fb.openChatTab(tab);
