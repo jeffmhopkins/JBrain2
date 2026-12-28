@@ -7,6 +7,9 @@ coarse area only"), so the same line is held here, in code, for every tool that 
 its arguments to the outside: a call whose arguments hold a coordinate pair near this
 turn's fix, to two or more decimals (about a kilometer or finer), is refused before it
 runs. One decimal (about 11 km) is city level, which the tools already share.
+
+The one exception is run_python in a turn with no other way off the box (`offline`, a Brain
+chat): its sandbox has no network, and the owner works on raw fixes there (2026-12-28).
 """
 
 import json
@@ -47,6 +50,10 @@ EGRESS_TOOLS: frozenset[str] = frozenset(
         "moltbook_post",
         "moltbook_comment",
         "moltbook_profile_update",
+        # Staged off-box medical lookups (NLM): an approval card is all that stands between the
+        # name they carry and the outside.
+        "lookup_condition",
+        "lookup_medication",
     }
 )
 
@@ -68,15 +75,22 @@ REFUSAL = (
 _OFFLINE_CODE = "run_python"
 
 
+def offline(ctx: Any) -> bool:
+    """Whether this turn holds no way off the box but the offline run_python: a Brain chat's
+    own turn. Not a turn relaying to another chat (`ask_back`), whose answer goes to a chat
+    that may hold the web. An unfilled tool set (a context built without the turn's tools) is
+    no proof of anything, so it is never offline."""
+    held = set(getattr(ctx, "agent_tools", None) or ())
+    if _OFFLINE_CODE not in held or getattr(ctx, "ask_back", None) is not None:
+        return False
+    return not (held & EGRESS_TOOLS) - {_OFFLINE_CODE}
+
+
 def egresses(name: str, ctx: Any) -> bool:
     """Whether the call named `name` is checked for the owner's fix this turn."""
     if name not in EGRESS_TOOLS:
         return False
-    if name != _OFFLINE_CODE:
-        return True
-    # An unfilled set (a context built without the turn's tools) is no proof of anything.
-    held = set(getattr(ctx, "agent_tools", None) or ())
-    return _OFFLINE_CODE not in held or bool((held & EGRESS_TOOLS) - {_OFFLINE_CODE})
+    return name != _OFFLINE_CODE or not offline(ctx)
 
 
 def guarded(ctx: Any) -> tuple[float, float] | None:

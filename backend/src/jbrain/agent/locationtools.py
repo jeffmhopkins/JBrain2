@@ -47,7 +47,7 @@ from jbrain.agent.location_pass import (
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.pad_export import export_csv, wants_pad
-from jbrain.agent.position_gate import EGRESS_TOOLS
+from jbrain.agent.position_gate import offline
 from jbrain.agent.proposals import NodeSpec, ProposalSpec
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.devices.repo import SqlDeviceRepo
@@ -833,7 +833,7 @@ def _fix_rows(
     tz: str | None,
     center: tuple[float, float] | None = None,
     *,
-    raw: bool = True,
+    raw: bool = False,
 ) -> tuple[list[str], list[list[Any]]]:
     """One CSV row per fix, oldest first, at local time to the second. `gap_s`/`step_m` are
     the seconds and meters since the fix before (empty on the first), so a speed between two
@@ -889,9 +889,9 @@ async def _export_fixes(
     if maker is None:
         return ToolOutput(f"{tool} can't write to the pad here. Leave out to_pad.")
     # Coordinates only to a turn with no way off the box: not Jerv (its reads come through
-    # `_jerv_gate`), and nothing it holds besides the offline run_python leaves the box.
+    # `_jerv_gate`), and nothing it holds besides the offline run_python leaves it.
     jerv = ctx.persona_tools is not None and tool in ctx.persona_tools
-    raw = not jerv and not (set(ctx.agent_tools) & EGRESS_TOOLS) - {"run_python"}
+    raw = not jerv and offline(ctx)
     header, rows = _fix_rows(fixes, ctx.timezone, center, raw=raw)
     note = ""
     if truncated or len(fixes) >= _HISTORY_FIX_LIMIT:

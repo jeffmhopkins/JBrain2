@@ -46,7 +46,9 @@ This is a **reference list** — only the ✅ items are slated to build now
   `run_python` carry a coordinate near the owner's fix (a filter on the corner they live by),
   since its sandbox has no network; every other egress tool, and run_python for any turn that
   holds one, is still checked. The tool's answer never holds a coordinate, and the sidecars tell
-  the model never to write one into its reply. The phone saves a fix about every 2 s while
+  the model never to write one into its reply. An export is a copy in the chat's pad, which is
+  owner-only (migration 0323) but not behind the location firewall: it stays in that chat after
+  the chat drops `location` or the fixes are deleted, until the pad file is. The phone saves a fix about every 2 s while
   moving (about 5,000 a day since 2026-12-25) and keeps every fix, so a pad file's 1 MB holds two
   to three days of the whole trail, or a month near one intersection.
 - **Notes are the sole source of truth (#7).** No tool writes a fact or the

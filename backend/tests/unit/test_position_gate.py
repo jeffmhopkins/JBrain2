@@ -59,3 +59,40 @@ def test_offline_python_is_free_only_for_a_turn_with_no_other_way_off_the_box() 
     assert egresses("run_python", SimpleNamespace(agent_tools=frozenset()))
     assert egresses("run_python", SimpleNamespace())
     assert egresses("web_search", brain) and not egresses("pad_read", jerv)
+
+
+# Tools Brain holds whose class says they could leave the box but which do not.
+_VETTED_OFFLINE = frozenset({"run_python", "pad_read", "pad_write", "pad_edit", "pad_delete"})
+
+
+def test_every_tool_brain_holds_that_could_leave_the_box_is_guarded() -> None:
+    """`offline` reads EGRESS_TOOLS as the whole list of ways off the box, and a Brain turn it
+    calls offline gets raw coordinates. So a web- or external-class tool Brain gains must be
+    listed there or vetted here, or this fails rather than handing coordinates out."""
+    from pathlib import Path
+
+    from jbrain.agent.agents import AGENTS, ASK_OWNER_TOOL
+    from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry, load_tool
+
+    tools_dir = Path(__file__).parents[2] / "src/jbrain/agent/tools"
+    tools = [RegisteredTool(load_tool(p), handler=None) for p in sorted(tools_dir.glob("*.tool"))]  # type: ignore[arg-type]
+    registry = ToolRegistry(tools)
+    curator = AGENTS["curator"]
+    held = registry.allowed_names(
+        ["general", "health", "finance", "location"], curator.tools, curator.extra_tools
+    )
+    outward = {n for n in held if registry.get(n).permission in ("web", "external")} - {
+        ASK_OWNER_TOOL
+    }
+    assert outward - EGRESS_TOOLS - _VETTED_OFFLINE == set()
+
+
+def test_a_relay_turn_is_never_offline() -> None:
+    from types import SimpleNamespace
+
+    from jbrain.agent.position_gate import offline
+
+    tools = frozenset({"run_python", "pad_write"})
+    assert offline(SimpleNamespace(agent_tools=tools))
+    assert not offline(SimpleNamespace(agent_tools=tools, ask_back=object()))
+    assert not offline(SimpleNamespace(agent_tools=tools | {"lookup_medication"}))
