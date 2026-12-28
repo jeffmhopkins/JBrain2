@@ -1041,6 +1041,19 @@ _NO_REPLAY_TOOLS = frozenset(
         "update_task",
         "save_report",
         "news_briefing",
+        # What Brain gained to make and book things (agents.BRAIN_MAKE_TOOLS): a replay would
+        # book a second reminder or future task, save a widget again, or render a second
+        # picture, track or video.
+        "reminder",
+        "future_task",
+        "widget",
+        "write_document",
+        "generate_image",
+        "edit_image",
+        "generate_music",
+        "edit_music",
+        "make_loop",
+        "make_video",
     }
 )
 
@@ -1977,7 +1990,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # Resolved here because this is where the route is already known, and composed into
     # the same per-turn provider so the tool array is computed once (loop.py builds it
     # before the step loop, so nothing can be armed mid-turn anyway).
-    canvas_hidden = await canvas_hidden_tools(router, model_override, profile.tools or frozenset())
+    canvas_hidden = await canvas_hidden_tools(
+        router, model_override, (profile.tools or frozenset()) | profile.extra_tools
+    )
     # The chat's Never for future tasks takes the tool out of its turns; the handler refuses
     # too, for the turns this route does not build (a reminder's, a plan step).
     if session.future_tasks_policy == "never":
@@ -2410,7 +2425,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # The plan tools, save_report and news_briefing are writes a replay would repeat too (a
     # rewritten task list, duplicate notes, a second report), so they hold the guard on
     # their own (JERV_PLANS_AND_TASKS_PLAN.md).
-    if profile.tools is not None and profile.tools & _NO_REPLAY_TOOLS:
+    # The wildcard's grant counts too: Brain holds its making tools only through it.
+    if ((profile.tools or frozenset()) | profile.extra_tools) & _NO_REPLAY_TOOLS:
         buffer_retry = False
     # ...and never for a note conversation, which is the same objection with the writes
     # in place of the fan. Its on-reply surface holds `assert_fact`, `correct_fact`,

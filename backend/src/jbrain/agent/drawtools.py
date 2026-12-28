@@ -362,6 +362,7 @@ def build_canvas_handlers(
                 spec_override=spec,
                 strength="vision",
                 max_tokens=VISION_READ_MAX_TOKENS,
+                local_only=ctx.on_box,
             )
         except LlmError as exc:
             return f"\n\nCouldn't look at the canvas: {exc}"

@@ -711,6 +711,23 @@ class Answered:
     at: datetime
 
 
+# The firewalled domains a widget's stamp prefers, most sensitive first.
+_STAMP_ORDER = ("health", "finance", "location")
+
+
+def widget_domain(domain_scopes: Sequence[str]) -> str:
+    """The domain a chat's widgets, and the library items saved from them, are stamped with.
+    `artifact_domain` stamps a chat of several scopes `general`, which was harmless while only
+    jerv (no scopes) held `widget`; a Brain chat holds several, and a `general` stamp let a
+    Research chat, which has the web, find its widget in the library and copy out the pad
+    files and picture behind it. So a chat holding a firewalled domain stamps the most
+    sensitive one it holds, and only a chat that holds it finds the item again."""
+    for domain in _STAMP_ORDER:
+        if domain in domain_scopes:
+            return domain
+    return artifact_domain(domain_scopes)
+
+
 class WidgetRepo:
     """A chat's widgets, read and written on the chat's own RLS-narrowed session."""
 
@@ -724,7 +741,7 @@ class WidgetRepo:
         if info is None:
             return None
         narrowed = read_context(ctx.principal_id, artifact_scopes(info.domain_scopes))
-        return narrowed, artifact_domain(info.domain_scopes)
+        return narrowed, widget_domain(info.domain_scopes)
 
     async def list(self, ctx: SessionContext, session_id: str) -> list[Widget]:
         async with scoped_session(self._maker, ctx) as session:

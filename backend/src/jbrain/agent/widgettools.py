@@ -610,6 +610,12 @@ class WidgetRunner:
         media_type = sniff_image_media_type(data)
         if media_type is None:
             return None
+        # Checked before the copy, so a refused save leaves no stray attachment behind.
+        if len(data) > MAX_FILES_BYTES:
+            raise WidgetRefused(
+                f"files: that picture is {len(data) // 1_000_000} MB, over a widget's"
+                f" {MAX_FILES_BYTES // 1_000_000} MB; save a smaller copy of it first."
+            )
         return await self._attachments.add(
             att_ctx,
             session_id,

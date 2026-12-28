@@ -2135,11 +2135,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # the try before a save, and the code cap being for code; v5: `title`, the name the
         # owner reads on the card, the Tasks tab and the push; v6: `show`; v7: the box-wide
         # library (library_save, library_find, library_add); v8: rename, a library add that
-        # doesn't ask again after outside text, and the pad files a library copy carries.
+        # doesn't ask again after outside text, and the pad files a library copy carries; v9:
+        # a picture of the chat as a file (img:<id>), and no sources in a chat with no internet.
         "widget.tool": (
             "widget",
-            8,
-            "c005377251bdd7edf4b3989864b9f187f3a4d50c925b798d97b126cda8c3c924",
+            9,
+            "9e902a2b2a102928c8f951fa3ee61cfb40a6cadd338938cfc077b0a35b873b69",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

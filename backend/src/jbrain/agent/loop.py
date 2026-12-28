@@ -605,6 +605,9 @@ class ToolContext:
     # Whether this turn may read the owner's health statistics (agent/health_pass.py). None, as
     # every loop but /chat and the task runner leaves it, is off with nobody to ask.
     health_stats: HealthStatsPass | None = None
+    # Whether this turn is held to the box's own models (`_turn_pin`): a tool's own model call
+    # (a vision read of a chat picture) passes it on, so the picture stays where the turn does.
+    on_box: bool = False
     # Whether a Jerv turn may read the owner's own location history (agent/location_pass.py).
     # None, as every loop but /chat and the task runner leaves it, reads the chat's switch.
     location_access: LocationPass | None = None
@@ -1285,13 +1288,16 @@ class TurnPin(SlotPin, total=False):
     local_only: bool
 
 
-def _turn_pin(pin: SlotPin, scopes: Sequence[str]) -> TurnPin:
+def _turn_pin(
+    pin: SlotPin, scopes: Sequence[str], health: HealthStatsPass | None = None
+) -> TurnPin:
     """The loop's slot pin, plus the router keyword that holds a turn to the box's own models
-    when it reads the `health` domain (owner, 2026-12-28: Brain chats hold the whole medical
-    history by default). Without `health` it is the pin alone, so every other turn's call, and
-    a test fake without the keyword, is unchanged."""
+    when it reads a firewalled domain or the owner's health statistics (owner, 2026-12-28:
+    Brain chats hold the whole medical history, and the statistics, by default). Otherwise it is
+    the pin alone, so every other turn's call, and a test fake without the keyword, is
+    unchanged. `ToolContext.on_box` carries it to a tool's own model calls (the vision reads)."""
     out = TurnPin(**pin)
-    if "health" in scopes:
+    if SENSITIVE_SCOPES.intersection(scopes) or (health is not None and health.allowed):
         out["local_only"] = True
     return out
 
@@ -1341,7 +1347,7 @@ class AgentLoop:
         self._slot_pin: SlotPin = slot_pin(slot_role)
         # Set per turn from its read scopes (`_turn_pin`): a turn that reads medical records runs
         # on the box's own models, whatever `agent.turn` is routed to.
-        self._turn_pin: TurnPin = _turn_pin(self._slot_pin, ())
+        self._slot_pin_on_box: TurnPin = _turn_pin(self._slot_pin, ())
         # The role named on every UsageEvent, so the meter knows which slot this fill is.
         self._slot_name: str = role_for(task, slot_role).value
         self._tool_images = False
@@ -1569,7 +1575,7 @@ class AgentLoop:
                 strength=SYSTEM_STRENGTH,
                 effort_override=effort,
                 spec_override=self._model_override,
-                **self._turn_pin,
+                **self._slot_pin_on_box,
             )
             return plain, plain.reasoning
         turn: LlmTurn | None = None
@@ -1587,7 +1593,7 @@ class AgentLoop:
             strength=SYSTEM_STRENGTH,
             effort_override=effort,
             spec_override=self._model_override,
-            **self._turn_pin,
+            **self._slot_pin_on_box,
         ):
             if isinstance(part, TextChunk):
                 if part.text:
@@ -1664,7 +1670,7 @@ class AgentLoop:
         helper: HelperLink | None = None,
     ) -> AgentResult:
         scopes = tuple(scopes)
-        self._turn_pin = _turn_pin(self._slot_pin, scopes)
+        self._slot_pin_on_box = _turn_pin(self._slot_pin, scopes, self._health_stats)
         hidden = await self._hidden()
         tools = self._registry.schemas_for(scopes, tools_allow, hidden=hidden)
         allowed = self._registry.allowed_names(scopes, tools_allow, hidden=hidden)
@@ -1680,6 +1686,7 @@ class AgentLoop:
             spoken=self._spoken,
             owner_voice=self._owner_voice,
             health_stats=self._health_stats,
+            on_box="local_only" in self._slot_pin_on_box,
             location_access=self._location_access,
             model_override=self._model_override,
             can_see_images=self._tool_images,
@@ -2080,7 +2087,7 @@ class AgentLoop:
                 yield ev
             return
         scopes = tuple(scopes)
-        self._turn_pin = _turn_pin(self._slot_pin, scopes)
+        self._slot_pin_on_box = _turn_pin(self._slot_pin, scopes, self._health_stats)
         # The selected agent supplies its persona prompt and tool allowlist
         # (docs/reference/ASSISTANT.md "Agent selection"); the default is the Full Brain curator.
         system_prompt = system or SYSTEM_PROMPT
@@ -2109,6 +2116,7 @@ class AgentLoop:
             spoken=self._spoken,
             owner_voice=self._owner_voice,
             health_stats=self._health_stats,
+            on_box="local_only" in self._slot_pin_on_box,
             location_access=self._location_access,
             model_override=self._model_override,
             can_see_images=self._tool_images,
@@ -2244,7 +2252,7 @@ class AgentLoop:
                     effort_override=self._effort_override,
                     spec_override=self._model_override,
                     stop_args=TaskListWatch().feed,
-                    **self._turn_pin,
+                    **self._slot_pin_on_box,
                 )
             )
             # While helpers run, their events reach the owner as jerv writes, not only when jerv
@@ -2892,7 +2900,7 @@ class AgentLoop:
         the ordinary per-turn budget, NOT the self-improvement budget (a live
         interactive turn must not be starved by a nightly eval)."""
         scopes = tuple(scopes)
-        self._turn_pin = _turn_pin(self._slot_pin, scopes)
+        self._slot_pin_on_box = _turn_pin(self._slot_pin, scopes, self._health_stats)
         budget = [self._g.max_cost_tokens]  # mutable: shared remaining cap across attempts
         incumbent: list[tuple[_BufferedTurn, VerificationResult] | None] = [None]
 
@@ -3025,6 +3033,7 @@ class AgentLoop:
             spoken=self._spoken,
             owner_voice=self._owner_voice,
             health_stats=self._health_stats,
+            on_box="local_only" in self._slot_pin_on_box,
             location_access=self._location_access,
             model_override=self._model_override,
             can_see_images=self._tool_images,
@@ -3071,7 +3080,7 @@ class AgentLoop:
                 strength=SYSTEM_STRENGTH,
                 effort_override=self._effort_override,
                 spec_override=self._model_override,
-                **self._turn_pin,
+                **self._slot_pin_on_box,
             )
             spent = _billable_tokens(turn)
             budget[0] -= spent

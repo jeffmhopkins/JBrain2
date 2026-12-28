@@ -516,11 +516,17 @@ async def test_a_chat_seeing_several_domains_gets_only_its_own_stamps_items(
     hid, health, hdomain = await box.chat(owner, ("health",))
     hitem = await _save(box, owner, await box.widget(owner, hid, health, hdomain))
     assert hitem.domain_code == "health"
-    # A chat that sees health and finance is stamped one domain; its widgets, files and any
-    # save back out carry that stamp, so a health item must not go in unless it is health.
-    mid, mixed, mdomain = await box.chat(owner, ("health", "finance"))
-    assert mdomain != "health"
-    assert await box.repo.get(mixed, hitem.id) is not None  # RLS alone would let it through
+    # A chat that sees several firewalled domains is stamped its most sensitive one (health,
+    # then finance, then location), so a Brain chat holding health finds a health item. One
+    # stamped another domain must not take it in, though RLS alone would let it through.
+    both_id, both, both_domain = await box.chat(owner, ("general", "health", "finance"))
+    assert both_domain == "health"
+    assert [m.item.id for m in await box.repo.search(both, "", domain=both_domain)] == [hitem.id]
+    assert both_id
+    mid, mixed, mdomain = await box.chat(owner, ("finance", "location"))
+    assert mdomain == "finance"
+    widened = read_context(pid, ("health", "finance", "location"))
+    assert await box.repo.get(widened, hitem.id) is not None
     assert await box.repo.search(mixed, "", domain=mdomain) == []
     assert await box.repo.find(mixed, hitem.id[:8], domain=mdomain) is None
     with pytest.raises(LibraryRefused, match="saved from a health chat"):
@@ -711,3 +717,24 @@ async def test_the_pad_files_its_code_opens_travel_into_the_new_chats_pad(box: B
     # Nor any of its files or its picture: the clash is found before anything is copied.
     assert await box.attachments.list_for_session(other_ctx, other) == []
     assert await _images_in(box, other_ctx, other) == 0
+
+
+async def test_a_brain_chats_widget_never_reaches_a_chat_without_its_firewall(
+    box: Box, owners_turn: None
+) -> None:
+    """A Brain chat holds several scopes. Stamped `general`, as `artifact_domain` stamps any
+    chat of several, its library widget (pad files and picture included) was found and
+    copied by a Research chat, which has the web. It is stamped `health` now."""
+    pid, owner = await box.owner()
+    bid, brain, bdomain = await box.chat(owner, ("general", "health"))
+    assert bdomain == "health"
+    item = await _save(box, owner, await box.widget(owner, bid, brain, bdomain))
+    assert item.domain_code == "health"
+    for scopes in ((), ("general",), ("general", "finance")):
+        cid, chat, cdomain = await box.chat(owner, scopes)
+        assert cdomain != "health"
+        assert await box.repo.search(chat, "", domain=cdomain) == []
+        assert await box.repo.find(chat, item.id[:8], domain=cdomain) is None
+        with pytest.raises(LibraryRefused):
+            await box.library.add(owner, item, cid, chat, cdomain, approved_by="owner_turn")
+    assert pid
