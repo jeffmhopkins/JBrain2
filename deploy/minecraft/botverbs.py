@@ -1,0 +1,462 @@
+"""The wrapper's side of the bot's verbs (docs/plans/MINECRAFT_BOT_PLAN.md §B1a, §2).
+
+Two jobs, both security paths:
+
+- **What goes in.** Every verb and argument the backend (and so, from B2, a model) asks
+  for is checked here before anything reaches the console: ids against a pattern,
+  coordinates inside the world, counts at most 64, a `say` line cleaned and never a
+  command. The scriptevent is built with json.dumps, and its id is made here, at random,
+  never taken from the caller.
+- **What comes back.** A bot result line is believed only for an id this store issued
+  and is still waiting on, and only once its fields pass a schema check. Results live
+  here, bounded and time-limited, never in the event ring shared with deaths and Dave's
+  questions.
+
+Stdlib only, as the rest of the wrapper.
+"""
+
+from __future__ import annotations
+
+import collections
+import json
+import math
+import re
+import secrets
+import threading
+import time
+from collections.abc import Callable
+from typing import Any
+
+VERBS = (
+    "spawn",
+    "despawn",
+    "observe",
+    "go_to",
+    "collect",
+    "craft",
+    "place",
+    "say",
+    "stop",
+    "respawn",
+    "eat",
+)
+STATUSES = ("running", "done", "failed", "refused")
+FINAL = ("done", "failed", "refused")
+COUNT_MAX = 64
+COORD_MAX = 30_000_000
+Y_MIN = -64
+Y_MAX = 320
+SAY_MAX = 200
+# One line on the console: BDS's own scriptevent message limit is near 2,048.
+LINE_MAX = 1800
+PROTECT_MAX = 512
+PROTECT_CHUNK = 64
+WAIT_MAX_S = 20.0
+# The results kept: a few minutes of verbs, enough for a goal's polling to catch up.
+KEEP = 64
+TTL_S = 600.0
+# The ids of bodies the pack reported, for T1 to skip (one now, a few after reloads).
+BODIES_KEPT = 8
+OBS_MAX = 4000
+
+_ID = re.compile(r"^(minecraft:)?[a-z0-9_]{1,64}$")
+_VERB_ID = re.compile(r"^v[0-9a-f]{16}$")
+_ENTITY = re.compile(r"^-?\d{1,20}$")
+_WORD = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+# A gamertag as Xbox allows it, and the box's own text cap on a place name.
+_GAMERTAG = re.compile(r"^[A-Za-z0-9 _]{1,32}$")
+_PLACE_NAME_MAX = 40
+_CONTROL = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]")
+_DIMS = {"overworld": 0, "nether": 1, "the_end": 2}
+
+
+def _num(v: Any, what: str) -> float:
+    if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v):
+        raise ValueError(f"{what} isn't a number")
+    return v
+
+
+def point(raw: Any, what: str, need_y: bool = True) -> dict[str, float]:
+    """x, z and (if given, or `need_y`) y, inside the world border and build height."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"{what} needs x and z")
+    out = {"x": _num(raw.get("x"), f"{what}.x"), "z": _num(raw.get("z"), f"{what}.z")}
+    if raw.get("y") is not None or need_y:
+        out["y"] = _num(raw.get("y"), f"{what}.y")
+    if abs(out["x"]) > COORD_MAX or abs(out["z"]) > COORD_MAX:
+        raise ValueError(f"{what} is past the world border")
+    if "y" in out and not Y_MIN <= out["y"] <= Y_MAX:
+        raise ValueError(f"{what} is outside the build height")
+    return out
+
+
+def _item(raw: Any, what: str) -> str:
+    if not isinstance(raw, str) or not _ID.fullmatch(raw.strip().lower()):
+        raise ValueError(f"`{raw}` isn't a {what} id")
+    return raw.strip().lower().removeprefix("minecraft:")
+
+
+def _count(raw: Any) -> int:
+    if isinstance(raw, bool) or not isinstance(raw, int) or not 1 <= raw <= COUNT_MAX:
+        raise ValueError(f"count is a whole number from 1 to {COUNT_MAX}")
+    return raw
+
+
+def say_text(raw: Any) -> str:
+    """One plain line, no § codes, never a command (the pack checks again)."""
+    if not isinstance(raw, str):
+        raise ValueError("text is a string")
+    text = _CONTROL.sub(" ", raw)
+    text = re.sub(r"§.?", "", text).strip()[:SAY_MAX].strip()
+    if not text:
+        raise ValueError("nothing to say")
+    if text.startswith("/"):
+        raise ValueError("the bot never sends a command")
+    return text
+
+
+_ARGS: dict[str, frozenset[str]] = {
+    "spawn": frozenset({"at"}),
+    "go_to": frozenset({"x", "y", "z", "player", "place"}),
+    "collect": frozenset({"block", "count"}),
+    "craft": frozenset({"item", "count"}),
+    "place": frozenset({"block", "at"}),
+    "say": frozenset({"text"}),
+}
+
+
+def check_verb(verb: Any, args: Any) -> dict[str, Any]:
+    """The pack message's fields for a verb, or ValueError naming what's wrong. A
+    `go_to {player}` comes back as {"player": name}, for the caller to look up in the
+    server's own online list."""
+    if verb not in VERBS:
+        raise ValueError(f"unknown verb: {verb}")
+    if not isinstance(args, dict):
+        raise ValueError("args is an object")
+    extra = set(args) - _ARGS.get(verb, frozenset())
+    if extra:
+        raise ValueError(f"{verb} takes no {', '.join(sorted(extra))}")
+    if verb == "spawn":
+        return {"at": point(args["at"], "at")} if args.get("at") is not None else {}
+    if verb == "go_to":
+        return _go_to(args)
+    if verb == "collect":
+        return {
+            "block": _item(args.get("block"), "block"),
+            "count": _count(args.get("count")),
+        }
+    if verb == "craft":
+        return {
+            "item": _item(args.get("item"), "item"),
+            "count": _count(args.get("count")),
+        }
+    if verb == "place":
+        at = args.get("at", "ahead")
+        return {
+            "block": _item(args.get("block"), "block"),
+            "at": "ahead" if at == "ahead" else point(at, "at"),
+        }
+    if verb == "say":
+        return {"text": say_text(args.get("text"))}
+    return {}
+
+
+def _go_to(args: dict[str, Any]) -> dict[str, Any]:
+    given = [k for k in ("player", "place") if k in args]
+    coords = any(k in args for k in ("x", "y", "z"))
+    if len(given) + int(coords) != 1:
+        raise ValueError("go_to takes x and z (and y), or a player, or a place")
+    if coords:
+        return {"to": point(args, "the target", need_y=False)}
+    if "player" in args:
+        name = args["player"]
+        if not isinstance(name, str) or not _GAMERTAG.fullmatch(name):
+            raise ValueError("player is a gamertag")
+        return {"player": name}
+    place = args["place"]
+    # The backend looked the name up in the saved places; here it is only coordinates.
+    if not isinstance(place, dict):
+        raise ValueError("place is a saved place the backend looked up")
+    if place.get("dim", "overworld") != "overworld":
+        raise ValueError("the bot plays in the overworld; that place isn't there")
+    name = place.get("name")
+    if not isinstance(name, str) or len(name) > _PLACE_NAME_MAX:
+        raise ValueError("place.name is the saved place's name")
+    return {"to": point(place, "the place", need_y=False)}
+
+
+def scriptevent(op: str, vid: str, fields: dict[str, Any]) -> str:
+    """The one console line for a pack message, escaped by json.dumps."""
+    line = "scriptevent jb:bot " + json.dumps(
+        {"op": op, "id": vid, **fields}, separators=(",", ":")
+    )
+    if len(line) > LINE_MAX:
+        raise ValueError("that message is too long for one console line")
+    return line
+
+
+def protect_points(raw: Any) -> list[list[float | int]]:
+    """Protected points as the pack takes them: [x, y, z, dim]."""
+    if not isinstance(raw, list) or len(raw) > PROTECT_MAX:
+        raise ValueError(f"points is a list of at most {PROTECT_MAX}")
+    out: list[list[float | int]] = []
+    for p in raw:
+        if not isinstance(p, dict) or p.get("dim") not in _DIMS:
+            raise ValueError("each point has a dim: overworld, nether or the_end")
+        xyz = point({**p, "y": 64 if p.get("y") is None else p["y"]}, "a point")
+        out.append([round(xyz["x"]), round(xyz["y"]), round(xyz["z"]), _DIMS[p["dim"]]])
+    return out
+
+
+def protect_chunks(points: list[list[float | int]]) -> list[dict[str, Any]]:
+    """The pack messages that replace its protected points: the first replaces, the
+    rest add, and only the last says done, so a cut-off send never counts as loaded."""
+    parts = [
+        points[i : i + PROTECT_CHUNK] for i in range(0, len(points), PROTECT_CHUNK)
+    ] or [[]]
+    return [
+        {
+            "mode": "replace" if i == 0 else "add",
+            "points": part,
+            "done": i == len(parts) - 1,
+        }
+        for i, part in enumerate(parts)
+    ]
+
+
+# ---- results ------------------------------------------------------------------------
+
+
+def _str(n: int) -> Callable[[Any], str | None]:
+    def check(v: Any) -> str | None:
+        return _CONTROL.sub(" ", v)[:n] if isinstance(v, str) else None
+
+    return check
+
+
+def _pt(v: Any) -> dict[str, float] | None:
+    try:
+        return point(v, "at")
+    except ValueError:
+        return None
+
+
+def _entity(v: Any) -> str | None:
+    return v if isinstance(v, str) and _ENTITY.fullmatch(v) else None
+
+
+def _int(v: Any) -> int | None:
+    ok = isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 1_000_000
+    return v if ok else None
+
+
+def _number(v: Any) -> float | None:
+    if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v):
+        return None
+    return v
+
+
+def _flag(v: Any) -> bool | None:
+    return v if isinstance(v, bool) else None
+
+
+def _word(v: Any) -> str | None:
+    return v if isinstance(v, str) and _WORD.fullmatch(v) else None
+
+
+def _id(v: Any) -> str | None:
+    return (
+        v.removeprefix("minecraft:")
+        if isinstance(v, str) and _ID.fullmatch(v)
+        else None
+    )
+
+
+def _picked(v: Any) -> dict[str, int] | None:
+    if not isinstance(v, dict) or len(v) > 8:
+        return None
+    out = {k: n for k, n in v.items() if _id(k) and _int(n) is not None}
+    return out
+
+
+def _missing(v: Any) -> list[dict[str, Any]] | None:
+    if not isinstance(v, list):
+        return None
+    out = []
+    for m in v[:4]:
+        if isinstance(m, dict) and _id(m.get("need")) and _int(m.get("n")) is not None:
+            out.append(
+                {"need": m["need"], "n": m["n"], "have": _int(m.get("have")) or 0}
+            )
+    return out
+
+
+def _obs(v: Any) -> dict[str, Any] | None:
+    # Player-written text in it is marked {"untrusted": …} by the pack; the backend
+    # fences it. Here only its shape and size are held to.
+    if not isinstance(v, dict) or len(json.dumps(v)) > OBS_MAX:
+        return None
+    return v
+
+
+_FIELDS: dict[str, Callable[[Any], Any]] = {
+    "why": _str(240),
+    "outcome": _str(80),
+    "verb": lambda v: v if v in VERBS else None,
+    "at": _pt,
+    "died_at": _pt,
+    "entity": _entity,
+    "removed": _entity,
+    "obs": _obs,
+    "full_path": _flag,
+    "loaded": _flag,
+    "dead": _flag,
+    "broken": _int,
+    "count": _int,
+    "made": _int,
+    "crafts": _int,
+    "restored": _int,
+    "protected": _int,
+    "hunger": _number,
+    "picked": _picked,
+    "block": _id,
+    "item": _id,
+    "ate": _id,
+    "placed": _id,
+    "said": _str(SAY_MAX),
+    "stopped": _word,
+    "running": _word,
+    "reflex": lambda v: v if v in ("eat", "flee") else None,
+    "missing": _missing,
+}
+
+
+def result_fields(data: Any) -> dict[str, Any] | None:
+    """A bot line's fields once checked, or None for a line that isn't one. Fields it
+    doesn't know, or of the wrong type, are dropped rather than passed on."""
+    if not isinstance(data, dict) or data.get("ev") != "bot":
+        return None
+    if data.get("status") not in STATUSES:
+        return None
+    out: dict[str, Any] = {"status": data["status"]}
+    for key, check in _FIELDS.items():
+        if key in data:
+            got = check(data[key])
+            if got is not None:
+                out[key] = got
+    return out
+
+
+class BotResults:
+    """The verbs this wrapper issued and what the pack said about each."""
+
+    def __init__(
+        self, clock: Callable[[], float] = time.monotonic, keep: int = KEEP
+    ) -> None:
+        self._clock = clock
+        self._keep = keep
+        self._cv = threading.Condition()
+        self._entries: collections.OrderedDict[str, dict[str, Any]] = (
+            collections.OrderedDict()
+        )
+        self.entity: str | None = None
+        self._bodies: collections.deque[str] = collections.deque(maxlen=BODIES_KEPT)
+        self.last_obs: dict[str, Any] | None = None
+
+    def issue(self, verb: str) -> str:
+        """A fresh random id for a verb about to be sent."""
+        vid = "v" + secrets.token_hex(8)
+        with self._cv:
+            self._purge()
+            self._entries[vid] = {
+                "id": vid,
+                "verb": verb,
+                "status": "sent",
+                "issued_at": time.time(),
+                "_t": self._clock(),
+            }
+        return vid
+
+    def forget(self, vid: str) -> None:
+        """A verb that never reached the console waits on nothing."""
+        with self._cv:
+            self._entries.pop(vid, None)
+
+    def _purge(self) -> None:
+        now = self._clock()
+        for vid in [v for v, e in self._entries.items() if now - e["_t"] > TTL_S]:
+            del self._entries[vid]
+        while len(self._entries) >= self._keep:
+            self._entries.popitem(last=False)
+
+    def offer(self, raw: str) -> bool:
+        """A strictly-matched bot line from the console. True if it was taken."""
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return False
+        fields = result_fields(data)
+        vid = data.get("id") if isinstance(data, dict) else None
+        if fields is None or not isinstance(vid, str):
+            return False
+        with self._cv:
+            entry = self._entries.get(vid)
+            if entry is None or entry["status"] in FINAL:
+                # Not ours, or already answered: a second "done" can't rewrite it.
+                return False
+            entry.update({k: v for k, v in fields.items() if k != "verb"})
+            entry["_t"] = self._clock()
+            entry["updated_at"] = time.time()
+            self._note(entry["verb"], fields)
+            self._cv.notify_all()
+        return True
+
+    def _note(self, verb: str, fields: dict[str, Any]) -> None:
+        if fields.get("entity") and fields["status"] == "done":
+            self.entity = fields["entity"]
+            if fields["entity"] not in self._bodies:
+                self._bodies.append(fields["entity"])
+        if verb == "despawn" and fields["status"] == "done":
+            self.entity = None
+        if verb == "despawn" and fields.get("why") == "no bot":
+            self.entity = None
+        if "obs" in fields:
+            self.last_obs = fields["obs"]
+
+    def get(self, vid: str) -> dict[str, Any] | None:
+        with self._cv:
+            e = self._entries.get(vid)
+            return _public(e) if e else None
+
+    def wait(self, vid: str, wait_s: float) -> dict[str, Any] | None:
+        """The verb's latest answer once it is final or `wait_s` (20 s at most) ends."""
+        deadline = time.monotonic() + max(0.0, min(wait_s, WAIT_MAX_S))
+        with self._cv:
+            while True:
+                e = self._entries.get(vid)
+                if e is None:
+                    return None
+                left = deadline - time.monotonic()
+                if e["status"] in FINAL or left <= 0:
+                    return _public(e)
+                self._cv.wait(timeout=left)
+
+    def running(self) -> dict[str, Any] | None:
+        """The newest issued verb that is still going."""
+        with self._cv:
+            for e in reversed(self._entries.values()):
+                if e["status"] == "running":
+                    return {"id": e["id"], "verb": e["verb"]}
+        return None
+
+    def bodies(self) -> frozenset[str]:
+        with self._cv:
+            return frozenset(self._bodies)
+
+
+def is_verb_id(vid: str) -> bool:
+    return bool(_VERB_ID.fullmatch(vid))
+
+
+def _public(e: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in e.items() if not k.startswith("_")}

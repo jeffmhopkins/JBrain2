@@ -37,6 +37,7 @@ from typing import Any
 import blocks
 import bds
 import botapi
+import botverbs
 import containers
 import entities
 import install
@@ -155,6 +156,9 @@ class Rig:
     def __init__(self, env: dict[str, str] | None = None) -> None:
         self.env = dict(os.environ if env is None else env)
         self.bds = bds.Bds(SERVER_DIR)
+        # The bot's results arrive through the console reader, so the store is the
+        # server's; kept here too, so a test's stand-in server needs none.
+        self._bot = self.bds.bot
         self.install_error = ""
         self.stopping = False
         # True while the wrapper itself stops and restarts BDS (an update, a pack
@@ -1341,6 +1345,91 @@ class Rig:
             self.bot_api = {**got, "versions": botapi.shipped(manifest)}
             print(f"[minecraft] bot pack betas unverified: {got['why']}", flush=True)
 
+    # ---- the bot's verbs (MINECRAFT_BOT_PLAN §B1a) ----------------------------------
+
+    @property
+    def bot(self) -> botverbs.BotResults:
+        return self._bot
+
+    def _bot_on(self) -> bool:
+        rec = self.slots.by_folder(self.active_folder())
+        return bool(rec and rec.get("bot") and self._bot_allowed(rec))
+
+    def _bot_ready(self) -> None:
+        """Every verb is limited to the loaded test world whose bot switch is on, and
+        only while it runs."""
+        if not self._bot_on():
+            raise RuntimeError("the bot isn't on in the loaded world")
+        if self.bds.state != "running" or self.maintenance:
+            raise RuntimeError("the server isn't running")
+
+    def bot_view(self) -> dict[str, Any]:
+        obs = self.bot.last_obs or {}
+        return {
+            "on": self._bot_on(),
+            "spawned": self.bot.entity is not None,
+            "entity": self.bot.entity,
+            "position": obs.get("pos"),
+            "running": self.bot.running(),
+            "bot_api": self.bot_api,
+        }
+
+    def bot_verb(self, verb: Any, args: Any) -> dict[str, Any]:
+        """Check a verb, give it a fresh id, and send it to the pack. The pack's first
+        answer (`running`, or the outcome of a quick verb) is in `result` when it came
+        back within the second; GET /bot/result/{id} has the rest."""
+        self._bot_ready()
+        fields = botverbs.check_verb(verb, args if args is not None else {})
+        if "player" in fields:
+            fields = {"to": self._player_spot(fields.pop("player"))}
+        vid = self.bot.issue(str(verb))
+        self._bot_send(str(verb), vid, fields)
+        return {"id": vid, "verb": verb, "result": self.bot.wait(vid, 0.0)}
+
+    def _bot_send(self, op: str, vid: str, fields: dict[str, Any]) -> None:
+        try:
+            self.bds.command(botverbs.scriptevent(op, vid, fields), wait_s=1.0)
+        except (bds.ConsoleError, ValueError):
+            self.bot.forget(vid)
+            raise
+
+    def _player_spot(self, name: str) -> dict[str, float]:
+        """Where an online player stands, from the server's own connected list and
+        querytarget: never from text the model passed along."""
+        online = {n.lower(): n for n in self.bds.players}
+        real = online.get(name.lower())
+        if real is None:
+            raise ValueError(f"{name} isn't online")
+        pos = parse_querytarget(
+            self.bds.command(f'querytarget "{real}"', wait_s=2.0),
+            skip=self.bot.bodies(),
+        )
+        if pos is None or pos.get("dim") != "overworld":
+            raise ValueError(f"can't tell where {real} is in the overworld")
+        return {"x": pos["x"], "y": pos["y"], "z": pos["z"]}
+
+    def bot_result(self, vid: str, wait_s: float) -> dict[str, Any]:
+        if not botverbs.is_verb_id(vid):
+            raise KeyError(vid)
+        got = self.bot.wait(vid, wait_s)
+        if got is None:
+            raise KeyError(vid)
+        return got
+
+    def bot_protect(self, raw: Any) -> dict[str, Any]:
+        """Replace the pack's protected points (saved places, beacons, gates, beds and
+        respawn points, as the backend knows them). `collect` refuses until a whole set
+        has arrived, so a send cut off halfway never counts."""
+        self._bot_ready()
+        points = botverbs.protect_points(raw)
+        ids: list[str] = []
+        for chunk in botverbs.protect_chunks(points):
+            vid = self.bot.issue("protect")
+            ids.append(vid)
+            self._bot_send("protect", vid, chunk)
+        last = self.bot.wait(ids[-1], 2.0) or {}
+        return {"points": len(points), "chunks": len(ids), "loaded": bool(last.get("loaded"))}
+
     def _phase_of(self, rec: dict[str, Any]) -> str | None:
         # A phase from before the slot's world was (re)made is the old world's build.
         phase, at = self._wreck_phase.get(rec["folder"], ("", 0.0))
@@ -1441,8 +1530,10 @@ class Rig:
         kept = 0
         for name, p in list(self.bds.players.items()):
             try:
+                # The bot is a player to querytarget (B0 question 3): skipped by id.
                 pos = parse_querytarget(
-                    self.bds.command(f'querytarget "{name}"', wait_s=2.0)
+                    self.bds.command(f'querytarget "{name}"', wait_s=2.0),
+                    skip=self.bot.bodies(),
                 )
             except bds.ConsoleError:
                 return kept  # stopping under us; the next pass tries again
@@ -2640,6 +2731,16 @@ class Handler(BaseHTTPRequestHandler):
             self._send(
                 200, {"boot_id": bds.BOOT_ID, "events": rig.bds.events_after(after)}
             )
+        elif url.path == "/bot":
+            self._send(200, rig.bot_view())
+        elif m := _BOT_RESULT.match(url.path):
+            try:
+                wait_s = float(query.get("wait_s", ["0"])[0])
+                self._send(200, rig.bot_result(m.group(1), wait_s))
+            except KeyError:
+                self._send(404, {"detail": "no such verb, or it has expired"})
+            except ValueError:
+                self._send(400, {"detail": "wait_s is a number of seconds"})
         elif url.path == "/settings":
             self._send(200, rig.settings())
         elif url.path == "/version":
@@ -2776,6 +2877,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, rig.set_experiments(m.group(1), body))
             elif m := _WORLD_BOT.match(self.path):
                 self._send(200, rig.set_bot(m.group(1), body.get("on")))
+            elif self.path == "/bot/verb":
+                self._send(200, rig.bot_verb(body.get("verb"), body.get("args")))
+            elif self.path == "/bot/protect":
+                self._send(200, rig.bot_protect(body.get("points")))
             else:
                 self._send(404, {"detail": "not found"})
         except bds.ConsoleError as exc:
@@ -2856,6 +2961,7 @@ _WORLD_TRANSPORT = re.compile(r"^/worlds/(slot\d+)/power-pack-transport$")
 _WORLD_IMPORT = re.compile(r"^/worlds/(slot\d+)/import$")
 _WORLD_EXPERIMENTS = re.compile(r"^/worlds/(slot\d+)/experiments$")
 _WORLD_BOT = re.compile(r"^/worlds/(slot\d+)/bot$")
+_BOT_RESULT = re.compile(r"^/bot/result/([A-Za-z0-9_-]{1,40})$")
 _BLOCK_NAME = re.compile(r"^(minecraft:)?[a-z0-9_]{2,60}$")
 # An item id, its namespace optional (the box's own items are `jbrain:`).
 _ITEM_NAME = re.compile(r"^([a-z0-9_]{1,32}:)?[a-z0-9_]{2,64}$")
@@ -2918,10 +3024,13 @@ def _freshness(db: Path) -> dict[str, Any]:
 _MAP_TILE = re.compile(r"^/map/tile/(overworld|nether|the_end)/(\d)/(-?\d+)/(-?\d+)\.png$")
 
 
-def parse_querytarget(lines: list[str]) -> dict[str, Any] | None:
+def parse_querytarget(
+    lines: list[str], skip: frozenset[str] = frozenset()
+) -> dict[str, Any] | None:
     """`querytarget` answers with a JSON list that BDS 1.26 pretty-prints over many
     console lines, the first tagged: `[… INFO] Target data: [` … `]`. Only the first
-    line carries the log prefix, so the reply is re-joined and decoded from there."""
+    line carries the log prefix, so the reply is re-joined and decoded from there.
+    An entry whose unique id is in `skip` (the bot's body) is passed over."""
     text = "\n".join(lines)
     at = text.find("Target data:")
     body = text[at + len("Target data:") :] if at >= 0 else text[max(text.find("[{"), 0) :]
@@ -2929,9 +3038,16 @@ def parse_querytarget(lines: list[str]) -> dict[str, Any] | None:
         data, _ = json.JSONDecoder().raw_decode(body.lstrip())
     except ValueError:
         return None
-    if not isinstance(data, list) or not data or not isinstance(data[0], dict):
+    if not isinstance(data, list):
         return None
-    first = data[0]
+    targets = [
+        t
+        for t in data
+        if isinstance(t, dict) and str(t.get("uniqueId", t.get("id", ""))) not in skip
+    ]
+    if not targets:
+        return None
+    first = targets[0]
     pos = first.get("position") or {}
     try:
         out: dict[str, Any] = {k: round(float(pos[k]), 1) for k in ("x", "y", "z")}
