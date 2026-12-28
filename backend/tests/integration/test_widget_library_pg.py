@@ -26,7 +26,13 @@ from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.remindertools import owner_turn
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.widgetcontrols import parse_controls
-from jbrain.agent.widgetlibrary import LibraryRefused, LibraryRepo, NameTaken, WidgetLibrary
+from jbrain.agent.widgetlibrary import (
+    LibraryRefused,
+    LibraryRepo,
+    NameTaken,
+    WidgetLibrary,
+    save_card,
+)
 from jbrain.agent.widgets import (
     MAX_WIDGETS_PER_CHAT,
     Source,
@@ -475,19 +481,26 @@ async def test_the_tools_library_actions(box: Box, owners_turn: None) -> None:
     assert "No widget" in str(nothing)
 
     target, target_ctx, _ = await box.chat(owner, ())
-    # After outside text, the add is an ask card, as a new widget's save would be.
-    asked = await tool(
-        {"action": "library_add", "id": item.id[:8]}, ctx(target, outside_reads=["web_fetch"])
-    )
+    # A turn not the owner's own gets an ask card, as a new widget's save would.
+    token = owner_turn.set(False)
+    try:
+        asked = await tool({"action": "library_add", "id": item.id[:8]}, ctx(target))
+    finally:
+        owner_turn.reset(token)
     assert isinstance(asked, ToolOutput) and asked.view is not None
     assert asked.view.view == "widget_approval" and asked.result_brief == "asked"
+    assert asked.view.data["reason"] == "not_owner"
     [pending] = await box.widgets.list(target_ctx, target)
     assert not pending.approved and pending.waiting and pending.library_id == item.id
-    # In the owner's own clean turn it is added outright.
-    added = await tool({"action": "library_add", "id": item.id}, ctx(target))
+    # The owner's own turn adds it outright, even after outside text: its addresses were
+    # allowed when he saved it, and nothing read can change them.
+    added = await tool(
+        {"action": "library_add", "id": item.id}, ctx(target, outside_reads=["web_fetch"])
+    )
     assert isinstance(added, ToolOutput) and added.result_brief == "added"
     names = {w.name: w for w in await box.widgets.list(target_ctx, target)}
     assert names["wheres-the-iss-2"].approved_by == "owner_turn"
+    assert names["wheres-the-iss-2"].sources == item.sources
     # A health chat's item is not found from a general chat.
     hid, health, hdomain = await box.chat(owner, ("health",))
     hitem = await _save(box, owner, await box.widget(owner, hid, health, hdomain, name="h"))
@@ -586,3 +599,115 @@ async def test_the_box_wide_cap_counts_every_domain(
     # A refused description copies nothing either.
     with pytest.raises(LibraryRefused, match="site"):
         await _save(box, owner, gwidget, description="from https://x.example")
+
+
+async def test_the_pad_files_its_code_opens_travel_into_the_new_chats_pad(box: Box) -> None:
+    _, owner = await box.owner()
+    session_id, scoped, domain = await box.chat(owner, ())
+    async with scoped_session(box.maker, scoped) as session:
+        for name, content in (
+            ("spacex-logo.b64", "aGVsbG8="),
+            ("home-location.json", '{"home": "47.6101"}'),
+        ):
+            await PadRepo().put(session, uuid.UUID(session_id), name, content, scope=JERV_SCOPE)
+    widget = await box.widget(owner, session_id, scoped, domain, pad=True)
+    saved = await box.widgets.save(
+        scoped,
+        session_id,
+        domain_code=domain,
+        name=widget.name,
+        sources=widget.sources,
+        code="logo = open('spacex-logo.b64').read()\nprint(1)",
+        pad=True,
+        width=widget.width,
+        theme=widget.theme,
+        outright=True,
+        now=NOW,
+        controls=widget.controls,
+        alert_template=widget.alert_template,
+        alert_hold=widget.alert_hold,
+        files=widget.files,
+    )
+    widget = saved.widget
+    card = save_card(
+        widget,
+        title="t",
+        description="",
+        topic="",
+        pad_files=await box.library.pad_names(owner, session_id),
+        existing=None,
+        pad_going=await box.library.pad_going(owner, widget),
+    )
+    goes = card.data["goes"]
+    assert goes["pad_goes"] == [{"name": "spacex-logo.b64", "size": 8}]
+    assert goes["pad_files"] == ["home-location.json"]
+    # The Save is bound to the pad text the card showed: the widget's digest alone is stale,
+    # and so is the card's once that file is rewritten.
+    with pytest.raises(StaleProposal):
+        await _save(box, owner, widget)
+    async with scoped_session(box.maker, scoped) as session:
+        await PadRepo().put(
+            session, uuid.UUID(session_id), "spacex-logo.b64", "c3dhcA==", scope=JERV_SCOPE
+        )
+    with pytest.raises(StaleProposal):
+        await _save(box, owner, widget, digest=card.data["digest"])
+    async with scoped_session(box.maker, scoped) as session:
+        await PadRepo().put(
+            session, uuid.UUID(session_id), "spacex-logo.b64", "aGVsbG8=", scope=JERV_SCOPE
+        )
+    item = await _save(box, owner, widget, digest=card.data["digest"])
+    assert item.source_digest == card.data["digest"]
+    assert [(f.name, f.pad) for f in item.files] == [("land.txt", False), ("spacex-logo.b64", True)]
+    # Only the file the code opens went: the rest of the pad never did.
+    async with scoped_session(box.maker, owner) as session:
+        row = (
+            await session.execute(
+                text("SELECT files::text FROM app.widget_library WHERE id = :id"), {"id": item.id}
+            )
+        ).scalar_one()
+    assert "home-location" not in row
+
+    target, target_ctx, target_domain = await box.chat(owner, ())
+    copy = await box.library.add(
+        owner, item, target, target_ctx, target_domain, approved_by="owner_turn"
+    )
+    assert copy.pad and [f.name for f in copy.files] == ["land.txt"]
+    async with scoped_session(box.maker, target_ctx) as session:
+        pads = PadRepo()
+        chat = uuid.UUID(target)
+        assert await pads.get(session, chat, "spacex-logo.b64", scope=JERV_SCOPE) == "aGVsbG8="
+        assert await pads.get(session, chat, "home-location.json", scope=JERV_SCOPE) is None
+    # A second copy in the same chat finds the same text there and leaves it.
+    again = await box.library.add(
+        owner, item, target, target_ctx, target_domain, approved_by="owner_turn"
+    )
+    assert again.pad
+    # A chat whose pad holds a different file of that name refuses, leaving no widget.
+    other, other_ctx, other_domain = await box.chat(owner, ())
+    async with scoped_session(box.maker, other_ctx) as session:
+        await PadRepo().put(session, uuid.UUID(other), "spacex-logo.b64", "mine", scope=JERV_SCOPE)
+    # After outside text the owner's own turn asks for a copy that turns the pad on.
+    tool = build_widget_handlers(box.widgets, None, library=box.library)["widget"]  # type: ignore[arg-type]
+    token = owner_turn.set(True)
+    try:
+        asked = await tool(
+            {"action": "library_add", "id": item.id},
+            ToolContext(
+                session=owner,
+                scopes=(),
+                agent_session_id=target,
+                agent_tools=frozenset({"widget"}),
+                outside_reads=["web_fetch"],
+            ),
+        )
+    finally:
+        owner_turn.reset(token)
+    assert isinstance(asked, ToolOutput) and asked.result_brief == "asked"
+    assert asked.view is not None and asked.view.data["reason"] == "outside"
+    assert "reads this chat's pad" in asked
+    with pytest.raises(LibraryRefused, match="different spacex-logo.b64"):
+        await box.library.add(owner, item, other, other_ctx, other_domain, approved_by="owner_turn")
+    assert await box.widgets.list(other_ctx, other) == []
+    # Nor any of its files or its picture: the clash is found before anything is copied.
+    assert await box.attachments.list_for_session(other_ctx, other) == []
+    assert await _images_in(box, other_ctx, other) == 0

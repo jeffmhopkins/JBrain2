@@ -56,6 +56,20 @@ function notSaved() {
 }
 
 describe("the save card", () => {
+  it("lists the pad files the code opens as going, and the rest as left out", () => {
+    notSaved();
+    const goes = {
+      ...(data().goes as Record<string, unknown>),
+      pad_files: ["notes.md"],
+      pad_goes: [{ name: "spacex-logo.b64", size: 12_000 }],
+    };
+    render(<WidgetLibrarySaveCard data={data({ goes })} refs={[]} />);
+    expect(screen.getByText("spacex-logo.b64")).toBeTruthy();
+    expect(screen.getByText(/from the pad/)).toBeTruthy();
+    expect(screen.getByText("The rest of its pad holds notes.md")).toBeTruthy();
+    expect(screen.getByText(/go with it, into the pad/)).toBeTruthy();
+  });
+
   it("lists what goes, says the pad stays out, and saves the owner's own words", async () => {
     notSaved();
     const save = vi.spyOn(api, "saveToLibrary").mockResolvedValue({ item: SAVED });

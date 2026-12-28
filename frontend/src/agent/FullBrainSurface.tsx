@@ -4181,9 +4181,13 @@ function askState(
   send: (text: string) => void,
 ): CoderAskState | null {
   // The pronunciation picker's "More like B" chips answer the same way the Coder's ask does, and
-  // a refused future task's *Just remind me* sends the owner's ask for a plain reminder.
+  // a refused future task's *Just remind me* sends the owner's ask for a plain reminder, and a
+  // widget's Allow sends his reply so Dave carries on.
   const asks = (v: { view: string }) =>
-    v.view === "coder_ask" || v.view === "pronunciation_picker" || v.view === "future_task";
+    v.view === "coder_ask" ||
+    v.view === "pronunciation_picker" ||
+    v.view === "future_task" ||
+    v.view === "widget_approval";
   if (m.role !== "assistant" || !m.views.some(asks)) return null;
   return { live, answer, send };
 }

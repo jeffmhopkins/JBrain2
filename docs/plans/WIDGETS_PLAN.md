@@ -1,6 +1,6 @@
 # Widgets: saved fetch-and-draw jobs, refresh with one tap, and watches that wake only on change
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5◻️ W6✅
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5◻️ W6✅
 
 On 2026-12-26 the owner had Dave (jerv, the agent behind the Research tab) watch the airspace around SLC-4E
 before a Falcon 9 launch: two tail numbers, a radius sweep on the free adsb.lol feed, and a map
@@ -474,7 +474,10 @@ f1-f3 and the chats pill cl):
   string, no site in it, since it is a push's title; control, line-break, bidi and zero-width
   characters are taken out first); a save without one keeps it, and on an approved widget only the
   owner's own clean turn changes it (another turn's title is not applied, and the tool output says
-  so). A set title is bound into the approval digest (`ask_digest`, only when set, so an untitled
+  so, and how: rename first in the turn the owner asks). `widget rename name=… title=…` (v8) sets
+  only the title, under the same rule; the owner has no rename button, so Dave does it when asked
+  (owner, 2026-12-28: Dave told him only he could rename one, and pointed at a button that isn't
+  there). A set title is bound into the approval digest (`ask_digest`, only when set, so an untitled
   card drawn before still answers), so a re-save that only renames a widget makes the open card's
   Allow stale (409). Without one the slug shows
   prettified (*Wheres the iss*). It names the widget on the card, the approval card, the receipt,
@@ -536,9 +539,18 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   one-word topic, and the chat and widget it was saved from (nullable, set null when they go). Its
   files and newest picture are copied into the blob store as the library's own digests
   (`files[].sha256`, `preview_sha256`, registered in `blob_refs.BLOB_REFERENCES`), so deleting
-  the chat it came from takes nothing away. **The pad is never copied**: a widget that reads the
-  pad goes in with `pad` off, and the save card says *Its pad holds home-location.json · left out*
-  and that a widget relying on its pad may need edits.
+  the chat it came from takes nothing away. **Only the pad files its code opens go**
+  (`widgetlibrary.code_pad_files`: a pad file's name quoted, or at the end of a path, in the
+  code), as `files[]` entries marked `pad`, listed on the save card by name and size *from the
+  pad*; the rest of the pad stays (*The rest of its pad holds home-location.json · left out*).
+  The Save is bound to their text as well (`widgetlibrary.save_digest`: the widget's
+  `library_digest` plus each going file's name and sha256; just `library_digest` when none go),
+  so a pad file rewritten or created after the card makes the tap a 409. An add writes them into
+  the new chat's pad (last, so a refused add leaves the pad alone; a copy still waiting on its
+  card writes them too, and a Don't leaves them), where the code opens them, and turns `pad` on;
+  one the pad already holds with the same text is left, and a different one refuses the add
+  rather than lay over the chat's own work (owner, 2026-12-28: a copy failed on a missing
+  `spacex-logo.b64`). An item saved before this carries none: save it again from its chat.
 - **The firewall.** An item carries the domain stamped from its chat, under the `has_domain_scope`
   policy `chat_widgets` uses (and its RLS isolation test). The library page reads under the
   owner's whole context; Dave's `library_find` and `library_add` read under his chat's narrowed
@@ -577,9 +589,15 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   Only then are its files copied in as the chat's own shelved attachments, so `files` reads them
   as any widget's, and its picture as the chat's image, so the card has one before it runs; a
   refused add leaves nothing in the chat, and a failed copy takes the new widget back out. From
-  the owner's own clean turn it is approved outright (`owner_turn`), keeping the item's
+  the owner's own turn it is approved outright (`owner_turn`), keeping the item's
   `code_by_owner`, since the sources were allowed when it was saved, and Dave's tool result
-  carries its card; any other turn gets the usual approval card. A query of filler words only
+  carries its card. Outside text read earlier in the turn doesn't make it ask
+  (`widgets.may_add_from_library`): the copy fetches only the addresses the owner allowed and runs
+  the code he saved, which nothing read can change (owner, 2026-12-28: "I shouldn't give these
+  approvals if it's in my widget library"). A copy that carries pad files is the exception: it turns
+  this chat's pad on, which reads this chat's own work, so after outside text it asks like any
+  other pad change. Any turn not his (a reminder's, a watch's, a future
+  task's, a helper's) gets the usual approval card. A query of filler words only
   (*the widget*) lists everything. Known gap: the owner's Don't on that card removes the copy but
   leaves its copied files shelved in the chat's Artifacts, where he can delete them. The Library page's search runs the same ranking, so it finds what Dave would.
 - **Copies are independent.** A chat's widget changed later never changes the library's copy, and a
@@ -682,8 +700,13 @@ picture's corner. Fixed:
    ask card shows each file's short id (`att:<id8>`) and size, so two files named alike differ.
 6. **Dave hears the card's answer.** An Allow or Don't is kept (`chat_widget_answers`) and his
    next turn in the chat starts with a data-framed line per answer, told once and recorded with
-   the turn; no turn is started for it. Best-effort: an answer is marked told when that turn
-   reads it, so a turn that fails right after loses the line (the card still shows the answer).
+   the turn. A tap on the chat's last turn, with nothing running, also sends the owner's reply
+   (*I allowed the widget falcon9-next-launch. Run it.*, or Don't in his words, naming the
+   widget by its slug, never its title, which a turn after outside text may have written; from `WidgetApproval.tsx` through the transcript's
+   `CoderAskContext`), so Dave carries on and runs what was just allowed; an older card answered
+   later stays a tap (owner, 2026-12-28: he tapped Allow and nothing resumed). Best-effort: an
+   answer is marked told when that turn reads it, so a turn that fails right after loses the line
+   (the card still shows the answer).
 7. **The tool says so** (`widget.tool` v4): the code cap is for code (data goes in `files` or the
    pad), and every save is tried first.
 

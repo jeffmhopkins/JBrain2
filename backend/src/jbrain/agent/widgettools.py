@@ -100,6 +100,7 @@ from jbrain.agent.widgets import (
     drop_lock,
     fetch_sources,
     html_key,
+    may_add_from_library,
     may_save,
     parse_result,
     resolve_public,
@@ -797,6 +798,7 @@ _ACTIONS: Final = (
     "run",
     "list",
     "delete",
+    "rename",
     "watch",
     "unwatch",
     "pause",
@@ -858,6 +860,8 @@ def build_widget_handlers(
             name = check_name(arguments.get("name"))
             if action in ("watch", "unwatch", "pause", "resume"):
                 return await _watch(action, arguments, ctx, scoped, session_id, domain, name)
+            if action == "rename":
+                return await _rename(arguments, ctx, scoped, session_id, name)
             if action == "delete":
                 if not await repo.delete(scoped, session_id, name):
                     return f"No widget {name!r} in this chat."
@@ -955,9 +959,12 @@ def build_widget_handlers(
                     f"No library widget {ref!r} that this chat can use; widget"
                     " action=library_find lists them with their ids."
                 )
-            # The sources were allowed when the owner saved it; his own clean turn adds it
-            # outright, any other gets his card, as a new widget would.
-            outright = may_save(ctx)
+            # The sources were allowed when the owner saved it, so his own turn adds it outright
+            # even after outside text; an unattended turn still gets his card. A copy that
+            # carries pad files turns this chat's pad on, which reads this chat's own work, so
+            # that one asks after outside text like any other pad change.
+            carries_pad = any(f.pad for f in item.files)
+            outright = may_save(ctx) if carries_pad else may_add_from_library(ctx)
             widget = await library.add(
                 ctx.session,
                 item,
@@ -983,8 +990,10 @@ def build_widget_handlers(
                 reason = "not_owner"
             return ToolOutput(
                 f"Asked the owner to allow {item.title!r} from the library in this chat (as"
-                f" {widget.name}): the card lists every address{reads}, and it runs only once"
-                " they tap Allow. You'll hear what they answered at the start of your next turn.",
+                f" {widget.name}): the card lists every address{reads}"
+                + (", and that it reads this chat's pad" if carries_pad else "")
+                + ", and it runs only once they tap Allow. You'll hear what they answered at the"
+                " start of your next turn.",
                 view=approval_view(widget, before=(), reason=reason, outside=outside),
                 result_brief="asked",
             )
@@ -1002,13 +1011,25 @@ def build_widget_handlers(
         description = check_description(arguments.get("description"))
         topic = check_topic(arguments.get("topic"))
         pad_files = await library.pad_names(ctx.session, session_id) if widget.pad else []
-        existing = await library.repo.named(scoped, domain, slug(title, widget.name))
+        pad_going = await library.pad_going(ctx.session, widget)
+        going = [n for n, _ in pad_going]
+        left = [n for n in pad_files if n not in going]
         left_out = (
-            " Its pad is left out (a library copy reads no pad), so tell the owner it may need"
-            " edits if it relied on the pad."
+            (
+                f" The pad files its code opens by name go with it ({', '.join(going)})."
+                if going
+                else ""
+            )
+            + (
+                f" The rest of the pad stays ({', '.join(left)}); if the code needs one of those,"
+                " tell the owner it may need edits once added."
+                if left
+                else ""
+            )
             if widget.pad
             else ""
         )
+        existing = await library.repo.named(scoped, domain, slug(title, widget.name))
         same = (
             f" The library already has {existing.title!r}; the card offers to replace it."
             if existing is not None
@@ -1025,6 +1046,7 @@ def build_widget_handlers(
                 topic=topic,
                 pad_files=pad_files,
                 existing=existing,
+                pad_going=pad_going,
             ),
             result_brief="asked",
         )
@@ -1139,6 +1161,39 @@ def build_widget_handlers(
             f" and it starts once they tap Allow.{words}",
             view=receipt_view(watch, widget, now=now, reason=reason, outside=outside),
             result_brief="asked",
+        )
+
+    async def _rename(
+        arguments: dict, ctx: ToolContext, scoped: SessionContext, session_id: str, name: str
+    ) -> ToolOutput | str:
+        title = check_title(arguments.get("title"))
+        if title is None:
+            return "rename needs a title, the name the owner reads (60 characters at most)."
+        widget = await repo.named(scoped, session_id, name)
+        if widget is None:
+            return f"No widget {name!r} in this chat (widget list shows them)."
+        if not may_save(ctx):
+            # The title heads the owner's push: a page read this turn must not be what names it.
+            return ToolOutput(
+                f"Didn't rename {widget.name}: its title heads the owner's push, so only the"
+                " owner's own turn renames it, before anything outside was read (a fetch, a"
+                " search, a widget run or list; the widget's name is in this chat already). If"
+                " the owner asked for it, tell them it takes on their"
+                " next message: call widget rename first in that turn. There is no rename button"
+                " for the owner; you do it.",
+                result_brief="refused",
+            )
+        renamed = await repo.rename(scoped, session_id, name, title, now=utcnow())
+        if renamed is None:
+            return f"No widget {name!r} in this chat (widget list shows them)."
+        waits = (
+            " Its open ask card is bound to the old title, so save it again to draw a new one."
+            if renamed.waiting
+            else ""
+        )
+        return ToolOutput(
+            f"Renamed {widget.name}: its card and pushes now read {renamed.shown_title!r}.{waits}",
+            result_brief="renamed",
         )
 
     async def _list(scoped: SessionContext, session_id: str) -> ToolOutput:
@@ -1264,8 +1319,10 @@ def build_widget_handlers(
         )
         widget = saved.widget
         renamed = (
-            f" The title stays {widget.shown_title!r}: only the owner's own turn renames an"
-            " approved widget, since it is the title of their push."
+            f" The title stays {widget.shown_title!r}: it heads the owner's push, so this turn"
+            " can't change it after reading outside text. When the owner asks for the new title,"
+            " call widget rename first in that turn, before reading anything outside, and it"
+            " takes. There is no rename button for the owner; you do it."
             if saved.title_kept
             else ""
         )

@@ -432,6 +432,22 @@ def library_digest(widget: Widget) -> str:
 watch_wake: contextvars.ContextVar[str | None] = contextvars.ContextVar("watch_wake", default=None)
 
 
+def may_add_from_library(ctx: ToolContext) -> bool:
+    """Whether a library widget goes into the chat approved: the owner's own /chat turn, as for
+    a save, but read outside text does not matter. The copy fetches only the addresses the owner
+    allowed in its first chat and again with his Save, and runs the code he saved; nothing a page
+    says can change either, so asking again only repeats what he already said (owner,
+    2026-12-28: "I shouldn't give these approvals if it's in my widget library")."""
+    return (
+        watch_wake.get() is None
+        and owner_turn.get()
+        and ctx.depth == 0
+        and ctx.helper is None
+        and reminder_depth.get() is None
+        and not future_task_run.get()
+    )
+
+
 def may_save(ctx: ToolContext) -> bool:
     """Whether this turn saves new sources outright rather than asking: the owner's own /chat
     turn at the root (no helper), not a reminder's, a future task's or a watch's, before it read
@@ -943,6 +959,7 @@ class WidgetRepo:
         approved_by: str | None,
         code_by_owner: bool,
         now: datetime,
+        pad: bool = False,
     ) -> Widget:
         """A new widget copied from the library, never over one the chat holds: the name gets
         a number when it is taken. `approved_by` is "owner_turn" when the owner's own clean turn
@@ -974,7 +991,7 @@ class WidgetRepo:
                 control_values={},
                 files=[],
                 code=code,
-                pad=False,
+                pad=pad,
                 width=width,
                 theme=theme,
                 alert_template=alert_template,
@@ -1126,6 +1143,19 @@ class WidgetRepo:
             kept = {k: v for k, v in (row.control_values or {}).items() if k in inputs_of(controls)}
             row.control_values = kept | values
             row.updated_at = now
+            await session.flush()
+            return _widget(row)
+
+    async def rename(
+        self, ctx: SessionContext, session_id: str, name: str, title: str, *, now: datetime
+    ) -> Widget | None:
+        """Set the widget's title. The caller has checked the turn may (`may_save`): it is the
+        title of the owner's push."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = await self._row(session, session_id, name=name, lock=True)
+            if row is None:
+                return None
+            row.title, row.updated_at = title, now
             await session.flush()
             return _widget(row)
 

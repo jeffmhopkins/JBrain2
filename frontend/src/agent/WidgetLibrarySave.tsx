@@ -17,6 +17,8 @@ interface Goes {
   files: { name: string; filename: string; size: number }[];
   pad: boolean;
   padFiles: string[];
+  /** The pad files the code opens by name: they go with the copy. */
+  padGoes: { name: string; size: number }[];
   inputs: number;
   buttons: number;
   alert: boolean;
@@ -73,6 +75,7 @@ export function parseSave(data: Record<string, unknown>): SaveData | null {
       })),
       pad: g.pad === true,
       padFiles: Array.isArray(g.pad_files) ? g.pad_files.filter((x) => typeof x === "string") : [],
+      padGoes: list(g.pad_goes, (r) => ({ name: str(r.name), size: num(r.size) })),
       inputs: num(g.inputs),
       buttons: num(g.buttons),
       alert: g.alert === true,
@@ -241,12 +244,17 @@ export function WidgetLibrarySaveCard({ data }: ViewProps): ReactNode {
             {f.filename || f.name}
           </Ok>
         ))}
-        {g.pad && (
+        {g.padGoes.map((f) => (
+          <Ok key={`pad:${f.name}`} note={`from the pad · ${fileSize(f.size)}`}>
+            {f.name}
+          </Ok>
+        ))}
+        {g.pad && (g.padFiles.length > 0 || g.padGoes.length === 0) && (
           <li className="wl-pk warn">
             <AlertTriangleIcon size={14} />
             <span>
               {g.padFiles.length
-                ? `Its pad holds ${g.padFiles.join(", ")}`
+                ? `${g.padGoes.length ? "The rest of its pad" : "Its pad"} holds ${g.padFiles.join(", ")}`
                 : "It reads this chat’s pad"}
             </span>
             <i>left out</i>
@@ -257,7 +265,9 @@ export function WidgetLibrarySaveCard({ data }: ViewProps): ReactNode {
       </ul>
       {g.pad && (
         <p className="wl-fn">
-          The library copy reads no pad, so a widget that relies on it may need edits once added.
+          {g.padGoes.length
+            ? "The pad files its code opens go with it, into the pad of each chat it’s added to. Anything else it relied on in the pad may need edits once added."
+            : "The library copy reads no pad, so a widget that relies on it may need edits once added."}
         </p>
       )}
       <p className="wl-fn">A copy goes in the library. This chat keeps its own widget and watch.</p>
