@@ -567,7 +567,11 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   those files as `img:<id>`: `WidgetRunner._picture_file` copies it in as a shelved attachment
   of that chat (another chat's picture is a miss, and a re-save reuses the copy), so a run, the
   library's pack and a copy's unpack carry it like an upload (owner: *"That'll let it spice up
-  some of the widgets"*).
+  some of the widgets"*). A Brain chat holds several scopes, which `artifact_domain` stamps
+  `general`, and that let a Research chat find its library item and copy out its pad files;
+  so a chat's widgets are stamped by `widgets.widget_domain`, the most sensitive firewalled
+  domain it holds (health, then finance, then location), and only a chat stamped the same
+  finds the item.
 - **Saving is always the owner's tap.** `widget library_save` (the chat widget's name, a title, a
   description, a topic) only posts the save card (`widget_library_save`), even in the owner's own
   clean turn, since the library is box-wide: the picture, editable Name, Description and Topic,

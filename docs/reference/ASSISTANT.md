@@ -671,8 +671,10 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   sources**: `widgettools.holds_web` refuses a save or a library copy that fetches in a turn
   without `web_fetch`, so it draws from its pad and its files, and a picture made in the chat
   joins those files as `img:<id>` (copied in as a shelved attachment, so the library carries
-  it). A turn whose read scopes hold `health` runs `local_only` on every model call
-  (`loop._turn_pin`), so a moved `agent.turn` can't take the medical history off the box. A
+  it). A turn whose read scopes hold `health`, `finance` or `location`, or whose health
+  statistics pass is on, runs `local_only` on its turn calls (`loop._turn_pin`) and its
+  vision reads (`ToolContext.on_box`: `analyze_image`, `compare_images`, `crop_regions`, the
+  canvas look), so a moved `agent.turn` can't take that data off the box. A
   new Brain chat starts with *Health statistics* on and a new Research chat with it and the
   *Food log* off (FOOD_TRACKER_PLAN.md, "Who starts with what").
 - **`teacher`** — a Socratic homework tutor: **no tools, no retrieval.** It guides
