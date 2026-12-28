@@ -4,8 +4,8 @@ Speech recognition shares the box with the local models. The owner, 2026-12-28, 
 words fall a sentence behind while a batch of 64 model jobs ran ("sometimes I talk for a whole
 sentence before it actually transcribes it"): each live call took twice as long, and a phrase
 fell far enough behind that the box set its live words aside. So while a listening is live, a
-NEW local call made for background work (a job, a debug batch: `gufo_cache.sacrificial`'s
-test, anything no owner-facing surface named) waits before it starts. The owner's chats, Dave,
+NEW local call made for background work (a worker job, a debug batch, anything no
+owner-facing surface named) waits before it starts. The owner's chats, Dave,
 games and Clean up name themselves and never wait, and a call already running is let finish.
 
 One settings row both processes read, as `drain.AdmissionGate` is: the api marks it as audio
@@ -34,9 +34,13 @@ POLL_S = 0.5
 MAX_WAIT_S = 90.0
 
 
-def background(about: model_calls.About) -> bool:
-    """A call no owner-facing surface named, or a job's."""
-    return about.activity in ("", model_calls.JOBS)
+def background(about: model_calls.About, *, jobs: bool) -> bool:
+    """A call no owner-facing surface named, one the debug console set going, or, where
+    [jobs] (the worker), a job's. The api's own JOBS-named calls are requests the owner waits
+    on (a task's rule read, a song named), so they don't wait there."""
+    if about.activity == "" or about.via == model_calls.DEBUG_TOKEN:
+        return True
+    return jobs and about.activity == model_calls.JOBS
 
 
 def until_from(value: object) -> float:
@@ -55,12 +59,14 @@ class DictationHold:
         load: Callable[[], Awaitable[object]],
         save: Callable[[dict[str, object]], Awaitable[None]] | None = None,
         *,
+        jobs: bool = False,
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._load = load
         self._save = save
+        self._jobs = jobs
         self._clock = clock
         self._wall = wall
         self._sleep = sleep
@@ -100,7 +106,7 @@ class DictationHold:
 
     async def wait(self) -> bool:
         """True once a background call waited out a dictation; False when it needn't wait."""
-        if not background(model_calls.current()) or not await self._held():
+        if not background(model_calls.current(), jobs=self._jobs) or not await self._held():
             return False
         deadline = self._clock() + MAX_WAIT_S
         while self._clock() < deadline:

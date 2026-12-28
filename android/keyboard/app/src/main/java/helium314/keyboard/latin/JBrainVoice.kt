@@ -677,11 +677,13 @@ class JBrainVoice(private val ime: LatinIME) {
         // set takes that span out wherever it is; a field the app rewrote has none, and the set
         // adds nothing. Left as they stood, they stayed underlined beside the final words
         // (owner, 2026-12-28).
-        if (!stillShown()) noted("live_lost", "where" to "clear", "chars" to liveText.length, "cleared" to true)
+        val shown = stillShown()
+        if (!shown) noted("live_lost", "where" to "clear", "chars" to liveText.length, "cleared" to true)
         liveShown = false
         connection.setComposingText("", 1)
         connection.finishComposingText()
-        placed(liveStart)
+        // Where the cursor lands is known only when the words sat where they were set.
+        if (shown) placed(liveStart)
     }
 
     // Punctuation pressed while a phrase's words were still coming in: it goes at that phrase's end,

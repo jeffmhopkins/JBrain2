@@ -57,9 +57,24 @@ async def test_owner_facing_work_never_waits() -> None:
     assert clock.now == 1000
 
 
+async def test_a_job_waits_in_the_worker_but_not_in_the_api() -> None:
+    clock = Clock()
+    api = _hold([{"until": clock.now + 60}], clock)
+    with model_calls.about(activity=model_calls.JOBS, ref="task:rule"):
+        # A request the owner waits on (a task's rule read), named as a job.
+        assert await api.wait() is False
+    with model_calls.about(activity=model_calls.JOBS):
+        model_calls.mark_via(model_calls.DEBUG_TOKEN)
+        assert await api.wait() is True
+
+
 async def test_a_job_waits_but_never_past_the_cap() -> None:
     clock = Clock()
-    hold = _hold([{"until": clock.now + 10_000}], clock)
+
+    async def load() -> object:
+        return {"until": clock.now + 10_000}
+
+    hold = DictationHold(load, jobs=True, clock=clock, wall=clock, sleep=clock.sleep)
     with model_calls.about(activity=model_calls.JOBS):
         assert await hold.wait() is True
     assert clock.now - 1000 == pytest.approx(dictation_hold.MAX_WAIT_S, abs=1)

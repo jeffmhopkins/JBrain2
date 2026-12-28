@@ -935,7 +935,7 @@ async def run() -> None:
         admission_gate=dictation_hold.gate(
             worker_admission.wait_open,
             dictation_hold.DictationHold(
-                lambda: worker_settings_store.dictation_hold(queue.SYSTEM_CTX)
+                lambda: worker_settings_store.dictation_hold(queue.SYSTEM_CTX), jobs=True
             ),
         ),
         # The owner's Flash-Next reasoning levels. The api invalidates its own cache on a
