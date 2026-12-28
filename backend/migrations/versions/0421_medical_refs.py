@@ -10,15 +10,15 @@ what they ask is never stored; the tools that read these keep their `health` sco
 `medical_ref_sources` is the import's own state, one row per source, shown in Settings:
 owner-only to read, full owner to write.
 
-Revision ID: 0420
-Revises: 0419
+Revision ID: 0421
+Revises: 0420
 Create Date: 2026-12-28
 """
 
 from alembic import op
 
-revision = "0420"
-down_revision = "0419"
+revision = "0421"
+down_revision = "0420"
 branch_labels = None
 depends_on = None
 

@@ -1,4 +1,4 @@
-"""Medical references against real Postgres (migration 0420; MEDICAL_REFS.md).
+"""Medical references against real Postgres (migration 0421; MEDICAL_REFS.md).
 
 RLS (CLAUDE.md rule 3): the medicine and condition rows are the two public NLM downloads,
 readable by any session; only a full owner writes them. The import's state is owner-only. Then
