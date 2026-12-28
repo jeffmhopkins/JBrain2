@@ -142,6 +142,10 @@ class SwitchStore(Protocol):
         self, ctx: Any, engine: engines.Engine, model_id: str
     ) -> str: ...
 
+    async def llm_local_gufo_build(self, ctx: Any) -> engines.GufoBuild: ...
+
+    async def set_llm_local_gufo_build(self, ctx: Any, build: engines.GufoBuild) -> None: ...
+
     async def set_llm_local_engine_switch(self, ctx: Any, status: dict[str, Any]) -> None: ...
 
 
@@ -189,6 +193,8 @@ class SwitchDeps:
     memory_used_gb: Callable[[], Awaitable[float | None]] | None = None
     # The served name `agent.turn` runs on locally (the router's, remapped), or None.
     primary_model: Callable[[], Awaitable[str | None]] | None = None
+    # Whether the engine's image holds the next Gufo build (`engines.gufo_next_source`).
+    next_build: bool = False
 
 
 def _now_iso() -> str:
@@ -276,6 +282,7 @@ class EngineSwitcher:
         source: str,
         force: bool = False,
         model: str | None = None,
+        build: engines.GufoBuild | None = None,
         fail_smoke: bool = False,
     ) -> dict[str, Any]:
         """Refuse (SwitchRefused) or start the switch in the background and return its status.
@@ -285,14 +292,17 @@ class EngineSwitcher:
         `model` picks which Pooled-engine model serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2). With
         the Pooled engine already up alone it is a MODEL change — drain, unload, load the new
         model, smoke, and on a failed smoke the previous model is put back; otherwise the
-        engine switch below runs with that model as the one it loads and smoke-tests."""
+        engine switch below runs with that model as the one it loads and smoke-tests.
+
+        `build` picks which of the image's two Gufo programs runs (GUFO_ENGINE_PLAN G8). It
+        changes the same way a model does, alone or together with one, and rolls back with it."""
         if self._lock.locked():
             raise SwitchRefused(409, "an engine switch is already in progress")
         await self._lock.acquire()
         self._fail_smoke = fail_smoke
         try:
             status, previous, up = await self._preflight(
-                deps, target, source=source, force=force, model=model
+                deps, target, source=source, force=force, model=model, build=build
             )
             self._status = status
             await self._save(deps, status)
@@ -316,6 +326,7 @@ class EngineSwitcher:
         source: str,
         force: bool,
         model: str | None = None,
+        build: engines.GufoBuild | None = None,
     ) -> tuple[dict[str, Any], engines.Engine, list[engines.Engine]]:
         if target not in engines.SELECTABLE:
             raise SwitchRefused(
@@ -332,6 +343,12 @@ class EngineSwitcher:
                     f"{chosen.label} is not installed — install {model} under On-box models "
                     "first. Nothing was changed.",
                 )
+        if build == "next" and not deps.next_build:
+            raise SwitchRefused(
+                409,
+                "the new Gufo build is not in the engine's image yet — Ops → Update builds it. "
+                "Nothing was changed.",
+            )
         try:
             busy = await deps.supervisor.oneshot()
         except SupervisorError as exc:
@@ -401,6 +418,8 @@ class EngineSwitcher:
             # predate Gufo's choice): the model to serve and the one it replaces.
             "flash_model": model,
             "flash_model_previous": current_model,
+            "gufo_build": build,
+            "gufo_build_previous": await deps.store.llm_local_gufo_build(deps.ctx),
         }
         if current_model:
             # Compare against what is SERVED: with the stored pick uninstalled the engine runs
@@ -409,8 +428,7 @@ class EngineSwitcher:
             # owner's choice, not the fallback.
             served = local_catalog.served_gufo_model(current_model, deps.local_models)
             status["flash_model_served"] = served.id if served is not None else current_model
-        changes_model = _changes_model(status)
-        if target in up and all(e == target for e in up) and not changes_model:
+        if target in up and all(e == target for e in up) and not _changes_serving(status):
             await deps.store.set_llm_local_engine(deps.ctx, target)
             await deps.store.set_llm_local_engine_effective(deps.ctx, target)
             status.update(
@@ -497,9 +515,9 @@ class EngineSwitcher:
                     target,
                     detail=(
                         (
-                            f"switched from {previous} ({status['flash_model_previous']}) to "
-                            f"{target} ({status['flash_model']})"
-                            if _changes_model(status)
+                            f"switched from {previous} ({_serving(status, before=True)}) to "
+                            f"{target} ({_serving(status)})"
+                            if _changes_serving(status)
                             else f"switched from {previous} to {target}"
                         )
                         if outcome == DONE
@@ -529,7 +547,7 @@ class EngineSwitcher:
         target: engines.Engine = status["target"]
         service = engines.SERVICE[target]
         status["was_up"] = list(up)
-        if _changes_model(status) and target in up and all(e == target for e in up):
+        if _changes_serving(status) and target in up and all(e == target for e in up):
             return await self._change_model(deps, status)
         await self._drain(deps, status, target)
         # The last moment a cancel is honored: nothing below this line is undone by one.
@@ -560,10 +578,9 @@ class EngineSwitcher:
                     deps, f"{other} did not stop; {service} was NOT started", restore, status
                 )
         await self._settle_memory(deps, status)
-        if _changes_model(status):
-            # Before the start: the gateway re-stamps its config from this right before the
-            # smoke load below, so the engine comes up serving the chosen model.
-            await deps.store.set_llm_local_engine_model(deps.ctx, target, status["flash_model"])
+        # Before the start: the gateway re-stamps its config from this right before the
+        # smoke load below, so the engine comes up serving the chosen model on the chosen build.
+        await self._store_serving(deps, status)
 
         await self._stage(deps, status, STARTING)
         if target not in up:
@@ -638,9 +655,12 @@ class EngineSwitcher:
         re-stamps its config from it before the load, so the file names only that model), load
         and smoke-test it. A failed load or smoke puts the previous model back the same way."""
         target: engines.Engine = status["target"]
-        new_id: str = status["flash_model"]
-        new = local_catalog.gufo_model(new_id)
-        await self._drain(deps, status, f"{target} ({new_id})")
+        new = (
+            local_catalog.gufo_model(status["flash_model"])
+            if _changes_model(status)
+            else local_catalog.served_gufo_model(status["flash_model_previous"], deps.local_models)
+        )
+        await self._drain(deps, status, f"{target} ({_serving(status)})")
         if self._cancel_requested:
             return CANCELLED, "canceled while draining — nothing was unloaded"
 
@@ -654,7 +674,7 @@ class EngineSwitcher:
                 f"these were already unloaded and reload on their next use: {released}"
             )
         await self._settle_memory(deps, status)
-        await deps.store.set_llm_local_engine_model(deps.ctx, target, new_id)
+        await self._store_serving(deps, status)
         # Other processes route by a cached selection until their engine cache expires; hold
         # admission closed that long, exactly as for an engine change.
         self._effective_written_at = self._clock()
@@ -701,8 +721,32 @@ class EngineSwitcher:
             )
         return ROLLED_BACK, f"{why}; {old.label} was put back"
 
+    async def _store_serving(self, deps: SwitchDeps, status: dict[str, Any]) -> None:
+        """Record what this switch is to serve: its model, its Gufo build, or both."""
+        if _changes_model(status):
+            await deps.store.set_llm_local_engine_model(
+                deps.ctx, status["target"], status["flash_model"]
+            )
+        if _changes_build(status):
+            await deps.store.set_llm_local_gufo_build(deps.ctx, status["gufo_build"])
+
+    async def _restore_build(self, deps: SwitchDeps, status: dict[str, Any]) -> None:
+        """Put back the Gufo build this switch replaced, when it changed one."""
+        if not _changes_build(status) or status.get("gufo_build_restored"):
+            return
+        status["gufo_build_restored"] = True
+        previous: engines.GufoBuild = status["gufo_build_previous"]
+        try:
+            await deps.store.set_llm_local_gufo_build(deps.ctx, previous)
+        except Exception:  # noqa: BLE001 — logged; the next switch writes it again
+            log.warning("engine_switch.gufo_build_restore_failed", exc_info=True)
+        status["notes"].append(f"Gufo build put back to {previous}")
+        self._effective_written_at = self._clock()
+
     async def _restore_flash_model(self, deps: SwitchDeps, status: dict[str, Any]) -> None:
-        """Put back the sole-engine model this switch replaced, when it changed one."""
+        """Put back the sole-engine model (and Gufo build) this switch replaced, when it
+        changed one."""
+        await self._restore_build(deps, status)
         previous = status.get("flash_model_previous")
         if (
             not _changes_model(status)
@@ -978,6 +1022,25 @@ def _changes_model(status: dict[str, Any]) -> bool:
     model = status.get("flash_model")
     current = status.get("flash_model_served") or status.get("flash_model_previous")
     return isinstance(model, str) and bool(model) and model != current
+
+
+def _changes_build(status: dict[str, Any]) -> bool:
+    build = status.get("gufo_build")
+    return bool(build) and build != status.get("gufo_build_previous")
+
+
+def _changes_serving(status: dict[str, Any]) -> bool:
+    return _changes_model(status) or _changes_build(status)
+
+
+def _serving(status: dict[str, Any], *, before: bool = False) -> str:
+    """The model a switch serves (or served `before` it), and the build when that changes."""
+    previous = status.get("flash_model_previous")
+    model = previous if before else status.get("flash_model") or previous
+    if not _changes_build(status):
+        return str(model)
+    build = status["gufo_build_previous" if before else "gufo_build"]
+    return f"{model}, {build} build"
 
 
 def _log_task_failure(task: asyncio.Task[None]) -> None:

@@ -342,7 +342,7 @@ if [ "$STAGE" = g1 ]; then
     all_rc=0
     all_budget=$(budget)
     all_start=$(date +%s)
-    quiet timeout "$all_budget" docker build -f src/deploy/Dockerfile.gufo --build-arg 'GUFO_EXTENSIONS=*' \
+    quiet timeout "$all_budget" docker build -f src/deploy/Dockerfile.gufo --target runtime --build-arg 'GUFO_EXTENSIONS=*' \
       -t jbrain2-gufo-all:probe src || all_rc=$?
     docker image rm jbrain2-gufo-all:probe >/dev/null 2>&1 || true
     # Out of time is not a break in another model: it compiles every extension's kernels.
