@@ -2650,7 +2650,45 @@ def test_a_flagged_world_stays_a_test_world_through_an_owner_edit(
     assert rec["test"] is False and rec["bot"] is False
 
 
-def test_a_flagged_world_never_imports_into_an_owner_slot(
+def test_the_flag_never_makes_an_owner_world_a_test_world(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The owner flagged their own world in-game: a rename keeps it theirs, out of the
+    token's reach, and a restore of it is refused rather than marking it."""
+    monkeypatch.setattr(server.install, "apply_properties", lambda p, o: None)
+    world = _make_world("slot2", _flagged())
+    rig = _world_rig(running=False)
+    rig.slots.update("slot2", name="Castle Hill")
+    rec = rig.update_slot("slot2", {"name": "Castle Hill 2"})
+    assert rec["test"] is False and rec["bot"] is False
+    assert worlds.beta_apis(world)
+    snap = rig.snapshot("mine", folder="slot2", auto=False)["name"]
+    with pytest.raises(ValueError, match="Beta APIs"):
+        rig.restore_snapshot(snap, "slot2")
+    assert rig.slots.get("slot2")["test"] is False
+
+
+def test_beta_apis_recheck_the_mark_under_the_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server.install, "apply_properties", lambda p, o: None)
+    rig = _world_rig(running=False)
+    world = _test_world(rig)
+    real = rig._exclusive
+
+    def owner_edit_first(what: str):
+        # The owner's rename lands between the route's check and the lock.
+        rig.slots.update("slot4", test=False)
+        return real(what)
+
+    monkeypatch.setattr(rig, "_exclusive", owner_edit_first)
+    with pytest.raises(ValueError, match="any more"):
+        rig.set_experiments("slot4", {"beta_apis": True})
+    assert not worlds.beta_apis(world)
+    assert not rig.index.listing("slot4")
+
+
+def test_a_flagged_world_never_imports_anywhere(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(server.install, "apply_properties", lambda p, o: None)
@@ -2663,13 +2701,15 @@ def test_a_flagged_world_never_imports_into_an_owner_slot(
         rig.import_slot("slot2", upload)
     assert (server.SERVER_DIR / "worlds/slot2/level.dat").read_bytes() == b"old"
     assert not rig.index.listing("slot2")  # refused before the backup, nothing touched
+    # A test slot too: an owner import never keeps the mark, so a flagged world there
+    # would be an owner world stuck experimental.
     _test_world(rig)
-    rec = rig.import_slot("slot4", upload)
-    assert rec["test"] is True and rec["bot"] is False
+    with pytest.raises(ValueError, match="Beta APIs"):
+        rig.import_slot("slot4", upload)
+    assert rig.slots.get("slot4")["test"] is True
     upload.write_bytes(_zip({"level.dat": CASTLE, "db/1.ldb": b"c"}))
-    assert (
-        rig.import_slot("slot4", upload)["test"] is False
-    )  # a plain import, as before
+    plain = rig.import_slot("slot4", upload)
+    assert plain["test"] is False  # a plain import, as before
 
 
 def test_a_flagged_backup_restores_only_into_a_test_slot_and_keeps_the_mark(

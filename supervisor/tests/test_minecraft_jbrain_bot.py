@@ -149,14 +149,68 @@ def test_a_builds_betas_are_its_own_or_the_nearest_lower_patch() -> None:
     botapi = _botapi()
     assert botapi.build_of("1.26.71.1") == (1, 26, 71)
     assert botapi.build_of("") is None
-    assert botapi.pick(SERVER_VERSIONS, (1, 26, 71)) == "2.13.0-beta"
-    assert botapi.pick(SERVER_VERSIONS, (1, 26, 75)) == "2.13.0-beta"  # hotfix build
-    assert botapi.pick(SERVER_VERSIONS, (1, 26, 59)) == "2.11.0-beta"
+    assert botapi.pick(SERVER_VERSIONS, (1, 26, 71)) == ("2.13.0-beta", True)
+    # A hotfix build borrows its own line's betas, and says so.
+    assert botapi.pick(SERVER_VERSIONS, (1, 26, 75)) == ("2.13.0-beta", False)
+    assert botapi.pick(SERVER_VERSIONS, (1, 26, 59)) == ("2.11.0-beta", False)
     assert botapi.pick(SERVER_VERSIONS, (1, 26, 40)) is None  # nothing that old
-    assert (
-        botapi.pick(SERVER_VERSIONS, (1, 28, 0)) is None
-    )  # another minor never counts
+    assert botapi.pick(SERVER_VERSIONS, (1, 28, 0)) is None  # another minor
     assert botapi.pick(["2.14.0-beta.1.26.80-preview.20"], (1, 26, 80)) is None
+
+
+def test_a_new_release_line_never_borrows_the_last_ones_betas() -> None:
+    """1.26.80 with only 1.26.71's betas listed: a new line ships new modules, so the
+    lookup is unverified and the shipped pins stay, rather than a guess."""
+    botapi = _botapi()
+    only_71 = [
+        "2.13.0-beta.1.26.71-stable",
+        "1.0.0-beta.1.26.71-stable",
+    ]
+    assert botapi.pick(only_71, (1, 26, 80)) is None
+
+    def fetch(url: str, _timeout: float) -> bytes:
+        return json.dumps({"versions": {v: {} for v in only_71}}).encode()
+
+    got = botapi.Resolver(fetch=fetch).resolve("1.26.80.2")
+    assert got["state"] == "unverified" and "no beta" in got["why"]
+
+
+def test_a_borrowed_answer_is_a_fallback_and_asked_again_soon() -> None:
+    botapi = _botapi()
+    calls: list[str] = []
+    now = [0.0]
+    r = botapi.Resolver(fetch=_registry(calls), clock=lambda: now[0])
+    got = r.resolve("1.26.75.1")
+    assert got["state"] == "fallback"
+    assert got["versions"]["@minecraft/server"] == "2.13.0-beta"
+    now[0] += botapi.FAIL_TTL_S + 1
+    r.resolve("1.26.75.1")
+    assert len(calls) == 4
+
+
+def test_the_whole_lookup_shares_one_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    botapi = _botapi()
+    clock = [100.0]
+    monkeypatch.setattr(botapi.time, "monotonic", lambda: clock[0])
+    timeouts: list[float] = []
+
+    def slow(url: str, timeout: float) -> bytes:
+        timeouts.append(timeout)
+        clock[0] += 9.0
+        return _registry()(url, timeout)
+
+    assert botapi.Resolver(fetch=slow).resolve("1.26.71.1")["state"] == "ok"
+    assert timeouts == [botapi.DEADLINE_S, botapi.DEADLINE_S - 9.0]
+    timeouts.clear()
+
+    def stalled(url: str, timeout: float) -> bytes:
+        timeouts.append(timeout)
+        clock[0] += botapi.DEADLINE_S
+        return _registry()(url, timeout)
+
+    got = botapi.Resolver(fetch=stalled).resolve("1.26.71.1")
+    assert got["state"] == "unverified" and "out of time" in got["why"]
+    assert len(timeouts) == 1
 
 
 def test_the_resolver_asks_npm_once_and_caches_the_answer() -> None:

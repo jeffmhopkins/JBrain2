@@ -700,5 +700,9 @@ def set_beta_apis(world: Path) -> None:
         experiments[key] = (_TAG_BYTE, 1)
     level.root[_EXPERIMENTS] = (_TAG_COMPOUND, experiments)
     tmp = path.with_name("level.dat.tmp")
-    tmp.write_bytes(dump_level_dat(level))
+    with open(tmp, "wb") as out:
+        out.write(dump_level_dat(level))
+        # On disk before the rename, so a power cut can't leave an empty level.dat.
+        out.flush()
+        os.fsync(out.fileno())
     os.replace(tmp, path)

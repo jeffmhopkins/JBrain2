@@ -35,6 +35,7 @@ test("nothing logged can break the console line", () => {
   const line = r.botLine("i", "failed", { why: "a\r\nb", obs: { "k\n": ["x\ry"] } });
   assert.deepEqual(line, { ev: "bot", id: "i", status: "failed", why: "a  b", obs: { "k ": ["x y"] } });
   assert.equal(r.botLine(undefined, "refused").id, null);
+  assert.equal(r.clean("a\u0085b\u2028c\u2029d"), "a b c d");
 });
 
 test("a walk arrives, gets stuck when it stops gaining, or times out", () => {

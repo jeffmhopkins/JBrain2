@@ -22,8 +22,10 @@ export const GO_TO_TICKS = 1200;
 export const CHECK_TICKS = 10;
 
 // Line breaks would split one console line into two, and the second would read as a
-// line the wrapper never got from this pack; other control characters are dropped too.
-export const clean = (text) => String(text).replace(/[\u0000-\u001f\u007f]/g, " ");
+// line the wrapper never got from this pack; other control characters are dropped too,
+// and so are the Unicode breaks (NEL, line and paragraph separators) a reader may split on.
+export const clean = (text) =>
+  String(text).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]/g, " ");
 
 const cleanAll = (value) => {
   if (typeof value === "string") return clean(value);

@@ -865,13 +865,14 @@ class Rig:
         if "cheats" in body:
             fields["cheats"] = bool(body["cheats"])
         # The owner changing a test world makes it theirs, out of the debug API's reach,
-        # unless it carries Beta APIs: a flagged world is always a test world, so it
-        # never counts as one of the owner's.
+        # unless it carries Beta APIs: a flagged test world keeps its mark, so the
+        # token can still reset it. The flag never makes a mark (an owner world the
+        # owner flagged in-game stays theirs).
         rec = self.slots.get(slot_id)
-        flagged = worlds.beta_apis(self.world_dir(rec["folder"]))
-        if not flagged:
+        keep = bool(rec["test"]) and worlds.beta_apis(self.world_dir(rec["folder"]))
+        if not keep:
             fields["bot"] = False
-        rec = self.slots.update(slot_id, **fields, test=flagged)
+        rec = self.slots.update(slot_id, **fields, test=keep)
         active = rec["folder"] == self.active_folder()
         if active and "difficulty" in fields and self.bds.running:
             with contextlib.suppress(bds.ConsoleError):
@@ -892,8 +893,12 @@ class Rig:
         and its folder is only removed once the new world is in place."""
         rec = self.slots.get(slot_id)
         prefix = worlds.check_world_zip(upload)
-        flagged = worlds.zip_beta_apis(upload, f"{prefix}level.dat")
-        _refuse_flagged(flagged, rec)
+        if worlds.zip_beta_apis(upload, f"{prefix}level.dat"):
+            # Into any slot, a test one too: an owner import never makes or keeps a
+            # mark, so a flagged world there would be an owner world stuck experimental.
+            raise ValueError(
+                "that world has Beta APIs turned on, so it can't be imported"
+            )
         folder = rec["folder"]
         world = self.world_dir(folder)
         with self._exclusive("importing a world"):
@@ -926,7 +931,7 @@ class Rig:
                     created_at=time.time(),
                     rules={},
                     wreck=None,  # the owner's own world: never touched
-                    test=flagged,
+                    test=False,
                     bot=False,
                     power_pack_keep=False,
                     power_pack_transport=True,
@@ -1001,8 +1006,8 @@ class Rig:
         fields: dict[str, Any] = {
             "origin": "restored",
             "wreck": None,
-            "test": flagged,
-            "bot": bool(rec.get("bot")) and flagged,
+            "test": bool(rec["test"]) and flagged,
+            "bot": bool(rec.get("bot")) and bool(rec["test"]) and flagged,
         }
         if source != folder:
             # Another world's backup: the slot becomes that world, so its old seed and
@@ -1262,6 +1267,13 @@ class Rig:
                 f"{rec['name'] or slot_id} isn't generated yet; load it once first"
             )
         with self._exclusive("turning on Beta APIs"):
+            # Again under the lock: an owner edit or a restore may have taken the mark
+            # since the check above.
+            rec = self.slots.get(slot_id)
+            if not rec["test"]:
+                raise ValueError(
+                    f"{rec['name'] or slot_id} isn't a test world any more"
+                )
             if rec["folder"] == self.active_folder() and self.bds.running:
                 raise RuntimeError(
                     "that world is loaded and running; stop the server first"
@@ -1315,13 +1327,14 @@ class Rig:
     def _pin_bot_api(self) -> None:
         """Point the installed bot pack at the betas of the BDS build about to start
         (§B0 question 2), so a one-tap BDS update needs no PR. With no answer the
-        shipped pins stay, and status says they are unverified."""
+        shipped pins stay, and status says they are unverified. A cold lookup holds
+        the start for at most botapi.DEADLINE_S; a cached one costs nothing."""
         running = install.installed_version(SERVER_DIR) or self.bds.version or ""
         got = self.bot_resolver.resolve(running)
         manifest = self.world_dir() / "behavior_packs" / BOT_PACK_DIR / "manifest.json"
         if not manifest.is_file():
             return  # a world BDS hasn't generated: no pack yet, so nothing to pin
-        if got["state"] == "ok":
+        if got["state"] in ("ok", "fallback"):
             botapi.apply(manifest, got["versions"])
             self.bot_api = got
         else:

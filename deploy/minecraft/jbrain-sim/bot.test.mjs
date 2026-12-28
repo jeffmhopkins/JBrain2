@@ -46,6 +46,18 @@ test("spawn takes a given block, and despawn disconnects the bot and forgets its
   assert.deepEqual(last(), { ev: "bot", id: "d2", status: "failed", why: "no bot" });
 });
 
+test("a body a script reload left behind is found by its id and removed first", () => {
+  const old = { id: "-77", disconnected: false, disconnect() { this.disconnected = true; } };
+  world.getEntity = (id) => (id === old.id ? old : undefined);
+  world.setDynamicProperty("jb:bot:id", old.id); // the handle is gone, the id isn't
+  send({ op: "spawn", id: "s" });
+  assert.equal(old.disconnected, true);
+  const [bot] = gametest.spawned;
+  assert.equal(world.getDynamicProperty("jb:bot:id"), bot.id);
+  assert.equal(last().removed, "-77");
+  delete world.getEntity;
+});
+
 test("a bot whose recorded id isn't its own is no bot: the name or a tag never counts", () => {
   send({ op: "spawn", id: "s" });
   world.setDynamicProperty("jb:bot:id", "someone-else");

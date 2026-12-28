@@ -27,6 +27,22 @@ const live = () => {
   return undefined;
 };
 
+const removeLeftover = () => {
+  const id = world.getDynamicProperty(BOT_ID);
+  if (typeof id !== "string") return undefined;
+  world.setDynamicProperty(BOT_ID, undefined);
+  const old = world.getEntity?.(id);
+  if (!old) return undefined;
+  try {
+    // A SimulatedPlayer handle has disconnect; a plain entity read back has remove.
+    if (typeof old.disconnect === "function") old.disconnect();
+    else old.remove();
+  } catch {
+    return undefined;
+  }
+  return id;
+};
+
 const spawnPoint = (at, dimension) => {
   if (at) return at;
   const s = world.getDefaultSpawnLocation();
@@ -39,11 +55,14 @@ const spawnPoint = (at, dimension) => {
 const ops = {
   spawn(q) {
     if (live()) return reply(q.id, "failed", { why: "already spawned" });
+    // A script /reload drops the handle but may leave the old body standing: found by
+    // its recorded id, it is taken away before a second JB-Bot appears.
+    const left = removeLeftover();
     const dimension = world.getDimension("minecraft:overworld");
     const at = spawnPoint(q.at, dimension);
     bot = spawnSimulatedPlayer({ dimension, ...at }, BOT_NAME, GameMode.Survival);
     world.setDynamicProperty(BOT_ID, bot.id);
-    reply(q.id, "done", { entity: bot.id, at });
+    reply(q.id, "done", left ? { entity: bot.id, at, removed: left } : { entity: bot.id, at });
   },
   despawn(q) {
     const b = live();
