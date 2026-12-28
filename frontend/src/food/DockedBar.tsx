@@ -31,7 +31,7 @@ export function DockedBar({
         <span className="food-dock-ico">
           <StarIcon />
         </span>
-        Favourites
+        Favorites
       </button>
       <button type="button" className="food-dock-btn" aria-label="Type a meal" onClick={onType}>
         <span className="food-dock-ico">

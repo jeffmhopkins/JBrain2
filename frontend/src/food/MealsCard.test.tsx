@@ -110,3 +110,48 @@ describe("MealsCard", () => {
     expect(got[1]?.meals.map((m) => m.id)).toEqual(["c2", "c1"]);
   });
 });
+
+describe("a meal just logged, said on its own row", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function scrolls() {
+    const seen: ScrollIntoViewOptions[] = [];
+    Element.prototype.scrollIntoView = vi.fn((o?: boolean | ScrollIntoViewOptions) => {
+      if (typeof o === "object") seen.push(o);
+    });
+    return seen;
+  }
+
+  it("lights only that row, with its chip and Undo, and brings it into view", () => {
+    const seen = scrolls();
+    const onUndo = vi.fn();
+    const done = { id: "b", text: "Logged", undo: async () => undefined };
+    const { c } = card([coffee("a", 7, 0), coffee("b", 8, 0)], { done, onUndo });
+    const rows = c.querySelectorAll("[data-done]");
+    expect([...rows].map((r) => r.getAttribute("data-done"))).toEqual(["b"]);
+    const chip = within(rows[0] as HTMLElement).getByRole("status");
+    expect(chip).toHaveTextContent("Logged");
+    // The row itself still opens its meal; the chip's Undo is its own button beside it.
+    expect(within(rows[0] as HTMLElement).getAllByRole("button")).toHaveLength(2);
+    fireEvent.click(within(chip).getByRole("button", { name: "Undo" }));
+    expect(onUndo).toHaveBeenCalledWith(done);
+    expect(seen).toEqual([{ block: "nearest", behavior: "smooth" }]);
+  });
+
+  it("jumps rather than glides under reduced motion", () => {
+    const seen = scrolls();
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (q: string) => ({ matches: q.includes("reduce") }) as MediaQueryList,
+    );
+    card([coffee("a", 7, 0)], { done: { id: "a", text: "Logged" } });
+    expect(seen).toEqual([{ block: "nearest", behavior: "auto" }]);
+  });
+
+  it("says nothing until its row is on the card", () => {
+    const seen = scrolls();
+    const { c } = card([coffee("a", 7, 0)], { done: { id: "gone", text: "Logged" } });
+    expect(c.querySelector("[data-done]")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(seen).toEqual([]);
+  });
+});

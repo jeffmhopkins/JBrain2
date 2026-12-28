@@ -225,29 +225,48 @@
   margin: 0 16px 8px;
   flex: none;
 }
-.food-toast {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: calc(96px + env(safe-area-inset-bottom));
+/* A meal just logged or changed, said on its own row instead of a toast over the page: lit in
+   the accent tint (160ms ease-out, DESIGN.md Motion), with a Logged · Undo chip under it, and
+   kept clear of the docked bar when scrolled into view. */
+.fm-done {
+  margin: 0 -8px;
+  padding: 0 8px 8px;
+  border-radius: var(--r-card);
+  background: var(--steel-tint);
+  scroll-margin: 16px 0 calc(128px + env(safe-area-inset-bottom));
+  animation: fm-done-in 160ms ease-out;
+}
+@keyframes fm-done-in {
+  from {
+    background: transparent;
+  }
+}
+.fm-done-chip {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  background: var(--surface-2);
-  font-size: var(--fs-note);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
-}
-.food-toast-undo {
+  gap: 6px;
   min-height: 44px;
-  padding: 0 8px;
+  padding-left: 4px;
+  color: var(--ok-text);
+  font-size: var(--fs-note);
+}
+.fm-done-chip span {
+  color: var(--text-2);
+}
+.fm-done-undo {
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0 12px;
   border: 0;
   background: none;
   color: var(--steel-text);
   font: inherit;
   font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fm-done {
+    animation: none;
+  }
 }
 .food-review {
   color: var(--warn-text);

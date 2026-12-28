@@ -26,7 +26,7 @@ import { FixLineSheet } from "../food/FixLineSheet";
 import { FoodRefsSheet } from "../food/FoodRefsSheet";
 import { LogTab } from "../food/LogTab";
 import { MealSheet, type Taken } from "../food/MealSheet";
-import { MealsCard } from "../food/MealsCard";
+import { type DoneNote, MealsCard } from "../food/MealsCard";
 import { SleepCard } from "../food/SleepCard";
 import { SleepNight } from "../food/SleepNight";
 import { TrendsView } from "../food/TrendsView";
@@ -37,7 +37,6 @@ import { flushCancels, queueCancel } from "../food/cancelQueue";
 import { draftTime, useDraft } from "../food/draftPhotos";
 import {
   dayTitle,
-  kcalText,
   localDate,
   noonOf,
   shiftDate,
@@ -64,7 +63,8 @@ const BUSY_RETRIES = 5;
 const REFUSED_SEND = new Set([413, 415, 422]);
 // A held press on a logged meal opens Make a favorite; MealsCard owns the timing.
 export { LONG_PRESS_MS } from "../food/MealsCard";
-export const TOAST_MS = 6000;
+/** How long a just-logged row keeps its highlight and its Logged · Undo chip. */
+export const DONE_MS = 6000;
 
 export type FoodTab = "today" | "trends" | "log";
 const TABS: Array<{ key: FoodTab; label: string }> = [
@@ -98,10 +98,9 @@ type SheetState =
   | { kind: "energy" }
   | null;
 
-interface Toast {
-  text: string;
-  undo?: () => Promise<void>;
-}
+/** What just happened to a meal, said on its own row (MealsCard): nothing floats over the page,
+ *  whose foot is the docked bar. */
+type Done = DoneNote;
 
 /** A capture on its way to the box: a photo, a typed sentence, or both. */
 interface PendingPhoto {
@@ -166,7 +165,7 @@ export function FoodScreen({
     writeTab(next);
   }, []);
   const [favourites, setFavourites] = useState<Favourite[]>([]);
-  const [toast, setToast] = useState<Toast | null>(null);
+  const [done, setDone] = useState<Done | null>(null);
   // Bumped when something was logged or fixed here, so the Log tab reads its first page again.
   const [logged, setLogged] = useState(0);
   // A browser opens the file picker only inside a tap, and a shortcut launch is not one, so
@@ -492,16 +491,21 @@ export function FoodScreen({
     setShooting("composer");
   }
 
-  function say(next: Toast) {
-    setToast(next);
+  /** Confirm on the meal's own row, on Today, where it was logged. */
+  function say(next: Done) {
+    if (tab !== "today") {
+      setDate(today);
+      setTab("today");
+    }
+    setDone(next);
   }
 
-  // A toast stays long enough to reach Undo, then goes.
+  // Long enough to reach Undo, then the row settles.
   useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(null), TOAST_MS);
+    if (!done) return;
+    const timer = setTimeout(() => setDone(null), DONE_MS);
     return () => clearTimeout(timer);
-  }, [toast]);
+  }, [done]);
 
   const loadFavourites = useCallback(() => {
     api
@@ -517,7 +521,8 @@ export function FoodScreen({
     putMeal(meal);
     setSheet(null);
     setLogged((n) => n + 1);
-    say({ text: `Logged · ${kcalText(meal.kcal)} kcal` });
+    // No route takes a log back, so the chip says it and the meal's sheet can delete it.
+    say({ id: meal.id, text: "Logged" });
   }
 
   async function addLine(meal: Meal) {
@@ -545,7 +550,8 @@ export function FoodScreen({
     setLogged((n) => n + 1);
     loadFavourites();
     say({
-      text: `Logged ${f.name} · ${kcalText(meal.kcal)} kcal`,
+      id: meal.id,
+      text: "Logged",
       undo: async () => {
         await api.foodDeleteMeal(meal.id);
         setReloads((n) => n + 1);
@@ -555,10 +561,19 @@ export function FoodScreen({
   }
 
   async function makeFavourite(meal: Meal, name: string) {
-    await api.foodCreateFavourite(meal.id, name);
+    const fav = await api.foodCreateFavourite(meal.id, name);
     setSheet(null);
     loadFavourites();
-    say({ text: `Saved "${name}" as a favorite` });
+    putMeal({ ...meal, favourite: true });
+    say({
+      id: meal.id,
+      text: "Saved as a favorite",
+      undo: async () => {
+        await api.foodDeleteFavourite(fav.id);
+        loadFavourites();
+        setReloads((n) => n + 1);
+      },
+    });
   }
 
   /** Move a meal to when it was eaten; Today follows it to that day. */
@@ -876,6 +891,11 @@ export function FoodScreen({
                 photoOf={photoOf}
                 unsaved={unsaved}
                 stale={stale}
+                done={done}
+                onUndo={(d) => {
+                  setDone(null);
+                  void d.undo?.().catch(() => undefined);
+                }}
                 onOpen={(m) => setSheet({ kind: "meal", id: m.id })}
                 onHold={(m) =>
                   m.approved_at !== null && m.status === "ready" && m.items.length > 0
@@ -932,24 +952,6 @@ export function FoodScreen({
           void addPhotos(files, true);
         }}
       />
-      {toast && (
-        <output className="food-toast">
-          <span className="food-grow">{toast.text}</span>
-          {toast.undo && (
-            <button
-              type="button"
-              className="food-toast-undo"
-              onClick={() => {
-                const undo = toast.undo;
-                setToast(null);
-                void undo?.().catch(() => undefined);
-              }}
-            >
-              Undo
-            </button>
-          )}
-        </output>
-      )}
 
       {shooting && (
         <PhotoCamera

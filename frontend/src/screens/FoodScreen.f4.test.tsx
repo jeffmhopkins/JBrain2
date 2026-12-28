@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import { localDate } from "../food/format";
 import { foodDay, item, lunch } from "../food/testMeals";
 import type { Favourite, FoodLog, Meal } from "../food/types";
-import { FoodScreen } from "./FoodScreen";
+import { DONE_MS, FoodScreen } from "./FoodScreen";
 
 const coffee: Favourite = {
   id: "fav-coffee",
@@ -67,7 +67,11 @@ describe("FoodScreen F4: approve before log", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(approve).toHaveBeenCalledWith("m-wait");
     expect(screen.getByText("1 entry · 740 kcal")).toBeInTheDocument();
-    expect(screen.getByText("Logged · 740 kcal")).toBeInTheDocument();
+    // Said on the meal's own row, never in a toast over the page; no route takes a log back.
+    const row = document.querySelector('[data-done="m-wait"]') as HTMLElement;
+    expect(within(row).getByRole("status")).toHaveTextContent("Logged");
+    expect(within(row).queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(document.querySelector(".food-toast")).toBeNull();
   });
 
   it("keeps a meal waiting when the sheet is closed, and discards it on the second tap", async () => {
@@ -175,8 +179,11 @@ describe("FoodScreen F4: typed meals and favorites", () => {
 
   it("offers a favorite by its name while typing, and logs it in one tap with Undo", async () => {
     vi.spyOn(api, "foodFavourites").mockResolvedValue([coffee]);
-    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
     const logged = lunch({ id: "m-coffee", kcal: 120, items: [item({ id: "c", name: "Latte" })] });
+    // The day's reload after the log brings its row.
+    vi.spyOn(api, "foodDay")
+      .mockResolvedValueOnce(foodDay({ date: localDate() }))
+      .mockResolvedValue(foodDay({ date: localDate(), meals: [logged] }));
     const log = vi.spyOn(api, "foodLogFavourite").mockResolvedValue(logged);
     const del = vi.spyOn(api, "foodDeleteMeal").mockResolvedValue();
     render(<FoodScreen onClose={() => {}} />);
@@ -190,14 +197,40 @@ describe("FoodScreen F4: typed meals and favorites", () => {
 
     await waitFor(() => expect(log).toHaveBeenCalled());
     expect(log.mock.calls[0]?.[0]).toBe("fav-coffee");
-    expect(await screen.findByText("Logged Morning coffee · 120 kcal")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    const chip = await screen.findByRole("status");
+    expect(chip).toHaveTextContent("Logged");
+    expect(chip.closest("[data-done]")).toHaveAttribute("data-done", "m-coffee");
+    fireEvent.click(within(chip).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(del).toHaveBeenCalledWith("m-coffee"));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("logs a favorite from the Log on Today, where its row says so until it settles", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    window.history.replaceState(null, "", "/?tab=log");
+    vi.spyOn(api, "foodFavourites").mockResolvedValue([coffee]);
+    vi.spyOn(api, "foodLog").mockResolvedValue(emptyLog());
+    const logged = lunch({ id: "m-coffee", kcal: 120, items: [item({ id: "c", name: "Latte" })] });
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate(), meals: [logged] }));
+    vi.spyOn(api, "foodLogFavourite").mockResolvedValue(logged);
+    render(<FoodScreen onClose={() => {}} />);
+    await screen.findByText("Nothing logged yet.");
+    fireEvent.click(screen.getByRole("button", { name: "Favorites" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByText("Morning coffee"));
+    const chip = await screen.findByRole("status");
+    expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
+    expect(chip.closest("[data-done]")).toHaveAttribute("data-done", "m-coffee");
+    await act(async () => {
+      vi.advanceTimersByTime(DONE_MS);
+    });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(document.querySelector("[data-done]")).toBeNull();
   });
 
   it("makes a favorite from a logged meal's sheet, named by the owner", async () => {
     vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate(), meals: [lunch()] }));
     const make = vi.spyOn(api, "foodCreateFavourite").mockResolvedValue(coffee);
+    const unmake = vi.spyOn(api, "foodDeleteFavourite").mockResolvedValue();
     render(<FoodScreen onClose={() => {}} />);
     fireEvent.click(await screen.findByText("Sausage, sliced, almonds, grapes"));
     fireEvent.click(
@@ -207,7 +240,13 @@ describe("FoodScreen F4: typed meals and favorites", () => {
     fireEvent.change(within(sheet).getByLabelText("Name"), { target: { value: "Picnic lunch" } });
     fireEvent.click(within(sheet).getByRole("button", { name: "Save favorite" }));
     await waitFor(() => expect(make).toHaveBeenCalledWith("m-lunch", "Picnic lunch"));
-    expect(await screen.findByText('Saved "Picnic lunch" as a favorite')).toBeInTheDocument();
+    const chip = await screen.findByRole("status");
+    expect(chip).toHaveTextContent("Saved as a favorite");
+    expect(chip.closest("[data-done]")).toHaveAttribute("data-done", "m-lunch");
+    // The row shows its star at once, and Undo takes the favorite back.
+    expect(screen.getByRole("img", { name: "favorite" })).toBeInTheDocument();
+    fireEvent.click(within(chip).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(unmake).toHaveBeenCalledWith(coffee.id));
   });
 
   it("opens Make a favorite on a long press, and the press's click opens nothing else", async () => {
@@ -243,7 +282,7 @@ describe("FoodScreen F4: typed meals and favorites", () => {
       .mockResolvedValue({ ...coffee, name: "Coffee" });
     render(<FoodScreen onClose={() => {}} />);
     await screen.findByText(/Nothing logged yet/);
-    fireEvent.click(screen.getByRole("button", { name: "Favourites" }));
+    fireEvent.click(screen.getByRole("button", { name: "Favorites" }));
     const sheet = screen.getByRole("dialog");
     expect(within(sheet).getByText("Morning coffee")).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole("button", { name: "More for Morning coffee" }));
@@ -270,7 +309,7 @@ describe("FoodScreen F4: tabs and the Log", () => {
         .map((b) => b.getAttribute("aria-label") ?? b.textContent),
     ).toEqual([
       expect.stringContaining("Weight"),
-      expect.stringContaining("Favourites"),
+      expect.stringContaining("Favorites"),
       "Type a meal",
       "Photograph a meal",
     ]);

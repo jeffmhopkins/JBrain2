@@ -1,7 +1,7 @@
 // Favorites (FOOD_TRACKER_PLAN.md F4; logging-flow.html "Make a favorite" and "Favourites").
 // A favorite is a whole named meal: made from a logged meal by its star or a long press, and
 // logged again in one tap with no review, because its count was approved once already. Undo
-// on the toast covers a mis-tap.
+// on its row's Logged chip covers a mis-tap.
 
 import { useState } from "react";
 import { Sheet } from "../components/Sheet";

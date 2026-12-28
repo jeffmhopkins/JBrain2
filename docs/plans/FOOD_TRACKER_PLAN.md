@@ -361,8 +361,8 @@ usuals rather than replace them:
   - It also remembers each line as a usual, so a later photo of the same coffee is counted the
     same way.
 - **The Favorites sheet** lists them, most used first, with a search box.
-  - One tap logs a favorite now, with no review, since its count was approved once already. A
-    toast offers *Undo*, which deletes that meal.
+  - One tap logs a favorite now, with no review, since its count was approved once already. Its
+    row offers *Undo*, which deletes that meal (2026-12-28, "Said on the row").
   - Swiping a row shows Rename and Delete.
 - **Typing a name.** Typing a favorite's name in the Type box offers it as a match above *Count
   calories*. The match runs on the client against the list it already holds.
@@ -1164,6 +1164,35 @@ a check mark to approve it."*
   go) and `FoodScreen.test.tsx` (each shot accepted
   before it reaches the composer, no composer before the check, Retake, and a meal retyped after
   its poll gave up polled again until Approve comes back with no Try again).
+
+### Said on the row: the toast goes (2026-12-28)
+
+The owner, 2026-12-28: *"Food need to find a better way for these notifications"*, with a
+screenshot of *Logged black coffee… · 40 kcal · Undo* covering the meal it had just logged and the
+top of the docked bar.
+
+- **No toast.** `.food-toast` is gone. What just happened to a meal is said on its row in the
+  Meals card (`MealsCard` `done`, `FoodScreen.say`): the row is lit and carries a chip, *Logged* or
+  *Saved as a favorite*, with **Undo** where something can take it back, for `DONE_MS` (6s, as the
+  toast stayed). The row is scrolled into view clear of the docked bar, and saying it from the Log
+  switches to Today, where the meal is. DESIGN.md "Said on the row" has the look.
+- **Each former toast, placed:** Approve and log says *Logged* with no Undo, since no route
+  takes a log back (the meal's sheet deletes it). A favorite logged from the bar or the composer
+  says *Logged* · Undo (deletes the meal, as the toast's did; its row arrives with the day's
+  reload, and the chip waits for it). *Make a favorite* says *Saved as a favorite* · Undo, which
+  now deletes the favorite it made, and shows the row's ★ at once. Nothing else ever toasted:
+  a delete leaves no row to sit on and has no restore route, so no strip was added for it; a
+  weigh-in changes its card in place.
+- **"Favorites" on the bar.** The docked bar said `Favourites`, a one-word label the American
+  spelling gate skips (single-word strings are left alone as possible stored values). Fixed; the
+  food UI's other visible strings were checked. Identifiers (`foodFavourites`, `onFavourites`)
+  and the food-icon keyword `yoghurt`, which matches what he may type, stay.
+- **The header's "0 %"** is the box's GPU meter at idle, by design, and unchanged.
+- **Tests:** `MealsCard.test.tsx` (only that row lit with its chip and Undo, brought into view,
+  a jump under reduced motion, nothing before the row is there) and `FoodScreen.f4.test.tsx`
+  (Approve's *Logged* with no Undo and no toast; a favorite's *Logged* · Undo deleting the meal;
+  *Saved as a favorite* · Undo deleting the favorite; a favorite logged from the Log confirmed on
+  Today and settled after `DONE_MS`; the bar's *Favorites*).
 
 ### F7 · Trends redrawn as bands, and the night sheet
 

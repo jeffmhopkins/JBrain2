@@ -4,13 +4,24 @@
 // more than one). A meal with no photo shows a food icon picked from its words in the photo's
 // place (FoodIcon); the second line is always the protein, "fixed by you" a pencil mark on it
 // and a favorite a star.
+//
+// What just happened to a meal is said on its row, not in a toast over the page (owner,
+// 2026-12-28: "Food need to find a better way for these notifications"): the row is lit and
+// carries a Logged · Undo chip for as long as the toast stayed, scrolled clear of the docked bar.
 
-import { type ReactNode, useRef } from "react";
-import { PencilIcon } from "../components/icons";
+import { type ReactNode, useEffect, useRef } from "react";
+import { CheckIcon, PencilIcon } from "../components/icons";
 import { FoodIcon } from "./FoodIcon";
 import { iconForMeal } from "./foodIcons";
 import { clockTime, kcalText, mealLabel, mealTitle } from "./format";
 import type { Meal, MealLabel } from "./types";
+
+/** A meal just logged or changed here: its row says so, with Undo when it can be taken back. */
+export interface DoneNote {
+  id: string;
+  text: string;
+  undo?: () => Promise<void>;
+}
 
 /** How long a press must last to count as held (Make a favorite). */
 export const LONG_PRESS_MS = 550;
@@ -217,6 +228,8 @@ export function MealsCard({
   stale,
   onOpen,
   onHold,
+  done = null,
+  onUndo,
 }: {
   meals: Meal[];
   isToday: boolean;
@@ -226,7 +239,18 @@ export function MealsCard({
   onOpen: (m: Meal) => void;
   /** Offered for a logged meal that can be a favorite. */
   onHold: (m: Meal) => (() => void) | undefined;
+  done?: DoneNote | null;
+  onUndo?: (d: DoneNote) => void;
 }) {
+  const card = useRef<HTMLElement>(null);
+  const shownDone = done !== null && meals.some((m) => m.id === done.id) ? done : null;
+  // Brought into view once its row is there: a favorite's row arrives with the day's reload.
+  useEffect(() => {
+    if (!shownDone) return;
+    const row = card.current?.querySelector(`[data-done="${CSS.escape(shownDone.id)}"]`);
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    row?.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  }, [shownDone]);
   // Only what the owner approved counts; the rest is waiting for him, not eaten yet.
   const logged = meals.filter((m) => m.approved_at !== null);
   const ready = logged.filter((m) => m.status === "ready");
@@ -240,7 +264,7 @@ export function MealsCard({
   if (waiting > 0) parts.push(`${waiting} to review`);
   if (ready.length > 0) parts.push(`${kcalText(total)} kcal`);
   return (
-    <section className="food-card fm-card" aria-label="Meals">
+    <section className="food-card fm-card" aria-label="Meals" ref={card}>
       <div className="fe-head">
         <span className="food-lab">Meals</span>
         {meals.length > 0 && <span className="fe-src">{parts.join(" · ")}</span>}
@@ -270,17 +294,38 @@ export function MealsCard({
                   </span>
                   {slot.meals.length > 1 && <em>{kcalText(sum)} kcal</em>}
                 </div>
-                {slot.meals.map((m) => (
-                  <Entry
-                    key={m.id}
-                    meal={m}
-                    photo={photoOf(m)}
-                    unsaved={unsaved.has(m.id)}
-                    stale={stale.has(m.id)}
-                    onOpen={() => onOpen(m)}
-                    onHold={onHold(m)}
-                  />
-                ))}
+                {slot.meals.map((m) => {
+                  const entry = (
+                    <Entry
+                      key={m.id}
+                      meal={m}
+                      photo={photoOf(m)}
+                      unsaved={unsaved.has(m.id)}
+                      stale={stale.has(m.id)}
+                      onOpen={() => onOpen(m)}
+                      onHold={onHold(m)}
+                    />
+                  );
+                  if (shownDone?.id !== m.id) return entry;
+                  return (
+                    <div className="fm-done" data-done={m.id} key={m.id}>
+                      {entry}
+                      <output className="fm-done-chip">
+                        <CheckIcon size={14} />
+                        <span>{shownDone.text}</span>
+                        {shownDone.undo && (
+                          <button
+                            type="button"
+                            className="fm-done-undo"
+                            onClick={() => onUndo?.(shownDone)}
+                          >
+                            Undo
+                          </button>
+                        )}
+                      </output>
+                    </div>
+                  );
+                })}
               </div>
             );
           })}
