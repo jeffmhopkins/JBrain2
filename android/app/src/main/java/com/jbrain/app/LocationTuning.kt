@@ -14,6 +14,8 @@ class LocationTuning(t: Tuning) {
     val enterMovingM = t.double("location.enter_moving_m", 30.0, 5.0, 1_000.0)
     val stillRadiusM = t.double("location.still_radius_m", 20.0, 5.0, 500.0)
     val stillAfterMs = t.long("location.still_after_ms", 5 * MINUTE, 30_000, 60 * MINUTE)
+    // A wake that went nowhere settles no later than a real stop would.
+    val wakeSettleMs = t.long("location.wake_settle_ms", MINUTE, 15_000, 60 * MINUTE).coerceAtMost(stillAfterMs)
     val maxAccuracyM = t.int("location.max_accuracy_m", FixGate.MAX_ACCURACY_M, 10, 500)
     val flushMs = t.long("location.flush_ms", MINUTE, 10_000, 60 * MINUTE)
     val retryMs = t.long("location.retry_ms", 2 * MINUTE, 10_000, 60 * MINUTE)
@@ -26,6 +28,7 @@ class LocationTuning(t: Tuning) {
         enterMovingM = enterMovingM,
         stillRadiusM = stillRadiusM,
         stillAfterMs = stillAfterMs,
+        wakeSettleMs = wakeSettleMs,
         maxAccuracyM = maxAccuracyM.toDouble(),
     )
 
