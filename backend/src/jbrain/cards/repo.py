@@ -233,8 +233,13 @@ class CardStackRepo:
         self, ctx: SessionContext, stack_id: str, *, take_over: bool = False
     ) -> Stack | None:
         """Mark the stack scanning; None when it already is. `take_over` restarts a stack
-        stuck in `scanning` with no job left to finish it (a killed worker)."""
-        guard = "" if take_over else " AND status <> 'scanning'"
+        stuck in `scanning` with no job left to finish it (its job failed, or never queued),
+        once it has sat untouched for two minutes."""
+        guard = (
+            " AND (status <> 'scanning' OR updated_at < now() - interval '2 minutes')"
+            if take_over
+            else " AND status <> 'scanning'"
+        )
         async with scoped_session(self._maker, ctx) as session:
             row = (
                 await session.execute(
@@ -363,6 +368,12 @@ class CardStackRepo:
         its condition, or that it isn't a card. A `catalog_id` must be one of the card's own
         candidates (or its match): the answer picks, it never invents a printing."""
         async with scoped_session(self._maker, ctx) as session:
+            # The stack row first, the order a save and a delete take, so an answer landing
+            # with either waits rather than deadlocks.
+            await session.execute(
+                text("SELECT 1 FROM app.card_stacks WHERE id = cast(:id AS uuid) FOR UPDATE"),
+                {"id": stack_id},
+            )
             row = (
                 await session.execute(
                     text(

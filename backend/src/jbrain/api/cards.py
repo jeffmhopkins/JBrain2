@@ -24,7 +24,7 @@ from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import BlobStoreDep, JobQueueDep, SessionMakerDep, ctx_for
 from jbrain.blob_refs import free_unreferenced
 from jbrain.cards.catalog import Match
-from jbrain.cards.job import CARD_SCAN_KIND, enqueue_scan
+from jbrain.cards.job import CARD_SCAN_KIND, MAX_PHOTO_BYTES, enqueue_scan
 from jbrain.cards.page import build_site
 from jbrain.cards.repo import CONDITIONS, CardStackRepo, Stack, StoredCard
 from jbrain.db.session import SessionContext, scoped_session
@@ -37,8 +37,6 @@ router = APIRouter(prefix="/cards", dependencies=[Depends(owner_only)])
 
 # A phone's few-minute clip, uploaded over the LAN; the tunnel caps a request at 100 MB anyway.
 MAX_UPLOAD_BYTES = 2 * 1024**3
-# A photo is read whole into the worker, and a stack may hold 30 of them.
-MAX_PHOTO_BYTES = 50 * 1024**2
 _FREE_MARGIN_BYTES = 1024**3
 MAX_PHOTOS = 30
 _SHA = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
@@ -274,7 +272,7 @@ async def upload(
     too_big = (
         "That file is larger than 2 GB."
         if cap == MAX_UPLOAD_BYTES
-        else ("That photo is larger than 50 MB.")
+        else "That photo is larger than 50 MB."
     )
     if int(raw_length) > cap:
         raise HTTPException(status_code=413, detail=too_big)
@@ -380,7 +378,10 @@ async def rescan_stack(
     if started is None:
         if await jobs.has_active(ctx, CARD_SCAN_KIND, payload_field="stack_id", value=stack_id):
             raise HTTPException(status_code=409, detail="that stack is already being scanned")
-        await repo.start_scan(ctx, stack_id, take_over=True)
+        # Only a stack nothing has touched for a while: a double tap's first scan may be
+        # committed and its job not yet, and has_active cannot see that job.
+        if await repo.start_scan(ctx, stack_id, take_over=True) is None:
+            raise HTTPException(status_code=409, detail="that stack is already being scanned")
     await _enqueue(repo, jobs, ctx, principal.id, stack_id)
     stack = await _get(repo, ctx, stack_id)
     return stack_out(stack, await _share_url(request, settings, ctx, stack))
@@ -550,12 +551,17 @@ async def delete_stack(
     """The stack, its page and its pictures. The clip or photos go too, unless something
     else on the box holds the same bytes."""
     ctx = ctx_for(principal)
-    stack = await _get(repo, ctx, stack_id)
+    if not _is_uuid(stack_id):
+        raise HTTPException(status_code=404, detail="no such stack")
+    # What the delete itself read under its row lock, not an earlier read: a scan or a share
+    # landing in between is then freed or taken down too.
+    stack = await repo.delete(ctx, stack_id)
+    if stack is None:
+        raise HTTPException(status_code=404, detail="no such stack")
     page_sha: str | None = None
     if stack.share_item_id is not None:
         gone = await jshare_store.delete(maker, ctx, stack.share_item_id)
         page_sha = gone.blob_sha256 if gone is not None else None
-    await repo.delete(ctx, stack_id)
     shas: list[str | None] = [
         *stack.source_sha256s,
         *(c.crop_sha256 for c in stack.cards),

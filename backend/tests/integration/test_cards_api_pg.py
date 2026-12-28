@@ -20,6 +20,7 @@ from sqlalchemy.pool import NullPool
 from jbrain import queue
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
+from jbrain.cards import job as card_job
 from jbrain.cards.catalog import Lookup
 from jbrain.cards.job import CARD_SCAN_KIND, CardScanJob
 from jbrain.cards.pipeline import ScanResult
@@ -224,8 +225,11 @@ async def test_scan_answer_share_and_delete(
         assert client.post(f"/api/cards/stacks/{sid}/scan").json()["status"] == "scanning"
         assert client.post(f"/api/cards/stacks/{sid}/scan").status_code == 409
         assert client.post(f"/api/cards/stacks/{sid}/share").status_code == 409
-        # The worker died with the job: the stack is taken over, not stuck for good.
+        # The job failed: right away the stack is still refused (a double tap's job may not be
+        # committed yet), and once it has sat it is taken over, not stuck for good.
         await _drop_queued_scans(maker)
+        assert client.post(f"/api/cards/stacks/{sid}/scan").status_code == 409
+        await _age(maker, sid)
         retaken = client.post(f"/api/cards/stacks/{sid}/scan")
         assert retaken.status_code == 200 and retaken.json()["status"] == "scanning"
         await _run_scans(maker, tmp_path, _result(red=_jpeg("green"), blue=blue))
@@ -248,6 +252,17 @@ async def _drop_queued_scans(maker: async_sessionmaker) -> None:
         await s.execute(
             text("UPDATE app.jobs SET status = 'failed' WHERE kind = :k AND status = 'queued'"),
             {"k": CARD_SCAN_KIND},
+        )
+
+
+async def _age(maker: async_sessionmaker, stack_id: str) -> None:
+    async with scoped_session(maker, queue.SYSTEM_CTX) as s:
+        await s.execute(
+            text(
+                "UPDATE app.card_stacks SET updated_at = now() - interval '5 minutes'"
+                " WHERE id = cast(:id AS uuid)"
+            ),
+            {"id": stack_id},
         )
 
 
@@ -317,3 +332,23 @@ async def test_a_failed_scan_says_why_and_a_deleted_stack_is_skipped(
     gone = _StubbedScan(maker, blobs, router, result=ScanResult())
     await gone.run({"stack_id": stack.id}, ctx)
     assert gone.kinds == []
+
+
+async def test_a_photo_over_the_cap_fails_the_scan_before_it_is_read(
+    maker: async_sessionmaker,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The cap is checked at upload by the declared type; a stack naming a clip's digest as a
+    # photo still never gets it read whole into the worker.
+    monkeypatch.setattr(card_job, "MAX_PHOTO_BYTES", len(CLIP) - 1)
+    blobs = FsBlobStore(tmp_path)
+    sha = await blobs.put(CLIP)
+    repo = CardStackRepo(maker)
+    stack = await repo.create(OWNER, title="t", source_kind="photos", source_sha256s=[sha])
+    router = LlmRouter({"local": FakeLlmClient([])}, {})
+    job = _StubbedScan(maker, blobs, router, result=ScanResult())
+    await job.run({"stack_id": stack.id}, scoped_owner("general"))
+    failed = await repo.get(OWNER, stack.id)
+    assert failed is not None and failed.error == "a photo is larger than 50 MB"
+    assert job.kinds == []

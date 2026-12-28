@@ -29,6 +29,8 @@ from jbrain.workflow.registry import ActionSpec
 log = structlog.get_logger()
 
 CARD_SCAN_KIND = "card_scan"
+# A photo is read whole into the worker, and a stack may hold 30 of them.
+MAX_PHOTO_BYTES = 50 * 1024**2
 
 # In-code only, like `food_estimate`: the API enqueues it directly, no trigger seeds it.
 CARD_SCAN_SPEC = ActionSpec(
@@ -146,6 +148,10 @@ class CardScanJob:
             if not path.is_file():
                 raise RuntimeError("the clip is no longer on the box")
             return path
+        for sha in stack.source_sha256s:
+            # The cap is the upload's, but a stack names its photos by digest alone.
+            if self._blobs.path_for(sha).stat().st_size > MAX_PHOTO_BYTES:
+                raise RuntimeError("a photo is larger than 50 MB")
         return [await self._blobs.get(sha) for sha in stack.source_sha256s]
 
 
