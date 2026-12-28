@@ -256,8 +256,9 @@ reflexes.
   the prompt (GrowBot's is 65,536).
 - **Caps**: at most 80 tool calls and 20 minutes per goal, one goal at a time box-wide, and a
   daily cap on goals (10 to start). The owner's own chat goes first: before each model call
-  the bot checks the live turn roster that `model_calls` keeps, and waits while an owner
-  chat turn is running. That check is new code in B2. The turn pauses (the verb `stop`s and the turn ends
+  the bot waits while an owner chat turn is running, tools included. `model_calls` only
+  holds open model calls, so B2 builds a small roster of running owner turns (opened and
+  closed around each turn, not each call) and checks it. The turn pauses (the verb `stop`s and the turn ends
   with "paused") when no real player is online, counting BDS's connected list minus the bot,
   so it never runs the GPU for an empty world. Its model calls are labeled
   `model_calls.about(activity=GAMES, kind="minecraft_bot")`, and a goal the debug API
