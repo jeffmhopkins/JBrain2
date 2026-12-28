@@ -9,7 +9,7 @@
 
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { tileUrl } from "../../screens/tileScheme";
+import { addBasemap } from "../../screens/basemap";
 
 /** One forecast point in geographic space, plus the vitals the map tones by. */
 export interface HuTrackPointGeo {
@@ -37,24 +37,23 @@ export interface HuMapHandle {
   destroy: () => void;
 }
 
-// Inline tool-view maps always use the dark basemap (matching the app UI); the
-// light/dark toggle lives on the interactive location maps, not these cards.
-const TILE_URL = tileUrl("dark");
-
 /** Draw the storm on real map tiles: the cone polygon, the forecast path, its points
  * (toned by Saffir-Simpson category, past positions muted), and the `you` pin — then
  * frame the whole thing. The card is embedded in a scrolling chat, so the wheel does
  * NOT zoom (it would hijack the page scroll); drag pans and the +/- buttons or a pinch
  * zoom, like the expanded location map. The default Leaflet attribution control is off —
- * on a small phone card its banner overlapped the storm; the required OSM/CARTO credit
+ * on a small phone card its banner overlapped the storm; the required map credit
  * is carried by a compact static caption under the map instead (see HuTrackMap). */
 export function renderHurricaneMap(container: HTMLElement, data: HuMapData): HuMapHandle {
   const map = L.map(container, {
     attributionControl: false,
     zoomControl: true,
     scrollWheelZoom: false,
+    maxZoom: 12,
   });
-  L.tileLayer(TILE_URL, { maxZoom: 12 }).addTo(map);
+  // Always the dark basemap (matching the app UI); the light/dark toggle lives on the
+  // interactive location maps, not these cards.
+  addBasemap(map, "dark", { whileVisible: true });
 
   const bounds: L.LatLng[] = [];
 

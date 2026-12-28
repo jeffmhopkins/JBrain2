@@ -100,7 +100,10 @@ SERVICES: dict[str, str] = {
     "moltbook.com": "moltbook",
 }
 # Hosts that come in numbered or lettered shards, matched by suffix.
-_SUFFIX_SERVICES: tuple[tuple[str, str], ...] = (("basemaps.cartocdn.com", "map-tiles"),)
+_SUFFIX_SERVICES: tuple[tuple[str, str], ...] = (
+    ("basemaps.cartocdn.com", "map-tiles"),
+    ("tiles.openfreemap.org", "map-tiles"),
+)
 
 _INTERNAL_SUFFIXES = (".internal", ".local", ".lan", ".home.arpa", ".localhost")
 

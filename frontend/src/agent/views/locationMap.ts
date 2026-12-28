@@ -1,19 +1,15 @@
 // Leaflet glue for the inline location tool-views (location_map / place_card),
 // isolated from React so the views stay testable — the view vitest mocks this
 // module (jsdom has no layout engine), exactly like screens/LocationScreen.test
-// mocks screens/leafletMap. Tiles come only from the on-box /api/tiles proxy, so
-// the phone never talks to a tile host. Each leg is its OWN polyline — a GPS gap
+// mocks screens/leafletMap. The basemap comes only from the on-box /api/tiles proxy,
+// so the phone never talks to a map host. Each leg is its OWN polyline — a GPS gap
 // is never bridged into one line. Marker colors live in CSS (the teal loc-tv-*
 // classes), keeping tokens-only styling.
 
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { tileUrl } from "../../screens/tileScheme";
-
-// Inline tool-view thumbnails always use the dark basemap (matching the app UI);
-// the light/dark toggle lives on the interactive maps, not these static cards. The
-// shared helper carries the cache-bust token so a style swap refetches here too.
-const TILE_URL = tileUrl("dark");
+import { addBasemap } from "../../screens/basemap";
+import { MAP_CREDIT, MAP_MAX_ZOOM } from "../../screens/tileScheme";
 
 /** A trail leg: a polyline of [lat, lon] pairs (render-only coordinates). */
 export interface TrailLegData {
@@ -34,12 +30,13 @@ function baseMap(container: HTMLElement, interactive: boolean): L.Map {
     doubleClickZoom: interactive,
     boxZoom: interactive,
     keyboard: interactive,
+    maxZoom: MAP_MAX_ZOOM,
     // `tap` is removed in newer Leaflet; cast to keep the option-bag typed loosely.
   } as L.MapOptions);
-  L.tileLayer(TILE_URL, {
-    maxZoom: 19,
-    attribution: "© OpenStreetMap contributors",
-  }).addTo(map);
+  // Inline tool-view maps always use the dark basemap (matching the app UI); the
+  // light/dark toggle lives on the interactive maps, not these cards.
+  addBasemap(map, "dark", { whileVisible: true });
+  if (interactive) map.attributionControl.addAttribution(MAP_CREDIT);
   return map;
 }
 

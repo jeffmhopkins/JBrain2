@@ -5410,11 +5410,14 @@ through. `LocationScreen` is now one screen, top to bottom:
   switch, *Saved places* to add or correct one, and the tiles' credit line) and Leaflet's zoom in the screen's own surfaces. The heat
   weighs each fix by the minutes it stands for (time to the next fix, at most 20), so an
   hour parked runs hot and a drive past stays cool. Leaflet's white credit bar is gone
-  (owner 2026-12-23): the credit *© OpenStreetMap contributors © CARTO* shows as quiet
-  text bottom left on load, folds to a small round *i* after five seconds, and a tap opens
-  it again. Both OSM's attribution guideline and CARTO's free tiles want it seen on the map
-  without a tap, which is why it doesn't live only in the sheet. Tiles stay on the box's
-  `/api/tiles` proxy. Day opens on the trail and Week and Month on the heat map; *Show*
+  (owner 2026-12-23): the credit *© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors*
+  shows as quiet text bottom left on load, folds to a small round *i* after five seconds, and
+  a tap opens it again. OSM's attribution guideline and OpenFreeMap both want it seen on the
+  map without a tap, which is why it doesn't live only in the sheet. The basemap is
+  OpenFreeMap's vector tiles (its *dark* and *positron* styles), drawn by MapLibre inside
+  Leaflet's tile pane so it stays sharp to zoom 20, past where picture tiles ran out
+  (owner 2026-12-28, after CARTO began stamping "API key required" on keyless tiles). The
+  style, tiles, fonts and icons all come from the box's `/api/tiles` proxy. Day opens on the trail and Week and Month on the heat map; *Show*
   switches either (owner 2026-12-24), until the span changes.
 - **Day**: a strip of the last seven days plus a date picker; the readout *7:46 PM · Home*;
   the **time bar** across the day's **place band** (each stop a color slot, trips gray)

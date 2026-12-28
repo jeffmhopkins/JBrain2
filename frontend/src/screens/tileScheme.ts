@@ -1,27 +1,31 @@
-// Basemap tile scheme + URL helpers, kept side-effect free (no Leaflet import) so
-// the interactive maps (leafletMap.ts) and the inline tool-view thumbnails
-// (agent/views/locationMap.ts) share one source of truth — including the
-// cache-busting version token.
+// Basemap scheme + URL helpers, kept side-effect free (no Leaflet import) so the
+// interactive maps (leafletMap.ts), the inline tool-view maps and the basemap layer
+// (basemap.ts) share one source of truth — including the cache-busting version token.
 
 export type TileScheme = "dark" | "light";
 
-/** The tiles' credit, which OpenStreetMap's license and CARTO's free tiles both require. */
-export const MAP_CREDIT = "© OpenStreetMap contributors © CARTO";
+/** The map's credit: OpenStreetMap's and OpenMapTiles' licenses require theirs, and
+ * OpenFreeMap, which serves the tiles for free, asks for its name beside them. */
+export const MAP_CREDIT = "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors";
 
 const TILE_SCHEME_KEY = "jbrain.map.tileScheme";
 const DEFAULT_TILE_SCHEME: TileScheme = "dark";
 
-// Bump to force every client to refetch tiles. The token is part of the request
-// URL (the browser/WebView's cache key), so a new value sidesteps the 30-day tile
-// cache with no UI and no app update — clients pick it up on the next load of the
-// new frontend bundle. Use this when an upstream style changes but the scheme path
-// stays the same (otherwise clients would serve stale tiles until the cache ages).
-export const TILE_CACHE_VERSION = "1";
+// Bump to force every client to reread the style. The token is part of the request
+// URL (the browser/WebView's cache key), so a new value sidesteps the day-long style
+// cache with no UI and no app update — clients pick it up on the next load of the new
+// frontend bundle.
+export const TILE_CACHE_VERSION = "2";
 
-/** The proxy URL template for a scheme, carrying the cache-bust token. */
-export function tileUrl(scheme: TileScheme): string {
-  return `/api/tiles/${scheme}/{z}/{x}/{y}.png?v=${TILE_CACHE_VERSION}`;
+/** The box's style for a scheme: MapLibre draws the map from it, and every tile, font
+ * and icon it names is on the box too. */
+export function styleUrl(scheme: TileScheme): string {
+  return `/api/tiles/style/${scheme}.json?v=${TILE_CACHE_VERSION}`;
 }
+
+/** How far in the maps zoom. The vector tiles stop at 14 and MapLibre draws closer zooms
+ * from them, still sharp: past street level, where the old picture tiles ran out. */
+export const MAP_MAX_ZOOM = 20;
 
 /** The owner's last basemap choice, persisted so a reload (or a tab/app switch)
  * keeps it. Defaults to dark — matching the app UI — and tolerates a missing or

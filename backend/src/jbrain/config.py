@@ -101,29 +101,22 @@ class Settings(BaseSettings):
     # for links meant for other people when `public_base_url` is unset: in tunnel mode the
     # api sees plain HTTP on that name and could not tell the visitor's scheme from a request.
     public_domain: str = ""
-    # Map basemap tiles, served through the server-side proxy/cache (api/tiles.py)
-    # so the phone fetches tiles only from this box, never a third-party tile host.
+    # Map basemap, served through the server-side proxy/cache (api/tiles.py) so the
+    # phone fetches map data only from this box, never a third-party map host.
     # A DELIBERATE relaxation of the location plan's L1 ("no tiles leave the box"):
-    # the server fetches-and-caches upstream tiles, so the upstream learns the
-    # coarse map areas the owner browses (tied to the server IP, never the device).
+    # the server fetches-and-caches upstream data, so the upstream learns the coarse
+    # map areas the owner browses (zoom-14 vector tiles, tied to the server IP, never
+    # the device).
     #
-    # Two selectable schemes — `dark` and `light` — each a separate upstream with its
-    # OWN on-disk cache namespace, so the app's tile toggle never serves one scheme's
-    # cached z/x/y under the other. The endpoint takes the scheme as a path segment
-    # (/api/tiles/{scheme}/{z}/{x}/{y}.png); the default is what a request to an
-    # unknown/legacy path resolves to. Empty disables THAT scheme (its requests 404
-    # and the map degrades to the on-box schematic); an empty default scheme disables
-    # tiles for clients that don't pin a scheme.
-    # Defaults: CARTO "Dark Matter" / "Positron" — clean, minimal basemaps. Keyless;
-    # © OpenStreetMap © CARTO. Swap either to any {z}/{x}/{y}.png raster style; the
-    # cache namespaces by URL, so a change re-fetches cleanly (no stale-style tiles).
-    tile_upstream_url: str = "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
-    tile_upstream_url_light: str = "https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png"
-    tile_default_scheme: str = "dark"
-    # Sent on every upstream tile fetch — OSM's tile policy requires an honest UA.
+    # OpenFreeMap: free, keyless vector tiles (© OpenMapTiles, data © OpenStreetMap),
+    # drawn on the phone by MapLibre so they stay sharp at any zoom. The two schemes are
+    # its named styles. Empty upstream disables the map (the schematic stands in).
+    map_upstream_url: str = "https://tiles.openfreemap.org"
+    map_style_dark: str = "dark"
+    map_style_light: str = "positron"
+    # Sent on every upstream fetch: OpenFreeMap asks non-browser clients for a unique UA.
     tile_user_agent: str = "JBrain2 self-hosted personal instance"
     tile_cache_dir: str = "/data/tiles"
-    tile_max_zoom: int = 19
     # Pinned, owner-configured base URLs for the egress connectors (#9). Free,
     # no-auth NLM services; the egress guard fills only typed slots, never a URL.
     rxnav_url: str = "https://rxnav.nlm.nih.gov"
