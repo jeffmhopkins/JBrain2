@@ -26,7 +26,14 @@ from jbrain.blob_refs import free_unreferenced
 from jbrain.cards.catalog import Match
 from jbrain.cards.job import CARD_SCAN_KIND, MAX_PHOTO_BYTES, enqueue_scan
 from jbrain.cards.page import build_site
-from jbrain.cards.repo import CONDITIONS, REJECTED, CardStackRepo, Stack, StoredCard
+from jbrain.cards.repo import (
+    CONDITIONS,
+    DEFAULT_TITLE,
+    REJECTED,
+    CardStackRepo,
+    Stack,
+    StoredCard,
+)
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.jshare import store as jshare_store
 from jbrain.jshare.content import new_slug
@@ -63,6 +70,20 @@ class UploadRef(BaseModel):
 class StackIn(BaseModel):
     title: str = Field(default="", max_length=120)
     uploads: list[UploadRef] = Field(min_length=1, max_length=MAX_PHOTOS)
+
+
+class AddIn(BaseModel):
+    uploads: list[UploadRef] = Field(min_length=1, max_length=MAX_PHOTOS)
+
+
+class CombineIn(BaseModel):
+    # The stack whose cards move here; it is deleted once they have.
+    from_stack_id: str = Field(min_length=1, max_length=40)
+
+
+class RereadIn(BaseModel):
+    # A new picture of the card, uploaded first; none reads its own picture again.
+    upload: UploadRef | None = None
 
 
 class PriceOut(BaseModel):
@@ -112,6 +133,13 @@ class CardOut(BaseModel):
     removed: bool
     value: float | None
     currency: str | None
+    # The picture it was read from (a photo, or the still a clip was held on).
+    source_sha256: str | None = None
+    # The owner answered about it: kept when the stack is scanned again.
+    fixed: bool = False
+    # Being read again on its own, or why the last try failed.
+    rereading: bool = False
+    reread_error: str | None = None
 
 
 class TraceStepOut(BaseModel):
@@ -149,6 +177,9 @@ class StackOut(BaseModel):
     cards: list[CardOut]
     # The scan's steps, live while it runs and kept after; empty in the list of stacks.
     trace: list[TraceStepOut] = Field(default_factory=list)
+    # The page was built before the stack last changed: Update page brings it up to date.
+    share_stale: bool = False
+    source_count: int = 0
 
 
 class CardPatch(BaseModel):
@@ -212,6 +243,10 @@ def card_out(card: StoredCard) -> CardOut:
         removed=card.removed,
         value=card.value,
         currency=card.currency,
+        source_sha256=card.source_sha256,
+        fixed=card.fixed,
+        rereading=card.rereading,
+        reread_error=card.reread_error,
     )
 
 
@@ -257,6 +292,8 @@ def stack_out(stack: Stack, share_url: str | None) -> StackOut:
         share_url=share_url,
         cards=[card_out(c) for c in [*kept, *removed]],
         trace=[_step_out(step) for step in stack.trace],
+        share_stale=share_url is not None and stack.share_stale,
+        source_count=len(stack.source_sha256s),
     )
 
 
@@ -347,7 +384,8 @@ async def create_stack(
         raise HTTPException(status_code=422, detail="scan one video on its own, or only photos")
     ctx = ctx_for(principal)
     kind = "video" if videos else "photos"
-    title = body.title.strip() or ("Card video" if videos else "Card photos")
+    # Unnamed, the stack is named after its most valuable card once it is scanned.
+    title = body.title.strip() or DEFAULT_TITLE
     try:
         stack = await repo.create(
             ctx,
@@ -356,6 +394,8 @@ async def create_stack(
             source_sha256s=[u.sha256 for u in body.uploads],
             blobs=blobs,
         )
+        if body.title.strip():
+            await repo.rename(ctx, stack.id, body.title.strip())
     except LookupError:
         raise HTTPException(status_code=409, detail="an upload is missing; send it again") from None
     await _enqueue(repo, jobs, ctx, principal.id, stack.id)
@@ -406,9 +446,10 @@ async def rescan_stack(
     request: Request,
     settings: SettingsDep,
 ) -> StackOut:
-    """Scan the stack again from its clip or photos; the owner's answers start over with
-    the new reads. A stack left `scanning` with no job behind it (a killed worker) is
-    taken over rather than refused, so it never needs a delete to recover."""
+    """Scan the stack again from its clips and photos. A card read the same way again keeps
+    the owner's answers on it, and a card the owner deleted stays out. A stack left
+    `scanning` with no job behind it (a killed worker) is taken over rather than refused,
+    so it never needs a delete to recover."""
     ctx = ctx_for(principal)
     await _get(repo, ctx, stack_id)
     started = await repo.start_scan(ctx, stack_id)
@@ -528,6 +569,7 @@ async def share_stack(
         )
         if replaced is not None:
             item, old_sha = replaced
+            await repo.mark_shared(ctx, stack_id)
             if old_sha != sha:
                 await _free(maker, ctx, blobs, [old_sha])
     if item is None:
@@ -602,6 +644,181 @@ async def delete_stack(
     shas: list[str | None] = [
         *stack.source_sha256s,
         *(c.crop_sha256 for c in stack.cards),
+        *(c.source_sha256 for c in stack.cards),
         page_sha,
     ]
     await _free(maker, ctx, blobs, shas)
+
+
+def _media_type(head: bytes) -> str:
+    """What a stored picture is, from its first bytes: a photo keeps its own format."""
+    if head.startswith(b"\x89PNG"):
+        return "image/png"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    if head[4:12] in (b"ftypheic", b"ftypheix", b"ftypmif1"):
+        return "image/heic"
+    return "image/jpeg"
+
+
+@router.get("/stacks/{stack_id}/sources/{sha256}")
+async def card_source(
+    stack_id: str, sha256: str, principal: PrincipalDep, repo: RepoDep, blobs: BlobStoreDep
+) -> Response:
+    """The picture a card was read from, only when it is one of this stack's cards'."""
+    stack = await _get(repo, ctx_for(principal), stack_id)
+    if not any(c.source_sha256 == sha256 for c in stack.cards):
+        raise HTTPException(status_code=404, detail="no such picture")
+    try:
+        data = await blobs.get(sha256)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="no such picture") from None
+    return Response(
+        data,
+        media_type=_media_type(data[:16]),
+        headers={"Cache-Control": "private, max-age=31536000, immutable"},
+    )
+
+
+def _kinds(uploads: list[UploadRef]) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    for u in uploads:
+        if u.media_type.startswith("video/"):
+            out.append(("video", u.sha256))
+        elif u.media_type.startswith("image/"):
+            out.append(("photo", u.sha256))
+        else:
+            raise HTTPException(status_code=422, detail="only videos and photos can be scanned")
+    return out
+
+
+@router.post("/stacks/{stack_id}/add")
+async def add_to_stack(
+    stack_id: str,
+    body: AddIn,
+    principal: PrincipalDep,
+    repo: RepoDep,
+    jobs: JobQueueDep,
+    blobs: BlobStoreDep,
+    request: Request,
+    settings: SettingsDep,
+) -> StackOut:
+    """More cards for a stack: the clips or photos are added to it and only they are
+    scanned; the cards it has, and the owner's answers on them, stay."""
+    ctx = ctx_for(principal)
+    await _get(repo, ctx, stack_id)
+    sources = _kinds(body.uploads)
+    try:
+        started = await repo.add_sources(ctx, stack_id, sources, blobs=blobs)
+    except LookupError:
+        raise HTTPException(status_code=409, detail="an upload is missing; send it again") from None
+    if started is None:
+        raise HTTPException(
+            status_code=409, detail="the stack is being scanned, or would hold too many files"
+        )
+    try:
+        await enqueue_scan(
+            jobs, ctx, principal.id, stack_id, mode="add", sources=[sha for _, sha in sources]
+        )
+    except Exception:
+        await repo.fail_scan(ctx, stack_id, "the scan could not be queued; scan again")
+        raise
+    stack = await _get(repo, ctx, stack_id)
+    return stack_out(stack, await _share_url(request, settings, ctx, stack))
+
+
+@router.post("/stacks/{stack_id}/combine")
+async def combine_stacks(
+    stack_id: str,
+    body: CombineIn,
+    principal: PrincipalDep,
+    repo: RepoDep,
+    blobs: BlobStoreDep,
+    maker: SessionMakerDep,
+    request: Request,
+    settings: SettingsDep,
+) -> StackOut:
+    """Move another stack's cards here, with the owner's answers on them, and delete it. Its
+    share page is taken down; this stack's page, if it has one, is marked out of date."""
+    ctx = ctx_for(principal)
+    if not (_is_uuid(stack_id) and _is_uuid(body.from_stack_id)):
+        raise HTTPException(status_code=404, detail="no such stack")
+    if stack_id == body.from_stack_id:
+        raise HTTPException(status_code=422, detail="a stack can't be combined with itself")
+    merged = await repo.combine(ctx, stack_id, body.from_stack_id)
+    if merged is None:
+        raise HTTPException(
+            status_code=409,
+            detail="both stacks must exist and be done scanning, and hold 200 files at most",
+        )
+    if merged.share_item_id is not None:
+        gone = await jshare_store.delete(maker, ctx, merged.share_item_id)
+        if gone is not None:
+            await _free(maker, ctx, blobs, [gone.blob_sha256])
+    await repo.retitle(ctx, stack_id)
+    log.info("cards.combined", into=stack_id, merged=body.from_stack_id)
+    stack = await _get(repo, ctx, stack_id)
+    return stack_out(stack, await _share_url(request, settings, ctx, stack))
+
+
+@router.delete("/stacks/{stack_id}/cards/{card_id}")
+async def delete_card(
+    stack_id: str,
+    card_id: str,
+    principal: PrincipalDep,
+    repo: RepoDep,
+    blobs: BlobStoreDep,
+    maker: SessionMakerDep,
+    request: Request,
+    settings: SettingsDep,
+) -> StackOut:
+    """A card the owner no longer has (sold, given away): gone from the stack and its total,
+    and left out when the stack is scanned again. "Not a card" is for a misread instead."""
+    ctx = ctx_for(principal)
+    if not (_is_uuid(stack_id) and _is_uuid(card_id)):
+        raise HTTPException(status_code=404, detail="no such card")
+    await _get(repo, ctx, stack_id)
+    card = await repo.delete_card(ctx, stack_id, card_id)
+    if card is None:
+        raise HTTPException(status_code=409, detail="no such card, or the stack is scanning")
+    await _free(maker, ctx, blobs, [card.crop_sha256, card.source_sha256])
+    await repo.retitle(ctx, stack_id)
+    stack = await _get(repo, ctx, stack_id)
+    return stack_out(stack, await _share_url(request, settings, ctx, stack))
+
+
+@router.post("/stacks/{stack_id}/cards/{card_id}/reread")
+async def reread_card(
+    stack_id: str,
+    card_id: str,
+    body: RereadIn,
+    principal: PrincipalDep,
+    repo: RepoDep,
+    jobs: JobQueueDep,
+    blobs: BlobStoreDep,
+) -> CardOut:
+    """Read one card again, from its own picture or a new one the owner just took, without
+    scanning the whole stack. The owner's answers on it start over with the new read."""
+    ctx = ctx_for(principal)
+    if not (_is_uuid(stack_id) and _is_uuid(card_id)):
+        raise HTTPException(status_code=404, detail="no such card")
+    await _get(repo, ctx, stack_id)
+    sha: str | None = None
+    if body.upload is not None:
+        if not body.upload.media_type.startswith("image/"):
+            raise HTTPException(status_code=422, detail="a card is read again from a photo")
+        if not await blobs.exists(body.upload.sha256):
+            raise HTTPException(status_code=409, detail="the upload is missing; send it again")
+        sha = body.upload.sha256
+    card = await repo.start_reread(ctx, stack_id, card_id, sha)
+    if card is None:
+        raise HTTPException(
+            status_code=409,
+            detail="no such card, it is already being read, or the stack is scanning",
+        )
+    try:
+        await enqueue_scan(jobs, ctx, principal.id, stack_id, mode="card", card_id=card_id)
+    except Exception:
+        await repo.fail_reread(ctx, stack_id, card_id, "it could not be queued; try again")
+        raise
+    return card_out(card)

@@ -6,6 +6,7 @@ decides whether a stack is visible; a narrowed session without `general` sees no
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -25,6 +26,24 @@ CARDS_DOMAIN = "general"
 CONDITIONS = ("NM", "LP", "MP", "HP", "unknown")
 # The owner's "none of these": the card stays unmatched but is no longer asked about.
 REJECTED = "you said it is none of these"
+DEFAULT_TITLE = "New stack"
+MAX_SOURCES = 200
+
+
+def card_key(name: str, number: str | None) -> str:
+    """A card by what was read off it: how a rescan finds the owner's answers and deletions
+    again, since the rows themselves are replaced."""
+    return f"{name.strip().lower()}|{(number or '').strip().upper()}"
+
+
+def auto_title(cards: Sequence[StoredCard]) -> str:
+    """A stack named after its most valuable card, so two stacks never both read "Card
+    photos"."""
+    if not cards:
+        return DEFAULT_TITLE
+    top = cards[0].match.name if cards[0].match is not None else cards[0].name
+    rest = len(cards) - 1
+    return top if rest == 0 else f"{top} and {rest} more"
 
 
 @dataclass(frozen=True)
@@ -51,6 +70,16 @@ class StoredCard:
     candidates: tuple[Match, ...]
     question: str
     removed: bool
+    # The picture it was read from; the owner answered about it (kept through a rescan); a
+    # read of this card alone is running, or why the last one failed.
+    source_sha256: str | None = None
+    fixed: bool = False
+    rereading: bool = False
+    reread_error: str | None = None
+
+    @property
+    def key(self) -> str:
+        return card_key(self.name, self.number)
 
     @property
     def value(self) -> float | None:
@@ -79,6 +108,30 @@ class Stack:
     trace: tuple[dict[str, Any], ...] = field(default=())
     # The scan that owns the stack now; a job writes only while it still holds it.
     scan_id: str = ""
+    # Per source, "video" or "photo": a stack added to or combined can hold both.
+    source_kinds: tuple[str, ...] = ()
+    # The cards the owner deleted, by `card_key`, so a rescan does not bring them back.
+    gone: tuple[str, ...] = ()
+    auto_title: bool = False
+    edited_at: datetime | None = None
+    shared_at: datetime | None = None
+
+    @property
+    def share_stale(self) -> bool:
+        """The page was built before the stack last changed."""
+        return (
+            self.share_item_id is not None
+            and self.shared_at is not None
+            and self.edited_at is not None
+            and self.edited_at > self.shared_at
+        )
+
+    @property
+    def sources(self) -> list[tuple[str, str]]:
+        kinds = self.source_kinds or (
+            ("video" if self.source_kind == "video" else "photo",) * len(self.source_sha256s)
+        )
+        return list(zip(kinds, self.source_sha256s, strict=False))
 
     @property
     def kept(self) -> list[StoredCard]:
@@ -104,12 +157,13 @@ class Stack:
 
 _STACK_FIELDS = (
     "id, title, source_kind, source_sha256s, status, error, frames, stills, share_item_id,"
-    " created_at, scanned_at, scan_id"
+    " created_at, scanned_at, scan_id, source_kinds, gone, auto_title, edited_at, shared_at"
 )
 _CARD_FIELDS = (
     "id, position, kind, name, number, set_name, illustrator, hp, attacks, rarity,"
     " first_edition, condition, condition_notes, confidence, number_confidence, timestamp_ms,"
-    " seen, crop_sha256, match, candidates, question, removed"
+    " seen, crop_sha256, match, candidates, question, removed, source_sha256, fixed, rereading,"
+    " reread_error"
 )
 
 
@@ -136,6 +190,11 @@ def _stack(
         cards=tuple(cards),
         trace=tuple(trace),
         scan_id=str(row.scan_id),
+        source_kinds=tuple(row.source_kinds or ()),
+        gone=tuple(str(g) for g in (row.gone or ()) if isinstance(g, str)),
+        auto_title=bool(row.auto_title),
+        edited_at=row.edited_at,
+        shared_at=row.shared_at,
     )
 
 
@@ -164,6 +223,10 @@ def _card(row: Any) -> StoredCard:
         candidates=tuple(m for m in (match_from_json(c) for c in candidates) if m is not None),
         question=row.question,
         removed=bool(row.removed),
+        source_sha256=row.source_sha256,
+        fixed=bool(row.fixed),
+        rereading=bool(row.rereading),
+        reread_error=row.reread_error,
     )
 
 
@@ -179,6 +242,7 @@ class CardStackRepo:
         source_kind: str,
         source_sha256s: Sequence[str],
         blobs: BlobStore | None = None,
+        source_kinds: Sequence[str] | None = None,
     ) -> Stack:
         """With `blobs`, the stack is recorded under its bytes' blob locks, and only while
         they are still stored: a delete freeing identical bytes cannot unlink them between
@@ -192,8 +256,8 @@ class CardStackRepo:
                 await session.execute(
                     text(
                         "INSERT INTO app.card_stacks (principal_id, title, source_kind,"
-                        " source_sha256s, domain_code)"
-                        " VALUES (cast(:pid AS uuid), :title, :kind, :shas, :domain)"
+                        " source_sha256s, source_kinds, domain_code)"
+                        " VALUES (cast(:pid AS uuid), :title, :kind, :shas, :kinds, :domain)"
                         f" RETURNING {_STACK_FIELDS}"
                     ),
                     {
@@ -201,6 +265,11 @@ class CardStackRepo:
                         "title": title,
                         "kind": source_kind,
                         "shas": list(source_sha256s),
+                        "kinds": list(
+                            source_kinds
+                            or [("video" if source_kind == "video" else "photo")]
+                            * len(source_sha256s)
+                        ),
                         "domain": CARDS_DOMAIN,
                     },
                 )
@@ -284,22 +353,35 @@ class CardStackRepo:
         blobs: BlobStore | None = None,
         trace: Sequence[dict[str, Any]] = (),
         scan_id: str | None = None,
+        append: bool = False,
     ) -> list[str] | None:
-        """The scan's cards, replacing any earlier scan's, with each crop's digest. Returns the
-        replaced cards' crop digests (for the caller to free), or None when the stack was
-        deleted while it scanned.
+        """The scan's cards with each crop's digest. A whole-stack scan replaces the earlier
+        scan's cards, keeping the owner's answers on a card read the same way again and
+        leaving out the cards the owner deleted; `append` (cards added to the stack) puts
+        them after the ones it has. Returns the replaced cards' picture digests (for the
+        caller to free), or None when the stack was deleted, or taken over, while it scanned.
 
-        `crops` (digest to bytes) are stored here, under their blob locks and inside the
-        transaction that records them, so a concurrent free of identical bytes cannot unlink
-        a file between its put and its row; a vanished stack stores none."""
+        `crops` (digest to bytes), and each card's still, are stored here, under their blob
+        locks and inside the transaction that records them, so a concurrent free of identical
+        bytes cannot unlink a file between its put and its row; a vanished stack stores none.
+        """
+        pictures = dict(crops or {})
+        stills_of: list[str | None] = []
+        for card, _ in cards:
+            if card.still_jpeg:
+                sha = hashlib.sha256(card.still_jpeg).hexdigest()
+                pictures.setdefault(sha, card.still_jpeg)
+                stills_of.append(sha)
+            else:
+                stills_of.append(None)
         async with scoped_session(self._maker, ctx) as session:
             found = (
                 await session.execute(
                     text(
                         "UPDATE app.card_stacks SET status = 'ready', error = NULL,"
                         " frames = :frames, stills = :stills, scanned_at = now(),"
-                        " trace = cast(:trace AS jsonb), updated_at = now()"
-                        f" WHERE id = cast(:id AS uuid){_HELD} RETURNING id"
+                        " trace = cast(:trace AS jsonb), updated_at = now(), edited_at = now()"
+                        f" WHERE id = cast(:id AS uuid){_HELD} RETURNING gone"
                     ),
                     {
                         "id": stack_id,
@@ -312,33 +394,68 @@ class CardStackRepo:
             ).first()
             if found is None:
                 return None
-            if crops and blobs is not None:
-                for sha in await lock_blobs(session, crops):
+            if pictures and blobs is not None:
+                for sha in await lock_blobs(session, pictures):
                     if not await blobs.exists(sha):
-                        await blobs.put(crops[sha])
-            old = (
-                await session.execute(
-                    text(
-                        "DELETE FROM app.card_stack_cards WHERE stack_id = cast(:id AS uuid)"
-                        " RETURNING crop_sha256"
-                    ),
-                    {"id": stack_id},
-                )
-            ).all()
-            for position, (card, crop_sha) in enumerate(cards):
+                        await blobs.put(pictures[sha])
+            gone = {g for g in (found.gone or ()) if isinstance(g, str)}
+            start = 0
+            answered: dict[str, StoredCard] = {}
+            old: Sequence[Any] = ()
+            if append:
+                start = (
+                    await session.execute(
+                        text(
+                            "SELECT coalesce(max(position) + 1, 0) FROM app.card_stack_cards"
+                            " WHERE stack_id = cast(:id AS uuid)"
+                        ),
+                        {"id": stack_id},
+                    )
+                ).scalar_one()
+            else:
+                old = (
+                    await session.execute(
+                        text(
+                            "DELETE FROM app.card_stack_cards WHERE stack_id = cast(:id AS uuid)"
+                            f" RETURNING {_CARD_FIELDS}"
+                        ),
+                        {"id": stack_id},
+                    )
+                ).all()
+                for row in old:
+                    prior = _card(row)
+                    if prior.fixed:
+                        answered.setdefault(prior.key, prior)
+            position = start
+            for (card, crop_sha), still_sha in zip(cards, stills_of, strict=True):
                 read = card.read
+                key = card_key(read.name, read.number)
+                if key in gone:
+                    continue
+                prior = answered.pop(key, None)
+                match = card.lookup.match
+                candidates = list(card.lookup.candidates)
+                question = "" if match is not None else card.lookup.reason
+                condition, removed = read.condition, False
+                if prior is not None:
+                    match, candidates, question = (
+                        prior.match,
+                        list(prior.candidates),
+                        prior.question,
+                    )
+                    condition, removed = prior.condition, prior.removed
                 await session.execute(
                     text(
                         "INSERT INTO app.card_stack_cards (stack_id, position, kind, name,"
                         " number, set_name, illustrator, hp, attacks, rarity, first_edition,"
                         " condition, condition_notes, confidence, number_confidence,"
                         " timestamp_ms, seen, crop_sha256, match, candidates, question,"
-                        " domain_code)"
+                        " removed, source_sha256, fixed, domain_code)"
                         " VALUES (cast(:stack AS uuid), :position, :kind, :name, :number,"
                         " :set_name, :illustrator, :hp, :attacks, :rarity, :first_edition,"
                         " :condition, :notes, :confidence, :number_confidence, :ts, :seen,"
                         " :crop, cast(:match AS jsonb), cast(:candidates AS jsonb), :question,"
-                        " :domain)"
+                        " :removed, :source, :fixed, :domain)"
                     ),
                     {
                         "stack": stack_id,
@@ -352,24 +469,24 @@ class CardStackRepo:
                         "attacks": list(read.attacks),
                         "rarity": read.rarity,
                         "first_edition": read.first_edition,
-                        "condition": read.condition,
+                        "condition": condition,
                         "notes": read.condition_notes,
                         "confidence": read.confidence,
                         "number_confidence": read.number_confidence,
                         "ts": card.timestamp_ms,
                         "seen": card.seen,
                         "crop": crop_sha,
-                        "match": (
-                            json.dumps(match_json(card.lookup.match))
-                            if card.lookup.match is not None
-                            else None
-                        ),
-                        "candidates": json.dumps([match_json(m) for m in card.lookup.candidates]),
-                        "question": "" if card.lookup.match is not None else card.lookup.reason,
+                        "match": json.dumps(match_json(match)) if match is not None else None,
+                        "candidates": json.dumps([match_json(m) for m in candidates]),
+                        "question": question,
+                        "removed": removed,
+                        "source": still_sha,
+                        "fixed": prior is not None,
                         "domain": CARDS_DOMAIN,
                     },
                 )
-        return [r.crop_sha256 for r in old if r.crop_sha256]
+                position += 1
+        return [sha for r in old for sha in (r.crop_sha256, r.source_sha256) if sha]
 
     async def fail_scan(
         self,
@@ -471,14 +588,17 @@ class CardStackRepo:
                     text(
                         "UPDATE app.card_stack_cards SET match = cast(:match AS jsonb),"
                         " candidates = cast(:candidates AS jsonb), question = :question,"
-                        " condition = :condition, removed = :removed"
+                        " condition = :condition, removed = :removed, fixed = true"
                         f" WHERE id = cast(:card AS uuid) RETURNING {_CARD_FIELDS}"
                     ),
                     values,
                 )
             ).one()
             await session.execute(
-                text("UPDATE app.card_stacks SET updated_at = now() WHERE id = cast(:id AS uuid)"),
+                text(
+                    "UPDATE app.card_stacks SET updated_at = now(), edited_at = now()"
+                    " WHERE id = cast(:id AS uuid)"
+                ),
                 {"id": stack_id},
             )
         return _card(updated)
@@ -488,8 +608,8 @@ class CardStackRepo:
             found = (
                 await session.execute(
                     text(
-                        "UPDATE app.card_stacks SET title = :title, updated_at = now()"
-                        " WHERE id = cast(:id AS uuid) RETURNING id"
+                        "UPDATE app.card_stacks SET title = :title, auto_title = false,"
+                        " updated_at = now() WHERE id = cast(:id AS uuid) RETURNING id"
                     ),
                     {"id": stack_id, "title": title},
                 )
@@ -500,7 +620,8 @@ class CardStackRepo:
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 text(
-                    "UPDATE app.card_stacks SET share_item_id = cast(:item AS uuid)"
+                    "UPDATE app.card_stacks SET share_item_id = cast(:item AS uuid),"
+                    " shared_at = CASE WHEN :item IS NULL THEN NULL ELSE now() END"
                     " WHERE id = cast(:id AS uuid)"
                 ),
                 {"id": stack_id, "item": item_id},
@@ -513,7 +634,8 @@ class CardStackRepo:
             won = (
                 await session.execute(
                     text(
-                        "UPDATE app.card_stacks SET share_item_id = cast(:item AS uuid)"
+                        "UPDATE app.card_stacks SET share_item_id = cast(:item AS uuid),"
+                        " shared_at = now()"
                         " WHERE id = cast(:id AS uuid) AND share_item_id IS NULL RETURNING id"
                     ),
                     {"id": stack_id, "item": item_id},
@@ -551,3 +673,279 @@ class CardStackRepo:
                 {"id": stack_id},
             )
         return _stack(row, [_card(c) for c in cards])
+
+    async def mark_shared(self, ctx: SessionContext, stack_id: str) -> None:
+        """The page was rebuilt from the stack as it is now."""
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text("UPDATE app.card_stacks SET shared_at = now() WHERE id = cast(:id AS uuid)"),
+                {"id": stack_id},
+            )
+
+    async def retitle(self, ctx: SessionContext, stack_id: str) -> None:
+        """Name a stack the owner hasn't named after its most valuable card."""
+        stack = await self.get(ctx, stack_id)
+        if stack is None or not stack.auto_title:
+            return
+        title = auto_title(stack.kept)[:120]
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.card_stacks SET title = :title"
+                    " WHERE id = cast(:id AS uuid) AND auto_title"
+                ),
+                {"id": stack_id, "title": title},
+            )
+
+    async def add_sources(
+        self,
+        ctx: SessionContext,
+        stack_id: str,
+        sources: Sequence[tuple[str, str]],
+        *,
+        blobs: BlobStore | None = None,
+    ) -> Stack | None:
+        """More clips or photos on a stack that is not scanning, which then scans just them
+        (the job's `add` mode). None when the stack is scanning, or would pass
+        `MAX_SOURCES`; LookupError when an upload is gone."""
+        async with scoped_session(self._maker, ctx) as session:
+            if blobs is not None:
+                for sha in await lock_blobs(session, [sha for _, sha in sources]):
+                    if not await blobs.exists(sha):
+                        raise LookupError(sha)
+            row = (
+                await session.execute(
+                    text(
+                        "UPDATE app.card_stacks SET"
+                        " source_sha256s = source_sha256s || cast(:shas AS text[]),"
+                        " source_kinds = source_kinds || cast(:kinds AS text[]),"
+                        " source_kind = CASE WHEN source_kind = :kind THEN source_kind"
+                        "   ELSE 'mixed' END,"
+                        " status = 'scanning', error = NULL, trace = '[]'::jsonb,"
+                        " scan_id = gen_random_uuid(), updated_at = now()"
+                        " WHERE id = cast(:id AS uuid) AND status <> 'scanning'"
+                        " AND cardinality(source_sha256s) + :n <= :cap"
+                        f" RETURNING {_STACK_FIELDS}"
+                    ),
+                    {
+                        "id": stack_id,
+                        "shas": [sha for _, sha in sources],
+                        "kinds": [kind for kind, _ in sources],
+                        "kind": "video" if all(k == "video" for k, _ in sources) else "photos",
+                        "n": len(sources),
+                        "cap": MAX_SOURCES,
+                    },
+                )
+            ).first()
+        return _stack(row) if row is not None else None
+
+    async def delete_card(
+        self, ctx: SessionContext, stack_id: str, card_id: str
+    ) -> StoredCard | None:
+        """A card the owner no longer has: gone from the stack, and remembered by what was read
+        off it so a rescan leaves it out. None when there is no such card, or the stack is
+        scanning (its save would race the delete)."""
+        async with scoped_session(self._maker, ctx) as session:
+            held = (
+                await session.execute(
+                    text(
+                        "SELECT status FROM app.card_stacks WHERE id = cast(:id AS uuid) FOR UPDATE"
+                    ),
+                    {"id": stack_id},
+                )
+            ).first()
+            if held is None or held.status == "scanning":
+                return None
+            row = (
+                await session.execute(
+                    text(
+                        "DELETE FROM app.card_stack_cards WHERE id = cast(:card AS uuid)"
+                        f" AND stack_id = cast(:id AS uuid) RETURNING {_CARD_FIELDS}"
+                    ),
+                    {"id": stack_id, "card": card_id},
+                )
+            ).first()
+            if row is None:
+                return None
+            card = _card(row)
+            await session.execute(
+                text(
+                    "UPDATE app.card_stacks SET gone = CASE"
+                    " WHEN gone @> cast(:key AS jsonb) THEN gone"
+                    " ELSE gone || cast(:key AS jsonb) END,"
+                    " updated_at = now(), edited_at = now() WHERE id = cast(:id AS uuid)"
+                ),
+                {"id": stack_id, "key": json.dumps([card.key])},
+            )
+        return card
+
+    async def combine(self, ctx: SessionContext, into_id: str, from_id: str) -> Stack | None:
+        """Move every card of `from_id`, with the owner's answers on it, and its sources onto
+        `into_id`, then delete `from_id`. Returns `from_id` as it was (its page is the
+        caller's to take down), or None when either is missing or scanning, or the two would
+        pass `MAX_SOURCES`."""
+        if into_id == from_id:
+            return None
+        async with scoped_session(self._maker, ctx) as session:
+            # Both rows locked in one order, so two combines of the same pair cannot deadlock.
+            rows = {
+                str(r.id): r
+                for r in (
+                    await session.execute(
+                        text(
+                            f"SELECT {_STACK_FIELDS} FROM app.card_stacks"
+                            " WHERE id IN (cast(:a AS uuid), cast(:b AS uuid))"
+                            " ORDER BY id FOR UPDATE"
+                        ),
+                        {"a": into_id, "b": from_id},
+                    )
+                ).all()
+            }
+            into, source = rows.get(into_id), rows.get(from_id)
+            if into is None or source is None or "scanning" in (into.status, source.status):
+                return None
+            if len(into.source_sha256s) + len(source.source_sha256s) > MAX_SOURCES:
+                return None
+            await session.execute(
+                text(
+                    "UPDATE app.card_stack_cards SET stack_id = cast(:into AS uuid),"
+                    " position = position + (SELECT coalesce(max(position) + 1, 0)"
+                    "   FROM app.card_stack_cards WHERE stack_id = cast(:into AS uuid))"
+                    " WHERE stack_id = cast(:src AS uuid)"
+                ),
+                {"into": into_id, "src": from_id},
+            )
+            await session.execute(
+                text(
+                    "UPDATE app.card_stacks SET"
+                    " source_sha256s = source_sha256s || cast(:shas AS text[]),"
+                    " source_kinds = source_kinds || cast(:kinds AS text[]),"
+                    " source_kind = CASE WHEN source_kind = :kind THEN source_kind"
+                    "   ELSE 'mixed' END,"
+                    " gone = gone || cast(:gone AS jsonb),"
+                    " updated_at = now(), edited_at = now() WHERE id = cast(:into AS uuid)"
+                ),
+                {
+                    "into": into_id,
+                    "shas": list(source.source_sha256s),
+                    "kinds": [kind for kind, _ in _stack(source).sources],
+                    "kind": source.source_kind,
+                    "gone": json.dumps(list(source.gone or [])),
+                },
+            )
+            await session.execute(
+                text("DELETE FROM app.card_stacks WHERE id = cast(:src AS uuid)"),
+                {"src": from_id},
+            )
+        return _stack(source)
+
+    async def start_reread(
+        self, ctx: SessionContext, stack_id: str, card_id: str, source_sha256: str | None
+    ) -> StoredCard | None:
+        """Mark one card being read again, from `source_sha256` (a new picture of it) or the
+        picture it was read from. None when there is no such card, it is already being read,
+        or the stack is scanning."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = (
+                await session.execute(
+                    text(
+                        "UPDATE app.card_stack_cards c SET rereading = true, reread_error = NULL,"
+                        " source_sha256 = coalesce(:sha, c.source_sha256)"
+                        " FROM app.card_stacks s WHERE c.id = cast(:card AS uuid)"
+                        " AND c.stack_id = cast(:id AS uuid) AND s.id = c.stack_id"
+                        " AND s.status <> 'scanning' AND NOT c.rereading"
+                        " AND coalesce(:sha, c.source_sha256) IS NOT NULL"
+                        f" RETURNING {', '.join('c.' + f.strip() for f in _CARD_FIELDS.split(','))}"
+                    ),
+                    {"id": stack_id, "card": card_id, "sha": source_sha256},
+                )
+            ).first()
+        return _card(row) if row is not None else None
+
+    async def finish_reread(
+        self,
+        ctx: SessionContext,
+        stack_id: str,
+        card_id: str,
+        card: ScannedCard,
+        *,
+        crop_sha256: str | None,
+        crops: Mapping[str, bytes] | None = None,
+        blobs: BlobStore | None = None,
+    ) -> str | None:
+        """The card as read again: what was read, its picture and its match replace the old,
+        and the owner's earlier answers go, since they were about the old read. Returns the
+        old crop's digest for the caller to free, or None when the card is gone."""
+        read = card.read
+        async with scoped_session(self._maker, ctx) as session:
+            old = (
+                await session.execute(
+                    text(
+                        "SELECT crop_sha256 FROM app.card_stack_cards"
+                        " WHERE id = cast(:card AS uuid) AND stack_id = cast(:id AS uuid)"
+                        " FOR UPDATE"
+                    ),
+                    {"id": stack_id, "card": card_id},
+                )
+            ).first()
+            if old is None:
+                return None
+            if crops and blobs is not None:
+                for sha in await lock_blobs(session, crops):
+                    if not await blobs.exists(sha):
+                        await blobs.put(crops[sha])
+            match = card.lookup.match
+            await session.execute(
+                text(
+                    "UPDATE app.card_stack_cards SET kind = :kind, name = :name,"
+                    " number = :number, set_name = :set_name, illustrator = :illustrator,"
+                    " hp = :hp, attacks = :attacks, rarity = :rarity,"
+                    " first_edition = :first_edition, condition = :condition,"
+                    " condition_notes = :notes, confidence = :confidence,"
+                    " number_confidence = :number_confidence, crop_sha256 = :crop,"
+                    " match = cast(:match AS jsonb), candidates = cast(:candidates AS jsonb),"
+                    " question = :question, removed = false, fixed = false,"
+                    " rereading = false, reread_error = NULL"
+                    " WHERE id = cast(:card AS uuid)"
+                ),
+                {
+                    "card": card_id,
+                    "kind": read.kind,
+                    "name": read.name,
+                    "number": read.number,
+                    "set_name": read.set_name,
+                    "illustrator": read.illustrator,
+                    "hp": read.hp,
+                    "attacks": list(read.attacks),
+                    "rarity": read.rarity,
+                    "first_edition": read.first_edition,
+                    "condition": read.condition,
+                    "notes": read.condition_notes,
+                    "confidence": read.confidence,
+                    "number_confidence": read.number_confidence,
+                    "crop": crop_sha256,
+                    "match": json.dumps(match_json(match)) if match is not None else None,
+                    "candidates": json.dumps([match_json(m) for m in card.lookup.candidates]),
+                    "question": "" if match is not None else card.lookup.reason,
+                },
+            )
+            await session.execute(
+                text(
+                    "UPDATE app.card_stacks SET updated_at = now(), edited_at = now()"
+                    " WHERE id = cast(:id AS uuid)"
+                ),
+                {"id": stack_id},
+            )
+        return old.crop_sha256 if old.crop_sha256 != crop_sha256 else None
+
+    async def fail_reread(
+        self, ctx: SessionContext, stack_id: str, card_id: str, error: str
+    ) -> None:
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.card_stack_cards SET rereading = false, reread_error = :error"
+                    " WHERE id = cast(:card AS uuid) AND stack_id = cast(:id AS uuid)"
+                ),
+                {"id": stack_id, "card": card_id, "error": error[:300]},
+            )

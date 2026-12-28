@@ -23,7 +23,7 @@ from jbrain.auth.repo import SqlAuthRepo
 from jbrain.cards import job as card_job
 from jbrain.cards.catalog import Lookup
 from jbrain.cards.job import CARD_SCAN_KIND, CardScanJob
-from jbrain.cards.pipeline import ScanResult
+from jbrain.cards.pipeline import ScanResult, SourceKind
 from jbrain.cards.repo import CardStackRepo
 from jbrain.cards.trace import ScanTrace
 from jbrain.config import Settings
@@ -64,11 +64,17 @@ class _StubbedScan(CardScanJob):
         super().__init__(*args, **kw)  # pyright: ignore[reportArgumentType]
         self.result = result
         self.kinds: list[str] = []
+        self.seen: list[list[tuple[SourceKind, bytes | Path]]] = []
 
-    async def _scan(self, sources: list[bytes] | Path, trace: ScanTrace) -> ScanResult:
-        self.kinds.append("video" if isinstance(sources, Path) else "photos")
+    async def _scan(
+        self, sources: list[tuple[SourceKind, bytes | Path]], trace: ScanTrace
+    ) -> ScanResult:
+        self.kinds.extend(kind for kind, _ in sources)
+        self.seen.append(sources)
         # The clip by its stored file, never read into the worker's memory.
-        assert isinstance(sources, Path) and sources.read_bytes() == CLIP  # noqa: ASYNC240
+        for kind, source in sources:
+            if kind == "video":
+                assert isinstance(source, Path) and source.read_bytes() == CLIP  # noqa: ASYNC240
         async with trace.step("read", "Reading still 1 of 2") as step:
             step.think("a Gyarados, held still")
         return self.result
@@ -164,7 +170,7 @@ async def test_scan_answer_share_and_delete(
         stack = made.json()
         assert (stack["status"], stack["title"], stack["source_kind"]) == (
             "scanning",
-            "Card video",
+            "New stack",
             "video",
         )
         sid = stack["id"]
@@ -295,7 +301,9 @@ class _BrokenScan(CardScanJob):
         super().__init__(*args)  # pyright: ignore[reportArgumentType]
         self.error = error
 
-    async def _scan(self, sources: list[bytes] | Path, trace: ScanTrace) -> ScanResult:
+    async def _scan(
+        self, sources: list[tuple[SourceKind, bytes | Path]], trace: ScanTrace
+    ) -> ScanResult:
         async with trace.step("frames", "Pulling the held, sharp frames from the clip"):
             raise self.error
 

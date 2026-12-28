@@ -19,6 +19,7 @@ import {
   type TraceStep,
   api,
   cardCropUrl,
+  cardSourceUrl,
   stackShareLink,
 } from "../api/client";
 import { Dialog } from "../components/Dialog";
@@ -30,6 +31,7 @@ import {
   ExternalLinkIcon,
   ImageIcon,
   LayersIcon,
+  PlusIcon,
   RefreshIcon,
   TrashIcon,
   UploadIcon,
@@ -59,7 +61,13 @@ export interface CardsDeps {
   share: (id: string) => Promise<CardStack>;
   unshare: (id: string) => Promise<CardStack>;
   remove: (id: string) => Promise<void>;
+  add: (id: string, uploads: UploadRef[]) => Promise<CardStack>;
+  combine: (id: string, fromStackId: string) => Promise<CardStack>;
+  deleteCard: (stackId: string, cardId: string) => Promise<CardStack>;
+  reread: (stackId: string, cardId: string, upload?: UploadRef) => Promise<StackCard>;
 }
+
+type UploadRef = { sha256: string; media_type: string };
 
 const LIVE: CardsDeps = {
   list: api.cardStacks,
@@ -72,6 +80,10 @@ const LIVE: CardsDeps = {
   share: api.cardStackShare,
   unshare: api.cardStackUnshare,
   remove: api.cardStackDelete,
+  add: api.cardStackAdd,
+  combine: api.cardStackCombine,
+  deleteCard: api.cardDelete,
+  reread: api.cardReread,
 };
 
 const CONDITIONS: { code: CardCondition; label: string }[] = [
@@ -132,6 +144,19 @@ export function stackSummary(stack: CardStack): string {
   return `${cards} · ${stack.open_questions} to check`;
 }
 
+export function combineWords(from: CardStack, into: CardStack): string {
+  const n = from.card_count;
+  const cards = n === 1 ? "Its 1 card moves" : `Its ${n} cards move`;
+  const parts = [
+    n === 0
+      ? `It has no cards, so “${from.title}” is just deleted.`
+      : `${cards} here with your answers on them, and “${from.title}” is deleted.`,
+  ];
+  if (from.share_url) parts.push("Its share page is turned off.");
+  if (into.share_url) parts.push("This stack's page shows the old cards until you update it.");
+  return parts.join(" ");
+}
+
 function Crop({ stackId, card, big = false }: { stackId: string; card: StackCard; big?: boolean }) {
   return (
     <span className={big ? "cv-crop cv-crop-big" : "cv-crop"}>
@@ -145,6 +170,88 @@ function Crop({ stackId, card, big = false }: { stackId: string; card: StackCard
 }
 
 type Upload = { label: string; sent: number; total: number; ctl: AbortController };
+type UploadMode = "stack" | "photo";
+
+/** Files sent to the box one after another with one progress bar, for a new stack, cards
+ *  added to one, or a new picture of one card. `run` resolves to what was stored, or null
+ *  when the files were refused, the send failed (`problem` says why) or was canceled. */
+function useUploads(deps: CardsDeps) {
+  const [upload, setUpload] = useState<Upload | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function run(files: File[], mode: UploadMode): Promise<UploadRef[] | null> {
+    if (files.length === 0) return null;
+    const videos = files.filter((f) => f.type.startsWith("video/"));
+    const photos = files.filter((f) => f.type.startsWith("image/"));
+    setProblem(null);
+    if (videos.length + photos.length !== files.length) {
+      setProblem("Only videos and photos can be scanned.");
+      return null;
+    }
+    if (mode === "photo" && (videos.length > 0 || files.length !== 1)) {
+      setProblem("Take or pick one photo of the card.");
+      return null;
+    }
+    if (videos.length > 0 && files.length > 1) {
+      setProblem("Scan one video on its own, or only photos.");
+      return null;
+    }
+    if (photos.length > MAX_PHOTOS) {
+      setProblem(`Up to ${MAX_PHOTOS} photos at a time.`);
+      return null;
+    }
+    const ctl = new AbortController();
+    const total = files.reduce((n, f) => n + f.size, 0);
+    const label = videos.length
+      ? "Sending the video"
+      : files.length === 1
+        ? "Sending the photo"
+        : `Sending ${files.length} photos`;
+    setUpload({ label, sent: 0, total, ctl });
+    try {
+      const sent: UploadRef[] = [];
+      let before = 0;
+      for (const file of files) {
+        const done = await deps.upload(
+          file,
+          (n) => setUpload({ label, sent: before + n, total, ctl }),
+          ctl.signal,
+        );
+        before += file.size;
+        sent.push({ sha256: done.sha256, media_type: done.media_type });
+      }
+      return sent;
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
+        setProblem(errText(err, "That didn't reach the box. Try again."));
+      }
+      return null;
+    } finally {
+      setUpload(null);
+    }
+  }
+
+  return { upload, problem, setProblem, run };
+}
+
+function UploadBar({ upload }: { upload: Upload }) {
+  return (
+    <div className="cv-panel" aria-live="polite">
+      <div className="cv-row-between">
+        <span>{upload.label}</span>
+        <button type="button" className="cv-link" onClick={() => upload.ctl.abort()}>
+          Cancel
+        </button>
+      </div>
+      <div className="cv-bar">
+        <span
+          className="cv-bar-fill"
+          style={{ width: `${upload.total ? (100 * upload.sent) / upload.total : 0}%` }}
+        />
+      </div>
+    </div>
+  );
+}
 
 interface Props {
   /** Injectable for tests; defaults to the live API client. */
@@ -155,7 +262,8 @@ export function CardsScreen({ deps = LIVE }: Props) {
   const [stacks, setStacks] = useState<CardStack[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [upload, setUpload] = useState<Upload | null>(null);
+  const uploads = useUploads(deps);
+  const upload = uploads.upload;
   const [problem, setProblem] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -172,47 +280,15 @@ export function CardsScreen({ deps = LIVE }: Props) {
   }, [refresh]);
 
   async function send(files: File[]) {
-    if (files.length === 0) return;
-    const videos = files.filter((f) => f.type.startsWith("video/"));
-    const photos = files.filter((f) => f.type.startsWith("image/"));
     setProblem(null);
-    if (videos.length + photos.length !== files.length) {
-      setProblem("Only videos and photos can be scanned.");
-      return;
-    }
-    if (videos.length > 0 && files.length > 1) {
-      setProblem("Scan one video on its own, or only photos.");
-      return;
-    }
-    if (photos.length > MAX_PHOTOS) {
-      setProblem(`Up to ${MAX_PHOTOS} photos at a time.`);
-      return;
-    }
-    const ctl = new AbortController();
-    const total = files.reduce((n, f) => n + f.size, 0);
-    const label = videos.length ? "Sending the video" : `Sending ${files.length} photo(s)`;
-    setUpload({ label, sent: 0, total, ctl });
+    const refs = await uploads.run(files, "stack");
+    if (!refs) return;
     try {
-      const sent: { sha256: string; media_type: string }[] = [];
-      let before = 0;
-      for (const file of files) {
-        const done = await deps.upload(
-          file,
-          (n) => setUpload({ label, sent: before + n, total, ctl }),
-          ctl.signal,
-        );
-        before += file.size;
-        sent.push({ sha256: done.sha256, media_type: done.media_type });
-      }
-      const stack = await deps.create(sent);
+      const stack = await deps.create(refs);
       setStacks((old) => [stack, ...(old ?? [])]);
       setOpenId(stack.id);
     } catch (err) {
-      if (!(err instanceof DOMException && err.name === "AbortError")) {
-        setProblem(errText(err, "That didn't reach the box. Try again."));
-      }
-    } finally {
-      setUpload(null);
+      setProblem(errText(err, "That didn't reach the box. Try again."));
     }
   }
 
@@ -232,25 +308,10 @@ export function CardsScreen({ deps = LIVE }: Props) {
   return (
     <main className="screen-body cv-screen">
       <NewStack busy={upload !== null} onFiles={(f) => void send(f)} />
-      {upload && (
-        <div className="cv-panel" aria-live="polite">
-          <div className="cv-row-between">
-            <span>{upload.label}</span>
-            <button type="button" className="cv-link" onClick={() => upload.ctl.abort()}>
-              Cancel
-            </button>
-          </div>
-          <div className="cv-bar">
-            <span
-              className="cv-bar-fill"
-              style={{ width: `${upload.total ? (100 * upload.sent) / upload.total : 0}%` }}
-            />
-          </div>
-        </div>
-      )}
-      {problem && (
+      {upload && <UploadBar upload={upload} />}
+      {(problem ?? uploads.problem) && (
         <p className="cv-problem" role="alert">
-          {problem}
+          {problem ?? uploads.problem}
         </p>
       )}
       <h2 className="cv-h">Stacks</h2>
@@ -281,7 +342,15 @@ export function CardsScreen({ deps = LIVE }: Props) {
   );
 }
 
-function NewStack({ busy, onFiles }: { busy: boolean; onFiles: (files: File[]) => void }) {
+function NewStack({
+  busy,
+  onFiles,
+  tip = "Hold the phone over the table and slide the cards through one at a time, front side up. Slow is fine: the box keeps the sharpest moment of each.",
+}: {
+  busy: boolean;
+  onFiles: (files: File[]) => void;
+  tip?: string;
+}) {
   const video = useRef<HTMLInputElement>(null);
   const photo = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
@@ -292,10 +361,7 @@ function NewStack({ busy, onFiles }: { busy: boolean; onFiles: (files: File[]) =
   };
   return (
     <div className="cv-panel cv-new">
-      <p className="cv-new-tip">
-        Hold the phone over the table and slide the cards through one at a time, front side up. Slow
-        is fine: the box keeps the sharpest moment of each.
-      </p>
+      <p className="cv-new-tip">{tip}</p>
       <div className="cv-new-btns">
         <button
           type="button"
@@ -368,8 +434,14 @@ function StackView({
   const [busy, setBusy] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<"delete" | "unshare" | "rescan" | null>(null);
+  const [confirm, setConfirm] = useState<"delete" | "unshare" | "rescan" | "deleteCard" | null>(
+    null,
+  );
   const [copied, setCopied] = useState(false);
+  const [sheet, setSheet] = useState<"add" | "combine" | null>(null);
+  const [others, setOthers] = useState<CardStack[] | null>(null);
+  const [combining, setCombining] = useState<CardStack | null>(null);
+  const uploads = useUploads(deps);
 
   const load = useCallback(async () => {
     try {
@@ -384,12 +456,53 @@ function StackView({
     void load();
   }, [load]);
 
-  const scanning = stack?.status === "scanning";
+  // Polled while the box is working on it: the whole stack, or one card read again.
+  const scanning = stack?.status === "scanning" || !!stack?.cards.some((c) => c.rereading);
   useEffect(() => {
     if (!scanning) return;
     const t = setInterval(() => void load(), POLL_MS);
     return () => clearInterval(t);
   }, [scanning, load]);
+
+  async function addCards(files: File[]) {
+    const refs = await uploads.run(files, "stack");
+    if (!refs) return;
+    setSheet(null);
+    await act(() => deps.add(stackId, refs), "Couldn't add those cards.");
+  }
+
+  async function openCombine() {
+    setSheet("combine");
+    setOthers(null);
+    try {
+      const all = await deps.list();
+      setOthers(all.filter((s) => s.id !== stackId && s.status !== "scanning"));
+    } catch {
+      setOthers([]);
+      setProblem("Couldn't load your other stacks.");
+    }
+  }
+
+  async function reread(card: StackCard, file?: File) {
+    let ref: UploadRef | undefined;
+    if (file) {
+      const refs = await uploads.run([file], "photo");
+      if (!refs) return;
+      ref = refs[0];
+    }
+    setBusy(true);
+    setProblem(null);
+    try {
+      const saved = await deps.reread(stackId, card.id, ref);
+      setStack((s) =>
+        s ? { ...s, cards: s.cards.map((c) => (c.id === saved.id ? saved : c)) } : s,
+      );
+    } catch (err) {
+      setProblem(errText(err, "Couldn't start reading it again."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function act(run: () => Promise<CardStack | null>, fallback: string) {
     setBusy(true);
@@ -623,6 +736,7 @@ function StackView({
 
           <SharePanel
             link={link}
+            stale={!!stack.share_stale}
             busy={busy}
             copied={copied}
             onShare={() => void act(() => deps.share(stackId), "Couldn't make the page.")}
@@ -658,6 +772,30 @@ function StackView({
         </p>
       )}
 
+      {stack.status !== "scanning" && (
+        <div className="cv-foot">
+          <button
+            type="button"
+            className="cv-link"
+            disabled={busy}
+            onClick={() => {
+              uploads.setProblem(null);
+              setSheet("add");
+            }}
+          >
+            <PlusIcon size={16} /> Add cards
+          </button>
+          <button
+            type="button"
+            className="cv-link"
+            disabled={busy}
+            onClick={() => void openCombine()}
+          >
+            <LayersIcon size={16} /> Combine with another stack
+          </button>
+        </div>
+      )}
+
       <div className="cv-foot">
         {stack.status === "ready" ? (
           <button
@@ -685,6 +823,8 @@ function StackView({
           stackId={stackId}
           card={open}
           steps={stepsFor(trace, open)}
+          onReread={(file) => void reread(open, file)}
+          onDelete={() => setConfirm("deleteCard")}
           busy={busy}
           onClose={() => setDetail(null)}
           onAnswer={(body) => {
@@ -695,6 +835,89 @@ function StackView({
         />
       )}
 
+      {sheet === "add" && (
+        <Sheet title="Add cards" onClose={() => setSheet(null)}>
+          <div className="cv-sheet">
+            <NewStack
+              busy={uploads.upload !== null}
+              onFiles={(f) => void addCards(f)}
+              tip="Only the new cards are read. The ones already here, and your answers on them, stay as they are."
+            />
+            {uploads.upload && <UploadBar upload={uploads.upload} />}
+            {uploads.problem && (
+              <p className="cv-problem" role="alert">
+                {uploads.problem}
+              </p>
+            )}
+          </div>
+        </Sheet>
+      )}
+      {sheet === "combine" && (
+        <Sheet title="Combine with another stack" onClose={() => setSheet(null)}>
+          <div className="cv-sheet">
+            <p className="cv-muted">
+              Pick a stack to move into this one. Its cards come with your answers on them, and then
+              it's deleted.
+            </p>
+            {others === null && <p className="cv-muted">Loading…</p>}
+            {others?.length === 0 && <p className="cv-muted">There's no other stack to combine.</p>}
+            {others?.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className="cv-stack"
+                onClick={() => {
+                  setSheet(null);
+                  setCombining(s);
+                }}
+              >
+                <span className="cv-stack-txt">
+                  <span className="cv-stack-title">{s.title}</span>
+                  <span className="cv-muted">
+                    {fmtDate(s.created_at)} · {stackSummary(s)}
+                  </span>
+                </span>
+                <span className="cv-stack-side">
+                  {s.status === "ready" && (
+                    <span className="cv-price">{money(s.total_value, "USD")}</span>
+                  )}
+                  {s.share_url && <span className="cv-chip cv-chip-live">Shared</span>}
+                </span>
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      )}
+      {combining && (
+        <Dialog
+          title={`Combine “${combining.title}” into this stack?`}
+          tone="primary"
+          confirmLabel="Combine"
+          onCancel={() => setCombining(null)}
+          onConfirm={() => {
+            const from = combining;
+            setCombining(null);
+            void act(() => deps.combine(stackId, from.id), "Couldn't combine them.");
+          }}
+        >
+          {combineWords(combining, stack)}
+        </Dialog>
+      )}
+      {confirm === "deleteCard" && open && (
+        <Dialog
+          title={`Delete ${cardName(open)}?`}
+          confirmLabel="Delete card"
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => {
+            setConfirm(null);
+            setDetail(null);
+            void act(() => deps.deleteCard(stackId, open.id), "Couldn't delete that card.");
+          }}
+        >
+          For a card you no longer have, like one you sold or gave away. It leaves the stack and its
+          total, and won't come back if you scan the stack again.
+        </Dialog>
+      )}
       {renaming !== null && (
         <Dialog
           title="Name this stack"
@@ -728,7 +951,8 @@ function StackView({
             void act(() => deps.rescan(stackId), "Couldn't start the scan.");
           }}
         >
-          The box reads the clip from the start, and your answers about these cards start over.
+          The box reads every clip and photo from the start. Cards you answered about keep your
+          answers, and cards you deleted stay out.
         </Dialog>
       )}
       {confirm === "unshare" && (
@@ -781,6 +1005,7 @@ function BackRow({ onBack, children }: { onBack: () => void; children?: React.Re
 
 function SharePanel({
   link,
+  stale,
   busy,
   copied,
   onShare,
@@ -788,6 +1013,7 @@ function SharePanel({
   onUnshare,
 }: {
   link: string | null;
+  stale: boolean;
   busy: boolean;
   copied: boolean;
   onShare: () => void;
@@ -811,6 +1037,12 @@ function SharePanel({
     <div className="cv-panel cv-share">
       <span className="cv-chip cv-chip-live">Live</span>
       <span className="cv-share-url">{link}</span>
+      {stale && (
+        <p className="cv-stale">
+          You've changed this stack since the page was made. Update page to show the changes at the
+          same link.
+        </p>
+      )}
       <div className="cv-new-btns">
         <button type="button" className="cv-btn cv-btn-main" onClick={onCopy}>
           <CopyIcon size={18} /> {copied ? "Copied" : "Copy link"}
@@ -843,15 +1075,20 @@ function CardSheet({
   busy,
   onClose,
   onAnswer,
+  onReread,
+  onDelete,
 }: {
   stackId: string;
   card: StackCard;
   steps: TraceStep[];
   busy: boolean;
+  onReread: (file?: File) => void;
+  onDelete: () => void;
   onClose: () => void;
   onAnswer: (body: CardAnswer) => void;
 }) {
   const others = card.candidates;
+  const picture = useRef<HTMLInputElement>(null);
   return (
     <Sheet title={cardName(card)} onClose={onClose}>
       <div className="cv-sheet">
@@ -893,6 +1130,56 @@ function CardSheet({
           ))}
         </fieldset>
         {card.condition_notes && <p className="cv-muted">{card.condition_notes}</p>}
+
+        {card.rereading && (
+          <p className="cv-reread" aria-live="polite">
+            <span className="cv-pulse" /> Reading this card again…
+          </p>
+        )}
+        {!card.rereading && card.reread_error && (
+          <p className="cv-problem">Couldn't read it again: {card.reread_error}.</p>
+        )}
+        {card.source_sha256 && (
+          <details className="cv-source">
+            <summary className="cv-trace-sum">The picture it was read from</summary>
+            <img
+              className="cv-source-img"
+              src={cardSourceUrl(stackId, card.source_sha256)}
+              alt={`What the box saw when it read ${card.name}`}
+            />
+          </details>
+        )}
+        <div className="cv-new-btns">
+          <button
+            type="button"
+            className="cv-link"
+            disabled={busy || card.rereading || !card.source_sha256}
+            onClick={() => onReread()}
+          >
+            <RefreshIcon size={16} /> Read it again
+          </button>
+          <button
+            type="button"
+            className="cv-link"
+            disabled={busy || card.rereading}
+            onClick={() => picture.current?.click()}
+          >
+            <CameraIcon size={16} /> New picture of it
+          </button>
+          <input
+            ref={picture}
+            hidden
+            type="file"
+            accept="image/*"
+            capture="environment"
+            aria-label="A new picture of this card"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) onReread(file);
+            }}
+          />
+        </div>
 
         {steps.length > 0 && (
           <>
@@ -949,6 +1236,14 @@ function CardSheet({
             onClick={() => onAnswer({ removed: !card.removed })}
           >
             {card.removed ? "Put it back" : "Not a card"}
+          </button>
+          <button
+            type="button"
+            className="cv-link cv-link-danger"
+            disabled={busy}
+            onClick={onDelete}
+          >
+            <TrashIcon size={16} /> Delete card
           </button>
         </div>
       </div>

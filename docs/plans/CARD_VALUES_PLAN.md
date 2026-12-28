@@ -1,6 +1,6 @@
 # Card values: a video of a card stack in, a valued showcase page out
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** W1✅ W2✅ W3✅ W3b✅ W4◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** W1✅ W2✅ W3✅ W3b✅ W3c✅ W4◻️
 
 The owner, 2026-12-28: their wife collects Pokémon cards. On Dec 21 they valued 17 cards in a
 Jerv chat ("Trading Card Valuation"): a photo per card, a web search per price, a 16:9
@@ -113,6 +113,23 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
   has its thinking open; after the scan it folds into **How the box read them**, and a card's
   sheet shows **How it read this card**, its own steps only. The first real scan (one photo,
   Wattrel 040/103 from Delta Reign, NM, $0.13) took 70 seconds, almost all of it the one read.
+- **W3c ✅ editing a stack** (owner, 2026-12-28: "a way to add cards to a stack, and combine
+  stacks, see source pictures, replace source and rerun by card", and to delete cards he no
+  longer has). Migration 0414. **Add cards** appends clips or photos to a stack and scans just
+  them (the job's `add` mode), keeping the cards and answers it has; a stack can now hold
+  both kinds (`source_kinds`, `source_kind` `mixed`, up to 200 sources). **Combine** moves
+  another stack's cards, with the owner's answers, and its sources onto this one and deletes
+  it: its share page is turned off, and this stack's page is marked out of date
+  (`edited_at` after `shared_at`) until **Update page**. **Delete card** is for a card the owner
+  no longer has (sold, given away), apart from **Not a card** for a misread: it leaves the
+  stack and its total, and its read (`card_key`, name and number) goes on the stack's `gone`
+  list so a rescan leaves it out. A card the owner answered about is `fixed`, and a rescan
+  gives a card read the same way that answer back. Each card keeps the picture it was read
+  from (`source_sha256`: the photo, or the still a clip was held on, stored as a blob), shown
+  in its sheet; **Read it again** reads that picture again (the job's `card` mode), and **New
+  picture of it** reads a new photo instead, the read of the same card winning over a surer
+  read of another in the same picture. A stack with no name of the owner's takes its best
+  card's ("Mega Golisopod ex and 3 more") instead of "Card photos".
 - **W4 polish.** The narrated reel on the page (the existing `make_video` recipe over the
   renders), graded comps for the cards worth grading, a price for non-Pokémon promos by web
   lookup, telling holo from non-holo copies of one printing (W1 prices the holofoil when the
