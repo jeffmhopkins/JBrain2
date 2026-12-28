@@ -192,6 +192,24 @@ class SqlSightings:
             await self._places.forget(ctx, keep)
 
 
+class _Linked(Protocol):
+    async def tile_trackers(self, ctx: SessionContext) -> list[dict[str, str]]: ...
+
+
+class LinkedTiles:
+    """The owner's linked Tiles beside their newest visits, for Jerv's Tile read
+    (`agent/locationtools.py`): the same two reads the Location screen makes."""
+
+    def __init__(self, store: _Linked, sightings: SqlSightings):
+        self._store = store
+        self._sightings = sightings
+
+    async def whereabouts(self, ctx: SessionContext) -> list[tuple[str, list[Any]]]:
+        rows = await self._store.tile_trackers(ctx)
+        seen = await self._sightings.recent(ctx, [r["tile_uuid"] for r in rows])
+        return [(r["name"], seen.get(r["tile_uuid"], [])) for r in rows]
+
+
 def place_out(row: Any) -> dict[str, object]:
     return {
         "at": row.last_at.isoformat(),

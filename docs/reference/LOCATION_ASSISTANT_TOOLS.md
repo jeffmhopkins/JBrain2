@@ -1,6 +1,6 @@
 # Location assistant — tool catalog (reference)
 
-> **Status:** Living · **Last verified:** 2026-12-25
+> **Status:** Living · **Last verified:** 2026-12-28
 
 Candidate AI-assistant tools, inline UI components, and automations for the Phase 7
 **location** domain, so the assistant can answer questions ("what was Jeff's battery
@@ -77,6 +77,7 @@ This is a **reference list** — only the ✅ items are slated to build now
 | 11 | `home_status` | Core read | ✅ | current state + freshness |
 | 12 | `nearby_now` (KNN) | Core read | ✅ | bounded-radius KNN |
 | 13 | `save_place` (geofence-from-here) | Core write | ✅ | stages owner place-note Proposal (#7) |
+| 13a | `where_are_my_tiles` | Core read | ✅ | the owner's Tile trackers; names + times, no card |
 | 14 | Stay-point / trip segmenter | Analytics | 🟡 | a first cut ships as `locations/visits.py::segment` (the Location screen and `location_history`); the full SQL `segments` primitive is still deferred (L5) |
 | 15 | `commute_summary` | Analytics | 🟡 | needs ≥N distinct days |
 | 16 | Distance / time trends | Analytics | 🟡 | continuous-aggregate migration |
@@ -129,6 +130,7 @@ Each line: the build approach + the single most important mitigation the red-tea
 - **11. `home_status`.** Per-subject `latest_place` cross-checked against `device_activity` freshness, person-labeled. *Mitigation:* current state + freshness, so an old fix is never "is here now"; hardest full-owner gate.
 - **12. `nearby_now`.** Bounded-radius `ST_DWithin`/`<->` KNN over fences + past-stay clusters, name+distance only. *Mitigation:* GiST-indexed bounded KNN — no whole-table scan, no coordinate dump.
 - **13. `save_place`.** `mutate` tool, full-owner; resolves current position → **stages a place-note Proposal** (owner approves text + `{center,radiusMeters}`) → ingest → extraction → `project_place_geofences`. The projector reads the fence straight off a saved-place note's own sentence when the Place has never had a `geofence` fact (any status, so a correction that retracts one stays retracted) and the note's name is the place's, or the place's name cut at a word. Only the owner's own notes count (provenance human, agent or owner_correction, never an intake stranger's), in the place's own domain (on the owner's box it wrote loose `geofence.radius` / `coordinates` facts instead, 2026-12-24), and the `geofence_sweep` picks up such a place within 15 minutes. The Location screen's *Add place* writes the same sentence. *Mitigation:* never a direct fact/mirror write (#7); no sub-agent can plant a place.
+- **13a. `where_are_my_tiles`** (`docs/plans/TILE_TRACKERS_PLAN.md`). Each linked Tile's newest visit in `app.tile_sightings`: which listener heard it (box or phone), how long ago, whether it is in range now, and the place, named the way a stop is (saved place, else the map's nearest door as a guess, else the nearest town). Text only, so there is no card to opt out of. *Mitigation:* the owner's own Tiles only; a `subject` is refused for Jerv; never a coordinate.
 
 ### Analytics (🟡 tier — segmenter deferred)
 - **14. Stay-point/trip segmenter (🟡 deferred — L5).** A first cut is `locations/visits.py::segment` (stays within 75 m for 5 minutes or more, in Python over the fixes), shared by the Location screen and `location_history`. The SQL primitive below is not shipped (see `../archive/LOCATION_ASSISTANT_PLAN.md`). Intended design: `segments(...accuracy_gate, roaming_radius, min_dwell, max_gap)`: accuracy-gate, sessionize with `lag` distance + gap-split, label stays vs in-transit with confidence. *Mitigation:* gate + gap-split in the base CTE so dependents inherit clean segmentation.

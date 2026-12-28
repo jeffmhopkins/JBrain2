@@ -8,7 +8,8 @@ the chat's Location switch, off by default; off, a turn the owner reads on a scr
 
 Brain chats keep reading location by their `location` scope and never see this: it is only for
 a persona that names these tools on its closed allowlist past its empty read scopes (Jerv). It
-covers the owner's OWN device alone: Jerv never resolves another person or device, and never
+covers the owner's OWN device, and their own linked Tile trackers (`where_are_my_tiles`), alone:
+Jerv never resolves another person or device, and never
 gets the household tools (where_is, device_status, home_status) or the one that stages a note
 (save_place). Jerv has the internet, so what these return (stop names, addresses, times) can
 reach a web search once allowed; the coordinate guard (agent/position_gate.py) still holds.
@@ -28,6 +29,7 @@ LOCATION_TOOLS = frozenset(
         "time_at_place",
         "find_when_at",
         "nearby_now",
+        "where_are_my_tiles",
     }
 )
 ASK_VIEW = "location_access_ask"
