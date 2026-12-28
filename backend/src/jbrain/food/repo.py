@@ -777,14 +777,9 @@ class FoodRepo:
         if proposed is None:
             return
         meal = await self._meal(session, meal_id, lock=True)
-        if (
-            meal is None
-            or meal.approved_at is not None
-            or str(meal.proposed_session_id) != proposed.session_id
-        ):
+        if meal is None:
             raise FoodConflict("only this chat's waiting meal can change here")
-        meal.proposed_turn_id = uuid.UUID(proposed.turn_id)
-        meal.proposed_by_owner = proposed.by_owner
+        _take_proposal(meal, proposed)
 
     async def delete_item(
         self, ctx: SessionContext, item_id: str, *, proposed: Provenance | None = None

@@ -26,6 +26,7 @@ from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.food import capture
 from jbrain.food.logic import ItemDraft
 from jbrain.food.repo import FoodConflict, FoodRepo, Provenance
 from jbrain.notes.repo import SqlNotesRepo
@@ -473,6 +474,8 @@ async def test_a_favourite_logs_at_once_only_on_the_owners_own_words(
         (named, {"spoken": True}),
         (named, {"chat_message": ChatMessagePass(closed=True)}),
         ((), {}),
+        # Pasted text that happens to name it: a long message is held like any clear-cut entry.
+        (("log my morning coffee " + "x" * 200,), {}),
     ):
         proposed = await w.call(
             sid, str(uuid.uuid4()), words, args={"favourite": "morning coffee"}, **extra
@@ -900,6 +903,71 @@ async def test_a_retype_is_refused_under_the_lock_once_logged_or_another_chats(
     assert meal is not None and meal.note_text == "two eggs"
 
 
+async def test_a_retype_from_a_chat_leaves_the_note_alone_when_refused(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    other = await w.chat()
+    meal_id = await _told(w, sid)
+    meal = await w.food.get_meal(GENERAL, meal_id)
+    assert meal is not None
+    theirs = Provenance(other, str(uuid.uuid4()), by_owner=True)
+    with pytest.raises(FoodConflict):
+        await capture.retext_meal(
+            SqlNotesRepo(maker),
+            w.food,
+            PgJobQueue(maker),
+            GENERAL,
+            meal_id,
+            "toast",
+            principal_id=OWNER.principal_id,
+            proposed=theirs,
+        )
+    async with scoped_session(maker, GENERAL) as s:
+        body = (
+            await s.execute(
+                text("SELECT body FROM app.notes WHERE id = CAST(:n AS uuid)"),
+                {"n": meal.note_id},
+            )
+        ).scalar_one()
+    assert body == "two eggs"
+
+
+async def test_a_change_never_raises_a_tap_only_meals_owner_mark(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    run = str(uuid.uuid4())
+    await w.call(sid, run, (), args={"text": "two eggs"}, health_stats=WORDS)
+    meal_id = await _meal_of(w, sid, run)
+    await w.ready(meal_id)
+    meal = await w.food.get_meal(GENERAL, meal_id)
+    assert meal is not None and (await _turn_of(w, meal_id))[1] is False
+    later = str(uuid.uuid4())
+    mine = Provenance(sid, later, by_owner=True)
+    assert await w.food.update_item(GENERAL, meal.items[0].id, kcal=150, proposed=mine)
+    assert await w.food.add_item(GENERAL, meal_id, name="toast", proposed=mine)
+    assert await _turn_of(w, meal_id) == (later, False)
+
+
+async def test_his_undo_right_after_a_yes_takes_it_off_and_a_bare_no_does_not(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    meal_id = await _told(w, sid)
+    yes = await _say(w, sid, "yes", args={"approve": meal_id})
+    assert "Logged on the owner's yes" in yes and await w.approved(meal_id)
+    run = str(uuid.uuid4())
+    # Not saved as an answer: the yes stays the answer before, for the undo after it.
+    no = await w.call(sid, run, ("no",), args={"discard": meal_id}, health_stats=WORDS)
+    assert no.result_brief == "refused" and await w.approved(meal_id)
+    undo = await _say(w, sid, "undo that", args={"discard": meal_id})
+    assert "Undone" in undo and await w.food.get_meal(GENERAL, meal_id) is None
+
+
 @pytest.mark.parametrize(
     ("words", "extra"),
     [
@@ -1025,12 +1093,13 @@ async def test_a_spoken_clear_cut_entry_is_held_for_the_screen(
 ) -> None:
     w = _World(maker)
     sid = await w.chat()
-    await _favourite(w, sid, "Morning Coffee")
+    # Its own name: favourite names are unique, and the module's tests share one database.
+    await _favourite(w, sid, "Evening Cocoa")
     fav = await w.call(
         sid,
         str(uuid.uuid4()),
-        ("log my morning coffee",),
-        args={"favourite": "morning coffee"},
+        ("log my evening cocoa",),
+        args={"favourite": "evening cocoa"},
         health_stats=WORDS,
         spoken=True,
     )
@@ -1074,6 +1143,15 @@ async def test_a_barcode_and_weight_he_typed_log_from_the_product(
     meal = await w.food.get_meal(GENERAL, out.view.data["meal_id"])
     assert meal is not None and meal.kcal is not None and round(meal.kcal) == round(42 * 3.3)
     assert meal.items[0].ref_source == "off" and meal.items[0].name == "Cola (Fizz)"
+    # The weight typed straight after the code, a space between: still clear-cut.
+    tight = await w.call(
+        sid,
+        str(uuid.uuid4()),
+        (f"{code} 330ml",),
+        args={"barcode": code, "grams": 330},
+        health_stats=WORDS,
+    )
+    assert tight.view is not None and tight.view.data["approved"] is True
 
     for words, grams in (
         # Read off a photo, not typed: the digits are the vision model's.

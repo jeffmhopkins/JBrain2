@@ -1015,20 +1015,26 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   refuses unless the meal's current total is one marked there. A *still counting* answer carries
   no mark; a count that lands, or a line changed on the Food page, after he heard the total is
   read out again instead. A read-back (`meal_id` alone) takes only the previous answer's meal,
-  reproposes it only once its count is back, and never raises `proposed_by_owner`
-  (`FoodRepo.repropose`); a retype is checked against the meal's lock inside
-  `FoodRepo.retext_meal`. **Spoken input never acts at once** (`SPOKEN_APPROVAL`, off): a spoken
+  reproposes it only once its count is back, and no change ever raises `proposed_by_owner`
+  (`FoodRepo.repropose`, and every line edit and retype through `_take_proposal`); a retype is
+  checked under the meal's lock before its note is touched (`capture.retext_meal`) and again
+  inside `FoodRepo.retext_meal`. A yes makes the meal its run's before approving it, so the undo
+  on the next turn finds it logged in the answer before. **Spoken input never acts at once** (`SPOKEN_APPROVAL`, off): a spoken
   yes, no or undo, and a spoken favourite, kcal or barcode, wait for him to type it or use Today,
   since the desk panel can't tell who is speaking. **Clear-cut entries log at once** when typed: a
   favourite his own message names whole, with no "no" or "don't" ahead; calories he stated (`kcal`,
   with `text`); a barcode and weight he gave (`barcode` + `grams`, the product's per-100 g from
   `food_refs`, `capture.capture_stated`, nothing estimated). Clear-cut means every number the entry
-  rests on is in his own latest message beside its unit (kcal/cal/calories; g/grams/ml), the
-  barcode's own digits never counting as a weight (`_owner_said`, `_owner_said_code`), in a
-  message of at most 200 characters; anything else is held and asked like an estimate.
+  rests on is in his own latest message beside its unit (kcal/cal/calories; g/grams/ml), not inside
+  a word, version, time or range, not negated, and in a message with no link, the barcode's own
+  digits (typed with or without spaces or dashes) never counting as a weight (`_owner_said`,
+  `_owner_said_code`), in a message of at most 200 characters (`CLEAR_CUT_MAX_CHARS`, the
+  favourite's message too); anything else is held and asked like an estimate.
   **`discard`** needs his own typed, short no or undo (`is_negative`, as strict as the yes): a
-  waiting meal only from this answer or the one before, a logged one only if this tool logged it
-  in the previous answer, by the `[log_food logged meal=<id>]` mark on that result. It deletes the
+  waiting meal only from this answer or the one before, a logged one only on an undo word
+  (`is_undo`: undo, scrap, remove, delete; a bare no answers a total, never a log) and only if
+  this tool logged it in the previous answer, by the `[log_food logged meal=<id>]` mark on that
+  result. It deletes the
   meal's note as the card's Discard and Undo do. **A task run never logs food** (owner: *"I don't
   think I plan on ever having a task estimate a meal"*): `log_food` refuses on
   `HealthStatsPass.task`. A background turn reads its chat's switch

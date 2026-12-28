@@ -16,6 +16,7 @@ from jbrain.agent.foodlogtools import (
     _owner_said_code,
     is_affirmative,
     is_negative,
+    is_undo,
     meal_text,
 )
 from jbrain.food.views import ItemOut, MealOut
@@ -225,6 +226,15 @@ def test_a_spoken_turn_has_no_card_in_front_of_him_so_no_such_line() -> None:
         (500, "5000 kcal", "kcal", False),
         (50, "a 500 kcal bar", "kcal", False),
         (5, "5 glasses", "grams", False),
+        # Inside a version, a time, a range or a word; negated; or in pasted text with a link.
+        (3, "version 1.2.3 kcal", "kcal", False),
+        (30, "10:30 kcal", "kcal", False),
+        (30, "10-30 g", "grams", False),
+        (2, "v2 kcal", "kcal", False),
+        (500, "not 500 kcal, about 300", "kcal", False),
+        (330, "no 330ml can today", "grams", False),
+        (500, "500 kcal per https://example.com/bar", "kcal", False),
+        (500, "see www.example.com: 500 kcal", "kcal", False),
     ],
 )
 def test_a_stated_number_is_one_beside_its_unit_in_his_own_words(
@@ -238,6 +248,9 @@ def test_a_barcodes_digits_are_no_weight() -> None:
     code = "5000112637922"
     assert not _owner_said(922, (f"log {code[:10]} {code[10:]} g",), unit="grams", besides=code)
     assert _owner_said(330, (f"log {code}, 330 ml",), unit="grams", besides=code)
+    # A weight typed right after the code, a space between, is still his weight.
+    assert _owner_said(330, (f"{code} 330ml",), unit="grams", besides=code)
+    assert _owner_said_code(code, (f"{code} 330ml",))
 
 
 def test_a_barcode_is_his_only_when_he_typed_it() -> None:
@@ -247,3 +260,23 @@ def test_a_barcode_is_his_only_when_he_typed_it() -> None:
     assert not _owner_said_code(code, ("log 50001126379221",))
     assert not _owner_said_code(code, ("log this can",))
     assert not _owner_said_code(code, ())
+
+
+@pytest.mark.parametrize(
+    ("words", "ok"),
+    [
+        ("undo", True),
+        ("undo that", True),
+        ("no, scrap it", True),
+        ("delete it", True),
+        ("remove that please", True),
+        # A no answers a total; it never takes a logged meal off.
+        ("no", False),
+        ("nope", False),
+        ("cancel", False),
+        ("never mind", False),
+        ("undo the eggs and add toast", False),
+    ],
+)
+def test_only_an_undo_word_takes_a_logged_meal_off(words: str, ok: bool) -> None:
+    assert is_undo(words) is ok

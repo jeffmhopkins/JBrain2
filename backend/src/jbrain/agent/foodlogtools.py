@@ -106,8 +106,12 @@ _NEGATIVE = re.compile(
     r"(?:[\s,]+please)?[\s.!]*$",
     re.IGNORECASE,
 )
+# Only his undo takes a logged meal off: a bare "no" is the answer to a total, never an undo.
+_UNDO = re.compile(r"\b(?:undo|scrap|remove|delete)\b", re.IGNORECASE)
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
-_NUMBER = r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*"
+# Not a number inside a word, a version, a path, a time or a range ("v2", "1.2.3", "10:30").
+_NUMBER = r"(?<![\w./:-])(\d+(?:[.,]\d+)?)\s*"
+_URL = re.compile(r"\b(?:https?://|www\.)\S", re.IGNORECASE)
 _KCAL_SAID = re.compile(_NUMBER + r"(?:kcals?|cals?|calories|calorie)\b", re.IGNORECASE)
 _GRAMS_SAID = re.compile(_NUMBER + r"(?:g|grams?|ml)\b", re.IGNORECASE)
 _BARCODE = re.compile(r"^\d{8,14}$")
@@ -127,6 +131,16 @@ def is_affirmative(text: str, *, verbal: bool = False) -> bool:
     return bool((_VERBAL_AFFIRMATIVE if verbal else _AFFIRMATIVE).match(text))
 
 
+def is_undo(text: str) -> bool:
+    """Whether a short no or undo names an undo ("undo", "scrap it", "no, delete that")."""
+    return is_negative(text) and bool(_UNDO.search(text))
+
+
+def _code_pattern(code: str) -> re.Pattern[str]:
+    """A barcode's digits as he may type them, a space or dash allowed between any two."""
+    return re.compile(r"(?<!\d)" + r"[\s-]?".join(map(re.escape, code)) + r"(?!\d)")
+
+
 def is_negative(text: str) -> bool:
     """Whether an owner message is a short no or undo and nothing else: "no", "undo that",
     "no, scrap it". "No, it was two eggs" is a correction, not a discard."""
@@ -142,13 +156,19 @@ def _owner_said(
     """The number is one the owner's latest message states beside its unit ("500 kcal",
     "1,200 calories" for `kcal`; "330ml", "40 g" for `grams`), so the call didn't make it up
     or read it off a photo. `besides`: a barcode in the message, whose digits are no weight."""
-    if not owner_words:
+    if not owner_words or _URL.search(owner_words[0]):
+        # A message with a link in it is pasted text, not him saying what he ate.
         return False
     said = _THOUSANDS.sub("", owner_words[0])
     if besides:
-        said = re.sub(r"(?<=\d)[\s-](?=\d)", "", said).replace(besides, " ")
+        said = _code_pattern(besides).sub(" ", said)
     pattern = _KCAL_SAID if unit == "kcal" else _GRAMS_SAID
-    return any(abs(float(n.replace(",", ".")) - value) < 0.5 for n in pattern.findall(said))
+    return any(
+        abs(float(hit.group(1).replace(",", ".")) - value) < 0.5
+        # "not 500 kcal", "no 330ml": a number he negates is not one he had.
+        and _NEGATION.search(said[: hit.start()]) is None
+        for hit in pattern.finditer(said)
+    )
 
 
 def _owner_said_code(code: str, owner_words: tuple[str, ...]) -> bool:
@@ -156,8 +176,7 @@ def _owner_said_code(code: str, owner_words: tuple[str, ...]) -> bool:
     allowed: one read off a photo is the vision model's reading, which a digit can go wrong in."""
     if not owner_words:
         return False
-    joined = re.sub(r"(?<=\d)[\s-](?=\d)", "", owner_words[0])
-    return re.search(rf"(?<!\d){re.escape(code)}(?!\d)", joined) is not None
+    return _code_pattern(code).search(owner_words[0]) is not None
 
 
 def _favourite_named(name: str, owner_words: tuple[str, ...]) -> bool:
@@ -677,6 +696,7 @@ def build_food_log_handlers(
         now = (
             _turn_refusal(ctx) is None
             and not (ctx.spoken and not SPOKEN_APPROVAL)
+            and len(ctx.owner_words[0]) <= CLEAR_CUT_MAX_CHARS
             and _favourite_named(fav.name, ctx.owner_words)
         )
         if (capped := await over_cap(ctx, session)) is not None:
@@ -764,9 +784,8 @@ def build_food_log_handlers(
         words = str(arguments.get("text") or "").strip()[:MAX_TEXT_CHARS]
         mine = _provenance(ctx)
         try:
-            # Refused before the note is touched, and again under the meal's lock where its
-            # words change: still waiting and still this chat's, made this run's proposal.
-            await food.repropose(session, meal.id, mine)
+            # retext_meal makes it this run's proposal, refused unless still waiting and this
+            # chat's, before the note is touched and again where its words change.
             updated = await capture.retext_meal(
                 notes,
                 food,
@@ -979,6 +998,8 @@ def build_food_log_handlers(
                 text = f"{lead} {head}" + (f"\n{rest}" if rest else "")
             return ToolOutput(text, result_brief="refused")
         try:
+            # This run's now, so his undo next turn finds it logged in the answer before.
+            await food.repropose(session, meal.id, _provenance(ctx))
             logged = await capture.approve(food, maker, session, meal.id)
         except FoodConflict as exc:
             return ToolOutput(f"Couldn't log it: {exc}.", result_brief="refused")
@@ -1010,6 +1031,12 @@ def build_food_log_handlers(
         assert ctx.agent_session_id is not None
         previous, steps = await _previous_answer(maker, ctx.session, ctx.agent_session_id)
         if meal.approved_at is not None:
+            if not is_undo(ctx.owner_words[0]):
+                return ToolOutput(
+                    "That meal is logged, and the owner's message doesn't say undo, so it "
+                    "stays. If he wants it off, he says undo.",
+                    result_brief="refused",
+                )
             logged_here = any(m.group(1) == meal.id for m in _marked(steps, _LOGGED))
             if not logged_here or origin.turn_id != previous:
                 return ToolOutput(

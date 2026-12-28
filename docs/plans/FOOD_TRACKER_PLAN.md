@@ -869,6 +869,17 @@ turn); off, everything in F6 stands unchanged.
   logging; a background turn reading the chat's switch) and `test_agent_foodlogtools.py` (the
   Food log's own affirmatives, the strict no, numbers beside their units, barcode digits that are
   no weight). The F6 suite runs with the switch off.
+- **From review (PR #3025):** a yes makes the meal its run's before approving it, so *undo* on
+  the very next turn works (it used to be refused: the meal's turn was still the proposing one);
+  a logged meal comes off only on an undo word (undo, scrap, remove, delete), never a bare no; a
+  chat's retype is checked under the lock before its note changes (`capture.retext_meal`), and no
+  line edit or retype raises `proposed_by_owner` (`FoodRepo._reproposed` now goes through
+  `_take_proposal`). Clear-cut numbers skip one inside a word, version, time or range
+  (`(?<![\w./:-])`), one negated, and any message with a link; a barcode with its weight typed
+  straight after it (*5000112637922 330ml*) is clear-cut; a favourite named in a message over
+  200 characters is held. Tests: undo right after a yes and a bare no refused, a refused retype
+  leaving the note, a tap-only meal's mark never raised by an edit, a long favourite message held,
+  the tight barcode and weight, and the new number cases.
 
 ### After F6 · the owner's first morning (2026-12-27)
 

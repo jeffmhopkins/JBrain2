@@ -319,6 +319,11 @@ async def retext_meal(
     if text is None and meal.photo_attachment_id is None:
         raise NoDescription("a meal needs a photo or a note")
     await food.check_retext(ctx, meal_id)
+    # A chat's retype is refused before the note is touched, and again under the meal's lock
+    # where its words change: retyping the note of a meal since logged or taken over by
+    # another chat would leave the note and the meal disagreeing.
+    if proposed is not None:
+        await food.repropose(ctx, meal_id, proposed)
     info = await notes.update_note(ctx, meal.note_id, NoteUpdate(body=text or PHOTO_ONLY_BODY))
     if info is None:
         return None
