@@ -305,6 +305,25 @@ async def test_rings_are_spaced_and_capped_per_hour() -> None:
     assert (await ringer.ring(OWNER, UUID)).status == "rang"
 
 
+async def test_only_rings_that_reached_the_tile_count_toward_the_hour() -> None:
+    now = [1000.0]
+    sup = _Supervisor({"/ble/scan": [_r(200, {"ok": True, "tiles": []}) for _ in range(12)]})
+    ringer = _ringer(sup, clock=lambda: now[0])
+    for _ in range(12):
+        assert (await ringer.ring(OWNER, UUID)).status == "not_heard"
+        now[0] += 25
+    assert ringer._rings == []
+
+
+async def test_the_gap_runs_from_when_the_last_attempt_let_the_radio_go() -> None:
+    now = [1000.0]
+    sup = _Supervisor({"/ble/scan": [_r(200, {"ok": True, "tiles": []})]})
+    ringer = _ringer(sup, clock=lambda: now[0])
+    await ringer.ring(OWNER, UUID)
+    now[0] += 10
+    assert (await ringer.ring(OWNER, UUID)).detail == "a ring just ran"
+
+
 async def test_a_ring_while_one_runs_is_busy_at_once() -> None:
     ringer = _ringer(_ok_sup(1))
     async with ringer._lock:

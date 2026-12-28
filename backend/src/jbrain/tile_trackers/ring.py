@@ -64,7 +64,10 @@ class TileRinger:
         # One ring at a time from this api: a second would only find the radio busy.
         self._lock = asyncio.Lock()
         self._clock = clock
+        # When rings that reached the Tile were asked for (the hourly cap), and when the last
+        # attempt of any kind let the radio go (the gap, so a loop can't starve the listener).
         self._rings: list[float] = []
+        self._last_end: float | None = None
 
     async def linked(self, ctx: SessionContext) -> list[dict[str, str]]:
         return await self._store.tile_trackers(ctx)
@@ -80,34 +83,40 @@ class TileRinger:
             return RingOutcome("busy", row["name"], "another ring is under way")
         now = self._clock()
         self._rings = [t for t in self._rings if now - t < 3600]
-        if self._rings and now - self._rings[-1] < RING_GAP_S:
+        if self._last_end is not None and now - self._last_end < RING_GAP_S:
             return RingOutcome("busy", row["name"], "a ring just ran")
         if len(self._rings) >= RINGS_PER_HOUR:
             return RingOutcome("limited", row["name"])
         async with self._lock:
-            scan = await self._post("/ble/scan", {"seconds": FIND_SECONDS}, FIND_SECONDS + 40)
-            if isinstance(scan, RingOutcome):
-                return RingOutcome(scan.status, row["name"], scan.detail)
-            if scan.get("ok") is False:
-                return RingOutcome(
-                    "no_radio", row["name"], str(scan.get("error") or "the radio didn't start")
-                )
-            found = _find(scan, row)
-            if found is None:
-                return RingOutcome("not_heard", row["name"])
-            address, address_type = found
-            self._rings.append(self._clock())
-            body = {
-                "address": address,
-                "address_type": address_type,
-                "auth_key": row["auth_key"],
-                "volume": volume,
-                "seconds": RING_SECONDS,
-            }
-            rang = await self._post("/ble/ring", body, RING_SECONDS + 90)
+            try:
+                return await self._ring_locked(row, volume)
+            finally:
+                self._last_end = self._clock()
+
+    async def _ring_locked(self, row: dict[str, str], volume: str) -> RingOutcome:
+        scan = await self._post("/ble/scan", {"seconds": FIND_SECONDS}, FIND_SECONDS + 40)
+        if isinstance(scan, RingOutcome):
+            return RingOutcome(scan.status, row["name"], scan.detail)
+        if scan.get("ok") is False:
+            return RingOutcome(
+                "no_radio", row["name"], str(scan.get("error") or "the radio didn't start")
+            )
+        found = _find(scan, row)
+        if found is None:
+            return RingOutcome("not_heard", row["name"])
+        address, address_type = found
+        body = {
+            "address": address,
+            "address_type": address_type,
+            "auth_key": row["auth_key"],
+            "volume": volume,
+            "seconds": RING_SECONDS,
+        }
+        rang = await self._post("/ble/ring", body, RING_SECONDS + 90)
         if isinstance(rang, RingOutcome):
             return RingOutcome(rang.status, row["name"], rang.detail)
         steps = [str(s) for s in cast(list[Any], rang.get("steps") or [])][:40]
+        self._rings.append(self._clock())
         if rang.get("rang") is True:
             return RingOutcome("rang", row["name"], steps=steps)
         detail = str(rang.get("error") or "the Tile didn't take the ring")[:300]

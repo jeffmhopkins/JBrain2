@@ -34,6 +34,7 @@ import hmac
 import json
 import os
 import select
+import signal
 import socket
 import struct
 import sys
@@ -96,10 +97,17 @@ VOLUMES = {"low": b"\x01\x01", "medium": b"\x01\x02", "high": b"\x01\x03"}
 TCU_LOW_DUTY = struct.pack("<HHHH", 288, 304, 4, 600)
 TILE_EPOCH = 1451606400  # 2016-01-01, the Tile clock's zero
 RING_MIN_S, RING_MAX_S = 2, 30
+# The whole ring's budget past the song, kept under the helper container's own timeout
+# (`BleScans.ring`, seconds + 60).
+DEADLINE_SLACK_S = 45
 
 
 class RingError(RuntimeError):
     pass
+
+
+class RingTimeout(RingError):
+    """The whole ring's deadline: never retried."""
 
 
 def generate_hmac(secret: bytes, *parts: bytes | int) -> bytes:
@@ -404,6 +412,8 @@ class Ringer:
         # Asked by the app on the way in, but only the ring's own answer matters here.
         try:
             self.cid(prefix, data, wait=wait, timeout_s=timeout_s)
+        except RingTimeout:
+            raise
         except RingError:
             self.log(f"no answer to TOA {prefix}; going on")
 
@@ -419,7 +429,9 @@ class Ringer:
 def _adapter_up(dev_id: int) -> bool:
     """Power the adapter up; True when this did it, so it can be put back down. The box
     keeps it down between scans, and powering up resets the controller, which also
-    clears whatever legacy-or-extended command set an earlier scan locked it into."""
+    clears whatever legacy-or-extended command set an earlier scan locked it into. The
+    kernel's LE and management flags outlive the power-down; the scan's own fallback
+    from the legacy commands to the extended ones is what keeps that harmless."""
     try:
         hci = socket.socket(AF_BLUETOOTH, socket.SOCK_RAW, BTPROTO_HCI)
     except OSError:
@@ -487,6 +499,14 @@ def ring(
 ) -> dict[str, Any]:
     steps: list[str] = []
     out: dict[str, Any] = {"ok": False, "rang": False, "steps": steps}
+
+    # Inside the container's own limit, so a stuck ring still reaches `finally` and puts
+    # the radio back down; a kill from outside would leave it up for good.
+    def _late(_sig: int, _frame: object) -> None:
+        raise RingTimeout("the ring ran out of time")
+
+    signal.signal(signal.SIGALRM, _late)
+    signal.alarm(seconds + DEADLINE_SLACK_S)
     raised = _adapter_up(dev_id)
     if raised:
         steps.append("radio powered up")
@@ -498,14 +518,18 @@ def ring(
                 link = Link.open(address, address_type, timeout_s=15.0)
                 break
             except (OSError, RingError) as exc:
-                if attempt == 2:
+                if attempt == 2 or isinstance(exc, RingTimeout):
                     raise
                 steps.append(f"connect failed ({exc}); trying again")
                 time.sleep(1.0)
         assert link is not None
         steps.append("connected")
-        with contextlib.suppress(RingError):
+        try:
             link.request(struct.pack("<BH", MTU_REQ, OUR_MTU), MTU_RSP)
+        except RingTimeout:
+            raise
+        except RingError:
+            steps.append("no MTU answer; going on with the default")
         chars = link.characteristics()
         handles = {uuid: (props, value) for _decl, props, value, uuid in chars}
         if MEP_COMMAND not in handles or MEP_RESPONSE not in handles:
@@ -532,6 +556,7 @@ def ring(
     finally:
         if link is not None:
             link.close()
+        signal.alarm(0)
         if raised:
             _adapter_down(dev_id)
     return out

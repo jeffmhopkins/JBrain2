@@ -367,3 +367,25 @@ def test_an_odd_failure_still_returns_the_steps(
     out = ble_ring.ring("06:0D:8C:B5:1E:E2", 2, KEY, volume="high", seconds=3)
     assert out["ok"] is False and out["error"] == "error: odd PDU"
     assert out["steps"] == ["LE on"]
+
+
+def test_a_stuck_ring_runs_out_of_time_and_puts_the_radio_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    downed: list[int] = []
+
+    def stuck(*_a: Any, **_k: Any) -> Link:
+        import time
+
+        time.sleep(5)
+        raise AssertionError("not reached")
+
+    monkeypatch.setattr(ble_ring, "DEADLINE_SLACK_S", -1)
+    monkeypatch.setattr(ble_ring, "_adapter_up", lambda _d: True)
+    monkeypatch.setattr(ble_ring, "_adapter_down", downed.append)
+    monkeypatch.setattr(ble_ring, "mgmt_set_le", lambda _d: "LE on")
+    monkeypatch.setattr(Link, "open", stuck)
+    out = ble_ring.ring("06:0D:8C:B5:1E:E2", 2, KEY, volume="high", seconds=2)
+    assert out["error"] == "the ring ran out of time"
+    assert downed == [0]
+    assert out["steps"] == ["radio powered up", "LE on"]
