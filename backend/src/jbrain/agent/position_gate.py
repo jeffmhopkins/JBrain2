@@ -61,6 +61,24 @@ REFUSAL = (
 )
 
 
+# The sandbox has no network (deploy/pysandbox/runner.py), so run_python is gated for what a
+# turn could do next with what it printed. A turn holding no other tool that leaves the box (a
+# Brain chat) can't, and its owner asked to work on raw fixes in Python (2026-12-28): a filter
+# on the corner they live by names the corner.
+_OFFLINE_CODE = "run_python"
+
+
+def egresses(name: str, ctx: Any) -> bool:
+    """Whether the call named `name` is checked for the owner's fix this turn."""
+    if name not in EGRESS_TOOLS:
+        return False
+    if name != _OFFLINE_CODE:
+        return True
+    # An unfilled set (a context built without the turn's tools) is no proof of anything.
+    held = set(getattr(ctx, "agent_tools", None) or ())
+    return _OFFLINE_CODE not in held or bool((held & EGRESS_TOOLS) - {_OFFLINE_CODE})
+
+
 def guarded(ctx: Any) -> tuple[float, float] | None:
     """The fix a call is checked against: the turn's own, else its tree root's."""
     here = getattr(ctx, "here", None)

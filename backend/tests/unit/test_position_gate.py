@@ -44,3 +44,18 @@ def test_a_helper_is_checked_against_the_roots_fix() -> None:
     assert guarded(helper) == HERE
     assert guarded(SimpleNamespace(here=(1.0, 2.0), tree=tree)) == (1.0, 2.0)
     assert guarded(SimpleNamespace(here=None, tree=None)) is None
+
+
+def test_offline_python_is_free_only_for_a_turn_with_no_other_way_off_the_box() -> None:
+    from types import SimpleNamespace
+
+    from jbrain.agent.position_gate import egresses
+
+    brain = SimpleNamespace(agent_tools=frozenset({"run_python", "pad_read", "location_history"}))
+    jerv = SimpleNamespace(agent_tools=frozenset({"run_python", "web_search"}))
+    assert not egresses("run_python", brain)
+    assert egresses("run_python", jerv)
+    # A context that never learned its tools proves nothing, so it stays checked.
+    assert egresses("run_python", SimpleNamespace(agent_tools=frozenset()))
+    assert egresses("run_python", SimpleNamespace())
+    assert egresses("web_search", brain) and not egresses("pad_read", jerv)
