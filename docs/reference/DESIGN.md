@@ -3177,7 +3177,10 @@ camera and Flip give way to an 84px white **Use photo** check (`photo-camera-acc
 **Retake** pill (`RefreshIcon`) to its left, above the safe area like the shutter. The check
 drops the shot into the composer; Retake, or Back, returns to the live picture on the same open
 lens (owner, 2026-12-28: *"take the picture and then show me the still, and then I hit a check
-mark to approve it"*). Choose from phone skips the still, the picker being its own review, and
+mark to approve it"*). The still is its own back layer with its own history entry, so Back
+spends that entry and never the camera's; the check takes focus; the still is never mirrored
+(the picture as kept, even from the front lens); a lens failing under it shows its *Couldn't
+open the camera* only after Retake; and the shutter waits for the lens to play again. Choose from phone skips the still, the picker being its own review, and
 the Panel's Take photo sends at the shutter as before. The system
 camera through `<input capture="environment">` opened Android's camera in its photo-for-an-app
 mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so it is now only the

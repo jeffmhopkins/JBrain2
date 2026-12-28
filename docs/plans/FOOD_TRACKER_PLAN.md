@@ -1045,9 +1045,15 @@ a check mark to approve it."*
   same open lens, never releasing it. Choose from phone skips the still. Food turns it on; the
   Panel's Take photo is unchanged. Approve staying disabled while the count runs is kept: there is
   nothing to approve yet.
+- **From review (PR #3024):** the still is a child back layer (`StillBack`, mounted only while a
+  still is up), so Back from it spends the still's own history entry; one shared layer let Back
+  use the camera's entry and, in the PWA, could leave the app. Retake waits for the lens to play
+  again, the fail overlay stays off a still, Use photo takes focus, and the still is not mirrored.
 - **Tests:** `PhotoCamera.test.tsx` (the still held with the live tools hidden, Use photo handing
-  the file over and letting the still go, Retake playing the same lens and a second shot, Back as
-  Retake then close, unmount letting a still go) and `FoodScreen.test.tsx` (each shot accepted
+  the file over and letting the still go, Retake playing the same lens and a second shot once it
+  plays, Back as Retake then close, the still's own history entry through `useBackGesture` and
+  popstate, Use photo's focus, no mirror, no fail overlay over a still, unmount letting a still
+  go) and `FoodScreen.test.tsx` (each shot accepted
   before it reaches the composer, no composer before the check, Retake, and a meal retyped after
   its poll gave up polled again until Approve comes back with no Try again).
 

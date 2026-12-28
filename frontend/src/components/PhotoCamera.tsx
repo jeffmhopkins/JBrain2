@@ -87,8 +87,12 @@ export function PhotoCamera({
     },
     [],
   );
-  // Back from a still is Retake, as on a phone's own camera; from the live view it closes.
-  useBackLayer(() => (stillRef.current ? retake() : onClose()));
+  // The check takes focus with the still, so the shutter's focus doesn't fall to the body.
+  const acceptRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (still) acceptRef.current?.focus();
+  }, [still]);
+  useBackLayer(onClose);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -170,6 +174,8 @@ export function PhotoCamera({
     const shown = stillRef.current;
     if (shown) URL.revokeObjectURL(shown.url);
     setStill(null);
+    // The shutter waits for the lens's next frame, so a tap can't grab the paused one again.
+    setPlaying(false);
     void preview.current?.play().catch(() => undefined);
   }
 
@@ -229,11 +235,13 @@ export function PhotoCamera({
         aria-label="Viewfinder"
       />
       {still && (
-        <img
-          className={`photo-camera-still${facing === "user" ? " mirror" : ""}`}
-          src={still.url}
-          alt="The shot just taken"
-        />
+        <>
+          {/* Its own back layer and history entry: Back retakes, and the camera's entry stays
+              for the Back that closes it. Unmirrored even from the front lens: the still is
+              the picture as it will be kept, not the selfie view. */}
+          <StillBack onBack={retake} />
+          <img className="photo-camera-still" src={still.url} alt="The shot just taken" />
+        </>
       )}
       <div className="photo-camera-top">
         <button
@@ -250,7 +258,7 @@ export function PhotoCamera({
           </button>
         )}
       </div>
-      {failed && (
+      {failed && !still && (
         <div className="photo-camera-fail" role="alert">
           <p>Couldn’t open the camera here.</p>
           <button type="button" className="photo-camera-pill" onClick={phoneCamera}>
@@ -275,6 +283,7 @@ export function PhotoCamera({
               className="photo-camera-accept"
               aria-label="Use photo"
               onClick={accept}
+              ref={acceptRef}
             >
               <CheckIcon size={40} />
             </button>
@@ -332,4 +341,9 @@ export function PhotoCamera({
     </section>,
     document.body,
   );
+}
+
+function StillBack({ onBack }: { onBack: () => void }): null {
+  useBackLayer(onBack);
+  return null;
 }

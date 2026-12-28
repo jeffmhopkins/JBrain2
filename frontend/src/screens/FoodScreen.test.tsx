@@ -1058,6 +1058,7 @@ describe("FoodScreen", () => {
       // Held as a still: nothing reaches the composer until the check, and Retake is live.
       expect(screen.queryByRole("dialog", { name: "Log a meal" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: /Retake/ }));
+      fireEvent.playing(video);
       await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
       fireEvent.click(screen.getByRole("button", { name: "Use photo" }));
       // The still lands in the composer, not at the box: nothing is counted until it's sent.
