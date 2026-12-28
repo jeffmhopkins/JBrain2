@@ -537,8 +537,10 @@ sleep in a bed at all.
     - sleep, and repeat.
   - It logs one progress line a minute: blocks mined, ores found, and what the chests hold.
 - **After a death** the routine respawns at its bed, walks back to its home, withdraws a
-  kit from its chests (or crafts one), and goes back to where it was digging. Its drops are
-  collected only if they are within 30 blocks of the death and less than 4 minutes old.
+  kit from its chests (or crafts one), and goes back to where it was digging. As a stated
+  exception to B1's pickup rule, it may collect its **own** drops: only around the death the
+  pack logged for the bot's recorded entity id, within 30 blocks and under 4 minutes old,
+  and nothing at all when another player's logged death is within that radius.
 - **The model is the planner, not the driver.**
   - A routine call to Qwen4 happens only at a decision point: where to dig next, a step that
     failed twice, or a new night. There are **at most 6 calls an hour and 60 a day**.
@@ -556,8 +558,8 @@ sleep in a bed at all.
   with a `DEBUG_ACCESS.md` row, and is a switch on B4's Bot card. Either way the routine
   runs only while its test world is the loaded world. A box update or a server stop ends it,
   and it resumes from its home at the next start if the bot switch is still on.
-- **Done when**, on the box, from a fresh spawn, over a run of 3 in-game days (about one
-  hour):
+- **Done when**, on the box, from a fresh spawn, over one hour of real time and at least
+  three sunrises:
   - the bot sets up a home with a bed and two chests;
   - it slept or sheltered each night, and it died at most once;
   - it crafted at least one replacement pickaxe and was never without one for more than a
