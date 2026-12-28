@@ -506,7 +506,9 @@ After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
 The owner's goal: *"survive, collect enough to make a bed and chests, put all the inventory
 in there and then just continuously mine, making the tools it needs and sleeping at night."*
 B2's goals end after 20 minutes. This wave adds a **standing routine** that runs for as long
-as the bot's test world is loaded. It needs B1b (`smelt`, `attack`) and B1c (`strip_mine`).
+as the bot's test world is loaded. It needs B1b (`smelt`, `attack`), B1c (`strip_mine`) and
+B2 (the agent and its lane), plus a box check before it starts that a SimulatedPlayer can
+sleep in a bed at all.
 
 - **New verbs** (B1's rules apply: one at a time, the protected window, the security rules):
   - `deposit {items | "all_but_kit"}` and `withdraw {item, count}` work on a chest within 4
@@ -514,12 +516,15 @@ as the bot's test world is loaded. It needs B1b (`smelt`, `attack`) and B1c (`st
   - `sleep` uses a bed the bot placed. It is refused while a hostile mob is within 8 blocks.
     It reports whether the night was skipped: that happens only if `playersSleepingPercentage`
     counts the bot alone, which the box checks on the test world.
-  - `shear {mob}` is the one exception to "never a mob with a name tag". It only shears,
-    and never targets a tamed or named animal.
+  - `shear {mob}` shears a sheep (never a tamed or named one) for wool. It never attacks.
+  - `craft`'s recipe table gains the bed (3 wool + 3 planks), shears (2 iron ingots) and the
+    iron pickaxe, sword and axe.
 - **Home**
   - The bot remembers one home: a bed, and chests next to it that it placed.
   - Home is a protected point for everyone else, and its own chests are the only containers
-    it opens.
+    it opens. The bot's own bed, chests and spawn point are **exempt from its own protected
+    radius**, because they are its placements (recorded when placed). Every other player's
+    points still apply around home.
   - A first-day bootstrap builds it: wood, then a table, tools, a shelter at dusk, then
     wool and a bed, then chests.
 - **The routine runs in the pack's code, not the model's.**
@@ -531,22 +536,34 @@ as the bot's test world is loaded. It needs B1b (`smelt`, `attack`) and B1c (`st
     - deposit everything but a kit (tools, food, torches);
     - sleep, and repeat.
   - It logs one progress line a minute: blocks mined, ores found, and what the chests hold.
+- **After a death** the routine respawns at its bed, walks back to its home, withdraws a
+  kit from its chests (or crafts one), and goes back to where it was digging. Its drops are
+  collected only if they are within 30 blocks of the death and less than 4 minutes old.
 - **The model is the planner, not the driver.**
   - A routine call to Qwen4 happens only at a decision point: where to dig next, a step that
-    failed twice, or a new night, at most a few times an hour.
-  - Each call is one short turn through the same agent as B2, with the same scope and caps.
+    failed twice, or a new night. There are **at most 6 calls an hour and 60 a day**.
+  - Each call is one short turn through the same agent as B2, with the same scope.
+  - The routine has its own counters, **separate from B2's 10 goals a day**. While it runs,
+    it holds no goal slot. A goal the owner or a player sends pauses the routine, runs, and
+    then the routine resumes.
+  - Before each call it waits while an owner chat turn runs (B2's rule). The code loop
+    keeps going meanwhile, because it uses no GPU.
 - **Alone or not: a switch** (owner, 2026-12-28: "maybe I should have a toggle to turn
   them on"). *Work while nobody's on* is a per-bot switch, **off by default**. Off, the
   routine pauses when no real player is online, as a goal does. On, the code loop keeps
-  running alone, with model calls still capped. It is a debug route from this wave, and a
-  switch on B4's Bot card. Either way the routine runs only while its test
-  world is the loaded world, and it stops at once for an owner chat or a box update.
-- **Done when**, on the box, from a fresh spawn:
+  running alone, with model calls still capped. It is stored with the slot's bot record
+  (`bot_alone`), set by a debug route (`PUT /api/debug/minecraft/worlds/{slot}/bot-alone`)
+  with a `DEBUG_ACCESS.md` row, and is a switch on B4's Bot card. Either way the routine
+  runs only while its test world is the loaded world. A box update or a server stop ends it,
+  and it resumes from its home at the next start if the bot switch is still on.
+- **Done when**, on the box, from a fresh spawn, over a run of 3 in-game days (about one
+  hour):
   - the bot sets up a home with a bed and two chests;
-  - it survives three in-game nights;
-  - it keeps itself in pickaxes;
+  - it slept or sheltered each night, and it died at most once;
+  - it crafted at least one replacement pickaxe and was never without one for more than a
+    minute;
   - its chests hold at least 200 mined blocks and the ores it logged;
-  - the model makes at most 20 calls over the run.
+  - the model made at most 20 calls over the run.
   - The numbers are written here.
 
 ### B3 — Vision: does a picture help?
@@ -602,7 +619,8 @@ play in the imported world.
 - **SimulatedPlayer is built for tests.** Some events don't fire for it, and B0 lists which
   ones matter. If pathfinding or breaking is too unreliable on 1.26, B5's drone body moves
   ahead of B2.
-- **Gufo is shared.** The caps, the empty-world pause and one goal at a time keep the bot
+- **Gufo is shared.** The caps, the empty-world pause (unless B2b's work-alone switch is on,
+  when the routine's hourly and daily call caps hold instead) and one goal at a time keep the bot
   from starving the owner's chats. Its own slot role (B2) keeps it off the chat, door and
   wiki prefixes.
 - **The bot changes the world.** It changes only its test world until the owner says otherwise, the
