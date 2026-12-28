@@ -263,9 +263,12 @@ const knownKey = (id) => `jb:known:${id}`;
 
 // Dave's first-Replicator beat (welcome.js), set by init.
 let onUnlocked = () => {};
+// The box's bot (botskip.js), set by init: it learns nothing and hears no beat.
+let isBot = () => false;
 
 const learnReplicator = () => {
   for (const player of world.getAllPlayers()) {
+    if (isBot(player)) continue;
     try {
       const raw = world.getDynamicProperty(knownKey(player.id));
       const known = typeof raw === "string" ? JSON.parse(raw) : [];
@@ -290,8 +293,9 @@ const learnReplicator = () => {
   }
 };
 
-export const initReplicator = ({ onUnlocked: unlocked } = {}) => {
+export const initReplicator = ({ onUnlocked: unlocked, isBot: bot } = {}) => {
   if (unlocked) onUnlocked = unlocked;
+  if (bot) isBot = bot;
   system.beforeEvents.startup.subscribe((ev) => {
     ev.blockComponentRegistry.registerCustomComponent(REPLICATOR, {
       beforeOnPlayerPlace,

@@ -61,7 +61,9 @@ export const initSpawnPoints = (world, system, isBot = () => false) => {
   world.afterEvents.playerSpawn.subscribe(({ player, initialSpawn }) => {
     // A respawn may have cleared a bed that was broken or blocked: the game only checks
     // it then. Joining sends whatever it is, so the map catches up after a restart.
-    system.run(() => check(player, initialSpawn));
+    // A first spawn waits a few ticks, so the bot's id (botskip.js) is in first.
+    if (initialSpawn) system.runTimeout(() => check(player, true), 3);
+    else system.run(() => check(player));
   });
   world.afterEvents.playerLeave?.subscribe(({ playerName }) => sent.delete(playerName));
   system.runInterval(() => {

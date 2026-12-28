@@ -35,7 +35,7 @@ const MAX = { "jbrain:power_pack": 16, "jbrain:tricorder": 1, "minecraft:ender_p
 export class ItemStack {
   constructor(typeId, amount = 1) {
     this.typeId = typeId;
-    this.amount = amount;
+    this._amount = amount;
     this.nameTag = undefined;
     this.lockMode = ItemLockMode.none;
     this.keepOnDeath = false;
@@ -58,6 +58,15 @@ export class ItemStack {
   getComponent(name) {
     if (name !== "minecraft:enchantable") return undefined;
     return { hasEnchantment: (id) => this.enchants.includes(id) };
+  }
+  // As Bedrock: an amount outside 1 to 255 throws; an empty stack is a slot set to
+  // undefined, never a stack of 0.
+  get amount() {
+    return this._amount;
+  }
+  set amount(n) {
+    if (!Number.isInteger(n) || n < 1 || n > 255) throw new RangeError(`amount ${n} is outside 1-255`);
+    this._amount = n;
   }
   get maxAmount() {
     return MAX[this.typeId] ?? 64;
@@ -326,6 +335,7 @@ export const system = {
 /** Test-side controls, not part of the game API. */
 export const sim = {
   logs: [],
+  joinTicks: 3,
   timeOfDay: 1000,
   overworld: new Dimension(),
   reset() {
@@ -377,9 +387,12 @@ export const sim = {
     player.isValid = true;
     players.push(player);
   },
+  // A first spawn's waking waits a few ticks for the bot's id (botskip.js), so a join
+  // here runs those ticks too; a test's clock then starts where the welcome does.
   spawn(player, initialSpawn) {
     for (const fn of subs.spawn) fn({ player, initialSpawn });
     sim.flush();
+    if (initialSpawn) sim.advance(sim.joinTicks);
   },
   die(player) {
     for (const fn of subs.die) fn({ deadEntity: player, damageSource: { cause: "fall" } });

@@ -23,6 +23,8 @@ import { initBotSkip } from "./botskip.js";
 
 // First, so the bot's id is recorded before any hook below reads it.
 const isBot = initBotSkip(world, system, ScriptEventSource);
+// How long a first spawn's waking waits for the bot pack's id (botskip.js).
+const BOT_GRACE_TICKS = 3;
 initBeacon(world, system);
 initSpawnPoints(world, system, isBot);
 
@@ -229,7 +231,8 @@ const fold = (inv, slot, item, was) => {
     tops.push({ j, other, n });
     left -= n;
   }
-  item.amount = left;
+  // Bedrock refuses an amount of 0: a stack folded away whole is emptied instead.
+  if (left > 0) item.amount = left;
   inv.setItem(slot, left === 0 ? undefined : item);
   let moved = 0;
   try {
@@ -392,17 +395,19 @@ world.afterEvents.playerSpawn.subscribe((ev) => {
   if (isBot(player)) return;
   if (ev.initialSpawn) hintUntil.delete(player.id);
   if (!ev.initialSpawn) emit({ ev: "respawn", name: player.name, ...where(player) });
-  // A tick on, so the joining player's inventory is there to read and write. The bot's
-  // id may arrive in that same tick, so it is checked again here: no welcome, no
-  // Tricorder.
-  system.run(() => {
+  // A tick on, so the joining player's inventory is there to read and write. A first
+  // spawn waits BOT_GRACE_TICKS: the bot pack's jb:botbody may land a tick or two after
+  // its body's spawn, and the bot is checked again then (no welcome, no Tricorder).
+  const wake = () => {
     if (isBot(player)) return;
     try {
       onWaking(player, ev.initialSpawn);
     } catch (e) {
       say(`waking failed for ${player.name}: ${e}`);
     }
-  });
+  };
+  if (ev.initialSpawn) system.runTimeout(wake, BOT_GRACE_TICKS);
+  else system.run(wake);
 });
 
 // --- the arrival chime (§M9) -------------------------------------------------------------
@@ -772,4 +777,4 @@ const registerDave = (registry, name) => {
   );
 };
 
-initReplicator({ onUnlocked: (player) => story.firstReplicator(player) });
+initReplicator({ onUnlocked: (player) => story.firstReplicator(player), isBot });

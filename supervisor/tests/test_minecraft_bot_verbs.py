@@ -120,7 +120,7 @@ def test_the_scriptevent_is_one_escaped_line_with_the_wrappers_id() -> None:
 def test_protected_points_go_in_chunks_and_only_the_last_says_done() -> None:
     raw = [{"dim": "overworld", "x": i, "y": None, "z": -i} for i in range(130)]
     points = bv.protect_points(raw)
-    assert points[1] == [1, 64, -1, 0]
+    assert points[1] == [1, None, -1, 0]  # no height: the pack protects the column
     chunks = bv.protect_chunks(points)
     assert [(c["mode"], len(c["points"]), c["done"]) for c in chunks] == [
         ("replace", 64, False),

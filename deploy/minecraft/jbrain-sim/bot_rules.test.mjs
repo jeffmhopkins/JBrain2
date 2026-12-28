@@ -133,9 +133,27 @@ test("a block within 8 blocks of a protected point is never a target", () => {
   assert.equal(r.isProtected({ x: 100, y: 64, z: 0, dim: "minecraft:overworld" }, points), false);
   const from = { x: 0, y: 64, z: 0, dim: "minecraft:overworld" };
   const hits = [{ x: 3, y: 64, z: 0 }, { x: 12, y: 64, z: 0 }, { x: 10, y: 64, z: 0 }, { x: 40, y: 64, z: 0 }];
-  assert.deepEqual(r.nearestTarget(from, hits, points, new Set()), { x: 10, y: 64, z: 0 });
-  assert.deepEqual(r.nearestTarget(from, hits, points, new Set(["10,64,0"])), { x: 12, y: 64, z: 0 });
-  assert.equal(r.nearestTarget(from, [{ x: 40, y: 64, z: 0 }], [], new Set()), undefined);
+  assert.deepEqual(r.candidates(from, hits, points, new Set()), [{ x: 10, y: 64, z: 0 }, { x: 12, y: 64, z: 0 }]);
+  assert.deepEqual(r.candidates(from, hits, points, new Set(["10,64,0"])), [{ x: 12, y: 64, z: 0 }]);
+  assert.deepEqual(r.candidates(from, [{ x: 40, y: 64, z: 0 }], [], new Set()), []);
+  const many = Array.from({ length: 40 }, (_, i) => ({ x: i - 20, y: 64, z: 5 }));
+  assert.equal(r.candidates(from, many, [], new Set()).length, r.CANDIDATES);
+  // A place saved without a height protects its whole column.
+  const column = r.parseBot(JSON.stringify({ op: "protect", id: "p", mode: "replace", points: [[50, null, 50, 0]] })).points;
+  assert.deepEqual(column, [{ x: 50, z: 50, dim: "minecraft:overworld" }]);
+  assert.equal(r.isProtected({ x: 52, y: -40, z: 50, dim: "minecraft:overworld" }, column), true);
+  assert.equal(r.isProtected({ x: 60, y: 64, z: 50, dim: "minecraft:overworld" }, column), false);
+});
+
+test("a block is in reach only within the height band and with a face open to the air", () => {
+  const open = ["minecraft:air", "minecraft:stone"];
+  const shut = Array(6).fill("minecraft:stone");
+  assert.equal(r.reachable({ x: 0, y: 64, z: 0 }, 64, open), true);
+  assert.equal(r.reachable({ x: 0, y: 66, z: 0 }, 64, open), true);
+  assert.equal(r.reachable({ x: 0, y: 67, z: 0 }, 64, open), false); // a tall trunk's top
+  assert.equal(r.reachable({ x: 0, y: 61, z: 0 }, 64, open), false);
+  assert.equal(r.reachable({ x: 0, y: 64, z: 0 }, 64, shut), false); // buried
+  assert.equal(r.reachable({ x: 0, y: 64, z: 0 }, null, open), false); // unloaded
 });
 
 test("craft follows our own early-game table", () => {
@@ -156,10 +174,12 @@ test("craft follows our own early-game table", () => {
 });
 
 test("place refuses fire, explosives and buckets, and never touches what it didn't place", () => {
-  for (const no of ["lava", "fire", "tnt", "flint_and_steel", "water_bucket", "lava_bucket", "bucket", "fire_charge"]) {
+  for (const no of ["lava", "fire", "tnt", "flint_and_steel", "water_bucket", "lava_bucket", "bucket", "fire_charge",
+    "wooden_pickaxe", "stone_axe", "iron_shovel", "golden_hoe", "diamond_sword", "shears", "bone_meal", "brush",
+    "zombie_spawn_egg", "ender_pearl"]) {
     assert.match(r.placeRefusal(no), /never places/, no);
   }
-  assert.equal(r.placeRefusal("cobblestone"), null);
+  for (const ok of ["cobblestone", "oak_planks", "crafting_table", "torch", "dirt"]) assert.equal(r.placeRefusal(ok), null, ok);
   for (const no of ["oak_door", "iron_trapdoor", "lever", "stone_button", "chest", "barrel", "furnace", "bed"]) {
     assert.match(r.touchRefusal(`minecraft:${no}`, false), /never uses an item/, no);
     assert.equal(r.touchRefusal(`minecraft:${no}`, true), null, no);

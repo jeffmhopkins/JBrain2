@@ -766,3 +766,18 @@ test("the bot is skipped by id, never by name, and only the server may name it",
   wake(op);
   assert.equal(tricorders(op).length, 1);
 });
+
+test("the bot's id landing a tick or two after its spawn still keeps the welcome away", () => {
+  const bot = sim.player("JB-Bot", "-4294967300");
+  sim.joinTicks = 0;
+  try {
+    sim.spawn(bot, true);
+    sim.advance(1);
+    botBody(bot.id);
+    sim.advance(WELCOME_TICKS);
+  } finally {
+    sim.joinTicks = 3;
+  }
+  assert.equal(tricorders(bot).length, 0);
+  assert.ok(sim.logs.every((l) => !l.includes('"ev":"spawnpoint"')));
+});

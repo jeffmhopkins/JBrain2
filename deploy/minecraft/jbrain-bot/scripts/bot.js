@@ -64,7 +64,17 @@ const counts = (b) => {
   return have;
 };
 
-const hunger = (b) => b.getComponent("minecraft:player.hunger")?.currentValue;
+// B1a's box check: whether a SimulatedPlayer answers this component. If it doesn't, the
+// observation's hunger is null and the eat reflex says once that it can't see hunger.
+const HUNGER = "minecraft:player.hunger";
+let hungerUnread = false;
+const hunger = (b) => {
+  try {
+    return b.getComponent(HUNGER)?.currentValue;
+  } catch {
+    return undefined;
+  }
+};
 
 const nearby = (b) => {
   const pos = b.location;
@@ -110,17 +120,22 @@ const keepInventory = (b) => {
   if (world.getDynamicProperty(BOT_INV) !== packed) world.setDynamicProperty(BOT_INV, packed);
 };
 
+/** Puts the kept inventory back into an empty body, a tick on (a fresh body's inventory
+ * isn't ready the tick it spawns). Returns how many stacks it will put back. */
 const restoreInventory = (b) => {
-  const inv = inventory(b);
-  if (!inv || slots(b).length) return 0;
   const kept = R.unpackInventory(world.getDynamicProperty(BOT_INV) ?? "[]");
-  for (const s of kept) {
-    try {
-      inv.setItem(s.slot, new ItemStack(s.typeId, s.amount));
-    } catch {
-      // An item this build no longer knows is lost rather than stopping the spawn.
+  if (!kept.length) return 0;
+  system.run(() => {
+    const inv = inventory(b);
+    if (!inv || slots(b).length) return;
+    for (const s of kept) {
+      try {
+        inv.setItem(s.slot, new ItemStack(s.typeId, s.amount));
+      } catch {
+        // An item this build no longer knows is lost rather than stopping the spawn.
+      }
     }
-  }
+  });
   return kept.length;
 };
 
@@ -163,14 +178,14 @@ const standAt = (dimension, col) => {
 
 /** A trip as hops of at most HOP_MAX blocks: each hop's height is found, a partial or
  * stalled hop is tried again shorter, and the third failure of one hop is stuck. */
-const walker = (target, arrived) => {
-  const s = { len: R.HOP_MAX, tries: 0, hop: null };
+const walker = (target, arrived, tries = R.HOP_TRIES) => {
+  const s = { len: R.HOP_MAX, tries: 0, hop: null, last: false };
   const fail = (b) => {
     b.stopMoving();
     s.hop = null;
     s.tries += 1;
     s.len = R.shorter(s.len);
-    return s.tries >= R.HOP_TRIES ? "stuck" : null;
+    return s.tries >= tries ? "stuck" : null;
   };
   return (b, tick) => {
     const pos = b.location;
@@ -184,13 +199,18 @@ const walker = (target, arrived) => {
       // B0: a partial path leaves the bot standing still, so it counts as a failed hop.
       if (!nav?.isFullPath) return fail(b);
       s.hop = R.walkStart(to, pos, tick);
+      s.last = last;
       return null;
     }
     const { walk, outcome } = R.walkStep(s.hop, pos, tick);
     s.hop = walk;
     if (outcome === "arrived") {
+      if (arrived(pos)) return "arrived";
+      // At the target's own column and still short of the goal (a block out of reach
+      // from there): another hop would be zero blocks long, so it is a failed try.
+      if (s.last) return fail(b);
       Object.assign(s, { hop: null, tries: 0, len: R.HOP_MAX });
-      return arrived(pos) ? "arrived" : null;
+      return null;
     }
     return outcome === "stuck" ? fail(b) : null;
   };
@@ -267,13 +287,27 @@ const collectTask = (q, b, tick) => {
     } catch {
       hits = [];
     }
-    const target = R.nearestTarget(pos, hits, protectedPoints(b), skip);
-    if (!target) return result(b, `no more ${q.block} within ${R.COLLECT_RANGE} blocks`);
+    let target;
+    let stand;
+    for (const c of R.candidates(pos, hits, protectedPoints(b), skip)) {
+      const col = R.standBy(pos, c);
+      const y = standAt(b.dimension, col);
+      const faces = R.FACES.map(([dx, dy, dz]) => b.dimension.getBlock({ x: c.x + dx, y: c.y + dy, z: c.z + dz })?.typeId);
+      if (R.reachable(c, y, faces)) {
+        target = c;
+        stand = { ...col, y };
+        break;
+      }
+      // Out of reach (a tall trunk's top, a buried ore): never looked at again this verb.
+      skip.add(`${c.x},${c.y},${c.z}`);
+    }
+    if (!target) return result(b, `no more ${q.block} in reach within ${R.COLLECT_RANGE} blocks`);
     const center = { x: target.x + 0.5, y: target.y + 0.5, z: target.z + 0.5 };
     Object.assign(s, {
       phase: "walk",
       target,
-      walk: walker({ ...R.standBy(pos, target) }, (p) => R.dist(p, center) <= R.REACH + 0.5),
+      // One try: a block the bot can't get to is skipped, not walked at again.
+      walk: walker(stand, (p) => R.dist(p, center) <= R.REACH + 0.5, 1),
     });
     return null;
   };
@@ -374,9 +408,14 @@ const craft = (q, b) => {
       const it = inv.getItem(i);
       if (!it || it.typeId !== R.full(id)) continue;
       const k = Math.min(left, it.amount);
-      it.amount -= k;
       left -= k;
-      inv.setItem(i, it.amount > 0 ? it : undefined);
+      // Bedrock refuses an amount under 1: a used-up stack is emptied, never set to 0.
+      if (it.amount > k) {
+        it.amount -= k;
+        inv.setItem(i, it);
+      } else {
+        inv.setItem(i, undefined);
+      }
     }
   }
   const [item, n] = plan.give;
@@ -397,11 +436,15 @@ const placedSpots = () => {
 const placeTask = (q, b) => {
   const refusal = R.placeRefusal(q.block);
   if (refusal) return { refuse: refusal };
+  if (!protect.loaded) return { refuse: "protected points aren't loaded yet" };
   const slot = slots(b).find((s) => s.typeId === R.full(q.block));
   if (!slot) return { fail: `no ${q.block} in the inventory` };
   const where = R.placeSpot(b.location, b.getViewDirection(), q.at);
   if (where.why) return { fail: where.why };
   const spot = where.spot;
+  if (R.isProtected({ ...spot, dim: b.dimension.id }, protectedPoints(b))) {
+    return { refuse: `that spot is within ${R.PROTECT_RADIUS} blocks of a protected point` };
+  }
   if (!R.isAir(b.dimension.getBlock(spot)?.typeId)) return { fail: "that spot isn't empty, and the bot never removes a block to place one" };
   const below = { x: spot.x, y: spot.y - 1, z: spot.z };
   const mine = placedSpots().some((p) => p[0] === below.x && p[1] === below.y && p[2] === below.z);
@@ -491,8 +534,13 @@ const reflexes = (b, tick) => {
   } catch {
     creeper = undefined;
   }
+  const h = hunger(b);
+  if (h === undefined && !hungerUnread) {
+    hungerUnread = true;
+    reply(null, "notice", { why: `hunger is unreadable (${HUNGER}): the eat reflex is off` });
+  }
   const kind = R.reflex({
-    hunger: hunger(b),
+    hunger: h,
     hasFood: Boolean(R.bestFood(slots(b))),
     creeper: creeper ? R.dist(b.location, creeper.location) : undefined,
     running: task?.kind,
@@ -502,7 +550,7 @@ const reflexes = (b, tick) => {
   const t = kind === "eat" ? eatTask(b, tick) : fleeTask(b, creeper.location, tick);
   if (t.fail) {
     // A reflex that can't run isn't tried again every step.
-    reflexQuietUntil = tick + R.SAY_GAP_TICKS;
+    reflexQuietUntil = tick + R.REFLEX_QUIET_TICKS;
     return;
   }
   task = { ...t, id: null, kind };
@@ -533,6 +581,11 @@ const loop = () => {
         task = undefined;
         if (t.id) reply(t.id, "failed", { why: "the bot is gone" });
       }
+      // A body gone some other way (killed off, a reload) leaves no area loaded for it.
+      if (area) {
+        command(world.getDimension(area.dim), R.areaRemove());
+        area = undefined;
+      }
       return;
     }
     if (died) return;
@@ -549,8 +602,19 @@ const loop = () => {
       }
     }
   } catch (e) {
-    if (task?.id) reply(task.id, "failed", { why: String(e?.message ?? e).slice(0, 200) });
+    const t = task;
     task = undefined;
+    const b = live();
+    if (b) {
+      try {
+        b.stopMoving();
+        b.stopBreakingBlock?.();
+        t?.cancel?.(b);
+      } catch {
+        // The body went away mid-step: nothing left to stop.
+      }
+    }
+    if (t?.id) reply(t.id, "failed", { why: String(e?.message ?? e).slice(0, 200) });
   } finally {
     system.runTimeout(loop, R.LOOP_TICKS);
   }
@@ -665,6 +729,9 @@ const ops = {
     reply(q.id, "done", { stopped: was });
   },
   protect(q) {
+    // A new set is being sent: until its last chunk lands, nothing is protected for sure,
+    // so collect and place wait.
+    if (q.mode === "replace") protect.loaded = false;
     protect.pending = q.mode === "replace" ? [...q.points] : [...protect.pending, ...q.points];
     if (protect.pending.length > R.PROTECT_MAX) {
       protect.pending = [];
@@ -674,7 +741,7 @@ const ops = {
       protect.points = protect.pending;
       protect.loaded = true;
     }
-    reply(q.id, "done", { protected: protect.pending.length, loaded: protect.loaded && q.done });
+    reply(q.id, "done", { protected: protect.pending.length, loaded: protect.loaded });
   },
 };
 
@@ -683,6 +750,9 @@ world.afterEvents.entityDie.subscribe((ev) => {
   if (!b || ev.deadEntity?.id !== b.id || ev.deadEntity.id !== world.getDynamicProperty(BOT_ID)) return;
   const { x, y, z } = b.location;
   died = { x, y, z };
+  // The game dropped everything where it died (unless keepInventory is on, when the body
+  // keeps it): giving it all back on respawn as well would duplicate it.
+  if (!world.gameRules?.keepInventory) world.setDynamicProperty(BOT_INV, undefined);
   if (task) {
     const t = task;
     task = undefined;

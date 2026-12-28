@@ -195,20 +195,22 @@ def scriptevent(op: str, vid: str, fields: dict[str, Any]) -> str:
     return line
 
 
-def protect_points(raw: Any) -> list[list[float | int]]:
-    """Protected points as the pack takes them: [x, y, z, dim]."""
+def protect_points(raw: Any) -> list[list[float | int | None]]:
+    """Protected points as the pack takes them: [x, y, z, dim]. A place saved without a
+    height keeps y None, and the pack protects its whole column."""
     if not isinstance(raw, list) or len(raw) > PROTECT_MAX:
         raise ValueError(f"points is a list of at most {PROTECT_MAX}")
-    out: list[list[float | int]] = []
+    out: list[list[float | int | None]] = []
     for p in raw:
         if not isinstance(p, dict) or p.get("dim") not in _DIMS:
             raise ValueError("each point has a dim: overworld, nether or the_end")
-        xyz = point({**p, "y": 64 if p.get("y") is None else p["y"]}, "a point")
-        out.append([round(xyz["x"]), round(xyz["y"]), round(xyz["z"]), _DIMS[p["dim"]]])
+        xyz = point(p, "a point", need_y=False)
+        y = round(xyz["y"]) if "y" in xyz else None
+        out.append([round(xyz["x"]), y, round(xyz["z"]), _DIMS[p["dim"]]])
     return out
 
 
-def protect_chunks(points: list[list[float | int]]) -> list[dict[str, Any]]:
+def protect_chunks(points: list[list[float | int | None]]) -> list[dict[str, Any]]:
     """The pack messages that replace its protected points: the first replaces, the
     rest add, and only the last says done, so a cut-off send never counts as loaded."""
     parts = [

@@ -78,8 +78,7 @@ export class SimulatedPlayer extends Player {
     this.uses.push({ slot, loc: { ...loc }, face });
     if (!it || face !== "Up") return false;
     this.dimension.setBlockAt({ x: loc.x, y: loc.y + 1, z: loc.z }, it.typeId);
-    it.amount -= 1;
-    this.inventory.setItem(slot, it);
+    this.useOne(slot, it);
     return true;
   }
   // Eating, all at once: a bite of the food in the slot, and its hunger back.
@@ -88,11 +87,18 @@ export class SimulatedPlayer extends Player {
     this.uses.push({ slot });
     if (!it || FOOD[it.typeId] === undefined) return false;
     this.hunger.currentValue = Math.min(20, this.hunger.currentValue + FOOD[it.typeId]);
-    it.amount -= 1;
-    this.inventory.setItem(slot, it);
+    this.useOne(slot, it);
     return true;
   }
   stopUsingItem() {}
+  useOne(slot, it) {
+    if (it.amount > 1) {
+      it.amount -= 1;
+      this.inventory.setItem(slot, it);
+    } else {
+      this.inventory.setItem(slot, undefined);
+    }
+  }
   chat(text) {
     this.chats.push(text);
   }

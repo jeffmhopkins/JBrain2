@@ -55,6 +55,14 @@ export const SAY_GAP_TICKS = 10 * TPS;
 export const EAT_TICKS = 40;
 export const HUNGRY_AT = 6;
 export const CREEPER_NEAR = 4;
+// A reflex that couldn't start (no food left) waits this long before trying again.
+export const REFLEX_QUIET_TICKS = 10 * TPS;
+// A block is in reach from where the bot stands when it is at most this far below its
+// feet or above them, and has a face open to the air to strike.
+export const REACH_BELOW = 2;
+export const REACH_ABOVE = 2;
+// The nearest blocks of a find that are checked for reach (each costs block reads).
+export const CANDIDATES = 16;
 export const FLEE_TO = 8;
 export const FLEE_MAX_TICKS = 5 * TPS;
 // The notable-block scan looks this far around the bot, one kind of block a step.
@@ -122,7 +130,8 @@ const count = (raw) => {
 const protectedPoint = (raw) => {
   if (!Array.isArray(raw) || raw.length !== 4) throw new Error("a protected point is [x, y, z, dim]");
   const [x, y, z, d] = raw;
-  const p = point({ x, y, z }, "a protected point");
+  // A place saved without a height protects its whole column.
+  const p = point(y === null ? { x, z } : { x, y, z }, "a protected point", false);
   if (![0, 1, 2].includes(d)) throw new Error("a protected point's dim is 0, 1 or 2");
   return { ...p, dim: DIMS[d] };
 };
@@ -315,29 +324,37 @@ const dimOf = (p) => p.dim ?? "minecraft:overworld";
 
 /** Whether a block is within PROTECT_RADIUS of any protected point in its dimension. */
 export const isProtected = (loc, points) =>
-  points.some((p) => dimOf(p) === dimOf(loc) && Math.hypot(p.x - loc.x, p.y - loc.y, p.z - loc.z) <= PROTECT_RADIUS);
+  points.some((p) => {
+    if (dimOf(p) !== dimOf(loc)) return false;
+    const dy = p.y === undefined || p.y === null ? 0 : p.y - loc.y;
+    return Math.hypot(p.x - loc.x, dy, p.z - loc.z) <= PROTECT_RADIUS;
+  });
 
-/** The nearest of `hits` (block locations) that isn't protected or already given up on. */
-export const nearestTarget = (from, hits, points, skip) => {
-  let best;
-  let bestD = Infinity;
-  for (const h of hits) {
-    const at = { ...h, dim: from.dim };
-    if (skip.has(`${h.x},${h.y},${h.z}`) || isProtected(at, points)) continue;
-    const d = dist(from, h);
-    if (d < bestD && d <= COLLECT_RANGE) {
-      best = h;
-      bestD = d;
-    }
-  }
-  return best;
-};
+/** The unprotected `hits` (block locations) in range that weren't given up on, nearest
+ * first, at most CANDIDATES of them: the driver checks each for reach. */
+export const candidates = (from, hits, points, skip) =>
+  [...hits]
+    .filter((h) => !skip.has(`${h.x},${h.y},${h.z}`) && dist(from, h) <= COLLECT_RANGE && !isProtected({ ...h, dim: from.dim }, points))
+    .sort((a, b) => dist(from, a) - dist(from, b))
+    .slice(0, CANDIDATES);
+
+/** Whether a block can be broken from a spot whose standing height is `standY`: in the
+ * reach band, with at least one face open to the air (a buried ore needs digging to). */
+export const reachable = (block, standY, faces) =>
+  standY !== null &&
+  block.y - standY >= -REACH_BELOW &&
+  block.y - standY <= REACH_ABOVE &&
+  faces.some((id) => isAir(id));
+
+export const FACES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
 /** Where to stand to break a block: the bot's own side of it. */
 export const standBy = (from, loc) => {
-  const dx = from.x - (loc.x + 0.5);
-  const dz = from.z - (loc.z + 0.5);
-  const d = Math.hypot(dx, dz) || 1;
+  let dx = from.x - (loc.x + 0.5);
+  let dz = from.z - (loc.z + 0.5);
+  // Standing in the block's own column (where a trunk's lower logs were): step east.
+  if (Math.hypot(dx, dz) < 0.5) [dx, dz] = [1, 0];
+  const d = Math.hypot(dx, dz);
   return { x: loc.x + 0.5 + (dx / d) * 1.5, z: loc.z + 0.5 + (dz / d) * 1.5 };
 };
 
@@ -401,7 +418,9 @@ export const planCraft = (rawItem, wanted, have) => {
 // ---- placing --------------------------------------------------------------------------
 
 // Never placed or used (§B1): fire, explosives and anything that pours.
-const NEVER_PLACE = /^(lava|fire|soul_fire|tnt|tnt_minecart|flint_and_steel|fire_charge|end_crystal|respawn_anchor)$|bucket$/;
+// Items that aren't blocks to put down are refused too: tools, shears, bone meal, a brush
+// and spawn eggs would each do something other than place a block.
+const NEVER_PLACE = /^(lava|fire|soul_fire|tnt|tnt_minecart|flint_and_steel|fire_charge|end_crystal|respawn_anchor|shears|bone_meal|brush|bow|crossbow|trident|mace|fishing_rod|ender_pearl|ender_eye|potion|splash_potion|lingering_potion|egg|snowball)$|bucket$|_(pickaxe|axe|shovel|hoe|sword)$|_spawn_egg$/;
 // Never clicked on, unless the bot placed it itself.
 const NEVER_TOUCH = /(door|trapdoor|fence_gate|lever|button|pressure_plate|chest|barrel|shulker_box|furnace|smoker|hopper|dispenser|dropper|crafter|bed|anvil|lectern|brewing_stand|beacon|enchanting_table|ender_chest|jukebox|note_block|repeater|comparator|daylight_detector)$/;
 
