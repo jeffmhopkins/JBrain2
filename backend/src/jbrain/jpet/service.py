@@ -88,7 +88,7 @@ def _clamp_unit(v: float) -> float:
 
 
 def mood_of(*, asleep: bool) -> str:
-    """A trivial mood label for the phone header — the wall reads real mood from behaviour;
+    """A trivial mood label for the phone header — the wall reads real mood from behavior;
     the server just distinguishes sleeping from playing."""
     return "sleepy" if asleep else "playful"
 

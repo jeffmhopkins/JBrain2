@@ -1422,7 +1422,7 @@ class AgentLoop:
         """The turn's watch for a stray wrong-language word (agent/script_guard.py). Only a
         local route slips, so a hosted one passes straight through. The repair runs on this
         loop's model pick; `tool_results` grows as tools return, so a run quoted from a result
-        is recognised as meant. Never raises: a routing hiccup leaves the guard off."""
+        is recognized as meant. Never raises: a routing hiccup leaves the guard off."""
         try:
             provider, _ = await self._router.effective_spec(
                 self._task, SYSTEM_STRENGTH, self._model_override
@@ -1981,7 +1981,7 @@ class AgentLoop:
         )
         try:
             # Closed explicitly, so a consumer that stops early still runs the body's own
-            # cleanup before the crew is cancelled.
+            # cleanup before the crew is canceled.
             async with contextlib.aclosing(turn):
                 async for ev in turn:
                     yield ev

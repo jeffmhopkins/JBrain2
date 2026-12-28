@@ -2,11 +2,11 @@
 
 Every generated chunk stores a `Data3D` record holding its height map and its biome per
 4×4×4 cell, read straight off the world's LevelDB (`leveldb.py`). Two layers draw it. The
-**biome atlas** colours each column by its biome. The **surface** layer draws explored
-ground in true colour: each column's top block, read from the chunk's block sections and
-coloured by `blockcolors.py`, hillshaded with the height map (owner, 2026-10-11: "the
-colours of the real blocks, instead of just biome"). A column whose top block the table
-doesn't know falls back to its biome colour. The Nether stays a biome map: its top block
+**biome atlas** colors each column by its biome. The **surface** layer draws explored
+ground in true color: each column's top block, read from the chunk's block sections and
+colored by `blockcolors.py`, hillshaded with the height map (owner, 2026-10-11: "the
+colors of the real blocks, instead of just biome"). A column whose top block the table
+doesn't know falls back to its biome color. The Nether stays a biome map: its top block
 is the bedrock roof, which says nothing.
 
 Ground nobody has been to is **predicted from the seed** (`Predictor`, the owner's

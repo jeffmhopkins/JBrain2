@@ -3,7 +3,7 @@ and in-memory repos: a render runs to `ready` with its outputs stored, a failure
 row, renders run one at a time and a second is refused after its wait, a tool's wait that runs
 out turns into a notification, and the boot sweep re-attaches or fails what a restart left.
 Then the hardening: transient polls retried, a stopped render's sidecar job always dropped, a
-cancelled render storing nothing, one render queued at most and none packed while queued, the
+canceled render storing nothing, one render queued at most and none packed while queued, the
 follow limit, and pages and manifests taken only from the chat's own rows or as text."""
 
 from __future__ import annotations
@@ -1172,7 +1172,7 @@ async def test_cancelling_a_queued_render_frees_its_slot_at_once() -> None:
     third = await _start(rig)  # the freed slot takes it: no QUEUE_FULL
     await rig.service.wait(first.id, 5)
     await rig.service.wait(third.id, 5)
-    assert len(rig.sidecar.started) == 2  # the cancelled render never reached the sidecar
+    assert len(rig.sidecar.started) == 2  # the canceled render never reached the sidecar
 
 
 async def test_two_quick_full_quality_taps_render_once() -> None:

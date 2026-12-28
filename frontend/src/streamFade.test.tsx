@@ -88,7 +88,7 @@ describe("useStreamFade", () => {
     expect(fading()).toEqual([]);
 
     rerender(<Box text="Hello there, friend" live />);
-    // Nothing held back: every character is in the DOM, only its colour eases.
+    // Nothing held back: every character is in the DOM, only its color eases.
     expect(container.textContent).toBe("Hello there, friend");
     expect(fading()).toEqual([",", " friend"]);
 
@@ -97,7 +97,7 @@ describe("useStreamFade", () => {
     expect(fading()).toEqual([]);
   });
 
-  it("paints a word in more opaque steps as it ages, under its own text colour", async () => {
+  it("paints a word in more opaque steps as it ages, under its own text color", async () => {
     const { useStreamFade } = await load();
     function Box({ text }: { text: string }) {
       const ref = useRef<HTMLDivElement>(null);

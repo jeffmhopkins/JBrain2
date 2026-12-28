@@ -212,7 +212,7 @@ def test_a_loud_passage_is_ridden_down_ahead_of_time_and_back_up_after() -> None
     assert _gain_at(points, 5) == pytest.approx(0, abs=0.6)
     # Inside, held down to the window's top edge.
     assert _gain_at(points, 19) <= -(10 - mix.RIDE_OVER_LU) + 0.6
-    # The cut begins before the passage (the reading is centred, then the fall runs early) …
+    # The cut begins before the passage (the reading is centered, then the fall runs early) …
     assert _gain_at(points, 12.5) < -0.5
     # … and is gone again a few seconds after.
     assert _gain_at(points, 35) == pytest.approx(0, abs=0.6)

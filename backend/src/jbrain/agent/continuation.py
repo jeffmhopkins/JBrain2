@@ -4,7 +4,7 @@ A long owner-approved plan can't finish in one turn (the per-turn step/cost/wall
 guardrails). So execution is chunked across turns: when a jerv turn ends while its plan
 is `in_work` with unchecked `- [ ]` steps left, a continuation is scheduled ~60s out —
 an owner-interruptible window. If the owner sends anything in that window the timer is
-cancelled (their message supersedes and resets the cap); otherwise the sweep fires one
+canceled (their message supersedes and resets the cap); otherwise the sweep fires one
 FRESH turn — a fresh guardrail budget — that runs the next step and re-arms. A step fired
 while the owner is watching it stream (a recent foreground live-run poll) runs SUPERVISED —
 the lifted per-turn budget — so a long step isn't cut off mid-work while they monitor and

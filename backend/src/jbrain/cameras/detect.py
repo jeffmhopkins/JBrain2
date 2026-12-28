@@ -21,7 +21,7 @@ from jbrain.cameras.motion_rules import Box, Detection
 
 class MotionFinder(Protocol):
     """Frame differencing on one camera's stream: the boxes (percent of the picture) where
-    this grey frame differs from the ones before it, or none for a still scene."""
+    this gray frame differs from the ones before it, or none for a still scene."""
 
     def regions(self, gray: np.ndarray) -> Sequence[Box]: ...
 

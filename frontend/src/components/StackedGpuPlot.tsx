@@ -64,7 +64,7 @@ const WHEEL_SETTLE_MS = 200;
  *  pushed apart so neither covers the other. */
 const CHIP_GAP = 16;
 
-/** Each chip's centre, kept a chip's height apart and inside the plot. Spaced top down from
+/** Each chip's center, kept a chip's height apart and inside the plot. Spaced top down from
  *  the plot's first chip slot, then the stack is lifted as one if it runs off the bottom,
  *  so the clamp never squeezes two chips back together. */
 export function chipTops(lines: PlotLine[]): Map<string, number> {

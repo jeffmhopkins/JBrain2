@@ -30,7 +30,7 @@ void pmu_sample(void);
 
 /* PULSE THE PANEL'S HARDWARE RESET, before the display is brought up. Needs `pmu_start()`
    first (it owns the expander handle). False means the expander did not answer and the panel
-   is being initialised exactly as it always was — a degradation, not a failure, so the caller
+   is being initialized exactly as it always was — a degradation, not a failure, so the caller
    carries on rather than refusing to boot.
 
    This is the line `.reset_gpio_num = GPIO_NUM_NC` says does not exist. It does; it hangs off
@@ -49,7 +49,7 @@ bool pmu_reset_panel(void);
    RE-ARMING IS THE WHOLE FUNCTION, AND ITS ABSENCE WAS A SILENT DEAD END. The validity magic
    used to be written only by `pmu_history_clear()`, which `main.c` calls only when a report
    already carried samples — which needs the magic. Nothing else ever set it, so once a power
-   cycle randomised it the ring could never become readable again: every sample was written
+   cycle randomized it the ring could never become readable again: every sample was written
    faithfully and every reader rejected the lot. That is exactly what happened when the panel
    was power-cycled on 2026-09-21, and it turned `pmu_history: []` into a permanent reading
    that looked identical to the honest "nothing survived" it was designed to report

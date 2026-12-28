@@ -220,7 +220,7 @@ def hurricane_view(
     """The data-only `hurricane_card` view (docs/archive/HURRICANE_TABS_PLAN.md §2). Markup-free;
     `kind`/`cat`/`proximity`/`alert.level`/`level` are enums the component maps to glyph +
     tone. The Track tab draws on real tiles, so the map geometry carries real lat/lon — the
-    public storm track + cone, plus the `you` city centre (the scoped #9 relaxation, see the
+    public storm track + cone, plus the `you` city center (the scoped #9 relaxation, see the
     module docstring). `nhc_url` is the storm's public NHC graphics page."""
     cat = category(storm.wind_kt, storm.kind)
     gust_mph = _kt_to_mph(detail.track[0].gust_kt) if detail.track else 0

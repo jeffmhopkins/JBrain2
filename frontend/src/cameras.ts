@@ -189,7 +189,7 @@ export function dayLabel(iso: string, now: number = Date.now()): string {
   return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
 }
 
-/** Rows (newest first) in runs of one day each, labelled. */
+/** Rows (newest first) in runs of one day each, labeled. */
 export function byDay(
   rows: readonly CameraActivity[],
   now: number = Date.now(),

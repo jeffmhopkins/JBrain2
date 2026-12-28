@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 20
+version: 21
 permission: web
 cost_class: expensive
 params:
@@ -120,7 +120,7 @@ same web tools you have (no knowledge base, no location, no memory) and returns 
 summary as data: you cite and synthesize it.
 
 Helpers cannot see each other's work or this chat, so give them pieces that stand alone.
-Work that builds on earlier findings (research something, THEN analyse what was found)
+Work that builds on earlier findings (research something, THEN analyze what was found)
 belongs in a `plan`, not one fan.
 
 Give each a self-contained `brief` (it cannot see this chat) and a short `label`. A builder

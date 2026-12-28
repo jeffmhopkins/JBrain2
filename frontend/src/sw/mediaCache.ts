@@ -262,7 +262,7 @@ function keepable(res: Response): boolean {
 /** Store a fetched file and its index row, then trim. Errors are swallowed: a full disk or an
  * evicted origin costs only the copy, never the response the page is waiting on. */
 // What a stored copy keeps of the reply: its own type and the headers that change how the file
-// is taken (a download's name, nosniff, its tag). Never how it travelled (chunked, an encoding the
+// is taken (a download's name, nosniff, its tag). Never how it traveled (chunked, an encoding the
 // body no longer has once read).
 const KEPT_HEADERS = [
   "Content-Type",

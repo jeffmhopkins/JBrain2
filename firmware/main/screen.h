@@ -15,7 +15,7 @@
  * command this controller has already been caught dropping — `reassert_panel()` exists, on a
  * timer, because of exactly that. A sleep whose wake path is the operation most likely to
  * fail turns a power saving into a panel that is dead every morning, and the owner has no
- * terminal to revive it with. Brightness 0 leaves the display initialised and the io handle
+ * terminal to revive it with. Brightness 0 leaves the display initialized and the io handle
  * untouched, so waking is one 0x51 and one frame — both of which the render loop already
  * does thousands of times an hour.
  *

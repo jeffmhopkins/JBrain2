@@ -303,7 +303,7 @@ async def _day(request: Request, ctx: SessionContext) -> tuple[date, ZoneInfo]:
 
 def pushed_on(last_push_at: datetime | None, today: date, tz: ZoneInfo) -> bool:
     """Whether a watch pushed on the owner's day `today`: the one rule the pill, the Tasks rows,
-    the floating button and the receipt colour amber by (an older push is news, not a warning)."""
+    the floating button and the receipt color amber by (an older push is news, not a warning)."""
     return last_push_at is not None and last_push_at.astimezone(tz).date() == today
 
 

@@ -287,7 +287,7 @@ function waveSource(a: Artifact): { kind: "att" | "music"; id: string } | null {
     : null;
 }
 
-/** The sound's shape as bars, centred on a midline, in the card's own tint. */
+/** The sound's shape as bars, centered on a midline, in the card's own tint. */
 function Waveform({ peaks }: { peaks: readonly number[] }): ReactNode {
   const h = 20;
   return (
@@ -351,7 +351,7 @@ function RowIcon({ a }: { a: Artifact }): ReactNode {
 type Labels = Record<string, ArtifactLabel>;
 
 /** The longest key the box takes (`ArtifactLabelSet.key`): a document whose title runs past
- * it can't be labelled, so it gets no bar rather than one whose every tap is refused. */
+ * it can't be labeled, so it gets no bar rather than one whose every tap is refused. */
 const MAX_KEY = 400;
 
 export function canLabel(key: string): boolean {
@@ -678,7 +678,7 @@ export function ArtifactsPanel({
   };
 
   // The long-press menu and the full-screen viewer stand over the shelf and over an open
-  // plan alike: a picture a plan made opens and is labelled from inside the plan.
+  // plan alike: a picture a plan made opens and is labeled from inside the plan.
   const menuFile = menu && artifactFile(menu, labels[menu.key]?.name || menu.title);
   const overlays = (
     <>

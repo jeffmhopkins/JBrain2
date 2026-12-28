@@ -61,7 +61,7 @@ local_engine_label() { echo Gufo; }
 _le_last_line() { printf '%s\n' "${1:-}" | tr -d '\r' | sed '/^[[:space:]]*$/d' | tail -n1 | tr -d ' '; }
 
 # The engine setting, through the api image's CLI. It always names Gufo now (the CLI
-# normalises a stored `standard` or `flash-next`), and so does any unreadable answer.
+# normalizes a stored `standard` or `flash-next`), and so does any unreadable answer.
 local_engine_read() {
   # shellcheck disable=SC2086  # the runner is a deliberately word-split command prefix.
   $LOCAL_ENGINE_RUNNER docker compose run --rm --no-deps -T api python -m jbrain.cli local-engine \

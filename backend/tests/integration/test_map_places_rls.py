@@ -27,7 +27,7 @@ OWNER = SessionContext(principal_kind="owner")
 NON_OWNER = SessionContext(principal_kind="capability_token", domain_scopes=("general",))
 # A made-up point and places, nowhere the owner has been.
 LAT, LON = 10.0, 20.0
-_M = 1 / 111_320  # about one metre of latitude, in degrees
+_M = 1 / 111_320  # about one meter of latitude, in degrees
 
 
 def _row(id_: str, name: str, kind: str, north_m: float) -> PlaceRow:
@@ -117,7 +117,7 @@ async def test_nearest_skips_home_offices_and_far_places(maker: async_sessionmak
 async def test_a_place_in_two_downloaded_states_is_told_once(
     maker: async_sessionmaker,
 ) -> None:
-    # An address with no region lands in each neighbouring state's box.
+    # An address with no region lands in each neighboring state's box.
     repo = SqlMapPlaces(maker)
     for code in ("US-DC", "US-VA"):
         await repo.begin(OWNER, code, code)

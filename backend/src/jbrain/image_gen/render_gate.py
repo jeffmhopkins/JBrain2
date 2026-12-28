@@ -112,7 +112,7 @@ class RenderGate:
         if self._held is None:
             raise RuntimeError("release of a render gate that is not held")
         self._held = None
-        # A waiter cancelled this tick has a cancelled future but has not yet run to leave
+        # A waiter canceled this tick has a canceled future but has not yet run to leave
         # the line: it can take nothing.
         self._waiters = [t for t in self._waiters if not t.granted.done()]
         if not self._waiters:
@@ -163,7 +163,7 @@ class RenderGate:
             for other in self._waiters:
                 self._tell(other)
         elif self._held is ticket:
-            # Granted in the same tick the caller was cancelled or timed out: hand it on, or the
+            # Granted in the same tick the caller was canceled or timed out: hand it on, or the
             # gate stays held by a render that never ran.
             self.release()
 

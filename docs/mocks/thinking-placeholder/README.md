@@ -8,9 +8,9 @@ shipped word fade, then settled. Every option has a still fallback under Reduce 
 
 | Mock | Idea |
 |---|---|
-| A · Pulse dots | Three grey dots rise and brighten in turn; no words. |
-| B · Shimmer word | Today's greyed italic word with a lighter band sweeping through it. |
+| A · Pulse dots | Three gray dots rise and brighten in turn; no words. |
+| B · Shimmer word | Today's grayed italic word with a lighter band sweeping through it. |
 | C · Ghost lines | Three soft skeleton bars where the answer will land, a slow sweep across them. |
-| D · Orbit | A small violet spinner (the thinking chip's color) beside the greyed word. |
+| D · Orbit | A small violet spinner (the thinking chip's color) beside the grayed word. |
 | E · Wave | Five thin violet bars rippling like the voice meter; no words. |
 | F · Writing caret | A breathing steel caret where the first word lands, which then rides the streaming answer. |

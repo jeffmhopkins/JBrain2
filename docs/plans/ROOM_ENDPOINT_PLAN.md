@@ -230,7 +230,7 @@ reason, and already ships 19 keyword-routed actions, 24 canned scripts, 12 color
 rainbow, 7 creature forms, and an LLM-free intent router with canned replies and a babble
 fallback. What the concept actually asks for is **one thing that does not exist**:
 
-> **Clear emotions.** The Wall renders each of the six `EMOTIONS` as a chest-badge colour plus
+> **Clear emotions.** The Wall renders each of the six `EMOTIONS` as a chest-badge color plus
 > the width of one horizontal mouth bar. `curious` and `sleepy` are pixel-identical apart from
 > hue; in any animal form emotion is invisible entirely; and `PetOut.emotion` is never read.
 
@@ -1939,7 +1939,7 @@ children who will own these panels and have all afternoon.
 **So the guard becomes a rhythm rather than a duration.** Three short taps in time, then the
 hold. Mashing produces taps and it produces leans; it does not produce that sequence. Measured
 against 20 000 simulated presses including leans of 3-9 s — the case a stream of short presses
-could never reach, and the one the old gesture was defenceless against:
+could never reach, and the one the old gesture was defenseless against:
 
 | | fires |
 | --- | --- |

@@ -278,7 +278,7 @@ describe("the reminder strip", () => {
     expect(container.querySelector(".rem-left")).toHaveClass("next");
     // The chip reads its time left in words, since the timeline is hidden from screen readers.
     expect(screen.getByRole("img", { name: "in 39 min" })).toHaveClass("rem-left");
-    // Only the next and the last are labelled under the track.
+    // Only the next and the last are labeled under the track.
     expect(container.querySelectorAll(".rem-tl-tick")).toHaveLength(2);
   });
 
@@ -316,7 +316,7 @@ describe("the reminder strip", () => {
   });
 
   describe("tucked away", () => {
-    it("opens the strip to say so when cancelling every timer fails", async () => {
+    it("opens the strip to say so when canceling every timer fails", async () => {
       localStorage.removeItem("jb.reminders.open.s1");
       vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
       vi.spyOn(api, "listReminders").mockResolvedValue([oven, laundry]);

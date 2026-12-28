@@ -49,7 +49,7 @@ two fields that ship are one of each shape or a plain ISO date.
     five registry predicates declaring a `qualifier_vocab`. `_predicate` below
     folds there and nowhere else. A long-tail qualifier is still dropped, so two
     scalar facts under one undeclared predicate still collide. And the channel is
-    OPEN but unreached: this synthesiser uses it because it is a perfect model,
+    OPEN but unreached: this synthesizer uses it because it is a perfect model,
     while the live one wrote `has nickname` where the registry declares
     `name.nickname` and carried a third segment 0 times in 39.
   - **No `assertion` but `asserted` (accepted).** A future date still normalizes
@@ -105,8 +105,8 @@ scenario in the suite — a scenario wanting an RRULE off the quote has to autho
     this suite means aiming a quote at the schedule — `plan_recurring_gym` is one
     string away, its body carrying "gym every Monday at 6am" verbatim — and that is
     NEW COVERAGE, which this wave's acceptance ("every green scenario stays green,
-    nothing changes state") exists to keep out. It is the synthesiser being unfaithful
-    on exactly one behaviour, though, and `close_reading.tool` tells the model the
+    nothing changes state") exists to keep out. It is the synthesizer being unfaithful
+    on exactly one behavior, though, and `close_reading.tool` tells the model the
     opposite ("include the words that say WHEN or HOW OFTEN"), so it is worth a wave
     of its own rather than a footnote forever.
 
@@ -417,7 +417,7 @@ def _authored_calls(step: Step) -> tuple[list[dict], list[dict]]:
 def _parse_extraction(step: Step) -> Extraction:
     """Lower the note's scripted extraction into an `Extraction` through the genuine
     parse (dedup, fact-cap, drop-invalid), so the tool calls reflect extraction-layer
-    behaviour rather than the raw scripted JSON.
+    behavior rather than the raw scripted JSON.
 
     R4 deleted `note.extract` — the prompt, its schema and the `_extract_note` call that
     wrapped this parse — so the scripted JSON is parsed DIRECTLY instead of round-tripping

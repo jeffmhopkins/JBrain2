@@ -8,7 +8,7 @@ front_h = 11.5;   // front shell + display above the head's seam (stock unit is 
 cut_y = 0;
 lift = view == "exploded" ? 25 : 0;
 
-// Keeps only the half beyond the cut in a section; render() keeps the colour.
+// Keeps only the half beyond the cut in a section; render() keeps the color.
 module cut(c, a = 1) {
     if (view == "section")
         color(c, a) render() intersection() {

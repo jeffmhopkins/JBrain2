@@ -374,9 +374,9 @@ only, measured below).
   the api's). A stream that ends is read again after 5 s; one that gave no frames is put to
   go2rtc again and backs off to 2 minutes; 20 s without a frame is a stall.
 - **Frame differencing** (`cameras/framediff.py`, numpy and Pillow, no OpenCV in the api):
-  a 320 x 180 grey copy, a running-average background (slower where something moves), a
-  pixel threshold from the camera's sensitivity (45 grey levels at 0, 15 at 100), 10 px cells
-  counted busy at 20 % changed, neighbouring cells joined (one idle cell bridged) into
+  a 320 x 180 gray copy, a running-average background (slower where something moves), a
+  pixel threshold from the camera's sensitivity (45 gray levels at 0, 15 at 100), 10 px cells
+  counted busy at 20 % changed, neighboring cells joined (one idle cell bridged) into
   regions, the smallest region 4 cells at sensitivity 0 and 1 at 100. Ignore zones that drop
   everything are a pixel mask. A change over 45 % of the unmasked picture (a turn, the lights, the IR
   switch) resets the background instead of alerting. Regions are percent of the picture.
@@ -528,10 +528,10 @@ position."
   `max_follow_s` after one that timed out, so someone standing at the door isn't followed
   over and over).
 - **Tracking** (`Tracker`, pure): the box nearest where the last one was (else the biggest),
-  its centre's offset from the middle. *Smooth* is a `goto` (`aim.py`, so the percent mapping
+  its center's offset from the middle. *Smooth* is a `goto` (`aim.py`, so the percent mapping
   and the clamp are the shared ones) by 80 % of the offset times the field of view, each axis
   only past the dead zone. *Views* jumps to the saved view nearest where the box would be
-  centred, only if it is 5 % of travel nearer than the view the camera sits at. A move waits
+  centered, only if it is 5 % of travel nearer than the view the camera sits at. A move waits
   `move_every_s` since the last.
 - **Its own movement is not motion.** While a camera follows, and for `settle_s` after each of
   its moves (the way home too), the watcher hands its frames to the follow instead of the
@@ -585,7 +585,7 @@ position."
 
 Unverified until the cameras arrive (W2): the Pan v3's real step speed (known only
 second-hand, about 350 ms a step), so the pace, the settle and the slow limit; the field of
-view numbers, so whether a smooth move centres or over- or undershoots; which way is up
+view numbers, so whether a smooth move centers or over- or undershoots; which way is up
 (`PAN_RIGHT`, `TILT_UP`); and whether YOLOX-nano keeps a courier at the door's distance from
 frame to frame. **Not done:** a move already on its way when the owner aims the camera still
 lands (the yield stops the next one), the follow does not open or extend a package visit

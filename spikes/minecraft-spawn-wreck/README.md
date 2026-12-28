@@ -12,7 +12,7 @@ structure files at image build. How the pack places them in a new world is
 
 - **Escape pod (`gen_pod.py`)**: a small capsule, about 14 × 11 × 10 blocks and ~480 blocks
   in all, lying on its side at the world origin.
-  - **Hull:** a charred heat shield dug into a small crater, a white and grey hull with an
+  - **Hull:** a charred heat shield dug into a small crater, a white and gray hull with an
     orange band, and a docking collar with a beacon lamp.
   - **Inside:** a flat walkable deck behind a blown 2 × 2 hatch, with a bed, crafting table,
     furnace, barrels, a console and a ceiling light. It works as a starter shelter.
@@ -20,7 +20,7 @@ structure files at image build. How the pack places them in a new world is
     out flat in orange and white carpet panels, with lines back to the collar.
 - **Mothership (`gen_battleship.py`)**: a Battlestar-style carrier hanging over spawn, about
   210 × 65 × 80 blocks and ~56k blocks (hollow shell plus interior), at y ≈ 164–228.
-  - **Exterior:** dark gunmetal, slab-sided and axis-aligned. It has an armoured prow, a
+  - **Exterior:** dark gunmetal, slab-sided and axis-aligned. It has an armored prow, a
     stepped command tower with a glass bridge, and twin turrets trained out to both
     broadsides. Each flank carries a flight pod with a lit hangar slot. Seven blue engines
     are all lit, and the navigation lights are red to port and green to starboard.
@@ -28,9 +28,9 @@ structure files at image build. How the pack places them in a new world is
     shot away, and there are scorch marks and drifting debris. Campfires sit in the wounds;
     8 of them stand on hidden hay bales, which makes them signal fires with taller smoke.
   - **Interior:** about 18k blocks, connected by ladders.
-    - **Tower:** bridge and combat centre.
+    - **Tower:** bridge and combat center.
     - **Engine block:** an engine room around a reactor column, with catwalks.
-    - **Main deck:** the corridor, crew cabins, mess, medbay and armoury.
+    - **Main deck:** the corridor, crew cabins, mess, medbay and armory.
     - **Upper deck:** hydroponics garden, captain's quarters, briefing room and workshop.
     - **Prow:** fire control, with a TNT magazine below it.
     - **Flight pods:** hangar control booths, a ready room and a maintenance bay.
@@ -60,7 +60,7 @@ RESX=1920 SAMPLES=96 ./build.sh hero_bow
 They are previews of block placement, not of the game.
 - **Rough shapes:** beds, anvils, lanterns, ladders and campfires are drawn as boxes or flat
   panels, not the game's real models.
-- **Smoke:** the grey columns stand in for campfire particles.
+- **Smoke:** the gray columns stand in for campfire particles.
 - **Lighting:** it's Cycles path tracing, not Minecraft's lighting.
 - **Ground:** the distant grass is a flat plane.
 

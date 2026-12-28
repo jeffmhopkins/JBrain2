@@ -28,7 +28,7 @@
  *
  * ONE OWNER, AGAIN. `audio.c`'s task owns the codec and is the only thing that reads the
  * microphone, so it is the only thing that calls `speech_feed`. This file's own task does the
- * fetching and the recognising, so a 200 ms MultiNet pass cannot stall the capture that feeds
+ * fetching and the recognizing, so a 200 ms MultiNet pass cannot stall the capture that feeds
  * it or the render loop that draws it.
  */
 
@@ -76,7 +76,7 @@ void speech_reload_vocabulary(void);
  * A message to a sister is a sentence spoken at a panel whose whole vocabulary is short words
  * children say, so the recogniser fires inside it: the pet farts, the panel animates, the cue
  * sounds, and all of it lands in the recording that is being made. The phrase was genuinely
- * recognised — this is not a false-trigger bug — it is simply the wrong moment to act on one.
+ * recognized — this is not a false-trigger bug — it is simply the wrong moment to act on one.
  *
  * MUTED, NOT STOPPED. The recogniser keeps running and keeps filling the decode ring, because
  * that ring is the only window onto what this panel hears and a recording is exactly when it is

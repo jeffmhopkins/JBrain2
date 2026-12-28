@@ -2,7 +2,7 @@
 proposed from a chat photo or words lands held and unapproved with its provenance; a photo
 from another chat or outside `general` makes nothing; a typed yes logs a meal only when the
 owner's own words, this chat's previous turn, the meal's state and a direct owner turn all
-agree, each broken alone refused; favourites log at once only on the owner naming them."""
+agree, each broken alone refused; favorites log at once only on the owner naming them."""
 
 import asyncio
 import hashlib
@@ -1093,7 +1093,7 @@ async def test_a_spoken_clear_cut_entry_is_held_for_the_screen(
 ) -> None:
     w = _World(maker)
     sid = await w.chat()
-    # Its own name: favourite names are unique, and the module's tests share one database.
+    # Its own name: favorite names are unique, and the module's tests share one database.
     await _favourite(w, sid, "Evening Cocoa")
     fav = await w.call(
         sid,

@@ -6,7 +6,7 @@ Each mock shows the Create tab with YuE2 chosen and a short song's lyrics in, in
 light theme, drawn with the app's own `tokens.css` and `styles.css`. In all three, choosing YuE2
 changes the same rows: length becomes a maximum with **auto** first (YuE2 chooses its own
 length), tempo and key are marked as hints (they are folded into the prompt, since YuE2 takes no
-tempo or key field), metre is hidden (the score sets it), and the language list is English and
+tempo or key field), meter is hidden (the score sets it), and the language list is English and
 Chinese. Before YuE2 is downloaded its choice is dimmed and points to Settings.
 
 | Mock | Idea | Trade-off |

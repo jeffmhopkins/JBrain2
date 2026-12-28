@@ -102,7 +102,7 @@ static const char *upload(uint32_t *up, bool post)
 
 /* Speech into the ring at the speaker's pace: this read blocks while the ring is full, which is
    what paces the box (TCP backpressure). False when it is no longer wanted — stopped on the
-   glass — and the connection is let go, which tells the box to stop synthesising. */
+   glass — and the connection is let go, which tells the box to stop synthesizing. */
 static bool give(const uint8_t *b, uint32_t n)
 {
     while (n) {

@@ -896,9 +896,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v130: the owner's own location history, behind a per-chat switch.
         # v131: trimmed by a third, mostly where it repeated the tools' own descriptions;
         # the compute and citation rules are unchanged (TOOL_CATALOG_PLAN.md T3).
+        # v132: American spelling, no change in what it asks.
         "jerv": (
-            "agent-jerv-v131",
-            "ac13a94bd7ffad1830b3358f44562034bba07601b37f0f79c717a7db7c67eacd",
+            "agent-jerv-v132",
+            "d29f7624257af5e54100cf5a45410defd4bac09bb5633a722ea786f315379ed1",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -918,7 +919,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         # v10: a draft follows its desk file; a made video is watched before the summary; the
-        # JBFX catalogue comes from check_video reference=true. v11: made videos and narration
+        # JBFX catalog comes from check_video reference=true. v11: made videos and narration
         # by key, and jerv's documents by the desk.
         "builder": (
             "agent-builder-v11",

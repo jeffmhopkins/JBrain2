@@ -7,7 +7,7 @@
  *
  * The owner asked for this in as many words — "just try and listen to the microphone and put
  * text scrolling on the bottom as it recognizes it". What it can show is bounded by what is on
- * the board: MultiNet7 recognises a COMMAND LIST, not free speech (see `speech.h` and
+ * the board: MultiNet7 recognizes a COMMAND LIST, not free speech (see `speech.h` and
  * ROOM_ENDPOINT_PLAN.md §10.4ar — dictation on this chip is two orders of magnitude out of
  * reach). So the ticker carries the phrases the model actually resolved, and a phrase it did
  * not resolve leaves the line empty rather than printing a guess. A toy that silently invents
@@ -43,7 +43,7 @@
 typedef struct {
     char buf[CAPTION_MAX + 1];
     int len;
-    float scrolled;  /* pixels the head of the buffer has travelled off the left edge */
+    float scrolled;  /* pixels the head of the buffer has traveled off the left edge */
     uint32_t last_ms;
 } caption_t;
 

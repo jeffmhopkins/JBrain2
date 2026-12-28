@@ -6,7 +6,7 @@
 //
 // The fade is painted with the CSS Custom Highlight API rather than per-word spans: the text
 // stays exactly the DOM its renderer made (React owns it, and the Markdown renderer rebuilds it
-// on every delta), and the fade is a set of Ranges recoloured once a frame on one shared clock.
+// on every delta), and the fade is a set of Ranges recolored once a frame on one shared clock.
 // A browser without the API, a test DOM, or reduced motion simply shows text as it lands.
 
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
@@ -21,7 +21,7 @@ export const TOOL_FADE_MS = FADE_MS / 2;
 export const SPREAD_MS = 80;
 // Text already there when a stream is first seen fades in only this far back from its end.
 const EXISTING_MAX = 400;
-// Opacity steps the fade is drawn in: one highlight per step per text colour.
+// Opacity steps the fade is drawn in: one highlight per step per text color.
 const LEVELS = 8;
 
 interface Word {
@@ -141,8 +141,8 @@ function colourId(colour: string): number {
     document.head.append(style);
     sheet = style.sheet;
   }
-  // A highlight paints a colour, not an opacity, and its currentColor is not the text's: so each
-  // text colour in a fade gets its own steps, mixed toward transparent.
+  // A highlight paints a color, not an opacity, and its currentColor is not the text's: so each
+  // text color in a fade gets its own steps, mixed toward transparent.
   for (let l = 0; l < LEVELS; l++) {
     const pct = Math.round((l / LEVELS) * 100);
     try {
@@ -150,7 +150,7 @@ function colourId(colour: string): number {
         `::highlight(sf-${id}-${l}) { color: color-mix(in srgb, ${colour} ${pct}%, transparent); }`,
       );
     } catch {
-      // A stylesheet that can't parse the rule paints that step at full colour: no fade, no harm.
+      // A stylesheet that can't parse the rule paints that step at full color: no fade, no harm.
     }
   }
   return id;
@@ -190,7 +190,7 @@ function rangeFor(nodes: Text[], starts: number[], domLen: number, w: Word, tota
   return r;
 }
 
-// Text colours by element, kept while any fade runs (a theme switch mid-fade waits for the next).
+// Text colors by element, kept while any fade runs (a theme switch mid-fade waits for the next).
 let colours = new WeakMap<Element, string>();
 
 function paint(now: number): boolean {

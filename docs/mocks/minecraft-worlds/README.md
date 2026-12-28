@@ -5,8 +5,8 @@
 > Decision: **B — the Worlds sub-screen** (owner, 2026-10-10). Three variants are below (revision 2, after an independent
 > review). The chosen one becomes the binding spec for M2 and M3's frontend, and its reasoning
 > lands in `docs/reference/DESIGN.md` ("Minecraft server screen") in the implementing PR.
-> Behaviour source: `docs/plans/MINECRAFT_BEDROCK_PLAN.md` §M2 and §M3, the owner's game-rules
-> and seed additions (2026-10-10), and the backend behaviour fixed after the review
+> Behavior source: `docs/plans/MINECRAFT_BEDROCK_PLAN.md` §M2 and §M3, the owner's game-rules
+> and seed additions (2026-10-10), and the backend behavior fixed after the review
 > ("Verified facts" below).
 
 These are three interactive mocks of the **Worlds** and **Backups** management. They are added

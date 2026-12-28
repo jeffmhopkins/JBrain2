@@ -175,7 +175,7 @@ def where_lines(
             lines.append("- not moving")
         if fix.altitude_m is not None and moving:
             lines.append(f"- about {round(fix.altitude_m * 3.28084):,} feet up")
-    # Close to where they were is not close to where they are: an old fix names no neighbours.
+    # Close to where they were is not close to where they are: an old fix names no neighbors.
     for p in [] if stale else nearby:
         if place is None or p.name != place.place_name:
             far = miles(p.distance_m)

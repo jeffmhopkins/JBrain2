@@ -20,7 +20,7 @@
  * "it shows pixels that cannot be seen, and invites a design that loses content."
  *
  * What it cost: the microphone-open indicator sat at x=10 on the caption row, about 50 px
- * from the corner's centre of curvature against a radius of 48, so the one mark on this panel
+ * from the corner's center of curvature against a radius of 48, so the one mark on this panel
  * that is a promise to a room rather than a decoration was BEHIND THE CASE. Nobody could have
  * noticed from a screenshot — the framebuffer is perfectly correct — and it took a quarter
  * turn, which moves a corner of the square into the middle of an edge of the glass, for the
@@ -48,11 +48,11 @@
    Drawn is not the same as visible, and the difference is a 48 px radius at each corner. */
 bool face_inside_case(int x, int y, int w, int h);
 
-/* How many colours the tap cycles through (the shipped palette plus the robot default). */
+/* How many colors the tap cycles through (the shipped palette plus the robot default). */
 int face_colour_count(void);
 
 /* Which body is drawn. The rig, the emotions and the tweening are shared: a form decides
-   the SHAPES, never the behaviour, which is what stops a second body from becoming a second
+   the SHAPES, never the behavior, which is what stops a second body from becoming a second
    animation system.
 
    The ostrich is the default because that is what the twins asked for. `docs/mocks/
@@ -78,7 +78,7 @@ typedef struct {
        little more."* `display.c` sets it from the accelerometer, partial and eased. */
     float upright;
     /* THE POOP ON THE FLOOR (`poop.h`), drawn behind him: `poop_x` in figure units from the
-       floor's centre, `poop_size` 0 (none) .. 1, `poop_t` seconds since it landed, which
+       floor's center, `poop_size` 0 (none) .. 1, `poop_t` seconds since it landed, which
        moves its stink lines. */
     food_t food; /* what the meal is (`food_pick`); the bites come out of it the same way */
     float poop_x;

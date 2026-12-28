@@ -288,7 +288,7 @@ export function wavOf(audio: AudioBuffer): ArrayBuffer {
  * print, and the print dialog's Save as PDF makes the PDF. */
 async function printScore(score: string, title: string): Promise<void> {
   const lib = await abcjs();
-  // A browser that skipped afterprint last time (a cancelled dialog, an iOS home-screen app)
+  // A browser that skipped afterprint last time (a canceled dialog, an iOS home-screen app)
   // left its sheet behind.
   for (const old of document.querySelectorAll(".muprintsheet")) old.remove();
   const sheet = document.createElement("div");

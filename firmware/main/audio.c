@@ -20,10 +20,10 @@
  * deliberately and by whom, and because a sound level meter would settle it in a minute.
  *
  * THE BEEP AND THE VOICE ARE NOW SEPARATE, which is the better half of the same request.
- * They share one codec output, so for the whole of this project's life the acknowledgement
+ * They share one codec output, so for the whole of this project's life the acknowledgment
  * tone has been exactly as loud as the pet's speech — and the beep is the part held closest
  * to an ear, the part that fires on every poke, and the part with a hard transient in it.
- * Scaling the tone in software costs nothing (render synthesises it, at `STREAM_CUE_GAIN`)
+ * Scaling the tone in software costs nothing (render synthesizes it, at `STREAM_CUE_GAIN`)
  * and lets the voice get louder while the beep gets quieter, which is the direction that makes
  * the toy both more useful and less shrill.
  *
@@ -88,7 +88,7 @@ static const char *TAG = "audio";
        from lands near -20 dBFS, which is about where MultiNet wants it. Nine dB down would
        have put room-distance speech at -29 to fix a case that only happens at arm's length;
      - and BOTH successful decodes happened while it was clipping. "pick a new color"
-       changed the colour and "jump up" fired, at -2.0 dBFS. The premise that clipping was
+       changed the color and "jump up" fired, at -2.0 dBFS. The premise that clipping was
        preventing recognition is contradicted by the only evidence there is for it.
 
    The real shape of this is dynamic range — close talk and across the room want different
@@ -627,7 +627,7 @@ int audio_peak(const int16_t *buf, int samples)
 /* ONE TASK OWNS THE CODEC, AND IT IS THE AUDIO TASK — the same rule display.c states for
  * the panel, and for the same reason. `esp_codec_dev.c` contains no lock of any kind: read,
  * write, set_out_vol and set_in_gain all walk straight into the device struct and the codec's
- * I2C registers. The component's one mutex lives in `audio_codec_data_i2s.c` and serialises
+ * I2C registers. The component's one mutex lives in `audio_codec_data_i2s.c` and serializes
  * the DATA path only, so it does nothing for a control write.
  *
  * `apply_settings()` calls this from the MAIN task, at boot and every three seconds, while

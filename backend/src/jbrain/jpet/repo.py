@@ -212,7 +212,7 @@ class SqlJpetRepo:
     async def set_color(
         self, ctx: SessionContext, *, domain: str, color: str, speech: str | None = None
     ) -> PetStateInfo | None:
-        """Recolour the robot (a kid command / phone palette) — durable state the wall reads.
+        """Recolor the robot (a kid command / phone palette) — durable state the wall reads.
         Optionally sets an utterance. None when no pet in scope; the caller broadcasts."""
         async with scoped_session(self._maker, ctx) as session:
             row = await self._load(session, domain)

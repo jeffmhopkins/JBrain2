@@ -92,7 +92,7 @@ typedef struct {
  * THE PHASE ADVANCES WITH DISTANCE, NOT TIME, and that is the whole design. A timed
  * oscillation gated on "is he moving" has to decide when to start and stop, and gets both
  * wrong: it keeps stepping for a frame after he stops, and it takes the same number of steps
- * to cross the panel slowly as quickly. Driving the phase off pixels travelled makes the
+ * to cross the panel slowly as quickly. Driving the phase off pixels traveled makes the
  * relationship the real one — a step per `RIG_WALK_PX_PER_STEP` of ground, so he takes more
  * steps when he goes further and none at all when he is still, with no gate to get wrong.
  *
@@ -114,7 +114,7 @@ typedef struct {
 #define RIG_WALK_FULL_PX 3.0f
 
 typedef struct {
-    float phase; /* radians; advances with |distance travelled| */
+    float phase; /* radians; advances with |distance traveled| */
     float amp;   /* 0..1, eased toward the current speed */
 } rig_walk_t;
 

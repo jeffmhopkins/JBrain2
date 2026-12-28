@@ -119,7 +119,7 @@ def _short(code: str) -> str:
 def query(state: State) -> tuple[str, list[Any]]:
     """The read for one state: inside its box, tagged with it (or untagged), confident enough.
 
-    The region test keeps a neighbour's border towns out of the state's rows; Overture writes
+    The region test keeps a neighbor's border towns out of the state's rows; Overture writes
     the region both as "US-FL" and "FL", and leaves it empty on many addressless places.
     """
     west, south, east, north = state.bbox

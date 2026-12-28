@@ -36,7 +36,7 @@ class FakeThingino:
     logins: int = 0
     # How a missing session is answered: "401", "redirect" or "html".
     unauthorized: str = "401"
-    # A camera that issues sessions and then honours none of them.
+    # A camera that issues sessions and then honors none of them.
     honour_sessions: bool = True
     # Knobs for the error paths.
     snapshot_body: bytes | None = None

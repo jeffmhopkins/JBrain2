@@ -73,7 +73,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import kotlinx.coroutines.delay
 
-/** The colours of the app's own design system (frontend/src/styles/tokens.css, dark). */
+/** The colors of the app's own design system (frontend/src/styles/tokens.css, dark). */
 object Tokens {
     val TEXT = Color(0xFFE6E7E9)
     val TEXT_2 = Color(0xFF9A9DA3)
@@ -92,7 +92,7 @@ object Tokens {
     val ROSE_TINT = Color(0x21CF8A8F)
 }
 
-/** The app's colours as the Wear components' own, so a switch or an edge button is steel blue too. */
+/** The app's colors as the Wear components' own, so a switch or an edge button is steel blue too. */
 @Composable
 fun WatchTheme(content: @Composable () -> Unit) {
     MaterialTheme(
@@ -264,7 +264,7 @@ private val Face.Look.label: Color
 
 /** The brain, the button a talk is started and stopped with. Listening it is a solid disc inside a
  * ring that grows with the voice, steel while it waits and green the moment a voice is at the mic;
- * paused it is grey under a pause badge; offline its ring is broken. A tap and a hold are told apart
+ * paused it is gray under a pause badge; offline its ring is broken. A tap and a hold are told apart
  * here: the hold is felt as it begins, and [onRelease] is the finger lifted after one. */
 @Composable
 private fun Brain(

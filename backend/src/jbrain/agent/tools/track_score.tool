@@ -1,6 +1,6 @@
 ---
 name: track_score
-version: 2
+version: 3
 permission: web
 side_effecting: false
 cost_class: cheap
@@ -14,7 +14,7 @@ params:
 examples:
   - {music_id: "0a1b2c3d"}
 ---
-The ABC score a YuE2 song was written from: its tempo, metre and key lines, then the melody with
+The ABC score a YuE2 song was written from: its tempo, meter and key lines, then the melody with
 its chord names in quotes and its words on `w:` lines under the notes. Read it before changing
 notes or chords with edit_music, and edit only the bars the owner asked about. ACE-Step tracks
 (standard or xl) have no score.

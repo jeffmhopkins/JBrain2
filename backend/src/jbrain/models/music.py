@@ -1,7 +1,7 @@
 """Generated music ORM + repo (migrations 0301, 0304, 0305, 0306, 0307, 0313, 0326, 0327, 0328).
 `generated_music` is owner-only, like `generated_images`: one row per track the Music launcher
 or jerv renders, recording the result blob and the musical frame it was asked for (tags,
-length, BPM, key, metre, seed, and the lyrics, blank for an instrumental, with their language)
+length, BPM, key, meter, seed, and the lyrics, blank for an instrumental, with their language)
 so a track can be rendered again. That record is immutable; only the library's own columns
 (name, star, tags, whether the library lists it, its cover) and the lyric check take an UPDATE,
 and the grant is column-level to keep it so.

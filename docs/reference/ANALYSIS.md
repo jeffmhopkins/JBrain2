@@ -66,7 +66,7 @@ THROUGH TOOLS, and through the SAME deterministic core —
 The tools add **no second write path**: `supersession.decide()` is never a
 model-facing verb (plan constraint 5), there is no `domain` / `inferred` /
 `supersedes` field on either write verb, and what the write path did that the model
-did not ask for — a value replaced and kept as history, a duplicate recognised,
+did not ask for — a value replaced and kept as history, a duplicate recognized,
 a clash `held` — comes back as the tool's RESULT TEXT, which is the model's only
 window into `decide()`. Each written row is reported structurally as well, and
 that is what fills `note_conversation_tool_calls.fact_ids` — the whole-conversation
@@ -319,7 +319,7 @@ the single carrier of "was a clock stated", which is what `all_day` reads.
   un-merge in `_reverse_effects`) refuses a narrowed session *before* its first
   statement, and the escalation becomes the caller's visible choice. That session
   guard is the guarantee.
-- **The `app.entities` trigger is defence in depth, not the guarantee.** It refuses
+- **The `app.entities` trigger is defense in depth, not the guarantee.** It refuses
   the merge tombstone (on INSERT as well as UPDATE) from a narrowed session, and is
   deliberately not `SECURITY DEFINER` — it reads nothing and bypasses no policy, so
   it adds no RLS-bypassing primitive a model-facing tool could reach. But a `BEFORE
@@ -650,7 +650,7 @@ with `PUT /api/settings/llm/engine-replay/{engine}` `{"on": bool}`.
   *nothing*, so a pinned-head-only guard silently re-mints the value the owner
   rejected as a fresh active row with no card filed. The effect is also the
   honest discriminator: it is the decision itself, recorded, not an inference
-  from a neighbouring row. Either way the match is on value AND
+  from a neighboring row. Either way the match is on value AND
   exact `valid_from`, so validity drift on re-extraction still falls through to
   the re-flag; that limit is inherent, not a gap in the spare set. The third
   worry stands unanswered and is

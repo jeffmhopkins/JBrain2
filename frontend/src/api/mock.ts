@@ -6979,7 +6979,7 @@ function applyMockPetCommand(command: PetCommand): void {
   }
   if (command.action === "say") {
     const said = (command.text ?? "").trim().toLowerCase();
-    // Mirror the backend's fast classifier: a color word in the message recolours.
+    // Mirror the backend's fast classifier: a color word in the message recolors.
     const spoken = MOCK_COLORS.find((c) => said.includes(c));
     if (spoken) {
       mockPet.color = spoken;
@@ -10746,7 +10746,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
         "Athens",
         "Sydney",
       ],
-      night_colors: ["Red", "Amber", "Grey"],
+      night_colors: ["Red", "Amber", "Gray"],
     });
   }
   // --- hold-to-dictate: every phrase is "heard" as the same sentence, so the composer's

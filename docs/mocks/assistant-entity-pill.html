@@ -38,7 +38,7 @@
   /* ---- shared entity row ---- */
   .ents{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
 
-  /* A — compact pill: the current pill, dialled down (smaller dot, tighter
+  /* A — compact pill: the current pill, dialed down (smaller dot, tighter
        padding, 11px text). Same affordance, ~40% less mass. */
   .chipA{display:inline-flex;align-items:center;gap:5px;padding:2px 9px 2px 7px;border:1px solid var(--border);
     border-radius:999px;background:var(--surface-2);color:var(--text);font-size:11px;font-weight:500;line-height:1.6;cursor:pointer;transition:.12s;}
@@ -46,7 +46,7 @@
   .chipA:active,.chipA.hit{background:var(--steel-tint);border-color:rgba(127,167,201,.4);}
 
   /* B — ghost mention: no border/fill, just a leading dot + label in the
-       entity's domain colour, like an @mention. Lightest footprint. */
+       entity's domain color, like an @mention. Lightest footprint. */
   .lead{font-size:11px;color:var(--text-3);letter-spacing:.04em;}
   .chipB{display:inline-flex;align-items:center;gap:5px;border:none;background:none;padding:2px 2px;font-size:12.5px;font-weight:600;cursor:pointer;transition:.12s;}
   .chipB .d{width:6px;height:6px;border-radius:999px;flex:none;}

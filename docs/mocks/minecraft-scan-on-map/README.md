@@ -14,7 +14,7 @@
 > - the card states the vertical reach, *Within 16 blocks, y -64 to -36* (owner,
 >   2026-10-13).
 >
-> Behaviour sources: `docs/plans/MINECRAFT_BEDROCK_PLAN.md`:
+> Behavior sources: `docs/plans/MINECRAFT_BEDROCK_PLAN.md`:
 > - §M25 ("The Tricorder's live scan"). Its *The map (§M21)* note says the scan isn't shown,
 >   because its target never reaches the backend.
 > - §M21 (the Tricorder target on the map).
@@ -67,7 +67,7 @@ nearby, open.
 - **The scan's area is a square, not a circle.** The pack searches a 33 × 33 × 33 box, so the
   map draws the 33 × 33 block square, centered on the player, to the block.
   - It reads as a sensor's field: **viewfinder corners** (2.5 px over a 5 px halo, in the
-    player's colour) joined by a 1 px hairline at 70 %.
+    player's color) joined by a 1 px hairline at 70 %.
   - That keeps it apart from a beacon's protected square (a 2 px `--green` dash, 6 on, 4 off)
     and from the chunk grid, even for a green player (Mira_P).
   - A light 10 % wash of the player's color fills it while a block is found.

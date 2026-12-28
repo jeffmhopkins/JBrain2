@@ -131,7 +131,7 @@ the board through the head, so it goes in this order:
    the head's floor, from the back, then push it into the board's `BAT` socket. The socket's
    mouth faces the slot, so the plug goes straight in.
 4. **Head onto the display**: seat it on the front shell. It only goes one way that works: the
-   slot sits beside the socket, near the screen's bottom edge, right of centre, and the USB-C
+   slot sits beside the socket, near the screen's bottom edge, right of center, and the USB-C
    and buttons are on the top edge. Screw it on with the four M2 × 4 (step 6). Keep the box
    beside it while you work; the wire is short.
 5. Lay the foam on the battery, tuck the spare wire into the box, and **lower the head into the

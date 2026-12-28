@@ -142,7 +142,7 @@ function cardA(it){return `<div class="a-card">
     </div>
   </div>${kebab}</div>`;}
 
-// B — Text-meta: no disc pill row; complexity is a coloured word in one plain meta line
+// B — Text-meta: no disc pill row; complexity is a colored word in one plain meta line
 function cardB(it){return `<div class="b-card">
   <span class="disc">${fileGlyph}</span>
   <div class="b-main">
@@ -170,8 +170,8 @@ function cardD(it){return `<div class="d-card">
 
 const VARIANTS=[
   {k:'A',name:'Tightened current',blurb:'Smallest change: keeps the amber disc and pill chips, but collapses badge + chips + footer into one meta band and trims the type to 14px. Most familiar; least risky.',build:cardA},
-  {k:'B',name:'Text-meta',blurb:'Drops the pill chrome entirely — complexity becomes a coloured word leading a single dotted plain-text line. Disc kept for the type cue. Much quieter, noticeably shorter.',build:cardB},
-  {k:'C',name:'Edge-accent rail',blurb:'Complexity moves to a 3px coloured left edge, freeing the disc’s width for the title; date right-aligns on the title line, meta reads as one plain line (adds sources).',build:cardC},
+  {k:'B',name:'Text-meta',blurb:'Drops the pill chrome entirely — complexity becomes a colored word leading a single dotted plain-text line. Disc kept for the type cue. Much quieter, noticeably shorter.',build:cardB},
+  {k:'C',name:'Edge-accent rail',blurb:'Complexity moves to a 3px colored left edge, freeing the disc’s width for the title; date right-aligns on the title line, meta reads as one plain line (adds sources).',build:cardC},
   {k:'D',name:'List row',blurb:'Maximum density — email-style row: one-line clamped title over a muted subline, a small amber glyph, and a chevron affordance. Most cards per screen; least breathing room.',build:cardD},
 ];
 

@@ -122,7 +122,7 @@ void confirm_draw_stop(uint16_t *fb, int w, int h, int over_h)
     rect(fb, w, h, CONFIRM_CX_CENTRE - a, cy - a, CONFIRM_CX_CENTRE + a, cy + a, CONFIRM_GLYPH);
 }
 
-/* An arc of the circle centred on (cx,cy), swept between two angles in degrees, drawn with the
+/* An arc of the circle centered on (cx,cy), swept between two angles in degrees, drawn with the
    same walked disc the strokes use so its ends and its thickness match them. */
 static void arc(uint16_t *fb, int w, int h, int cx, int cy, int r, int deg0, int deg1,
                 uint16_t colour)
@@ -173,7 +173,7 @@ void confirm_draw_repeat(uint16_t *fb, int w, int h, int over_h)
     arc(fb, w, h, CONFIRM_CX_CENTRE, cy, r, 300, 580, CONFIRM_GLYPH);
 
     /* The head, tangent to the arc at its end. Pointing anticlockwise-onward, which is the
-       direction the sweep was travelling. */
+       direction the sweep was traveling. */
     const double end = 300.0 * M_PI / 180.0;
     const int hx = CONFIRM_CX_CENTRE + (int)lround(cos(end) * r);
     const int hy = cy + (int)lround(sin(end) * r);
@@ -252,7 +252,7 @@ static void smile(uint16_t *fb, int w, int h, int cx, int cy, int fr, uint16_t c
 }
 
 /* HER EYES ARE BLUE, and they are drawn as an iris with a pupil rather than a dot: at this size
-   a solid blue disc reads as a blank stare, and the dark centre is what makes it a face. */
+   a solid blue disc reads as a blank stare, and the dark center is what makes it a face. */
 static void eye_blue(uint16_t *fb, int w, int h, int cx, int cy, int r)
 {
     /* DEGRADES INSTEAD OF VANISHING. Three nested discs at full size — white, blue iris, dark
@@ -363,9 +363,9 @@ static void rrect(uint16_t *fb, int w, int h, int cx, int cy, int hw, int hh, in
 
 /* THE PET AS A ROBOT, the fourth target: press it and the panel starts the same conversation
    turn the wake phrase does. Which matters most for the child who cannot get a phrase
-   recognised at all — this is the door to the pet that does not require being understood.
+   recognized at all — this is the door to the pet that does not require being understood.
    Drawn as an icon rather than as `face.c`, which needs a live state struct and a frame this
-   function does not have; it has to be recognisable as the thing that answers, not accurate. */
+   function does not have; it has to be recognizable as the thing that answers, not accurate. */
 static void face_pet(uint16_t *fb, int w, int h, int cx, int cy, int fr)
 {
     /* The antenna, first, so the head covers its root. */
@@ -411,7 +411,7 @@ void sendto_draw(uint16_t *fb, int w, int h, int over_h)
        was a blank corner until the owner decided what belonged in it. */
     sendto_draw_face(fb, w, h, CONFIRM_CX_SEND, bottom, CONFIRM_R, SENDTO_PET);
 
-    /* CANCEL, bottom left — the cross a child has already learned, in the colour and at the
+    /* CANCEL, bottom left — the cross a child has already learned, in the color and at the
        size they learned it, so leaving a menu is the gesture they already know. */
     grid_cancel(fb, w, h, bottom);
 }
@@ -474,8 +474,8 @@ static void glyph_play(uint16_t *fb, int w, int h, int cx, int cy)
 {
     /* Drawn as rows rather than strokes: a filled triangle wants a scanline, and its apex
        stays sharp this way where three thick strokes would round it off. Nudged right by an
-       eighth so it looks centred — a triangle's visual centre is not its bounding box's,
-       which is why a play button that is mathematically centred reads as too far left. */
+       eighth so it looks centered — a triangle's visual center is not its bounding box's,
+       which is why a play button that is mathematically centered reads as too far left. */
     const int hh = CONFIRM_R * 13 / 32;
     const int x0 = cx - hh * 5 / 6 + hh / 4;
     for (int dy = -hh; dy <= hh; dy++) {
@@ -490,7 +490,7 @@ static void glyph_play(uint16_t *fb, int w, int h, int cx, int cy)
 }
 
 /* TWO BARS, AND THEY ARE THE TRIANGLE'S SIZE ON PURPOSE. The control does not move or change
-   colour between playing and paused — only the glyph inside it does — so a child's finger goes
+   color between playing and paused — only the glyph inside it does — so a child's finger goes
    to the same place either way and the icon is the only thing they have to read. */
 static void glyph_pause(uint16_t *fb, int w, int h, int cx, int cy)
 {
@@ -529,7 +529,7 @@ void confirm_draw_exit(uint16_t *fb, int w, int h, int y0, int over_h)
    can see how much circle there is to fill, which is the thing that says "nearly done". */
 #define RING_IN (CONFIRM_R + 4)
 #define RING_OUT (CONFIRM_R + 10)
-#define RING_TRACK CONFIRM_SWAP(0x4208) /* a grey: plainly there, and well under the white */
+#define RING_TRACK CONFIRM_SWAP(0x4208) /* a gray: plainly there, and well under the white */
 
 static void progress_ring(uint16_t *fb, int w, int h, int cx, int cy, int progress)
 {
@@ -557,7 +557,7 @@ void confirm_draw_transport(uint16_t *fb, int w, int h, int over_h, bool playing
     if (progress >= 0) progress_ring(fb, w, h, CONFIRM_CX_CANCEL, cy, progress);
 
     /* REPLAY, bottom left, in the blue it already had — the one control that survives from the
-       old design keeps the colour a child had learned.
+       old design keeps the color a child had learned.
 
        A PLAY TRIANGLE, NOT A CIRCULAR ARROW. The arrow was drawn first and the owner replaced
        it: *"change the replay icon to just a play icon like the triangle icon for play."* A
@@ -572,7 +572,7 @@ void confirm_draw_transport(uint16_t *fb, int w, int h, int over_h, bool playing
     }
 
     /* REPLY, bottom right: an envelope. Green, because this one SENDS — the same meaning the
-       tick carries in the same corner, so the colour is already learned too. */
+       tick carries in the same corner, so the color is already learned too. */
     if (!reply) return;
     disc(fb, w, h, CONFIRM_CX_SEND, cy, CONFIRM_R, CONFIRM_ENVELOPE);
     {

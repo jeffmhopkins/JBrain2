@@ -179,7 +179,7 @@ def test_the_library_stays_small() -> None:
     # Raised from 30 KB when scenes, captions, backgrounds and the shared utilities moved in,
     # then from 60 KB for the finish, camera, cut and kinetic-text helpers of v3, then from
     # 90 KB for the lyric presets, then from 100 KB for the cold review's fixes (grain's blend
-    # layer, colour lists, cut names), then from 105 KB for the option-key table and issues
+    # layer, color lists, cut names), then from 105 KB for the option-key table and issues
     # list, then from 112 KB for the looks on one layer (an element's vignette and grain): one
     # file a page loads with one tag beats a family of them Jerv must remember.
     assert len((Path(ad.__file__).parent / "jb_fx.js").read_bytes()) < 117_000
@@ -1511,7 +1511,7 @@ def test_a_throwing_drawer_spares_the_others_and_still_fails_the_page(tmp_path: 
 const tl = makeTl(4), ran = [];
 JBFX.drawLoop(tl, (t) => ran.push(["first", t]));
 let armed = false;
-JBFX.drawLoop(tl, (t) => { if (armed) throw new Error("bad colour"); });
+JBFX.drawLoop(tl, (t) => { if (armed) throw new Error("bad color"); });
 JBFX.drawLoop(tl, (t) => ran.push(["last", t]));
 ran.length = 0;
 armed = true;
@@ -1521,7 +1521,7 @@ console.log(JSON.stringify({ran, thrown, errors: said.error.length}));
 """,
         with_track=False,
     )
-    assert got == {"ran": [["first", 2], ["last", 2]], "thrown": "bad colour", "errors": 1}
+    assert got == {"ran": [["first", 2], ["last", 2]], "thrown": "bad color", "errors": 1}
 
 
 @needs_node
@@ -1802,7 +1802,7 @@ const tl = makeTl(12), t = makeEl("Title", "t"), ctx = makeCanvas(640, 360).getC
 JBFX.titleCard(tl, t, {start: 1, durration: 3});
 JBFX.titleCard(tl, t, {start: 1, durration: 3, style: "slam"});
 JBFX.grade(t, {look: "teal_orange"});
-JBFX.particles(ctx, 1, {kind: "ember", colour: "#fff"});
+JBFX.particles(ctx, 1, {kind: "ember", colour: "#fff"});  // spelling-ok
 JBFX.palette(["red", "#00ff00"], 0.5);
 JBFX.spectrum(ctx, 1, {style: "bar", colors: {r: 1}});
 JBFX.shake(t, tl, {on: "beats", amount: 4});
@@ -1826,9 +1826,9 @@ def test_unknown_options_and_names_are_named_once_with_what_was_used(tmp_path: P
         'grade: unknown look "teal_orange", used "warm" (did you mean "teal-orange"?)',
         'particles: unknown option "colour" (did you mean "color"?), ignored',
         'particles: unknown kind "ember", used "dust" (did you mean "embers"?)',
-        'colour "red" is not #hex, rgb() or [r, g, b]; used white',
+        'color "red" is not #hex, rgb() or [r, g, b]; used white',
         'spectrum: unknown style "bar", used "bars" (did you mean "bars"?)',
-        'spectrum: colors: {"r":1} is not a colour',
+        'spectrum: colors: {"r":1} is not a color',
         'shake: unknown on "beats", used "beat" (did you mean "beat"?)',
         'kinetic: unknown style "typeon", used "pop" (did you mean "typeOn"?)',
         'react: unknown band "treble", used "bass"',

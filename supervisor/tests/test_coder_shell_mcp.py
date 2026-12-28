@@ -165,10 +165,10 @@ def test_stop_signals_a_command_until_it_is_reaped_and_never_after(
 
     monkeypatch.setattr(sm.os, "killpg", spy)
     shell.start({"command": "true", "name": "done", "wait": 5})
-    # Exited but not yet reaped, its group id is still its own, so it is signalled.
+    # Exited but not yet reaped, its group id is still its own, so it is signaled.
     assert shell.stop({"name": "done"}).startswith("done: exited with code 0")
     assert kills == [signal.SIGTERM, signal.SIGKILL]
-    # Reaped, its pid may be a newer command's group by now: never signalled again.
+    # Reaped, its pid may be a newer command's group by now: never signaled again.
     shell.stop({"name": "done"})
     assert kills == [signal.SIGTERM, signal.SIGKILL]
     shell.start({"command": "sleep 30", "name": "s", "wait": 0})

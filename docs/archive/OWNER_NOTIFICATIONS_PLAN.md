@@ -14,7 +14,7 @@ notifications proposal".
 ## Owner decisions (2026-12-22)
 
 - Build it. The app rings **its own alarms and timers** from the phone's clock, not the phone's
-  Clock app, which can't be edited or cancelled from outside and never reports back.
+  Clock app, which can't be edited or canceled from outside and never reports back.
 - **Replies:** only from chats he has written in, sent the moment the turn ends.
 - The **desk panel and the phone are two separate alarm systems**; neither rings the other.
 - An alarm or timer nobody stops rings **10 minutes**, then shows as missed.
@@ -84,7 +84,7 @@ notifications proposal".
 | `results` | tasks, future tasks, tool review, renders, radio, anything unnamed | Normal, silent |
 | `health` | jmolt status and digests, web search health, GrowBot policies | Silent |
 
-The app's own foreground-service notification is a further, minimised channel on the phone only.
+The app's own foreground-service notification is a further, minimized channel on the phone only.
 
 ## Open
 

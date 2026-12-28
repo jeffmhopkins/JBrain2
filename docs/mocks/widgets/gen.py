@@ -539,7 +539,7 @@ SCREENS = [
     ("controls-a-inline", "<b>Controls A · inline.</b> Inputs and buttons always shown under the card. Ask Dave posts a message as you.", card_controls_a),
     ("controls-b-drawer", "<b>Controls B · folded.</b> A Controls row that opens; the footer says the current values.", card_controls_b),
     ("controls-c-sheet", "<b>Controls C · sheet.</b> A Controls chip on the picture opens a bottom sheet.", card_controls_c),
-    ("card-stale", "<b>Stale and failing</b> (drawn on A). The picture greys, the line says stale, the error says why.", lambda: card_a(stale=True)),
+    ("card-stale", "<b>Stale and failing</b> (drawn on A). The picture grays, the line says stale, the error says why.", lambda: card_a(stale=True)),
     ("watch-receipt", "<b>Watch receipt.</b> What Dave set, in plain words: cadence, expiry, what pushes, what wakes him, fire-once rule.", receipt),
     ("approve-sources", "<b>Asks first.</b> A turn the owner didn’t start wants a new source. The card lists the exact addresses.", approve),
     ("push", "<b>The push.</b> Box-written words from the template, no model in the loop. A wake says Dave is looking.", push),

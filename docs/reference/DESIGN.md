@@ -327,7 +327,7 @@ exception to the muted register, scoped to these tokens and to the vitals lane m
   attach sends the note. Leave ≥ 8px of dead space between two 44px targets;
   the composer's paperclip and send are the owner's one exception (2026-12-15): their
   hit areas meet edge to edge, never overlapping, for a 20px glyph gap. The paperclip
-  sits the same 20px off its left neighbour (meter or pill), its hit area 10px clear.
+  sits the same 20px off its left neighbor (meter or pill), its hit area 10px clear.
   `backend/tests/unit/test_tap_targets.py` gates both rules.
 
 ## Core components
@@ -944,7 +944,7 @@ at a class's weight. A screen's class on a bar holds only margin, width and tint
 segment look. `frontend/src/segBarGuard.test.ts` fails a tablist that is not a `.seg-row`, a tab
 that is not a `.seg`, or CSS styling a picked state of a home-made `-seg` / `-tabs` / `-steps` /
 `-picker` row. Its allowlists hold the few the owner picked as their own drawing: Tasks' group
-chips, the wall panel's night colours drawn in
+chips, the wall panel's night colors drawn in
 themselves, and the image card's icon-only Compare / Edited. Not covered: on/off switches,
 multi-select filter chips, buttons that act, and lists of option cards with a line of detail.
 
@@ -1839,7 +1839,7 @@ times its own frames through each reply and reports them (`frameMeter.ts`, logge
 **Streaming text fades in, never waits** (owner's pick A of `docs/mocks/stream-fade/`,
 2026-12-18: "a fade in effect that can handle the speed and still be realtime … a single show
 effect for all streaming text"). Every surface that streams text shows each character the moment
-it arrives; only a new word's appearance is eased, from transparent to its own colour over
+it arrives; only a new word's appearance is eased, from transparent to its own color over
 400 ms (ease-out; owner 2026-12-19, lengthened from the first 240 ms). A delivery that lands several words at once ripples across them over at
 most 80 ms, so a slice never reads as a block; that ripple is the only delay the fade adds, and
 nothing is ever queued behind the stream. One effect does all of it (`streamFade.ts`,
@@ -1927,7 +1927,7 @@ does not lose those lines in one frame as the trace folds.
 
 One outline set (Lucide), 1.5px stroke, 20px in controls / 24px in tiles and
 nav. No filled icons except the status dot. No emoji in UI chrome: an emoji draws in the
-phone's own colours, which no token governs (owner 2026-12-23, of a red 📌 on Keep). A mark
+phone's own colors, which no token governs (owner 2026-12-23, of a red 📌 on Keep). A mark
 set in a line of text is an outline icon inside `.ico-inline`, sized in `em` so it follows
 the text size; `src/noEmojiIcons.test.ts` reads the source and fails on any emoji outside
 the kids' pet controller (whose play buttons are emoji by design) and jerv's speech mapper.
@@ -2149,10 +2149,10 @@ local append with an amber "pending sync" chip until the outbox clears.
   bar: a dotted lane for the prompt's new part (the cached prefix left out, since it is most of
   the prompt on most turns) and a fill for what is read, eased over the box's report (four a
   second while a read is open: the vitals stream sends `loading` as its own `event: loading`
-  between the whole-second frames), labelled with the counts and percent only (*59k/168k ·
+  between the whole-second frames), labeled with the counts and percent only (*59k/168k ·
   35%*, from the vitals load's `prompt_tokens` / `cached_tokens` / `read_tokens` on Gufo; an
   engine that sends none reads the percent alone). It is **violet**, the Box vitals prefill
-  trace's colour, so a read never passes for the context fill (owner, 2026-12-23), and goes
+  trace's color, so a read never passes for the context fill (owner, 2026-12-23), and goes
   back to used/window at the first token: the chat's own stream closes it the moment the turn
   writes anything, before the box's next report says the read is over.
 - **Per-conversation reasoning pick** (the chat panel's Settings tab): long-pressing
@@ -2292,7 +2292,7 @@ whatever is on screen, not the app.
 - **No snapshot says why** in the box's own placeholder, the only place left for it: *No
   screenshot: Android didn't share the screen. Ask anyway…*, or that the app blocks them, or that
   it came too late. Nothing when the page was opened without a hold.
-- **A soft glow rings the screen's edge** while the sheet is up: a conic sweep of `--steel`, `--teal`, `--amber` and `--lane-chat`, masked to the frame, its colours turning slowly round the frame (one turn in 14 s, a transform on an oversized square under the frame's mask) while it breathes between 25% and 48% (2.8 s each way; owner: the peak halved); both hold still under reduced motion. It fades out within 18px of the edge all round (owner: narrower, twice), and round each corner it follows the screen's own curve: the app reads the radius off the phone (`?corner=`, `--assist-corner`) and the mask rings each corner from the curve's centre. It is over the screenshot and under everything else, and takes no taps.
+- **A soft glow rings the screen's edge** while the sheet is up: a conic sweep of `--steel`, `--teal`, `--amber` and `--lane-chat`, masked to the frame, its colors turning slowly round the frame (one turn in 14 s, a transform on an oversized square under the frame's mask) while it breathes between 25% and 48% (2.8 s each way; owner: the peak halved); both hold still under reduced motion. It fades out within 18px of the edge all round (owner: narrower, twice), and round each corner it follows the screen's own curve: the app reads the radius off the phone (`?corner=`, `--assist-corner`) and the mask rings each corner from the curve's center. It is over the screenshot and under everything else, and takes no taps.
 - **It fades in and out.** Opening, the sheet fades in over 0.22 s with the box rising 12px; closing, however it closes, the app fades the window out over 180 ms before it goes. Android's own slide is off, so the screenshot under the glass never moves.
 - **The answer floats in a glass card** over the box, in the same glass, at most 70% of the
   screen: the owner's bubble (`--surface-2`, with the picture small), the reply as Markdown,
@@ -2319,7 +2319,7 @@ whatever is on screen, not the app.
 - **Mark up** (`markup/MarkupSheet.tsx`) follows a Pixel's screenshot editor (owner, 2026-12-25:
   *"mimic more how Google does its screen capture and markup … an undo … marker, color, and
   size"*). One always-dark full-screen layer: a round **Delete** (takes the picture out of the
-  message; a ✕ where there is nothing to delete from), **Undo** and **Redo** centred, and a steel
+  message; a ✕ where there is nothing to delete from), **Undo** and **Redo** centered, and a steel
   **Save** pill across the top, below the status bar (the assistant's window reaches under it, so
   the row takes `--assist-top` when that is larger than `env(safe-area-inset-top)`). The picture is
   fitted in the middle, and one dark pill of tools sits at the foot: **Crop · Pen · Highlighter ·
@@ -2328,9 +2328,9 @@ whatever is on screen, not the app.
   dimmed. Every other tool shows and marks the cropped part alone. Pen is round-tipped ink,
   Highlighter a wide flat see-through stroke, Eraser removes any whole mark it touches, and Text is
   a tap to type where the words will land (a tap on words edits them, a drag moves them). Pen,
-  Highlighter and Text each keep a colour (white, black, red, yellow, green, blue, purple) and one
+  Highlighter and Text each keep a color (white, black, red, yellow, green, blue, purple) and one
   of five sizes, shown as a dot under the tool; picking the tool, or tapping it again, floats a
-  colour and size card over the foot of the picture without moving it, and it stays up while words
+  color and size card over the foot of the picture without moving it, and it stays up while words
   are typed. Two fingers pinch to zoom (up to 6×) and move together to pan, on any tool, Crop
   included (owner, 2026-12-27: *"pinch zoom with two fingers, even if I'm on a tool or a crop"*):
   the second finger drops whatever the first had started, so no stray mark is left, and the finger
@@ -2617,7 +2617,7 @@ Claude* line (`screens/DebugAccessLine.tsx`, its value the live count); the part
 inside it.
 
 - **Mint.** One line on what the key does, then the
-  caution in the hint colour with the lock icon (*Reads health, finance and location data.
+  caution in the hint color with the lock icon (*Reads health, finance and location data.
   Treat it like a password.*), and while a key is live, what it can do until it ends. Under a hairline: the name input, then the lifetime as a
   `PickOne` bar (1h · 24h · 7d · 30d) with a steel-tint **Mint** beside it. A blank name
   mints as *Claude · Dec 22, 9:31 PM*, so a list of tokens reads apart.
@@ -2675,7 +2675,7 @@ it* · *Delete it*, the delete choice rose when on, and when it acts next under 
 whose rows all have nothing to show hides with its heading. Then **Archive now** and **Delete chat**,
 which asks for a second tap. The choices are `PickOne` bars ("Pick-one control"), *Delete it* tinted
 rose when picked. The tab row ends in a hairline so a scrolled tab is cut at a clear edge, and a
-switch row in a card or sheet has one title colour and even padding. Server settings → Assistant → *Keep new chats* is the same
+switch row in a card or sheet has one title color and even padding. Server settings → Assistant → *Keep new chats* is the same
 choice, in the same `PickOne` bar, for a chat not yet started; chats already made keep their own. Once Delete is armed, a line under it says how many
 kept artifacts move to Kept. **The Kept shelf** (`agent/KeptShelf`, `.kept-*`) opens from a
 *Kept · N* row (pin icon) at the top of the Chats panel, above the segments, shown once anything is kept: the shelf's grid of tiles, each
@@ -2690,12 +2690,12 @@ everything the chat runs on its own, its tab count the watches plus the future t
 group headers with a count pill (`.ct-hdr`, the mock's caps, unlike Settings' sentence case):
 **Watching**, one card per watch (`.ct-wa`; Rows A of `docs/mocks/widgets/watch-layouts.html`, the
 owner's pick 2026-12-27, since the in-chat receipt "reads clearest"): a dot and the widget's **title**
-(*Where's the ISS*, never the slug), a cadence pill (*Every 5 min*, grey *Paused*), the condition it
+(*Where's the ISS*, never the slug), a cadence pill (*Every 5 min*, gray *Paused*), the condition it
 watches (its `push_when` words), the newest news (*Checked 9:20 AM · nothing pushed yet*, amber
 *Pushed 9:12 AM: …*, rose *Failing: … · last good 8:40 AM*, *Paused at 9:05 AM*), a labeled bar of its
 time (*Started 8:35 AM* … *1h 15m left*), and **Pause**/**Resume** and **Stop** side by side, Stop
 taking a second tap. Dot, pill, news and bar share one tone: green running, amber once it pushed
-today, rose failing, grey paused or asking. **One "pushed" rule** holds for these rows, the floating
+today, rose failing, gray paused or asking. **One "pushed" rule** holds for these rows, the floating
 watch button and the chats list's pill: amber only for a push on the owner's day, in the owner's zone
 (the box serves it as `pushed_today`, computed by `api/widgets.py` `pushed_on`). An older push still
 shows in the news line, with its day (*Pushed Dec 26, 9:12 PM: …*), in the normal tone: it is news,
@@ -2718,7 +2718,7 @@ jerv's stills (`generated_image` — renders, edits, canvases, rendered pages, g
 frames — and `image_set` crops), music (`generated_music`), research reports
 (`deep_research_report`), Markdown documents (`markdown_document`, one tile per title, so a
 revision replaces the version before it), video analyses (`video_analysis`, which absorbs the upload
-it analysed), every file the owner attached, and every file jerv kept from the web with
+it analyzed), every file the owner attached, and every file jerv kept from the web with
 `save_file` (`saved_file`, keyed `att:<id>` like an upload but captioned *saved from the web*,
 without the owner's mark), and each widget once (`widget_card`, keyed `widget:<id>`, tagged
 *widget*; owner 2026-12-27: *"the latest output of a widget should also maybe be shown as an
@@ -2733,7 +2733,7 @@ it was sections, images first, which put a chat's music at the bottom). Pictures
 height, from the payload's size, or learned when an upload's picture loads), so a row
 shares one height and every picture keeps its own aspect ratio, whole and never cropped.
 A **video is a picture too** (⟲ owner, 2026-12-15: *"videos in artifacts need to have
-thumbnails"*): its tile is a still from it in its own shape, under a centred play badge,
+thumbnails"*): its tile is a still from it in its own shape, under a centered play badge,
 its title on one line over a bottom scrim and its length (*0:42*, *1:02:09*) top-right. The still is a rendered video's poster
 (`generated_video`, shaped by the payload's size), an analysis's first sampled frame, or,
 for a bare upload with no served still, the clip itself paused at 0.1 s
@@ -2761,7 +2761,7 @@ retried on the next look. A file over 10 MB (an upload's checked before the fetc
 decode keeps the plain card. A rendered
 page or canvas carries a *page* / *canvas* tag, top-left, in the plain scrim. A tap opens or plays the thing where
 it stands: a still in the `Lightbox`, which pages through the shelf's other stills in the panel's order (a sideways swipe at fit scale, the side buttons or the arrow keys; no wrap; a `2 / 5` counter at the top; zoomed in, one finger pans instead), and a swipe down or the platform back gesture closes the viewer and nothing beneath it, as on every `Lightbox` (it registers as the topmost back layer while open, owner 2026-12-27). a document in full on its own card, under
-labelled **Share** (the phone's share sheet: the `.md` file where the browser shares that kind,
+labeled **Share** (the phone's share sheet: the `.md` file where the browser shares that kind,
 else its text, else a copy), **Download** (`<title>.md`) and **Copy** buttons (⟲ owner,
 2026-12-16: *"if that's expanded from the artifacts view, it should have things like share and
 download"*); a track, report, crop set or analysis on its own
@@ -2976,7 +2976,7 @@ Escape and the message scrolling out of view. Owner: *"In that menu is just that
 thing of copy, quote, edit and reply"* and *"any click outside of that box pop up should hide
 it"*.
 
-- **The hold.** 450 ms, cancelled by a finger moving 10px (a scroll); a hold on a link, a
+- **The hold.** 450 ms, canceled by a finger moving 10px (a scroll); a hold on a link, a
   button or a step's disclosure is that control's own. On a touch screen a bubble takes no
   native selection or callout (`(pointer: coarse)`), so the hold is always the menu's; Copy
   copies the whole message. **Select** (owner, 2026-12-25: *"now I have no way to selectedly
@@ -3137,7 +3137,7 @@ headline: the difference at 32px/650, in `--ok-text` when burned leads and `--wa
 does, then *more burned than eaten so far* (*that day*), or *Even* within 50 kcal, *burned,
 nothing eaten yet* on an empty morning, or the kcal eaten with no burn sent. Then two 14px bars
 on one shared scale, burned (`--green`) over eaten (`--amber`), each on a `--surface-2` track with
-the owner's own last-7-days range at this hour shaded behind it (the bar's colour at 20%), a
+the owner's own last-7-days range at this hour shaded behind it (the bar's color at 20%), a
 `--text` tick at its average and a soft glow (0.55, 0.28 in light); eaten is one block per meal
 with a 1px gap. Above each bar its figure and its usual line (*usual by 11:17a **274***, *N-day
 avg* looking back, *usually nothing yet*, *no week to compare yet*, *not sent from Health
@@ -3164,16 +3164,16 @@ newest first too, as the Log tab (*BREAKFAST* micro caps, the time range, and th
 than one), each meal a 44px-tall row: its time, a 44px thumb only when it has a photo, the first
 three lines' names, and a second line that is always the protein, with a `--steel-text` pencil
 *fixed* when the owner corrected a line and a `--warn-text` ★ when it was logged from a
-favourite; the kcal on the right. A meal still being estimated shows a pulsing bar and
+favorite; the kcal on the right. A meal still being estimated shows a pulsing bar and
 *Estimating…*; one not yet approved reads *Needs review · tap to approve* in `--warn-text`. A held
-press makes a logged meal a favourite, as does *Make a favourite* in its sheet. An empty day
+press makes a logged meal a favorite, as does *Make a favorite* in its sheet. An empty day
 reads *Nothing logged yet. Photo or Type below.* (*Nothing was logged this day.*). The
 **Photo** column of the docked bar (below) opens JBrain's own full-screen viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
 **Phone camera** pill across the top, the lens's zoom stops (from 1× or its widest, among 0.5, 1,
 2, 5, 10, where the browser lets a page zoom) over a 76px shutter, and Flip beside it. On Food
 (`review`) the shutter freezes the frame as a still over the paused lens: the zoom stops, Phone
 camera and Flip give way to an 84px white **Use photo** check (`photo-camera-accept`, black
-`CheckIcon` 40, a 6px translucent ring, centred where the shutter was) with a 48px dark-glass
+`CheckIcon` 40, a 6px translucent ring, centered where the shutter was) with a 48px dark-glass
 **Retake** pill (`RefreshIcon`) to its left, above the safe area like the shutter. The check
 drops the shot into the composer; Retake, or Back, returns to the live picture on the same open
 lens (owner, 2026-12-28: *"take the picture and then show me the still, and then I hit a check
@@ -3211,8 +3211,8 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   reload land on it. The title reads the day on Today, else the tab's name; the day chevrons show
   on Today only.
 - **The docked bar** (F4, frame 3 of the logging flow, the owner's pick 2026-12-27): a full-width
-  glass bar (`--surface` at 80% under a 24px blur, a hairline top) with four labelled columns in
-  the mock's order, **Weight**, **Favourites**, **Type** and **Photo**, the last the primary
+  glass bar (`--surface` at 80% under a 24px blur, a hairline top) with four labeled columns in
+  the mock's order, **Weight**, **Favorites**, **Type** and **Photo**, the last the primary
   (steel-text label over a steel-tint 52×34 pill). It keeps 24px clear of the gesture handle; the
   list fades into `--bg` behind it and is padded so the last entry scrolls clear. It shows on
   Today and Log, not Trends. It replaced F1's camera button and floating Weight pill.
@@ -3230,18 +3230,18 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   each with a dark disc ✕ in a 44px corner target), the sentence box, then **Camera** and
   **Choose from phone** as 44px pill tools (`--surface-2`, hairline border, their icons) with a
   quiet *2 of 4* on the right (*4 photos is the most* once full, and the tools disabled), the
-  favourites as chips while there are no pictures, the hint, and **Count calories**. A shot or a
+  favorites as chips while there are no pictures, the hint, and **Count calories**. A shot or a
   picked picture lands here and counts nothing until Count calories, which sends the pictures and
   the words as one meal; a picture alone, or words alone, is enough. Camera opens the viewfinder
   and comes back to the composer with the shot, the words kept; Choose from phone takes several
   at once. With pictures the box's placeholder asks *Say what it is, if it helps* and the hint
   says nothing is counted until it's sent. Closing it unsent drops the draft. Typing a
-  favourite's name offers it above the button, starred, *favourite · logs it now*. The meal
+  favorite's name offers it above the button, starred, *favorite · logs it now*. The meal
   sheet shows every picture: the first large, and with more a strip of 52px thumbnails under it
   (the shown one ringed in `--steel`) whose tap shows that one large.
-- **Favourites** (F4): the ★ on a logged meal, or a long press on it (550ms, or Android's own
-  long press / a right-click), opens *Make a favourite*: its lines, a Name field prefilled from the
-  meal, **Save favourite**. The **Favourites** sheet lists them most used first with a search box;
+- **Favorites** (F4): the ★ on a logged meal, or a long press on it (550ms, or Android's own
+  long press / a right-click), opens *Make a favorite*: its lines, a Name field prefilled from the
+  meal, **Save favorite**. The **Favorites** sheet lists them most used first with a search box;
   a tap logs one now, with no review, and a toast at the foot (`--surface-2`, above the bar)
   offers **Undo** for 6s, which deletes that meal. Each row's ⋯ button opens Rename and Delete
   (two-tap) in place of the mock's swipe, which has no keyboard or screen-reader path.
@@ -3265,7 +3265,7 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
 - **Estimate sheet:** title *Lunch · 12:29 PM*, the photo inside the sheet (220px max, cover)
   rather than full-bleed behind it, the kcal with an amber *Needs review* or green *Logged* chip,
   protein/carbs/fat tiles, the note's words, the lines (name, *~130 g*, kcal, chevron), the *Tap a
-  line to fix it · about ±30%…* hint, **Approve and log** (or *Make a favourite* once logged), and
+  line to fix it · about ±30%…* hint, **Approve and log** (or *Make a favorite* once logged), and
   **Discard** / **Delete meal** behind the house two-tap arm (`sheet-action-danger`).
 - **Fix a line:** the new kcal shown live by the line's own density, a stepper of 5 g (1 g at or
   under 20 g) with *was ~35 g*, a rename field, *Remember "…" as my usual*, and **Remove line** /
@@ -3376,7 +3376,7 @@ unobtrusive "ask jerv in chat" note, never a chat affordance.
   its weights are downloaded, and the summary leads with *HD ·* when picked), so there is no
   speed, steps or negative-prompt knob. Edit inherits the source's aspect. The NSFW LoRA pair
   is retired (owner, 2026-12-21), so there is no nsfw row; a render it made stays in the
-  gallery, greyed out in the edit picker, and **Apply edit** is disabled with the reason if one
+  gallery, grayed out in the edit picker, and **Apply edit** is disabled with the reason if one
   is the source, since the server refuses it.
 - **Writing help** under the prompt and under the edit instruction, the music launcher's own
   component (`components/WriteHelp.tsx`): **Random**, **Expand** and **Change**, then **Undo**
@@ -3515,7 +3515,7 @@ It is **not** a chat surface: one quiet line says jerv will take track requests 
   (30 s / 1 min / 2 min / 3 min / 5 min, **custom** (a minutes box, 0.5 to 8, with a note that
   past 4 min a track can repeat or wander and the box refuses one that won't fit), plus **auto**
   while Lyrics is on: the length the lyrics need at
-  the chosen tempo and metre, about two bars a sung line, shown as "auto: 1:50 for these
+  the chosen tempo and meter, about two bars a sung line, shown as "auto: 1:50 for these
   lyrics" and clamped to 30 s–8 min; leaving Lyrics with auto picked falls back to 1 min), **tempo** (a −/+ stepper over 40–200; blank = the server's 90),
   **key** (the API's 34 spellings, 17 roots × major/minor; blank = D minor) beside **seed** (blank
   = random), and **time signature** (2/4 · 3/4 · 4/4 · 6/8, default 4/4).
@@ -4218,7 +4218,7 @@ library until it is pressed; the card asks the server whether the track was adde
 added one reads *In library* with a check; a failure reads *Add failed, retry*), and **Make
 cover** (then **New cover**; *Drawing…* while it runs), which draws the cover through the
 Music screen's own cover path; a refusal is one rose line. Then the lyric check's panel (below)
-and the details: the full prompt, key, metre and *sung · en*, the song's words when no check
+and the details: the full prompt, key, meter and *sung · en*, the song's words when no check
 lists them, seed, model and render time.
 
 A `make_loop` result (`loop_bars` set) is the same card opened with Loop on, and it downloads
@@ -4269,9 +4269,9 @@ On a photo both are always painted. On an old blank **sketch** (a figure opened 
 pages existed) they are actively harmful — a dark plate behind dark text is worse contrast
 than no plate — so the compositor paints neither, and `tone: auto` resolves to near-black
 instead of rose. On a canvas **page** the marks are drawn by `draw/page.py` in the page's own
-theme: `tone: auto` takes the theme's ink, `neutral` a theme grey, the plate is the theme's
+theme: `tone: auto` takes the theme's ink, `neutral` a theme gray, the plate is the theme's
 ground and the halo a shade darker or lighter, so a dark plate never sits behind dark text;
-the accent tones keep their colours on both themes. A filled rect stays an ~18% tint, never opaque,
+the accent tones keep their colors on both themes. A filled rect stays an ~18% tint, never opaque,
 because the point of boxing a thing in a photo is to keep seeing it.
 
 #### Canvas pages — one frame, not two
@@ -4316,7 +4316,7 @@ card (key `narr:<manifest_id>`, a mic glyph, no waveform) titled by its single l
 narration lines · first line*; tapping it opens this card with every line shown. A share withholds it ("Narration not
 included in shared chats").
 
-### `generated_video` tool-view (no mock gate — `docs/plans/HTML_VIDEO_PLAN.md` §6: a player card in `generated_music`'s mould, the owner asked for no UI design work)
+### `generated_video` tool-view (no mock gate — `docs/plans/HTML_VIDEO_PLAN.md` §6: a player card in `generated_music`'s mold, the owner asked for no UI design work)
 
 The in-chat card for a `generate_video` render (`agent/views/videoCard.tsx`). Data-only like
 every view: the V1 status dict `{video_id, title, status, progress, frames_done, frames_total,
@@ -4350,7 +4350,7 @@ percent with no frame rate), a `--steel` bar under it, and *~2m left* in `--text
 rate is read (after 4 s). The pill is one button (`aria-expanded`); tapping it opens the same
 button into a monitor (`.fb-vrender-mon`, `--r-card`): that frame at 16:9 with a *Rendering*
 badge (a blinking `--rose` dot) and a mono timecode on `--scrim` chips, a filmstrip of the 8
-stills under it (grey and dimmed until the render passes each, then in colour, under a
+stills under it (gray and dimmed until the render passes each, then in color, under a
 `--steel` playhead), and *Frame i of n · N%* with the time left. Tapping the picture closes
 it. A screen reader hears a hidden status line that changes every tenth of the way, not the
 ticking text. Reduced motion stops the dot, spinner and sweep.
@@ -4713,7 +4713,7 @@ Named notes several chats share, all in `frontend/src/agent/SharedPads.tsx`.
   use*) whose sheet holds a switch, off by
   default and disabled under a public link. Turning it on gives every pad without a mode here
   Edit; a pad made later starts Off. On, a row per pad gives its initial, size and an
-  **Off · Read · Edit** `PickOne` bar ("Pick-one control"), its initial coloured by the mode
+  **Off · Read · Edit** `PickOne` bar ("Pick-one control"), its initial colored by the mode
   (Edit green, Read steel, Off muted), then *All pads · Open*.
 - **All pads sheet.** It opens from that row, from Server settings → Assistant → *Shared pads*,
   from a receipt, and from the Artifacts tab. The list shows *N of 12*, then a row per pad:
@@ -4744,7 +4744,7 @@ Pad text reaches the DOM as text only.
 
 A future task is work jerv books in a chat for later; when it comes due jerv takes one turn there.
 In the chat it shows in three places, all in `agent/FutureTasks.tsx` (`.ft-*`), all amber as the
-pending colour. The server holds every limit; the UI shows its answers and sends the owner's.
+pending color. The server holds every limit; the UI shows its answers and sends the owner's.
 
 - **The card** (`future_task` view, `FutureTaskCard`) sits in jerv's turn where it called the tool,
   in the plan card's frame: a 26px amber calendar tile, a title, a state chip. Under it a
@@ -4775,7 +4775,7 @@ pending colour. The server holds every limit; the UI shows its answers and sends
     next message (only on the chat's last, settled turn).
   - Share pages withhold the card.
 - **The divider** above a future task's own turn: *Future task ran · 9:00 AM · title*, the plan
-  divider's centred label with amber rules and amber words and no glyph (`.fb-future-task-ran`),
+  divider's centered label with amber rules and amber words and no glyph (`.fb-future-task-ran`),
   the amber twin of *Reminder went off*.
 - **The Settings tab's *Future tasks* row** (mock G, `FutureTasksSection`), on jerv chats only,
   first under *What Jerv can do here*, its sheet holding this chat's open future tasks soonest first (asks
@@ -4829,7 +4829,7 @@ picture swaps in place; a tap that asks for something else (another button, valu
 runs once the one in flight ends, and a card whose widget is running elsewhere asks again every
 2 s until it lands. Every card of one widget shows its newest run (`views/liveWidget.ts`,
 the `liveList.ts` pattern), never the copy in its old tool result. Past 15 minutes on the client
-clock (from `as_of`, else `fetched_at`, else the run's own time) the chip turns `--warn-text` and reads *stale*, the picture greys (`grayscale`, dimmed),
+clock (from `as_of`, else `fetched_at`, else the run's own time) the chip turns `--warn-text` and reads *stale*, the picture grays (`grayscale`, dimmed),
 and *Stale · data as of 3:01 PM* shows under it in `--warn-text`. A failed run keeps the last
 good picture and says so in a padded `--danger-tint` box under the card, in one plain line:
 *This version didn't run. Showing the last good picture, from 8:30 AM.* (the shown picture's
@@ -5034,7 +5034,7 @@ stands beside the registry's refusal of a free `markdown` component, which would
 output drive arbitrary markup. In the chat the card is a rose `NoteIcon` tile, the title, a
 *Markdown · N words* line and three icon actions (Share, Download, Copy), over the first 14
 lines behind a fade with *Show all N lines*. Opened from the Artifacts panel it reads whole,
-under the labelled action row described there. A share that falls back to copying says so in
+under the labeled action row described there. A share that falls back to copying says so in
 a quiet status line.
 
 ### `meal_card` tool-view
@@ -5050,9 +5050,9 @@ lines sit on the head's 13px inset: name, then grams and kcal in fixed right-ali
 tabular figures so every row lines up, and a bold total; *Counting calories…* while the estimate
 runs. **One action row** (the owner, 2026-12-27: the two stacked, left-aligned buttons read
 wrong): a quiet, bordered *Discard* in `--danger-text`, two taps, then *Approve and log* filling the
-rest in dark ink on `--ok`, labels centred. Approve is disabled while counting or with no lines (a
+rest in dark ink on `--ok`, labels centered. Approve is disabled while counting or with no lines (a
 failed count filled in by hand can be logged). They call `POST /api/food/meals/{id}/approve` and
-`DELETE /api/food/meals/{id}` as the owner, the Food page's own routes; a favourite logged at
+`DELETE /api/food/meals/{id}` as the owner, the Food page's own routes; a favorite logged at
 once shows a full-width quiet *Undo* instead, only on the day it was eaten. The card re-reads the
 meal when it renders and polls while it is counting (and stops once the meal is gone), so a
 replay shows it as it is now, folding to a one-line *Discarded · Lunch · 12p* or *Undone* receipt.
@@ -5416,7 +5416,7 @@ jcode, whose **Code** tile went in C5.
   (`CoderScreen`): Back + "Coder", a **Today | Older** segmented control (by the owner's
   last activity in the session), and one card of rows. A row is the code glyph,
   `owner/repo @ branch`, then the state dot and word (`running` green, `starting` amber and
-  pulsing — the api's `creating` —, `stopped` grey, `lost` rose), the network badge (Off
+  pulsing — the api's `creating` —, `stopped` gray, `lost` rose), the network badge (Off
   green, Code steel, Web amber) and one line of detail (*Cloning…*, the hold reason, why it
   stopped). The live row carries the steel left bar and, while a turn may still call the
   model, the bouncing live dots. A **stopped** row offers **Start again**; the list polls
@@ -5459,7 +5459,7 @@ jcode, whose **Code** tile went in C5.
   - the **plan card** at the head of the turn: a read-only checklist (completed struck
     through with a green box, in progress dashed steel, pending), *N of M done*, **no
     approval** — unlike jerv's `plan_card`, an ACP plan is the agent's own;
-  - `coder.<kind>` **tool rows** labelled per ACP kind (*Read a file*, *Ran a command*,
+  - `coder.<kind>` **tool rows** labeled per ACP kind (*Read a file*, *Ran a command*,
     *Edited a file*…) with the files or the command inline, and a run of **two or more of
     one kind folded into one counted row** (*Read 4 files*, *Ran 3 commands*, *Edited 2
     files* with its `+29 −2`) — the grouped-run pattern, at two rather than three;
@@ -5972,7 +5972,7 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
     small live preview (30% of the screen's height at most, its width from the frame's own
     shape, the front camera mirrored and its boxes with it, a round *⟲* to turn to the back
     camera), each face boxed green with its name (known), amber dashed with *Quorra?* (a maybe)
-    or grey *?* (a stranger); then the live bar, an 18 px level meter with *Looking and
+    or gray *?* (a stranger); then the live bar, an 18 px level meter with *Looking and
     listening — talk, or take turns* / *Hearing someone…* and *Stop* beside it (one tap stops
     both); then *who's here*, one line a person: their disc, the name, *face 0.68* (*face
     0.31?* for a maybe, *face —*) and *voice 0.71* / *voice —* chips, and *seen + heard*,
@@ -6026,7 +6026,7 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
     and Diary are plain rows saying *It writes this when it first wakes on a phone.* (no chevron):
     its seed fills them in.
   - *Map* (owner, 2026-11-17): the creature's own sketch map of the house, drawn from its soul as
-    an SVG card that fits whatever it has drawn, north up. Rooms are filled rectangles labelled at
+    an SVG card that fits whatever it has drawn, north up. Rooms are filled rectangles labeled at
     their top, the one it is in tinted steel; doorways are amber dots on their walls; things are
     violet dots with their names (hollow when it knows only the room); a rose arrow is where it
     thinks it is and which way its camera faces. Under it, *A rough sketch: <name> guesses where
@@ -6052,7 +6052,7 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
     **new persona** (violet) and **delete** (rose, armed: *tap again*); tapping it opens its sheet
     with the date, why, what it keeps, *Restore <name> to this*, *New persona from it* and
     *Delete checkpoint* (armed: *Tap again — this can't be undone*), so nothing lives only
-    behind the gesture. *Restore* is the centre confirm that names the date and says the
+    behind the gesture. *Restore* is the center confirm that names the date and says the
     current state is saved first; its toast has *Undo*. A delete makes no checkpoint, so its
     toast (*Deleted “Day 1”.*) has none. Under the days, *Delete the N automatic ones* (danger,
     armed: *Tap again — deletes N, keeps the named ones*) clears every automatic one at once.
@@ -6126,9 +6126,9 @@ another phone* and a persona's page with *Soul*, *Memories*, *Checkpoints* and *
   - *Steer live* (the dial, owner 2026-11-16: *"a kind of half circle graphics version that
     show origin and has a draggable vector"*, then *"can't we steer beyond 180°"*;
     `components/GrowbotSteerDial.tsx`): a whole circle, since the box takes any heading from
-    180° left to 180° right of where the drive began, with the robot as a dot at its centre,
+    180° left to 180° right of where the drive began, with the robot as a dot at its center,
     ticks every 45° (straight on brighter and longer) and a dashed half-speed ring. Dragging (or
-    tapping) sets a steel arrow from the centre: its angle off straight up is the heading
+    tapping) sets a steel arrow from the center: its angle off straight up is the heading
     (*straight*, *90° left*, round to *180° right* straight behind, in 5° steps), its length the
     speed (rounded to a tenth, half by default; a skill set stands and turns with the look below
     0.15, which the words call *standing*). The arrow stays where it was let go; a second finger
@@ -6249,7 +6249,7 @@ and a JPanel in the same room are visibly the same family.
   alert or happy and droops when tired or sleepy.
 - **Upstream's sky stays.** The pixel sky, its mood hue, the stars, the sparks and the dream
   veil are upstream's, unchanged; only the 12 px rectangle eyes give way.
-- **It recolours itself when asked** (the reply's `coat` verb, beside `sky`), keeps the color
+- **It recolors itself when asked** (the reply's `coat` verb, beside `sky`), keeps the color
   across a reload, and goes back to steel on *default*.
 - **Each persona wears its own face** (owner, 2026-11-11): *Lantern* by default, chosen per
   persona on its page's *Manage* tab, and a phone already showing it changes face where it
@@ -6268,7 +6268,7 @@ drawn as an original design and not a copy of any film prop.
   put while the lens turns under them.
 - **Red is his signature.** A mood moves the light's warmth, brightness and size and the lids,
   never its hue: happy warms toward amber, alert and scared shrink the core and burn it white,
-  sleepy and tired dim it. A chosen `coat` recolours the core.
+  sleepy and tired dim it. A chosen `coat` recolors the core.
 - **Lighter lids.** One big eye shows a lid far more than two small ones, so the moods' lids
   sit lighter on it (the pupil's 36% floor still holds); each lid has a lit edge, and a blink
   closes them to one glowing line.
@@ -6814,7 +6814,7 @@ opens this screen on its spot.
     Today 10*), a dot per player who played that day, days nobody played disabled; the
     selected day follows the scrubber, so a week's replay walks across it. Tapping a day sets
     the range to its activity (first start to last end, 10 minutes either side), puts the
-    scrubber at its first start and centres the map there;
+    scrubber at its first start and centers the map there;
   - **that day's sessions as chips** (player disc, start time, duration or *on now* in
     `--ok-text`), scrolling sideways when they don't fit. A chip loads its session: the range
     becomes the session with 2 minutes either side, the scrubber its start, the map that
@@ -6823,7 +6823,7 @@ opens this screen on its spot.
     tap cycles), the clock and day, **Follow** (the loaded session's player; icon-only under
     360 px) and **Now** (pressed and reading **Live** while pinned to now);
   - the **scrubber**: a 28-px thumb on a 44-px track over the range, each shown player's
-    sessions as bands in their colour at 55 %, and above it a row of 44-px event glyphs —
+    sessions as bands in their color at 55 %, and above it a row of 44-px event glyphs —
     skull (deaths, `--danger-text`), portal (dimension changes, `--violet`), log-in and
     log-out — merged with a count when closer than 44 px, a death leading. A glyph jumps the
     scrubber there and the map to the spot; a death also selects itself. Arrow keys step a
@@ -6862,13 +6862,13 @@ and *where does it go?* — answer with no tap.
   under 40 px.
   - **Beacon:** `--green` ring, shield. **Its protected square** (the 3 × 3 chunks, drawn to
     the block): a `--green` 2 px dash (6 on, 4 off) over a 4 px halo; the tapped one filled
-    with `--green` at 24 %, so it reads apart from an overlapping neighbour.
+    with `--green` at 24 %, so it reads apart from an overlapping neighbor.
   - **Gate · open:** `--violet` solid ring, the portal filled `--violet` with its swirl.
     **Gate · dormant:** `--violet` dashed ring (3 / 2.5), the same portal and swirl,
     unfilled — still a gate, *not open* carried by the dash and the empty frame.
   - **Where an open gate leads:** a dotted `--violet` line (1 on, 6 off, 3 px over a 6 px
     halo, round caps) with an arrowhead, from the gate's tile to a violet-ringed halo pin
-    labelled with the place. Dotted, so it never reads as a solid trail or the Tricorder's
+    labeled with the place. Dotted, so it never reads as a solid trail or the Tricorder's
     8 / 6 bearing. **Into another dimension:** no line; a plate *to Nether base · in the
     Nether* by the gate.
   - No arrow badge on a gate: the solid / dashed ring and the line already tell open from
@@ -6946,7 +6946,7 @@ the owner's) — and **not on the timeline's replay**: they are where they are n
     each open counted goal, read once per player while the map is open — and the footnote
     *Each chest counts once, toward its nearest saved place, or toward BlockyFox where they
     stand.* **No Tricorder button** (owner). The **48-block circle** round the tapped place is
-    a 1.5 px hairline in the player's colour over a 4 px halo with a 10 % wash, drawn with the
+    a 1.5 px hairline in the player's color over a 4 px halo with a 10 % wash, drawn with the
     lines under every tile, and the camera frames it with a 72 px margin, again once the panel
     settles round the card.
 - **Villagers** (`GET /api/minecraft/map/entities`), **off** by default. Zoomed out (under
@@ -7093,7 +7093,7 @@ online scanner, so *who is scanning, and is it finding anything?* answers with n
   (Lucide `radar`) in place of the crosshair:
   - **Found:** **Tricorder** · *Scanning: diamond · 13 blocks north-east · y -58* — the
     shipped `tricorderLine` with the scan as its target, so the distance is the held
-    Tricorder's (across, to the block's centre), never 3D; then *↓ 6 blocks below them · y
+    Tricorder's (across, to the block's center), never 3D; then *↓ 6 blocks below them · y
     -58* (*↑ … above them*, or *Level with them*) in `--text`, the depth a top-down map
     can't show; then, micro, *Within 16 blocks, y -64 to -36. Found 40 s ago.* — the
     vertical reach for where they stand (16 each way, cut at the world's floor and ceiling)
@@ -7299,11 +7299,11 @@ Owner: *"watchers should be like a cast or a timer with a little pop-up circle i
   drags between the six spots with its own kept spot; dropped on the delete target it stops every
   watch. Several watches share the one button with a count badge.
 - **After a push today** it turns amber with a pulse and an amber badge of the pushes since the owner
-  last opened it, until he opens it. **Red with "!"** while any watch is failing; grey with a pause
+  last opened it, until he opens it. **Red with "!"** while any watch is failing; gray with a pause
   glyph while every watch is paused.
 - **A tap drops the cast button's panel**, *Watching N widgets*, one row per watch: the widget's
-  newest picture (paused ones greyed), its title, its time left, its newest news line (the Tasks
-  rows' words and colours), and **Pause**/**Resume**, a tap-twice **Stop** and **Go to chat**, which
+  newest picture (paused ones grayed), its title, its time left, its newest news line (the Tasks
+  rows' words and colors), and **Pause**/**Resume**, a tap-twice **Stop** and **Go to chat**, which
   opens the chat at the watch's receipt. It reads `GET /api/agent/watches` every 30 s with nothing
   open, 15 s with a watch up and 4 s with the panel open, and not in the background.
 
@@ -7311,7 +7311,7 @@ Owner: *"watchers should be like a cast or a timer with a little pop-up circle i
 
 A Chats row whose chat holds an open watch shows a pill beside its turn count, where the timer chip
 sits (`agent/WatchPill.tsx`, `.watch-pill`): a 16 px ring of the time left and *1:15* in green, or
-*pushed* (amber, after a push today in the owner's zone), *failing* (rose) or *paused* (grey), with
+*pushed* (amber, after a push today in the owner's zone), *failing* (rose) or *paused* (gray), with
 *·2* when the chat holds several (the word is the one that matters most of them: failing, then
 pushed, then running, then paused). It comes with the chats list (`watch_pill`) and is gone once the
 chat's last watch ends.

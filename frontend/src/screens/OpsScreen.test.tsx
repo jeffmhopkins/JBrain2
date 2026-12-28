@@ -517,7 +517,7 @@ describe("OpsScreen", () => {
     try {
       render(<OpsScreen />);
 
-      // Painted on the first render, before the box has answered, and labelled as old.
+      // Painted on the first render, before the box has answered, and labeled as old.
       const vitals = screen.getByRole("region", { name: "Vitals" });
       expect(vitals).toHaveTextContent("77%");
       expect(vitals).toHaveTextContent("from 3 min ago");

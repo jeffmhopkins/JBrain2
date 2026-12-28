@@ -9,7 +9,7 @@
  *
  * Long-press is not a gesture at this age either: 4-5 year olds produce ordinary taps
  * lasting up to 4.2 seconds. So this reports the EDGE, never the hold — a finger resting on
- * the screen must not fire again, or the robot changes colour eleven times while he looks
+ * the screen must not fire again, or the robot changes color eleven times while he looks
  * at it.
  *
  * The controller is CST820 on the V2 board (CST816-compatible) at 0x15, on the same I2C bus
@@ -56,7 +56,7 @@ static volatile int s_x = -1;
 static volatile int s_y = -1;
 /* WHERE THE FINGER IS NOW, as opposed to where it landed. Two values rather than one because the
    two questions are different and both are wanted: a hit test wants the point the press was AIMED
-   at, and a swipe wants how far it has since travelled. Updated on every read while the finger is
+   at, and a swipe wants how far it has since traveled. Updated on every read while the finger is
    down, at `TOUCH_SAMPLE_MS` — so a 200 ms drag is sampled a dozen times whatever the renderer is
    doing, which is the same reason the press edge is latched here rather than polled. */
 static volatile int s_cur_x = -1;
@@ -69,7 +69,7 @@ static volatile int s_cur_y = -1;
  * volatile the variable is. FreeRTOS already owns a correct answer to exactly this, and
  * writing a lock-free ring instead would be inventing a concurrency bug to save an allocation.
  *
- * Four deep, and the depth is a judgement about children rather than about buffers: a jab is
+ * Four deep, and the depth is a judgment about children rather than about buffers: a jab is
  * one press, and the realistic worst case is a small person hitting the glass repeatedly while
  * a slow frame is in flight. A fifth press inside one frame is hammering, where dropping it is
  * the right answer rather than a loss — they all mean the same thing, and acting on every one

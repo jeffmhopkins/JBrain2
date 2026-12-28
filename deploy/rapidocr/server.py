@@ -164,7 +164,7 @@ class _LazyFacePrints:
         self._rec: Any = None
         self._last_used = 0.0
         self._lock = asyncio.Lock()
-        # Held by the worker thread itself: a cancelled request frees the asyncio lock while
+        # Held by the worker thread itself: a canceled request frees the asyncio lock while
         # its thread still runs, and the nets are not safe to share mid-pass.
         self._nets = threading.Lock()
 
@@ -231,7 +231,7 @@ class _LazyFacePrints:
         async with self._lock:
             if self._rec is None or time.monotonic() - self._last_used <= ttl:
                 return
-            # A pass still running (its request cancelled) keeps the nets until the next reap.
+            # A pass still running (its request canceled) keeps the nets until the next reap.
             if self._nets.acquire(blocking=False):
                 try:
                     self._det = None
@@ -308,7 +308,7 @@ class _LazyDepth:
         scale = _DEPTH_SIDE / max(h, w)
         nh = max(14, round(h * scale / 14) * 14)
         nw = max(14, round(w * scale / 14) * 14)
-        # Shrunk before the colour swap, so a big picture is never copied at full size.
+        # Shrunk before the color swap, so a big picture is never copied at full size.
         small = cv2.resize(image, (nw, nh), interpolation=cv2.INTER_AREA)
         rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
         x = ((rgb.astype(np.float32) / 255.0 - _DEPTH_MEAN) / _DEPTH_STD).transpose(2, 0, 1)

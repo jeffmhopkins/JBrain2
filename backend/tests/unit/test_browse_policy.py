@@ -338,7 +338,7 @@ def test_an_answer_read_off_the_page_is_verified() -> None:
     assert check.describe() == (
         "verified: 2 of 2 times and prices, 5 of 5 names and numbers on the page"
     )
-    # Most of the names is enough: a misspelt one among many good facts still passes.
+    # Most of the names is enough: a misspelled one among many good facts still passes.
     assert policy.facts_on_page("Dune: Part Three: 7:15 PM, 9:40 PM, Epic Titusvile", page).verified
     priced = _text_page("Large popcorn $8.50, small $6.25")
     assert policy.facts_on_page("Large popcorn: $8.50", priced).verified

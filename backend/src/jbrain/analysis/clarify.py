@@ -55,7 +55,7 @@ means the repo giving up owning the append's, and that is a bigger change than t
 
 0204's unprompted ADDITION takes the thread by the other door (`reopen`, from `settled`)
 and so inherits this same window, with one consequence of its own: the note's thread
-reads *analysing* in the PWA for the whole `STALE_CONVERSATION` before the reclaim, where
+reads *analyzing* in the PWA for the whole `STALE_CONVERSATION` before the reclaim, where
 before it simply stayed settled and lost his words. Only on a process death — an ordinary
 exception in the append returns an `OwnerReply` with `claimed` set, and `/chat` runs
 `close_owner_reply` on it, which settles the thread on the way out. Named here rather than
@@ -1125,7 +1125,7 @@ def _strip_pair_labels(text: str) -> str:
 
     ⟲ **It used to run `_PAIR_LABEL` over EVERY line, and that deleted the owner's own
     words** (R3f's third review, finding 3b). `Two options:\nA: the cardiologist\nB: the
-    paediatrician` came out as `Two options:\nthe cardiologist\nB: the paediatrician` —
+    pediatrician` came out as `Two options:\nthe cardiologist\nB: the pediatrician` —
     his `A:` gone, his `B:` kept, an enumerated reply mangled into nonsense while three
     documents claimed every owner word survived. That was survivable only while the
     mangling stopped at the TRANSCRIPT; finding 3a puts this same sanitiser on the path to
@@ -1467,7 +1467,7 @@ async def settle_conversation(
     `sweep_note` says why: `entity_mentions.chunk_id` is ON DELETE CASCADE, so a
     re-ingest of the note wipes that chunk generation outright.
 
-    **The gate: fail toward not sweeping.** Every degraded ending lands on the behaviour
+    **The gate: fail toward not sweeping.** Every degraded ending lands on the behavior
     this producer had before R3 — facts commit, projections run, nothing is retracted:
 
     - `state != SETTLED`: `state_for_stop` gives `SETTLED` to a clean stop alone, so a

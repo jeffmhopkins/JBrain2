@@ -1,9 +1,9 @@
 # JBrain Keyboard
 
-**Licence: GPL-3.0-only** (`LICENSE`), as HeliBoard is. This folder alone is under it: it is its own
+**License: GPL-3.0-only** (`LICENSE`), as HeliBoard is. This folder alone is under it: it is its own
 Gradle build and shares no code with the JBrain apps beside it, which talk to it only through Android
 (an input method's voice shortcut and one content provider). Some upstream assets carry their own
-licences (`LICENSE-Apache-2.0`, `LICENSE-CC-BY-SA-4.0`), and FUTO Swipe's models, which the build fetches, carry
+licenses (`LICENSE-Apache-2.0`, `LICENSE-CC-BY-SA-4.0`), and FUTO Swipe's models, which the build fetches, carry
 the FUTO Model Weights License 1.0 (see FUTO Swipe under Patches); CleverKeys' model is GPL-3.0.
 
 HeliBoard (https://github.com/HeliBorg/HeliBoard), imported at commit
@@ -74,7 +74,7 @@ Each is marked `JBrain Keyboard` where it is made.
 - `PointerTracker.java` `onKeyRepeat`, `JBrainBackspace.kt` (new), `LatinIME.java` (a haptic tick
   per word): a tap on Backspace is one letter; held, it deletes whole words at once, slowly for the
   first four, then quicker (letters as upstream in a key-event field, a terminal's).
-- `KeyboardTheme.kt` (`THEME_JBRAIN`, the night default), `Defaults.kt`: Gboard's dark grey, the
+- `KeyboardTheme.kt` (`THEME_JBRAIN`, the night default), `Defaults.kt`: Gboard's dark gray, the
   Rounded style, the suggestion-strip toolbar mode; `ToolbarUtils.kt`: the mic pinned by default.
   The Rounded style's key drawables (`btn_keyboard_key_*rounded*`) have one 7dp corner on every key,
   squarer than upstream's 10dp letters and pill-shaped function keys.
@@ -111,7 +111,7 @@ Each is marked `JBrain Keyboard` where it is made.
   GPL-3.0, trained by CleverKeys from scratch on MIT-licensed swipes) is fetched by checksum by
   `futo-swipe/build.sh` and run with ONNX Runtime (`onnxruntime-android`, MIT). `JBrainCleverSwipe.kt`
   (new) reuses FUTO Swipe's layout frame and words, and an About entry credits it; CleverKeys'
-  LICENSE and NOTICE and ONNX Runtime's licence are packed beside the model. Latin layouts only: the
+  LICENSE and NOTICE and ONNX Runtime's license are packed beside the model. Latin layouts only: the
   model is CleverKeys' Latin encoder, so another script's layout gets no suggestions from it.
   `JBrainCleverSwipeTest` runs the model on the JVM (`./gradlew testDebugUnitTest` here; no CI job
   runs the keyboard's tests). On 581 of FUTO's test swipes with the same 32k-word list as FUTO
@@ -122,7 +122,7 @@ Each is marked `JBrain Keyboard` where it is made.
   `GESTURE_DATA` table and any export zips it left in `files/gesture_data`. The gesture-data strings stay in the translations, unused.
 - Settings trimmed: Toolbar and Secondary layouts leave the main list (the JBrain bar owns the
   toolbar), Advanced loses "Load gesture typing library" (the JBrain app supplies it), and About
-  loses HeliBoard's wiki and community links but keeps the licence and a "HeliBoard source code"
+  loses HeliBoard's wiki and community links but keeps the license and a "HeliBoard source code"
   entry crediting it (`jbrain.xml`, `donottranslate.xml` `app_slogan`).
 
 ## Building

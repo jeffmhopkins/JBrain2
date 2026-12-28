@@ -4,7 +4,7 @@ the CPU (docs/plans/LAN_CAMERAS_PLAN.md W3f).
 The cheap first stage before the object detector (the Frigate pattern, research §7): a
 slow running average of the picture is the background, a pixel that differs from it by more
 than the camera's sensitivity allows is changed, and changed pixels are counted in coarse
-cells so sensor noise and a leaf or two do not count. Neighbouring busy cells are joined into
+cells so sensor noise and a leaf or two do not count. Neighboring busy cells are joined into
 regions and each region's box is what the rules and the detector see, in percent of the
 picture. The camera's ignore zones that drop everything are a mask: nothing in them counts.
 
@@ -24,7 +24,7 @@ from jbrain.cameras.motion_rules import Box
 # The differencer works on a quarter of a 640 x 360 substream frame: plenty to place a person.
 WORK_W, WORK_H = 320, 180
 CELL = 10
-# How fast the background follows the picture, per frame (at ~3 fps a still scene is learnt in
+# How fast the background follows the picture, per frame (at ~3 fps a still scene is learned in
 # a few seconds), and how much slower where something is moving, so a person standing still
 # for a moment is not absorbed into it at once.
 LEARN = 0.08
@@ -48,7 +48,7 @@ def min_cells(sensitivity: int) -> int:
 
 
 def to_gray(rgb: np.ndarray) -> np.ndarray:
-    """An H x W x 3 uint8 frame as WORK_W x WORK_H float32 grey, by area averaging."""
+    """An H x W x 3 uint8 frame as WORK_W x WORK_H float32 gray, by area averaging."""
     h, w = rgb.shape[:2]
     fy, fx = max(1, h // WORK_H), max(1, w // WORK_W)
     cut = rgb[: WORK_H * fy, : WORK_W * fx].astype(np.float32)
@@ -122,7 +122,7 @@ class FrameDiff:
 def changed_between(
     before: np.ndarray, after: np.ndarray, sensitivity: int, area: np.ndarray | None = None
 ) -> tuple[float, list[Box]]:
-    """Two grey frames (WORK_H x WORK_W) of the same view compared once, not against a
+    """Two gray frames (WORK_H x WORK_W) of the same view compared once, not against a
     background: the share of `area` (True where it counts; None, everywhere) that changed,
     and the regions, biggest first. The after frame's brightness is first matched to the
     before's by the median difference over the whole picture, so a cloud or a lamp shifts

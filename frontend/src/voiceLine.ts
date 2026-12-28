@@ -53,7 +53,7 @@ export function lineSupported(): boolean {
   );
 }
 
-/** The samples heard, as the 16-bit WAV the box takes, levelled as a voice message is. */
+/** The samples heard, as the 16-bit WAV the box takes, leveled as a voice message is. */
 export function takeToWav(chunks: Float32Array[]): Blob {
   const n = chunks.reduce((a, c) => a + c.length, 0);
   const all = new Float32Array(n);

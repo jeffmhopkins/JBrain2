@@ -723,7 +723,7 @@ def _same_start(score: str, written: str) -> None:
     old_lines, new_lines = score.split("\n"), written.split("\n")
     if _header(old_lines) != _header(new_lines):
         raise ReshapeError(
-            "The longer score changes the song's tempo, metre, note length or key: keep the"
+            "The longer score changes the song's tempo, meter, note length or key: keep the"
             " header as it is and add bars only at the end."
         )
     old = {v.name: v.bars for v in _voices(old_lines, _body_start(old_lines))}

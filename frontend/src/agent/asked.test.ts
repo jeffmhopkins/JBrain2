@@ -48,7 +48,7 @@ const ARGS = {
       id: "q38035b59",
       question: "Which Dr. Chen?",
       blocks: 'resolve_entity("Dr. Chen")',
-      candidates: "Dr. Alice Chen (cardiology, 4 notes), Dr. Ray Chen (paediatrics, 2 notes)",
+      candidates: "Dr. Alice Chen (cardiology, 4 notes), Dr. Ray Chen (pediatrics, 2 notes)",
     },
   ],
 };
@@ -77,10 +77,10 @@ describe("parseCandidates", () => {
   // "4 notes)" as an answer.
   it("splits on top-level commas only", () => {
     const out = parseCandidates(
-      "Dr. Alice Chen (cardiology, 4 notes), Dr. Ray Chen (paediatrics, 2 notes)",
+      "Dr. Alice Chen (cardiology, 4 notes), Dr. Ray Chen (pediatrics, 2 notes)",
     );
     expect(out.map((c) => c.label)).toEqual(["Dr. Alice Chen", "Dr. Ray Chen"]);
-    expect(out.map((c) => c.detail)).toEqual(["cardiology, 4 notes", "paediatrics, 2 notes"]);
+    expect(out.map((c) => c.detail)).toEqual(["cardiology, 4 notes", "pediatrics, 2 notes"]);
   });
 
   it("answers with the name — the words the owner would have typed", () => {
@@ -143,7 +143,7 @@ describe("parseCandidates", () => {
   // unreachable candidate survivable — see QuestionBlock's "Something else".
   it("does not invent candidates out of an unbalanced list", () => {
     const out = parseCandidates(
-      "Dr. Alice Chen (cardiology, 4 notes, Dr. Ray Chen (paediatrics, 2 notes)",
+      "Dr. Alice Chen (cardiology, 4 notes, Dr. Ray Chen (pediatrics, 2 notes)",
     );
     expect(out).toHaveLength(1);
   });
@@ -374,8 +374,8 @@ describe("stripPairLabels", () => {
 
   it("still cuts the pair it is for, and leaves a chunk that is not one", () => {
     expect(stripPairLabels("Q: a\nA: b")).toBe("a\nb");
-    expect(stripPairLabels("Two options:\nA: the cardiologist\nB: the paediatrician")).toBe(
-      "Two options:\nA: the cardiologist\nB: the paediatrician",
+    expect(stripPairLabels("Two options:\nA: the cardiologist\nB: the pediatrician")).toBe(
+      "Two options:\nA: the cardiologist\nB: the pediatrician",
     );
   });
 
@@ -610,7 +610,7 @@ describe("the typed half cannot forge a Q/A pair", () => {
     expect(ownerTurnText("also the dinner is canceled", qs, {})).toBe(
       "also the dinner is canceled",
     );
-    const enumerated = "Two options:\nA: the cardiologist\nB: the paediatrician";
+    const enumerated = "Two options:\nA: the cardiologist\nB: the pediatrician";
     expect(ownerTurnText(enumerated, qs, {})).toBe(enumerated);
     expect(ownerTurnText("  A: 5mg, twice", qs, {})).toBe("  A: 5mg, twice");
     // A `Q:` with no `A:` under it is not a pair, and neither is one split by the blank

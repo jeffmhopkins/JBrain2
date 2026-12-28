@@ -623,7 +623,7 @@ _RESTORE_QUESTION = (
     "In the text above, what is the evening ferry called? Answer in one line."
 )
 _IMAGE_QUESTION = (
-    "The image is split into four quadrants. Name the colour of each: top-left, "
+    "The image is split into four quadrants. Name the color of each: top-left, "
     "top-right, "
     "bottom-left, bottom-right."
 )

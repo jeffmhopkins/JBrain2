@@ -100,7 +100,7 @@ void caption_draw(const caption_t *c, uint16_t *fb, int fbw, int fbh, uint16_t t
            
            So the legibility comes from the glyphs instead, the way subtitles have always
            done it: the text is drawn four times in unlit black, offset by two pixels each
-           way, and then once in its own colour on top. That carves a dark halo around each
+           way, and then once in its own color on top. That carves a dark halo around each
            letter and leaves every pixel between the letters untouched, so the pet shows
            through and the words stay readable over legs, wings or nothing at all.
            

@@ -211,7 +211,7 @@ remains unsound.
 (`settle_conversation`): a pass that did not end cleanly, a CLAMPED reading (a prefix of
 the note — and a refused element clamps it too, `graphwritetools.close_reading`), a
 THIRD-PARTY reading, and a pass that closed no reading at all. Each lands on the pre-R3
-behaviour — commit, project, retract nothing — so the residue this section used to
+behavior — commit, project, retract nothing — so the residue this section used to
 describe as permanent is now the residue of a DEGRADED pass, cleared by the note's next
 clean one. What removes a row with no sweep at all, none of it producer-scoped:
 `analysis/purge.purge_note_artifacts` (note deletion, and the corpus rebuild sweep),

@@ -504,7 +504,7 @@ Done means all of the following, on medians:
 ## 10. Designs the cold reviews ruled out
 
 - **Render every figure on the canvas compositor.** It paints a white sheet, renders
-  blocks at 1x with no ink colour, and caps the long side at 2048, so it cannot match
+  blocks at 1x with no ink color, and caps the long side at 2048, so it cannot match
   `render_html`.
 - **One fitted page that also takes positioned components.** The sidecar measures the
   body's box, which positioned content does not fill. Percent positions on a height

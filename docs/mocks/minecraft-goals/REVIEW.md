@@ -6,7 +6,7 @@
 > in `docs/mocks/minecraft-goals/` (branch `docs/mc-goal-scan-mocks`, commit `ac57585e`). The
 > reviewer did not build them and had not seen the designer's reasoning (PROCESS.md, "GUI
 > gate"). The README was read for the brief, the fixture and the states, and its claims were
-> checked against the code. Every judgement of the design is of the rendered pages and PNGs,
+> checked against the code. Every judgment of the design is of the rendered pages and PNGs,
 > measured against `docs/reference/DESIGN.md` ("Principles", "Color tokens", "Accessibility",
 > the Minecraft screen, the map, "The Tricorder target on the Minecraft map") and the plan
 > (`docs/plans/MINECRAFT_BEDROCK_PLAN.md` §M24, §M17). The format follows

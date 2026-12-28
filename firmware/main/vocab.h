@@ -64,7 +64,7 @@ bool vocab_set_name(const char *name, const char *phonemes);
 typedef enum {
     VOCAB_ACTION = 0, /* play an action */
     VOCAB_FORM,       /* become a body */
-    VOCAB_COLOUR,     /* `arg` < 0: next colour in the palette; otherwise that palette index */
+    VOCAB_COLOUR,     /* `arg` < 0: next color in the palette; otherwise that palette index */
     VOCAB_LISTEN,     /* the panel's NAME: start a conversation turn, hands-free */
     VOCAB_STOP,       /* end the conversation: no reply, no follow-up */
     VOCAB_SEND,       /* record a message for someone else; `arg` is a `jp_to_t` */

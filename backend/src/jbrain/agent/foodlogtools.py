@@ -9,7 +9,7 @@ chat's Food log switch (`agent/health_pass.py`):
 - **Food log on** (owner, 2026-12-27: "just really estimates need to be double-checked … not an
   approval component, just a verbal confirmation"): no card. An estimate is held and Jerv says
   its total and asks; the owner's typed yes logs it through `approve`, at that total only, his
-  correction changes it first, his no discards it. A typed clear-cut entry (a favourite he
+  correction changes it first, his no discards it. A typed clear-cut entry (a favorite he
   named, calories he stated, a barcode and weight he gave) is logged at once, answered with the
   receipt card's Undo and undone by word through `discard`.
 - **Food log off**: the meal card, whose buttons are the owner's own routes
@@ -180,7 +180,7 @@ def _owner_said_code(code: str, owner_words: tuple[str, ...]) -> bool:
 
 
 def _favourite_named(name: str, owner_words: tuple[str, ...]) -> bool:
-    """The owner's latest message names the favourite as a whole phrase, case-blind, with no
+    """The owner's latest message names the favorite as a whole phrase, case-blind, with no
     "no", "don't", "not" or "skip" ahead of it ("don't log my morning coffee" names it too).
     Only his own words count: the model's paraphrase of them, or a name read off a photo, is
     never here."""
@@ -682,10 +682,10 @@ def build_food_log_handlers(
         fav: FavouriteOut | None = await food.favourite_by_name(session, name) if name else None
         if fav is None:
             names = [f.name for f in await food.list_favourites(session)]
-            listing = _framed("food_favourites", "the owner's favourites:", names) if names else []
+            listing = _framed("food_favourites", "the owner's favorites:", names) if names else []
             return ToolOutput(
-                "\n".join([f"No favourite has that name. {len(names)} saved.", *listing]),
-                result_brief="no such favourite",
+                "\n".join([f"No favorite has that name. {len(names)} saved.", *listing]),
+                result_brief="no such favorite",
             )
         when = _eaten_at(arguments.get("eaten_at"), ctx)
         if isinstance(when, str):
@@ -715,14 +715,14 @@ def build_food_log_handlers(
                 proposed=_provenance(ctx),
             )
         except (FoodConflict, capture.CaptureDeleted) as exc:
-            return ToolOutput(f"Couldn't log the favourite: {exc}.")
+            return ToolOutput(f"Couldn't log the favorite: {exc}.")
         if meal is None:
-            return ToolOutput("That favourite was just deleted.", result_brief="gone")
+            return ToolOutput("That favorite was just deleted.", result_brief="gone")
         if now:
             lead = (
-                _logged(meal, _logged_lead(meal, "the owner's favourite"))
+                _logged(meal, _logged_lead(meal, "the owner's favorite"))
                 if verbal
-                else "Logged the owner's favourite. He can Undo it on the card."
+                else "Logged the owner's favorite. He can Undo it on the card."
             )
             return _card(meal, lead, spoken=ctx.spoken, logged_now=True)
         return _answer(meal, ctx, verbal=verbal, card_lead=_waiting_lead(meal, ctx.spoken))

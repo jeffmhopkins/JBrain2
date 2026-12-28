@@ -52,7 +52,7 @@ TAIL_S = 0.6
 # How long a call waits for the model while another session decodes.
 WAIT_S = 10.0
 
-# The batch leveller's numbers (`stt_parakeet.level`), worked out as the phrase arrives: a phrase
+# The batch leveler's numbers (`stt_parakeet.level`), worked out as the phrase arrives: a phrase
 # being said can't be measured whole first, so its loud speech so far sets one make-up gain,
 # eased toward as it changes. Quiet raw phone audio is what the batch engine needed it for, and
 # this model has the same 128-bin log-mel front end with the same floor.

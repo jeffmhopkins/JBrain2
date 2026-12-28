@@ -318,7 +318,7 @@ class BoxWebView(
         // Whatever is wrong with it, it is not the box: there is no "proceed anyway".
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             handler.cancel()
-            // Cancelled, the page is dropped without another word.
+            // Canceled, the page is dropped without another word.
             if (opening) host.lost() else if (isGuest(Uri.parse(error.url))) creatureFailed()
         }
 
@@ -346,7 +346,7 @@ class BoxWebView(
     private inner class Chrome : WebChromeClient() {
         private var leave: CustomViewCallback? = null
 
-        // A video with no frame yet otherwise shows the WebView's grey play button, stretched
+        // A video with no frame yet otherwise shows the WebView's gray play button, stretched
         // (the assistant's viewfinder flashed it for a second while the camera started).
         override fun getDefaultVideoPoster(): android.graphics.Bitmap =
             android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)

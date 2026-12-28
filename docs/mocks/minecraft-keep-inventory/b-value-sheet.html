@@ -655,7 +655,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const ppImg = (alt = '') => `<img class="pp" src="${PP}" alt="${alt}" width="20" height="20">`;
 
-/* The rules editor's real catalogue (frontend/src/minecraftWorlds.ts GROUPS), 39 rules. */
+/* The rules editor's real catalog (frontend/src/minecraftWorlds.ts GROUPS), 39 rules. */
 const RULES = {};
 GROUPS.forEach(([g, , rows]) => rows.forEach(([id, label, def, sub, bounds]) => { RULES[id] = {id, label, def, sub, g, ...(bounds || {})}; }));
 

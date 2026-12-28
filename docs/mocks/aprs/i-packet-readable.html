@@ -232,7 +232,7 @@ const GLYPH = {
  "/>": '<path d="M4 15.5h16v-2.4a1.6 1.6 0 0 0-1-1.5l-2.2-.9-1.9-2.8a2 2 0 0 0-1.7-.9h-2.4a2 2 0 0 0-1.7.9L7.2 10.7l-2.2.9A1.6 1.6 0 0 0 4 13.1Z"/><circle cx="7.6" cy="17.4" r="1.8"/><circle cx="16.4" cy="17.4" r="1.8"/>',
  "/$": '<path d="M6.6 3.5 9.4 3a1.4 1.4 0 0 1 1.5.8l1 2.3a1.4 1.4 0 0 1-.4 1.7l-1.4 1.1a11 11 0 0 0 4.6 4.6l1.1-1.4a1.4 1.4 0 0 1 1.7-.4l2.3 1a1.4 1.4 0 0 1 .8 1.5l-.5 2.8a1.4 1.4 0 0 1-1.4 1.2A15 15 0 0 1 5.4 4.9a1.4 1.4 0 0 1 1.2-1.4Z"/>',
  /* The overlay families. `\\&` and `\\a` are the SAME diamond in every deployed set,
-    separated only by colour — so we keep the shape faithful and separate them by disc
+    separated only by color — so we keep the shape faithful and separate them by disc
     tint and label rather than inventing a difference no other client on the air draws. */
  "_diamond": '<path d="M12 2.5 21.5 12 12 21.5 2.5 12Z"/>',
  "_star": '<path d="M12 2 16.6 7.4 22 12 16.6 16.6 12 22 7.4 16.6 2 12 7.4 7.4Z"/>',
@@ -274,7 +274,7 @@ function iconHTML(sym, label, kind){
   const g = glyphFor(sym, kind);
   if (!g) return "";
   /* The overlay is a single escaped character in a text node, and the parent's stroke is
-     cancelled or the letter renders outlined and muddy at 20px. */
+     canceled or the letter renders outlined and muddy at 20px. */
   const over = g.overlay
     ? `<text x="12" y="15.6" text-anchor="middle" font-size="9.5" font-weight="600"
          font-family="ui-sans-serif,system-ui,sans-serif" fill="currentColor" stroke="none"

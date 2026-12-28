@@ -337,7 +337,7 @@ function finRow(who, open){
 /* ---- the sheet: one goal, its count taken apart, its journal ---- */
 function where(g){
   const p = P(g.who), t = tally(g), rows = [];
-  if (g.count.carried !== null) rows.push(`<div class="wr"><span class="wi">${I.pack}</span><span class="wt">On ${p.n}<small>inventory, armour and off-hand${g.count.shulker ? ` · ${g.count.shulker} shulker box not opened` : ""}</small></span><span class="wn">${t.carried}</span></div>`);
+  if (g.count.carried !== null) rows.push(`<div class="wr"><span class="wi">${I.pack}</span><span class="wt">On ${p.n}<small>inventory, armor and off-hand${g.count.shulker ? ` · ${g.count.shulker} shulker box not opened` : ""}</small></span><span class="wn">${t.carried}</span></div>`);
   else rows.push(`<div class="wr"><span class="wi">${I.pack}</span><span class="wt">On ${p.n}<small>counted only while they're on — last on ${p.seen.toLowerCase()} at ${nb(p.clock)}</small></span><span class="wn" style="color:var(--text-2)">—</span></div>`);
   for (const [name, n, dist] of g.count.chests) {
     const pl = PLACES[g.who].find((x) => x.name === name);
@@ -460,7 +460,7 @@ function plateAt(ctx, txt, cands){
   ctx.restore();
 }
 // The reach a goal counts: 48 blocks round a saved place, all heights (the sidecar's /map/stock).
-// Dotted in the player's colour over a halo, so it never reads as a beacon's dashed square.
+// Dotted in the player's color over a halo, so it never reads as a beacon's dashed square.
 function reach(ctx, v, pl, col){
   const [x, y] = toS(v, pl.x, pl.z), r = 48 * v.k;
   ctx.save(); ctx.globalAlpha = .12; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.globalAlpha = 1;

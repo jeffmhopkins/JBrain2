@@ -71,7 +71,7 @@ list) and the Keystore key (`DeviceKey`).
   page calls `window.__jbrainAssist.open(chatId)` to carry on in the app (only a chat id, checked against the
   notification tap grammar), `.close()`, or `.settings()` for Android's assistant settings. Each hold leaves
   `assist.show` / `assist.shot` lines in the Trail. On the lock screen the sheet first asks
-  Android to unlock and closes if that is cancelled: the box's page never shows over the lock screen. It closes itself
+  Android to unlock and closes if that is canceled: the box's page never shows over the lock screen. It closes itself
   when it leaves the screen (except under Android's unlock or a file picker), so each hold starts fresh; a second hold
   replaces it. No wake word: Android keeps always-on listening for its
   preinstalled assistant.
@@ -106,7 +106,7 @@ list) and the Keystore key (`DeviceKey`).
   out of its backups and exports, since it can fetch it again. The same choice and download are offered in JBrain Keyboard's
   own settings through `dictate/HearingChoice`, a provider that answers only an app signed with the app's key.
 - **JBrain Keyboard (`keyboard`, `com.jbrain.keyboard`).** HeliBoard, built from source here under its own GPL-3.0
-  licence, in its own Gradle build that shares no code with the apps above (`keyboard/README.md` lists the upstream
+  license, in its own Gradle build that shares no code with the apps above (`keyboard/README.md` lists the upstream
   commit and each patch). Its mic key opens JBrain voice typing ahead of any other, it starts Gboard-like, and on its
   first start it takes the swipe library from the app. Its mic key listens in the keyboard itself,
   keys up, as Gboard's does: it records and hands the audio to `dictate/VoiceService` (`IVoice`,

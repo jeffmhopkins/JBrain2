@@ -245,7 +245,7 @@ class JervDesktop:
                     await self._name_sid(owner, prepared.row.sid)
                 except BaseException:
                     # Unnamed, it would sit in `creating` against the cap until it timed out;
-                    # shielded so a cancelled turn still stops it.
+                    # shielded so a canceled turn still stops it.
                     await asyncio.shield(
                         coder_sessions.stop(deps, owner, prepared.row.sid, reason="jerv")
                     )

@@ -516,7 +516,7 @@ describe("ImageScreen tabs", () => {
     expect(screen.getByText("from gallery")).toBeInTheDocument();
   });
 
-  it("the gallery pick greys out a retired model's render", async () => {
+  it("the gallery pick grays out a retired model's render", async () => {
     stubFetch([
       img({ id: "old", model: "flux2-klein-9b-nsfw", width: 768, height: 1344 }),
       img({ id: "edit", kind: "edit" }),

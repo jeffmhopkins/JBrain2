@@ -21,12 +21,12 @@
 typedef struct {
     char device_id[SIB_ID_LEN];
     char name[SIB_NAME_BYTES + 1]; /* already reduced to what the panel's fonts can draw */
-    uint8_t accent;                /* 0..3: which of the four people's colours */
+    uint8_t accent;                /* 0..3: which of the four people's colors */
 } sibling_t;
 
 /* The sibling bound to `slot`; false when nobody is (the thread shows "Panel <slot+1>"). */
 bool svc_siblings_slot(uint8_t slot, sibling_t *out);
-/* What the thread at `slot` is called, and its tile's letter and colour. */
+/* What the thread at `slot` is called, and its tile's letter and color. */
 void svc_siblings_name(uint8_t slot, char *out, size_t cap);
 char svc_siblings_initial(uint8_t slot);
 ui_accent_t svc_siblings_accent(uint8_t slot);

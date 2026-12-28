@@ -13,7 +13,7 @@
  * THE PANEL ALREADY VARIED WHAT IT DID; ONLY THE SOUND STAYED PUT. A poke resolves through
  * `variants.c` to a weighted random action from the zone's pool — the head can blush, giggle,
  * nod, wiggle or fall asleep — and every one of those played the same 880 Hz blip. So the fix
- * is not to randomise a noise, it is to let the sound follow the ACTION, which is the thing
+ * is not to randomize a noise, it is to let the sound follow the ACTION, which is the thing
  * that was already interesting. Poking the head coos because the head's most likely action is
  * a blush; no special case is needed for it, and the two stay in step for free when the pools
  * are next re-weighted.
@@ -25,7 +25,7 @@
  * PURE for a given (cue, variant), which is what lets `cue_render` find its own peak by
  * running twice and storing nothing.
  *
- * WHY SYNTHESISED, NOT SAMPLED: twenty-six WAVs is a licence question, a download and most of
+ * WHY SYNTHESISED, NOT SAMPLED: twenty-six WAVs is a license question, a download and most of
  * a megabyte of flash to answer what a table of numbers and eight oscillator shapes answer.
  *
  * WHY ADDITIVE: output is 16 kHz, so Nyquist is 8 kHz, and a hard-edged square at these
@@ -58,7 +58,7 @@ typedef enum {
     CUE_FART,       /* FIVE of them — see FARTS[] in cue.c. Rumbler, squeaker, sputterer,
                        wet one, pfft; 170-700 ms and nearly two octaves apart, because a fart
                        transposed a semitone is the same fart and these are the twins'
-                       favourite thing the panel does. */
+                       favorite thing the panel does. */
     CUE_BURP,       /* the dry one, and still a single character */
     CUE_EAT,        /* crunch, munch, munch: said on every bite of a meal */
     CUE_KICK,       /* a thud: noise plus a pitch drop */
@@ -115,7 +115,7 @@ typedef enum {
     /* --- refusal and "nobody there", placeholders until F4 designs their contours -------
      *
      * A refusal used to borrow `CUE_STOP`, which already means "you ended this on purpose" —
-     * so a child whose press was refused heard the panel tell her she had cancelled. Every
+     * so a child whose press was refused heard the panel tell her she had canceled. Every
      * refusal now sounds one distinct `CUE_BUSY`, and `CUE_STOP` stays cancel and dropped. */
     CUE_BUSY,   /* not now: two flat equal notes, neither rising nor falling */
     CUE_NOBODY, /* the message had nowhere to go: a soft falling minor third */

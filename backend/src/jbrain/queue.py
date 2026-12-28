@@ -640,7 +640,7 @@ async def backfill_pending_integration(
 
     The stale-conversation RECLAIM leads, and it is load-bearing rather than tidy: a pass
     killed mid-turn (an `Ops -> Update` quiesce is a `stop -t 30`) leaves a `running` row
-    that the live-conversation skip would honour forever. `reclaim_stale` is otherwise
+    that the live-conversation skip would honor forever. `reclaim_stale` is otherwise
     reached only through `live_for_note`, i.e. only when something already asks about that
     note — and after R3 this sweep is the only thing that would (CLAUDE.md #10: no
     terminal, so a stranded note must un-strand itself)."""

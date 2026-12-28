@@ -68,7 +68,7 @@ education: []
 careers: []
 equipment: []
 weapons: []
-armour: []
+armor: []
 vehicles: []
 spacecraft: []
 trade: []
@@ -78,7 +78,7 @@ reference_tables: []       # tables read by lookup, not a roll (DM bands, diffic
                            # rows are free: labels and typed columns
 ```
 
-A top-level key not listed here is refused, so a misspelt section fails at upload, not in play.
+A top-level key not listed here is refused, so a misspelled section fails at upload, not in play.
 
 ### Benefit items
 
@@ -94,7 +94,7 @@ benefit_items:
     name: Weapon
     budget: 1000                     # Cr, at most
     tl: 12                           # at most
-    from: ["weapons:melee", "weapons:slug", armour]   # section, or section:category
+    from: ["weapons:melee", "weapons:slug", armor]   # section, or section:category
     repeat_skills: [Melee, Gun Combat]                 # optional
   - {id: yacht, name: Yacht}         # a plain item: kept by name
   - {id: courier_ship, name: Courier Ship, spacecraft: courier}   # its ⓘ shows that ship

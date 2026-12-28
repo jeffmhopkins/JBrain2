@@ -320,8 +320,8 @@ class Talk(
         thread(name = "talk-turn") { turn(next) }
     }
 
-    /** The meter and the colour of a voice, only when they move visibly: the screen redraws for
-     * each change. The colour holds through the gaps between syllables. */
+    /** The meter and the color of a voice, only when they move visibly: the screen redraws for
+     * each change. The color holds through the gaps between syllables. */
     private fun show(now: Long) {
         val ui = Talks.ui.value
         val open = ui.phase == TalkUi.Phase.LISTENING
@@ -595,7 +595,7 @@ class Talk(
         /** This much more said (0.24 s) is the owner going on, not a knock. */
         const val ADD_FRAMES = 12
 
-        /** How long the voice's colour outlasts its last sound. */
+        /** How long the voice's color outlasts its last sound. */
         const val VOICE_SHOWN_MS = 300L
     }
 }

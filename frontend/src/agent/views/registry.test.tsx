@@ -1263,7 +1263,7 @@ describe("ToolView registry", () => {
     // Before = the source bytes resolved by id; after = the result, both by id.
     expect(srcs).toContain("/api/images/generated/img_9c30/source");
     expect(srcs).toContain("/api/images/generated/img_9c30");
-    // Labelled on the picture and at the scrub bar's two ends.
+    // Labeled on the picture and at the scrub bar's two ends.
     expect(container.querySelector(".tv-genimg-lbl.b")).toHaveTextContent("BEFORE");
     expect(container.querySelector(".tv-genimg-lbl.a")).toHaveTextContent("AFTER");
     expect(container.querySelector(".tv-genimg-end.b")).toHaveTextContent("BEFORE");

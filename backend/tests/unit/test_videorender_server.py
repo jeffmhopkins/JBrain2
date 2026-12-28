@@ -3,7 +3,7 @@
 Loaded by path like `test_pysandbox_server.py` loads the code sandbox: `deploy/` is not on
 the backend's import path. The HyperFrames CLI is replaced by a small script that speaks
 the same `@hf-progress` contract and writes the same files, so these tests pin the server's
-own behaviour (one job at a time, cancellation, wiping, the child environment) without a
+own behavior (one job at a time, cancellation, wiping, the child environment) without a
 browser. The real CLI is exercised by the image's build-time smoke render, which CI runs.
 """
 

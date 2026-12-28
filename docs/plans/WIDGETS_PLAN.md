@@ -223,7 +223,7 @@ loaded out in the path or query, and an allowlist of hosts doesn't help
 
 A card made from a widget (as built in W2, a `widget_card` view keyed by `widget_id`) shows:
 
-- **"Data as of 3:23 PM"** from `as_of`, turning grey and saying "stale" once it is older than
+- **"Data as of 3:23 PM"** from `as_of`, turning gray and saying "stale" once it is older than
   twice the watch's cadence (or 15 minutes with no watch), on the client clock, so a card never
   looks live when it isn't.
 - **A Refresh button**: `POST /api/agent/widgets/{id}/run`. It runs the widget and re-renders
@@ -250,7 +250,7 @@ else `fetched_at`) sits at the card's bottom-right and is the refresh (on the pi
 until 2026-12-27, when it moved to a row under the picture because it covered what the picture
 showed); there is no separate button
 or "Data as of" line until the card is stale, when the chip turns amber and reads "stale", the
-picture greys and a "Stale · data as of 3:01 PM" line shows under it (`card-stale.png`). A failed
+picture grays and a "Stale · data as of 3:01 PM" line shows under it (`card-stale.png`). A failed
 run keeps the last good picture and shows its error under the card. The route is owner-only
 `POST /api/agent/widgets/{id}/run` (body `{"action": null | "<button>"}`), beside
 `GET /api/agent/widgets/{id}` (the newest state every card of the widget reads on mount,

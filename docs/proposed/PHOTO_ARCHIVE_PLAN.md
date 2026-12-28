@@ -130,11 +130,11 @@ the answer is right when it can be and honest when it can't.
    - **Input:** the aligned face crop at a higher resolution than ArcFace's 112 px
      (224–448 px, so a mole is several pixels across), taken from the same detection.
    - **Model:** a general image embedding that keeps fine texture (DINOv2-class, CPU,
-     same sidecar) with a small two-class head trained on the family's own labelled photos
-     of the twins. Expression is kept, not normalised away, so the smile difference is
+     same sidecar) with a small two-class head trained on the family's own labeled photos
+     of the twins. Expression is kept, not normalized away, so the smile difference is
      learnable; smiling and neutral photos are both needed in training.
    - **Data:** labels come from enrollment and from every correction in chat ("that's
-     Twin B"). It does not run until each twin has a minimum labelled set (~30 photos,
+     Twin B"). It does not run until each twin has a minimum labeled set (~30 photos,
      both expressions), and retrains as labels arrive, weighting recent photos — their
      faces will keep changing.
    - **Trusted only when measured:** held-out accuracy is shown in the People launcher,

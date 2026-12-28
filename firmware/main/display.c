@@ -318,7 +318,7 @@ bool display_start(void)
      * which was aimed at the wrong thing — the allocation that mattered was the bounce
      * BUFFER, not the descriptors, and asking for a frame-sized one made it unsatisfiable.
      *
-     * Every transfer this driver now makes is a stripe (`blit_frame()`), the colour bars
+     * Every transfer this driver now makes is a stripe (`blit_frame()`), the color bars
      * (`stripe`) or the meter (`s_strip`), and all three are at most `sizeof(stripe)`. So
      * the reservation says what is true rather than reserving for a transfer that no longer
      * exists. */
@@ -401,7 +401,7 @@ bool display_start(void)
     s_panel_reset = true; /* `esp_lcd_panel_reset` above pulsed the real line */
 #endif
     if (!paint()) return false;
-    ESP_LOGI(TAG, "colour bars drawn, %dx%d", LCD_H_RES, LCD_V_RES);
+    ESP_LOGI(TAG, "colour bars drawn, %dx%d", LCD_H_RES, LCD_V_RES);  /* spelling-ok */
     return true;
 }
 
@@ -410,9 +410,9 @@ bool display_start(void)
  *
  * §10.4o read the 0.2.5 experiment as "something must keep writing to the panel", and that
  * was the wrong reading of its own evidence: what 0.2.5 did every ten seconds was write a
- * DIFFERENT frame (it alternated the bar order). 0.2.7 honoured the rule as written —
+ * DIFFERENT frame (it alternated the bar order). 0.2.7 honored the rule as written —
  * identical frames every 500 ms — and went dark anyway, while a tap, whose only distinction
- * is that it changes the colour, brought it straight back. Writes are not the variable.
+ * is that it changes the color, brought it straight back. Writes are not the variable.
  * Change is.
  *
  * So the idle state is a slow bob rather than a repeated still, and it is load-bearing: if
@@ -456,7 +456,7 @@ static volatile bool s_brightness_pending;
 /* How dim the first sleep stage is, as a percentage of the configured brightness.
    The box's answer; the shipped default reproduces the old fixed quarter exactly. */
 static volatile int s_dim_percent = SCREEN_DIM_PERCENT_DEFAULT;
-/* Set from the OTA task, honoured by the render loop — see `display_request_restart`. A flag
+/* Set from the OTA task, honored by the render loop — see `display_request_restart`. A flag
    rather than a call, for the reason the codec has one: the owner of a peripheral restarts
    it, never a passer-by. */
 static volatile bool s_restart_pending;
@@ -627,7 +627,7 @@ static void sleep_wake(const char *why)
  * only a power cycle brought them back.
  *
  * THE MECHANISM, AS FAR AS IT IS ESTABLISHED: `esp_lcd_panel_draw_bitmap` QUEUES and returns
- * (see the stripe-blit comment at the top of this file), so a colour transfer can still be in
+ * (see the stripe-blit comment at the top of this file), so a color transfer can still be in
  * flight when it does. `reassert_panel` fires a command write into the same interface every
  * thirty seconds. Before 0.3.16 those writes were malformed and the controller discarded them;
  * after it they are valid and the controller ACTS on them — and it did not survive being told
@@ -661,7 +661,7 @@ static void apply_brightness(void)
    corner is the one piece of the panel the robot never occupies. Dim on purpose; it shares a
    bedroom. */
 /* Clear of the case's corner radius (`FACE_CASE_CORNER_R`), which the old 8,6 was not: the
-   glyph box started ~58 px from the corner's centre of curvature against a radius of 48, so
+   glyph box started ~58 px from the corner's center of curvature against a radius of 48, so
    the leading `v` was chewed by the enclosure on every panel. Readable enough that nobody
    filed it, which is exactly how it survived — see `face.h`. */
 #define LABEL_X 16
@@ -706,12 +706,12 @@ static void build_name(void)
     }
     s_name_up[i] = '\0';
 }
-#define LABEL_COLOUR SWAP16(0x8410) /* mid grey */
+#define LABEL_COLOUR SWAP16(0x8410) /* mid gray */
 #define CUE_COLOUR SWAP16(0xFD20)   /* amber, and meant to be noticed */
 /* The heard-speech ticker along the bottom. The microphone-open dot that used to sit beside it
    was removed at the owner's request (0.2.66) — `caption.h` records what it was for and why
    the compliance argument this comment made for it was overstated. */
-#define CAPTION_COLOUR SWAP16(0xCE79) /* pale grey: readable, never louder than the robot */
+#define CAPTION_COLOUR SWAP16(0xCE79) /* pale gray: readable, never louder than the robot */
 
 /* The gesture itself lives in `gesture.h`, pure and host-tested: three short taps in rhythm,
    then a hold. A reboot IS the firmware re-check, because the OTA loop asks the box before
@@ -745,7 +745,7 @@ static int s_fig_y = -1;
 static int s_tap_zone = 0;
 
 /* THE TOUCH CALIBRATION. The owner reports the middle of the panel reading true and the outer
-   20% skewed, which is the ordinary edge behaviour of these controllers and exactly what a
+   20% skewed, which is the ordinary edge behavior of these controllers and exactly what a
    fitted piecewise-linear map corrects (`calib.h`). Entered with five taps then a hold — the
    same rhythm as the reboot, a different count — because calibrating is something you do
    standing at the panel, and routing it through a setting on the box would put a round trip
@@ -960,7 +960,7 @@ static bool s_swipe_latched;
 
 /* PLACEHOLDERS UNTIL THE F4 MOCKS ARE APPROVED (plan §15 row F): a send in flight and its outcome
    had nothing on the glass at all (B5) — ten to twenty seconds of a pet that looked as if it had
-   ignored her. Each outcome gets its own word and colour so NOBODY and a failure no longer look
+   ignored her. Each outcome gets its own word and color so NOBODY and a failure no longer look
    alike. The shapes are deliberately plain; F4 replaces them. */
 #define RESULT_SHOW_MS 2500
 static const char *s_result_word;
@@ -1232,7 +1232,7 @@ void display_blit_totals(int *fail_total, int *recoveries, int *meter_fail)
  *
  * The buffer wants to be internal (so the DMA never waits on PSRAM) and it wants to already
  * exist (so a blit can never depend on the heap). `stripe` is both: static, DMA_ATTR, and
- * idle after the boot colour bars. Handing the driver a pointer that is already internal and
+ * idle after the boot color bars. Handing the driver a pointer that is already internal and
  * DMA-capable makes `setup_dma_priv_buffer()` a no-op — no allocation, no PSRAM read.
  *
  * The cost is 28 memcpys of 11,776 bytes per frame, which at the face's 5 fps is 1.6 MB/s
@@ -1249,7 +1249,7 @@ void display_blit_totals(int *fail_total, int *recoveries, int *meter_fail)
  * frame (`face_set_fit`), and a quarter turn maps that square onto itself — so the source and
  * destination are the same shape and no second framebuffer is needed. The 40 px above and
  * below are never written; on an AMOLED an unwritten black pixel is an unlit one, so the bars
- * are invisible rather than grey.
+ * are invisible rather than gray.
  *
  * AND THE DIRECTION OF THE SCAN IS THE WHOLE PERFORMANCE STORY. The obvious loop reads the
  * source across a row and writes down a column, which on a framebuffer in PSRAM is 368 cache
@@ -1259,7 +1259,7 @@ void display_blit_totals(int *fail_total, int *recoveries, int *meter_fail)
  * nothing. Same buffers, same 11,776 bytes, no second frame. */
 #define SQ ORIENT_SQ                  /* the side of the square a quarter turn preserves */
 #define SQ_Y0 ORIENT_SQ_Y0            /* where it sits in the portrait frame */
-_Static_assert(SQ == FACE_W && SQ_Y0 == (FACE_H - SQ) / 2, "the square is centred in the frame");
+_Static_assert(SQ == FACE_W && SQ_Y0 == (FACE_H - SQ) / 2, "the square is centered in the frame");
 #define COL_STRIPE 16                 /* columns per transfer; 368 / 16 = 23 exactly */
 
 /* THE SQUARE SLIDES, because the glass is 448 wide on its side and the square is 368. The
@@ -1550,7 +1550,7 @@ static void blit_meter(int level)
     int x0 = METER_X, y0 = METER_TOP;
     if (s_upside_down) {
         /* The strip reverses and the window moves to the opposite corner, so the bar stays on
-           the viewer's left rather than travelling to the other side of the screen. */
+           the viewer's left rather than traveling to the other side of the screen. */
         for (int i = 0, j = METER_W * METER_SPAN - 1; i < j; i++, j--) {
             const uint16_t t = strip[i];
             strip[i] = strip[j];
@@ -2130,7 +2130,7 @@ static void face_task(void *arg)
         const int over_h = side ? SQ_Y0 + SQ : FACE_H;
 
         /* WHAT THE PANEL HEARD, popped once a frame. The four phrases the machine owns (the
-           name, stop, tell sister, tell dad) go to it; forms, colours and actions are the pet
+           name, stop, tell sister, tell dad) go to it; forms, colors and actions are the pet
            being a pet and stay here. */
         sm_voice_t voice = SM_VOICE_NONE;
         char said[64];
@@ -2170,14 +2170,14 @@ static void face_task(void *arg)
                     heard_cue = CUE_HEARD;
                     break;
                 case VOCAB_COLOUR:
-                    /* A named colour lands on its index; "pick a new color" still steps. */
+                    /* A named color lands on its index; "pick a new color" still steps. */
                     colour = v->arg < 0 ? (colour + 1) % face_colour_count()
                                         : v->arg % face_colour_count();
                     heard_cue = CUE_HEARD;
                     break;
                 case VOCAB_ACTION:
                 default:
-                    /* ASKING FOR A THING SOUNDS LIKE THE THING: the acknowledgement IS the
+                    /* ASKING FOR A THING SOUNDS LIKE THE THING: the acknowledgment IS the
                        action's cue, not a bleep followed by one. */
                     action = (action_t)v->arg;
                     /* One "fart" in ten is the seven-second one (`rig_fart_pick`). */
@@ -2387,7 +2387,7 @@ static void face_task(void *arg)
                 s_tap_zone = (int)face_zone(fst.form, s_fig_x, s_fig_y, s_upside_down, s_lean);
                 /* WARNED, A POKE IS A TICKLE (`tickle.h`), and must not look like a poke (owner:
                    *"if I touch him he still acts like I'm poking him versus tickling"*). So no
-                   flinch and no colour change, which are what a poke does; a squirm with the
+                   flinch and no color change, which are what a poke does; a squirm with the
                    tickle marks and a held-in "hehehe" for each he holds out against, harder each
                    time, and the laughing fit on the fifth. Otherwise the zone's pool. */
                 const tickle_poke_t tk = tickle_poke(&tickle, now);
@@ -2403,7 +2403,7 @@ static void face_task(void *arg)
                     action_mag = variants_penalty(pool, &mem[pool], now);
                 }
                 action_start = now;
-                ESP_LOGI(TAG, "tap glass (%d,%d) figure (%d,%d) zone %d -> colour %d, action %d, "
+                ESP_LOGI(TAG, "tap glass (%d,%d) figure (%d,%d) zone %d -> colour %d, action %d, "  /* spelling-ok */
                               "mag %.2f",
                          s_tap_x, s_tap_y, s_fig_x, s_fig_y, s_tap_zone, colour, (int)action,
                          (double)action_mag);

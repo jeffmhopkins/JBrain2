@@ -1061,7 +1061,7 @@ def _default_model(arguments: dict, usable: list[str]) -> str | None:
         return first_ace
     if isinstance(seconds, int | float) and seconds > YUE2_MAX_S:
         return first_ace
-    # Its score sets the metre, so an asked-for 3/4 or 6/8 is ACE-Step's to play.
+    # Its score sets the meter, so an asked-for 3/4 or 6/8 is ACE-Step's to play.
     if str(arguments.get("time_signature") or "").strip() not in ("", "4"):
         return first_ace
     return YUE2_MODEL

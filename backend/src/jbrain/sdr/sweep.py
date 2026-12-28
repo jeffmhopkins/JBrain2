@@ -18,7 +18,7 @@ because no model reads a frequency off a picture.
 **The floor is estimated per bin, as a low percentile over the whole window.** Not a
 mean, which the very signals being hunted pull upward; not one global figure, because
 the floor at 145.130 genuinely differs from 146.940 thanks to spurs, and the tuner's own
-DC spike sits at the centre of every retune block. A per-bin floor absorbs all of that
+DC spike sits at the center of every retune block. A per-bin floor absorbs all of that
 without needing to know where the artifacts are.
 
 **Occupancy is a percentage of the window, not a peak in dB.** A one-off burst and a
@@ -26,7 +26,7 @@ channel busy half the hour have the same peak; only one of them is a busy channe
 
 **Anything held constant is invisible to that, so it is found by comparison with its
 NEIGHBOURS instead.** A carrier up the whole window becomes its own floor and reads as
-0% occupied — see `Reduced.steady`. Neighbours rather than the whole sweep because a
+0% occupied — see `Reduced.steady`. Neighbors rather than the whole sweep because a
 floor is a local fact: band-edge rolloff, spurs and each retune block's own noise all
 vary across a sweep, and one median over the lot answers for none of them.
 

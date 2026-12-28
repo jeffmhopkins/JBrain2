@@ -4,7 +4,7 @@
 
 #include "face.h" /* FACE_W, FACE_H — the same pure island */
 
-/* Far enough out to measure the edge behaviour, far enough in to be hittable with a fingertip
+/* Far enough out to measure the edge behavior, far enough in to be hittable with a fingertip
    rather than a fingernail on the bezel. See the header for why these four. */
 const float CAL_FRAC[CAL_KNOTS] = {0.06f, 0.35f, 0.65f, 0.94f};
 

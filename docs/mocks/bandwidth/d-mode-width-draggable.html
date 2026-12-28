@@ -110,7 +110,7 @@ const WHY = {
   16000: "25 kHz", 12500: "12.5 kHz", 3100: "wide", 2400: "voice", 1800: "DX", 180000: "fixed",
 };
 // MEASURED on the real chain, AM only: two equal AM carriers 5 kHz apart, the wanted one
-// modulated at 1 kHz and the neighbour at 1.7 kHz, reading how far the neighbour's tone
+// modulated at 1 kHz and the neighbor at 1.7 kHz, reading how far the neighbor's tone
 // lands below the wanted one in the audio. 16 kHz is what the box shipped with.
 const REJECT = { 16000: 0.0, 8000: 14.8, 6000: 85.2, 4000: 110.0, 3000: 103.1 };
 // Chosen width per mode, remembered so switching mode and back does not lose it.
@@ -246,10 +246,10 @@ function draw() {
   // than guessing, which is the whole point of putting it on screen.
   const r = document.getElementById("rej"), db = mode === "am" ? REJECT[chosen[mode]] : undefined;
   if (db === undefined) {
-    r.className = "rej"; r.innerHTML = "<span>Neighbour at +5 kHz</span><b>—</b>";
+    r.className = "rej"; r.innerHTML = "<span>Neighbor at +5 kHz</span><b>—</b>";
   } else {
     r.className = "rej " + (db >= 40 ? "good" : "bad");
-    r.innerHTML = "<span>Neighbour at +5 kHz</span><b>" +
+    r.innerHTML = "<span>Neighbor at +5 kHz</span><b>" +
       (db < 1 ? "as loud as the station" : "−" + db.toFixed(0) + " dB") + "</b>";
   }
   place();

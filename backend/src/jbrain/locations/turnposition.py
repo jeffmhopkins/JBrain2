@@ -1,6 +1,6 @@
 """The owner's position for an agent turn nobody typed: a reminder, a future or scheduled task,
 a plan step. Such a turn has no position sent with it, so it answers from the newest fix the box
-holds, from either source (the PWA's cached last fix or the phone tracker's), labelled with its
+holds, from either source (the PWA's cached last fix or the phone tracker's), labeled with its
 age by `current_location`. The owner's switch and the location scope hold as for a typed turn:
 no scope, no position; a switch that is off or paused, its note instead.
 

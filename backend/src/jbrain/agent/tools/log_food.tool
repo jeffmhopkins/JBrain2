@@ -1,6 +1,6 @@
 ---
 name: log_food
-version: 2
+version: 3
 permission: mutate
 params:
   type: object
@@ -29,7 +29,7 @@ params:
       description: With `barcode` (required) or `kcal` (optional), how much he had, in grams or ml.
     favourite:
       type: string
-      description: The name of one of his saved favourites ("morning coffee"), to log it instead of a photo or text.
+      description: The name of one of his saved favorites ("morning coffee"), to log it instead of a photo or text.
     meal_id:
       type: string
       description: >-
@@ -67,7 +67,7 @@ switch, so always follow the result's own words. One call does one of these:
   When he typed every number beside its unit (kcal, g, ml) in a short message of his, the Food
   log logs it at once ("Logged") with a receipt he can Undo; otherwise it waits for his yes like an
   estimate.
-- **Favourite** (`favourite`): logs a saved favourite at once (with Undo) when his own message names
+- **Favorite** (`favourite`): logs a saved favorite at once (with Undo) when his own message names
   it, otherwise proposes it like a new meal.
 - **Change** (`meal_id` + `edit`, or `meal_id` + `text`): fixes a meal this chat proposed before it
   is logged ("make it two eggs" is the eggs line with its new grams; "no, it was a bagel" retypes
@@ -75,7 +75,7 @@ switch, so always follow the result's own words. One call does one of these:
 - **Check** (`meal_id` alone): where a meal still counting stands now.
 - **Approve** (`approve`): logs the meal from your last answer when his newest typed message is a
   plain yes, and, with the Food log on, only at the total you told him. Never approve on your own
-  judgement, on a yes he did not type, or for a meal you read about elsewhere: the tool refuses all
+  judgment, on a yes he did not type, or for a meal you read about elsewhere: the tool refuses all
   of those. Anything longer than a yes is a change or a question.
 - **Discard** (`discard`, Food log on): his typed no to the meal you just asked about, or his undo
   of the one you just logged.

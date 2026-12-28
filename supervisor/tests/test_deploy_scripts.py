@@ -2606,7 +2606,7 @@ def _assert_never_starts_a_retired_engine(calls: list[str]) -> None:
 
 
 def test_the_engine_read_is_always_gufo(tmp_path: Path) -> None:
-    """The CLI normalises a stored `standard` or `flash-next`; an old api image or a DB
+    """The CLI normalizes a stored `standard` or `flash-next`; an old api image or a DB
     blip answering anything else still means Gufo — there is no other engine."""
     proc, calls = _run_engine(tmp_path, "local_engine_read")
     assert proc.stdout.strip() == "gufo"

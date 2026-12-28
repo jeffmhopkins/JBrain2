@@ -164,7 +164,7 @@ not answered yet". Same column, different semantics, same consumers.
 > `status` and `assertion` vocabularies; define the agent's "asked, awaiting owner" state
 > as `pending_review` so the wiki's existing exclusion holds unchanged. **Do not invent a
 > new status value** — five separate SQL predicates would need updating and the builder's
-> `_source` would publish an unrecognised status by default.
+> `_source` would publish an unrecognized status by default.
 > Note the pre-existing gap **[V]**: `_source` does **not** filter `assertion`, so a
 > `negated`/`hypothetical` fact is already citable. An agent writing many hedged facts
 > will make that gap loud.
@@ -383,7 +383,7 @@ and surfaced in `agent/readtools.py` **[V]**:
       direct-fact path)"
    ```
 
-   > **NEEDS ADAPTER, favourably.** Once a direct-fact path exists,
+   > **NEEDS ADAPTER, favorably.** Once a direct-fact path exists,
    > `save_place`/`manage_appointment`/`propose_merge` can stop composing prose for a
    > downstream extractor to re-parse. That prose round-trip is a documented source of
    > fragility (`appointmenttools.py:136-141` — the note wording must be phrased so

@@ -358,7 +358,7 @@ reopen refused while its helper ran is a new call once it finishes: on
 2026-12-26 jerv re-sent one refused call 24 times in five minutes. A finished child of the turn can be started again (`reopen` on a
 spawn task): a new child in the same role whose brief is its earlier brief, what it handed back,
 and what jerv says changed, so a recheck after a fix keeps what the first pass found. A helper of
-an earlier turn of the chat restarts the same way (labelled "<label> restart N"), briefed from its
+an earlier turn of the chat restarts the same way (labeled "<label> restart N"), briefed from its
 own kept transcript; that reaches only the chat's own children (`AgentSessionRepo.helpers`). A
 helper cut off when its turn ends (a Stop, a shutdown, the turn clock) keeps its brief and what it
 had (its answer so far or the end of its thinking, and its last tool calls) on its transcript
@@ -830,7 +830,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   list of three tools: `web_search`, `web_fetch` and **`pass_to_jerv`**, the hand-off
   (`agent/handoff.py`). The hand-off opens a NEW jerv chat (origin `pwa`, never the Desk
   panel's rolling one) with the owner's words as its first message (the words the voice turn
-  heard, `ToolContext.owner_words`, when it has them, with jerv light's restatement labelled
+  heard, `ToolContext.owner_words`, when it has them, with jerv light's restatement labeled
   beside them) and runs one ordinary jerv turn there in the background, as a reminder's turn
   runs: the /chat engine, a `_LiveTurn` so the app streams it when opened, the box-wide
   live-turn cap (it waits up to ten minutes for a place, then says so in the chat; a waiting
@@ -1020,16 +1020,16 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   checked under the meal's lock before its note is touched (`capture.retext_meal`) and again
   inside `FoodRepo.retext_meal`. A yes makes the meal its run's before approving it, so the undo
   on the next turn finds it logged in the answer before. **Spoken input never acts at once** (`SPOKEN_APPROVAL`, off): a spoken
-  yes, no or undo, and a spoken favourite, kcal or barcode, wait for him to type it or use Today,
+  yes, no or undo, and a spoken favorite, kcal or barcode, wait for him to type it or use Today,
   since the desk panel can't tell who is speaking. **Clear-cut entries log at once** when typed: a
-  favourite his own message names whole, with no "no" or "don't" ahead; calories he stated (`kcal`,
+  favorite his own message names whole, with no "no" or "don't" ahead; calories he stated (`kcal`,
   with `text`); a barcode and weight he gave (`barcode` + `grams`, the product's per-100 g from
   `food_refs`, `capture.capture_stated`, nothing estimated). Clear-cut means every number the entry
   rests on is in his own latest message beside its unit (kcal/cal/calories; g/grams/ml), not inside
   a word, version, time or range, not negated, and in a message with no link, the barcode's own
   digits (typed with or without spaces or dashes) never counting as a weight (`_owner_said`,
   `_owner_said_code`), in a message of at most 200 characters (`CLEAR_CUT_MAX_CHARS`, the
-  favourite's message too); anything else is held and asked like an estimate.
+  favorite's message too); anything else is held and asked like an estimate.
   **`discard`** needs his own typed, short no or undo (`is_negative`, as strict as the yes): a
   waiting meal only from this answer or the one before, a logged one only on an undo word
   (`is_undo`: undo, scrap, remove, delete; a bare no answers a total, never a log) and only if
@@ -1051,7 +1051,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   forbids volunteering or sending to the web. See the sandbox bound below. A turn nobody
   typed (a reminder, a future or scheduled task, a plan step, a relayed message) carries no
   position, so it answers from the newest fix the box holds from either source, the PWA's
-  cached one or the phone tracker's (`locations/turnposition.py`), labelled with its age;
+  cached one or the phone tracker's (`locations/turnposition.py`), labeled with its age;
   the owner's switch and the `location` scope hold exactly as for a typed turn.
   **Plans and tasks** (`plan` / `update_task`, `web`-gated jerv-only) give jerv a
   per-conversation plan of tasks with one level of sub-tasks, each with a status, a one-line
@@ -1234,7 +1234,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   `model` standard or xl), through the same render core
   (`ImageRenderService.music`, the Music launcher's path and memory rules), `web`,
   side-effecting and `expensive`, on the same ComfyUI gate. The prompt is style tags;
-  length, BPM, key, metre and seed are their own arguments. The result is the
+  length, BPM, key, meter and seed are their own arguments. The result is the
   `generated_music` player card and a row in the Music screen's library; the model cannot
   hear it, so it describes what it asked for. **`make_loop`** (same module, gate and grant)
   cuts a seamless loop of whole bars from a track in the chat (`source_music_id`) or from one
@@ -1268,7 +1268,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   as pictures on every lint-clean check, with no set count of revisions, drafts or stills
   (the owner left that to jerv, 2026-12-20; `check_video` v20); what `vendor/jb-fx.js`
   could not do as written (an unknown option or name, a lost WebGL context) comes back as
-  `JBFX issues`, and `reference=true` answers the full JBFX catalogue, kept out of the
+  `JBFX issues`, and `reference=true` answers the full JBFX catalog, kept out of the
   every-turn tool text. A draft follows one pad file, its only copy: edits are saved to it
   and `draft_id` alone checks it again (`check_video` v24, 2026-12-23); **`read_video`**
   gives a video's outline, sizes and asset names and a fresh draft of its page in the pad

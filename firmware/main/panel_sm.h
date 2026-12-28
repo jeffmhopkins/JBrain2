@@ -117,7 +117,7 @@
 typedef enum { SM_PET = 0, SM_GRID, SM_LISTEN, SM_RECORD, SM_PLAY } sm_mode_t; /* THINK is derived */
 typedef enum { SM_TURN_NONE = 0, SM_TURN_THINKING, SM_TURN_FAILED } sm_turn_t;
 typedef enum { SM_NET_IDLE = 0, SM_NET_BUSY, SM_NET_SPOKE, SM_NET_FAILED } sm_net_t; /* talk.h's */
-/* The voice commands the machine owns; actions, forms and colours stay pass-through in display.c. */
+/* The voice commands the machine owns; actions, forms and colors stay pass-through in display.c. */
 typedef enum { SM_VOICE_NONE = 0, SM_VOICE_WAKE, SM_VOICE_STOP, SM_VOICE_SEND_PANEL, SM_VOICE_SEND_DAD } sm_voice_t;
 /* Why a red dash was drawn: the request failed (talk.c has the reason), or the panel gave up
    waiting and nothing else recorded it. */
@@ -167,7 +167,7 @@ typedef struct {
     int x, y;
     bool on_pet;
     int gest_taps;
-    int swipe; /* -1, 0, +1 on the frame a swipe is recognised */
+    int swipe; /* -1, 0, +1 on the frame a swipe is recognized */
     int over_y0, over_h; /* the overlay band for this orientation */
     sm_voice_t voice;
     bool btn_short, btn_hold;

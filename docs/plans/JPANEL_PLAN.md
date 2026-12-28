@@ -38,7 +38,7 @@
 > screen still looked lit — `screen_level()` dimmed to a hardcoded QUARTER, and a quarter of 255
 > is 63, which does not read as dim in a bedroom because a quarter of a register is nowhere near
 > a quarter of perceived brightness. It is a percentage from the box now (25 reproduces the old
-> behaviour), with brightness and dim sliders beside the sound knobs.
+> behavior), with brightness and dim sliders beside the sound knobs.
 >
 > **The microphone can turn itself up** (0.3.03): the ES8311's own AGC had never been on — the
 > driver never writes REG18, so it sat at the chip's reset default and telemetry reported
@@ -216,7 +216,7 @@ reading half of this is unchanged and load-bearing.
 >
 > **The reason is the one `DAD_VOICE` already exists for.** A separate male voice was chosen
 > because a message from Dad arriving in the pet's own voice would teach a four-year-old that
-> the robot and their father are the same thing. A synthesised voice reading a father's words
+> the robot and their father are the same thing. A synthesized voice reading a father's words
 > is a weaker answer to the same problem than his actual voice, and for a child who cannot
 > read, the recording is the ONLY version that carries who it is from. Typing stays, because a
 > parent in an open-plan office cannot always speak — it is now one of two options rather than
@@ -786,7 +786,7 @@ costs two rewrites.
 
   **An unverified upload is still accepted**, with a log line, because a panel mid-fleet-upgrade
   sends no header and refusing it would take voice post away from a unit to fix a fault it does
-  not have. The header name is pinned at both ends by a test, since a misspelt one fails
+  not have. The header name is pinned at both ends by a test, since a misspelled one fails
   silently — it simply looks like every panel being old.
 
   **Oversize is now a 413 rather than a truncation.** Keeping the first N bytes was the same
@@ -898,7 +898,7 @@ costs two rewrites.
      `key_hash` included, to answer a question it should never have been asking.
 
   2. **Every `/flash` mints a key and nothing retires the old one.** The live box carried
-     **thirteen** unrevoked principals labelled `panel Quorra` — one physical panel, re-flashed
+     **thirteen** unrevoked principals labeled `panel Quorra` — one physical panel, re-flashed
      — plus two unnamed, so the roster held fifteen candidates where `send` needs exactly one.
      The roster now keeps one row per NAME, newest `created_at` winning, which is right rather
      than merely tidy: `/flash` rewrites the unit's NVS, so the newest key for a name is the

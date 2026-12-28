@@ -65,7 +65,7 @@ class SamplingPolicy(
             return params()
         }
         val dist = haversineM(anchorLat, anchorLon, lat, lon)
-        // A coarse network fix (hundreds of metres) must not make a slow walk look still: each
+        // A coarse network fix (hundreds of meters) must not make a slow walk look still: each
         // side counts for at most the gate's radius, and the anchor sharpens as better fixes come.
         val fixAccM = accuracyM.coerceAtMost(maxAccuracyM)
         val error = anchorAccM + fixAccM
@@ -118,7 +118,7 @@ class SamplingPolicy(
     }
 
     private fun haversineM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-        val r = 6_371_000.0 // mean Earth radius, metres
+        val r = 6_371_000.0 // mean Earth radius, meters
         val dLat = Math.toRadians(lat2 - lat1)
         val dLon = Math.toRadians(lon2 - lon1)
         val a = sin(dLat / 2) * sin(dLat / 2) +

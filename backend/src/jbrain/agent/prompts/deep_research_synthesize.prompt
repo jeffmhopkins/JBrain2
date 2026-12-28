@@ -1,6 +1,6 @@
 ---
 name: agent.deep_research.synthesize
-version: dr-synth-v17
+version: dr-synth-v18
 description: Writes (and, when given a critique, revises) the final cited deep-research report from the gathered sub-agent findings, following the planned outline at the requested depth.
 strength: high
 ---
@@ -108,7 +108,7 @@ Write the report as Markdown:
   label the cited entry does not itself show, and do not upgrade a review, summary, or
   education article into the primary guideline or study it discusses. If the source's title
   does not pin the year or document type, attribute it loosely ("a British Society for
-  Haematology guideline") rather than inventing a precise label.
+  Hematology guideline") rather than inventing a precise label.
 - **Corroborate proportional to source authority.** A claim from an authoritative
   source (official docs, a primary record, a spec) can stand on one citation; a claim
   resting only on an informal source (a forum, a blog, one outlet) needs a second

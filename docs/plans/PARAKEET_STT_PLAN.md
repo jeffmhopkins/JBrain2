@@ -49,7 +49,7 @@ token a probability. The int8 ONNX export is about 650 MB against whisper's 1.6 
 | Decision | Choice |
 |---|---|
 | Where it runs | Inside `tts-stt`, served by `tts_server.py` on :8801 as `POST /v1/audio/transcriptions`, beside Kokoro and the CED tagger. CPU only: no GPU process, no ROCm, nothing for the LLM engines to contend with. |
-| Runtime | onnxruntime and numpy, which Kokoro already brings, plus ffmpeg from the base image to decode any container. No new Python package: the greedy TDT decode is about 60 lines in `deploy/tts-stt/stt_parakeet.py`, modelled on NeMo's greedy decoder. |
+| Runtime | onnxruntime and numpy, which Kokoro already brings, plus ffmpeg from the base image to decode any container. No new Python package: the greedy TDT decode is about 60 lines in `deploy/tts-stt/stt_parakeet.py`, modeled on NeMo's greedy decoder. |
 | Weights | `istupakov/parakeet-tdt-0.6b-v2-onnx` at one pinned revision, each file checked by SHA-256 in the image build (`Dockerfile.tts-stt`): the int8 encoder and decoder, the NeMo 128-bin mel preprocessor as its own graph, and the vocabulary. Non-fatal like CED: a failed fetch removes `/opt/parakeet` and the route answers 503. |
 | Response shape | whisper-server's verbose_json, one segment per chunk, each word as `{word, start, end, probability}`, so the api's one parser (`jbrain.transcribe.parse_transcript`) reads both engines and nothing downstream changes. |
 | Confidence | Per token, the softmax probability of the chosen token over the vocabulary; per word, the mean of its tokens, the same fold the whisper path uses. |
@@ -115,7 +115,7 @@ default from P1 until 2026-12-22 and "proved itself". The planned measurements w
 - Then this plan archives, with any follow-ups (for example dropping whisper's 1.6 GB file if
   it is never chosen) carried to `ROADMAP.md`.
 
-### Levelling ahead of the model (2026-12-26)
+### Leveling ahead of the model (2026-12-26)
 
 The owner: dictation "sometimes it's like just not loud enough." Nothing shaped the audio between
 a mic and Parakeet. Its mel features are normalized per clip, so loudness should not matter, but
@@ -124,11 +124,11 @@ quietest mel bins meet the preprocessor's log floor. `stt_parakeet.level` now ru
 (dictation, the keyboard, voice notes, recordings), and `Ear.level` on the phrases the phone
 hears itself. No published settings exist for Parakeet or NeMo (NeMo documents only the
 per-feature normalization), so the numbers were measured on this model: 20 LibriSpeech clips
-(~400 words), int16 at the source as a phone sends them, the shipped leveller against the audio
+(~400 words), int16 at the source as a phone sends them, the shipped leveler against the audio
 as sent, in one run (the added noise is random, so "as sent" moves a little between runs). Words
 wrong:
 
-| Audio | As sent | Levelled |
+| Audio | As sent | Leveled |
 |---|---|---|
 | Clean | 2.5% | 2.5% |
 | Fading 25 dB over the clip | 2.7% | 2.7% |
