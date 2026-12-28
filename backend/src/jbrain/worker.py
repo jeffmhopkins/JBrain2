@@ -30,6 +30,7 @@ from jbrain.analysis.predicates import retire_open_new_predicate_cards
 from jbrain.analysis.rebuild import GRAPH_REBUILD_SPEC, graph_rebuild_handler
 from jbrain.analysis.reembed import REEMBED_SPEC, reembed_handler
 from jbrain.analysis.tagconsolidate import TAG_CONSOLIDATE_SPEC, tag_consolidate_handler
+from jbrain.cards.graded import GradedPrices
 from jbrain.cards.job import CARD_SCAN_SPEC, CardScanJob
 from jbrain.config import get_settings
 from jbrain.db.session import ScopeStampError, SessionContext, narrowed_context
@@ -1048,7 +1049,14 @@ async def run() -> None:
         ).estimate,
         # The card scan (docs/plans/CARD_VALUES_PLAN.md), enqueued by /api/cards narrowed to
         # general: read and price every card in a stack's video or photos.
-        "card_scan": CardScanJob(maker, blobs, router).run,
+        "card_scan": CardScanJob(
+            maker,
+            blobs,
+            router,
+            graded=GradedPrices(
+                lambda: worker_settings_store.card_prices_api_key(queue.SYSTEM_CTX)
+            ),
+        ).run,
         # Retroactive predicate normalization; trigger is the Phase-5 engine.
         "consolidate_predicates": Consolidator(maker).run,
         # Keep the canonical_predicates index in step with the schema registry.

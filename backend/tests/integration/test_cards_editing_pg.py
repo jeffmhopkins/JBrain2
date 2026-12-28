@@ -71,7 +71,7 @@ class _Queued(CardScanJob):
         self.seen: list[list[tuple[SourceKind, bytes | Path]]] = []
 
     async def _scan(
-        self, sources: list[tuple[SourceKind, bytes | Path]], trace: ScanTrace
+        self, sources: list[tuple[SourceKind, bytes | Path]], trace: ScanTrace, known: object = None
     ) -> ScanResult:
         self.seen.append(sources)
         result = self.results.pop(0)
@@ -339,3 +339,102 @@ async def test_copies_deletions_and_a_read_left_hanging(
     assert done.cards[0].condition == "LP"
     assert await repo.finish_reread(OWNER, stack.id, card.id, fresh, crop_sha256=None) is None
     assert await repo.combine(OWNER, stack.id, other.id) is not None
+
+
+async def test_a_graded_copy_is_priced_at_its_grade_and_keeps_it_through_a_rescan(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    import httpx
+
+    from jbrain.cards.catalog import Price
+    from jbrain.cards.graded import Graded, GradedPrices, GradePrice
+
+    blobs = FsBlobStore(tmp_path)
+    red = _jpeg("red")
+    sha = await blobs.put(red)
+    repo = CardStackRepo(maker)
+    ctx = scoped_owner("general")
+    stack = await repo.create(OWNER, title="t", source_kind="photos", source_sha256s=[sha])
+    priced = replace(
+        match("u-1", "Umbreon ex", 1000.0),
+        price=Price("tcgplayer", "holofoil", "USD", 1000.0, None, None, product_id="610516"),
+    )
+    slab = _card("Umbreon ex", Lookup(priced), still=red, slab_company="PSA", slab_grade="9")
+    raw = _card("Eevee", Lookup(match("e-1", "Eevee", 2.0)), still=red, number="1/10")
+    await repo.save_scan(ctx, stack.id, [(slab, None), (raw, None)], frames=1, stills=1)
+    got = await repo.get(OWNER, stack.id)
+    assert got is not None
+    umbreon = next(c for c in got.cards if c.name == "Umbreon ex")
+    # Read off the label; no graded prices yet, so no price at all rather than the raw one.
+    assert umbreon.grade == ("PSA", "9") and umbreon.value is None
+    assert got.total_value == 2.0
+
+    asked: list[str] = []
+
+    def tracker(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url.params.get("tcgPlayerId")))
+        sales = {
+            "psa10": {"count": 9, "medianPrice": 300.0},
+            "psa9": {"count": 4, "medianPrice": 70.0},
+        }
+        return httpx.Response(
+            200, json={"data": {"tcgPlayerId": "610516", "ebay": {"salesByGrade": sales}}}
+        )
+
+    async def key() -> str:
+        return "k"
+
+    owner_key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    app = create_app(
+        Settings(secure_cookies=False, database_url=database_url, blob_dir=str(tmp_path))
+    )
+    with TestClient(app) as client:
+        app.state.graded_prices = GradedPrices(key, transport=httpx.MockTransport(tracker))
+        login = client.post("/api/auth/session", json={"owner_key": owner_key, "device_label": "t"})
+        assert login.status_code == 204
+        url = f"/api/cards/stacks/{stack.id}/cards/{umbreon.id}"
+        # A tracker that is spent or down leaves the answer saved and the card unpriced.
+        for status in (429, 500):
+            app.state.graded_prices = GradedPrices(
+                key, transport=httpx.MockTransport(lambda _r, s=status: httpx.Response(s))
+            )
+            down = client.patch(url, json={"grade_company": "PSA", "grade": "10"})
+            assert down.status_code == 200 and down.json()["value"] is None
+        app.state.graded_prices = GradedPrices(key, transport=httpx.MockTransport(tracker))
+        assert client.patch(url, json={"grade_company": "PSA"}).status_code == 422
+        assert client.patch(url, json={"grade_company": "PSA", "grade": "11"}).status_code == 422
+        both = {"grade_company": "PSA", "grade": "10", "raw": True}
+        assert client.patch(url, json=both).status_code == 422
+        # The owner says it is a PSA 10: graded prices are asked for by product id, once.
+        out = client.patch(url, json={"grade_company": "PSA", "grade": "10"}).json()
+        assert (out["grade_company"], out["grade"], out["value"]) == ("PSA", "10", 300.0)
+        assert out["currency"] == "USD" and out["fixed"] is True
+        assert [g["grade"] for g in out["match"]["graded"]] == ["10", "9"]
+        assert asked == ["610516"]
+        # Fresh prices are not asked for again; raw goes back to the raw price.
+        again = client.patch(url, json={"grade_company": "PSA", "grade": "9"}).json()
+        assert again["value"] == 70.0 and asked == ["610516"]
+        back = client.patch(url, json={"raw": True}).json()
+        assert back["grade"] is None and back["value"] == 1000.0
+        client.patch(url, json={"grade_company": "PSA", "grade": "10"})
+
+    # A rescan keeps the owner's grade and the graded prices already asked for.
+    plain = _card("Umbreon ex", Lookup(priced), still=red)
+    await repo.save_scan(ctx, stack.id, [(plain, None), (raw, None)], frames=1, stills=1)
+    kept = await repo.get(OWNER, stack.id)
+    assert kept is not None
+    again_card = next(c for c in kept.cards if c.name == "Umbreon ex")
+    assert again_card.grade == ("PSA", "10") and again_card.value == 300.0
+    assert kept.total_value == 302.0
+    # Prices for a printing it is no longer matched to do not land.
+    stale = Graded("610516", "2026-12-28T00:00:00+00:00", (GradePrice("PSA", "10", 1.0, 1),))
+    assert await repo.set_graded(OWNER, stack.id, again_card.id, "other-id", stale) is None
+    # The database refuses half a grade.
+    with pytest.raises(Exception, match="card_stack_cards_grade_check"):
+        async with scoped_session(maker, ctx) as session:
+            await session.execute(
+                text("UPDATE app.card_stack_cards SET grade = NULL WHERE id = cast(:id AS uuid)"),
+                {"id": again_card.id},
+            )

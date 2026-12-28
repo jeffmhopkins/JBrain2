@@ -9,7 +9,7 @@ again is the retry, and the owner is watching it.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal
@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.blob_refs import free_unreferenced
 from jbrain.cards.catalog import CardCatalog
+from jbrain.cards.graded import Graded, GradedPrices
 from jbrain.cards.pipeline import CardScanner, ScanResult, SourceKind
 from jbrain.cards.repo import CARDS_DOMAIN, CardStackRepo, Stack, card_key
 from jbrain.cards.trace import ScanTrace
@@ -80,19 +81,25 @@ class CardScanJob:
         blobs: BlobStore,
         router: LlmRouter,
         catalog: CardCatalog | None = None,
+        *,
+        graded: GradedPrices | None = None,
     ) -> None:
         self._maker = maker
         self._repo = CardStackRepo(maker)
         self._blobs = blobs
         self._router = router
         self._catalog = catalog
+        self._graded = graded
 
     async def _scan(
-        self, sources: list[tuple[SourceKind, bytes | Path]], trace: ScanTrace
+        self,
+        sources: list[tuple[SourceKind, bytes | Path]],
+        trace: ScanTrace,
+        known: Mapping[str, Graded] | None = None,
     ) -> ScanResult:
         # A fresh catalog per scan: its cache is for the names one scan repeats, and prices
         # move day to day.
-        scanner = CardScanner(self._router, self._catalog or CardCatalog())
+        scanner = CardScanner(self._router, self._catalog or CardCatalog(), self._graded, known)
         return await scanner.scan(sources, trace)
 
     async def run(self, payload: dict[str, Any], ctx: SessionContext) -> None:
@@ -118,7 +125,7 @@ class CardScanJob:
 
         trace = ScanTrace(store)
         try:
-            result = await self._scan(await self._sources(stack, wanted), trace)
+            result = await self._scan(await self._sources(stack, wanted), trace, _known(stack))
             if result.stills and not result.reads and result.failed_reads == result.stills:
                 raise RuntimeError("the vision model did not answer")
             crops = {
@@ -217,7 +224,9 @@ class CardScanJob:
                 raise RuntimeError("its picture is no longer on the box")
             if self._blobs.path_for(sha).stat().st_size > MAX_PHOTO_BYTES:
                 raise RuntimeError("the picture is larger than 50 MB")
-            result = await self._scan([("photo", await self._blobs.get(sha))], ScanTrace())
+            result = await self._scan(
+                [("photo", await self._blobs.get(sha))], ScanTrace(), _known(stack)
+            )
             if not result.cards:
                 raise RuntimeError(
                     "the vision model did not answer"
@@ -243,6 +252,16 @@ class CardScanJob:
         await self._free(ctx, [old] if old else [])
         await self._repo.retitle(ctx, stack.id)
         log.info("cards.reread", stack_id=stack.id, card_id=card_id, name=best.read.name)
+
+
+def _known(stack: Stack) -> dict[str, Graded]:
+    """The stack's graded prices still fresh, by product id."""
+    out: dict[str, Graded] = {}
+    for card in stack.cards:
+        graded = card.match.graded if card.match else None
+        if graded is not None and not graded.stale:
+            out[graded.product_id] = graded
+    return out
 
 
 def _summary(result: ScanResult) -> str:

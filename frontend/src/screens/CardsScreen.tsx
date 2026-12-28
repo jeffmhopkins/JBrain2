@@ -13,8 +13,10 @@ import {
   type CardAnswer,
   type CardCondition,
   type CardMatch,
+  type CardPricesSettings,
   type CardStack,
   type CardUpload,
+  type GradeCompany,
   type StackCard,
   type TraceStep,
   api,
@@ -65,6 +67,11 @@ export interface CardsDeps {
   combine: (id: string, fromStackId: string) => Promise<CardStack>;
   deleteCard: (stackId: string, cardId: string) => Promise<CardStack>;
   reread: (stackId: string, cardId: string, upload?: UploadRef) => Promise<StackCard>;
+  pricesKey: {
+    get: () => Promise<CardPricesSettings>;
+    set: (apiKey: string) => Promise<CardPricesSettings>;
+    test: () => Promise<{ ok: boolean; detail: string }>;
+  };
 }
 
 type UploadRef = { sha256: string; media_type: string };
@@ -84,7 +91,30 @@ const LIVE: CardsDeps = {
   combine: api.cardStackCombine,
   deleteCard: api.cardDelete,
   reread: api.cardReread,
+  pricesKey: {
+    get: api.getCardPricesSettings,
+    set: api.updateCardPricesSettings,
+    test: api.testCardPricesSettings,
+  },
 };
+
+const COMPANIES: GradeCompany[] = ["PSA", "CGC", "BGS", "SGC"];
+const GRADES = ["10", "9.5", "9", "8.5", "8", "7", "6", "5", "4", "3", "2", "1"];
+
+/** "PSA 10", or null for a raw copy. */
+export function gradeLabel(card: StackCard): string | null {
+  return card.grade_company && card.grade ? `${card.grade_company} ${card.grade}` : null;
+}
+
+/** What the card would sell for slabbed at the grades a raw card is sent in hoping for. */
+export function gradedHopes(card: StackCard): string | null {
+  const graded = card.match?.graded ?? [];
+  const parts = ["9", "10"].flatMap((g) => {
+    const found = graded.find((p) => p.company === "PSA" && p.grade === g);
+    return found ? [`PSA ${g} ${money(found.price, "USD")}`] : [];
+  });
+  return parts.length ? parts.join(" · ") : null;
+}
 
 const CONDITIONS: { code: CardCondition; label: string }[] = [
   { code: "NM", label: "Near mint" },
@@ -276,6 +306,7 @@ export function CardsScreen({ deps = LIVE }: Props) {
   const uploads = useUploads(deps);
   const upload = uploads.upload;
   const [problem, setProblem] = useState<string | null>(null);
+  const [keyOpen, setKeyOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -349,7 +380,111 @@ export function CardsScreen({ deps = LIVE }: Props) {
           </span>
         </button>
       ))}
+      <button type="button" className="cv-link" onClick={() => setKeyOpen(true)}>
+        Graded prices
+      </button>
+      {keyOpen && <PricesKeySheet deps={deps} onClose={() => setKeyOpen(false)} />}
     </main>
+  );
+}
+
+/** The owner's PokemonPriceTracker key, which graded prices are asked for with. It is kept on
+ *  the box and never comes back; Save & test spends two of the day's free credits. */
+function PricesKeySheet({ deps, onClose }: { deps: CardsDeps; onClose: () => void }) {
+  const [status, setStatus] = useState<CardPricesSettings | null>(null);
+  const [key, setKey] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; detail: string } | null>(null);
+  useEffect(() => {
+    let stale = false;
+    deps.pricesKey
+      .get()
+      .then((s) => {
+        if (!stale) setStatus(s);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [deps]);
+
+  function saveAndTest() {
+    setTesting(true);
+    setResult(null);
+    const typed = key.trim();
+    const saved = typed
+      ? deps.pricesKey.set(typed).then((s) => {
+          setStatus(s);
+          setKey("");
+        })
+      : Promise.resolve();
+    void saved
+      .then(() => deps.pricesKey.test())
+      .then(setResult)
+      .catch(() => setResult({ ok: false, detail: "That didn't reach the box. Try again." }))
+      .finally(() => setTesting(false));
+  }
+
+  function clear() {
+    setResult(null);
+    void deps.pricesKey
+      .set("")
+      .then(setStatus)
+      .catch(() => setResult({ ok: false, detail: "That didn't reach the box. Try again." }));
+  }
+
+  return (
+    <Sheet title="Graded prices" onClose={onClose}>
+      <div className="cv-sheet">
+        <p className="cv-muted">
+          What a PSA, CGC, BGS or SGC slab of a card sells for comes from PokemonPriceTracker's
+          record of sold slabs. Only the card's catalog number is sent. Its free plan covers about
+          50 cards a day.
+        </p>
+        <p className="cv-muted">
+          {status === null ? "…" : status.key_present ? "A key is saved." : "No key yet."}
+        </p>
+        <label className="cv-grade">
+          API key
+          <input
+            className="cv-input"
+            type="password"
+            autoComplete="off"
+            placeholder={status?.key_present ? "•••••• (saved)" : "From your account page"}
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+          />
+        </label>
+        <div className="cv-new-btns">
+          <button
+            type="button"
+            className="cv-btn"
+            disabled={testing || (!key.trim() && !status?.key_present)}
+            onClick={saveAndTest}
+          >
+            {testing ? "Testing…" : "Save & test"}
+          </button>
+          <button
+            type="button"
+            className="cv-link cv-link-danger"
+            disabled={!status?.key_present}
+            onClick={clear}
+          >
+            Clear
+          </button>
+        </div>
+        <p className="cv-muted">
+          Get a free key at{" "}
+          <a href="https://www.pokemonpricetracker.com/api" target="_blank" rel="noreferrer">
+            pokemonpricetracker.com
+          </a>
+          .
+        </p>
+        {result && (
+          <output className={result.ok ? "cv-muted" : "cv-problem"}>{result.detail}</output>
+        )}
+      </div>
+    </Sheet>
   );
 }
 
@@ -715,8 +850,12 @@ function StackView({
                 <span className="cv-card-txt">
                   <span className="cv-card-name">
                     {cardName(card)}
-                    {card.condition !== "unknown" && (
-                      <span className="cv-chip">{card.condition}</span>
+                    {gradeLabel(card) ? (
+                      <span className="cv-chip cv-chip-slab">{gradeLabel(card)}</span>
+                    ) : (
+                      card.condition !== "unknown" && (
+                        <span className="cv-chip">{card.condition}</span>
+                      )
                     )}
                   </span>
                   <span className="cv-muted">{setLine(card)}</span>
@@ -1081,6 +1220,98 @@ function SharePanel({
   );
 }
 
+/** Raw, or the slab it is in: a company, then its grade. A graded copy is valued at what that
+ *  grade has sold for, and has no price at all when none has, never its raw one. */
+function GradePicker({
+  card,
+  busy,
+  onAnswer,
+}: {
+  card: StackCard;
+  busy: boolean;
+  onAnswer: (body: CardAnswer) => void;
+}) {
+  const [company, setCompany] = useState<GradeCompany | null>(card.grade_company ?? null);
+  // Back in step with what the box saved whenever the card comes back, a refused answer too.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: card.grade is the resync cue
+  useEffect(() => setCompany(card.grade_company ?? null), [card.grade_company, card.grade, card]);
+  const label = gradeLabel(card);
+  const sold = card.match?.graded?.find(
+    (p) => p.company === card.grade_company && p.grade === card.grade,
+  );
+  const hopes = label === null ? gradedHopes(card) : null;
+  const asked = card.match?.graded_at != null;
+  return (
+    <>
+      <h3 className="cv-h">Graded</h3>
+      <fieldset className="cv-seg" aria-label="Grading company">
+        <button
+          type="button"
+          aria-pressed={company === null}
+          className={company === null ? "cv-seg-on" : ""}
+          disabled={busy}
+          onClick={() => {
+            setCompany(null);
+            if (label !== null) onAnswer({ raw: true });
+          }}
+        >
+          Raw
+        </button>
+        {COMPANIES.map((c) => (
+          <button
+            key={c}
+            type="button"
+            aria-pressed={company === c}
+            className={company === c ? "cv-seg-on" : ""}
+            disabled={busy}
+            onClick={() => {
+              setCompany(c);
+              // Moving a graded card to another company keeps its grade.
+              if (card.grade) onAnswer({ grade_company: c, grade: card.grade });
+            }}
+          >
+            {c}
+          </button>
+        ))}
+      </fieldset>
+      {company !== null && (
+        <label className="cv-grade">
+          Grade on the label
+          <select
+            aria-label="Grade"
+            value={card.grade_company === company ? (card.grade ?? "") : ""}
+            disabled={busy}
+            onChange={(e) => {
+              if (e.target.value) onAnswer({ grade_company: company, grade: e.target.value });
+            }}
+          >
+            <option value="">Pick the grade</option>
+            {GRADES.map((g) => (
+              <option key={g} value={g}>
+                {company} {g}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {label !== null && sold && (
+        <p className="cv-muted">
+          {label} sells for {money(sold.price, "USD")}, from {sold.sales} sold{" "}
+          {sold.sales === 1 ? "slab" : "slabs"}.
+        </p>
+      )}
+      {label !== null && !sold && (
+        <p className="cv-muted">
+          {asked
+            ? `No ${label} sales on record, so it has no price rather than a guess.`
+            : "Graded prices need your PokemonPriceTracker key: add it under Graded prices on the Card values screen."}
+        </p>
+      )}
+      {hopes && <p className="cv-muted">Graded copies sell for {hopes}.</p>}
+    </>
+  );
+}
+
 function CardSheet({
   stackId,
   card,
@@ -1114,10 +1345,10 @@ function CardSheet({
         {card.match && (
           <p className="cv-sheet-value">
             {money(card.value, card.currency)}
-            {card.match.price && card.condition !== "NM" && (
+            {card.match.price && (gradeLabel(card) !== null || card.condition !== "NM") && (
               <span className="cv-muted">
                 {" "}
-                · near mint {money(card.match.price.market, card.match.price.currency)}
+                · raw near mint {money(card.match.price.market, card.match.price.currency)}
               </span>
             )}
           </p>
@@ -1130,22 +1361,26 @@ function CardSheet({
           {card.first_edition ? " · 1st Edition" : ""}
         </p>
 
-        <h3 className="cv-h">Condition</h3>
-        <fieldset className="cv-seg" aria-label="Condition">
-          {CONDITIONS.map((c) => (
-            <button
-              key={c.code}
-              type="button"
-              aria-pressed={card.condition === c.code}
-              title={c.label}
-              className={card.condition === c.code ? "cv-seg-on" : ""}
-              disabled={busy}
-              onClick={() => onAnswer({ condition: c.code })}
-            >
-              {c.code}
-            </button>
-          ))}
-        </fieldset>
+        <GradePicker key={card.id} card={card} busy={busy} onAnswer={onAnswer} />
+
+        {gradeLabel(card) === null && <h3 className="cv-h">Condition</h3>}
+        {gradeLabel(card) === null && (
+          <fieldset className="cv-seg" aria-label="Condition">
+            {CONDITIONS.map((c) => (
+              <button
+                key={c.code}
+                type="button"
+                aria-pressed={card.condition === c.code}
+                title={c.label}
+                className={card.condition === c.code ? "cv-seg-on" : ""}
+                disabled={busy}
+                onClick={() => onAnswer({ condition: c.code })}
+              >
+                {c.code}
+              </button>
+            ))}
+          </fieldset>
+        )}
         {card.condition_notes && <p className="cv-muted">{card.condition_notes}</p>}
 
         {readingNow(card) && (

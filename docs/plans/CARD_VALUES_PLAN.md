@@ -1,6 +1,6 @@
 # Card values: a video of a card stack in, a valued showcase page out
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** W1✅ W2✅ W3✅ W3b✅ W3c✅ W4◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** W1✅ W2✅ W3✅ W3b✅ W3c✅ W3d✅ W4◻️
 
 The owner, 2026-12-28: their wife collects Pokémon cards. On Dec 21 they valued 17 cards in a
 Jerv chat ("Trading Card Valuation"): a photo per card, a web search per price, a 16:9
@@ -130,8 +130,25 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
   picture of it** reads a new photo instead, the read of the same card winning over a surer
   read of another in the same picture. A stack with no name of the owner's takes its best
   card's ("Mega Golisopod ex and 3 more") instead of "Card photos".
+- **W3d ✅ graded cards** (owner, 2026-12-28: "What about if it was graded as a 10? That isn't
+  an option"). The Dec 21 chat's PSA prices came from the assistant reading PriceCharting pages
+  by hand; the box asks PokemonPriceTracker (`cards/graded.py`), which tracks sold slabs on
+  eBay and Fanatics Collect per company and grade. It is sent the card's TCGplayer product id
+  (from TCGdex's price, the identity the catalog already settled) and nothing else, with the
+  owner's own key from the **Graded prices** sheet (owner-only `card_prices_api_key`, hidden
+  from the debug console by migration 0415; the free plan is 100 credits a day and a card costs
+  two, so a scan asks for at most 40 cards, most valuable first, and stops when the key is
+  spent or refused, saying so in its timeline). Graded prices live in the match
+  (`match.graded`), since they belong to the printing. Migration 0415 adds a card's
+  `grade_company` and `grade` (PSA, CGC, BGS, SGC; 10 down to 1, halves included; both or
+  neither). A grade is read off a slab's label by `vision.cards` (v2) or set by the owner, and
+  a rescan keeps the owner's. A graded copy is worth what that grade has sold for: the
+  tracker's current estimate, its median where it flags the estimate an outlier, and **no
+  price** when that grade has no sales on record, never the raw price or a neighboring grade.
+  A raw card shows what PSA 9 and 10 copies sell for, on its sheet and the share page. Setting
+  a grade or picking a printing asks for prices the card lacks (or has older than a week).
 - **W4 polish.** The narrated reel on the page (the existing `make_video` recipe over the
-  renders), graded comps for the cards worth grading, a price for non-Pokémon promos by web
+  renders), a price for non-Pokémon promos by web
   lookup, telling holo from non-holo copies of one printing (W1 prices the holofoil when the
   catalog has both), and threshold tuning from W1's on-box runs. Also: an upload abandoned before it becomes a
   stack is never freed yet; a sweep of unreferenced uploads older than a day closes that.

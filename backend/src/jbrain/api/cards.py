@@ -12,8 +12,9 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime  # noqa: TC003 - Pydantic needs the runtime symbol
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
+import httpx
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -24,6 +25,7 @@ from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import BlobStoreDep, JobQueueDep, SessionMakerDep, ctx_for
 from jbrain.blob_refs import free_unreferenced
 from jbrain.cards.catalog import Match
+from jbrain.cards.graded import GradedPrices, OutOfCredits
 from jbrain.cards.job import CARD_SCAN_KIND, MAX_PHOTO_BYTES, enqueue_scan
 from jbrain.cards.page import build_site
 from jbrain.cards.repo import (
@@ -95,6 +97,15 @@ class PriceOut(BaseModel):
     updated: str | None
 
 
+class GradeOut(BaseModel):
+    company: str
+    grade: str
+    price: float
+    # Sold slabs of this grade on record, and the tracker's own word on its estimate.
+    sales: int
+    confidence: str | None
+
+
 class MatchOut(BaseModel):
     catalog_id: str
     name: str
@@ -104,6 +115,10 @@ class MatchOut(BaseModel):
     rarity: str | None
     types: list[str]
     price: PriceOut | None
+    # What graded copies sell for, in dollars, by company and grade; empty when not asked or
+    # none sold. `graded_at` is when they were asked (None: never).
+    graded: list[GradeOut] = Field(default_factory=list)
+    graded_at: str | None = None
 
 
 class CardOut(BaseModel):
@@ -142,6 +157,9 @@ class CardOut(BaseModel):
     reread_error: str | None = None
     # When the read started: one left past two minutes can be started again.
     reread_at: datetime | None = None
+    # A slabbed copy's company and grade; its value is that grade's price.
+    grade_company: str | None = None
+    grade: str | None = None
 
 
 class TraceStepOut(BaseModel):
@@ -190,6 +208,10 @@ class CardPatch(BaseModel):
     none_of_these: bool = False
     condition: Literal["NM", "LP", "MP", "HP", "unknown"] | None = None
     removed: bool | None = None
+    # The slab it is in, both together; `raw` says it is in none.
+    grade_company: Literal["PSA", "CGC", "BGS", "SGC"] | None = None
+    grade: Literal["10", "9.5", "9", "8.5", "8", "7", "6", "5", "4", "3", "2", "1"] | None = None
+    raw: bool = False
 
 
 class TitleIn(BaseModel):
@@ -216,6 +238,19 @@ def _match_out(match: Match) -> MatchOut:
         )
         if price is not None
         else None,
+        graded=[
+            GradeOut(
+                company=g.company,
+                grade=g.grade,
+                price=g.price,
+                sales=g.sales,
+                confidence=g.confidence,
+            )
+            for g in match.graded.prices
+        ]
+        if match.graded is not None
+        else [],
+        graded_at=match.graded.fetched if match.graded is not None else None,
     )
 
 
@@ -250,6 +285,8 @@ def card_out(card: StoredCard) -> CardOut:
         rereading=card.rereading,
         reread_error=card.reread_error,
         reread_at=card.reread_at,
+        grade_company=card.grade_company,
+        grade=card.grade_value,
     )
 
 
@@ -479,14 +516,46 @@ async def _enqueue(
         raise
 
 
+async def _graded(
+    request: Request, repo: RepoDep, ctx: SessionContext, stack_id: str, card: StoredCard
+) -> StoredCard:
+    """The card with its printing's graded prices, asked for now when it has none (or only
+    old ones) and a key is set. A tracker that fails leaves the card as it was."""
+    match = card.match
+    product = match.price.product_id if match and match.price else None
+    graded = cast(GradedPrices | None, getattr(request.app.state, "graded_prices", None))
+    if match is None or product is None or graded is None:
+        return card
+    if match.graded is not None and not match.graded.stale:
+        return card
+    try:
+        found = await graded.fetch(product)
+    except (OutOfCredits, httpx.HTTPError, ValueError) as exc:
+        log.info("cards.graded_skipped", error=type(exc).__name__)
+        return card
+    if found is None:
+        return card
+    return await repo.set_graded(ctx, stack_id, card.id, match.catalog_id, found) or card
+
+
 @router.patch("/stacks/{stack_id}/cards/{card_id}")
 async def answer_card(
-    stack_id: str, card_id: str, body: CardPatch, principal: PrincipalDep, repo: RepoDep
+    stack_id: str,
+    card_id: str,
+    body: CardPatch,
+    request: Request,
+    principal: PrincipalDep,
+    repo: RepoDep,
 ) -> CardOut:
     """The owner's answer about one card: which printing it is (one of its candidates), that
-    it is none of them, its condition, or that it isn't a card at all."""
+    it is none of them, its condition, the slab it is graded in (or that it is raw), or that
+    it isn't a card at all. A new grade or printing asks for graded prices it lacks."""
     if body.catalog_id is not None and body.none_of_these:
         raise HTTPException(status_code=422, detail="pick a printing or none of them, not both")
+    if (body.grade_company is None) != (body.grade is None):
+        raise HTTPException(status_code=422, detail="a grade needs its company, and both")
+    if body.raw and body.grade is not None:
+        raise HTTPException(status_code=422, detail="raw or graded, not both")
     if not (_is_uuid(stack_id) and _is_uuid(card_id)):
         raise HTTPException(status_code=404, detail="no such card")
     try:
@@ -498,11 +567,19 @@ async def answer_card(
             unmatch=body.none_of_these,
             condition=body.condition if body.condition in CONDITIONS else None,
             removed=body.removed,
+            grade=(
+                (body.grade_company, body.grade)
+                if body.grade_company is not None and body.grade is not None
+                else None
+            ),
+            ungrade=body.raw,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if card is None:
         raise HTTPException(status_code=404, detail="no such card")
+    if body.grade is not None or body.catalog_id is not None:
+        card = await _graded(request, repo, ctx_for(principal), stack_id, card)
     return card_out(card)
 
 

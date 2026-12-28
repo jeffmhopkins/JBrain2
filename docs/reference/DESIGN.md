@@ -3389,6 +3389,15 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   a card you no longer have and that a rescan won't bring it back. While the share page is
   behind the stack, its panel says so in amber above Update page. An unnamed stack takes its
   best card's name ("Mega Golisopod ex and 3 more").
+- **Graded cards.** A card's sheet has a **Graded** row above Condition: a segmented Raw, PSA,
+  CGC, BGS, SGC, and once a company is picked a **Grade on the label** select. A slab hides the
+  condition row (the grader settled it), shows its grade as an amber chip in the list where the
+  condition chip sits, and its value line reads the grade's price with "raw near mint" beside
+  it; under the picker one muted line says what the grade sells for and from how many sold
+  slabs, or that none has sold so it has no price rather than a guess, or that graded prices
+  need the key. A raw card's sheet adds "Graded copies sell for PSA 9 … · PSA 10 …". The stacks
+  list ends in a quiet **Graded prices** link to a sheet for the PokemonPriceTracker key
+  (masked field, Save & test, Clear in rose, a link to get a free key).
 - **Sharing** is a panel at the foot: one sentence on what the page shows, **Make share page**;
   once live, the link, **Copy link** and **Open**, **Update page** (same link, rebuilt) and
   **Turn off link** behind a confirm. Scan again (says answered cards keep their answers and deleted ones stay out) and Delete

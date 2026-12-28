@@ -25,7 +25,7 @@ from jbrain.llm.types import ReasoningChunk, StreamPart
 
 log = structlog.get_logger()
 
-StepKind = Literal["frames", "read", "zoom", "match", "done", "stopped"]
+StepKind = Literal["frames", "read", "zoom", "match", "graded", "done", "stopped"]
 StepState = Literal["active", "done", "failed"]
 
 # A step's thinking is kept to its end: the conclusion is what explains a read, and a frame of

@@ -12,17 +12,19 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
+import httpx
 import structlog
 
 from jbrain import media
 from jbrain.cards import frames as card_frames
-from jbrain.cards.catalog import CardCatalog, Lookup, card_value
+from jbrain.cards.catalog import CardCatalog, Lookup, card_currency, card_value
 from jbrain.cards.frames import Still
+from jbrain.cards.graded import MAX_PER_SCAN, Graded, GradedPrices, OutOfCredits
 from jbrain.cards.read import REREAD_BELOW, CardRead, read_frame, reread_number
 from jbrain.cards.trace import ScanTrace, Step, card_label
 from jbrain.llm import LlmError, LlmRouter
@@ -54,14 +56,21 @@ class ScannedCard:
     still_jpeg: bytes | None = None
 
     @property
+    def grade(self) -> tuple[str, str] | None:
+        """The slab's company and grade, when the card was read in one."""
+        read = self.read
+        if read.slab_company and read.slab_grade:
+            return (read.slab_company, read.slab_grade)
+        return None
+
+    @property
     def currency(self) -> str | None:
-        match = self.lookup.match
-        return match.price.currency if match is not None and match.price is not None else None
+        return card_currency(self.lookup.match, self.grade)
 
     @property
     def value(self) -> float | None:
-        """Near-mint market price scaled to the copy's eyeballed condition."""
-        return card_value(self.lookup.match, self.read.condition)
+        """A slab at its grade's price; otherwise near mint scaled to the eyeballed condition."""
+        return card_value(self.lookup.match, self.read.condition, self.grade)
 
 
 @dataclass
@@ -137,9 +146,74 @@ def _lookup_words(card: ScannedCard) -> str:
 
 
 class CardScanner:
-    def __init__(self, router: LlmRouter, catalog: CardCatalog) -> None:
+    def __init__(
+        self,
+        router: LlmRouter,
+        catalog: CardCatalog,
+        graded: GradedPrices | None = None,
+        known: Mapping[str, Graded] | None = None,
+    ) -> None:
         self._router = router
         self._catalog = catalog
+        self._graded = graded
+        # Fresh graded prices the stack already holds, by product id: a rescan reuses them
+        # rather than spending the day's credits on them again.
+        self._known = dict(known or {})
+
+    async def _grade(self, result: ScanResult, trace: ScanTrace) -> None:
+        """Graded prices for the matched cards, most valuable first, when a key is set. A
+        tracker that fails or runs out leaves the rest without, and says so."""
+        if self._graded is None or not await self._graded.wired():
+            return
+        wanted = [
+            c
+            for c in result.cards
+            if c.lookup.match is not None
+            and c.lookup.match.price is not None
+            and c.lookup.match.price.product_id
+        ]
+        if not wanted:
+            return
+        # Slabs first: their value is nothing without this lookup, and a scan that runs out
+        # of credits must not spend them on raw cards before the slabs.
+        wanted.sort(key=lambda c: (c.grade is None, -(c.value or 0.0)))
+        found: dict[str, Graded | None] = dict(self._known)
+        asked = 0
+        labels = [card_label(c.read.name, c.read.number) for c in wanted]
+        async with trace.step("graded", "Looking up graded prices", labels) as step:
+            stopped = ""
+            for card in wanted:
+                product = card.lookup.match.price.product_id  # type: ignore[union-attr]
+                if product is None or product in found:
+                    continue
+                if asked >= MAX_PER_SCAN:
+                    stopped = f"Stopped after {MAX_PER_SCAN} cards to save the day's credits."
+                    break
+                asked += 1
+                try:
+                    found[product] = await self._graded.fetch(product)
+                except OutOfCredits as exc:
+                    stopped = f"Stopped: {exc}."
+                    break
+                except (httpx.HTTPError, ValueError) as exc:
+                    log.warning("cards.graded_failed", error=type(exc).__name__)
+                    stopped = "Stopped: the graded price tracker did not answer."
+                    break
+            priced = 0
+            for i, card in enumerate(result.cards):
+                match = card.lookup.match
+                product = match.price.product_id if match and match.price else None
+                graded = found.get(product) if product else None
+                if match is None or graded is None:
+                    continue
+                priced += 1 if graded.prices else 0
+                lookup = replace(card.lookup, match=replace(match, graded=graded))
+                result.cards[i] = replace(card, lookup=lookup)
+            words = f"Found graded sales for {_plural(priced, 'card')}; asked about {asked}."
+            if stopped:
+                step.fail(f"{words} {stopped}")
+            else:
+                step.end(words)
 
     async def _card(
         self, still: Still, read: CardRead, *, timed: bool, trace: ScanTrace, seen_in: Step
@@ -253,6 +327,9 @@ class CardScanner:
         if clips:
             result.stage_ms["frames"] = round((time.perf_counter() - started) * 1000)
         await self._scan(stills, result, trace=trace)
+        await self._grade(result, trace)
+        # A slab's price is its grade's, known only now.
+        result.cards.sort(key=lambda c: (c.value is None, -(c.value or 0.0)))
         return result
 
     async def scan_video(self, video: bytes | Path, trace: ScanTrace | None = None) -> ScanResult:
