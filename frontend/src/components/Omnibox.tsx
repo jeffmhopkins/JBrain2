@@ -30,6 +30,7 @@ import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/mode
 import type { SendInput } from "../notes/useNotes";
 import { usePublishHeight } from "../publishHeight";
 import { useDictation } from "../useDictation";
+import { BoxFade } from "./BoxFade";
 import { ContextSheet, fmtContext } from "./ContextSheet";
 import {
   DictatePill,
@@ -840,6 +841,8 @@ export function Omnibox({
             }
             aria-label="Composer"
           />
+          {/* New words fade in, dictated, typed or pasted, as a streaming reply's do. */}
+          <BoxFade box={inputRef} text={text} />
 
           {apptRef && (
             <div className="staged-files">
