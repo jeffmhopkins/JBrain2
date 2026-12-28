@@ -24,6 +24,7 @@ import android.os.UserManager
 import com.jbrain.app.notify.BoxLink
 import com.jbrain.app.notify.BoxSession
 import com.jbrain.app.notify.NotifyService
+import com.jbrain.app.assist.AssistActivity
 import com.jbrain.app.notify.OnScreen
 import java.security.cert.X509Certificate
 
@@ -111,7 +112,7 @@ class App : Application() {
         )
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
-                OnScreen.resumed()
+                OnScreen.resumed(sheet = activity is AssistActivity)
                 AutoUpdate.stay()
                 LocationService.start(this@App, fromForeground = true)
                 // Listening too, if it stopped while the app stayed open (the box refused it, or
@@ -124,7 +125,7 @@ class App : Application() {
             }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
             override fun onActivityStarted(activity: Activity) = Unit
-            override fun onActivityPaused(activity: Activity) = OnScreen.paused()
+            override fun onActivityPaused(activity: Activity) = OnScreen.paused(sheet = activity is AssistActivity)
             // Gone from the screen, not just behind another of its own: the moment an update may land.
             override fun onActivityStopped(activity: Activity) {
                 if (OnScreen.showing) return

@@ -70,7 +70,7 @@ object Channels {
     /** Shows [note]; false when the phone shows nothing at all right now. A note the open app
      * keeps quiet ([OnScreen]) counts as shown, so the box marks it seen. */
     fun post(context: Context, note: Note): Boolean {
-        if (OnScreen.quiet(note.channel)) return true
+        if (OnScreen.quiet(note)) return true
         if (!enabled(context)) return false
         val title = note.title.ifEmpty { context.getString(R.string.app_name) }
         val builder = Notification.Builder(context, note.channel)

@@ -28,7 +28,9 @@ list) and the Keystore key (`DeviceKey`).
   that, once done, opens the file on a tap: `DownloadNote`), a held picture's
   Copy, Download and Share image menu (`Pictures`; only the box's own pictures, and only where the page has no hold menu
   of its own), and `window.__jbrainTrackLocation()`, which asks for location leave (then "all the time") and starts the
-  tracker.
+  tracker. The home page also says which chat is on screen (`window.__jbrainViewing`, the web app's `useNativeViewing`):
+  while the app shows, `notify/OnScreen` keeps every answer's notification quiet, and a question's (Needs you) only
+  while its own chat is the one open.
 - **Calories burned.** The versioned bridge's `health.v1` (`health/HealthBridge.kt`, `HealthConnectSource`) lets the
   box's Food page read Health Connect's total calories burned for each local day, which the owner's watch fills through
   the Google Health app, and reads nothing else. Today is read only up to now (`HealthBridge.spans`): Health
