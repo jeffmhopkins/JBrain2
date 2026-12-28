@@ -426,3 +426,24 @@ def test_connect_from_a_home_host_with_no_public_address_says_to_set_one(host: s
         assert resp.status_code == 400
         assert "public address" in resp.json()["detail"]
         assert "gmail_oauth_state" not in store.values
+
+
+def test_the_installers_domain_is_the_redirect_when_no_public_address_is_set() -> None:
+    """Connect runs from home now, so the domain the box was installed under, which is where a
+    connect from the public site used to come back to, is the redirect, not the request's host."""
+    app = create_app(_settings(public_domain="brain.example.org"))
+    with TestClient(app, base_url="https://jbrain.local") as test_client:
+        app.state.auth_repo = FakeAuthRepo()
+        key = asyncio.run(auth_service.rotate_owner_key(app.state.auth_repo))
+        test_client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        store = FakeSettingsStore()
+        app.state.settings_store = store
+        app.state.gmail_provider = GmailClientProvider(
+            store,
+            _settings(),
+            base_url="https://gmail.googleapis.com/gmail/v1",
+            token_url="https://oauth2.googleapis.com/token",
+            transport=_gmail_transport(),
+        )
+        redirect = test_client.get("/api/settings/gmail").json()["redirect_uri"]
+        assert redirect == "https://brain.example.org/api/settings/gmail/callback"

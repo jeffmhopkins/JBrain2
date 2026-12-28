@@ -92,12 +92,17 @@ def _request_scheme(request: Request) -> str:
 
 async def _public_base(request: Request, settings: Settings) -> str:
     """The box's public origin: the explicit `public_base_url` when set (preferred, so
-    the redirect_uri is guaranteed to match the Google client), else derived from the
-    request the owner's browser actually hit — so a tunneled box works after a plain
-    redeploy with no env editing. Mirrors api/debug_tokens._public_base and pairing."""
+    the redirect_uri is guaranteed to match the Google client), else the installer's public
+    domain, else derived from the request the browser hit. The domain comes before the
+    request now that Connect runs from home or the app, whose hosts Google can't redirect to;
+    it is also the host a box connected from its public site before registered with Google.
+    Mirrors api/debug_tokens._public_base and pairing."""
     configured = await public_base.for_request(request, settings)
     if configured:
         return configured
+    domain = settings.public_domain.strip().rstrip("/")
+    if domain:
+        return f"https://{domain}"
     host = request.headers.get("host", request.url.netloc)
     return f"{_request_scheme(request)}://{host}".rstrip("/")
 
