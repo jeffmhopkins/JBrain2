@@ -1,6 +1,6 @@
 # Minecraft bot — the box's own model plays on our Bedrock server
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
 
 The owner wants the box's local model (Qwen4 35B-A3B on Gufo: native vision, about 90 tokens
 a second for one chat) to **actually play Minecraft on our own Bedrock server** (owner,
@@ -579,6 +579,79 @@ sleep in a bed at all.
   - its chests hold at least 200 mined blocks and the ores it logged;
   - the model made at most 20 calls over the run.
   - The numbers are written here.
+
+### B2c — Building: the model designs, code places (owner, 2026-12-28)
+
+The owner asked for a house and simple builds: *"plan out block structures for a house and
+make him build simple structures; 35B should have decent 3D understanding."* The split is
+the same as everywhere else in this plan. The model writes a **blueprint**, and ordinary
+code checks it and places every block. The model never steers block by block. It needs B1
+(`place`), B2 (the agent) and B2b (home and chests, which hold the materials). The preview
+picture needs B3, so until B3 lands the preview is the text layers alone.
+
+- **A blueprint is short JSON in local coordinates.** Small models are much better at
+  naming shapes than at listing hundreds of coordinates, so it is built from parts:
+  - `palette`: names to blocks, such as `wall: oak_planks`, `roof: oak_stairs`.
+  - `parts`: `floor`, `walls` (a hollow box), `box` (solid or hollow), `roof` (`flat`,
+    `gable` or `hip`, with an overhang), `door`, `window`, `column`, `stairs`, `fence`
+    and `torch`, each with its position, size and facing.
+  - `layers` for small details: a list of rows of letters per height, as a last resort.
+  - A size cap of 16 × 16 × 12 and at most 600 blocks.
+- **A starter library in code**, which the model may pick from and size instead of writing
+  one: a 5 × 5 hut (the first-day home of B2b), a 7 × 9 house with a gable roof, a
+  storage shed, a watchtower and an animal pen. Each is a blueprint in the same format, so
+  it is tested the same way.
+- **The checker runs before any block is placed**, and its answers go back to the model:
+  - The parts expand to a block list, and the list must fit the cap.
+  - The footprint must be flat enough (at most 2 blocks of slope, filled or cut). Every
+    block it would clear must be on `collect`'s natural-block list or among the bot's own
+    recorded placements. The footprint, the scaffold and a margin must stay outside the
+    8-block radius of every protected point. The pack can't tell a natural block from one
+    a player placed (§6), so these lists are the guard, the same one `collect` relies on.
+  - The building must make sense: it has a door, the roof covers every inside column, and
+    a flood fill from inside escapes only through the door and windows, which is what
+    keeps mobs out.
+  - A **materials list** is checked against the bot's inventory and chests. What's
+    missing becomes a gathering list, which the B2b routine works through before
+    building.
+- **A preview the model can look at** (with B3): the checker renders the blueprint as an
+  isometric picture and as one text layer per height. The model reviews it once and may
+  revise the blueprint once before it builds.
+- **`build {blueprint, origin, facing}`** is a new verb, and it runs in pack code:
+  - Bottom-up, supports first. The bot walks to stand within reach of each block.
+  - For blocks above reach, it puts up a dirt scaffold column and takes it down after.
+  - It saves its progress after each layer, so a stop, a death or a server restart
+    resumes where it left off.
+  - It may clear only inside the footprint, and only what the checker allowed: blocks on
+    `collect`'s natural-block list and its own scaffold. `build` is the only verb that
+    removes a block it placed, and only one it recorded placing.
+  - The protected set sent with a build covers the build's bounding box plus the 8-block
+    radius, and `build` refuses to work outside it, as `strip_mine` does. The set is kept
+    in memory only, so a resume after a restart waits for a fresh send.
+  - Timing: `build` reports progress after every layer. One call runs at most 180 s, like
+    every verb, so the agent or the routine calls it again to go on. A build is one B2 goal
+    (counted once against the 10 a day); if it hits the goal's 20 minutes, the next goal
+    resumes it. Gathering missing materials is a separate goal, or B2b routine work.
+  - At the end it compares the world to the blueprint and reports any missing blocks,
+    which it then fixes, or names when it can't.
+- **Measured, not assumed.** A box eval of 20 building asks, such as "a small house by your
+  home" or "a tower with a lookout". For each, the eval records how often the first
+  blueprint passes the checker, how often it passes after one fix, and how many model calls
+  and tokens it took, with and without the preview picture. The numbers are written here.
+  The library stays the default for any kind of building the model's own designs fail at.
+- **Testing before survival gathering:** a debug route
+  (`POST /api/debug/minecraft/bot/fill-materials`, with a `DEBUG_ACCESS.md` row) fills the
+  bot's chests with a blueprint's materials, so building is tested apart from mining. It is
+  refused unless the loaded slot is `test` and its bot switch is on.
+- **Done when**, on the box, from the goal "build a small house next to your home" (sent through the
+  debug goal route; from chat once B4 lands),
+  with the materials filled by the debug route, and once more gathered by the bot itself:
+  - the bot builds at least a 7 × 7 house with walls, a door, a roof and windows;
+  - the world matches the blueprint block for block;
+  - the flood fill shows it enclosed;
+  - the build goal took at most 8 model calls (the gathering goals count apart, under
+    B2's caps);
+  - the eval's numbers are written here.
 
 ### B3 — Vision: does a picture help?
 
