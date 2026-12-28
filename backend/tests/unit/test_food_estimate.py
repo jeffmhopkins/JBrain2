@@ -32,15 +32,16 @@ def _png() -> bytes:
     return buf.getvalue()
 
 
-def _input(*, photo: bool = True, note: str | None = "2 eggs", usuals=(TOAST,)) -> EstimateInput:
+def _input(
+    *, photo: bool = True, note: str | None = "2 eggs", usuals=(TOAST,), photos: int = 1
+) -> EstimateInput:
     return EstimateInput(
         meal_id="00000000-0000-0000-0000-000000000001",
         domain="health",
         note_text=note,
         eaten_at=datetime(2026, 12, 26, 14, 5, tzinfo=UTC),
         tz_offset_minutes=-360,
-        photo_sha256="abc" if photo else None,
-        photo_media_type="image/png" if photo else None,
+        photos=[(f"abc{i}", "image/png") for i in range(photos)] if photo else [],
         usuals=list(usuals),
     )
 
@@ -85,7 +86,7 @@ ANSWER = json.dumps(
 
 async def test_photo_meal_sends_the_image_schema_and_usuals() -> None:
     fake = FakeLlmClient([ANSWER])
-    drafts = await estimate_items(_router(fake), _input(), _png())
+    drafts = await estimate_items(_router(fake), _input(), [_png()])
     call = fake.calls[0]
     assert len(call["images"]) == 1
     assert call["json_schema"]["required"] == ["items"]
@@ -100,12 +101,28 @@ async def test_photo_meal_sends_the_image_schema_and_usuals() -> None:
 
 async def test_a_note_only_meal_is_estimated_from_text_alone() -> None:
     fake = FakeLlmClient([json.dumps({"items": []})])
-    drafts = await estimate_items(_router(fake), _input(photo=False, usuals=()), None)
+    drafts = await estimate_items(_router(fake), _input(photo=False, usuals=()), [])
     call = fake.calls[0]
     assert call["images"] == []
     assert "no photo" in call["user_text"]
     assert "usual foods" not in call["user_text"]
     assert drafts == []
+
+
+async def test_every_photo_of_a_meal_goes_to_the_model_in_order() -> None:
+    fake = FakeLlmClient([json.dumps({"items": []})])
+    await estimate_items(_router(fake), _input(photos=3), [_png(), _png(), _png()])
+    call = fake.calls[0]
+    assert len(call["images"]) == 3
+    assert "3 photos of this one meal" in call["user_text"]
+    assert "Count each food once" in call["user_text"]
+    # The schema is the strict one either way: every property required (#2970).
+    item = call["json_schema"]["properties"]["items"]["items"]
+    assert set(item["required"]) == set(item["properties"])
+
+
+def test_one_photo_says_nothing_of_several() -> None:
+    assert "photos of this one meal" not in user_text(_input())
 
 
 def test_user_text_says_when_there_is_no_note() -> None:
@@ -164,10 +181,18 @@ def _estimator(fake: FakeLlmClient, repo: _Repo, blobs: _Blobs) -> FoodEstimator
     return est
 
 
+async def test_handler_reads_every_photo_of_the_meal() -> None:
+    fake = FakeLlmClient([ANSWER])
+    repo, blobs = _Repo(_input(photos=2)), _Blobs()
+    await _estimator(fake, repo, blobs).estimate({"meal_id": "m"}, CTX)
+    assert blobs.read == ["abc0", "abc1"]
+    assert len(fake.calls[0]["images"]) == 2
+
+
 async def test_handler_writes_the_estimate_and_the_model_it_ran_on() -> None:
     repo, blobs = _Repo(_input()), _Blobs()
     await _estimator(FakeLlmClient([ANSWER]), repo, blobs).estimate({"meal_id": "m"}, CTX)
-    assert blobs.read == ["abc"]
+    assert blobs.read == ["abc0"]
     assert repo.statuses == []
     drafts, model = repo.applied[0]
     assert len(drafts) == 3 and model == "local:test-vision"

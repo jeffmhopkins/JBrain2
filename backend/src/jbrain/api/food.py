@@ -1,4 +1,4 @@
-"""`/api/food`: meals, weigh-ins, usuals and favourites (docs/plans/FOOD_TRACKER_PLAN.md §5).
+"""`/api/food`: meals, weigh-ins, usuals and favorites (docs/plans/FOOD_TRACKER_PLAN.md §5).
 
 Every meal and weigh-in is a note created through the notes repo (in `general` since F5), so it is
 searched, cited and purged like any note; the tracker's rows ride on it. Deletes go
@@ -8,25 +8,26 @@ A photo or typed meal waits for the owner's approval (F4): its note is created `
 nothing ingests it, and it is announced only when `POST /meals/{id}/approve` logs it.
 """
 
+from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, cast
 
 from fastapi import (
     APIRouter,
     Depends,
-    Form,
     HTTPException,
     Path,
     Query,
     Request,
     Response,
-    UploadFile,
 )
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from starlette.datastructures import FormData
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from jbrain.api.deps import PrincipalDep, owner_only
+from jbrain.api.images import sniff_image_type
 from jbrain.api.notes import (
-    MAX_ATTACHMENT_BYTES,
     BlobStoreDep,
     JobQueueDep,
     NotesRepoDep,
@@ -36,10 +37,11 @@ from jbrain.api.notes import (
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
 from jbrain.food import capture, refs
-from jbrain.food.capture import MEAL_DESTINATION, CaptureDeleted, StoredPhoto
+from jbrain.food.capture import MEAL_DESTINATION, CaptureBusy, CaptureDeleted, StoredPhoto
 from jbrain.food.logic import (
     MAX_GRAMS,
     MAX_KCAL,
+    MAX_MEAL_PHOTOS,
     MAX_WEIGHT,
     MIN_WEIGHT,
     meal_time_refusal,
@@ -71,7 +73,7 @@ router = APIRouter(prefix="/food", dependencies=[Depends(owner_only)])
 
 DOMAIN = FOOD_DOMAIN
 WEIGHT_DESTINATION = "Weight"
-CANCELLED_BODY = "Cancelled meal capture"
+CANCELLED_BODY = "Canceled meal capture"
 
 
 def get_food_repo(maker: SessionMakerDep) -> FoodRepo:
@@ -119,44 +121,129 @@ async def _enqueue_estimate(
     await capture.enqueue_estimate(jobs, ctx, principal.id, meal.id)
 
 
+# A phone's photo arrives already shrunk to about 1 MB (`voicePhoto.FOOD_PHOTO_MAX`); a
+# picture the page couldn't redraw goes up as taken, which a modern phone keeps under this.
+FOOD_PHOTO_MAX_BYTES = 15 * 1024 * 1024
+# The whole meal's pictures, well under four at the cap: a body that big is not a meal.
+FOOD_UPLOAD_MAX_BYTES = 40 * 1024 * 1024
+_FORM_SLACK = 64 * 1024
+_CHUNK = 1024 * 1024
+_SNIFF_BYTES = 16
+CAPTURE_RETRY_AFTER = "2"
+_MEAL_PHOTO_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
+# Said on the phone as it is: a HEIC (an iPhone's own) or a GIF is what usually lands here, when
+# the browser couldn't redraw it as a JPEG first.
+_UNREADABLE = "That photo's format can't be read: send it as a JPEG, PNG or WebP"
+
+
+def sniff_meal_photo(head: bytes) -> str | None:
+    """The picture's type by its first bytes, or None. Only what the estimate can read: it
+    downscales each picture with Pillow, which has no HEIF plugin here, and the vision models
+    take none either, so a HEIC (or a GIF, or anything else) is refused at the door rather
+    than failing the count later. The client's Content-Type is a claim; the bytes go to the
+    model and back out to the page under the type stored here."""
+    kind = sniff_image_type(head)
+    return kind if kind in _MEAL_PHOTO_TYPES else None
+
+
+def _form_text(form: FormData, name: str) -> str | None:
+    value = form.get(name)
+    if value is not None and not isinstance(value, str):
+        raise HTTPException(status_code=422, detail=f"{name} must be text")
+    return value
+
+
+async def _checked_photos(form: FormData) -> list[tuple[StarletteUploadFile, str, int]]:
+    """Every picture's type and size, each checked before any is stored, so a refused meal
+    leaves no blobs behind: (upload, sniffed type, size), empty parts dropped. 415 for a type
+    the estimate can't read, 413 past a picture's cap or the meal's."""
+    parts = form.getlist("photo")
+    if any(not isinstance(part, StarletteUploadFile) for part in parts):
+        # A part with no filename parses as text, never as a picture.
+        raise HTTPException(status_code=422, detail="photo must be a file")
+    uploads = cast(list[StarletteUploadFile], parts)
+    if len(uploads) > MAX_MEAL_PHOTOS:
+        raise HTTPException(status_code=422, detail=f"at most {MAX_MEAL_PHOTOS} photos a meal")
+    checked: list[tuple[StarletteUploadFile, str, int]] = []
+    total = 0
+    for upload in uploads:
+        head = await upload.read(_SNIFF_BYTES)
+        await upload.seek(0)
+        if not head:
+            continue
+        media_type = sniff_meal_photo(head)
+        if media_type is None:
+            raise HTTPException(status_code=415, detail=_UNREADABLE)
+        size = upload.size if upload.size is not None else len(head)
+        total += size
+        if size > FOOD_PHOTO_MAX_BYTES:
+            raise HTTPException(status_code=413, detail="photo too large")
+        if total > FOOD_UPLOAD_MAX_BYTES:
+            raise HTTPException(status_code=413, detail="photos too large")
+        checked.append((upload, media_type, size))
+    return checked
+
+
+async def _store_photo(
+    blobs: BlobStore, upload: StarletteUploadFile, media_type: str
+) -> StoredPhoto:
+    """One checked picture copied from the form's spool into the blob store a chunk at a time,
+    so a meal's photos never sit in memory whole."""
+    size = 0
+
+    async def chunks() -> AsyncIterator[bytes]:
+        nonlocal size
+        while chunk := await upload.read(_CHUNK):
+            size += len(chunk)
+            yield chunk
+
+    digest = await blobs.put_stream(chunks())
+    return StoredPhoto(
+        sha256=digest,
+        filename=upload.filename or "meal.jpg",
+        media_type=media_type,
+        size_bytes=size,
+    )
+
+
 @router.post("/meals", status_code=201)
 async def create_meal(
+    request: Request,
     principal: PrincipalDep,
     notes: SqlNotesDep,
     food: FoodRepoDep,
     blobs: BlobStoreDep,
     jobs: JobQueueDep,
-    maker: SessionMakerDep,
-    client_id: Annotated[str, Form(min_length=1, max_length=128)],
-    photo: UploadFile | None = None,
-    note: Annotated[str | None, Form()] = None,
-    eaten_at: Annotated[str | None, Form()] = None,
-    tz_offset_minutes: Annotated[int, Form(ge=-1080, le=1080)] = 0,
 ) -> MealOut:
+    """Multipart: `client_id`, `photo` (repeatable: the composer sends up to MAX_MEAL_PHOTOS
+    pictures of one meal, the first the meal's own, its time and thumbnail), `note`,
+    `eaten_at`, `tz_offset_minutes`. The form is read here rather than by FastAPI so the
+    declared length is checked before any of the body is. The parser spools each picture to a
+    temporary file (memory only for the first MiB); all of them are typed and sized before any
+    is copied into the blob store, a chunk at a time. 409 with `Retry-After` while another
+    capture of this `client_id` is still running."""
+    declared = request.headers.get("content-length")
+    if declared is None or not declared.isdigit():
+        raise HTTPException(status_code=411, detail="a length is required")
+    if int(declared) > FOOD_UPLOAD_MAX_BYTES + _FORM_SLACK:
+        raise HTTPException(status_code=413, detail="photos too large")
     ctx = ctx_for(principal)
-    text = (note or "").strip() or None
-    data: bytes | None = None
-    if photo is not None:
-        if not (photo.content_type or "").startswith("image/"):
-            raise HTTPException(status_code=415, detail="photo must be an image")
-        data = await photo.read(MAX_ATTACHMENT_BYTES + 1)
-        if len(data) > MAX_ATTACHMENT_BYTES:
-            raise HTTPException(status_code=413, detail="photo too large")
-        if not data:
-            data = None
-    if data is None and text is None:
-        raise HTTPException(status_code=422, detail="a meal needs a photo or a note")
-    at = _instant(eaten_at, tz_offset_minutes)
-    stored = (
-        StoredPhoto(
-            sha256=await blobs.put(data),
-            filename=(photo.filename if photo is not None else None) or "meal.jpg",
-            media_type=(photo.content_type if photo is not None else None) or "image/jpeg",
-            size_bytes=len(data),
-        )
-        if data is not None
-        else None
-    )
+    async with request.form(max_files=MAX_MEAL_PHOTOS + 1, max_fields=8) as form:
+        client_id = _form_text(form, "client_id") or ""
+        if not 1 <= len(client_id) <= 128:
+            raise HTTPException(status_code=422, detail="client_id must be 1 to 128 characters")
+        text = (_form_text(form, "note") or "").strip() or None
+        try:
+            tz_offset_minutes = int(_form_text(form, "tz_offset_minutes") or 0)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="tz_offset_minutes is a number") from None
+        if not -1080 <= tz_offset_minutes <= 1080:
+            raise HTTPException(status_code=422, detail="tz_offset_minutes is out of range")
+        at = _instant(_form_text(form, "eaten_at"), tz_offset_minutes)
+        checked = await _checked_photos(form)
+        if not checked and text is None:
+            raise HTTPException(status_code=422, detail="a meal needs a photo or a note")
+        stored = [await _store_photo(blobs, upload, kind) for upload, kind, _ in checked]
     try:
         return await capture.capture_meal(
             notes,
@@ -166,10 +253,15 @@ async def create_meal(
             principal_id=principal.id,
             client_id=client_id,
             text=text,
-            photo=stored,
+            photos=stored,
             eaten_at=at,
             tz_offset_minutes=tz_offset_minutes,
         )
+    except CaptureBusy as exc:
+        # The client's cue to send it again shortly, unlike the other 409s, which are final.
+        raise HTTPException(
+            status_code=409, detail=str(exc), headers={"Retry-After": CAPTURE_RETRY_AFTER}
+        ) from None
     except (FoodConflict, CaptureDeleted) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
 
@@ -808,7 +900,7 @@ async def rename_favourite(
     except FoodConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     if fav is None:
-        raise HTTPException(status_code=404, detail="favourite not found")
+        raise HTTPException(status_code=404, detail="favorite not found")
     return fav
 
 
@@ -817,7 +909,7 @@ async def delete_favourite(
     favourite_id: str, principal: PrincipalDep, food: FoodRepoDep
 ) -> Response:
     if not await food.delete_favourite(ctx_for(principal), favourite_id):
-        raise HTTPException(status_code=404, detail="favourite not found")
+        raise HTTPException(status_code=404, detail="favorite not found")
     return Response(status_code=204)
 
 
@@ -830,7 +922,7 @@ async def log_favourite(
     food: FoodRepoDep,
     maker: SessionMakerDep,
 ) -> MealOut:
-    """Log a favourite now, with no review: its count was approved when it was saved. The
+    """Log a favorite now, with no review: its count was approved when it was saved. The
     meal's id is the Undo (DELETE /meals/{id}). Idempotent on `client_id`."""
     try:
         logged = await capture.log_favourite(
@@ -846,7 +938,7 @@ async def log_favourite(
     except (FoodConflict, CaptureDeleted) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     if logged is None:
-        raise HTTPException(status_code=404, detail="favourite not found")
+        raise HTTPException(status_code=404, detail="favorite not found")
     return logged
 
 

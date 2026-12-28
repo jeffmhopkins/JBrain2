@@ -1233,7 +1233,7 @@ reply").**
    words and the durable note kept the quoted pair. The note is the sole source of truth
    (D6), so the next reading takes that text as the channel's own labeling of words that are
    the owner's. (b) The instrument was a per-LINE strip, and `Two options:` / `A: the
-   cardiologist` / `B: the paediatrician` came out with his `A:` deleted and his `B:` kept —
+   cardiologist` / `B: the pediatrician` came out with his `A:` deleted and his `B:` kept —
    an enumerated reply mangled into nonsense, while three documents claimed every owner word
    survived. Survivable while it stopped at the transcript; putting it on the path to the
    note makes it a sentence nobody wrote in his own corpus, which is the one thing this

@@ -92,6 +92,8 @@ SERVICES: dict[str, str] = {
     "search.sunbiz.org": "sunbiz",
     "licenseesearch.fldfs.com": "fl-dfs",
     "grokipedia.com": "grokipedia",
+    # The card scan's catalog and prices (jbrain/cards/catalog.py).
+    "api.tcgdex.net": "tcgdex",
     "www.moltbook.com": "moltbook",
     "moltbook.com": "moltbook",
 }
@@ -108,6 +110,7 @@ _PATH_DEPTH: dict[str, int] = {
     "gmail": 5,  # /gmail/v1/users/me/messages
     "open-meteo": 2,  # /v1/forecast
     "moltbook": 3,  # /api/v1/posts
+    "tcgdex": 3,  # /v2/en/cards
     # The first segment of a github.com / codeload / raw path is an account.
     "github": 0,
 }

@@ -803,7 +803,7 @@ jobs:
   # every tracked file's prose, ~20s.
   docs:
     runs-on: ubuntu-latest
-    timeout-minutes: 5  # ~10s observed
+    timeout-minutes: 5  # ~10s for freshness, ~40s with the spelling gate
     steps:
       - uses: actions/checkout@v5
       - run: bash scripts/docs-freshness.sh

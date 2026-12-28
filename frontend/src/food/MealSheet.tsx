@@ -1,7 +1,7 @@
 // The review sheet (FOOD_TRACKER_PLAN.md F4, logging-flow.html "Review" and "Photo"): what the
 // box counted, line by line, each one fixable. A meal not yet approved counts nowhere until
 // Approve and log; closing the sheet keeps it on the box as Needs review, and Discard deletes it.
-// A logged meal shows the same lines, a star to make it a favourite, and Delete. Both deletes
+// A logged meal shows the same lines, a star to make it a favorite, and Delete. Both deletes
 // sit behind a second tap.
 
 import { useEffect, useRef, useState } from "react";
@@ -14,6 +14,8 @@ import type { FoodItem, Meal } from "./types";
 interface MealSheetProps {
   meal: Meal;
   photo: string | null;
+  /** The meal's other pictures, after `photo`: a meal from the composer can have several. */
+  more?: readonly string[] | undefined;
   /** Taken here and still on its way to the box. */
   saving: boolean;
   /** Taken here and the box couldn't be reached; Try again re-sends it. */
@@ -28,7 +30,7 @@ interface MealSheetProps {
   onDelete: () => Promise<void>;
   /** Approve and log; absent once the meal is logged. */
   onApprove?: (() => Promise<void>) | undefined;
-  /** Open Make a favourite for a logged meal. */
+  /** Open Make a favorite for a logged meal. */
   onFavourite?: (() => void) | undefined;
   /** Add a line the count missed, then open it to fix. */
   onAddLine?: (() => Promise<void>) | undefined;
@@ -109,9 +111,43 @@ function Analysis({ text, live }: { text: string; live: boolean }) {
   );
 }
 
+/** The meal's pictures: one large, and with more than one a strip under it whose tap shows that
+ *  one large instead. */
+function Photos({ first, more }: { first: string; more: readonly string[] }) {
+  const all = [first, ...more];
+  const [shown, setShown] = useState(0);
+  const big = all[shown] ?? first;
+  return (
+    <>
+      <img
+        className="food-est-photo"
+        src={big}
+        alt={all.length > 1 ? `The meal, photo ${shown + 1}` : "The meal"}
+      />
+      {all.length > 1 && (
+        <div className="food-est-shots" aria-label="Photos">
+          {all.map((url, i) => (
+            <button
+              key={url}
+              type="button"
+              className={`food-est-shot${i === shown ? " on" : ""}`}
+              aria-label={`Show photo ${i + 1}`}
+              aria-pressed={i === shown}
+              onClick={() => setShown(i)}
+            >
+              <img src={url} alt="" />
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 export function MealSheet({
   meal,
   photo,
+  more = [],
   saving,
   unsaved,
   stale,
@@ -166,7 +202,7 @@ export function MealSheet({
   return (
     <Sheet title={`${mealLabel(meal.meal_label)} · ${clockTime(meal.eaten_at)}`} onClose={onClose}>
       <div className="food-est">
-        {photo && <img className="food-est-photo" src={photo} alt="The meal" />}
+        {photo && <Photos first={photo} more={more} />}
         <div className="food-est-head">
           <span className="food-big">
             {ready ? kcalText(meal.kcal) : "–"}
@@ -453,7 +489,7 @@ export function MealSheet({
         )}
         {logged && onFavourite && meal.status === "ready" && items.length > 0 && (
           <button type="button" className="food-btn food-btn-block" onClick={onFavourite}>
-            <StarIcon size={16} /> Make a favourite
+            <StarIcon size={16} /> Make a favorite
           </button>
         )}
 

@@ -86,3 +86,19 @@ def test_word_list_leaves_out_words_whose_american_form_is_wrong():
     for word in ("disc", "gauge", "dialogue", "analyses", "traveller", "tonnes"):
         assert word not in WORDS
     assert WORDS["colour"] == "color"
+
+
+def test_code_spans_fences_and_block_enums_are_left_alone(tmp_path, monkeypatch):
+    md = "Run `jbrain set colour red` here.\n```\ncolour = 1\n```\nA colour.\n"
+    hits, _ = _hits(tmp_path, monkeypatch, "b.md", md)
+    assert [h.split(": ", 1)[1] for h in hits] == ["colour -> color"]
+    tool = "status:\n  enum:\n    - cancelled\n"
+    assert _hits(tmp_path, monkeypatch, "b.tool", tool)[0] == []
+
+
+def test_format_keys_alternations_and_button_names(tmp_path, monkeypatch):
+    py = 'a = "%(colour)s is set"\nb = r"the (colour|color) of it"\n'
+    assert _hits(tmp_path, monkeypatch, "c.py", py)[0] == []
+    tsx = '<span role="img" aria-label="favourite">\n  <StarIcon /> Make a favourite\n'
+    hits, _ = _hits(tmp_path, monkeypatch, "c.tsx", tsx)
+    assert len(hits) == 2

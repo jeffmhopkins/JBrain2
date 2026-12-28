@@ -80,6 +80,9 @@ class MealOut(BaseModel):
     note_text: str | None
     status: MealStatus
     photo_attachment_id: str | None
+    # Every picture of the meal, the first (`photo_attachment_id`) first: the composer sends
+    # several (MAX_MEAL_PHOTOS), and the meal sheet shows them all.
+    photo_attachment_ids: list[str] = []
     kcal: float
     protein_g: float
     carbs_g: float
@@ -93,7 +96,7 @@ class MealOut(BaseModel):
     # False once its note carries clarification answers, or a waiting meal moved out of the
     # food log (its recount could not see it): retyping it is refused (409).
     note_editable: bool = True
-    # Logged from a favourite: Today marks it with a star.
+    # Logged from a favorite: Today marks it with a star.
     favourite: bool = False
 
 

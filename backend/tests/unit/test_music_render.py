@@ -344,7 +344,7 @@ async def test_the_music_probe_reports_speed_and_stores_nothing(tmp_path: Path) 
     body = debug_image.MusicProbeRequest(duration_s=30, seed=3, include_audio=True)
     out = await debug_image.music_probe(body, request, PRINCIPAL)
     assert (out.model, out.duration_s, out.seed) == (MUSIC_MODEL, 30.0, 3)
-    assert out.coload_gb == 18.5 and out.need_gb == 19.0 and out.audio_base64
+    assert out.coload_gb == 18.5 and out.need_gb == 18.6 and out.audio_base64
     assert out.realtime_factor >= 0
     assert repo.inserted is None and blobs.blobs == {}
 
@@ -468,33 +468,35 @@ async def test_a_freed_model_is_waited_for_before_admission(tmp_path: Path) -> N
 
 async def test_a_longer_track_needs_more_room(tmp_path: Path) -> None:
     """Admission grows with the track: a 4 min render used to be sized like a 10 s one, and a
-    3 min track took the box down (2026-12-14). 20 GB above the floor fits 30 s (19 GB) but
-    not 4 min (22.5 GB), and the refusal says a shorter one needs less."""
+    3 min track took the box down (2026-12-14). 18.9 GB above the floor fits 30 s (18.55 GB)
+    but not 8 min (19.3 GB), and the refusal says a shorter one needs less."""
     standard = catalog.get(MUSIC_MODEL)
     assert standard is not None
-    assert length_gb(standard, 240) == 4.0 and music_need_gb(standard, 30) == 19.0
-    svc, fake, _, _ = _service(_provision(tmp_path), free_gb=26.0)
-    with pytest.raises(NoRoomError, match="needs about 23 GB. A shorter track needs less"):
-        await svc.music(_OWNER, prompt="ambient", duration_s=240)
+    assert length_gb(standard, 480) == pytest.approx(0.8)
+    assert music_need_gb(standard, 30) == pytest.approx(18.55)
+    svc, fake, _, _ = _service(_provision(tmp_path), free_gb=24.9)
+    with pytest.raises(NoRoomError, match="needs about 20 GB. A shorter track needs less"):
+        await svc.music(_OWNER, prompt="ambient", duration_s=480)
     assert fake.last_music is None
     await svc.music(_OWNER, prompt="ambient", duration_s=30)
     assert fake.last_music is not None
 
 
-async def test_a_3_min_xl_track_fits_the_room_beside_gufo(tmp_path: Path) -> None:
+async def test_an_8_min_xl_track_fits_the_room_beside_gufo(tmp_path: Path) -> None:
     """XL peaked at 26.9 GB for 30 s (2026-12-23), so the 26.1 GB above the floor that once held
-    a 3 min track would now stop it part way: it is refused there. The 43 GB the box had above
-    the floor beside Gufo that day fits it, and an 8 min one."""
+    a 3 min track would now stop it part way: it is refused there. An 8 min one peaked at
+    21.2 GB (2026-12-28), so the 29.9 GB above the floor that refused it that night fits it."""
     xl_id = "ace-step-1.5-xl-turbo"
     xl = catalog.get(xl_id)
     assert xl is not None
-    assert music_need_gb(xl, 180) == 31.0 and music_need_gb(xl, 480) == 36.0
+    assert music_need_gb(xl, 180) == pytest.approx(28.3)
+    assert music_need_gb(xl, 480) == pytest.approx(28.8)
     svc, fake, _, _ = _service(_provision(tmp_path, xl_id), free_gb=32.1)
-    with pytest.raises(NoRoomError, match="needs about 31 GB"):
+    with pytest.raises(NoRoomError, match="needs about 29 GB"):
         await svc.music(_OWNER, prompt="ambient", duration_s=180, model=xl_id)
-    svc._read_memory = lambda: (121.0, 121.0 - 49.0)
-    await svc.music(_OWNER, prompt="ambient", duration_s=180, model=xl_id)
-    assert fake.last_music is not None and fake.last_music.duration_s == 180
+    svc._read_memory = lambda: (121.0, 121.0 - 35.9)
+    await svc.music(_OWNER, prompt="ambient", duration_s=480, model=xl_id)
+    assert fake.last_music is not None and fake.last_music.duration_s == 480
 
 
 async def test_warm_weights_still_need_room_for_the_render_itself(tmp_path: Path) -> None:

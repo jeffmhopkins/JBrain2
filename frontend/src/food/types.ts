@@ -29,6 +29,9 @@ export interface Meal {
   note_text: string | null;
   status: MealStatus;
   photo_attachment_id: string | null;
+  /** Every picture of the meal, the first (`photo_attachment_id`) first. Absent from a box
+   *  before the composer took several. */
+  photo_attachment_ids?: string[];
   kcal: number | null;
   protein_g: number | null;
   carbs_g: number | null;
@@ -43,7 +46,7 @@ export interface Meal {
   /** False once its note carries clarification answers, or a waiting meal moved out of the
    *  food log: the box refuses a retext (409), so the sheet offers none. */
   note_editable?: boolean;
-  /** Logged from a favourite: Today marks it with a star. */
+  /** Logged from a favorite: Today marks it with a star. */
   favourite?: boolean;
 }
 
@@ -166,7 +169,8 @@ export interface HeartSample {
 
 export interface NewMeal {
   clientId: string;
-  photo?: Blob;
+  /** Up to MAX_MEAL_PHOTOS pictures, the first the meal's own (its time and thumbnail). */
+  photos?: Blob[];
   note?: string;
   eatenAt?: string;
   tzOffsetMinutes: number;

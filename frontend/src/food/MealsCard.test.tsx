@@ -39,7 +39,7 @@ function card(meals: Meal[], over: Partial<Parameters<typeof MealsCard>[0]> = {}
 afterEach(() => vi.useRealTimers());
 
 describe("MealsCard", () => {
-  it("groups meals by slot, totals a slot only with more than one, and marks fixed and favourite", () => {
+  it("groups meals by slot, totals a slot only with more than one, and marks fixed and favorite", () => {
     const fixed = coffee("c2", 10, 12, {
       items: [item({ id: "c2-1", name: "Black coffee", kcal: 40, source: "owner" })],
     });
@@ -50,7 +50,7 @@ describe("MealsCard", () => {
     expect(breakfast).toHaveTextContent("7:19 AM – 10:12 AM");
     expect(within(breakfast).getByText("80 kcal")).toBeInTheDocument();
     expect(within(breakfast).getByText("fixed")).toBeInTheDocument();
-    expect(within(breakfast).getByRole("img", { name: "favourite" })).toBeInTheDocument();
+    expect(within(breakfast).getByRole("img", { name: "favorite" })).toBeInTheDocument();
     expect(within(breakfast).getAllByText(/1 g protein/)).toHaveLength(2);
     // A meal with no photo gets the food icon its words call for; a photo always wins.
     expect(breakfast.querySelector("img")).toBeNull();
@@ -87,7 +87,7 @@ describe("MealsCard", () => {
     expect(c.querySelector(".fm-strip-now")).toBeNull();
   });
 
-  it("opens Make a favourite on a held press, and that press's click opens nothing", () => {
+  it("opens Make a favorite on a held press, and that press's click opens nothing", () => {
     vi.useFakeTimers();
     const hold = vi.fn();
     const meal = coffee("c1", 7, 19);
@@ -101,9 +101,12 @@ describe("MealsCard", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it("orders slots by when the day first reached them", () => {
+  it("puts the newest slot and the newest meal in it on top", () => {
     const late = lunch({ id: "snack", meal_label: "snack", eaten_at: at(15, 0) });
     const early = coffee("c1", 7, 0);
-    expect(slots([late, early]).map((s) => s.label)).toEqual(["breakfast", "snack"]);
+    const later = coffee("c2", 9, 30);
+    const got = slots([early, late, later]);
+    expect(got.map((s) => s.label)).toEqual(["snack", "breakfast"]);
+    expect(got[1]?.meals.map((m) => m.id)).toEqual(["c2", "c1"]);
   });
 });

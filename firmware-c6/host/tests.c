@@ -1439,7 +1439,7 @@ static void test_the_stream_is_byte_for_byte_what_the_box_decodes(void)
     static const uint8_t WANT2[] = {'J', 'P', 'S', '1', 2, 0, 1, 0, 0, 0, 1, 0, 6, 0, 0, 0,
                                     0, 0xFF, 0xFF, 0, 0x10, 0x84, 0xFF, 0xFF};
     CHECK(m.n == sizeof WANT2 && !memcmp(out, WANT2, sizeof WANT2),
-          "white and mid-grey: little-endian RGB565, not byte-swapped for the glass");
+          "white and mid-gray: little-endian RGB565, not byte-swapped for the glass");
 
     m.n = 0;
     const uint16_t px[] = {1, 1, 2, 2, 3, 3, 4, 4};

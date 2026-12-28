@@ -59,33 +59,14 @@ EXCLUDE = (
     "docs/mocks/traveller/",
     # Hash-pinned to its recorded tool schemas (scripts/coder-record-tools.sh).
     "deploy/coder/shell/shell_mcp.py",
-    # The food screen's open PR (#3015) edits these; swept in its own follow-up once it
-    # lands, so the two never conflict. Remove this block in that follow-up.
-    "backend/src/jbrain/agent/foodlogtools.py",
-    "backend/src/jbrain/api/food.py",
-    "backend/src/jbrain/food/",
-    "backend/src/jbrain/models/food.py",
-    "backend/tests/integration/test_food_api_pg.py",
-    "backend/tests/unit/test_food_estimate.py",
-    "backend/tests/unit/test_food_photo_sniff.py",
-    "docs/plans/FOOD_TRACKER_PLAN.md",
-    "docs/reference/DESIGN.md",
-    "frontend/src/api/client.test.ts",
-    "frontend/src/api/client.ts",
-    "frontend/src/api/mockFood.ts",
-    "frontend/src/food/MealSheet.tsx",
-    "frontend/src/food/MealsCard.test.tsx",
-    "frontend/src/food/MealsCard.tsx",
-    "frontend/src/food/TypeSheet.tsx",
-    "frontend/src/food/composer.test.tsx",
-    "frontend/src/food/draftPhotos.ts",
-    "frontend/src/food/types.ts",
-    "frontend/src/screens/FoodScreen.f4.test.tsx",
-    "frontend/src/screens/FoodScreen.test.tsx",
-    "frontend/src/screens/FoodScreen.tsx",
-    "frontend/src/styles/food.css",
+    # The gate's own examples and tests are British on purpose.
+    "scripts/american_spelling.py",
+    "supervisor/tests/test_american_spelling.py",
+    # The Traveller book's own rule and section names.
+    "docs/reference/TRAVELLER_RULINGS.md",
 )
 
+TICKS_ARE_CODE = {".py", ".c", ".h", ".kt", ".sh", ".yaml", ".yml", ".tool", ".toml", ".prompt"}
 PROSE = {".md", ".txt", ".prompt", ".rst"}
 YAMLISH = {".yaml", ".yml", ".tool", ".toml"}
 LINE_COMMENT = {
@@ -111,6 +92,8 @@ LINE_COMMENT = {
 WORD = re.compile(r"(?<![A-Za-z0-9_])([A-Za-z]+)(?![A-Za-z0-9_])")
 STRING = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\]|\\.)*`')
 BAD_PREV = set("-.$#@/\\=&`{%")
+# Words a person reads or hears even when they are one word: a button's accessible name.
+LABEL_ATTR = re.compile(r'\b(?:aria-label|title|placeholder|alt)="([^"]*)"')
 CLASS_ATTR = re.compile(r"class(?:Name)?=\\?[\"']([^\"'\\]*)")
 
 
@@ -136,7 +119,9 @@ def plain_word(line: str, start: int, end: int, kind: str) -> bool:
     prev = line[start - 1] if start else " "
     nxt = line[end] if end < len(line) else " "
     after = line[end + 1] if end + 1 < len(line) else " "
-    if prev in BAD_PREV or nxt in "(=`/[{}":
+    if prev in BAD_PREV or prev == "|" or nxt in "(=/[{}|":
+        return False
+    if line[start - 2 : start] == "%(":  # a %-format key
         return False
     if nxt in ".-" and (after.isalnum() or after == "_"):
         return False
@@ -147,8 +132,9 @@ def plain_word(line: str, start: int, end: int, kind: str) -> bool:
             return False
         if "[" in line[:start] and "]" in line[end:]:
             return False
-        key_value = re.match(r"^\s*(- )?[A-Za-z_]+:\s*(\S+)\s*$", line)
-        if key_value:
+        if re.match(r"^\s*(- )?[A-Za-z_]+:\s*(\S+)\s*$", line):
+            return False
+        if re.match(r"^\s*- \S+\s*$", line):  # an enum's item in a block list
             return False
     return True
 
@@ -236,7 +222,7 @@ def code_spans(lines: list[str], ext: str) -> list[list[tuple[int, int]]]:
                 continue
             i += 1
         if ext in (".tsx", ".jsx"):
-            for m in re.finditer(r">([^<>{}]*[A-Za-z][^<>{}]*)<", line):
+            for m in re.finditer(r">([^<>{}]*[A-Za-z][^<>{}]*)(?:<|$)", line):
                 spans.append((m.start(1), m.end(1)))
             text = line.strip()
             if not re.search(r"[<>{}()=;]", text) and re.search(r"\w+ \w+ \w+", text):
@@ -266,10 +252,31 @@ def html_spans(lines: list[str]) -> list[list[tuple[int, int]]]:
     return out
 
 
+def prose_spans(lines: list[str]) -> list[list[tuple[int, int]]]:
+    """A prose file whole, minus fenced code blocks and `code spans`."""
+    out: list[list[tuple[int, int]]] = []
+    fenced = False
+    for line in lines:
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+            out.append([])
+            continue
+        if fenced:
+            out.append([])
+            continue
+        spans, start = [], 0
+        for code in re.finditer(r"`[^`]*`", line):
+            spans.append((start, code.start()))
+            start = code.end()
+        spans.append((start, len(line)))
+        out.append(spans)
+    return out
+
+
 def spans_for(lines: list[str], ext: str) -> tuple[str, list[list[tuple[int, int]]]] | None:
     whole = [[(0, len(line))] for line in lines]
     if ext in PROSE:
-        return "prose", whole
+        return "prose", prose_spans(lines)
     if ext in YAMLISH:
         return "yaml", whole
     if ext == ".json":
@@ -309,23 +316,27 @@ def check_file(rel: str, words: dict[str, str], fix: bool) -> Iterator[str]:
     fixed = []
     for no, line in enumerate(lines, 1):
         allowed = spans[no - 1]
-        if not allowed or "spelling-ok" in line:
+        labels = [m.span(1) for m in LABEL_ATTR.finditer(line)] if kind == "code" else []
+        if not (allowed or labels) or "spelling-ok" in line:
             fixed.append(line)
             continue
 
         class_attrs = [m.span(1) for m in CLASS_ATTR.finditer(line)]
+        if ext in TICKS_ARE_CODE:  # `code` in a comment or docstring names a thing
+            class_attrs += [m.span() for m in re.finditer(r"`[^`]*`", line)]
 
         def swap(m: re.Match[str], line: str = line, allowed=allowed, no: int = no) -> str:
             word = m.group(1)
             american = words.get(word.lower())
             if american is None:
                 return word
-            if not any(a <= m.start(1) and m.end(1) <= b for a, b in allowed):
+            label = any(a <= m.start(1) and m.end(1) <= b for a, b in labels)
+            if not label and not any(a <= m.start(1) and m.end(1) <= b for a, b in allowed):
                 return word
             if any(a <= m.start(1) < b for a, b in class_attrs):
                 return word
             new = recase(word, american)
-            if new is None or not plain_word(line, m.start(1), m.end(1), kind):
+            if new is None or not (label or plain_word(line, m.start(1), m.end(1), kind)):
                 return word
             hits.append(f"{rel}:{no}: {word} -> {new}")
             return new

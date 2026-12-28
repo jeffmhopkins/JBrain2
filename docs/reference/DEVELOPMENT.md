@@ -124,7 +124,8 @@ spaces, JSX text), never identifiers or single-word values, because a stored val
 an outside contract keeps its spelling: a `cancelled` status already in the database,
 `CancelledError`, `aria-labelledby`, a tool parameter, a merged migration. A line that
 must keep a British spelling (a brand, text matched against a British site) carries
-`spelling-ok`.
+`spelling-ok`. Read a `--fix` diff before committing it: a list of phrases matched
+against outside text reads as prose to the gate, and respelling it stops the match.
 
 ## Dependency security updates
 

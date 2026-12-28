@@ -3,7 +3,7 @@
 Every meal and weigh-in hangs off a note: the note is the source, these are the tracker's
 reading of it. Each row carries its own `domain_code` so RLS can fence it without a
 join, and a note's domain move carries it along (notes/repo.py). The exceptions are the
-watch's telemetry (`EnergyBurned`, `SleepSession`, `HeartDaily`) and the favourites,
+watch's telemetry (`EnergyBurned`, `SleepSession`, `HeartDaily`) and the favorites,
 shortcuts the owner saved: no note stands behind those.
 """
 
@@ -23,13 +23,15 @@ from sqlalchemy import (
     UniqueConstraint,
     exists,
     func,
+    or_,
+    select,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID, aggregate_order_by
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from jbrain.models.core import Base
-from jbrain.models.notes import NoteClarification
+from jbrain.models.notes import Attachment, NoteClarification
 
 # The tracker's domain since F5 (migration 0395; the owner, 2026-12-27: "this is just personal
 # statistics … Health domain is reserved for like medical records"). Every tracker row and the
@@ -95,7 +97,7 @@ class FoodMeal(Base):
     analysis: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
     # Bumped by each re-ask, so an earlier job's late writes are told apart and dropped.
     estimate_run: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
-    # The favourite it was made from, so approving a proposed one counts a use of it.
+    # The favorite it was made from, so approving a proposed one counts a use of it.
     favourite_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("app.food_favourites.id", ondelete="SET NULL"),
@@ -119,6 +121,23 @@ class FoodMeal(Base):
     note_answered: Mapped[bool] = column_property(
         exists().where(NoteClarification.note_id == source_note_id),
         # Kept across a flush of the meal's own columns: an answer is never added through it.
+        expire_on_flush=False,
+    )
+    # The meal's other pictures, oldest first: the composer sends up to MAX_MEAL_PHOTOS, all on
+    # the one note, and `photo_attachment_id` stays the first (its time and its thumbnail), so
+    # no column was needed. NULL with none. Read with every SELECT; one made in this session
+    # has not been read back yet.
+    more_photo_ids: Mapped[list[uuid.UUID] | None] = column_property(
+        select(
+            func.array_agg(aggregate_order_by(Attachment.id, Attachment.created_at, Attachment.id))
+        )
+        .where(
+            Attachment.note_id == source_note_id,
+            Attachment.media_type.like("image/%"),
+            or_(photo_attachment_id.is_(None), Attachment.id != photo_attachment_id),
+        )
+        .correlate_except(Attachment)
+        .scalar_subquery(),
         expire_on_flush=False,
     )
 

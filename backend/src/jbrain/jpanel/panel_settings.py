@@ -66,7 +66,7 @@ NOTICE_WIRES = frozenset({"na", "nq", "nc", "nf", "nt", "tz"})
 CORE_WIRES = frozenset(s.wire for s in SETTINGS) - NOTICE_WIRES
 
 #: The night clock's colors, by `night_color` (firmware `clock_model.h`).
-NIGHT_COLORS = ("Red", "Amber", "Grey")
+NIGHT_COLORS = ("Red", "Amber", "Gray")
 
 #: The pickup's answer header while a request waits: the queue's version.
 HEADER = "X-Panel-Settings"

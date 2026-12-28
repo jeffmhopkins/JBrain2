@@ -408,6 +408,26 @@ async def sample_frames(
         return dedup_frames(stamped, distance=dedup_distance)
 
 
+async def sample_frames_at(
+    video: bytes, *, fps: float, longest_edge: int, max_frames: int
+) -> list[SampledFrame]:
+    """Every frame at a fixed rate, with no dedup: for a caller that chooses its own frames
+    from the motion between them (the card scan), where even sampling would land on blur.
+    Returns [] when ffmpeg is unavailable or nothing decodes."""
+    if not ffmpeg_available():
+        log.info("video.sample_skipped", reason="ffmpeg unavailable")
+        return []
+    with tempfile.TemporaryDirectory(prefix="jbrain-vid-") as tmp:
+        tmpdir = Path(tmp)
+        src = tmpdir / "in"
+        src.write_bytes(video)
+        duration = await probe_duration_s(src)
+        frames = await _extract(
+            src, tmpdir, fps=fps, longest_edge=longest_edge, max_frames=max_frames
+        )
+        return _stamp(frames, duration=duration, fps=fps)
+
+
 def _sampling_fps(duration: float | None, max_frames: int) -> float:
     """Frames/second so the whole clip yields ≈ `max_frames`. Unknown duration →
     1 fps (the `-frames:v` cap still bounds the count). Floored so a very long clip

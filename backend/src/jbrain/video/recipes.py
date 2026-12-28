@@ -50,6 +50,10 @@ DEFAULT_S = 60.0
 TITLE_CARD_S = 8.0
 CHART_STEP_S = 6.0
 MIN_SHOT_S = 1.5
+# A blend asked for by length: up to 8 s, for slow music where a long dissolve is the point.
+MIN_BLEND_S = 0.2
+MAX_BLEND_S = 8.0
+PAN_SCALE = 1.14
 AUDIO_FADE_S = 2.0
 # Silence after the last narration line when a video's length is the narration's own.
 NARRATION_TAIL_S = 1.0
@@ -250,6 +254,16 @@ class _Params:
             raise RecipeError(
                 f"seconds must be between {MIN_SECONDS:g} and {MAX_SECONDS:g}; got {value:g}."
             )
+        return float(value)
+
+    def number(self, key: str, lo: float, hi: float) -> float | None:
+        value = self.p.get(key)
+        if value is None:
+            return None
+        if not _finite(value):
+            raise RecipeError(f"{key} must be a number.")
+        if not lo <= value <= hi:
+            raise RecipeError(f"{key} must be between {lo:g} and {hi:g}; got {value:g}.")
         return float(value)
 
 
@@ -711,6 +725,7 @@ def _shots(
     transition: str,
     *,
     narration: bool,
+    blend: float | None = None,
 ) -> tuple[float, _Shots]:
     count = len(order)
     length, asked = _length(p, assets, DEFAULT_S, narration=narration)
@@ -722,7 +737,7 @@ def _shots(
                 "give more seconds or fewer pictures."
             )
         length = _r(need)
-    top = _TOP_XF[transition]
+    top = _TOP_XF[transition] if blend is None else blend
     # A clip's shot is no longer than the clip, counting half a blend on each side that has
     # one (a shot shows from half a blend before its cut to half a blend after the next), so
     # it never holds a frozen last frame. The first and last shots blend on one side only.
@@ -754,7 +769,17 @@ def _shots(
     cut_on = _cut_on(p, assets.track)
     starts = _cuts(count, length, _grid(assets.track, cut_on, length), MIN_SHOT_S, caps)
     shortest = min([b - a for a, b in zip(starts, [*starts[1:], length], strict=True)])
-    xf = _r(max(0.12, min(top, 0.35 * shortest))) if top else 0.0
+    if blend is not None and blend > 0.5 * shortest:
+        raise RecipeError(
+            f"crossfade_s {blend:g} is over half the shortest shot ({shortest:.1f} s); give "
+            "more seconds, fewer pictures, cut_on 4bars or even, or a shorter crossfade_s (a short "
+            "clip cannot hold a long one)."
+        )
+    xf = (
+        _r(blend)
+        if blend is not None
+        else (_r(max(0.12, min(top, 0.35 * shortest))) if top else 0.0)
+    )
     # The transition is centered on the cut, so the music's bar lands mid-blend.
     clip_starts = [0.0] + [_r(max(0.0, s - xf / 2)) for s in starts[1:]]
     ends = [_r(min(length, s + xf)) for s in clip_starts[1:]] + [length]
@@ -768,9 +793,16 @@ def _clip_s(entry: dict[str, Any]) -> float:
 
 def _ken_burns(i: int, motion: str, rng: _Lcg) -> list[float] | None:
     """(scale, xPercent, yPercent) from and to, alternating in and out, panning no further
-    than the zoom leaves room for so an edge never shows."""
+    than the zoom leaves room for so an edge never shows. `pan` holds one scale and only
+    slides, all one way, for music a zoom would fight: a long dissolve between two pictures
+    sliding opposite ways reads as a ghost, while one direction reads as one camera move."""
     if motion == "none":
         return None
+    if motion == "pan":
+        room = (PAN_SCALE - 1) / 2 * 100 * 0.9
+        dx = room
+        dy = rng.between(-0.15, 0.15) * room
+        return [_r(PAN_SCALE), _r(-dx), _r(-dy), _r(PAN_SCALE), _r(dx), _r(dy)]
     lo, hi = (1.04, 1.12) if motion == "gentle" else (1.08, 1.24)
     s0, s1 = (lo, hi) if i % 2 == 0 else (hi, lo)
     room = (lo - 1) / 2 * 100 * 0.9
@@ -787,7 +819,7 @@ def _object_position(f: _Frame, entry: dict[str, Any]) -> str:
     return ""
 
 
-_SHOW_JS = """const X=$xf,T='$transition',S=$shots,st=document.getElementById('stage');
+_SHOW_JS = """const X=$xf,T='$transition',S=$shots,Z=$zoom,st=document.getElementById('stage');
 S.forEach((s,i)=>{const q='#s'+i,f=q+' .f';
 if(s[4]>=0){if(s[0]>0){gsap.set(q,{autoAlpha:0});tl.set(q,{autoAlpha:1},s[0]);}
 if(s[4]<D)tl.set(q,{autoAlpha:0},s[4]);}
@@ -814,9 +846,9 @@ _KB_JS = (
 # Depth: the blurred back layer drifts a little, the framed picture more, the dust most, all
 # the same way, which is how near things move past a moving camera.
 _PARALLAX_JS = (
-    "const d=s[2];tl.fromTo(q+' .bk',{scale:1.2,xPercent:d*1.5},{scale:1.28,xPercent:-d*1.5,"
-    "duration:s[1],ease:'sine.inOut'},s[0]);"
-    "tl.fromTo(q+' .fg',{scale:1,xPercent:d*4.5,yPercent:d*.6},{scale:1.07,xPercent:-d*4.5,"
+    "const d=s[2];tl.fromTo(q+' .bk',{scale:1.2,xPercent:d*1.5},{scale:1.2+.08*Z,"
+    "xPercent:-d*1.5,duration:s[1],ease:'sine.inOut'},s[0]);"
+    "tl.fromTo(q+' .fg',{scale:1,xPercent:d*4.5,yPercent:d*.6},{scale:1+.07*Z,xPercent:-d*4.5,"
     "yPercent:-d*.6,duration:s[1],ease:'sine.inOut'},s[0]);"
 )
 
@@ -826,17 +858,20 @@ def _slideshow(
 ) -> tuple[str, float]:
     parallax = recipe == "parallax"
     allowed = ["order", "transition", "cut_on", "motion", "captions", "title", "narration"]
-    allowed += ["beat_pulse", "seconds"] + ([] if parallax else ["fit"])
+    allowed += ["beat_pulse", "seconds", "crossfade_s"] + ([] if parallax else ["fit"])
     p = _Params(recipe, params, allowed)
     order = _order(p, assets, clips_ok=not parallax)
     transition = p.choice("transition", ("crossfade", "cut", "push", "zoom"), "crossfade")
-    motion = p.choice("motion", ("none", "gentle", "strong"), "gentle")
+    motion = p.choice("motion", ("none", "gentle", "strong", "pan"), "gentle")
     fit = "cover" if parallax else p.choice("fit", ("cover", "contain"), "cover")
     captions = _captions(p, order)
     title = p.text("title", limit=MAX_TITLE)
     pulse = p.flag("beat_pulse", False)
+    blend = p.number("crossfade_s", MIN_BLEND_S, MAX_BLEND_S)
+    if blend is not None and transition == "cut":
+        raise RecipeError("crossfade_s needs a blend; leave it out for transition cut.")
     narration = _narration_flag(p, assets)
-    length, shots = _shots(p, assets, order, transition, narration=narration)
+    length, shots = _shots(p, assets, order, transition, narration=narration, blend=blend)
 
     rng = _Lcg(len(order) * 7919 + int(length * 10))
     u = f.u
@@ -924,6 +959,7 @@ def _slideshow(
             layers=_PARALLAX_JS if parallax else _KB_JS,
             capy=_num(1.6 * u),
             pulse="true" if pulse else "false",
+            zoom="0" if motion == "pan" else "1",
         )
         + title_js
         + dust_js

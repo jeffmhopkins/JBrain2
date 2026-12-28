@@ -1,4 +1,4 @@
-"""The meal estimate over the photo and the owner's note, clamped and snapped to the owner's
+"""The meal estimate over the photos and the owner's note, clamped and snapped to the owner's
 usuals, written back as the meal's lines (docs/plans/FOOD_TRACKER_PLAN.md §4, F8b).
 
 With the food tables downloaded, the estimate is `food.analyze`'s tool loop (the tables, and
@@ -14,6 +14,7 @@ retrying on its own: the sheet's Try again is the retry, and the owner is watchi
 from __future__ import annotations
 
 import base64
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -61,8 +62,14 @@ def user_text(inp: EstimateInput) -> str:
         parts.append(f"The owner's note:\n<note>\n{inp.note_text}\n</note>")
     else:
         parts.append("The owner typed no note.")
-    if inp.photo_sha256 is None:
+    if not inp.photos:
         parts.append("There is no photo: estimate from the note alone.")
+    elif len(inp.photos) > 1:
+        parts.append(
+            f"There are {len(inp.photos)} photos of this one meal: other foods, other angles or"
+            " a label of what was eaten. Count each food once, even when it shows in more than"
+            " one photo."
+        )
     if inp.usuals:
         listed = "\n".join(f"- {u.name}: {u.grams:g} g, {u.kcal:g} kcal" for u in inp.usuals)
         parts.append(
@@ -72,19 +79,21 @@ def user_text(inp: EstimateInput) -> str:
     return "\n\n".join(parts)
 
 
-def _images(inp: EstimateInput, photo: bytes | None) -> list[LlmImage]:
-    if photo is None:
-        return []
-    data, media_type = downscale_for_vision(photo, inp.photo_media_type or "image/jpeg")
-    return [LlmImage(media_type=media_type, data=base64.b64encode(data).decode("ascii"))]
+def _images(inp: EstimateInput, photos: Sequence[bytes]) -> list[LlmImage]:
+    """Each picture downscaled for the vision model, in the meal's order."""
+    out: list[LlmImage] = []
+    for (_, media), raw in zip(inp.photos, photos, strict=True):
+        data, media_type = downscale_for_vision(raw, media or "image/jpeg")
+        out.append(LlmImage(media_type=media_type, data=base64.b64encode(data).decode("ascii")))
+    return out
 
 
 async def estimate_items(
     router: LlmRouter,
     inp: EstimateInput,
-    photo: bytes | None,
+    photos: Sequence[bytes],
 ) -> list[ItemDraft]:
-    return (await _single(router, inp, _images(inp, photo)))[0]
+    return (await _single(router, inp, _images(inp, photos)))[0]
 
 
 async def _single(
@@ -170,8 +179,8 @@ class FoodEstimator:
             return
         trace = Trace(lambda text: self._repo.set_analysis(ctx, meal_id, text, inp.run))
         try:
-            photo = await self._blobs.get(inp.photo_sha256) if inp.photo_sha256 else None
-            drafts = await self._work_out(ctx, inp, _images(inp, photo), trace)
+            photos = [await self._blobs.get(sha) for sha, _ in inp.photos]
+            drafts = await self._work_out(ctx, inp, _images(inp, photos), trace)
             provider, model = await self._router.effective_spec(MEAL_TASK, MEAL_STRENGTH)
         except Gone:
             log.info("food.estimate_skipped", meal_id=meal_id, reason="meal gone or re-asked")

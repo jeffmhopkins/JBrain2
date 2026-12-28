@@ -57,7 +57,7 @@ function fakeBox(opts: { online?: boolean; supported?: boolean } = {}) {
       pending: state.pending,
       version: state.sent.length,
       zones: ZONES,
-      night_colors: ["Red", "Amber", "Grey"],
+      night_colors: ["Red", "Amber", "Gray"],
     });
   };
   /** The panel's next pickup: it took everything waiting and reports it back. */
@@ -77,7 +77,7 @@ describe("the settings' words", () => {
   });
 
   it("summarizes each group as the mock does", () => {
-    const colours = ["Red", "Amber", "Grey"];
+    const colours = ["Red", "Amber", "Gray"];
     expect(summary("clock", REPORTED, colours)).toBe("Night clock 21:30–06:30 · Red");
     expect(summary("clock", { ...REPORTED, night_on: 0 }, colours)).toBe("Night clock off");
     expect(summary("notices", REPORTED, colours)).toBe("Accepting · refused at night · chime");

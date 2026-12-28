@@ -69,7 +69,7 @@ export function MakeFavouriteSheet({
             });
           }}
         >
-          <StarIcon size={16} filled /> Save favourite
+          <StarIcon size={16} filled /> Save favorite
         </button>
       </div>
     </Sheet>
@@ -111,7 +111,7 @@ export function FavouritesSheet({
   }
 
   return (
-    <Sheet title="Favourites" onClose={onClose}>
+    <Sheet title="Favorites" onClose={onClose}>
       <div className="food-fav">
         {favourites.length === 0 ? (
           <p className="food-hint">

@@ -312,7 +312,7 @@ export interface WatchState {
   /** When it was paused, and the widget's last good run (a failing watch's "last good"). */
   paused_at?: string | null;
   last_ok_at?: string | null;
-  /** Whether its newest push was on the owner's day: the one rule amber is coloured by. */
+  /** Whether its newest push was on the owner's day: the one rule amber is colored by. */
   pushed_today?: boolean;
 }
 
@@ -340,7 +340,7 @@ export interface BoxWatch {
   last_push_line?: string | null;
   paused_at?: string | null;
   last_ok_at?: string | null;
-  /** Whether its newest push was on the owner's day: the one rule amber is coloured by. */
+  /** Whether its newest push was on the owner's day: the one rule amber is colored by. */
   pushed_today?: boolean;
 }
 
@@ -2539,7 +2539,7 @@ export type FollowClass = "person" | "vehicle" | "animal";
 export interface FollowRule {
   enabled: boolean;
   classes: FollowClass[];
-  /** smooth: small moves keep it centred; views: a jump to the nearest saved view. */
+  /** smooth: small moves keep it centered; views: a jump to the nearest saved view. */
   mode: "smooth" | "views";
   max_follow_s: number;
   /** Nothing followed seen for this long: back to the watch view. */
@@ -4996,7 +4996,7 @@ export interface PetState {
 }
 
 /** A kid play-button (each expands to a canned script), `say` (freeform → talk brain),
- * `color` (recolour from the phone palette), or the parent `move` (send the pet to a raw
+ * `color` (recolor from the phone palette), or the parent `move` (send the pet to a raw
  * floor point). */
 export type PetAction =
   | "dance"
@@ -5169,12 +5169,22 @@ export interface MapPlaces {
 
 export class ApiError extends Error {
   readonly status: number;
+  /** The box's `Retry-After`, in ms, when it says to send the same request again shortly. */
+  readonly retryAfterMs: number | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, retryAfterMs: number | null = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
+}
+
+/** `Retry-After` in seconds (the only form the box sends), else null. */
+function retryAfterMs(response: Response): number | null {
+  const said = response.headers?.get?.("retry-after");
+  const seconds = said ? Number(said) : Number.NaN;
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
 }
 
 type UnauthorizedHandler = () => void;
@@ -5241,7 +5251,7 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
     // Surface the backend's actionable message (FastAPI's `{detail}`) instead of a
     // bare status — e.g. "the FLUX.2 [klein] image model isn't installed…". Falls back
     // to the status when the body isn't a JSON detail.
-    throw new ApiError(response.status, await errorDetail(response));
+    throw new ApiError(response.status, await errorDetail(response), retryAfterMs(response));
   }
   return response;
 }
@@ -14811,7 +14821,8 @@ export const api = {
   async foodCreateMeal(meal: NewMeal): Promise<Meal> {
     const form = new FormData();
     form.append("client_id", meal.clientId);
-    if (meal.photo) form.append("photo", meal.photo, "meal.jpg");
+    // The field repeats, one per picture, in the composer's order.
+    (meal.photos ?? []).forEach((photo, i) => form.append("photo", photo, `meal-${i + 1}.jpg`));
     if (meal.note) form.append("note", meal.note);
     if (meal.eatenAt) form.append("eaten_at", meal.eatenAt);
     form.append("tz_offset_minutes", String(meal.tzOffsetMinutes));
@@ -15031,7 +15042,7 @@ export const api = {
     await request(`/api/food/favourites/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
-  /** Log a favourite now, with no review; the meal it returns is what Undo deletes. */
+  /** Log a favorite now, with no review; the meal it returns is what Undo deletes. */
   async foodLogFavourite(
     id: string,
     entry: { client_id: string; eaten_at?: string; tz_offset_minutes: number },

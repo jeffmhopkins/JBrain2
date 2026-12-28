@@ -5,7 +5,8 @@ this module's."""
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -20,6 +21,7 @@ from sqlalchemy.orm import defer
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.food import typical
 from jbrain.food.logic import (
+    MAX_MEAL_PHOTOS,
     ItemDraft,
     Line,
     UsualRef,
@@ -84,7 +86,7 @@ BURNED_SOURCE = "health_connect"
 # else neither reads nor writes the usuals.
 USUALS_DOMAIN = FOOD_DOMAIN
 
-# A favourite is a one-tap shortcut; past a few hundred the sheet is a list nobody scrolls,
+# A favorite is a one-tap shortcut; past a few hundred the sheet is a list nobody scrolls,
 # and the cap keeps a runaway client from filling the table.
 MAX_FAVOURITES = 200
 # The estimate's running account (F8b), as the column's CHECK holds it.
@@ -157,6 +159,12 @@ def _stuck(meal: FoodMeal) -> bool:
 RETEXT_STUCK = "this meal moved out of the food log, so it can't be counted again"
 
 
+def _photo_ids(meal: FoodMeal) -> list[str]:
+    """The first picture, then the rest: read only if loaded, as `note_answered` is."""
+    first = [str(meal.photo_attachment_id)] if meal.photo_attachment_id else []
+    return first + [str(i) for i in meal.__dict__.get("more_photo_ids") or []]
+
+
 def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
     """`analysis=False` for lists: a day's meals each carry up to 40,000 characters of
     account, which only the one meal's sheet reads (it fetches the meal)."""
@@ -168,6 +176,7 @@ def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
         note_text=meal.note_text,
         status=meal.status,  # type: ignore[arg-type]  # the column's CHECK holds it to the three
         photo_attachment_id=str(meal.photo_attachment_id) if meal.photo_attachment_id else None,
+        photo_attachment_ids=_photo_ids(meal),
         kcal=meal.kcal,
         protein_g=meal.protein_g,
         carbs_g=meal.carbs_g,
@@ -220,10 +229,10 @@ def favourite_out(row: FoodFavourite) -> FavouriteOut:
 
 
 def favourite_body(name: str, items: Sequence[FoodFavouriteItem]) -> str:
-    """A logged favourite's note text: the lines it was logged with, so the note alone says
+    """A logged favorite's note text: the lines it was logged with, so the note alone says
     what was eaten, as a photo or a typed meal's note does."""
     lines = ", ".join(f"{i.name} {i.grams:g} g" if i.grams else i.name for i in items)
-    return f"{name} (favourite): {lines}" if lines else f"{name} (favourite)"
+    return f"{name} (favorite): {lines}" if lines else f"{name} (favorite)"
 
 
 def weight_out(row: WeightEntry) -> WeightOut:
@@ -283,8 +292,8 @@ class EstimateInput:
     note_text: str | None
     eaten_at: datetime
     tz_offset_minutes: int
-    photo_sha256: str | None
-    photo_media_type: str | None
+    # Each picture's (sha256, media type), the first first; empty for a typed meal.
+    photos: list[tuple[str, str]]
     usuals: list[UsualRef]
     # Which estimate of the meal this is (`food_meals.estimate_run`).
     run: int | None = None
@@ -313,6 +322,22 @@ _UNSET = _Unset()
 class FoodRepo:
     def __init__(self, maker: async_sessionmaker[AsyncSession]):
         self._maker = maker
+
+    @asynccontextmanager
+    async def capture_lock(
+        self, ctx: SessionContext, principal_id: str, client_id: str
+    ) -> AsyncIterator[bool]:
+        """One capture of a principal's `client_id` at a time; yields False when another holds
+        it. A capture is several transactions (the note, each picture, the meal), so two
+        retries of one several-picture capture could each attach their copies before either
+        made the meal. The second is turned away rather than made to wait: a waiter would sit
+        on a pooled connection for as long as the first's uploads take, and a few of them
+        would drain the pool. The lock is a transaction's, open for the whole capture, so it
+        goes with it however the capture ends."""
+        async with scoped_session(self._maker, ctx) as session:
+            key = func.hashtextextended(f"food.capture:{principal_id}:{client_id}", 0)
+            held = await session.scalar(select(func.pg_try_advisory_xact_lock(key)))
+            yield bool(held)
 
     async def _meal(
         self, session: AsyncSession, meal_id: str, *, lock: bool = False
@@ -423,7 +448,7 @@ class FoodRepo:
     ) -> bool:
         """Claim `client_id` with a note that is born deleted, so a capture still in flight
         is refused when it lands. One insert, never a live note to delete afterwards: a
-        crash in between would otherwise leave the meal the owner cancelled on the log.
+        crash in between would otherwise leave the meal the owner canceled on the log.
         Nothing is derived from a note that never lived, so there is nothing to purge.
 
         False when a note already holds the client_id (the capture landed first)."""
@@ -569,13 +594,14 @@ class FoodRepo:
             ).scalar_one_or_none()
             if note is None or note.deleted_at is not None:
                 return None
-            photo = None
-            if meal.photo_attachment_id is not None:
-                photo = (
-                    await session.execute(
-                        select(Attachment).where(Attachment.id == meal.photo_attachment_id)
-                    )
-                ).scalar_one_or_none()
+            ids = [uuid.UUID(i) for i in _photo_ids(meal)][:MAX_MEAL_PHOTOS]
+            found = (
+                (await session.execute(select(Attachment).where(Attachment.id.in_(ids))))
+                .scalars()
+                .all()
+            )
+            by_id = {a.id: a for a in found}
+            photos = [(by_id[i].sha256, by_id[i].media_type) for i in ids if i in by_id]
             usuals = (
                 (
                     await session.execute(
@@ -593,8 +619,7 @@ class FoodRepo:
                 note_text=meal.note_text,
                 eaten_at=meal.eaten_at,
                 tz_offset_minutes=meal.tz_offset_minutes,
-                photo_sha256=photo.sha256 if photo else None,
-                photo_media_type=photo.media_type if photo else None,
+                photos=photos,
                 usuals=[usual_ref(u) for u in usuals],
                 run=meal.estimate_run,
             )
@@ -1395,7 +1420,7 @@ class FoodRepo:
             now = datetime.now(UTC)
             meal.approved_at = now
             meal.updated_at = now
-            # A favourite Jerv proposed counts as used once it is logged, as a tap's does.
+            # A favorite Jerv proposed counts as used once it is logged, as a tap's does.
             if meal.favourite_id is not None:
                 fav = await self._favourite(session, str(meal.favourite_id), lock=True)
                 if fav is not None:
@@ -1437,7 +1462,7 @@ class FoodRepo:
             ).scalar_one()
 
     async def favourite_by_name(self, ctx: SessionContext, name: str) -> FavouriteOut | None:
-        """The favourite with this name, case-blind, as its unique key holds it."""
+        """The favorite with this name, case-blind, as its unique key holds it."""
         wanted = name.strip().casefold()
         for fav in await self.list_favourites(ctx):
             if fav.name.casefold() == wanted:
@@ -1479,7 +1504,7 @@ class FoodRepo:
                 if meal is None:
                     return None
                 if meal.approved_at is None:
-                    raise FoodConflict("log this meal before making it a favourite")
+                    raise FoodConflict("log this meal before making it a favorite")
                 if not meal.items:
                     raise FoodConflict("this meal has nothing to save")
                 count = (
@@ -1487,7 +1512,7 @@ class FoodRepo:
                 ).scalar_one()
                 if count >= MAX_FAVOURITES:
                     raise FoodConflict(
-                        f"there are {MAX_FAVOURITES} favourites already; delete one first"
+                        f"there are {MAX_FAVOURITES} favorites already; delete one first"
                     )
                 fav = FoodFavourite(name=name, times_used=0, domain_code=meal.domain_code)
                 session.add(fav)
@@ -1506,7 +1531,7 @@ class FoodRepo:
                     )
                 await session.flush()
                 if meal.domain_code == USUALS_DOMAIN:
-                    # Only a food with no usual yet is remembered: saving a favourite is
+                    # Only a food with no usual yet is remembered: saving a favorite is
                     # not a use of each line, and an existing usual holds the owner's own
                     # numbers, which this meal's portion must not overwrite.
                     for item in meal.items:
@@ -1517,7 +1542,7 @@ class FoodRepo:
         except IntegrityError as exc:
             if not _is_duplicate(exc, "food_favourites_name_idx"):
                 raise
-            raise FoodConflict("a favourite already has that name") from None
+            raise FoodConflict("a favorite already has that name") from None
 
     async def rename_favourite(
         self, ctx: SessionContext, favourite_id: str, name: str
@@ -1533,7 +1558,7 @@ class FoodRepo:
         except IntegrityError as exc:
             if not _is_duplicate(exc, "food_favourites_name_idx"):
                 raise
-            raise FoodConflict("a favourite already has that name") from None
+            raise FoodConflict("a favorite already has that name") from None
 
     async def delete_favourite(self, ctx: SessionContext, favourite_id: str) -> bool:
         async with scoped_session(self._maker, ctx) as session:
@@ -1546,8 +1571,8 @@ class FoodRepo:
     async def favourite_note(
         self, ctx: SessionContext, favourite_id: str
     ) -> tuple[str, str] | None:
-        """The body a logged favourite's note carries and the domain it is made in (the
-        favourite's, which its meal takes too); None when there is no such favourite."""
+        """The body a logged favorite's note carries and the domain it is made in (the
+        favorite's, which its meal takes too); None when there is no such favorite."""
         async with scoped_session(self._maker, ctx) as session:
             fav = await self._favourite(session, favourite_id)
             if fav is None:
@@ -1565,10 +1590,10 @@ class FoodRepo:
         approve: bool = True,
         proposed: Provenance | None = None,
     ) -> tuple[MealOut, bool] | None:
-        """A meal made from the favourite's lines, logged at once: its count was approved
-        when the favourite was saved. As `create_meal`, a racing twin's meal comes back with
-        False; None when the favourite is gone. With `approve` False (Jerv's log_food, when
-        the favourite's name was not the owner's own words) the meal waits for his approval
+        """A meal made from the favorite's lines, logged at once: its count was approved
+        when the favorite was saved. As `create_meal`, a racing twin's meal comes back with
+        False; None when the favorite is gone. With `approve` False (Jerv's log_food, when
+        the favorite's name was not the owner's own words) the meal waits for his approval
         on a held note, and counts as a use only once logged."""
         existing = await self.meal_for_note(ctx, note_id)
         if existing is not None:

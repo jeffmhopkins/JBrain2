@@ -1,6 +1,6 @@
 ---
 name: make_video
-version: 9
+version: 10
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -14,7 +14,7 @@ params:
       description: "A built-in video, no HTML needed: slideshow (photos, cut to the track), title_card, lyrics, spectrum (the track drawn as bars, a ring or a wave), parallax (photos with depth) or chart_story. Give this or draft_id, not both."
     params:
       type: object
-      description: "The recipe's options; every recipe takes seconds (5-900). slideshow: order (picture names), transition (crossfade, cut, push, zoom), cut_on (bar, beat, 4bars, even), motion (none, gentle, strong), captions, title, narration (true/false), fit (cover, contain), beat_pulse. parallax: slideshow's, but no fit. title_card: title (required), subtitle, background (a color or picture name), style (clean, bold, cinematic). lyrics: lines (required; strings, or {text, at} with at in seconds), background (picture names), style (clean, bold, cinematic). spectrum: style (bars, ring, wave), background, color (one, or two to blend: \"purple and cyan\"), title. chart_story: steps (required; each {title, labels, values, unit?, note?}, at most 12 bars), narration (true/false). Every recipe also takes finish, the look the renderer adds as it encodes: {grade, grain, vignette} as a page's data-finish takes it (check_video). Leave it out for the defaults."
+      description: "The recipe's options; every recipe takes seconds (5-900). slideshow: order (picture names), transition (crossfade, cut, push, zoom), cut_on (bar, beat, 4bars, even), motion (none, gentle, strong, pan: a slow sideways slide with no zoom), crossfade_s (0.2-8, how long each blend lasts; default about 1 s), captions, title, narration (true/false), fit (cover, contain), beat_pulse. parallax: slideshow's, but no fit. title_card: title (required), subtitle, background (a color or picture name), style (clean, bold, cinematic). lyrics: lines (required; strings, or {text, at} with at in seconds), background (picture names), style (clean, bold, cinematic). spectrum: style (bars, ring, wave), background, color (one, or two to blend: \"purple and cyan\"), title. chart_story: steps (required; each {title, labels, values, unit?, note?}, at most 12 bars), narration (true/false). Every recipe also takes finish, the look the renderer adds as it encodes: {grade, grain, vignette} as a page's data-finish takes it (check_video). Leave it out for the defaults."
     draft_id:
       type: string
       description: A draft_id check_video or read_video gave in this chat (its first 8+ characters are enough), to render that page as it now stands.
@@ -38,6 +38,7 @@ examples:
   - {recipe: "slideshow"}
   - {recipe: "slideshow", params: {transition: "push", cut_on: "beat", title: "Beach Day"}, title: "Beach Day"}
   - {recipe: "title_card", params: {title: "Summer 2026", style: "cinematic"}, aspect: "portrait"}
+  - {recipe: "slideshow", params: {motion: "pan", crossfade_s: 4, cut_on: "4bars"}}
   - {recipe: "slideshow", params: {finish: {grade: "warm", grain: 0.2, vignette: 0.3}}}
   - {draft_id: "6f1c2a9e-0000-4000-8000-000000000001", quality: "draft"}
   - {draft_id: "6f1c2a9e-0000-4000-8000-000000000001", span: [20, 30]}
@@ -48,7 +49,11 @@ pictures, clips, track and narration `video_assets` gathered in this chat.
 For photos and a track, call `video_assets` and then `make_video` with
 `recipe="slideshow"`: it runs the track's length (60 s with no track; on its own it stops at
 3 minutes, and `seconds` sets up to 15), cuts on the bar when the beat is clear, and shows the pictures in the order given. Don't ask
-the owner about settings first; the defaults are chosen for that.
+the owner about settings first; the defaults are chosen for that. For slow music (a ballad,
+ambient, jazz) or when the owner asks for slow pans and long fades, keep the recipe and pass
+`motion="pan"` (it slides without zooming in and out on each shot), a `crossfade_s` of 3-6,
+and `cut_on="4bars"` or `"even"` so the shots are long enough to hold the blend; leave
+`beat_pulse` off. A page by hand is not needed for that.
 
 For a page of your own, write it with `check_video` and pass its `draft_id` here, never the
 page itself. A 1080p render takes about 1.3 s per second of video, a draft about 40% of

@@ -546,6 +546,44 @@ except Exception: print("")')
     done
     echo "video $JOB still pending after 600s; poll: debug-connect.sh raw GET /api/debug/jobs/$JOB" >&2; exit 1 ;;
 
+  cards) # <attachment_id>... [--crops DIR] — scan one video, or photos, for trading cards and price them
+    ATTS="" CROPS=""
+    while [ "${1:-}" != "" ]; do
+      case "$1" in
+        --crops) CROPS="$2"; shift 2 ;;
+        -*) echo "unknown flag: $1" >&2; exit 2 ;;
+        *) ATTS="$ATTS $1"; shift ;;
+      esac
+    done
+    [ -n "$ATTS" ] || { echo "usage: debug-connect.sh cards <attachment_id>... [--crops DIR]" >&2; exit 2; }
+    body="$(ATTS="$ATTS" CROPS="$CROPS" python3 -c 'import json,os; print(json.dumps({"attachment_ids": os.environ["ATTS"].split(), "with_crops": bool(os.environ["CROPS"])}))')"
+    JOB=$(_call POST /api/debug/cards-async "$body" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("job_id",""))')
+    [ -n "$JOB" ] || { echo "no job id — the scan was refused" >&2; exit 1; }
+    # Thirty minutes: a long stack is a vision read per held card, and two for an unsure number.
+    DEADLINE=$(( $(date +%s) + 1800 ))
+    while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+      OUT=$(_call GET "/api/debug/jobs/$JOB" 2>/dev/null) || OUT=""
+      ST=$(printf '%s' "$OUT" | python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("status",""))
+except Exception: print("")')
+      if [ -n "$ST" ] && [ "$ST" != "pending" ]; then
+        # The crops are written out as files rather than printed: base64 JPEGs drown the JSON.
+        printf '%s' "$OUT" | CROPS="$CROPS" python3 -c 'import base64,json,os,sys
+d = json.load(sys.stdin); out = os.environ.get("CROPS")
+for i, c in enumerate(((d.get("result") or {}).get("cards") or []), 1):
+    b = c.pop("crop_jpeg_b64", None)
+    if out and b:
+        os.makedirs(out, exist_ok=True)
+        c["crop_file"] = os.path.join(out, "card-%02d.jpg" % i)
+        open(c["crop_file"], "wb").write(base64.b64decode(b))
+print(json.dumps(d, indent=2))'
+        [ "$ST" = "done" ] || exit 1
+        exit 0
+      fi
+      sleep 5
+    done
+    echo "cards $JOB still pending after 1800s; poll: debug-connect.sh raw GET /api/debug/jobs/$JOB" >&2; exit 1 ;;
+
   sql)
     SQL="$(_text_arg "$@")"
     [ -n "$SQL" ] || { echo "usage: debug-connect.sh sql '<select ...>'" >&2; exit 2; }

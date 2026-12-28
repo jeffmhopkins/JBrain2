@@ -1,0 +1,285 @@
+"""Matching a read card to the public card catalog, and its market price (TCGdex).
+
+TCGdex (api.tcgdex.net) is free, needs no key, and carries TCGplayer and Cardmarket prices
+refreshed daily. What it is sent is the card's printed name and nothing else: the query is
+`name=eq:<name>`, and the number, illustrator and HP that settle which printing it is are
+compared here, on the box. No frame, crop or anything about the owner leaves.
+
+A card the catalog cannot place, or can place more than one way, comes back with its
+candidates so the owner can be asked, never with a silent best guess.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+import structlog
+
+from jbrain.cards.read import CardRead
+
+log = structlog.get_logger()
+
+DEFAULT_BASE_URL = "https://api.tcgdex.net/v2/en"
+_TIMEOUT_S = 15.0
+# The candidates fetched in full to compare; a name with more printings than this whose
+# number did not narrow it is asked about rather than fetched exhaustively.
+_MAX_DETAILS = 8
+# Rough share of near-mint market price a played copy sells for. The catalog prices near mint
+# only; these turn that into a figure for the copy in the photo, labeled an estimate.
+CONDITION_FACTOR = {"NM": 1.0, "LP": 0.8, "MP": 0.6, "HP": 0.4, "unknown": 1.0}
+# What a printed card name can look like. Anything else the model "read" (a sentence on a
+# letter behind the cards, words printed to steer it) is not sent to the catalog at all.
+_CARD_NAME = re.compile(r"^[^\W\d_][\w .'’:&!?♀♂δé-]{0,39}$")
+_MAX_NAME_WORDS = 5
+# Suffixes the printed name may carry that the catalog spells differently or not at all.
+_SUFFIX = re.compile(r"\s+(ex|EX|V|VMAX|VSTAR|GX|LV\.X|BREAK|δ)$")
+
+
+@dataclass(frozen=True)
+class Price:
+    source: str
+    variant: str
+    currency: str
+    market: float
+    low: float | None
+    updated: str | None
+
+
+@dataclass(frozen=True)
+class Match:
+    catalog_id: str
+    name: str
+    number: str
+    set_name: str
+    set_total: int | None
+    rarity: str | None
+    illustrator: str | None
+    types: tuple[str, ...]
+    price: Price | None
+
+
+@dataclass(frozen=True)
+class Lookup:
+    """`match` when one printing is clearly it; otherwise `candidates` to ask about."""
+
+    match: Match | None
+    candidates: tuple[Match, ...] = ()
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class _Number:
+    local: str
+    digits: int | None
+    total: int | None
+
+
+def parse_number(raw: str | None) -> _Number | None:
+    """'064/128' → local 064 of 128; 'SWSH223' → local SWSH223, no total."""
+    if not raw:
+        return None
+    text = raw.strip().replace(" ", "")
+    local, _, total = text.partition("/")
+    if not local:
+        return None
+    digits = re.sub(r"\D", "", local)
+    total_digits = re.sub(r"\D", "", total)
+    return _Number(
+        local=local.upper(),
+        digits=int(digits) if digits and local.isdigit() else None,
+        total=int(total_digits) if total_digits else None,
+    )
+
+
+def _same_local(number: _Number, local_id: str) -> bool:
+    if number.digits is not None and local_id.isdigit():
+        return int(local_id) == number.digits
+    return local_id.upper() == number.local
+
+
+def pick_price(pricing: Any, *, first_edition: bool) -> Price | None:
+    """The TCGplayer market price of the variant this copy is, else Cardmarket's trend."""
+    if not isinstance(pricing, dict):
+        return None
+    tcg = pricing.get("tcgplayer")
+    if isinstance(tcg, dict):
+        variants = {
+            k: v
+            for k, v in tcg.items()
+            if isinstance(v, dict) and isinstance(v.get("marketPrice"), int | float)
+        }
+        first = [k for k in variants if k.lower().startswith("1stedition")]
+        rest = [k for k in variants if k not in first and not k.lower().startswith("reverse")]
+        reverse = [k for k in variants if k not in first and k not in rest]
+        order = (first if first_edition else []) + [
+            k for k in ("holofoil", "normal", "unlimitedHolofoil", "unlimited") if k in rest
+        ]
+        # A copy without the stamp is never priced as a 1st Edition: that is many times over.
+        order += [k for k in rest if k not in order] + reverse
+        if order:
+            key = order[0]
+            chosen = variants[key]
+            low = chosen.get("lowPrice")
+            return Price(
+                source="tcgplayer",
+                variant=key,
+                currency=str(tcg.get("unit") or "USD"),
+                market=float(chosen["marketPrice"]),
+                low=float(low) if isinstance(low, int | float) else None,
+                updated=tcg.get("updated") if isinstance(tcg.get("updated"), str) else None,
+            )
+    market = pricing.get("cardmarket")
+    if isinstance(market, dict) and isinstance(market.get("trend"), int | float):
+        low = market.get("low")
+        return Price(
+            source="cardmarket",
+            variant="trend",
+            currency=str(market.get("unit") or "EUR"),
+            market=float(market["trend"]),
+            low=float(low) if isinstance(low, int | float) else None,
+            updated=market.get("updated") if isinstance(market.get("updated"), str) else None,
+        )
+    return None
+
+
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _str(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _set_total(detail: dict[str, Any]) -> int | None:
+    official = _dict(_dict(detail.get("set")).get("cardCount")).get("official")
+    return official if isinstance(official, int) else None
+
+
+def _match(detail: dict[str, Any], *, first_edition: bool) -> Match:
+    card_set = _dict(detail.get("set"))
+    raw_types = detail.get("types")
+    types: list[Any] = raw_types if isinstance(raw_types, list) else []
+    return Match(
+        catalog_id=str(detail.get("id", "")),
+        name=str(detail.get("name", "")),
+        number=str(detail.get("localId", "")),
+        set_name=str(card_set.get("name", "")),
+        set_total=_set_total(detail),
+        rarity=_str(detail.get("rarity")),
+        illustrator=_str(detail.get("illustrator")),
+        types=tuple(str(t) for t in types),
+        price=pick_price(detail.get("pricing"), first_edition=first_edition),
+    )
+
+
+def _fold(text: Any) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower() if isinstance(text, str) else "")
+
+
+def score(read: CardRead, number: _Number | None, detail: dict[str, Any]) -> int:
+    """How well a printing fits what was read. The set size printed after the slash is the
+    strongest tell between reprints of one name and number; illustrator and HP break the
+    rest of the ties."""
+    points = 0
+    if number is not None and number.total is not None and _set_total(detail) == number.total:
+        points += 3
+    if read.illustrator and _fold(read.illustrator) == _fold(detail.get("illustrator")):
+        points += 2
+    if read.hp is not None and detail.get("hp") == read.hp:
+        points += 1
+    if _fold(read.name) == _fold(detail.get("name")):
+        points += 1
+    return points
+
+
+def _agrees(read: CardRead, number: _Number | None, detail: dict[str, Any]) -> bool:
+    if _fold(read.name) != _fold(detail.get("name")):
+        return False
+    total = _set_total(detail)
+    return number is None or number.total is None or not total or total == number.total
+
+
+class CardCatalog:
+    def __init__(
+        self,
+        base_url: str = DEFAULT_BASE_URL,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._base = base_url.rstrip("/")
+        self._transport = transport
+        # One scan asks about the same name and printing many times (a card shown twice,
+        # several commons of one Pokémon); the catalog answers once per run.
+        self._cache: dict[str, Any] = {}
+
+    async def _get(self, client: httpx.AsyncClient, path: str, params: dict[str, str]) -> Any:
+        key = path + "?" + "&".join(f"{k}={v}" for k, v in sorted(params.items()))
+        if key not in self._cache:
+            resp = await client.get(f"{self._base}{path}", params=params)
+            if resp.status_code == 404:
+                self._cache[key] = None
+            else:
+                resp.raise_for_status()
+                self._cache[key] = resp.json()
+        return self._cache[key]
+
+    async def _briefs(self, client: httpx.AsyncClient, name: str) -> list[dict[str, Any]]:
+        names = [name]
+        bare = _SUFFIX.sub("", name)
+        if bare != name:
+            names.append(bare)
+        for query in names:
+            found = await self._get(client, "/cards", {"name": f"eq:{query}"})
+            if isinstance(found, list) and found:
+                return [b for b in found if isinstance(b, dict)]
+        found = await self._get(client, "/cards", {"name": name})
+        return [b for b in found if isinstance(b, dict)] if isinstance(found, list) else []
+
+    async def lookup(self, read: CardRead) -> Lookup:
+        """The printing `read` is, priced. Network or catalog failures come back as a reason,
+        never raised: one card the catalog cannot answer must not sink the scan."""
+        if read.kind == "other_game":
+            return Lookup(None, reason="not a Pokémon card: the catalog has no price for it")
+        if not _CARD_NAME.match(read.name) or len(read.name.split()) > _MAX_NAME_WORDS:
+            return Lookup(None, reason="what was read does not look like a card name")
+        number = parse_number(read.number)
+        try:
+            async with httpx.AsyncClient(timeout=_TIMEOUT_S, transport=self._transport) as client:
+                briefs = await self._briefs(client, read.name)
+                numbered: list[dict[str, Any]] = []
+                if number is not None:
+                    numbered = [b for b in briefs if _same_local(number, str(b.get("localId", "")))]
+                    briefs = numbered or briefs
+                if not briefs:
+                    return Lookup(None, reason="no card by that name in the catalog")
+                details = await asyncio.gather(
+                    *(self._get(client, f"/cards/{b['id']}", {}) for b in briefs[:_MAX_DETAILS])
+                )
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("cards.catalog_failed", error=type(exc).__name__)
+            return Lookup(None, reason="the card catalog did not answer")
+        found = [d for d in details if isinstance(d, dict) and d.get("id")]
+        if not found:
+            return Lookup(None, reason="the card catalog did not answer")
+        ranked = sorted(found, key=lambda d: score(read, number, d), reverse=True)
+        matches = tuple(_match(d, first_edition=read.first_edition) for d in ranked)
+        top = score(read, number, ranked[0])
+        runner = score(read, number, ranked[1]) if len(ranked) > 1 else -1
+        # Taken without asking only when it carries the number that was read, its name is the
+        # printed name (not "Charizard" for "Charizard ex"), and its set size does not
+        # contradict the one printed after the slash.
+        if numbered and top > runner and _agrees(read, number, ranked[0]):
+            return Lookup(matches[0], matches[1:4])
+        if number is None:
+            reason = "the number could not be read"
+        elif not numbered:
+            reason = "no printing of that name has the number that was read"
+        elif top > runner:
+            reason = "the closest printing's name or set size differs from what was read"
+        else:
+            reason = "more than one printing fits what was read"
+        return Lookup(None, matches[:4], reason=reason)

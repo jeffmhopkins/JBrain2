@@ -79,7 +79,7 @@ _NEGATION = re.compile(r"\b(?:no|not|don[’']?t|do not|never|skip|without)\b", 
 
 
 def _favourite_named(name: str, owner_words: tuple[str, ...]) -> bool:
-    """The owner's latest message names the favourite as a whole phrase, case-blind, with no
+    """The owner's latest message names the favorite as a whole phrase, case-blind, with no
     "no", "don't", "not" or "skip" ahead of it ("don't log my morning coffee" names it too).
     Only his own words count: the model's paraphrase of them, or a name read off a photo, is
     never here."""
@@ -360,12 +360,12 @@ def build_food_log_handlers(
                 principal_id=session.principal_id,
                 client_id=_client_id("meal", ctx, f"{photo_raw or ''}|{text}"),
                 text=text or None,
-                photo=stored,
+                photos=[stored] if stored is not None else [],
                 eaten_at=at,
                 tz_offset_minutes=tz,
                 proposed=_provenance(ctx),
             )
-        except (FoodConflict, capture.CaptureDeleted) as exc:
+        except (FoodConflict, capture.CaptureDeleted, capture.CaptureBusy) as exc:
             return ToolOutput(f"Couldn't propose the meal: {exc}.")
         meal = await wait_estimate(meal, ctx, session)
         return _card(meal, _waiting_lead(meal, ctx.spoken), spoken=ctx.spoken)
@@ -375,10 +375,10 @@ def build_food_log_handlers(
         fav: FavouriteOut | None = await food.favourite_by_name(session, name) if name else None
         if fav is None:
             names = [f.name for f in await food.list_favourites(session)]
-            listing = _framed("food_favourites", "the owner's favourites:", names) if names else []
+            listing = _framed("food_favourites", "the owner's favorites:", names) if names else []
             return ToolOutput(
-                "\n".join([f"No favourite has that name. {len(names)} saved.", *listing]),
-                result_brief="no such favourite",
+                "\n".join([f"No favorite has that name. {len(names)} saved.", *listing]),
+                result_brief="no such favorite",
             )
         when = _eaten_at(arguments.get("eaten_at"), ctx)
         if isinstance(when, str):
@@ -407,13 +407,13 @@ def build_food_log_handlers(
                 proposed=_provenance(ctx),
             )
         except (FoodConflict, capture.CaptureDeleted) as exc:
-            return ToolOutput(f"Couldn't log the favourite: {exc}.")
+            return ToolOutput(f"Couldn't log the favorite: {exc}.")
         if meal is None:
-            return ToolOutput("That favourite was just deleted.", result_brief="gone")
+            return ToolOutput("That favorite was just deleted.", result_brief="gone")
         if now:
             return _card(
                 meal,
-                "Logged the owner's favourite. He can Undo it on the card.",
+                "Logged the owner's favorite. He can Undo it on the card.",
                 spoken=ctx.spoken,
                 logged_now=True,
             )

@@ -10746,7 +10746,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
         "Athens",
         "Sydney",
       ],
-      night_colors: ["Red", "Amber", "Grey"],
+      night_colors: ["Red", "Amber", "Gray"],
     });
   }
   // --- hold-to-dictate: every phrase is "heard" as the same sentence, so the composer's

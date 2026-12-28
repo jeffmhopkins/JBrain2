@@ -1,9 +1,9 @@
 // JHealth (docs/plans/FOOD_TRACKER_PLAN.md F1-F4; binding mocks docs/mocks/food-tracker/
 // and its health-tabs/): three tabs, Today / Trends / Log, over the docked bar (Weight,
-// Favourites, Type, Photo). Today is F1's page (mock B with A's sheets). A photo or a typed
+// Favorites, Type, Photo). Today is F1's page (mock B with A's sheets). A photo or a typed
 // meal goes to the box at once and is counted there, but it is logged only when the owner
 // approves the count; until then it waits on Today as Needs review, so leaving loses nothing.
-// A logged meal can be starred (or held) to save it as a favourite, logged again in one tap.
+// A logged meal can be starred (or held) to save it as a favorite, logged again in one tap.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, foodPhotoUrl } from "../api/client";
@@ -34,6 +34,7 @@ import { TypeSheet, slotTime } from "../food/TypeSheet";
 import { WeightRow } from "../food/WeightRow";
 import { WeightSheet } from "../food/WeightSheet";
 import { flushCancels, queueCancel } from "../food/cancelQueue";
+import { draftTime, useDraft } from "../food/draftPhotos";
 import {
   dayTitle,
   kcalText,
@@ -44,7 +45,6 @@ import {
   tzOffsetMinutes,
 } from "../food/format";
 import { useBurnedSync } from "../food/healthConnect";
-import { LOG_NOW_AFTER_MS, photoTakenAt } from "../food/photoTime";
 import type { Favourite, FoodDay, Meal, MealLabel, WeightUnit } from "../food/types";
 import type { SyncStatus } from "../notes/useNotes";
 import { FOOD_PHOTO_MAX, shrinkPhoto } from "../voicePhoto";
@@ -57,7 +57,12 @@ export const POLL_MS = 2000;
 // polling a job that is not coming back.
 export const POLL_GIVE_UP_MS = 120_000;
 const PENDING = "pending-";
-// A held press on a logged meal opens Make a favourite; MealsCard owns the timing.
+/** Sends of one meal turned away because an earlier send of it is still saving: past this it
+ *  is left Not saved, to retry by hand. */
+const BUSY_RETRIES = 5;
+/** What the box refuses for what was sent rather than for being unreachable. */
+const REFUSED_SEND = new Set([413, 415, 422]);
+// A held press on a logged meal opens Make a favorite; MealsCard owns the timing.
 export { LONG_PRESS_MS } from "../food/MealsCard";
 export const TOAST_MS = 6000;
 
@@ -101,7 +106,7 @@ interface Toast {
 /** A capture on its way to the box: a photo, a typed sentence, or both. */
 interface PendingPhoto {
   clientId: string;
-  blob?: Blob;
+  blobs?: Blob[];
   note?: string;
   eatenAt: string;
 }
@@ -136,7 +141,7 @@ function blankMeal(id: string, eatenAt: string): Meal {
   };
 }
 
-/** The box's own rule (backend food/logic.py `meal_label`), so the optimistic row is labelled
+/** The box's own rule (backend food/logic.py `meal_label`), so the optimistic row is labeled
  *  as the saved meal will be. */
 export function guessLabel(at: Date): Meal["meal_label"] {
   const minute = at.getHours() * 60 + at.getMinutes();
@@ -182,8 +187,11 @@ export function FoodScreen({
   const [stale, setStale] = useState<ReadonlySet<string>>(new Set());
   // Meals the box refused to estimate again (409), with its words: no more polls or retries.
   const [refused, setRefused] = useState<ReadonlyMap<string, string>>(new Map());
-  // The picture just taken, so the row and sheet never wait on the box to show it back.
-  const [photos, setPhotos] = useState<Record<string, string>>({});
+  // The pictures just sent, so the row and sheet never wait on the box to show them back.
+  const [photos, setPhotos] = useState<Record<string, string[]>>({});
+  // The composer's words and pictures, kept here so they outlive the sheet while the
+  // viewfinder is up.
+  const draft = useDraft(shrink);
   const [sheet, setSheet] = useState<SheetState>(null);
   /** The night whose stage lanes are open, by the date it ended. */
   const [night, setNight] = useState<string | null>(null);
@@ -194,11 +202,20 @@ export function FoodScreen({
   // Meals from a picture chosen from the phone, by meal id, and where their time came from:
   // the review says so beside the time, which the owner may need to change.
   const [picked, setPicked] = useState<ReadonlyMap<string, Taken>>(new Map());
-  // Our own full-screen viewfinder where the page can open the camera, else the phone's app.
-  const [shooting, setShooting] = useState(false);
+  // Our own full-screen viewfinder where the page can open the camera, else the phone's app; and
+  // whether the composer opened it, which backing out of it returns to.
+  const [shooting, setShooting] = useState<null | "screen" | "composer">(null);
   const pendingPhotos = useRef(new Map<string, PendingPhoto>());
   // Photos deleted while still uploading: their meal is deleted again once the box answers.
   const cancelled = useRef(new Set<string>());
+  const busyTries = useRef(new Map<string, number>());
+  const busyTimers = useRef(new Set<number>());
+  useEffect(
+    () => () => {
+      for (const timer of busyTimers.current) window.clearTimeout(timer);
+    },
+    [],
+  );
   const pollStart = useRef(new Map<string, number>());
   // The last account seen per meal: while it keeps growing the box is still working the
   // meal out, so the give-up clock starts over rather than calling a busy estimate stale.
@@ -218,7 +235,7 @@ export function FoodScreen({
   useEffect(() => {
     if (!cameraCue) return;
     // A page needs no tap to open the camera itself, only to hand off to the phone's app.
-    if (cameraSupported()) return setShooting(true);
+    if (cameraSupported()) return setShooting("screen");
     const nav = navigator as Navigator & { userActivation?: { isActive: boolean } };
     if (nav.userActivation?.isActive) fileRef.current?.click();
     else setCue(true);
@@ -255,8 +272,9 @@ export function FoodScreen({
         if (gone) return;
         // A meal waiting for approval sits on the day's list too, marked Needs review.
         setDay({ ...d, date, meals: [...d.meals, ...(d.needs_review ?? [])] });
-        // A fresh read is the box's current word, so an earlier refusal no longer stands.
-        setRefused(new Map());
+        // A fresh read is the box's current word, so an earlier refusal no longer stands; a
+        // meal it refused to take is only here, and keeps its refusal.
+        setRefused((r) => new Map([...r].filter(([id]) => id.startsWith(PENDING))));
         flush();
         const seen = new Set([...d.meals, ...(d.needs_review ?? [])].map((m) => m.id));
         setLocal((list) => list.filter((m) => !seen.has(m.id)));
@@ -357,22 +375,47 @@ export function FoodScreen({
     try {
       meal = await api.foodCreateMeal({
         clientId: job.clientId,
-        ...(job.blob ? { photo: job.blob } : {}),
+        ...(job.blobs?.length ? { photos: job.blobs } : {}),
         ...(job.note ? { note: job.note } : {}),
         eatenAt: job.eatenAt,
         tzOffsetMinutes: tzOffsetMinutes(new Date(job.eatenAt)),
       });
     } catch (e) {
+      // A 409 with Retry-After: the box is still saving an earlier send of this same meal (a
+      // retry that overlapped a slow upload). Sent again shortly, it finds that meal.
+      const tries = busyTries.current.get(pid) ?? 0;
+      if (
+        e instanceof ApiError &&
+        e.status === 409 &&
+        e.retryAfterMs !== null &&
+        tries < BUSY_RETRIES &&
+        !cancelled.current.has(pid)
+      ) {
+        busyTries.current.set(pid, tries + 1);
+        const timer = window.setTimeout(() => {
+          busyTimers.current.delete(timer);
+          void save(pid);
+        }, e.retryAfterMs);
+        busyTimers.current.add(timer);
+        return;
+      }
+      busyTries.current.delete(pid);
       const gone = cancelled.current.delete(pid);
-      // 409: that client_id's meal was deleted — nothing to keep.
-      if (e instanceof ApiError && e.status === 409) {
+      if (e instanceof ApiError && e.status === 409 && e.retryAfterMs === null) {
+        // That client_id's meal was deleted — nothing to keep.
         forget(pid);
         dropPhoto(pid);
       } else if (!gone) {
         setUnsaved((s) => new Set(s).add(pid));
+        // Refused for what was sent (a photo the box can't read, too large): sending it
+        // again won't help, so the sheet says why, in the box's words, and offers no retry.
+        if (e instanceof ApiError && REFUSED_SEND.has(e.status)) {
+          setRefused((r) => new Map(r).set(pid, e.message));
+        }
       }
       return;
     }
+    busyTries.current.delete(pid);
     pendingPhotos.current.delete(pid);
     // Deleted while uploading: the by-client delete in the queue removes it on the box.
     if (cancelled.current.delete(pid)) {
@@ -382,8 +425,8 @@ export function FoodScreen({
     flush();
     pollStart.current.set(meal.id, Date.now());
     setPhotos((p) => {
-      const { [pid]: url, ...rest } = p;
-      return url ? { ...rest, [meal.id]: url } : p;
+      const { [pid]: urls, ...rest } = p;
+      return urls ? { ...rest, [meal.id]: urls } : p;
     });
     setLocal((list) => list.map((m) => (m.id === pid ? meal : m)));
     setPicked((m) => {
@@ -396,52 +439,57 @@ export function FoodScreen({
     setSheet((s) => (s?.kind === "meal" && s.id === pid ? { kind: "meal", id: meal.id } : s));
   }
 
-  async function onPhoto(file: File, chosen = false) {
-    // Read before shrinking: a redrawn picture has lost its EXIF.
-    const taken = chosen ? await photoTakenAt(file) : null;
-    let blob: Blob = file;
-    try {
-      blob = await shrink(file);
-    } catch {
-      // a picture this browser can't redraw still goes up as taken
-    }
+  /** A shot or picked pictures go to the composer, not to the box: nothing is counted until
+   *  the owner sends them, with his words if he has any. */
+  async function addPhotos(files: File[], chosen: boolean) {
+    if (files.length === 0) return;
+    await draft.add(files, chosen);
+    loadFavourites();
+    setSheet({ kind: "type" });
+  }
+
+  /** The time a composed meal starts from before its slot: its first picture's (a shot is now),
+   *  else now on today or noon on the day shown. */
+  function composeBase(now: Date): { base: Date; taken: Taken | undefined } {
+    const { at, taken } = draftTime(draft.photos, now);
+    return { base: at ?? (logDate === today ? now : new Date(noonOf(logDate))), taken };
+  }
+
+  /** The composer's send: its pictures and words as one meal, counted on the box. */
+  async function onCompose(text: string, slot: MealLabel) {
+    const pics = draft.photos;
     const clientId = crypto.randomUUID();
     const pid = `${PENDING}${clientId}`;
-    const now = new Date();
-    // Days old, it's most likely what he's eating now: logged now, its own time one tap away.
-    const old = taken !== null && now.getTime() - taken.at.getTime() > LOG_NOW_AFTER_MS;
-    const at = taken && !old ? taken.at : now;
-    const eatenAt = at.toISOString();
-    const url = URL.createObjectURL(blob);
-    objectUrls.current.add(url);
-    pendingPhotos.current.set(pid, { clientId, blob, eatenAt });
-    setPhotos((p) => ({ ...p, [pid]: url }));
-    if (chosen) {
-      const how: Taken =
-        taken && old ? { from: "old", at: taken.at.toISOString() } : { from: taken?.from ?? "now" };
-      setPicked((m) => new Map(m).set(pid, how));
+    const { base, taken } = composeBase(new Date());
+    const when = slotTime(slot, guessLabel(base), base);
+    const eatenAt = when.toISOString();
+    pendingPhotos.current.set(pid, {
+      clientId,
+      ...(text ? { note: text } : {}),
+      ...(pics.length ? { blobs: pics.map((p) => p.blob) } : {}),
+      eatenAt,
+    });
+    if (pics.length) {
+      const urls = pics.map((p) => p.url);
+      for (const url of urls) objectUrls.current.add(url);
+      setPhotos((p) => ({ ...p, [pid]: urls }));
     }
-    setLocal((list) => [...list, { ...blankMeal(pid, eatenAt), meal_label: guessLabel(at) }]);
-    setDate(localDate(at));
+    if (taken) setPicked((m) => new Map(m).set(pid, taken));
+    draft.clear(true);
+    setLocal((list) => [
+      ...list,
+      { ...blankMeal(pid, eatenAt), meal_label: slot, note_text: text || null },
+    ]);
+    setDate(localDate(when));
     setSheet({ kind: "meal", id: pid });
     await save(pid);
   }
 
-  /** A typed meal: sent like a photo with no picture, counted from the words on the box. */
-  async function onTyped(text: string, slot: MealLabel) {
-    const clientId = crypto.randomUUID();
-    const pid = `${PENDING}${clientId}`;
-    const base = logDate === today ? new Date() : new Date(noonOf(logDate));
-    const when = slotTime(slot, guessLabel(base), base);
-    const eatenAt = when.toISOString();
-    pendingPhotos.current.set(pid, { clientId, note: text, eatenAt });
-    setLocal((list) => [
-      ...list,
-      { ...blankMeal(pid, eatenAt), meal_label: slot, note_text: text },
-    ]);
-    setDate(logDate);
-    setSheet({ kind: "meal", id: pid });
-    await save(pid);
+  /** The composer's camera: our viewfinder, which comes back to the composer with the shot. */
+  function composeCamera() {
+    if (!cameraSupported()) return fileRef.current?.click();
+    setSheet(null);
+    setShooting("composer");
   }
 
   function say(next: Toast) {
@@ -510,7 +558,7 @@ export function FoodScreen({
     await api.foodCreateFavourite(meal.id, name);
     setSheet(null);
     loadFavourites();
-    say({ text: `Saved "${name}" as a favourite` });
+    say({ text: `Saved "${name}" as a favorite` });
   }
 
   /** Move a meal to when it was eaten; Today follows it to that day. */
@@ -561,10 +609,12 @@ export function FoodScreen({
 
   function dropPhoto(id: string) {
     setPhotos((p) => {
-      const url = p[id];
-      if (!url) return p;
+      const urls = p[id];
+      if (!urls) return p;
       const { [id]: _, ...rest } = p;
-      if (!Object.values(rest).includes(url)) {
+      const kept = new Set(Object.values(rest).flat());
+      for (const url of urls) {
+        if (kept.has(url)) continue;
         URL.revokeObjectURL(url);
         objectUrls.current.delete(url);
       }
@@ -606,13 +656,21 @@ export function FoodScreen({
 
   function takePhoto() {
     setCue(false);
-    if (cameraSupported()) setShooting(true);
+    if (cameraSupported()) setShooting("screen");
     // No viewfinder of our own, so no gallery slot beside its shutter: ask which, in one tap.
     else setSheet({ kind: "photoPick" });
   }
 
-  const photoOf = (m: Meal): string | null =>
-    photos[m.id] ?? (m.photo_attachment_id ? foodPhotoUrl(m.photo_attachment_id) : null);
+  /** Every picture of a meal: the ones just sent from here, else the box's, first first. */
+  const photosOf = (m: Meal): string[] =>
+    photos[m.id] ??
+    (m.photo_attachment_ids?.length
+      ? m.photo_attachment_ids
+      : m.photo_attachment_id
+        ? [m.photo_attachment_id]
+        : []
+    ).map(foodPhotoUrl);
+  const photoOf = (m: Meal): string | null => photosOf(m)[0] ?? null;
   const openMeal = sheet?.kind === "meal" ? meals.find((m) => m.id === sheet.id) : undefined;
   const openId = openMeal?.id ?? null;
   const openAccount = openId === null ? undefined : accounts.get(openId);
@@ -842,7 +900,7 @@ export function FoodScreen({
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = "";
-          if (f) void onPhoto(f);
+          if (f) void addPhotos([f], false);
         }}
       />
       <input
@@ -850,11 +908,12 @@ export function FoodScreen({
         className="food-file"
         type="file"
         accept="image/*"
+        multiple
         data-testid="food-library"
         onChange={(e) => {
-          const f = e.target.files?.[0];
+          const files = Array.from(e.target.files ?? []);
           e.target.value = "";
-          if (f) void onPhoto(f, true);
+          void addPhotos(files, true);
         }}
       />
       {toast && (
@@ -879,10 +938,14 @@ export function FoodScreen({
       {shooting && (
         <PhotoCamera
           camera={camera}
-          onClose={() => setShooting(false)}
+          onClose={() => {
+            setShooting(null);
+            // Backing out of the composer's camera goes back to it, draft and slot kept.
+            if (shooting === "composer") setSheet({ kind: "type" });
+          }}
           onPhoto={(f) => {
-            setShooting(false);
-            void onPhoto(f);
+            setShooting(null);
+            void addPhotos([f], false);
           }}
           // The camera closes itself once the page is back from the phone's camera.
           onPhoneCamera={() => fileRef.current?.click()}
@@ -894,6 +957,7 @@ export function FoodScreen({
         <MealSheet
           meal={{ ...openMeal, analysis: openMeal.analysis ?? openAccount ?? null }}
           photo={photoOf(openMeal)}
+          more={photosOf(openMeal).slice(1)}
           saving={openMeal.id.startsWith(PENDING) && !unsaved.has(openMeal.id)}
           unsaved={unsaved.has(openMeal.id)}
           stale={stale.has(openMeal.id)}
@@ -951,11 +1015,25 @@ export function FoodScreen({
       )}
       {sheet?.kind === "type" && (
         <TypeSheet
-          guessed={guessLabel(new Date())}
+          guessed={guessLabel(composeBase(new Date()).base)}
           favourites={favourites}
-          onClose={() => setSheet(null)}
-          onCount={onTyped}
-          onFavourite={logFavourite}
+          text={draft.text}
+          onText={draft.setText}
+          slot={draft.slot}
+          onSlot={draft.setSlot}
+          photos={draft.photos}
+          onRemovePhoto={draft.remove}
+          onCamera={composeCamera}
+          onLibrary={() => libraryRef.current?.click()}
+          onClose={() => {
+            draft.clear();
+            setSheet(null);
+          }}
+          onCount={onCompose}
+          onFavourite={async (f) => {
+            await logFavourite(f);
+            draft.clear();
+          }}
         />
       )}
       {sheet?.kind === "refs" && <FoodRefsSheet onClose={() => setSheet(null)} />}

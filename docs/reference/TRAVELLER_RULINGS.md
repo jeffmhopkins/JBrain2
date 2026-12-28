@@ -22,8 +22,8 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
 - **Academy graduates' early commission (p15), A1.** Allowed only into the academy's own
   service. p15 repeats the university wording ("the first career chosen after university"),
   read as the academy's career, the only one it opens.
-- **Aging's mental characteristic (p47), A2.** INT and EDU only. p8 lists SOC among the
-  mental characteristics, but aging is the body and mind wearing out, not standing.
+- **Ageing's mental characteristic (p47), A2.** INT and EDU only. p8 lists SOC among the
+  mental characteristics, but ageing is the body and mind wearing out, not standing.
 - **Previous-career DM (p16, p18), A3.** DM-1 per *distinct* career entered, not counting the
   one applied to. A return to an earlier career, or a new assignment of Agent, Citizen,
   Entertainer or Merchant (p18 "considered to be new careers"), takes no DM for the earlier
@@ -57,7 +57,7 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
 - **Repeated benefit items (p45-46).** TAS Membership gives two ship shares; Ship's Boat gives
   Pilot (small craft); Personal Vehicle gives Drive or Flyer; Scout Ship is re-rolled (the
   benefit roll is not spent); a repeated Free Trader, Lab Ship or Yacht is noted as a further
-  25% of its mortgage paid. Not built: Armor's trade-in for one up to Cr25000, and Scientific
+  25% of its mortgage paid. Not built: Armour's trade-in for one up to Cr25000, and Scientific
   Equipment's Electronics or Science level (the pack gives neither entry `repeat_skills`, so a
   repeat is a second piece of gear); the Far Trader and Safari Ship alternatives.
 - **Ship-benefit pensions (p46), not built.** The Cr25000 a year per ship rolled for a
@@ -90,7 +90,7 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
   cover takes what they have and is reported as owed, rather than refusing treatment. The crew's own sickbay never bills.
 - **A skill check always has a characteristic (p57).** p57 allows a skill on its own
   (carousing at a party); the tools always take one, the closest fit.
-- **Aging in play is not rolled (p47).** The book has a long campaign roll aging every four
+- **Ageing in play is not rolled (p47).** The book has a long campaign roll ageing every four
   years. Nothing at the table rolls it: the clock moves at most about three months a call and
   there is no hook on a Traveller's age passing a term boundary. Anagathics in play (p109,
   p223) are deferred with it.
@@ -229,10 +229,10 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
   Power Plant is a power plant Severity 1 critical whose Power cut is the book's quarter (not
   the fight table's tenth; a fight's worse plant critical stands in its place), plus its 1D
   hull damage; the crew's rads are told to the referee.
-- **Local broker (p210-211).** Modeled as the broker who negotiates the price: Broker 1D-2
+- **Local broker (p210-211).** Modelled as the broker who negotiates the price: Broker 1D-2
   (floored at 0) replaces the trader's Broker DM, with DM+1 per 5% of the deal (10% black
   market), capped at +4, and the cut is paid at buy or sell. With no cut the broker's flat fee is
-  the referee's. The local guide who helps find a supplier is not modeled.
+  the referee's. The local guide who helps find a supplier is not modelled.
 - **Late freight (p208).** The referee says a delivery is late (`cargo deliver late`); no due
   date is tracked. The 1D+4 x 10% cut applies to freight lots, not to mail.
 - **Left out.** The low passage revival Medic check (p149) stays the referee's; ship shares and
@@ -290,7 +290,7 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
 - A weapon critical in a double or triple turret hits the whole turret entry (bane, disabled or
   destroyed), not one weapon in it. The book's Weapon row says "random weapon" (p159).
 - Mixed turrets (p158: different weapons in one turret, only one type fires a round) are not
-  modeled. A turret entry is one weapon type with a count of 2 or 3. A multi-rack missile
+  modelled. A turret entry is one weapon type with a count of 2 or 3. A multi-rack missile
   turret launches one missile from each rack (up to what is left) from the turret's single
   magazine of 12.
 - Pursuit (p156): range is one count per ship pair. Each round's Thrust both ways nets from where
@@ -300,9 +300,9 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
 - Evasive action (p160) uses only Thrust held with `evade`, not unspent Thrust left after
   movement. The referee and the players say how much they hold. (Audit F9, kept.)
 - Damage scale between ground and spacecraft weapons (p157: ×10, ÷10, DM+2/-2) is not
-  modeled. Ship weapons hit only ships, and personal weapons only people. (Audit F15, left out.)
+  modelled. Ship weapons hit only ships, and personal weapons only people. (Audit F15, left out.)
 - A missile salvo hit at Effect 0 deals its damage once (p162, "multiplied by the Effect").
-  (Audit F5 note: the jury-rig duration is now modeled; see above.)
+  (Audit F5 note: the jury-rig duration is now modelled; see above.)
 - A negative Tactics (naval) Effect lowers initiative (p155 is silent; Leadership on p160 says
   "even if it is negative"). The captain's check adds INT's DM. A referee ship rolls one only
   when its `tactics` DM is given.

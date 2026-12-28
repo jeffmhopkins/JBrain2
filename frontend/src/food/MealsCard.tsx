@@ -3,7 +3,7 @@
 // the meals grouped by slot under one heading each (its time range, and its total when it holds
 // more than one). A meal with no photo shows a food icon picked from its words in the photo's
 // place (FoodIcon); the second line is always the protein, "fixed by you" a pencil mark on it
-// and a favourite a star.
+// and a favorite a star.
 
 import { type ReactNode, useRef } from "react";
 import { PencilIcon } from "../components/icons";
@@ -12,7 +12,7 @@ import { iconForMeal } from "./foodIcons";
 import { clockTime, kcalText, mealLabel, mealTitle } from "./format";
 import type { Meal, MealLabel } from "./types";
 
-/** How long a press must last to count as held (Make a favourite). */
+/** How long a press must last to count as held (Make a favorite). */
 export const LONG_PRESS_MS = 550;
 
 const STRIP_W = 346;
@@ -72,10 +72,11 @@ interface Slot {
   meals: Meal[];
 }
 
-/** Meals by slot, in the order the day reached each slot. */
+/** Meals by slot, newest first: the owner looks for what he just ate (owner, 2026-12-27), so a
+ * slot sits by its latest meal and its own meals run newest first, as the Log tab does. */
 export function slots(meals: Meal[]): Slot[] {
   const out: Slot[] = [];
-  for (const m of [...meals].sort((a, b) => a.eaten_at.localeCompare(b.eaten_at))) {
+  for (const m of [...meals].sort((a, b) => b.eaten_at.localeCompare(a.eaten_at))) {
     const slot = out.find((s) => s.label === m.meal_label);
     if (slot) slot.meals.push(m);
     else out.push({ label: m.meal_label, meals: [m] });
@@ -96,7 +97,7 @@ function Entry({
   unsaved: boolean;
   stale: boolean;
   onOpen: () => void;
-  /** A held press: Make a favourite, offered on a logged meal only. */
+  /** A held press: Make a favorite, offered on a logged meal only. */
   onHold?: (() => void) | undefined;
 }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -161,7 +162,7 @@ function Entry({
         {meal.favourite && (
           <>
             {" · "}
-            <span className="fm-fav" role="img" aria-label="favourite">
+            <span className="fm-fav" role="img" aria-label="favorite">
               ★
             </span>
           </>
@@ -223,7 +224,7 @@ export function MealsCard({
   unsaved: ReadonlySet<string>;
   stale: ReadonlySet<string>;
   onOpen: (m: Meal) => void;
-  /** Offered for a logged meal that can be a favourite. */
+  /** Offered for a logged meal that can be a favorite. */
   onHold: (m: Meal) => (() => void) | undefined;
 }) {
   // Only what the owner approved counts; the rest is waiting for him, not eaten yet.
@@ -252,8 +253,9 @@ export function MealsCard({
         <>
           <DayStrip meals={logged} now={isToday ? minuteOf(new Date().toISOString()) : null} />
           {slots(meals).map((slot) => {
-            const first = slot.meals[0];
-            const last = slot.meals.at(-1);
+            // The heading's range still reads earliest to latest.
+            const first = slot.meals.at(-1);
+            const last = slot.meals[0];
             const sum = slot.meals.reduce(
               (s, m) => s + (m.approved_at !== null && m.status === "ready" ? (m.kcal ?? 0) : 0),
               0,

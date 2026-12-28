@@ -7,7 +7,7 @@
 // days; `?health=ask` adds a phone bridge whose Health Connect is not yet granted (the one-time
 // prompt), `?health=on` one already granted, `?health=partial` one holding calories but not the other types. Without it the page is a plain browser.
 // F4: a meal taken or typed here waits for Approve and log, today carries one meal already
-// waiting (Needs review), two favourites are saved, and the Log tab reads every day back.
+// waiting (Needs review), two favorites are saved, and the Log tab reads every day back.
 // F5: a year of nights and resting heart rates is seeded, and the bridge reads them too.
 
 import { localDate, shiftDate } from "../food/format";
@@ -67,7 +67,7 @@ const burned = new Map<string, number>();
 // Sleep sessions by Health Connect id, and resting heart rate per day (F5), the same way.
 const sleeps = new Map<string, SleepSession>();
 const heart = new Map<string, HeartDay>();
-/** The box's cap on favourites (food/repo.py MAX_FAVOURITES). */
+/** The box's cap on favorites (food/repo.py MAX_FAVOURITES). */
 export const MAX_FAVOURITES = 200;
 // GETs a meal answers as still estimating, so the sheet's poll is visible.
 const pollsLeft = new Map<string, number>();
@@ -770,18 +770,22 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     if (again) return json(again);
     if (deletedNotes.has(`note-${clientId}`)) return json({ detail: "meal was deleted" }, 409);
     const id = `m-new-${++seq}`;
-    const photo = form.get("photo");
-    let photoId: string | null = null;
-    if (photo instanceof Blob) {
-      photoId = `att-${id}`;
-      keepMockFoodPhoto(photoId, URL.createObjectURL(photo));
-    }
+    const photoIds = form
+      .getAll("photo")
+      .filter((p): p is File => p instanceof Blob)
+      .map((photo, i) => {
+        const photoId = i === 0 ? `att-${id}` : `att-${id}-${i + 1}`;
+        keepMockFoodPhoto(photoId, URL.createObjectURL(photo));
+        return photoId;
+      });
+    const photoId = photoIds[0] ?? null;
     const eatenAt = String(form.get("eaten_at") ?? "") || new Date().toISOString();
     const note = String(form.get("note") ?? "") || null;
     const made = meal(id, eatenAt, labelFor(eatenAt), [], {
       note_id: `note-${clientId}`,
       status: "estimating",
       photo_attachment_id: photoId,
+      photo_attachment_ids: photoIds,
       note_text: note,
       approved_at: null,
     });
@@ -917,12 +921,12 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     const from = meals.find((m) => m.id === meal_id);
     if (!from) return json({ detail: "meal not found" }, 404);
     if (!from.approved_at)
-      return json({ detail: "log this meal before making it a favourite" }, 409);
+      return json({ detail: "log this meal before making it a favorite" }, 409);
     if (favourites.some((f) => f.name.toLowerCase() === name.trim().toLowerCase()))
-      return json({ detail: "a favourite already has that name" }, 409);
+      return json({ detail: "a favorite already has that name" }, 409);
     if (favourites.length >= MAX_FAVOURITES)
       return json(
-        { detail: `there are ${MAX_FAVOURITES} favourites already; delete one first` },
+        { detail: `there are ${MAX_FAVOURITES} favorites already; delete one first` },
         409,
       );
     const made = favourite(
@@ -947,7 +951,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
   if (favPath) {
     const id = decodeURIComponent(favPath[1] ?? "");
     const fav = favourites.find((f) => f.id === id);
-    if (!fav) return json({ detail: "favourite not found" }, 404);
+    if (!fav) return json({ detail: "favorite not found" }, 404);
     if (!favPath[2] && method === "DELETE") {
       favourites = favourites.filter((f) => f.id !== id);
       return new Response(null, { status: 204 });
@@ -955,7 +959,7 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
     if (!favPath[2] && method === "PATCH") {
       const { name } = body as { name: string };
       if (favourites.some((f) => f.id !== id && f.name.toLowerCase() === name.trim().toLowerCase()))
-        return json({ detail: "a favourite already has that name" }, 409);
+        return json({ detail: "a favorite already has that name" }, 409);
       fav.name = name.trim();
       return json(fav);
     }

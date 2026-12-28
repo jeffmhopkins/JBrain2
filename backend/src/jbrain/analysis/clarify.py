@@ -1125,7 +1125,7 @@ def _strip_pair_labels(text: str) -> str:
 
     ⟲ **It used to run `_PAIR_LABEL` over EVERY line, and that deleted the owner's own
     words** (R3f's third review, finding 3b). `Two options:\nA: the cardiologist\nB: the
-    paediatrician` came out as `Two options:\nthe cardiologist\nB: the paediatrician` —
+    pediatrician` came out as `Two options:\nthe cardiologist\nB: the pediatrician` —
     his `A:` gone, his `B:` kept, an enumerated reply mangled into nonsense while three
     documents claimed every owner word survived. That was survivable only while the
     mangling stopped at the TRANSCRIPT; finding 3a puts this same sanitiser on the path to
