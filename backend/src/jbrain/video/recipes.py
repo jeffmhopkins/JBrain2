@@ -160,11 +160,17 @@ def _songs(track: dict[str, Any] | None, more: object) -> list[tuple[str, float]
     return [(str(track["name"]), _track_s(track)), *after]
 
 
+def _bar_s(song: dict[str, Any]) -> float:
+    bpm = float(song.get("bpm") or 0)
+    return 240.0 / bpm if bpm > 0 else 2.0
+
+
 def _songs_s(assets: _Assets) -> float:
     """How long the track and the songs after it play in turn: each join crosses inside the
     music, so the fades between them (`body_s`, where measured) are not heard. It leans short
-    by a bar and a second a join, since the mix moves each crossing to a bar: a last song cut
-    a moment early fades out, where one that ran out would be played again from its top."""
+    by a bar of each song and a second a join, since the mix moves both sides of a crossing to
+    a bar: a last song cut a moment early fades out, where one that ran out would be played
+    again from its top."""
     songs = [assets.track, *assets.more_tracks] if assets.track is not None else []
     total = 0.0
     for i, song in enumerate(songs):
@@ -174,9 +180,8 @@ def _songs_s(assets: _Assets) -> float:
         end = min(max(start, body[1]), seconds) if len(body) == 2 else seconds
         total += (end if i < len(songs) - 1 else seconds) - (start if i > 0 else 0.0)
         if i > 0:
-            bpm = float(song.get("bpm") or 0)
-            bar = 240.0 / bpm if bpm > 0 else 2.0
-            total -= CROSSFADE_S + bar + SEAM_JOIN_S
+            # The mix moves both sides of a join onto a bar: a bar of each song.
+            total -= CROSSFADE_S + _bar_s(songs[i - 1]) + _bar_s(song) + SEAM_JOIN_S
     return max(0.0, total)
 
 

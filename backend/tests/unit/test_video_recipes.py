@@ -984,8 +984,8 @@ def test_an_untold_length_runs_through_every_song_less_their_fades() -> None:
     manifest["more_tracks"] = [_song("track2.flac", 80, (6.0, 70.0))]
     page = build_recipe("slideshow", {}, manifest, width=640, height=360)
     # The first song up to its fade-out, the second from its fade-in to its end, less the
-    # crossfade between them and a bar and a second for the mix moving it onto the bar.
-    assert page.duration_s == pytest.approx(90 + (80 - 6) - (4 + 240 / 96 + 1))
+    # crossfade between them, a bar of each and a second for the mix moving it onto the bar.
+    assert page.duration_s == pytest.approx(90 + (80 - 6) - (4 + 2 * 240 / 96 + 1))
 
 
 def test_a_title_card_or_visualizer_stays_on_the_first_song() -> None:
