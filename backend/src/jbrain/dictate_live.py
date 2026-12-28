@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 import httpx
 import structlog
 
+from jbrain import phone_trail
+
 log = structlog.get_logger()
 
 ENGINE_KEY = "dictation_engine"
@@ -196,6 +198,7 @@ class LivePhrase:
             # A model this far behind the speaker would make the phrase's words wait for all of
             # it; the batch engine hears the whole phrase in a fraction of that.
             log.info("dictate.live_behind", seconds=round(behind, 1))
+            phone_trail.box_note("dictate.live_behind", seconds=round(behind, 1))
             self._report(None)
             await self.abandon()
             return None
@@ -207,6 +210,7 @@ class LivePhrase:
             return words
         except TimeoutError:
             log.info("dictate.live_slow_end", waited_s=FINISH_S)
+            phone_trail.box_note("dictate.live_slow_end", waited_s=FINISH_S)
             self._report(None)
             await self.abandon()
             return None
@@ -252,6 +256,7 @@ class LivePhrase:
                 self._inflight = 0
         except Exception as exc:  # noqa: BLE001 — any fault reads the same: batch takes the phrase
             log.warning("dictate.live_failed", error=repr(exc))
+            phone_trail.box_note("dictate.live_failed", error=type(exc).__name__)
             self._failed = True
             return None
 
@@ -276,20 +281,22 @@ class LivePhrase:
     def _report(self, words: str | None) -> None:
         # One line a phrase, so a listening that showed no live words can be told apart: none
         # made (model slow or silent), or made with no phone reading the stream (readers 0).
-        log.info(
-            "dictate.live_phrase",
-            n=self._n,
-            ok=words is not None,
-            audio_s=round(self._heard_bytes / BYTES_PER_S, 2),
-            partials=self._partials,
-            first_partial_s=None
+        timings = {
+            "n": self._n,
+            "ok": words is not None,
+            "audio_s": round(self._heard_bytes / BYTES_PER_S, 2),
+            "partials": self._partials,
+            "first_partial_s": None
             if self._first_partial_s is None
             else round(self._first_partial_s, 2),
-            calls=self._calls,
-            slowest_call_s=round(self._slowest_s, 2),
-            readers=self._channel.readers,
-            took_s=round(time.monotonic() - self._started, 2),
-        )
+            "calls": self._calls,
+            "slowest_call_s": round(self._slowest_s, 2),
+            "readers": self._channel.readers,
+            "took_s": round(time.monotonic() - self._started, 2),
+        }
+        log.info("dictate.live_phrase", **timings)
+        # Beside the phone's own lines, and kept through a box update (jbrain.phone_trail).
+        phone_trail.box_note("dictate.live_phrase", **timings)
 
 
 def done(channel: Channel, n: int) -> None:

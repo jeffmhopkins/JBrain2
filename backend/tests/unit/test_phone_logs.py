@@ -11,6 +11,7 @@ from typing import Any, cast
 import pytest
 from fastapi.testclient import TestClient
 
+from jbrain import phone_trail
 from jbrain.api import client_ip
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
@@ -217,3 +218,20 @@ def test_scrub_leaves_plain_words_alone() -> None:
         "java.net.SocketTimeoutException: timeout"
     )
     assert len(scrub("a b " * 200)) == 200
+
+
+def test_the_box_notes_its_own_timings_beside_the_phones() -> None:
+    trail = PhoneTrail()
+    phone_trail.configure(trail)
+    try:
+        phone_trail.box_note("dictate.live_phrase", took_s=1.2, slowest_call_s=0.6)
+    finally:
+        phone_trail.configure(None)
+    (line,) = trail.read(device=phone_trail.BOX)
+    assert (line.event, line.fields) == (
+        "dictate.live_phrase",
+        {"took_s": 1.2, "slowest_call_s": 0.6},
+    )
+    assert [p["label"] for p in trail.phones()] == ["Box"]
+    # With no trail wired, a note is nothing at all.
+    phone_trail.box_note("dictate.dropped", bytes=1)

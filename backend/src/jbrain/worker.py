@@ -18,7 +18,7 @@ import httpx
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from jbrain import box_events, external_calls, model_calls, ops_metrics, queue
+from jbrain import box_events, external_calls, model_calls, ops_metrics, phone_trail, queue
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.analysis import purge
@@ -494,6 +494,7 @@ async def _maintain_metrics_safely(maker: async_sessionmaker[AsyncSession], *, b
         await box_events.prune(maker, queue.SYSTEM_CTX)
         await model_calls.prune(maker, queue.SYSTEM_CTX)
         await external_calls.prune(maker, queue.SYSTEM_CTX)
+        await phone_trail.prune(maker, queue.SYSTEM_CTX)
     except Exception as exc:  # noqa: BLE001 - rollup/prune is best-effort maintenance
         log.warning("worker.metrics_maintain_error", error=repr(exc))
 

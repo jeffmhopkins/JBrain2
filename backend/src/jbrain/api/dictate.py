@@ -26,7 +26,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from starlette.requests import ClientDisconnect
 
-from jbrain import dictate_live
+from jbrain import dictate_live, phone_trail
 from jbrain.api.deps import OwnerDep
 from jbrain.api.endpoint import PANEL_RATE, _wav
 from jbrain.api.notes import ctx_for
@@ -216,6 +216,8 @@ async def dictate(
     client = SttClient(
         settings.stt_url, timeout=max(1.0, min(settings.stt_timeout, TIMEOUT_S, left))
     )
+    asked = time.monotonic()
+    audio_s = round(len(pcm) / dictate_live.BYTES_PER_S, 2)
     try:
         result = await client.transcribe(
             _wav(pcm),
@@ -224,7 +226,18 @@ async def dictate(
         )
     except Exception as exc:  # noqa: BLE001 — any engine fault reads the same to the phone
         log.warning("dictate.stt_failed", error=repr(exc))
+        phone_trail.box_note(
+            "dictate.batch",
+            ok=False,
+            audio_s=audio_s,
+            error=type(exc).__name__,
+            took_s=round(time.monotonic() - asked, 2),
+        )
         raise HTTPException(status_code=502, detail="speech recognition failed") from exc
+    # The whole-phrase engine's time, beside the live one's (jbrain.phone_trail).
+    phone_trail.box_note(
+        "dictate.batch", ok=True, audio_s=audio_s, took_s=round(time.monotonic() - asked, 2)
+    )
     return Heard(text=(result.text or "").strip())
 
 
@@ -255,6 +268,7 @@ async def _read_phrase(
     except ClientDisconnect:
         # The phone gave up on the phrase mid-way (too little of it was speech): nothing to hear.
         log.info("dictate.dropped", bytes=len(body))
+        phone_trail.box_note("dictate.dropped", bytes=len(body))
         return None
     pcm = bytes(body)
     if len(pcm) > MAX_PHRASE_BYTES:
