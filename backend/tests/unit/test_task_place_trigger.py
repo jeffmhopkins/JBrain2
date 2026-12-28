@@ -95,6 +95,8 @@ class _Repo:
         self.crossings = crossings
         self.asked: list[list[str]] = []
         self.ran: list[str] = []
+        self.held_by = {}
+        self.heard = set()
 
     async def claim_due(self, ctx: object, *, now: object) -> list:
         return []
@@ -106,6 +108,22 @@ class _Repo:
 
     async def mark_ran(self, ctx: object, task_id: str, *, at: datetime) -> None:
         self.ran.append(task_id)
+
+    # A crossing waiting on a Tile check, kept as the real repo keeps it on the task row.
+    held_by: dict[str, Crossing] = {}
+    heard: set[str] = set()
+
+    async def held(self, ctx: object) -> list[Crossing]:
+        return list(self.held_by.values())
+
+    async def hold(self, ctx: object, task_id: str, crossing: Crossing | None) -> None:
+        if crossing is None:
+            self.held_by.pop(task_id, None)
+        else:
+            self.held_by[task_id] = crossing
+
+    async def phone_heard(self, ctx: object, tiles: list[str], *, since: datetime) -> set[str]:
+        return self.heard & set(tiles)
 
 
 class _Runner:
@@ -177,3 +195,78 @@ def test_a_tile_crossing_says_which_tile_moved() -> None:
     crossing = dataclasses.replace(_crossing(ago=0), tile_name="Keys")
     told = place_trigger.why(crossing)
     assert 'the owner\'s Tile "Keys" arrived at Home' in told
+
+
+_KEYS = "tile-keys"
+_LEFT_BEHIND = {"all": [{"kind": "tile", "tile": _KEYS, "is": "behind"}]}
+
+
+@pytest.mark.asyncio
+async def test_a_tile_left_behind_waits_then_runs_once_the_phone_never_heard_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scheduler, "_owner_principal_id", _owner)
+    task = _task(place_transition="exit", conditions=_LEFT_BEHIND)
+    repo, runner = _Repo([_crossing(task, ago=30)]), _Runner()
+
+    async def mine(ctx: object) -> list[str]:
+        return ["phone-1"]
+
+    # Thirty seconds out: too soon to say the keys stayed home, so it is held, not run.
+    assert await _tick(repo, runner, mine) == []
+    assert "task-1" in repo.held_by
+    # The tick a few minutes on: the crossing comes back from the task, the phone still
+    # hasn't heard the keys, and it runs.
+    repo.crossings = []
+    repo.held_by["task-1"] = _crossing(task, ago=place_trigger.conditions.TILE_WAIT_S + 5)
+    assert await _tick(repo, runner, mine) == ["run-task-1"]
+    assert repo.held_by == {}
+
+
+@pytest.mark.asyncio
+async def test_keys_heard_on_the_phone_after_leaving_drop_the_left_behind_alert(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scheduler, "_owner_principal_id", _owner)
+    task = _task(place_transition="exit", conditions=_LEFT_BEHIND)
+    repo, runner = _Repo([]), _Runner()
+    repo.held_by["task-1"] = _crossing(task, ago=60)
+    repo.heard = {_KEYS}
+
+    async def mine(ctx: object) -> list[str]:
+        return ["phone-1"]
+
+    assert await _tick(repo, runner, mine) == []
+    assert repo.held_by == {} and runner.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_crossing_outside_the_rules_days_reads_and_goes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scheduler, "_owner_principal_id", _owner)
+    # NOW is a Sunday evening in New York; the rule wants weekday mornings.
+    rule = {"all": [{"kind": "days", "days": [3, 4, 5]}]}
+    repo, runner = _Repo([_crossing(_task(conditions=rule))]), _Runner()
+
+    async def mine(ctx: object) -> list[str]:
+        return ["phone-1"]
+
+    assert await _tick(repo, runner, mine) == []
+    assert repo.held_by == {}
+
+
+@pytest.mark.asyncio
+async def test_a_held_crossing_no_longer_allowed_to_follow_location_is_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scheduler, "_owner_principal_id", _owner)
+    task = _task(conditions=_LEFT_BEHIND, allowances=TaskAllowances())
+    repo, runner = _Repo([]), _Runner()
+    repo.held_by["task-1"] = _crossing(task, ago=place_trigger.conditions.TILE_WAIT_S + 5)
+
+    async def mine(ctx: object) -> list[str]:
+        return ["phone-1"]
+
+    assert await _tick(repo, runner, mine) == []
+    assert repo.held_by == {}

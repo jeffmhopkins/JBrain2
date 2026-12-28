@@ -21,6 +21,8 @@ import {
   type FutureTaskRow,
   type PlaceGeofence,
   type PlaceTransition,
+  type RuleDraft,
+  type RuleGroup,
   type ScheduleFreq,
   type ScheduleKind,
   type SharedPad,
@@ -62,6 +64,7 @@ import {
   XIcon,
 } from "../components/icons";
 import { FutureTaskSheet } from "../tasks/FutureTaskSheet";
+import { RuleBlocks, SayIt, tidyRule } from "../tasks/TriggerRule";
 import { UpcomingSection, upcomingCount } from "../tasks/Upcoming";
 import { WatchingSection } from "../tasks/Watching";
 import { UNGROUPED_KEY, loadCollapsed, writeCollapsed } from "../tasks/collapsed";
@@ -530,6 +533,8 @@ interface Draft {
   placeTransition: PlaceTransition;
   /** Whose crossing: one of the owner's Tiles by id, or "" for their own phone. */
   placeTile: string;
+  /** The "only if" rule a crossing must also meet (src/tasks/TriggerRule.tsx). */
+  conditions: RuleGroup | null;
 }
 
 function tomorrowISODate(): string {
@@ -568,6 +573,7 @@ function draftFrom(task: Task | null): Draft {
       placeId: "",
       placeTransition: "enter",
       placeTile: "",
+      conditions: null,
     };
   }
   return {
@@ -605,6 +611,7 @@ function draftFrom(task: Task | null): Draft {
     placeId: task.place_entity_id ?? "",
     placeTransition: task.place_transition ?? "enter",
     placeTile: task.place_tile_uuid ?? "",
+    conditions: task.conditions ?? null,
   };
 }
 
@@ -674,6 +681,7 @@ function draftToInput(d: Draft): TaskInput {
     base.place_entity_id = d.placeId || null;
     base.place_transition = d.placeTransition;
     base.place_tile_uuid = d.placeTile || null;
+    base.conditions = tidyRule(d.conditions);
   } else if (d.kind === "on_command") {
     base.command_word = d.word.trim().toUpperCase() || null;
     base.command_callsign = d.callsign.trim().toUpperCase() || null;
@@ -1183,8 +1191,31 @@ function PlaceTrigger({
     };
   }, []);
   const tileName = tiles.find((t) => t.id === draft.placeTile)?.name;
+  const [heard, setHeard] = useState<RuleDraft | null>(null);
+  const place = usable.find((p) => p.place_entity_id === draft.placeId) ?? null;
   return (
     <>
+      <SayIt
+        onRead={(d) => {
+          setHeard(d);
+          set({
+            placeTransition: d.transition,
+            placeId: d.place_entity_id ?? draft.placeId,
+            placeTile: d.place_tile_uuid ?? "",
+            conditions: d.conditions,
+          });
+        }}
+      />
+      {heard && (heard.assumed.length > 0 || heard.unknown.length > 0) && (
+        <output className="trule-check">
+          {heard.assumed.map((a) => (
+            <p key={a}>Check: {a}.</p>
+          ))}
+          {heard.unknown.map((u) => (
+            <p key={u}>I don't know "{u}" yet. Pick it below.</p>
+          ))}
+        </output>
+      )}
       {(tiles.length > 0 || draft.placeTile) && (
         <select
           className="ted-input"
@@ -1256,6 +1287,14 @@ function PlaceTrigger({
         (more than 15 minutes) is skipped. This turns on{" "}
         {draft.agent === "curator" ? "the location scope" : "My location history"} for the task.
       </p>
+      <RuleBlocks
+        rule={draft.conditions}
+        onChange={(conditions) => set({ conditions })}
+        tiles={tiles}
+        transition={draft.placeTransition}
+        place={place}
+        who={draft.placeTile ? (tileName ?? "the Tile") : null}
+      />
     </>
   );
 }

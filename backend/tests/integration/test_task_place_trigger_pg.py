@@ -21,7 +21,7 @@ from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.tasks.allowances import TaskAllowances
-from jbrain.tasks.repo import TaskRepo, TaskRunRepo
+from jbrain.tasks.repo import Crossing, TaskRepo, TaskRunRepo
 from jbrain.workflow import events as wf_events
 from tests.conftest import docker_available
 from tests.integration.test_rls import OWNER, database_url  # noqa: F401
@@ -207,3 +207,50 @@ async def test_a_fix_dated_ahead_by_the_phone_is_timed_by_when_the_box_heard_it(
     )
     (crossing,) = await repo.claim_crossings(owner, subjects=[PHONE])
     assert crossing.at == heard
+
+
+async def test_a_rule_is_stored_and_a_crossing_can_wait_on_it(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    repo = TaskRepo(maker)
+    t0 = datetime.now(UTC) - timedelta(minutes=5)
+    rule = {"all": [{"kind": "tile", "tile": "keys-tile", "is": "behind"}]}
+    task = await _place_task(
+        repo, owner, now=t0, place_entity_id=str(uuid.uuid4()), conditions=rule
+    )
+    assert task.conditions == rule
+
+    left = Crossing(task=task, place_name="Home", at=t0, tile_name=None)
+    await repo.hold(owner, task.id, left)
+    (held,) = [c for c in await repo.held(owner) if c.task.id == task.id]
+    assert held.at == t0 and held.place_name == "Home"
+    # An edit to the rule drops the waiting crossing: it was judged by the old one.
+    await repo.update(owner, task.id, conditions=None)
+    assert [c for c in await repo.held(owner) if c.task.id == task.id] == []
+
+
+async def test_only_the_phone_hearing_a_tile_after_the_crossing_counts(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    repo = TaskRepo(maker)
+    left = datetime.now(UTC) - timedelta(minutes=2)
+    async with scoped_session(maker, owner) as s:
+        for tile, source, at in (
+            ("keys-a", "phone", left + timedelta(seconds=40)),  # came along
+            ("keys-b", "box", left + timedelta(seconds=40)),  # the box hears what stays
+            ("keys-c", "phone", left - timedelta(minutes=5)),  # heard before leaving
+        ):
+            await s.execute(
+                text(
+                    "INSERT INTO app.tile_sightings (tile_uuid, source, first_at, last_at)"
+                    " VALUES (:t, :s, :at, :at)"
+                ),
+                {"t": tile, "s": source, "at": at},
+            )
+    heard = await repo.phone_heard(owner, ["keys-a", "keys-b", "keys-c"], since=left)
+    assert heard == {"keys-a"}
+    # A narrowed session, even one holding the location scope, reads no Tile.
+    token = SessionContext(principal_kind="capability_token", domain_scopes=("location",))
+    assert await repo.phone_heard(token, ["keys-a"], since=left) == set()

@@ -314,6 +314,7 @@ TASK_ROLES: Final[Mapping[str, SlotRole]] = {
     "agent.vision": SlotRole.SMALL,
     "research.title": SlotRole.SMALL,
     "session.title": SlotRole.SMALL,
+    "tasks.rule": SlotRole.SMALL,
     "music.title": SlotRole.SMALL,
     "music.lyrics": SlotRole.SMALL,
     "door.reply": SlotRole.SMALL,

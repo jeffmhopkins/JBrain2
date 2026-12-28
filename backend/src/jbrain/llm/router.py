@@ -122,6 +122,10 @@ TASK_DEFAULTS: dict[str, str] = {
     # followed agent.turn into the interactive slot and evicted the primed prefix; it now runs
     # in the small slot like the song title, so it costs the turn nothing (TOOL_CATALOG_PLAN T1).
     "session.title": DEFAULT_SPEC,
+    # Reading the owner's words for when a task runs into trigger pieces (tasks/rule_words.py),
+    # on the task editor's "say it". A one-shot like the chat title: it follows agent.turn, in
+    # the small slot.
+    "tasks.rule": DEFAULT_SPEC,
     # Naming a track from the Music launcher (music/title.py): a song title from its lyrics, or
     # its style when instrumental. It follows agent.turn like the report title and runs in the
     # small slot, so it never evicts the chat's primed prefix. jerv's own tracks need no call:
@@ -207,6 +211,7 @@ TASK_REASONING_BUCKET: dict[str, str] = {
     # Low reasoning
     "research.title": "low",
     "session.title": "low",
+    "tasks.rule": "low",
     "music.title": "low",
     "music.lyrics": "low",
     "door.reply": "low",
@@ -264,6 +269,7 @@ _FOLLOW_PRIMARY_MODEL = frozenset(
     {
         "research.title",
         "session.title",
+        "tasks.rule",
         "music.title",
         "music.lyrics",
         "door.reply",

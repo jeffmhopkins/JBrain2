@@ -725,3 +725,61 @@ class KeepsTile(RecordingRepo):
         import dataclasses
 
         return dataclasses.replace(_task(id=task_id), place_tile_uuid=self.tile)
+
+
+def _place_body(**over: object) -> TaskBody:
+    return _body(
+        prompt="x",
+        schedule_kind="on_place",
+        place_entity_id=_PLACE,
+        place_transition="exit",
+        allowances={"tools_on": ["location"]},
+        **over,
+    )
+
+
+_MORNINGS = {
+    "all": [
+        {"kind": "days", "days": [3, 4, 5]},
+        {"kind": "between", "from": "05:00", "until": "12:00"},
+    ]
+}
+
+
+@pytest.mark.asyncio
+async def test_a_place_task_keeps_its_only_if_rule() -> None:
+    repo = RecordingRepo()
+    await tasks_api.create_task(_request(repo), PRINCIPAL, _place_body(conditions=_MORNINGS))  # type: ignore[arg-type]
+    assert repo.fields["conditions"] == _MORNINGS
+    with pytest.raises(ValidationError):
+        _place_body(conditions={"all": [{"kind": "days", "days": [9]}]})
+    # Another kind has no crossing to judge, so it keeps no rule.
+    assert _body(prompt="x", conditions=_MORNINGS).conditions is None
+
+
+@pytest.mark.asyncio
+async def test_an_edit_that_leaves_the_rule_out_keeps_it_and_another_kind_clears_it() -> None:
+    repo = KeepsTile(None)
+    await tasks_api.replace_task(_request(repo), PRINCIPAL, "task-1", _place_body())  # type: ignore[arg-type]
+    assert "conditions" not in repo.fields
+    await tasks_api.replace_task(_request(repo), PRINCIPAL, "task-1", _body(prompt="x"))  # type: ignore[arg-type]
+    assert repo.fields["conditions"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_rules_tile_check_names_a_linked_tile() -> None:
+    from tests.unit.fakes import FakeSettingsStore
+    from tests.unit.test_tile_trackers import ROW, UUID
+
+    repo = RecordingRepo()
+    req = _request(repo)
+    store = FakeSettingsStore()
+    store.values["tile_trackers"] = [ROW]
+    req.app.state.settings_store = store
+    mine = {"all": [{"kind": "tile", "tile": UUID, "is": "behind"}]}
+    await tasks_api.create_task(req, PRINCIPAL, _place_body(conditions=mine))  # type: ignore[arg-type]
+    assert repo.fields["conditions"] == mine
+    stranger = {"all": [{"kind": "tile", "tile": "feedfeedfeedfeed", "is": "behind"}]}
+    with pytest.raises(HTTPException) as refused:
+        await tasks_api.create_task(req, PRINCIPAL, _place_body(conditions=stranger))  # type: ignore[arg-type]
+    assert "isn't linked" in refused.value.detail

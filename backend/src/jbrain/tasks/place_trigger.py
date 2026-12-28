@@ -14,7 +14,9 @@ A crossing still runs a task only when:
   quick in-out-in at the door, fire it once;
 - the task may follow the owner's location at all: a Jerv task with its "My location history"
   group on (tasks/allowances.py LOCATION_GROUP, the owner's standing approval), or a Brain task
-  whose scopes hold `location`. Anything else reads the crossing and lets it go.
+  whose scopes hold `location`. Anything else reads the crossing and lets it go;
+- the task's own "only if" rule holds (tasks/conditions.py: days, a time window, a Tile left
+  behind or taken along), judged on when the crossing happened.
 """
 
 from collections.abc import Awaitable, Callable, Sequence
@@ -24,6 +26,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import structlog
 
 from jbrain.db.session import SessionContext
+from jbrain.tasks import conditions
 from jbrain.tasks.allowances import LOCATION_GROUP
 from jbrain.tasks.repo import Crossing, TaskInfo, TaskRepo
 
@@ -70,15 +73,46 @@ def fires(crossing: Crossing, *, now: datetime) -> bool:
     return last is None or (now - last).total_seconds() > COOLDOWN_S
 
 
+async def _judge(repo: TaskRepo, ctx: SessionContext, c: Crossing, now: datetime) -> bool | None:
+    rule = c.task.conditions
+    asked = sorted(conditions.tiles(rule))
+    heard = await repo.phone_heard(ctx, asked, since=c.at) if asked else set()
+    facts = conditions.Facts(
+        at=c.at, tz=c.task.timezone, heard=heard, waited_s=(now - c.at).total_seconds()
+    )
+    return conditions.decide(rule, facts)
+
+
 async def due_crossings(
     repo: TaskRepo, owner_ctx: SessionContext, subjects: OwnerSubjects, *, now: datetime
 ) -> list[Crossing]:
     """The crossings that run a task this tick. The owner's devices are read once a tick; a
     failure to read them reads no phone crossing, so those cursors stay where they were. A
-    task about a Tile needs no device and is read either way."""
+    task about a Tile needs no device and is read either way.
+
+    Each crossing is then put to the task's "only if" rule. One the rule can't decide yet (a
+    Tile check, `conditions.TILE_WAIT_S`) is held on the task and asked again next tick; a newer
+    crossing for the same task takes its place."""
     try:
         mine = list(await subjects(owner_ctx))
     except Exception as exc:  # noqa: BLE001 - a lookup blip only delays a place task a tick
         log.warning("task.place_subjects_failed", error=repr(exc))
         mine = []
-    return [c for c in await repo.claim_crossings(owner_ctx, subjects=mine) if fires(c, now=now)]
+    new = await repo.claim_crossings(owner_ctx, subjects=mine)
+    held = await repo.held(owner_ctx)
+    was_held = {c.task.id for c in held}
+    newer = {c.task.id for c in new}
+    due: list[Crossing] = []
+    for c in [*new, *(h for h in held if h.task.id not in newer)]:
+        verdict = await _judge(repo, owner_ctx, c, now) if fires(c, now=now) else False
+        if verdict is None:
+            if c.task.id in newer or c.task.id not in was_held:
+                await repo.hold(owner_ctx, c.task.id, c)
+            continue
+        if c.task.id in was_held:
+            await repo.hold(owner_ctx, c.task.id, None)
+        if verdict:
+            due.append(c)
+        else:
+            log.info("task.place_conditions_unmet", task_id=c.task.id)
+    return due

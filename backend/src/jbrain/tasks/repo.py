@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -72,6 +73,8 @@ class TaskInfo:
     place_transition: str | None = None
     # One of the owner's Tiles whose crossing fires it instead of their phone's (T6).
     place_tile_uuid: str | None = None
+    # The "only if" rule tree (tasks/conditions.py); None runs on every crossing.
+    conditions: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +129,7 @@ def _info(row: Task) -> TaskInfo:
         place_entity_id=str(row.place_entity_id) if row.place_entity_id is not None else None,
         place_transition=row.place_transition,
         place_tile_uuid=row.place_tile_uuid,
+        conditions=row.conditions,
     )
 
 
@@ -216,6 +220,12 @@ _TILE_CROSSING_SQL = text(
     "   AND e.payload->>'tile_uuid' = :tile"
     "   AND e.occurred_at > :seen"
     " ORDER BY e.occurred_at DESC LIMIT 1"
+)
+
+
+_PHONE_HEARD_SQL = text(
+    "SELECT DISTINCT tile_uuid FROM app.tile_sightings"
+    " WHERE source = 'phone' AND tile_uuid = ANY(:tiles) AND last_at > :since"
 )
 
 
@@ -318,6 +328,7 @@ class TaskRepo:
         place_entity_id: str | None = None,
         place_transition: str | None = None,
         place_tile_uuid: str | None = None,
+        conditions: dict[str, Any] | None = None,
         now: datetime | None = None,
     ) -> TaskInfo:
         now = now or datetime.now(UTC)
@@ -347,6 +358,7 @@ class TaskRepo:
             place_entity_id=uuid.UUID(place_entity_id) if place_entity_id else None,
             place_transition=place_transition,
             place_tile_uuid=place_tile_uuid,
+            conditions=conditions or None,
             # Crossings before the task existed are not its to read.
             place_seen_at=now if schedule_kind == "on_place" else None,
         )
@@ -442,6 +454,7 @@ class TaskRepo:
                 "place_entity_id",
                 "place_transition",
                 "place_tile_uuid",
+                "conditions",
             )
             if k in fields
         }
@@ -461,6 +474,10 @@ class TaskRepo:
             # crossing made before the owner pointed it there is not its to fire on.
             if row.schedule_kind == "on_place" and _place_aim(row) != was:
                 row.place_seen_at = now
+            # A crossing held for a Tile check was judged by the rule and aim it had; an edit
+            # to either drops it rather than run it on a rule it no longer fits.
+            if _place_aim(row) != was or "conditions" in cols:
+                row.place_pending = None
             row.updated_at = now
             row.next_run_at = _compute_next(_info(row), now=now)
             await session.flush()
@@ -546,6 +563,66 @@ class TaskRepo:
                     )
                 )
         return found
+
+    async def hold(self, ctx: SessionContext, task_id: str, crossing: Crossing | None) -> None:
+        """Keep a crossing that is waiting on a Tile check, or drop it (None)."""
+        held = (
+            None
+            if crossing is None
+            else {
+                "at": crossing.at.isoformat(),
+                "place_name": crossing.place_name,
+                "tile_name": crossing.tile_name,
+            }
+        )
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                update(Task).where(Task.id == uuid.UUID(task_id)).values(place_pending=held)
+            )
+
+    async def held(self, ctx: SessionContext) -> list[Crossing]:
+        """The crossings still waiting on a Tile check, one per enabled place task."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                (
+                    await session.execute(
+                        select(Task).where(
+                            Task.enabled.is_(True),
+                            Task.schedule_kind == "on_place",
+                            Task.place_pending.is_not(None),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        out: list[Crossing] = []
+        for row in rows:
+            held = row.place_pending or {}
+            try:
+                at = datetime.fromisoformat(str(held.get("at")))
+            except ValueError:
+                continue
+            out.append(
+                Crossing(
+                    task=_info(row),
+                    place_name=str(held.get("place_name") or "a saved place"),
+                    at=at,
+                    tile_name=held.get("tile_name"),
+                )
+            )
+        return out
+
+    async def phone_heard(
+        self, ctx: SessionContext, tiles: Sequence[str], *, since: datetime
+    ) -> set[str]:
+        """Which of `tiles` the owner's phone has heard since `since`: the sign a Tile left
+        with him. The box's own scanner doesn't count, since it hears what stays home."""
+        if not tiles:
+            return set()
+        async with scoped_session(self._maker, ctx) as session:
+            rows = await session.execute(_PHONE_HEARD_SQL, {"tiles": list(tiles), "since": since})
+            return {r.tile_uuid for r in rows}
 
     async def mark_ran(self, ctx: SessionContext, task_id: str, *, at: datetime) -> None:
         async with scoped_session(self._maker, ctx) as session:

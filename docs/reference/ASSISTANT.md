@@ -972,7 +972,19 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   Arming, re-aiming or re-enabling one starts its cursor at that moment. A place task can
   instead name one of the owner's linked Tiles (`place_tile_uuid`, migration 0409): it then reads
   that Tile's `location.tile_transition` events (`tile_trackers/places.py`), needs no device,
-  and its run is told which Tile moved (docs/plans/TILE_TRACKERS_PLAN.md T6). Jerv (and Brain, by its wildcard) also holds one
+  and its run is told which Tile moved (docs/plans/TILE_TRACKERS_PLAN.md T6). A place task can
+  also carry an **"only if" rule** (`tasks.conditions`, migration 0410, `tasks/conditions.py`):
+  a JSON tree of `all`/`any` groups over days, a time window (may pass midnight, and then
+  belongs to the evening it started) and a Tile that stays behind or comes along, judged on when
+  the crossing happened in the task's zone. A kind the code doesn't know fails closed. A Tile
+  piece can't be known at once, so a crossing the rest of the rule allows is held on the task
+  (`place_pending`) and asked again each tick: the owner's phone hearing the Tile after the
+  crossing (`tile_sightings` with `source = 'phone'`) means it came along; not hearing it within
+  3 minutes means it stayed behind. A newer crossing replaces a held one, and an edit to the
+  rule or aim drops it. The editor's *Say when it runs* reads the owner's words into these pieces
+  (`tasks.rule`, `tasks/rule_words.py`, a small-slot one-shot that follows `agent.turn`): only his
+  words go to the model, which answers with names as he said them, and the box matches those to
+  his saved places and Tiles itself, so his list of places and Tiles never leaves the box. Jerv (and Brain, by its wildcard) also holds one
   tracker write, **`log_food`** (F6, `agent/foodlogtools.py`): a meal proposed from this chat's
   own `general` photo or the owner's words lands held and unapproved, stamped with the chat and
   run that proposed it, and shows as a `meal_card` whose buttons are the owner's routes. The

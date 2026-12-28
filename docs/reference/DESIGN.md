@@ -5570,6 +5570,20 @@ showing its current value and opening the shared `Sheet` with that setting's con
   (a Curator task: the location scope). Picking the tab switches that permission on; only Jerv
   and Curator offer it, and moving a place task to another agent drops it to *On demand*. A place task
   can't be saved until a place is picked; its card heads *When I arrive at Home*, meta *armed*.
+  Above the Place fields sits **Say when it runs** (`src/tasks/TriggerRule.tsx`, owner
+  2026-12-27 picked "say it, then blocks" from three mocked takes): a words box and a full-width
+  steel *Make it pieces* button. The box reads the words (`POST /tasks/rule-from-words`) and
+  fills the direction, place, who and rule; each guess it made shows in an amber *Check:* note,
+  and a name it couldn't match says to pick it below. Under the Place fields, the **Only if**
+  blocks: a group heads *All of these* / *Any of these* (a pick-one), each piece is a card with
+  a 3 px left edge (amber for days and times, violet for a Tile) and a 44 px ×: *On these days*
+  (seven round day toggles, at least one stays on), *Between* (Morning / Afternoon / Evening /
+  Night chips, then two time inputs; a window may pass midnight), *A Tile* (a select of linked
+  Tiles and *Stays behind* / *Comes with me*, with a hint that it is checked about 3 minutes
+  after the crossing). A dashed *+ Add a condition* opens Days, Times, A Tile, and (top level
+  only) A group, one level deep. Last, **Reads as**: the whole trigger as one sentence (*Runs
+  when I leave Home, only if it's Wednesday to Friday and it's between 5 AM and 12 PM and Keys
+  stays behind.*).
 - **Without asking** (jerv only) — the house's TVs as chips; a picked one may be cast to with
   no card. Under them, a *Search my past chats* switch (off by default) lets the run search
   past chats with no ask card (only chats open to search, until the run ends); with Web still
