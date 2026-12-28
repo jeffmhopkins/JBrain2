@@ -101,9 +101,12 @@ describe("MealsCard", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it("orders slots by when the day first reached them", () => {
+  it("puts the newest slot and the newest meal in it on top", () => {
     const late = lunch({ id: "snack", meal_label: "snack", eaten_at: at(15, 0) });
     const early = coffee("c1", 7, 0);
-    expect(slots([late, early]).map((s) => s.label)).toEqual(["breakfast", "snack"]);
+    const later = coffee("c2", 9, 30);
+    const got = slots([early, late, later]);
+    expect(got.map((s) => s.label)).toEqual(["snack", "breakfast"]);
+    expect(got[1]?.meals.map((m) => m.id)).toEqual(["c2", "c1"]);
   });
 });

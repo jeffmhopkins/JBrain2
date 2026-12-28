@@ -100,7 +100,7 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
 
 | Route | Does |
 |---|---|
-| `POST /meals` (multipart: `client_id`, optional `photo`, `note`, `eaten_at`, `tz_offset_minutes`) | creates the health note (destination `Food`; `held` since F4, so not ingested until approved), the attachment, the meal row (`estimating`), enqueues `food_estimate`; idempotent on `client_id`; returns the meal |
+| `POST /meals` (multipart: `client_id`, optional `photo` (repeatable, up to 4 since the composer), `note`, `eaten_at`, `tz_offset_minutes`) | creates the health note (destination `Food`; `held` since F4, so not ingested until approved), an attachment per picture, the meal row (`estimating`), enqueues `food_estimate`; idempotent on `client_id`; returns the meal, with `photo_attachment_ids` |
 | `GET /meals/{id}` | one meal with items (the sheet polls this while `estimating`) |
 | `POST /meals/{id}/estimate` | re-run the estimate (after `failed`) |
 | `DELETE /meals/{id}` | deletes the meal's note, which purges the rows |
@@ -953,6 +953,74 @@ though, just nor sure on the cards"*. Three directions were mocked
   icons"; the Log tab's rows too), the second line always the protein, *fixed* a pencil mark and a
   favourite a star. The ★ button beside each meal went with the old rows; a held press or the sheet's
   *Make a favourite* make one. The docked bar is unchanged, Choose from phone included.
+
+### One composer: pictures wait beside the words (2026-12-27)
+
+The owner, 2026-12-27: *"after I take a picture, it automatically just tries to figure out the
+calories. What I think I want it to do is attach the image to the text input. And ideally, in the
+text input, I could hit a button and pull up the camera. And I should be able to attach more than
+one picture. This way I can take pictures of things and say what it is to give it a little more
+help."*
+
+- **Photo and Type are one sheet**, *Log a meal* (`food/TypeSheet.tsx`, DESIGN.md "JHealth"). A
+  shot from the viewfinder, the phone's camera or the picker lands there as a removable thumbnail
+  (`food/draftPhotos.ts`, the draft kept by the screen so it outlives the viewfinder) and nothing is
+  counted. The composer's **Camera** opens the viewfinder and returns with the shot; **Choose from
+  phone** takes several. **Count calories** sends every picture and the words as one meal; a
+  picture alone or words alone still works. The dock's Photo and the `/food/camera` shortcut open
+  the camera as before, and the shot lands in the composer.
+- **Up to four pictures** (`MAX_MEAL_PHOTOS`, the same on the phone and the box, 422 past it).
+  Each is downscaled and read by the on-box vision model, whose time grows with every image, and
+  the review waits on it (the sheet stops polling at two minutes); four covers a plate, a label, a
+  side and a drink.
+- **The meal's time is still its first picture's**: a shot is now, a chosen one its EXIF time,
+  and one more than 3 days old is logged now with *Use that time* one tap away. With no pictures
+  the slot chip decides, as for a typed meal.
+- **No migration.** Every picture hangs on the meal's one note as an attachment, the first kept in
+  `food_meals.photo_attachment_id` (its time and its thumbnail on Today and the Log). The others
+  are read with the meal (`FoodMeal.more_photo_ids`, a correlated `array_agg` of the note's image
+  attachments, oldest first), and `MealOut.photo_attachment_ids` lists them all, the first first.
+  A retried capture attaches only the pictures the first try didn't, and only one capture of a
+  principal's `client_id` runs at a time (`FoodRepo.capture_lock`, `pg_try_advisory_xact_lock`
+  on the principal and the `client_id`, held by a transaction open for the whole capture), so a
+  retry landing mid-upload can't attach a second set. The second is turned away at once, not made
+  to wait on a pooled connection: **409 with `Retry-After: 2`**, which the phone reads (as
+  `ApiError.retryAfterMs`) as "send it again shortly", up to five times, where every other 409
+  on this path stays final (the capture was deleted). Jerv's `log_food` says it couldn't.
+- **The upload is held to the box's own caps** (`api/food.py`): 15 MiB a picture
+  (`FOOD_PHOTO_MAX_BYTES`; the phone sends a shrunk JPEG well under it), 40 MiB a meal
+  (`FOOD_UPLOAD_MAX_BYTES`), checked first against the declared `Content-Length` (411 with none,
+  413 past it, before any of the body is read). The form parser spools each picture to a
+  temporary file (in memory only up to 1 MiB); every picture is then typed and sized, and only if
+  all pass are they copied into the blob store, a chunk at a time, so a 413 or 415 leaves no blob
+  behind. A picture is typed by its first bytes, not by what the phone says: only what the
+  estimate can read, JPEG, PNG and WebP (`api/images.sniff_image_type`). **HEIC is 415**, as is a
+  GIF or anything else: the estimate's Pillow has no HEIF plugin and no vision API takes it, so it
+  is refused at the door rather than failing the count later. The phone shows the box's words on
+  the meal, marked Not saved and with no Try again (a 413, 415 or 422 is about what was sent),
+  kept until he deletes it. A `photo` part with no filename (text, not a file) is 422.
+- **The estimate sends them all** through the LLM adapter (`EstimateInput.photos`, each through
+  `downscale_for_vision`), still `local_only`. `vision_meal` v2 and `vision_meal_tools` v2 say
+  that several photos are of one meal, to count each food once and use what the note says a photo
+  shows; the user text names how many there are. The output schema is unchanged, every property
+  still required (#2970). Jerv's `log_food` sends its one chat photo the same way.
+- **The meal sheet shows every picture**: the first large, the rest in a strip under it.
+- **The draft keeps the owner's slot pick** with the words and pictures, so the composer's
+  camera, backed out of or shot, comes back to the composer as he left it; the screen remembers
+  that the composer opened the camera, so backing out of the dock's camera doesn't open it. A
+  picture still shrinking when the screen closes is let go, not added to a draft that is gone.
+- **Tests:** `test_food_estimate.py` (every photo sent in order, the several-photos words, the
+  strict schema), `test_food_api_pg.py` (three pictures on one note, the retry adding none, the
+  estimate given three images, a list read carrying them, five refused, a picture typed by its
+  bytes and held to each cap, HEIC and GIF 415, a text `photo` 422, a refused meal leaving no
+  blob, two interleaved 3-photo captures of one `client_id` leaving three, the second turned
+  away and then finding the meal, a busy capture's 409 carrying `Retry-After`),
+  `test_food_photo_sniff.py`, `composer.test.tsx` (`draftTime`, the composer's tools, cap and
+  remove, the slot handed back, the draft's slot and a late picture after unmount, the meal
+  sheet's strip) and `FoodScreen.test.tsx` (picked and shot pictures gathered with words and sent
+  once, a busy 409 sent again with the same `client_id`, a 415's words shown with no retry, the
+  slot kept through the composer's camera, the dock's camera not opening the composer, a
+  closed composer dropping its draft, and the earlier photo tests now sending from the composer).
 
 ### F7 · Trends redrawn as bands, and the night sheet
 

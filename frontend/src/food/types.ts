@@ -29,6 +29,9 @@ export interface Meal {
   note_text: string | null;
   status: MealStatus;
   photo_attachment_id: string | null;
+  /** Every picture of the meal, the first (`photo_attachment_id`) first. Absent from a box
+   *  before the composer took several. */
+  photo_attachment_ids?: string[];
   kcal: number | null;
   protein_g: number | null;
   carbs_g: number | null;
@@ -166,7 +169,8 @@ export interface HeartSample {
 
 export interface NewMeal {
   clientId: string;
-  photo?: Blob;
+  /** Up to MAX_MEAL_PHOTOS pictures, the first the meal's own (its time and thumbnail). */
+  photos?: Blob[];
   note?: string;
   eatenAt?: string;
   tzOffsetMinutes: number;

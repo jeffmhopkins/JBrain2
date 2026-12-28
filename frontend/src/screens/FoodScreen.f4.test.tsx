@@ -169,7 +169,7 @@ describe("FoodScreen F4: typed meals and favourites", () => {
     await waitFor(() => expect(create).toHaveBeenCalled());
     const sent = create.mock.calls[0]?.[0];
     expect(sent?.note).toBe("2 eggs and toast");
-    expect(sent?.photo).toBeUndefined();
+    expect(sent?.photos).toBeUndefined();
     expect(await screen.findByText("Needs review")).toBeInTheDocument();
   });
 

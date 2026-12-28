@@ -72,10 +72,11 @@ interface Slot {
   meals: Meal[];
 }
 
-/** Meals by slot, in the order the day reached each slot. */
+/** Meals by slot, newest first: the owner looks for what he just ate (owner, 2026-12-27), so a
+ * slot sits by its latest meal and its own meals run newest first, as the Log tab does. */
 export function slots(meals: Meal[]): Slot[] {
   const out: Slot[] = [];
-  for (const m of [...meals].sort((a, b) => a.eaten_at.localeCompare(b.eaten_at))) {
+  for (const m of [...meals].sort((a, b) => b.eaten_at.localeCompare(a.eaten_at))) {
     const slot = out.find((s) => s.label === m.meal_label);
     if (slot) slot.meals.push(m);
     else out.push({ label: m.meal_label, meals: [m] });
@@ -252,8 +253,9 @@ export function MealsCard({
         <>
           <DayStrip meals={logged} now={isToday ? minuteOf(new Date().toISOString()) : null} />
           {slots(meals).map((slot) => {
-            const first = slot.meals[0];
-            const last = slot.meals.at(-1);
+            // The heading's range still reads earliest to latest.
+            const first = slot.meals.at(-1);
+            const last = slot.meals[0];
             const sum = slot.meals.reduce(
               (s, m) => s + (m.approved_at !== null && m.status === "ready" ? (m.kcal ?? 0) : 0),
               0,

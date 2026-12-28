@@ -57,6 +57,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** A shot or a picked picture waits in the composer; this sends it as it stands. */
+async function send() {
+  const composer = await screen.findByRole("dialog", { name: "Log a meal" });
+  await waitFor(() =>
+    expect(within(composer).getByRole("button", { name: "Count calories" })).toBeEnabled(),
+  );
+  fireEvent.click(within(composer).getByRole("button", { name: "Count calories" }));
+}
+
 describe("FoodScreen", () => {
   it("renders Today from the day's read", async () => {
     const day = vi.spyOn(api, "foodDay").mockResolvedValue(today());
@@ -235,6 +244,7 @@ describe("FoodScreen", () => {
 
     const photo = new File(["jpeg"], "plate.jpg", { type: "image/jpeg" });
     fireEvent.change(screen.getByTestId("food-camera"), { target: { files: [photo] } });
+    await send();
 
     // The row and the sheet are there before the box has answered.
     const sheet = await screen.findByRole("dialog");
@@ -242,7 +252,7 @@ describe("FoodScreen", () => {
     expect(screen.getByText("Estimating…")).toBeInTheDocument();
     expect(screen.getByText("0 entries · 1 to review")).toBeInTheDocument();
     expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({ photo, tzOffsetMinutes: expect.any(Number) }),
+      expect.objectContaining({ photos: [photo], tzOffsetMinutes: expect.any(Number) }),
     );
 
     await act(async () => answer(estimating));
@@ -277,9 +287,10 @@ describe("FoodScreen", () => {
       lastModified: taken.getTime(),
     });
     fireEvent.change(screen.getByTestId("food-library"), { target: { files: [photo] } });
+    await send();
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith(
-        expect.objectContaining({ photo, eatenAt: taken.toISOString() }),
+        expect.objectContaining({ photos: [photo], eatenAt: taken.toISOString() }),
       ),
     );
     const sheet = await screen.findByRole("dialog");
@@ -324,6 +335,7 @@ describe("FoodScreen", () => {
       lastModified: taken.getTime(),
     });
     fireEvent.change(screen.getByTestId("food-library"), { target: { files: [photo] } });
+    await send();
     await waitFor(() => expect(create).toHaveBeenCalled());
     expect(Date.parse(create.mock.calls[0]?.[0].eatenAt ?? "")).toBeGreaterThanOrEqual(
       before - 1000,
@@ -339,6 +351,144 @@ describe("FoodScreen", () => {
     );
   });
 
+  it("gathers several pictures and words in the composer, and sends them as one meal", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: vi.fn() },
+      configurable: true,
+    });
+    try {
+      vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+      const create = vi
+        .spyOn(api, "foodCreateMeal")
+        .mockResolvedValue(lunch({ approved_at: null, id: "m-new" }));
+      const jpeg = new Blob(["x"], { type: "image/jpeg" });
+      const camera = vi.fn(async () => ({
+        stream: null,
+        stop: vi.fn(),
+        grab: vi.fn(async () => ({ jpeg, width: 4, height: 3 })),
+      }));
+      render(<FoodScreen onClose={() => {}} shrink={async (f) => f} camera={camera} />);
+      await screen.findByText(/Nothing logged yet/);
+      const pic = (n: string) => new File([n], `${n}.png`, { type: "image/png" });
+      fireEvent.change(screen.getByTestId("food-library"), {
+        target: { files: [pic("a"), pic("b")] },
+      });
+      let composer = await screen.findByRole("dialog", { name: "Log a meal" });
+      await waitFor(() => expect(within(composer).getAllByRole("img")).toHaveLength(2));
+      fireEvent.change(within(composer).getByLabelText("What you ate"), {
+        target: { value: "the left one is oat milk" },
+      });
+
+      // The composer's camera comes back to it with the shot, the words kept.
+      fireEvent.click(within(composer).getByRole("button", { name: "Camera" }));
+      await act(async () => undefined);
+      const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
+      vi.spyOn(video, "pause").mockImplementation(() => undefined);
+      fireEvent.playing(video);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      composer = await screen.findByRole("dialog", { name: "Log a meal" });
+      await waitFor(() => expect(within(composer).getAllByRole("img")).toHaveLength(3));
+      expect(within(composer).getByLabelText("What you ate")).toHaveValue(
+        "the left one is oat milk",
+      );
+      expect(create).not.toHaveBeenCalled();
+
+      fireEvent.click(within(composer).getByRole("button", { name: "Count calories" }));
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+      const sent = create.mock.calls[0]?.[0];
+      expect(sent?.photos).toHaveLength(3);
+      expect(sent?.note).toBe("the left one is oat milk");
+    } finally {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    }
+  });
+
+  it("keeps the picked slot through the composer's camera, backed out of or shot", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: vi.fn() },
+      configurable: true,
+    });
+    try {
+      vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+      const create = vi
+        .spyOn(api, "foodCreateMeal")
+        .mockResolvedValue(lunch({ approved_at: null, id: "m-new" }));
+      const jpeg = new Blob(["x"], { type: "image/jpeg" });
+      const camera = vi.fn(async () => ({
+        stream: null,
+        stop: vi.fn(),
+        grab: vi.fn(async () => ({ jpeg, width: 4, height: 3 })),
+      }));
+      render(<FoodScreen onClose={() => {}} shrink={async (f) => f} camera={camera} />);
+      await screen.findByText(/Nothing logged yet/);
+      fireEvent.click(screen.getByRole("button", { name: "Type a meal" }));
+      let composer = await screen.findByRole("dialog", { name: "Log a meal" });
+      const slotButton = () => within(composer).getByRole("button", { name: /^Meal: / });
+      const first = slotButton().textContent;
+      fireEvent.click(slotButton());
+      const picked = slotButton().getAttribute("aria-label");
+      expect(slotButton().textContent).not.toBe(first);
+
+      // Backed out of with nothing in the draft, it still returns to the composer.
+      fireEvent.click(within(composer).getByRole("button", { name: "Camera" }));
+      await act(async () => undefined);
+      fireEvent.click(screen.getByRole("button", { name: "Close camera" }));
+      composer = await screen.findByRole("dialog", { name: "Log a meal" });
+      expect(slotButton()).toHaveAttribute("aria-label", picked);
+
+      fireEvent.click(within(composer).getByRole("button", { name: "Camera" }));
+      await act(async () => undefined);
+      const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
+      vi.spyOn(video, "pause").mockImplementation(() => undefined);
+      fireEvent.playing(video);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      composer = await screen.findByRole("dialog", { name: "Log a meal" });
+      await waitFor(() => expect(within(composer).getAllByRole("img")).toHaveLength(1));
+      expect(slotButton()).toHaveAttribute("aria-label", picked);
+      expect(create).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    }
+  });
+
+  it("doesn't open the composer when the screen's own camera is backed out of", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: vi.fn() },
+      configurable: true,
+    });
+    try {
+      vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+      const camera = vi.fn(async () => ({ stream: null, stop: vi.fn(), grab: vi.fn() }));
+      render(<FoodScreen onClose={() => {}} camera={camera} />);
+      await screen.findByText(/Nothing logged yet/);
+      fireEvent.click(screen.getByRole("button", { name: "Photograph a meal" }));
+      await act(async () => undefined);
+      fireEvent.click(screen.getByRole("button", { name: "Close camera" }));
+      await act(async () => undefined);
+      expect(screen.queryByRole("region", { name: "Camera" })).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "Log a meal" })).toBeNull();
+    } finally {
+      Reflect.deleteProperty(navigator, "mediaDevices");
+    }
+  });
+
+  it("drops the composer's pictures when it is closed unsent", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    const create = vi.spyOn(api, "foodCreateMeal");
+    render(<FoodScreen onClose={() => {}} shrink={async (f) => f} />);
+    await screen.findByText(/Nothing logged yet/);
+    fireEvent.change(screen.getByTestId("food-camera"), {
+      target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
+    });
+    const composer = await screen.findByRole("dialog", { name: "Log a meal" });
+    fireEvent.click(within(composer).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Type a meal" }));
+    const again = await screen.findByRole("dialog", { name: "Log a meal" });
+    expect(within(again).queryAllByRole("img")).toHaveLength(0);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it("logs a photo taken here at the moment it was taken", async () => {
     vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
     const create = vi
@@ -349,6 +499,7 @@ describe("FoodScreen", () => {
     const old = new File(["x"], "p.jpg", { type: "image/jpeg", lastModified: 1_000_000 });
     const before = Date.now();
     fireEvent.change(screen.getByTestId("food-camera"), { target: { files: [old] } });
+    await send();
     await waitFor(() => expect(create).toHaveBeenCalled());
     const sent = Date.parse(create.mock.calls[0]?.[0].eatenAt ?? "");
     expect(sent).toBeGreaterThanOrEqual(before - 1000);
@@ -366,6 +517,7 @@ describe("FoodScreen", () => {
     fireEvent.change(screen.getByTestId("food-camera"), {
       target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
     });
+    await send();
     expect(await screen.findByText("Not saved")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByText("Needs review")).toBeInTheDocument());
@@ -411,6 +563,7 @@ describe("FoodScreen", () => {
     fireEvent.change(screen.getByTestId("food-camera"), {
       target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
     });
+    await send();
     expect(await screen.findByText("Needs review")).toBeInTheDocument();
     await act(async () => answerDay(foodDay({ date: localDate() })));
     expect(screen.getByText("Estimating…")).toBeInTheDocument();
@@ -443,6 +596,7 @@ describe("FoodScreen", () => {
     fireEvent.change(screen.getByTestId("food-camera"), {
       target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
     });
+    await send();
     await screen.findByText("Saving…");
     expect(screen.getByText("Today", { selector: ".screen-title" })).toBeInTheDocument();
     expect(screen.queryByText("Lentil soup")).toBeNull();
@@ -467,6 +621,7 @@ describe("FoodScreen", () => {
     fireEvent.change(screen.getByTestId("food-camera"), {
       target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
     });
+    await send();
     await screen.findByText("Saving…");
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     fireEvent.click(screen.getByRole("button", { name: /Tap again/ }));
@@ -494,6 +649,7 @@ describe("FoodScreen", () => {
     fireEvent.change(screen.getByTestId("food-camera"), {
       target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
     });
+    await send();
     await screen.findByText("Saving…");
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     fireEvent.click(screen.getByRole("button", { name: /Tap again/ }));
@@ -528,6 +684,7 @@ describe("FoodScreen", () => {
     fireEvent.change(screen.getByTestId("food-camera"), {
       target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
     });
+    await send();
     expect(await screen.findByText("Not saved")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     fireEvent.click(screen.getByRole("button", { name: /Tap again/ }));
@@ -546,9 +703,45 @@ describe("FoodScreen", () => {
     fireEvent.change(screen.getByTestId("food-camera"), {
       target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
     });
+    await send();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByText(/Nothing logged yet/)).toBeInTheDocument();
     expect(screen.queryByText("Not saved")).toBeNull();
+  });
+
+  it("sends a meal again shortly when the box is still saving an earlier send of it", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    const create = vi
+      .spyOn(api, "foodCreateMeal")
+      .mockRejectedValueOnce(new ApiError(409, "this meal is still being saved", 5))
+      .mockResolvedValueOnce(lunch({ approved_at: null, id: "m-new" }));
+    render(<FoodScreen onClose={() => {}} shrink={async (f) => f} />);
+    await screen.findByText(/Nothing logged yet/);
+    fireEvent.change(screen.getByTestId("food-camera"), {
+      target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
+    });
+    await send();
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    const [a, b] = create.mock.calls.map((c) => c[0].clientId);
+    expect(b).toBe(a);
+    expect(screen.queryByText("Not saved")).toBeNull();
+  });
+
+  it("says why the box refused a meal's photo, and keeps it, with no retry", async () => {
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate() }));
+    const said = "That photo's format can't be read: send it as a JPEG, PNG or WebP";
+    const create = vi.spyOn(api, "foodCreateMeal").mockRejectedValue(new ApiError(415, said));
+    render(<FoodScreen onClose={() => {}} shrink={async (f) => f} />);
+    await screen.findByText(/Nothing logged yet/);
+    fireEvent.change(screen.getByTestId("food-camera"), {
+      target: { files: [new File(["x"], "p.heic", { type: "image/heic" })] },
+    });
+    await send();
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText(said)).toBeInTheDocument();
+    expect(within(sheet).getByText("Not saved")).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: /Try again/ })).toBeNull();
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it("sends one client_id for a weigh-in retried after a failure", async () => {
@@ -598,17 +791,19 @@ describe("FoodScreen", () => {
     vi.spyOn(api, "foodDeleteMeal").mockResolvedValue();
     render(<FoodScreen onClose={() => {}} shrink={async (f) => f} />);
     await screen.findByText(/Nothing logged yet/);
-    const snap = () =>
+    const snap = async () => {
       fireEvent.change(screen.getByTestId("food-camera"), {
         target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
       });
-    snap();
+      await send();
+    };
+    await snap();
     await screen.findByText("Needs review");
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     fireEvent.click(screen.getByRole("button", { name: /Tap again/ }));
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1));
 
-    snap();
+    await snap();
     await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2));
   });
@@ -627,6 +822,7 @@ describe("FoodScreen", () => {
     fireEvent.change(screen.getByTestId("food-camera"), {
       target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
     });
+    await send();
     await screen.findByText("Saving…");
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     fireEvent.click(screen.getByRole("button", { name: /Tap again/ }));
@@ -817,8 +1013,14 @@ describe("FoodScreen", () => {
       vi.spyOn(video, "pause").mockImplementation(() => undefined);
       fireEvent.playing(video);
       await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
-      await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+      // The still lands in the composer, not at the box: nothing is counted until it's sent.
+      const composer = await screen.findByRole("dialog", { name: "Log a meal" });
       expect(screen.queryByLabelText("Viewfinder")).toBeNull();
+      expect(within(composer).getByRole("img", { name: "Shot 1" })).toBeInTheDocument();
+      expect(create).not.toHaveBeenCalled();
+      await send();
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+      expect(create.mock.calls[0]?.[0].photos).toHaveLength(1);
     } finally {
       Reflect.deleteProperty(navigator, "mediaDevices");
     }
@@ -867,6 +1069,7 @@ describe("FoodScreen", () => {
     fireEvent.change(screen.getByTestId("food-camera"), {
       target: { files: [new File(["x"], "p.jpg", { type: "image/jpeg" })] },
     });
+    await send();
     await screen.findByText("Saving…");
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     fireEvent.click(screen.getByRole("button", { name: /Tap again/ }));

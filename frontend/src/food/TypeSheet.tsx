@@ -1,11 +1,14 @@
-// Type a meal (logging-flow.html "Type a meal"): a sentence of what was eaten, the meal slot,
-// and the favourites as chips. Count calories sends the words to the box, whose model counts
-// them like a photo; the review that follows is where it is approved. Typing a favourite's name
-// offers that favourite instead, since its count was approved already.
+// The composer (logging-flow.html "Type a meal", and FOOD_TRACKER_PLAN.md "One composer"): the
+// words, the meal slot, up to MAX_MEAL_PHOTOS pictures as removable thumbnails, and the
+// favourites as chips. Photo and Type both land here; nothing is counted until Count calories,
+// which sends the pictures and the words together, so "the left one is oat milk" helps the
+// count. The review that follows is where it is approved. Typing a favourite's name offers that
+// favourite instead, since its count was approved already.
 
 import { useState } from "react";
 import { Sheet } from "../components/Sheet";
-import { StarIcon } from "../components/icons";
+import { CameraIcon, ImageIcon, StarIcon, XIcon } from "../components/icons";
+import { type DraftPhoto, MAX_MEAL_PHOTOS } from "./draftPhotos";
 import { kcalText, mealLabel } from "./format";
 import type { Favourite, MealLabel } from "./types";
 
@@ -42,18 +45,40 @@ export function matchFavourites(text: string, favourites: Favourite[]): Favourit
 export function TypeSheet({
   guessed,
   favourites,
+  text,
+  onText,
+  slot: chosenSlot,
+  onSlot,
+  photos,
+  onRemovePhoto,
+  onCamera,
+  onLibrary,
   onClose,
   onCount,
   onFavourite,
 }: {
   guessed: MealLabel;
   favourites: Favourite[];
+  /** Kept by the screen, with the pictures, so the draft outlives the viewfinder. */
+  text: string;
+  onText: (text: string) => void;
+  /** The owner's own pick of slot, null until he makes one: until then the slot follows the
+   *  pictures' time, which a photo chosen after the sheet opened can change. */
+  slot: MealLabel | null;
+  onSlot: (slot: MealLabel) => void;
+  photos: readonly DraftPhoto[];
+  onRemovePhoto: (id: string) => void;
+  /** The in-app viewfinder, which comes back with the shot. */
+  onCamera: () => void;
+  /** The phone's picker, several at once. */
+  onLibrary: () => void;
   onClose: () => void;
   onCount: (text: string, slot: MealLabel) => Promise<void>;
   onFavourite: (favourite: Favourite) => Promise<void>;
 }) {
-  const [text, setText] = useState("");
-  const [slot, setSlot] = useState<MealLabel>(guessed);
+  const slot = chosenSlot ?? guessed;
+  const full = photos.length >= MAX_MEAL_PHOTOS;
+  const pictured = photos.length > 0;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const matches = matchFavourites(text, favourites);
@@ -70,7 +95,7 @@ export function TypeSheet({
   }
 
   return (
-    <Sheet title="Type a meal" onClose={onClose}>
+    <Sheet title="Log a meal" onClose={onClose}>
       <div className="food-type">
         <div className="food-type-head">
           <span className="food-lab">What did you eat?</span>
@@ -78,24 +103,71 @@ export function TypeSheet({
             type="button"
             className="food-chip"
             aria-label={`Meal: ${mealLabel(slot)}, tap to change`}
-            onClick={() => setSlot((s) => SLOTS[(SLOTS.indexOf(s) + 1) % SLOTS.length] ?? s)}
+            onClick={() => onSlot(SLOTS[(SLOTS.indexOf(slot) + 1) % SLOTS.length] ?? slot)}
           >
             {mealLabel(slot)}
             {slot === guessed ? " · now" : ""}
           </button>
         </div>
+        {pictured && (
+          <ul className="food-cmp-shots" aria-label="Photos">
+            {photos.map((p, i) => (
+              <li key={p.id} className="food-cmp-shot">
+                <img src={p.url} alt={`Shot ${i + 1}`} />
+                <button
+                  type="button"
+                  className="food-cmp-x"
+                  aria-label={`Remove photo ${i + 1}`}
+                  disabled={busy}
+                  onClick={() => onRemovePhoto(p.id)}
+                >
+                  <XIcon size={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <textarea
           className="food-type-box"
           aria-label="What you ate"
-          placeholder="2 eggs, toast with butter, black coffee"
+          placeholder={
+            pictured
+              ? 'Say what it is, if it helps: "oat milk latte, large"'
+              : "2 eggs, toast with butter, black coffee"
+          }
           rows={3}
           maxLength={500}
           // biome-ignore lint/a11y/noAutofocus: the owner opened this sheet to type.
-          autoFocus
+          autoFocus={!pictured}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => onText(e.target.value)}
         />
-        {matches.length > 0 && (
+        <div className="food-cmp-tools">
+          <button
+            type="button"
+            className="food-cmp-tool"
+            disabled={busy || full}
+            onClick={onCamera}
+          >
+            <CameraIcon size={18} /> Camera
+          </button>
+          <button
+            type="button"
+            className="food-cmp-tool"
+            disabled={busy || full}
+            onClick={onLibrary}
+          >
+            <ImageIcon size={18} /> Choose from phone
+          </button>
+          <span className="food-cmp-count" aria-live="polite">
+            {full
+              ? `${MAX_MEAL_PHOTOS} photos is the most`
+              : pictured
+                ? `${photos.length} of ${MAX_MEAL_PHOTOS}`
+                : ""}
+          </span>
+        </div>
+        {!pictured && matches.length > 0 && (
           <div className="food-type-matches" aria-label="Matching favourites">
             {matches.slice(0, 3).map((f) => (
               <button
@@ -114,7 +186,7 @@ export function TypeSheet({
             ))}
           </div>
         )}
-        {favourites.length > 0 && matches.length === 0 && (
+        {!pictured && favourites.length > 0 && matches.length === 0 && (
           <div className="food-type-favs" aria-label="Favourites">
             {favourites.slice(0, 6).map((f) => (
               <button
@@ -130,7 +202,9 @@ export function TypeSheet({
           </div>
         )}
         <p className="food-hint">
-          Amounts help the count most: "2 eggs" beats "eggs". You approve it before it is logged.
+          {pictured
+            ? "Nothing is counted until you send it. You approve it before it is logged."
+            : 'Amounts help the count most: "2 eggs" beats "eggs". You approve it before it is logged.'}
         </p>
         {error && (
           <p className="food-error-line" role="alert">
@@ -140,7 +214,7 @@ export function TypeSheet({
         <button
           type="button"
           className="food-btn food-btn-primary food-btn-block"
-          disabled={busy || text.trim() === ""}
+          disabled={busy || (text.trim() === "" && !pictured)}
           onClick={() => void run(() => onCount(text.trim(), slot))}
         >
           Count calories

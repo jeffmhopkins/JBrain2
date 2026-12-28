@@ -80,6 +80,9 @@ class MealOut(BaseModel):
     note_text: str | None
     status: MealStatus
     photo_attachment_id: str | None
+    # Every picture of the meal, the first (`photo_attachment_id`) first: the composer sends
+    # several (MAX_MEAL_PHOTOS), and the meal sheet shows them all.
+    photo_attachment_ids: list[str] = []
     kcal: float
     protein_g: float
     carbs_g: float

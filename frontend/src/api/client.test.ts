@@ -6,7 +6,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatEvent } from "../agent/types";
-import { api, growbotMemoryViewUrl } from "./client";
+import { ApiError, api, growbotMemoryViewUrl } from "./client";
 
 function sseBody(frames: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -454,5 +454,31 @@ describe("api.setLocalCacheRam", () => {
       ["PUT", JSON.stringify({ gb: 5 })],
       ["PUT", JSON.stringify({ gb: null })],
     ]);
+  });
+});
+
+describe("api.foodCreateMeal refusals", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("carries the box's Retry-After, which marks a 409 as try-again rather than final", async () => {
+    const answer = (headers: Record<string, string>) =>
+      new Response(JSON.stringify({ detail: "this meal is still being saved" }), {
+        status: 409,
+        headers: { "Content-Type": "application/json", ...headers },
+      });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(answer({ "Retry-After": "2" }))
+        .mockResolvedValueOnce(answer({})),
+    );
+    const meal = { clientId: "c", note: "toast", tzOffsetMinutes: 0 };
+    const busy = await api.foodCreateMeal(meal).catch((e: unknown) => e);
+    expect(busy).toBeInstanceOf(ApiError);
+    expect((busy as ApiError).retryAfterMs).toBe(2000);
+    const final = await api.foodCreateMeal(meal).catch((e: unknown) => e);
+    expect((final as ApiError).retryAfterMs).toBeNull();
+    expect((final as ApiError).message).toBe("this meal is still being saved");
   });
 });

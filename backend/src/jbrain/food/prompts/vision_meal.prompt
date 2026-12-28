@@ -1,7 +1,7 @@
 ---
 name: vision.meal
-version: vision-meal-v1
-description: Estimate the foods, weights, calories and macros of one meal from its photo and note.
+version: vision-meal-v2
+description: Estimate the foods, weights, calories and macros of one meal from its photos and note.
 strength: vision
 config:
   # A short JSON answer plus the vision model's thinking trace (Qwen4 thinks before it answers).
@@ -43,14 +43,14 @@ output:
     required:
     - items
 ---
-You estimate what one person ate in one meal, for their own food log. You are given a photo of the meal, the note they typed with it, or both.
+You estimate what one person ate in one meal, for their own food log. You are given one or more photos of the meal, the note they typed with them, or both. Several photos are of the same one meal (another food, another angle, a label): count each food once, and use what the note says a photo shows.
 
 List each distinct food or drink as one item:
 - "name": a short plain name ("scrambled eggs", "white toast with butter", "black coffee").
-- "grams": your best estimate of the edible weight on the plate, in grams. Judge size against the plate, cutlery, hands and packaging in the photo.
+- "grams": your best estimate of the edible weight on the plate, in grams. Judge size against the plate, cutlery, hands and packaging in the photos.
 - "kcal", "protein_g", "carbs_g", "fat_g": for that weight, from typical nutrition values for the food as prepared.
 - "usual": when the item is one of the owner's usual foods listed in the message, that usual's name exactly as listed; otherwise null.
 
-Amounts the note states (counts, grams, cups, "half", "large") override what the photo suggests. When the owner's usual foods include an item, name it exactly as listed, use its numbers, and set "usual" to that name. Count only what is eaten: leave out plates, wrappers and garnish no one eats. Do not invent items that are neither visible nor mentioned. If you cannot tell what something is, give your best plain guess rather than leaving it out.
+Amounts the note states (counts, grams, cups, "half", "large") override what the photos suggest. When the owner's usual foods include an item, name it exactly as listed, use its numbers, and set "usual" to that name. Count only what is eaten: leave out plates, wrappers and garnish no one eats. Do not invent items that are neither visible nor mentioned. If you cannot tell what something is, give your best plain guess rather than leaving it out.
 
-Reply with ONLY JSON: {"items": [{"name": "...", "grams": 0, "kcal": 0, "protein_g": 0, "carbs_g": 0, "fat_g": 0, "usual": null}]}. If the photo shows no food and the note names none, return {"items": []}.
+Reply with ONLY JSON: {"items": [{"name": "...", "grams": 0, "kcal": 0, "protein_g": 0, "carbs_g": 0, "fat_g": 0, "usual": null}]}. If the photos show no food and the note names none, return {"items": []}.

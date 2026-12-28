@@ -9,6 +9,10 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 MAX_GRAMS = 3000.0
+# Pictures one meal takes: each is downscaled and read by the on-box vision model, whose time
+# grows with every image, and the review waits on it (the sheet gives up polling at two
+# minutes). Four covers a plate, a label, a side and a drink.
+MAX_MEAL_PHOTOS = 4
 MAX_KCAL = 5000.0
 # Macros have no published ceiling of their own; a gram of anything weighs a gram, so a
 # line cannot hold more of one than its whole serving's cap.

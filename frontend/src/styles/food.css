@@ -285,6 +285,106 @@
 .food-type-box {
   resize: none;
 }
+/* The composer's pictures (food/TypeSheet.tsx, FOOD_TRACKER_PLAN.md "One composer"): square
+   thumbnails in a row, each with a corner remove, and the Camera and Choose from phone tools under
+   the words, beside a quiet "2 of 4". */
+.food-cmp-shots {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.food-cmp-shot {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: var(--r-input);
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.food-cmp-shot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+/* A 44px target whose visible disc sits in the corner. */
+.food-cmp-x {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: start end;
+  padding: 5px;
+  border: 0;
+  background: none;
+  color: #fff;
+  cursor: pointer;
+}
+.food-cmp-x svg {
+  box-sizing: content-box;
+  padding: 4px;
+  border-radius: 50%;
+  background: rgba(14, 15, 17, 0.72);
+}
+.food-cmp-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.food-cmp-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+.food-cmp-tool:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+.food-cmp-count {
+  margin-left: auto;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+/* The meal sheet's other pictures: a strip under the large one, the one shown ringed. */
+.food-est-shots {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.food-est-shot {
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+.food-est-shot.on {
+  border-color: var(--steel);
+}
+.food-est-shot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
 .food-type-favs {
   display: flex;
   flex-wrap: wrap;
