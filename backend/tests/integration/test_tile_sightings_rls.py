@@ -120,6 +120,8 @@ async def test_jervs_widened_read_sees_the_tiles_and_a_narrowed_chat_does_not(
     ((name, visits),) = await linked.whereabouts(widened)
     assert name == "Keys" and [v.place_name for v in visits] == ["Near the box"]
     for narrowed in (scoped_owner(*NAME_SCOPES), scoped_owner("general")):
-        assert [v for _, v in await linked.whereabouts(narrowed)] in ([], [[]]), narrowed
+        # The settings row is the owner's (`is_owner`), so the Tile is listed; its visit is
+        # what the sightings table's firewall hides.
+        assert await linked.whereabouts(narrowed) == [("Keys", [])], narrowed
     await settings.set_tile_trackers(OWNER, [])
     await store.forget(OWNER)

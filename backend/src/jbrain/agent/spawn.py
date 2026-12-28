@@ -510,6 +510,7 @@ _TOOL_ARG_KEY = {
     "relate": "relationship",
     "find_when_at": "place",
     "time_at_place": "place",
+    "where_are_my_tiles": "tile",
     "location_query": "place",
     "where_is": "subject",
     "weather": "location",

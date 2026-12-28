@@ -1147,14 +1147,18 @@ def build_location_handlers(
     async def where_are_my_tiles_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         if tiles is None:
             return ToolOutput("Tile trackers can't be read on this box.", failed=True)
-        linked = await tiles.whereabouts(ctx.session)
+        try:
+            linked = await tiles.whereabouts(ctx.session)
+        except Exception as exc:  # noqa: BLE001 - told in words, not as an internal error
+            log.warning("agent.tile_read_failed", error=repr(exc))
+            return ToolOutput("Couldn't read the Tile trackers just now.", failed=True)
         if not linked:
             return ToolOutput(_NO_TILES, result_brief="none linked")
         raw = arguments.get("tile")
         want = raw.strip().casefold() if isinstance(raw, str) else ""
         picked = [t for t in linked if want in t[0].casefold()] if want else linked
         if not picked:
-            names = ", ".join(_CONTROL.sub(" ", name) for name, _ in linked)
+            names = ", ".join(_tile_name(name) for name, _ in linked)
             return ToolOutput(
                 f"No linked Tile is named like that. The linked ones: {names}.",
                 result_brief="no such Tile",
@@ -1229,7 +1233,7 @@ async def _tile_line(
 ) -> str:
     """One Tile as a line: where and when it was last heard, by which listener, and whether
     it is in range now. A position is named the way a stop is (`_name_stops`), never told."""
-    name = _CONTROL.sub(" ", name)
+    name = _tile_name(name)
     if not visits:
         return f"- {name}: not heard yet by the box or your phone."
     v = visits[0]
@@ -1242,7 +1246,9 @@ async def _tile_line(
             radius_m=v.accuracy_m or 0.0,
             fix_count=1,
         )
-        spot = next(v for v in name_stays([spot], fences) if isinstance(v, Stay))
+        (named_spot,) = name_stays([spot], fences)
+        if isinstance(named_spot, Stay):
+            spot = named_spot
         named = await _name_stops([spot], cities, map_places, ctx.session)
         told, _ = _told_name(named[0][1], named[0][2])
         where = f"at {told}"
@@ -1258,6 +1264,21 @@ async def _tile_line(
     now_note = f" In range of {_TILE_BY[str(live['by'])]} right now." if live else ""
     by = _TILE_BY.get(v.source, "a listener")
     return f"- {name}: last heard {when} by {by}, {where}{since}.{now_note}"
+
+
+# A Tile's name is set in the Tile app, by the owner or by whoever shared the Tile: a plain one
+# is told as it is, anything else is fenced as outside data so its words are never read as
+# instructions. Unicode line breaks go too, so a name can't forge another Tile's line.
+_TILE_NAME_LEN = 60
+_TILE_BREAKS = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029]+")
+_PLAIN_NAME = re.compile(r"[\w '’.,&()#/-]+")
+
+
+def _tile_name(name: str) -> str:
+    name = _TILE_BREAKS.sub(" ", name).strip()[:_TILE_NAME_LEN] or "Tile"
+    if _PLAIN_NAME.fullmatch(name):
+        return name
+    return f'<{FEED_TAG} source="tile-app">{neutralize_boundary(name)}</{FEED_TAG}>'
 
 
 def _ago(gap: timedelta) -> str:
