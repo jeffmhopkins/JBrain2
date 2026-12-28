@@ -62,14 +62,31 @@ async def sweep_uploads(
     """Drop the upload rows older than `older_than` and free each blob nothing else holds;
     the digests freed. `ctx` must see every domain, as `blob_referenced` asks."""
     async with scoped_session(maker, ctx) as session:
+        expired = (
+            (
+                await session.execute(
+                    text(
+                        "SELECT sha256 FROM app.card_uploads"
+                        " WHERE created_at < now() - make_interval(secs => :secs)"
+                    ),
+                    {"secs": older_than.total_seconds()},
+                )
+            )
+            .scalars()
+            .all()
+        )
+        # The blob locks before the rows, the order an upload of the same bytes takes, so
+        # the two wait on each other rather than deadlock. One uploaded again meanwhile has
+        # a fresh row and is left.
+        held = await lock_blobs(session, list(expired))
         rows = (
             await session.execute(
                 text(
-                    "DELETE FROM app.card_uploads"
-                    " WHERE created_at < now() - make_interval(secs => :secs)"
+                    "DELETE FROM app.card_uploads WHERE sha256 = ANY(:shas)"
+                    " AND created_at < now() - make_interval(secs => :secs)"
                     " RETURNING sha256"
                 ),
-                {"secs": older_than.total_seconds()},
+                {"shas": list(held), "secs": older_than.total_seconds()},
             )
         ).all()
         return await free_unreferenced(session, blobs, [r.sha256 for r in rows])

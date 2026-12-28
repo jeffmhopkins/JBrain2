@@ -472,3 +472,9 @@ async def test_the_owner_says_which_finish_a_copy_is_and_a_rescan_keeps_it(
     await repo.save_scan(ctx, stack.id, [(eevee, None)], frames=1, stills=1)
     (again,) = (await repo.get(OWNER, stack.id) or stack).cards
     assert again.finish == "reverse_holo" and again.value == 1.5
+    # A reread that can't see the finish keeps the owner's, priced as it.
+    assert await repo.start_reread(OWNER, stack.id, again.id, None) is not None
+    blind = _card("Eevee", Lookup(priced), still=red, finish="unknown")
+    await repo.finish_reread(OWNER, stack.id, again.id, blind, crop_sha256=None)
+    (reread,) = (await repo.get(OWNER, stack.id) or stack).cards
+    assert reread.finish == "reverse_holo" and reread.value == 1.5

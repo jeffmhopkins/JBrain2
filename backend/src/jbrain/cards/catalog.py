@@ -417,6 +417,8 @@ def with_finish(match: Match, finish: str) -> Match:
     price = match.price
     if price is None or price.source != "tcgplayer":
         return match
+    # The product id stays: TCGplayer lists a printing's finishes under one product, as
+    # TCGdex's variants of it share one id.
     for variant, market in price.options:
         if finish_of(variant) == finish:
             return replace(match, price=replace(price, variant=variant, market=market, low=None))

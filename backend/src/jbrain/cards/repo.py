@@ -500,7 +500,9 @@ class CardStackRepo:
                     slab = prior.grade or card.grade
                     if prior.finish != "unknown":
                         finish = prior.finish
-                        match = with_finish(match, finish) if match is not None else None
+                # The price is always the finish the card says it is.
+                if match is not None and finish != "unknown":
+                    match = with_finish(match, finish)
                 await session.execute(
                     text(
                         "INSERT INTO app.card_stack_cards (stack_id, position, kind, name,"
@@ -1041,7 +1043,7 @@ class CardStackRepo:
             old = (
                 await session.execute(
                     text(
-                        "SELECT crop_sha256 FROM app.card_stack_cards"
+                        "SELECT crop_sha256, finish FROM app.card_stack_cards"
                         " WHERE id = cast(:card AS uuid) AND stack_id = cast(:id AS uuid)"
                         " AND rereading FOR UPDATE"
                     ),
@@ -1055,6 +1057,10 @@ class CardStackRepo:
                     if not await blobs.exists(sha):
                         await blobs.put(crops[sha])
             match = card.lookup.match
+            # A read that couldn't see the finish keeps the owner's, and is priced as it.
+            finish = read.finish if read.finish != "unknown" else old.finish
+            if match is not None and finish != "unknown":
+                match = with_finish(match, finish)
             await session.execute(
                 text(
                     "UPDATE app.card_stack_cards SET kind = :kind, name = :name,"
@@ -1069,8 +1075,7 @@ class CardStackRepo:
                     " grade_company = coalesce(cast(:company AS text), grade_company),"
                     " grade = CASE WHEN cast(:company AS text) IS NULL THEN grade"
                     "   ELSE cast(:grade AS text) END,"
-                    " finish = CASE WHEN cast(:finish AS text) = 'unknown' THEN finish"
-                    "   ELSE cast(:finish AS text) END"
+                    " finish = :finish"
                     " WHERE id = cast(:card AS uuid)"
                 ),
                 {
@@ -1096,7 +1101,7 @@ class CardStackRepo:
                     # owner's grade as it was.
                     "company": card.grade[0] if card.grade else None,
                     "grade": card.grade[1] if card.grade else None,
-                    "finish": read.finish,
+                    "finish": finish,
                 },
             )
             await session.execute(
