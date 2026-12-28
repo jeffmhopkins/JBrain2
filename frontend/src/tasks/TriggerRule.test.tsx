@@ -74,7 +74,7 @@ describe("RuleBlocks", () => {
     fireEvent.click(screen.getByRole("button", { name: "Monday" }));
     expect(onChange.mock.calls[0]?.[0].all[0]).toEqual({ kind: "days", days: [1, 3, 4, 5] });
     fireEvent.click(screen.getByRole("button", { name: "Any of these" }));
-    expect("any" in onChange.mock.calls[1]?.[0]).toBe(true);
+    expect(onChange.mock.calls[1]?.[0]).toHaveProperty("any");
     fireEvent.click(screen.getByRole("button", { name: "Remove a tile" }));
     expect(onChange.mock.calls[2]?.[0].all).toHaveLength(2);
     expect(screen.getByText(/Keys stays behind/)).toBeInTheDocument();
