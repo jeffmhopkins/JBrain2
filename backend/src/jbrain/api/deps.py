@@ -5,7 +5,7 @@ from typing import Annotated, cast
 from fastapi import Depends, HTTPException, Request
 
 from jbrain import model_calls
-from jbrain.api.client_ip import device_key
+from jbrain.api.client_ip import device_key, from_internet
 from jbrain.api.debug_expiry import EXPIRES_AT_HEADER, iso, lapsed_detail, token_expiry
 from jbrain.api.session_cookie import mark_for_migration, session_token
 from jbrain.auth import service
@@ -29,7 +29,9 @@ async def current_principal(
     request: Request, repo: AuthRepoDep, settings: SettingsDep
 ) -> PrincipalInfo:
     token = session_token(request, settings)
-    principal = await service.authenticate(repo, token, device=device_key(request))
+    principal = await service.authenticate(
+        repo, token, device=device_key(request), internet=from_internet(request)
+    )
     if principal is None:
         raise HTTPException(status_code=401, detail="not authenticated")
     mark_for_migration(request, settings, token, principal)
@@ -119,7 +121,11 @@ async def current_panel_principal(
     """
     token = session_token(request, settings)
     principal = (
-        await service.authenticate(repo, token, device=device_key(request)) if token else None
+        await service.authenticate(
+            repo, token, device=device_key(request), internet=from_internet(request)
+        )
+        if token
+        else None
     )
     if principal is not None and principal.kind == "owner":
         mark_for_migration(request, settings, token, principal)

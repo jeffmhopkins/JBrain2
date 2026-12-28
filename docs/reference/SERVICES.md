@@ -1,6 +1,6 @@
 # JBrain2 — Services & components map
 
-> **Status:** Living · **Last verified:** 2026-12-27
+> **Status:** Living · **Last verified:** 2026-12-28
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/SERVICES.md`; later ones are in git.
 
@@ -248,8 +248,8 @@ sibling subdomain on the tunnel's wildcard can't set or shadow it; an older
 `jbrain_session` cookie is re-issued under the new name on its next request; two legacy
 values in one request — a tossed duplicate — authenticate nothing). The api's `SameSiteGuard`
 (`api/same_site.py`) refuses any cookie-bearing request or WS handshake whose
-`Sec-Fetch-Site` is `same-site` / `cross-site` (only the Gmail OAuth callback admits a
-cross-site navigation, plus a top-level one onto a jlaunch live file, which is how its
+`Sec-Fetch-Site` is `same-site` / `cross-site` (only the Gmail OAuth callback, which its single-use state authenticates rather than the
+cookie, admits a cross-site navigation, plus a top-level one onto a jlaunch live file, which is how its
 sandboxed replay page reloads itself) or, without fetch metadata, whose `Origin` differs from `Host` —
 except the token-in-URL GETs that never read the cookie (the ICS feed, the share pages);
 the WS `origin_allowed` gate fails closed the same way. Caddy's app sites send

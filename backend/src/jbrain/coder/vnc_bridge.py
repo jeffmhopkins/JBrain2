@@ -31,7 +31,7 @@ import structlog
 import websockets
 from fastapi import APIRouter, HTTPException, Request, WebSocket
 
-from jbrain.api.client_ip import device_key
+from jbrain.api.client_ip import device_key, from_internet
 from jbrain.api.deps import OwnerDep
 from jbrain.api.same_site import origin_allowed
 from jbrain.api.session_cookie import session_token
@@ -275,7 +275,10 @@ async def coder_vnc(websocket: WebSocket, sid: str) -> None:
     principal = None
     if ticket is not None and ticket.device == device_key(websocket):
         principal = await service.authenticate(
-            websocket.app.state.auth_repo, ticket.token, device=ticket.device
+            websocket.app.state.auth_repo,
+            ticket.token,
+            device=ticket.device,
+            internet=from_internet(websocket),
         )
     if (
         ticket is None

@@ -9,7 +9,7 @@ async def test_rotate_then_login_then_authenticate() -> None:
     key = await service.rotate_owner_key(repo)
 
     token = await service.login(repo, key, "pixel")
-    principal = await service.authenticate(repo, token, device=None)
+    principal = await service.authenticate(repo, token, device=None, internet=False)
 
     assert principal is not None
     assert principal.kind == "owner"
@@ -32,17 +32,19 @@ async def test_rotation_revokes_previous_key_and_its_sessions() -> None:
 
     with pytest.raises(service.InvalidCredentials):
         await service.login(repo, old_key, "stolen")
-    assert await service.authenticate(repo, old_token, device=None) is None
+    assert await service.authenticate(repo, old_token, device=None, internet=False) is None
     assert (
-        await service.authenticate(repo, await service.login(repo, new_key, "new"), device=None)
+        await service.authenticate(
+            repo, await service.login(repo, new_key, "new"), device=None, internet=False
+        )
         is not None
     )
 
 
 async def test_authenticate_empty_or_unknown_token() -> None:
     repo = FakeAuthRepo()
-    assert await service.authenticate(repo, "", device=None) is None
-    assert await service.authenticate(repo, "bogus", device=None) is None
+    assert await service.authenticate(repo, "", device=None, internet=False) is None
+    assert await service.authenticate(repo, "bogus", device=None, internet=False) is None
 
 
 async def test_logout_revokes_session() -> None:
@@ -52,7 +54,7 @@ async def test_logout_revokes_session() -> None:
 
     await service.logout(repo, token)
 
-    assert await service.authenticate(repo, token, device=None) is None
+    assert await service.authenticate(repo, token, device=None, internet=False) is None
 
 
 async def test_logout_with_empty_token_is_noop() -> None:
@@ -80,7 +82,7 @@ async def test_a_session_for_a_kind_that_never_holds_one_is_refused(kind: str) -
     repo = FakeAuthRepo()
     await repo.create_principal(kind, "kh", "leftover")
     await repo.create_session(repo.principals[0].id, keys.hash_token("tok"), "old")
-    assert await service.authenticate(repo, "tok", device=None) is None
+    assert await service.authenticate(repo, "tok", device=None, internet=False) is None
 
 
 @pytest.mark.parametrize("kind", ["owner", "intake_link"])
@@ -88,5 +90,5 @@ async def test_the_session_holding_kinds_still_authenticate(kind: str) -> None:
     repo = FakeAuthRepo()
     await repo.create_principal(kind, "kh", "holder")
     await repo.create_session(repo.principals[0].id, keys.hash_token("tok"), "s")
-    principal = await service.authenticate(repo, "tok", device=None)
+    principal = await service.authenticate(repo, "tok", device=None, internet=False)
     assert principal is not None and principal.kind == kind

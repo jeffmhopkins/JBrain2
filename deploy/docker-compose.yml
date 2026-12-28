@@ -38,17 +38,22 @@ services:
       args:
         JBRAIN_GIT_SHA: ${JBRAIN_GIT_SHA:-unknown}
     restart: unless-stopped
+    # The LAN ports are IPv4 only. Docker relays a published port's IPv6 connections itself,
+    # so Caddy sees docker's gateway instead of the device, and the owner-key sign-in (home
+    # only, OWNER_TUNNEL_PLAN.md wave F) can't tell that from a hijacked tunnel aimed at the
+    # box. With no IPv6 listener a browser or phone falls straight back to the box's IPv4
+    # address, which Caddy sees as it is.
     ports:
       - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - "0.0.0.0:443:443"
+      - "0.0.0.0:443:443/udp"
       # The GrowBot site (proxy-lan-conf.sh): its own origin for an app whose root-absolute
       # paths collide with the PWA's. Only rendered while JBRAIN_LAN_ADDR is set.
-      - "8444:8444"
+      - "0.0.0.0:8444:8444"
       # The owner site, for the owner's paired phones on the home network
       # (docs/plans/ANDROID_APP_PLAN.md item 3). Its gate is the client certificate, not
       # the network: no request reaches the site without a paired phone's key.
-      - "8443:8443"
+      - "0.0.0.0:8443:8443"
     environment:
       # Direct mode: the bare domain (Caddy fetches Let's Encrypt). Tunnel mode:
       # http://<domain> (plain HTTP behind Cloudflare). Defaults to JBRAIN_DOMAIN

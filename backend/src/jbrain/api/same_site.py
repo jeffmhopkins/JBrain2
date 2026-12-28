@@ -26,7 +26,8 @@ from jbrain.config import Settings
 _REFUSED = json.dumps({"detail": "cross-site request refused"}).encode()
 _DEFAULT_PORTS = frozenset({"80", "443"})
 # Routes an outside site redirects the owner's browser to, so they arrive as a cross-site
-# navigation carrying the Lax cookie: Google's OAuth consent → the Gmail callback.
+# navigation: Google's OAuth consent → the Gmail callback, which reads no cookie (its state is
+# its credential) but may still be sent one.
 NAVIGATION_CALLBACKS = frozenset({"/api/settings/gmail/callback"})
 # A jlaunch live file is served under a `sandbox` CSP, so its page has an opaque origin and
 # its own `location.reload()` (the live 3D replay refreshes itself every couple of minutes)

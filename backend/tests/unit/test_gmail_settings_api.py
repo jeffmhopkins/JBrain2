@@ -3,16 +3,17 @@ with Gmail's HTTP faked (no network). Secrets are stored but never echoed back."
 
 import asyncio
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from jbrain.api import gmail_settings
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
-from jbrain.gmail import GmailClientProvider
+from jbrain.gmail import GmailClientProvider, GmailError
 from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
@@ -155,9 +156,10 @@ def test_connect_redirects_to_google_consent(
     assert "client_id=cid.apps.googleusercontent.com" in loc
     assert "redirect_uri=https%3A%2F%2Fbox.example%2Fapi%2Fsettings%2Fgmail%2Fcallback" in loc
     assert "access_type=offline" in loc and "prompt=consent" in loc
-    # A single-use CSRF state was stashed for the callback to check.
-    assert store.values["gmail_oauth_state"]
-    assert f"state={store.values['gmail_oauth_state']}" in loc
+    # A single-use state, stamped with when it was made, was stashed for the callback.
+    stashed = _stashed(store)
+    assert stashed["state"] and isinstance(stashed["at"], float)
+    assert f"state={stashed['state']}" in loc
 
 
 def test_connect_requires_saved_credentials(
@@ -167,48 +169,156 @@ def test_connect_requires_saved_credentials(
     assert test_client.get("/api/settings/gmail/connect", follow_redirects=False).status_code == 400
 
 
+def _stashed(store: FakeSettingsStore) -> dict[str, Any]:
+    return cast(dict[str, Any], store.values["gmail_oauth_state"])
+
+
+def _start_connect(test_client: TestClient, store: FakeSettingsStore) -> str:
+    _save_creds(test_client)
+    test_client.get("/api/settings/gmail/connect", follow_redirects=False)
+    return str(_stashed(store)["state"])
+
+
 def test_callback_exchanges_code_and_stores_token(
     client: tuple[TestClient, FastAPI, FakeSettingsStore],
 ) -> None:
     test_client, _, store = client
-    _save_creds(test_client)
-    test_client.get("/api/settings/gmail/connect", follow_redirects=False)
-    state = store.values["gmail_oauth_state"]
-
-    resp = test_client.get(
-        f"/api/settings/gmail/callback?code=auth-code&state={state}", follow_redirects=False
-    )
-    assert resp.status_code in (302, 307)
-    assert resp.headers["location"] == "https://box.example/settings?gmail=connected"
+    state = _start_connect(test_client, store)
+    resp = test_client.get(f"/api/settings/gmail/callback?code=auth-code&state={state}")
+    assert resp.status_code == 200
+    assert "Gmail is connected." in resp.text
+    assert resp.headers["cache-control"] == "no-store"
     assert store.values["gmail_refresh_token"] == "rt-from-google"  # minted via the code exchange
     assert store.values["gmail_oauth_state"] == ""  # single-use state cleared
 
 
-def test_callback_rejects_a_bad_state(
+def test_callback_needs_no_session(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore],
+) -> None:
+    """Google lands it on the public host, where the owner has no browser session any more,
+    and from the app in the phone's own browser, which never had one: the state alone is it."""
+    test_client, _, store = client
+    state = _start_connect(test_client, store)
+    test_client.cookies.clear()
+    resp = test_client.get(f"/api/settings/gmail/callback?code=auth-code&state={state}")
+    assert resp.status_code == 200
+    assert store.values["gmail_refresh_token"] == "rt-from-google"
+
+
+def test_a_spent_state_opens_nothing(
     client: tuple[TestClient, FastAPI, FakeSettingsStore],
 ) -> None:
     test_client, _, store = client
-    _save_creds(test_client)
-    test_client.get("/api/settings/gmail/connect", follow_redirects=False)
-
-    resp = test_client.get(
-        "/api/settings/gmail/callback?code=auth-code&state=forged", follow_redirects=False
-    )
-    assert resp.headers["location"] == "https://box.example/settings?gmail=error"
-    assert "gmail_refresh_token" not in store.values  # nothing stored on a state mismatch
-
-
-def test_callback_rejects_a_non_ascii_state_without_erroring(
-    client: tuple[TestClient, FastAPI, FakeSettingsStore],
-) -> None:
-    test_client, _, store = client
-    _save_creds(test_client)
-    test_client.get("/api/settings/gmail/connect", follow_redirects=False)
-    resp = test_client.get(
-        "/api/settings/gmail/callback?code=auth-code&state=f%C3%B6rged", follow_redirects=False
-    )
-    assert resp.headers["location"] == "https://box.example/settings?gmail=error"
+    state = _start_connect(test_client, store)
+    test_client.get(f"/api/settings/gmail/callback?code=auth-code&state={state}")
+    store.values.pop("gmail_refresh_token")
+    again = test_client.get(f"/api/settings/gmail/callback?code=auth-code&state={state}")
+    assert again.status_code == 400
     assert "gmail_refresh_token" not in store.values
+
+
+def test_a_stale_state_opens_nothing(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore],
+) -> None:
+    test_client, _, store = client
+    state = _start_connect(test_client, store)
+    _stashed(store)["at"] -= gmail_settings.STATE_TTL_S + 1
+    resp = test_client.get(f"/api/settings/gmail/callback?code=auth-code&state={state}")
+    assert resp.status_code == 400
+    assert "gmail_refresh_token" not in store.values
+
+
+def test_the_flow_is_pkce_bound(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore],
+) -> None:
+    """The edge carries the callback and sees its state; the verifier never leaves the box, so
+    a code the edge got from its own consent can't be swapped in."""
+    test_client, app, store = client
+    _save_creds(test_client)
+    loc = test_client.get("/api/settings/gmail/connect", follow_redirects=False).headers["location"]
+    stashed = _stashed(store)
+    query = dict(httpx.QueryParams(httpx.URL(loc).query))
+    assert query["code_challenge_method"] == "S256"
+    assert query["code_challenge"] == gmail_settings._challenge(stashed["verifier"])
+    assert stashed["verifier"] not in loc
+    sent: list[tuple[str, str, str]] = []
+
+    async def exchange(code: str, uri: str, verifier: str) -> str:
+        sent.append((code, uri, verifier))
+        return "rt"
+
+    app.state.gmail_provider.exchange_code = exchange
+    test_client.get(f"/api/settings/gmail/callback?code=c&state={stashed['state']}")
+    assert sent == [("c", "https://box.example/api/settings/gmail/callback", stashed["verifier"])]
+
+
+def test_a_state_with_no_verifier_opens_nothing(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore],
+) -> None:
+    test_client, _, store = client
+    state = _start_connect(test_client, store)
+    del _stashed(store)["verifier"]
+    resp = test_client.get(f"/api/settings/gmail/callback?code=auth-code&state={state}")
+    assert resp.status_code == 400
+    assert "gmail_refresh_token" not in store.values
+
+
+def test_a_bare_string_state_from_an_older_box_opens_nothing(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore],
+) -> None:
+    test_client, _, store = client
+    _save_creds(test_client)
+    store.values["gmail_oauth_state"] = "legacy"
+    resp = test_client.get("/api/settings/gmail/callback?code=auth-code&state=legacy")
+    assert resp.status_code == 400
+    assert "gmail_refresh_token" not in store.values
+
+
+@pytest.mark.parametrize("bad", ["forged", "f%C3%B6rged", ""])
+def test_a_wrong_state_stores_nothing_and_spends_nothing(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore], bad: str
+) -> None:
+    """Anyone can reach the route, so a wrong state must not end the owner's connect."""
+    test_client, _, store = client
+    state = _start_connect(test_client, store)
+    resp = test_client.get(f"/api/settings/gmail/callback?code=auth-code&state={bad}")
+    assert resp.status_code == 400
+    assert "Couldn't connect to Gmail." in resp.text
+    assert "gmail_refresh_token" not in store.values
+    assert _stashed(store)["state"] == state
+
+
+def test_googles_error_spends_the_state_and_stores_nothing(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore],
+) -> None:
+    test_client, _, store = client
+    state = _start_connect(test_client, store)
+    resp = test_client.get(f"/api/settings/gmail/callback?error=access_denied&state={state}")
+    assert resp.status_code == 400
+    assert store.values["gmail_oauth_state"] == ""
+    assert "gmail_refresh_token" not in store.values
+
+
+def test_a_failed_exchange_says_so(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_client, app, store = client
+    state = _start_connect(test_client, store)
+
+    async def refuse(_code: str, _uri: str, _verifier: str) -> str:
+        raise GmailError("invalid_grant")
+
+    monkeypatch.setattr(app.state.gmail_provider, "exchange_code", refuse)
+    resp = test_client.get(f"/api/settings/gmail/callback?code=auth-code&state={state}")
+    assert resp.status_code == 400
+    assert "gmail_refresh_token" not in store.values
+
+
+def test_the_outcome_links_back_to_the_home_address_only() -> None:
+    home = gmail_settings._outcome_page(True, _settings(lan_addr="https://jbrain.local"))
+    assert 'href="https://jbrain.local/settings?gmail=connected"' in bytes(home.body).decode()
+    plain = gmail_settings._outcome_page(False, _settings(lan_addr="http://evil"))
+    assert "href" not in bytes(plain.body).decode()
 
 
 def test_connect_derives_redirect_uri_from_request_without_public_base() -> None:
@@ -291,9 +401,49 @@ def test_the_owners_public_url_wins_over_the_env(
     redirect = test_client.get("/api/settings/gmail").json()["redirect_uri"]
     assert redirect == "https://brain.example.net/api/settings/gmail/callback"
     _save_creds(test_client)
-    test_client.get("/api/settings/gmail/connect", follow_redirects=False)
-    state = store.values["gmail_oauth_state"]
-    resp = test_client.get(
-        f"/api/settings/gmail/callback?code=auth-code&state={state}", follow_redirects=False
-    )
-    assert resp.headers["location"] == "https://brain.example.net/settings?gmail=connected"
+    loc = test_client.get("/api/settings/gmail/connect", follow_redirects=False).headers["location"]
+    assert "redirect_uri=https%3A%2F%2Fbrain.example.net%2Fapi%2Fsettings%2Fgmail%2Fcallback" in loc
+
+
+@pytest.mark.parametrize("host", ["jbrain.local", "owner.jbrain.home.arpa", "192.168.1.5"])
+def test_connect_from_a_home_host_with_no_public_address_says_to_set_one(host: str) -> None:
+    app = create_app(_settings())
+    with TestClient(app, base_url=f"https://{host}") as test_client:
+        app.state.auth_repo = FakeAuthRepo()
+        key = asyncio.run(auth_service.rotate_owner_key(app.state.auth_repo))
+        test_client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        store = FakeSettingsStore()
+        app.state.settings_store = store
+        app.state.gmail_provider = GmailClientProvider(
+            store,
+            _settings(),
+            base_url="https://gmail.googleapis.com/gmail/v1",
+            token_url="https://oauth2.googleapis.com/token",
+            transport=_gmail_transport(),
+        )
+        test_client.put("/api/settings/gmail", json={"client_id": "cid", "client_secret": "sec"})
+        resp = test_client.get("/api/settings/gmail/connect", follow_redirects=False)
+        assert resp.status_code == 400
+        assert "public address" in resp.json()["detail"]
+        assert "gmail_oauth_state" not in store.values
+
+
+def test_the_installers_domain_is_the_redirect_when_no_public_address_is_set() -> None:
+    """Connect runs from home now, so the domain the box was installed under, which is where a
+    connect from the public site used to come back to, is the redirect, not the request's host."""
+    app = create_app(_settings(public_domain="brain.example.org"))
+    with TestClient(app, base_url="https://jbrain.local") as test_client:
+        app.state.auth_repo = FakeAuthRepo()
+        key = asyncio.run(auth_service.rotate_owner_key(app.state.auth_repo))
+        test_client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        store = FakeSettingsStore()
+        app.state.settings_store = store
+        app.state.gmail_provider = GmailClientProvider(
+            store,
+            _settings(),
+            base_url="https://gmail.googleapis.com/gmail/v1",
+            token_url="https://oauth2.googleapis.com/token",
+            transport=_gmail_transport(),
+        )
+        redirect = test_client.get("/api/settings/gmail").json()["redirect_uri"]
+        assert redirect == "https://brain.example.org/api/settings/gmail/callback"

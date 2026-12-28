@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Principal } from "../api/client";
 import { LoginScreen } from "./LoginScreen";
 
-const PRINCIPAL: Principal = { principal_id: "p1", kind: "owner_device", label: "Test device" };
+const PRINCIPAL: Principal = {
+  principal_id: "p1",
+  kind: "owner_device",
+  label: "Test device",
+};
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -25,8 +29,12 @@ describe("LoginScreen", () => {
   });
 
   function fillAndSubmit(ownerKey: string) {
-    fireEvent.change(screen.getByLabelText("Owner key"), { target: { value: ownerKey } });
-    fireEvent.change(screen.getByLabelText("Device label"), { target: { value: "Test device" } });
+    fireEvent.change(screen.getByLabelText("Owner key"), {
+      target: { value: ownerKey },
+    });
+    fireEvent.change(screen.getByLabelText("Device label"), {
+      target: { value: "Test device" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
   }
 
@@ -63,5 +71,83 @@ describe("LoginScreen", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Invalid owner key.");
     expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  it("away from home, says to use the app instead of asking for the key", async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/auth/sign-in-here") return jsonResponse({ allowed: false });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    render(<LoginScreen onLogin={vi.fn()} />);
+
+    expect(
+      await screen.findByText(/Away from home, use the JBrain app on your phone\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Owner key")).toBeNull();
+  });
+
+  it("at home, asks for the key", async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/auth/sign-in-here") return jsonResponse({ allowed: true });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    render(<LoginScreen onLogin={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/auth/sign-in-here", expect.anything()),
+    );
+    expect(screen.getByLabelText("Owner key")).toBeInTheDocument();
+    expect(screen.queryByText(/Sign-in works only at home/)).toBeNull();
+  });
+
+  it("a key the box refuses as away from home turns the form into the app pointer", async () => {
+    let asked = 0;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      // Home when the page opened, away by the time the key went in (the phone left the Wi-Fi).
+      if (url === "/api/auth/sign-in-here")
+        return jsonResponse({ allowed: asked++ === 0, seen: "198.51.100.4" });
+      if (url === "/api/auth/session") return jsonResponse({ detail: "home only" }, 403);
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    const onLogin = vi.fn();
+    render(<LoginScreen onLogin={onLogin} />);
+
+    fillAndSubmit("owner-key-123");
+
+    expect(await screen.findByText(/Sign-in works only at home\./)).toBeInTheDocument();
+    expect(screen.getByText("The box saw this browser at 198.51.100.4.")).toBeInTheDocument();
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  it("a 403 that isn't about where this is stays an error", async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/auth/sign-in-here") return jsonResponse({ allowed: true, seen: "" });
+      if (url === "/api/auth/session") return jsonResponse({ detail: "cross-site" }, 403);
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    render(<LoginScreen onLogin={vi.fn()} />);
+
+    fillAndSubmit("owner-key-123");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Login failed.");
+    expect(screen.getByLabelText("Owner key")).toBeInTheDocument();
+  });
+
+  it("in the app, says to pair the phone again rather than to use the app", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 JBrainOwner/12");
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/auth/sign-in-here") return jsonResponse({ allowed: false, seen: "" });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    render(<LoginScreen onLogin={vi.fn()} />);
+
+    expect(await screen.findByText(/This phone isn't signed in\./)).toBeInTheDocument();
+    expect(screen.queryByText(/use the JBrain app/)).toBeNull();
+    expect(screen.queryByText(/The box saw/)).toBeNull();
   });
 });

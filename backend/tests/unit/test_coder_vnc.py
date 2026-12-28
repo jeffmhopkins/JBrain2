@@ -178,7 +178,9 @@ class Rig:
         self.seen: list[tuple[Any, Any]] = []
         self.revoked: list[Any] = []
 
-        async def authenticate(repo: Any, token: Any, *, device: Any) -> PrincipalInfo | None:
+        async def authenticate(
+            repo: Any, token: Any, *, device: Any, internet: bool
+        ) -> PrincipalInfo | None:
             self.seen.append((token, device))
             if self.kind is None:
                 return None

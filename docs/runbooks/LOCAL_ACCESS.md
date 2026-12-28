@@ -1,6 +1,6 @@
 # Local-network access (sign in when the internet is down)
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-28
 
 The Cloudflare Tunnel (`docs/runbooks/CLOUDFLARE_TUNNEL.md`) is how you reach JBrain from
 *outside* your house. But it depends on the internet: a power blip that takes the
@@ -9,6 +9,20 @@ your own server, even from a laptop on the same switch.
 
 This page is the fix — a **local site** that works on the LAN regardless of the
 tunnel or internet.
+
+## The only place the owner key works
+
+The owner key is taken **only here**, from the home network (`client_ip.from_home`, narrowed by
+the home subnet setting), and a browser's owner session is refused on the public hostname.
+Away from home the owner uses the Android app. The public sign-in page says so instead of
+asking for the key (`GET /api/auth/sign-in-here`). This page is therefore also how you get back
+in with no paired phone: sign in here with the owner key, then pair a new phone from Settings →
+Devices. When sign-in is refused, the page shows the address the box saw this browser at: a
+connection docker relayed (as over IPv6) shows docker's gateway (a `172.x.0.1` address), which
+does not count as home, the same as for a backup restore below, because a hijacked tunnel aimed
+at the box's own port would look the same. The box publishes its LAN ports on IPv4 alone so a
+browser at home falls back to IPv4 and shows its own address; seeing the gateway anyway means
+an install whose proxy predates that, which the next Ops → Update recreates.
 
 ## Why plain `http://<box-ip>` doesn't work
 

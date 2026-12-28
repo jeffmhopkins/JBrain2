@@ -173,17 +173,24 @@ async def mint_device_owner_session(repo: AuthRepo, device_id: str, label: str) 
 
 
 async def authenticate(
-    repo: AuthRepo, token: str, *, device: str | None, touch: bool = True
+    repo: AuthRepo, token: str, *, device: str | None, internet: bool, touch: bool = True
 ) -> PrincipalInfo | None:
     """The principal a session token names, or None. `device` is the request's owner-tunnel
     phone (`client_ip.device_key`), required so no call site can forget it: a session bound
-    to a phone authenticates only with that phone's key. `touch=False` skips stamping the
-    session's `last_seen_at` — for re-checks that are not the user's own activity."""
+    to a phone authenticates only with that phone's key. `internet` is
+    `client_ip.from_internet`, required for the same reason: there a browser's owner session
+    (one bound to no phone) is refused, since Cloudflare sees its cookie and serves its page
+    (OWNER_TUNNEL_PLAN.md wave F). An intake link's session is not the owner's and still
+    works there. `touch=False` skips stamping the session's `last_seen_at` — for re-checks
+    that are not the user's own activity."""
     if not token:
         return None
-    return await repo.find_principal_by_session_token_hash(
+    principal = await repo.find_principal_by_session_token_hash(
         keys.hash_token(token), device_key=device, touch=touch
     )
+    if principal is not None and principal.kind == "owner" and device is None and internet:
+        return None
+    return principal
 
 
 async def authenticate_device(

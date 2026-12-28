@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from jbrain import box_updates, device_tuning, phone_models, public_base
-from jbrain.api import client_ip, growbot_flash
+from jbrain.api import client_ip, growbot_flash, home_only
 from jbrain.api import endpoint as endpoint_api
 from jbrain.api.deps import AuthRepoDep, OwnerDep, SettingsDep
 from jbrain.api.internal_auth import require_wall_enroll
@@ -45,8 +45,7 @@ router = APIRouter(prefix="/owner-devices")
 internal_router = APIRouter(prefix="/owner-enroll", dependencies=[Depends(require_wall_enroll)])
 
 LABEL_MAX_BYTES = 80
-# The enrollment route runs before any principal exists; reading the owner's subnet setting
-# needs the owner's RLS identity, and nothing else is read under it.
+# The box's screen rejecting a phone just enrolled acts with no principal of its own.
 _SYSTEM_OWNER = SessionContext(principal_kind="owner")
 
 
@@ -539,11 +538,6 @@ async def stop_showing(request: Request, _owner: OwnerDep, window: EnrollmentWin
     _pairing_tv(request).take_down_soon()
 
 
-async def _home_subnet(request: Request) -> str:
-    value = await _store(request).get(_SYSTEM_OWNER, OWNER_ENROLL_SUBNET_KEY, "")
-    return value if isinstance(value, str) else ""
-
-
 async def _from_home_network(request: Request, code_handed_out: bool) -> bool:
     """`client_ip.from_home`, but for docker's gateway, which hides where a connection began. It
     is refused only when the code went to a browser: then a stolen session alone, away from home,
@@ -551,7 +545,7 @@ async def _from_home_network(request: Request, code_handed_out: bool) -> bool:
     on a TV has to be read off it, in the house or by a camera there. Refusing the gateway
     outright could leave the owner unable to pair at all, so that waits only for the log to show
     what this box sees for a phone at home."""
-    subnet = await _home_subnet(request)
+    subnet = await home_only.home_subnet(request)
     home = client_ip.from_home(request, subnet)
     address = client_ip.client_ip(request)
     log.info("owner_enroll.from", address=address, home=home)
@@ -671,7 +665,7 @@ class SubnetIO(BaseModel):
 
 @router.get("/enroll/subnet")
 async def get_enroll_subnet(request: Request, _owner: OwnerDep) -> SubnetIO:
-    return SubnetIO(subnet=await _home_subnet(request))
+    return SubnetIO(subnet=await home_only.home_subnet(request))
 
 
 @router.put("/enroll/subnet")

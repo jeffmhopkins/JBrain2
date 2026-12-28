@@ -48,7 +48,7 @@ async def test_login_still_admits_the_owner(maker: async_sessionmaker) -> None:
     repo = SqlAuthRepo(maker)
     key = await auth_service.rotate_owner_key(repo)
     token = await auth_service.login(repo, key, "pixel")
-    principal = await auth_service.authenticate(repo, token, device=None)
+    principal = await auth_service.authenticate(repo, token, device=None, internet=False)
     assert principal is not None and principal.kind == "owner"
 
 
@@ -79,7 +79,7 @@ async def test_a_leftover_session_of_a_non_holding_kind_is_dead(
     # As the old unfiltered login would have minted it.
     token = keys.generate_session_token()
     await repo.create_session(principal_id, keys.hash_token(token), "old")
-    assert await auth_service.authenticate(repo, token, device=None) is None
+    assert await auth_service.authenticate(repo, token, device=None, internet=False) is None
 
 
 async def test_a_leftover_device_session_is_dead(maker: async_sessionmaker) -> None:
@@ -90,4 +90,4 @@ async def test_a_leftover_device_session_is_dead(maker: async_sessionmaker) -> N
     assert phone is not None
     token = keys.generate_session_token()
     await repo.create_session(phone.id, keys.hash_token(token), "phone")
-    assert await auth_service.authenticate(repo, token, device=None) is None
+    assert await auth_service.authenticate(repo, token, device=None, internet=False) is None

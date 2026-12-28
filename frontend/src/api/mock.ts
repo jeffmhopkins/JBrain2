@@ -8041,6 +8041,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
     return new Response(null, { status: 204 });
   }
 
+  if (path === "/api/auth/sign-in-here") return json({ allowed: true, seen: "192.168.1.20" });
   if (path === "/api/auth/session") return new Response(null, { status: 204 });
   if (path === "/api/auth/me") return json(PRINCIPAL);
 

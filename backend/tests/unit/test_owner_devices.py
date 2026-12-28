@@ -679,10 +679,17 @@ def test_the_owner_key_login_is_refused_over_the_owner_site(
     key = asyncio.run(auth_service.rotate_owner_key(repo))
     resp = client.post("/api/auth/session", json={"owner_key": key}, headers=_site(PHONE))
     assert resp.status_code == 403
-    assert resp.json() == {"detail": "sign in with the phone, not here"}
     assert "set-cookie" not in resp.headers
-    # The same login still works everywhere else.
-    assert client.post("/api/auth/session", json={"owner_key": key}).status_code == 204
+    # At home too: the app's site takes no key, whatever the address.
+    at_home = {**_site(PHONE), "x-real-ip": "192.168.1.20"}
+    resp = client.post("/api/auth/session", json={"owner_key": key}, headers=at_home)
+    assert resp.status_code == 403
+    assert "set-cookie" not in resp.headers
+    # The same login still works from a browser at home.
+    home = {"x-jbrain-ingress": "lan", "x-real-ip": "192.168.1.20"}
+    assert (
+        client.post("/api/auth/session", json={"owner_key": key}, headers=home).status_code == 204
+    )
 
 
 def _cookie_app(value: bytes) -> Any:

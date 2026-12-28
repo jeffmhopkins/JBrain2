@@ -73,10 +73,10 @@ class GmailClientProvider:
         feature (the gmail_* tools report "not connected" until then)."""
         return bool((await self.credentials())[2])
 
-    async def exchange_code(self, code: str, redirect_uri: str) -> str:
+    async def exchange_code(self, code: str, redirect_uri: str, code_verifier: str) -> str:
         """Exchange an OAuth authorization code (the in-app Connect flow) for a refresh
-        token, using the stored client id/secret. Transport-injectable via the provider
-        for tests."""
+        token, using the stored client id/secret and the flow's PKCE verifier.
+        Transport-injectable via the provider for tests."""
         cid, secret, _ = await self.credentials()
         return await exchange_authorization_code(
             client_id=cid,
@@ -85,6 +85,7 @@ class GmailClientProvider:
             redirect_uri=redirect_uri,
             token_url=self._token_url,
             transport=self._transport,
+            code_verifier=code_verifier,
         )
 
     async def client(self) -> GmailApi:

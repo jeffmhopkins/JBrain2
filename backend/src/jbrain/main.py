@@ -3545,6 +3545,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(settings_api.router, prefix="/api")
     app.include_router(themes_api.router, prefix="/api")
     app.include_router(gmail_settings_api.router, prefix="/api")
+    app.include_router(gmail_settings_api.callback_router, prefix="/api")
     app.include_router(tavily_settings_api.router, prefix="/api")
     app.include_router(brave_settings_api.router, prefix="/api")
     app.include_router(reddit_settings_api.router, prefix="/api")

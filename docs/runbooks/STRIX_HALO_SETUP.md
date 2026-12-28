@@ -594,8 +594,8 @@ local-llm` shows llama-swap listening and the resident models loaded.
 > Cloud models and Qwen are unaffected.
 
 ## Phase 7 — Route tasks to local (in the UI)
-Open your domain → paste the owner key (`jbrain reset-owner-key` to mint a new
-one) → **Settings → LLM**:
+From a browser at home, open `https://jbrain.local` → paste the owner key (`jbrain
+reset-owner-key` to mint a new one; the public domain takes no owner sign-in) → **Settings → LLM**:
 - **Vision** → `Qwen3-VL 30B` (OCR/captions run on-box; text-only models are
   filtered out of this tier).
 - **High-stakes reasoning** → `GPT-OSS 120B`.

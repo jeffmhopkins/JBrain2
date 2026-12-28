@@ -420,6 +420,25 @@ async def test_exchange_authorization_code_returns_refresh_token() -> None:
     assert body["redirect_uri"] == "https://box.example/api/settings/gmail/callback"
 
 
+async def test_exchange_sends_the_pkce_verifier() -> None:
+    seen: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"refresh_token": "rt-x"})
+
+    await exchange_authorization_code(
+        client_id="c",
+        client_secret="s",
+        code="auth-code",
+        redirect_uri="https://box.example/cb",
+        token_url="https://oauth2.googleapis.com/token",
+        transport=httpx.MockTransport(handle),
+        code_verifier="v" * 64,
+    )
+    assert dict(httpx.QueryParams(seen[-1].content.decode()))["code_verifier"] == "v" * 64
+
+
 async def test_exchange_authorization_code_without_refresh_token_raises() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"access_token": "a"})  # no refresh_token

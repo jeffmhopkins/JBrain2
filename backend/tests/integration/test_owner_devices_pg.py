@@ -162,10 +162,10 @@ async def test_a_bound_session_needs_its_own_phone(
     maker: async_sessionmaker, phone: str, other: str
 ) -> None:
     auth, _, _, token = await _bound(maker, phone, other)
-    principal = await auth_service.authenticate(auth, token, device=phone)
+    principal = await auth_service.authenticate(auth, token, device=phone, internet=False)
     assert principal is not None and principal.kind == "owner"
-    assert await auth_service.authenticate(auth, token, device=other) is None
-    assert await auth_service.authenticate(auth, token, device=None) is None
+    assert await auth_service.authenticate(auth, token, device=other, internet=False) is None
+    assert await auth_service.authenticate(auth, token, device=None, internet=False) is None
 
 
 async def test_an_unbound_session_does_not_ride_the_tunnel(
@@ -175,8 +175,8 @@ async def test_an_unbound_session_does_not_ride_the_tunnel(
     key = await auth_service.rotate_owner_key(auth)
     await SqlOwnerDeviceRepo(maker).create("Pixel", phone, b"pk")
     token = await auth_service.login(auth, key, "laptop")
-    assert await auth_service.authenticate(auth, token, device=None) is not None
-    assert await auth_service.authenticate(auth, token, device=phone) is None
+    assert await auth_service.authenticate(auth, token, device=None, internet=False) is not None
+    assert await auth_service.authenticate(auth, token, device=phone, internet=False) is None
 
 
 async def test_a_new_mint_replaces_the_phones_last_session(
@@ -185,8 +185,8 @@ async def test_a_new_mint_replaces_the_phones_last_session(
     auth, _, device_id, first = await _bound(maker, phone, other)
     second = await auth_service.mint_device_owner_session(auth, device_id, "phone: Pixel")
     assert second is not None
-    assert await auth_service.authenticate(auth, first, device=phone) is None
-    assert await auth_service.authenticate(auth, second, device=phone) is not None
+    assert await auth_service.authenticate(auth, first, device=phone, internet=False) is None
+    assert await auth_service.authenticate(auth, second, device=phone, internet=False) is not None
     assert await _live_sessions(maker, device_id) == 1
 
 
@@ -197,12 +197,12 @@ async def test_the_page_and_the_background_line_each_keep_one(
     label = "phone: Pixel · background"
     line = await auth_service.mint_device_owner_session(auth, device_id, label)
     assert line is not None
-    assert await auth_service.authenticate(auth, page, device=phone) is not None
-    assert await auth_service.authenticate(auth, line, device=phone) is not None
+    assert await auth_service.authenticate(auth, page, device=phone, internet=False) is not None
+    assert await auth_service.authenticate(auth, line, device=phone, internet=False) is not None
     again = await auth_service.mint_device_owner_session(auth, device_id, label)
     assert again is not None
-    assert await auth_service.authenticate(auth, line, device=phone) is None
-    assert await auth_service.authenticate(auth, page, device=phone) is not None
+    assert await auth_service.authenticate(auth, line, device=phone, internet=False) is None
+    assert await auth_service.authenticate(auth, page, device=phone, internet=False) is not None
     assert await _live_sessions(maker, device_id) == 2
     # Revoking the phone still ends both.
     assert await phones.revoke(OWNER, device_id)
@@ -219,11 +219,14 @@ async def test_revoking_a_phone_revokes_its_sessions_only(
 
     assert await phones.revoke(OWNER, device_id)
     assert not await phones.revoke(OWNER, device_id)
-    assert await auth_service.authenticate(auth, token, device=phone) is None
+    assert await auth_service.authenticate(auth, token, device=phone, internet=False) is None
     assert await phones.touch_active(phone, "owner-tunnel") is None
     assert await _live_sessions(maker, device_id) == 0
     # The other phone and its session are untouched.
-    assert await auth_service.authenticate(auth, tablet_token, device=other) is not None
+    assert (
+        await auth_service.authenticate(auth, tablet_token, device=other, internet=False)
+        is not None
+    )
     assert await phones.touch_active(other, "owner-tunnel") is not None
 
 
@@ -238,7 +241,7 @@ async def test_a_bound_session_idles_out(maker: async_sessionmaker, phone: str, 
             {"d": device_id},
         )
         await s.commit()
-    assert await auth_service.authenticate(auth, token, device=phone) is None
+    assert await auth_service.authenticate(auth, token, device=phone, internet=False) is None
 
 
 async def test_touch_stamps_the_phone(maker: async_sessionmaker, phone: str) -> None:
@@ -268,7 +271,7 @@ async def test_the_phone_binds_to_the_owner_the_pwa_uses(
     # scan meets first, and the mint does not fail on the second row.
     auth = SqlAuthRepo(maker)
     used = await auth_service.login(auth, await auth_service.rotate_owner_key(auth), "pwa")
-    used_owner = await auth_service.authenticate(auth, used, device=None)
+    used_owner = await auth_service.authenticate(auth, used, device=None, internet=False)
     assert used_owner is not None
     async with scoped_session(maker, OWNER) as s:
         await s.execute(
@@ -284,7 +287,7 @@ async def test_the_phone_binds_to_the_owner_the_pwa_uses(
     assert await phones.confirm(OWNER, device.id)
     token = await auth_service.mint_device_owner_session(auth, device.id, "phone: Pixel")
     assert token is not None
-    bound = await auth_service.authenticate(auth, token, device=phone)
+    bound = await auth_service.authenticate(auth, token, device=phone, internet=False)
     assert bound is not None and bound.id == used_owner.id
 
 
@@ -390,9 +393,9 @@ async def test_a_pending_phones_session_does_not_authenticate(
     device = await SqlOwnerDeviceRepo(maker).create("Pixel", phone, b"pk")
     token = await auth_service.mint_device_owner_session(auth, device.id, "phone: Pixel")
     assert token is not None
-    assert await auth_service.authenticate(auth, token, device=phone) is None
+    assert await auth_service.authenticate(auth, token, device=phone, internet=False) is None
     assert await SqlOwnerDeviceRepo(maker).confirm(OWNER, device.id)
-    assert await auth_service.authenticate(auth, token, device=phone) is not None
+    assert await auth_service.authenticate(auth, token, device=phone, internet=False) is not None
 
 
 @pytest.mark.parametrize(
