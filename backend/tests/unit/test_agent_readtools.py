@@ -2487,11 +2487,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # 5 s before `say` starts. v8: `camera`, a house camera live on the TV. v9: `youtube`
         # takes a channel (what it has live now) or words (the live streams that match).
         # v10: `volume`, the TV's own volume while the box's cast is up there. v11: the
-        # remote, pause / resume / seek / mute / unmute, under the same rule.
+        # remote, pause / resume / seek / mute / unmute, under the same rule. v12: a full-size
+        # video casts at its own quality, streamed from disk.
         "cast_to_tv.tool": (
             "cast_to_tv",
-            11,
-            "4eb9dfc7391bcb0b0948889cb70df78fb8ced203fb178471f11f8fb0818f02f6",
+            12,
+            "2eacc379ddc105b5a23e9a60cd397f1569a40984c68cffb7af587005230fa871",
         ),
         "mc_server_status.tool": (
             "mc_server_status",
@@ -2536,11 +2537,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "5a8c2482776395201986e1d60d2223cfa3c8f77b312c4de34135b2be195c7b6f",
         ),
         # A meal from the chat (F6): a card, or with the Food log on asked in words; approved
-        # only by the owner. v3: with the Food log on, his own device's spoken yes or undo acts.
+        # only by the owner. v3: American spelling, no change in what it does. v4: with the Food
+        # log on, his own device's spoken yes or undo acts.
         "log_food.tool": (
             "log_food",
-            3,
-            "fcfab9c047a982c274c33ea30c5f0df1bad7ce209b2a4214571b39b66c285a0c",
+            4,
+            "9367b4b4ed154b048172e10d2a613bfe3ff9d634aa17d8fad6221afe63ff7188",
         ),
         # The box's food tables (F8a): reference data, read-only.
         "lookup_food.tool": (

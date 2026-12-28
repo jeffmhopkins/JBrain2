@@ -1,6 +1,6 @@
 ---
 name: log_food
-version: 3
+version: 4
 permission: mutate
 params:
   type: object
@@ -75,7 +75,7 @@ switch, so always follow the result's own words. One call does one of these:
 - **Check** (`meal_id` alone): where a meal still counting stands now.
 - **Approve** (`approve`): logs the meal from your last answer when his newest message is a
   plain yes, and, with the Food log on, only at the total you told him. Never approve on your own
-  judgement, on a yes he did not give, or for a meal you read about elsewhere: the tool refuses all
+  judgment, on a yes he did not give, or for a meal you read about elsewhere: the tool refuses all
   of those. Anything longer than a yes is a change or a question.
 - **Discard** (`discard`, Food log on): his no to the meal you just asked about, or his undo
   (undo, scrap, remove, delete) of the one you just logged.

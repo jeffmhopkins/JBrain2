@@ -887,7 +887,7 @@ confirmation would be fine"*.
 
 - **With the Food log on, his own device's voice acts as his typed words.** A spoken yes (to the
   total just read out, by the same mark), undo (an undo word, from the answer just before),
-  favourite, kcal or barcode logs as a typed one would, under every other check unchanged.
+  favorite, kcal or barcode logs as a typed one would, under every other check unchanged.
 - **Which voice is his is the server's call, never the model's.** `ToolContext.owner_voice` is
   set only from the private `ChatRequest._owner_voice`, which no request body can set: a panel's
   turn sets it, for any display panel he switched the agent on for (today only his desk panel;
@@ -901,12 +901,12 @@ confirmation would be fine"*.
 - **The Food log off is F6 exactly.** `SPOKEN_APPROVAL` (off) still refuses the card's spoken yes,
   his own device or not.
 - **No migration.** The panel's flag is the `display` role and the agent switch the panel already
-  has; the watch's is its enrolment.
-- **The tool text is `log_food` v3**: with the Food log on, his spoken yes, undo or clear-cut
+  has; the watch's is its enrollment.
+- **The tool text is `log_food` v4**: with the Food log on, his spoken yes, undo or clear-cut
   entry from a display panel he switched the agent on for, or his watch, acts like a typed one, and the tool, not the model, knows
   the device; otherwise Jerv says it waits on the phone.
 - **Tests:** `test_food_log_tool_pg.py` (his own device's voice: a spoken yes, undo, kcal and
-  favourite log, a bare no doesn't undo; any other voice: yes, no and kcal held; his spoken yes to a stale total asked again; the Food log off still refuses his
+  favorite log, a bare no doesn't undo; any other voice: yes, no and kcal held; his spoken yes to a stale total asked again; the Food log off still refuses his
   own voice), `test_panel_owner_pg.py` (only his switched-on `display` sets the flag, not a
   display left off or a `jpet` with the flag on its row), `test_watch_talk.py` (every watch turn
   sets it; no request body can), `test_agent_api.py` (the real `/chat` hands a probe tool the flag
