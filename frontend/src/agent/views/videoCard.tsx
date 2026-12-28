@@ -1,8 +1,8 @@
 // generated_video — jerv's generate_video card (docs/plans/HTML_VIDEO_PLAN.md §6): a player
 // card in generated_music's mold, with no mock gate (owner: no UI design work here). The
 // player with its poster, then the title, length, size and quality, and Download, Share, Cast
-// (to the house's TVs, at the render's own quality) and, on a draft, Render full quality. A render too heavy to stream plays a lighter re-encode; then
-// the meta line marks its size as the stream's and Download names the original's. A render still
+// (to the house's TVs, at the render's own quality) and, on a draft, Render full quality. A
+// render too heavy to stream plays a lighter re-encode; then the meta line marks its size as the stream's and Download names the original's. A render still
 // running shows the live render view (the frame it has reached, a filmstrip once its stills are
 // taken), polling the status route until it lands, then swaps the player in. Data-only slots, the V1 contract's
 // status dict: the MP4 and poster come from the owner-only routes by id (invariant #9).

@@ -57,6 +57,7 @@ class Rig:
     client: TestClient
     casts: FakeCasts
     made: list[Any]
+    videos: FakeVideos
 
 
 @pytest.fixture
@@ -96,8 +97,9 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Rig]:
         casts = FakeCasts()
         app.state.cast_notices = casts
         app.state.blob_store = blobs
-        app.state.generated_video_repo = FakeVideos(rows)
-        yield Rig(client, casts, made)
+        videos = FakeVideos(rows)
+        app.state.generated_video_repo = videos
+        yield Rig(client, casts, made, videos)
 
 
 def test_a_render_is_cast_from_its_own_file_with_its_poster(rig: Rig) -> None:
@@ -137,6 +139,21 @@ def test_a_file_the_clip_cant_be_made_from_says_so(
     monkeypatch.setattr(casttools.K, "video", broken)
     r = rig.client.post("/api/cast/video", json={"video_id": str(READY), "tv_ids": [BIG]})
     assert (r.status_code, r.json()["detail"]["reason"]) == (422, "bad_video")
+
+
+def test_a_render_over_what_a_tv_takes_says_so_before_any_work(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cast_notices, "VIDEO_MAX_BYTES", 4)
+    r = rig.client.post("/api/cast/video", json={"video_id": str(READY), "tv_ids": [BIG]})
+    assert (r.status_code, r.json()["detail"]["reason"]) == (422, "too_big")
+    assert rig.made == [] and rig.casts.plays == []
+
+
+def test_a_blank_title_casts_under_a_plain_one(rig: Rig) -> None:
+    rig.videos.rows[READY].title = "   "
+    r = rig.client.post("/api/cast/video", json={"video_id": str(READY), "tv_ids": [BIG]})
+    assert r.status_code == 200 and rig.casts.plays[0]["title"] == "A video"
 
 
 def test_the_cast_services_refusal_is_passed_on(rig: Rig) -> None:

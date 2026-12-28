@@ -35,7 +35,7 @@ from typing import Annotated, Any, Literal, cast
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from jbrain.agent.casttools import CAST_OP, CAST_PROPOSAL_KIND, play_clip
+from jbrain.agent.casttools import CAST_OP, CAST_PROPOSAL_KIND, VIDEO_MAX_BYTES, play_clip
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.api.notes import ctx_for
 from jbrain.cast import clip as K
@@ -247,7 +247,8 @@ async def owner_cast_video(body: VideoCastIn, request: Request, owner: OwnerDep)
     """A finished render on the chosen TVs, played to its end at its own quality: the file is
     streamed from where the box keeps it, never read whole (`casttools.play_clip`). 404 for a
     video that isn't the owner's, 409 (`not_ready`) for one still rendering or failed, 422
-    (`bad_video`) for a file the clip can't be made from."""
+    (`too_big`) for one over what a TV takes and (`bad_video`) for a file the clip can't be
+    made from."""
     state = request.app.state
     async with scoped_session(state.session_maker, ctx_for(owner)) as session:
         row = await state.generated_video_repo.get(session, str(body.video_id))
@@ -259,6 +260,8 @@ async def owner_cast_video(body: VideoCastIn, request: Request, owner: OwnerDep)
     path = blobs.path_for(row.blob_sha256)
     if not await blobs.exists(row.blob_sha256):
         raise HTTPException(404, detail={"reason": "not_found"})
+    if (await asyncio.to_thread(path.stat)).st_size > VIDEO_MAX_BYTES:
+        raise HTTPException(422, detail={"reason": "too_big"})
     try:
         poster = (
             await blobs.get(row.poster_sha256)
@@ -268,7 +271,9 @@ async def owner_cast_video(body: VideoCastIn, request: Request, owner: OwnerDep)
         view = await play_clip(
             service(request),
             sender="owner",
-            title=(row.title or "A video").encode()[:TITLE_MAX].decode(errors="ignore"),
+            title=((row.title or "").strip() or "A video")
+            .encode()[:TITLE_MAX]
+            .decode(errors="ignore"),
             frame=poster,
             sound=None,
             film=path,

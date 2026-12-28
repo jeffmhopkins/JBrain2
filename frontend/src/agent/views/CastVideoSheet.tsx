@@ -5,7 +5,7 @@
 // goes over something on screen, so the answer says how each took it.
 import { type ReactNode, useEffect, useState } from "react";
 import { ApiError, type CastSendResult, type CastTv, api } from "../../api/client";
-import { resultTitle, tvWords } from "../../cast";
+import { landed, resultTitle, tvWords } from "../../cast";
 import { Sheet } from "../../components/Sheet";
 import { CheckIcon, MonitorIcon } from "../../components/icons";
 import "../../screens/cast.css";
@@ -15,13 +15,13 @@ const REFUSALS: Record<string, string> = {
   not_ready: "It's still rendering.",
   not_found: "That video is gone.",
   bad_video: "That video can't be sent to a TV.",
+  too_big: "That video is over the 2 GB a TV takes.",
 };
 
 /** The words for how a cast went, or why it didn't. */
 export function castVideoWords(out: CastSendResult): { text: string; bad: boolean } {
   if ("sent" in out) {
-    const text = resultTitle(out.sent);
-    return { text, bad: text.startsWith("Not cast") || text.startsWith("Cast to none") };
+    return { text: resultTitle(out.sent), bad: landed(out.sent) === 0 };
   }
   return {
     text: REFUSALS[out.refused.reason] ?? `The box said no (${out.refused.reason}).`,
