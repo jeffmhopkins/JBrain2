@@ -10,6 +10,7 @@ from jbrain.agent.agents import (
     AGENT_NAMES,
     AGENTS,
     ARCHIVIST_TOOLS,
+    BRAIN_MAKE_TOOLS,
     BUILD_TOOLS,
     BUILDER_TOOLS,
     CITES_COMPUTATIONS,
@@ -259,8 +260,11 @@ def test_curator_holds_its_extra_tools_via_the_grant_only() -> None:
     # `ask_owner` rides it too: NEVER_DEFAULT, so the wildcard cannot absorb a tool that
     # puts a question in front of the owner and ends the turn.
     # The pad rides it so a Brain chat's `to_pad` exports and run_python's `pad: true` work.
-    assert curator.extra_tools == frozenset(
-        {"run_python", "ask_owner", "pad_read", "pad_write", "pad_edit", "pad_delete"}
+    # The make set rides it so Brain can show, keep and schedule what it computes.
+    assert (
+        curator.extra_tools
+        == frozenset({"run_python", "ask_owner", "pad_read", "pad_write", "pad_edit", "pad_delete"})
+        | BRAIN_MAKE_TOOLS
     )
     assert "calculate" not in curator.extra_tools
     # No other persona carries an extra_tools grant — the grant does not leak.
@@ -269,11 +273,12 @@ def test_curator_holds_its_extra_tools_via_the_grant_only() -> None:
             assert profile.extra_tools == frozenset(), name
 
 
-def test_image_tools_are_jerv_only() -> None:
+def test_image_tools_are_jerv_and_brain_only() -> None:
     """The image tools (the analyze_image vision read and the klein generate/edit pair) live
-    in jerv's allowlist and nowhere else: curator (the default knowledge agent, allow=None)
-    never offers the opt-in `web` class, and the tool-less teacher offers nothing."""
+    in jerv's allowlist and Brain's grant, nowhere else: curator's wildcard never offers the
+    opt-in `web` class on its own, and the tool-less teacher offers nothing."""
     assert {"analyze_image", "generate_image", "edit_image"} <= JERV_TOOLS
+    assert {"analyze_image", "generate_image", "edit_image"} <= BRAIN_MAKE_TOOLS
     assert AGENTS["curator"].tools is None
     # teacher holds the arithmetic pair and the question, and nothing else — no vision
     # tool reached it.
@@ -1233,3 +1238,33 @@ def test_jerv_light_sets_a_timer_as_a_reminder() -> None:
     prompt = " ".join(AGENTS[JERV_LIGHT_AGENT].prompt.split())
     assert "A timer is a reminder too" in prompt
     assert "[[remind: in 15 min |" in prompt
+
+
+def test_brain_makes_things_on_the_box_and_never_reaches_the_web() -> None:
+    """Brain holds the owner's medical history, so what it gains to show and keep its work
+    (owner, 2026-12-28) is jerv's on-box making set and nothing that takes an address: no web
+    read, no helper, no plan wired to jerv's chats, and no shared pad another chat reads."""
+    registry = _every_shipped_tool()
+    curator = AGENTS["curator"]
+    admitted = registry.allowed_names(_EVERY_SCOPE, curator.tools, curator.extra_tools)
+    assert BRAIN_MAKE_TOOLS <= JERV_TOOLS
+    # The owner's test case: a heart-rate chart page drawn in a Brain chat (2026-12-28).
+    assert {"read_heart_rate", "run_python", "pad_write", "canvas"} <= admitted
+    assert {"widget", "make_video", "generate_music", "generate_image"} <= admitted
+    reaches_out = {
+        *WEB_TOOLS,
+        "fetch_image",
+        "save_file",
+        "grab_frame",
+        "analyze_stream",
+        "browse",
+        "news",
+        "image_search",
+        "nearby_places",
+        "weather",
+        SPAWN_TOOL,
+        "plan",
+        "shared_pads",
+        "message_chat",
+    }
+    assert not (reaches_out & admitted)

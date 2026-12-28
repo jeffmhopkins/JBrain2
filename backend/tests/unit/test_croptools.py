@@ -57,6 +57,7 @@ class _Ctx:
     )
     agent_session_id: str | None = "sess-1"
     model_override: str | None = None
+    on_box: bool = False
 
 
 def _ctx() -> ToolContext:

@@ -672,7 +672,24 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
 - **`curator`** — the Full Brain personal agent (the original `agent.system`
   prompt, unchanged): every in-scope knowledge tool, narrowed to the session's
   selected domains via the RLS firewall. This is what the assistant was before
-  agent selection existed.
+  agent selection existed. It is the PWA's **Brain** tab; jerv is **Research**. Since
+  2026-12-28 (owner: *"make sure that the brain chat hasn't lagged behind so we can make
+  things like widgets"*) its `extra_tools` grant also carries `agents.BRAIN_MAKE_TOOLS`, jerv's
+  on-box making set: `canvas`, `write_document`, the picture reads and `ocr`,
+  `generate_image`/`edit_image`, the music and video tools (`generate_music` through
+  `watch_video`, with `transcribe` and `analyze_video`), `widget`, `reminder`, `future_task`
+  and `wait`. Nothing in it takes a web address (`grab_frame`, `fetch_image` and `save_file`
+  stay jerv's), nor `plan` (its re-injection and continuation are wired to jerv's chats) or
+  `shared_pads` (read by jerv chats with no health scope). A Brain widget takes **no
+  sources**: `widgettools.holds_web` refuses a save or a library copy that fetches in a turn
+  without `web_fetch`, so it draws from its pad and its files, and a picture made in the chat
+  joins those files as `img:<id>` (copied in as a shelved attachment, so the library carries
+  it). A turn whose read scopes hold `health`, `finance` or `location`, or whose health
+  statistics pass is on, runs `local_only` on its turn calls (`loop._turn_pin`) and its
+  vision reads (`ToolContext.on_box`: `analyze_image`, `compare_images`, `crop_regions`, the
+  canvas look), so a moved `agent.turn` can't take that data off the box. A
+  new Brain chat starts with *Health statistics* on and a new Research chat with it and the
+  *Food log* off (FOOD_TRACKER_PLAN.md, "Who starts with what").
 - **`teacher`** — a Socratic homework tutor: **no tools, no retrieval.** It guides
   the learner to their own answer by questioning and never reads owner data; its
   prompt forbids handing over graded answers.

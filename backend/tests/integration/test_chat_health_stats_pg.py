@@ -57,7 +57,8 @@ async def test_the_switch_and_a_just_once(maker: async_sessionmaker, owner: Sess
     repo = AgentSessionRepo(maker)
     sid = (await repo.create(owner, domain_scopes=["general"], agent="jerv", origin="pwa")).id
     info = await repo.get(owner, sid)
-    assert info is not None and info.health_stats is False and info.food_log is True
+    # Research reads none of the owner's statistics until he says so (owner, 2026-12-28).
+    assert info is not None and info.health_stats is False and info.food_log is False
     assert await repo.claim_health_once(owner, sid) is False
 
     assert await repo.grant_health_once(owner, sid) is True
@@ -96,7 +97,9 @@ async def test_a_background_turn_reads_its_chats_switch_as_the_owner(
     sid = (await repo.create(owner, domain_scopes=["general"], agent="jerv", origin="pwa")).id
     jerv = read_context(owner.principal_id, ())
     ctx = ToolContext(session=jerv, scopes=(), agent_session_id=sid)
-    # The Food log starts on (migration 0410), the rest of health off.
+    # A Research chat starts with the Food log off too (owner, 2026-12-28).
+    assert await _chat_switch(maker, ctx) == HealthStatsPass(allowed=False, food=False)
+    await repo.set_food_log(owner, sid, True)
     assert await _chat_switch(maker, ctx) == HealthStatsPass(allowed=False, food=True)
     await repo.set_health_stats(owner, sid, True)
     assert (await _chat_switch(maker, ctx)).allowed is True
@@ -139,3 +142,22 @@ async def test_a_helper_or_a_debug_chat_has_no_switch(
     assert await repo.grant_health_once(owner, root) is True
     assert await repo.drop_health_once(owner, root) is True
     assert await repo.claim_health_once(owner, root) is False  # dropped, so nothing to spend
+
+
+async def test_a_brain_chat_starts_with_health_on_and_research_with_none(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    """Brain holds the owner's records, so it reads his statistics too until he turns them off;
+    Research has the web and reads none of them, the food log included (owner, 2026-12-28).
+    Another persona keeps the columns' defaults."""
+    repo = AgentSessionRepo(maker)
+    brain = await repo.create(owner, domain_scopes=["general", "health"], agent="curator")
+    research = await repo.create(owner, domain_scopes=[], agent="jerv", origin="pwa")
+    other = await repo.create(owner, domain_scopes=[], agent="teacher", origin="pwa")
+    assert (brain.health_stats, brain.food_log) == (True, True)
+    assert (research.health_stats, research.food_log) == (False, False)
+    assert (other.health_stats, other.food_log) == (False, True)
+    # The switch still turns Brain's off, and its turns then read none.
+    await repo.set_health_stats(owner, brain.id, False)
+    info = await repo.get(owner, brain.id)
+    assert info is not None and info.health_stats is False

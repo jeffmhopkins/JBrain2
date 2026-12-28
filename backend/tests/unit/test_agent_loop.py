@@ -3656,3 +3656,45 @@ def test_outside_seed_marks_a_replayed_ask_dave_turn_in_its_window() -> None:
     old = [("user", ()), ("assistant", ()), *[("user", ()), ("assistant", ())] * 3]
     marked = [True, *[False] * 7]
     assert outside_seed(old, text_history=[], attachments=False, marked=marked) == []
+
+
+async def test_a_turn_that_reads_health_is_held_to_the_box(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Brain chats hold the medical history and the statistics by default (owner, 2026-12-28):
+    # every model call of a turn that reads a firewalled domain, or may read the statistics,
+    # carries local_only beside the loop's slot pin, and its tools are told so (`on_box`) for
+    # their own model calls. Any other turn's call is exactly as before.
+    from jbrain.agent.health_pass import HealthStatsPass
+
+    turns = [LlmTurn("done", (), "end_turn", LlmUsage(5, 5))]
+    cases = (
+        (("general", "health"), SlotRole.SCHEDULED, None, True),
+        (("general", "finance"), None, None, True),
+        (("general",), None, HealthStatsPass(allowed=True), True),
+        (("general",), None, HealthStatsPass(allowed=False, food=True), False),
+        (("general",), None, None, False),
+    )
+    for scopes, slot, health, held in cases:
+        seen: list[dict[str, Any]] = []
+        router, _ = stream_router_with(list(turns))
+        real = router.converse_stream
+
+        def spy(*a: Any, _real: Any = real, _seen: Any = seen, **kw: Any) -> Any:
+            _seen.append(kw)
+            return _real(*a, **kw)
+
+        monkeypatch.setattr(router, "converse_stream", spy)
+        loop = AgentLoop(router, registry_with(), slot_role=slot)
+        loop.allow_health_stats(health)
+        _ = [
+            e
+            async for e in loop.run_stream(
+                session=OWNER,
+                scopes=scopes,
+                conversation=[UserMessage(text="hi")],
+                context_window=1_000_000,
+            )
+        ]
+        assert (seen[0].get("local_only") is True) is held, scopes
+        assert ("slot_role" in seen[0]) is (slot is not None)

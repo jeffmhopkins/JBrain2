@@ -125,6 +125,57 @@ async def test_a_seeing_model_compares_with_its_own_eyes(monkeypatch) -> None:
     assert router.calls == [] and stored == ["which is redder?"]
 
 
+async def test_a_turn_held_to_the_box_holds_its_vision_read_there(monkeypatch) -> None:
+    """A Brain turn reading health runs on the box (owner, 2026-12-28), and a picture it
+    compares goes no further: the second model is asked local-only too."""
+    from dataclasses import dataclass, field
+    from typing import cast
+
+    from jbrain.agent.loop import ToolContext
+    from jbrain.agent.visiontools import build_compare_handlers
+    from jbrain.db.session import SessionContext
+
+    pictures = {"a": _jpeg((200, 0, 0)), "b": _jpeg((0, 0, 200))}
+
+    async def _resolve(image_id, attachment_id, **kw):
+        return pictures[image_id], "sha"
+
+    async def _persist(maker, ctx, blobs, repo, **_kw):
+        return type("Row", (), {"id": "img9"})()
+
+    monkeypatch.setattr("jbrain.agent.visiontools.resolve_source", _resolve)
+    monkeypatch.setattr("jbrain.agent.visiontools.persist_chat_image", _persist)
+    monkeypatch.setattr("jbrain.agent.visiontools.chat_image_view", lambda row: None)
+
+    class _Router:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+
+        async def complete(self, task: str, **kw: Any):
+            self.calls.append(kw)
+            return type("R", (), {"text": "they differ"})()
+
+    @dataclass
+    class _Ctx:
+        on_box: bool
+        session: SessionContext = field(
+            default_factory=lambda: SessionContext(principal_id="owner", principal_kind="owner")
+        )
+        agent_session_id: str | None = "sess-1"
+        model_override: str | None = None
+        can_see_images: bool = False
+        depth: int = 0
+
+    for held in (True, False):
+        router = _Router()
+        handlers = build_compare_handlers(*cast(Any, (router, None, None, None, None)))
+        await handlers["compare_images"](
+            {"image_ids": ["a", "b"], "prompt": "which is redder?", "show": False},
+            cast(ToolContext, _Ctx(on_box=held)),
+        )
+        assert router.calls[0]["local_only"] is held
+
+
 def test_view_images_sidecar_is_a_web_read_with_a_list_contract() -> None:
     tf = load_tool(TOOLS_DIR / "view_images.tool")
     assert tf.spec.permission == "web"

@@ -1319,7 +1319,9 @@ async def test_a_background_turn_reads_its_chats_food_log_switch(
 ) -> None:
     w = _World(maker)
     sid = await w.chat()
-    # No pass on the turn (a plan step, a reminder): the chat's own switch, on by default.
+    # No pass on the turn (a plan step, a reminder): the chat's own switch. A Research chat
+    # starts with it off (owner, 2026-12-28), so the owner turns it on first.
+    await w.sessions.set_food_log(OWNER, sid, True)
     out = await w.call(sid, str(uuid.uuid4()), (), args={"text": "two eggs"}, health_stats=None)
     assert out.view is None and "isn't the owner's own message" in out
     async with scoped_session(maker, OWNER) as s:

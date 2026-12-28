@@ -1039,6 +1039,13 @@ confirmation would be fine"*.
     `read_food_log` read with the rest of health off; Health statistics on covers it either way.
     It is the *Food log* switch under *Health statistics* in a chat's settings and in a task's
     *Your data*. With it on, `log_food` logs by word ("Logging by word" below).
+  - **Who starts with what** (owner, 2026-12-28, reversing the 2026-12-27 *"fully accessible
+    by jerv"*): a new **Brain** chat starts with *Health statistics* on, since it already holds
+    the owner's labs, encounters and appointments; a new **Research** chat starts with both
+    *Health statistics* and the *Food log* off, so Jerv reads none of the four until the owner
+    turns one on or taps a card. Other personas keep the columns' defaults. Chats made before
+    keep their switches (`agent/session._health_defaults`). The tracker stays in `general`: the
+    switch, not the domain, is what keeps Research out.
 - **A picture already on the phone.** The owner, 2026-12-27: Photo went straight to the camera,
   with no way to attach a picture already taken. The viewfinder's gallery slot (left of the
   shutter) is *Choose from phone*, an `accept="image/*"` input without `capture`; Photo and the

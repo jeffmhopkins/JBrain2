@@ -1380,10 +1380,20 @@ def test_chat_buffer_retry_gate_default_off_streams_live(
 
 
 def test_chat_buffer_retry_gate_on_uses_the_buffered_path(
-    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Flipping the settings gate on routes the turn through buffer-then-retry: the
-    # non-streaming converse path produces it, then the kept answer streams.
+    # non-streaming converse path produces it, then the kept answer streams. On a knowledge
+    # agent with no making tool: Brain's own grant now holds some, which forces it off (below).
+    from dataclasses import replace
+
+    from jbrain.agent import agents
+
+    lean = replace(agents.AGENTS["curator"], extra_tools=frozenset({"run_python"}))
+    monkeypatch.setitem(agents.AGENTS, "curator", lean)
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("health",), (), NOW, NOW))
     client.app.state.settings_store.values["reflexion_buffer_retry"] = True  # type: ignore[attr-defined]
@@ -1427,6 +1437,24 @@ def test_chat_buffer_retry_is_forced_off_for_a_spawner(
     # The streaming adapter ran; the non-streaming buffered produce path did not.
     assert fake.stream_calls and fake.converse_calls == []
     assert sse_events(resp.text)[-1]["type"] == "done"
+
+
+def test_chat_buffer_retry_is_forced_off_for_a_brain_chat_that_books_and_renders(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    # Brain holds reminder, future_task, widget and the render tools through its grant; a
+    # re-produced turn would book or render each a second time, so it streams live.
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-b", "", "active", ("health",), (), NOW, NOW))
+    client.app.state.settings_store.values["reflexion_buffer_retry"] = True  # type: ignore[attr-defined]
+    router = stream_router(
+        [LlmTurn("here you go", (), "end_turn", LlmUsage(1, 1))],
+        stream_chunks=[["here you go"]],
+    )
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
+    client.post("/api/chat", json={"session_id": "sess-b", "message": "hi"})
+    fake = cast(FakeLlmClient, router._clients["local"])
+    assert fake.stream_calls and fake.converse_calls == []
 
 
 @pytest.fixture

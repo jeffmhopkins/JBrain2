@@ -76,6 +76,7 @@ _OFFLINE_CODE = "run_python"
 # read the exact request on a staged card, and its arguments are still checked for the fix. Every
 # Brain chat holds them, so counting them would leave no Brain turn offline.
 _STAGED = frozenset({"lookup_condition", "lookup_medication"})
+_WIDGET = "widget"
 
 
 def offline(ctx: Any) -> bool:
@@ -86,7 +87,10 @@ def offline(ctx: Any) -> bool:
     held = set(getattr(ctx, "agent_tools", None) or ())
     if _OFFLINE_CODE not in held or getattr(ctx, "ask_back", None) is not None:
         return False
-    return not (held & EGRESS_TOOLS) - _STAGED - {_OFFLINE_CODE}
+    # A widget fetches only in a turn that holds the web: without `web_fetch` a save with
+    # sources is refused (`widgettools.holds_web`), so Brain's widget reads its pad alone.
+    on_box = {_WIDGET} if "web_fetch" not in held else set()
+    return not (held & EGRESS_TOOLS) - _STAGED - {_OFFLINE_CODE} - on_box
 
 
 def egresses(name: str, ctx: Any) -> bool:

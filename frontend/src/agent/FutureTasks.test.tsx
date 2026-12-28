@@ -430,10 +430,10 @@ describe("Settings: Future tasks, its picks", () => {
     expect(setPolicy).toHaveBeenCalledWith("s1", { future_tasks_listed: false });
   });
 
-  it("shows only for jerv chats", () => {
+  it("shows only for Research and Brain chats", () => {
     const list = vi.spyOn(api, "listFutureTasks").mockResolvedValue([]);
     const { container } = render(
-      <FutureTasksSection chat={{ ...CHAT, agent: "curator" }} setPolicy={vi.fn()} />,
+      <FutureTasksSection chat={{ ...CHAT, agent: "teacher" }} setPolicy={vi.fn()} />,
     );
     expect(container.textContent).toBe("");
     expect(list).not.toHaveBeenCalled();

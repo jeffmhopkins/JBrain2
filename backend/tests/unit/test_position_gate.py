@@ -1,5 +1,6 @@
 """The owner's precise fix never leaves the box in an outward tool call."""
 
+from jbrain.agent.agents import BRAIN_MAKE_TOOLS
 from jbrain.agent.position_gate import EGRESS_TOOLS, carries_position
 
 HERE = (35.22710, -80.84310)
@@ -62,7 +63,12 @@ def test_offline_python_is_free_only_for_a_turn_with_no_other_way_off_the_box() 
 
 
 # Tools Brain holds whose class says they could leave the box but which do not.
-_VETTED_OFFLINE = frozenset({"run_python", "pad_read", "pad_write", "pad_edit", "pad_delete"})
+# Brain's making set (agents.BRAIN_MAKE_TOOLS) is vetted too: each renders, paints or reads
+# on the box and takes no address. `widget` is in EGRESS_TOOLS, and only a turn without the
+# web treats it as on the box (`offline`).
+_VETTED_OFFLINE = (
+    frozenset({"run_python", "pad_read", "pad_write", "pad_edit", "pad_delete"}) | BRAIN_MAKE_TOOLS
+) - {"widget"}
 
 
 def test_every_tool_brain_holds_that_could_leave_the_box_is_guarded() -> None:
@@ -103,6 +109,9 @@ def test_a_relay_turn_is_never_offline() -> None:
     assert offline(SimpleNamespace(agent_tools=tools))
     assert not offline(SimpleNamespace(agent_tools=tools, ask_back=object()))
     assert not offline(SimpleNamespace(agent_tools=tools | {"web_fetch"}))
+    # A widget fetches nothing in a turn without the web (widgettools.holds_web).
+    assert offline(SimpleNamespace(agent_tools=tools | {"widget"}))
+    assert not offline(SimpleNamespace(agent_tools=tools | {"widget", "web_fetch"}))
     # A staged lookup the owner approves word for word doesn't count; its arguments are checked.
     assert offline(SimpleNamespace(agent_tools=tools | {"lookup_medication"}))
     assert egresses("lookup_medication", SimpleNamespace(agent_tools=tools))

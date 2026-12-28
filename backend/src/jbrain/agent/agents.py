@@ -92,6 +92,56 @@ MATH_TOOLS = frozenset({CALCULATE_TOOL, RUN_PYTHON_TOOL})
 # The chat pad (agent/padtools.py), granted together: a pad that can be written but not
 # read or cleared would fill and stay full.
 PAD_TOOLS = frozenset({"pad_read", "pad_write", "pad_edit", "pad_delete"})
+# What Brain needs to turn a calculation into something the owner keeps (owner, 2026-12-28:
+# "make sure that the brain chat hasn't lagged behind so we can make things like widgets").
+# Each is `web`-class only because that class keeps a tool out of the wildcard; none reaches
+# the internet: figures and widget cards draw in the network-less `htmlrender`, pictures are
+# read and painted on the box, and a widget in a chat without the web takes no sources
+# (`widgettools.save`). Left out on purpose: the web, `plan` (its re-injection and
+# auto-continuation are wired to jerv's chats alone) and `shared_pads`, which outlast the chat
+# and are read by jerv chats that hold no health or finance scope.
+BRAIN_MAKE_TOOLS = frozenset(
+    {
+        "canvas",
+        "write_document",
+        "view_images",
+        "analyze_image",
+        "compare_images",
+        "crop_regions",
+        "ocr",
+        # On-box FLUX.2 [klein] through ComfyUI (owner, 2026-12-28: "allow Brain to use image
+        # editing and generation", to spice up its widgets).
+        "generate_image",
+        "edit_image",
+        "widget",
+        # Music and video the same way (owner, 2026-12-28: "Brain chat should also be able to
+        # make stuff like videos"): ACE-Step and YuE2 on the box, the videorender sidecar on its
+        # `internal: true` network, whisper and ffmpeg over this chat's own files. Not
+        # `grab_frame`, `fetch_image` or `save_file`: each takes a web address.
+        "generation_models",
+        "generate_music",
+        "music_status",
+        "stop_music",
+        "make_loop",
+        "track_lyrics",
+        "track_levels",
+        "edit_music",
+        "track_score",
+        "song_versions",
+        "video_assets",
+        "make_video",
+        "video_status",
+        "stop_video",
+        "check_video",
+        "read_video",
+        "watch_video",
+        "transcribe",
+        "analyze_video",
+        "reminder",
+        "future_task",
+        "wait",
+    }
+)
 
 # The spawn primitive (docs/archive/SUBAGENT_SPAWNING_PLAN.md): the single tool jerv — and,
 # formerly for nesting, the children — calls to launch a bounded fan of
@@ -1004,7 +1054,7 @@ AGENTS: dict[str, AgentProfile] = {
         # heart rate into Python). The read tools' `to_pad` exports and run_python's `pad: true`
         # both need the chat's pad, and a wildcard can't absorb the `web`-class pad tools, so
         # without this every export in a Brain chat was refused as "this chat has no pad".
-        extra_tools=frozenset({RUN_PYTHON_TOOL, ASK_OWNER_TOOL, *PAD_TOOLS}),
+        extra_tools=frozenset({RUN_PYTHON_TOOL, ASK_OWNER_TOOL, *PAD_TOOLS, *BRAIN_MAKE_TOOLS}),
         names_chats=True,
     ),
     # teacher is the one persona whose EMPTY allowlist was the design, so widening it is a

@@ -18,7 +18,7 @@ import {
   api,
   generatedImageSmallUrl,
 } from "../api/client";
-import { ARM_MS, UpcomingRows, useChatFutureTasks } from "./FutureTasks";
+import { ARM_MS, UpcomingRows, booksWork, useChatFutureTasks } from "./FutureTasks";
 import { ControlsSheet, type WidgetAsk, WidgetAskContext, dataTime, useLive } from "./WidgetCard";
 import { loadLiveWidget, putLiveWidget, runLiveWidget } from "./views/liveWidget";
 import {
@@ -49,15 +49,15 @@ export interface ChatTasksData {
 }
 
 /** The chat's watches, widgets and future tasks, read when the panel opens, after each turn
- * (a turn may set a watch or book a task), and every so often while a watch runs. Only a jerv
- * chat has any: no other agent saves widgets or books work. */
+ * (a turn may set a watch or book a task), and every so often while a watch runs. Only a
+ * Research or Brain chat has any: no other agent saves widgets or books work. */
 export function useChatTasks(
   chatId: string | null,
   agent: string | undefined,
   shown: boolean,
   busy: boolean,
 ): ChatTasksData {
-  const jerv = agent === "jerv" && chatId !== null;
+  const jerv = booksWork(agent) && chatId !== null;
   const [got, setGot] = useState<{
     chat: string;
     watches: WatchState[];

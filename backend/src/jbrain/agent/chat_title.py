@@ -55,7 +55,12 @@ def clean_title(raw: str) -> str:
 
 
 async def suggest_title(
-    router: LlmRouter, message: str, *, ref: str, spec_override: str | None = None
+    router: LlmRouter,
+    message: str,
+    *,
+    ref: str,
+    spec_override: str | None = None,
+    local_only: bool = False,
 ) -> str:
     """A title for a chat that opened with `message`, or "" when the model gave nothing. A
     chat pinned to a model is titled by that model, so its words never leave for the default
@@ -72,6 +77,8 @@ async def suggest_title(
             user_text=text,
             max_tokens=_MAX_TOKENS,
             spec_override=spec_override,
+            # A Brain chat holding a firewalled domain is named on the box, as its turns run.
+            local_only=local_only,
         )
     return clean_title(result.text or "")
 
@@ -84,11 +91,14 @@ async def title_chat(
     message: str,
     *,
     spec_override: str | None = None,
+    local_only: bool = False,
 ) -> str:
     """Name the chat from its opening message; "" when it got no name. The rename is one
     conditional write that lands only while the chat is still unnamed, so an owner who named
     it while the title was being written wins: the same one-way door the old tool kept."""
-    title = await suggest_title(router, message, ref=session_id, spec_override=spec_override)
+    title = await suggest_title(
+        router, message, ref=session_id, spec_override=spec_override, local_only=local_only
+    )
     if not title:
         return ""
     if not await sessions.rename_if_unnamed(ctx, session_id, title):

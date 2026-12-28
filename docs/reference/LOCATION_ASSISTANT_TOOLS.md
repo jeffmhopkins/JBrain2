@@ -40,7 +40,10 @@ This is a **reference list** — only the ✅ items are slated to build now
   Both take local days `from`/`to` (up to 31). The owner gate runs first, as for every read.
   **Latitude and longitude** (6 places) go in the file only for a turn holding no tool that
   leaves the box besides the offline `run_python` (a Brain chat): the owner chose raw
-  coordinates over the names-only line for that case (2026-12-28). Jerv, which holds the web,
+  coordinates over the names-only line for that case (2026-12-28). Brain's `widget` doesn't
+  count as leaving in a turn without `web_fetch`, where a widget takes no sources
+  (`widgettools.holds_web`); nor do the two staged NLM lookups, whose text is checked for a
+  coordinate pair instead. Jerv, which holds the web,
   gets neither the coordinates nor `east_m`/`north_m` (an offset from a place whose address it
   can look up is a position), only `dist_m`. For the same turn, `position_gate.egresses` lets
   `run_python` carry a coordinate near the owner's fix (a filter on the corner they live by),

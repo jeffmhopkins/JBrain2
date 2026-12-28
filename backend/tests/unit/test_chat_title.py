@@ -134,3 +134,21 @@ def test_the_personas_whose_chats_are_named() -> None:
     named = {name for name, profile in AGENTS.items() if profile.names_chats}
     assert named == {"curator", "jerv"}
     assert "name_session" not in (AGENTS["jerv"].tools or ())
+
+
+async def test_a_firewalled_chat_is_named_on_the_box() -> None:
+    # A Brain chat holding health is named where its turns run (owner, 2026-12-28).
+    from typing import Any
+
+    from jbrain.agent.chat_title import suggest_title
+
+    seen: list[dict[str, Any]] = []
+
+    class _Router:
+        async def complete(self, task: str, **kw: Any) -> Any:
+            seen.append(kw)
+            return SimpleNamespace(text="Resting heart rate")
+
+    for held in (True, False):
+        assert await suggest_title(_Router(), "my heart rate", ref="s", local_only=held)  # type: ignore[arg-type]
+    assert [kw["local_only"] for kw in seen] == [True, False]

@@ -319,6 +319,18 @@ def _uuid_or_none(value: str) -> uuid.UUID | None:
         return None
 
 
+def _health_defaults(agent: str) -> dict[str, bool]:
+    """A new chat's health switches by who it talks to (owner, 2026-12-28): Brain holds the
+    owner's records, so it reads his statistics too unless he turns them off; Research has the
+    web, so it reads none of them, the food log included, until he turns them on or taps a
+    card. Any other persona keeps the columns' defaults."""
+    if agent == "curator":
+        return {"health_stats": True}
+    if agent == "jerv":
+        return {"food_log": False}
+    return {}
+
+
 class AgentSessionRepo:
     """CRUD for agent sessions, on RLS-scoped sessions. Session management runs as
     the owner (full scope); the read narrowing applies to a session's tool reads,
@@ -402,6 +414,7 @@ class AgentSessionRepo:
             ),
             domain_scopes=list(domain_scopes),
             subject_ids=[uuid.UUID(s) for s in subject_ids],
+            **_health_defaults(agent),
         )
         session.add(row)
         await session.flush()

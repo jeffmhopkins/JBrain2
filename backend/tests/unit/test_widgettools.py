@@ -4,7 +4,9 @@ faked at their client boundaries. The repo's SQL and RLS are tests/integration/
 test_chat_widgets_pg.py; here a fake stands in for it."""
 
 import asyncio
+import contextlib
 import json
+import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -67,9 +69,8 @@ def _ctx(*, seen: tuple[str, ...] = (FEED, HEX), **kw: Any) -> ToolContext:
         session=SessionContext(principal_id="p", principal_kind="owner"),
         scopes=(),
         agent_session_id=SID,
-        agent_tools=frozenset({"widget", "pad_read"}),
         seen_sites=sites,
-        **kw,
+        **{"agent_tools": frozenset({"widget", "pad_read", "web_fetch"}), **kw},
     )
 
 
@@ -1639,7 +1640,7 @@ async def test_a_file_may_be_given_its_own_name() -> None:
     [
         ("att:x", "is a list"),
         ([f"att:{ATT}"] * 6, "at most 5 files"),
-        (["img:aaaaaaaa"], "not one of this chat's files"),
+        (["music:aaaaaaaa"], "not one of this chat's files"),
         (["att:zz"], "not one of this chat's files"),
         (["att:bbbbbbbb"], "no file att:bbbbbbbb in this chat"),
         ([{"ref": ATT, "name": "../x"}], "short file name"),
@@ -1903,6 +1904,151 @@ async def test_library_find_passes_the_owners_words_and_says_what_matched() -> N
     # Filler only asks for no widget in particular: the whole list.
     filler = await tool({"action": "library_find", "query": "the widget"}, ctx)
     assert library.repo.searched[-1] == ("", "", "general", LIST_LIMIT) and "newest first" in filler
+
+
+# --- Brain: no internet, and its own pictures ---------------------------------------------------
+
+BRAIN_TOOLS = frozenset({"widget", "pad_read", "generate_image"})
+PIC = "eeeeeeee-1111-4000-8000-000000000004"
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+async def test_a_brain_chat_saves_a_widget_without_sources_and_refuses_any(
+    owners_turn: None, persisted: list[dict[str, Any]]
+) -> None:
+    repo = FakeRepo()
+    tool = _tool(repo)
+    refused = await tool(
+        {
+            "action": "save",
+            "name": "resting-hr",
+            "sources": [{"name": "near.json", "url": FEED}],
+            "code": "c",
+        },
+        _ctx(agent_tools=BRAIN_TOOLS),
+    )
+    assert isinstance(refused, ToolOutput) and refused.result_brief == "refused"
+    assert "no internet" in refused and repo.saved == []
+    out = await tool(
+        {"action": "save", "name": "resting-hr", "code": "c"},
+        _ctx(agent_tools=BRAIN_TOOLS),
+    )
+    assert "Saved the widget resting-hr" in out
+    assert repo.saved[0]["sources"] == ()
+
+
+async def test_a_brain_chat_adds_no_library_widget_that_fetches() -> None:
+    repo, library = FakeRepo(), FakeLibrary()
+    item = SimpleNamespace(
+        title="Planes near the pad",
+        name="planes",
+        sources=(Source("near.json", FEED),),
+        files=(),
+    )
+
+    async def find(ctx, ref, *, domain=None):  # type: ignore[no-untyped-def]
+        return item
+
+    library.repo.find = find  # type: ignore[method-assign]
+    out = await _lib_tool(repo, library)(
+        {"action": "library_add", "id": "3f2a9c1e"}, _ctx(agent_tools=BRAIN_TOOLS)
+    )
+    assert isinstance(out, ToolOutput) and out.result_brief == "refused"
+    assert "no internet" in out and "Research chat" in out
+
+
+class FakePictures:
+    def __init__(self, chat: str = SID) -> None:
+        self.row = SimpleNamespace(id=uuid.UUID(PIC), blob_sha256="sha-pic", agent_session_id=chat)
+
+    async def get(self, db: Any, image_id: str) -> Any:
+        return self.row if image_id == PIC else None
+
+    async def get_by_prefix(self, db: Any, prefix: str) -> Any:
+        return self.row if PIC.startswith(prefix) else None
+
+
+class PictureAttachments(FakeAttachments):
+    """The attachment fake, plus the write side a picture's copy goes through."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.copies: list[dict[str, Any]] = []
+
+    async def session_write_context(self, owner: SessionContext, session_id: str) -> Any:
+        return (owner, "health")
+
+    async def list_for_session(self, ctx: SessionContext, session_id: str) -> list[Any]:
+        return [r for r in self.rows.values() if r.session_id == session_id]
+
+    async def add(self, *args: Any, **kw: Any) -> Any:  # type: ignore[override]
+        if "sha256" not in kw:
+            return super().add(*args, **kw)
+        from jbrain.agent.attachments import AttachmentInfo
+
+        ctx, session_id = args
+        self.copies.append(kw)
+        info = AttachmentInfo(
+            id=f"ffffffff-1111-4000-8000-00000000000{len(self.copies)}",
+            filename=kw["filename"],
+            media_type=kw["media_type"],
+            size_bytes=kw["size_bytes"],
+            sha256=kw["sha256"],
+            domain_code=kw["domain_code"],
+            session_id=session_id,
+            shelved=kw["shelved"],
+        )
+        self.rows[info.id] = info
+        return info
+
+
+class PictureBlobs(FakeBlobs):
+    async def get(self, sha: str) -> bytes:
+        return PNG if sha == "sha-pic" else await super().get(sha)
+
+
+@contextlib.asynccontextmanager
+async def _no_db(maker: Any, ctx: Any):  # type: ignore[no-untyped-def]
+    yield None
+
+
+def _picture_runner(repo: FakeRepo, pictures: FakePictures, atts: PictureAttachments):  # type: ignore[no-untyped-def]
+    runner = _runner(repo, attachments=atts, blobs=PictureBlobs())
+    runner._images = pictures  # type: ignore[assignment]  # noqa: SLF001
+    return runner
+
+
+async def test_a_picture_made_in_the_chat_becomes_one_of_its_widget_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(widgettools, "scoped_session", _no_db)
+    repo, atts = FakeRepo(), PictureAttachments()
+    runner = _picture_runner(repo, FakePictures(), atts)
+    owner = SessionContext(principal_kind="owner")
+    got = await runner.resolve_files(owner, SID, ["img:eeeeeeee as heart.png"], taken=set())
+    assert [f.name for f in got] == ["heart.png"]
+    # Copied in as a shelved attachment of this chat, under its own domain, so the library's
+    # pack and a copy's unpack carry it like an upload.
+    (copy,) = atts.copies
+    assert copy["sha256"] == "sha-pic" and copy["media_type"] == "image/png"
+    assert copy["shelved"] is True and copy["domain_code"] == "health"
+    assert copy["filename"] == "img-eeeeeeee.png" and copy["size_bytes"] == len(PNG)
+    # Named again on a re-save, the same copy is reused.
+    again = await runner.resolve_files(owner, SID, [f"img:{PIC}"], taken=set())
+    assert again[0].attachment_id == got[0].attachment_id and len(atts.copies) == 1
+
+
+async def test_another_chats_picture_is_not_a_widget_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(widgettools, "scoped_session", _no_db)
+    repo, atts = FakeRepo(), PictureAttachments()
+    runner = _picture_runner(repo, FakePictures(chat=OTHER_CHAT), atts)
+    with pytest.raises(WidgetRefused, match="no file img:eeeeeeee in this chat"):
+        await runner.resolve_files(
+            SessionContext(principal_kind="owner"), SID, ["img:eeeeeeee"], taken=set()
+        )
+    assert atts.copies == []
 
 
 # --- a run no chat holds (the library page's Refresh) ------------------------------------------

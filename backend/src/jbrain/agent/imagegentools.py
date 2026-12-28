@@ -226,6 +226,7 @@ def build_image_handlers(
                     spec_override=vision_spec,
                     # The read thinks at the engine's one level; a full trace must leave room.
                     max_tokens=VISION_READ_MAX_TOKENS,
+                    local_only=ctx.on_box,
                 )
             except LlmError as exc:
                 log.warning("analyze_image_failed", error=str(exc))
@@ -268,6 +269,7 @@ def build_image_handlers(
                     # vision-capable pick — the two vision passes then share one load
                     # instead of swapping between agent.vision and vision.ocr routes.
                     spec_override=vision_spec,
+                    local_only=ctx.on_box,
                 )
                 transcription = ocr.text.strip()
             except LlmError as exc:

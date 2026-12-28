@@ -255,6 +255,7 @@ def build_crop_handlers(
                 spec_override=spec,
                 strength="vision",
                 max_tokens=VISION_READ_MAX_TOKENS,
+                local_only=ctx.on_box,
             )
         except LlmError as exc:
             return f"Couldn't look at that image: {exc}"

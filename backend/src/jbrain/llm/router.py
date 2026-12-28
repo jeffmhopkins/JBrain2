@@ -1595,6 +1595,7 @@ class LlmRouter:
         sampling: Sampling | None = None,
         slot_role: SlotRole | None = None,
         fill_slot: bool = False,
+        local_only: bool = False,
     ) -> LlmTurn:
         """One tool-aware turn for the agent loop. Unlike `complete` there is no
         JSON re-ask — tool calls are structured by the provider, and the loop
@@ -1612,6 +1613,9 @@ class LlmRouter:
         )
         if effort_override is not None and _reasoning_capable(provider, model):
             reasoning_effort = effort_override
+        # `complete`'s guard, on the route this turn is actually sent down.
+        if local_only and provider != local_catalog.LOCAL_PROVIDER:
+            raise LlmError(f"{task} is local-only and resolved to {provider}:{model}")
         resolved_sampling = self._resolve_sampling(provider, model, reasoning_effort, sampling)
         client = self._clients[provider]
         return await self._converse_admitted(

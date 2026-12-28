@@ -1139,3 +1139,19 @@ def test_follow_spec_mirrors_the_router_for_the_settings_screen() -> None:
         == "local:qwen4-35b-a3b-q8e-gufo"
     )
     assert follow_spec("vision.ocr", "local:test-model", settings) == "local:test-model"
+
+
+async def test_a_local_only_turn_never_goes_off_the_box() -> None:
+    # A Brain turn that reads `health` is held to the box (owner, 2026-12-28): a route moved
+    # off it is refused before anything is sent, and the box's own route runs as before.
+    cloud = FakeLlmClient(["x"])
+    router = LlmRouter({"anthropic": cloud}, {"agent.turn": ("anthropic", "claude-x")})
+    with pytest.raises(LlmError, match="local-only"):
+        await router.converse("agent.turn", system="s", messages=[], local_only=True)
+    assert cloud.converse_calls == []
+    await router.converse("agent.turn", system="s", messages=[])
+    assert len(cloud.converse_calls) == 1
+    box = FakeLlmClient(["x"])
+    local = LlmRouter({"local": box}, {"agent.turn": ("local", "test-model")})
+    await local.converse("agent.turn", system="s", messages=[], local_only=True)
+    assert len(box.converse_calls) == 1

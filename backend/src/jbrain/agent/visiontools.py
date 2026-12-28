@@ -307,6 +307,7 @@ def build_compare_handlers(
                 spec_override=vision_spec,
                 # The comparison thinks at the engine's one level; a full trace must leave room.
                 max_tokens=VISION_READ_MAX_TOKENS,
+                local_only=ctx.on_box,
             )
         except LlmError as exc:
             log.warning("compare_images_failed", error=str(exc))
