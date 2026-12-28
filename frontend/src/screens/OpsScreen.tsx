@@ -579,7 +579,9 @@ function UpdateTargets({
                 <PhoneInstall />
               )}
               {t.id === "keyboard" && lines.tone === "new" && <UpdateKeyboard />}
-              {t.id === "watch" && <UpdateWatch />}
+              {/* A watch already on the box's build has nothing to walk; a fresh install is
+                  Settings → Devices. */}
+              {t.id === "watch" && lines.tone !== "ok" && <UpdateWatch />}
             </span>
           </div>
         );
