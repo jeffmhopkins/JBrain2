@@ -193,6 +193,7 @@
   border: 0;
 }
 .loc-tile {
+  position: relative;
   display: grid;
   place-items: center;
   width: 28px;
@@ -232,9 +233,6 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 3px;
-}
-.loc-tile {
-  position: relative;
 }
 .loc-tile-count {
   position: absolute;

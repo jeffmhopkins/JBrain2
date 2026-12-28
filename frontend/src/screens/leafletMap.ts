@@ -384,7 +384,7 @@ export function createLocationMap(
       const c = L.latLng(lead.lat, lead.lon);
       const chosen = group.find((t) => t.selected);
       if (chosen?.accuracyM) {
-        L.circle(c, {
+        L.circle(L.latLng(chosen.lat, chosen.lon), {
           radius: chosen.accuracyM,
           className: `loc-lf-tile-ring is-${chosen.state}`,
         }).addTo(overlay);
@@ -410,13 +410,14 @@ export function createLocationMap(
       }).addTo(overlay);
       if (onTileSelect) {
         marker.on("click", (e) => {
-          // A tapped name picks that Tile; the square picks the first of the group.
+          // A tapped name picks that Tile; the square toggles the picked one, else picks
+          // the first of the group.
           const target = (e as L.LeafletMouseEvent).originalEvent?.target;
           const named =
             target instanceof Element
               ? target.closest<HTMLElement>("[data-tile]")?.dataset.tile
               : undefined;
-          onTileSelect(named ?? lead.id);
+          onTileSelect(named ?? chosen?.id ?? lead.id);
         });
       }
       tileSpots.push(c);
