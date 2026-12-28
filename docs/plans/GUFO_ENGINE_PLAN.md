@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-26 (Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007, the MTP gates as serve options, dropped, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡
+> **Status:** In progress · **Last verified:** 2026-12-28 (G7: a fifth choice, Unsloth's Dynamic v3.5 re-upload of the Qwen4 Q4, offered beside the qualified build for an on-box comparison, §G7; prior: Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007, the MTP gates as serve options, dropped, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -817,7 +817,7 @@ llama.cpp q8e reference can no longer be run on the box: compare against Gufo's 
 and earlier recorded llama.cpp results.)
 
 ### G7 — More models on Gufo 🟡 (built; box probe owed)
-The owner asked on 2026-12-18 for four choices on this engine, with Flash-Next on "much less
+The owner asked on 2026-12-18 for four choices on this engine (a fifth, Qwen4 v3.5, joined on 2026-12-28), with Flash-Next on "much less
 kvpool", the pool "by model/quant" and "settable before switch". What upstream supports decided
 the four (Gufo at `50f23c7`, Unsloth's repos at the revisions below):
 
@@ -825,9 +825,23 @@ the four (Gufo at `50f23c7`, Unsloth's repos at the revisions below):
 |---|---|---|---|---|---|
 | Qwen4 Q4 + Q8 engram (G2's) | `qwen4-35b-a3b-q8e-gufo` | q8e's, plus shard 2 and the projector | ~24 | 1M / 1.5M / **2M** | q8_0 (owner-set) |
 | Qwen4 Q8 | `qwen4-35b-a3b-q8-gufo` | UD-Q8_K_XL at `400b9113`, its own folder, 58.9 GiB | ~38.6 | 1M / 1.5M / **2M** | q8_0 (owner-set) |
+| Qwen4 Q4 v3.5 (added 2026-12-28) | `qwen4-35b-a3b-v35-gufo` | UD-Q4_K_XL at `b068eecc` (both shards, 34.9 GiB of its own) and the BF16 projector; q8e's Q8 engram | ~24.2 | 1M / 1.5M / **2M** | q8_0 (owner-set) |
 | Flash-Next Q4 | `qwen3.8-flash-next-gufo` | UD-Q4_K_XL at `d9620119` (the revision Gufo's lock pins), the shared Q8_0 MTP head and the BF16 projector, 107.1 GiB | ~80.3 | **256k** / 384k / 512k | F16 only |
 | Flash-Next Q4 + Q8 engram | `qwen3.8-flash-next-q8e-gufo` | the Q8_0 engram file alone (50.7 GiB); everything else from the Flash-Next Q4 folder | ~80.3 | **256k** / 384k / 512k | F16 only |
 
+- **Unsloth's Dynamic v3.5 (owner, 2026-12-28).** Unsloth re-uploaded the Qwen4 quants on
+  2026-12-28 with a new recipe and imatrix, claiming the best Terminal Bench 4.1 and DeepSWE scores
+  of any GGUF and 10-20% shorter reasoning (their own benchmarks; none independent yet). Read over
+  HTTP, UD-Q4_K_XL changed only in shard 1: `token_embd.weight` IQ4_NL to Q8_0 and `output.weight`
+  Q6_K to Q8_0 (+0.38 GB), the MTP layer kept; shard 2, the Q8_0 engram, the MTP files and the
+  projectors are byte-identical. It is a fifth choice rather than a pin bump so the owner can switch
+  between the two and compare speed and quality on the box first. Gufo's lock still pins
+  `400b9113`, so upstream has not run this file. Its loader re-encodes the embedding to Q8_0
+  either way, and a Q8_0 head takes the planar and screened Q8_0 routes instead of the Q6_K ones,
+  reading about 30% more bytes for the head. With MTP on, a Q6_K head today is held twice (the
+  Q6_K copy for the target and a Q8_0 copy for the drafts), so the v3.5 build holds about 0.4 GiB
+  less. Both shards are the entry's own, because a `weights_from` entry links only the shards it
+  lacks and q8e's shard 1 is the old one; it reads q8e's engram as G2's entry does.
 - **No Flash-Next Q8.** Unsloth ships no UD-Q8_K_XL for Flash-Next, and its plain Q8_0 holds
   about 125 GiB beside its table, past the ~108 GiB the GPU maps. Gufo's model page documents
   only UD-Q4_K_XL. The owner took the Q8_0 engram table in its place (the decision card,

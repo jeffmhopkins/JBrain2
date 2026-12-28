@@ -200,6 +200,7 @@ def test_qwen38_hybrids_publish_an_effort_level_map_and_older_hybrids_do_not() -
         # Qwen4 reads the same field (its own levels; QWEN4_EFFORT_LEVELS).
         "qwen4-35b-a3b-q8e-gufo",
         "qwen4-35b-a3b-q8-gufo",
+        "qwen4-35b-a3b-v35-gufo",
         # Flash-Next on Gufo keeps Flash-Next's own levels: the template is the same.
         "qwen3.8-flash-next-gufo",
         "qwen3.8-flash-next-q8e-gufo",

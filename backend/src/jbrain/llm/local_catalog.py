@@ -751,6 +751,37 @@ CATALOG = CATALOG + (
     ),
 )
 
+# Unsloth's Dynamic v3.5 re-upload of the same Q4 (2026-12-28), offered beside the qualified
+# build so the owner can compare the two on the box before either replaces the other (owner,
+# 2026-12-28). In UD-Q4_K_XL only shard 1 changed: the token embedding IQ4_NL -> Q8_0 and the
+# output head Q6_K -> Q8_0, with the MTP layer kept. Shard 2, the Q8_0 engram and the projector
+# are byte-identical across the two revisions. Gufo's lock still pins 400b9113, so this file is
+# one its upstream has not run; its loader takes a Q8_0 embedding and head (the head through
+# the Q8_0 planar and screened routes instead of the Q6_K ones).
+#
+# Both shards are its own, since a `weights_from` entry links only its base's missing shards and
+# the base's shard 1 is the old one; the Q8_0 engram is read from q8e as Gufo's Q4 reads it.
+# GiB: shard 1 23.37 + shard 2 10.73 + the BF16 projector 0.84 = 34.94 of its own, plus the
+# 20.27 engram = 55.21 opened. Shard 2 and the engram are read from the files (31.0).
+_QWEN4_V35_HF_REVISION = "b068eeccbecff93347583944ec4d42bca763b8ce"
+GUFO_QWEN4_V35_ID = "qwen4-35b-a3b-v35-gufo"
+CATALOG = CATALOG + (
+    dataclasses.replace(
+        _GUFO_QWEN4,
+        id=GUFO_QWEN4_V35_ID,
+        label="Qwen4 35B-A3B · Q8 engram · Unsloth v3.5 (Gufo engine)",
+        served_model=GUFO_QWEN4_V35_ID,
+        hf_revision=_QWEN4_V35_HF_REVISION,
+        gguf_include="*UD-Q4_K_XL*.gguf",
+        variant="Q8 engram, v3.5",
+        size_gb=55.21,
+        own_size_gb=34.94,
+        note="Unsloth's Dynamic v3.5 re-upload of the Qwen4 Q4 (Dec 28), for comparing with the "
+        "build above: a Q8 token embedding and output head, the same Q8 engram, pool and "
+        "MTP. Uses q8e's engram and adds ~35 GiB of its own. Images and video.",
+    ),
+)
+
 # Qwen3.8 Flash-Next on Gufo (GUFO_ENGINE_PLAN G7, owner 2026-12-18). Gufo serves only Unsloth's
 # UD-Q4_K_XL at the revision its lock pins (`gufo:src/models/qwen38_flash_next`), not the
 # UD-IQ4_XS the Pooled engine serves, so it is a download of its own. There is no Q8 build to

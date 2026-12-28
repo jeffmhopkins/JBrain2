@@ -58,6 +58,7 @@ _CONVENTIONS: dict[str, Convention] = {
     # projectors under its own names; a re-probe that disagrees is a one-line change here.
     "qwen4-35b-a3b-q8e-gufo": Convention.NORM_1000,
     "qwen4-35b-a3b-q8-gufo": Convention.NORM_1000,
+    "qwen4-35b-a3b-v35-gufo": Convention.NORM_1000,
     "qwen3.8-flash-next-gufo": Convention.NORM_1000,
     "qwen3.8-flash-next-q8e-gufo": Convention.NORM_1000,
 }
