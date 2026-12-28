@@ -2753,3 +2753,23 @@ def test_a_second_card_scan_waits_for_the_first(
     debug_mod._CARDS_RUNNING.set()
     body = {"attachment_ids": [str(uuid.uuid4())]}
     assert client.post("/api/debug/cards-async", headers=_auth(key), json=body).status_code == 409
+
+
+def test_a_card_scan_whose_attachment_is_missing_frees_the_slot(
+    debug_client: tuple[TestClient, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jbrain.api import debug as debug_mod
+
+    client, key = debug_client
+    monkeypatch.setattr(debug_mod, "_CARDS_RUNNING", asyncio.Event())
+    seen: list[bool] = []
+
+    async def lookup(request: Any, attachment_id: uuid.UUID) -> Any:
+        # The slot is held while the lookups run, so a racing request is refused.
+        seen.append(debug_mod._CARDS_RUNNING.is_set())
+        raise HTTPException(status_code=404, detail="no attachment")
+
+    monkeypatch.setattr(debug_mod, "_video_attachment", lookup)
+    body = {"attachment_ids": [str(uuid.uuid4())]}
+    assert client.post("/api/debug/cards-async", headers=_auth(key), json=body).status_code == 404
+    assert seen == [True] and not debug_mod._CARDS_RUNNING.is_set()

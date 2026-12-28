@@ -2016,7 +2016,13 @@ async def cards_async(body: CardsProbeRequest, request: Request, _p: DebugDep) -
     # One at a time: a scan holds a clip's frames in memory and queues a vision read per card.
     if _CARDS_RUNNING.is_set():
         raise HTTPException(status_code=409, detail="a card scan is already running")
-    atts = [await _video_attachment(request, att_id) for att_id in body.attachment_ids]
+    # Set before the first await, so a second request during the lookups is refused too.
+    _CARDS_RUNNING.set()
+    try:
+        atts = [await _video_attachment(request, att_id) for att_id in body.attachment_ids]
+    except BaseException:
+        _CARDS_RUNNING.clear()
+        raise
     router_, blobs = _llm_router(request), _blobs(request)
     started = time.perf_counter()
 
@@ -2034,7 +2040,6 @@ async def cards_async(body: CardsProbeRequest, request: Request, _p: DebugDep) -
         finally:
             _CARDS_RUNNING.clear()
 
-    _CARDS_RUNNING.set()
     try:
         return _submit_job(request, work)
     except BaseException:
