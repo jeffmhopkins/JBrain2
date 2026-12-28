@@ -781,6 +781,8 @@ class WidgetLibrary:
             pad=any(f.pad for f in item.files),
         )
         try:
+            # Checked before anything is copied in, so a refused add leaves nothing in the chat.
+            await self._check_pad(scoped, session_id, item)
             files = await self._unpack_files(owner, session_id, item)
             image_id = await self._unpack_preview(scoped, session_id, item)
             # Last, so a refused add leaves the chat's pad as it was.
@@ -793,6 +795,26 @@ class WidgetLibrary:
         return await self._widgets.fill_copy(
             scoped, session_id, widget.id, files=files, last_image_id=image_id
         )
+
+    async def _check_pad(self, scoped: SessionContext, session_id: str, item: LibraryItem) -> None:
+        """Refuse up front what `_unpack_pad` would: a missing copy, or a pad file of the same
+        name with other text."""
+        wanted = [f for f in item.files if f.pad]
+        if not wanted:
+            return
+        chat = uuid.UUID(session_id)
+        async with scoped_session(self._maker, scoped) as session:
+            for f in wanted:
+                try:
+                    content = (await self._blobs.get(f.sha256)).decode()
+                except FileNotFoundError as exc:
+                    raise LibraryRefused(f"its pad file {f.name} is missing.") from exc
+                held = await self._pads.get(session, chat, f.name, scope=JERV_SCOPE)
+                if held is not None and held != content:
+                    raise LibraryRefused(
+                        f"this chat's pad already has a different {f.name}, which the widget"
+                        " reads; add it in another chat, or rename that pad file first."
+                    )
 
     async def _unpack_pad(self, scoped: SessionContext, session_id: str, item: LibraryItem) -> None:
         """The item's pad files written to the chat's pad, where its code opens them. One the

@@ -226,14 +226,15 @@ function Fold({ text }: { text: ReactNode }): ReactNode {
   );
 }
 
-/** What the reply a tap starts says, in the owner's voice: the tap is his. It names the widget,
- * so the turn it starts takes it as consent to that and nothing else Dave proposed. */
-export const widgetReply = (answer: "allow" | "kept" | "declined", title: string): string =>
+/** What the reply a tap starts says, in the owner's voice: the tap is his. It names the widget
+ * by its slug (never its title, which a turn after outside text may have written), so the turn
+ * it starts takes it as consent to that widget and nothing else Dave proposed. */
+export const widgetReply = (answer: "allow" | "kept" | "declined", name: string): string =>
   answer === "allow"
-    ? `I allowed ${title}. Run it.`
+    ? `I allowed the widget ${name}. Run it.`
     : answer === "kept"
-      ? `Don’t change ${title}. Keep what it fetched before.`
-      : `Don’t add ${title}.`;
+      ? `Don’t change the widget ${name}. Keep what it fetched before.`
+      : `Don’t add the widget ${name}.`;
 
 /** jerv's `widget_approval` card: the ask, or one line once it is answered. */
 export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
@@ -276,12 +277,12 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
         let reply: string;
         if (allow) {
           setNow(await api.approveWidget(card.sessionId, card.widgetId, card.digest));
-          reply = widgetReply("allow", card.title);
+          reply = widgetReply("allow", card.name);
         } else {
           const { state } = await api.declineWidget(card.sessionId, card.widgetId, card.digest);
           if (state === "declined") setGone(true);
           else setKept(true);
-          reply = widgetReply(state === "declined" ? "declined" : "kept", card.title);
+          reply = widgetReply(state === "declined" ? "declined" : "kept", card.name);
         }
         // Only on the chat's last turn with nothing running: an old card answered later, or
         // one the owner already wrote past, stays a tap (his next turn reads the answer).

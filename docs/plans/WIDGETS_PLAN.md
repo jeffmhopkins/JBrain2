@@ -701,7 +701,8 @@ picture's corner. Fixed:
 6. **Dave hears the card's answer.** An Allow or Don't is kept (`chat_widget_answers`) and his
    next turn in the chat starts with a data-framed line per answer, told once and recorded with
    the turn. A tap on the chat's last turn, with nothing running, also sends the owner's reply
-   (*Allowed. Go ahead.*, or Don't in his words, from `WidgetApproval.tsx` through the transcript's
+   (*I allowed the widget falcon9-next-launch. Run it.*, or Don't in his words, naming the
+   widget by its slug, never its title, which a turn after outside text may have written; from `WidgetApproval.tsx` through the transcript's
    `CoderAskContext`), so Dave carries on and runs what was just allowed; an older card answered
    later stays a tap (owner, 2026-12-28: he tapped Allow and nothing resumed). Best-effort: an
    answer is marked told when that turn reads it, so a turn that fails right after loses the line

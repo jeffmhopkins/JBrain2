@@ -708,3 +708,6 @@ async def test_the_pad_files_its_code_opens_travel_into_the_new_chats_pad(box: B
     with pytest.raises(LibraryRefused, match="different spacex-logo.b64"):
         await box.library.add(owner, item, other, other_ctx, other_domain, approved_by="owner_turn")
     assert await box.widgets.list(other_ctx, other) == []
+    # Nor any of its files or its picture: the clash is found before anything is copied.
+    assert await box.attachments.list_for_session(other_ctx, other) == []
+    assert await _images_in(box, other_ctx, other) == 0
