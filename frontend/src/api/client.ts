@@ -4533,6 +4533,8 @@ export interface RuleDraft {
   assumed: string[];
   /** Names it heard that match no saved place or Tile. */
   unknown: string[];
+  /** The words named the owner as who moves (not a Tile it couldn't match). */
+  who_is_me: boolean;
 }
 export type ScheduleFreq = "daily" | "weekdays" | "weekly";
 

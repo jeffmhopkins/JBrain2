@@ -54,9 +54,12 @@ def why(crossing: Crossing) -> str:
         zone = ZoneInfo("UTC")
     at = crossing.at.astimezone(zone).strftime("%-I:%M %p")
     did = "arrived at" if task.place_transition == "enter" else "left"
-    who = "the owner" if crossing.tile_name is None else f'the owner\'s Tile "{crossing.tile_name}"'
+    # Names come from outside (a Tile's own account names it), so each is capped and quoted.
+    tile = " ".join(crossing.tile_name.split())[:60] if crossing.tile_name else None
+    place = " ".join(crossing.place_name.split())[:80]
+    who = "the owner" if tile is None else f'the owner\'s Tile "{tile}"'
     return (
-        f"This run started because {who} {did} {crossing.place_name} at {at}. That is"
+        f'This run started because {who} {did} "{place}" at {at}. That is'
         " what set it off; do what the task below asks."
     )
 
@@ -73,13 +76,17 @@ def fires(crossing: Crossing, *, now: datetime) -> bool:
     return last is None or (now - last).total_seconds() > COOLDOWN_S
 
 
-async def _judge(repo: TaskRepo, ctx: SessionContext, c: Crossing, now: datetime) -> bool | None:
+async def _judge(
+    repo: TaskRepo, ctx: SessionContext, c: Crossing, mine: Sequence[str]
+) -> bool | None:
     rule = c.task.conditions
     asked = sorted(conditions.tiles(rule))
-    heard = await repo.phone_heard(ctx, asked, since=c.at) if asked else set()
-    facts = conditions.Facts(
-        at=c.at, tz=c.task.timezone, heard=heard, waited_s=(now - c.at).total_seconds()
-    )
+    heard: set[str] = set()
+    reported = None
+    if asked:
+        heard = await repo.phone_heard(ctx, asked, since=c.at)
+        reported = await repo.phone_reported_until(ctx, mine, since=c.at)
+    facts = conditions.Facts(at=c.at, tz=c.task.timezone, heard=heard, reported_until=reported)
     return conditions.decide(rule, facts)
 
 
@@ -91,22 +98,24 @@ async def due_crossings(
     task about a Tile needs no device and is read either way.
 
     Each crossing is then put to the task's "only if" rule. One the rule can't decide yet (a
-    Tile check, `conditions.TILE_WAIT_S`) is held on the task and asked again next tick; a newer
-    crossing for the same task takes its place."""
+    Tile check, `conditions.TILE_WAIT_S`) is held on the task and asked again next tick. A
+    newer crossing that could run takes a held one's place; one that can't (stale, just run)
+    leaves it be."""
     try:
         mine = list(await subjects(owner_ctx))
     except Exception as exc:  # noqa: BLE001 - a lookup blip only delays a place task a tick
         log.warning("task.place_subjects_failed", error=repr(exc))
         mine = []
-    new = await repo.claim_crossings(owner_ctx, subjects=mine)
+    new = [c for c in await repo.claim_crossings(owner_ctx, subjects=mine) if fires(c, now=now)]
     held = await repo.held(owner_ctx)
     was_held = {c.task.id for c in held}
     newer = {c.task.id for c in new}
     due: list[Crossing] = []
     for c in [*new, *(h for h in held if h.task.id not in newer)]:
-        verdict = await _judge(repo, owner_ctx, c, now) if fires(c, now=now) else False
+        fresh = c.task.id in newer
+        verdict = await _judge(repo, owner_ctx, c, mine) if fresh or fires(c, now=now) else False
         if verdict is None:
-            if c.task.id in newer or c.task.id not in was_held:
+            if fresh or c.task.id not in was_held:
                 await repo.hold(owner_ctx, c.task.id, c)
             continue
         if c.task.id in was_held:

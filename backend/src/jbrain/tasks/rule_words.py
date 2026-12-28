@@ -49,6 +49,9 @@ class RuleDraft:
     assumed: list[str] = field(default_factory=list)
     # Names it heard that match nothing saved, for the editor to say so.
     unknown: list[str] = field(default_factory=list)
+    # The words named the owner as who moves, so a Tile picked before is cleared; when they
+    # named a Tile it couldn't match, the editor keeps what was picked.
+    who_is_me: bool = True
 
 
 def match(said: str, choices: Sequence[Named]) -> Named | None:
@@ -64,15 +67,21 @@ def match(said: str, choices: Sequence[Named]) -> Named | None:
     return near[0] if len(near) == 1 else None
 
 
+def _list(raw: dict[str, Any], key: str) -> list[Any]:
+    """A list the model was asked for, or none: a reply off its schema never raises."""
+    value = raw.get(key)
+    return value if isinstance(value, list) else []
+
+
 def _leaves(raw: dict[str, Any], tiles: Sequence[Named], draft: RuleDraft) -> list[dict]:
     out: list[dict[str, Any]] = []
-    days = sorted({d for d in raw.get("days") or [] if isinstance(d, int) and 0 <= d <= 6})
+    days = sorted({d for d in _list(raw, "days") if isinstance(d, int) and 0 <= d <= 6})
     if days and len(days) < 7:
         out.append({"kind": conditions.DAYS, "days": days})
     start, end = str(raw.get("from") or ""), str(raw.get("until") or "")
     if start and end:
         out.append({"kind": conditions.BETWEEN, "from": start, "until": end})
-    for t in raw.get("tiles") or []:
+    for t in _list(raw, "tiles"):
         if not isinstance(t, dict):
             continue
         hit = match(str(t.get("name") or ""), tiles)
@@ -97,7 +106,7 @@ def draft_from(raw: dict[str, Any], places: Sequence[Named], tiles: Sequence[Nam
     """The model's answer, matched to what the owner has saved. Pure, for the tests."""
     draft = RuleDraft(
         transition="exit" if raw.get("transition") == "exit" else "enter",
-        assumed=[str(a) for a in raw.get("assumed") or [] if str(a).strip()][:6],
+        assumed=[str(a).strip()[:120] for a in _list(raw, "assumed") if str(a).strip()][:6],
     )
     place = str(raw.get("place") or "")
     hit = match(place, places)
@@ -107,6 +116,7 @@ def draft_from(raw: dict[str, Any], places: Sequence[Named], tiles: Sequence[Nam
         draft.unknown.append(place)
     who = str(raw.get("who") or "me")
     if who.casefold() not in ("me", "i", "myself", ""):
+        draft.who_is_me = False
         tile = match(who, tiles)
         if tile is None:
             draft.unknown.append(who)

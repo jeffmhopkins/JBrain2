@@ -28,19 +28,24 @@ TILE_STATES = ("behind", "with_me")
 # keyring is heard within a scan or two; one sitting at home never is. Short, because a
 # "you left your keys" alert is only worth something while the owner is still close.
 TILE_WAIT_S = 3 * 60
-MAX_LEAVES = 20
+MAX_NODES = 30
 MAX_DEPTH = 4
 
 
 @dataclass(frozen=True)
 class Facts:
-    """What a rule is judged against: when the event happened, the task's zone, and which
-    Tiles the owner's phone has heard since then (with how long the box has waited)."""
+    """What a rule is judged against: when the event happened, the task's zone, which Tiles
+    the owner's phone has heard since then, and how far its uploads have caught up.
+
+    `reported_until` is the newest fix the phone has sent. The phone sends its Tile hearings in
+    the same flush as its fixes, so a fix from past the wait means every hearing up to then is
+    in: only then does "not heard" mean "left behind", and a phone that went quiet never
+    reads as having left its keys."""
 
     at: datetime
     tz: str
     heard: Set[str] = field(default_factory=frozenset)
-    waited_s: float = 0.0
+    reported_until: datetime | None = None
 
 
 def _zone(name: str) -> ZoneInfo:
@@ -73,7 +78,8 @@ def _day(node: Mapping[str, Any], local: datetime, windows: list[Mapping[str, An
     if not isinstance(days, list):
         return False
     # A window that runs past midnight belongs to the evening it started: "Friday, 10 PM to
-    # 2 AM" takes a 1 AM Saturday crossing, so the day is the one before.
+    # 2 AM" takes a 1 AM Saturday crossing, so the day is the one before. Any such window in
+    # the rule counts, wherever the editor nested it beside the days.
     day = local
     for w in windows:
         start, end = _clock(w.get("from")), _clock(w.get("until"))
@@ -92,15 +98,25 @@ def _tile(node: Mapping[str, Any], facts: Facts) -> bool | None:
             return False
     else:
         return False
-    if facts.waited_s < TILE_WAIT_S:
+    caught_up = (
+        facts.reported_until is not None
+        and (facts.reported_until - facts.at).total_seconds() >= TILE_WAIT_S
+    )
+    if not caught_up:
         return None
     return node.get("is") == "behind"
 
 
-def _windows(node: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    """The time windows beside a days leaf in its own group, which say what day it is."""
-    kids = node.get("all") or node.get("any") or []
-    return [k for k in kids if isinstance(k, Mapping) and k.get("kind") == BETWEEN]
+def _windows(node: object) -> list[Mapping[str, Any]]:
+    """Every time window in the rule: they say which day a past-midnight crossing belongs to."""
+    if not isinstance(node, Mapping):
+        return []
+    if node.get("kind") == BETWEEN:
+        return [node]
+    out: list[Mapping[str, Any]] = []
+    for k in node.get("all") or node.get("any") or []:
+        out += _windows(k)
+    return out
 
 
 def _decide(
@@ -112,8 +128,7 @@ def _decide(
         kids = node.get("all") if "all" in node else node.get("any")
         if not isinstance(kids, list):
             return False
-        here = _windows(node)
-        answers = [_decide(k, facts, local, here) for k in kids]
+        answers = [_decide(k, facts, local, windows) for k in kids]
         if "all" in node:
             if False in answers:
                 return False
@@ -135,7 +150,7 @@ def decide(rule: Mapping[str, Any] | None, facts: Facts) -> bool | None:
     """True to run, False to drop the event, None to wait for a later tick. No rule runs."""
     if not rule:
         return True
-    return _decide(rule, facts, facts.at.astimezone(_zone(facts.tz)), [])
+    return _decide(rule, facts, facts.at.astimezone(_zone(facts.tz)), _windows(rule))
 
 
 def tiles(rule: object) -> set[str]:
@@ -151,7 +166,8 @@ def tiles(rule: object) -> set[str]:
 
 
 def check(rule: object, *, depth: int = 0) -> int:
-    """Raise ValueError unless `rule` is a well-formed tree; returns its leaf count."""
+    """Raise ValueError unless `rule` is a well-formed tree; returns its node count. Groups
+    count too, so a wide tree of empty groups can't slip past the cap."""
     if not isinstance(rule, Mapping):
         raise ValueError("a condition is an object")
     if depth > MAX_DEPTH:
@@ -162,10 +178,12 @@ def check(rule: object, *, depth: int = 0) -> int:
         kids = rule.get("all") if "all" in rule else rule.get("any")
         if not isinstance(kids, list):
             raise ValueError("a group holds a list")
-        leaves = sum(check(k, depth=depth + 1) for k in kids)
-        if leaves > MAX_LEAVES:
-            raise ValueError(f"at most {MAX_LEAVES} conditions")
-        return leaves
+        if len(kids) > MAX_NODES:
+            raise ValueError(f"at most {MAX_NODES} conditions")
+        nodes = 1 + sum(check(k, depth=depth + 1) for k in kids)
+        if nodes > MAX_NODES:
+            raise ValueError(f"at most {MAX_NODES} conditions")
+        return nodes
     kind = rule.get("kind")
     if kind == DAYS:
         days = rule.get("days")
@@ -173,6 +191,7 @@ def check(rule: object, *, depth: int = 0) -> int:
             set(rule) != {"kind", "days"}
             or not isinstance(days, list)
             or not days
+            or len(days) != len(set(days))
             or any(not isinstance(d, int) or isinstance(d, bool) or not 0 <= d <= 6 for d in days)
         ):
             raise ValueError("days are 0..6 (Sun..Sat), at least one")

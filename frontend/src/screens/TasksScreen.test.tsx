@@ -844,6 +844,7 @@ describe("TasksScreen", () => {
       conditions: rule,
       assumed: ["the morning read as 5 AM to noon"],
       unknown: [],
+      who_is_me: true,
     });
     const createTask = vi.spyOn(api, "createTask").mockResolvedValue(COMMAND_TASK);
     mount();

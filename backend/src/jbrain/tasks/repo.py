@@ -185,6 +185,8 @@ class Crossing:
     at: datetime
     # The Tile that crossed, by the name it had then; None for the owner's own phone.
     tile_name: str | None = None
+    # When the box recorded the crossing's event: the key that finds it again.
+    event_at: datetime | None = None
 
 
 # The newest crossing of this place, this way, by one of the owner's devices, since the cursor;
@@ -223,10 +225,33 @@ _TILE_CROSSING_SQL = text(
 )
 
 
+# The names a held crossing's run is told, read again from where they live: the place's
+# entity, and the Tile's crossing event (by the Tile and when the box recorded it).
+_HELD_NAMES_SQL = text(
+    "SELECT ent.canonical_name AS place_name,"
+    "   (SELECT e.payload->>'tile_name' FROM app.events e"
+    "     WHERE e.type = 'location.tile_transition' AND e.domain_code = 'location'"
+    "       AND e.payload->>'tile_uuid' = CAST(:tile AS text) AND e.occurred_at = :event_at"
+    "     LIMIT 1) AS tile_name"
+    " FROM (SELECT 1) one"
+    " LEFT JOIN app.entities ent ON ent.id = CAST(:eid_uuid AS uuid)"
+)
+_REPORTED_SQL = text(
+    "SELECT max(captured_at) FROM app.location_fixes"
+    " WHERE subject_id = ANY(CAST(:subjects AS uuid[])) AND captured_at > :since"
+)
 _PHONE_HEARD_SQL = text(
     "SELECT DISTINCT tile_uuid FROM app.tile_sightings"
     " WHERE source = 'phone' AND tile_uuid = ANY(:tiles) AND last_at > :since"
 )
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _place_aim(row: Task) -> tuple[object, ...]:
@@ -560,19 +585,23 @@ class TaskRepo:
                         # crossing look fresh, so the box's receipt time caps it.
                         at=min(hit.captured_at or hit.newest, hit.newest),
                         tile_name=getattr(hit, "tile_name", None) if row.place_tile_uuid else None,
+                        event_at=hit.newest,
                     )
                 )
         return found
 
     async def hold(self, ctx: SessionContext, task_id: str, crossing: Crossing | None) -> None:
-        """Keep a crossing that is waiting on a Tile check, or drop it (None)."""
+        """Keep a crossing that is waiting on a Tile check, or drop it (None).
+
+        Only its times are kept. `app.tasks` is the owner's but not behind the location
+        firewall, so the place and Tile names stay in the events, read again by `held` on the
+        location-scoped session; the time is no more than `place_seen_at` already says."""
         held = (
             None
             if crossing is None
             else {
                 "at": crossing.at.isoformat(),
-                "place_name": crossing.place_name,
-                "tile_name": crossing.tile_name,
+                "event_at": (crossing.event_at or crossing.at).isoformat(),
             }
         )
         async with scoped_session(self._maker, ctx) as session:
@@ -596,21 +625,33 @@ class TaskRepo:
                 .scalars()
                 .all()
             )
-        out: list[Crossing] = []
-        for row in rows:
-            held = row.place_pending or {}
-            try:
-                at = datetime.fromisoformat(str(held.get("at")))
-            except ValueError:
-                continue
-            out.append(
-                Crossing(
-                    task=_info(row),
-                    place_name=str(held.get("place_name") or "a saved place"),
-                    at=at,
-                    tile_name=held.get("tile_name"),
+            out: list[Crossing] = []
+            for row in rows:
+                held = row.place_pending or {}
+                try:
+                    at = datetime.fromisoformat(str(held.get("at")))
+                    event_at = datetime.fromisoformat(str(held.get("event_at")))
+                except ValueError:
+                    continue
+                names = (
+                    await session.execute(
+                        _HELD_NAMES_SQL,
+                        {
+                            "eid_uuid": row.place_entity_id,
+                            "tile": row.place_tile_uuid,
+                            "event_at": event_at,
+                        },
+                    )
+                ).first()
+                out.append(
+                    Crossing(
+                        task=_info(row),
+                        place_name=(names.place_name if names else None) or "a saved place",
+                        at=at,
+                        tile_name=names.tile_name if names and row.place_tile_uuid else None,
+                        event_at=event_at,
+                    )
                 )
-            )
         return out
 
     async def phone_heard(
@@ -623,6 +664,19 @@ class TaskRepo:
         async with scoped_session(self._maker, ctx) as session:
             rows = await session.execute(_PHONE_HEARD_SQL, {"tiles": list(tiles), "since": since})
             return {r.tile_uuid for r in rows}
+
+    async def phone_reported_until(
+        self, ctx: SessionContext, subjects: Sequence[str], *, since: datetime
+    ) -> datetime | None:
+        """The newest fix the owner's own devices have sent since `since`: how far their
+        uploads, and the Tile hearings that ride with them, have caught up."""
+        ids = [s for s in subjects if _is_uuid(s)]
+        if not ids:
+            return None
+        async with scoped_session(self._maker, ctx) as session:
+            return (
+                await session.execute(_REPORTED_SQL, {"subjects": ids, "since": since})
+            ).scalar()
 
     async def mark_ran(self, ctx: SessionContext, task_id: str, *, at: datetime) -> None:
         async with scoped_session(self._maker, ctx) as session:

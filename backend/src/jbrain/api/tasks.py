@@ -754,6 +754,7 @@ class RuleDraftOut(BaseModel):
     conditions: dict[str, Any] | None
     assumed: list[str]
     unknown: list[str]
+    who_is_me: bool
 
 
 @router.post("/tasks/rule-from-words")
@@ -789,4 +790,5 @@ async def rule_from_words(
         conditions=draft.conditions,
         assumed=draft.assumed,
         unknown=draft.unknown,
+        who_is_me=draft.who_is_me,
     )

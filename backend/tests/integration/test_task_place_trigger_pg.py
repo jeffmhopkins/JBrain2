@@ -221,10 +221,19 @@ async def test_a_rule_is_stored_and_a_crossing_can_wait_on_it(
     )
     assert task.conditions == rule
 
-    left = Crossing(task=task, place_name="Home", at=t0, tile_name=None)
+    left = Crossing(task=task, place_name="Home", at=t0, tile_name=None, event_at=t0)
     await repo.hold(owner, task.id, left)
+    # Only times are kept on the task row; the names stay behind the location firewall.
+    async with scoped_session(maker, owner) as s:
+        kept = (
+            await s.execute(
+                text("SELECT place_pending FROM app.tasks WHERE id = CAST(:id AS uuid)"),
+                {"id": task.id},
+            )
+        ).scalar_one()
+    assert set(kept) == {"at", "event_at"}
     (held,) = [c for c in await repo.held(owner) if c.task.id == task.id]
-    assert held.at == t0 and held.place_name == "Home"
+    assert held.at == t0 and held.event_at == t0
     # An edit to the rule drops the waiting crossing: it was judged by the old one.
     await repo.update(owner, task.id, conditions=None)
     assert [c for c in await repo.held(owner) if c.task.id == task.id] == []
@@ -254,3 +263,12 @@ async def test_only_the_phone_hearing_a_tile_after_the_crossing_counts(
     # A narrowed session, even one holding the location scope, reads no Tile.
     token = SessionContext(principal_kind="capability_token", domain_scopes=("location",))
     assert await repo.phone_heard(token, ["keys-a"], since=left) == set()
+
+
+async def test_how_far_the_phones_uploads_have_caught_up(maker: async_sessionmaker) -> None:
+    owner = await _owner(maker)
+    repo = TaskRepo(maker)
+    left = datetime.now(UTC) - timedelta(minutes=10)
+    assert await repo.phone_reported_until(owner, [], since=left) is None
+    assert await repo.phone_reported_until(owner, ["not-a-uuid"], since=left) is None
+    assert await repo.phone_reported_until(owner, [str(uuid.uuid4())], since=left) is None

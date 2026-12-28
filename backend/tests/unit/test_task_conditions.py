@@ -1,7 +1,7 @@
 """A task's "only if" rule (tasks/conditions.py): days, time windows that may pass midnight, a
 Tile left behind or taken along, any/all groups, and what the API accepts as a rule."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -63,6 +63,11 @@ def test_any_of_these() -> None:
     assert decide(rule, _at(datetime(2026, 12, 23, 20, 0, tzinfo=UTC))) is False
 
 
+def _caught_up(seconds: float) -> datetime:
+    """The newest fix the phone has sent, this long after the crossing."""
+    return WED_MORNING + timedelta(seconds=seconds)
+
+
 @pytest.mark.parametrize(
     ("state", "heard", "waited", "answer"),
     [
@@ -78,15 +83,17 @@ def test_a_tile_left_behind_or_taken_along(
     state: str, heard: bool, waited: float, answer: bool | None
 ) -> None:
     rule = {"kind": "tile", "tile": "keys", "is": state}
-    facts = _at(WED_MORNING, heard={"keys"} if heard else frozenset(), waited_s=waited)
+    facts = _at(
+        WED_MORNING, heard={"keys"} if heard else frozenset(), reported_until=_caught_up(waited)
+    )
     assert decide(rule, facts) is answer
 
 
 def test_an_undecided_tile_waits_only_when_the_rest_could_still_run() -> None:
     behind = {"kind": "tile", "tile": "keys", "is": "behind"}
-    soon = _at(WED_MORNING, waited_s=30)
+    soon = _at(WED_MORNING, reported_until=_caught_up(30))
     assert decide({"all": [*WEEKDAY_MORNINGS["all"], behind]}, soon) is None
-    saturday = _at(datetime(2026, 12, 26, 12, 30, tzinfo=UTC), waited_s=30)
+    saturday = _at(datetime(2026, 12, 26, 12, 30, tzinfo=UTC))
     assert decide({"all": [*WEEKDAY_MORNINGS["all"], behind]}, saturday) is False
     assert decide({"any": [{"kind": "days", "days": [3]}, behind]}, soon) is True
 
@@ -119,7 +126,7 @@ def test_the_tiles_a_rule_asks_about() -> None:
         {"all": [], "any": []},
         {"all": {"kind": "days"}},
         {"all": [{"all": [{"all": [{"all": [{"all": [{"all": []}]}]}]}]}]},
-        {"any": [{"kind": "days", "days": [1]}] * 21},
+        {"any": [{"kind": "days", "days": [1]}] * 31},
         {"all": [{"kind": "days", "days": [1], "extra": 1}]},
     ],
 )
@@ -129,4 +136,35 @@ def test_a_malformed_rule_is_refused(rule: object) -> None:
 
 
 def test_a_good_rule_passes() -> None:
-    assert check({**WEEKDAY_MORNINGS}) == 2
+    assert check({**WEEKDAY_MORNINGS}) == 3  # the group and its two pieces
+
+
+def test_a_phone_that_went_quiet_never_reads_as_having_left_its_keys() -> None:
+    # Ten minutes on, but the phone has sent nothing since the crossing: its Tile hearings
+    # may still be on it, so the box keeps waiting (and the 15-minute limit drops it).
+    behind = {"kind": "tile", "tile": "keys", "is": "behind"}
+    assert decide(behind, _at(WED_MORNING, reported_until=None)) is None
+    assert decide(behind, _at(WED_MORNING, reported_until=_caught_up(60))) is None
+
+
+def test_a_midnight_window_nested_in_a_group_still_moves_the_day_back() -> None:
+    rule = {
+        "all": [
+            {"kind": "days", "days": [5]},
+            {
+                "any": [
+                    {"kind": "between", "from": "22:00", "until": "02:00"},
+                    {"kind": "between", "from": "05:00", "until": "09:00"},
+                ]
+            },
+        ]
+    }
+    # 1 AM Saturday in New York is Friday night.
+    assert decide(rule, _at(datetime(2026, 12, 26, 6, 0, tzinfo=UTC))) is True
+
+
+def test_wide_trees_of_empty_groups_and_repeated_days_are_refused() -> None:
+    with pytest.raises(ValueError):
+        check({"all": [{"all": []}] * 40})
+    with pytest.raises(ValueError):
+        check({"all": [{"kind": "days", "days": [1, 1]}]})

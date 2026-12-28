@@ -225,7 +225,11 @@ function LeafBlock({
               className="ted-input"
               aria-label="From"
               value={leaf.from}
-              onChange={(e) => e.target.value && onChange({ ...leaf, from: e.target.value })}
+              onChange={(e) =>
+                e.target.value &&
+                e.target.value !== leaf.until &&
+                onChange({ ...leaf, from: e.target.value })
+              }
             />
             <span>to</span>
             <input
@@ -233,7 +237,11 @@ function LeafBlock({
               className="ted-input"
               aria-label="Until"
               value={leaf.until}
-              onChange={(e) => e.target.value && onChange({ ...leaf, until: e.target.value })}
+              onChange={(e) =>
+                e.target.value &&
+                e.target.value !== leaf.from &&
+                onChange({ ...leaf, until: e.target.value })
+              }
             />
           </div>
           <p className="ted-hint">Judged on when you crossed. A window can pass midnight.</p>

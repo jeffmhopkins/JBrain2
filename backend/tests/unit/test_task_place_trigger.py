@@ -83,9 +83,9 @@ def test_only_a_task_allowed_to_follow_location_fires(task: TaskInfo, allowed: b
 
 def test_the_run_is_told_what_set_it_off_on_the_owners_clock() -> None:
     told = place_trigger.why(_crossing(ago=0))
-    assert "arrived at Home at 5:40 PM" in told
+    assert 'arrived at "Home" at 5:40 PM' in told
     left = place_trigger.why(_crossing(_task(place_transition="exit"), ago=0))
-    assert "left Home at 5:40 PM" in left
+    assert 'left "Home" at 5:40 PM' in left
     utc = place_trigger.why(_crossing(_task(timezone="Not/AZone"), ago=0))
     assert "10:40 PM" in utc
 
@@ -97,6 +97,7 @@ class _Repo:
         self.ran: list[str] = []
         self.held_by = {}
         self.heard = set()
+        self.reported = NOW
 
     async def claim_due(self, ctx: object, *, now: object) -> list:
         return []
@@ -124,6 +125,14 @@ class _Repo:
 
     async def phone_heard(self, ctx: object, tiles: list[str], *, since: datetime) -> set[str]:
         return self.heard & set(tiles)
+
+    # How far the phone's uploads have caught up: by default, well past any wait.
+    reported: datetime | None = NOW
+
+    async def phone_reported_until(
+        self, ctx: object, subjects: list[str], *, since: datetime
+    ) -> datetime | None:
+        return self.reported
 
 
 class _Runner:
@@ -166,7 +175,7 @@ async def test_the_tick_runs_each_firing_crossing_once_with_its_reason(
     assert await _tick(repo, runner, mine) == ["run-task-1"]
     assert repo.asked == [["phone-1"]] and repo.ran == ["task-1"]
     (call,) = runner.calls
-    assert call["trigger"] == "place" and "arrived at Home" in call["why"]
+    assert call["trigger"] == "place" and 'arrived at "Home"' in call["why"]
 
 
 async def test_no_device_reader_or_no_device_reads_no_crossing(
@@ -194,7 +203,7 @@ def test_a_tile_crossing_says_which_tile_moved() -> None:
 
     crossing = dataclasses.replace(_crossing(ago=0), tile_name="Keys")
     told = place_trigger.why(crossing)
-    assert 'the owner\'s Tile "Keys" arrived at Home' in told
+    assert 'the owner\'s Tile "Keys" arrived at "Home"' in told
 
 
 _KEYS = "tile-keys"
@@ -270,3 +279,39 @@ async def test_a_held_crossing_no_longer_allowed_to_follow_location_is_dropped(
 
     assert await _tick(repo, runner, mine) == []
     assert repo.held_by == {}
+
+
+@pytest.mark.asyncio
+async def test_a_newer_crossing_that_cannot_run_leaves_the_held_one_be(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scheduler, "_owner_principal_id", _owner)
+    task = _task(place_transition="exit", conditions=_LEFT_BEHIND)
+    held = _crossing(task, ago=60)
+    stale = _crossing(task, ago=place_trigger.FRESH_S + 60)
+    repo, runner = _Repo([stale]), _Runner()
+    repo.held_by["task-1"] = held
+    repo.reported = held.at + timedelta(seconds=30)  # the phone hasn't caught up yet
+
+    async def mine(ctx: object) -> list[str]:
+        return ["phone-1"]
+
+    assert await _tick(repo, runner, mine) == []
+    assert repo.held_by["task-1"] is held
+
+
+@pytest.mark.asyncio
+async def test_a_quiet_phone_keeps_a_left_behind_check_waiting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scheduler, "_owner_principal_id", _owner)
+    task = _task(place_transition="exit", conditions=_LEFT_BEHIND)
+    repo, runner = _Repo([]), _Runner()
+    repo.held_by["task-1"] = _crossing(task, ago=place_trigger.conditions.TILE_WAIT_S + 60)
+    repo.reported = None
+
+    async def mine(ctx: object) -> list[str]:
+        return ["phone-1"]
+
+    assert await _tick(repo, runner, mine) == []
+    assert "task-1" in repo.held_by and runner.calls == []

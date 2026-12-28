@@ -136,3 +136,13 @@ async def test_a_model_that_is_down_says_so_in_words() -> None:
             RuleWordsBody(words="when I leave home"),
         )
     assert down.value.status_code == 503 and "build it below" in down.value.detail
+
+
+def test_a_reply_off_its_schema_reads_as_nothing_rather_than_failing() -> None:
+    draft = draft_from({"days": "weekdays", "tiles": "keys", "assumed": 3}, [HOME], [KEYS])
+    assert draft.conditions is None and draft.assumed == []
+
+
+def test_a_tile_it_could_not_match_as_who_keeps_the_editors_pick() -> None:
+    assert draft_from({**SAID, "who": "bag"}, [HOME], [KEYS]).who_is_me is False
+    assert draft_from(SAID, [HOME], [KEYS]).who_is_me is True

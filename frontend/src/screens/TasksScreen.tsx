@@ -1201,7 +1201,8 @@ function PlaceTrigger({
           set({
             placeTransition: d.transition,
             placeId: d.place_entity_id ?? draft.placeId,
-            placeTile: d.place_tile_uuid ?? "",
+            // A Tile it couldn't match keeps the one picked; "me" clears it.
+            placeTile: d.place_tile_uuid ?? (d.who_is_me ? "" : draft.placeTile),
             conditions: d.conditions,
           });
         }}
