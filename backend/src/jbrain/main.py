@@ -227,6 +227,7 @@ from jbrain.api import camera_cast as camera_cast_api
 from jbrain.api import camera_motion as camera_motion_api
 from jbrain.api import camera_settings as camera_settings_api
 from jbrain.api import cameras as cameras_api
+from jbrain.api import cards as cards_api
 from jbrain.api import chat_relays as chat_relays_api
 from jbrain.api import chat_search as chat_search_api
 from jbrain.api import client_frames as client_frames_api
@@ -3464,6 +3465,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(llm_internal.router, prefix="/internal")
     app.include_router(notes.router, prefix="/api")
     app.include_router(food.router, prefix="/api")
+    app.include_router(cards_api.router, prefix="/api")
     app.include_router(notifications.router, prefix="/api")
     app.include_router(ops.router, prefix="/api")
     # Before nothing: /ops/updates is its own prefix, no ops route shadows it.

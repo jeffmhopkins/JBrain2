@@ -119,3 +119,13 @@ async def test_a_less_sure_or_empty_strip_read_keeps_the_first_number() -> None:
         fake = FakeLlmClient([json.dumps(answer)])
         read = await reread_number(_router(fake), _read(), _jpeg())
         assert read.number == "054/128"
+
+
+def test_text_a_card_can_steer_never_carries_control_characters_or_a_huge_hp() -> None:
+    # A NUL (refused by Postgres text) or an HP no int4 holds would wedge the stack's save.
+    (read,) = parse_cards(
+        {"cards": [_card(name="Pika\x00chu\x07", illustrator="A\x00B", hp=2**40)]}
+    )
+    assert read.name == "Pikachu" and read.illustrator == "AB" and read.hp is None
+    (ok,) = parse_cards({"cards": [_card(hp=340)]})
+    assert ok.hp == 340
