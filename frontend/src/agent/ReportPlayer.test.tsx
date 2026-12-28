@@ -242,6 +242,51 @@ describe("ReportPlayer on a TV", () => {
   });
 });
 
+describe("ReportPlayer on a TV, after the box forgets", () => {
+  it("stops waiting when the box no longer knows the job", async () => {
+    const { api, ApiError } = await import("../api/client");
+    vi.spyOn(api, "castTvs").mockResolvedValue({
+      tvs: [
+        {
+          id: "tv-big",
+          name: "Big TV",
+          model: null,
+          state: "idle",
+          why: "",
+          castable: true,
+          reading: { app_id: null, display_name: null, connected: true },
+        },
+      ],
+    });
+    vi.spyOn(api, "castBriefing").mockResolvedValue({
+      id: "gone",
+      title: "x",
+      tv_id: "tv-big",
+      state: "speaking",
+      done: 0,
+      total: 3,
+      titles: [],
+      chapters: [],
+      seconds: 0,
+      notice_id: null,
+      why: "",
+    });
+    const poll = vi.spyOn(api, "castBriefingJob").mockRejectedValue(new ApiError(404, "gone"));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<ReportPlayer playKey="tv-forgot" reportMd={MD} readAloud={ra()} />);
+      fireEvent.click(screen.getByRole("button", { name: "Play on a TV" }));
+      fireEvent.click(await screen.findByRole("button", { name: /Big TV/ }));
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(await screen.findByText(/the box lost track of it/)).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(poll).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("storyAt", () => {
   it("is the last story whose start the TV has passed", async () => {
     const { storyAt } = await import("./briefingCast");

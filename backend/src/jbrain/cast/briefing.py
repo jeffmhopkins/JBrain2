@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import math
 import re
 import shutil
 import tempfile
@@ -57,6 +58,10 @@ JOBS_KEPT = 32
 #: start landing on it.
 FPS = 5
 GOP = 10
+#: Refused before any reading when the words alone clearly run past what a TV plays: the
+#: phone player's pace, with room for a voice that reads faster.
+_WORDS_PER_S = 2.6
+_TOO_LONG_MARGIN = 1.25
 
 State = Literal["speaking", "making", "casting", "cast", "failed"]
 
@@ -194,7 +199,11 @@ class BriefingCasts:
         self._built: OrderedDict[str, Built] = OrderedDict()
         #: One build per report at a time: a second cast of it waits on the first's.
         self._building: dict[str, asyncio.Task[Built]] = {}
+        #: The jobs waiting on each build, so every one shows its progress.
+        self._waiting: dict[str, list[Job]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
+        #: Clips a cast is streaming to the sidecar now: never removed under it.
+        self._using: dict[Path, int] = {}
 
     def get(self, job_id: str) -> Job | None:
         return self._jobs.get(job_id)
@@ -216,6 +225,9 @@ class BriefingCasts:
         found = stories(report_md)
         if not found:
             raise CastRefused("nothing_to_say")
+        guess = sum(len(s.words.split()) for s in found) / _WORDS_PER_S
+        if guess > K.MAX_SECONDS * _TOO_LONG_MARGIN:
+            raise CastRefused("too_long", seconds=round(guess), max_seconds=K.MAX_SECONDS)
         title = (title.strip() or "News briefing").encode()[:TITLE_MAX].decode(errors="ignore")
         job = Job(
             id=str(uuid.uuid4()),
@@ -229,7 +241,7 @@ class BriefingCasts:
         self._jobs[job.id] = job
         while len(self._jobs) > JOBS_KEPT:
             self._jobs.popitem(last=False)
-        task = asyncio.create_task(self._run(job, found, _key(report_md)))
+        task = asyncio.create_task(self._run(job, found, _key(report_md, title)))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return job
@@ -238,28 +250,36 @@ class BriefingCasts:
         try:
             built = self._built.get(key)
             if built is None or not built.path.exists():
+                waiting = self._waiting.setdefault(key, [])
+                waiting.append(job)
                 building = self._building.get(key)
                 if building is None:
-                    building = asyncio.create_task(self._build(job, found))
+                    building = asyncio.create_task(self._build(job.title, found, waiting))
                     self._building[key] = building
-                    building.add_done_callback(lambda _t: self._building.pop(key, None))
+
+                    def done(t: asyncio.Task[Built]) -> None:
+                        self._building.pop(key, None)
+                        self._waiting.pop(key, None)
+                        if not t.cancelled():
+                            t.exception()  # retrieved, so a build nobody awaits logs nothing
+
+                    building.add_done_callback(done)
                 built = await asyncio.shield(building)
                 self._keep(key, built)
             if job.why == "cancelled":
                 return
             job.done, job.chapters, job.seconds = job.total, built.chapters, built.seconds
             job.state = "casting"
-            view = await self._casts.play(
-                sender=job.sender,
-                title=job.title,
-                poster=built.poster,
-                clip=built.path,
-                clip_seconds=built.seconds,
-                tv_ids=[job.tv_id],
-                # In place of the box's own cast if one is up there (an earlier run of this
-                # briefing); the sidecar's gate still refuses anything else on the screen.
-                replace=True,
-            )
+            self._using[built.path] = self._using.get(built.path, 0) + 1
+            try:
+                view = await self._play(job, built)
+            finally:
+                self._release(built.path)
+            if job.why == "cancelled":
+                # Called off while it was on its way: take it straight back down.
+                await self._casts.stop(view.id, [job.tv_id])
+                job.notice_id = view.id
+                return
             self._settle(job, view)
         except CastRefused as exc:
             _fail(job, exc.reason)
@@ -269,6 +289,28 @@ class BriefingCasts:
         except Exception as exc:  # noqa: BLE001 - a background job: its state is the report
             log.warning("cast.briefing_failed", job=job.id, error=repr(exc))
             _fail(job, getattr(exc, "reason", "") or "unavailable")
+
+    async def _play(self, job: Job, built: Built) -> CastView:
+        return await self._casts.play(
+            sender=job.sender,
+            title=job.title,
+            poster=built.poster,
+            clip=built.path,
+            clip_seconds=built.seconds,
+            tv_ids=[job.tv_id],
+            # Never in place of anything: minutes may have passed since the TV was picked,
+            # and what the box put up since (the door's camera, say) is not ours to cover.
+            replace=False,
+        )
+
+    def _release(self, path: Path) -> None:
+        left = self._using.get(path, 0) - 1
+        if left > 0:
+            self._using[path] = left
+            return
+        self._using.pop(path, None)
+        if all(b.path != path for b in self._built.values()):
+            shutil.rmtree(path.parent, ignore_errors=True)
 
     @staticmethod
     def _settle(job: Job, view: CastView) -> None:
@@ -285,19 +327,22 @@ class BriefingCasts:
         self._built.move_to_end(key)
         while len(self._built) > KEEP_CLIPS:
             _, old = self._built.popitem(last=False)
-            shutil.rmtree(old.path.parent, ignore_errors=True)
+            if old.path not in self._using:
+                shutil.rmtree(old.path.parent, ignore_errors=True)
 
-    async def _build(self, job: Job, found: list[Story]) -> Built:
+    async def _build(self, title: str, found: list[Story], waiting: list[Job]) -> Built:
         folder = Path(
             await asyncio.to_thread(tempfile.mkdtemp, prefix="jbrain-brief-", dir=self._root)
         )
         try:
-            return await self._make(job, found, folder)
+            return await self._make(title, found, folder, waiting)
         except BaseException:
             await asyncio.to_thread(shutil.rmtree, folder, True)
             raise
 
-    async def _make(self, job: Job, found: list[Story], folder: Path) -> Built:
+    async def _make(
+        self, title: str, found: list[Story], folder: Path, waiting: list[Job]
+    ) -> Built:
         gate = asyncio.Semaphore(SPEAK_PARALLEL)
 
         async def say(path: Path, words: str) -> None:
@@ -312,21 +357,25 @@ class BriefingCasts:
                 *(say(p, w) for p, w in zip(parts, chunks(story.words), strict=True))
             )
             voiced.append(await _story_track(parts, folder / f"s{k:02d}.wav", lead=k == 0))
-            job.done = k + 1
-        if job.state == "speaking":
-            job.state = "making"
+            for job in waiting:
+                job.done = k + 1
+        for job in waiting:
+            if job.state == "speaking":
+                job.state = "making"
         lengths: list[float] = []
         for track in voiced:
             got = await probe_duration_s(track)
             if got is None:
                 raise K.ClipError("a story's sound can't be read")
-            lengths.append(got)
+            # A still runs to its next whole frame and the clip's sound is padded to match, so
+            # each story's real length is its sound rounded up to a frame.
+            lengths.append(math.ceil(got * FPS - 1e-6) / FPS)
         total = sum(lengths)
         if total > K.MAX_SECONDS:
             raise CastRefused("too_long", seconds=round(total), max_seconds=K.MAX_SECONDS)
         slides: list[Path] = []
         for k in range(len(found)):
-            png = await asyncio.to_thread(self.slide, job.title, found, k)
+            png = await asyncio.to_thread(self.slide, title, found, k)
             path = folder / f"s{k:02d}.png"
             await asyncio.to_thread(path.write_bytes, png)
             slides.append(path)
@@ -355,8 +404,9 @@ def _drop_sound(folder: Path) -> None:
         p.unlink(missing_ok=True)
 
 
-def _key(report_md: str) -> str:
-    return hashlib.sha256(report_md.encode()).hexdigest()
+def _key(report_md: str, title: str) -> str:
+    """A kept clip is reused only for the same words under the same top line."""
+    return hashlib.sha256(f"{title}\0{report_md}".encode()).hexdigest()
 
 
 async def _story_track(parts: list[Path], out: Path, *, lead: bool) -> Path:

@@ -2483,7 +2483,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "cast_to_tv.tool": (
             "cast_to_tv",
             13,
-            "fac88e9c6a4ca62ee0c20401faf2c7f2d2ff7ea9fa5cac00e04d5f9b37c9bb18",
+            "cdc05a70557ac322bc81f9bae4cbfe15f5c39379fe709729e60a9130dce9acf7",
         ),
         "mc_server_status.tool": (
             "mc_server_status",

@@ -2,10 +2,10 @@
 // cast it to a TV"). The box reads the report aloud into one clip, a screen per story, and casts
 // it (backend `cast/briefing.py`); while it is up, the drive-mode player is that TV's remote, so
 // Pause, Prev story and Next story move the TV. Kept per play key outside React, so a card that
-// scrolls away and back (or the Library's report screen) picks the same cast back up.
+// scrolls away and back picks the same cast back up.
 
 import { useCallback, useEffect, useState } from "react";
-import { type BriefingCast, type CastNow, api } from "../api/client";
+import { ApiError, type BriefingCast, type CastNow, api } from "../api/client";
 
 /** How often the phone reads the job while the box reads aloud, and the TV's player once up. */
 const POLL_MS = 2000;
@@ -30,6 +30,8 @@ interface Entry {
   missed: number;
   /** Bumped when a press moves the TV, so a read already in flight doesn't undo it. */
   gen: number;
+  /** When the last press went out: a read that began just after it may not show it yet. */
+  pressedAt: number;
 }
 
 const entries = new Map<string, Entry>();
@@ -56,7 +58,7 @@ const WHY: Record<string, string> = {
 };
 
 export function whyWords(why: string): string {
-  return WHY[why] ?? why ?? "it didn't go";
+  return WHY[why] || why || "it didn't go";
 }
 
 /** The story the TV is in: the last whose start it has passed. */
@@ -102,6 +104,10 @@ async function poll(key: string): Promise<void> {
       const row = rows.find(
         (r: CastNow) => r.notice_id === job.notice_id && r.tv_id === e.cast.tvId && !r.ended_at,
       );
+      if (Date.now() - e.pressedAt < POLL_MS) {
+        schedule(key);
+        return;
+      }
       if (!row || row.on_screen === "no") {
         e.missed += 1;
         if (e.missed >= GONE_AFTER) {
@@ -117,8 +123,13 @@ async function poll(key: string): Promise<void> {
       }
       schedule(key);
     }
-  } catch {
-    // A read that failed says nothing about the TV: try again on the next beat.
+  } catch (err) {
+    // The box no longer knows the job (it restarted, or forgot an old one): nothing will come.
+    if (err instanceof ApiError && err.status === 404 && job && job.state !== "cast") {
+      set(key, { error: "the box lost track of it; try again" });
+      return;
+    }
+    // Any other failed read says nothing about the TV: try again on the next beat.
     schedule(key);
   }
 }
@@ -166,6 +177,7 @@ export function useBriefingCast(key: string): BriefingCastControls {
         timer: null,
         missed: 0,
         gen: 0,
+        pressedAt: 0,
       };
       entries.set(key, e);
       emit(key);
@@ -176,7 +188,12 @@ export function useBriefingCast(key: string): BriefingCastControls {
         schedule(key);
       } catch (err) {
         if (entries.get(key) !== e) return;
-        set(key, { error: err instanceof Error ? err.message : "it didn't go" });
+        // The box's refusal names its reason only in a body the client words as a status.
+        const words =
+          err instanceof ApiError && err.status === 422
+            ? "this report has nothing to read aloud, or runs past the half hour a TV plays"
+            : whyWords("unavailable");
+        set(key, { error: words });
       }
     },
     [key],
@@ -188,6 +205,7 @@ export function useBriefingCast(key: string): BriefingCastControls {
       const id = e?.cast.job?.notice_id;
       if (!e || !id) return;
       e.gen += 1;
+      e.pressedAt = Date.now();
       if (patch) set(key, patch);
       api
         .castControl(id, e.cast.tvId, op, seconds)

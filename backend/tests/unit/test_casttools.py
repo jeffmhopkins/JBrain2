@@ -1789,9 +1789,14 @@ def reports(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         ]
 
     async def library(_maker: Any, *, limit: int, principal_id: str = "") -> Any:
-        return [SimpleNamespace(id=REPORT_ID)], 1
+        return [SimpleNamespace(id="newest-any")], 1
+
+    async def newest(_maker: Any, *, tool: str, principal_id: str = "") -> Any:
+        assert tool == "news_briefing"
+        return seen.get("newest_brief")
 
     monkeypatch.setattr(C, "fetch_report", fetch)
+    monkeypatch.setattr(C, "latest_report_id", newest)
     monkeypatch.setattr(C, "list_reports_for_session", for_session)
     monkeypatch.setattr(C, "list_reports", library)
     return seen
@@ -1827,13 +1832,24 @@ async def test_a_granted_tv_starts_the_briefing_at_once(
     ]
 
 
-async def test_latest_outside_this_chat_is_the_librarys_newest(
+async def test_latest_outside_this_chat_is_the_newest_briefing_anywhere(
     kept: list[bytes], reports: dict[str, Any]
 ) -> None:
+    reports["newest_brief"] = REPORT_ID
     brief = FakeBriefings()
     tool = _tool(grants=Grants(("elsewhere", BIG)), briefings=brief)
     await tool({"tv": "Big TV", "briefing": "latest"}, _ctx("elsewhere"))
     assert brief.started[0]["report_md"] == BRIEF
+    assert reports["fetched"] == [REPORT_ID]
+
+
+async def test_with_no_briefing_anywhere_latest_is_the_librarys_newest(
+    kept: list[bytes], reports: dict[str, Any]
+) -> None:
+    out = await _tool(grants=Grants(("elsewhere", BIG)), briefings=FakeBriefings())(
+        {"tv": "Big TV", "briefing": "latest"}, _ctx("elsewhere")
+    )
+    assert reports["fetched"] == ["newest-any"] and "No report found" in _text(out)
 
 
 @pytest.mark.parametrize(

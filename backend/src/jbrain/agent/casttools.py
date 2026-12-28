@@ -79,6 +79,7 @@ from jbrain.db.session import SessionContext, scoped_session
 from jbrain.external.research_corpus import (
     ReportRecord,
     fetch_report,
+    latest_report_id,
     list_reports,
     list_reports_for_session,
 )
@@ -861,19 +862,21 @@ async def find_report(
     maker: async_sessionmaker[AsyncSession], ref: str, session_id: str | None, principal_id: str
 ) -> ReportRecord | None:
     """The report a `briefing` names: a library id (or exact question), or "latest" — the newest
-    briefing this chat wrote, else its newest report, else the library's newest."""
+    briefing this chat wrote, else the newest anywhere (the daily one runs in its own session),
+    else this chat's newest report, else the library's newest."""
     if ref.lower() not in ("latest", "last", "newest"):
         return await fetch_report(maker, ref, principal_id=principal_id)
     mine = await list_reports_for_session(
         maker, session_id=session_id or "", limit=10, principal_id=principal_id
     )
-    pick = next((r for r in mine if r.tool == _BRIEFING_TOOL), mine[0] if mine else None)
+    pick = next((r.id for r in mine if r.tool == _BRIEFING_TOOL), None)
+    pick = pick or await latest_report_id(maker, tool=_BRIEFING_TOOL, principal_id=principal_id)
+    if pick is None and mine:
+        pick = mine[0].id
     if pick is None:
         rows, _ = await list_reports(maker, limit=1, principal_id=principal_id)
-        if not rows:
-            return None
-        return await fetch_report(maker, rows[0].id, principal_id=principal_id)
-    return await fetch_report(maker, pick.id, principal_id=principal_id)
+        pick = rows[0].id if rows else None
+    return await fetch_report(maker, pick, principal_id=principal_id) if pick else None
 
 
 def briefing_minutes(stories: list[B.Story]) -> int:

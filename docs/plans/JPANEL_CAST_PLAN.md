@@ -248,8 +248,11 @@ the box reads it whole and casts one clip (`cast/briefing.py`):
 - **The phone.** The drive-mode player has a cast button beside Play: pick a TV (one showing
   something can't be picked), see it getting ready, then the same big controls are that TV's
   remote — Pause, Prev and Next story seek to the story starts, Stop takes it down.
-- **Jerv.** `cast_to_tv` v13 takes `briefing`: `latest` (this chat's newest briefing, else
-  the library's newest report) or a report id. It waits on the usual card unless the TV is
+- **Never over anything.** The cast goes out minutes after the TV was picked, so it never
+  takes the place of what is up (`replace` off): the sidecar's gate decides then. One called
+  off while on its way is taken straight back down.
+- **Jerv.** `cast_to_tv` v13 takes `briefing`: `latest` (this chat's newest briefing, else the
+  newest anywhere, since the daily one runs in its own session) or a report id. It waits on the usual card unless the TV is
   allowed for the chat; the card's executor reads the report again by id. `status` lists each
   story's start for a briefing up, so "next story" is a seek.
 

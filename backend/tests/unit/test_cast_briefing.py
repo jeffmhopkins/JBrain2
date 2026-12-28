@@ -96,8 +96,18 @@ class FakeCasts:
     why: str = ""
     refuse: str | None = None
     plays: list[dict[str, Any]] = field(default_factory=list)
+    stops: list[tuple[str, list[str]]] = field(default_factory=list)
+    hold: asyncio.Event | None = None
+    playing: asyncio.Event = field(default_factory=asyncio.Event)
+
+    async def stop(self, notice_id: str, tv_ids: list[str]) -> dict[str, bool]:
+        self.stops.append((notice_id, tv_ids))
+        return dict.fromkeys(tv_ids, True)
 
     async def play(self, **kw: Any) -> CastView:
+        self.playing.set()
+        if self.hold is not None:
+            await self.hold.wait()
         if self.refuse:
             raise CastRefused(self.refuse)
         clip: Path = kw["clip"]
@@ -162,7 +172,7 @@ async def test_build_casts_one_clip_with_each_story_start(tmp_path: Path) -> Non
     assert job.notice_id == "n1" and svc.for_notice("n1") is job
     assert len(spoken) == 3
     (play,) = casts.plays
-    assert play["tv_ids"] == ["tv1"] and play["replace"] is True and play["sender"] == "owner"
+    assert play["tv_ids"] == ["tv1"] and play["replace"] is False and play["sender"] == "owner"
     # Three one-second stories, each with its beat, after the lead-in.
     expected = 3 * (1.0 + B.GAP_S) + B.K.LEAD_IN_S
     assert play["clip_seconds"] == pytest.approx(expected, abs=0.3)
@@ -218,6 +228,8 @@ async def test_too_long_refuses_before_any_cast(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(B.K, "MAX_SECONDS", 1)
+    # Past the up-front guess, so it is the exact length after reading that refuses.
+    monkeypatch.setattr(B, "_TOO_LONG_MARGIN", 1e9)
 
     async def speak(_w: str) -> bytes:
         return _wav(0.6)
@@ -262,3 +274,69 @@ async def test_a_cancelled_job_never_reaches_the_tv(tmp_path: Path) -> None:
         await asyncio.sleep(0.05)
     assert job.state == "failed" and job.why == "cancelled" and casts.plays == []
     assert svc.cancel("nope") is None
+
+
+@pytestmark_ffmpeg
+async def test_called_off_on_its_way_to_the_tv_comes_straight_down(tmp_path: Path) -> None:
+    async def speak(_w: str) -> bytes:
+        return _wav(0.4)
+
+    casts = FakeCasts(hold=asyncio.Event())
+    svc = B.BriefingCasts(casts, speak, slide=_slide, root=tmp_path)  # type: ignore[arg-type]
+    job = svc.start(report_md="Hello.", title="x", tv_id="t", sender="owner")
+    await asyncio.wait_for(casts.playing.wait(), 30)
+    assert job.state == "casting"
+    svc.cancel(job.id)
+    assert casts.hold is not None
+    casts.hold.set()
+    for _ in range(200):
+        if not svc._tasks:
+            break
+        await asyncio.sleep(0.05)
+    assert job.state == "failed" and job.why == "cancelled"
+    assert casts.stops == [("n1", ["t"])]
+
+
+@pytestmark_ffmpeg
+async def test_story_starts_land_on_whole_frames(tmp_path: Path) -> None:
+    async def speak(words: str) -> bytes:
+        return _wav(0.73)
+
+    casts = FakeCasts()
+    svc = B.BriefingCasts(casts, speak, slide=_slide, root=tmp_path)  # type: ignore[arg-type]
+    job = await _settle(svc, svc.start(report_md=REPORT, title="x", tv_id="t", sender="o").id)
+    assert job.state == "cast", job.why
+    step = 1 / B.FPS
+    for a, b in zip(job.chapters[1:], job.chapters[2:], strict=False):
+        assert round((b - a) / step, 6) % 1 == 0
+    info = _probe(casts.plays[0]["clip"])
+    assert float(info["format"]["duration"]) == pytest.approx(job.seconds, abs=0.25)
+
+
+@pytestmark_ffmpeg
+async def test_a_second_cast_of_the_same_briefing_shows_the_shared_progress(
+    tmp_path: Path,
+) -> None:
+    gate = asyncio.Event()
+
+    async def speak(_w: str) -> bytes:
+        await gate.wait()
+        return _wav(0.4)
+
+    svc = B.BriefingCasts(FakeCasts(), speak, slide=_slide, root=tmp_path)  # type: ignore[arg-type]
+    one = svc.start(report_md=REPORT, title="x", tv_id="a", sender="o")
+    two = svc.start(report_md=REPORT, title="x", tv_id="b", sender="o")
+    gate.set()
+    one, two = await _settle(svc, one.id), await _settle(svc, two.id)
+    assert one.state == two.state == "cast" and two.done == two.total == 3
+    assert one.chapters == two.chapters
+
+
+def test_plainly_too_long_is_refused_before_any_reading(tmp_path: Path) -> None:
+    async def speak(_w: str) -> bytes:
+        raise AssertionError("nothing is read")
+
+    svc = B.BriefingCasts(FakeCasts(), speak, root=tmp_path)  # type: ignore[arg-type]
+    with pytest.raises(CastRefused) as exc:
+        svc.start(report_md="word " * 10_000, title="x", tv_id="t", sender="owner")
+    assert exc.value.reason == "too_long"

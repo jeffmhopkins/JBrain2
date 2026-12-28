@@ -322,6 +322,25 @@ async def list_reports_for_session(
     ]
 
 
+async def latest_report_id(
+    maker: async_sessionmaker[AsyncSession], *, tool: str, principal_id: str = ""
+) -> str | None:
+    """The newest finished report one tool wrote, from any session: how "cast today's
+    briefing" finds a briefing the daily task ran in its own session. Reads under the corpus
+    `external` scope."""
+    async with scoped_session(maker, _report_read_context(principal_id)) as session:
+        got = (
+            await session.execute(
+                text(
+                    "SELECT id FROM app.research_reports WHERE status = 'done' AND tool = :tool"
+                    " ORDER BY created_at DESC, id LIMIT 1"
+                ),
+                {"tool": tool},
+            )
+        ).scalar_one_or_none()
+    return str(got) if got is not None else None
+
+
 async def list_reports(
     maker: async_sessionmaker[AsyncSession],
     *,

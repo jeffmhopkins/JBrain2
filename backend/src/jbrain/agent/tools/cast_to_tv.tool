@@ -35,7 +35,7 @@ params:
       description: What to play in the TV's own YouTube app. A video's link (youtube.com/watch?v=…, youtu.be/…, /live/…, /shorts/…) or 11-character id plays that video. A channel (@NASA, its link or its /live page) plays what it is streaming live now, or says nothing is live. A few words ("NASA launch") list the matching live streams with their channels, to cast one by its link. Give it alone, without a picture, artifact or `say`; `title` optionally renames it on the card.
     briefing:
       type: string
-      description: A research report or news briefing to play on the TV, read aloud in the owner's voice with a screen per story — `latest` for the newest briefing (this chat's first), or a report's id from list_research_reports. The box reads it through first, so it starts a few minutes after the call. Give it alone, without a picture, artifact or `say`.
+      description: A research report or news briefing to play on the TV, read aloud in the owner's voice with a screen per story — `latest` for the newest news briefing, or a report's id from list_research_reports. The box reads it through first, so it starts a few minutes after the call. Give it alone, without a picture, artifact or `say`.
     camera:
       type: string
       description: One of the house's cameras by name ("Porch"), to show live on the TV, a few seconds behind real time. Give it alone, without a picture, artifact or `say`; `seconds` is how long it stays up (default 300, at most 7200).
