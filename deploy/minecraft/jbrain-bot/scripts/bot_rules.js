@@ -48,6 +48,11 @@ export const PICKUP_TICKS = 3 * TPS;
 export const PROTECT_RADIUS = 8;
 export const PROTECT_MAX = 512;
 export const PROTECT_CHUNK = 64;
+// The backend sends only the points within NEAR_BLOCKS (on x and z) of the spot it sent
+// them for. A block farther than WINDOW from that spot could sit next to a point that was
+// left out, so collect and place never touch one.
+export const NEAR_BLOCKS = 48;
+export const WINDOW = NEAR_BLOCKS - PROTECT_RADIUS;
 export const TABLE_REACH = 4;
 export const PLACE_REACH = 3;
 export const SAY_MAX = 200;
@@ -137,6 +142,15 @@ const protectedPoint = (raw) => {
 };
 const DIMS = ["minecraft:overworld", "minecraft:nether", "minecraft:the_end"];
 
+// The spot a protected set was sent for, [x, z, dim]: only a replace carries it.
+const protectCenter = (raw) => {
+  if (!Array.isArray(raw) || raw.length !== 3) throw new Error("center is [x, z, dim]");
+  const [x, z, d] = raw;
+  const p = point({ x, z }, "center", false);
+  if (![0, 1, 2].includes(d)) throw new Error("center's dim is 0, 1 or 2");
+  return { x: p.x, z: p.z, dim: DIMS[d] };
+};
+
 /** `{op, id, ...}` from the console. Throws with the reason; `idOf` recovers the id of a
  * message refused for another reason, so the refusal still answers the right request. */
 export const parseBot = (message) => {
@@ -165,6 +179,7 @@ export const parseBot = (message) => {
       throw new Error(`points is a list of at most ${PROTECT_CHUNK}`);
     }
     Object.assign(out, { mode: raw.mode, points: raw.points.map(protectedPoint), done: raw.done === true });
+    if (raw.mode === "replace") out.center = protectCenter(raw.center);
   }
   return out;
 };
@@ -330,12 +345,29 @@ export const isProtected = (loc, points) =>
     return Math.hypot(p.x - loc.x, dy, p.z - loc.z) <= PROTECT_RADIUS;
   });
 
-/** The unprotected `hits` (block locations) in range that weren't given up on, nearest
- * first, at most CANDIDATES of them: the driver checks each for reach. */
-export const candidates = (from, hits, points, skip) =>
+/** Whether a spot is inside the window the protected set covers: same dimension, and
+ * within WINDOW of its center on x and z (the backend's own square). */
+export const inWindow = (center, loc) =>
+  Boolean(center) &&
+  dimOf(center) === dimOf(loc) &&
+  Math.max(Math.abs(loc.x - center.x), Math.abs(loc.z - center.z)) <= WINDOW;
+
+/** The unprotected `hits` (block locations) that weren't given up on, within
+ * COLLECT_RANGE of where the collect began (`origin`, so a chain of breaks can't wander
+ * off) and inside the protected set's window, nearest to the bot (`here`) first, at most
+ * CANDIDATES of them: the driver checks each for reach. */
+export const candidates = ({ origin, here, center }, hits, points, skip) =>
   [...hits]
-    .filter((h) => !skip.has(`${h.x},${h.y},${h.z}`) && dist(from, h) <= COLLECT_RANGE && !isProtected({ ...h, dim: from.dim }, points))
-    .sort((a, b) => dist(from, a) - dist(from, b))
+    .filter((h) => {
+      const loc = { ...h, dim: origin.dim };
+      return (
+        !skip.has(`${h.x},${h.y},${h.z}`) &&
+        dist(origin, h) <= COLLECT_RANGE &&
+        inWindow(center, loc) &&
+        !isProtected(loc, points)
+      );
+    })
+    .sort((a, b) => dist(here, a) - dist(here, b))
     .slice(0, CANDIDATES);
 
 /** Whether a block can be broken from a spot whose standing height is `standY`: in the

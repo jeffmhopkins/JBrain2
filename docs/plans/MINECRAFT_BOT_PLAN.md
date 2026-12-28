@@ -378,9 +378,17 @@ What B0 found on the box shapes the body:
   - **Protected points:** before each `collect` or `place`, the debug route reads the
     world's saved places (`app.mc_places`), beacons and gates (`markers`) and every
     current respawn point (`spawnpoints`). These are the tables the jbrain pack already
-    fills. It keeps the overworld ones within 48 blocks of the bot's last position, or
-    all of them while that is unknown, and sends them through `POST /bot/protect`. More
-    than 512 is a 409, never a cut list. So is a set the pack didn't confirm as loaded.
+    fills. It first sends an `observe` and reads where the bot stands now (a 409 when
+    there's no answer), keeps the points in the bot's dimension within 48 blocks of that
+    spot on x and z, and sends them through `POST /bot/protect` with the spot as the
+    set's `center`. More than 512 is a 409, never a cut list. So is a set the pack didn't
+    confirm as loaded.
+  - **The protected window:** a set covers only 48 − 8 = 40 blocks of its center (a
+    block past that could sit next to a point left out). `collect` fixes where it began
+    and takes only blocks within 32 of that spot, so a chain of breaks can't wander. It
+    refuses outright when the bot stands outside the window, and skips any block outside
+    it. `place` refuses a spot outside it. `NEAR_BLOCKS` in `jbrain/minecraft/bot.py`
+    and `bot_rules.js` must stay equal.
     The bot pack adds the online players' live spawn points. `collect` and `place`
     refuse from the first chunk of a new set until its last lands. The set is kept in
     memory only, so a reload needs a fresh send. A place saved without a height
@@ -434,7 +442,10 @@ After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
   - Only in the bot's test world until B5.
   - It breaks only stone, deepslate, dirt, gravel, tuff and ores.
   - Never within the protected radius of anyone's places or beds, checked for every
-    block.
+    block. The protected set sent for a strip mine covers the whole tunnel's bounding
+    box (main tunnel and branches) plus the protected radius, not B1a's 48-block square
+    around the bot. The pack refuses any tunnel block outside the box the set was sent
+    for, so a tunnel never digs past what was checked.
   - `length` at most 128.
 - **Done when** a 64-block tunnel with branches finishes on the box, and its ore list
   matches what was mined.

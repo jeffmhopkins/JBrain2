@@ -31,7 +31,7 @@ const spawn = () => {
   return gametest.spawned.at(-1);
 };
 
-const protectNone = () => send({ op: "protect", id: "pn", mode: "replace", points: [], done: true });
+const protectNone = () => send({ op: "protect", id: "pn", mode: "replace", center: [0, 0, 0], points: [], done: true });
 
 beforeEach(() => {
   send({ op: "stop", id: "cleanup-stop" });
@@ -179,7 +179,7 @@ test("collect waits for the protected points, then takes the nearest unprotected
   send({ op: "collect", id: "c0", block: "oak_log", count: 1 });
   assert.deepEqual(last(), { ev: "bot", id: "c0", status: "refused", why: "protected points aren't loaded yet" });
   // Two chunks, the second marked done: only then do the points count.
-  send({ op: "protect", id: "p1", mode: "replace", points: [[20, 64, 20, 0]] });
+  send({ op: "protect", id: "p1", mode: "replace", center: [0, 0, 0], points: [[20, 64, 20, 0]] });
   assert.deepEqual(last(), { ev: "bot", id: "p1", status: "done", protected: 1, loaded: false });
   send({ op: "collect", id: "c1", block: "oak_log", count: 1 });
   assert.equal(last().status, "refused");
@@ -267,7 +267,7 @@ test("place waits for the protected points, and never places near one", () => {
   const bot = spawn();
   bot.inventory.setItem(3, new ItemStack("minecraft:dirt", 4));
   sim.overworld.setBlockAt({ x: 0, y: 63, z: -1 }, "minecraft:grass_block");
-  send({ op: "protect", id: "pr", mode: "replace", points: [[1, 64, -6, 0]] });
+  send({ op: "protect", id: "pr", mode: "replace", center: [0, 0, 0], points: [[1, 64, -6, 0]] });
   send({ op: "place", id: "p0", block: "dirt" });
   assert.deepEqual(last(), { ev: "bot", id: "p0", status: "refused", why: "protected points aren't loaded yet" });
   send({ op: "protect", id: "pr2", mode: "add", points: [], done: true });
@@ -434,7 +434,7 @@ test("observe reports the §2 fields, the notable blocks found over a few steps,
 test("too many protected points are refused whole", () => {
   spawn();
   const chunk = Array.from({ length: 64 }, (_, i) => [i, 64, 0, 0]);
-  send({ op: "protect", id: "p0", mode: "replace", points: chunk });
+  send({ op: "protect", id: "p0", mode: "replace", center: [0, 0, 0], points: chunk });
   for (let i = 1; i < 8; i++) send({ op: "protect", id: `p${i}`, mode: "add", points: chunk });
   assert.equal(last().protected, 512);
   send({ op: "protect", id: "p8", mode: "add", points: [[0, 64, 0, 0]], done: true });
@@ -503,7 +503,7 @@ test("a new set of protected points unloads the old one until its last chunk lan
   const bot = spawn();
   bot.auto = true;
   protectNone();
-  send({ op: "protect", id: "r", mode: "replace", points: [[0, 64, 0, 0]] });
+  send({ op: "protect", id: "r", mode: "replace", center: [0, 0, 0], points: [[0, 64, 0, 0]] });
   assert.equal(last().loaded, false);
   send({ op: "collect", id: "c", block: "dirt", count: 1 });
   assert.equal(last().why, "protected points aren't loaded yet");
@@ -529,4 +529,46 @@ test("a body that went away some other way takes its ticking area with it", () =
   assert.equal(sim.overworld.commands.at(-1), "tickingarea remove jb_bot");
   loops(2);
   assert.equal(sim.overworld.commands.filter((c) => c.startsWith("tickingarea remove")).length, 2);
+});
+
+test("a collect's chain stays within range of where it began and inside the protected window", () => {
+  const bot = spawn();
+  bot.auto = true;
+  protectNone();
+  // 36 is in reach of the bot once it stands by 30, but 36 blocks from where it began.
+  for (const x of [10, 20, 30, 36]) sim.overworld.setBlockAt({ x, y: 64, z: 0 }, "minecraft:oak_log");
+  send({ op: "collect", id: "c", block: "oak_log", count: 4 });
+  loops(120);
+  assert.deepEqual([final("c").status, final("c").broken], ["done", 3]);
+  assert.equal(sim.overworld.getBlock({ x: 36, y: 64, z: 0 }).typeId, "minecraft:oak_log");
+  // A bot standing past the window of the set it has is refused until a fresh one comes.
+  send({ op: "protect", id: "p", mode: "replace", center: [-15, 0, 0], points: [], done: true });
+  send({ op: "collect", id: "far", block: "oak_log", count: 1 });
+  assert.match(last().why, /past the area its protected points were sent for/);
+});
+
+test("collect never takes a block past the window the protected set was sent for", () => {
+  const bot = spawn();
+  bot.auto = true;
+  // Sent for x -20: the window reaches x 20, so the log at 25 might sit by a point left out.
+  send({ op: "protect", id: "p", mode: "replace", center: [-20, 0, 0], points: [], done: true });
+  for (const x of [10, 25]) sim.overworld.setBlockAt({ x, y: 64, z: 0 }, "minecraft:oak_log");
+  send({ op: "collect", id: "c", block: "oak_log", count: 2 });
+  loops(60);
+  assert.deepEqual([final("c").status, final("c").broken], ["done", 1]);
+  assert.equal(sim.overworld.getBlock({ x: 25, y: 64, z: 0 }).typeId, "minecraft:oak_log");
+  // A set sent for the nether says nothing about the overworld.
+  send({ op: "protect", id: "n", mode: "replace", center: [0, 0, 1], points: [], done: true });
+  send({ op: "collect", id: "d", block: "oak_log", count: 1 });
+  assert.equal(last().status, "refused");
+});
+
+test("place refuses a spot past the window the protected set was sent for", () => {
+  const bot = spawn();
+  bot.inventory.setItem(3, new ItemStack("minecraft:dirt", 4));
+  sim.overworld.setBlockAt({ x: 0, y: 63, z: -1 }, "minecraft:grass_block");
+  send({ op: "protect", id: "p", mode: "replace", center: [-45, 0, 0], points: [], done: true });
+  send({ op: "place", id: "p1", block: "dirt" });
+  assert.deepEqual(last(), { ev: "bot", id: "p1", status: "refused", why: "that spot is past the area the protected points were sent for" });
+  assert.equal(sim.overworld.getBlock({ x: 0, y: 64, z: -1 }).typeId, "minecraft:air");
 });

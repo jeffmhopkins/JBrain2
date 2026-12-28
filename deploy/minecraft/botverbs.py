@@ -210,13 +210,25 @@ def protect_points(raw: Any) -> list[list[float | int | None]]:
     return out
 
 
-def protect_chunks(points: list[list[float | int | None]]) -> list[dict[str, Any]]:
-    """The pack messages that replace its protected points: the first replaces, the
-    rest add, and only the last says done, so a cut-off send never counts as loaded."""
+def protect_center(raw: Any) -> list[float | int]:
+    """The spot a protected set was sent for, as the pack takes it: [x, z, dim]. The pack
+    touches nothing outside the window around it that the backend's points cover."""
+    if not isinstance(raw, dict) or raw.get("dim") not in _DIMS:
+        raise ValueError("center has a dim: overworld, nether or the_end")
+    xz = point(raw, "center", need_y=False)
+    return [round(xz["x"]), round(xz["z"]), _DIMS[raw["dim"]]]
+
+
+def protect_chunks(
+    points: list[list[float | int | None]], center: list[float | int]
+) -> list[dict[str, Any]]:
+    """The pack messages that replace its protected points: the first replaces (and
+    names the center), the rest add, and only the last says done, so a cut-off send
+    never counts as loaded."""
     parts = [
         points[i : i + PROTECT_CHUNK] for i in range(0, len(points), PROTECT_CHUNK)
     ] or [[]]
-    return [
+    chunks: list[dict[str, Any]] = [
         {
             "mode": "replace" if i == 0 else "add",
             "points": part,
@@ -224,6 +236,8 @@ def protect_chunks(points: list[list[float | int | None]]) -> list[dict[str, Any
         }
         for i, part in enumerate(parts)
     ]
+    chunks[0]["center"] = center
+    return chunks
 
 
 # ---- results ------------------------------------------------------------------------

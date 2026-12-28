@@ -121,13 +121,22 @@ def test_protected_points_go_in_chunks_and_only_the_last_says_done() -> None:
     raw = [{"dim": "overworld", "x": i, "y": None, "z": -i} for i in range(130)]
     points = bv.protect_points(raw)
     assert points[1] == [1, None, -1, 0]  # no height: the pack protects the column
-    chunks = bv.protect_chunks(points)
+    center = bv.protect_center({"dim": "nether", "x": 10.4, "y": 70, "z": -3.6})
+    assert center == [10, -4, 1]
+    chunks = bv.protect_chunks(points, center)
+    # Only the replace names the spot the set was sent for.
+    assert [c.get("center") for c in chunks] == [center, None, None]
     assert [(c["mode"], len(c["points"]), c["done"]) for c in chunks] == [
         ("replace", 64, False),
         ("add", 64, False),
         ("add", 2, True),
     ]
-    assert bv.protect_chunks([]) == [{"mode": "replace", "points": [], "done": True}]
+    assert bv.protect_chunks([], [0, 0, 0]) == [
+        {"mode": "replace", "points": [], "done": True, "center": [0, 0, 0]}
+    ]
+    for bad_center in (None, {"x": 0, "z": 0}, {"dim": "overworld", "x": "0", "z": 0}):
+        with pytest.raises(ValueError):
+            bv.protect_center(bad_center)
     for line in (bv.scriptevent("protect", "v1", c) for c in chunks):
         assert len(line) <= bv.LINE_MAX
     for bad in (

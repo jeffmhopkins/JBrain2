@@ -13,6 +13,7 @@ token — snapshots are listed, not downloaded, the same rule as `/debug/backup`
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
@@ -423,10 +424,13 @@ BotVerb = Literal[
     "respawn",
     "eat",
 ]
+_VERB_ID = r"v[0-9a-f]{16}"
 # The wrapper waits at most this long on a result, under the sidecar client's timeout.
 BOT_WAIT_MAX_S = 20.0
 # Protected points go over a few console lines before a collect.
 BOT_PROTECT_TIMEOUT_S = 60.0
+# The observe that fixes where the protected points are sent for answers in a tick or two.
+BOT_OBSERVE_WAIT_S = 5.0
 
 
 class BotVerbIn(BaseModel):
@@ -445,19 +449,45 @@ async def _bot_world(settings: Settings) -> dict[str, Any]:
     return rec
 
 
+async def _bot_spot(settings: Settings) -> dict[str, Any]:
+    # A fresh observe, never the wrapper's last-seen position: the set is only good for
+    # the window around where the bot stands now, and the pack holds collect and place to
+    # that window.
+    sent = await _sidecar(settings, "POST", "/bot/verb", json={"verb": "observe", "args": {}})
+    vid = sent.get("id")
+    if not isinstance(vid, str) or not re.fullmatch(_VERB_ID, vid):
+        raise HTTPException(409, "the wrapper didn't take the observe")
+    got = await _sidecar(
+        settings,
+        "GET",
+        f"/bot/result/{vid}",
+        params={"wait_s": BOT_OBSERVE_WAIT_S},
+        timeout_s=BOT_OBSERVE_WAIT_S + SIDECAR_TIMEOUT_S,
+    )
+    obs = got.get("obs") if got.get("status") == "done" else None
+    spot = mc_bot.spot_of(obs)
+    if spot is None:
+        raise HTTPException(409, f"can't tell where the bot is: {got.get('why') or 'no answer'}")
+    return spot
+
+
 async def _send_protected(
     settings: Settings, maker: async_sessionmaker[AsyncSession], folder: str
 ) -> None:
-    # Only the points near the bot's last position, so a busy world never runs past the
-    # pack's cap; past it the verb is refused rather than sent with some left out.
-    view = await _sidecar(settings, "GET", "/bot")
-    points = mc_bot.near(await mc_bot.gather(maker, folder), view.get("position"))
+    # Only the points near the bot, so a busy world never runs past the pack's cap; past
+    # it the verb is refused rather than sent with some left out.
+    spot = await _bot_spot(settings)
+    points = mc_bot.near(await mc_bot.gather(maker, folder), spot)
     if len(points) > mc_bot.POINTS_MAX:
         raise HTTPException(
             409, f"{len(points)} protected points near the bot, over the pack's {mc_bot.POINTS_MAX}"
         )
     got = await _sidecar(
-        settings, "POST", "/bot/protect", json={"points": points}, timeout_s=BOT_PROTECT_TIMEOUT_S
+        settings,
+        "POST",
+        "/bot/protect",
+        json={"points": points, "center": spot},
+        timeout_s=BOT_PROTECT_TIMEOUT_S,
     )
     if not got.get("loaded"):
         raise HTTPException(409, "the bot's pack didn't confirm the protected points")
@@ -505,7 +535,7 @@ async def minecraft_bot_verb(
 
 @router.get("/bot/result/{vid}")
 async def minecraft_bot_result(
-    vid: Annotated[str, Path(pattern=r"^v[0-9a-f]{16}$")],
+    vid: Annotated[str, Path(pattern=rf"^{_VERB_ID}$")],
     request: Request,
     settings: SettingsDep,
     _p: DebugDep,

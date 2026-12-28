@@ -32,14 +32,14 @@ every argument and makes each verb's id. Results come back through
 | `despawn` | Keeps the inventory, removes the ticking area, disconnects the bot | `done`, or `failed` `no bot` |
 | `observe` | Nothing | `done` with `obs` |
 | `go_to` `{to: {x, z}}` or `{x, y, z}` | Hops of at most 16 blocks at the standing height. A failed hop is retried at half the length, and the third failure is stuck. Allowed 5 s a block, at most 180 s | `running`, then `done` `arrived`, or `failed` `stuck` / `timeout` |
-| `collect` `{block, count}` | Breaks natural blocks only, in reach (2 blocks down or up from where it can stand, with a face open to the air), never within 8 of a protected point. Uses the best tool, and walks over the drops | `running`, then `done` / `failed` with `broken` and `picked` |
+| `collect` `{block, count}` | Breaks natural blocks only, in reach (2 blocks down or up from where it can stand, with a face open to the air), never within 8 of a protected point, and only within 32 blocks of where the collect began. Uses the best tool, and walks over the drops | `running`, then `done` / `failed` with `broken` and `picked` |
 | `craft` `{item, count}` | Our recipe table (`bot_rules.js` `RECIPES`). 3×3 recipes need a crafting table within 4 blocks | `done` with `made`, or `failed` with what is `missing` |
 | `place` `{block, at}` | Places a block ahead of the bot (`"ahead"`) or into a block next to it. Blocks only: never fire, TNT, buckets, tools or spawn eggs. Never into a full spot, never within 8 of a protected point, never using an item on a door, chest or the like it didn't place | `running`, then `done` `placed` |
 | `say` `{text}` | `chat`: one cleaned line, never a `/` command, at most one every 10 s | `done` `said` |
 | `eat` | The best food it has | `running`, then `done` `ate` |
 | `stop` | Ends the running verb (it answers `failed` `stopped`) | `done` `stopped` |
 | `respawn` | Brings a dead bot back with its kept inventory | `done` `died_at` |
-| `protect` `{mode, points, done}` | Replaces the protected points, in chunks (`[x, y, z, dim]`, y null for a whole column). `collect` and `place` refuse from a `replace` until the chunk marked `done` arrives | `done` `protected`, `loaded` |
+| `protect` `{mode, center, points, done}` | Replaces the protected points, in chunks (`[x, y, z, dim]`, y null for a whole column). A `replace` names `center` (`[x, z, dim]`), where the bot stood when the set was sent. `collect` and `place` refuse from a `replace` until the chunk marked `done` arrives, and never touch a block more than 40 blocks from `center` on x or z | `done` `protected`, `loaded` |
 
 One verb runs at a time. Another is `failed` `busy with …` until `stop`. The reflexes
 interrupt any verb: eating at hunger 6 or under, and stepping away from a creeper within

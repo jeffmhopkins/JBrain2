@@ -35,15 +35,29 @@ def test_every_kind_of_point_counts_once_and_no_bed_is_no_point() -> None:
     assert len(bot.protected_points(many, {}, [])) == 600  # never cut: the route refuses
 
 
-def test_only_overworld_points_near_the_bot_are_sent() -> None:
+def test_only_points_near_the_bot_in_its_dimension_are_sent() -> None:
     points = [
-        {"dim": "overworld", "x": 10, "y": 64, "z": 40},
-        {"dim": "overworld", "x": 10, "y": 64, "z": 60},
+        {"dim": "overworld", "x": 10, "y": 64, "z": 48},
+        {"dim": "overworld", "x": 10, "y": 64, "z": 49},
         {"dim": "nether", "x": 0, "y": 64, "z": 0},
     ]
-    assert bot.near(points, {"x": 0, "y": 64, "z": 0}) == points[:1]
-    assert bot.near(points, None) == points
-    assert bot.near(points, {"y": 3}) == points
+    assert bot.near(points, {"dim": "overworld", "x": 0, "z": 0}) == points[:1]
+    assert bot.near(points, {"dim": "nether", "x": 5, "z": 5}) == points[2:]
+
+
+def test_where_the_bot_stands_is_read_from_its_observation_or_not_at_all() -> None:
+    obs = {"pos": {"x": 3.5, "y": 64, "z": -2}, "dim": "the_end"}
+    assert bot.spot_of(obs) == {"dim": "the_end", "x": 3.5, "z": -2}
+    for bad in (
+        None,
+        "obs",
+        {"pos": {"x": 1, "z": 2}},
+        {"pos": {"x": 1, "z": 2}, "dim": "mars"},
+        {"pos": [1, 2, 3], "dim": "overworld"},
+        {"pos": {"x": "1", "z": 2}, "dim": "overworld"},
+        {"pos": {"x": False, "z": 2}, "dim": "overworld"},
+    ):
+        assert bot.spot_of(bad) is None
 
 
 async def test_gather_reads_places_markers_and_spawns_for_one_world(

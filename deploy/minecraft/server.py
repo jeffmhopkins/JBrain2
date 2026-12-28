@@ -1416,14 +1416,16 @@ class Rig:
             raise KeyError(vid)
         return got
 
-    def bot_protect(self, raw: Any) -> dict[str, Any]:
+    def bot_protect(self, raw: Any, center: Any) -> dict[str, Any]:
         """Replace the pack's protected points (saved places, beacons, gates, beds and
-        respawn points, as the backend knows them). `collect` refuses until a whole set
-        has arrived, so a send cut off halfway never counts."""
+        respawn points, as the backend knows them), sent for the bot's spot `center`.
+        `collect` refuses until a whole set has arrived, so a send cut off halfway never
+        counts."""
         self._bot_ready()
         points = botverbs.protect_points(raw)
+        spot = botverbs.protect_center(center)
         ids: list[str] = []
-        for chunk in botverbs.protect_chunks(points):
+        for chunk in botverbs.protect_chunks(points, spot):
             vid = self.bot.issue("protect")
             ids.append(vid)
             self._bot_send("protect", vid, chunk)
@@ -2880,7 +2882,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/bot/verb":
                 self._send(200, rig.bot_verb(body.get("verb"), body.get("args")))
             elif self.path == "/bot/protect":
-                self._send(200, rig.bot_protect(body.get("points")))
+                self._send(200, rig.bot_protect(body.get("points"), body.get("center")))
             else:
                 self._send(404, {"detail": "not found"})
         except bds.ConsoleError as exc:

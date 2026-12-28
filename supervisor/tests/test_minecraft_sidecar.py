@@ -2943,7 +2943,7 @@ def test_a_verb_goes_only_to_the_loaded_bot_world_while_it_runs(
     rig.bds.state = "running"
     rig.maintenance = True
     with pytest.raises(RuntimeError):
-        rig.bot_protect([])
+        rig.bot_protect([], {"dim": "overworld", "x": 0, "z": 0})
     assert sent == []
 
 
@@ -3022,15 +3022,18 @@ def test_protected_points_go_over_in_chunks_and_say_when_loaded(
     rig, sent, replies = _bot_rig(monkeypatch)
     replies["protect"] = {"status": "done", "loaded": True}
     points = [{"dim": "overworld", "x": i, "y": 64, "z": 0} for i in range(100)]
-    got = rig.bot_protect(points)
+    here = {"dim": "overworld", "x": 5.2, "y": 64, "z": -7.9}
+    got = rig.bot_protect(points, here)
     assert got == {"points": 100, "chunks": 2, "loaded": True}
     bodies = [json.loads(s.removeprefix("scriptevent jb:bot ")) for s in sent]
-    assert [(b["op"], b["mode"], b["done"]) for b in bodies] == [
-        ("protect", "replace", False),
-        ("protect", "add", True),
+    assert [(b["op"], b["mode"], b["done"], b.get("center")) for b in bodies] == [
+        ("protect", "replace", False, [5, -8, 0]),
+        ("protect", "add", True, None),
     ]
     with pytest.raises(ValueError):
-        rig.bot_protect([{"dim": "mars", "x": 0, "z": 0}])
+        rig.bot_protect([{"dim": "mars", "x": 0, "z": 0}], here)
+    with pytest.raises(ValueError, match="center"):
+        rig.bot_protect([], None)
 
 
 def test_the_bot_view_shows_its_body_place_and_running_verb(
@@ -3104,5 +3107,6 @@ def test_the_bot_routes(monkeypatch: pytest.MonkeyPatch) -> None:
         code, got = call("/bot/verb", {"verb": "collect", "args": {"count": 99}})
         assert code == 400 and "block" in got["detail"]
         assert call("/bot/protect", {"points": "everything"})[0] == 400
+        assert call("/bot/protect", {"points": []})[0] == 400  # no center
     finally:
         httpd.shutdown()

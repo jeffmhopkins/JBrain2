@@ -34,7 +34,7 @@ test("a message names a known op and a safe id, and every verb's arguments are c
     `{"op":"protect","id":"a","mode":"add","points":${JSON.stringify(Array(65).fill([0, 64, 0, 0]))}}`,
   ];
   for (const b of bad) assert.throws(() => r.parseBot(b), Error, b);
-  const p = parse({ op: "protect", id: "p", mode: "replace", points: [[1, 64, 2, 0], [3, 30, 4, 1]], done: true });
+  const p = parse({ op: "protect", id: "p", mode: "replace", center: [0, 0, 0], points: [[1, 64, 2, 0], [3, 30, 4, 1]], done: true });
   assert.deepEqual(p.points, [{ x: 1, y: 64, z: 2, dim: "minecraft:overworld" }, { x: 3, y: 30, z: 4, dim: "minecraft:nether" }]);
   assert.equal(p.done, true);
 });
@@ -131,7 +131,8 @@ test("a block within 8 blocks of a protected point is never a target", () => {
   assert.equal(r.isProtected({ x: 5, y: 64, z: 5, dim: "minecraft:overworld" }, points), true);
   assert.equal(r.isProtected({ x: 9, y: 64, z: 0, dim: "minecraft:overworld" }, points), false);
   assert.equal(r.isProtected({ x: 100, y: 64, z: 0, dim: "minecraft:overworld" }, points), false);
-  const from = { x: 0, y: 64, z: 0, dim: "minecraft:overworld" };
+  const origin = { x: 0, y: 64, z: 0, dim: "minecraft:overworld" };
+  const from = { origin, here: origin, center: { x: 0, z: 0, dim: "minecraft:overworld" } };
   const hits = [{ x: 3, y: 64, z: 0 }, { x: 12, y: 64, z: 0 }, { x: 10, y: 64, z: 0 }, { x: 40, y: 64, z: 0 }];
   assert.deepEqual(r.candidates(from, hits, points, new Set()), [{ x: 10, y: 64, z: 0 }, { x: 12, y: 64, z: 0 }]);
   assert.deepEqual(r.candidates(from, hits, points, new Set(["10,64,0"])), [{ x: 12, y: 64, z: 0 }]);
@@ -139,10 +140,31 @@ test("a block within 8 blocks of a protected point is never a target", () => {
   const many = Array.from({ length: 40 }, (_, i) => ({ x: i - 20, y: 64, z: 5 }));
   assert.equal(r.candidates(from, many, [], new Set()).length, r.CANDIDATES);
   // A place saved without a height protects its whole column.
-  const column = r.parseBot(JSON.stringify({ op: "protect", id: "p", mode: "replace", points: [[50, null, 50, 0]] })).points;
+  const column = r.parseBot(JSON.stringify({ op: "protect", id: "p", mode: "replace", center: [0, 0, 0], points: [[50, null, 50, 0]] })).points;
   assert.deepEqual(column, [{ x: 50, z: 50, dim: "minecraft:overworld" }]);
   assert.equal(r.isProtected({ x: 52, y: -40, z: 50, dim: "minecraft:overworld" }, column), true);
   assert.equal(r.isProtected({ x: 60, y: 64, z: 50, dim: "minecraft:overworld" }, column), false);
+});
+
+test("candidates stay within range of the collect's start and inside the protected window", () => {
+  const ow = "minecraft:overworld";
+  const origin = { x: 0, y: 64, z: 0, dim: ow };
+  const here = { x: 28, y: 64, z: 0, dim: ow };
+  const hits = [{ x: 30, y: 64, z: 0 }, { x: 36, y: 64, z: 0 }, { x: 5, y: 64, z: 0 }];
+  // Sorted from where the bot stands now, but 36 is past COLLECT_RANGE of the start.
+  assert.deepEqual(r.candidates({ origin, here, center: { x: 0, z: 0, dim: ow } }, hits, [], new Set()), [hits[0], hits[2]]);
+  // A window that reaches x 20 leaves out the log at 30; no window leaves out all.
+  assert.deepEqual(r.candidates({ origin, here, center: { x: -20, z: 0, dim: ow } }, hits, [], new Set()), [hits[2]]);
+  assert.deepEqual(r.candidates({ origin, here, center: null }, hits, [], new Set()), []);
+  assert.equal(r.inWindow({ x: 0, z: 0, dim: ow }, { x: 40, z: -40, dim: ow }), true);
+  assert.equal(r.inWindow({ x: 0, z: 0, dim: ow }, { x: 41, z: 0, dim: ow }), false);
+  assert.equal(r.inWindow({ x: 0, z: 0, dim: "minecraft:nether" }, { x: 0, z: 0, dim: ow }), false);
+  // A replace names the spot it was sent for; an add doesn't.
+  const parse = (m) => r.parseBot(JSON.stringify(m));
+  assert.deepEqual(parse({ op: "protect", id: "p", mode: "replace", center: [3, -4, 1], points: [] }).center, { x: 3, z: -4, dim: "minecraft:nether" });
+  assert.throws(() => parse({ op: "protect", id: "p", mode: "replace", points: [] }), /center/);
+  assert.throws(() => parse({ op: "protect", id: "p", mode: "replace", center: [0, 0, 5], points: [] }), /center/);
+  assert.equal(parse({ op: "protect", id: "p", mode: "add", points: [] }).center, undefined);
 });
 
 test("a block is in reach only within the height band and with a face open to the air", () => {

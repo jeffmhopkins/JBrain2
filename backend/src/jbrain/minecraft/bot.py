@@ -20,8 +20,9 @@ from jbrain.minecraft import markers, places, spawnpoints
 DIMS = ("overworld", "nether", "the_end")
 # The pack takes at most this many. Past it a collect is refused, never cut short.
 POINTS_MAX = 512
-# Only points this close to the bot can matter to one verb: collect reaches 32 blocks,
-# and a point protects 8 blocks around it, with room to spare.
+# Only points this close (on x and z) to the spot the set is sent for are sent. A point
+# protects 8 blocks around it, so the pack's bot_rules.js holds collect and place to
+# NEAR_BLOCKS - 8 of that spot: the two numbers must stay the same on both sides.
 NEAR_BLOCKS = 48
 
 
@@ -49,17 +50,28 @@ def protected_points(
     return out
 
 
-def near(points: list[dict[str, Any]], pos: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """The overworld points within NEAR_BLOCKS of the bot, or every point while its
-    position is unknown (none observed yet)."""
-    if not pos or pos.get("x") is None or pos.get("z") is None:
-        return points
+def spot_of(obs: Any) -> dict[str, Any] | None:
+    """{dim, x, z} of where an observation says the bot stands, or None when it doesn't
+    say (no bot, or an answer without a position)."""
+    if not isinstance(obs, dict) or obs.get("dim") not in DIMS:
+        return None
+    pos = obs.get("pos")
+    if not isinstance(pos, dict):
+        return None
+    x, z = pos.get("x"), pos.get("z")
+    if not all(isinstance(v, int | float) and not isinstance(v, bool) for v in (x, z)):
+        return None
+    return {"dim": obs["dim"], "x": x, "z": z}
+
+
+def near(points: list[dict[str, Any]], spot: dict[str, Any]) -> list[dict[str, Any]]:
+    """The points in the bot's dimension within NEAR_BLOCKS of `spot` on x and z."""
     return [
         p
         for p in points
-        if p["dim"] == "overworld"
-        and abs(p["x"] - pos["x"]) <= NEAR_BLOCKS
-        and abs(p["z"] - pos["z"]) <= NEAR_BLOCKS
+        if p["dim"] == spot["dim"]
+        and abs(p["x"] - spot["x"]) <= NEAR_BLOCKS
+        and abs(p["z"] - spot["z"]) <= NEAR_BLOCKS
     ]
 
 

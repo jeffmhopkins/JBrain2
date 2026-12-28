@@ -30,7 +30,8 @@ const notable = {};
 const recentBreaks = [];
 // Protected points (§B1 "No griefing"), sent by the backend before each collect. Kept in
 // memory only: after a reload collect waits for the next send rather than trusting a copy.
-const protect = { points: [], pending: [], loaded: false };
+// `center` is the spot the loaded set was sent for; outside its window it says nothing.
+const protect = { points: [], pending: [], loaded: false, center: null, pendingCenter: null };
 let reflexQuietUntil = 0;
 
 const live = () => {
@@ -234,6 +235,8 @@ const goToTask = (q, b, tick) => {
 
 // ---- collect --------------------------------------------------------------------------
 
+const OUTSIDE = "the bot is past the area its protected points were sent for: send the verb again";
+
 const protectedPoints = (b) => {
   // Live respawn points of the real players online, on top of the backend's list.
   const live = [];
@@ -263,6 +266,9 @@ const collectTask = (q, b, tick) => {
   const refusal = R.collectRefusal(q.block);
   if (refusal) return { refuse: refusal };
   if (!protect.loaded) return { refuse: "protected points aren't loaded yet" };
+  // Fixed here, so a chain of breaks stays within COLLECT_RANGE of where it began.
+  const origin = { ...b.location, dim: b.dimension.id };
+  if (!R.inWindow(protect.center, origin)) return { refuse: OUTSIDE };
   const tool = R.bestTool(q.block, slots(b));
   if (tool.missing) return { fail: `needs a ${tool.missing} or better` };
   const before = counts(b);
@@ -279,8 +285,8 @@ const collectTask = (q, b, tick) => {
   const find = (b, tick) => {
     const pos = { ...b.location, dim: b.dimension.id };
     const r = R.COLLECT_RANGE;
-    const from = { x: Math.floor(pos.x) - r, y: Math.floor(pos.y) - 16, z: Math.floor(pos.z) - r };
-    const to = { x: Math.floor(pos.x) + r, y: Math.floor(pos.y) + 16, z: Math.floor(pos.z) + r };
+    const from = { x: Math.floor(origin.x) - r, y: Math.floor(origin.y) - 16, z: Math.floor(origin.z) - r };
+    const to = { x: Math.floor(origin.x) + r, y: Math.floor(origin.y) + 16, z: Math.floor(origin.z) + r };
     let hits = [];
     try {
       hits = [...b.dimension.getBlocks(new BlockVolume(from, to), { includeTypes: [R.full(q.block)] }, true).getBlockLocationIterator()];
@@ -289,7 +295,7 @@ const collectTask = (q, b, tick) => {
     }
     let target;
     let stand;
-    for (const c of R.candidates(pos, hits, protectedPoints(b), skip)) {
+    for (const c of R.candidates({ origin, here: pos, center: protect.center }, hits, protectedPoints(b), skip)) {
       const col = R.standBy(pos, c);
       const y = standAt(b.dimension, col);
       const faces = R.FACES.map(([dx, dy, dz]) => b.dimension.getBlock({ x: c.x + dx, y: c.y + dy, z: c.z + dz })?.typeId);
@@ -442,6 +448,9 @@ const placeTask = (q, b) => {
   const where = R.placeSpot(b.location, b.getViewDirection(), q.at);
   if (where.why) return { fail: where.why };
   const spot = where.spot;
+  if (!R.inWindow(protect.center, { ...spot, dim: b.dimension.id })) {
+    return { refuse: "that spot is past the area the protected points were sent for" };
+  }
   if (R.isProtected({ ...spot, dim: b.dimension.id }, protectedPoints(b))) {
     return { refuse: `that spot is within ${R.PROTECT_RADIUS} blocks of a protected point` };
   }
@@ -537,6 +546,9 @@ const reflexes = (b, tick) => {
   const h = hunger(b);
   if (h === undefined && !hungerUnread) {
     hungerUnread = true;
+    // Console only, on purpose: it answers no verb, so the wrapper's store drops it and,
+    // like every bot line, it never enters the event ring. The box check reads it from the
+    // console log (`GET /minecraft/logs`, the home test's bot step 9).
     reply(null, "notice", { why: `hunger is unreadable (${HUNGER}): the eat reflex is off` });
   }
   const kind = R.reflex({
@@ -731,7 +743,10 @@ const ops = {
   protect(q) {
     // A new set is being sent: until its last chunk lands, nothing is protected for sure,
     // so collect and place wait.
-    if (q.mode === "replace") protect.loaded = false;
+    if (q.mode === "replace") {
+      protect.loaded = false;
+      protect.pendingCenter = q.center;
+    }
     protect.pending = q.mode === "replace" ? [...q.points] : [...protect.pending, ...q.points];
     if (protect.pending.length > R.PROTECT_MAX) {
       protect.pending = [];
@@ -739,6 +754,7 @@ const ops = {
     }
     if (q.done) {
       protect.points = protect.pending;
+      protect.center = protect.pendingCenter;
       protect.loaded = true;
     }
     reply(q.id, "done", { protected: protect.pending.length, loaded: protect.loaded });
