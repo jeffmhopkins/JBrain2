@@ -364,12 +364,19 @@ def test_import_is_refused_away_from_home(
 ) -> None:
     assert client.get("/api/ops/import/allowed").json()["allowed"] is True
     client.headers.update(away)
-    # The owner site's own guard answers for an unknown phone before the route does.
-    if away.get("x-jbrain-ingress") != "owner-tunnel":
-        assert client.get("/api/ops/import/allowed").json()["allowed"] is False
+    # Through Cloudflare the browser's owner session is refused outright (401), before the
+    # route's own home check; the owner site's guard answers for an unknown phone (403).
+    internet = "cf-connecting-ip" in away or away.get("x-real-ip") == TUNNEL
+    internet = internet or away.get("x-jbrain-ingress") == "public"
+    refused = 401 if internet and away.get("x-jbrain-ingress") != "owner-tunnel" else 403
+    allowed = client.get("/api/ops/import/allowed")
+    if refused == 401:
+        assert allowed.status_code == 401
+    elif away.get("x-jbrain-ingress") != "owner-tunnel":
+        assert allowed.json()["allowed"] is False
     sent = client.post("/api/ops/import/upload", files={"file": ("a.jbrain.tar", b"x")})
-    assert sent.status_code == 403
-    assert client.post("/api/ops/import/start", json={"archive": "a"}).status_code == 403
+    assert sent.status_code == refused
+    assert client.post("/api/ops/import/start", json={"archive": "a"}).status_code == refused
     assert supervisor.import_started_with == [] and not list(shelf_dir.glob("import-*"))
 
 

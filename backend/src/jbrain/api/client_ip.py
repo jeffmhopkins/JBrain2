@@ -153,6 +153,25 @@ def ingress(conn: HTTPConnection) -> str | None:
     return value if value in INGRESSES else None
 
 
+def through_caddy(conn: HTTPConnection) -> bool:
+    """Whether the TCP peer is the proxy. Anything else reached the api on the box's own
+    container networks: the api publishes no port."""
+    return conn.client is not None and _norm(conn.client.host) in _addrs(PROXY_SERVICE)
+
+
+def from_internet(conn: HTTPConnection) -> bool:
+    """Whether a request may have crossed Cloudflare: the public site, any site the tunnel
+    reached, the connector itself aimed straight at the api (a stolen tunnel token can point it
+    anywhere), or anything carrying Cloudflare's client header. A browser's owner session is
+    refused on all of them (OWNER_TUNNEL_PLAN.md wave F), because the edge sees its cookie and
+    serves its page."""
+    if "cf-connecting-ip" in conn.headers or via_tunnel(conn):
+        return True
+    if conn.client is not None and _norm(conn.client.host) in _addrs(TUNNEL_SERVICE):
+        return True
+    return ingress(conn) == "public"
+
+
 def _own_networks(path: str = "/proc/net/route") -> list[ipaddress.IPv4Network]:
     """The container networks the api is on, from the kernel's routes. They include `edge`, the
     only one the proxy and cloudflared are on, so its gateway and every container are in them."""

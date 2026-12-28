@@ -1,6 +1,6 @@
 # Owner tunnel — the Android app reaches the box end to end, Cloudflare carries only ciphertext (proposed)
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** S0✅ A✅ E◻️ F◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** S0✅ A✅ E◻️ F✅
 
 **2026-12-22: waves B, C and D moved to `ANDROID_APP_PLAN.md`.** The app is a new one rather than a
 flavor of the old, pairing codes may be shown on a TV, and `:8443` is published on the LAN for
@@ -422,9 +422,22 @@ cookie).
   and are refused by the enroll, login and retirement-toggle routes. The agent's client opens
   the §3.3 gateway and the inner TLS, trusting the owner CA. First step: confirm the cloud
   environment's egress proxy carries a long-lived WebSocket upgrade to the public host. When it
-  works, the bearer form of the debug token is turned off. Lands before F so nothing
+  works, the bearer form of the debug token is turned off. (F landed first by the owner's choice, 2026-12-28; the bearer stays public until this lands.) Planned to land before F so nothing
   owner-grade is left on the public host at retirement.
-- **F — retire public owner access. ◻️** On `hopkinsbrain.com`, owner-key login and unbound owner
+- **F — retire public owner access. ✅ (2026-12-28, ahead of E by the owner's choice:** *"Totally
+  okay to lose browser access outside the home. Let's standardize the Android as the only way
+  that we're using it remotely."*) As built: `POST /api/auth/session` takes the key only when
+  `home_only.owner_key_allowed` (from home through Caddy, or a peer on the box's own networks
+  that is not the connector), and `auth.service.authenticate` refuses an owner session bound to
+  no phone wherever `client_ip.from_internet` holds (the public site, anything the connector
+  carried to any site or straight to the api, anything with Cloudflare's client header), on
+  every HTTP route and socket. The sign-in page asks `GET /api/auth/sign-in-here` and points
+  away-from-home browsers at the app. Gmail's OAuth callback lands on the public host with no
+  owner session, so it is credentialed by its single-use, 15-minute state alone. Share links,
+  intake and seat links, the feed, panels, the external-LLM endpoint and the debug bearer token
+  are untouched; the bearer stays until E. Not built: a retirement toggle (the owner wanted it
+  gone, and home sign-in is the way back) and the proxy-config rollback (no Caddy change).
+  The original text: on `hopkinsbrain.com`, owner-key login and unbound owner
   sessions are refused, decided by the ingress marker, never by `Host`; the owner screens say
   "open the JBrain app". Owner login stays on `jbrain.local` from a browser at home. The
   toggle and debug-grant minting accept only the owner principal on a bound device session or a

@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Principal } from "../api/client";
 import { LoginScreen } from "./LoginScreen";
 
-const PRINCIPAL: Principal = { principal_id: "p1", kind: "owner_device", label: "Test device" };
+const PRINCIPAL: Principal = {
+  principal_id: "p1",
+  kind: "owner_device",
+  label: "Test device",
+};
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -25,8 +29,12 @@ describe("LoginScreen", () => {
   });
 
   function fillAndSubmit(ownerKey: string) {
-    fireEvent.change(screen.getByLabelText("Owner key"), { target: { value: ownerKey } });
-    fireEvent.change(screen.getByLabelText("Device label"), { target: { value: "Test device" } });
+    fireEvent.change(screen.getByLabelText("Owner key"), {
+      target: { value: ownerKey },
+    });
+    fireEvent.change(screen.getByLabelText("Device label"), {
+      target: { value: "Test device" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
   }
 
@@ -62,6 +70,51 @@ describe("LoginScreen", () => {
     fillAndSubmit("wrong-key");
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Invalid owner key.");
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  it("away from home, says to use the app instead of asking for the key", async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/auth/sign-in-here") return jsonResponse({ allowed: false });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    render(<LoginScreen onLogin={vi.fn()} />);
+
+    expect(
+      await screen.findByText(/Away from home, use the JBrain app on your phone\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Owner key")).toBeNull();
+  });
+
+  it("at home, asks for the key", async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/auth/sign-in-here") return jsonResponse({ allowed: true });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    render(<LoginScreen onLogin={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/auth/sign-in-here", expect.anything()),
+    );
+    expect(screen.getByLabelText("Owner key")).toBeInTheDocument();
+    expect(screen.queryByText(/Sign-in works only at home/)).toBeNull();
+  });
+
+  it("a key the box refuses as away from home turns the form into the app pointer", async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/auth/sign-in-here") throw new TypeError("offline");
+      if (url === "/api/auth/session") return jsonResponse({ detail: "home only" }, 403);
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    const onLogin = vi.fn();
+    render(<LoginScreen onLogin={onLogin} />);
+
+    fillAndSubmit("owner-key-123");
+
+    expect(await screen.findByText(/Sign-in works only at home\./)).toBeInTheDocument();
     expect(onLogin).not.toHaveBeenCalled();
   });
 });

@@ -24,7 +24,7 @@ import structlog
 import websockets
 from fastapi import APIRouter, WebSocket
 
-from jbrain.api.client_ip import device_key
+from jbrain.api.client_ip import device_key, from_internet
 from jbrain.api.same_site import origin_allowed
 from jbrain.api.session_cookie import session_token
 from jbrain.api.ws_reauth import SocketAuth, run_until_revoked
@@ -161,6 +161,7 @@ async def coder_pty(websocket: WebSocket, sid: str) -> None:
         websocket.app.state.auth_repo,
         session_token(websocket, settings),
         device=device_key(websocket),
+        internet=from_internet(websocket),
     )
     if principal is None or principal.kind != "owner":
         await websocket.close(code=4401)

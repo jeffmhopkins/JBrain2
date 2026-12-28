@@ -1,12 +1,19 @@
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from jbrain.api import client_ip, home_only
 from jbrain.api.deps import AuthRepoDep, PrincipalDep, SettingsDep
 from jbrain.api.session_cookie import delete_session_cookies, session_token, set_session_cookie
 from jbrain.auth import service
 from jbrain.auth.service import InvalidCredentials
 
 router = APIRouter(prefix="/auth")
+
+# What the public site's sign-in page says instead of asking for the key.
+AWAY_DETAIL = (
+    "Owner sign-in works only on the home network. Use the JBrain app, or open the box's home"
+    " address (such as https://jbrain.local) from a browser at home."
+)
 
 
 class LoginRequest(BaseModel):
@@ -22,12 +29,31 @@ async def create_session(
     response: Response,
     repo: AuthRepoDep,
     settings: SettingsDep,
+    request: Request,
 ) -> None:
+    """The owner key for a browser session, from the home network only (OWNER_TUNNEL_PLAN.md
+    wave F): through Cloudflare the edge would see the key, and every page after it. Away from
+    home the owner uses the app, whose phone key Cloudflare never sees. Refused before the key
+    is checked, so the internet cannot even learn whether a guess is right."""
+    if not await home_only.owner_key_allowed(request):
+        seen = client_ip.client_ip(request) or "unknown"
+        raise HTTPException(status_code=403, detail=f"{AWAY_DETAIL} The box saw {seen}.")
     try:
         token = await service.login(repo, body.owner_key, body.device_label)
     except InvalidCredentials:
         raise HTTPException(status_code=401, detail="invalid key") from None
     set_session_cookie(response, settings, token, samesite="lax", max_age=60 * 60 * 24 * 365)
+
+
+class SignInHereOut(BaseModel):
+    allowed: bool
+
+
+@router.get("/sign-in-here")
+async def sign_in_here(request: Request) -> SignInHereOut:
+    """Whether this connection may use the owner key, so the sign-in page offers the field only
+    where it works. Unauthenticated: it says only whether the asker is on the home network."""
+    return SignInHereOut(allowed=await home_only.owner_key_allowed(request))
 
 
 @router.get("/me")

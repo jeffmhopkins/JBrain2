@@ -75,6 +75,8 @@ COOKIE_EXEMPT: dict[tuple[str, str], str] = {
         "the Coder desktop viewer: a one-time ticket from an owner session is the first message"
     ),
     ("POST", "/api/auth/session"): "login: the owner key in the body is the credential",
+    ("GET", "/api/auth/sign-in-here"): "says only whether the asker is on the home network",
+    ("GET", "/api/settings/gmail/callback"): "Google's redirect: the single-use state is the key",
     ("POST", "/api/pairing/redeem"): "pairing code in the body; rate-limited",
     ("POST", "/api/intake/redeem"): "intake secret in the body mints the intake cookie",
     ("POST", "/api/owner-devices/session"): "the guard-verified phone key is the credential",

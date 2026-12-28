@@ -143,7 +143,9 @@ def _app(
     if wired:
         app.state.coder_deps = deps
 
-    async def authenticate(repo: Any, token: Any, *, device: Any) -> PrincipalInfo | None:
+    async def authenticate(
+        repo: Any, token: Any, *, device: Any, internet: bool
+    ) -> PrincipalInfo | None:
         return PrincipalInfo(id=OWNER, kind=kind, label="x") if kind else None
 
     async def until_revoked(ws: Any, auth: Any, work: Any) -> None:

@@ -8658,6 +8658,13 @@ export const api = {
     );
   },
 
+  /** Whether the owner key may be typed in here: the box takes it only from the home network
+   *  (OWNER_TUNNEL_PLAN.md wave F). Away from home the owner uses the app. */
+  async signInHere(): Promise<boolean> {
+    const response = await request("/api/auth/sign-in-here");
+    return ((await response.json()) as { allowed: boolean }).allowed;
+  },
+
   async me(): Promise<Principal> {
     const response = await request("/api/auth/me");
     return (await response.json()) as Principal;

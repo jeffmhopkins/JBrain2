@@ -1,6 +1,6 @@
 # Location operations runbook
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-28
 
 Operating phone location safely: revoking a phone, the encryption-at-rest compensating
 control, and what to back up. The in-database firewall (RLS) is covered in `ARCHITECTURE.md`.
@@ -54,9 +54,12 @@ JavaScript, and cannot be backed up off the device.
 There is therefore nothing to *escrow* — recovery is **re-pairing**, not key
 restore:
 
-- **Lost / replaced phone:** the owner mints a fresh pairing code
-  (`POST /api/pairing/codes`) and redeems it on the new device. The old device's
-  principal should be **revoked** (above) so its key is dead.
+- **Lost / replaced phone:** at home, pair the new phone from Settings → Devices (the
+  code goes on a TV, or on the screen of a laptop browser at `https://jbrain.local`), then
+  revoke the old one there. With no paired phone left, sign in at `https://jbrain.local` from
+  any browser at home with the owner key first: the key is taken only from the home network,
+  so away from home there is no way in until you are back (owner decision, no remote
+  break-glass).
 - **The owner key is the root of trust.** It mints pairing codes and is the only
   credential that can re-provision devices, so *it* is what must be backed up — keep
   the owner key in a password manager / hardware token, offline. Losing it means

@@ -11,20 +11,24 @@ not the caller's.
 The refresh token is minted only by the in-app **Connect** flow (its paste field went
 in settings sweep W3) — `/connect` redirects the owner to Google's consent, and
 `/callback` exchanges the returned code for the refresh token and stores it. The
-callback is owner-gated (the Lax session cookie rides Google's top-level redirect) AND
-validated against a single-use `state` (CSRF), so only the owner who
-started the connect can complete it. The redirect_uri is `public_base_url` when set,
+callback is credentialed by the single-use, short-lived `state` alone, not the session
+cookie: Google sends it to the public host, where no owner browser session exists any more
+(OWNER_TUNNEL_PLAN.md wave F), and from the app it lands in the phone's own browser, which
+holds none. The state went only to Google and back, so only whoever started the connect
+can complete it. The redirect_uri is `public_base_url` when set,
 else derived from the request the browser hit — so a tunneled box needs no env edit,
 just a redeploy (connect from the public hostname so it matches the Google client).
 """
 
+import html
 import secrets
+import time
 from typing import cast
 from urllib.parse import urlencode
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict
 
 from jbrain import public_base
@@ -33,6 +37,7 @@ from jbrain.api.notes import ctx_for
 from jbrain.api.settings import SettingsStoreDep
 from jbrain.auth.keys import secrets_equal
 from jbrain.config import Settings
+from jbrain.db.session import SessionContext
 from jbrain.gmail import GmailClientProvider, GmailError
 from jbrain.settings_store import GMAIL_OAUTH_STATE_KEY
 
@@ -41,6 +46,8 @@ log = structlog.get_logger()
 # Owner-only at the router, so a route added here cannot admit a member, share or intake
 # cookie by being written against bare PrincipalDep (tests/unit/test_route_auth_matrix.py).
 router = APIRouter(dependencies=[Depends(owner_only)])
+# Google's redirect target alone: its single-use state is the credential (module doc).
+callback_router = APIRouter()
 
 # The owner-consent endpoints. `gmail.modify` only (read/label/archive, never delete);
 # offline + consent so Google returns a refresh token. `_STATE_KEY` holds the
@@ -48,6 +55,11 @@ router = APIRouter(dependencies=[Depends(owner_only)])
 _AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _SCOPE = "https://www.googleapis.com/auth/gmail.modify"
 _STATE_KEY = GMAIL_OAUTH_STATE_KEY
+# Long enough to pick an account and read Google's consent screen; a state left lying in
+# the settings past it opens nothing.
+STATE_TTL_S = 15 * 60
+# The callback runs with no principal; it reads and writes only the Gmail settings.
+_SYSTEM_OWNER = SessionContext(principal_kind="owner")
 
 
 def get_gmail_provider(request: Request) -> GmailClientProvider:
@@ -189,8 +201,8 @@ async def gmail_connect(
     client_id, client_secret, _ = await get_gmail_provider(request).credentials()
     if not client_id or not client_secret:
         raise HTTPException(status_code=400, detail="Save your Client ID and secret first.")
-    state = secrets.token_urlsafe(24)
-    await store.upsert(ctx_for(principal), _STATE_KEY, state)
+    state = secrets.token_urlsafe(32)
+    await store.upsert(ctx_for(principal), _STATE_KEY, {"state": state, "at": time.time()})
     params = urlencode(
         {
             "client_id": client_id,
@@ -205,29 +217,64 @@ async def gmail_connect(
     return RedirectResponse(f"{_AUTH_URL}?{params}")
 
 
-@router.get("/settings/gmail/callback")
+def _expected_state(stored: object) -> str:
+    """The state a callback must match, or "" for none: an older box stored a bare string,
+    which carries no age and so opens nothing."""
+    if not isinstance(stored, dict):
+        return ""
+    state, at = stored.get("state"), stored.get("at")
+    if not isinstance(state, str) or not isinstance(at, int | float):
+        return ""
+    return state if 0 <= time.time() - at <= STATE_TTL_S else ""
+
+
+def _outcome_page(connected: bool, settings: Settings) -> HTMLResponse:
+    """Where the browser lands. Not the PWA's settings on this host, which signs in only at
+    home now; a link back to the home address where one is set."""
+    message = "Gmail is connected." if connected else "Couldn't connect to Gmail. Try again."
+    lan = settings.lan_addr.strip().rstrip("/")
+    back = (
+        f'<p><a href="{html.escape(lan)}/settings?gmail={"connected" if connected else "error"}">'
+        "Back to JBrain at home</a></p>"
+        if lan.startswith("https://")
+        else ""
+    )
+    page = (
+        '<!doctype html><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>JBrain</title><p>{message} You can close this and go back to JBrain.</p>{back}"
+    )
+    return HTMLResponse(
+        page,
+        status_code=200 if connected else 400,
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+
+
+@callback_router.get("/settings/gmail/callback")
 async def gmail_callback(
     request: Request,
-    principal: OwnerDep,
     store: SettingsStoreDep,
     settings: SettingsDep,
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
-) -> RedirectResponse:
-    """Google's redirect target: validate the single-use state, exchange the code for a
-    refresh token, store it, and bounce back to the settings screen."""
-    ctx = ctx_for(principal)
-    expected = await store.get(ctx, _STATE_KEY, "")
-    await store.upsert(ctx, _STATE_KEY, "")  # single-use, cleared regardless of outcome
-    settings_url = f"{await _public_base(request, settings)}/settings"
-    if error or not code or not state or not expected or not secrets_equal(state, expected):
-        return RedirectResponse(f"{settings_url}?gmail=error")
+) -> HTMLResponse:
+    """Google's redirect target: match the single-use state, exchange the code for a refresh
+    token, and store it. A matching state is spent at once, whatever follows; one that does
+    not match spends nothing, so anyone can hit this route without ending the owner's connect
+    (a guess at 256 bits never lands)."""
+    expected = _expected_state(await store.get(_SYSTEM_OWNER, _STATE_KEY, ""))
+    if not state or not expected or not secrets_equal(state, expected):
+        return _outcome_page(False, settings)
+    await store.upsert(_SYSTEM_OWNER, _STATE_KEY, "")
+    if error or not code:
+        return _outcome_page(False, settings)
     try:
         refresh_token = await get_gmail_provider(request).exchange_code(
             code, await _redirect_uri(request, settings)
         )
     except GmailError:
-        return RedirectResponse(f"{settings_url}?gmail=error")
-    await store.set_gmail_credentials(ctx, refresh_token=refresh_token)
-    return RedirectResponse(f"{settings_url}?gmail=connected")
+        return _outcome_page(False, settings)
+    await store.set_gmail_credentials(_SYSTEM_OWNER, refresh_token=refresh_token)
+    return _outcome_page(True, settings)

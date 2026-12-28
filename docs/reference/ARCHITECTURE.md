@@ -1,6 +1,6 @@
 # JBrain2 — Architecture
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-28
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ARCHITECTURE.md`; later ones are in git.
 
@@ -118,7 +118,7 @@ transitions are emitted owner-stamped, the device named in the payload.
 RLS protects rows, not the side effects around them (loading a model, spending an
 API key, writing a blob, reading a credential under an owner context), so the HTTP
 layer gates by principal kind as well. Only two kinds ever hold a session cookie —
-`owner` (login, which accepts the owner key alone) and
+`owner` (login, which accepts the owner key alone, from home only) and
 `intake_link` (its redeem route) — and the cookie lookup
 admits no other (a leftover session of the retired `jcode_share_link` kind is refused). Owner surfaces are owner-only at the router (`owner_only`); a
 non-owner cookie reaches only the routes built for it (the
@@ -270,6 +270,25 @@ creates a long-lived device session; the key then goes back on paper.
 Recovery is `jbrain reset-owner-key` over SSH — shell access to the host is
 the root of trust. Passkeys may later be added as per-device conveniences
 derived from an owner-key session, never as a replacement root.
+
+### Owner access: the app away from home, a browser only at home
+
+The owner key is taken **only from the home network** (`https://jbrain.local`, or the app's
+direct connection at home), and a browser's owner session is **refused through Cloudflare**
+(`client_ip.from_internet`; `OWNER_TUNNEL_PLAN.md` wave F, owner 2026-12-28: *"standardize the
+Android as the only way that we're using it remotely"*). Away from home the owner's only way in
+is the Android app (and the watch), whose phone-bound session rides its own end-to-end TLS
+inside the tunnel, so Cloudflare never sees a credential or serves the owner a page.
+
+What still answers the internet with no owner session: every share link (research, chat,
+Minecraft map, JLaunch, JShare sites including the card-stack showcase, intake links, seat
+links, the appointments feed), the debug console's bearer token, the external-LLM endpoint,
+panels' device keys and Google's Gmail callback (its single-use state is the credential).
+
+**Rule for new features:** never assume the owner has a browser away from home. An owner
+surface must work inside the app's WebView (on the owner origin), and anything an outside
+service redirects back to (OAuth and the like) lands on the public host with no owner session,
+so it is credentialed by its own single-use secret, never the owner cookie.
 
 ### Supervisor
 

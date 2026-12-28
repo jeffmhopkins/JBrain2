@@ -29,7 +29,7 @@ from jbrain import box_events, model_calls, ops_metrics, vitals_turns
 from jbrain.agent.prompt_capture import prompt_for
 from jbrain.agent.runlog import RunLogReader
 from jbrain.agent.transcript_store import AgentTranscript
-from jbrain.api import client_ip
+from jbrain.api import client_ip, home_only
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.engine import refuse_while_switching
 from jbrain.api.settings import get_settings_store
@@ -39,7 +39,6 @@ from jbrain.db.stats import database_stats
 from jbrain.gpu_health import huge_free_gib, kfd_processes
 from jbrain.host_settings import check_host_settings as host_settings_check
 from jbrain.llm.engine import SERVICE as _ENGINE_SERVICE
-from jbrain.settings_store import OWNER_ENROLL_SUBNET_KEY, SqlSettingsStore
 from jbrain.storage import BackupShelf, BlobStore
 from jbrain.tasks.schedule import FREQS
 from jbrain.usage import usage_summary
@@ -1766,9 +1765,7 @@ async def download_export(name: str, request: Request) -> FileResponse:
 async def _import_allowed(request: Request) -> bool:
     """An import replaces every credential and note, so the owner's session is not enough from
     the internet: it has to come over the home network."""
-    store = cast(SqlSettingsStore, request.app.state.settings_store)
-    subnet = await store.get(SessionContext(principal_kind="owner"), OWNER_ENROLL_SUBNET_KEY, "")
-    return client_ip.from_home(request, subnet if isinstance(subnet, str) else "")
+    return await home_only.from_home(request)
 
 
 async def _require_home(request: Request) -> None:

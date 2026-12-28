@@ -1,6 +1,6 @@
 # Home-network access via Cloudflare Tunnel
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-28
 
 This is the recommended way to reach JBrain from outside your house when the box
 sits on a home network with a **dynamic IP** and possibly **CGNAT** (carrier-grade
@@ -75,8 +75,10 @@ curl -fsSL https://raw.githubusercontent.com/jeffmhopkins/JBrain2/main/deploy/in
 
 The installer writes `JBRAIN_SITE_ADDR`, `TUNNEL_ENABLED=true`, and
 `CLOUDFLARE_TUNNEL_TOKEN` to `/opt/jbrain2/.env` and brings the stack up with the
-connector. When it finishes, open `https://brain.yourdomain.com` and paste your
-owner key.
+connector. When it finishes, sign in with your owner key at `https://jbrain.local` from a
+browser at home (`LOCAL_ACCESS.md`) and pair the Android app from Settings → Devices. The
+public hostname takes no owner sign-in: through it the owner uses the app, and strangers
+open share links.
 
 ## Adding the tunnel to an existing install
 
