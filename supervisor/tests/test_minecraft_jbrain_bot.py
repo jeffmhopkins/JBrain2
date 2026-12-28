@@ -94,3 +94,120 @@ def test_the_bot_script_spawns_walks_and_observes(tmp_path: Path) -> None:
         )
     shutil.copy(SIM / "bot.test.mjs", root / "bot.test.mjs")
     _node_test(root / "bot.test.mjs", cwd=root)
+
+
+# ---- the betas for the running build (§B0 question 2), from fixture registry JSON ----
+
+
+def _botapi():
+    import importlib.util
+    import sys
+
+    if str(MC) not in sys.path:
+        sys.path.insert(0, str(MC))
+    if "botapi" in sys.modules:
+        return sys.modules["botapi"]
+    spec = importlib.util.spec_from_file_location("botapi", MC / "botapi.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["botapi"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+SERVER_VERSIONS = [
+    "2.0.0",
+    "2.11.0-beta.1.26.52-stable",
+    "2.12.0-beta.1.26.60-stable",
+    "2.13.0-beta.1.26.71-stable",
+    "2.12.5-beta.1.26.71-stable",
+    "2.14.0-beta.1.26.80-preview.20",
+    "2.15.0-beta.1.27.0-stable",
+]
+GAMETEST_VERSIONS = [
+    "1.0.0-beta.1.26.52-stable",
+    "1.0.0-beta.1.26.71-stable",
+    "1.0.0-beta.1.27.0-stable",
+]
+
+
+def _registry(calls: list[str] | None = None, fail: str = ""):
+    def fetch(url: str, timeout: float) -> bytes:
+        assert timeout <= 30
+        if calls is not None:
+            calls.append(url)
+        if fail and url.endswith(fail):
+            raise OSError("registry down")
+        listed = GAMETEST_VERSIONS if url.endswith("gametest") else SERVER_VERSIONS
+        doc = {"name": "x", "versions": {v: {} for v in listed}}
+        return json.dumps(doc).encode()
+
+    return fetch
+
+
+def test_a_builds_betas_are_its_own_or_the_nearest_lower_patch() -> None:
+    botapi = _botapi()
+    assert botapi.build_of("1.26.71.1") == (1, 26, 71)
+    assert botapi.build_of("") is None
+    assert botapi.pick(SERVER_VERSIONS, (1, 26, 71)) == "2.13.0-beta"
+    assert botapi.pick(SERVER_VERSIONS, (1, 26, 75)) == "2.13.0-beta"  # hotfix build
+    assert botapi.pick(SERVER_VERSIONS, (1, 26, 59)) == "2.11.0-beta"
+    assert botapi.pick(SERVER_VERSIONS, (1, 26, 40)) is None  # nothing that old
+    assert (
+        botapi.pick(SERVER_VERSIONS, (1, 28, 0)) is None
+    )  # another minor never counts
+    assert botapi.pick(["2.14.0-beta.1.26.80-preview.20"], (1, 26, 80)) is None
+
+
+def test_the_resolver_asks_npm_once_and_caches_the_answer() -> None:
+    botapi = _botapi()
+    calls: list[str] = []
+    now = [1000.0]
+    r = botapi.Resolver(fetch=_registry(calls), clock=lambda: now[0])
+    got = r.resolve("1.26.71.1")
+    assert got == {
+        "state": "ok",
+        "bds": "1.26.71.1",
+        "versions": {
+            "@minecraft/server": "2.13.0-beta",
+            "@minecraft/server-gametest": "1.0.0-beta",
+        },
+    }
+    assert calls == [
+        "https://registry.npmjs.org/@minecraft%2Fserver",
+        "https://registry.npmjs.org/@minecraft%2Fserver-gametest",
+    ]
+    assert r.resolve("1.26.71.1") == got and len(calls) == 2
+    now[0] += botapi.OK_TTL_S + 1
+    r.resolve("1.26.71.1")
+    assert len(calls) == 4
+
+
+def test_no_answer_is_unverified_and_retried_later() -> None:
+    botapi = _botapi()
+    calls: list[str] = []
+    now = [0.0]
+    r = botapi.Resolver(fetch=_registry(calls, fail="gametest"), clock=lambda: now[0])
+    got = r.resolve("1.26.71.1")
+    assert got["state"] == "unverified" and "server-gametest" in got["why"]
+    r.resolve("1.26.71.1")
+    assert len(calls) == 2  # the failure is cached too, not retried on every start
+    now[0] += botapi.FAIL_TTL_S + 1
+    r.resolve("1.26.71.1")
+    assert len(calls) == 4
+    assert botapi.Resolver(fetch=_registry()).resolve("1.25.0.1")["state"] == (
+        "unverified"
+    )
+    assert botapi.Resolver(fetch=_registry()).resolve("")["state"] == "unverified"
+
+
+def test_the_pin_is_written_into_a_copy_never_the_shipped_manifest(
+    tmp_path: Path,
+) -> None:
+    botapi = _botapi()
+    copy = tmp_path / "manifest.json"
+    shutil.copy(PACK / "manifest.json", copy)
+    botapi.apply(copy, {"@minecraft/server": "2.12.5-beta"})
+    assert botapi.shipped(copy)["@minecraft/server"] == "2.12.5-beta"
+    assert botapi.shipped(copy)["@minecraft/server-gametest"] == "1.0.0-beta"
+    assert botapi.shipped(PACK / "manifest.json")["@minecraft/server"] == "2.13.0-beta"

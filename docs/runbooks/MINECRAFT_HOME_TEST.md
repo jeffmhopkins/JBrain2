@@ -131,10 +131,11 @@ each answer back into the plan's B0 section.
 4. **Turn the bot's switch on and load the world:**
    `PUT /api/debug/minecraft/worlds/slot4/bot {"on": true}`, then
    `POST /api/debug/minecraft/worlds/slot4/load`. The start installs `jbrain-bot`.
-5. **Check the pack loaded:** `GET /api/debug/minecraft/logs`. Look for content-log errors
-   naming `@minecraft/server` or `@minecraft/server-gametest`. A version BDS doesn't have
-   is logged there, and that line answers question 2. Fix the pin in
-   `deploy/minecraft/jbrain-bot/manifest.json` with a PR.
+5. **Check the pack loaded:** `GET /api/debug/minecraft` should show `server.bot_api.state`
+   `ok`, with the versions picked for this BDS build. Then read `GET
+   /api/debug/minecraft/logs` for content-log errors naming `@minecraft/server` or
+   `@minecraft/server-gametest`. If the state is `unverified`, the shipped pins were used:
+   `why` says why npm didn't answer.
 6. **Spawn it:** `POST /api/debug/minecraft/console
    {"command": "scriptevent jb:bot {\"op\":\"spawn\",\"id\":\"b0-1\"}"}`. The reply's lines
    hold `[jbrain] {"ev":"bot","id":"b0-1","status":"done","entity":…}`. Then check

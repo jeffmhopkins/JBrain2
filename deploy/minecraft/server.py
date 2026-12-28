@@ -36,6 +36,7 @@ from typing import Any
 
 import blocks
 import bds
+import botapi
 import containers
 import entities
 import install
@@ -161,6 +162,10 @@ class Rig:
         self.maintenance = False
         self.public_ip: str | None = None
         self.latest: dict[str, Any] = {}
+        # The bot pack's beta versions for the running build (§B0), None while the loaded
+        # world has no bot.
+        self.bot_resolver = botapi.Resolver()
+        self.bot_api: dict[str, Any] | None = None
         self.update_state: dict[str, Any] = {"state": "idle"}
         # One lifecycle at a time: first-boot install, Start/Stop/Restart, an update,
         # the probe pack. `_busy` names the holder so a refusal can say why.
@@ -420,6 +425,7 @@ class Rig:
             "exit_code": b.exit_code,
             "snapshots": len(self.index.listing()),
             "pending_restart": self.pending_restart(),
+            "bot_api": self.bot_api,
             "last_job": self.last_job,
             "job": {
                 "what": self._busy,
@@ -1297,10 +1303,30 @@ class Rig:
         want = bool(rec and rec.get("bot") and self._bot_allowed(rec))
         if rec and rec.get("bot") and not want:
             self.slots.update(rec["id"], bot=False)
+        if not want:
+            self.bot_api = None
         try:
             self.install_pack(BOT_PACK_SRC, BOT_PACK_DIR, want)
+            if want:
+                self._pin_bot_api()
         except OSError as exc:
             print(f"[minecraft] bot pack not installed: {exc}", flush=True)
+
+    def _pin_bot_api(self) -> None:
+        """Point the installed bot pack at the betas of the BDS build about to start
+        (§B0 question 2), so a one-tap BDS update needs no PR. With no answer the
+        shipped pins stay, and status says they are unverified."""
+        running = install.installed_version(SERVER_DIR) or self.bds.version or ""
+        got = self.bot_resolver.resolve(running)
+        manifest = self.world_dir() / "behavior_packs" / BOT_PACK_DIR / "manifest.json"
+        if not manifest.is_file():
+            return  # a world BDS hasn't generated: no pack yet, so nothing to pin
+        if got["state"] == "ok":
+            botapi.apply(manifest, got["versions"])
+            self.bot_api = got
+        else:
+            self.bot_api = {**got, "versions": botapi.shipped(manifest)}
+            print(f"[minecraft] bot pack betas unverified: {got['why']}", flush=True)
 
     def _phase_of(self, rec: dict[str, Any]) -> str | None:
         # A phase from before the slot's world was (re)made is the old world's build.

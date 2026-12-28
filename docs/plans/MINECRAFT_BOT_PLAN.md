@@ -174,14 +174,22 @@ rest of the plan rests on, and the answers are written back into this section.
   - Driving the bot needs no new route. `scriptevent jb:bot {json}` goes through
     `POST /api/debug/minecraft/console`, and the answers come back as that call's reply
     lines, or in `GET …/logs` for a walk's later outcome.
-  - The manifest pins `@minecraft/server` `2.10.0-beta` and `@minecraft/server-gametest`
-    `1.0.0-beta`. Both are guesses until question 2 is answered.
+  - Question 2's code answer is `botapi.py`. npm lists each build's betas as
+    `X.Y.Z-beta.<build>-stable`, for example `@minecraft/server`
+    `2.13.0-beta.1.26.71-stable` for the box's BDS 1.26.71.1. At each start that installs
+    the pack, the wrapper looks the build up (cached, with a timeout), falls back to the
+    nearest lower patch of the same minor, and writes `X.Y.Z-beta` into the installed
+    copy's manifest. When npm can't answer, the shipped pins stay (`2.13.0-beta` and
+    `1.0.0-beta`), and `GET /status` reports `bot_api.state: "unverified"` with the reason;
+    otherwise it reports `ok` with the versions. B0 still checks on the box that BDS loads
+    the pinned modules.
   - The on-box steps are `MINECRAFT_HOME_TEST.md`, "The bot (B0)". Not built yet: the
     PWA's *test world (experimental)* label.
 - **Questions to answer on 1.26.x:**
   1. Does BDS honor the `level.dat` flag, and does `@minecraft/server-gametest` load on BDS
      with no GameTest running? Canopy says yes; check it on our build.
-  2. **Which beta module versions does this BDS build take**, and can the wrapper learn them
+  2. *(Answered in code; see "Built" above. It still needs the on-box load check.)*
+     **Which beta module versions does this BDS build take**, and can the wrapper learn them
      with no PR (a content-log line naming the available versions, or a file BDS ships)? BDS
      updates are one tap in the PWA (§M3), so the pin can't depend on a code change. If
      there's no way to learn them, the bot's status says "needs an update for BDS x.y" and

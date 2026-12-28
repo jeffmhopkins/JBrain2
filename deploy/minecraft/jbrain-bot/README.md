@@ -10,9 +10,16 @@ it is kept out of the always-installed `jbrain` pack. The wrapper (`../server.py
 the `test` mark and the Beta APIs flag in its real `level.dat`. It removes the pack from
 any other world.
 
-**The module versions in `manifest.json` are a guess for BDS 1.26.x.** B0 confirms them on
-the box (the plan's B0 question 2). A version BDS doesn't have is logged as a content error
-when the world loads.
+**The module versions follow the running BDS build.** A beta module exists only in the
+build it shipped with. Mojang publishes each build's betas to npm as
+`X.Y.Z-beta.<build>-stable`, for example `2.13.0-beta.1.26.71-stable`. At each start that
+installs this pack, the wrapper (`../botapi.py`) looks the build up on npm. BDS 1.26.71.1
+reads as 1.26.71, and a build with no betas of its own takes the nearest lower patch of
+the same minor. The wrapper writes `X.Y.Z-beta` into the installed copy's manifest, so a
+one-tap BDS update needs no PR. If npm can't answer, the shipped pins in `manifest.json`
+stay (`2.13.0-beta` and `1.0.0-beta`, for 1.26.71), and `GET /status` shows
+`bot_api.state: "unverified"` with the reason. A version BDS doesn't have is logged as a
+content error when the world loads.
 
 | `op` | Does | Answers |
 | --- | --- | --- |

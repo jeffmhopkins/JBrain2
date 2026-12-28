@@ -318,6 +318,20 @@ def _mc_data_in_tmp(
             monkeypatch.setattr(mod, name, data / rel if rel else data)
 
 
+@pytest.fixture(autouse=True)
+def _mc_no_npm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The wrapper looks the bot pack's betas up on npm at a start (botapi.py). No test
+    reaches the network: a test that wants an answer passes its own fetch."""
+    mod = sys.modules.get("botapi")
+    if mod is None:
+        return
+
+    def offline(url: str, _timeout: float) -> bytes:
+        raise OSError(f"no network in tests: {url}")
+
+    monkeypatch.setattr(mod, "_get", offline)
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _mc_sentinel_stays_empty() -> Iterator[None]:
     yield

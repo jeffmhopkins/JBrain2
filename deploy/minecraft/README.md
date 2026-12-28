@@ -69,6 +69,7 @@ wreck and Dave's welcome.
 | `server.py` | The sidecar's entry point: the HTTP control surface (`http.server`) and the `Rig` that runs lifecycle, world slots, backups, updates, pack installs, the travel log and the structure sweep. |
 | `bds.py` | The running BDS process: start/stop, the console pipe, per-command replies, the player list from the log, hot snapshots. |
 | `install.py` | Fetch, unpack and configure BDS in the data volume; the pinned `server.properties` defaults. |
+| `botapi.py` | The bot pack's beta script-module versions for the running BDS build, looked up on npm at each start the bot pack goes in, and written into the installed copy of its manifest. |
 | `worlds.py` | World slots (one loaded at a time; slot 1's folder is `world`) and the backup index (which slot, automatic vs the owner's, pinned, last downloaded). |
 | `leveldb.py` | A read-only reader for Mojang's LevelDB fork (zlib instead of Snappy). |
 | `nbt.py` | Little-endian NBT, bounds-checked for untrusted input. |

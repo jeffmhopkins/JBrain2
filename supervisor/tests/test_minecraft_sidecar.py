@@ -2809,3 +2809,50 @@ def test_the_experiments_and_bot_routes(monkeypatch: pytest.MonkeyPatch) -> None
         assert post("/worlds/slot4/experiments", {"beta_apis": False})[0] == 400
     finally:
         httpd.shutdown()
+
+
+def test_the_bot_pack_is_pinned_to_the_running_builds_betas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    botapi = server.botapi
+    monkeypatch.setattr(server.install, "apply_properties", lambda p, o: None)
+    monkeypatch.setattr(server.install, "installed_version", lambda d: "1.26.71.1")
+    rig = _world_rig(running=False)
+    monkeypatch.setattr(rig, "_apply_rules_when_up", lambda folder: None)
+    world = _test_world(rig, "slot1")
+    rig.set_experiments("slot1", {"beta_apis": True})
+    rig.set_bot("slot1", True)
+    asked: list[str] = []
+
+    def registry(url: str, _timeout: float) -> bytes:
+        asked.append(url)
+        tag = "1.26.71-stable"
+        v = "1.0.1" if url.endswith("gametest") else "2.13.0"
+        return json.dumps({"versions": {f"{v}-beta.{tag}": {}}}).encode()
+
+    rig.bot_resolver = botapi.Resolver(fetch=registry)
+    rig._start()
+    installed = world / "behavior_packs/jbrain_bot/manifest.json"
+    assert botapi.shipped(installed) == {
+        "@minecraft/server": "2.13.0-beta",
+        "@minecraft/server-gametest": "1.0.1-beta",
+    }
+    status = rig.bot_api
+    assert status is not None
+    assert status["state"] == "ok" and status["bds"] == "1.26.71.1"
+    # The registry down: the shipped pins stay, and status says they're a guess.
+    rig.bot_resolver = botapi.Resolver()  # conftest's offline stub
+    rig._start()
+    assert botapi.shipped(installed) == botapi.shipped(
+        DEPLOY / "minecraft/jbrain-bot/manifest.json"
+    )
+    status = rig.bot_api
+    assert status is not None
+    assert status["state"] == "unverified" and "OSError" in status["why"]
+    assert status["versions"]["@minecraft/server"] == "2.13.0-beta"
+    rig.set_bot("slot1", False)
+    rig._start()
+    assert rig.bot_api is None and asked
+    rig.bds.exit_code = None  # type: ignore[attr-defined]
+    rig.bds.started_at = None  # type: ignore[attr-defined]
+    assert rig.status()["bot_api"] is None  # what GET /status (and the debug API) show
