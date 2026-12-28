@@ -261,28 +261,28 @@ export async function backfillType(
 }
 
 /** Minutes for `from` to `to`, newest first and add-only, as the backfill is, at most
- *  `chunks` chunks: the oldest day reached, or null when none was (a read failed first, or
- *  `chunks` is 0). `done` hears each chunk saved, so a fill cut short is kept as far as it got. */
+ *  `chunks` chunks: whether it reached `from`. `done` hears the oldest day of each chunk saved,
+ *  so a fill cut short is kept as far as it got. */
 async function fillRange(
   b: NativeBridge,
   from: string,
   to: string,
   chunks: number,
   done: (reached: string) => void = () => {},
-): Promise<{ ok: boolean; left: number }> {
+): Promise<boolean> {
   let end = to;
   let left = chunks;
   while (end >= from) {
-    if (left === 0) return { ok: false, left };
+    if (left === 0) return false;
     const start = shiftDate(end, -(MINUTES_CHUNK_DAYS - 1));
     const first = start > from ? start : from;
     const got = await send(b, "heart", first, end, false, { minutes: "all" }).catch(() => null);
-    if (got === null) return { ok: false, left };
+    if (got === null) return false;
     left -= 1;
     done(first);
     end = shiftDate(first, -1);
   }
-  return { ok: true, left };
+  return true;
 }
 
 /** The days since the last routine sync with minutes (`synced`) that have left the recent
@@ -297,7 +297,7 @@ export async function fillGap(
   const oldest = shiftDate(today, -(SYNC_DAYS - 1));
   const lastRecent = shiftDate(synced, -(MINUTES_RECENT_DAYS - 1));
   const from = lastRecent > oldest ? lastRecent : oldest;
-  return (await fillRange(b, from, shiftDate(today, -MINUTES_RECENT_DAYS), SYNC_DAYS)).ok;
+  return fillRange(b, from, shiftDate(today, -MINUTES_RECENT_DAYS), SYNC_DAYS));
 }
 
 /** The one-time fill of the heart lines' minutes for the days before the routine sync's own:
@@ -313,10 +313,7 @@ export async function fillMinutes(
   const recent = shiftDate(today, -MINUTES_RECENT_DAYS);
   const done = readKey(MINUTES_FILLED_KEY);
   const to = done !== null && done <= recent ? shiftDate(done, -1) : recent;
-  const r = await fillRange(b, first, to, chunks, (reached) =>
-    writeKey(MINUTES_FILLED_KEY, reached),
-  );
-  return r.ok;
+  return fillRange(b, first, to, chunks, (reached) => writeKey(MINUTES_FILLED_KEY, reached));
 }
 
 function readKey(key: string): string | null {
@@ -463,6 +460,7 @@ export function useBurnedSync(onSynced: () => void) {
       if (type !== "heart" || saved === null || !minutes.current) continue;
       // The days the recent window passed by since the last such sync, before it moves on.
       if (await fillGap(b, day, readKey(MINUTES_SYNCED_KEY))) writeKey(MINUTES_SYNCED_KEY, day);
+      told.current();
     }
     if (minutes.current && types.includes("heart") && !minutesTried.current) {
       minutesTried.current = true;
