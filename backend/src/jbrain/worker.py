@@ -696,8 +696,14 @@ async def _run_jobs(
 # gateway may not be up yet either. One try at boot met "the database system is starting
 # up" (2026-12-14), was swallowed, and left the crashed Qwen4's RESIDENT row charged: the
 # warm keeper then refused to reload the model ("62.3 promised") until someone intervened.
+#
+# It must not give up either. An update starts the worker before it syncs the models and starts
+# the engine after, so a download keeps the gateway away for as long as it takes: 13 minutes on
+# 2026-12-28, past the five this used to try for, and the engine that came back was refused
+# room by its own row from before the update. Past the quick attempts it only slows down.
 RECONCILE_ATTEMPTS = 60
 RECONCILE_INTERVAL_S = 5.0
+RECONCILE_SLOW_INTERVAL_S = 15.0
 
 
 class _Running(Protocol):
@@ -714,13 +720,15 @@ async def reconcile_at_start(
     *,
     attempts: int = RECONCILE_ATTEMPTS,
     interval_s: float = RECONCILE_INTERVAL_S,
+    slow_interval_s: float = RECONCILE_SLOW_INTERVAL_S,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-) -> bool:
-    """Reconcile the ledger against what is running, retrying while either side is not up
-    yet. Returns whether it ran. Run beside the job loop, not before it: a box without the
-    local-LLM profile never answers `/running`, and five minutes of retries must not hold every
-    job up. Giving up leaves the next start to catch a phantom."""
-    for attempt in range(1, attempts + 1):
+) -> None:
+    """Reconcile the ledger against what is running, once, retrying for as long as either side
+    is not up yet. Run beside the job loop, not before it, and canceled with it: a box without
+    the local-LLM profile never answers `/running`."""
+    attempt = 0
+    while True:
+        attempt += 1
         try:
             # `running_states`, not `running`: an unreachable gateway reads as an empty set
             # there, and reconciling against that would discharge every live model.
@@ -733,16 +741,16 @@ async def reconcile_at_start(
             after = await gateway.running_states() or {}
             phantoms, foreign = await ledger.reconcile(set(states) | set(after))
         except Exception as exc:
-            if attempt == attempts:
-                log.warning("worker.reservations_reconcile_gave_up", error=str(exc))
-                return False
-            log.info("worker.reservations_reconcile_retry", attempt=attempt, error=str(exc))
-            await sleep(interval_s)
+            if attempt < attempts:
+                log.info("worker.reservations_reconcile_retry", attempt=attempt, error=str(exc))
+            elif attempt == attempts:
+                # Said once: a box with no local engine would log it for good.
+                log.warning("worker.reservations_reconcile_waiting", error=str(exc))
+            await sleep(interval_s if attempt < attempts else slow_interval_s)
             continue
         if phantoms or foreign:
             log.warning("worker.reservations_reconciled", phantoms=len(phantoms), foreign=foreign)
-        return True
-    return False
+        return
 
 
 async def run() -> None:
@@ -1208,7 +1216,7 @@ async def run() -> None:
     preconditions: dict[str, Precondition] = {
         "reasoning_model_loaded": model_already_loaded(router, llm_gateway, task="triage.classify"),
     }
-    reconcile_task: asyncio.Task[bool] | None = None
+    reconcile_task: asyncio.Task[None] | None = None
     try:
         # The shadow dispatcher reads its `workflow_dispatch` gate through the same
         # live settings store the LLM router uses, so the operator can silence it
