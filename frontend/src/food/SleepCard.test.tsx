@@ -29,44 +29,38 @@ const night: Night = {
 };
 
 describe("SleepCard (F5)", () => {
-  it("shows asleep time, bed to wake, the stages bar and the resting rate", () => {
-    render(<SleepCard sleep={night} restingBpm={58} isToday />);
-    const card = screen.getByRole("region", { name: "Sleep and heart rate" });
+  it("shows asleep time, bed to wake and the stages bar, and no heart rate", () => {
+    render(<SleepCard sleep={night} isToday />);
+    const card = screen.getByRole("region", { name: "Sleep" });
     expect(within(card).getByText("Last night")).toBeInTheDocument();
     expect(within(card).getByText("7h 18m")).toBeInTheDocument();
     expect(card).toHaveTextContent("11:10 PM6:50 AM");
     const bar = within(card).getByRole("img", { name: /Stages: deep 1h 48m/ });
     expect(bar.querySelectorAll(".food-stage")).toHaveLength(4);
     expect(bar.querySelector(".food-stage-awake")).not.toBeNull();
-    expect(card).toHaveTextContent("Resting heart rate 58 bpm");
+    expect(card).not.toHaveTextContent("bpm");
     expect(card).not.toHaveTextContent("vs 7-day");
   });
 
-  it("sets the night and the resting rate against the 7 before", () => {
-    const { rerender } = render(
-      <SleepCard sleep={night} restingBpm={71} asleepAvg7={412} restingAvg7={66.6} isToday />,
-    );
-    const card = screen.getByRole("region", { name: "Sleep and heart rate" });
+  it("sets the night against the 7 before", () => {
+    const { rerender } = render(<SleepCard sleep={night} asleepAvg7={412} isToday />);
+    const card = screen.getByRole("region", { name: "Sleep" });
     expect(within(card).getByText("+26m vs 7-day")).toBeInTheDocument();
-    expect(card).toHaveTextContent("Resting heart rate 71 bpm · 7-day 67");
-    rerender(<SleepCard sleep={night} restingBpm={null} asleepAvg7={480} isToday />);
+    rerender(<SleepCard sleep={night} asleepAvg7={480} isToday />);
     expect(screen.getByText("−42m vs 7-day")).toBeInTheDocument();
   });
 
   it("opens the night from anywhere on the card, once there are stages to show", () => {
     const open = vi.fn();
-    const { rerender } = render(<SleepCard sleep={night} restingBpm={58} isToday onOpen={open} />);
+    const { rerender } = render(<SleepCard sleep={night} isToday onOpen={open} />);
     fireEvent.click(screen.getByRole("button", { name: "See the night" }));
     expect(open).toHaveBeenCalledTimes(1);
-    rerender(<SleepCard sleep={{ ...night, stages: [] }} restingBpm={58} isToday onOpen={open} />);
+    rerender(<SleepCard sleep={{ ...night, stages: [] }} isToday onOpen={open} />);
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("shows the resting rate alone, and nothing with neither", () => {
-    const { rerender } = render(<SleepCard sleep={null} restingBpm={61} isToday={false} />);
-    expect(screen.queryByText("Last night")).toBeNull();
-    expect(screen.getByText("61 bpm")).toBeInTheDocument();
-    rerender(<SleepCard sleep={null} restingBpm={null} isToday />);
+  it("shows nothing with no night", () => {
+    render(<SleepCard sleep={null} isToday={false} />);
     expect(screen.queryByRole("region")).toBeNull();
   });
 });
@@ -167,8 +161,8 @@ describe("Log filter bar", () => {
 describe("SleepCard waiting for last night", () => {
   it("says last night isn't in yet on today, with Check again, when the phone syncs sleep", () => {
     const check = vi.fn();
-    render(<SleepCard sleep={null} restingBpm={null} isToday onCheckAgain={check} />);
-    const card = screen.getByRole("region", { name: "Sleep and heart rate" });
+    render(<SleepCard sleep={null} isToday onCheckAgain={check} />);
+    const card = screen.getByRole("region", { name: "Sleep" });
     expect(card).toHaveTextContent("Not in from your watch yet");
     fireEvent.click(within(card).getByRole("button", { name: "Check again" }));
     expect(check).toHaveBeenCalledTimes(1);
@@ -176,10 +170,10 @@ describe("SleepCard waiting for last night", () => {
 
   it("stays hidden on another day, or when the phone doesn't sync sleep", () => {
     const { container } = render(
-      <SleepCard sleep={null} restingBpm={null} isToday={false} onCheckAgain={() => {}} />,
+      <SleepCard sleep={null} isToday={false} onCheckAgain={() => {}} />,
     );
     expect(container).toBeEmptyDOMElement();
-    const plain = render(<SleepCard sleep={null} restingBpm={null} isToday />);
+    const plain = render(<SleepCard sleep={null} isToday />);
     expect(plain.container).toBeEmptyDOMElement();
   });
 });

@@ -2,14 +2,18 @@
 // once, looked at through one window that every chart shares, so a pinch or a pan on any of them
 // moves all of them. Each row is a band chart: the average glowing inside its low-to-high band,
 // bucketed by day, week or month as the window widens. The span chips ease the window to the last
-// week, month, quarter, half or year. A night held on the sleep chart opens that night's stages.
+// week, month, quarter, half or year. Pinched in past three days the axis reads hours: heart rate
+// draws the phone's minute averages and weight each weigh-in where it fell (owner, 2026-12-28:
+// "make sure the trends page ends up having full resolution"); calories and sleep are one number
+// a day on the box, so a day stays their finest. A night held on the sleep chart opens that
+// night's stages.
 // The Food screen's Trends tab; Back (the gesture) returns to Today.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import { useBackLayer } from "../backLayers";
-import { BandChart } from "./BandChart";
-import { HeartDaySheet } from "./HeartDaySheet";
+import { BandChart, type FinePt, between, fineX } from "./BandChart";
+import { HeartDaySheet, dayBounds } from "./HeartDaySheet";
 import { SleepNight } from "./SleepNight";
 import { summarize } from "./bands";
 import { useChartWindow } from "./chartWindow";
@@ -24,7 +28,7 @@ import {
   shortDate,
   weighInsByDay,
 } from "./trends";
-import type { FoodTrends, TrendDay } from "./types";
+import type { FoodTrends, HeartSample, TrendDay } from "./types";
 
 export function TrendsView({
   onBack,
@@ -77,7 +81,10 @@ export function TrendsView({
 }
 
 const DEFAULT_SPAN = SPANS[2];
-const MIN_SPAN = 5;
+/** The narrowest window, in days: six hours, where a minute of heart rate is a few pixels. */
+const MIN_SPAN = 0.25;
+/** At this many days or fewer the rows draw their readings by the hour. */
+const FINE_DAYS = 3;
 
 function Body({
   trends,
@@ -97,6 +104,11 @@ function Body({
   const [cursor, setCursor] = useState<number | null>(null);
   const [night, setNight] = useState<string | null>(null);
   const [heartDay, setHeartDay] = useState<string | null>(null);
+  // Each day's minute heart rate, read once the window is narrow enough to draw it.
+  const [minutes, setMinutes] = useState<ReadonlyMap<string, HeartSample[]>>(new Map());
+  const asked = useRef(new Set<string>());
+  // Bumped when the year is read again, so a read that started before it is dropped.
+  const generation = useRef(0);
   const dateOf = useCallback(
     (i: number) => new Date(`${days[Math.max(0, Math.min(n - 1, i))]?.date ?? today}T12:00`),
     [days, n, today],
@@ -112,12 +124,75 @@ function Body({
       heart: dayValues(days, (d) => d.resting_bpm ?? null),
     };
   }, [days, trends.weights, today]);
+  const fineOn = ctl.w.b - ctl.w.a <= FINE_DAYS;
+  // The days in view, a day either side so a pan finds its line already there.
+  const fineFrom = Math.max(0, Math.floor(ctl.w.a) - 1);
+  const fineTo = Math.min(n, Math.ceil(ctl.w.b) + 1);
+  const wantDays = fineOn
+    ? days
+        .slice(fineFrom, fineTo)
+        .filter((d) => !minutes.has(d.date) && !asked.current.has(d.date))
+        .map((d) => d.date)
+    : [];
+  const wantKey = wantDays.join(",");
+  useEffect(() => {
+    if (!wantKey) return;
+    for (const date of wantKey.split(",")) {
+      if (asked.current.has(date)) continue;
+      // Asked once: a window that shifts while the read is out doesn't ask again.
+      asked.current.add(date);
+      const { t0, t1 } = dayBounds(date);
+      const gen = generation.current;
+      api
+        .foodHeartDay(date, tzOffsetMinutes(t0), tzOffsetMinutes(t1))
+        .then((d) => {
+          if (gen === generation.current) setMinutes((m) => new Map(m).set(date, d.samples));
+        })
+        // A day that won't load is drawn without its minutes, and asked for again next pinch.
+        .catch(() => {
+          if (gen === generation.current) asked.current.delete(date);
+        });
+    }
+  }, [wantKey]);
+  // A sync or a reload read the year again: today's minutes have grown, so read them again too.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `trends` changing is the signal.
+  useEffect(() => {
+    generation.current += 1;
+    asked.current.clear();
+    setMinutes(new Map());
+  }, [trends]);
+  // Leaving the hours, a held moment becomes its day again: the rows read days there.
+  useEffect(() => {
+    if (!fineOn && cursor !== null && !Number.isInteger(cursor)) setCursor(Math.floor(cursor));
+  }, [fineOn, cursor]);
+  const index = useMemo(() => new Map(days.map((d, i) => [d.date, i])), [days]);
+  const fine = useMemo(() => {
+    const at = (iso: string): number | null => {
+      const t = new Date(iso);
+      const i = index.get(localDate(t));
+      return i === undefined ? null : fineX(i, t.getTime(), dateOf);
+    };
+    const heart: FinePt[] = [];
+    for (const d of days) {
+      for (const s of minutes.get(d.date) ?? []) {
+        const x = at(s.at);
+        if (x !== null) heart.push({ x, v: s.bpm });
+      }
+    }
+    heart.sort((p, q) => p.x - q.x);
+    const weight = trends.weights
+      .map((e) => ({ x: at(e.measured_at), v: e.value }))
+      .filter((q): q is FinePt => q.x !== null)
+      .sort((p, q) => p.x - q.x);
+    return { heart, weight };
+  }, [days, minutes, trends.weights, index, dateOf]);
   const view = (v: ReadonlyArray<number | null>) => summarize(inWindow(v, ctl.w));
   const any = (v: ReadonlyArray<number | null>) => v.some((x) => x != null);
   const span = ctl.w.b - ctl.w.a;
   const atEnd = ctl.w.b >= n - 0.5;
   const shown = inWindow(days, ctl.w);
-  const picked: TrendDay | undefined = cursor === null ? undefined : days[cursor];
+  // Fine, the cursor is a moment, not a day: the day it falls in.
+  const picked: TrendDay | undefined = cursor === null ? undefined : days[Math.floor(cursor)];
 
   const ends = edgeWeeks(series.weight, ctl.w);
   const lastWeek = ends?.last ?? null;
@@ -126,7 +201,11 @@ function Body({
   const eaten = view(series.eaten);
   const burned = view(series.burned);
   const sleep = view(series.sleep);
-  const heart = view(series.heart);
+  // Fine, the heart row's figures are the minutes in view, as its line is.
+  const heartFine = fineOn
+    ? summarize(between(fine.heart, ctl.w.a, ctl.w.b).map((q) => q.v))
+    : null;
+  const heart = heartFine ?? view(series.heart);
   const protein = summarize(shown.filter((d) => d.date !== today).map((d) => d.protein_g));
   const logged = shown.filter((d) => d.meals > 0).length;
 
@@ -151,7 +230,11 @@ function Body({
           );
         })}
       </fieldset>
-      <p className="ft-readout-hint">Pinch to zoom · drag to pan · hold to read a day</p>
+      <p className="ft-readout-hint">
+        {fineOn
+          ? "Pinch to zoom · drag to pan · hold to read a minute"
+          : "Pinch to zoom · drag to pan · hold to read a day"}
+      </p>
 
       <section className="food-card food-pad ft-card" aria-label="Weight">
         <div className="ft-head">
@@ -189,6 +272,8 @@ function Body({
               height={170}
               fmt={(v) => `${weightText(v)} ${trends.unit}`}
               live={false}
+              fineBelow={FINE_DAYS}
+              fine={{ pts: fine.weight, dots: true }}
             />
             <Legend tone="steel" what="Average" />
           </>
@@ -234,6 +319,7 @@ function Body({
               height={170}
               fmt={(v) => kcalText(v)}
               live={false}
+              fineBelow={FINE_DAYS}
             />
             <div className="ft-legend">
               <span>
@@ -291,6 +377,7 @@ function Body({
             height={150}
             fmt={(v) => minutesText(v * 60)}
             yfmt={(v) => `${v}h`}
+            fineBelow={FINE_DAYS}
           />
           {picked?.asleep_min != null && (
             <button type="button" className="ft-night" onClick={() => setNight(picked.date)}>
@@ -304,7 +391,9 @@ function Body({
         <section className="food-card food-pad ft-card" aria-label="Heart rate">
           <div className="ft-head">
             <div className="food-grow">
-              <span className="food-lab">Heart rate · resting</span>
+              <span className="food-lab">
+                {heartFine ? "Heart rate · by the minute" : "Heart rate · resting"}
+              </span>
               {heart ? (
                 <span className="food-mid">
                   {Math.round(heart.avg)}
@@ -324,7 +413,7 @@ function Body({
             )}
           </div>
           <BandChart
-            label="Resting heart rate"
+            label={heartFine ? "Heart rate by the minute" : "Resting heart rate"}
             tone="rose"
             values={series.heart}
             dateOf={dateOf}
@@ -333,6 +422,8 @@ function Body({
             onCursor={setCursor}
             height={130}
             fmt={(v) => `${Math.round(v)} bpm`}
+            fineBelow={FINE_DAYS}
+            fine={{ pts: fine.heart }}
           />
           {picked?.resting_bpm != null && (
             <button type="button" className="ft-heart" onClick={() => setHeartDay(picked.date)}>

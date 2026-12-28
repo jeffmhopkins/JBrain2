@@ -18,6 +18,8 @@ export interface Bucket {
   q3: number;
   avg: number;
   n: number;
+  /** Under a week, the trailing week's mean the band is drawn around (withTrail). */
+  trail?: number;
 }
 
 /** Bucket sizes in days, smallest first: a bucket never gets thinner than `minPx` on screen. */
@@ -73,9 +75,11 @@ export function buckets(
 }
 
 /** Under a week a bucket holds too few readings for a band (one day's low and high are one
- *  number) and its mean jumps about, so there the band is the trailing week's spread and the line
- *  the trailing week's mean, ending at the bucket's last day. A week and wider use the bucket's
- *  own readings. */
+ *  number), so there the band is the trailing week's spread, ending at the bucket's last day. The
+ *  line stays the bucket's own mean: zoomed in to days, it runs through each day's own reading
+ *  (owner, 2026-12-28: "make sure the trends page ends up having full resolution"), and the
+ *  trailing week's mean is kept as `trail` for the readout. A week and wider use the bucket's own
+ *  readings for both. */
 export const TRAIL_DAYS = 7;
 
 export function withTrail(
@@ -85,7 +89,7 @@ export function withTrail(
   return bs.map((b) => {
     if (b.e - b.s >= TRAIL_DAYS) return b;
     const t = summarize(values.slice(Math.max(0, b.e - TRAIL_DAYS), b.e));
-    return t ? { ...b, min: t.min, max: t.max, q1: t.q1, q3: t.q3, avg: t.avg } : b;
+    return t ? { ...b, min: t.min, max: t.max, q1: t.q1, q3: t.q3, trail: t.avg } : b;
   });
 }
 

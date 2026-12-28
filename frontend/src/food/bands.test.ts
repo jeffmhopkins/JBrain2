@@ -44,12 +44,13 @@ describe("band arithmetic", () => {
     ]);
   });
 
-  it("gives a bucket under a week the trailing week's spread and mean", () => {
+  it("gives a bucket under a week the trailing week's spread, keeping its own mean", () => {
     const values = [10, 20, 30, 40, 50, 60, 70, 80];
     const [one] = withTrail(buckets(values, { a: 7, b: 8 }, 1).slice(-1), values);
-    expect(one).toMatchObject({ s: 7, min: 20, max: 80, avg: 50 });
+    // The line runs through the day's own reading, not the week's mean.
+    expect(one).toMatchObject({ s: 7, min: 20, max: 80, avg: 80, trail: 50 });
     const [two] = withTrail([buckets(values, { a: 4, b: 6 }, 2)[1] as Bucket], values);
-    expect(two).toMatchObject({ s: 4, e: 6, min: 10, max: 60, avg: 35 });
+    expect(two).toMatchObject({ s: 4, e: 6, min: 10, max: 60, avg: 55, trail: 35 });
     const wide = buckets(values, { a: 0, b: 8 }, 7).slice(0, 1);
     expect(withTrail(wide, values)).toEqual(wide);
   });

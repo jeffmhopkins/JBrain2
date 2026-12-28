@@ -1276,13 +1276,22 @@ as mocked.
   empty list clears them. `GET /day` adds `heart_samples` (`{at, bpm}`) from bed to wake of its
   night. Needs the phone app update as well as the box's.
 - **The day's heart rate** (`HeartDaySheet`, 2026-12-28): the same minutes from local midnight to
-  midnight, opened from Today's "See the day's heart rate" under the resting rate and from a day
-  held on Trends' heart card. A rose line and area with the day's peak marked, pinch to zoom to
+  midnight, opened from Today's heart rate card and from a day held on Trends' heart card. A rose line and area with the day's peak marked, pinch to zoom to
   half an hour, hold to read a minute, a day back or forward in its head, and the day's resting,
   lowest, average and highest. `GET /heart/day?date=&tz_offset_minutes=&end_tz_offset_minutes=` answers the
   figures and the slices of that local day (`FoodRepo.heart_line`), empty rather than 404 for a
   day with none; the two offsets are the clock's at each midnight, so a DST day runs its real 23
   or 25 hours, and the sheet's window is that day's own minutes.
+- **Today's heart rate card and Trends at full resolution** (owner, 2026-12-28: the pill in Last
+  night "looks tacked on", and "make sure the trends page ends up having full resolution"). Today
+  gives the day's heart rate its own card under Last night (`HeartCard`): resting against the 7
+  days before, the day's minute line small, lowest and highest; the whole card opens the day.
+  Trends zooms to six hours (was five days). At three days or narrower the axis reads the wall
+  clock, heart rate draws the minutes in view (read a day at a time through `GET /heart/day` as
+  the window reaches it) with that row's figures from them, weight marks each weigh-in where it
+  fell, and the cursor reads a minute, not a day. Zoomed to days, every line runs through each
+  day's own value; the band stays the trailing week's spread, and its mean moves to the readout.
+  Calories burned and sleep are one number a day on the box, so a day stays their finest.
 
 ### F8 · Food references: USDA and Open Food Facts on the box, searched by the model
 

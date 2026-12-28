@@ -24,6 +24,7 @@ import { EnergyDay } from "../food/EnergyDay";
 import { FavouritesSheet, MakeFavouriteSheet } from "../food/FavouriteSheets";
 import { FixLineSheet } from "../food/FixLineSheet";
 import { FoodRefsSheet } from "../food/FoodRefsSheet";
+import { HeartCard } from "../food/HeartCard";
 import { HeartDaySheet } from "../food/HeartDaySheet";
 import { LogTab } from "../food/LogTab";
 import { MealSheet, type Taken } from "../food/MealSheet";
@@ -850,13 +851,17 @@ export function FoodScreen({
               />
               <SleepCard
                 sleep={shown.sleep ?? null}
-                restingBpm={shown.resting_bpm ?? null}
                 asleepAvg7={shown.asleep_avg7 ?? null}
-                restingAvg7={shown.resting_avg7 ?? null}
                 isToday={isToday}
                 onCheckAgain={health.held.includes("sleep") ? health.checkAgain : undefined}
                 onOpen={() => setNight(shown.date)}
-                onHeart={() => setHeartDay(shown.date)}
+              />
+              <HeartCard
+                date={shown.date}
+                restingBpm={shown.resting_bpm ?? null}
+                restingAvg7={shown.resting_avg7 ?? null}
+                refresh={reloads + burnedSyncs}
+                onOpen={() => setHeartDay(shown.date)}
               />
               {health.state === "ask" && (
                 <section className="food-card food-pad food-hc" aria-label="Health Connect">
