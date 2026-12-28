@@ -63,6 +63,8 @@ class Media:
         self._max_total = max_total
         self._lock = threading.Lock()
         self._live: dict[str, float] = {}
+        # The cast each clip is playing under, so a stop or a replacement frees its disk.
+        self._casts: dict[str, str] = {}
 
     def receive(self, body: Source, length: int, ttl_s: float) -> str:
         """Write `length` bytes of `body` as a new clip and offer it for `ttl_s`. Raises
@@ -107,9 +109,23 @@ class Media:
         p = self._root / f"{nonce}.mp4"
         return p if p.is_file() else None
 
+    def bind(self, cast_id: str, nonce: str) -> None:
+        with self._lock:
+            if nonce in self._live:
+                self._casts[cast_id] = nonce
+
+    def drop_cast(self, cast_id: str) -> None:
+        """The clip the cast played, once the cast is over: stopped, or replaced on its TV."""
+        with self._lock:
+            nonce = self._casts.pop(cast_id, None)
+        if nonce is not None:
+            self.drop(nonce)
+
     def drop(self, nonce: str) -> None:
         with self._lock:
             self._live.pop(nonce, None)
+            for k in [k for k, v in self._casts.items() if v == nonce]:
+                del self._casts[k]
         (self._root / f"{nonce}.mp4").unlink(missing_ok=True)
 
     def sweep(self) -> None:
@@ -118,11 +134,23 @@ class Media:
             gone = [k for k, until in self._live.items() if until <= now]
             for k in gone:
                 del self._live[k]
+            for k in [k for k, v in self._casts.items() if v in gone]:
+                del self._casts[k]
         for k in gone:
             (self._root / f"{k}.mp4").unlink(missing_ok=True)
 
     def close(self) -> None:
         shutil.rmtree(self._root, ignore_errors=True)
+
+
+def drain(body: Source, length: int) -> None:
+    """Read and discard `length` bytes of an upload that is refused after it was sized."""
+    left = length
+    while left > 0:
+        chunk = body.read(min(CHUNK, left))
+        if not chunk:
+            return
+        left -= len(chunk)
 
 
 def byte_range(header: str, size: int) -> tuple[int, int] | None:

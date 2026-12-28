@@ -2776,3 +2776,74 @@ def test_a_remote_button_the_tv_never_answered_or_refused_says_so(
     cc.answer = None
     monkeypatch.setattr(tvs, "CONTROL_ANSWER_S", 0.05)
     assert fleet.control(TV, cast_id, "pause")["why"] == "no_answer"
+
+
+def _clip_files(clips: Any) -> list[Path]:
+    return sorted(p for p in clips._root.iterdir() if p.suffix == ".mp4")
+
+
+def test_a_stopped_clip_frees_its_disk_at_once() -> None:
+    """A clip can be gigabytes, held until its own end: a stop gives the disk back."""
+    (code, _, _), fleet, clips = _play()
+    assert code == 202 and len(_clip_files(clips)) == 1
+    stop = json.dumps({"cast_id": "c1"}).encode()
+    out = server.route(
+        "POST",
+        f"/tvs/{TV}/stop",
+        AUTH,
+        stop,
+        fleet,
+        server.Frames(),
+        token=lambda: b"tok",
+        clips=clips,
+    )
+    assert out[0] == 200 and _clip_files(clips) == []
+
+
+def test_a_clip_put_in_anothers_place_frees_the_one_it_replaced() -> None:
+    import io
+
+    class Replaces(FakeFleet):
+        def cast(self, *a: Any, **k: Any) -> dict[str, Any]:
+            out = super().cast(*a, **k)
+            if len(self.casts) == 2:
+                return {**out, "cast_id": "c2", "replaced": "c1"}
+            return out
+
+    fleet, clips = Replaces(), media.Media(Path(__import__("tempfile").mkdtemp()))
+    for replace in ("", "&replace=1"):
+        reply = server.play(
+            f"/tvs/{TV}/play?seconds=40&title=S{replace}",
+            AUTH,
+            len(MP4),
+            io.BytesIO(MP4),
+            fleet,
+            clips,
+            token=lambda: b"tok",
+            address_for=lambda host: "192.168.1.10",
+            frames=server.Frames(),
+        )
+        assert reply[0] == 202
+    (left,) = _clip_files(clips)
+    assert fleet.casts[1][1].endswith(left.name)
+
+
+def test_a_full_store_reads_off_the_upload_before_it_answers(tmp_path: Path) -> None:
+    """Answered before the body is read, a streamed upload is cut mid-write and the api
+    can only call the sidecar unreachable; read off, the api hears the 507."""
+    import io
+
+    root = tmp_path / "clips"
+    clips = media.Media(root, max_total=len(MP4))
+    clips.receive(io.BytesIO(MP4), len(MP4), ttl_s=60)
+    body = io.BytesIO(MP4)
+    reply = server.play(
+        f"/tvs/{TV}/play?seconds=40&title=S",
+        AUTH,
+        len(MP4),
+        body,
+        FakeFleet(),
+        clips,
+        token=lambda: b"tok",
+    )
+    assert reply[0] == 507 and body.tell() == len(MP4)

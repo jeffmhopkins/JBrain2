@@ -175,7 +175,8 @@ could cast that to a TV"* (no interaction needed). Shipped for Jerv's `cast_to_t
   video first and casts that. Interactive pages would need a registered receiver app, which the
   owner said is not wanted.
 - **The sidecar.** `POST /tvs/<id>/play` takes the MP4 as its body (up to 2 GB, and 4 GB on offer
-  at once), writes it to
+  at once; a clip is deleted as soon as its cast is stopped or replaced, not only at its end, and
+  a full store reads off the upload before its 507 so the api hears why), writes it to
   disk in chunks, and serves it under a one-time `/media/<nonce>.mp4` with byte ranges, so the
   container's 128 MB is never the limit. The gate is the same; a clip may run up to 30 minutes
   (`gate.MAX_MEDIA_S`), and the box quits it a moment after its end, only while it is ours.
