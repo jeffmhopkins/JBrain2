@@ -20,12 +20,17 @@
      still notices the cat (owner's pick, 2026-12-25). The clip runs PRE_MS before the jump
      and POST_MS after it. While a conversation is going (a person's words in TALK_MS), a
      motion clip asks for no turn of its own: it waits up to TALK_TTL_MS for the next one,
-     most often the reply to that person, and rides it, marked as filmed while they talked
+     most often the reply to that person, and rides it, marked as filmed while they talked,
+     with the ring's newest frame after it so the reply still sees the present
      (owner, 2026-12-28: "if we're having a conversation, motion shouldn't interrupt it like
      that. But obviously if we are not talking and he's sitting there by himself and he
      detects motion, that should trigger a turn"). In twelve minutes with the owner and two
      kids that day, motion filmed every 20 s, and 22 of his 23 remarks of his own came from a
-     clip, talking over the room. If the talk ends while the clip waits, it asks as before.
+     clip, talking over the room. The talk is the page's _humanT (a person's turn that reached
+     him), never a raw transcript: a phantom "thank you" or his own echo, which the page drops,
+     must not keep an empty room quiet. If the talk ends while the clip waits, it asks as
+     before, with a fresh TTL_MS to find a turn; if the TALK_TTL_MS runs out first, it is
+     dropped, since motion that waited out a whole conversation is old news.
    - ASKED: a person's words "watch this" (and the like) film the next AHEAD_MS.
    - HIS OWN: "watch":true in his reply films the next AHEAD_MS, at most once every
      SELF_GAP_MS (ASK_GAP_MS on a turn answering his person, who asked him to look), and never
@@ -146,7 +151,7 @@
   function make(opt) {
     opt = opt || {};
     var ring = [], clip = null, lastClipT = -Infinity, lastAskT = -Infinity, lastSelfT = -Infinity;
-    var rideT = -Infinity, watchRes = null, talkT = -Infinity;
+    var rideT = -Infinity, watchRes = null;
     var prevLuma = null, faceT = -Infinity, log = opt.log || function () {};
     function ttl(c) { return c.talk ? TALK_TTL_MS : TTL_MS; }
     function start(now, why, t0, t1) {
@@ -157,8 +162,8 @@
     var me = {
       /* One camera tick. `s` carries the page's state: now, camOn, hidden, luma, fd (the 48x36
          frame difference), asleep, dreaming, paused, travel, selfMove (his own gesture or
-         walk), riding, act (the phone's motion level), face (a detector sees one) and speechT
-         (when someone last started talking). `grab()` returns a fresh base64 frame or "". */
+         walk), riding, act (the phone's motion level), face (a detector sees one), speechT
+         (when someone last started talking) and humanT (a person's last turn). `grab()` returns a fresh base64 frame or "". */
       tick: function (s, grab) {
         var now = s.now, shift = prevLuma === null || !(s.luma >= 0) ? 0 : s.luma - prevLuma;
         prevLuma = s.luma >= 0 ? s.luma : null;
@@ -183,8 +188,9 @@
           clip.ready = true; clip.readyT = now;
         }
         if (clip && clip.ready && !clip.taken) {
-          var talking = clip.why === "motion" && now - talkT < TALK_MS;
+          var talking = clip.why === "motion" && s.humanT > 0 && now - s.humanT < TALK_MS;
           if (talking && !clip.talk) { clip.talk = true; log("clip_rides", {}); }
+          else if (!talking && clip.talk) { clip.talk = false; clip.readyT = now; }
           if (now - clip.readyT > ttl(clip)) { log("clip_dropped", { why: clip.why, talk: clip.talk ? 1 : 0 }); clip = null; return null; }
           if (!talking && now - clip.tryT >= RETRY_MS) { clip.tryT = now; return { think: moment(clip.why), why: clip.why }; }
         }
@@ -192,7 +198,6 @@
       },
       /* A person's words: "watch this" films what comes next. */
       heard: function (txt, now) {
-        if (typeof txt === "string" && txt.trim()) talkT = now;
         if (typeof txt !== "string" || !ASK_RE.test(txt) || now - lastAskT < ASK_GAP_MS) return false;
         if (clip && clip.why === "motion" && clip.talk) clip = null;   // what they ask him to watch outranks motion waiting on the talk
         if (clip) return false;
@@ -215,7 +220,11 @@
         if (!clip || !clip.ready || clip.taken || now - clip.readyT > ttl(clip)) return null;
         clip.taken = true;
         var c = clip; clip = null;
-        if (c.talk) c.frames.forEach(function (f) { f.c.talk = 1; });
+        if (c.talk) {
+          c.frames.forEach(function (f) { f.c.talk = 1; });
+          var nf = ring[ring.length - 1];
+          if (nf && nf.t > c.frames[c.frames.length - 1].t + 1000) c.frames.push({ t: nf.t, j: nf.j });
+        }
         log("clip_sent", { why: c.why, n: c.frames.length, ms: c.frames[c.frames.length - 1].t - c.frames[0].t });
         return { frames: c.frames, why: c.why };
       },

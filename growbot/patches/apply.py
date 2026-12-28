@@ -6688,7 +6688,8 @@ CLIP_PATCHES: list[tuple[str, str, str, int]] = [
         'luma:luma,fd:frameDiff,asleep:energyState==="asleep",dreaming:!!dreaming,paused:!!paused,'
         'travel:typeof TRAVEL!=="undefined"&&!!TRAVEL,selfMove:!!_motion||Date.now()<selfMoveUntil,'
         'riding:typeof _rideOn!=="undefined"&&!!_rideOn,act:typeof _actEMA==="number"?_actEMA:0,'
-        "face:!!(faceAPI&&faceSeen),speechT:typeof vadStartT===\"number\"?vadStartT:0},camV,LOW_POWER,"
+        "face:!!(faceAPI&&faceSeen),speechT:typeof vadStartT===\"number\"?vadStartT:0,"
+        "humanT:typeof _humanT===\"number\"?_humanT:0},camV,LOW_POWER,"
         'function(m,why){ if(why!=="motion"&&(vadOn||Date.now()<vadHoldUntil)) return; think(m,why==="motion"?"tick":"event",{clip:why}); });'
         " }catch(_gbCt){}",
         1,
