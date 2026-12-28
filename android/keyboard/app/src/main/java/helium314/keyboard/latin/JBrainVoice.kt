@@ -564,7 +564,7 @@ class JBrainVoice(private val ime: LatinIME) {
         note = words
         changed()
         main.removeCallbacks(clearNote)
-        main.postDelayed(clearNote, NOTE_MS)
+        main.postDelayed(clearNote, noteMs(words))
     }
 
     private val clearNote = Runnable {
@@ -1158,6 +1158,9 @@ class JBrainVoice(private val ime: LatinIME) {
         // Raw, under the app's lift: speech at arm's length is about -45 dBFS here.
         private const val QUIET = 0.003
         private const val NOTE_MS = 4_000L
+
+        /** Long enough to read [words], and for one that scrolls to pass across the bar. */
+        fun noteMs(words: String): Long = (1_500L + words.length * 90L).coerceIn(NOTE_MS, 12_000L)
         private const val CONTEXT = 64
         private const val MAX_REWRITE = 4000
         private const val MAX_PLACED = 8

@@ -49,7 +49,19 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
 
     private val tools = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private val chips = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-    private val toolNote = label()
+    // A note too long for the bar scrolls across it rather than being cut off (owner, 2026-12-28:
+    // "I can't read it all").
+    private val toolNote = label().apply {
+        ellipsize = TextUtils.TruncateAt.MARQUEE
+        // Across once, then it goes on its own; a tap shows the whole of it.
+        marqueeRepeatLimit = 1
+        isSingleLine = true
+        setHorizontallyScrolling(true)
+        setOnClickListener {
+            val words = text?.toString().orEmpty()
+            if (words.isNotEmpty()) android.widget.Toast.makeText(context, words, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
     private val undo = icon(R.drawable.ic_undo_rounded, R.string.jbrain_undo, plain = true) { voice.undo() }
     private val presets = mutableMapOf<String, View>()
     private var busy: View? = null
@@ -203,8 +215,10 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         // Suggestions take its place, mic on or not, except while the Ask box is typed in: they would hide it.
         visibility = if (stripShown && (asking || !suggesting)) VISIBLE else GONE
         val note = voice.note
-        toolNote.text = note
+        if (toolNote.text?.toString() != note) toolNote.text = note
         toolNote.visibility = if (note != null) VISIBLE else GONE
+        // A marquee only runs on a selected view.
+        toolNote.isSelected = note != null
         chips.visibility = if (note != null) INVISIBLE else VISIBLE
         undo.alpha = if (voice.canUndo()) 1f else 0.4f
         working(presets[voice.rewriting])
