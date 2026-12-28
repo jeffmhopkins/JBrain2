@@ -61,6 +61,7 @@ class ScannedCardOut(BaseModel):
     timestamp_ms: int | None
     seen: int
     value: float | None
+    currency: str | None
     match: CardMatchOut | None
     candidates: list[CardMatchOut]
     # Why there is no match: what the owner would be asked about.
@@ -74,6 +75,7 @@ class CardsProbeOut(BaseModel):
     stills: int
     reads: int
     failed_reads: int
+    # Dollars only: euro-priced cards are listed with their own currency, not added in.
     total_value: float
     stage_ms: dict[str, int]
     elapsed_ms: int
@@ -123,6 +125,7 @@ def card_out(card: ScannedCard, *, with_crop: bool) -> ScannedCardOut:
         timestamp_ms=card.timestamp_ms,
         seen=card.seen,
         value=card.value,
+        currency=card.currency,
         match=_match_out(card.lookup.match) if card.lookup.match is not None else None,
         candidates=[_match_out(m) for m in card.lookup.candidates],
         question=card.lookup.reason,

@@ -132,11 +132,29 @@ async def test_two_printings_that_fit_equally_are_asked_about() -> None:
     assert len(lookup.candidates) == 2
 
 
-async def test_a_suffix_the_catalog_lacks_falls_back_to_the_bare_name() -> None:
+async def test_the_bare_name_is_offered_but_never_taken_for_a_suffixed_card() -> None:
+    # "Gyarados V" is not "Gyarados": the plain card is a candidate to ask about.
     bare = {"x-6": _detail("x-6", "6", 102, name="Gyarados", hp=100, illustrator=None)}
     read = replace(READ, name="Gyarados V", number="6/102", illustrator=None, hp=100)
     lookup = await _catalog(_Tcgdex(bare)).lookup(read)
-    assert lookup.match is not None and lookup.match.catalog_id == "x-6"
+    assert lookup.match is None and lookup.candidates[0].catalog_id == "x-6"
+    assert lookup.reason == "the closest printing's name or set size differs from what was read"
+
+
+async def test_a_lone_printing_whose_set_size_contradicts_the_read_is_asked_about() -> None:
+    lone = {"y-64": _detail("y-64", "64", 102)}
+    lookup = await _catalog(_Tcgdex(lone)).lookup(READ)
+    assert lookup.match is None and lookup.candidates[0].catalog_id == "y-64"
+
+
+async def test_text_that_is_not_a_card_name_never_leaves_the_box() -> None:
+    fake = _Tcgdex(CATALOG)
+    for name in ("Dear Jeff, your appointment is at 3pm on Tuesday", "123 Main St", "a" * 50):
+        lookup = await _catalog(fake).lookup(replace(READ, name=name))
+        assert (
+            lookup.match is None and lookup.reason == "what was read does not look like a card name"
+        )
+    assert fake.requests == []
 
 
 async def test_an_unknown_card_and_a_non_pokemon_card_get_reasons() -> None:
@@ -176,6 +194,8 @@ def test_price_prefers_this_copys_variant() -> None:
     unlimited = pick_price(pricing, first_edition=False)
     assert first is not None and first.variant == "1stEditionHolofoil"
     assert unlimited is not None and unlimited.variant == "unlimitedHolofoil"
+    only_first = {"tcgplayer": {"1stEditionHolofoil": {"marketPrice": 300.0}}}
+    assert pick_price(only_first, first_edition=False) is None
     reverse_only = pick_price(
         {"tcgplayer": {"reverseHolofoil": {"marketPrice": 2}}}, first_edition=False
     )

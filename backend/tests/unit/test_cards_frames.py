@@ -78,6 +78,22 @@ def test_every_held_card_yields_one_still_from_its_hold() -> None:
     assert len(stills) < len(frames) / 8
 
 
+def test_different_cards_slid_into_the_same_spot_are_not_merged() -> None:
+    # Same outline, same place, different art: a whole-frame hash called these one card.
+    table = _table()
+    frames: list[bytes] = []
+    for c in range(2):
+        held = table.copy()
+        held.paste(_card(10 + c), (HOLD_X, HOLD_Y))
+        moving = table.copy()
+        moving.paste(_card(10 + c), (HOLD_X + 200, HOLD_Y))
+        moving = moving.filter(ImageFilter.BoxBlur(4))
+        frames += [_jpeg(held)] * 4 + [_jpeg(moving)] * 2
+    stills = pick_stills([SampledFrame(i * STEP_MS, f) for i, f in enumerate(frames)])
+    assert len([s for s in stills if s.timestamp_ms < 4 * STEP_MS]) == 1
+    assert len([s for s in stills if 6 * STEP_MS <= s.timestamp_ms < 10 * STEP_MS]) == 1
+
+
 def test_a_clip_that_never_moves_is_one_still() -> None:
     frame = _jpeg(_card(7).resize((W, H)))
     stills = pick_stills([SampledFrame(i * STEP_MS, frame) for i in range(10)])

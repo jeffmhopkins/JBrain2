@@ -6,8 +6,8 @@ video, so the frames are chosen here with arithmetic alone: the motion between n
 finds the held moments, and a sharpness score picks the crispest frame in each. Only those
 frames reach the model.
 
-All numpy and Pillow over small grayscale copies, so a minute of video at 6 fps is well
-under a second of CPU.
+All numpy and Pillow over small grayscale copies, but every frame is decoded, so a long clip
+is seconds of CPU: callers run these off the event loop.
 """
 
 from __future__ import annotations
@@ -31,8 +31,11 @@ _CALM_SHARE = 0.35
 # A spread this small means the clip never really moved (one card held throughout) or never
 # stopped: either way the whole clip is one run.
 _FLAT_SPREAD = 2.0
-# Two held moments whose frames hash this close are the same card wobbling, not a new card.
-_SAME_CARD_DISTANCE = 10
+# Two held moments whose middles hash this close are the same card wobbling, not a new card.
+# The middle only, at 16x16: a whole-frame hash is the card's outline against the table, which
+# is the same for every card slid into the same spot (CARD_VALUES_PLAN W1 review).
+_HASH_SIDE = 16
+_SAME_CARD_DISTANCE = 24
 # A flattened card: the 63×88 mm ratio, at a size that keeps the set number legible.
 CARD_SIZE = (630, 880)
 _CROP_QUALITY = 90
@@ -63,7 +66,7 @@ def _gray(jpeg: bytes, width: int) -> np.ndarray | None:
             gray = img.convert("L")
             height = max(1, round(gray.height * width / max(gray.width, 1)))
             return np.asarray(gray.resize((width, height), Image.Resampling.BILINEAR))
-    except (OSError, ValueError):
+    except (OSError, ValueError, Image.DecompressionBombError):
         return None
 
 
@@ -79,7 +82,11 @@ def sharpness(gray: np.ndarray) -> float:
 
 
 def _dhash(gray: np.ndarray) -> int:
-    small = np.asarray(Image.fromarray(gray).resize((9, 8), Image.Resampling.BILINEAR))
+    h, w = gray.shape
+    middle = gray[h // 4 : h - h // 4, w // 4 : w - w // 4]
+    small = np.asarray(
+        Image.fromarray(middle).resize((_HASH_SIDE + 1, _HASH_SIDE), Image.Resampling.BILINEAR)
+    )
     bits = (small[:, 1:] > small[:, :-1]).flatten()
     return int("".join("1" if b else "0" for b in bits), 2)
 
@@ -216,7 +223,7 @@ def flatten(jpeg: bytes, corners: Sequence[Sequence[float]]) -> bytes | None:
             )
             buf = io.BytesIO()
             card.save(buf, format="JPEG", quality=_CROP_QUALITY)
-    except (OSError, ValueError):
+    except (OSError, ValueError, Image.DecompressionBombError):
         return None
     return buf.getvalue()
 
@@ -231,6 +238,6 @@ def number_strip(card_jpeg: bytes) -> bytes | None:
             band = band.resize((band.width * 2, band.height * 2), Image.Resampling.LANCZOS)
             buf = io.BytesIO()
             band.save(buf, format="JPEG", quality=_CROP_QUALITY)
-    except (OSError, ValueError):
+    except (OSError, ValueError, Image.DecompressionBombError):
         return None
     return buf.getvalue()

@@ -2005,18 +2005,24 @@ async def video_async(body: VideoProbeRequest, request: Request, _p: DebugDep) -
     return _submit_job(request, lambda: _run_video(router_, blobs, att, body))
 
 
+_CARDS_RUNNING = asyncio.Event()
+
+
 @router.post("/cards-async", status_code=202)
 async def cards_async(body: CardsProbeRequest, request: Request, _p: DebugDep) -> JobSubmitOut:
     """Scan on-box attachments for trading cards (one video, or photos) as a background job;
     poll GET /jobs/{job_id}. Reads stay on the box; only card names go to the catalog."""
     request.state.debug_detail = f"cards {len(body.attachment_ids)} attachment(s)"
+    # One at a time: a scan holds a clip's frames in memory and queues a vision read per card.
+    if _CARDS_RUNNING.is_set():
+        raise HTTPException(status_code=409, detail="a card scan is already running")
     atts = [await _video_attachment(request, att_id) for att_id in body.attachment_ids]
     router_, blobs = _llm_router(request), _blobs(request)
     started = time.perf_counter()
 
     async def work() -> CardsProbeOut:
-        files = [(att.media_type, await blobs.get(att.sha256)) for att in atts]
         try:
+            files = [(att.media_type, await blobs.get(att.sha256)) for att in atts]
             return await run_scan(
                 CardScanner(router_, CardCatalog()),
                 files,
@@ -2025,8 +2031,15 @@ async def cards_async(body: CardsProbeRequest, request: Request, _p: DebugDep) -
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            _CARDS_RUNNING.clear()
 
-    return _submit_job(request, work)
+    _CARDS_RUNNING.set()
+    try:
+        return _submit_job(request, work)
+    except BaseException:
+        _CARDS_RUNNING.clear()
+        raise
 
 
 async def _run_browse(agent: BrowseAgent, body: BrowseRequest) -> BrowseOut:

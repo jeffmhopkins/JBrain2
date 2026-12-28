@@ -31,6 +31,10 @@ _MAX_DETAILS = 8
 # Rough share of near-mint market price a played copy sells for. The catalog prices near mint
 # only; these turn that into a figure for the copy in the photo, labelled an estimate.
 CONDITION_FACTOR = {"NM": 1.0, "LP": 0.8, "MP": 0.6, "HP": 0.4, "unknown": 1.0}
+# What a printed card name can look like. Anything else the model "read" (a sentence on a
+# letter behind the cards, words printed to steer it) is not sent to the catalog at all.
+_CARD_NAME = re.compile(r"^[^\W\d_][\w .'’:&!?♀♂δé-]{0,39}$")
+_MAX_NAME_WORDS = 5
 # Suffixes the printed name may carry that the catalog spells differently or not at all.
 _SUFFIX = re.compile(r"\s+(ex|EX|V|VMAX|VSTAR|GX|LV\.X|BREAK|δ)$")
 
@@ -110,10 +114,12 @@ def pick_price(pricing: Any, *, first_edition: bool) -> Price | None:
         }
         first = [k for k in variants if k.lower().startswith("1stedition")]
         rest = [k for k in variants if k not in first and not k.lower().startswith("reverse")]
+        reverse = [k for k in variants if k not in first and k not in rest]
         order = (first if first_edition else []) + [
             k for k in ("holofoil", "normal", "unlimitedHolofoil", "unlimited") if k in rest
         ]
-        order += [k for k in rest if k not in order] + [k for k in variants if k not in order]
+        # A copy without the stamp is never priced as a 1st Edition: that is many times over.
+        order += [k for k in rest if k not in order] + reverse
         if order:
             key = order[0]
             chosen = variants[key]
@@ -190,6 +196,13 @@ def score(read: CardRead, number: _Number | None, detail: dict[str, Any]) -> int
     return points
 
 
+def _agrees(read: CardRead, number: _Number | None, detail: dict[str, Any]) -> bool:
+    if _fold(read.name) != _fold(detail.get("name")):
+        return False
+    total = _set_total(detail)
+    return number is None or number.total is None or not total or total == number.total
+
+
 class CardCatalog:
     def __init__(
         self,
@@ -231,6 +244,8 @@ class CardCatalog:
         never raised: one card the catalog cannot answer must not sink the scan."""
         if read.kind == "other_game":
             return Lookup(None, reason="not a Pokémon card: the catalog has no price for it")
+        if not _CARD_NAME.match(read.name) or len(read.name.split()) > _MAX_NAME_WORDS:
+            return Lookup(None, reason="what was read does not look like a card name")
         number = parse_number(read.number)
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT_S, transport=self._transport) as client:
@@ -254,13 +269,17 @@ class CardCatalog:
         matches = tuple(_match(d, first_edition=read.first_edition) for d in ranked)
         top = score(read, number, ranked[0])
         runner = score(read, number, ranked[1]) if len(ranked) > 1 else -1
-        # Only a printing carrying the number that was read is ever taken without asking.
-        if numbered and top > runner:
+        # Taken without asking only when it carries the number that was read, its name is the
+        # printed name (not "Charizard" for "Charizard ex"), and its set size does not
+        # contradict the one printed after the slash.
+        if numbered and top > runner and _agrees(read, number, ranked[0]):
             return Lookup(matches[0], matches[1:4])
         if number is None:
             reason = "the number could not be read"
         elif not numbered:
             reason = "no printing of that name has the number that was read"
+        elif top > runner:
+            reason = "the closest printing's name or set size differs from what was read"
         else:
             reason = "more than one printing fits what was read"
         return Lookup(None, matches[:4], reason=reason)

@@ -108,6 +108,24 @@ async def test_photos_become_priced_cards_most_valuable_first() -> None:
     assert len(fake.calls) == 2
 
 
+async def test_a_euro_priced_card_is_listed_but_not_added_to_the_dollar_total() -> None:
+    CATALOG["eu-1"] = {
+        "id": "eu-1",
+        "localId": "1",
+        "name": "Eevee",
+        "set": {"name": "Set", "cardCount": {"official": 10}},
+        "pricing": {"cardmarket": {"unit": "EUR", "trend": 4.0}},
+    }
+    try:
+        scanner, _ = _scanner([_answer(_card("Eevee", "1/10"), _card("Mewtwo V", "SWSH223"))])
+        result = await scanner.scan_photos([_jpeg()])
+    finally:
+        del CATALOG["eu-1"]
+    eevee = next(c for c in result.cards if c.read.name == "Eevee")
+    assert eevee.currency == "EUR" and eevee.value == 4.0
+    assert result.total_value == 10.0
+
+
 async def test_the_same_card_seen_twice_is_kept_once_from_its_surest_read() -> None:
     scanner, _ = _scanner(
         [

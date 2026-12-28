@@ -26,7 +26,9 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
   moments a card is held (calm relative to the clip's own spread), and a Laplacian variance
   over the frame's middle picks the sharpest frame of each. Neighbouring picks that hash alike
   are the same card. No model call, well under a second per minute of video. The empty table
-  between cards can also be a still; the read finds no card there.
+  between cards can also be a still; the read finds no card there. The "same card" check hashes
+  the frame's middle, not the whole frame, since cards slid into one spot share an outline.
+  This runs off the event loop: a long clip is seconds of decoding.
 - **Reads** (`cards/read.py`, task `vision.cards`, `local_only`): every card in the frame with
   its four corners (0..1000, starting at the card's own top-left so a sideways card stays
   upright), printed name, number, illustrator, HP, attacks, rarity, 1st Edition stamp, an
@@ -38,11 +40,15 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
 - **Catalog and price** (`cards/catalog.py`): TCGdex (`api.tcgdex.net`, free, no key, daily
   TCGplayer and Cardmarket prices). It is sent the printed name and nothing else
   (`name=eq:<name>`); number, set size, illustrator and HP pick the printing on the box. A
-  printing is taken only when it carries the number that was read and outscores the rest;
+  printing is taken only when it carries the number that was read, its name is the printed name
+  exactly ("Charizard" is never taken for "Charizard ex"), its set size does not contradict the
+  one after the slash, and it outscores the rest;
   otherwise the card comes back with candidates and a reason, which is the question the owner
   is asked (the 054/064 Mewtwo comes back as "no printing has that number", 30th-064 first).
   The value shown is the near-mint market price scaled by condition (LP 0.8, MP 0.6, HP 0.4),
-  labelled an estimate. Cards of another game (the UNO promos) get no catalog price.
+  labelled an estimate. The total is in dollars: a card priced only by Cardmarket (euros) is
+  listed in euros and left out of it. Text that does not look like a card name is never sent.
+  Cards of another game (the UNO promos) get no catalog price.
 - **Same card twice** is kept once, from its surest read, with how many times it was seen.
 
 ## 2. Waves
@@ -64,4 +70,5 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
   with their isolation test) and the Jerv tool with a data-only mode.
 - **W4 polish.** The narrated reel on the page (the existing `make_video` recipe over the
   renders), graded comps for the cards worth grading, a price for non-Pokémon promos by web
-  lookup, and threshold tuning from W1's on-box runs.
+  lookup, telling holo from non-holo copies of one printing (W1 prices the holofoil when the
+  catalog has both), and threshold tuning from W1's on-box runs.

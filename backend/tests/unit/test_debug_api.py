@@ -2741,3 +2741,15 @@ def test_cards_route_needs_a_bearer_and_at_least_one_attachment(
     assert client.post("/api/debug/cards-async", json=body).status_code == 401
     empty = client.post("/api/debug/cards-async", headers=_auth(key), json={"attachment_ids": []})
     assert empty.status_code == 422
+
+
+def test_a_second_card_scan_waits_for_the_first(
+    debug_client: tuple[TestClient, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jbrain.api import debug as debug_mod
+
+    client, key = debug_client
+    monkeypatch.setattr(debug_mod, "_CARDS_RUNNING", asyncio.Event())
+    debug_mod._CARDS_RUNNING.set()
+    body = {"attachment_ids": [str(uuid.uuid4())]}
+    assert client.post("/api/debug/cards-async", headers=_auth(key), json=body).status_code == 409

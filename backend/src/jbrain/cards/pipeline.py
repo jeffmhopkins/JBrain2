@@ -10,6 +10,7 @@ after another, since they share the one accelerator anyway.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -29,8 +30,9 @@ log = structlog.get_logger()
 SCAN_FPS = 6.0
 # The longest side of a sampled frame: the set number must survive the downscale.
 SCAN_EDGE = 1280
-# Six minutes at 6 fps. Past it, frames stop: a scan is a stack of cards, not a film.
-MAX_FRAMES = 2160
+# Four minutes at 6 fps, held in memory as JPEGs. Past it, frames stop: a scan is a stack of
+# cards, not a film.
+MAX_FRAMES = 1440
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,11 @@ class ScannedCard:
     lookup: Lookup
     # How many stills this card was seen in: a card held twice is listed once.
     seen: int = 1
+
+    @property
+    def currency(self) -> str | None:
+        match = self.lookup.match
+        return match.price.currency if match is not None and match.price is not None else None
 
     @property
     def value(self) -> float | None:
@@ -62,7 +69,8 @@ class ScanResult:
 
     @property
     def total_value(self) -> float:
-        return round(sum(c.value or 0.0 for c in self.cards), 2)
+        """In dollars: a card priced only in euros (Cardmarket) is left out, not added in."""
+        return round(sum(c.value or 0.0 for c in self.cards if c.currency == "USD"), 2)
 
 
 def _identity(card: ScannedCard) -> str:
@@ -93,9 +101,13 @@ class CardScanner:
         self._catalog = catalog
 
     async def _card(self, still: Still, read: CardRead, *, timed: bool) -> ScannedCard:
-        crop = card_frames.flatten(still.jpeg, read.corners) if read.corners else None
+        crop = (
+            await asyncio.to_thread(card_frames.flatten, still.jpeg, read.corners)
+            if read.corners
+            else None
+        )
         if crop is not None and read.number_confidence < REREAD_BELOW:
-            strip = card_frames.number_strip(crop)
+            strip = await asyncio.to_thread(card_frames.number_strip, crop)
             if strip is not None:
                 try:
                     read = await reread_number(self._router, read, strip)
@@ -126,7 +138,7 @@ class CardScanner:
         sampled = await media.sample_frames_at(
             video, fps=SCAN_FPS, longest_edge=SCAN_EDGE, max_frames=MAX_FRAMES
         )
-        stills = card_frames.pick_stills(sampled)
+        stills = await asyncio.to_thread(card_frames.pick_stills, sampled)
         result.frames, result.stills = len(sampled), len(stills)
         result.stage_ms["frames"] = round((time.perf_counter() - started) * 1000)
         await self._scan(stills, result, timed=True)
