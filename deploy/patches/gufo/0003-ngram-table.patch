@@ -10,22 +10,22 @@ replaces it and is read from that file by descriptor and offset. serve, bench
 and prompt take it, and the disk-cache identity folds in the table's, so
 entries made with one table never restore under another.
 ---
- src/families/qwen/qwen4exp_engine/drivers.cpp |  11 +-
- src/families/qwen/qwen4exp_engine/engine.cpp  |   7 +-
- src/families/qwen/qwen4exp_engine/engine.hpp  |   4 +
- src/families/qwen/qwen4exp_engine/runner.cpp  |  31 +++-
- .../qwen/qwen4exp_engine/weight_source.cpp    |  44 +++++-
- .../qwen/qwen4exp_engine/weight_source.hpp    |  11 +-
- src/families/qwen/qwen4exp_model/weights.cpp  |  35 +++--
- src/families/qwen/qwen4exp_model/weights.hpp  |   7 +
- src/models/qwen4_35b_a3b/extension.json       |  13 ++
- tests/families/qwen/qwen4exp/CMakeLists.txt   |   8 ++
- .../qwen/qwen4exp/ngram_table_option_test.cpp | 133 ++++++++++++++++++
- 11 files changed, 282 insertions(+), 22 deletions(-)
+ src/families/qwen/qwen4exp_engine/drivers.cpp      |  11 +-
+ src/families/qwen/qwen4exp_engine/engine.cpp       |   8 +-
+ src/families/qwen/qwen4exp_engine/engine.hpp       |   4 +
+ src/families/qwen/qwen4exp_engine/runner.cpp       |  31 ++++-
+ .../qwen/qwen4exp_engine/weight_source.cpp         |  48 ++++++--
+ .../qwen/qwen4exp_engine/weight_source.hpp         |  12 +-
+ src/families/qwen/qwen4exp_model/weights.cpp       |  37 ++++--
+ src/families/qwen/qwen4exp_model/weights.hpp       |   7 ++
+ src/models/qwen4_35b_a3b/extension.json            |  13 ++
+ tests/families/qwen/qwen4exp/CMakeLists.txt        |   8 ++
+ .../qwen/qwen4exp/ngram_table_option_test.cpp      | 136 +++++++++++++++++++++
+ 11 files changed, 290 insertions(+), 25 deletions(-)
  create mode 100644 tests/families/qwen/qwen4exp/ngram_table_option_test.cpp
 
 diff --git a/src/families/qwen/qwen4exp_engine/drivers.cpp b/src/families/qwen/qwen4exp_engine/drivers.cpp
-index 88d1831c..da7a049d 100644
+index eb167e520..8b67bc554 100644
 --- a/src/families/qwen/qwen4exp_engine/drivers.cpp
 +++ b/src/families/qwen/qwen4exp_engine/drivers.cpp
 @@ -23,6 +23,7 @@
@@ -35,7 +35,7 @@ index 88d1831c..da7a049d 100644
 +#include "gufo/ext/options.hpp"
  #include "gufo/ext/text.hpp"
  #include "src/families/qwen/control_tokens/control_tokens.hpp"
- #include "src/families/qwen/qwen4exp_engine/bench_yarn.hpp"
+ #include "src/families/qwen/logit_compare/logit_comparator.hpp"
 @@ -41,6 +42,12 @@
  namespace gufo::models::qwen4exp {
  namespace {
@@ -68,10 +68,10 @@ index 88d1831c..da7a049d 100644
        &error);
    if (model == nullptr) {
 diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
-index eb9abff8..3bdb127c 100644
+index b370631f7..b05590deb 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.cpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.cpp
-@@ -148,12 +148,17 @@ std::shared_ptr<Model> Model::Load(
+@@ -164,12 +164,18 @@ std::shared_ptr<Model> Model::Load(
                                 " MTP supports at most seven draft tokens");
      return nullptr;
    }
@@ -86,15 +86,16 @@ index eb9abff8..3bdb127c 100644
                         : ext::qwen::qwen4exp::CreateGgufWeightSource(
 -                             std::string(options.traits->display_name()));
 +                             std::string(options.traits->display_name()),
-+                             options.ngram_table_path);
++                             std::string(kGgufArchitecture),
++                             /*output_head=*/true, options.ngram_table_path);
    m->stages_ = stages ? std::move(stages)
                        : std::make_unique<ext::qwen::qwen4exp::Stages>();
    m->prefill_chunk_ = m->source_->PreferredPrefillChunk();
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index 19c9befd..20b728bc 100644
+index c596fb624..7c69ceec6 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
-@@ -98,6 +98,10 @@ struct ModelOptions {
+@@ -111,6 +111,10 @@ struct ModelOptions {
    /// of the split weights and every forward sums the split blocks with the
    /// peer. Null runs the whole model on one host.
    std::shared_ptr<gufo::distributed::TpCommunicator> tp_communicator;
@@ -106,7 +107,7 @@ index 19c9befd..20b728bc 100644
  
  class Session;
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index 2e0f36d8..f0f24e7e 100644
+index 39efcbcd0..087e6d406 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
 @@ -1129,6 +1129,13 @@ namespace {
@@ -131,7 +132,7 @@ index 2e0f36d8..f0f24e7e 100644
    const bool use_mtp =
        options.speculative.backend == ext::TextSpeculativeBackend::kMtp;
    const bool use_dflash =
-@@ -1208,6 +1216,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1212,6 +1220,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
            .traits = &traits,
            .ops = &ops,
            .tp_communicator = std::move(tp_communicator),
@@ -139,7 +140,7 @@ index 2e0f36d8..f0f24e7e 100644
        },
        std::move(stages), std::move(weights), &load_error);
    if (!model) {
-@@ -1357,9 +1366,27 @@ std::shared_ptr<ext::TextModelRunner> CreateGgufRunner(
+@@ -1361,9 +1370,27 @@ std::shared_ptr<ext::TextModelRunner> CreateGgufRunner(
                                       std::string* fingerprint_error) {
      std::string* model_fingerprint = &ids->model;
      std::string* draft_fingerprint = &ids->draft;
@@ -170,22 +171,24 @@ index 2e0f36d8..f0f24e7e 100644
          if (fingerprint_error)
            *fingerprint_error = std::string(traits.display_name()) +
 diff --git a/src/families/qwen/qwen4exp_engine/weight_source.cpp b/src/families/qwen/qwen4exp_engine/weight_source.cpp
-index 9e106ba0..a677f886 100644
+index cf5595b37..9b4af48f6 100644
 --- a/src/families/qwen/qwen4exp_engine/weight_source.cpp
 +++ b/src/families/qwen/qwen4exp_engine/weight_source.cpp
-@@ -18,8 +18,9 @@ namespace {
- /// sidecar, bound from their headers and uploaded from their mappings.
+@@ -19,10 +19,11 @@ namespace {
  class GgufWeightSource final : public WeightSource {
  public:
--  explicit GgufWeightSource(std::string fallback_name)
--      : fallback_name_(std::move(fallback_name)) {}
-+  GgufWeightSource(std::string fallback_name, std::string ngram_table_path)
-+      : fallback_name_(std::move(fallback_name)),
+   GgufWeightSource(std::string fallback_name, std::string architecture,
+-                   bool output_head)
++                   bool output_head, std::string ngram_table_path)
+       : fallback_name_(std::move(fallback_name)),
+         architecture_(std::move(architecture)),
+-        output_head_(output_head) {}
++        output_head_(output_head),
 +        ngram_table_path_(std::move(ngram_table_path)) {}
  
    [[nodiscard]] bool Probe(const std::string& model_path) const override {
      std::error_code ec;
-@@ -30,9 +31,20 @@ public:
+@@ -33,9 +34,20 @@ public:
              std::string* error) override {
      same_file_mtp_ = false;
      mtp_reader_.reset();
@@ -206,8 +209,8 @@ index 9e106ba0..a677f886 100644
      if (!mtp_path.empty()) {
        std::error_code ec;
        if (mtp_path == model_path ||
-@@ -51,6 +63,22 @@ public:
-     auto bound = ModelWeights::Bind(*reader_, error);
+@@ -54,6 +66,22 @@ public:
+     auto bound = ModelWeights::Bind(*reader_, error, architecture_);
      if (!bound)
        return false;
 +    if (ngram_reader_) {
@@ -227,9 +230,9 @@ index 9e106ba0..a677f886 100644
 +      bound->ple_table = *table;
 +    }
      *weights = std::move(*bound);
-     return true;
-   }
-@@ -77,8 +105,11 @@ public:
+     // As in a file with tied embeddings, which has no second matrix to load.
+     if (!output_head_)
+@@ -83,8 +111,11 @@ public:
    std::unique_ptr<NgramTable> Ngram(const ModelWeights& weights,
                                      std::string* error) override {
      const auto& t = weights.ple_table;
@@ -242,10 +245,10 @@ index 9e106ba0..a677f886 100644
          t.rows, weights.config.ple_head_dim, t.type, error);
    }
  
-@@ -100,16 +131,19 @@ public:
- 
- private:
+@@ -108,18 +139,21 @@ private:
    std::string fallback_name_;
+   std::string architecture_;
+   bool output_head_;
 +  std::string ngram_table_path_;
    std::unique_ptr<core::GgufReader> reader_;
    std::unique_ptr<core::GgufReader> mtp_reader_;
@@ -255,20 +258,24 @@ index 9e106ba0..a677f886 100644
  
  }  // namespace
  
- std::unique_ptr<WeightSource> CreateGgufWeightSource(
--    std::string fallback_name) {
--  return std::make_unique<GgufWeightSource>(std::move(fallback_name));
-+    std::string fallback_name, std::string ngram_table_path) {
-+  return std::make_unique<GgufWeightSource>(std::move(fallback_name),
-+                                            std::move(ngram_table_path));
+-std::unique_ptr<WeightSource> CreateGgufWeightSource(std::string fallback_name,
+-                                                     std::string architecture,
+-                                                     bool output_head) {
++std::unique_ptr<WeightSource> CreateGgufWeightSource(
++    std::string fallback_name, std::string architecture, bool output_head,
++    std::string ngram_table_path) {
+   return std::make_unique<GgufWeightSource>(
+-      std::move(fallback_name), std::move(architecture), output_head);
++      std::move(fallback_name), std::move(architecture), output_head,
++      std::move(ngram_table_path));
  }
  
  }  // namespace gufo::ext::qwen::qwen4exp
 diff --git a/src/families/qwen/qwen4exp_engine/weight_source.hpp b/src/families/qwen/qwen4exp_engine/weight_source.hpp
-index b12362a7..5a9a5550 100644
+index dfa718ffa..72a993faf 100644
 --- a/src/families/qwen/qwen4exp_engine/weight_source.hpp
 +++ b/src/families/qwen/qwen4exp_engine/weight_source.hpp
-@@ -162,11 +162,18 @@ public:
+@@ -162,16 +162,24 @@ public:
    }
  };
  
@@ -278,22 +285,28 @@ index b12362a7..5a9a5550 100644
 +
  /// The GGUF trunk shards plus the `shared-*` MTP sidecar.
  /// ModelName() reports `general.name`, else `fallback_name` (the model's
--/// display name).
-+/// display name). A non-empty `ngram_table_path` names a GGUF whose
-+/// `per_layer_token_embd.weight` replaces the trunk's table, such as a Q8_0
-+/// table beside Q4 weights; the trunk's own table is still bound and
-+/// checked, so the trunk stays a complete artifact.
+ /// display name). `architecture` is the trunk's `general.architecture` and
+ /// metadata prefix. Without `output_head` the model never projects to the
+-/// vocabulary, and its output matrix is not loaded.
++/// vocabulary, and its output matrix is not loaded. A non-empty
++/// `ngram_table_path` names a GGUF whose `per_layer_token_embd.weight`
++/// replaces the trunk's table, such as a Q8_0 table beside Q4 weights; the
++/// trunk's own table is still bound and checked, so the trunk stays a
++/// complete artifact.
  [[nodiscard]] std::unique_ptr<WeightSource> CreateGgufWeightSource(
--    std::string fallback_name);
-+    std::string fallback_name, std::string ngram_table_path = {});
+     std::string fallback_name,
+     std::string architecture =
+         std::string(::gufo::models::qwen4exp::kGgufArchitecture),
+-    bool output_head = true);
++    bool output_head = true, std::string ngram_table_path = {});
  
  }  // namespace gufo::ext::qwen::qwen4exp
  
 diff --git a/src/families/qwen/qwen4exp_model/weights.cpp b/src/families/qwen/qwen4exp_model/weights.cpp
-index e5732899..719689c0 100644
+index acdd2c4b3..c60ab141c 100644
 --- a/src/families/qwen/qwen4exp_model/weights.cpp
 +++ b/src/families/qwen/qwen4exp_model/weights.cpp
-@@ -347,18 +347,11 @@ std::optional<ModelWeights> ModelWeights::Bind(const core::GgufReader& reader,
+@@ -350,19 +350,11 @@ std::optional<ModelWeights> ModelWeights::Bind(const core::GgufReader& reader,
    }
    w.hc_head = b.Mixer("output_hc", c, false);
    if (c.ple_layer >= 0) {
@@ -311,12 +324,13 @@ index e5732899..719689c0 100644
      } else {
 -      w.ple_table =
 -          b.Get("per_layer_token_embd.weight", c.ple_head_dim, rows, 1,
--                {GgmlType::kIQ4_NL, GgmlType::kQ8_0, GgmlType::kBF16});
+-                {GgmlType::kIQ4_NL, GgmlType::kQ8_0, GgmlType::kBF16,
+-                 GgmlType::kQ5_0});
 +      b.ok = false;
      }
    }
    w.layers.reserve(c.num_layers);
-@@ -372,6 +365,26 @@ std::optional<ModelWeights> ModelWeights::Bind(const core::GgufReader& reader,
+@@ -376,6 +368,27 @@ std::optional<ModelWeights> ModelWeights::Bind(const core::GgufReader& reader,
    return w;
  }
  
@@ -334,7 +348,8 @@ index e5732899..719689c0 100644
 +    return std::nullopt;
 +  }
 +  auto table = b.Get("per_layer_token_embd.weight", c.ple_head_dim, rows, 1,
-+                     {GgmlType::kIQ4_NL, GgmlType::kQ8_0, GgmlType::kBF16});
++                     {GgmlType::kIQ4_NL, GgmlType::kQ8_0, GgmlType::kBF16,
++                      GgmlType::kQ5_0});
 +  if (!b.ok)
 +    return std::nullopt;
 +  return table;
@@ -344,17 +359,17 @@ index e5732899..719689c0 100644
                                             const Config& trunk,
                                             std::string* error_msg) {
 diff --git a/src/families/qwen/qwen4exp_model/weights.hpp b/src/families/qwen/qwen4exp_model/weights.hpp
-index 559e19f2..b1e0313c 100644
+index 0a7a3999c..61e169908 100644
 --- a/src/families/qwen/qwen4exp_model/weights.hpp
 +++ b/src/families/qwen/qwen4exp_model/weights.hpp
-@@ -163,6 +163,13 @@ struct ModelWeights {
-   /// untouched; only headers are read.
+@@ -164,6 +164,13 @@ struct ModelWeights {
    [[nodiscard]] static std::optional<ModelWeights> Bind(
-       const core::GgufReader& reader, std::string* error_msg = nullptr);
+       const core::GgufReader& reader, std::string* error_msg = nullptr,
+       std::string_view architecture = kGgufArchitecture);
 +  /// Binds `per_layer_token_embd.weight` from `reader` with the checks Bind()
 +  /// applies to the trunk's own table: rows that cover every head of
-+  /// `config`, in IQ4_NL, Q8_0 or BF16. `reader` may be another file than
-+  /// the trunk (--ngram-table), such as a Q8_0 table beside Q4 weights.
++  /// `config`, in IQ4_NL, Q8_0, BF16 or Q5_0. `reader` may be another file
++  /// than the trunk (--ngram-table), such as a Q8_0 table beside Q4 weights.
 +  [[nodiscard]] static std::optional<TensorRef> BindNgramTable(
 +      const core::GgufReader& reader, const Config& config,
 +      std::string* error_msg = nullptr);
@@ -362,7 +377,7 @@ index 559e19f2..b1e0313c 100644
  
  /// The MTP draft block from the `shared-*` sidecar: one attention layer with
 diff --git a/src/models/qwen4_35b_a3b/extension.json b/src/models/qwen4_35b_a3b/extension.json
-index 62b7b673..4e78813b 100644
+index 62b7b673b..4e78813b2 100644
 --- a/src/models/qwen4_35b_a3b/extension.json
 +++ b/src/models/qwen4_35b_a3b/extension.json
 @@ -175,6 +175,19 @@
@@ -386,10 +401,10 @@ index 62b7b673..4e78813b 100644
    ],
    "targets": {
 diff --git a/tests/families/qwen/qwen4exp/CMakeLists.txt b/tests/families/qwen/qwen4exp/CMakeLists.txt
-index 4802fed6..bc059788 100644
+index 701d1ef4b..ee798a468 100644
 --- a/tests/families/qwen/qwen4exp/CMakeLists.txt
 +++ b/tests/families/qwen/qwen4exp/CMakeLists.txt
-@@ -25,6 +25,14 @@ set_tests_properties(qwen4exp.weight_source PROPERTIES
+@@ -33,6 +33,14 @@ set_tests_properties(qwen4exp.weight_source PROPERTIES
    LABELS "qwen4exp;families;qwen;cpu")
  add_dependencies(qwen4exp_tests qwen4exp_weight_source_test)
  
@@ -406,10 +421,10 @@ index 4802fed6..bc059788 100644
  target_link_libraries(qwen4exp_mtp_format_reject_test PRIVATE gufo_qwen_qwen4exp_model)
 diff --git a/tests/families/qwen/qwen4exp/ngram_table_option_test.cpp b/tests/families/qwen/qwen4exp/ngram_table_option_test.cpp
 new file mode 100644
-index 00000000..edf67654
+index 000000000..da9044f5c
 --- /dev/null
 +++ b/tests/families/qwen/qwen4exp/ngram_table_option_test.cpp
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,136 @@
 +// The n-gram table taken from another GGUF than the trunk (--ngram-table):
 +// a Q8_0 table beside Q4 weights binds with the checks the trunk's own does.
 +#include <chrono>
@@ -519,16 +534,19 @@ index 00000000..edf67654
 +  Write(trunk, gufo::test_fixture::GgufBuilder().Build(0));
 +  std::string error;
 +
-+  auto missing = gufo::ext::qwen::qwen4exp::CreateGgufWeightSource(
-+      "test", (temp.path / "absent.gguf").string());
++  const auto open_with = [](const std::filesystem::path& path) {
++    return gufo::ext::qwen::qwen4exp::CreateGgufWeightSource(
++        "test", std::string(gufo::models::qwen4exp::kGgufArchitecture),
++        /*output_head=*/true, path.string());
++  };
++  auto missing = open_with(temp.path / "absent.gguf");
 +  Require(!missing->Open(trunk.string(), "", &error),
 +          "a missing table must fail the open");
 +  Require(error.find("n-gram table") != std::string::npos,
 +          "the open error must name the n-gram table: " + error);
 +
 +  Write(table, Table(32, 4, GgmlType::kQ8_0));
-+  auto source =
-+      gufo::ext::qwen::qwen4exp::CreateGgufWeightSource("test", table.string());
++  auto source = open_with(table);
 +  error.clear();
 +  Require(source->Open(trunk.string(), "", &error), error);
 +  Require(source->Regions(false).size() == 1,
@@ -543,3 +561,6 @@ index 00000000..edf67654
 +  OpensBesideTheTrunk();
 +  return 0;
 +}
+-- 
+2.43.0
+

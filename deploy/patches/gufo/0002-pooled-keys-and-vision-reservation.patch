@@ -14,53 +14,29 @@ Only a model that opted in (--shared-state-tokens) charges images; without
 it, or under the automatic shared fit, they charge nothing, as before. An
 image larger than the whole cap is refused as permanent, not retryable.
 ---
- src/families/qwen/qwen4exp_engine/engine.cpp  |  12 +-
- src/families/qwen/qwen4exp_engine/engine.hpp  |   5 +
- .../qwen/qwen4exp_engine/rocm/executor.cpp    |  40 +++++--
- src/families/qwen/qwen4exp_engine/runner.cpp  |   8 ++
- src/families/qwen/vision/CMakeLists.txt       |   1 +
- src/families/qwen/vision/device_input.hip     |  13 ++-
- src/families/qwen/vision/device_input.hpp     |   2 +
- src/families/qwen/vision/encoder.hip          |  25 ++++-
- src/families/qwen/vision/encoder.hpp          |   4 +
- src/runtime/mem/account.cpp                   |  50 +++++++++
- src/runtime/mem/account.hpp                   |  38 +++++++
- src/runtime/mem/ledger.hpp                    |  12 ++
- src/serving/text/component_text_cache.hpp     |   4 +-
- .../text/text_generation_scheduler.cpp        |  10 ++
- src/serving/text/text_model_runner.cpp        |  31 +++++
- tests/runtime/mem/shared_cap_test.cpp         | 106 ++++++++++++++++++
- 16 files changed, 340 insertions(+), 21 deletions(-)
+ src/families/qwen/qwen4exp_engine/engine.hpp       |   5 +
+ .../qwen/qwen4exp_engine/engine_encode.cpp         |   5 +-
+ .../qwen/qwen4exp_engine/rocm/executor.cpp         |  40 +++++---
+ src/families/qwen/qwen4exp_engine/runner.cpp       |   8 ++
+ src/families/qwen/vision/CMakeLists.txt            |   1 +
+ src/families/qwen/vision/device_input.hip          |  13 ++-
+ src/families/qwen/vision/device_input.hpp          |   2 +
+ src/families/qwen/vision/encoder.hip               |  29 +++++-
+ src/families/qwen/vision/encoder.hpp               |   4 +
+ src/runtime/mem/account.cpp                        |  50 ++++++++++
+ src/runtime/mem/account.hpp                        |  38 ++++++++
+ src/runtime/mem/ledger.hpp                         |  12 +++
+ src/serving/text/component_text_cache.hpp          |   4 +-
+ src/serving/text/scheduler/cpp/scheduler_host.cpp  |  11 +++
+ src/serving/text/text_model_runner.cpp             |  31 ++++++
+ tests/runtime/mem/shared_cap_test.cpp              | 106 +++++++++++++++++++++
+ 16 files changed, 340 insertions(+), 19 deletions(-)
 
-diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
-index f1908a5e..eb9abff8 100644
---- a/src/families/qwen/qwen4exp_engine/engine.cpp
-+++ b/src/families/qwen/qwen4exp_engine/engine.cpp
-@@ -537,11 +537,15 @@ std::size_t Model::ResidentBytes() const noexcept {
- 
- std::size_t Model::SessionBytes(core::SessionMode mode,
-                                 std::uint32_t context) const {
-+  // Without a shared cap every session reserves a context full of image
-+  // rows. Under one, images charge the cap as they arrive (vision::Encoder,
-+  // DeviceInput), so the claim holds none.
-   const std::size_t vision =
--      vision_ ? std::size_t{context} * (config().hidden_size * sizeof(float) +
--                                        3 * sizeof(std::int32_t)) +
--                    64
--              : 0;
-+      vision_ && !vision_per_image_
-+          ? std::size_t{context} * (config().hidden_size * sizeof(float) +
-+                                    3 * sizeof(std::int32_t)) +
-+                64
-+          : 0;
-   // Rollback rows for the longest verification: drafts in a speculative
-   // session, grammar forced tokens in an autoregressive one.
-   return executor_->SessionBytes(mode, context, executor_->max_verify() - 1) +
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index b337aaa0..19c9befd 100644
+index 94324c6c9..c596fb624 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
-@@ -225,6 +225,10 @@ public:
+@@ -250,6 +250,10 @@ public:
    [[nodiscard]] std::size_t DemandMappedBytes(core::SessionMode mode,
                                                std::uint32_t context) const;
    [[nodiscard]] std::size_t DeferredScratchBytes() const;
@@ -71,7 +47,7 @@ index b337aaa0..19c9befd 100644
    /// Caps wide copy verification (Executor::LimitCopyRows); call before any
    /// session is created.
    void LimitCopyRows(std::uint32_t rows) noexcept;
-@@ -268,6 +272,7 @@ private:
+@@ -315,6 +319,7 @@ private:
    std::unique_ptr<rocm::DeviceModel> device_;
    std::unique_ptr<rocm::Executor> executor_;
    std::shared_ptr<qwen::vision::Encoder> vision_;
@@ -79,11 +55,27 @@ index b337aaa0..19c9befd 100644
    MtpBatchController batch_policy_;
    // A mixed pass must never train its first lane's timing history.
    MtpBatchController mixed_policy_;
+diff --git a/src/families/qwen/qwen4exp_engine/engine_encode.cpp b/src/families/qwen/qwen4exp_engine/engine_encode.cpp
+index 3f49e2db4..39842eadd 100644
+--- a/src/families/qwen/qwen4exp_engine/engine_encode.cpp
++++ b/src/families/qwen/qwen4exp_engine/engine_encode.cpp
+@@ -63,7 +63,10 @@ bool Model::CanPack() const {
+ }
+ 
+ std::size_t Model::VisionStateBytes(std::uint32_t context) const noexcept {
+-  return vision_
++  // Without a shared cap every session reserves a context full of image
++  // rows. Under one, images charge the cap as they arrive (vision::Encoder,
++  // DeviceInput), so the claim holds none.
++  return vision_ && !vision_per_image_
+              ? std::size_t{context} * (config().hidden_size * sizeof(float) +
+                                        3 * sizeof(std::int32_t)) +
+                    64
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-index 373f9712..807fd23f 100644
+index 7573831da..515d615e0 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-@@ -1463,11 +1463,10 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
+@@ -1479,11 +1479,10 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
    s->index_capacity_ = IndexerCapacity(c, options_.max_batch, max_context);
    s->linear_.resize(c.num_layers);
    s->attention_.resize(c.num_layers);
@@ -99,7 +91,7 @@ index 373f9712..807fd23f 100644
    const SessionStateLayout layout = DeclareSessionState(mode, max_context);
    if (layout.frontier_bytes) {
      if (!Check(s->frontier_storage_.Allocate(
-@@ -1951,15 +1950,26 @@ bool Executor::EnsureKv(Session& session, std::uint32_t trunk_end,
+@@ -2000,15 +1999,26 @@ bool Executor::EnsureKv(Session& session, std::uint32_t trunk_end,
      }
      return true;
    };
@@ -132,7 +124,7 @@ index 373f9712..807fd23f 100644
  }
  
  void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
-@@ -1968,6 +1978,12 @@ void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
+@@ -2017,6 +2027,12 @@ void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
      region->MapAhead(trunk_end + kKvAheadRows);
    for (const auto& region : session.mtp_kv_regions_)
      region->MapAhead(mtp_end + kKvAheadRows);
@@ -145,7 +137,7 @@ index 373f9712..807fd23f 100644
  }
  
  bool Executor::UnshareKv(Session& session, bool draft, std::uint32_t first,
-@@ -2010,7 +2026,7 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
+@@ -2059,7 +2075,7 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
      ids.k = state.Context({.row_bytes = row_bytes, .rows = max_context});
      ids.v = state.Context({.row_bytes = row_bytes, .rows = max_context});
      ids.index_k = state.Fixed(index_bytes);
@@ -155,7 +147,7 @@ index 373f9712..807fd23f 100644
    };
    layout.layers.resize(c.num_layers);
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index ad1e1831..2e0f36d8 100644
+index 0cee3265a..39efcbcd0 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
 @@ -35,6 +35,7 @@
@@ -166,7 +158,7 @@ index ad1e1831..2e0f36d8 100644
  #include "src/families/qwen/qwen4exp_model/config.hpp"
  #include "src/families/qwen/qwen4exp_model/model_traits.hpp"
  #include "src/families/qwen/qwen4exp_model/ngram.hpp"
-@@ -424,6 +425,10 @@ public:
+@@ -423,6 +424,10 @@ public:
    /// all of them would fit at full context. Zero keeps FitSessions.
    void SetSharedStateTokens(std::size_t tokens) noexcept {
      shared_state_tokens_ = tokens;
@@ -177,7 +169,7 @@ index ad1e1831..2e0f36d8 100644
    }
    [[nodiscard]] std::optional<std::size_t> SharedStateCapBytes(
        gufo::core::SessionMode mode) const {
-@@ -1272,6 +1277,9 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1276,6 +1281,9 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
          std::max<std::size_t>(1, options.session_count);
      // Under --shared-state-tokens the sessions hold their fixed state plus
      // one shared cap, which may be more than every session at full context.
@@ -188,7 +180,7 @@ index ad1e1831..2e0f36d8 100644
      const std::uint64_t demand =
          shared_state_tokens != 0
 diff --git a/src/families/qwen/vision/CMakeLists.txt b/src/families/qwen/vision/CMakeLists.txt
-index 874a032c..8d37d5c0 100644
+index 9dd9269a2..a7f48a2ab 100644
 --- a/src/families/qwen/vision/CMakeLists.txt
 +++ b/src/families/qwen/vision/CMakeLists.txt
 @@ -8,6 +8,7 @@ add_library(gufo_qwen_vision STATIC
@@ -200,7 +192,7 @@ index 874a032c..8d37d5c0 100644
    gufo_qwen_text
    gufo_qwen_control_tokens)
 diff --git a/src/families/qwen/vision/device_input.hip b/src/families/qwen/vision/device_input.hip
-index 00c20487..24100241 100644
+index 5bf420dc9..9db41a44e 100644
 --- a/src/families/qwen/vision/device_input.hip
 +++ b/src/families/qwen/vision/device_input.hip
 @@ -71,13 +71,22 @@ void DeviceInput::RestoreLayout(const RopeLayout& layout, hipStream_t stream) {
@@ -229,10 +221,10 @@ index 00c20487..24100241 100644
    }
    std::vector<std::array<std::int32_t, 3>> positions(length);
 diff --git a/src/families/qwen/vision/device_input.hpp b/src/families/qwen/vision/device_input.hpp
-index 96485492..99474acc 100644
+index d5084f3d6..98ea58634 100644
 --- a/src/families/qwen/vision/device_input.hpp
 +++ b/src/families/qwen/vision/device_input.hpp
-@@ -61,6 +61,8 @@ private:
+@@ -64,6 +64,8 @@ private:
    DeviceRope* descriptor_{nullptr};
    std::int32_t* positions_{nullptr};
    std::size_t capacity_{0};
@@ -242,50 +234,57 @@ index 96485492..99474acc 100644
  };
  
 diff --git a/src/families/qwen/vision/encoder.hip b/src/families/qwen/vision/encoder.hip
-index c51814e3..32088bc0 100644
+index d33ec1078..2a999e0ad 100644
 --- a/src/families/qwen/vision/encoder.hip
 +++ b/src/families/qwen/vision/encoder.hip
-@@ -659,6 +659,27 @@ std::shared_ptr<const Encoder::Embedding> Encoder::Encode(
-   const auto stream = impl_->stream;
-   const unsigned count = (image.width / 16) * (image.height / 16);
-   const unsigned merged = count / 4;
-+  const std::size_t embedding_bytes =
-+      std::size_t{merged} * impl_->output_width * sizeof(float);
-+  // Under a shared state cap the image's memory comes out of the cap, so a
+@@ -567,6 +567,28 @@ std::vector<std::shared_ptr<const Encoder::Embedding>> Encoder::EncodeBatch(
+                        std::max(std::size_t{part} * ops::PaddedChannels(kFfn),
+                                 std::size_t{merged_total} * kMergeHidden) *
+                            2));
++  // Under a shared state cap the images' memory comes out of the cap, so a
 +  // full pool turns an image into memory pressure instead of an allocation
-+  // failure; without one these charge nothing.
-+  const std::size_t scratch_bytes =
-+      image.pixels.size() +
-+      std::size_t{count} *
-+          (kHidden * sizeof(float) +
-+           std::max(kFfn, 3 * kHidden) * sizeof(float) +
-+           std::max(kFfn, kPatchDim) * sizeof(Bf16) +
-+           3 * kHidden * sizeof(Bf16) + kHidden * sizeof(Bf16));
-+  // Both are held at once: an image whose sum exceeds the cap never fits.
-+  // Encode runs only in prefill (DeviceInput::Inject), between the
-+  // scheduler's work units with no row pins or session locks held, so it may
-+  // reclaim idle sessions' state as ExtendState does.
-+  const std::size_t image_bytes = embedding_bytes + scratch_bytes;
-+  auto embedding_reservation = mem::ReserveSharedBytes(
-+      embedding_bytes, "an image embedding", image_bytes, /*reclaim=*/true);
++  // failure; without one these charge nothing. Everything here is held at
++  // once: images whose sum exceeds the cap never fit. Encoding runs only in
++  // prefill (DeviceInput::Inject), between the scheduler's work units with no
++  // row pins or session locks held, so it may reclaim idle sessions' state as
++  // ExtendState does.
++  const auto embedding_bytes = [&](const Item& item) {
++    return std::size_t{item.rows.count / 4} * impl_->output_width *
++           sizeof(float);
++  };
++  std::size_t held_bytes = scratch_bytes;
++  for (const auto& item : items)
++    held_bytes += embedding_bytes(item);
++  std::vector<mem::StateReservation> reservations;
++  reservations.reserve(items.size());
++  for (const auto& item : items)
++    reservations.push_back(
++        mem::ReserveSharedBytes(embedding_bytes(item), "an image embedding",
++                                held_bytes, /*reclaim=*/true));
 +  const auto scratch_reservation = mem::ReserveSharedBytes(
-+      scratch_bytes, "vision encoder scratch", image_bytes, /*reclaim=*/true);
-   Allocation pixels(image.pixels.size());
-   Allocation hidden(std::size_t{count} * kHidden * sizeof(float));
-   Allocation work(std::size_t{count} * std::max(kFfn, 3 * kHidden) *
-@@ -749,8 +770,8 @@ std::shared_ptr<const Encoder::Embedding> Encoder::Encode(
-   auto embedding = std::shared_ptr<Embedding>(new Embedding);
-   embedding->rows_ = merged;
-   embedding->width_ = impl_->output_width;
--  Check(hipMalloc(&embedding->data_,
--                  std::size_t{merged} * embedding->width_ * sizeof(float)));
-+  embedding->reservation_ = std::move(embedding_reservation);
-+  Check(hipMalloc(&embedding->data_, embedding_bytes));
-   impl_->Gemm("mm.2.weight", normalized.As<Bf16>(), embedding->data_, merged,
-               embedding->width_, kMergeHidden);
-   Finish<<<(merged * embedding->width_ + kThreads - 1) / kThreads, kThreads, 0,
++      scratch_bytes, "vision encoder scratch", held_bytes, /*reclaim=*/true);
+   const Allocation scratch(scratch_bytes);
+   auto* const memory = scratch.As<std::byte>();
+   auto* const h = reinterpret_cast<float*>(memory + hidden_at);
+@@ -677,12 +699,13 @@ std::vector<std::shared_ptr<const Encoder::Embedding>> Encoder::EncodeBatch(
+                        {0, merged, merged_total}, y, kMergeHidden, kMergeHidden,
+                        ops::Gelu::kErf, stream);
+   std::vector<std::shared_ptr<const Embedding>> embeddings;
+-  for (const auto& item : items) {
++  for (std::size_t i = 0; i < items.size(); ++i) {
++    const auto& item = items[i];
+     auto embedding = std::shared_ptr<Embedding>(new Embedding);
+     embedding->rows_ = item.rows.count / 4;
+     embedding->width_ = impl_->output_width;
+-    Check(hipMalloc(&embedding->data_, std::size_t{embedding->rows_} *
+-                                           embedding->width_ * sizeof(float)));
++    embedding->reservation_ = std::move(reservations[i]);
++    Check(hipMalloc(&embedding->data_, embedding_bytes(item)));
+     ops::LaunchProjection(packed("mm.2"), floats("mm.2.bias"), y,
+                           {item.rows.first / 4, embedding->rows_, merged_total},
+                           embedding->data_, embedding->width_, kMergeHidden,
 diff --git a/src/families/qwen/vision/encoder.hpp b/src/families/qwen/vision/encoder.hpp
-index 244e21ab..65dbe9b9 100644
+index 95362bf74..13602fdad 100644
 --- a/src/families/qwen/vision/encoder.hpp
 +++ b/src/families/qwen/vision/encoder.hpp
 @@ -10,6 +10,7 @@
@@ -307,7 +306,7 @@ index 244e21ab..65dbe9b9 100644
  
    using Observer =
 diff --git a/src/runtime/mem/account.cpp b/src/runtime/mem/account.cpp
-index 1b3d9b18..c8292fae 100644
+index 1b3d9b18d..c8292fae4 100644
 --- a/src/runtime/mem/account.cpp
 +++ b/src/runtime/mem/account.cpp
 @@ -2,6 +2,9 @@
@@ -373,7 +372,7 @@ index 1b3d9b18..c8292fae 100644
 +
  }  // namespace gufo::mem
 diff --git a/src/runtime/mem/account.hpp b/src/runtime/mem/account.hpp
-index ff125a19..2f599a98 100644
+index ff125a198..2f599a985 100644
 --- a/src/runtime/mem/account.hpp
 +++ b/src/runtime/mem/account.hpp
 @@ -4,6 +4,7 @@
@@ -429,10 +428,10 @@ index ff125a19..2f599a98 100644
  
  #endif  // GUFO_MEM_ACCOUNT_HPP_
 diff --git a/src/runtime/mem/ledger.hpp b/src/runtime/mem/ledger.hpp
-index 2ec9122f..4aa9a5b2 100644
+index cdefdfffd..b78de5566 100644
 --- a/src/runtime/mem/ledger.hpp
 +++ b/src/runtime/mem/ledger.hpp
-@@ -92,6 +92,17 @@ public:
+@@ -102,6 +102,17 @@ public:
    [[nodiscard]] bool LendingEnabled() const noexcept {
      return lending_.load(std::memory_order_relaxed);
    }
@@ -450,7 +449,7 @@ index 2ec9122f..4aa9a5b2 100644
  
    /// Caps the bytes sessions may charge (StateAccount), and the promise
    /// every other budget sees, at `bytes`: set when more sessions are
-@@ -180,6 +191,7 @@ private:
+@@ -192,6 +203,7 @@ private:
    std::atomic<std::size_t> cap_{0};
    std::atomic<std::size_t> charged_{0};
    std::atomic<bool> lending_{false};
@@ -459,7 +458,7 @@ index 2ec9122f..4aa9a5b2 100644
  
  /// Borrowable state a host can back from `available` memory above `floor`.
 diff --git a/src/serving/text/component_text_cache.hpp b/src/serving/text/component_text_cache.hpp
-index 7846fd72..f7ee6081 100644
+index 7846fd72e..f7ee6081e 100644
 --- a/src/serving/text/component_text_cache.hpp
 +++ b/src/serving/text/component_text_cache.hpp
 @@ -221,7 +221,9 @@ public:
@@ -473,39 +472,40 @@ index 7846fd72..f7ee6081 100644
    //
    // A frontier that a disk write still reads in place goes last, and stays
    // while the write is younger than `write_wait`: dropping it would fail
-diff --git a/src/serving/text/text_generation_scheduler.cpp b/src/serving/text/text_generation_scheduler.cpp
-index cfe49de0..072dbb17 100644
---- a/src/serving/text/text_generation_scheduler.cpp
-+++ b/src/serving/text/text_generation_scheduler.cpp
-@@ -26,6 +26,7 @@
+diff --git a/src/serving/text/scheduler/cpp/scheduler_host.cpp b/src/serving/text/scheduler/cpp/scheduler_host.cpp
+index f38811db9..e7b171cbf 100644
+--- a/src/serving/text/scheduler/cpp/scheduler_host.cpp
++++ b/src/serving/text/scheduler/cpp/scheduler_host.cpp
+@@ -13,6 +13,7 @@
+ 
  #include "src/runtime/cache/streaming.hpp"
  #include "src/runtime/logging/logging.hpp"
- #include "src/runtime/logging/trace.hpp"
 +#include "src/runtime/mem/account.hpp"
  #include "src/runtime/mem/ledger.hpp"
- #include "src/runtime/model/prompt_too_long.hpp"
- #include "src/runtime/sched/policy.hpp"
-@@ -891,6 +892,15 @@ struct TextGenerationScheduler::Impl {
-         std::rethrow_exception(failure);
-       } catch (const TextGenerationError&) {
-         return failure;
-+      } catch (const mem::StateBudgetShort& error) {
-+        // Request memory beside the shared state (an image) did not fit:
-+        // retryable once running requests free state, as a preemption is,
-+        // unless it is larger than the whole budget.
-+        return std::make_exception_ptr(TextGenerationError(
-+            error.permanent()
-+                ? TextGenerationErrorCode::kInsufficientMemoryPermanent
-+                : TextGenerationErrorCode::kMemoryPressure,
-+            error.what()));
-       } catch (const std::exception& error) {
-         reason = error.what();
-       } catch (...) {
+ #include "src/serving/text/model/cpp/text_error.hpp"
+ 
+@@ -56,6 +57,16 @@ std::int32_t Status(std::exception_ptr& failure, F&& call) noexcept {
+     else if (!std::forward<F>(call)())
+       return GUFO_SCHEDULER_NO;
+     return GUFO_SCHEDULER_YES;
++  } catch (const mem::StateBudgetShort& error) {
++    // Request memory beside the shared state (an image) did not fit:
++    // retryable once running requests free state, as a preemption is,
++    // unless it is larger than the whole budget.
++    failure = std::make_exception_ptr(TextGenerationError(
++        error.permanent()
++            ? TextGenerationErrorCode::kInsufficientMemoryPermanent
++            : TextGenerationErrorCode::kMemoryPressure,
++        error.what()));
++    return GUFO_SCHEDULER_FAILED;
+   } catch (...) {
+     failure = std::current_exception();
+     return GUFO_SCHEDULER_FAILED;
 diff --git a/src/serving/text/text_model_runner.cpp b/src/serving/text/text_model_runner.cpp
-index f6296371..9f4484f6 100644
+index 30607d705..1a6a925b4 100644
 --- a/src/serving/text/text_model_runner.cpp
 +++ b/src/serving/text/text_model_runner.cpp
-@@ -362,6 +362,33 @@ ValidatedRunner ValidateRunner(std::shared_ptr<TextModelRunner> runner,
+@@ -368,6 +368,33 @@ ValidatedRunner ValidateRunner(std::shared_ptr<TextModelRunner> runner,
    };
  }
  
@@ -539,7 +539,7 @@ index f6296371..9f4484f6 100644
  /// Caps the state ledger's promise while sessions share their state, from
  /// before their regions exist until after they are gone.
  class SharedStateCap {
-@@ -464,6 +491,8 @@ struct TextRunnerPool::Impl {
+@@ -470,6 +497,8 @@ struct TextRunnerPool::Impl {
                       "requested_bytes=" +
                           std::to_string(ram_cache_options.capacity_bytes) +
                           " capacity_bytes=" + std::to_string(granted));
@@ -548,7 +548,7 @@ index f6296371..9f4484f6 100644
        if (disk_cache_options) {
          shared_prefix_min_tokens = disk_cache_options->shared_prefix_min_tokens;
          shared_prefix_max_boundaries =
-@@ -573,6 +602,8 @@ struct TextRunnerPool::Impl {
+@@ -494,6 +523,8 @@ struct TextRunnerPool::Impl {
    // Declared before the cache: the cap outlives the sessions' regions.
    SharedStateCap shared_state_cap;
    std::unique_ptr<ComponentTextCache> component_cache;
@@ -558,7 +558,7 @@ index f6296371..9f4484f6 100644
    // older prompt snapshot. Decode/prefill work never holds this mutex.
    std::timed_mutex admission_mutex;
 diff --git a/tests/runtime/mem/shared_cap_test.cpp b/tests/runtime/mem/shared_cap_test.cpp
-index 09e47e7e..64459bb5 100644
+index 09e47e7ec..64459bb5c 100644
 --- a/tests/runtime/mem/shared_cap_test.cpp
 +++ b/tests/runtime/mem/shared_cap_test.cpp
 @@ -3,6 +3,9 @@
@@ -688,3 +688,6 @@ index 09e47e7e..64459bb5 100644
    std::puts("shared_cap_test: ok");
    return 0;
  }
+-- 
+2.43.0
+

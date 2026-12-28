@@ -15,19 +15,19 @@ A hit still hashed the pixels into the prompt's identity, 0.35 s for those 60.
 The identity now takes each picture's SHA-256, computed once when it is
 resized, and its version is v2.
 ---
- docs/internal/cache.md                        |  5 ++-
- docs/internal/server.md                       | 16 ++++---
- src/families/qwen/qwen4exp_engine/runner.cpp  |  3 +-
- src/families/qwen/vision/image_cache.cpp      |  4 +-
- src/families/qwen/vision/image_cache.hpp      | 12 +++--
- src/families/qwen/vision/prompt.cpp           | 44 ++++++++++++-------
- src/families/qwen/vision/prompt.hpp           | 15 ++++++-
- src/models/qwen/tests/vision_cache_test.cpp   | 11 ++---
- .../qwen/qwen4exp/image_context_test.cpp      | 39 +++++++++++++++-
+ docs/internal/cache.md                             |  5 ++-
+ docs/internal/server.md                            | 16 ++++----
+ src/families/qwen/qwen4exp_engine/runner.cpp       |  3 +-
+ src/families/qwen/vision/image_cache.cpp           |  4 +-
+ src/families/qwen/vision/image_cache.hpp           | 12 ++++--
+ src/families/qwen/vision/prompt.cpp                | 44 ++++++++++++++--------
+ src/families/qwen/vision/prompt.hpp                | 15 +++++++-
+ src/models/qwen/tests/vision_cache_test.cpp        | 11 +++---
+ .../families/qwen/qwen4exp/image_context_test.cpp  | 39 ++++++++++++++++++-
  9 files changed, 110 insertions(+), 39 deletions(-)
 
 diff --git a/docs/internal/cache.md b/docs/internal/cache.md
-index a276be42..eb022b62 100644
+index e8903fc3e..ac7df4fa8 100644
 --- a/docs/internal/cache.md
 +++ b/docs/internal/cache.md
 @@ -652,8 +652,9 @@ retire first; the allowance now binds only on chunk-reference growth, so this
@@ -43,7 +43,7 @@ index a276be42..eb022b62 100644
  server memory.
  
 diff --git a/docs/internal/server.md b/docs/internal/server.md
-index 2dc9bbe8..aedec3e7 100644
+index e1e9cbb8f..35f73560a 100644
 --- a/docs/internal/server.md
 +++ b/docs/internal/server.md
 @@ -192,17 +192,19 @@ warning, and will be removed at the next breaking release.
@@ -74,7 +74,7 @@ index 2dc9bbe8..aedec3e7 100644
  pixel/encoded bytes, hits, misses and evictions.
  
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index 08e1a1c2..0f21b94d 100644
+index e9417285a..133f15ab2 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
 @@ -1096,7 +1096,8 @@ private:
@@ -88,7 +88,7 @@ index 08e1a1c2..0f21b94d 100644
    hip::ResidentLoraFactors factors_;
    std::uint32_t max_context_;
 diff --git a/src/families/qwen/vision/image_cache.cpp b/src/families/qwen/vision/image_cache.cpp
-index 962c0733..b319bde1 100644
+index 962c0733e..b319bde1a 100644
 --- a/src/families/qwen/vision/image_cache.cpp
 +++ b/src/families/qwen/vision/image_cache.cpp
 @@ -8,7 +8,7 @@
@@ -110,7 +110,7 @@ index 962c0733..b319bde1 100644
    const auto pixels = image->pixels.capacity();
    if (pixels > capacity_bytes_ ||
 diff --git a/src/families/qwen/vision/image_cache.hpp b/src/families/qwen/vision/image_cache.hpp
-index 52f67721..67db27ac 100644
+index 52f677218..67db27acb 100644
 --- a/src/families/qwen/vision/image_cache.hpp
 +++ b/src/families/qwen/vision/image_cache.hpp
 @@ -10,12 +10,13 @@
@@ -159,10 +159,10 @@ index 52f67721..67db27ac 100644
  
    const std::size_t capacity_bytes_;
 diff --git a/src/families/qwen/vision/prompt.cpp b/src/families/qwen/vision/prompt.cpp
-index 246dc7bc..cbc48a40 100644
+index b32b9db08..d85b67177 100644
 --- a/src/families/qwen/vision/prompt.cpp
 +++ b/src/families/qwen/vision/prompt.cpp
-@@ -118,15 +118,14 @@ crypto::Sha256Hasher StartIdentity(std::string_view encoder_identity) {
+@@ -197,15 +197,14 @@ crypto::Sha256Hasher StartIdentity(std::string_view encoder_identity) {
  // equal, so it never collides with the same two frames sent as two images.
  constexpr std::uint32_t kSecondFrameMark = 0xFFFFFFFF;
  
@@ -185,7 +185,7 @@ index 246dc7bc..cbc48a40 100644
    }
  }
  
-@@ -177,6 +176,13 @@ std::size_t LeadingSystemTokens(const tokenization::QwenTokenizer& tokenizer,
+@@ -256,6 +255,13 @@ std::size_t LeadingSystemTokens(const tokenization::QwenTokenizer& tokenizer,
  }
  }  // namespace
  
@@ -199,7 +199,7 @@ index 246dc7bc..cbc48a40 100644
  std::array<std::int32_t, 3> RopeLayout::Position(std::uint32_t physical) const {
    std::int64_t delta = 0;
    for (const auto& image : images) {
-@@ -406,11 +412,11 @@ Prompt Prepare(const tokenization::QwenTokenizer& tokenizer,
+@@ -452,11 +458,11 @@ Prompt Prepare(const tokenization::QwenTokenizer& tokenizer,
            [&](const std::shared_ptr<const std::vector<std::uint8_t>>& bytes) {
              return image_cache
                         ? image_cache->Get(bytes, image.detail)
@@ -213,7 +213,7 @@ index 246dc7bc..cbc48a40 100644
        if (image.second) {
          second = decode(image.second);
          if (second->width != pixels->width ||
-@@ -428,11 +434,15 @@ Prompt Prepare(const tokenization::QwenTokenizer& tokenizer,
+@@ -474,11 +480,15 @@ Prompt Prepare(const tokenization::QwenTokenizer& tokenizer,
                                    max_context == 0 ? 0 : max_context - 1,
                                    "image tokens exceed model context");
        }
@@ -232,7 +232,7 @@ index 246dc7bc..cbc48a40 100644
        cursor = offsets[index++] + tokenization::kImagePad.size();
      }
    }
-@@ -490,10 +500,12 @@ std::optional<Prompt> Realign(const Prompt& prompt,
+@@ -536,10 +546,12 @@ std::optional<Prompt> Realign(const Prompt& prompt,
      } else {
        grid.offset = static_cast<std::uint32_t>(move(grid.offset));
      }
@@ -249,7 +249,7 @@ index 246dc7bc..cbc48a40 100644
    if (!out.images.empty()) {
      const auto digest = identity.Finish();
 diff --git a/src/families/qwen/vision/prompt.hpp b/src/families/qwen/vision/prompt.hpp
-index 38bd2bcd..57a0073f 100644
+index f08e0fd36..ccb6bd415 100644
 --- a/src/families/qwen/vision/prompt.hpp
 +++ b/src/families/qwen/vision/prompt.hpp
 @@ -41,6 +41,13 @@ struct RopeLayout {
@@ -289,7 +289,7 @@ index 38bd2bcd..57a0073f 100644
    /// The encoder identity `cache_identity` starts with.
    std::string encoder_identity;
 diff --git a/src/models/qwen/tests/vision_cache_test.cpp b/src/models/qwen/tests/vision_cache_test.cpp
-index 24fc184f..c5dd37c2 100644
+index 24fc184fd..c5dd37c20 100644
 --- a/src/models/qwen/tests/vision_cache_test.cpp
 +++ b/src/models/qwen/tests/vision_cache_test.cpp
 @@ -163,12 +163,13 @@ void TestPromptIdentities() {
@@ -312,7 +312,7 @@ index 24fc184f..c5dd37c2 100644
    assert(cold.images[0].pixels == warm.images[0].pixels);
    assert(warm.images[0].pixels->width == 320 &&
 diff --git a/tests/families/qwen/qwen4exp/image_context_test.cpp b/tests/families/qwen/qwen4exp/image_context_test.cpp
-index 5a963119..0571649b 100644
+index 5a9631192..0571649b2 100644
 --- a/tests/families/qwen/qwen4exp/image_context_test.cpp
 +++ b/tests/families/qwen/qwen4exp/image_context_test.cpp
 @@ -1,6 +1,7 @@
@@ -381,3 +381,6 @@ index 5a963119..0571649b 100644
    } catch (const std::exception& error) {
      std::cerr << "FAIL: " << error.what() << '\n';
      return 1;
+-- 
+2.43.0
+
