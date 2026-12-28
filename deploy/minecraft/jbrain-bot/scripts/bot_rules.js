@@ -224,7 +224,7 @@ export const goToTicks = (from, to) =>
  * blocks along the straight line to it. */
 export const hopToward = (from, to, len = HOP_MAX, turn = 0) => {
   const d = flat(from, to);
-  if (turn === 0 && d <= len) return { x: to.x, z: to.z };
+  if ((turn === 0 && d <= len) || d === 0) return { x: to.x, z: to.z };
   const step = Math.min(len, d);
   const a = (turn * Math.PI) / 180;
   const ux = (to.x - from.x) / d;

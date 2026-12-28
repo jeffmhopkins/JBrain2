@@ -148,6 +148,15 @@ test("a partial hop bends to each side, then is re-planned shorter, and the thir
   assert.deepEqual(strip(final("g")), { ev: "bot", id: "g", status: "failed", outcome: "stuck", at: { x: 0, y: 64, z: 0 } });
 });
 
+test("the hop onto the target's own column is never bent, so a stall there ends stuck", () => {
+  const bot = spawn();
+  bot.fullPath = false;
+  send({ op: "go_to", id: "g", to: { x: 3, z: 0 } });
+  loops(4 * R.DETOUR_TURNS.length);
+  assert.deepEqual(bot.navigations.map((n) => [n.x, n.z]), [[3, 0], [3, 0], [3, 0]]);
+  assert.equal(final("g").outcome, "stuck");
+});
+
 test("a hop that stops gaining fails too, and a trip that never arrives times out", () => {
   const bot = spawn();
   send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
@@ -326,6 +335,10 @@ test("place goes into ground cover, and past a full spot ahead to the bot's side
   send({ op: "place", id: "r", block: "dirt" });
   loops(3);
   assert.deepEqual(final("r").at, { x: 1, y: 64, z: 0 });
+  // With all four spots full, the answer is the reason for the one ahead.
+  for (const [x, z] of [[-1, 0], [0, 1]]) sim.overworld.setBlockAt({ x, y: 64, z }, "minecraft:stone");
+  send({ op: "place", id: "f", block: "dirt" });
+  assert.match(last().why, /isn't empty/);
   // An explicit spot never falls back.
   send({ op: "place", id: "x", block: "dirt", at: { x: 0, y: 64, z: -1 } });
   assert.match(last().why, /isn't empty/);

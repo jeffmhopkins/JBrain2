@@ -185,7 +185,9 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS) =>
   const fail = (b) => {
     b.stopMoving();
     s.hop = null;
-    s.turn += 1;
+    // The hop onto the target's own column isn't bent: a detour from a block or two short
+    // "arrives" at once and would start the straight try over, until the deadline.
+    s.turn = s.last ? turns.length : s.turn + 1;
     if (s.turn < turns.length) return null;
     s.turn = 0;
     s.tries += 1;
@@ -200,6 +202,7 @@ const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS) =>
       const last = col.x === target.x && col.z === target.z;
       const y = last && target.y !== undefined ? target.y : (standAt(b.dimension, col) ?? pos.y);
       const to = { x: col.x, y, z: col.z };
+      s.last = last;
       const nav = b.navigateToLocation(to);
       // B0: a partial path leaves the bot standing still, so it counts as a failed hop.
       if (!nav?.isFullPath) return fail(b);

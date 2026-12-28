@@ -80,6 +80,7 @@ test("a long trip is hops of at most 16 blocks, a failed hop is shorter, and the
   assert.deepEqual(round(r.hopToward({ x: 0, z: 0 }, { x: 60, z: 0 }, 16, -90)), { x: 0, z: -16 });
   assert.deepEqual(round(r.hopToward({ x: 0, z: 0 }, { x: 4, z: 0 }, 16, 90)), { x: 0, z: 4 });
   assert.deepEqual(r.DETOUR_TURNS[0], 0);
+  assert.deepEqual(r.hopToward({ x: 3, z: 3 }, { x: 3, z: 3 }, 16, 45), { x: 3, z: 3 });
   assert.equal(r.goToTicks({ x: 0, y: 64, z: 0 }, { x: 10, z: 0 }), 10 * 5 * 20);
   assert.equal(r.goToTicks({ x: 0, y: 64, z: 0 }, { x: 1000, z: 0 }), 180 * 20);
   assert.equal(r.goToTicks({ x: 0, y: 64, z: 0 }, { x: 0, y: 64, z: 0 }), 2 * 5 * 20);

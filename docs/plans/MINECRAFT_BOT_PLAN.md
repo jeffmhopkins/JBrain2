@@ -312,7 +312,9 @@ What B0 found on the box shapes the body:
   It never breaks a block within 8 blocks of a protected point: every player's saved places
   (Postgres rows the backend sends the pack through `jb:config`), No-Spawn Beacons, wormhole
   gates, and every known bed and respawn point. It can't tell a natural block from one a
-  player placed, so §6 asks whether this is enough. `place` never removes anything. The bot
+  player placed, so §6 asks whether this is enough. `place` never removes anything but
+  ground cover a placement takes the place of, as it does for a player (short grass, fern,
+  dead bush, leaf litter, dry grass, one snow layer; B1a's box run, below). The bot
   opens only a chest whose spot it recorded when it placed it, and picks up only drops from
   blocks it broke in the last 30 s, never things lying near a logged death.
 - **The stable pack ignores the bot.** Everything that B0 question 3 found to see it skips
@@ -450,8 +452,9 @@ What B0 found on the box shapes the body:
     - **`go_to` failed on rough ground.** It worked over 16-block hops on open land, but a
       straight hop into a lake, a cliff or a house came back partial at every length. 4
       of 4 trips of 50 to 60 blocks ended `stuck`. A failed hop is now tried bent 45° and
-      90° to each side before it is halved (`DETOUR_TURNS`). `collect`'s short walk stays
-      straight.
+      90° to each side before it is halved (`DETOUR_TURNS`). The last hop, onto the target's
+      own column, isn't bent. `collect`'s short walk stays straight, and the flee reflex
+      bends too, which helps it get around what's in the way.
     - **`place` found no empty spot on a forest floor.** Every spot near the bot held leaf
       litter. Ground cover (short grass, fern, dead bush, leaf litter, dry grass, a snow
       layer) now counts as open, as it does when a player places a block. "Ahead" also
