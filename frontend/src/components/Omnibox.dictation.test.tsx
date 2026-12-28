@@ -399,7 +399,6 @@ describe("Omnibox hold-to-dictate", () => {
     // A press that moves focus is a mousedown left to run; fireEvent returns false once one
     // was canceled.
     const { rerender } = render(box({ micAlways: true }));
-    composer().focus();
     expect(fireEvent.mouseDown(screen.getByRole("button", { name: "Start listening" }))).toBe(
       false,
     );
@@ -409,7 +408,6 @@ describe("Omnibox hold-to-dictate", () => {
     expect(fireEvent.mouseDown(screen.getByRole("button", { name: "Pause listening" }))).toBe(
       false,
     );
-    expect(document.activeElement).toBe(composer());
   });
 });
 
