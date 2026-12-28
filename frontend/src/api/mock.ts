@@ -7577,7 +7577,11 @@ export const mockFetch: typeof fetch = async (input, init) => {
     if (food) return food;
   }
 
-  if (path.startsWith("/api/cards/") || path.startsWith("/api/settings/card-prices")) {
+  if (
+    path.startsWith("/api/cards/") ||
+    path.startsWith("/api/settings/card-prices") ||
+    path.startsWith("/api/videos/reel-")
+  ) {
     const cards = mockCards(url, method, init ?? undefined);
     if (cards) return cards;
   }

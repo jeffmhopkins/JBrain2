@@ -4,6 +4,7 @@ import {
   ApiError,
   type CardMatch,
   type CardStack,
+  type GeneratedVideoStatus,
   type StackCard,
   type TraceStep,
 } from "../api/client";
@@ -103,6 +104,28 @@ function stack(over: Partial<CardStack> = {}): CardStack {
   };
 }
 
+function video(over: Partial<GeneratedVideoStatus> = {}): GeneratedVideoStatus {
+  return {
+    video_id: "v1",
+    title: "Card reel",
+    status: "ready",
+    progress: 1,
+    frames_done: 0,
+    frames_total: 0,
+    duration_s: 20,
+    width: 1080,
+    height: 1920,
+    fps: 30,
+    size_bytes: 1,
+    source_size_bytes: null,
+    quality: "standard",
+    recipe: "slideshow",
+    error: null,
+    audio: null,
+    ...over,
+  };
+}
+
 function deps(over: Partial<CardsDeps> = {}): CardsDeps {
   return {
     list: vi.fn(async () => [stack()]),
@@ -123,6 +146,8 @@ function deps(over: Partial<CardsDeps> = {}): CardsDeps {
     combine: vi.fn(async () => stack({ title: "Combined" })),
     deleteCard: vi.fn(async () => stack({ cards: [ASKED] })),
     reread: vi.fn(async () => card({ rereading: true })),
+    reel: vi.fn(async () => stack({ reel_video_id: "v1" })),
+    reelStatus: vi.fn(async () => video()),
     pricesKey: {
       get: vi.fn(async () => ({ key_present: false })),
       set: vi.fn(async (k: string) => ({ key_present: k !== "" })),
@@ -446,6 +471,57 @@ describe("CardsScreen", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Turn off" }));
     await waitFor(() => expect(d.unshare).toHaveBeenCalledWith("s1"));
     expect(await screen.findByRole("button", { name: /Make share page/ })).toBeInTheDocument();
+  });
+
+  it("makes a reel, follows its render, then plays it", async () => {
+    let polls = 0;
+    const d = deps({
+      reelStatus: vi.fn(async () =>
+        ++polls < 2 ? video({ status: "rendering", progress: 0.4 }) : video(),
+      ),
+    });
+    await openStack(d);
+    fireEvent.click(screen.getByRole("button", { name: /Make reel/ }));
+    await waitFor(() => expect(d.reel).toHaveBeenCalledWith("s1"));
+    expect(await screen.findByText("Rendering the reel… 40%")).toBeInTheDocument();
+    const player = await screen.findByLabelText("The stack's reel", {}, { timeout: 5000 });
+    expect(player).toHaveAttribute("src", "/api/videos/v1/video");
+    expect(screen.getByRole("button", { name: /Make it again/ })).toBeInTheDocument();
+  });
+
+  it("says when the share page lacks the finished reel", async () => {
+    const shared = stack({ reel_video_id: "v1", share_url: "/s/abc/", shared_reel_video_id: null });
+    const d = deps({ get: vi.fn(async () => shared) });
+    await openStack(d);
+    expect(
+      await screen.findByText(
+        "The share page doesn't have this reel yet. Update page below adds it.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("offers a new reel when the old one was deleted", async () => {
+    const d = deps({
+      get: vi.fn(async () => stack({ reel_video_id: "v1" })),
+      reelStatus: vi.fn(async () => {
+        throw new ApiError(404, "no such video");
+      }),
+    });
+    await openStack(d);
+    expect(await screen.findByRole("button", { name: /Make reel/ })).toBeInTheDocument();
+  });
+
+  it("says a reel that failed and offers it again", async () => {
+    const d = deps({
+      get: vi.fn(async () => stack({ reel_video_id: "v1" })),
+      reelStatus: vi.fn(async () => video({ status: "failed", error: "the renderer is down" })),
+    });
+    await openStack(d);
+    expect(
+      await screen.findByText("The reel didn't finish: the renderer is down"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    await waitFor(() => expect(d.reel).toHaveBeenCalledWith("s1"));
   });
 
   it("says why a scan stopped and scans again", async () => {

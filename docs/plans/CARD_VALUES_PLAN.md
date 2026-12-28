@@ -158,4 +158,17 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
   (holo artwork, reverse holo frame, plain, or unknown), the catalog's price is that finish's
   TCGplayer variant, and every variant's market is kept in the price (`options`) so the
   owner's **Finish** buttons on the card sheet price it again with no catalog call; a rescan
-  keeps the owner's finish (migration 0416's `finish` column).
+  keeps the owner's finish (migration 0416's `finish` column). **Done:** the narrated reel.
+  **Make reel** on a stack (`POST /api/cards/stacks/{id}/reel`, `cards/reel.py`) counts down
+  the top ten priced cards that have a picture, one card a shot (its crop, rank, name and
+  price as the caption) with a spoken line each in the owner's read-aloud voice, through the
+  slideshow recipe on the box's renderer at 1080×1920. The renderer keeps videos in a chat, so
+  the reel gets a real one ("Card reel: …", opened with a note), where asking jerv for music or
+  a longer cut works on the same assets; migration 0417's `reel_session_id` and
+  `reel_video_id` keep that chat (saved as soon as it is made, so a refused render leaves none
+  behind) and the newest render, and `shared_reel_video_id` the reel the share page was built
+  with. One Make reel runs per stack at a time. A voice that is down makes a silent reel. The
+  stack view follows the render and plays it, says when the share page lacks the finished
+  reel, and **Update page** adds it as `reel.mp4`, stored uncompressed so JShare answers its
+  byte ranges (`api/jshare_public.py`), which iOS Safari needs to play it. Non-Pokémon promos stay unpriced for now (the owner's
+  call, 2026-12-28).

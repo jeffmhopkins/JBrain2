@@ -145,13 +145,21 @@ def _row(card: StoredCard, index: int, crops: Mapping[str, bytes]) -> str:
 _CSS = (Path(__file__).parent / "showcase.css").read_text()
 
 
+# Tapped to play with sound: a page that autoplays narration at someone is rude.
+_REEL = (
+    '<video class="reel" src="reel.mp4" controls playsinline preload="metadata"'
+    ' aria-label="A narrated reel of the top cards"></video>'
+)
+
+
 def _date(at: datetime | None) -> str:
     return f"{at:%b} {at.day}, {at:%Y}" if at is not None else ""
 
 
-def render_html(stack: Stack, crops: Mapping[str, bytes]) -> str:
+def render_html(stack: Stack, crops: Mapping[str, bytes], *, reel: bool = False) -> str:
     """The page itself. `crops` maps a crop's digest to its bytes; a card whose crop is
-    missing shows its name in the frame instead."""
+    missing shows its name in the frame instead. `reel` puts the stack's reel, `reel.mp4`
+    beside the page, under the total."""
     cards = stack.kept
     total = stack.total_value
     euro_only = sum(1 for c in cards if c.currency == "EUR")
@@ -193,6 +201,7 @@ def render_html(stack: Stack, crops: Mapping[str, bytes]) -> str:
   <h1>{_e(stack.title)}</h1>
   <div class="tot">{_e(_money(total, "USD"))}</div>
   <p class="sub">{_e(sub)}</p>
+  {_REEL if reel else ""}
   {showcase}
   {"<h3>The rest of the stack</h3>" + rest if rest else ""}
   <footer>Market prices from TCGplayer and Cardmarket through TCGdex. Each value is the
@@ -204,12 +213,15 @@ def render_html(stack: Stack, crops: Mapping[str, bytes]) -> str:
 """
 
 
-def build_site(stack: Stack, crops: Mapping[str, bytes]) -> bytes:
+def build_site(stack: Stack, crops: Mapping[str, bytes], reel: bytes | None = None) -> bytes:
     """The zipped site for JShare: `index.html` at the root, each shown card's crop under
-    `img/`, named by its place on the page so no digest is published."""
+    `img/`, named by its place on the page so no digest is published, and the stack's
+    finished reel as `reel.mp4` when it has one."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("index.html", render_html(stack, crops))
+        zf.writestr("index.html", render_html(stack, crops, reel=reel is not None))
+        if reel is not None:
+            zf.writestr(zipfile.ZipInfo("reel.mp4"), reel, compress_type=zipfile.ZIP_STORED)
         for index, card in enumerate(stack.kept, 1):
             if card.crop_sha256 and card.crop_sha256 in crops:
                 # JPEGs are already compressed: stored, not deflated again.

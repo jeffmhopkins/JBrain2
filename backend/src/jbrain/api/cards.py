@@ -19,15 +19,29 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.session import AgentSessionRepo
 from jbrain.api import jshare as jshare_api
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import BlobStoreDep, JobQueueDep, SessionMakerDep, ctx_for
+from jbrain.api.panel_agent import owner_voice
 from jbrain.blob_refs import free_unreferenced
 from jbrain.cards.catalog import Match, finish_of
 from jbrain.cards.graded import GradedPrices, OutOfCredits
 from jbrain.cards.job import CARD_SCAN_KIND, MAX_PHOTO_BYTES, enqueue_scan
 from jbrain.cards.page import build_site
+from jbrain.cards.reel import HEIGHT as REEL_HEIGHT
+from jbrain.cards.reel import WIDTH as REEL_WIDTH
+from jbrain.cards.reel import (
+    ReelError,
+    ReelPlan,
+    Speak,
+    chat_note,
+    gather,
+    plan_reel,
+    reel_page,
+)
 from jbrain.cards.repo import (
     CONDITIONS,
     DEFAULT_TITLE,
@@ -40,6 +54,12 @@ from jbrain.cards.uploads import record_upload
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.jshare import store as jshare_store
 from jbrain.jshare.content import new_slug
+from jbrain.models.video import GeneratedVideo, GeneratedVideoRepo, VideoAssetsRepo
+from jbrain.settings_store import SqlSettingsStore
+from jbrain.storage import BlobStore
+from jbrain.video import narration as speech
+from jbrain.video.recipes import RecipeError
+from jbrain.video.render import VideoBusyError, VideoProjectError, VideoRenderService
 
 log = structlog.get_logger()
 
@@ -205,6 +225,10 @@ class StackOut(BaseModel):
     # The page was built before the stack last changed: Update page brings it up to date.
     share_stale: bool = False
     source_count: int = 0
+    # The newest reel's render, followed through `/api/videos/{id}`; null before the first.
+    reel_video_id: str | None = None
+    # The reel the share page was built with: a finished newer one is not on it yet.
+    shared_reel_video_id: str | None = None
 
 
 class CardPatch(BaseModel):
@@ -343,6 +367,8 @@ def stack_out(stack: Stack, share_url: str | None) -> StackOut:
         trace=[_step_out(step) for step in stack.trace],
         share_stale=share_url is not None and stack.share_stale,
         source_count=len(stack.source_sha256s),
+        reel_video_id=stack.reel_video_id,
+        shared_reel_video_id=stack.shared_reel_video_id,
     )
 
 
@@ -632,6 +658,25 @@ async def _free(
         await free_unreferenced(session, blobs, shas)
 
 
+async def _reel_bytes(
+    maker: async_sessionmaker[AsyncSession], ctx: SessionContext, blobs: BlobStore, stack: Stack
+) -> bytes | None:
+    """The stack's newest reel, once it has rendered, for its share page."""
+    if stack.reel_video_id is None:
+        return None
+    async with scoped_session(maker, ctx) as session:
+        row = await GeneratedVideoRepo().get(session, stack.reel_video_id)
+    sha = row.blob_sha256 if row is not None and row.status == "ready" else None
+    if sha is None or not await blobs.exists(sha):
+        return None
+    return await blobs.get(sha)
+
+
+# The stacks whose Make reel is being started in this process: a second tap is refused rather
+# than speaking the lines and making a chat of its own beside the first's.
+_REELS_STARTING: set[str] = set()
+
+
 @router.post("/stacks/{stack_id}/share")
 async def share_stack(
     stack_id: str,
@@ -648,7 +693,8 @@ async def share_stack(
     stack = await _get(repo, ctx, stack_id)
     if stack.status != "ready":
         raise HTTPException(status_code=409, detail="the stack is not scanned yet")
-    site = await asyncio.to_thread(build_site, stack, await _crops(blobs, stack))
+    reel = await _reel_bytes(maker, ctx, blobs, stack)
+    site = await asyncio.to_thread(build_site, stack, await _crops(blobs, stack), reel)
     sha = await blobs.put(site)
     item = None
     if stack.share_item_id is not None:
@@ -689,6 +735,7 @@ async def share_stack(
                 await _free(maker, ctx, blobs, [gone.blob_sha256])
             stack = await _get(repo, ctx, stack_id)
             return stack_out(stack, await _share_url(request, settings, ctx, stack))
+    await repo.set_shared_reel(ctx, stack_id, stack.reel_video_id if reel is not None else None)
     log.info("cards.shared", stack_id=stack_id, item_id=item.id, bytes=len(site))
     base = await jshare_api.share_base(request, settings)
     return stack_out(await _get(repo, ctx, stack_id), _link(item, base))
@@ -928,3 +975,142 @@ async def reread_card(
         await repo.fail_reread(ctx, stack_id, card_id, "it could not be queued; try again")
         raise
     return card_out(card)
+
+
+def reel_speaker(
+    request: Request, settings: SettingsDep, principal: PrincipalDep, blobs: BlobStoreDep
+) -> Speak | None:
+    """The reel's voice: the owner's read-aloud voice on the box's TTS, or None when the box
+    has none (the reel is made silent). A dependency, so a test swaps in a fake voice."""
+    if not settings.brain_tts_url:
+        return None
+    store: SqlSettingsStore = request.app.state.settings_store
+    ctx = ctx_for(principal)
+
+    async def speak(lines: list[str]) -> list[dict[str, Any]]:
+        voice = await owner_voice(store, ctx)
+        clips = await speech.synthesize(lines, voice=voice, tts_url=settings.brain_tts_url)
+        return [
+            {"sha256": await blobs.put(c.wav), "text": c.text, "duration_s": c.duration_s}
+            for c in clips
+        ]
+
+    return speak
+
+
+ReelSpeakDep = Annotated[Speak | None, Depends(reel_speaker)]
+
+
+def _chat_title(stack: Stack) -> str:
+    # The title is often the top card's name as read off a photo: one plain line, no markup.
+    plain = " ".join(stack.title.split()).translate(str.maketrans("", "", "*_`[]<>#|\\"))
+    return f"Card reel: {plain}"[:120]
+
+
+async def _start_reel(
+    request: Request,
+    repo: CardStackRepo,
+    ctx: SessionContext,
+    maker: async_sessionmaker[AsyncSession],
+    blobs: BlobStore,
+    service: VideoRenderService,
+    speak: Speak | None,
+    stack: Stack,
+) -> tuple[GeneratedVideo, ReelPlan]:
+    if stack.reel_video_id is not None:
+        async with scoped_session(maker, ctx) as session:
+            last = await GeneratedVideoRepo().get(session, stack.reel_video_id)
+        if last is not None and last.status == "rendering":
+            raise HTTPException(status_code=409, detail="A reel of this stack is still rendering.")
+    held = {
+        c.crop_sha256 for c in stack.kept if c.crop_sha256 and await blobs.exists(c.crop_sha256)
+    }
+    try:
+        plan = plan_reel(stack, lambda c: c.crop_sha256 in held)
+    except ReelError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    try:
+        manifest = await gather(plan, blobs, speak)
+    except ReelError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    try:
+        html, length = reel_page(plan, manifest)
+    except RecipeError as exc:
+        # The speech was stored before the page was refused; nothing else holds it.
+        await _free(maker, ctx, blobs, [n["sha256"] for n in manifest["narration"]])
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    sessions: AgentSessionRepo = request.app.state.agent_sessions
+    chat = stack.reel_session_id
+    if chat is None or await sessions.get(ctx, chat) is None:
+        made = await sessions.create(
+            ctx, domain_scopes=["general"], title=_chat_title(stack), agent="jerv", origin="pwa"
+        )
+        chat = made.id
+        await repo.set_reel_chat(ctx, stack.id, chat)
+        await request.app.state.agent_transcript.record_answer(
+            ctx,
+            session_id=chat,
+            run_id=None,
+            assistant_text=chat_note(plan, length, narrated=bool(manifest["narration"])),
+            tools=[],
+        )
+    async with scoped_session(maker, ctx) as session:
+        assets = await VideoAssetsRepo().save(session, uuid.UUID(chat), manifest)
+    try:
+        row = await service.start_render(
+            ctx,
+            agent_session_id=uuid.UUID(chat),
+            width=REEL_WIDTH,
+            height=REEL_HEIGHT,
+            html=html,
+            manifest_id=assets.id,
+            quality="standard",
+            title=_chat_title(stack),
+            recipe="slideshow",
+        )
+    except VideoBusyError:
+        raise HTTPException(
+            status_code=409, detail="The box is busy rendering; try again in a few minutes."
+        ) from None
+    except VideoProjectError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    if not await repo.set_reel(ctx, stack.id, video_id=str(row.id), seen=stack.reel_video_id):
+        log.warning("cards.reel_superseded", stack_id=stack.id, video_id=str(row.id))
+    return row, plan
+
+
+@router.post("/stacks/{stack_id}/reel")
+async def make_reel(
+    stack_id: str,
+    principal: PrincipalDep,
+    repo: RepoDep,
+    request: Request,
+    settings: SettingsDep,
+    blobs: BlobStoreDep,
+    maker: SessionMakerDep,
+    speak: ReelSpeakDep,
+) -> StackOut:
+    """Start a narrated reel of the stack (cards/reel.py) on the box's video renderer. The
+    reel lands in the stack's reel chat, made on the first reel; the stack points at the new
+    render, which the app follows through `/api/videos/{id}` like any other."""
+    ctx = ctx_for(principal)
+    stack = await _get(repo, ctx, stack_id)
+    if stack.status != "ready":
+        raise HTTPException(status_code=409, detail="Wait for the scan to finish first.")
+    service: VideoRenderService | None = getattr(request.app.state, "video_render", None)
+    if service is None or not service.enabled:
+        raise HTTPException(status_code=409, detail="Video rendering is off on this box.")
+    # Keyed by the stored id: the path accepts other spellings of the same uuid.
+    key = stack.id
+    if key in _REELS_STARTING:
+        raise HTTPException(status_code=409, detail="A reel of this stack is already starting.")
+    _REELS_STARTING.add(key)
+    try:
+        # Read again inside the guard: a tap that finished a moment ago changed the reel.
+        stack = await _get(repo, ctx, stack_id)
+        row, plan = await _start_reel(request, repo, ctx, maker, blobs, service, speak, stack)
+    finally:
+        _REELS_STARTING.discard(key)
+    log.info("cards.reel", stack_id=stack_id, video_id=str(row.id), cards=len(plan.cards))
+    stack = await _get(repo, ctx, stack_id)
+    return stack_out(stack, await _share_url(request, settings, ctx, stack))

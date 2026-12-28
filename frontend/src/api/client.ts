@@ -3988,6 +3988,10 @@ export interface CardStack {
   /** The page was built before the stack last changed. */
   share_stale?: boolean;
   source_count?: number;
+  /** The newest reel's render, followed through `getGeneratedVideo`; null before the first. */
+  reel_video_id?: string | null;
+  /** The reel the share page was built with; a newer finished one is not on it yet. */
+  shared_reel_video_id?: string | null;
 }
 
 /** One thing a card scan did: pull stills from a clip, read a frame, zoom in on a number, look a
@@ -11096,6 +11100,14 @@ export const api = {
 
   async cardStackShare(id: string): Promise<CardStack> {
     const response = await request(`/api/cards/stacks/${encodeURIComponent(id)}/share`, {
+      method: "POST",
+    });
+    return (await response.json()) as CardStack;
+  },
+
+  /** Start a narrated reel of the stack on the box's video renderer. */
+  async cardStackReel(id: string): Promise<CardStack> {
+    const response = await request(`/api/cards/stacks/${encodeURIComponent(id)}/reel`, {
       method: "POST",
     });
     return (await response.json()) as CardStack;

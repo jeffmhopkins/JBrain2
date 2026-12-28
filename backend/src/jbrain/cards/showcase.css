@@ -7,6 +7,7 @@ h1{font-size:30px;font-weight:800;margin:6px 0 2px}
 .tot{font-size:46px;font-weight:800;background:linear-gradient(90deg,#f5c451,#ec7fd0);
 -webkit-background-clip:text;background-clip:text;color:transparent}
 .sub{font-size:14px;color:#a89bc4;margin:0 0 18px}
+.reel{display:block;width:100%;max-width:360px;aspect-ratio:9/16;margin:0 auto 22px;border-radius:14px;background:#000}
 .show{position:relative;display:flex;gap:16px;margin:18px 0;padding:16px;border-radius:18px;
 background:linear-gradient(135deg,color-mix(in srgb,var(--back) 85%,transparent),rgba(255,255,255,.03)),
 repeating-linear-gradient(115deg,transparent 0 90px,rgba(255,255,255,.03) 90px 120px);

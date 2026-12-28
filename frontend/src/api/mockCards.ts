@@ -358,8 +358,37 @@ function put(next: CardStack): CardStack {
   return next;
 }
 
+// A mock reel renders over a few polls, then plays a stand-in clip.
+const reels = new Map<string, number>();
+
+export function mockReelStatus(id: string): Response {
+  const polls = (reels.get(id) ?? 0) + 1;
+  reels.set(id, polls);
+  const done = polls > 3;
+  return json({
+    video_id: id,
+    title: "Card reel",
+    status: done ? "ready" : "rendering",
+    progress: done ? 1 : polls / 4,
+    frames_done: 0,
+    frames_total: 0,
+    duration_s: done ? 24 : null,
+    width: 1080,
+    height: 1920,
+    fps: 30,
+    size_bytes: null,
+    source_size_bytes: null,
+    quality: "standard",
+    recipe: "slideshow",
+    error: null,
+    audio: null,
+  });
+}
+
 export function mockCards(url: URL, method: string, init?: RequestInit): Response | null {
   const path = url.pathname;
+  const reel = /^\/api\/videos\/(reel-[^/]+)$/.exec(path);
+  if (reel?.[1]) return mockReelStatus(reel[1]);
   if (path === "/api/settings/card-prices/test") {
     return json(
       pricesKey
@@ -417,7 +446,20 @@ export function mockCards(url: URL, method: string, init?: RequestInit): Respons
   }
   if (rest === "/share" && method === "POST") {
     if (found.status !== "ready") return json({ detail: "the stack is not scanned yet" }, 409);
-    return json(put({ ...found, share_url: found.share_url ?? `/s/mock${found.id.slice(-6)}/` }));
+    return json(
+      put({
+        ...found,
+        share_url: found.share_url ?? `/s/mock${found.id.slice(-6)}/`,
+        shared_reel_video_id: found.reel_video_id ?? null,
+      }),
+    );
+  }
+  if (rest === "/reel" && method === "POST") {
+    if (found.status !== "ready")
+      return json({ detail: "Wait for the scan to finish first." }, 409);
+    const id = `reel-${nextId++}`;
+    reels.set(id, 0);
+    return json(put({ ...found, reel_video_id: id }));
   }
   if (rest === "/share" && method === "DELETE") return json(put({ ...found, share_url: null }));
   if (rest === "/add" && method === "POST") {
