@@ -75,6 +75,8 @@ class Stack:
     created_at: datetime
     scanned_at: datetime | None
     cards: tuple[StoredCard, ...] = field(default=())
+    # The scan's steps (cards/trace.py); read by `get` alone, since a list has no use for it.
+    trace: tuple[dict[str, Any], ...] = field(default=())
 
     @property
     def kept(self) -> list[StoredCard]:
@@ -109,7 +111,9 @@ _CARD_FIELDS = (
 )
 
 
-def _stack(row: Any, cards: Sequence[StoredCard] = ()) -> Stack:
+def _stack(
+    row: Any, cards: Sequence[StoredCard] = (), trace: Sequence[dict[str, Any]] = ()
+) -> Stack:
     return Stack(
         id=str(row.id),
         title=row.title,
@@ -123,6 +127,7 @@ def _stack(row: Any, cards: Sequence[StoredCard] = ()) -> Stack:
         created_at=row.created_at,
         scanned_at=row.scanned_at,
         cards=tuple(cards),
+        trace=tuple(trace),
     )
 
 
@@ -211,14 +216,15 @@ class CardStackRepo:
             row = (
                 await session.execute(
                     text(
-                        f"SELECT {_STACK_FIELDS} FROM app.card_stacks WHERE id = cast(:id AS uuid)"
+                        f"SELECT {_STACK_FIELDS}, trace FROM app.card_stacks"
+                        " WHERE id = cast(:id AS uuid)"
                     ),
                     {"id": stack_id},
                 )
             ).first()
             if row is None:
                 return None
-            return _stack(row, await self._cards(session, stack_id))
+            return _stack(row, await self._cards(session, stack_id), row.trace or ())
 
     async def list_stacks(self, ctx: SessionContext) -> list[Stack]:
         """Every stack with its cards, newest first: a household's stacks are tens, not
@@ -249,7 +255,8 @@ class CardStackRepo:
                 await session.execute(
                     text(
                         "UPDATE app.card_stacks SET status = 'scanning', error = NULL,"
-                        f" updated_at = now() WHERE id = cast(:id AS uuid){guard}"
+                        " trace = '[]'::jsonb, updated_at = now()"
+                        f" WHERE id = cast(:id AS uuid){guard}"
                         f" RETURNING {_STACK_FIELDS}"
                     ),
                     {"id": stack_id},
@@ -267,6 +274,7 @@ class CardStackRepo:
         stills: int,
         crops: Mapping[str, bytes] | None = None,
         blobs: BlobStore | None = None,
+        trace: Sequence[dict[str, Any]] = (),
     ) -> list[str] | None:
         """The scan's cards, replacing any earlier scan's, with each crop's digest. Returns the
         replaced cards' crop digests (for the caller to free), or None when the stack was
@@ -281,9 +289,15 @@ class CardStackRepo:
                     text(
                         "UPDATE app.card_stacks SET status = 'ready', error = NULL,"
                         " frames = :frames, stills = :stills, scanned_at = now(),"
-                        " updated_at = now() WHERE id = cast(:id AS uuid) RETURNING id"
+                        " trace = cast(:trace AS jsonb), updated_at = now()"
+                        " WHERE id = cast(:id AS uuid) RETURNING id"
                     ),
-                    {"id": stack_id, "frames": frames, "stills": stills},
+                    {
+                        "id": stack_id,
+                        "frames": frames,
+                        "stills": stills,
+                        "trace": json.dumps(list(trace)),
+                    },
                 )
             ).first()
             if found is None:
@@ -347,14 +361,35 @@ class CardStackRepo:
                 )
         return [r.crop_sha256 for r in old if r.crop_sha256]
 
-    async def fail_scan(self, ctx: SessionContext, stack_id: str, error: str) -> None:
+    async def fail_scan(
+        self,
+        ctx: SessionContext,
+        stack_id: str,
+        error: str,
+        trace: Sequence[dict[str, Any]] = (),
+    ) -> None:
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 text(
                     "UPDATE app.card_stacks SET status = 'failed', error = :error,"
-                    " updated_at = now() WHERE id = cast(:id AS uuid)"
+                    " trace = cast(:trace AS jsonb), updated_at = now()"
+                    " WHERE id = cast(:id AS uuid)"
                 ),
-                {"id": stack_id, "error": error[:500]},
+                {"id": stack_id, "error": error[:500], "trace": json.dumps(list(trace))},
+            )
+
+    async def set_trace(
+        self, ctx: SessionContext, stack_id: str, trace: Sequence[dict[str, Any]]
+    ) -> None:
+        """The steps so far, while the scan runs. It touches `updated_at` too, so a scan that
+        is visibly working is never taken over as stuck."""
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.card_stacks SET trace = cast(:trace AS jsonb), updated_at = now()"
+                    " WHERE id = cast(:id AS uuid) AND status = 'scanning'"
+                ),
+                {"id": stack_id, "trace": json.dumps(list(trace))},
             )
 
     async def update_card(

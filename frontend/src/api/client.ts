@@ -3951,6 +3951,22 @@ export interface CardStack {
    *  no public host configured. */
   share_url: string | null;
   cards: StackCard[];
+  /** The scan's steps, live while it runs and kept after; empty in the list of stacks. */
+  trace?: TraceStep[];
+}
+
+/** One thing a card scan did: pull stills from a clip, read a frame, zoom in on a number, look a
+ *  card up, or its last word. `cards` names the cards it was about ("name number"). */
+export interface TraceStep {
+  kind: "frames" | "read" | "zoom" | "match" | "done" | "stopped" | string;
+  title: string;
+  cards: string[];
+  detail: string | null;
+  /** The model's thinking for the step, as it streamed. */
+  reasoning: string;
+  state: "active" | "done" | "failed";
+  started_at: string;
+  ms: number | null;
 }
 
 export interface CardUpload {

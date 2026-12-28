@@ -20,6 +20,7 @@ from jbrain.blob_refs import free_unreferenced
 from jbrain.cards.catalog import CardCatalog
 from jbrain.cards.pipeline import CardScanner, ScanResult
 from jbrain.cards.repo import CARDS_DOMAIN, CardStackRepo, Stack
+from jbrain.cards.trace import ScanTrace
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import LlmRouter
 from jbrain.queue import JobEnqueuer
@@ -72,13 +73,13 @@ class CardScanJob:
         self._router = router
         self._catalog = catalog
 
-    async def _scan(self, kind: str, sources: list[bytes] | Path) -> ScanResult:
+    async def _scan(self, sources: list[bytes] | Path, trace: ScanTrace) -> ScanResult:
         # A fresh catalog per scan: its cache is for the names one scan repeats, and prices
         # move day to day.
         scanner = CardScanner(self._router, self._catalog or CardCatalog())
         if isinstance(sources, Path):
-            return await scanner.scan_video(sources)
-        return await scanner.scan_photos(sources)
+            return await scanner.scan_video(sources, trace)
+        return await scanner.scan_photos(sources, trace)
 
     async def run(self, payload: dict[str, Any], ctx: SessionContext) -> None:
         stack_id = str(payload["stack_id"])
@@ -87,8 +88,13 @@ class CardScanJob:
             log.info("cards.scan_skipped", stack_id=stack_id, reason="stack gone")
             return
         crops: dict[str, bytes] = {}
+
+        async def store(steps: list[dict[str, Any]]) -> None:
+            await self._repo.set_trace(ctx, stack_id, steps)
+
+        trace = ScanTrace(store)
         try:
-            result = await self._scan(stack.source_kind, await self._sources(stack))
+            result = await self._scan(await self._sources(stack), trace)
             if result.stills and not result.reads and result.failed_reads == result.stills:
                 raise RuntimeError("the vision model did not answer")
             crops = {
@@ -100,6 +106,7 @@ class CardScanJob:
                 (card, hashlib.sha256(card.crop_jpeg).hexdigest() if card.crop_jpeg else None)
                 for card in result.cards
             ]
+            await trace.note("done", _summary(result))
             # The crops are stored inside the save, under their blob locks.
             replaced = await self._repo.save_scan(
                 ctx,
@@ -109,12 +116,16 @@ class CardScanJob:
                 stills=result.stills,
                 crops=crops,
                 blobs=self._blobs,
+                trace=trace.as_json(),
             )
         except Exception as exc:  # noqa: BLE001 — any failure is the screen's Scan again
             # Never left `scanning`: the screen would refuse Scan again for good. A save
             # refused by Postgres (text a printed card steered) lands here too.
             log.warning("cards.scan_failed", stack_id=stack_id, error=repr(exc))
-            await self._repo.fail_scan(ctx, stack_id, _reason(exc))
+            reason = _reason(exc)
+            trace.steps = [s for s in trace.steps if s.kind != "done"]
+            await trace.note("stopped", "The scan stopped", reason)
+            await self._repo.fail_scan(ctx, stack_id, reason, trace.as_json())
             # A save that failed part way may have stored pictures its rolled-back rows no
             # longer hold.
             await self._free(ctx, list(crops))
@@ -153,6 +164,17 @@ class CardScanJob:
             if self._blobs.path_for(sha).stat().st_size > MAX_PHOTO_BYTES:
                 raise RuntimeError("a photo is larger than 50 MB")
         return [await self._blobs.get(sha) for sha in stack.source_sha256s]
+
+
+def _summary(result: ScanResult) -> str:
+    """The trace's last word on a scan that finished."""
+    cards = result.cards
+    if not cards:
+        return "Done: no cards found."
+    n = len(cards)
+    noun = "card" if n == 1 else "cards"
+    priced = sum(1 for c in cards if c.value is not None)
+    return f"Done: {n} {noun}, {priced} priced, ${result.total_value:,.2f} in all."
 
 
 def _reason(exc: Exception) -> str:

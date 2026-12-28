@@ -25,6 +25,7 @@ from jbrain.cards.catalog import Lookup
 from jbrain.cards.job import CARD_SCAN_KIND, CardScanJob
 from jbrain.cards.pipeline import ScanResult
 from jbrain.cards.repo import CardStackRepo
+from jbrain.cards.trace import ScanTrace
 from jbrain.config import Settings
 from jbrain.db.session import scoped_session
 from jbrain.llm import FakeLlmClient, LlmRouter
@@ -64,10 +65,12 @@ class _StubbedScan(CardScanJob):
         self.result = result
         self.kinds: list[str] = []
 
-    async def _scan(self, kind: str, sources: list[bytes] | Path) -> ScanResult:
-        self.kinds.append(kind)
+    async def _scan(self, sources: list[bytes] | Path, trace: ScanTrace) -> ScanResult:
+        self.kinds.append("video" if isinstance(sources, Path) else "photos")
         # The clip by its stored file, never read into the worker's memory.
         assert isinstance(sources, Path) and sources.read_bytes() == CLIP  # noqa: ASYNC240
+        async with trace.step("read", "Reading still 1 of 2") as step:
+            step.think("a Gyarados, held still")
         return self.result
 
 
@@ -180,6 +183,14 @@ async def test_scan_answer_share_and_delete(
         assert gyarados["match"]["price"]["currency"] == "USD"
         assert mewtwo["question"] == "more than one printing fits what was read"
         assert [c["catalog_id"] for c in mewtwo["candidates"]] == ["a-1", "b-2"]
+        # Its working stays on it: the step and its thinking, then the last word.
+        read, done = got["trace"]
+        assert read["title"] == "Reading still 1 of 2" and read["state"] == "done"
+        assert read["reasoning"] == "a Gyarados, held still"
+        assert done["kind"] == "done" and done["title"] == "Done: 2 cards, 1 priced, $40.00 in all."
+        # The list leaves the working out.
+        listed = client.get("/api/cards/stacks").json()
+        assert all(s["trace"] == [] for s in listed)
 
         crop = client.get(f"/api/cards/stacks/{sid}/crops/{gyarados['crop_sha256']}")
         assert crop.status_code == 200 and crop.content == red
@@ -284,8 +295,9 @@ class _BrokenScan(CardScanJob):
         super().__init__(*args)  # pyright: ignore[reportArgumentType]
         self.error = error
 
-    async def _scan(self, kind: str, sources: list[bytes] | Path) -> ScanResult:
-        raise self.error
+    async def _scan(self, sources: list[bytes] | Path, trace: ScanTrace) -> ScanResult:
+        async with trace.step("frames", "Pulling the held, sharp frames from the clip"):
+            raise self.error
 
 
 async def test_a_failed_scan_says_why_and_a_deleted_stack_is_skipped(
@@ -305,6 +317,18 @@ async def test_a_failed_scan_says_why_and_a_deleted_stack_is_skipped(
     failed = await repo.get(OWNER, stack.id)
     assert failed is not None and failed.status == "failed"
     assert failed.error == "ffmpeg could not read it"
+    # The trace shows where it stopped and why.
+    frames, stopped = failed.trace
+    assert frames["state"] == "failed" and frames["detail"] == "ffmpeg could not read it"
+    assert stopped["kind"] == "stopped" and stopped["detail"] == "ffmpeg could not read it"
+    # A new scan starts with a clean slate.
+    restarted = await repo.start_scan(OWNER, stack.id)
+    assert restarted is not None
+    fresh = await repo.get(OWNER, stack.id)
+    assert fresh is not None and fresh.trace == ()
+    await repo.set_trace(OWNER, stack.id, [{"kind": "read", "title": "Reading photo 1 of 1"}])
+    live = await repo.get(OWNER, stack.id)
+    assert live is not None and live.trace[0]["title"] == "Reading photo 1 of 1"
 
     await _BrokenScan(maker, blobs, router, error=OSError("disk")).run({"stack_id": stack.id}, ctx)
     again = await repo.get(OWNER, stack.id)

@@ -4,7 +4,7 @@
 // scan the same way. `?cards=empty` opens with no stacks. Kept out of mock.ts, which is long
 // enough; `mockCards` answers a /api/cards path or returns null.
 
-import type { CardMatch, CardStack, StackCard } from "./client";
+import type { CardMatch, CardStack, StackCard, TraceStep } from "./client";
 
 const TYPE_COLOR: Record<string, string> = {
   Water: "#3d7cc9",
@@ -137,6 +137,101 @@ function holiday(): StackCard[] {
   ];
 }
 
+function step(
+  kind: string,
+  title: string,
+  detail: string | null,
+  cards: string[] = [],
+  reasoning = "",
+  ms = 1200,
+): TraceStep {
+  return {
+    kind,
+    title,
+    detail,
+    cards,
+    reasoning,
+    state: "done",
+    started_at: "2026-12-27T20:10:30Z",
+    ms,
+  };
+}
+
+/** The holiday stack's working, as the box writes it. */
+function holidayTrace(): TraceStep[] {
+  return [
+    step(
+      "frames",
+      "Pulling the held, sharp frames from the clip",
+      "Kept 9 stills of 640 frames: the moments a card was held still and sharp.",
+      [],
+      "",
+      4100,
+    ),
+    step(
+      "read",
+      "Reading still 1 of 9",
+      "Found 2 cards: Gyarados 6/102, Mewtwo V SWSH223.",
+      ["Gyarados 6/102", "Mewtwo V SWSH223"],
+      "Two cards side by side. The left one is a Gyarados, Base Set holo, 6/102 at the bottom right, Mitsuhiro Arita credited. Heavy whitening on every edge and a crease near the top corner, so heavily played. The right one is a black star promo, Mewtwo V, SWSH223, clean surface.",
+      58200,
+    ),
+    step(
+      "match",
+      "Looking up Gyarados 6/102",
+      "It's Gyarados, Base Set 6. Worth $21.21 in HP (tcgplayer holofoil market $53.03).",
+      ["Gyarados 6/102"],
+    ),
+    step(
+      "match",
+      "Looking up Mewtwo V SWSH223",
+      "It's Mewtwo V, SWSH Black Star Promos SWSH223. Worth $8.75 in NM (tcgplayer holofoil market $8.75).",
+      ["Mewtwo V SWSH223"],
+    ),
+    step(
+      "read",
+      "Reading still 2 of 9",
+      "Found 1 card: Mewtwo ex 054/128.",
+      ["Mewtwo ex 054/128"],
+      "A Mewtwo ex, full art. The number is small and catches the light; it could be 054 or 064, and the set total looks like 128. Not sure of the number.",
+      61400,
+    ),
+    step(
+      "zoom",
+      "Zooming in on Mewtwo ex's number",
+      "Kept 054/128: the closer look was no surer.",
+      ["Mewtwo ex 054/128"],
+      "The strip is blurred across the middle digit. 054 is the likelier read but a 6 is possible.",
+      14800,
+    ),
+    step(
+      "match",
+      "Looking up Mewtwo ex 054/128",
+      "2 printings could fit, so it asks you which. no printing of that name has the number that was read",
+      ["Mewtwo ex 054/128"],
+    ),
+    step("done", "Done: 6 cards, 5 priced, $42.33 in all.", null, [], "", 0),
+  ];
+}
+
+/** The working so far of a scan `n` polls in: the steps done, then the one it is on. */
+function liveTrace(n: number): TraceStep[] {
+  const all = holidayTrace().slice(0, -1);
+  const shown = all.slice(0, Math.min(n + 1, all.length));
+  return shown.map((s, i) =>
+    i === shown.length - 1
+      ? {
+          ...s,
+          state: "active",
+          detail: null,
+          ms: null,
+          cards: s.kind === "read" ? [] : s.cards,
+          reasoning: s.reasoning.slice(0, Math.max(40, Math.round(s.reasoning.length / 2))),
+        }
+      : s,
+  );
+}
+
 function total(cards: StackCard[]): number {
   const sum = cards
     .filter((c) => !c.removed && c.currency === "USD")
@@ -177,6 +272,7 @@ function stack(id: string, title: string, over: Partial<CardStack> = {}): CardSt
   });
 }
 
+const SCAN_POLLS = 6;
 let stacks: CardStack[] | null = null;
 const polls = new Map<string, number>();
 
@@ -184,12 +280,28 @@ function seed(): CardStack[] {
   if (new URLSearchParams(globalThis.location?.search ?? "").get("cards") === "empty") return [];
   polls.set("stack-scan", 0);
   return [
-    stack("stack-scan", "Binder pages", { status: "scanning", cards: [], scanned_at: null }),
-    stack("stack-dec27", "Holiday stack", { cards: holiday() }),
+    stack("stack-scan", "Binder pages", {
+      status: "scanning",
+      cards: [],
+      scanned_at: null,
+      trace: liveTrace(0),
+    }),
+    stack("stack-dec27", "Holiday stack", { cards: holiday(), trace: holidayTrace() }),
     stack("stack-failed", "Card video", {
       status: "failed",
       error: "ffmpeg could not read the clip",
       created_at: "2026-12-26T18:00:00Z",
+      trace: [
+        {
+          ...step("frames", "Pulling the held, sharp frames from the clip", null),
+          state: "failed",
+          detail: "ffmpeg could not read the clip",
+        },
+        {
+          ...step("stopped", "The scan stopped", "ffmpeg could not read the clip", [], "", 0),
+          state: "failed",
+        },
+      ],
     }),
   ];
 }
@@ -201,13 +313,19 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-/** A scanning stack lands after three polls, as the box's job would. */
+/** A scanning stack shows a step more each poll and lands after six, as the box's job would. */
 function tick(s: CardStack): CardStack {
   if (s.status !== "scanning") return s;
   const n = (polls.get(s.id) ?? 0) + 1;
   polls.set(s.id, n);
-  if (n < 3) return s;
-  return finish({ ...s, status: "ready", cards: holiday(), scanned_at: new Date().toISOString() });
+  if (n < SCAN_POLLS) return { ...s, trace: liveTrace(n) };
+  return finish({
+    ...s,
+    status: "ready",
+    cards: holiday(),
+    trace: holidayTrace(),
+    scanned_at: new Date().toISOString(),
+  });
 }
 
 function put(next: CardStack): CardStack {
@@ -237,6 +355,7 @@ export function mockCards(url: URL, method: string, init?: RequestInit): Respons
       status: "scanning",
       created_at: new Date().toISOString(),
       scanned_at: null,
+      trace: liveTrace(0),
     });
     stacks = [made, ...stacks];
     return json(made, 201);
@@ -258,7 +377,7 @@ export function mockCards(url: URL, method: string, init?: RequestInit): Respons
     if (found.status === "scanning")
       return json({ detail: "that stack is already being scanned" }, 409);
     polls.set(found.id, 0);
-    return json(put({ ...found, status: "scanning", error: null }));
+    return json(put({ ...found, status: "scanning", error: null, trace: liveTrace(0) }));
   }
   if (rest === "/share" && method === "POST") {
     if (found.status !== "ready") return json({ detail: "the stack is not scanned yet" }, 409);

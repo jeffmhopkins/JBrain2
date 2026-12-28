@@ -1,6 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, type CardMatch, type CardStack, type StackCard } from "../api/client";
+import {
+  ApiError,
+  type CardMatch,
+  type CardStack,
+  type StackCard,
+  type TraceStep,
+} from "../api/client";
+import { fmtMs, nowLine } from "./CardScanSteps";
 import { type CardsDeps, CardsScreen, money, stackSummary } from "./CardsScreen";
 
 function match(id: string, number: string, market: number, set = "Base Set"): CardMatch {
@@ -119,6 +126,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function step(over: Partial<TraceStep> = {}): TraceStep {
+  return {
+    kind: "read",
+    title: "Reading still 1 of 1",
+    cards: [],
+    detail: null,
+    reasoning: "a Gyarados, heavily played",
+    state: "done",
+    started_at: "2026-12-28T04:21:23Z",
+    ms: 2300,
+    ...over,
+  };
+}
+
+describe("scan steps", () => {
+  it("says the step it is on, or how it ended", () => {
+    expect(nowLine([])).toBe("Starting the scan…");
+    expect(nowLine([step(), step({ title: "Reading still 2 of 2", state: "active" })])).toBe(
+      "Reading still 2 of 2…",
+    );
+    expect(nowLine([step({ title: "Done: 1 card" })])).toBe("Done: 1 card");
+    expect([fmtMs(450), fmtMs(2300), fmtMs(70_000)]).toEqual(["450 ms", "2s", "1m 10s"]);
+  });
+});
+
 describe("money and summary", () => {
   it("says dollars and euros, and an unpriced card plainly", () => {
     expect(money(21.2, "USD")).toBe("$21.20");
@@ -158,7 +190,7 @@ describe("CardsScreen", () => {
       expect(d.create).toHaveBeenCalledWith([{ sha256: "f".repeat(64), media_type: "video/mp4" }]),
     );
     expect(d.upload).toHaveBeenCalledWith(clip, expect.any(Function), expect.any(AbortSignal));
-    expect(await screen.findByText(/Reading the cards\. A short clip/)).toBeInTheDocument();
+    expect(await screen.findByText(/A short clip takes a minute/)).toBeInTheDocument();
   });
 
   it("refuses a video mixed with photos before sending anything", async () => {
@@ -279,11 +311,84 @@ describe("CardsScreen", () => {
     const d = deps({ get });
     render(<CardsScreen deps={d} />);
     fireEvent.click(await screen.findByRole("button", { name: /Holiday stack/ }));
-    await screen.findByText(/Reading the cards\. A short clip/);
+    await screen.findByText(/A short clip takes a minute/);
     await act(async () => {
       vi.advanceTimersByTime(3100);
     });
     expect(await screen.findByText("Most valuable first")).toBeInTheDocument();
+  });
+
+  it("shows the step a scan is on, the cards found so far and the model's thinking", async () => {
+    const live = stack({
+      status: "scanning",
+      cards: [],
+      trace: [
+        step({ title: "Reading still 1 of 3", cards: ["Gyarados 6/102"], detail: "Found 1 card" }),
+        step({
+          kind: "read",
+          title: "Reading still 2 of 3",
+          cards: [],
+          state: "active",
+          ms: null,
+          reasoning: "A full art Mewtwo ex, the number catches the light",
+        }),
+      ],
+    });
+    const d = deps({ list: vi.fn(async () => [live]), get: vi.fn(async () => live) });
+    render(<CardsScreen deps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Holiday stack/ }));
+    expect(await screen.findByText("Reading still 2 of 3…")).toBeInTheDocument();
+    expect(screen.getByText("Gyarados 6/102")).toBeInTheDocument();
+    // The step being thought about is open; the thinking reads as it is written.
+    const thinking = screen.getByText(/the number catches the light/);
+    expect(thinking.closest("details")).toHaveAttribute("open");
+    expect(screen.getByText("Thinking…")).toBeInTheDocument();
+  });
+
+  it("keeps the working after the scan, and each card's own steps in its sheet", async () => {
+    const trace = [
+      step({ title: "Reading still 1 of 1", cards: ["Gyarados 6/102", "Mewtwo ex 054/128"] }),
+      step({
+        kind: "match",
+        title: "Looking up Gyarados 6/102",
+        cards: ["Gyarados 6/102"],
+        detail: "It's Gyarados, Base Set 6.",
+        reasoning: "",
+      }),
+      step({
+        kind: "zoom",
+        title: "Zooming in on Mewtwo ex's number",
+        cards: ["Mewtwo ex 054/128"],
+        state: "failed",
+        detail: "The model didn't answer: gone",
+      }),
+    ];
+    const d = deps({ get: vi.fn(async () => stack({ trace })) });
+    await openStack(d);
+    const wrap = screen.getByText("How the box read them · 3 steps").closest("details");
+    expect(wrap).not.toHaveAttribute("open");
+    fireEvent.click(screen.getByRole("button", { name: /Gyarados/ }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("How it read this card")).toBeInTheDocument();
+    expect(within(sheet).getByText("Looking up Gyarados 6/102")).toBeInTheDocument();
+    expect(within(sheet).queryByText(/Zooming in on Mewtwo/)).toBeNull();
+    // Finished thinking stays, shut until asked for.
+    const think = within(sheet).getByText(/a Gyarados/);
+    expect(think.closest("details")).not.toHaveAttribute("open");
+  });
+
+  it("opens the working of a scan that stopped", async () => {
+    const failed = stack({
+      status: "failed",
+      error: "no model",
+      cards: [],
+      trace: [step({ kind: "stopped", title: "The scan stopped", state: "failed", ms: 0 })],
+    });
+    const d = deps({ list: vi.fn(async () => [failed]), get: vi.fn(async () => failed) });
+    render(<CardsScreen deps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Holiday stack/ }));
+    const wrap = (await screen.findByText(/How the box read them/)).closest("details");
+    expect(wrap).toHaveAttribute("open");
   });
 
   it("deletes a stack on confirm and goes back to the list", async () => {

@@ -3372,10 +3372,18 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   set and number, value (or "check"). A row opens a sheet: the crop large, the value with the
   near-mint price beside it, what was read, a four-way NM/LP/MP/HP toggle, other printings,
   **Wrong card** and **Not a card** (set aside, listed under the list with a put-back link).
+- **The scan shows its work.** While a stack scans, its panel says the step it is on ("Reading
+  still 2 of 9…"), the cards found so far, and a timeline of steps: a dot (amber pulsing while
+  live, a green check done, a rose ! failed), the step, what it found and how long it took, and
+  the model's thinking in the chat's violet trace box under a brain-glyph **Thinking** toggle,
+  open and following while that step runs, shut once it ends. After the scan the timeline folds
+  into a **How the box read them** disclosure under the list (open when the scan stopped), and
+  a card's sheet shows **How it read this card**, only that card's steps.
 - **Sharing** is a panel at the foot: one sentence on what the page shows, **Make share page**;
   once live, the link, **Copy link** and **Open**, **Update page** (same link, rebuilt) and
   **Turn off link** behind a confirm. Scan again (warns that answers start over) and Delete
-  stack (confirm) sit under it as quiet links.
+  stack (confirm) sit under it as quiet links, the destructive ones (Delete stack, Turn off
+  link, Not a card) in rose like the food screen's Delete meal.
 - **Amber is the money accent** (`--warn-text`, which keeps contrast on the light theme);
   green is only "sure" and "live".
 
