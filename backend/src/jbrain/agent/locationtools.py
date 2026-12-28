@@ -1266,17 +1266,25 @@ async def _tile_line(
     return f"- {name}: last heard {when} by {by}, {where}{since}.{now_note}"
 
 
-# A Tile's name is set in the Tile app, by the owner or by whoever shared the Tile: a plain one
-# is told as it is, anything else is fenced as outside data so its words are never read as
-# instructions. Unicode line breaks go too, so a name can't forge another Tile's line.
+# A Tile's name is set in the Tile app, by the owner or by whoever shared the Tile: a short plain
+# label ("Jeff's Keys") is told as it is, anything longer or odder is fenced as outside data so
+# its words are never read as instructions. Unicode line breaks go too, so a name can't forge
+# another Tile's line.
 _TILE_NAME_LEN = 60
+# Room for a label, not for a sentence that reads as an instruction.
+_PLAIN_LEN = 24
+_PLAIN_WORDS = 3
 _TILE_BREAKS = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029]+")
 _PLAIN_NAME = re.compile(r"[\w '’.,&()#/-]+")
 
 
 def _tile_name(name: str) -> str:
     name = _TILE_BREAKS.sub(" ", name).strip()[:_TILE_NAME_LEN] or "Tile"
-    if _PLAIN_NAME.fullmatch(name):
+    if (
+        len(name) <= _PLAIN_LEN
+        and len(name.split()) <= _PLAIN_WORDS
+        and _PLAIN_NAME.fullmatch(name)
+    ):
         return name
     return f'<{FEED_TAG} source="tile-app">{neutralize_boundary(name)}</{FEED_TAG}>'
 
