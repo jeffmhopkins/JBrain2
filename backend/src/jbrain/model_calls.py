@@ -121,7 +121,7 @@ _source = ""
 SlotsReader = Callable[[str], Awaitable[list[dict[str, object]]]]
 _slots: SlotsReader | None = None
 # One `/slots` read for a running call's count. Under the narration's own pace, so a slow read
-# costs that tick's count and never holds the settle.
+# costs that tick's count; the call ending cuts it short (`_counted_unless_done`).
 _SLOT_READ_TIMEOUT_SECONDS = 1.5
 _CTX = SessionContext(principal_id="box", principal_kind="owner")
 # The narration tasks in flight, held so the loop does not collect one before it lands.
@@ -398,18 +398,23 @@ class _Trace:
         return json.dumps(self.points) if self.points else None
 
 
-def _settled_trace(trace: list[list[int]], outcome: dict[str, Any]) -> str | None:
-    """The trace with its last point at the server's own count. Every live point is the
-    engine's count already (`_slot_count`), so only the stretch since the last read is new; a
+def _end_trace(trace: _Trace, outcome: dict[str, Any]) -> None:
+    """The trace's last point: the server's own count at the end. Every earlier point is the
+    engine's count already (`_slot_count`), so only the stretch since the last read is new,
+    and a call too short for any read still gets a line from its first word to its total. A
     trace whose count fell (a re-asked stream restarts its count while the usage adds both)
-    is left as read, since its end would not continue its line."""
-    if not trace:
-        return None
-    reported, last = outcome.get("output_tokens"), trace[-1][1]
-    rising = all(a[1] <= b[1] for a, b in zip(trace, trace[1:], strict=False))
-    if reported is not None and rising and reported >= last:
-        trace = [*trace[:-1], [trace[-1][0], reported]]
-    return json.dumps(trace)
+    ends on its last read instead, since the summed total would not continue its line. With
+    no usage (a Stop) the last read stays the last point: repeating it at the end would draw
+    a stretch of writing nothing."""
+    ended, reported = outcome["ended_at"], outcome["output_tokens"]
+    if ended is None or reported is None:
+        return
+    points = trace.points
+    rising = all(a[1] <= b[1] for a, b in zip(points, points[1:], strict=False))
+    if rising and (not points or points[-1][1] <= reported):
+        trace.add(ended, reported, final=True)
+    elif outcome["live_tokens"] is not None:
+        trace.add(ended, outcome["live_tokens"], final=True)
 
 
 async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, Any]) -> None:
@@ -422,7 +427,7 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(done.wait(), _LIVE_EVERY_SECONDS)
         if not done.is_set() and row["local"]:
-            await _slot_count(row["model"], outcome)
+            await _counted_unless_done(row["model"], outcome, done)
         live = (
             outcome["first_token_at"],
             outcome["live_tokens"],
@@ -450,17 +455,29 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
                 },
             )
             written = live
-    if outcome["live_tokens"] is not None and outcome["ended_at"] is not None:
-        trace.add(outcome["ended_at"], outcome["live_tokens"], final=True)
+    _end_trace(trace, outcome)
     _first_word_from_timings(outcome, row["started_at"])
     await _write(
         _SETTLE,
         {
             "id": row["id"],
-            "token_trace": _settled_trace(trace.points, outcome),
+            "token_trace": trace.json(),
             **{k: outcome[k] for k in _SETTLE_KEYS},
         },
     )
+
+
+async def _counted_unless_done(model: str, outcome: dict[str, Any], done: asyncio.Event) -> None:
+    """`_slot_count`, given up the moment the call ends: `/slots` answers between batches, so
+    a read can take a whole one, and the settle must not wait on it."""
+    count = asyncio.ensure_future(_slot_count(model, outcome))
+    ended = asyncio.ensure_future(done.wait())
+    try:
+        await asyncio.wait({count, ended}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in (count, ended):
+            task.cancel()
+        await asyncio.gather(count, ended, return_exceptions=True)
 
 
 async def _slot_count(model: str, outcome: dict[str, Any]) -> None:
@@ -487,23 +504,34 @@ async def _slot_count(model: str, outcome: dict[str, Any]) -> None:
     if found is None:
         return
     decoded, decode_ms = found
-    outcome["live_tokens"] = decoded
+    Call(outcome).progress(decoded)
     if decode_ms is not None:
         outcome["live_decode_ms"] = decode_ms
+
+
+def _prompt_sizes(slot: dict[str, object]) -> set[int]:
+    keys = ("n_prompt_tokens", "n_prompt_tokens_processed", "n_prompt_tokens_cache")
+    total, processed, cache = (slot.get(k) for k in keys)
+    sizes = {total} if isinstance(total, int) else set()
+    if isinstance(processed, int) and isinstance(cache, int):
+        sizes.add(processed + cache)
+    return sizes
 
 
 def slot_for_prompt(
     slots: list[dict[str, object]], prompt_tokens: int
 ) -> tuple[int, float | None] | None:
     """(`n_decoded`, `predicted_ms`) of the one writing slot holding a prompt of this size, or
-    None when no slot or more than one does."""
+    None when no slot or more than one does. The size is the slot's `n_prompt_tokens`, or its
+    processed plus cached count, the same rule `llm.prefill.prompt_size` reads a prompt by
+    (llama-server's `n_prompt_tokens` trailed the total by a batch)."""
     # Here, not at the top: the llm package imports this module (the router's call rows).
     from jbrain.llm.prefill import decoded_tokens  # noqa: PLC0415
 
     matches: list[tuple[int, float | None]] = []
     for slot in slots:
         decoded = decoded_tokens(slot)
-        if decoded is None or slot.get("n_prompt_tokens") != prompt_tokens:
+        if decoded is None or prompt_tokens not in _prompt_sizes(slot):
             continue
         ms = slot.get("predicted_ms")
         real_ms = (
@@ -560,8 +588,9 @@ def _described(caller: str, **given: str) -> dict[str, str]:
 
 class Call:
     """The open call. A caller reports what only it sees: a failure that arrives in-band (a
-    proxy writes the gateway's refusal into a 200 body), the first token, the running output
-    count, and the usage the server reports at the end. Every report is a dict write, so a
+    proxy writes the gateway's refusal into a 200 body), the first token, the prompt's size,
+    the text being written, and the usage the server reports at the end. The running output
+    count is the engine's, read off its slot (`_slot_count`). Every report is a dict write, so a
     stream can make one per chunk."""
 
     def __init__(self, outcome: dict[str, Any]) -> None:
@@ -665,9 +694,9 @@ class Call:
 
 class Tap:
     """Reads a proxied OpenAI-style response as it passes, for the call's row: the first
-    token, the output so far, and the usage and engine timings at the end. The proxies
-    forward the gateway's bytes verbatim, so this only looks; whatever it cannot parse it
-    ignores, and it holds no more than one unfinished line (or, for a whole-JSON body, the
+    token, the prompt's size, the newest text, and the usage and engine timings at the end.
+    The proxies forward the gateway's bytes verbatim, so this only looks; whatever it cannot
+    parse it ignores, and it holds no more than one unfinished line (or, for a whole-JSON body, the
     body up to a cap).
 
     It is also the relays' loop watch, the same one every adapter call has

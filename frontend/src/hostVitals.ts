@@ -283,8 +283,9 @@ function remember(
   if (newest !== undefined) trackClockOffset(newest.at_ms, arrivedAt);
   for (const sample of samples) {
     // The token rates ride the same sample as the GPU reading, all read on the box for that
-    // second, so the graphs plot every channel against ONE time axis. The prefill speed is the box's own for that second when it keeps one, so a sample it
-    // is catching us up on carries what was read then; an older box only has the frame's.
+    // second, so the graphs plot every channel against ONE time axis. The prefill speed is
+    // the box's own for that second when it keeps one, so a sample it is catching us up on
+    // carries what was read then; an older box only has the frame's.
     append({
       at: sample.at_ms + clockOffset,
       gpu: sample.gpu,

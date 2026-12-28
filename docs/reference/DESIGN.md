@@ -717,10 +717,12 @@ fast it read and wrote.
   numbers (prompt in, from cache, prefill speed, written, decode speed, first word), and
   what it ran on (model, task, caller, process, what it belongs to). Under the numbers, a
   **graph of the call's decode speed across its own duration** [decided, owner 2026-12-13]:
-  a stepped line from its output count, which the router and the proxies narrate every two
-  seconds and the row keeps as `token_trace` (rescaled at the end to the server's count, so
-  the estimate never ends in a false burst), with the prefill stretch shaded and labeled by
-  its average. Prefill is one number because the engine reports the prompt read only as a
+  a stepped line from its output count, which is the engine's own: the call's slot's
+  `n_decoded`, read every two seconds and kept by the row as `token_trace`, ending on the
+  server's count [owner, 2026-12-28: real tokens, never characters over four]. A call the
+  engine never reported a prompt size for (the external-coder and Coder relays, which strip
+  `prompt_progress`) shows no live count until it settles. The prefill stretch is shaded
+  and labeled by its average. Prefill is one number because the engine reports the prompt read only as a
   whole, and drawing it on the decode scale would put two measures on one axis. A chat call
   whose turn is in the run log links to that turn's level 2.
 - **Speed rides on the graph as two lines** [decided, owner 2026-12-15, variant C of

@@ -453,23 +453,29 @@ def test_a_long_call_keeps_its_whole_trace_evenly_spaced() -> None:
     assert len(gaps) == 1
 
 
-def test_a_settled_trace_ends_on_the_servers_count() -> None:
-    import json
+def _ended(trace: list[list[int]], reported: int | None, live: int | None = None) -> list:
+    t = model_calls._Trace(datetime(2026, 1, 1, tzinfo=UTC))  # noqa: SLF001
+    t.points = [list(p) for p in trace]
+    model_calls._end_trace(  # noqa: SLF001
+        t,
+        {
+            "ended_at": datetime(2026, 1, 1, 0, 0, 9, tzinfo=UTC),
+            "output_tokens": reported,
+            "live_tokens": live,
+        },
+    )
+    return t.points
 
-    # The engine had counted 100 at the last read and the server's total is 150: the points
-    # read are kept as they are, and only the last moves to the total.
-    settled = model_calls._settled_trace(  # noqa: SLF001
-        [[2000, 40], [4000, 100]], {"output_tokens": 150}
-    )
-    assert settled is not None
-    assert json.loads(settled) == [[2000, 40], [4000, 150]]
-    assert model_calls._settled_trace([], {"output_tokens": 5}) is None  # noqa: SLF001
-    # A re-asked stream restarted its count: left as read rather than joined to both attempts.
-    fell = model_calls._settled_trace(  # noqa: SLF001
-        [[2000, 80], [4000, 20], [6000, 60]], {"output_tokens": 140}
-    )
-    assert fell is not None
-    assert json.loads(fell) == [[2000, 80], [4000, 20], [6000, 60]]
+
+def test_a_settled_trace_ends_on_the_servers_count() -> None:
+    # Every point read is the engine's count and is kept as read; the end is the server's.
+    assert _ended([[2000, 40], [4000, 100]], 150, 100) == [[2000, 40], [4000, 100], [9000, 150]]
+    # A call too short for any read still draws from its first word to its total.
+    assert _ended([], 60) == [[9000, 60]]
+    # A re-asked stream restarted its count: it ends on its last read, not the summed total.
+    assert _ended([[2000, 80], [4000, 20]], 140, 60) == [[2000, 80], [4000, 20], [9000, 60]]
+    # A Stop with no usage: the last read stays last, with no flat tail of writing nothing.
+    assert _ended([[2000, 40]], None, 40) == [[2000, 40]]
 
 
 def _slot(prompt: int, decoded: int, ms: float | None = 1000.0, busy: bool = True) -> Any:
@@ -496,6 +502,9 @@ def test_a_running_call_is_found_by_the_prompt_its_slot_holds() -> None:
     # No decode time from the engine is no time, never zero.
     assert model_calls.slot_for_prompt([_slot(2100, 5, None)], 2100) == (5, None)
     assert model_calls.slot_for_prompt([_slot(2100, 5, 0)], 2100) == (5, None)
+    # A slot whose total trails by a batch is still found by what it processed and reused.
+    trailing = {**_slot(1900, 7), "n_prompt_tokens_processed": 100, "n_prompt_tokens_cache": 2000}
+    assert model_calls.slot_for_prompt([trailing], 2100) == (7, 1000.0)
 
 
 async def test_a_running_call_counts_what_the_engine_counted(
@@ -550,6 +559,27 @@ async def test_a_call_whose_slot_cannot_be_read_counts_nothing(
     await _drain()
     settles = [p for sql, p in writes if "ended_at = :ended_at" in sql]
     assert [p["live_tokens"] for p in settles] == [None, None]
+
+
+async def test_a_slow_slot_read_never_holds_the_settle(
+    writes: Writes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
+    monkeypatch.setattr(model_calls, "_SLOT_READ_TIMEOUT_SECONDS", 30.0)
+    reading = asyncio.Event()
+
+    async def slow(model: str) -> list[dict[str, object]]:
+        reading.set()
+        await asyncio.sleep(30)
+        return []
+
+    model_calls.configure_slots(slow)
+    async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+        call.prompt_seen(input_tokens=2100, cached_tokens=0)
+        call.first_token()
+        await asyncio.wait_for(reading.wait(), 1)
+    await asyncio.wait_for(_drain(), 1)
+    assert "ended_at = :ended_at" in writes[-1][0]
 
 
 def test_the_tap_takes_a_proxied_streams_prompt_size_from_its_progress() -> None:
@@ -1058,3 +1088,18 @@ def test_a_later_event_with_timings_alone_keeps_the_taps_verdict() -> None:
     )
     later = b'data: {"choices":[],"timings":{"prompt_n":1,"cache_n":9}}\n\n'
     assert json.loads(_tapped([first, later])["cache_trace"]) == {"cache_hit": True}
+
+
+def test_a_loop_cut_turns_character_guess_never_reaches_the_row() -> None:
+    """A turn cut on a loop carries characters over four as its usage; the row keeps the
+    engine's count instead (owner, 2026-12-28)."""
+    from jbrain.llm import router as router_mod
+    from jbrain.llm.types import LlmUsage
+
+    outcome: dict[str, Any] = {"status": "ok", "error": "", "live_tokens": 40}
+    outcome.update(model_calls._NO_USAGE)
+    call = model_calls.Call(outcome)
+    router_mod._report(call, LlmUsage(900, 333), "repetition")  # noqa: SLF001
+    assert outcome["output_tokens"] is None and outcome["live_tokens"] == 40
+    router_mod._report(call, LlmUsage(900, 52), "end_turn")  # noqa: SLF001
+    assert outcome["output_tokens"] == 52

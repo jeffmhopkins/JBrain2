@@ -587,9 +587,13 @@ def _note_chat_size(task: str, provider: str, usage: LlmUsage) -> None:
         gufo_cache.note_size(usage.input_tokens)
 
 
-def _report(call: model_calls.Call, usage: LlmUsage) -> None:
+def _report(call: model_calls.Call, usage: LlmUsage, stop_reason: str = "") -> None:
     """Hand the server's usage to this call's vitals row. A zero is a provider that sent no
-    usage, recorded as unknown rather than as an empty call."""
+    usage, recorded as unknown rather than as an empty call. A turn cut on a loop carries
+    only a characters-over-four guess (`llm.repetition`), which the row never takes: it keeps
+    the engine's own count of what was written (owner, 2026-12-28)."""
+    if stop_reason == "repetition":
+        return
     call.usage(
         input_tokens=usage.input_tokens or None,
         output_tokens=usage.output_tokens or None,
@@ -1699,7 +1703,7 @@ class LlmRouter:
                         video_tokens=video_tokens,
                     ),
                 )
-            _report(live.call, turn.usage)
+            _report(live.call, turn.usage, turn.stop_reason)
             _note_chat_size(task, provider, turn.usage)
         turn = dataclasses.replace(turn, model=model, replayed_tokens=replayed_tokens)
         elapsed = time.perf_counter() - start
@@ -1882,7 +1886,7 @@ class LlmRouter:
                             part, model=model, replayed_tokens=replayed_tokens
                         )
                         final = part
-                        _report(call, part.usage)
+                        _report(call, part.usage, part.stop_reason)
                         _note_chat_size(task, provider, part.usage)
                     elif isinstance(part, TextChunk):
                         answered = True
@@ -1930,7 +1934,8 @@ class LlmRouter:
                             model=model,
                             replayed_tokens=replayed_tokens,
                         )
-                        _report(call, final.usage)
+                        # No usage arrived and the guess above is no count: the row keeps the
+                        # engine's own (`model_calls._slot_count`).
                         yield final
                         break
             except LlmStreamTruncatedError:
@@ -1965,7 +1970,7 @@ class LlmRouter:
                 if turn.text:
                     yield TextChunk(text=turn.text)
                 final = dataclasses.replace(turn, model=model, replayed_tokens=replayed_tokens)
-                _report(call, turn.usage)
+                _report(call, turn.usage, turn.stop_reason)
                 yield final
         if final is not None and (dropped or final.stop_reason == "repetition"):
             # A stream the caller or the adapter dropped on a loop: its usage is an estimate,

@@ -688,8 +688,8 @@ async def test_speed_reads_decode_per_column_from_each_calls_output_over_time(
 async def test_a_call_keeps_its_output_over_time_for_its_speed_graph(
     wired: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Migration 0299: the running count is kept as a trace, rescaled at the settle to the
-    server's own count so the estimate never ends in a jump that reads as a burst."""
+    """Migration 0299: the running count is kept as a trace, each point as read, ending on
+    the server's own count at the settle."""
     monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.02)
     async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m") as call:
         # The live sampler starts once the row's insert lands; a count reported before that
@@ -707,7 +707,8 @@ async def test_a_call_keeps_its_output_over_time_for_its_speed_graph(
     counts = [n for _ms, n in trace["points"]]
     assert counts == sorted(counts)
     assert counts[-1] == 60
-    assert counts[0] == 20
+    # Kept as read, not rescaled: 10, or 20 on a loaded runner (see above).
+    assert counts[0] in (10, 20)
     assert await model_calls.call_trace(wired, NON_OWNER, uuid.UUID(found["id"])) is None
 
 
