@@ -396,7 +396,9 @@ export function HomeScreen({
   // A conversation is on screen — Research, Full Brain, or Entry with a note open;
   // everything else is capture.
   const conversational = convMode !== null;
-  useNativeViewing(onScreen && conversational ? (fb.active?.id ?? null) : null);
+  // The chat counts as on screen only with nothing over its transcript (Sessions, a proposal).
+  const chatShows = onScreen && conversational && fb.panel === "none" && fb.openProposal === null;
+  useNativeViewing(chatShows ? (fb.active?.id ?? null) : null);
   // Which stream rows have a thread waiting on an answer. Only polled while the stream is
   // actually on screen — a conversation tab has no rows to chip.
   const threads = useNoteThreads(!conversational);

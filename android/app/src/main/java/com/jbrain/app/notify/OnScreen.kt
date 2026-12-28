@@ -11,22 +11,31 @@ import java.util.concurrent.atomic.AtomicInteger
  * up. Everything else still pops up, a reminder above all. */
 object OnScreen {
     private val resumed = AtomicInteger(0)
+    // The app proper alone, not the power button's sheet: a sheet over another app shows no chat
+    // of the app's, whatever the app's page was left on.
+    private val app = AtomicInteger(0)
 
-    fun resumed() {
+    fun resumed(sheet: Boolean = false) {
         resumed.incrementAndGet()
+        if (!sheet) app.incrementAndGet()
     }
 
-    fun paused() {
+    fun paused(sheet: Boolean = false) {
         resumed.updateAndGet { maxOf(0, it - 1) }
+        if (!sheet) app.updateAndGet { maxOf(0, it - 1) }
     }
 
     val showing: Boolean get() = resumed.get() > 0
 
-    /** The tap target (`chat:<id>`) of the chat the app's page shows, null when it shows none. */
+    /** The tap target (`chat:<id>`) of the chat the app's page has open, null when none. It stays
+     * set while the app is away, so it counts only while the app proper is resumed ([onChat]). */
     @Volatile var viewing: String? = null
 
+    /** The chat on screen right now, if any. */
+    val onChat: String? get() = viewing.takeIf { app.get() > 0 }
+
     /** Whether [note] stays off the screen while the app is [showing] [viewing] a chat. */
-    fun quiet(note: Note, showing: Boolean = this.showing, viewing: String? = this.viewing): Boolean = when {
+    fun quiet(note: Note, showing: Boolean = this.showing, viewing: String? = onChat): Boolean = when {
         !showing -> false
         note.channel == Channels.REPLIES -> true
         note.channel == Channels.NEEDS_YOU -> viewing != null && note.open == viewing

@@ -1,5 +1,6 @@
 package com.jbrain.app.notify
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,6 +35,20 @@ class OnScreenTest {
         for (loud in listOf(Channels.REMINDERS, Channels.CAMERA, Channels.HEALTH, Channels.RESULTS)) {
             assertFalse(loud, OnScreen.quiet(note(loud, chat), showing = true, viewing = chat))
         }
+    }
+
+    @Test
+    fun theChatLeftOpenIsNotOnScreenUnderThePowerButtonsSheet() {
+        OnScreen.viewing = chat
+        OnScreen.resumed(sheet = true)
+        assertTrue(OnScreen.showing)
+        assertEquals(null, OnScreen.onChat)
+        OnScreen.paused(sheet = true)
+        OnScreen.resumed()
+        assertEquals(chat, OnScreen.onChat)
+        OnScreen.paused()
+        assertEquals(null, OnScreen.onChat)
+        OnScreen.viewing = null
     }
 
     @Test
