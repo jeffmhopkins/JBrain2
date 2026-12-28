@@ -178,6 +178,8 @@ _UNTAGGED_OK = frozenset(
         "log_food",
         # Public food tables (F8a): no domain at all.
         "lookup_food",
+        # Trading-card stacks, `general` (CARD_VALUES_PLAN.md W3): prices and card names.
+        "card_values",
     }
 )
 

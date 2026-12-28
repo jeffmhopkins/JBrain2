@@ -28,6 +28,7 @@ import { loadPublicOrigin } from "./publicOrigin";
 import { AutomationsScreen } from "./screens/AutomationsScreen";
 import { CalendarScreen } from "./screens/CalendarScreen";
 import { CamerasScreen } from "./screens/CamerasScreen";
+import { CardsScreen } from "./screens/CardsScreen";
 import { CastScreen } from "./screens/CastScreen";
 import { CoderScreen } from "./screens/CoderScreen";
 import { ControlScreen } from "./screens/ControlScreen";
@@ -127,6 +128,7 @@ type Card =
   | "jmolt"
   | "minecraft"
   | "jshare"
+  | "cards"
   | "food"
   | "vitals";
 
@@ -175,6 +177,7 @@ const SCREEN_TITLES: Record<
   drills: "Drills",
   rpg: "RPG",
   jshare: "JShare",
+  cards: "Card values",
 };
 
 const CARD_EXIT_MS = 150;
@@ -1037,6 +1040,8 @@ export function App() {
               {card === "jmolt" && <JmoltScreen />}
               {/* Public share links for uploaded files. */}
               {card === "jshare" && <JShareScreen />}
+              {/* A stack of trading cards filmed, read and priced on the box. */}
+              {card === "cards" && <CardsScreen />}
             </Settle>
           </div>
         )}

@@ -1,0 +1,312 @@
+// `npm run dev:mock` fixtures for Card values (docs/plans/CARD_VALUES_PLAN.md W3): one stack
+// from the Dec 21 cards with the 054/064 Mewtwo still asked about, one stack still scanning
+// that lands after a few polls, and one whose scan failed. A clip or photos sent in mock dev
+// scan the same way. `?cards=empty` opens with no stacks. Kept out of mock.ts, which is long
+// enough; `mockCards` answers a /api/cards path or returns null.
+
+import type { CardMatch, CardStack, StackCard } from "./client";
+
+const TYPE_COLOR: Record<string, string> = {
+  Water: "#3d7cc9",
+  Psychic: "#a85fc4",
+  Fire: "#e0703c",
+  Dragon: "#9aa53c",
+  Lightning: "#e3c443",
+  Grass: "#5fa55a",
+  Colorless: "#9a9a9a",
+};
+
+/** A drawn card face for a mock crop: the type's color in a gold frame. */
+export function mockCardCropUrl(sha: string): string {
+  const color = TYPE_COLOR[sha.split("-")[1] ?? ""] ?? "#888";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 63 88"><rect width="63" height="88" rx="3" fill="#e9c64f"/><rect x="3" y="3" width="57" height="82" rx="2" fill="${color}"/><rect x="7" y="12" width="49" height="34" fill="#f2f2f2" opacity=".85"/><g stroke="#fff" stroke-opacity=".5"><line x1="8" y1="58" x2="55" y2="58"/><line x1="8" y1="64" x2="55" y2="64"/><line x1="8" y1="70" x2="45" y2="70"/></g></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+function match(
+  id: string,
+  name: string,
+  number: string,
+  set: string,
+  total: number | null,
+  type: string,
+  market: number,
+): CardMatch {
+  return {
+    catalog_id: id,
+    name,
+    number,
+    set_name: set,
+    set_total: total,
+    rarity: "Rare Holo",
+    types: [type],
+    price: {
+      source: "tcgplayer",
+      variant: "holofoil",
+      currency: "USD",
+      market,
+      low: null,
+      updated: "2026-12-27",
+    },
+  };
+}
+
+const FACTOR: Record<string, number> = { NM: 1, LP: 0.8, MP: 0.6, HP: 0.4 };
+
+let nextId = 1;
+
+function card(
+  m: CardMatch | null,
+  over: Partial<StackCard> & { name: string; condition?: StackCard["condition"] },
+): StackCard {
+  const condition = over.condition ?? "NM";
+  const type = m?.types[0] ?? "Colorless";
+  const base: StackCard = {
+    id: `card-${nextId++}`,
+    kind: "pokemon",
+    name: over.name,
+    number: m ? `${m.number}${m.set_total ? `/${m.set_total}` : ""}` : null,
+    set_name: m?.set_name ?? null,
+    illustrator: null,
+    hp: 120,
+    attacks: [],
+    rarity: null,
+    first_edition: false,
+    condition,
+    condition_notes: "",
+    confidence: 0.9,
+    timestamp_ms: null,
+    seen: 1,
+    has_crop: true,
+    crop_sha256: `crop-${type}-${nextId}`,
+    match: m,
+    candidates: [],
+    question: "",
+    rejected: false,
+    removed: false,
+    value: m?.price ? Math.round(m.price.market * (FACTOR[condition] ?? 1) * 100) / 100 : null,
+    currency: m?.price?.currency ?? null,
+  };
+  return { ...base, ...over, condition };
+}
+
+function holiday(): StackCard[] {
+  return [
+    card(match("base1-6", "Gyarados", "6", "Base Set", 102, "Water", 53.03), {
+      name: "Gyarados",
+      condition: "HP",
+      illustrator: "Mitsuhiro Arita",
+      attacks: ["Dragon Rage", "Bubblebeam"],
+      condition_notes: "Whitening on every edge, a crease near the corner.",
+    }),
+    card(
+      match(
+        "swshp-SWSH223",
+        "Mewtwo V",
+        "SWSH223",
+        "SWSH Black Star Promos",
+        null,
+        "Psychic",
+        8.75,
+      ),
+      {
+        name: "Mewtwo V",
+      },
+    ),
+    card(null, {
+      name: "Mewtwo ex",
+      number: "054/128",
+      crop_sha256: "crop-Psychic-x",
+      candidates: [
+        match("30th-064", "Mewtwo ex", "064", "30th Celebration", 128, "Psychic", 3.1),
+        match("pr-054", "Mewtwo ex", "054", "Prismatic Evolutions", 131, "Psychic", 2.4),
+      ],
+      question: "no printing of that name has the number that was read",
+    }),
+    card(match("me06-084", "Mega Rayquaza ex", "084", "Delta Reign", 103, "Dragon", 4.0), {
+      name: "Mega Rayquaza ex",
+    }),
+    card(match("base4-27", "Mr. Mime", "27", "Base Set 2", 130, "Psychic", 3.74), {
+      name: "Mr. Mime",
+      condition: "LP",
+    }),
+    card(match("xy1-42", "Pikachu", "42", "XY", 146, "Lightning", 3.51), {
+      name: "Pikachu",
+      condition: "LP",
+    }),
+  ];
+}
+
+function total(cards: StackCard[]): number {
+  const sum = cards
+    .filter((c) => !c.removed && c.currency === "USD")
+    .reduce((n, c) => n + (c.value ?? 0), 0);
+  return Math.round(sum * 100) / 100;
+}
+
+function finish(s: CardStack): CardStack {
+  const kept = s.cards.filter((c) => !c.removed);
+  return {
+    ...s,
+    card_count: kept.length,
+    open_questions: kept.filter((c) => !c.match && c.question && !c.rejected).length,
+    total_value: total(s.cards),
+    cards: [...kept]
+      .sort((a, b) => (b.value ?? -1) - (a.value ?? -1))
+      .concat(s.cards.filter((c) => c.removed)),
+  };
+}
+
+function stack(id: string, title: string, over: Partial<CardStack> = {}): CardStack {
+  return finish({
+    id,
+    title,
+    source_kind: "video",
+    status: "ready",
+    error: null,
+    frames: 640,
+    stills: 9,
+    created_at: "2026-12-27T20:10:00Z",
+    scanned_at: "2026-12-27T20:12:00Z",
+    card_count: 0,
+    open_questions: 0,
+    total_value: 0,
+    share_url: null,
+    cards: [],
+    ...over,
+  });
+}
+
+let stacks: CardStack[] | null = null;
+const polls = new Map<string, number>();
+
+function seed(): CardStack[] {
+  if (new URLSearchParams(globalThis.location?.search ?? "").get("cards") === "empty") return [];
+  polls.set("stack-scan", 0);
+  return [
+    stack("stack-scan", "Binder pages", { status: "scanning", cards: [], scanned_at: null }),
+    stack("stack-dec27", "Holiday stack", { cards: holiday() }),
+    stack("stack-failed", "Card video", {
+      status: "failed",
+      error: "ffmpeg could not read the clip",
+      created_at: "2026-12-26T18:00:00Z",
+    }),
+  ];
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(body === null ? null : JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+/** A scanning stack lands after three polls, as the box's job would. */
+function tick(s: CardStack): CardStack {
+  if (s.status !== "scanning") return s;
+  const n = (polls.get(s.id) ?? 0) + 1;
+  polls.set(s.id, n);
+  if (n < 3) return s;
+  return finish({ ...s, status: "ready", cards: holiday(), scanned_at: new Date().toISOString() });
+}
+
+function put(next: CardStack): CardStack {
+  stacks = (stacks ?? []).map((s) => (s.id === next.id ? next : s));
+  return next;
+}
+
+export function mockCards(url: URL, method: string, init?: RequestInit): Response | null {
+  const path = url.pathname;
+  if (!path.startsWith("/api/cards/")) return null;
+  stacks ??= seed();
+  const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null;
+
+  if (path === "/api/cards/uploads" && method === "POST") {
+    const type = url.searchParams.get("media_type") ?? "video/mp4";
+    return json({ sha256: `upload-${nextId++}`, media_type: type, size_bytes: 1 }, 201);
+  }
+  if (path === "/api/cards/stacks" && method === "GET") {
+    stacks = stacks.map(tick);
+    return json(stacks);
+  }
+  if (path === "/api/cards/stacks" && method === "POST") {
+    const uploads = (body as { uploads: { media_type: string }[] }).uploads;
+    const video = uploads[0]?.media_type.startsWith("video/") ?? true;
+    const made = stack(`stack-${nextId++}`, video ? "Card video" : "Card photos", {
+      source_kind: video ? "video" : "photos",
+      status: "scanning",
+      created_at: new Date().toISOString(),
+      scanned_at: null,
+    });
+    stacks = [made, ...stacks];
+    return json(made, 201);
+  }
+  const m = /^\/api\/cards\/stacks\/([^/]+)(\/.*)?$/.exec(path);
+  const found = m ? stacks.find((s) => s.id === m[1]) : undefined;
+  if (!m || !found) return json({ detail: "no such stack" }, 404);
+  const rest = m[2] ?? "";
+
+  if (rest === "" && method === "GET") return json(put(tick(found)));
+  if (rest === "" && method === "PATCH") {
+    return json(put({ ...found, title: (body as { title: string }).title }));
+  }
+  if (rest === "" && method === "DELETE") {
+    stacks = stacks.filter((s) => s.id !== found.id);
+    return json(null, 204);
+  }
+  if (rest === "/scan" && method === "POST") {
+    if (found.status === "scanning")
+      return json({ detail: "that stack is already being scanned" }, 409);
+    polls.set(found.id, 0);
+    return json(put({ ...found, status: "scanning", error: null }));
+  }
+  if (rest === "/share" && method === "POST") {
+    if (found.status !== "ready") return json({ detail: "the stack is not scanned yet" }, 409);
+    return json(put({ ...found, share_url: found.share_url ?? `/s/mock${found.id.slice(-6)}/` }));
+  }
+  if (rest === "/share" && method === "DELETE") return json(put({ ...found, share_url: null }));
+
+  const c = /^\/cards\/([^/]+)$/.exec(rest);
+  if (c && method === "PATCH") {
+    const target = found.cards.find((x) => x.id === c[1]);
+    if (!target) return json({ detail: "no such card" }, 404);
+    const a = body as {
+      catalog_id?: string;
+      none_of_these?: boolean;
+      condition?: StackCard["condition"];
+      removed?: boolean;
+    };
+    let next = { ...target };
+    if (a.catalog_id) {
+      const pool = [...(next.match ? [next.match] : []), ...next.candidates];
+      const chosen = pool.find((x) => x.catalog_id === a.catalog_id);
+      if (!chosen)
+        return json({ detail: "that printing is not one of this card's candidates" }, 422);
+      next = {
+        ...next,
+        match: chosen,
+        candidates: pool.filter((x) => x !== chosen),
+        question: "",
+        rejected: false,
+      };
+    } else if (a.none_of_these) {
+      next = {
+        ...next,
+        candidates: [...(next.match ? [next.match] : []), ...next.candidates],
+        match: null,
+        question: "you said it is none of these",
+        rejected: true,
+      };
+    }
+    if (a.condition) next.condition = a.condition;
+    if (a.removed !== undefined) next.removed = a.removed;
+    const price = next.match?.price;
+    next.value = price
+      ? Math.round(price.market * (FACTOR[next.condition] ?? 1) * 100) / 100
+      : null;
+    next.currency = price?.currency ?? null;
+    put(finish({ ...found, cards: found.cards.map((x) => (x.id === next.id ? next : x)) }));
+    return json(next);
+  }
+  return json({ detail: "not found" }, 404);
+}

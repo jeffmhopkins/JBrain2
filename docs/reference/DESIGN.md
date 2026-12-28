@@ -3353,6 +3353,32 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   `?health=ask` / `?health=on` / `?health=partial` add a phone bridge with Health Connect not yet
   granted / granted / calories only; a year of nights and resting rates is seeded).
 
+## Card values — film a card stack, get a valued page (mocks `docs/mocks/card-values/` 1–2 for the screen, 3 "showcase scroll" for the shared page, picked by the owner 2026-12-28; plan `docs/plans/CARD_VALUES_PLAN.md`)
+
+- **Its own launcher tile**, "Card values" (layers glyph), beside JShare, where its links land.
+  The shared subscreen wrapper (TopBar + `screen-body`), not an overlay.
+- **Record-then-process.** Mock 1's live lock-on (an outline that turns green while filming)
+  is not built: the phone's own camera records through a file input (`capture=environment`),
+  and the box scans afterwards as a job. The capture panel is three buttons, **Record a
+  video** (the amber primary), **Photo** and **Pick files** (one video, or up to 30 photos),
+  under one line of filming advice, with a determinate upload bar.
+- **The list** is past stacks, newest first: title, date, the one-line summary ("6 cards from
+  a video · 1 to check", or "Reading the cards…" / "The scan stopped"), the dollar total, and
+  a green **Shared** chip while its page is up.
+- **The stack** is mock 2: the total big in a panel with a two-color bar (green sure, amber
+  to check), then one amber-tinted **question card** per unsettled card (its crop, "Which
+  Mewtwo ex is this?", the box's reason in words, a chip per candidate printing with its
+  price, **None of these**), then **Most valuable first**: crop thumb, name, condition chip,
+  set and number, value (or "check"). A row opens a sheet: the crop large, the value with the
+  near-mint price beside it, what was read, a four-way NM/LP/MP/HP toggle, other printings,
+  **Wrong card** and **Not a card** (set aside, listed under the list with a put-back link).
+- **Sharing** is a panel at the foot: one sentence on what the page shows, **Make share page**;
+  once live, the link, **Copy link** and **Open**, **Update page** (same link, rebuilt) and
+  **Turn off link** behind a confirm. Scan again (warns that answers start over) and Delete
+  stack (confirm) sit under it as quiet links.
+- **Amber is the money accent** (`--warn-text`, which keeps contrast on the light theme);
+  green is only "sure" and "live".
+
 ## The image launcher — standalone generate/edit screen (settled in a four-way mock review; chosen **B + gallery shortcut**, reference mock `docs/mocks/image-launcher/launcher-b-gallery.html`; rivals A "composer-dock studio", C "pinboard gallery", D "render console / darkroom" retained in `docs/mocks/image-launcher/README.md`)
 
 A **card-launcher destination** for on-box image generation/editing that drives ComfyUI

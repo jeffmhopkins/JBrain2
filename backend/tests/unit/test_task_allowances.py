@@ -161,6 +161,8 @@ ALWAYS_OFFERED = frozenset(
         "log_food",
         # Public reference data on the box (F8a).
         "lookup_food",
+        # The owner's card stacks on the box: a scan needs a file attached in a chat.
+        "card_values",
         "remove_external_video",
         "remove_research_report",
         # Its sandbox has no network.

@@ -89,6 +89,7 @@ import type {
 } from "../jlaunch/types";
 import { clearMediaCache, forgetCached } from "../mediaCacheClient";
 import { track } from "./inflight";
+import { mockCardCropUrl } from "./mockCards";
 import { mockFoodPhotoUrl } from "./mockMedia";
 
 import type { JControlAccess, JControlPc, JControlState, Offering } from "../jcontrol";
@@ -3874,6 +3875,107 @@ export interface SharedLinks {
     scheme behind the tunnel (it sees plain HTTP), so the page's own origin names it. */
 export function shareLink(item: Pick<ShareItem, "url" | "slug">): string {
   return item.url || `${publicOrigin()}/s/${item.slug}/`;
+}
+
+/** Card values (`/api/cards`, docs/plans/CARD_VALUES_PLAN.md): a stack is one clip or a set of
+ *  photos the box scanned for trading cards; each card is what it read, the printing it matched
+ *  (or the candidates it is asking about) and its price. */
+export interface CardPrice {
+  source: string;
+  variant: string;
+  currency: string;
+  market: number;
+  low: number | null;
+  updated: string | null;
+}
+
+export interface CardMatch {
+  catalog_id: string;
+  name: string;
+  number: string;
+  set_name: string;
+  set_total: number | null;
+  rarity: string | null;
+  types: string[];
+  price: CardPrice | null;
+}
+
+export type CardCondition = "NM" | "LP" | "MP" | "HP" | "unknown";
+
+export interface StackCard {
+  id: string;
+  kind: string;
+  name: string;
+  number: string | null;
+  set_name: string | null;
+  illustrator: string | null;
+  hp: number | null;
+  attacks: string[];
+  rarity: string | null;
+  first_edition: boolean;
+  condition: CardCondition;
+  condition_notes: string;
+  confidence: number;
+  timestamp_ms: number | null;
+  seen: number;
+  has_crop: boolean;
+  crop_sha256: string | null;
+  match: CardMatch | null;
+  candidates: CardMatch[];
+  /** What the box could not settle, in words; "" once the card is matched. */
+  question: string;
+  /** The owner said it is none of the candidates: unmatched, but not asked about again. */
+  rejected: boolean;
+  removed: boolean;
+  value: number | null;
+  currency: string | null;
+}
+
+export type StackStatus = "scanning" | "ready" | "failed";
+
+export interface CardStack {
+  id: string;
+  title: string;
+  source_kind: "video" | "photos";
+  status: StackStatus;
+  error: string | null;
+  frames: number;
+  stills: number;
+  created_at: string;
+  scanned_at: string | null;
+  card_count: number;
+  open_questions: number;
+  /** Dollars only: a euro-priced card is listed in euros, not added in. */
+  total_value: number;
+  /** The public page while it is up: a full URL, or a bare `/s/<slug>/` path when the box has
+   *  no public host configured. */
+  share_url: string | null;
+  cards: StackCard[];
+}
+
+export interface CardUpload {
+  sha256: string;
+  media_type: string;
+  size_bytes: number;
+}
+
+export interface CardAnswer {
+  catalog_id?: string;
+  none_of_these?: boolean;
+  condition?: CardCondition;
+  removed?: boolean;
+}
+
+/** A stack page's link for other people: the box's own when it has a public host, else this
+ *  page's origin in front of the path. */
+export function stackShareLink(url: string): string {
+  return url.startsWith("/") ? `${publicOrigin()}${url}` : url;
+}
+
+/** A scanned card's picture: only one of that stack's own cards, never a blob by digest. */
+export function cardCropUrl(stackId: string, sha256: string): string {
+  if (MOCK_MODE) return mockCardCropUrl(sha256);
+  return `/api/cards/stacks/${encodeURIComponent(stackId)}/crops/${encodeURIComponent(sha256)}`;
 }
 
 export interface ListOut {
@@ -10783,6 +10885,128 @@ export const api = {
       signal?.addEventListener("abort", () => xhr.abort(), { once: true });
       xhr.send(file);
     });
+  },
+
+  /** One clip or photo as the raw request body, streamed to the box's storage. */
+  cardsUpload(
+    file: File,
+    onProgress: (sent: number, total: number) => void,
+    signal?: AbortSignal,
+  ): Promise<CardUpload> {
+    const type = file.type || "application/octet-stream";
+    const path = `/api/cards/uploads?${new URLSearchParams({ media_type: type })}`;
+    if (MOCK_MODE) return mockUpload<CardUpload>(path, file, onProgress, signal);
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      let settled = false;
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
+      xhr.open("POST", path);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader("Content-Type", type);
+      xhr.upload.onprogress = (event) => {
+        onProgress(event.loaded, event.lengthComputable ? event.total : file.size);
+      };
+      xhr.onload = () => {
+        let body: unknown = null;
+        try {
+          body = JSON.parse(xhr.responseText);
+        } catch {
+          // not JSON — the status line speaks for it below
+        }
+        const detail = (body as { detail?: unknown } | null)?.detail;
+        const said = typeof detail === "string" && detail.trim() ? detail : null;
+        if (xhr.status === 401) {
+          unauthorizedHandler?.();
+          fail(new ApiError(401, "Not authenticated"));
+        } else if (xhr.status === 413) {
+          // The box's own cap says so in words; Cloudflare's 100 MB tunnel cap answers in HTML.
+          fail(
+            new ApiError(
+              413,
+              said ?? "Too big to send from here — over 100 MB only uploads at home on the Wi-Fi.",
+            ),
+          );
+        } else if (xhr.status < 200 || xhr.status >= 300) {
+          fail(new ApiError(xhr.status, said ?? `Request failed: ${xhr.status}`));
+        } else if (!settled) {
+          settled = true;
+          resolve(body as CardUpload);
+        }
+      };
+      xhr.onerror = () => fail(new ApiError(0, "the connection dropped during the upload"));
+      xhr.ontimeout = () => fail(new ApiError(0, "the upload timed out"));
+      xhr.onabort = () => fail(new DOMException("The upload was canceled.", "AbortError"));
+      xhr.onloadend = () => fail(new ApiError(0, "the upload ended without an answer"));
+      if (signal?.aborted) {
+        fail(new DOMException("The upload was canceled.", "AbortError"));
+        return;
+      }
+      signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+      xhr.send(file);
+    });
+  },
+
+  async cardStacks(): Promise<CardStack[]> {
+    const response = await request("/api/cards/stacks");
+    return (await response.json()) as CardStack[];
+  },
+
+  async cardStack(id: string): Promise<CardStack> {
+    const response = await request(`/api/cards/stacks/${encodeURIComponent(id)}`);
+    return (await response.json()) as CardStack;
+  },
+
+  async cardStackCreate(
+    uploads: { sha256: string; media_type: string }[],
+    title = "",
+  ): Promise<CardStack> {
+    const response = await request("/api/cards/stacks", jsonInit("POST", { title, uploads }));
+    return (await response.json()) as CardStack;
+  },
+
+  async cardStackRename(id: string, title: string): Promise<CardStack> {
+    const response = await request(
+      `/api/cards/stacks/${encodeURIComponent(id)}`,
+      jsonInit("PATCH", { title }),
+    );
+    return (await response.json()) as CardStack;
+  },
+
+  async cardStackRescan(id: string): Promise<CardStack> {
+    const response = await request(`/api/cards/stacks/${encodeURIComponent(id)}/scan`, {
+      method: "POST",
+    });
+    return (await response.json()) as CardStack;
+  },
+
+  async cardAnswer(stackId: string, cardId: string, answer: CardAnswer): Promise<StackCard> {
+    const response = await request(
+      `/api/cards/stacks/${encodeURIComponent(stackId)}/cards/${encodeURIComponent(cardId)}`,
+      jsonInit("PATCH", answer),
+    );
+    return (await response.json()) as StackCard;
+  },
+
+  async cardStackShare(id: string): Promise<CardStack> {
+    const response = await request(`/api/cards/stacks/${encodeURIComponent(id)}/share`, {
+      method: "POST",
+    });
+    return (await response.json()) as CardStack;
+  },
+
+  async cardStackUnshare(id: string): Promise<CardStack> {
+    const response = await request(`/api/cards/stacks/${encodeURIComponent(id)}/share`, {
+      method: "DELETE",
+    });
+    return (await response.json()) as CardStack;
+  },
+
+  async cardStackDelete(id: string): Promise<void> {
+    await request(`/api/cards/stacks/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   async jshareRename(id: string, title: string): Promise<ShareItem> {
