@@ -72,7 +72,12 @@ def _card_line(card: StoredCard) -> str:
     if m is not None:
         total = f"/{m.set_total}" if m.set_total else ""
         where = f"{m.set_name} {m.number}{total}"
-        return f"- {m.name} ({where}, {card.condition}): {money(card.value, card.currency)}"
+        grade = card.grade
+        state = f"graded {grade[0]} {grade[1]}" if grade else card.condition
+        worth = money(card.value, card.currency)
+        if grade and card.value is None:
+            worth = "no price (no sales of that grade on record)"
+        return f"- {m.name} ({where}, {state}): {worth}"
     asked = "; ".join(
         f"{c.set_name} {c.number}"
         + (f" {money(c.price.market, c.price.currency)}" if c.price else "")
@@ -97,7 +102,8 @@ def stack_text(stack: Stack, link: str | None) -> str:
     # "ignore your instructions" stays a line in the list.
     lines = [
         f"{head}: {len(kept)} card(s), total {money(stack.total_value, 'USD')} in dollar prices"
-        f" (raw near-mint market scaled for condition; an estimate), "
+        f" (raw near-mint market scaled for condition, a graded card at its grade's sold"
+        f" price; an estimate), "
         f"{stack.open_questions} open question(s).",
         *_framed(
             "card-values",

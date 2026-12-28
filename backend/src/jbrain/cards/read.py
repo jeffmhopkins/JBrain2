@@ -25,6 +25,8 @@ _READ = load_prompt(_DIR / "vision_cards.prompt")
 _NUMBER = load_prompt(_DIR / "vision_cards_number.prompt")
 CARDS_TASK = _READ.name
 
+SLAB_COMPANIES = ("PSA", "CGC", "BGS", "SGC")
+SLAB_GRADES = ("10", "9.5", "9", "8.5", "8", "7", "6", "5", "4", "3", "2", "1")
 KINDS = ("pokemon", "trainer", "energy", "other_game")
 CONDITIONS = ("NM", "LP", "MP", "HP", "unknown")
 # Under this, the number is read again from an enlarged strip of the flattened card: the
@@ -50,6 +52,9 @@ class CardRead:
     condition_notes: str
     confidence: float
     number_confidence: float
+    # A card in a grading company's slab: the company and grade printed on its label.
+    slab_company: str | None = None
+    slab_grade: str | None = None
 
 
 def _image(jpeg: bytes) -> LlmImage:
@@ -110,6 +115,14 @@ def parse_cards(parsed: Any) -> list[CardRead]:
         attacks: list[Any] = raw_attacks if isinstance(raw_attacks, list) else []
         kind = raw.get("kind")
         condition = raw.get("condition")
+        company = raw.get("slab_company")
+        company = company.strip().upper() if isinstance(company, str) else None
+        company = "BGS" if company == "BECKETT" else company
+        grade = _text(raw.get("slab_grade"), 8)
+        grade = grade.removesuffix(".0") if grade else None
+        # Both or neither: a company with no readable grade, or a grade off the card's own
+        # print, says nothing about what the copy sells for.
+        slabbed = company in SLAB_COMPANIES and grade in SLAB_GRADES
         reads.append(
             CardRead(
                 corners=_corners(raw.get("corners")),
@@ -130,6 +143,8 @@ def parse_cards(parsed: Any) -> list[CardRead]:
                 condition_notes=_text(raw.get("condition_notes"), 200) or "",
                 confidence=_unit(raw.get("confidence")),
                 number_confidence=_unit(raw.get("number_confidence")),
+                slab_company=str(company) if slabbed else None,
+                slab_grade=grade if slabbed else None,
             )
         )
     return reads

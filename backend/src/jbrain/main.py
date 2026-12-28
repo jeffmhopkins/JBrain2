@@ -228,6 +228,7 @@ from jbrain.api import camera_cast as camera_cast_api
 from jbrain.api import camera_motion as camera_motion_api
 from jbrain.api import camera_settings as camera_settings_api
 from jbrain.api import cameras as cameras_api
+from jbrain.api import card_prices_settings as card_prices_settings_api
 from jbrain.api import cards as cards_api
 from jbrain.api import chat_relays as chat_relays_api
 from jbrain.api import chat_search as chat_search_api
@@ -308,6 +309,7 @@ from jbrain.cameras.thingino import ThinginoCamera
 from jbrain.cameras.views import CameraViewRepo
 from jbrain.cameras.watcher import MotionWatcher, run_watch_loop
 from jbrain.captions import fetch_caption_transcript
+from jbrain.cards.graded import GradedPrices
 from jbrain.cast.briefing import BriefingCasts
 from jbrain.cast.service import CastService, meta_line
 from jbrain.cast.sidecar import Sidecar
@@ -1388,6 +1390,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # from Settings per fetch; with no key set they read the ordinary way.
         app.state.reddit_reader = RedditReader(
             lambda: settings_store.reddit_credentials(SYSTEM_CTX)
+        )
+        app.state.graded_prices = GradedPrices(
+            lambda: settings_store.card_prices_api_key(SYSTEM_CTX)
         )
         web_handlers = build_web_handlers(
             searxng,
@@ -3520,6 +3525,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(tavily_settings_api.router, prefix="/api")
     app.include_router(brave_settings_api.router, prefix="/api")
     app.include_router(reddit_settings_api.router, prefix="/api")
+    app.include_router(card_prices_settings_api.router, prefix="/api")
     app.include_router(tile_settings_api.router, prefix="/api")
     app.include_router(camera_settings_api.router, prefix="/api")
     app.include_router(camera_audio_api.router, prefix="/api")

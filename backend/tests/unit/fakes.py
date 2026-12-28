@@ -530,6 +530,13 @@ class FakeSettingsStore:
         self.values["tile_email"] = email
         self.values["tile_password"] = password
 
+    async def card_prices_api_key(self, ctx: object) -> str:
+        raw = self.values.get("card_prices_api_key", "")
+        return raw if isinstance(raw, str) else ""
+
+    async def set_card_prices_api_key(self, ctx: object, api_key: str) -> None:
+        self.values["card_prices_api_key"] = api_key
+
     async def brave_api_key(self, ctx: object) -> str:
         raw = self.values.get("brave_api_key", "")
         return raw if isinstance(raw, str) else ""

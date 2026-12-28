@@ -123,6 +123,11 @@ function deps(over: Partial<CardsDeps> = {}): CardsDeps {
     combine: vi.fn(async () => stack({ title: "Combined" })),
     deleteCard: vi.fn(async () => stack({ cards: [ASKED] })),
     reread: vi.fn(async () => card({ rereading: true })),
+    pricesKey: {
+      get: vi.fn(async () => ({ key_present: false })),
+      set: vi.fn(async (k: string) => ({ key_present: k !== "" })),
+      test: vi.fn(async () => ({ ok: true, detail: "The key works." })),
+    },
     ...over,
   };
 }
@@ -312,6 +317,90 @@ describe("CardsScreen", () => {
     await waitFor(() => expect(d.answer).toHaveBeenCalledWith("s1", "c1", { condition: "LP" }));
     fireEvent.click(within(sheet).getByRole("button", { name: "Not a card" }));
     await waitFor(() => expect(d.answer).toHaveBeenCalledWith("s1", "c1", { removed: true }));
+  });
+
+  it("marks a card graded: company, then the grade on its label, or back to raw", async () => {
+    const graded = [
+      { company: "PSA" as const, grade: "10", price: 300, sales: 9, confidence: "high" },
+      { company: "PSA" as const, grade: "9", price: 70, sales: 4, confidence: null },
+    ];
+    const raw = card({
+      match: {
+        ...match("base1-6", "6", 53.03),
+        name: "Gyarados",
+        graded,
+        graded_at: "2026-12-28T00:00:00Z",
+      },
+    });
+    const d = deps({ get: vi.fn(async () => stack({ cards: [raw, ASKED] })) });
+    await openStack(d);
+    fireEvent.click(screen.getByRole("button", { name: /Gyarados/ }));
+    const sheet = await screen.findByRole("dialog");
+    // A raw card shows what it would sell for slabbed.
+    expect(
+      within(sheet).getByText(/Graded copies sell for PSA 9 \$70.00 · PSA 10 \$300.00/),
+    ).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "PSA" }));
+    expect(d.answer).not.toHaveBeenCalled();
+    fireEvent.change(within(sheet).getByRole("combobox", { name: "Grade" }), {
+      target: { value: "10" },
+    });
+    await waitFor(() =>
+      expect(d.answer).toHaveBeenCalledWith("s1", "c1", { grade_company: "PSA", grade: "10" }),
+    );
+  });
+
+  it("prices a slab at its grade and says so when no such slab has sold", async () => {
+    const slab = card({
+      grade_company: "PSA",
+      grade: "9",
+      value: null,
+      match: {
+        ...match("base1-6", "6", 53.03),
+        name: "Gyarados",
+        graded: [{ company: "PSA", grade: "10", price: 300, sales: 9, confidence: null }],
+        graded_at: "2026-12-28T00:00:00Z",
+      },
+    });
+    const d = deps({ get: vi.fn(async () => stack({ cards: [slab, ASKED] })) });
+    await openStack(d);
+    expect(screen.getByText("PSA 9")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Gyarados/ }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText(/No PSA 9 sales on record/)).toBeInTheDocument();
+    // The condition buttons step aside for a slab.
+    expect(within(sheet).queryByRole("group", { name: "Condition" })).toBeNull();
+    fireEvent.click(within(sheet).getByRole("button", { name: "CGC" }));
+    await waitFor(() =>
+      expect(d.answer).toHaveBeenCalledWith("s1", "c1", { grade_company: "CGC", grade: "9" }),
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Raw" }));
+    await waitFor(() => expect(d.answer).toHaveBeenCalledWith("s1", "c1", { raw: true }));
+  });
+
+  it("asks for the price key when a slab has never been priced", async () => {
+    const slab = card({ grade_company: "PSA", grade: "10", value: null });
+    const d = deps({ get: vi.fn(async () => stack({ cards: [slab, ASKED] })) });
+    await openStack(d);
+    fireEvent.click(screen.getByRole("button", { name: /Gyarados/ }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText(/need your PokemonPriceTracker key/)).toBeInTheDocument();
+  });
+
+  it("saves and tests the graded price key without ever showing it", async () => {
+    const d = deps();
+    render(<CardsScreen deps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Graded prices" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(await within(sheet).findByText("No key yet.")).toBeInTheDocument();
+    fireEvent.change(within(sheet).getByLabelText("API key"), { target: { value: " k1 " } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save & test" }));
+    expect(await within(sheet).findByText("The key works.")).toBeInTheDocument();
+    expect(d.pricesKey.set).toHaveBeenCalledWith("k1");
+    expect(within(sheet).getByText("A key is saved.")).toBeInTheDocument();
+    expect(within(sheet).getByLabelText("API key")).toHaveValue("");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Clear" }));
+    expect(await within(sheet).findByText("No key yet.")).toBeInTheDocument();
   });
 
   it("makes the share page, shows its link on this origin, and turns it off on confirm", async () => {

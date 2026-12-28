@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.blob_refs import free_unreferenced
 from jbrain.cards.catalog import CardCatalog
+from jbrain.cards.graded import GradedPrices
 from jbrain.cards.pipeline import CardScanner, ScanResult, SourceKind
 from jbrain.cards.repo import CARDS_DOMAIN, CardStackRepo, Stack, card_key
 from jbrain.cards.trace import ScanTrace
@@ -80,19 +81,22 @@ class CardScanJob:
         blobs: BlobStore,
         router: LlmRouter,
         catalog: CardCatalog | None = None,
+        *,
+        graded: GradedPrices | None = None,
     ) -> None:
         self._maker = maker
         self._repo = CardStackRepo(maker)
         self._blobs = blobs
         self._router = router
         self._catalog = catalog
+        self._graded = graded
 
     async def _scan(
         self, sources: list[tuple[SourceKind, bytes | Path]], trace: ScanTrace
     ) -> ScanResult:
         # A fresh catalog per scan: its cache is for the names one scan repeats, and prices
         # move day to day.
-        scanner = CardScanner(self._router, self._catalog or CardCatalog())
+        scanner = CardScanner(self._router, self._catalog or CardCatalog(), self._graded)
         return await scanner.scan(sources, trace)
 
     async def run(self, payload: dict[str, Any], ctx: SessionContext) -> None:

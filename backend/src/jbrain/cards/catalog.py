@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 import structlog
 
+from jbrain.cards.graded import Graded, graded_from_json, graded_json
 from jbrain.cards.read import CardRead
 
 log = structlog.get_logger()
@@ -48,6 +49,8 @@ class Price:
     market: float
     low: float | None
     updated: str | None
+    # TCGplayer's product id for the printing: the one identity a graded price is asked by.
+    product_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +64,8 @@ class Match:
     illustrator: str | None
     types: tuple[str, ...]
     price: Price | None
+    # What graded copies of this printing sell for (cards/graded.py), once asked.
+    graded: Graded | None = None
 
 
 @dataclass(frozen=True)
@@ -125,6 +130,7 @@ def pick_price(pricing: Any, *, first_edition: bool) -> Price | None:
             key = order[0]
             chosen = variants[key]
             low = chosen.get("lowPrice")
+            product = chosen.get("productId")
             return Price(
                 source="tcgplayer",
                 variant=key,
@@ -132,6 +138,11 @@ def pick_price(pricing: Any, *, first_edition: bool) -> Price | None:
                 market=float(chosen["marketPrice"]),
                 low=float(low) if isinstance(low, int | float) else None,
                 updated=tcg.get("updated") if isinstance(tcg.get("updated"), str) else None,
+                product_id=(
+                    str(product)
+                    if isinstance(product, int) and not isinstance(product, bool)
+                    else None
+                ),
             )
     market = pricing.get("cardmarket")
     if isinstance(market, dict) and isinstance(market.get("trend"), int | float):
@@ -309,10 +320,12 @@ def match_json(match: Match) -> dict[str, Any]:
                 "market": price.market,
                 "low": price.low if price.low is None or math.isfinite(price.low) else None,
                 "updated": price.updated,
+                "product_id": price.product_id,
             }
             if price is not None
             else None
         ),
+        "graded": graded_json(match.graded) if match.graded is not None else None,
     }
 
 
@@ -331,6 +344,7 @@ def match_from_json(raw: Any) -> Match | None:
             market=float(market),
             low=float(low) if isinstance(low, int | float) else None,
             updated=_str(price_raw.get("updated")),
+            product_id=_str(price_raw.get("product_id")),
         )
         if isinstance(market, int | float)
         else None
@@ -347,11 +361,29 @@ def match_from_json(raw: Any) -> Match | None:
         illustrator=_str(raw.get("illustrator")),
         types=tuple(str(t) for t in types) if isinstance(types, list) else (),
         price=price,
+        graded=graded_from_json(raw.get("graded")),
     )
 
 
-def card_value(match: Match | None, condition: str) -> float | None:
-    """Near-mint market price scaled to the copy's condition, in the price's own currency."""
-    if match is None or match.price is None:
+def card_value(
+    match: Match | None, condition: str, grade: tuple[str, str] | None = None
+) -> float | None:
+    """A raw copy: the near-mint market price scaled to its condition, in the price's own
+    currency. A graded copy (company, grade): what that grade sells for, in dollars, or None
+    when no sales of it are on record, never the raw price standing in."""
+    if match is None:
+        return None
+    if grade is not None:
+        found = match.graded.price(*grade) if match.graded is not None else None
+        return found.price if found is not None else None
+    if match.price is None:
         return None
     return round(match.price.market * CONDITION_FACTOR.get(condition, 1.0), 2)
+
+
+def card_currency(match: Match | None, grade: tuple[str, str] | None = None) -> str | None:
+    if match is None:
+        return None
+    if grade is not None:
+        return "USD" if card_value(match, "NM", grade) is not None else None
+    return match.price.currency if match.price is not None else None

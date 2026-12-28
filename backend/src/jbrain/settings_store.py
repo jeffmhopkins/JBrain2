@@ -289,6 +289,11 @@ BRAVE_BUDGET_MAX = 100_000
 BRAVE_USAGE_KEY = "brave_usage"
 BRAVE_LAST_ERROR_KEY = "brave_last_error"
 
+# PokemonPriceTracker (jbrain.cards.graded): the owner's key for graded card prices, set from
+# the PWA Settings panel. No env fallback and no toggle: clearing the key turns graded prices
+# off. Never echoed back on read.
+CARD_PRICES_API_KEY_KEY = "card_prices_api_key"
+
 # Reddit's official Data API (jbrain.web.reddit): the client ID + secret of the owner's own
 # approved "script" app, set from the PWA Settings panel. No env fallback, no toggle: clearing
 # the secret turns the reader off. The secret is never echoed back on read.
@@ -355,6 +360,7 @@ SECRET_SETTING_KEYS = frozenset(
         TILE_TRACKERS_KEY,
         TILE_PASSWORD_KEY,
         TILE_EMAIL_KEY,
+        CARD_PRICES_API_KEY_KEY,
     }
 )
 MOLTBOOK_DISCLOSURE_KEY = "moltbook_disclosure"
@@ -960,6 +966,15 @@ class SqlSettingsStore:
 
     async def set_brave_last_error(self, ctx: SessionContext, record: dict[str, str]) -> None:
         await self.upsert(ctx, BRAVE_LAST_ERROR_KEY, record)
+
+    async def card_prices_api_key(self, ctx: SessionContext) -> str:
+        """The stored graded-price key, or "" (graded prices are off)."""
+        raw = await self.get(ctx, CARD_PRICES_API_KEY_KEY, "")
+        return raw if isinstance(raw, str) else ""
+
+    async def set_card_prices_api_key(self, ctx: SessionContext, api_key: str) -> None:
+        """Store the key; "" turns graded prices off."""
+        await self.upsert(ctx, CARD_PRICES_API_KEY_KEY, api_key)
 
     async def reddit_credentials(self, ctx: SessionContext) -> tuple[str, str]:
         """The stored Reddit (client ID, secret), each "" when unset or junk."""

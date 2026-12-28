@@ -54,6 +54,7 @@ function match(
 const FACTOR: Record<string, number> = { NM: 1, LP: 0.8, MP: 0.6, HP: 0.4 };
 
 let nextId = 1;
+let pricesKey = false;
 
 function card(
   m: CardMatch | null,
@@ -115,6 +116,26 @@ function holiday(): StackCard[] {
       ),
       {
         name: "Mewtwo V",
+      },
+    ),
+    // A slab, read off its label and priced at its grade.
+    card(
+      {
+        ...match("sv08.5-161", "Umbreon ex", "161", "Prismatic Evolutions", 131, "Darkness", 1010),
+        graded: [
+          { company: "PSA", grade: "10", price: 2950, sales: 41, confidence: "high" },
+          { company: "PSA", grade: "9", price: 1180, sales: 66, confidence: "high" },
+          { company: "CGC", grade: "10", price: 2400, sales: 8, confidence: "medium" },
+        ],
+        graded_at: new Date().toISOString(),
+      },
+      {
+        name: "Umbreon ex",
+        condition: "unknown",
+        grade_company: "PSA",
+        grade: "10",
+        value: 2950,
+        currency: "USD",
       },
     ),
     card(null, {
@@ -339,6 +360,17 @@ function put(next: CardStack): CardStack {
 
 export function mockCards(url: URL, method: string, init?: RequestInit): Response | null {
   const path = url.pathname;
+  if (path === "/api/settings/card-prices/test") {
+    return json(
+      pricesKey
+        ? { ok: true, detail: "The key works: graded prices for 3 grades came back." }
+        : { ok: false, detail: "No key is set." },
+    );
+  }
+  if (path === "/api/settings/card-prices") {
+    if (method === "PUT") pricesKey = !(init?.body as string | undefined)?.includes('"api_key":""');
+    return json({ key_present: pricesKey });
+  }
   if (!path.startsWith("/api/cards/")) return null;
   stacks ??= seed();
   const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null;
@@ -456,8 +488,19 @@ export function mockCards(url: URL, method: string, init?: RequestInit): Respons
       none_of_these?: boolean;
       condition?: StackCard["condition"];
       removed?: boolean;
+      grade_company?: StackCard["grade_company"];
+      grade?: string;
+      raw?: boolean;
     };
     let next = { ...target };
+    if (a.grade_company && a.grade) {
+      next.grade_company = a.grade_company;
+      next.grade = a.grade;
+    }
+    if (a.raw) {
+      next.grade_company = null;
+      next.grade = null;
+    }
     if (a.catalog_id) {
       const pool = [...(next.match ? [next.match] : []), ...next.candidates];
       const chosen = pool.find((x) => x.catalog_id === a.catalog_id);
@@ -482,10 +525,18 @@ export function mockCards(url: URL, method: string, init?: RequestInit): Respons
     if (a.condition) next.condition = a.condition;
     if (a.removed !== undefined) next.removed = a.removed;
     const price = next.match?.price;
-    next.value = price
-      ? Math.round(price.market * (FACTOR[next.condition] ?? 1) * 100) / 100
-      : null;
-    next.currency = price?.currency ?? null;
+    if (next.grade_company && next.grade) {
+      const sold = next.match?.graded?.find(
+        (p) => p.company === next.grade_company && p.grade === next.grade,
+      );
+      next.value = sold?.price ?? null;
+      next.currency = sold ? "USD" : null;
+    } else {
+      next.value = price
+        ? Math.round(price.market * (FACTOR[next.condition] ?? 1) * 100) / 100
+        : null;
+      next.currency = price?.currency ?? null;
+    }
     put(finish({ ...found, cards: found.cards.map((x) => (x.id === next.id ? next : x)) }));
     return json(next);
   }

@@ -80,7 +80,10 @@ def _set_line(card: StoredCard) -> str:
 
 def _chips(card: StoredCard) -> list[str]:
     chips: list[str] = []
-    if card.condition in _CONDITION_WORDS:
+    grade = card.grade
+    if grade is not None:
+        chips.append(f"{grade[0]} {grade[1]}")
+    elif card.condition in _CONDITION_WORDS:
         chips.append(_CONDITION_WORDS[card.condition])
     if card.first_edition:
         chips.append("1st Edition")
@@ -88,8 +91,15 @@ def _chips(card: StoredCard) -> list[str]:
     if rarity:
         chips.append(rarity)
     price = card.match.price if card.match else None
-    if price is not None and card.condition not in ("NM", "unknown"):
+    if price is not None and (grade is not None or card.condition not in ("NM", "unknown")):
         chips.append(f"Near mint {_money(price.market, price.currency)}")
+    graded = card.match.graded if card.match else None
+    if grade is None and graded is not None:
+        # What it would sell for slabbed: the grades a raw card is sent in hoping for.
+        for top in ("9", "10"):
+            found = graded.price("PSA", top)
+            if found is not None:
+                chips.append(f"PSA {top} {_money(found.price, 'USD')}")
     return chips
 
 
@@ -160,6 +170,12 @@ def render_html(stack: Stack, crops: Mapping[str, bytes]) -> str:
         euro_note = (
             f" {euro_only} cards priced only in euros (Cardmarket) are listed but not in the total."
         )
+    graded_note = (
+        " A graded card is valued at what its grade has sold for, from eBay and Fanatics"
+        " Collect sales tracked by PokemonPriceTracker."
+        if any(c.grade is not None for c in cards)
+        else ""
+    )
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -179,7 +195,7 @@ def render_html(stack: Stack, crops: Mapping[str, bytes]) -> str:
   {"<h3>The rest of the stack</h3>" + rest if rest else ""}
   <footer>Market prices from TCGplayer and Cardmarket through TCGdex. Each value is the
   near-mint price scaled for the condition shown, an estimate rather than an
-  appraisal.{_e(euro_note)}</footer>
+  appraisal.{_e(euro_note)}{_e(graded_note)}</footer>
 </main>
 </body>
 </html>

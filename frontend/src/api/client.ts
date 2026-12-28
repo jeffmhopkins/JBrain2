@@ -3889,6 +3889,18 @@ export interface CardPrice {
   updated: string | null;
 }
 
+/** What graded copies of a printing sell for, in dollars: sold slabs tracked by
+ *  PokemonPriceTracker. A grade with no sales is left out, never guessed. */
+export interface CardGrade {
+  company: GradeCompany;
+  grade: string;
+  price: number;
+  sales: number;
+  confidence: string | null;
+}
+
+export type GradeCompany = "PSA" | "CGC" | "BGS" | "SGC";
+
 export interface CardMatch {
   catalog_id: string;
   name: string;
@@ -3898,6 +3910,9 @@ export interface CardMatch {
   rarity: string | null;
   types: string[];
   price: CardPrice | null;
+  graded?: CardGrade[];
+  /** When the graded prices were asked for; null when they never were. */
+  graded_at?: string | null;
 }
 
 export type CardCondition = "NM" | "LP" | "MP" | "HP" | "unknown";
@@ -3937,6 +3952,9 @@ export interface StackCard {
   rereading?: boolean;
   reread_error?: string | null;
   reread_at?: string | null;
+  /** A slabbed copy: its company and grade, and its value is that grade's price. */
+  grade_company?: GradeCompany | null;
+  grade?: string | null;
 }
 
 export type StackStatus = "scanning" | "ready" | "failed";
@@ -3969,7 +3987,7 @@ export interface CardStack {
 /** One thing a card scan did: pull stills from a clip, read a frame, zoom in on a number, look a
  *  card up, or its last word. `cards` names the cards it was about ("name number"). */
 export interface TraceStep {
-  kind: "frames" | "read" | "zoom" | "match" | "done" | "stopped" | string;
+  kind: "frames" | "read" | "zoom" | "match" | "graded" | "done" | "stopped" | string;
   title: string;
   cards: string[];
   detail: string | null;
@@ -3991,6 +4009,15 @@ export interface CardAnswer {
   none_of_these?: boolean;
   condition?: CardCondition;
   removed?: boolean;
+  /** Both together: the slab it is in. `raw` says it is in none. */
+  grade_company?: GradeCompany;
+  grade?: string;
+  raw?: boolean;
+}
+
+/** The graded-price key (GET /api/settings/card-prices). The key itself never comes back. */
+export interface CardPricesSettings {
+  key_present: boolean;
 }
 
 /** A stack page's link for other people: the box's own when it has a public host, else this
@@ -9167,6 +9194,25 @@ export const api = {
 
   async testRedditSettings(): Promise<RedditTestResult> {
     const response = await request("/api/settings/reddit/test", { method: "POST" });
+    return (await response.json()) as RedditTestResult;
+  },
+
+  // The PokemonPriceTracker key for graded card prices. "" clears it.
+  async getCardPricesSettings(): Promise<CardPricesSettings> {
+    const response = await request("/api/settings/card-prices");
+    return (await response.json()) as CardPricesSettings;
+  },
+
+  async updateCardPricesSettings(apiKey: string): Promise<CardPricesSettings> {
+    const response = await request(
+      "/api/settings/card-prices",
+      jsonInit("PUT", { api_key: apiKey }),
+    );
+    return (await response.json()) as CardPricesSettings;
+  },
+
+  async testCardPricesSettings(): Promise<RedditTestResult> {
+    const response = await request("/api/settings/card-prices/test", { method: "POST" });
     return (await response.json()) as RedditTestResult;
   },
 

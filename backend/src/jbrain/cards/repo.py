@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
@@ -17,7 +17,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.blob_refs import lock_blobs
-from jbrain.cards.catalog import Match, card_value, match_from_json, match_json
+from jbrain.cards.catalog import Match, card_currency, card_value, match_from_json, match_json
+from jbrain.cards.graded import COMPANIES, GRADES, Graded, graded_json
 from jbrain.cards.pipeline import ScannedCard
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.storage import BlobStore
@@ -77,18 +78,27 @@ class StoredCard:
     rereading: bool = False
     reread_error: str | None = None
     reread_at: datetime | None = None
+    # A slabbed copy: the grading company and grade (read off the label, or the owner's).
+    grade_company: str | None = None
+    grade_value: str | None = None
 
     @property
     def key(self) -> str:
         return card_key(self.name, self.number)
 
     @property
+    def grade(self) -> tuple[str, str] | None:
+        if self.grade_company and self.grade_value:
+            return (self.grade_company, self.grade_value)
+        return None
+
+    @property
     def value(self) -> float | None:
-        return card_value(self.match, self.condition)
+        return card_value(self.match, self.condition, self.grade)
 
     @property
     def currency(self) -> str | None:
-        return self.match.price.currency if self.match and self.match.price else None
+        return card_currency(self.match, self.grade)
 
 
 @dataclass(frozen=True)
@@ -164,7 +174,7 @@ _CARD_FIELDS = (
     "id, position, kind, name, number, set_name, illustrator, hp, attacks, rarity,"
     " first_edition, condition, condition_notes, confidence, number_confidence, timestamp_ms,"
     " seen, crop_sha256, match, candidates, question, removed, source_sha256, fixed, rereading,"
-    " reread_error, reread_at"
+    " reread_error, reread_at, grade_company, grade"
 )
 
 
@@ -237,6 +247,17 @@ def _card(row: Any) -> StoredCard:
         rereading=bool(row.rereading),
         reread_error=row.reread_error,
         reread_at=row.reread_at,
+        grade_company=row.grade_company,
+        grade_value=row.grade,
+    )
+
+
+def _fresher(prior: Match | None, new: Match | None) -> Match | None:
+    """The owner's printing, with today's prices when the new scan found the same one."""
+    if prior is None or new is None or prior.catalog_id != new.catalog_id:
+        return prior
+    return (
+        new if new.graded is not None or prior.graded is None else replace(new, graded=prior.graded)
     )
 
 
@@ -457,25 +478,27 @@ class CardStackRepo:
                 candidates = list(card.lookup.candidates)
                 question = "" if match is not None else card.lookup.reason
                 condition, removed = read.condition, False
+                slab = card.grade
                 if prior is not None:
                     match, candidates, question = (
-                        prior.match,
+                        _fresher(prior.match, match),
                         list(prior.candidates),
                         prior.question,
                     )
                     condition, removed = prior.condition, prior.removed
+                    slab = prior.grade
                 await session.execute(
                     text(
                         "INSERT INTO app.card_stack_cards (stack_id, position, kind, name,"
                         " number, set_name, illustrator, hp, attacks, rarity, first_edition,"
                         " condition, condition_notes, confidence, number_confidence,"
                         " timestamp_ms, seen, crop_sha256, match, candidates, question,"
-                        " removed, source_sha256, fixed, domain_code)"
+                        " removed, source_sha256, fixed, grade_company, grade, domain_code)"
                         " VALUES (cast(:stack AS uuid), :position, :kind, :name, :number,"
                         " :set_name, :illustrator, :hp, :attacks, :rarity, :first_edition,"
                         " :condition, :notes, :confidence, :number_confidence, :ts, :seen,"
                         " :crop, cast(:match AS jsonb), cast(:candidates AS jsonb), :question,"
-                        " :removed, :source, :fixed, :domain)"
+                        " :removed, :source, :fixed, :company, :grade, :domain)"
                     ),
                     {
                         "stack": stack_id,
@@ -502,6 +525,8 @@ class CardStackRepo:
                         "removed": removed,
                         "source": still_sha,
                         "fixed": prior is not None,
+                        "company": slab[0] if slab else None,
+                        "grade": slab[1] if slab else None,
                         "domain": CARDS_DOMAIN,
                     },
                 )
@@ -559,9 +584,12 @@ class CardStackRepo:
         unmatch: bool = False,
         condition: str | None = None,
         removed: bool | None = None,
+        grade: tuple[str, str] | None = None,
+        ungrade: bool = False,
     ) -> StoredCard | None:
         """The owner's answer about one card: which candidate it is, that it is none of them,
-        its condition, or that it isn't a card. A `catalog_id` must be one of the card's own
+        its condition, its slab's company and grade (or that it is raw), or that it isn't a
+        card. A `catalog_id` must be one of the card's own
         candidates (or its match): the answer picks, it never invents a printing."""
         async with scoped_session(self._maker, ctx) as session:
             # The stack row first, the order a save and a delete take, so an answer landing
@@ -595,8 +623,17 @@ class CardStackRepo:
                 if match is not None:
                     candidates = [match, *candidates]
                 match, question = None, REJECTED
+            slab = card.grade
+            if grade is not None:
+                if grade[0] not in COMPANIES or grade[1] not in GRADES:
+                    raise ValueError("that is not a grading company and grade")
+                slab = grade
+            elif ungrade:
+                slab = None
             values = {
                 "card": card_id,
+                "company": slab[0] if slab else None,
+                "grade": slab[1] if slab else None,
                 "match": json.dumps(match_json(match)) if match is not None else None,
                 "candidates": json.dumps([match_json(m) for m in candidates]),
                 "question": question,
@@ -608,7 +645,8 @@ class CardStackRepo:
                     text(
                         "UPDATE app.card_stack_cards SET match = cast(:match AS jsonb),"
                         " candidates = cast(:candidates AS jsonb), question = :question,"
-                        " condition = :condition, removed = :removed, fixed = true"
+                        " condition = :condition, removed = :removed, fixed = true,"
+                        " grade_company = :company, grade = :grade"
                         f" WHERE id = cast(:card AS uuid) RETURNING {_CARD_FIELDS}"
                     ),
                     values,
@@ -1004,7 +1042,10 @@ class CardStackRepo:
                     " number_confidence = :number_confidence, crop_sha256 = :crop,"
                     " match = cast(:match AS jsonb), candidates = cast(:candidates AS jsonb),"
                     " question = :question, removed = false, fixed = true,"
-                    " rereading = false, reread_error = NULL"
+                    " rereading = false, reread_error = NULL,"
+                    " grade_company = coalesce(cast(:company AS text), grade_company),"
+                    " grade = CASE WHEN cast(:company AS text) IS NULL THEN grade"
+                    "   ELSE cast(:grade AS text) END"
                     " WHERE id = cast(:card AS uuid)"
                 ),
                 {
@@ -1026,6 +1067,10 @@ class CardStackRepo:
                     "match": json.dumps(match_json(match)) if match is not None else None,
                     "candidates": json.dumps([match_json(m) for m in card.lookup.candidates]),
                     "question": "" if match is not None else card.lookup.reason,
+                    # A slab read on the new picture says what it is; none leaves the
+                    # owner's grade as it was.
+                    "company": card.grade[0] if card.grade else None,
+                    "grade": card.grade[1] if card.grade else None,
                 },
             )
             await session.execute(
@@ -1036,6 +1081,43 @@ class CardStackRepo:
                 {"id": stack_id},
             )
         return old.crop_sha256 if old.crop_sha256 != crop_sha256 else None
+
+    async def set_graded(
+        self, ctx: SessionContext, stack_id: str, card_id: str, catalog_id: str, graded: Graded
+    ) -> StoredCard | None:
+        """A card's graded prices, asked for after the scan (a grade set, or a printing picked
+        by the owner). Lands only while the card is still matched to `catalog_id`."""
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text("SELECT 1 FROM app.card_stacks WHERE id = cast(:id AS uuid) FOR UPDATE"),
+                {"id": stack_id},
+            )
+            row = (
+                await session.execute(
+                    text(
+                        "UPDATE app.card_stack_cards"
+                        " SET match = jsonb_set(match, '{graded}', cast(:graded AS jsonb))"
+                        " WHERE id = cast(:card AS uuid) AND stack_id = cast(:id AS uuid)"
+                        " AND match->>'catalog_id' = :catalog"
+                        f" RETURNING {_CARD_FIELDS}"
+                    ),
+                    {
+                        "id": stack_id,
+                        "card": card_id,
+                        "catalog": catalog_id,
+                        "graded": json.dumps(graded_json(graded)),
+                    },
+                )
+            ).first()
+            if row is not None:
+                await session.execute(
+                    text(
+                        "UPDATE app.card_stacks SET updated_at = now(), edited_at = now()"
+                        " WHERE id = cast(:id AS uuid)"
+                    ),
+                    {"id": stack_id},
+                )
+        return _card(row) if row is not None else None
 
     async def fail_reread(
         self, ctx: SessionContext, stack_id: str, card_id: str, error: str
