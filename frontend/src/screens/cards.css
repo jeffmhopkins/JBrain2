@@ -6,6 +6,11 @@
   flex-direction: column;
   gap: 12px;
 }
+/* The screen body scrolls at a fixed height, so a long stack would otherwise squeeze its
+   children; the card list, which clips its rounded corners, squeezed to nothing. */
+.cv-screen > * {
+  flex-shrink: 0;
+}
 
 .cv-panel {
   display: flex;
@@ -89,7 +94,7 @@
   border: none;
 }
 .cv-link-danger {
-  color: var(--warn-text);
+  color: var(--rose);
 }
 
 .cv-bar {
@@ -347,4 +352,131 @@
 
 .cv-input {
   width: 100%;
+}
+
+/* The scan's working (CardScanSteps.tsx): a timeline of steps, each with its thinking. */
+.cv-live {
+  gap: 12px;
+}
+.cv-found {
+  color: var(--text);
+}
+.cv-trace-sum {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.cv-trace[open] > .cv-trace-sum {
+  margin-bottom: 10px;
+}
+.cv-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cv-step {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+.cv-step-dot {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  font-size: var(--fs-micro);
+  line-height: 1;
+  color: var(--text-2);
+}
+.cv-step-done .cv-step-dot {
+  border-color: var(--green);
+  color: var(--green);
+}
+.cv-step-failed .cv-step-dot {
+  border-color: var(--rose);
+  color: var(--rose);
+}
+.cv-step-active .cv-step-dot {
+  border-color: var(--amber);
+  background: var(--amber);
+  animation: cv-pulse 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-step-active .cv-step-dot {
+    animation: none;
+  }
+}
+.cv-step-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.cv-step-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cv-step-title {
+  font-size: var(--fs-secondary);
+  color: var(--text);
+}
+.cv-step-ms {
+  flex: none;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.cv-step-detail {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.cv-step-failed .cv-step-detail {
+  color: var(--rose);
+}
+.cv-think-sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+  list-style: none;
+}
+.cv-think-sum::-webkit-details-marker {
+  display: none;
+}
+.cv-think-ic {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--violet);
+}
+.cv-think {
+  margin-top: 4px;
+  padding: 9px 11px;
+  max-height: 200px;
+  overflow: auto;
+  overflow-anchor: none;
+  background: var(--violet-tint);
+  border-radius: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

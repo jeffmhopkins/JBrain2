@@ -27,6 +27,9 @@ log = structlog.get_logger()
 PartSink = Callable[[StreamPart], Awaitable[None]]
 
 _sink: ContextVar[PartSink | None] = ContextVar("jbrain_llm_live_sink", default=None)
+# The caller's own watch, kept apart from `_sink`: the router sets `_sink` around every call it
+# makes, so a caller that set it too would be shadowed for exactly the calls it wanted to see.
+_watch: ContextVar[PartSink | None] = ContextVar("jbrain_llm_live_watch", default=None)
 
 
 @contextlib.contextmanager
@@ -39,12 +42,23 @@ def listening(sink: PartSink) -> Iterator[None]:
         _sink.reset(token)
 
 
+@contextlib.contextmanager
+def watching(sink: PartSink) -> Iterator[None]:
+    """Hand `sink` every part of every call made inside the block, alongside the router's own
+    narration: how a job shows its owner the model's thinking as it is written."""
+    token = _watch.set(sink)
+    try:
+        yield
+    finally:
+        _watch.reset(token)
+
+
 async def heard(part: StreamPart) -> None:
     """One part arrived. Narration only: a sink that fails costs a reading, never the call."""
-    sink = _sink.get()
-    if sink is None:
-        return
-    try:
-        await sink(part)
-    except Exception:  # noqa: BLE001 - narration must never break the call it reads
-        log.debug("llm.live_sink_failed", exc_info=True)
+    for sink in (_sink.get(), _watch.get()):
+        if sink is None:
+            continue
+        try:
+            await sink(part)
+        except Exception:  # noqa: BLE001 - narration must never break the call it reads
+            log.debug("llm.live_sink_failed", exc_info=True)

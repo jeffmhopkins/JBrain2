@@ -12,7 +12,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime  # noqa: TC003 - Pydantic needs the runtime symbol
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -114,6 +114,21 @@ class CardOut(BaseModel):
     currency: str | None
 
 
+class TraceStepOut(BaseModel):
+    # One thing the scan did (cards/trace.py): pull stills, read a frame, zoom in on a number,
+    # look a card up, or its last word.
+    kind: str
+    title: str
+    # The cards the step was about, as "name number", so the card sheet can show its own.
+    cards: list[str]
+    detail: str | None
+    # The model's thinking for the step, as it streamed.
+    reasoning: str
+    state: Literal["active", "done", "failed"]
+    started_at: str
+    ms: int | None
+
+
 class StackOut(BaseModel):
     id: str
     title: str
@@ -132,6 +147,8 @@ class StackOut(BaseModel):
     # public host configured.
     share_url: str | None
     cards: list[CardOut]
+    # The scan's steps, live while it runs and kept after; empty in the list of stacks.
+    trace: list[TraceStepOut] = Field(default_factory=list)
 
 
 class CardPatch(BaseModel):
@@ -239,6 +256,23 @@ def stack_out(stack: Stack, share_url: str | None) -> StackOut:
         total_value=stack.total_value,
         share_url=share_url,
         cards=[card_out(c) for c in [*kept, *removed]],
+        trace=[_step_out(step) for step in stack.trace],
+    )
+
+
+def _step_out(step: dict[str, Any]) -> TraceStepOut:
+    """A stored step, read leniently: a step the job wrote in an older shape still shows."""
+    state = step.get("state")
+    ms = step.get("ms")
+    return TraceStepOut(
+        kind=str(step.get("kind") or "step"),
+        title=str(step.get("title") or ""),
+        cards=[str(c) for c in step.get("cards") or [] if isinstance(c, str)],
+        detail=str(step["detail"]) if step.get("detail") is not None else None,
+        reasoning=str(step.get("reasoning") or ""),
+        state=state if state in ("active", "done", "failed") else "done",
+        started_at=str(step.get("started_at") or ""),
+        ms=ms if isinstance(ms, int) else None,
     )
 
 

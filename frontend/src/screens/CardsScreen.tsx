@@ -16,6 +16,7 @@ import {
   type CardStack,
   type CardUpload,
   type StackCard,
+  type TraceStep,
   api,
   cardCropUrl,
   stackShareLink,
@@ -34,9 +35,12 @@ import {
   UploadIcon,
   VideoIcon,
 } from "../components/icons";
+import { ScanSteps, foundSoFar, nowLine, stepsFor } from "./CardScanSteps";
 import "./cards.css";
 
-const POLL_MS = 3000;
+// Quick enough that the scan's thinking reads as it is written; the box stores it about once a
+// second.
+const POLL_MS = 2000;
 const COPIED_MS = 2000;
 const MAX_PHOTOS = 30;
 
@@ -446,6 +450,8 @@ function StackView({
   const sure = kept.filter((c) => c.match !== null).length;
   const open = detail ? stack.cards.find((c) => c.id === detail) : undefined;
   const link = stack.share_url ? stackShareLink(stack.share_url) : null;
+  const trace = stack.trace ?? [];
+  const found = foundSoFar(trace);
 
   return (
     <main className="screen-body cv-screen">
@@ -456,12 +462,23 @@ function StackView({
       </BackRow>
 
       {stack.status === "scanning" && (
-        <div className="cv-panel cv-scanning" aria-live="polite">
-          <span className="cv-pulse" />
-          <span>
-            Reading the cards. A short clip takes a minute or two; this page fills in when the box
-            is done.
-          </span>
+        <div className="cv-panel cv-live">
+          <div className="cv-scanning" aria-live="polite">
+            <span className="cv-pulse" />
+            <span>{nowLine(trace)}</span>
+          </div>
+          {found.length > 0 && (
+            <p className="cv-muted">
+              Found so far: <span className="cv-found">{found.join(" · ")}</span>
+            </p>
+          )}
+          {trace.length > 0 ? (
+            <ScanSteps steps={trace} live />
+          ) : (
+            <p className="cv-muted">
+              A short clip takes a minute or two. Each step shows here as the box takes it.
+            </p>
+          )}
         </div>
       )}
       {stack.status === "scanning" && (
@@ -628,6 +645,13 @@ function StackView({
         </>
       )}
 
+      {stack.status !== "scanning" && trace.length > 0 && (
+        <details className="cv-panel cv-trace" open={stack.status === "failed"}>
+          <summary className="cv-trace-sum">How the box read them · {trace.length} steps</summary>
+          <ScanSteps steps={trace} live={false} />
+        </details>
+      )}
+
       {problem && (
         <p className="cv-problem" role="alert">
           {problem}
@@ -660,6 +684,7 @@ function StackView({
         <CardSheet
           stackId={stackId}
           card={open}
+          steps={stepsFor(trace, open)}
           busy={busy}
           onClose={() => setDetail(null)}
           onAnswer={(body) => {
@@ -814,12 +839,14 @@ function SharePanel({
 function CardSheet({
   stackId,
   card,
+  steps,
   busy,
   onClose,
   onAnswer,
 }: {
   stackId: string;
   card: StackCard;
+  steps: TraceStep[];
   busy: boolean;
   onClose: () => void;
   onAnswer: (body: CardAnswer) => void;
@@ -866,6 +893,13 @@ function CardSheet({
           ))}
         </fieldset>
         {card.condition_notes && <p className="cv-muted">{card.condition_notes}</p>}
+
+        {steps.length > 0 && (
+          <>
+            <h3 className="cv-h">How it read this card</h3>
+            <ScanSteps steps={steps} live={false} />
+          </>
+        )}
 
         {others.length > 0 && (
           <>

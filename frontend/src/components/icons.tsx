@@ -368,9 +368,12 @@ export const PencilIcon = (p: IconProps) => (
   </Icon>
 );
 
+// Straight sides under a lid only a little wider: the tapered can it replaced read as a narrow
+// body squashed under a wide lid at button size (owner, 2026-12-28).
 export const TrashIcon = (p: IconProps) => (
   <Icon {...p}>
-    <path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m1 0-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+    <path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+    <path d="M5 6h14v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2Z" />
     <path d="M10 11v6M14 11v6" />
   </Icon>
 );

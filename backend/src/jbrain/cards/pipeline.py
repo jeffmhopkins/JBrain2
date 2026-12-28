@@ -23,6 +23,7 @@ from jbrain.cards import frames as card_frames
 from jbrain.cards.catalog import CardCatalog, Lookup, card_value
 from jbrain.cards.frames import Still
 from jbrain.cards.read import REREAD_BELOW, CardRead, read_frame, reread_number
+from jbrain.cards.trace import ScanTrace, Step, card_label
 from jbrain.llm import LlmError, LlmRouter
 
 log = structlog.get_logger()
@@ -93,56 +94,128 @@ def _merge(cards: Sequence[ScannedCard]) -> list[ScannedCard]:
     return sorted(kept.values(), key=lambda c: (c.value is None, -(c.value or 0.0)))
 
 
+def _money(value: float | None, currency: str | None) -> str:
+    if value is None or currency is None:
+        return "no price"
+    return f"${value:,.2f}" if currency == "USD" else f"€{value:,.2f}"
+
+
+def _plural(n: int, one: str) -> str:
+    return f"{n} {one}" if n == 1 else f"{n} {one}s"
+
+
+def _lookup_words(card: ScannedCard) -> str:
+    """What the catalog said, in the words the timeline shows."""
+    match = card.lookup.match
+    if match is not None:
+        where = f"{match.set_name} {match.number}" if match.set_name else match.number
+        price = match.price
+        if price is None:
+            return f"It's {match.name}, {where}. The catalog has no price for it."
+        worth = _money(card.value, price.currency)
+        grade = card.read.condition
+        return (
+            f"It's {match.name}, {where}. Worth {worth} in {grade} "
+            f"({price.source} {price.variant} market {_money(price.market, price.currency)})."
+        )
+    if card.lookup.candidates:
+        n = len(card.lookup.candidates)
+        return f"{_plural(n, 'printing')} could fit, so it asks you which. {card.lookup.reason}"
+    return f"No match: {card.lookup.reason or 'the catalog had nothing for it'}."
+
+
 class CardScanner:
     def __init__(self, router: LlmRouter, catalog: CardCatalog) -> None:
         self._router = router
         self._catalog = catalog
 
-    async def _card(self, still: Still, read: CardRead, *, timed: bool) -> ScannedCard:
+    async def _card(
+        self, still: Still, read: CardRead, *, timed: bool, trace: ScanTrace, seen_in: Step
+    ) -> ScannedCard:
         crop = (
             await asyncio.to_thread(card_frames.flatten, still.jpeg, read.corners)
             if read.corners
             else None
         )
+        label = card_label(read.name, read.number)
         if crop is not None and read.number_confidence < REREAD_BELOW:
             strip = await asyncio.to_thread(card_frames.number_strip, crop)
             if strip is not None:
-                try:
-                    read = await reread_number(self._router, read, strip)
-                except LlmError as exc:
-                    log.warning("cards.reread_failed", error=str(exc))
-        lookup = await self._catalog.lookup(read)
-        return ScannedCard(read, still.timestamp_ms if timed else None, crop, lookup)
+                async with trace.step(
+                    "zoom", f"Zooming in on {read.name}'s number", [label]
+                ) as zoom:
+                    try:
+                        before = read.number
+                        read = await reread_number(self._router, read, strip)
+                        zoom.end(
+                            f"Read it as {read.number}, was {before or 'unreadable'}."
+                            if read.number != before
+                            else f"Kept {before or 'no number'}: the closer look was no surer."
+                        )
+                    except LlmError as exc:
+                        log.warning("cards.reread_failed", error=str(exc))
+                        zoom.fail(f"The model didn't answer: {exc}")
+                fresh = card_label(read.name, read.number)
+                if fresh != label:
+                    # The steps that knew it by its first number now name the card it became.
+                    for step in (seen_in, zoom):
+                        step.cards = [fresh if c == label else c for c in step.cards]
+                    label = fresh
+        async with trace.step("match", f"Looking up {label}", [label]) as step:
+            lookup = await self._catalog.lookup(read)
+            card = ScannedCard(read, still.timestamp_ms if timed else None, crop, lookup)
+            step.end(_lookup_words(card))
+        return card
 
-    async def _scan(self, stills: Sequence[Still], result: ScanResult, *, timed: bool) -> None:
+    async def _scan(
+        self, stills: Sequence[Still], result: ScanResult, *, timed: bool, trace: ScanTrace
+    ) -> None:
         started = time.perf_counter()
         found: list[ScannedCard] = []
-        for still in stills:
-            try:
-                reads = await read_frame(self._router, still.jpeg)
-            except LlmError as exc:
-                log.warning("cards.read_failed", error=str(exc))
-                result.failed_reads += 1
-                continue
+        noun = "still" if timed else "photo"
+        for i, still in enumerate(stills, start=1):
+            async with trace.step("read", f"Reading {noun} {i} of {len(stills)}") as step:
+                try:
+                    reads = await read_frame(self._router, still.jpeg)
+                except LlmError as exc:
+                    log.warning("cards.read_failed", error=str(exc))
+                    result.failed_reads += 1
+                    step.fail(f"The model didn't answer: {exc}")
+                    continue
+                step.cards = [card_label(r.name, r.number) for r in reads]
+                step.end(
+                    f"Found {_plural(len(reads), 'card')}: {', '.join(step.cards)}."
+                    if reads
+                    else "No card in this one."
+                )
             result.reads += len(reads)
             for read in reads:
-                found.append(await self._card(still, read, timed=timed))
+                found.append(await self._card(still, read, timed=timed, trace=trace, seen_in=step))
         result.cards = _merge(found)
         result.stage_ms["read"] = round((time.perf_counter() - started) * 1000)
 
-    async def scan_video(self, video: bytes | Path) -> ScanResult:
+    async def scan_video(self, video: bytes | Path, trace: ScanTrace | None = None) -> ScanResult:
+        trace = trace or ScanTrace()
         result = ScanResult()
         started = time.perf_counter()
-        sampled = await media.sample_frames_at(
-            video, fps=SCAN_FPS, longest_edge=SCAN_EDGE, max_frames=MAX_FRAMES
-        )
-        stills = await asyncio.to_thread(card_frames.pick_stills, sampled)
+        async with trace.step("frames", "Pulling the held, sharp frames from the clip") as step:
+            sampled = await media.sample_frames_at(
+                video, fps=SCAN_FPS, longest_edge=SCAN_EDGE, max_frames=MAX_FRAMES
+            )
+            stills = await asyncio.to_thread(card_frames.pick_stills, sampled)
+            step.end(
+                f"Kept {_plural(len(stills), 'still')} of {_plural(len(sampled), 'frame')}: "
+                "the moments a card was held still and sharp."
+            )
         result.frames, result.stills = len(sampled), len(stills)
         result.stage_ms["frames"] = round((time.perf_counter() - started) * 1000)
-        await self._scan(stills, result, timed=True)
+        await self._scan(stills, result, timed=True, trace=trace)
         return result
 
-    async def scan_photos(self, photos: Sequence[bytes]) -> ScanResult:
+    async def scan_photos(
+        self, photos: Sequence[bytes], trace: ScanTrace | None = None
+    ) -> ScanResult:
         result = ScanResult(frames=len(photos), stills=len(photos))
-        await self._scan([Still(0, p, 0.0) for p in photos], result, timed=False)
+        stills = [Still(0, p, 0.0) for p in photos]
+        await self._scan(stills, result, timed=False, trace=trace or ScanTrace())
         return result

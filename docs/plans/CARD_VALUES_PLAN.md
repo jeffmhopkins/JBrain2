@@ -1,6 +1,6 @@
 # Card values: a video of a card stack in, a valued showcase page out
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** W1✅ W2✅ W3✅ W4◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** W1✅ W2✅ W3✅ W3b✅ W4◻️
 
 The owner, 2026-12-28: their wife collects Pokémon cards. On Dec 21 they valued 17 cards in a
 Jerv chat ("Trading Card Valuation"): a photo per card, a web search per price, a 16:9
@@ -101,6 +101,18 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
     filed in `general`, in a chat that reads nothing firewalled). Data only: it renders no
     chat card, so it already meets the rule that a tool which shows a component must be able
     to only fetch; answering questions and sharing stay on the screen.
+- **W3b ✅ the scan shows its work** (owner, 2026-12-28, on the first real scan: "We need to
+  not hide reasoning traces and the process and status of all that's going on").
+  `cards/trace.py` records each step the scan takes (pull stills from a clip, read a frame,
+  zoom in on a number, look a card up, and the last word) with the cards it was about, what
+  it found in words, and the model's thinking as it streams (`llm.live.watching`, a caller's
+  own watch on the parts of every call it makes, beside the router's narration). The job
+  writes the list onto the stack (`card_stacks.trace`, migration 0413, with a `scan_id` so a scan taken over as stuck stops writing over the new one; thinking is cleaned of control characters, a failed write never fails the scan, and past 200,000 characters in all a finished step keeps the last 1,500) about once a second
+  while it runs, which also keeps a working scan from reading as stuck, and keeps it after.
+  The screen shows the step it is on, the cards found so far and a timeline whose live step
+  has its thinking open; after the scan it folds into **How the box read them**, and a card's
+  sheet shows **How it read this card**, its own steps only. The first real scan (one photo,
+  Wattrel 040/103 from Delta Reign, NM, $0.13) took 70 seconds, almost all of it the one read.
 - **W4 polish.** The narrated reel on the page (the existing `make_video` recipe over the
   renders), graded comps for the cards worth grading, a price for non-Pokémon promos by web
   lookup, telling holo from non-holo copies of one printing (W1 prices the holofoil when the
