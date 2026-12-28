@@ -29,4 +29,9 @@ oneway interface IVoice {
      * that writes into an empty box. An app that has it says so in its manifest
      * (`com.jbrain.voice.REWRITE_HOW`), as for [listenWith]. */
     void rewriteHow(String text, String preset, String instruction, String how, IHeard heard);
+
+    /** A line for the app's trail from the keyboard, which can't send it itself: [event] (letters
+     * and underscores) and [fields], a JSON object of plain values, never what was typed or said.
+     * An app that has it says so in its manifest (`com.jbrain.voice.NOTED`), as for [listenWith]. */
+    void noted(String event, String fields);
 }

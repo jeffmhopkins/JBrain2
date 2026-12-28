@@ -67,6 +67,20 @@ class HearingTest {
         assertTrue(box.wholes.isEmpty())
     }
 
+    @Test fun each_kept_phrase_says_how_long_it_took_and_whether_it_went_again() {
+        val box = FakeBox(mapOf(1.toByte() to { "one" }, 5.toByte() to { "two" }), failFirstLine = true)
+        val told = Collections.synchronizedList(mutableListOf<String>())
+        val now = 1_000L
+        val h = Hearing(box, {}, { throw AssertionError(it.name) }, answered = { n, took, again, lost ->
+            told += "$n $took $again $lost"
+        }, clock = { now })
+        say(h, byteArrayOf(1, 2))
+        say(h, byteArrayOf(9), kept = false) // dropped: not counted, not numbered
+        say(h, byteArrayOf(5, 6))
+        h.close()
+        assertEquals(listOf("0 0 true null", "1 0 false null"), told)
+    }
+
     @Test fun the_phrases_still_being_heard_are_counted_up_and_back_to_none() {
         val box = FakeBox(mapOf(1.toByte() to { "one" }, 5.toByte() to { "two" }))
         val counts = Collections.synchronizedList(mutableListOf<Int>())

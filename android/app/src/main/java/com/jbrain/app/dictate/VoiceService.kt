@@ -56,6 +56,19 @@ class VoiceService : Service() {
             if (!ours()) return
             rewrites.execute { rewriteNow(text, preset, heard, instruction, how) }
         }
+
+        override fun noted(event: String, fields: String) {
+            if (!ours() || !NOTED_EVENT.matches(event)) return
+            val json = runCatching { JSONObject(fields) }.getOrNull() ?: return
+            val pairs = json.keys().asSequence().take(Trail.MAX_FIELDS).map { k ->
+                // Plain values only: anything nested is left out rather than passed along whole.
+                val v = json.opt(k)
+                k to (if (v is Boolean || v is Number || v is String) v else null)
+            }.toList()
+            trail.note("keyboard.$event", *pairs.toTypedArray())
+            // A listening that stopped on its own is what the trail is wanted for.
+            if (event == "mic_stopped" && json.optString("why") != "tap") trail.shipSoon()
+        }
     }
 
     override fun onBind(intent: Intent): IBinder = binder
@@ -152,6 +165,12 @@ class VoiceService : Service() {
                 runCatching { heard.status(why.name.lowercase()) }
             },
             waiting = { phrases -> runCatching { heard.working(phrases) } },
+            answered = { n, tookMs, again, lost ->
+                // The slow, the sent-again and the lost: what a dictation that stalled shows.
+                if (tookMs > SLOW_MS || again || lost != null) {
+                    trail.note("keyboard.phrase", "n" to n, "took_ms" to tookMs, "again" to again, "lost" to lost?.name)
+                }
+            },
         )
         val rescue = Rescue()
         val cutter = Ear.Cutter(gate = gate, live = rescue.counting(hearing), lift = LIFT)
@@ -209,6 +228,7 @@ class VoiceService : Service() {
             "phrases" to rescue.begun,
             "kept" to rescue.kept,
         )
+        trail.shipSoon()
     }
 
     /** A listening with speech in it whose gate kept no phrase: all of it goes to the box as one,
@@ -291,6 +311,9 @@ class VoiceService : Service() {
         // A listening this long that heard nothing says so.
         private const val NOTHING_MS = 2_000
         const val NOTHING_HEARD = "nothing_heard"
+        private val NOTED_EVENT = Regex("[a-z_]{1,32}")
+        // A phrase's words this long after it ended held up every phrase after it.
+        private const val SLOW_MS = 3_000L
         // The keyboard's raw mic against the browser's, with its automatic gain (+12 dB).
         const val LIFT = 4.0
     }

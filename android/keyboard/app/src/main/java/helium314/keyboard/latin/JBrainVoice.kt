@@ -108,7 +108,7 @@ class JBrainVoice(private val ime: LatinIME) {
             service = null
             rewriting = null
             heardAll(0)
-            if (state != State.OFF) stop()
+            if (state != State.OFF) stop(why = "app_gone")
         }
 
         // The JBrain app was updated or removed: this binding is over for good; the next show binds afresh.
@@ -118,12 +118,13 @@ class JBrainVoice(private val ime: LatinIME) {
     }
 
     private fun unbind() {
+        noteable = null
         if (bound) runCatching { ime.unbindService(connection) }
         bound = false
         service = null
         rewriting = null
         heardAll(0) // nothing more will come to count it down
-        if (state != State.OFF) stop()
+        if (state != State.OFF) stop(why = "app_unbound")
     }
 
     /** The JBrain app is there to hear for it: installed, and signed with this keyboard's own key
@@ -167,7 +168,7 @@ class JBrainVoice(private val ime: LatinIME) {
         clearLive()
         held = null
         livePaused = false
-        stop()
+        stop(why = "hidden")
         session++
         heardAll(0) // the old field's words are dropped now, so nothing would count it down
         note = null
@@ -197,7 +198,7 @@ class JBrainVoice(private val ime: LatinIME) {
         clearLive()
         held = null
         livePaused = false
-        stop()
+        stop(why = "crossing")
         session++
         heardAll(0)
         lastTyped = null
@@ -224,7 +225,7 @@ class JBrainVoice(private val ime: LatinIME) {
 
     // The owner's own stop (the mic tapped off, or left on in silence): with Clean up held on,
     // what this listening typed is cleaned once its last words land.
-    fun toggle() = if (state == State.OFF) start() else stop(clean = true)
+    fun toggle() = if (state == State.OFF) start() else stop(clean = true, why = "tap")
 
     fun start() {
         val editor = ime.currentInputEditorInfo
@@ -252,7 +253,7 @@ class JBrainVoice(private val ime: LatinIME) {
             val tap = micId
             main.postDelayed({
                 if (startWhenBound && micId == tap) {
-                    stop()
+                    stop(why = "bind_timeout")
                     show(ime.getString(R.string.jbrain_voice_no_app))
                 }
             }, BIND_WAIT_MS)
@@ -261,7 +262,7 @@ class JBrainVoice(private val ime: LatinIME) {
         begin()
     }
 
-    fun stop(clean: Boolean = false) {
+    fun stop(clean: Boolean = false, why: String = "other") {
         if (clean && state != State.OFF && JBrainAi.autoClean(ime.prefs())) cleanWhenDone = listening
         startWhenBound = false
         micId++
@@ -271,14 +272,37 @@ class JBrainVoice(private val ime: LatinIME) {
             clearNote.run()
         }
         if (state != State.OFF) {
+            // Said whenever it ends, so a listening that stopped on its own says why (owner,
+            // 2026-12-28: in a long dictation "it won't listen anymore").
+            noted("mic_stopped", "why" to why, "listened_ms" to SystemClock.elapsedRealtime() - listenedFrom,
+                "waiting" to transcribing, "live" to liveShown, "paused" to livePaused)
             state = State.OFF
             level = 0f
             changed()
         }
     }
 
+    private var listenedFrom = 0L
+
+    /** A line for the JBrain app's trail (IVoice.noted), which the debug API reads: this keyboard
+     * can't send it itself. Plain fields only, nothing typed or said. */
+    private fun noted(event: String, vararg fields: Pair<String, Any?>) {
+        val voice = service ?: return
+        if (!notes()) return
+        val json = org.json.JSONObject()
+        for ((k, v) in fields) json.put(k, v ?: org.json.JSONObject.NULL)
+        runCatching { voice.noted(event, json.toString()) }
+    }
+
+    private fun notes(): Boolean = noteable ?: runCatching {
+        ime.packageManager.getServiceInfo(SERVICE, PackageManager.GET_META_DATA).metaData?.getBoolean(NOTED) == true
+    }.getOrDefault(false).also { noteable = it }
+
+    // Read once a binding: an updated app ends it, and the next one reads it afresh.
+    private var noteable: Boolean? = null
+
     private fun begin() {
-        val voice = service ?: return stop()
+        val voice = service ?: return stop(why = "no_app")
         // Half-typed words first: a phrase would otherwise land inside the composing one.
         ime.mInputLogic.finishInput()
         runStart = -1
@@ -289,7 +313,7 @@ class JBrainVoice(private val ime: LatinIME) {
         val pipe = try {
             ParcelFileDescriptor.createPipe()
         } catch (e: IOException) {
-            return stop()
+            return stop(why = "no_pipe")
         }
         val mine = session
         try {
@@ -298,10 +322,11 @@ class JBrainVoice(private val ime: LatinIME) {
             else voice.listen(pipe[0], heard)
         } catch (e: Exception) {
             pipe.forEach { it.close() }
-            stop()
+            stop(why = "listen_refused")
             return show(ime.getString(R.string.jbrain_voice_no_app))
         }
         pipe[0].close()
+        listenedFrom = SystemClock.elapsedRealtime()
         state = State.LISTENING
         hearing = false
         changed()
@@ -377,7 +402,7 @@ class JBrainVoice(private val ime: LatinIME) {
                     // A mic left on in a pocket is what this guards against; the silence of a mic another
                     // app holds isn't that.
                     if (rms > QUIET || muted) quietSince = now
-                    if (now - quietSince > IDLE_OFF_MS) main.post { if (recording()) stop(clean = true) }
+                    if (now - quietSince > IDLE_OFF_MS) main.post { if (recording()) stop(clean = true, why = "idle") }
                     if (now - checkedAt > SILENCED_CHECK_MS) {
                         checkedAt = now
                         // Another app holding the mic leaves this one reading zeros with no error, so ask.
@@ -427,7 +452,7 @@ class JBrainVoice(private val ime: LatinIME) {
             Log.w(TAG, "mic: ${e.message}")
             main.post {
                 if (recording()) {
-                    stop()
+                    stop(why = "mic_failed")
                     show(ime.getString(R.string.jbrain_voice_no_mic))
                 }
             }
@@ -471,6 +496,7 @@ class JBrainVoice(private val ime: LatinIME) {
             if (fromApp()) main.post {
                 // A note from a listening that has since been followed by another is stale.
                 if (mine == session && listen == listening) {
+                    noted("trouble", "what" to what, "live" to liveShown)
                     clearLive()
                     typeHeld()
                     trouble(what)
@@ -556,7 +582,7 @@ class JBrainVoice(private val ime: LatinIME) {
         if (text.isEmpty()) return clearLive()
         val connection = ime.mInputLogic.mConnection
         if (livePaused || !connection.isConnected || keepsOut(ime.currentInputEditorInfo?.inputType ?: 0)) return
-        if (liveShown && !stillShown()) return forgetLive()
+        if (liveShown && !stillShown()) return forgetLive("live")
         if (!liveShown) {
             ime.mInputLogic.finishInput()
             // Suggestions for a word the cursor sat on would stay up over the bar for a word no
@@ -582,7 +608,9 @@ class JBrainVoice(private val ime: LatinIME) {
     private fun stillShown(): Boolean =
         ime.jbrainTypingConnection()?.getTextBeforeCursor(liveText.length, 0)?.toString() == liveText
 
-    private fun forgetLive() {
+    private fun forgetLive(where: String) {
+        // The live words left in the field as they stand, underlined, until a key or a move.
+        noted("live_lost", "where" to where, "chars" to liveText.length)
         liveShown = false
         livePaused = true
     }
@@ -590,7 +618,7 @@ class JBrainVoice(private val ime: LatinIME) {
     private fun clearLive() {
         if (!liveShown) return
         val connection = ime.mInputLogic.mConnection
-        if (!connection.isConnected || !stillShown()) return forgetLive()
+        if (!connection.isConnected || !stillShown()) return forgetLive("clear")
         liveShown = false
         connection.setComposingText("", 1)
         connection.finishComposingText()
@@ -835,7 +863,7 @@ class JBrainVoice(private val ime: LatinIME) {
 
     private fun send(voice: IVoice, text: String, preset: String, instruction: String?, key: String, landed: (String) -> Unit) {
         // A phrase landing mid-rewrite would be lost under the replacement.
-        stop()
+        stop(why = "rewrite")
         // The tapped button shows it is working; the bar keeps every other button where it is.
         main.removeCallbacks(clearNote)
         note = null
@@ -968,6 +996,7 @@ class JBrainVoice(private val ime: LatinIME) {
         val SERVICE = ComponentName("com.jbrain.app", "com.jbrain.app.dictate.VoiceService")
         private const val LISTEN_WITH = "com.jbrain.voice.LISTEN_WITH"
         private const val REWRITE_HOW = "com.jbrain.voice.REWRITE_HOW"
+        private const val NOTED = "com.jbrain.voice.NOTED"
         /** Two spaces held: the double-space period. */
         const val DOUBLE_SPACE = "  "
         private val HELD_KEYS = setOf('.'.code, ','.code, '?'.code, '!'.code)
