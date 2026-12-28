@@ -1,6 +1,6 @@
 # Minecraft bot — the box's own model plays on our Bedrock server
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
 
 The owner wants the box's local model (Qwen4 35B-A3B on Gufo: native vision, about 90 tokens
 a second for one chat) to **actually play Minecraft on our own Bedrock server** (owner,
@@ -579,6 +579,62 @@ sleep in a bed at all.
   - its chests hold at least 200 mined blocks and the ores it logged;
   - the model made at most 20 calls over the run.
   - The numbers are written here.
+
+### B2c — Building: the model designs, code places (owner, 2026-12-28)
+
+The owner asked for a house and simple builds: *"plan out block structures for a house and
+make him build simple structures; 35B should have decent 3D understanding."* The split is
+the same as everywhere else in this plan. The model writes a **blueprint**, and ordinary
+code checks it and places every block. The model never steers block by block. It needs B1
+(`place`), B2 (the agent) and B2b (home and chests, which hold the materials).
+
+- **A blueprint is short JSON in local coordinates.** Small models are much better at
+  naming shapes than at listing hundreds of coordinates, so it is built from parts:
+  - `palette`: names to blocks, such as `wall: oak_planks`, `roof: oak_stairs`.
+  - `parts`: `floor`, `walls` (a hollow box), `box` (solid or hollow), `roof` (`flat`,
+    `gable` or `hip`, with an overhang), `door`, `window`, `column`, `stairs`, `fence`
+    and `torch`, each with its position, size and facing.
+  - `layers` for small details: a list of rows of letters per height, as a last resort.
+  - A size cap of 16 × 16 × 12 and at most 600 blocks.
+- **A starter library in code**, which the model may pick from and size instead of writing
+  one: a 5 × 5 hut (the first-day home of B2b), a 7 × 9 house with a gable roof, a
+  storage shed, a watchtower and an animal pen. Each is a blueprint in the same format, so
+  it is tested the same way.
+- **The checker runs before any block is placed**, and its answers go back to the model:
+  - The parts expand to a block list, and the list must fit the cap.
+  - The footprint must be flat enough (at most 2 blocks of slope, filled or cut). It must
+    stay clear of every protected point and of every block someone else placed.
+  - The building must make sense: it has a door, the roof covers every inside column, and
+    a flood fill from inside escapes only through the door and windows, which is what
+    keeps mobs out.
+  - A **materials list** is checked against the bot's inventory and chests. What's
+    missing becomes a gathering list, which the B2b routine works through before
+    building.
+- **A preview the model can look at** (with B3): the checker renders the blueprint as an
+  isometric picture and as one text layer per height. The model reviews it once and may
+  revise the blueprint once before it builds.
+- **`build {blueprint, origin, facing}`** is a new verb, and it runs in pack code:
+  - Bottom-up, supports first. The bot walks to stand within reach of each block.
+  - For blocks above reach, it puts up a dirt scaffold column and takes it down after.
+  - It saves its progress after each layer, so a stop, a death or a server restart
+    resumes where it left off.
+  - It may clear only what is inside the footprint: natural ground, plants and its own
+    scaffold. It never breaks a block someone else placed.
+  - At the end it compares the world to the blueprint and reports any missing blocks,
+    which it then fixes, or names when it can't.
+- **Measured, not assumed.** A box eval of 20 building asks, such as "a small house by your
+  home" or "a tower with a lookout". For each, the eval records how often the first
+  blueprint passes the checker, how often it passes after one fix, and how many model calls
+  and tokens it took, with and without the preview picture. The numbers are written here.
+  The library stays the default for any kind of building the model's own designs fail at.
+- **Testing before survival gathering:** in the test world only, a debug route can fill the
+  bot's chests with a blueprint's materials, so building is tested apart from mining.
+- **Done when**, on the box, from an owner chat "build a small house next to your home":
+  - the bot builds at least a 7 × 7 house with walls, a door, a roof and windows;
+  - the world matches the blueprint block for block;
+  - the flood fill shows it enclosed;
+  - it took at most 8 model calls;
+  - the eval's numbers are written here.
 
 ### B3 — Vision: does a picture help?
 
