@@ -28,7 +28,9 @@ async def test_a_meal_moves_to_when_it_was_eaten(
 ) -> None:
     client = await _client(database_url, maker, tmp_path)
     try:
-        yesterday = (datetime.now(UTC) - timedelta(days=1)).date()
+        # Two days back, not one: dinner at 19:30 UTC-5 lands at 00:30 UTC the next day, which
+        # in the first half hour after midnight UTC is still in the future and is refused.
+        yesterday = (datetime.now(UTC) - timedelta(days=2)).date()
         made = client.post(
             "/api/food/meals",
             data={
