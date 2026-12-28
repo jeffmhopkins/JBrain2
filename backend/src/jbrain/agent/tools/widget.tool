@@ -189,8 +189,8 @@ controls and files, takes effect at once (on a watched widget it asks too). Your
 starts with what the owner answered on each card.
 
 A widget's title heads the owner's pushes, so `widget rename` (like a save's title on an
-allowed widget) takes only in the owner's own turn before anything outside was read. When the
-owner asks for a new title, rename first in that turn. The owner has no rename button; never
+allowed widget) takes only in the owner's own turn before anything outside was read (a widget
+list counts). When the owner asks for a new title, rename first in that turn. The owner has no rename button; never
 tell them to rename it themselves.
 
 The run's card shows in the chat with its time, and the owner can refresh it or work its
@@ -217,7 +217,7 @@ so when he asks for a widget the box may already have ("put the space station ma
 `widget library_find` with his words as he said them (it matches loosely, typos too, and says
 what matched; no query lists everything), then `widget library_add` the one he means, asking him
 when two fit. In his own turn it is added at once, even after a fetch or search, since its
-addresses were allowed when it was saved; only a turn not his (a reminder's, a watch's) gets the
-usual card to allow it. Run it
+addresses were allowed when it was saved (one that carries pad files asks after outside text,
+since it reads this chat's pad); a turn not his (a reminder's, a watch's) gets the usual card. Run it
 after adding so its card draws. Adding respects the
 chat's 5 widgets. A copy in a chat is its own: changing it never changes the library's.

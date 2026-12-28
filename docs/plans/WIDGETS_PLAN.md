@@ -543,9 +543,13 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   (`widgetlibrary.code_pad_files`: a pad file's name quoted, or at the end of a path, in the
   code), as `files[]` entries marked `pad`, listed on the save card by name and size *from the
   pad*; the rest of the pad stays (*The rest of its pad holds home-location.json · left out*).
-  An add writes them into the new chat's pad, where the code opens them, and turns `pad` on; one
-  the pad already holds with the same text is left, and a different one refuses the add rather
-  than lay over the chat's own work (owner, 2026-12-28: a copy failed on a missing
+  The Save is bound to their text as well (`widgetlibrary.save_digest`: the widget's
+  `library_digest` plus each going file's name and sha256; just `library_digest` when none go),
+  so a pad file rewritten or created after the card makes the tap a 409. An add writes them into
+  the new chat's pad (last, so a refused add leaves the pad alone; a copy still waiting on its
+  card writes them too, and a Don't leaves them), where the code opens them, and turns `pad` on;
+  one the pad already holds with the same text is left, and a different one refuses the add
+  rather than lay over the chat's own work (owner, 2026-12-28: a copy failed on a missing
   `spacex-logo.b64`). An item saved before this carries none: save it again from its chat.
 - **The firewall.** An item carries the domain stamped from its chat, under the `has_domain_scope`
   policy `chat_widgets` uses (and its RLS isolation test). The library page reads under the
@@ -590,7 +594,9 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   carries its card. Outside text read earlier in the turn doesn't make it ask
   (`widgets.may_add_from_library`): the copy fetches only the addresses the owner allowed and runs
   the code he saved, which nothing read can change (owner, 2026-12-28: "I shouldn't give these
-  approvals if it's in my widget library"). Any turn not his (a reminder's, a watch's, a future
+  approvals if it's in my widget library"). A copy that carries pad files is the exception: it turns
+  this chat's pad on, which reads this chat's own work, so after outside text it asks like any
+  other pad change. Any turn not his (a reminder's, a watch's, a future
   task's, a helper's) gets the usual approval card. A query of filler words only
   (*the widget*) lists everything. Known gap: the owner's Don't on that card removes the copy but
   leaves its copied files shelved in the chat's Artifacts, where he can delete them. The Library page's search runs the same ranking, so it finds what Dave would.

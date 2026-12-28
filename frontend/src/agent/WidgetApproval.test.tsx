@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type WidgetState, api } from "../api/client";
 import { CoderAskContext } from "./CoderAskCard";
-import { WIDGET_REPLY } from "./WidgetApproval";
+
 import type { ViewPayload } from "./types";
 import { ToolView } from "./views/registry";
 
@@ -265,7 +265,9 @@ describe("widget_approval card, a watched widget's code and hold (W3)", () => {
       </CoderAskContext.Provider>,
     );
     fireEvent.click(await screen.findByRole("button", { name: /Allow/ }));
-    await waitFor(() => expect(send).toHaveBeenCalledWith(WIDGET_REPLY.allow));
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(expect.stringMatching(/^I allowed .+\. Run it\.$/)),
+    );
   });
 
   it("says Don't in the owner's words, by what it did", async () => {
@@ -278,7 +280,11 @@ describe("widget_approval card, a watched widget's code and hold (W3)", () => {
       </CoderAskContext.Provider>,
     );
     fireEvent.click(await screen.findByRole("button", { name: /Don’t/ }));
-    await waitFor(() => expect(send).toHaveBeenCalledWith(WIDGET_REPLY.kept));
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.stringMatching(/^Don’t change .+\. Keep what it fetched before\.$/),
+      ),
+    );
   });
 
   it("sends nothing from an older turn, or where nothing can send", async () => {

@@ -5,7 +5,7 @@
 // A tap on the chat's last turn also sends the owner's reply, so Dave carries on (runs what was
 // just allowed) without the owner typing "I allowed it" (owner, 2026-12-28).
 
-import { type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, type WidgetControl, type WidgetState, api } from "../api/client";
 import { CoderAskContext } from "./CoderAskCard";
 import type { ViewProps } from "./views/registry";
@@ -226,17 +226,22 @@ function Fold({ text }: { text: ReactNode }): ReactNode {
   );
 }
 
-/** What the reply a tap starts says, in the owner's voice: the tap is his. */
-export const WIDGET_REPLY = {
-  allow: "Allowed. Go ahead.",
-  kept: "Don’t. Keep what it fetched before.",
-  declined: "Don’t add it.",
-} as const;
+/** What the reply a tap starts says, in the owner's voice: the tap is his. It names the widget,
+ * so the turn it starts takes it as consent to that and nothing else Dave proposed. */
+export const widgetReply = (answer: "allow" | "kept" | "declined", title: string): string =>
+  answer === "allow"
+    ? `I allowed ${title}. Run it.`
+    : answer === "kept"
+      ? `Don’t change ${title}. Keep what it fetched before.`
+      : `Don’t add ${title}.`;
 
 /** jerv's `widget_approval` card: the ask, or one line once it is answered. */
 export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
   const card = parse(data);
   const ask = useContext(CoderAskContext);
+  // Read after the answer comes back: the owner may have written, or another card sent, since.
+  const askRef = useRef(ask);
+  askRef.current = ask;
   const [now, setNow] = useState<WidgetState | null>(null);
   const [gone, setGone] = useState(false);
   const [kept, setKept] = useState(false);
@@ -271,16 +276,17 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
         let reply: string;
         if (allow) {
           setNow(await api.approveWidget(card.sessionId, card.widgetId, card.digest));
-          reply = WIDGET_REPLY.allow;
+          reply = widgetReply("allow", card.title);
         } else {
           const { state } = await api.declineWidget(card.sessionId, card.widgetId, card.digest);
           if (state === "declined") setGone(true);
           else setKept(true);
-          reply = state === "declined" ? WIDGET_REPLY.declined : WIDGET_REPLY.kept;
+          reply = widgetReply(state === "declined" ? "declined" : "kept", card.title);
         }
         // Only on the chat's last turn with nothing running: an old card answered later, or
         // one the owner already wrote past, stays a tap (his next turn reads the answer).
-        if (ask?.live) ask.send(reply);
+        const live = askRef.current;
+        if (live?.live) live.send(reply);
       } catch (err) {
         setError(err instanceof ApiError ? err.message : "Couldn’t reach the box. Try again.");
         const fresh = await api.widget(card.sessionId, card.widgetId).catch(() => null);
@@ -289,7 +295,7 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
         setBusy(false);
       }
     },
-    [ask, busy, card],
+    [busy, card],
   );
 
   if (!card) return null;

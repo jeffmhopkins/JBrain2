@@ -636,12 +636,27 @@ async def test_the_pad_files_its_code_opens_travel_into_the_new_chats_pad(box: B
         topic="",
         pad_files=await box.library.pad_names(owner, session_id),
         existing=None,
-        pad_sizes=await box.library.pad_sizes(owner, session_id),
+        pad_going=await box.library.pad_going(owner, widget),
     )
     goes = card.data["goes"]
     assert goes["pad_goes"] == [{"name": "spacex-logo.b64", "size": 8}]
     assert goes["pad_files"] == ["home-location.json"]
-    item = await _save(box, owner, widget)
+    # The Save is bound to the pad text the card showed: the widget's digest alone is stale,
+    # and so is the card's once that file is rewritten.
+    with pytest.raises(StaleProposal):
+        await _save(box, owner, widget)
+    async with scoped_session(box.maker, scoped) as session:
+        await PadRepo().put(
+            session, uuid.UUID(session_id), "spacex-logo.b64", "c3dhcA==", scope=JERV_SCOPE
+        )
+    with pytest.raises(StaleProposal):
+        await _save(box, owner, widget, digest=card.data["digest"])
+    async with scoped_session(box.maker, scoped) as session:
+        await PadRepo().put(
+            session, uuid.UUID(session_id), "spacex-logo.b64", "aGVsbG8=", scope=JERV_SCOPE
+        )
+    item = await _save(box, owner, widget, digest=card.data["digest"])
+    assert item.source_digest == card.data["digest"]
     assert [(f.name, f.pad) for f in item.files] == [("land.txt", False), ("spacex-logo.b64", True)]
     # Only the file the code opens went: the rest of the pad never did.
     async with scoped_session(box.maker, owner) as session:
@@ -671,6 +686,25 @@ async def test_the_pad_files_its_code_opens_travel_into_the_new_chats_pad(box: B
     other, other_ctx, other_domain = await box.chat(owner, ())
     async with scoped_session(box.maker, other_ctx) as session:
         await PadRepo().put(session, uuid.UUID(other), "spacex-logo.b64", "mine", scope=JERV_SCOPE)
+    # After outside text the owner's own turn asks for a copy that turns the pad on.
+    tool = build_widget_handlers(box.widgets, None, library=box.library)["widget"]  # type: ignore[arg-type]
+    token = owner_turn.set(True)
+    try:
+        asked = await tool(
+            {"action": "library_add", "id": item.id},
+            ToolContext(
+                session=owner,
+                scopes=(),
+                agent_session_id=target,
+                agent_tools=frozenset({"widget"}),
+                outside_reads=["web_fetch"],
+            ),
+        )
+    finally:
+        owner_turn.reset(token)
+    assert isinstance(asked, ToolOutput) and asked.result_brief == "asked"
+    assert asked.view is not None and asked.view.data["reason"] == "outside"
+    assert "reads this chat's pad" in asked
     with pytest.raises(LibraryRefused, match="different spacex-logo.b64"):
         await box.library.add(owner, item, other, other_ctx, other_domain, approved_by="owner_turn")
     assert await box.widgets.list(other_ctx, other) == []

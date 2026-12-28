@@ -28,6 +28,8 @@ context, so a health chat's widget is never found by, or added to, a general cha
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import uuid
 from collections.abc import Sequence
@@ -501,6 +503,7 @@ class LibraryRepo:
         preview_sha256: str | None,
         replace_id: str | None,
         now: datetime,
+        source_digest: str | None = None,
     ) -> LibraryItem:
         """Write the copy: a new item, or over `replace_id` (one `ctx` sees). NameTaken when a
         new item's name is held in this domain already."""
@@ -521,7 +524,7 @@ class LibraryRepo:
             "code_by_owner": widget.code_by_owner,
             "source_session_id": uuid.UUID(widget.session_id),
             "source_widget_id": uuid.UUID(widget.id),
-            "source_digest": library_digest(widget),
+            "source_digest": source_digest or library_digest(widget),
             "updated_at": now,
         }
         async with scoped_session(self._maker, ctx) as session:
@@ -602,28 +605,30 @@ class WidgetLibrary:
 
     async def pad_names(self, ctx: SessionContext, session_id: str) -> list[str]:
         """The chat's pad files by name, for the save card's "left out" line."""
-        return [name for name, _ in await self.pad_sizes(ctx, session_id)]
-
-    async def pad_sizes(self, ctx: SessionContext, session_id: str) -> list[tuple[str, int]]:
         async with scoped_session(self._maker, ctx) as session:
             entries = await self._pads.list(session, uuid.UUID(session_id), scope=JERV_SCOPE)
-            return [(e.name, e.size) for e in entries]
+            return [e.name for e in entries]
 
-    async def _pack_pad(self, owner: SessionContext, widget: Widget) -> tuple[LibraryFile, ...]:
-        """The pad files the widget's code opens by name, as the library's own copies."""
+    async def pad_going(self, ctx: SessionContext, widget: Widget) -> list[tuple[str, str]]:
+        """The pad files the widget's code opens by name, with their text: what a Save takes."""
         if not widget.pad:
-            return ()
+            return []
         chat = uuid.UUID(widget.session_id)
-        out: list[LibraryFile] = []
-        async with scoped_session(self._maker, owner) as session:
+        out: list[tuple[str, str]] = []
+        async with scoped_session(self._maker, ctx) as session:
             entries = await self._pads.list(session, chat, scope=JERV_SCOPE)
             for name in code_pad_files(widget.code, [e.name for e in entries]):
                 content = await self._pads.get(session, chat, name, scope=JERV_SCOPE)
-                if content is None:
-                    continue
-                data = content.encode()
-                sha = await self._blobs.put(data)
-                out.append(LibraryFile(name, sha, name, len(data), "text/plain", pad=True))
+                if content is not None:
+                    out.append((name, content))
+        return out
+
+    async def _pack_pad(self, going: Sequence[tuple[str, str]]) -> tuple[LibraryFile, ...]:
+        out: list[LibraryFile] = []
+        for name, content in going:
+            data = content.encode()
+            sha = await self._blobs.put(data)
+            out.append(LibraryFile(name, sha, name, len(data), "text/plain", pad=True))
         return tuple(out)
 
     async def _pack_files(self, owner: SessionContext, widget: Widget) -> tuple[LibraryFile, ...]:
@@ -698,7 +703,11 @@ class WidgetLibrary:
             raise LookupError("no such widget")
         if not widget.approved:
             raise LibraryRefused("It waits for your OK in its chat; allow it there first.")
-        if library_digest(widget) != digest:
+        # Read once: the text the digest is checked against is the text packed, so a pad file
+        # rewritten (or a named one made) after the card was drawn makes the Save stale.
+        going = await self.pad_going(owner, widget)
+        bound = save_digest(widget, going)
+        if bound != digest:
             raise StaleProposal("This widget changed since this card. Ask Dave for a new one.")
         shown = check_title(title)
         if shown is None:
@@ -712,7 +721,7 @@ class WidgetLibrary:
             raise LibraryRefused(
                 f"The library holds {MAX_ITEMS} widgets; remove one before saving another."
             )
-        files = await self._pack_files(owner, widget) + await self._pack_pad(owner, widget)
+        files = await self._pack_files(owner, widget) + await self._pack_pad(going)
         preview = await self._pack_preview(scoped, widget, image_id)
         return await self.repo.save(
             scoped,
@@ -726,6 +735,7 @@ class WidgetLibrary:
             preview_sha256=preview,
             replace_id=replace_id,
             now=now or utcnow(),
+            source_digest=bound,
         )
 
     async def add(
@@ -771,9 +781,10 @@ class WidgetLibrary:
             pad=any(f.pad for f in item.files),
         )
         try:
-            await self._unpack_pad(scoped, session_id, item)
             files = await self._unpack_files(owner, session_id, item)
             image_id = await self._unpack_preview(scoped, session_id, item)
+            # Last, so a refused add leaves the chat's pad as it was.
+            await self._unpack_pad(scoped, session_id, item)
         except BaseException:
             await self._widgets.delete(scoped, session_id, widget.name)
             raise
@@ -894,15 +905,27 @@ def code_pad_files(code: str, names: Sequence[str]) -> list[str]:
     ]
 
 
+def save_digest(widget: Widget, going: Sequence[tuple[str, str]]) -> str:
+    """What the save card's Save is bound to: the widget (`library_digest`) and, when its code
+    opens pad files, each one's name and text, since those go into the box-wide library. With
+    none it is `library_digest`, so a card drawn before pad files traveled still answers."""
+    if not going:
+        return library_digest(widget)
+    body = {
+        "widget": library_digest(widget),
+        "pad": [[n, hashlib.sha256(c.encode()).hexdigest()] for n, c in going],
+    }
+    return hashlib.sha256(json.dumps(body, separators=(",", ":")).encode()).hexdigest()
+
+
 def what_goes(
-    widget: Widget, pad_files: Sequence[str], pad_sizes: Sequence[tuple[str, int]] = ()
+    widget: Widget, pad_files: Sequence[str], pad_going: Sequence[tuple[str, str]] = ()
 ) -> dict[str, Any]:
     """The save card's "What goes with it", in data: the code's size, each address's host,
     each file by name and size, the pad files the code opens (which go, by name and size) and
     the rest (left out), the controls by count."""
     inputs = inputs_of(widget.controls)
-    sizes = dict(pad_sizes)
-    going = code_pad_files(widget.code, pad_files) if widget.pad else []
+    going = [n for n, _ in pad_going]
     return {
         "code_bytes": len(widget.code.encode()),
         "sources": [
@@ -911,7 +934,7 @@ def what_goes(
         "files": [{"name": f.name, "filename": f.filename, "size": f.size} for f in widget.files],
         "pad": widget.pad,
         "pad_files": [n for n in pad_files if n not in going],
-        "pad_goes": [{"name": n, "size": sizes.get(n, 0)} for n in going],
+        "pad_goes": [{"name": n, "size": len(c.encode())} for n, c in pad_going],
         "inputs": len(inputs),
         "buttons": len(actions_of(widget.controls)),
         "alert": widget.alert_template is not None,
@@ -926,7 +949,7 @@ def save_card(
     topic: str,
     pad_files: Sequence[str],
     existing: LibraryItem | None,
-    pad_sizes: Sequence[tuple[str, int]] = (),
+    pad_going: Sequence[tuple[str, str]] = (),
 ) -> ViewPayload:
     """The save card (docs/mocks/widgets/library.html, "Saving one"): the name, description and
     topic Dave suggests, which the owner may change, what goes with the copy, and the digest his
@@ -941,8 +964,8 @@ def save_card(
             "title": title,
             "description": description,
             "topic": topic,
-            "digest": library_digest(widget),
-            "goes": what_goes(widget, pad_files, pad_sizes),
+            "digest": save_digest(widget, pad_going),
+            "goes": what_goes(widget, pad_files, pad_going),
             "existing": {"id": existing.id, "title": existing.title} if existing else None,
         },
     )

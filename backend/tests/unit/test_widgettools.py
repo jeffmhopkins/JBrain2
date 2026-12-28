@@ -1823,8 +1823,8 @@ class FakeLibrary:
     async def pad_names(self, ctx, session_id):  # type: ignore[no-untyped-def]
         return ["home.json"]
 
-    async def pad_sizes(self, ctx, session_id):  # type: ignore[no-untyped-def]
-        return [("home.json", 12)]
+    async def pad_going(self, ctx, widget):  # type: ignore[no-untyped-def]
+        return []
 
 
 def _lib_tool(repo: FakeRepo, library: FakeLibrary | None):  # type: ignore[no-untyped-def]

@@ -64,7 +64,6 @@ from jbrain.agent.widgetlibrary import (
     WidgetLibrary,
     check_description,
     check_topic,
-    code_pad_files,
     query_terms,
     save_card,
     slug,
@@ -961,8 +960,11 @@ def build_widget_handlers(
                     " action=library_find lists them with their ids."
                 )
             # The sources were allowed when the owner saved it, so his own turn adds it outright
-            # even after outside text; an unattended turn still gets his card.
-            outright = may_add_from_library(ctx)
+            # even after outside text; an unattended turn still gets his card. A copy that
+            # carries pad files turns this chat's pad on, which reads this chat's own work, so
+            # that one asks after outside text like any other pad change.
+            carries_pad = any(f.pad for f in item.files)
+            outright = may_save(ctx) if carries_pad else may_add_from_library(ctx)
             widget = await library.add(
                 ctx.session,
                 item,
@@ -981,13 +983,18 @@ def build_widget_handlers(
                     view=card_view(widget, WidgetRun(), utcnow()),
                     result_brief="added",
                 )
-            # Outside text never makes a library add ask (above), so only a turn not the
-            # owner's own gets here.
+            outside = ""
+            if owner_turn.get() and ctx.read_outside:
+                reason, outside = "outside", outside_source(ctx.outside_reads)
+            else:
+                reason = "not_owner"
             return ToolOutput(
                 f"Asked the owner to allow {item.title!r} from the library in this chat (as"
-                f" {widget.name}): the card lists every address{reads}, and it runs only once"
-                " they tap Allow. You'll hear what they answered at the start of your next turn.",
-                view=approval_view(widget, before=(), reason="not_owner"),
+                f" {widget.name}): the card lists every address{reads}"
+                + (", and that it reads this chat's pad" if carries_pad else "")
+                + ", and it runs only once they tap Allow. You'll hear what they answered at the"
+                " start of your next turn.",
+                view=approval_view(widget, before=(), reason=reason, outside=outside),
                 result_brief="asked",
             )
         name = check_name(arguments.get("name"))
@@ -1003,9 +1010,9 @@ def build_widget_handlers(
         title = check_title(arguments.get("title")) or widget.shown_title
         description = check_description(arguments.get("description"))
         topic = check_topic(arguments.get("topic"))
-        pad_sizes = await library.pad_sizes(ctx.session, session_id) if widget.pad else []
-        pad_files = [name for name, _ in pad_sizes]
-        going = code_pad_files(widget.code, pad_files)
+        pad_files = await library.pad_names(ctx.session, session_id) if widget.pad else []
+        pad_going = await library.pad_going(ctx.session, widget)
+        going = [n for n, _ in pad_going]
         left = [n for n in pad_files if n not in going]
         left_out = (
             (
@@ -1039,7 +1046,7 @@ def build_widget_handlers(
                 topic=topic,
                 pad_files=pad_files,
                 existing=existing,
-                pad_sizes=pad_sizes,
+                pad_going=pad_going,
             ),
             result_brief="asked",
         )
@@ -1170,7 +1177,8 @@ def build_widget_handlers(
             return ToolOutput(
                 f"Didn't rename {widget.name}: its title heads the owner's push, so only the"
                 " owner's own turn renames it, before anything outside was read (a fetch, a"
-                " search, a widget run). If the owner asked for it, tell them it takes on their"
+                " search, a widget run or list; the widget's name is in this chat already). If"
+                " the owner asked for it, tell them it takes on their"
                 " next message: call widget rename first in that turn. There is no rename button"
                 " for the owner; you do it.",
                 result_brief="refused",
@@ -1178,8 +1186,13 @@ def build_widget_handlers(
         renamed = await repo.rename(scoped, session_id, name, title, now=utcnow())
         if renamed is None:
             return f"No widget {name!r} in this chat (widget list shows them)."
+        waits = (
+            " Its open ask card is bound to the old title, so save it again to draw a new one."
+            if renamed.waiting
+            else ""
+        )
         return ToolOutput(
-            f"Renamed {widget.name}: its card and pushes now read {renamed.shown_title!r}.",
+            f"Renamed {widget.name}: its card and pushes now read {renamed.shown_title!r}.{waits}",
             result_brief="renamed",
         )
 
