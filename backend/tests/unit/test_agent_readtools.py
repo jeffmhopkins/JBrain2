@@ -1747,10 +1747,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # span re-renders only the changed seconds of a revised page, spliced into the earlier
         # full-quality video (into_video_id names it), or as a draft clip alone. v9: the earlier
         # video is this page's (into_video_id when two fit), and a changed root renders whole.
+        # v10: slideshow's motion pan and crossfade_s, and when to pick them for slow music.
         "make_video.tool": (
             "make_video",
-            9,
-            "975e07926bb772cb108256b3b1b87bcc4898210f4bad51590a6b4244b698bac1",
+            10,
+            "c3bd63224434645295ddb6386ed248f556c9a13f522b6938d55ce487865855fe",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
