@@ -7,7 +7,7 @@
 // readout via `onScrub`. `touch-action: pan-y` keeps vertical page scroll working —
 // a chart never traps the scroll. Honors prefers-reduced-motion (it animates nothing).
 
-import { type ReactNode, useCallback, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 export type PointFlag = "normal" | "low" | "high" | "critical";
 
@@ -48,6 +48,9 @@ export interface InteractiveChartProps {
   extraSeries?: ExtraLine[];
   /** Called when the selection changes (tap / keyboard), for the parent's readout. */
   onScrub?: (point: ChartPoint, index: number) => void;
+  /** The x the parent's readout holds. The chart follows it, mounted again (back on its tab)
+   *  or not, so the marked point is always the one the readout names. */
+  selectedX?: number | null | undefined;
   /** Accessible name for the plot (e.g. "Platelet count over time"). */
   label: string;
 }
@@ -81,6 +84,7 @@ export function InteractiveChart({
   refBand,
   extraSeries,
   onScrub,
+  selectedX,
   label,
 }: InteractiveChartProps): ReactNode {
   const multi = !!extraSeries && extraSeries.length > 0;
@@ -97,7 +101,15 @@ export function InteractiveChart({
   }, [pts]);
 
   const [view, setView] = useState<{ vs: number; ve: number } | null>(null);
-  const [sel, setSel] = useState(pts.length - 1);
+  const indexOf = (x: number | null | undefined) => {
+    const at = x == null ? -1 : pts.findIndex((p) => p.x === x);
+    return at >= 0 ? at : pts.length - 1;
+  };
+  const [sel, setSel] = useState(() => indexOf(selectedX));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: follows the parent's x, not `indexOf`'s identity.
+  useEffect(() => {
+    if (selectedX !== undefined) setSel(indexOf(selectedX));
+  }, [selectedX, pts]);
   const svgRef = useRef<SVGSVGElement>(null);
   const clipId = useId();
   const pointers = useRef(new Map<number, { x: number; y: number }>());

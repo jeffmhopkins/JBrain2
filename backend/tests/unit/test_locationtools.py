@@ -1373,7 +1373,7 @@ def _no_coordinate(text: str) -> None:
     assert "40.0" not in text and "-105" not in text and "lat" not in text, text
 
 
-async def test_history_exports_every_fix_with_speed_and_steps_but_no_coordinate(
+async def test_history_exports_every_fix_with_its_coordinates_speed_and_steps(
     pad: FakePad,
 ) -> None:
     loc = FakeLocations(fixes=_drive())
@@ -1385,13 +1385,13 @@ async def test_history_exports_every_fix_with_speed_and_steps_but_no_coordinate(
     assert "3 rows" in out and 'pd.read_csv("drive.csv")' in out
     text = pad.files[_CHAT]["drive.csv"]
     assert text.splitlines() == [
-        "time,speed_mps,course_deg,accuracy_m,altitude_m,battery_pct,gap_s,step_m",
-        "2026-12-20 12:00:00,,0.0,5.0,1600.2,80,,",
-        "2026-12-20 12:00:02,11.12,0.0,5.0,1600.2,80,2.0,22.2",
-        "2026-12-20 12:00:04,11.12,0.0,5.0,1600.2,80,2.0,22.2",
+        "time,lat,lon,speed_mps,course_deg,accuracy_m,altitude_m,battery_pct,gap_s,step_m",
+        "2026-12-20 12:00:00,40.0,-105.0,,0.0,5.0,1600.2,80,,",
+        "2026-12-20 12:00:02,40.0002,-105.0,11.12,0.0,5.0,1600.2,80,2.0,22.2",
+        "2026-12-20 12:00:04,40.0004,-105.0,11.12,0.0,5.0,1600.2,80,2.0,22.2",
     ]
-    _no_coordinate(text)
-    _no_coordinate(str(out))
+    # The file holds them (the owner's choice, 2026-12-28); the answer the model reads doesn't.
+    assert "40.0" not in out and "-105" not in out
     # The window is the local day asked for, not "the last 24 hours".
     call = loc.within_calls[0]
     assert call["since"] == datetime(2026, 12, 20, 5, 0, tzinfo=UTC)
@@ -1408,10 +1408,10 @@ async def test_query_exports_the_fixes_near_a_saved_place_as_meters_from_it(
     )
     assert isinstance(out, ToolOutput) and "3 rows" in out and "Garden St light" in out
     lines = pad.files[_CHAT]["light.csv"].splitlines()
+    assert lines[0].startswith("time,lat,lon,")
     assert lines[0].endswith(",gap_s,step_m,dist_m,east_m,north_m")
     assert lines[1].endswith(",0,0,0")
     assert lines[3].endswith(",44,0,44")
-    _no_coordinate(pad.files[_CHAT]["light.csv"])
     # A radius under the fence's narrows the export to one corner of it.
     await _pad_handlers(loc)["location_query"](
         {"place": "Garden St light", "radius_m": 30, "to_pad": "corner.csv"}, _pad_ctx()
@@ -1442,7 +1442,7 @@ async def test_an_export_needs_the_pad(pad: FakePad) -> None:
     assert "can't write to the pad" in out and _CHAT not in pad.files
 
 
-async def test_jervs_export_gives_the_distance_from_a_place_but_not_the_bearing(
+async def test_jervs_export_gives_the_distance_from_a_place_but_no_position(
     pad: FakePad,
 ) -> None:
     from jbrain.agent.location_pass import LocationPass
@@ -1459,6 +1459,8 @@ async def test_jervs_export_gives_the_distance_from_a_place_but_not_the_bearing(
     assert "3 rows" in out, out
     lines = pad.files[_CHAT]["j.csv"].splitlines()
     assert lines[0].endswith(",step_m,dist_m") and lines[3].endswith(",44")
+    # Jerv holds the web: no coordinate in its file.
+    _no_coordinate(pad.files[_CHAT]["j.csv"])
 
 
 async def test_a_month_holding_a_fall_back_day_keeps_its_first_hour(pad: FakePad) -> None:
@@ -1467,3 +1469,35 @@ async def test_a_month_holding_a_fall_back_day_keeps_its_first_hour(pad: FakePad
         {"from": "2026-10-15", "to": "2026-11-14", "to_pad": "m.csv"}, _pad_ctx()
     )
     assert loc.within_calls[0]["since"] == datetime(2026, 10, 15, 4, 0, tzinfo=UTC)
+
+
+async def test_a_turn_holding_a_tool_that_leaves_the_box_gets_no_coordinate(pad: FakePad) -> None:
+    loc = FakeLocations(fixes=_drive())
+    web = replace(_pad_ctx(), agent_tools=frozenset({"pad_read", "pad_write", "web_search"}))
+    await _pad_handlers(loc)["location_history"]({"to_pad": "w.csv"}, web)
+    assert pad.files[_CHAT]["w.csv"].startswith("time,speed_mps,")
+    _no_coordinate(pad.files[_CHAT]["w.csv"])
+
+
+async def test_a_default_brain_chat_gets_lat_and_lon(pad: FakePad) -> None:
+    """With the tools Brain really holds (the registry's own admission, every domain on), not a
+    hand-built set: the owner asked for coordinates there, so a set that quietly turns them off
+    fails here."""
+    from pathlib import Path
+
+    from jbrain.agent.agents import AGENTS
+    from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry, load_tool
+
+    tools_dir = Path(__file__).parents[2] / "src/jbrain/agent/tools"
+    registry = ToolRegistry(
+        [RegisteredTool(load_tool(p), handler=None) for p in sorted(tools_dir.glob("*.tool"))]  # type: ignore[arg-type]
+    )
+    curator = AGENTS["curator"]
+    held = registry.allowed_names(
+        ["general", "health", "finance", "location"], curator.tools, curator.extra_tools
+    )
+    loc = FakeLocations(fixes=_drive())
+    await _pad_handlers(loc)["location_history"](
+        {"to_pad": "b.csv"}, replace(_pad_ctx(), agent_tools=held)
+    )
+    assert pad.files[_CHAT]["b.csv"].startswith("time,lat,lon,")

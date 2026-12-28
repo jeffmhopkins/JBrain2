@@ -3081,6 +3081,15 @@ function ChartCard({ data }: ViewProps): ReactNode {
   const tabs: CardTab[] = ref ? ["trend", "table", "range"] : ["trend", "table", "stats"];
   const [tab, setTab] = useState<CardTab>("trend");
   const [sel, setSel] = useState<CardPoint | null>(() => pts.at(-1) ?? null);
+  // New points (the card updated in place) start the readout on the newest again: a held
+  // point from the old set may not be in the new one. Keyed on content, so the same points
+  // read again leave a held point alone; set during render, so the chart sees it at once.
+  const sig = pts.map((p) => `${p.x}:${p.y}:${p.flag ?? ""}:${p.note ?? ""}`).join(",");
+  const [seen, setSeen] = useState(sig);
+  if (seen !== sig) {
+    setSeen(sig);
+    setSel(pts.at(-1) ?? null);
+  }
 
   const last = pts.at(-1);
   const first = pts[0];
@@ -3150,6 +3159,7 @@ function ChartCard({ data }: ViewProps): ReactNode {
             kind={data.kind === "area" ? "area" : "line"}
             label={`${title} over time`}
             onScrub={(p) => setSel(p as CardPoint)}
+            selectedX={sel?.x ?? null}
             {...(ref ? { refBand: ref } : {})}
             {...(multi ? { extraSeries } : {})}
           />

@@ -508,6 +508,14 @@ def _worlds(*slots: dict[str, Any]) -> httpx.Response:
     return httpx.Response(200, json={"slots": [{**base, **s} for s in slots]})
 
 
+VID = "v0123456789abcdef"
+
+
+def _observed(replies: dict[str, httpx.Response], obs: dict[str, Any]) -> None:
+    replies["/bot/verb"] = httpx.Response(200, json={"id": VID})
+    replies[f"/bot/result/{VID}"] = httpx.Response(200, json={"status": "done", "obs": obs})
+
+
 def _writes(seen: list[httpx.Request]) -> list[tuple[str, Any]]:
     return [
         (r.url.path, json.loads(r.content) if r.content else None)
@@ -675,3 +683,243 @@ async def test_the_bot_is_driven_through_the_plain_console(sidecar) -> None:
         mc.ConsoleIn(command=command), _request(FakeSupervisor(RUNNING)), SETTINGS, PRINCIPAL
     )
     assert json.loads(seen[-1].content)["command"] == command
+
+
+# ---- driving the bot by hand (MINECRAFT_BOT_PLAN §B1a) ---------------------------------
+
+BOT_LAB = {
+    "id": "slot4",
+    "folder": "slot4",
+    "name": "Bot lab",
+    "exists": True,
+    "active": True,
+    "test": True,
+    "bot": True,
+    "beta_apis": True,
+}
+
+
+def _bot_req() -> Any:
+    return SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(session_maker=object())),
+        state=SimpleNamespace(),
+    )
+
+
+async def test_the_bot_status_is_the_wrappers_only_in_its_world(sidecar) -> None:
+    seen, replies = sidecar
+    replies["/bot"] = httpx.Response(200, json={"on": True, "spawned": False})
+    replies["/worlds"] = _worlds({"id": "slot1", "name": "Castle Hill", "active": True})
+    req = _bot_req()
+    with pytest.raises(HTTPException) as exc:
+        await mc.minecraft_bot(req, SETTINGS, PRINCIPAL)
+    assert exc.value.status_code == 409
+    assert [r.url.path for r in seen] == ["/worlds"]  # nothing the bot saw was read
+    replies["/worlds"] = _worlds(BOT_LAB)
+    assert await mc.minecraft_bot(req, SETTINGS, PRINCIPAL) == {"on": True, "spawned": False}
+    assert req.state.debug_detail == "minecraft bot status"
+
+
+async def test_a_verb_is_refused_unless_the_loaded_world_is_a_bot_test_world(sidecar) -> None:
+    seen, replies = sidecar
+    for active in (
+        {"id": "slot1", "name": "Castle Hill", "exists": True, "active": True},
+        {**BOT_LAB, "bot": False},
+        {**BOT_LAB, "test": False},
+    ):
+        replies["/worlds"] = _worlds(active)
+        with pytest.raises(HTTPException) as exc:
+            await mc.minecraft_bot_verb(
+                mc.BotVerbIn(verb="observe"), _bot_req(), SETTINGS, PRINCIPAL
+            )
+        assert exc.value.status_code == 409
+    replies["/worlds"] = _worlds({"id": "slot1", "name": "Castle Hill", "exists": True})
+    with pytest.raises(HTTPException):
+        await mc.minecraft_bot_verb(mc.BotVerbIn(verb="observe"), _bot_req(), SETTINGS, PRINCIPAL)
+    assert _writes(seen) == []
+    with pytest.raises(ValueError):
+        mc.BotVerbIn(verb="dance")  # type: ignore[arg-type]
+
+
+async def test_a_verb_passes_through_with_its_args(sidecar) -> None:
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(BOT_LAB)
+    replies["/bot/verb"] = httpx.Response(200, json={"id": "v1", "result": {"status": "running"}})
+    req = _bot_req()
+    body = mc.BotVerbIn(verb="go_to", args={"x": 10, "z": -4})
+    out = await mc.minecraft_bot_verb(body, req, SETTINGS, PRINCIPAL)
+    assert out["id"] == "v1"
+    assert _writes(seen) == [("/bot/verb", {"verb": "go_to", "args": {"x": 10, "z": -4}})]
+    assert req.state.debug_detail == "minecraft bot go_to"
+
+
+async def test_go_to_a_place_sends_its_coordinates_not_its_name(
+    sidecar, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(BOT_LAB)
+    asked: list[str] = []
+
+    async def for_world(_maker: Any, world: str) -> dict[str, Any]:
+        asked.append(world)
+        return {
+            "places": [
+                {
+                    "name": "Home",
+                    "gamertag": "BlockyFox",
+                    "dim": "overworld",
+                    "x": 70,
+                    "y": 71,
+                    "z": 12,
+                },
+                {
+                    "name": "home",
+                    "gamertag": "Mira_P",
+                    "dim": "overworld",
+                    "x": 1,
+                    "y": None,
+                    "z": 2,
+                },
+            ]
+        }
+
+    monkeypatch.setattr(mc.places, "for_world", for_world)
+    req = _bot_req()
+    with pytest.raises(HTTPException) as exc:
+        await mc.minecraft_bot_verb(
+            mc.BotVerbIn(verb="go_to", args={"place": "HOME"}), req, SETTINGS, PRINCIPAL
+        )
+    assert exc.value.status_code == 409 and "BlockyFox, Mira_P" in str(exc.value.detail)
+    with pytest.raises(HTTPException) as exc:
+        await mc.minecraft_bot_verb(
+            mc.BotVerbIn(verb="go_to", args={"place": "Mine"}), req, SETTINGS, PRINCIPAL
+        )
+    assert exc.value.status_code == 404
+    with pytest.raises(HTTPException) as exc:
+        await mc.minecraft_bot_verb(
+            mc.BotVerbIn(verb="go_to", args={"place": 3}), req, SETTINGS, PRINCIPAL
+        )
+    assert exc.value.status_code == 422
+    body = mc.BotVerbIn(verb="go_to", args={"place": "home", "by": "mira_p"})
+    await mc.minecraft_bot_verb(body, req, SETTINGS, PRINCIPAL)
+    assert _writes(seen) == [
+        (
+            "/bot/verb",
+            {
+                "verb": "go_to",
+                "args": {"place": {"name": "home", "dim": "overworld", "x": 1, "y": None, "z": 2}},
+            },
+        )
+    ]
+    assert asked == ["slot4"] * 3  # a bad name is refused before any read
+
+
+async def test_collect_and_place_send_the_points_near_the_bot_first(
+    sidecar, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(BOT_LAB)
+    # A stale last-seen position: the points are sent for where a fresh observe says.
+    replies["/bot"] = httpx.Response(200, json={"position": {"x": -900, "y": 64, "z": 0}})
+    _observed(replies, {"pos": {"x": 100, "y": 64, "z": 0}, "dim": "overworld"})
+    replies["/bot/protect"] = httpx.Response(200, json={"points": 1, "loaded": True})
+    near = {"dim": "overworld", "x": 120, "y": 64, "z": 10}
+    far = {"dim": "overworld", "x": 1000, "y": 64, "z": 0}
+
+    async def gather(_maker: Any, world: str) -> list[dict[str, Any]]:
+        assert world == "slot4"
+        return [near, far, {**near, "dim": "nether"}]
+
+    monkeypatch.setattr(mc.mc_bot, "gather", gather)
+    body = mc.BotVerbIn(verb="collect", args={"block": "oak_log", "count": 5})
+    await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
+    center = {"dim": "overworld", "x": 100, "z": 0}
+    assert _writes(seen) == [
+        ("/bot/verb", {"verb": "observe", "args": {}}),
+        ("/bot/protect", {"points": [near], "center": center}),
+        ("/bot/verb", {"verb": "collect", "args": {"block": "oak_log", "count": 5}}),
+    ]
+    waited = [r for r in seen if r.url.path == f"/bot/result/{VID}"]
+    assert waited[0].url.params["wait_s"] == str(mc.BOT_OBSERVE_WAIT_S)
+    seen.clear()
+    await mc.minecraft_bot_verb(
+        mc.BotVerbIn(verb="place", args={"block": "dirt"}), _bot_req(), SETTINGS, PRINCIPAL
+    )
+    assert [w[0] for w in _writes(seen)] == ["/bot/verb", "/bot/protect", "/bot/verb"]
+    # In the nether, only the nether's points near it go.
+    _observed(replies, {"pos": {"x": 120, "y": 40, "z": 10}, "dim": "nether"})
+    seen.clear()
+    await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
+    assert _writes(seen)[1] == (
+        "/bot/protect",
+        {"points": [{**near, "dim": "nether"}], "center": {"dim": "nether", "x": 120, "z": 10}},
+    )
+
+
+async def test_collect_is_refused_when_the_bot_cant_be_observed(
+    sidecar, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(BOT_LAB)
+
+    async def gather(_maker: Any, _world: str) -> list[dict[str, Any]]:
+        raise AssertionError("nothing is read before the bot is placed")
+
+    monkeypatch.setattr(mc.mc_bot, "gather", gather)
+    body = mc.BotVerbIn(verb="collect", args={"block": "oak_log", "count": 5})
+    replies["/bot/verb"] = httpx.Response(200, json={"id": "not-an-id"})
+    with pytest.raises(HTTPException) as exc:
+        await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
+    assert exc.value.status_code == 409
+    for answer in (
+        {"status": "failed", "why": "no bot"},
+        {"status": "sent"},
+        {"status": "done", "obs": {"pos": {"x": 1, "y": 2, "z": 3}, "dim": "mars"}},
+        {"status": "done", "obs": {"pos": {"x": True, "z": 3}, "dim": "overworld"}},
+    ):
+        replies["/bot/verb"] = httpx.Response(200, json={"id": VID})
+        replies[f"/bot/result/{VID}"] = httpx.Response(200, json=answer)
+        with pytest.raises(HTTPException) as exc:
+            await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
+        assert exc.value.status_code == 409 and "can't tell where the bot is" in exc.value.detail
+    assert [w[0] for w in _writes(seen)] == ["/bot/verb"] * 5
+
+
+async def test_collect_is_refused_unless_every_near_point_lands(
+    sidecar, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(BOT_LAB)
+    replies["/bot/protect"] = httpx.Response(200, json={"points": 1, "loaded": False})
+    _observed(replies, {"pos": {"x": 0, "y": 64, "z": 0}, "dim": "overworld"})
+    points = [{"dim": "overworld", "x": i, "y": 64, "z": 0} for i in range(3)]
+
+    async def gather(_maker: Any, _world: str) -> list[dict[str, Any]]:
+        return points
+
+    monkeypatch.setattr(mc.mc_bot, "gather", gather)
+    body = mc.BotVerbIn(verb="collect", args={"block": "oak_log", "count": 5})
+    with pytest.raises(HTTPException) as exc:
+        await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
+    assert exc.value.status_code == 409 and "didn't confirm" in str(exc.value.detail)
+    # Too many near the bot: refused, never cut.
+    points[:] = [{"dim": "overworld", "x": i % 40, "y": 64, "z": i // 40} for i in range(600)]
+    seen.clear()
+    with pytest.raises(HTTPException) as exc:
+        await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
+    assert exc.value.status_code == 409 and "600 protected points" in str(exc.value.detail)
+    assert [w[0] for w in _writes(seen)] == ["/bot/verb"]  # only the observe
+
+
+async def test_a_result_is_polled_with_its_wait(sidecar) -> None:
+    seen, replies = sidecar
+    replies["/bot/result/v0123456789abcdef"] = httpx.Response(200, json={"status": "done"})
+    req = _bot_req()
+    out = await mc.minecraft_bot_result("v0123456789abcdef", req, SETTINGS, PRINCIPAL, 12.0)
+    assert out == {"status": "done"}
+    assert seen[-1].url.params["wait_s"] == "12.0"
+    assert req.state.debug_detail == "minecraft bot result v0123456789abcdef"
+    replies["/bot/result/v0123456789abcdef"] = httpx.Response(404, json={"detail": "expired"})
+    with pytest.raises(HTTPException) as exc:
+        await mc.minecraft_bot_result("v0123456789abcdef", req, SETTINGS, PRINCIPAL, 0.0)
+    assert exc.value.status_code == 404

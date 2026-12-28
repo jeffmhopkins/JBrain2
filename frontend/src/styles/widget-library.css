@@ -297,3 +297,33 @@
   color: var(--text-3);
   font-size: var(--fs-secondary);
 }
+
+/* A widget's page: the picture opens full screen on a tap; under it, how old it is and the
+   Refresh, in the chat card's chip so the two read as the same action. */
+.wl-zoom {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.wl-picbar {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  min-width: 0;
+}
+.wl-age {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: calc(2px * var(--font-scale));
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.wl-picbar .wg-chip {
+  flex: none;
+}
+.wl-pic .wg-none {
+  line-height: normal;
+}

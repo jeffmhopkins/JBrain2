@@ -320,7 +320,7 @@ describe("HomeScreen mode scoping", () => {
     );
   });
 
-  it("long-pressing a conversation tab opens the chat's settings to pick its reasoning", async () => {
+  it("long-pressing Research opens the chat's settings to pick its reasoning", async () => {
     const deps = fbDeps();
     render(
       <HomeScreen
@@ -338,9 +338,9 @@ describe("HomeScreen mode scoping", () => {
     await waitFor(() =>
       expect(document.querySelector(".session-title")?.textContent).toBe("Recap"),
     );
-    // Right-click (desktop long-press analog) the tab → the chat panel opens on Settings,
+    // Right-click (desktop long-press analog) Research → the chat panel opens on Settings,
     // not a sheet of its own.
-    fireEvent.contextMenu(screen.getByRole("tab", { name: "Brain" }));
+    fireEvent.contextMenu(screen.getByRole("tab", { name: "Research" }));
     await waitFor(() =>
       expect(screen.getByRole("tab", { name: "Settings" })).toHaveAttribute(
         "aria-selected",
@@ -354,6 +354,39 @@ describe("HomeScreen mode scoping", () => {
     expect(screen.queryByText("GPT-OSS 120B")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(document.querySelector(".model-pill")?.textContent).toContain("high"),
+    );
+  });
+
+  it("long-pressing Brain opens the chat's sub agents, and Entry its artifacts", async () => {
+    render(
+      <HomeScreen
+        notes={fakeController()}
+        actions={fakeActions()}
+        onOpenNote={vi.fn()}
+        onOpenSearch={vi.fn()}
+        onOpenLauncher={vi.fn()}
+        onOpenRadio={vi.fn()}
+        onOpenVitals={vi.fn()}
+        fbDeps={fbDeps()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Brain" }));
+    await waitFor(() =>
+      expect(document.querySelector(".session-title")?.textContent).toBe("Recap"),
+    );
+    fireEvent.contextMenu(screen.getByRole("tab", { name: "Brain" }));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /^Sub agents/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
+    );
+    fireEvent.contextMenu(screen.getByRole("tab", { name: "Entry" }));
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /^Artifacts/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
     );
   });
 

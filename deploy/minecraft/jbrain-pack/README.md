@@ -47,6 +47,7 @@ from `@minecraft/*`, so node can test it directly. Its partner reads and writes 
 | `scripts/replicator.js` / `replicator_rules.js` | The Replicator's script-run furnace and its panel. |
 | `scripts/beacon.js` / `beacon_rules.js` | The No-Spawn Beacon's coverage and sweep. |
 | `scripts/spawnpoint.js` / `spawnpoint_rules.js` | Each player's respawn point and what kind it is (bed, anchor, gone). |
+| `scripts/botskip.js` | The box's bot (`../jbrain-bot`, `MINECRAFT_BOT_PLAN.md` §B1a), known by the entity id its pack sends as `jb:botbody` from the server. The welcome, the Tricorder, the death, respawn and spawn-point lines, the arrow loop and `/dave` all skip it. |
 | `items/*.json` | The custom items: Tricorder, Power Pack, Wormhole Seed, and the Replicator's two placer items (plain and programmed, so the slot can show the lit sprite). |
 | `blocks/*.json` | The custom blocks: Replicator, No-Spawn Beacon, and the wormhole surface. |
 | `recipes/*.json` | Power Pack, Replicator, No-Spawn Beacon, Wormhole Seed. Each unlocks in the recipe book from its key ingredient. |

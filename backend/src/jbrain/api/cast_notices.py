@@ -144,6 +144,8 @@ class NowOut(BaseModel):
     live: bool = False
     live_start: float | None = None
     live_end: float | None = None
+    loop: bool = False
+    can_loop: bool = False
 
 
 class NowList(BaseModel):
@@ -165,7 +167,7 @@ class VolumeIn(BaseModel):
 
 class ControlIn(BaseModel):
     tv_id: str = Field(min_length=1, max_length=64)
-    op: Literal["play", "pause", "seek", "jump", "mute", "unmute"]
+    op: Literal["play", "pause", "seek", "jump", "mute", "unmute", "loop", "unloop"]
     #: For seek, where to (seconds from the start); for jump, how far (negative is back).
     seconds: float | None = Field(
         default=None, ge=-86400, le=86400, allow_inf_nan=False, strict=True
@@ -566,7 +568,8 @@ async def owner_control(
     notice_id: str, body: ControlIn, request: Request, _o: OwnerDep
 ) -> dict[str, Any]:
     """The remote: play, pause, seek, jump, mute or unmute the player of a TV this notice is
-    on, only while the notice is still the one on that screen."""
+    on, or loop / unloop its YouTube video, only while the notice is still the one on that
+    screen."""
     seconds = body.seconds
     if body.op in ("seek", "jump") and seconds is None:
         raise HTTPException(422, detail={"reason": "bad_field", "field": "seconds"})

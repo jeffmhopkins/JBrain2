@@ -28648,14 +28648,6 @@ button.task-band:active {
   font-size: 12px;
   font-weight: 600;
   margin-left: auto;
-}
-.fb-shell .tv-cc-delta.up {
-  color: var(--green);
-}
-.fb-shell .tv-cc-delta.down {
-  color: var(--rose);
-}
-.fb-shell .tv-cc-delta.flat {
   color: var(--text-2);
 }
 /* A chart card's view tabs: the house bar, inset to the card's gutter, in chat's steel. */

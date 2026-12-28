@@ -1,25 +1,86 @@
-// The bot pack's pure rules (docs/plans/MINECRAFT_BOT_PLAN.md §B0): what a `jb:bot`
-// message may say, when a walk has ended, and what an observation holds. No game API
-// here, so jbrain-sim tests every rule without a server.
+// The bot pack's pure rules (docs/plans/MINECRAFT_BOT_PLAN.md §B0, §B1a): what a `jb:bot`
+// message may say, how a walk is planned and when it ends, which blocks the bot may take
+// and with what, its recipes and food, its reflexes, and what an observation holds. No
+// game API here, so jbrain-sim tests every rule without a server.
 
-export const OPS = new Set(["spawn", "despawn", "go_to", "observe"]);
+export const VERBS = new Set(["go_to", "collect", "craft", "place", "say", "eat", "respawn"]);
+export const OPS = new Set(["spawn", "despawn", "observe", "stop", "protect", ...VERBS]);
 export const BOT_NAME = "JB-Bot";
-// The wrapper issues ids itself (B1); here they only have to be safe to echo back.
+// The ticking area that keeps the bot's ground loaded (B0 question 4): one, named for it.
+export const AREA_NAME = "jb_bot";
+export const AREA_CHUNKS = 4;
+// The wrapper issues ids itself; here they only have to be safe to echo back.
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
+const ITEM = /^(minecraft:)?[a-z0-9_]{1,64}$/;
 // Bedrock's world border and build height: a target outside them is a typo or worse.
 const XZ_MAX = 30_000_000;
 const Y_MIN = -64;
 const Y_MAX = 320;
-// B0 question 6 measures how long a script line BDS prints before cutting it; until
-// then the observation stays well under any likely limit.
-export const OBS_MAX = 1000;
-// A walk ends as arrived within this many blocks, stuck when it gained less than
-// STUCK_MOVE over STUCK_TICKS, and timeout after GO_TO_TICKS (20 ticks a second).
+export const COUNT_MAX = 64;
+// About 1,500 characters (§2); B1a's box check (question 6) measures BDS's real limit.
+export const OBS_MAX = 1500;
+export const TPS = 20;
+// Every running verb is stepped this often.
+export const LOOP_TICKS = 5;
+// A walk ends as arrived within this many blocks; a hop is stuck when it gained less
+// than STUCK_MOVE over STUCK_TICKS.
 export const ARRIVE_BLOCKS = 2;
 export const STUCK_TICKS = 100;
 export const STUCK_MOVE = 0.5;
-export const GO_TO_TICKS = 1200;
-export const CHECK_TICKS = 10;
+// B0 saw navigateToLocation arrive for every target 10 to 20 blocks away and refuse
+// every one 25 or more: a long trip is a chain of hops no longer than this.
+export const HOP_MAX = 16;
+// A hop that fails this many times (each re-planned at half the length) is stuck.
+export const HOP_TRIES = 3;
+// 5 s a block of the straight-line distance, at most 180 s.
+export const GO_TO_S_PER_BLOCK = 5;
+export const GO_TO_MAX_S = 180;
+export const COLLECT_RANGE = 32;
+export const COLLECT_MAX_S = 120;
+// Close enough to break a block from.
+export const REACH = 3;
+export const BREAK_MAX_TICKS = 15 * TPS;
+// Only drops from blocks the bot broke this recently, near where they fell, are walked to.
+export const DROP_TICKS = 30 * TPS;
+export const DROP_REACH = 3;
+export const PICKUP_TICKS = 3 * TPS;
+// A block this close to a protected point is never broken.
+export const PROTECT_RADIUS = 8;
+export const PROTECT_MAX = 512;
+export const PROTECT_CHUNK = 64;
+// The backend sends only the points within NEAR_BLOCKS (on x and z) of the spot it sent
+// them for. A block farther than WINDOW from that spot could sit next to a point that was
+// left out, so collect and place never touch one.
+export const NEAR_BLOCKS = 48;
+export const WINDOW = NEAR_BLOCKS - PROTECT_RADIUS;
+export const TABLE_REACH = 4;
+export const PLACE_REACH = 3;
+export const SAY_MAX = 200;
+export const SAY_GAP_TICKS = 10 * TPS;
+export const EAT_TICKS = 40;
+export const HUNGRY_AT = 6;
+export const CREEPER_NEAR = 4;
+// A reflex that couldn't start (no food left) waits this long before trying again.
+export const REFLEX_QUIET_TICKS = 10 * TPS;
+// A block is in reach from where the bot stands when it is at most this far below its
+// feet or above them, and has a face open to the air to strike.
+export const REACH_BELOW = 2;
+export const REACH_ABOVE = 2;
+// The nearest blocks of a find that are checked for reach (each costs block reads).
+export const CANDIDATES = 16;
+export const FLEE_TO = 8;
+export const FLEE_MAX_TICKS = 5 * TPS;
+// The notable-block scan looks this far around the bot, one kind of block a step.
+export const SCAN_RADIUS = 16;
+export const SCAN_HEIGHT = 8;
+export const MOB_RANGE = 16;
+export const PLAYER_RANGE = 32;
+// A gamertag is at most 16 characters and a name tag is the player's to choose: kept
+// short so one can't fill the observation.
+const UNTRUSTED_MAX = 32;
+
+const bare = (id) => String(id ?? "").replace(/^minecraft:/, "");
+export const full = (id) => (String(id).includes(":") ? String(id) : `minecraft:${id}`);
 
 // Line breaks would split one console line into two, and the second would read as a
 // line the wrapper never got from this pack; other control characters are dropped too,
@@ -44,17 +105,50 @@ export const botLine = (id, status, fields = {}) =>
  * `/scriptevent` would go around the backend's caps. */
 export const fromServer = (ev, sources) => ev.sourceType === sources.Server;
 
-const point = (raw, what) => {
-  if (!raw || typeof raw !== "object") throw new Error(`${what} needs x, y and z`);
-  const out = {};
-  for (const k of ["x", "y", "z"]) {
-    const v = raw[k];
-    if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`${what}.${k} isn't a number`);
-    out[k] = v;
-  }
+// ---- messages -------------------------------------------------------------------------
+
+const num = (v, what) => {
+  if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`${what} isn't a number`);
+  return v;
+};
+
+const point = (raw, what, needY = true) => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${what} needs x and z`);
+  const out = { x: num(raw.x, `${what}.x`), z: num(raw.z, `${what}.z`) };
+  if (raw.y !== undefined || needY) out.y = num(raw.y, `${what}.y`);
   if (Math.abs(out.x) > XZ_MAX || Math.abs(out.z) > XZ_MAX) throw new Error(`${what} is past the world border`);
-  if (out.y < Y_MIN || out.y > Y_MAX) throw new Error(`${what} is outside the build height`);
+  if (out.y !== undefined && (out.y < Y_MIN || out.y > Y_MAX)) throw new Error(`${what} is outside the build height`);
   return out;
+};
+
+const itemId = (raw, what) => {
+  if (typeof raw !== "string" || !ITEM.test(raw)) throw new Error(`${what} isn't a block or item id`);
+  return bare(raw);
+};
+
+const count = (raw) => {
+  if (!Number.isInteger(raw) || raw < 1 || raw > COUNT_MAX) throw new Error(`count is 1 to ${COUNT_MAX}`);
+  return raw;
+};
+
+// A protected point as the wrapper sends it, [x, y, z, dim] with dim 0, 1 or 2.
+const protectedPoint = (raw) => {
+  if (!Array.isArray(raw) || raw.length !== 4) throw new Error("a protected point is [x, y, z, dim]");
+  const [x, y, z, d] = raw;
+  // A place saved without a height protects its whole column.
+  const p = point(y === null ? { x, z } : { x, y, z }, "a protected point", false);
+  if (![0, 1, 2].includes(d)) throw new Error("a protected point's dim is 0, 1 or 2");
+  return { ...p, dim: DIMS[d] };
+};
+const DIMS = ["minecraft:overworld", "minecraft:nether", "minecraft:the_end"];
+
+// The spot a protected set was sent for, [x, z, dim]: only a replace carries it.
+const protectCenter = (raw) => {
+  if (!Array.isArray(raw) || raw.length !== 3) throw new Error("center is [x, z, dim]");
+  const [x, z, d] = raw;
+  const p = point({ x, z }, "center", false);
+  if (![0, 1, 2].includes(d)) throw new Error("center's dim is 0, 1 or 2");
+  return { x: p.x, z: p.z, dim: DIMS[d] };
 };
 
 /** `{op, id, ...}` from the console. Throws with the reason; `idOf` recovers the id of a
@@ -70,8 +164,23 @@ export const parseBot = (message) => {
   if (typeof raw.id !== "string" || !ID.test(raw.id)) throw new Error("bad id");
   if (!OPS.has(raw.op)) throw new Error("unknown op");
   const out = { op: raw.op, id: raw.id };
-  if (raw.op === "go_to") out.to = point(raw.to, "to");
   if (raw.op === "spawn" && raw.at !== undefined) out.at = point(raw.at, "at");
+  if (raw.op === "go_to") out.to = point(raw.to, "to", false);
+  if (raw.op === "collect") Object.assign(out, { block: itemId(raw.block, "block"), count: count(raw.count) });
+  if (raw.op === "craft") Object.assign(out, { item: itemId(raw.item, "item"), count: count(raw.count) });
+  if (raw.op === "place") {
+    out.block = itemId(raw.block, "block");
+    out.at = raw.at === undefined || raw.at === "ahead" ? "ahead" : point(raw.at, "at");
+  }
+  if (raw.op === "say") out.text = sayText(raw.text);
+  if (raw.op === "protect") {
+    if (!["replace", "add"].includes(raw.mode)) throw new Error("mode is replace or add");
+    if (!Array.isArray(raw.points) || raw.points.length > PROTECT_CHUNK) {
+      throw new Error(`points is a list of at most ${PROTECT_CHUNK}`);
+    }
+    Object.assign(out, { mode: raw.mode, points: raw.points.map(protectedPoint), done: raw.done === true });
+    if (raw.mode === "replace") out.center = protectCenter(raw.center);
+  }
   return out;
 };
 
@@ -84,32 +193,464 @@ export const idOf = (message) => {
   }
 };
 
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+/** What `say` may send: one line, no § codes, at most SAY_MAX characters, and never a
+ * command, whatever chat() would do with a leading `/` (B0 question 7). */
+export const sayText = (raw) => {
+  if (typeof raw !== "string") throw new Error("text is a string");
+  const text = clean(raw).replace(/§./g, "").replace(/§/g, "").trim().slice(0, SAY_MAX).trim();
+  if (!text) throw new Error("nothing to say");
+  if (text.startsWith("/")) throw new Error("the bot never sends a command");
+  return text;
+};
 
-/** A walk's state at its start. */
+/** Whether `say` may speak now: one line every SAY_GAP_TICKS. */
+export const sayAllowed = (lastTick, tick) => lastTick === undefined || tick - lastTick >= SAY_GAP_TICKS;
+
+// ---- walking --------------------------------------------------------------------------
+
+const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+export const dist = (a, b) => (a.y === undefined || b.y === undefined ? flat(a, b) : Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z));
+
+/** How long a go_to may take, in ticks: 5 s a block of the straight-line distance, at
+ * most 180 s, and never less than one hop's worth. */
+export const goToTicks = (from, to) =>
+  Math.round(Math.min(Math.max(dist(from, to), 2) * GO_TO_S_PER_BLOCK, GO_TO_MAX_S) * TPS);
+
+/** The next hop's column: the target itself when it is close, else the point `len`
+ * blocks along the straight line to it. */
+export const hopToward = (from, to, len = HOP_MAX) => {
+  const d = flat(from, to);
+  if (d <= len) return { x: to.x, z: to.z };
+  const k = len / d;
+  return { x: from.x + (to.x - from.x) * k, z: from.z + (to.z - from.z) * k };
+};
+
+/** A failed hop is tried again at half the length, never under 2 blocks. */
+export const shorter = (len) => Math.max(2, Math.floor(len / 2));
+
+const LEAVES = /_leaves$/;
+const AIRS = new Set(["air", "cave_air", "void_air", "light_block", "structure_void"]);
+
+/** The height to stand at in a column: above its topmost block, looking past leaves (a
+ * tree's crown is no place to walk to) and the air between them. `idAt(y)` reads the
+ * column; null when the column isn't loaded. */
+export const standingY = (topY, idAt, minY = Y_MIN) => {
+  if (topY === undefined || topY === null) return null;
+  let y = topY;
+  while (y > minY) {
+    const id = bare(idAt(y));
+    if (!LEAVES.test(id) && !AIRS.has(id)) break;
+    y -= 1;
+  }
+  return y + 1;
+};
+
+/** A hop's state at its start. */
 export const walkStart = (to, from, tick) => ({ to, start: tick, mark: tick, best: dist(from, to) });
 
-/** One check of a walk: { walk, outcome } where outcome is null while it goes on. */
-export const walkStep = (walk, pos, tick) => {
+/** One check of a hop: { walk, outcome } where outcome is null while it goes on. A hop
+ * has no clock of its own: the verb's deadline covers the whole trip. */
+export const walkStep = (walk, pos, tick, near = ARRIVE_BLOCKS) => {
   const d = dist(pos, walk.to);
-  if (d <= ARRIVE_BLOCKS) return { walk, outcome: "arrived" };
-  if (tick - walk.start >= GO_TO_TICKS) return { walk, outcome: "timeout" };
+  if (d <= near) return { walk, outcome: "arrived" };
   if (walk.best - d >= STUCK_MOVE) return { walk: { ...walk, best: d, mark: tick }, outcome: null };
   if (tick - walk.mark >= STUCK_TICKS) return { walk, outcome: "stuck" };
   return { walk, outcome: null };
 };
 
-const round = (v) => Math.round(v * 10) / 10;
-const short = (id) => String(id).replace(/^minecraft:/, "");
+// ---- the ticking area -----------------------------------------------------------------
 
-/** The observation: one capped line of plain text, never player-written text in B0. */
-export const observation = ({ pos, dim, health, maxHealth, items }) => {
-  const counts = new Map();
-  for (const it of items) counts.set(short(it.typeId), (counts.get(short(it.typeId)) ?? 0) + it.amount);
-  const inv = [...counts].map(([k, n]) => `${k} x${n}`).join(", ") || "empty";
-  const text =
-    `pos ${round(pos.x)} ${round(pos.y)} ${round(pos.z)} ${short(dim)}; ` +
-    `health ${round(health)}/${round(maxHealth)}; inventory: ${inv}`;
-  const flat = clean(text);
-  return flat.length > OBS_MAX ? `${flat.slice(0, OBS_MAX - 3)}...` : flat;
+/** The area is moved once the bot is within a chunk of its edge. */
+export const areaNeedsMove = (center, pos) =>
+  !center || flat(center, pos) >= (AREA_CHUNKS - 1) * 16 || center.dim !== undefined && pos.dim !== undefined && center.dim !== pos.dim;
+
+const block = (v) => Math.floor(v);
+export const areaAdd = (pos) => `tickingarea add circle ${block(pos.x)} ${block(pos.y)} ${block(pos.z)} ${AREA_CHUNKS} ${AREA_NAME}`;
+export const areaRemove = () => `tickingarea remove ${AREA_NAME}`;
+
+// ---- what the bot may break, and with what --------------------------------------------
+
+const WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak"];
+export const LOGS = WOODS.map((w) => `${w}_log`);
+export const PLANKS = WOODS.map((w) => `${w}_planks`);
+const ORES = ["coal", "iron", "copper", "gold", "diamond", "redstone", "lapis", "emerald"];
+const ORE_IDS = [...ORES.map((o) => `${o}_ore`), ...ORES.map((o) => `deepslate_${o}_ore`), "nether_gold_ore", "quartz_ore"];
+
+// Natural blocks only (§B1 "No griefing"): no crops, since those are player farms, and
+// nothing a player usually builds with (no planks, cobblestone or bricks).
+export const NATURAL = new Set([
+  ...LOGS,
+  ...WOODS.map((w) => `${w}_leaves`), "azalea_leaves", "azalea_leaves_flowered",
+  "dirt", "grass_block", "coarse_dirt", "podzol", "sand", "red_sand", "gravel", "clay",
+  "stone", "granite", "diorite", "andesite", "deepslate", "tuff", "calcite", "sandstone", "red_sandstone",
+  "netherrack",
+  ...ORE_IDS,
+]);
+
+/** Which tool breaks a block best, and the least tier that gets its drop. */
+const toolFor = (id) => {
+  if (LOGS.includes(id)) return { kind: "axe", tier: 0 };
+  if (LEAVES.test(id)) return { kind: "hoe", tier: 0 };
+  if (["dirt", "grass_block", "coarse_dirt", "podzol", "sand", "red_sand", "gravel", "clay"].includes(id)) {
+    return { kind: "shovel", tier: 0 };
+  }
+  if (/(^|_)(iron|copper|lapis)_ore$/.test(id)) return { kind: "pickaxe", tier: 2 };
+  if (/(^|_)(gold|diamond|redstone|emerald)_ore$/.test(id) && id !== "nether_gold_ore") return { kind: "pickaxe", tier: 3 };
+  return { kind: "pickaxe", tier: 1 };
+};
+const TIERS = { wooden: 1, golden: 1, stone: 2, iron: 3, diamond: 4, netherite: 5 };
+const TIER_NAME = { 1: "wooden", 2: "stone", 3: "iron" };
+
+/** Why the bot may not collect this block, or null if it may. */
+export const collectRefusal = (id) => {
+  if (!NATURAL.has(id)) return `${id} isn't a natural block the bot may take`;
+  return null;
+};
+
+/** The best tool in the inventory for a block: { slot } (slot -1 for bare hands), or
+ * { missing } naming the least tool that gets its drop. `items` is [{slot, typeId}]. */
+export const bestTool = (id, items) => {
+  const need = toolFor(id);
+  let best = { slot: -1, tier: 0 };
+  for (const it of items) {
+    const m = /^([a-z]+)_(pickaxe|axe|shovel|hoe)$/.exec(bare(it.typeId));
+    if (!m || m[2] !== need.kind) continue;
+    const tier = TIERS[m[1]] ?? 0;
+    if (tier > best.tier) best = { slot: it.slot, tier };
+  }
+  if (best.tier < need.tier) return { missing: `${TIER_NAME[need.tier]}_${need.kind}` };
+  return { slot: best.slot };
+};
+
+/** What breaking the block leaves to pick up (as Bedrock's loot tables, without tools
+ * enchanted with silk touch, which the bot never makes). */
+export const dropOf = (id) =>
+  ({
+    stone: "cobblestone", deepslate: "cobbled_deepslate", grass_block: "dirt", podzol: "dirt",
+    coal_ore: "coal", deepslate_coal_ore: "coal", iron_ore: "raw_iron", deepslate_iron_ore: "raw_iron",
+    copper_ore: "raw_copper", deepslate_copper_ore: "raw_copper", gold_ore: "raw_gold",
+    deepslate_gold_ore: "raw_gold", diamond_ore: "diamond", deepslate_diamond_ore: "diamond",
+    redstone_ore: "redstone", deepslate_redstone_ore: "redstone", lapis_ore: "lapis_lazuli",
+    deepslate_lapis_ore: "lapis_lazuli", emerald_ore: "emerald", deepslate_emerald_ore: "emerald",
+    clay: "clay_ball", nether_gold_ore: "gold_nugget", quartz_ore: "quartz",
+  })[id] ?? (LEAVES.test(id) ? null : id);
+
+const dimOf = (p) => p.dim ?? "minecraft:overworld";
+
+/** Whether a block is within PROTECT_RADIUS of any protected point in its dimension. */
+export const isProtected = (loc, points) =>
+  points.some((p) => {
+    if (dimOf(p) !== dimOf(loc)) return false;
+    const dy = p.y === undefined || p.y === null ? 0 : p.y - loc.y;
+    return Math.hypot(p.x - loc.x, dy, p.z - loc.z) <= PROTECT_RADIUS;
+  });
+
+/** Whether a spot is inside the window the protected set covers: same dimension, and
+ * within WINDOW of its center on x and z (the backend's own square). */
+export const inWindow = (center, loc) =>
+  Boolean(center) &&
+  dimOf(center) === dimOf(loc) &&
+  Math.max(Math.abs(loc.x - center.x), Math.abs(loc.z - center.z)) <= WINDOW;
+
+/** The unprotected `hits` (block locations) that weren't given up on, within
+ * COLLECT_RANGE of where the collect began (`origin`, so a chain of breaks can't wander
+ * off) and inside the protected set's window, nearest to the bot (`here`) first, at most
+ * CANDIDATES of them: the driver checks each for reach. */
+export const candidates = ({ origin, here, center }, hits, points, skip) =>
+  [...hits]
+    .filter((h) => {
+      const loc = { ...h, dim: origin.dim };
+      return (
+        !skip.has(`${h.x},${h.y},${h.z}`) &&
+        dist(origin, h) <= COLLECT_RANGE &&
+        inWindow(center, loc) &&
+        !isProtected(loc, points)
+      );
+    })
+    .sort((a, b) => dist(here, a) - dist(here, b))
+    .slice(0, CANDIDATES);
+
+/** Whether a block can be broken from a spot whose standing height is `standY`: in the
+ * reach band, with at least one face open to the air (a buried ore needs digging to). */
+export const reachable = (block, standY, faces) =>
+  standY !== null &&
+  block.y - standY >= -REACH_BELOW &&
+  block.y - standY <= REACH_ABOVE &&
+  faces.some((id) => isAir(id));
+
+export const FACES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+
+/** Where to stand to break a block: the bot's own side of it. */
+export const standBy = (from, loc) => {
+  let dx = from.x - (loc.x + 0.5);
+  let dz = from.z - (loc.z + 0.5);
+  // Standing in the block's own column (where a trunk's lower logs were): step east.
+  if (Math.hypot(dx, dz) < 0.5) [dx, dz] = [1, 0];
+  const d = Math.hypot(dx, dz);
+  return { x: loc.x + 0.5 + (dx / d) * 1.5, z: loc.z + 0.5 + (dz / d) * 1.5 };
+};
+
+// ---- crafting -------------------------------------------------------------------------
+
+// Our own early-game table (§B1): a group name stands for any of its ids.
+const GROUPS = { planks: PLANKS, cobble: ["cobblestone", "cobbled_deepslate", "blackstone"], coal: ["coal", "charcoal"] };
+const tools = (material, group) => ({
+  [`${material}_pickaxe`]: { out: 1, grid: 3, needs: [[group, 3], ["stick", 2]] },
+  [`${material}_axe`]: { out: 1, grid: 3, needs: [[group, 3], ["stick", 2]] },
+  [`${material}_shovel`]: { out: 1, grid: 3, needs: [[group, 1], ["stick", 2]] },
+  [`${material}_sword`]: { out: 1, grid: 3, needs: [[group, 2], ["stick", 1]] },
+  [`${material}_hoe`]: { out: 1, grid: 3, needs: [[group, 2], ["stick", 2]] },
+});
+export const RECIPES = {
+  ...Object.fromEntries(WOODS.map((w) => [`${w}_planks`, { out: 4, grid: 2, needs: [[`${w}_log`, 1]] }])),
+  stick: { out: 4, grid: 2, needs: [["planks", 2]] },
+  crafting_table: { out: 1, grid: 2, needs: [["planks", 4]] },
+  ...tools("wooden", "planks"),
+  ...tools("stone", "cobble"),
+  furnace: { out: 1, grid: 3, needs: [["cobble", 8]] },
+  torch: { out: 4, grid: 2, needs: [["stick", 1], ["coal", 1]] },
+  chest: { out: 1, grid: 3, needs: [["planks", 8]] },
+  bread: { out: 1, grid: 3, needs: [["wheat", 3]] },
+};
+
+/** `planks` on its own means whichever logs the bot has most of. */
+const resolveItem = (item, have) => {
+  if (item !== "planks") return item;
+  const log = LOGS.filter((l) => (have.get(l) ?? 0) > 0).sort((a, b) => have.get(b) - have.get(a))[0];
+  return log ? log.replace(/_log$/, "_planks") : "oak_planks";
+};
+
+/** A craft as a plan: { item, crafts, grid, take: [[id, n]], give: [id, n] }, or
+ * { missing: [{ need, n, have }] }, or { unknown }. `have` maps bare ids to counts. */
+export const planCraft = (rawItem, wanted, have) => {
+  const item = resolveItem(rawItem, have);
+  const r = RECIPES[item];
+  if (!r) return { unknown: item };
+  const crafts = Math.ceil(wanted / r.out);
+  const take = [];
+  const missing = [];
+  for (const [need, per] of r.needs) {
+    let n = per * crafts;
+    const ids = GROUPS[need] ?? [need];
+    const owned = ids.reduce((s, id) => s + (have.get(id) ?? 0), 0);
+    if (owned < n) {
+      missing.push({ need, n, have: owned });
+      continue;
+    }
+    for (const id of [...ids].sort((a, b) => (have.get(b) ?? 0) - (have.get(a) ?? 0))) {
+      const k = Math.min(n, have.get(id) ?? 0);
+      if (k > 0) take.push([id, k]);
+      n -= k;
+    }
+  }
+  if (missing.length) return { item, missing };
+  return { item, crafts, grid: r.grid, take, give: [item, crafts * r.out] };
+};
+
+// ---- placing --------------------------------------------------------------------------
+
+// Never placed or used (§B1): fire, explosives and anything that pours.
+// Items that aren't blocks to put down are refused too: tools, shears, bone meal, a brush
+// and spawn eggs would each do something other than place a block.
+const NEVER_PLACE = /^(lava|fire|soul_fire|tnt|tnt_minecart|flint_and_steel|fire_charge|end_crystal|respawn_anchor|shears|bone_meal|brush|bow|crossbow|trident|mace|fishing_rod|ender_pearl|ender_eye|potion|splash_potion|lingering_potion|egg|snowball)$|bucket$|_(pickaxe|axe|shovel|hoe|sword)$|_spawn_egg$/;
+// Never clicked on, unless the bot placed it itself.
+const NEVER_TOUCH = /(door|trapdoor|fence_gate|lever|button|pressure_plate|chest|barrel|shulker_box|furnace|smoker|hopper|dispenser|dropper|crafter|bed|anvil|lectern|brewing_stand|beacon|enchanting_table|ender_chest|jukebox|note_block|repeater|comparator|daylight_detector)$/;
+
+export const placeRefusal = (id) => (NEVER_PLACE.test(id) ? `the bot never places ${id}` : null);
+
+/** Why the bot may not use an item on this block, or null: it never touches a door, a
+ * lever, a button, a trapdoor or a container it didn't place. */
+export const touchRefusal = (id, placedByBot) => {
+  if (AIRS.has(bare(id)) || /water|lava/.test(bare(id))) return "nothing solid under that spot";
+  if (NEVER_TOUCH.test(bare(id)) && !placedByBot) return `the bot never uses an item on a ${bare(id)} it didn't place`;
+  return null;
+};
+
+export const isAir = (id) => AIRS.has(bare(id));
+
+const CARDINAL = [
+  { name: "south", dx: 0, dz: 1 },
+  { name: "west", dx: -1, dz: 0 },
+  { name: "north", dx: 0, dz: -1 },
+  { name: "east", dx: 1, dz: 0 },
+];
+
+/** The way a view direction mostly points. */
+export const facing = (view) => {
+  if (Math.abs(view.x) > Math.abs(view.z)) return view.x > 0 ? CARDINAL[3] : CARDINAL[1];
+  return view.z > 0 ? CARDINAL[0] : CARDINAL[2];
+};
+
+/** The block to place into: one ahead of the bot, or a given one next to it. */
+export const placeSpot = (pos, view, at) => {
+  const here = { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) };
+  if (at === "ahead") {
+    const f = facing(view);
+    return { spot: { x: here.x + f.dx, y: here.y, z: here.z + f.dz } };
+  }
+  const spot = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
+  if (dist({ x: pos.x, y: pos.y, z: pos.z }, { x: spot.x + 0.5, y: spot.y, z: spot.z + 0.5 }) > PLACE_REACH) {
+    return { why: "that spot isn't next to the bot" };
+  }
+  if (spot.x === here.x && spot.z === here.z && (spot.y === here.y || spot.y === here.y + 1)) {
+    return { why: "the bot is standing there" };
+  }
+  return { spot };
+};
+
+// ---- food and reflexes ----------------------------------------------------------------
+
+// Hunger each food gives back; foods that can poison or sicken are left out on purpose.
+export const FOOD = {
+  golden_carrot: 6, cooked_beef: 8, cooked_porkchop: 8, rabbit_stew: 10, mushroom_stew: 6,
+  beetroot_soup: 6, cooked_mutton: 6, cooked_salmon: 6, cooked_chicken: 6, bread: 5,
+  baked_potato: 5, cooked_cod: 5, cooked_rabbit: 5, pumpkin_pie: 8, apple: 4, carrot: 3,
+  beef: 3, porkchop: 3, mutton: 2, melon_slice: 2, sweet_berries: 2, cookie: 2, potato: 1,
+  beetroot: 1, dried_kelp: 1, cod: 2, salmon: 2,
+};
+
+/** The food that gives back the most, as { slot, typeId }, or undefined. */
+export const bestFood = (items) => {
+  let best;
+  for (const it of items) {
+    const v = FOOD[bare(it.typeId)];
+    if (v !== undefined && (!best || v > FOOD[bare(best.typeId)])) best = it;
+  }
+  return best;
+};
+
+/** Which reflex fires now, if any: getting away from a creeper first, then eating. */
+export const reflex = ({ hunger, hasFood, creeper, running }) => {
+  if (creeper !== undefined && creeper <= CREEPER_NEAR && running !== "flee") return "flee";
+  if (hunger !== undefined && hunger <= HUNGRY_AT && hasFood && running !== "eat" && running !== "flee") return "eat";
+  return null;
+};
+
+/** A spot FLEE_TO blocks away from a creeper, straight away from it. */
+export const fleeFrom = (pos, threat) => {
+  const dx = pos.x - threat.x;
+  const dz = pos.z - threat.z;
+  const d = Math.hypot(dx, dz) || 1;
+  return { x: pos.x + (dx / d) * FLEE_TO, z: pos.z + (dz / d) * FLEE_TO };
+};
+
+// ---- the observation ------------------------------------------------------------------
+
+// What the notable-block scan looks for, one kind a step (§2).
+export const NOTABLE = {
+  log: LOGS,
+  coal_ore: ["coal_ore", "deepslate_coal_ore"],
+  iron_ore: ["iron_ore", "deepslate_iron_ore"],
+  copper_ore: ["copper_ore", "deepslate_copper_ore"],
+  gold_ore: ["gold_ore", "deepslate_gold_ore"],
+  diamond_ore: ["diamond_ore", "deepslate_diamond_ore"],
+  water: ["water", "flowing_water"],
+  lava: ["lava", "flowing_lava"],
+  crafting_table: ["crafting_table"],
+  furnace: ["furnace", "lit_furnace"],
+  chest: ["chest"],
+  bed: ["bed"],
+};
+export const NOTABLE_KINDS = Object.keys(NOTABLE);
+
+/** The box one scan step reads around the bot. */
+export const scanBox = (pos) => ({
+  from: { x: Math.floor(pos.x) - SCAN_RADIUS, y: Math.floor(pos.y) - SCAN_HEIGHT, z: Math.floor(pos.z) - SCAN_RADIUS },
+  to: { x: Math.floor(pos.x) + SCAN_RADIUS, y: Math.floor(pos.y) + SCAN_HEIGHT, z: Math.floor(pos.z) + SCAN_RADIUS },
+});
+
+/** The nearest of the locations one scan step found, as [x, y, z], or null. */
+export const nearestOf = (pos, hits) => {
+  let best = null;
+  let bestD = Infinity;
+  for (const h of hits) {
+    const d = Math.hypot(h.x + 0.5 - pos.x, h.y - pos.y, h.z + 0.5 - pos.z);
+    if (d < bestD) {
+      best = [h.x, h.y, h.z];
+      bestD = d;
+    }
+  }
+  return best;
+};
+
+export const HOSTILE = new Set([
+  "zombie", "husk", "drowned", "zombie_villager", "skeleton", "stray", "bogged", "creeper", "spider",
+  "cave_spider", "enderman", "witch", "slime", "phantom", "pillager", "vindicator", "evoker", "ravager",
+  "vex", "blaze", "ghast", "magma_cube", "hoglin", "zoglin", "piglin_brute", "wither_skeleton",
+  "silverfish", "endermite", "guardian", "elder_guardian", "warden", "breeze", "shulker",
+]);
+
+const round = (v) => Math.round(v * 10) / 10;
+
+/** Text a player wrote (a gamertag, a name tag), marked so the backend fences it before
+ * any model reads it (§2). Never prose: always its own field. */
+export const untrusted = (text) => ({ untrusted: clean(text).slice(0, UNTRUSTED_MAX) });
+
+const phaseOf = (t) => (t < 12000 ? "day" : t < 13000 ? "dusk" : t < 23000 ? "night" : "dawn");
+
+/** The observation (§2): structured fields, never player text outside `untrusted`, and at
+ * most OBS_MAX characters once stringified, cutting the least useful parts first. */
+export const observation = (o) => {
+  const inv = {};
+  for (const it of o.items ?? []) inv[bare(it.typeId)] = (inv[bare(it.typeId)] ?? 0) + it.amount;
+  const mobs = [...(o.mobs ?? [])]
+    .map((m) => {
+      const type = bare(m.typeId);
+      const out = { type, d: round(m.d), hostile: HOSTILE.has(type) };
+      if (m.nameTag) out.tag = untrusted(m.nameTag);
+      return out;
+    })
+    .sort((a, b) => Number(b.hostile) - Number(a.hostile) || a.d - b.d);
+  const players = [...(o.players ?? [])].map((p) => ({ name: untrusted(p.name), d: round(p.d) })).sort((a, b) => a.d - b.d);
+  const blocks = {};
+  for (const k of NOTABLE_KINDS) if (o.blocks?.[k]) blocks[k] = o.blocks[k];
+  const obs = {
+    pos: { x: round(o.pos.x), y: round(o.pos.y), z: round(o.pos.z) },
+    dim: bare(o.dim),
+    facing: facing(o.view ?? { x: 0, y: 0, z: 1 }).name,
+    health: round(o.health),
+    hunger: o.hunger === undefined ? null : round(o.hunger),
+    time: { tick: o.time ?? 0, phase: phaseOf(o.time ?? 0) },
+    held: o.held ? bare(o.held) : null,
+    inv,
+    blocks,
+    mobs,
+    players,
+  };
+  const size = () => JSON.stringify(obs).length;
+  // Far mobs and players, then the rarest stacks, then the farthest blocks, go first.
+  const trims = [
+    () => obs.mobs.length > 4 && obs.mobs.pop(),
+    () => obs.players.length > 4 && obs.players.pop(),
+    () => Object.keys(obs.inv).length > 8 && delete obs.inv[Object.entries(obs.inv).sort((a, b) => a[1] - b[1])[0][0]],
+    () => obs.mobs.length > 0 && obs.mobs.pop(),
+    () => obs.players.length > 0 && obs.players.pop(),
+    () => Object.keys(obs.blocks).length > 0 && delete obs.blocks[Object.keys(obs.blocks).at(-1)],
+    () => Object.keys(obs.inv).length > 0 && delete obs.inv[Object.keys(obs.inv).at(-1)],
+  ];
+  for (const trim of trims) {
+    while (size() > OBS_MAX - 12) {
+      obs.cut = true;
+      if (!trim()) break;
+    }
+  }
+  return obs;
+};
+
+// ---- the kept inventory ---------------------------------------------------------------
+
+/** The inventory as a dynamic property holds it: [[slot, id, amount]]. Only the id and
+ * the amount are kept: an enchantment or a name is lost across a despawn. */
+export const packInventory = (slots) => JSON.stringify(slots.map(({ slot, typeId, amount }) => [slot, typeId, amount]));
+
+export const unpackInventory = (raw) => {
+  try {
+    const rows = JSON.parse(raw);
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .filter((r) => Array.isArray(r) && Number.isInteger(r[0]) && typeof r[1] === "string" && ITEM.test(r[1]) && Number.isInteger(r[2]) && r[2] > 0 && r[2] <= 64)
+      .map(([slot, typeId, amount]) => ({ slot, typeId, amount }));
+  } catch {
+    return [];
+  }
 };

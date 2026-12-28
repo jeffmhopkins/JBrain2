@@ -22,6 +22,7 @@ import {
   PauseSolidIcon,
   PlaySolidIcon,
   PlusIcon,
+  RepeatIcon,
   SpeakerIcon,
   StopIcon,
 } from "./icons";
@@ -376,6 +377,7 @@ const REMOTE_WHY: Record<string, string> = {
   busy: "The TV is busy starting a cast; try again",
   no_answer: "The TV didn't answer; try again",
   refused: "The TV's player turned it down",
+  cant_loop: "Only a YouTube video can loop",
 };
 
 /** The keys that move a range input: a scrub commits on these, not on Tab or Shift. */
@@ -418,7 +420,7 @@ function clock(seconds: number): string {
 }
 
 /** The remote for one TV's cast: where it is (a scrub bar when it can be moved through), play
- *  and pause, back 10 s and ahead 30 s, and mute. A live stream says LIVE, or how far behind
+ *  and pause, back 10 s and ahead 30 s, mute, and loop for a YouTube video. A live stream says LIVE, or how far behind
  *  live it is with a tap back to live, and its bar spans only what it can rewind. Each press
  *  waits for the TV and then reads the TV's state again; a playing video's place runs on
  *  between reads. */
@@ -592,6 +594,18 @@ function Remote({
             {row.muted ? <MutedIcon size={18} /> : <SpeakerIcon size={18} />}
           </button>
         )}
+        {row.can_loop ? (
+          <button
+            type="button"
+            className={row.loop ? "cast-float-key-on" : undefined}
+            aria-label={`Loop ${row.title} on ${row.tv_name}`}
+            aria-pressed={!!row.loop}
+            disabled={sending}
+            onClick={() => void press(row.loop ? "unloop" : "loop")}
+          >
+            <RepeatIcon size={18} />
+          </button>
+        ) : null}
       </div>
       {note ? <div className="cast-float-vol-why">{note}</div> : null}
     </fieldset>

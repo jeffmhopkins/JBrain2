@@ -46,6 +46,7 @@ const SAVED: LibraryItem = {
   buttons: 0,
   alert: false,
   has_preview: true,
+  preview_at: null,
   used_in: 0,
   created_at: "2026-12-27T18:00:00Z",
   updated_at: "2026-12-27T18:00:00Z",

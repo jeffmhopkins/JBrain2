@@ -1,6 +1,6 @@
 # Minecraft bot — the box's own model plays on our Bedrock server
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** B0✅ B1◻️ B2◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B2c◻️ B3◻️ B4◻️ B5◻️
 
 The owner wants the box's local model (Qwen4 35B-A3B on Gufo: native vision, about 90 tokens
 a second for one chat) to **actually play Minecraft on our own Bedrock server** (owner,
@@ -330,12 +330,125 @@ What B0 found on the box shapes the body:
   before installing, as `_install_wreck` reads its slot record. The switch clears whenever
   the mark or the flag goes. It has a debug route (`PUT /api/debug/minecraft/worlds/{slot}/bot`)
   and a `DEBUG_ACCESS.md` row.
+- **Built (B1a, 2026-12-28; not yet run on the box):**
+  - `jbrain-bot` answers `go_to`, `collect`, `craft`, `place`, `say`, `stop`, `respawn`
+    and `eat`, plus `protect` (the protected points) and B0's `spawn`, `despawn` and
+    `observe`. The rules are in `bot_rules.js` and the driver is a 5-tick step loop in
+    `bot.js`. Each is tested in `jbrain-sim`, refusals and reflexes included.
+  - `go_to` takes `{x, z}` or `{x, y, z}`. A hop that fails (a partial path, or 5 s with
+    no gain) is tried again at half the length: 16, then 8, then 4 blocks. The third
+    failure of one hop is `stuck`. The table's "re-planned up to 3 times" was read as
+    "3 tries a hop".
+  - `collect` counts **blocks broken**, not items picked up, and reports both (`broken`,
+    `picked`). It refuses an ore its best tool can't harvest ("needs a stone_pickaxe or
+    better"). Each block has 15 s to break, and a block that won't is skipped.
+  - `collect` takes only blocks in reach: at most 2 below or above the standing height
+    of the spot beside the block, and with a face open to the air. A tall trunk's top and
+    a buried ore are left. A walk that ends at the stand spot still out of reach counts
+    as a failed try, and the block is skipped after one failure.
+  - `say`'s 5-a-goal cap is B2's, since the pack doesn't know goals. The pack enforces
+    one line every 10 s.
+  - The reflexes run every step, with or without a verb. Their own lines carry
+    `id: null` and `status: "reflex"`, which the wrapper ignores. The interrupted verb's
+    result says `reflex`.
+  - The kept inventory is snapshotted every step, by id and amount only, so
+    enchantments and names are lost. `despawn` keeps it, and `spawn` puts it back into
+    the empty body a tick later. A death clears the snapshot unless `keepInventory` is
+    on (the drops are on the ground), so `respawn` duplicates nothing.
+  - The observation is structured JSON, capped at 1,500 characters. Gamertags and name
+    tags are `{"untrusted": …}`.
+  - **Skipping the bot by id.** The bot pack sends its entity id with
+    `system.sendScriptEvent("jb:botbody", …)` the moment it spawns the body. The jbrain
+    pack takes it only from the `Server` source and keeps the last 4 ids
+    (`jbrain-pack/scripts/botskip.js`). It was chosen over the two options in the brief:
+    a pack can't read another pack's dynamic properties, and a `jb:config` from the
+    wrapper would land after the spawn hooks had run. The welcome, the Tricorder
+    beam-in, the death, respawn and spawn-point lines, the per-player arrow and unlock
+    loop, and `/dave` all skip it. Refusing `/dave` is what keeps it off the deep-scan
+    quota, which the backend charges per `dave` question. T1's sampling already reads
+    only BDS's connected list, which never holds the bot. `parse_querytarget` also
+    passes over any entry whose `uniqueId` is a body the wrapper saw spawned.
+  - **The wrapper** (`botverbs.py`) has `GET /bot`, `POST /bot/verb`,
+    `GET /bot/result/{id}?wait_s=` (at most 20) and `POST /bot/protect`. Ids are
+    `v` + 16 random hex digits. Results go to a store of 64 kept for 10 minutes. Only
+    lines behind the full `[YYYY-MM-DD … INFO] [Scripting] [jbrain] {"ev":"bot",…}`
+    prefix reach it (`bds._BOT_LINE`), only for an issued id that hasn't had its final
+    answer, and only the schema's fields. A bot line never enters the event ring.
+    `{player}` is read from the connected list and `querytarget`.
+  - **Protected points:** before each `collect` or `place`, the debug route reads the
+    world's saved places (`app.mc_places`), beacons and gates (`markers`) and every
+    current respawn point (`spawnpoints`). These are the tables the jbrain pack already
+    fills. It first sends an `observe` and reads where the bot stands now (a 409 when
+    there's no answer), keeps the points in the bot's dimension within 48 blocks of that
+    spot on x and z, and sends them through `POST /bot/protect` with the spot as the
+    set's `center`. More than 512 is a 409, never a cut list. So is a set the pack didn't
+    confirm as loaded.
+  - **The protected window:** a set covers only 48 − 8 = 40 blocks of its center (a
+    block past that could sit next to a point left out). `collect` fixes where it began
+    and takes only blocks within 32 of that spot, so a chain of breaks can't wander. It
+    refuses outright when the bot stands outside the window, and skips any block outside
+    it. `place` refuses a spot outside it. `NEAR_BLOCKS` in `jbrain/minecraft/bot.py`
+    and `bot_rules.js` must stay equal.
+    The bot pack adds the online players' live spawn points. `collect` and `place`
+    refuse from the first chunk of a new set until its last lands. The set is kept in
+    memory only, so a reload needs a fresh send. A place saved without a height
+    protects its whole column.
+  - `place` refuses items that aren't blocks to put down: tools, shears, bone meal, a
+    brush, spawn eggs, buckets, flint and steel, fire charges and TNT. It also refuses a
+    spot within 8 blocks of a protected point.
+  - The jbrain pack's first-spawn waking (the welcome and Tricorder) and the join's
+    spawn-point line wait 3 ticks, so the bot's id lands first. The Replicator's unlock
+    look skips the bot as well. A wormhole gate still sends the bot through like anyone
+    else, which is accepted. The strict fake (an item amount outside 1 to 255 throws)
+    found a stack set to 0 in the Power Pack fold (`main.js` `fold`), fixed here.
+  - **The debug API:** `GET /api/debug/minecraft/bot`, `POST …/bot/verb` (with
+    `go_to {place, by?}` resolved from the saved places) and `GET …/bot/result/{id}`,
+    each with a `DEBUG_ACCESS.md` row. The on-box steps are `MINECRAFT_HOME_TEST.md`,
+    "The bot (B1a)".
+  - **Guesses for the box to confirm:**
+    - BDS's script line prefix.
+    - That `sendScriptEvent` arrives as `Server` before the spawn hooks' next tick.
+    - That world-spawned SimulatedPlayer methods take world coordinates.
+    - That `useItemInSlot` on food eats it within 2 s.
+    - That `dimension.runCommand("tickingarea …")` works from a script.
+    - That a SimulatedPlayer answers `minecraft:player.hunger`. If it doesn't, the
+      observation's `hunger` is null, and the pack logs one `notice` that the eat
+      reflex is off.
 - **Done when** every verb passes its `jbrain-sim` tests, and on the box `go_to` crosses
   60 blocks of rough ground, and `collect oak_log 5` and `craft crafting_table 1` work when
   sent by hand through the debug console. B0's carried box checks are answered here too: a
   server restart with the bot out, the longest log line (question 6), whether `chat()` runs
   a `/` command (7), a script `/reload` (9), and `breakBlock` timing and drops (8). The
   client join (5) waits on the owner.
+
+### B1c — Strip mining
+
+After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
+
+- **`strip_mine {y, direction, length, branch_every}`**, for example: go to y -58, dig a
+  1×2 tunnel 64 blocks east, with a 1×2 side branch every 3 blocks. The pack runs it
+  block by block, with no model call per block. The model decides only where to dig
+  and when to head home.
+- **While it digs**, the pack:
+  - places a torch about every 8 blocks;
+  - swaps to a fresh pickaxe when the one in hand is nearly worn out;
+  - stops and backs off when lava or water is next to the block it would dig next,
+    and seals that face with cobblestone if it has some;
+  - stops when the inventory is full;
+  - reports each ore it found, with its coordinates.
+- **Coming home:** it can come back to a named player or to a chest it placed, and hand
+  over what it found (dropped at the player, or put in the chest).
+- **Limits:**
+  - Only in the bot's test world until B5.
+  - It breaks only stone, deepslate, dirt, gravel, tuff and ores.
+  - Never within the protected radius of anyone's places or beds, checked for every
+    block. The protected set sent for a strip mine covers the whole tunnel's bounding
+    box (main tunnel and branches) plus the protected radius, not B1a's 48-block square
+    around the bot. The pack refuses any tunnel block outside the box the set was sent
+    for, so a tunnel never digs past what was checked.
+  - `length` at most 128.
+- **Done when** a 64-block tunnel with branches finishes on the box, and its ore list
+  matches what was mined.
 
 ### B2 — The brain: a goal becomes one agent turn on Qwen4
 
@@ -387,6 +500,158 @@ What B0 found on the box shapes the body:
 - **Done when** the daylight wood-to-pickaxe goal finishes on the box in at most 40 model
   calls and 10 minutes, at least two runs out of three, and the numbers are written here. If
   it doesn't, the numbers and where it stalled go to the owner before B3.
+
+### B2b — Home base: a bot that lives in the world (owner, 2026-12-28)
+
+The owner's goal: *"survive, collect enough to make a bed and chests, put all the inventory
+in there and then just continuously mine, making the tools it needs and sleeping at night."*
+B2's goals end after 20 minutes. This wave adds a **standing routine** that runs for as long
+as the bot's test world is loaded. It needs B1b (`smelt`, `attack`), B1c (`strip_mine`) and
+B2 (the agent and its lane), plus a box check before it starts that a SimulatedPlayer can
+sleep in a bed at all.
+
+- **New verbs** (B1's rules apply: one at a time, the protected window, the security rules):
+  - `deposit {items | "all_but_kit"}` and `withdraw {item, count}` work on a chest within 4
+    blocks that the bot placed itself.
+  - `sleep` uses a bed the bot placed. It is refused while a hostile mob is within 8 blocks.
+    It reports whether the night was skipped: that happens only if `playersSleepingPercentage`
+    counts the bot alone, which the box checks on the test world.
+  - `shear {mob}` shears a sheep (never a tamed or named one) for wool. It never attacks.
+  - `craft`'s recipe table gains the bed (3 wool + 3 planks), shears (2 iron ingots) and the
+    iron pickaxe, sword and axe.
+- **Home**
+  - The bot remembers one home: a bed, and chests next to it that it placed.
+  - Home is a protected point for everyone else, and its own chests are the only containers
+    it opens. The bot's own bed, chests and spawn point are **exempt from its own protected
+    radius**, because they are its placements (recorded when placed). Every other player's
+    points still apply around home.
+  - A first-day bootstrap builds it: wood, then a table, tools, a shelter at dusk, then
+    wool and a bed, then chests.
+- **The routine runs in the pack's code, not the model's.**
+  - The loop:
+    - check health, food and tools;
+    - craft or smelt a replacement before a pickaxe breaks (wood, then stone, then iron);
+    - strip mine;
+    - walk home when the inventory is nearly full or night falls;
+    - deposit everything but a kit (tools, food, torches);
+    - sleep, and repeat.
+  - It logs one progress line a minute: blocks mined, ores found, and what the chests hold.
+- **After a death** the routine respawns at its bed, walks back to its home, withdraws a
+  kit from its chests (or crafts one), and goes back to where it was digging. As a stated
+  exception to B1's pickup rule, it may collect its **own** drops: only around the death the
+  pack logged for the bot's recorded entity id, within 30 blocks and under 4 minutes old,
+  and nothing at all when another player's logged death is within that radius.
+- **The model is the planner, not the driver.**
+  - A routine call to Qwen4 happens only at a decision point: where to dig next, a step that
+    failed twice, or a new night. There are **at most 6 calls an hour and 60 a day**.
+  - Each call is one short turn through the same agent as B2, with the same scope.
+  - The routine has its own counters, **separate from B2's 10 goals a day**. While it runs,
+    it holds no goal slot. A goal the owner or a player sends pauses the routine, runs, and
+    then the routine resumes.
+  - Before each call it waits while an owner chat turn runs (B2's rule). The code loop
+    keeps going meanwhile, because it uses no GPU.
+- **Alone or not: a switch** (owner, 2026-12-28: "maybe I should have a toggle to turn
+  them on"). *Work while nobody's on* is a per-bot switch, **off by default**. Off, the
+  routine pauses when no real player is online, as a goal does. On, the code loop keeps
+  running alone, with model calls still capped. It is stored with the slot's bot record
+  (`bot_alone`), set by a debug route (`PUT /api/debug/minecraft/worlds/{slot}/bot-alone`)
+  with a `DEBUG_ACCESS.md` row, and is a switch on B4's Bot card. Either way the routine
+  runs only while its test world is the loaded world. A box update or a server stop ends it,
+  and it resumes from its home at the next start if the slot's `bot` switch is still on.
+- **A timer on the switch** (owner, 2026-12-28: "maybe also a timer, so like let him work
+  for eight hours").
+  - Turning the switch on takes an optional `hours` (1 to 24, or none for "until I turn it
+    off"). The same `PUT …/bot-alone` route and its `DEBUG_ACCESS.md` row carry it.
+  - It is stored as a wall-clock end time, `bot_alone_until`, beside `bot_alone`, so a
+    restart doesn't reset it. Turning the switch off clears it.
+  - The routine checks the stored end time at every step and at each start. So a timer
+    that ran out while the server was stopped is already off when it comes back.
+  - When the time passes, `bot_alone` turns itself off. The bot then acts as if the switch
+    had been off all along: if nobody is online, it finishes its current step, walks home,
+    deposits and pauses; if a player is on, it keeps working.
+  - The Bot card offers 2, 4 or 8 hours or "until off", and shows the time left.
+- **Done when**, on the box, from a fresh spawn, over one hour of real time and at least
+  three sunrises:
+  - the bot sets up a home with a bed and two chests;
+  - it slept or sheltered each night, and it died at most once;
+  - it crafted at least one replacement pickaxe and was never without one for more than a
+    minute;
+  - its chests hold at least 200 mined blocks and the ores it logged;
+  - the model made at most 20 calls over the run.
+  - The numbers are written here.
+
+### B2c — Building: the model designs, code places (owner, 2026-12-28)
+
+The owner asked for a house and simple builds: *"plan out block structures for a house and
+make him build simple structures; 35B should have decent 3D understanding."* The split is
+the same as everywhere else in this plan. The model writes a **blueprint**, and ordinary
+code checks it and places every block. The model never steers block by block. It needs B1
+(`place`), B2 (the agent) and B2b (home and chests, which hold the materials). The preview
+picture needs B3, so until B3 lands the preview is the text layers alone.
+
+- **A blueprint is short JSON in local coordinates.** Small models are much better at
+  naming shapes than at listing hundreds of coordinates, so it is built from parts:
+  - `palette`: names to blocks, such as `wall: oak_planks`, `roof: oak_stairs`.
+  - `parts`: `floor`, `walls` (a hollow box), `box` (solid or hollow), `roof` (`flat`,
+    `gable` or `hip`, with an overhang), `door`, `window`, `column`, `stairs`, `fence`
+    and `torch`, each with its position, size and facing.
+  - `layers` for small details: a list of rows of letters per height, as a last resort.
+  - A size cap of 16 × 16 × 12 and at most 600 blocks.
+- **A starter library in code**, which the model may pick from and size instead of writing
+  one: a 5 × 5 hut (the first-day home of B2b), a 7 × 9 house with a gable roof, a
+  storage shed, a watchtower and an animal pen. Each is a blueprint in the same format, so
+  it is tested the same way.
+- **The checker runs before any block is placed**, and its answers go back to the model:
+  - The parts expand to a block list, and the list must fit the cap.
+  - The footprint must be flat enough (at most 2 blocks of slope, filled or cut). Every
+    block it would clear must be on `collect`'s natural-block list or among the bot's own
+    recorded placements. The footprint, the scaffold and a margin must stay outside the
+    8-block radius of every protected point. The pack can't tell a natural block from one
+    a player placed (§6), so these lists are the guard, the same one `collect` relies on.
+  - The building must make sense: it has a door, the roof covers every inside column, and
+    a flood fill from inside escapes only through the door and windows, which is what
+    keeps mobs out.
+  - A **materials list** is checked against the bot's inventory and chests. What's
+    missing becomes a gathering list, which the B2b routine works through before
+    building.
+- **A preview the model can look at** (with B3): the checker renders the blueprint as an
+  isometric picture and as one text layer per height. The model reviews it once and may
+  revise the blueprint once before it builds.
+- **`build {blueprint, origin, facing}`** is a new verb, and it runs in pack code:
+  - Bottom-up, supports first. The bot walks to stand within reach of each block.
+  - For blocks above reach, it puts up a dirt scaffold column and takes it down after.
+  - It saves its progress after each layer, so a stop, a death or a server restart
+    resumes where it left off.
+  - It may clear only inside the footprint, and only what the checker allowed: blocks on
+    `collect`'s natural-block list and its own scaffold. `build` is the only verb that
+    removes a block it placed, and only one it recorded placing.
+  - The protected set sent with a build covers the build's bounding box plus the 8-block
+    radius, and `build` refuses to work outside it, as `strip_mine` does. The set is kept
+    in memory only, so a resume after a restart waits for a fresh send.
+  - Timing: `build` reports progress after every layer. One call runs at most 180 s, like
+    every verb, so the agent or the routine calls it again to go on. A build is one B2 goal
+    (counted once against the 10 a day); if it hits the goal's 20 minutes, the next goal
+    resumes it. Gathering missing materials is a separate goal, or B2b routine work.
+  - At the end it compares the world to the blueprint and reports any missing blocks,
+    which it then fixes, or names when it can't.
+- **Measured, not assumed.** A box eval of 20 building asks, such as "a small house by your
+  home" or "a tower with a lookout". For each, the eval records how often the first
+  blueprint passes the checker, how often it passes after one fix, and how many model calls
+  and tokens it took, with and without the preview picture. The numbers are written here.
+  The library stays the default for any kind of building the model's own designs fail at.
+- **Testing before survival gathering:** a debug route
+  (`POST /api/debug/minecraft/bot/fill-materials`, with a `DEBUG_ACCESS.md` row) fills the
+  bot's chests with a blueprint's materials, so building is tested apart from mining. It is
+  refused unless the loaded slot is `test` and its bot switch is on.
+- **Done when**, on the box, from the goal "build a small house next to your home" (sent through the
+  debug goal route; from chat once B4 lands),
+  with the materials filled by the debug route, and once more gathered by the bot itself:
+  - the bot builds at least a 7 × 7 house with walls, a door, a roof and windows;
+  - the world matches the blueprint block for block;
+  - the flood fill shows it enclosed;
+  - the build goal took at most 8 model calls (the gathering goals count apart, under
+    B2's caps);
+  - the eval's numbers are written here.
 
 ### B3 — Vision: does a picture help?
 
@@ -441,7 +706,8 @@ play in the imported world.
 - **SimulatedPlayer is built for tests.** Some events don't fire for it, and B0 lists which
   ones matter. If pathfinding or breaking is too unreliable on 1.26, B5's drone body moves
   ahead of B2.
-- **Gufo is shared.** The caps, the empty-world pause and one goal at a time keep the bot
+- **Gufo is shared.** The caps, the empty-world pause (unless B2b's work-alone switch is on,
+  when the routine's hourly and daily call caps hold instead) and one goal at a time keep the bot
   from starving the owner's chats. Its own slot role (B2) keeps it off the chat, door and
   wiki prefixes.
 - **The bot changes the world.** It changes only its test world until the owner says otherwise, the

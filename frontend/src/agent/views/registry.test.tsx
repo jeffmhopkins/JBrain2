@@ -2424,6 +2424,40 @@ describe("chart & lab_chart views", () => {
     expect(container.querySelector(".tv-cc-rv")?.textContent).toContain("96");
   });
 
+  it("keeps the marked point and the readout on the same draw across a tab switch", () => {
+    const { container } = render(<ToolView payload={labPayload} />);
+    const plot = container.querySelector(".tv-plot-wrap");
+    if (plot) fireEvent.keyDown(plot, { key: "ArrowLeft" });
+    expect(container.querySelector(".tv-cc-rv")?.textContent).toContain("96");
+    // Away to Table and back: the chart mounts again, and must mark the 96 the readout names.
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Trend" }));
+    expect(container.querySelector(".tv-cc-rv")?.textContent).toContain("96");
+    const marked = [...container.querySelectorAll(".tv-plot-pt")].findIndex((c) =>
+      c.classList.contains("sel"),
+    );
+    expect(marked).toBe(1);
+  });
+
+  it("starts the readout and the marker on the newest point together when the points change", () => {
+    const { container, rerender } = render(<ToolView payload={labPayload} />);
+    const plot = container.querySelector(".tv-plot-wrap");
+    if (plot) fireEvent.keyDown(plot, { key: "ArrowLeft" });
+    expect(container.querySelector(".tv-cc-rv")?.textContent).toContain("96");
+    const marked = () =>
+      [...container.querySelectorAll(".tv-plot-pt")].findIndex((c) => c.classList.contains("sel"));
+    // The same points read again (a transcript refresh) leave the held draw alone.
+    rerender(<ToolView payload={{ ...labPayload, data: structuredClone(labPayload.data) }} />);
+    expect(container.querySelector(".tv-cc-rv")?.textContent).toContain("96");
+    expect(marked()).toBe(1);
+    // A new draw: both move to it.
+    const data = structuredClone(labPayload.data) as { series: { points: object[] }[] };
+    data.series[0]?.points.push({ x: Date.UTC(2025, 9, 1), y: 205, flag: "normal" });
+    rerender(<ToolView payload={{ ...labPayload, data }} />);
+    expect(container.querySelector(".tv-cc-rv")?.textContent).toContain("205");
+    expect(marked()).toBe(3);
+  });
+
   it("zooms on wheel and reveals the reset control", () => {
     const { container } = render(<ToolView payload={chartPayload} />);
     expect(container.querySelector(".tv-plot-reset")).toBeNull();

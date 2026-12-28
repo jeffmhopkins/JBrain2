@@ -21,6 +21,10 @@ capture (Phase 1)
   → note_converse                  (see the conversation block below)
 ```
 
+The food tracker's notes (destination `Food` or `Weight`) never enter this workflow:
+ingest settles them with no chunks and no `note.ingested`, and `note_converse` refuses one
+(`../plans/FOOD_TRACKER_PLAN.md` §3, "Tracker notes are quiet").
+
 and the deterministic EMR half, which writes through the same core and is the
 one producer the model has no verb for (W4/D9) —
   note.ingested (health Records)

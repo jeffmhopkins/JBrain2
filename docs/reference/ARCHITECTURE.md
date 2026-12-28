@@ -177,6 +177,10 @@ note saved → event → extraction (attachments) → multi-granularity chunking
     supersession, citation anchoring) → facts & entities (cited, firewalled)
 ```
 
+- **Tracker notes skip all of it.** A meal or weigh-in note (destination `Food` or
+  `Weight`) is settled at ingest with no chunks, no embedding and no `note.ingested`, so it is
+  never extracted, integrated or asked about, and the stream, search and inbox leave it out.
+  The food tracker's own tables are where it is read (`../plans/FOOD_TRACKER_PLAN.md` §3).
 - **Chunks** are multi-granularity (paragraph-level for precision,
   section-level for context) with offsets back into the source note.
 - **Hybrid search**: pgvector dense + Postgres FTS, fused with Reciprocal

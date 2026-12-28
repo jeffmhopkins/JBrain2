@@ -125,7 +125,13 @@ instead enforced by RLS, by an owner confirmation, or by a fail-closed default.
 **No outward tool carries the owner's coordinates.** The dispatch refuses a call to any tool that
 sends its arguments off the box (`EGRESS_TOOLS`: the web tools, `run_python`, `widget`, helper briefs) when
 they hold both halves of the turn's position fix to two decimals or finer, whatever the model
-reasoned (`agent/position_gate.py`). "What is near me" goes through `nearby_places` instead: it
+reasoned (`agent/position_gate.py`). The staged NLM lookups (`lookup_condition`,
+`lookup_medication`) are checked too, and refuse any coordinate pair at all (two numbers to three
+decimals), not only the turn's own fix; they still leave a turn offline, since each sends one name
+only once the owner approves the exact request on its card. One exception: `run_python` in a turn
+with no other tool on that list and no relay back to another chat (`position_gate.offline`, a
+Brain chat), whose sandbox has no network, so a filter on the owner's own corner in a raw location
+export runs (2026-12-28). "What is near me" goes through `nearby_places` instead: it
 asks the Overpass server in `overpass_url` (empty turns it off) for a kind of place or a name
 inside a square snapped outward to a 0.05° grid, and ranks the answer on the box.
 
@@ -178,6 +184,13 @@ execution in the agent**.
 > compute tool gets a reminder on its newest tool result, at most `MAX_NUDGES` a turn and only
 > when another round follows, so a one-step answer is never touched (`agent/head_math.py`,
 > logged as `agent.head_math_nudge`).
+>
+> **Letters, too.** The model reads tokens, not letters, so jerv (v135) and the Full Brain
+> persona (system v17) send any question that turns on the letters inside words to
+> `run_python`: counting or finding a letter, spelling, anagrams, palindromes, word and
+> character counts, items in a list, alphabetical order, comparing decimals. Measured
+> 2026-12-28 on the box: 1 tool call in 8 such probes before (Brain said six days hold a "d"),
+> 12 of 12 after, and no Python on 8 ordinary questions (a capital, a definition, a poem). Rhymes stay out (sound, not spelling), and a length limit is drafted then checked.
 
 **Lean litmus test for any agent feature:** does it reuse the LLM adapter, the
 storage abstraction, RLS-scoped Postgres, and the existing job queue / review
@@ -303,7 +316,7 @@ accumulation in between.
 
 **Per-conversation model pick.** The turn's model is the `agent.turn` route by
 default, but the owner can steer a single conversation onto a different **on-box
-model** from the chat panel's Settings tab (long-pressing a conversation tab opens it
+model** from the chat panel's Settings tab (long-pressing the Research tab opens it
 there; see DESIGN.md). The pick rides `/chat` as a `model` field (a **local catalog id**,
 validated server-side — an unknown id is ignored, never routed), and the endpoint
 threads it as a per-turn `spec_override` through the router so the effort, context

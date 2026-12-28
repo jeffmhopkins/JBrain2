@@ -127,7 +127,7 @@ from jbrain.models.note_conversation import (
     note_body_sha,
     state_for_stop,
 )
-from jbrain.models.notes import Note
+from jbrain.models.notes import Note, is_tracker_destination
 from jbrain.models.owner_prefs import OwnerPrefsRepo
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notes.service import NoteInfo, NotesRepo
@@ -524,6 +524,12 @@ class NoteConverseRunner:
         # returns quietly: its conversation opens when the meal is logged and re-ingested.
         note = await self.notes.get_note(owner_ctx, note_id)
         if note is None:
+            return None
+        if is_tracker_destination(note.destination):
+            # A meal or weigh-in is the tracker's, never a note to read or ask about. Ingest
+            # emits nothing for one, but a re-run, an OCR finish or a stray event can still
+            # land here, and a pass would put the questions back in his inbox.
+            log.info("note_converse.tracker_note", note_id=note_id)
             return None
 
         # ONE note, ONE conversation — for the note's whole life, not per reading.

@@ -1211,6 +1211,31 @@ async def test_a_video_youtube_wont_describe_still_casts(kept: list[bytes], fetc
     assert casts.sent[0]["title"] == C.YOUTUBE_FALLBACK_TITLE
 
 
+async def test_a_youtube_video_asked_for_on_a_loop_is_cast_to_loop(kept: list[bytes]) -> None:
+    casts = FakeCasts()
+    tool = _tool(casts, grants=Grants((CHAT, BIG)), youtube=FakeYouTube())
+    out = await tool({"tv": "Big TV", "youtube": STREAM, "loop": True}, _ctx())
+    assert "starts over each time it ends" in _text(out)
+    assert casts.sent[0]["loop"] is True
+    # Not asked: it plays once, as ever.
+    await tool({"tv": "Big TV", "youtube": STREAM}, _ctx())
+    assert casts.sent[1]["loop"] is False
+
+
+async def test_a_looping_youtube_card_keeps_its_loop_through_approval(
+    kept: list[bytes], no_db: None
+) -> None:
+    casts, proposals = FakeCasts(), FakeProposals()
+    tool = _tool(casts, proposals=proposals, youtube=FakeYouTube())
+    await tool({"tv": "big tv", "youtube": STREAM, "loop": True}, _ctx())
+    ((_, spec),) = proposals.staged
+    assert spec.nodes[0].preview["loop"] is True
+    await _executor(casts)(OWNER_CTX, *_card(youtube=STREAM, loop=True))
+    assert casts.sent[-1]["loop"] is True
+    await _executor(casts)(OWNER_CTX, *_card(youtube=STREAM))
+    assert casts.sent[-1]["loop"] is False
+
+
 @pytest.mark.parametrize(
     ("args", "said"),
     [
@@ -1702,6 +1727,28 @@ async def test_a_remote_call_that_cannot_go_says_why(args: dict[str, Any], said:
     casts = LiveCasts(VIEWS)
     out = str(await _tool(casts)(args, _ctx()))
     assert said in out and casts.controls == []
+
+
+async def test_the_remote_loops_and_unloops_the_video_the_box_has_up() -> None:
+    casts = LiveCasts(VIEWS)
+    tool = _tool(casts)
+    out = str(await tool({"action": "loop", "tv": "Parents"}, _ctx()))
+    assert out.startswith("Looping “Dinner” on Parents")
+    out = str(await tool({"action": "unloop", "tv": "Parents"}, _ctx()))
+    assert out.startswith("Stopped looping “Dinner” on Parents")
+    assert [c[2:] for c in casts.controls] == [("loop", None), ("unloop", None)]
+
+
+async def test_a_loop_the_tv_cannot_do_says_why() -> None:
+    casts = LiveCasts(VIEWS)
+    casts.refuse_control = "cant_loop"
+    out = str(await _tool(casts)({"action": "loop", "tv": "Parents"}, _ctx()))
+    assert "only a YouTube video loops" in out
+
+
+def test_a_looping_player_says_so() -> None:
+    player = {"player_state": "PLAYING", "position": 30.0, "duration": 120.0, "loop": True}
+    assert C.player_words(player) == "playing at 0:30 of 2:00, on a loop"
 
 
 async def test_a_refused_remote_button_says_why() -> None:

@@ -43,6 +43,7 @@ from sqlalchemy.sql import update
 
 from jbrain.models.agent import TURN_WALL_CLOCK
 from jbrain.models.core import Base
+from jbrain.models.notes import not_tracker_sql
 
 log = structlog.get_logger()
 
@@ -760,6 +761,9 @@ class NoteConversationRepo:
                     "  JOIN app.notes n ON n.id = c.note_id"
                     "  JOIN app.agent_sessions s ON s.id = c.session_id"
                     " WHERE c.state = ANY(:states) AND n.deleted_at IS NULL"
+                    # A thread opened on a meal or weigh-in before tracker notes went
+                    # quiet asks about the tracker's own record; it is not his to answer.
+                    f" AND {not_tracker_sql()}"
                     " ORDER BY c.updated_at ASC, c.session_id ASC"
                     " LIMIT :limit"
                 ),

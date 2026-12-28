@@ -826,6 +826,33 @@ describe("Omnibox", () => {
     }
   });
 
+  it("holds Entry into its long press without the trailing tap toggling the row", () => {
+    vi.useFakeTimers();
+    try {
+      const onLongPressTab = vi.fn();
+      const onSegChange = vi.fn();
+      render(
+        <Omnibox
+          seg={{ row: "main", mode: "entry" }}
+          onSegChange={onSegChange}
+          onSend={vi.fn()}
+          onConversation={vi.fn()}
+          onOpenLauncher={vi.fn()}
+          onLongPressTab={onLongPressTab}
+        />,
+      );
+      const entry = screen.getByRole("tab", { name: "Entry" });
+      fireEvent.pointerDown(entry, { clientX: 10, clientY: 10 });
+      act(() => vi.advanceTimersByTime(500));
+      expect(onLongPressTab).toHaveBeenCalledWith("entry");
+      fireEvent.pointerUp(entry);
+      fireEvent.click(entry);
+      expect(onSegChange).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not fire on a quick tap (release before the hold) and still switches tabs", () => {
     vi.useFakeTimers();
     try {
@@ -856,7 +883,7 @@ describe("Omnibox", () => {
     }
   });
 
-  it("right-clicks a conversation tab into the sheet, but leaves capture tabs alone", () => {
+  it("right-clicks a main-row tab into the panel, but leaves Medical and Financial alone", () => {
     const onLongPressTab = vi.fn();
     const { rerender } = render(
       <Omnibox
@@ -871,10 +898,15 @@ describe("Omnibox", () => {
     fireEvent.contextMenu(screen.getByRole("tab", { name: "Research" }));
     expect(onLongPressTab).toHaveBeenCalledWith("research");
 
+    fireEvent.contextMenu(screen.getByRole("tab", { name: "Entry" }));
+    expect(onLongPressTab).toHaveBeenLastCalledWith("entry");
+    fireEvent.contextMenu(screen.getByRole("tab", { name: "Brain" }));
+    expect(onLongPressTab).toHaveBeenLastCalledWith("fullbrain");
+
     onLongPressTab.mockClear();
     rerender(
       <Omnibox
-        seg={{ row: "main", mode: "entry" }}
+        seg={{ row: "sub", mode: "entry" }}
         onSegChange={vi.fn()}
         onSend={vi.fn()}
         onConversation={vi.fn()}
@@ -883,7 +915,8 @@ describe("Omnibox", () => {
       />,
     );
     // Still swallowed: the browser's menu on a tab was the long-press selection's sibling.
-    expect(fireEvent.contextMenu(screen.getByRole("tab", { name: "Entry" }))).toBe(false);
+    expect(fireEvent.contextMenu(screen.getByRole("tab", { name: "Medical" }))).toBe(false);
+    expect(fireEvent.contextMenu(screen.getByRole("tab", { name: "Financial" }))).toBe(false);
     expect(onLongPressTab).not.toHaveBeenCalled();
   });
 

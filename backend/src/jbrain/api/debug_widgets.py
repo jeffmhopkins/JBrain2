@@ -295,6 +295,7 @@ async def debug_widget_library(
                 "controls": len(item.controls),
                 "alert_template": item.alert_template is not None,
                 "has_preview": item.preview_sha256 is not None,
+                "preview_at": _iso(item.preview_at),
                 "used_in": used,
                 "saved_from_chat": item.source_session_id,
                 "created_at": _iso(item.created_at),
