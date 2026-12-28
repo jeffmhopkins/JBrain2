@@ -140,6 +140,15 @@ class Provenance:
     by_owner: bool = False
 
 
+def _take_proposal(meal: FoodMeal, proposed: Provenance) -> None:
+    """The locked, waiting meal of this chat made this run's proposal, its owner's mark only
+    ever kept or lowered."""
+    if meal.approved_at is not None or str(meal.proposed_session_id) != proposed.session_id:
+        raise FoodConflict("only this chat's waiting meal can change here")
+    meal.proposed_turn_id = uuid.UUID(proposed.turn_id)
+    meal.proposed_by_owner = bool(meal.proposed_by_owner) and proposed.by_owner
+
+
 def _proposed(p: Provenance | None) -> dict[str, Any]:
     if p is None:
         return {}
@@ -539,7 +548,12 @@ class FoodRepo:
             return True
 
     async def retext_meal(
-        self, ctx: SessionContext, meal_id: str, text: str | None
+        self,
+        ctx: SessionContext,
+        meal_id: str,
+        text: str | None,
+        *,
+        proposed: Provenance | None = None,
     ) -> tuple[MealOut, bool] | None:
         """The meal's own description, as the owner retyped it. A meal still waiting for
         approval is counted again from it (True), its lines replaced by the new estimate; a
@@ -550,6 +564,10 @@ class FoodRepo:
                 return None
             if _stuck(meal):
                 raise FoodConflict(RETEXT_STUCK)
+            if proposed is not None:
+                # Checked under the lock the words change under: a tap logging it, or the
+                # meal moving chats, between the tool's read and here refuses the retype.
+                _take_proposal(meal, proposed)
             meal.note_text = text
             meal.updated_at = datetime.now(UTC)
             recount = meal.approved_at is None
@@ -743,20 +761,25 @@ class FoodRepo:
         await session.flush()
         return usual.id
 
+    async def repropose(self, ctx: SessionContext, meal_id: str, proposed: Provenance) -> None:
+        """Make a waiting meal this run's proposal (a retype, a read-back): FoodConflict unless
+        it is still this chat's and waiting. Never raises `proposed_by_owner`: a meal a turn
+        without his words proposed stays tap-only however often it is read back."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id, lock=True)
+            if meal is None:
+                raise FoodConflict("only this chat's waiting meal can change here")
+            _take_proposal(meal, proposed)
+
     async def _reproposed(
         self, session: AsyncSession, meal_id: str, proposed: Provenance | None
     ) -> None:
         if proposed is None:
             return
         meal = await self._meal(session, meal_id, lock=True)
-        if (
-            meal is None
-            or meal.approved_at is not None
-            or str(meal.proposed_session_id) != proposed.session_id
-        ):
+        if meal is None:
             raise FoodConflict("only this chat's waiting meal can change here")
-        meal.proposed_turn_id = uuid.UUID(proposed.turn_id)
-        meal.proposed_by_owner = proposed.by_owner
+        _take_proposal(meal, proposed)
 
     async def delete_item(
         self, ctx: SessionContext, item_id: str, *, proposed: Provenance | None = None

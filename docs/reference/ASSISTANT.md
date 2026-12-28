@@ -1,6 +1,6 @@
 # JBrain2 — Assistant
 
-> **Status:** Living · **Last verified:** 2026-12-27
+> **Status:** Living · **Last verified:** 2026-12-28
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ASSISTANT.md`; later ones are in git.
 
@@ -944,8 +944,8 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   included) lets `read_food_log` alone read while the rest stays off (`HealthStatsPass.food`,
   `reads(tool)`). Health statistics on covers it whatever it says. A helper or debug chat reads
   none by it (`owners_own_chat`), and a relay none at all. A Jerv task has the same switch,
-  `allowances.food_log`, on unless switched off. `log_food` keeps its own approval and is not
-  behind either switch.
+  `allowances.food_log`, on unless switched off. `log_food` keeps its own approval: the switch
+  decides only how it asks (below), never whether a meal logs without the owner.
   **The owner's own location history** sits behind the same kind of switch (owner, 2026-12-27,
   `agent/location_pass.py`): `agent_sessions.location_access` (a Jerv chat's *Location history*
   setting, migration 0404) is off by default, and while it is off a read of `where_was_i`,
@@ -997,12 +997,48 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   his saved places and Tiles itself, so his list of places and Tiles never leaves the box. Jerv (and Brain, by its wildcard) also holds one
   tracker write, **`log_food`** (F6, `agent/foodlogtools.py`): a meal proposed from this chat's
   own `general` photo or the owner's words lands held and unapproved, stamped with the chat and
-  run that proposed it, and shows as a `meal_card` whose buttons are the owner's routes. The
-  model never approves: a typed yes logs the meal only when the turn's latest owner message is a
-  plain affirmative, the meal was proposed (or last edited) in the chat's previous answer on a
-  turn that carried his words, it has a count, and the turn is a direct owner turn (no helper,
-  relay, ask-back or turn without owner words). A spoken yes stays off (`SPOKEN_APPROVAL`). A
-  favourite logs at once only when his own message names it whole, with no "no" or "don't" ahead.
+  run that proposed it. With the chat's **Food log off** it shows as a `meal_card` whose buttons
+  are the owner's routes, and everything below about the switch on is absent (the call's new
+  arguments, the wider affirmatives, the read-back, `discard`). With it **on** (the default;
+  owner, 2026-12-27: *"just really estimates need to be double-checked … not an approval
+  component, just a verbal confirmation"*) there is no card: the result tells Jerv to say the
+  total and ask, and the owner's typed yes, correction or no answers in words (`approve`;
+  `meal_id` + `edit`, or `meal_id` + `text` to retype and recount; `discard`; `meal_id` alone
+  reads a count that wasn't back). The model never approves: a yes logs the meal only when the
+  turn's latest owner message is a plain affirmative, the meal was proposed (or last edited or
+  read back) in the chat's previous answer on a turn that carried his words, it has a count, and
+  the turn is a direct owner turn (no helper, relay, ask-back or turn without owner words). With
+  the Food log on it also logs only **the total he was told**: a result that reads a total out
+  starts with the tool's own mark, `[log_food asked meal=<id> kcal=<total>]`, and the yes reads
+  the previous answer's stored `log_food` steps (`agent_turns.tools[].summary`, the handler's
+  output verbatim, which the model never writes; first line only, since item names follow) and
+  refuses unless the meal's current total is one marked there. A *still counting* answer carries
+  no mark; a count that lands, or a line changed on the Food page, after he heard the total is
+  read out again instead. A read-back (`meal_id` alone) takes only the previous answer's meal,
+  reproposes it only once its count is back, and no change ever raises `proposed_by_owner`
+  (`FoodRepo.repropose`, and every line edit and retype through `_take_proposal`); a retype is
+  checked under the meal's lock before its note is touched (`capture.retext_meal`) and again
+  inside `FoodRepo.retext_meal`. A yes makes the meal its run's before approving it, so the undo
+  on the next turn finds it logged in the answer before. **Spoken input never acts at once** (`SPOKEN_APPROVAL`, off): a spoken
+  yes, no or undo, and a spoken favourite, kcal or barcode, wait for him to type it or use Today,
+  since the desk panel can't tell who is speaking. **Clear-cut entries log at once** when typed: a
+  favourite his own message names whole, with no "no" or "don't" ahead; calories he stated (`kcal`,
+  with `text`); a barcode and weight he gave (`barcode` + `grams`, the product's per-100 g from
+  `food_refs`, `capture.capture_stated`, nothing estimated). Clear-cut means every number the entry
+  rests on is in his own latest message beside its unit (kcal/cal/calories; g/grams/ml), not inside
+  a word, version, time or range, not negated, and in a message with no link, the barcode's own
+  digits (typed with or without spaces or dashes) never counting as a weight (`_owner_said`,
+  `_owner_said_code`), in a message of at most 200 characters (`CLEAR_CUT_MAX_CHARS`, the
+  favourite's message too); anything else is held and asked like an estimate.
+  **`discard`** needs his own typed, short no or undo (`is_negative`, as strict as the yes): a
+  waiting meal only from this answer or the one before, a logged one only on an undo word
+  (`is_undo`: undo, scrap, remove, delete; a bare no answers a total, never a log) and only if
+  this tool logged it in the previous answer, by the `[log_food logged meal=<id>]` mark on that
+  result. It deletes the
+  meal's note as the card's Discard and Undo do. **A task run never logs food** (owner: *"I don't
+  think I plan on ever having a task estimate a meal"*): `log_food` refuses on
+  `HealthStatsPass.task`. A background turn reads its chat's switch
+  (`foodtools._chat_switch`) and, carrying no owner words, can only hold a meal for the Food page.
   A chat that reads a firewalled domain gives it no photo, and a run proposes at most three meals.
   Every item name it repeats is framed as data. Its result tells him the card already shows
   every line, so he answers in one sentence rather than relisting them (not on a spoken turn,
