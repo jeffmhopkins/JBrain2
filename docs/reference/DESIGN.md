@@ -4727,7 +4727,9 @@ Chosen **C — tabbed multi-view card** (`docs/mocks/chat-charts/c-tabbed-card.h
 transcript, zoom behind one tap) and **B** direct-inline-manipulation (the chart *is* the
 bubble — fewest taps, but a taller bubble and gestures sharing the scroll surface). C
 reuses the settled `hurricane_card`/`weather_card` tabbed-card paradigm: one inline card
-with a compact headline (current value · delta) over a **Trend · Table · Range** tab row
+with a compact headline (current value · delta, the delta in neutral `--text-2` whichever way
+it moves: the card can't know which direction is good, so the mocks' green/red is not used)
+over a **Trend · Table · Range** tab row
 (the generic card's third tab is **Stats**). **Trend** is the zoom/pan chart + the scrub
 readout; **Table** is the raw rows (date · value · ref · flag · source); **Range** (lab
 only) gauges each recent reading against the reference band so the in-range judgment is
