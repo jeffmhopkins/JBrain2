@@ -772,7 +772,8 @@ def _shots(
     if blend is not None and blend > 0.5 * shortest:
         raise RecipeError(
             f"crossfade_s {blend:g} is over half the shortest shot ({shortest:.1f} s); give "
-            "more seconds, fewer pictures, cut_on 4bars or even, or a shorter crossfade_s."
+            "more seconds, fewer pictures, cut_on 4bars or even, or a shorter crossfade_s (a short "
+            "clip cannot hold a long one)."
         )
     xf = (
         _r(blend)
@@ -793,12 +794,13 @@ def _clip_s(entry: dict[str, Any]) -> float:
 def _ken_burns(i: int, motion: str, rng: _Lcg) -> list[float] | None:
     """(scale, xPercent, yPercent) from and to, alternating in and out, panning no further
     than the zoom leaves room for so an edge never shows. `pan` holds one scale and only
-    slides, sideways and alternating, for music a zoom would fight."""
+    slides, all one way, for music a zoom would fight: a long dissolve between two pictures
+    sliding opposite ways reads as a ghost, while one direction reads as one camera move."""
     if motion == "none":
         return None
     if motion == "pan":
         room = (PAN_SCALE - 1) / 2 * 100 * 0.9
-        dx = room if i % 2 == 0 else -room
+        dx = room
         dy = rng.between(-0.15, 0.15) * room
         return [_r(PAN_SCALE), _r(-dx), _r(-dy), _r(PAN_SCALE), _r(dx), _r(dy)]
     lo, hi = (1.04, 1.12) if motion == "gentle" else (1.08, 1.24)

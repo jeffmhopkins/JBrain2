@@ -896,11 +896,11 @@ def test_motion_pan_slides_without_zooming() -> None:
         "slideshow", {"motion": "pan"}, _manifest(4, track=_track()), width=640, height=360
     )
     moves = [s[2] for s in _shot_data(page.html)]
-    for i, m in enumerate(moves):
+    for m in moves:
         assert isinstance(m, list)
         assert m[0] == m[3] == 1.14
-        # Alternates direction, and slides no further than the scale leaves room for.
-        assert (m[4] > 0) == (i % 2 == 0)
+        # One direction throughout, and no further than the scale leaves room for.
+        assert m[4] > 0 > m[1]
         assert abs(m[4]) <= (1.14 - 1) / 2 * 100
     assert "Z=0," in page.html
     parallax = build_recipe(
@@ -909,3 +909,21 @@ def test_motion_pan_slides_without_zooming() -> None:
     assert "Z=0," in parallax.html and "scale:1+.07*Z" in parallax.html
     gentle = build_recipe("slideshow", {}, _manifest(4), width=640, height=360)
     assert "Z=1," in gentle.html
+
+
+def test_crossfade_s_with_push_and_clips() -> None:
+    manifest = _manifest(1)
+    manifest["clips"] = [
+        {"name": f"c{i}.mp4", "sha256": "e" * 64, "duration_s": 6.0} for i in range(3)
+    ]
+    page = build_recipe(
+        "slideshow",
+        {"crossfade_s": 2, "transition": "push", "cut_on": "even"},
+        manifest,
+        width=640,
+        height=360,
+    )
+    assert "const X=2," in page.html and "T='push'" in page.html
+    # No clip's shot outlasts the clip, with half a blend counted on each blended side.
+    for shot in _shot_data(page.html)[1:]:
+        assert cast(float, shot[1]) <= 6.0
