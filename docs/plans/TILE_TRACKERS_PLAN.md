@@ -76,10 +76,15 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   up. Two causes fit: the controller still locked into the scan's legacy commands, or the Tile held
   by the phone's Tile app (a Tile takes one link at a time). So the scan now counts each Tile's
   adverts that invite a connection against those that don't, and a ring's steps open with that count
-  and the signal, naming a Tile heard only as held. Whether a ring worked tells whether the Tile is
-  at home, so Jerv and tasks need the Location pass for it; the api allows one ring per 20 s and ten
-  an hour. Not yet proven on the owner's own Tiles; the debug route's `steps` say how far a ring
-  got. Ringing from the phone, for a Tile away from home, is the next step.
+  and the signal, naming a Tile heard only as held. The retry (2026-12-28, evening) ruled both out:
+  the keys were open to a connection at -61 dBm and still timed out, while the badge, heard four
+  times as often, rang on its second connect. A Tile at rest advertises only every several seconds,
+  so a connect now waits 35 s (tile-ble-ha's wait), and the steps carry a radio trace from the
+  kernel's monitor channel: the controller's scan and connect commands, any it refused, and how the
+  connection ended. Whether a ring worked tells whether the Tile is at home, so Jerv and tasks need
+  the Location pass for it; the api allows one ring per 20 s and ten an hour. Proven on the owner's
+  badge (2026-12-28); the debug route's `steps` say how far a ring got. Ringing from the phone, for
+  a Tile away from home, is the next step.
 - **T5 ◻️ Tile's own network.** Optional and off by default: sign in to Tile with the stored pair on a
   schedule and read each Tile's crowd-sourced last location as `network` sightings.
 
