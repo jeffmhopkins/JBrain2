@@ -405,3 +405,15 @@ async def test_the_debug_route_prefers_an_exact_name() -> None:
     assert ringer.rung == [("d", "high")]
     with pytest.raises(HTTPException):
         await debug.ble_ring(debug.BleRingIn(tile="   "), _request(ringer), None)  # type: ignore[arg-type]
+
+
+async def test_a_tile_the_box_connected_to_is_not_blamed_on_another_device() -> None:
+    held = {**SCAN["tiles"][1], "rssi_max": -64, "connectable": 0, "not_connectable": 3}
+    sup = _Supervisor(
+        {
+            "/ble/scan": [_r(200, {"ok": True, "tiles": [held]})],
+            "/ble/ring": [_r(200, {"ok": False, "error": "refused", "steps": ["connected"]})],
+        }
+    )
+    out = await _ringer(sup).ring(OWNER, UUID)
+    assert out.detail == "refused"

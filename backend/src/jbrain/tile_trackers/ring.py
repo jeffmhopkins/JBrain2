@@ -121,7 +121,7 @@ class TileRinger:
         if rang.get("rang") is True:
             return RingOutcome("rang", row["name"], steps=steps)
         detail = str(rang.get("error") or "the Tile didn't take the ring")[:300]
-        if _held_elsewhere(tile):
+        if "connected" not in steps and _held_elsewhere(tile):
             detail = f"{detail}; {HELD}"[:300]
         log.info("tile_ring.failed", detail=detail, steps=steps)
         return RingOutcome("failed", row["name"], detail, steps)
@@ -169,7 +169,10 @@ def _find(scan: dict[str, Any], row: dict[str, str]) -> tuple[str, str, dict[str
     return None
 
 
-HELD = "it was only advertising as already connected, likely to the Tile app on a phone"
+HELD = (
+    "it never advertised as open to a connection, so another device, likely the Tile app"
+    " on a phone, may be holding it"
+)
 
 
 def _count(tile: dict[str, Any], key: str) -> int | None:

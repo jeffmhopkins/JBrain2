@@ -10,6 +10,7 @@ import os
 import socket
 import struct
 import threading
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -442,7 +443,9 @@ def _hci_socket(monkeypatch: pytest.MonkeyPatch, ioctl: _FakeIoctl) -> None:
         def close(self) -> None:
             pass
 
-    monkeypatch.setattr(ble_ring.socket, "socket", lambda *_a: Sock())
+    monkeypatch.setattr(
+        ble_ring, "socket", SimpleNamespace(socket=lambda *_a: Sock(), SOCK_RAW=3)
+    )
     monkeypatch.setattr(ble_ring.fcntl, "ioctl", ioctl)
 
 
@@ -470,3 +473,31 @@ def test_a_refused_power_up_is_said_and_left_alone(
     raised, step = ble_ring._adapter_up(0)
     assert raised is False and step.startswith("radio: couldn't power up")
     assert ioctl.calls == ["up"]
+
+
+def test_a_cycle_that_leaves_the_radio_down_stops_the_ring(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ioctl = _FakeIoctl([errno.EALREADY, errno.EIO])
+    _hci_socket(monkeypatch, ioctl)
+    with pytest.raises(RingError, match="couldn't reset the radio"):
+        ble_ring._adapter_up(0)
+    ioctl.up_fails = [errno.EALREADY, errno.EIO]
+    monkeypatch.setattr(ble_ring, "mgmt_set_le", lambda _d: "LE on")
+    out = ble_ring.ring("06:0D:8C:B5:1E:E2", 2, KEY, volume="high", seconds=3)
+    assert out["ok"] is False and "couldn't reset the radio" in out["error"]
+    assert out["steps"] == []
+
+
+def test_no_bluetooth_socket_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_a: Any) -> None:
+        raise OSError(errno.EAFNOSUPPORT, "no family")
+
+    monkeypatch.setattr(ble_ring, "socket", SimpleNamespace(socket=refuse, SOCK_RAW=3))
+    assert ble_ring._adapter_up(0) == (False, "radio: no socket (no family)")
+
+
+def test_an_extended_scan_response_says_nothing_about_connecting() -> None:
+    ext = bytearray(_ext_report(ADDR, TILE_AD, -61))
+    ext[2] = 0x1B  # legacy scan response to a connectable advert
+    assert ble_scan.parse_le_reports(bytes(ext))[0][4] is None
