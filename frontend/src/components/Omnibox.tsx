@@ -30,7 +30,7 @@ import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/mode
 import type { SendInput } from "../notes/useNotes";
 import { usePublishHeight } from "../publishHeight";
 import { useDictation } from "../useDictation";
-import { useBoxFade } from "./BoxFade";
+import { BoxFade } from "./BoxFade";
 import { ContextSheet, fmtContext } from "./ContextSheet";
 import {
   DictatePill,
@@ -401,8 +401,6 @@ export function Omnibox({
     onLive: showLiveWords,
   });
   const hold = useHoldToDictate(dictation);
-  // New words fade in, dictated, typed or pasted, as a streaming reply's do.
-  const fade = useBoxFade(inputRef, text);
 
   // Put the caret back after the phrase just placed: setting a textarea's value moves it to
   // the end, which would make the next phrase skip past the words after it.
@@ -842,9 +840,9 @@ export function Omnibox({
               typed(e.target.value, e.target.selectionStart ?? e.target.value.length)
             }
             aria-label="Composer"
-            style={fade.boxStyle}
           />
-          {fade.overlay}
+          {/* New words fade in, dictated, typed or pasted, as a streaming reply's do. */}
+          <BoxFade box={inputRef} text={text} />
 
           {apptRef && (
             <div className="staged-files">
