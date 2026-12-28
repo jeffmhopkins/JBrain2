@@ -55,6 +55,8 @@ MIN_BLEND_S = 0.2
 MAX_BLEND_S = 8.0
 PAN_SCALE = 1.14
 AUDIO_FADE_S = 2.0
+# Plays of one track at most: a 9 s loop still fills the longest video (MAX_SECONDS).
+MAX_REPEATS = 100
 # Silence after the last narration line when a video's length is the narration's own.
 NARRATION_TAIL_S = 1.0
 TITLE_S = 3.0
@@ -492,20 +494,32 @@ def _audio(
             )
     track = assets.track
     if track is not None:
-        track_s = _track_s(track) or length
-        plays = min(length, track_s)
+        parts.insert(0, _track_tags(track["name"], _track_s(track) or length, length))
+    return "".join(parts), spoken
+
+
+def _track_tags(name: str, track_s: float, length: float) -> str:
+    """The track from 0 s, played again back to back for as long as the video outruns it, the
+    last play faded when the video stops before it does. The mix overlaps each repeat with
+    the one before inside the music, past both songs' fades (`video.mix._crossfade`), so a
+    repeat never dips through a fade-out and a fade-in."""
+    tags: list[str] = []
+    at, n = 0.0, 0
+    while at < length - 0.05 and n < MAX_REPEATS:
+        plays = min(length - at, track_s)
+        last = at + track_s >= length - 0.05 or n + 1 == MAX_REPEATS
         fade = (
             f' data-fade-out="{_num(min(AUDIO_FADE_S, plays / 4))}"'
-            if track_s > length + 0.05
+            if last and track_s > plays + 0.05
             else ""
         )
-        parts.insert(
-            0,
-            f'<audio id="track" src="assets/{_esc(track["name"])}" data-scene="track"'
-            f' data-asset="{_esc(track["name"])}" data-start="0" data-duration="{_num(plays)}"'
-            f' data-volume="1"{fade}></audio>',
+        tags.append(
+            f'<audio id="{"track" if n == 0 else f"track{n + 1}"}" src="assets/{_esc(name)}"'
+            f' data-scene="track" data-asset="{_esc(name)}" data-start="{_num(at)}"'
+            f' data-duration="{_num(plays)}" data-volume="1"{fade}></audio>'
         )
-    return "".join(parts), spoken
+        at, n = _r(at + plays), n + 1
+    return "".join(tags)
 
 
 def with_track(page: str, manifest: dict[str, Any] | None) -> tuple[str, bool]:
@@ -526,17 +540,9 @@ def with_track(page: str, manifest: dict[str, Any] | None) -> tuple[str, bool]:
         return page, False
     track_s = _track_s(track)
     length = root.seconds() or track_s
-    plays = min(length, track_s) if track_s and length else track_s or length
-    if plays <= 0:
+    if length <= 0:
         return page, False
-    fade = (
-        f' data-fade-out="{_num(min(AUDIO_FADE_S, plays / 4))}"' if track_s > plays + 0.05 else ""
-    )
-    audio = (
-        f'<audio id="track" src="assets/{_esc(name)}" data-scene="track"'
-        f' data-asset="{_esc(name)}" data-start="0" data-duration="{_num(plays)}"'
-        f' data-volume="1"{fade}></audio>'
-    )
+    audio = _track_tags(name, track_s or length, length)
     return page[: root.end] + audio + page[root.end :], True
 
 

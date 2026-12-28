@@ -562,3 +562,137 @@ def test_a_bed_loud_from_its_first_frame_is_held_down_from_it() -> None:
     out, _ = mix_page(_page(BED), {"assets/m.wav": _loud(TARGET_LUFS, short)})
     points = _lane(out)
     assert _gain_at(points, 0) == pytest.approx(_gain_at(points, 20), abs=0.6)
+
+
+# ---- crossfading beds laid back to back ------------------------------------------------------
+
+
+def _song(seconds: float = 60.0, fade_in: float = 8.0, fade_out: float = 15.0) -> Loudness:
+    """A generated song's reading: it rises out of silence, holds at -14, and fades away."""
+
+    def level(t: float) -> float:
+        if t < fade_in:
+            return -14.0 - 40.0 * (1 - max(0.0, t) / fade_in)
+        if t > seconds - fade_out:
+            return -14.0 - 50.0 * (t - (seconds - fade_out)) / fade_out
+        return -14.0
+
+    ends = np.arange(1, int(round(seconds / STEP_S)) + 1) * STEP_S
+    return _loud(-15.0, [level(t - 1.5) for t in ends])
+
+
+def _repeat(second: str = "") -> str:
+    return _page(
+        '<audio id="mus1" src="assets/t.flac" data-start="0" data-duration="60"'
+        ' data-volume="0.45"></audio>'
+        f'<audio id="mus2" src="assets/t.flac" data-start="60" data-duration="30"'
+        f' data-volume="0.45"{second}></audio>'
+    )
+
+
+def _bed(page: str, name: str) -> dict[str, str]:
+    m = re.search(rf'<audio\b[^>]*\sid="{name}"[^>]*>', page)
+    assert m is not None
+    return mix._attrs(m.group(0))
+
+
+def test_body_of_a_song_is_between_its_fades() -> None:
+    start, end = mix.bed_body(_song())
+    assert 6.0 < start < 9.0
+    assert 44.0 < end < 47.0
+
+
+def test_a_repeated_track_crossfades_inside_its_music() -> None:
+    out, report = mix_page(_repeat(), {"assets/t.flac": _song()})
+    one, two = _bed(out, "mus1"), _bed(out, "mus2")
+    body_start, body_end = mix.bed_body(_song())
+    # The first copy stops where its fade-out would begin, and the second starts past its
+    # fade-in, overlapping it by the crossfade.
+    assert float(one["data-duration"]) == pytest.approx(body_end, abs=0.01)
+    assert float(two["data-media-start"]) == pytest.approx(body_start, abs=0.01)
+    assert float(two["data-start"]) == pytest.approx(body_end - mix.CROSSFADE_S, abs=0.01)
+    # The music still runs to where the page had it end.
+    assert float(two["data-start"]) + float(two["data-duration"]) == pytest.approx(90, abs=0.02)
+    assert any("mus2: crossfades in from mus1 over 4 s" in line for line in report.lines)
+    lane_one = json.loads(one["data-automation"])["lanes"][0]["points"]
+    lane_two = json.loads(two["data-automation"])["lanes"][0]["points"]
+    assert lane_two[0]["v"] < 0.01  # rises from silence
+    assert lane_one[-1]["v"] < 0.01  # falls to it
+
+
+def test_the_videos_own_start_and_end_keep_their_fades() -> None:
+    page = _repeat(' data-fade-out="2"').replace('id="mus1" ', 'id="mus1" data-fade-in="1" ', 1)
+    out, _ = mix_page(page, {"assets/t.flac": _song()})
+    one, two = _bed(out, "mus1"), _bed(out, "mus2")
+    assert one.get("data-fade-in") == "1"
+    assert "data-fade-out" not in one
+    assert two.get("data-fade-out") == "2"
+    assert float(one["data-start"]) == 0
+
+
+def test_data_crossfade_sets_the_overlap() -> None:
+    out, report = mix_page(_repeat(' data-crossfade="8"'), {"assets/t.flac": _song()})
+    _, body_end = mix.bed_body(_song())
+    assert float(_bed(out, "mus2")["data-start"]) == pytest.approx(body_end - 8, abs=0.01)
+    assert any("over 8 s" in line for line in report.lines)
+
+
+def test_data_crossfade_off_keeps_the_join() -> None:
+    out, report = mix_page(_repeat(' data-crossfade="off"'), {"assets/t.flac": _song()})
+    two = _bed(out, "mus2")
+    assert two["data-start"] == "60"
+    assert "data-media-start" not in two
+    assert any("left as written" in line for line in report.lines)
+
+
+def test_an_overlap_the_page_chose_is_its_own() -> None:
+    page = _repeat().replace('data-start="60"', 'data-start="50"')
+    out, report = mix_page(page, {"assets/t.flac": _song()})
+    assert _bed(out, "mus2")["data-start"] == "50"
+    assert _bed(out, "mus1")["data-duration"] == "60"
+    assert not any("crossfades" in line for line in report.lines)
+
+
+def test_an_unmeasured_bed_is_joined_as_written() -> None:
+    out, _ = mix_page(_repeat(), {"assets/t.flac": None})
+    assert _bed(out, "mus2")["data-start"] == "60"
+
+
+def test_a_short_last_repeat_still_crossfades() -> None:
+    page = _repeat().replace('data-duration="30"', 'data-duration="3"')
+    out, _ = mix_page(page, {"assets/t.flac": _song()})
+    two = _bed(out, "mus2")
+    assert float(two["data-start"]) < 50
+    assert "data-automation" in two
+
+
+def test_a_repeat_with_too_little_music_left_says_so() -> None:
+    page = _repeat().replace('data-duration="30"', 'data-duration="58"')
+    out, report = mix_page(page, {"assets/t.flac": _song()})
+    two = _bed(out, "mus2")
+    # Past its fade-in the file has less than the page asked for, so it plays to its end.
+    assert float(two["data-media-start"]) + float(two["data-duration"]) == pytest.approx(60)
+    assert any("ends" in line and "sooner" in line for line in report.lines)
+
+
+def test_three_copies_chain() -> None:
+    page = _page(
+        "".join(
+            f'<audio id="m{i}" src="assets/t.flac" data-start="{i * 60}" data-duration="60"'
+            ' data-volume="1"></audio>'
+            for i in range(3)
+        )
+    )
+    out, report = mix_page(page, {"assets/t.flac": _song()})
+    starts = [float(_bed(out, f"m{i}")["data-start"]) for i in range(3)]
+    assert starts[0] == 0 and starts[0] < starts[1] < starts[2] < 120
+    assert sum("crossfades in" in line for line in report.lines) == 2
+
+
+def test_crossfade_curves_hold_the_power() -> None:
+    times = np.arange(0.0, 10.05, STEP_S)
+    rising = mix.crossfade_db(times, 10.0, 4.0, 0.0)
+    falling = mix.crossfade_db(times, 4.0, 0.0, 4.0)
+    inside = times < 4.0
+    power = 10 ** (rising[inside] / 10) + 10 ** (falling[inside] / 10)
+    assert np.allclose(power[1:], 1.0, atol=1e-6)

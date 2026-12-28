@@ -906,8 +906,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v133: American spelling, no change in what it asks.
         # v134: ring_tile makes one play its song from the box.
         "jerv": (
-            "agent-jerv-v134",
-            "612972d45215be22b6d38000a79fa61048ff6107b0cf46e0e92fe04394aa2657",
+            "agent-jerv-v135",
+            "0d01e81846d3a6b505407a8ed7aacd381ed65c745b2bab7a464b1a2e59d9514b",
         ),
         "archivist": (
             "agent-archivist-v16",

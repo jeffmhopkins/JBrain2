@@ -40,6 +40,7 @@ import numpy as np
 import structlog
 
 from jbrain.media import AV_FORMATS, INPUT_PROTOCOLS, run_media_proc
+from jbrain.music.levels import body_span, clock
 from jbrain.video import page_root
 
 log = structlog.get_logger(__name__)
@@ -73,6 +74,19 @@ DUCK_RISE_DB_S = 15.0
 DUCK_JOIN_S = 1.5
 # A bed shorter than this is a sound effect: measured or not, it is left as written.
 MIN_BED_S = 6.0
+# Crossfades between beds laid back to back (a track repeated to fill a longer video, or one
+# song after another). A song fades in and out on its own, so a plain join dips to silence for
+# as long as both fades take; instead the earlier bed stops where its fade-out would begin and
+# the later one starts where its fade-in has finished, the two overlapping by the crossfade on
+# equal-power curves, so the level holds through the seam. A page sets the overlap with
+# `data-crossfade="<seconds>"` on the later bed, or keeps its join as written with "off"; a bed
+# it starts earlier on purpose (more than `SEAM_JOIN_S` before the other ends) is its own mix.
+CROSSFADE_S = 4.0
+MIN_CROSSFADE_S = 0.5
+MAX_CROSSFADE_S = 15.0
+SEAM_JOIN_S = 1.0
+# The bottom of a crossfade's curve: silent, as a lane point HyperFrames can multiply by.
+XFADE_FLOOR_DB = -60.0
 # Static gain clamps: HyperFrames' data-volume tops out at 3.98 (+12 dB).
 MAX_GAIN_DB = 12.0
 MIN_GAIN_DB = -24.0
@@ -292,6 +306,14 @@ def _set_attr(tag: str, name: str, value: str) -> str:
     return f"{tag[:at]} {quoted}{tag[at:]}"
 
 
+def _drop_attr(tag: str, name: str) -> str:
+    pattern = re.compile(
+        rf"""\s{re.escape(name)}(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?(?=[\s/>])""",
+        re.IGNORECASE,
+    )
+    return pattern.sub("", tag)
+
+
 def _float(value: str | None) -> float | None:
     if value is None:
         return None
@@ -321,6 +343,9 @@ class _Clip:
     length: float | None
     media_start: float
     volume: float
+    # Seconds of crossfade at the clip's start and end (`_crossfade`).
+    xf_in: float = 0.0
+    xf_out: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -480,6 +505,118 @@ def lane_points(times: np.ndarray, db: np.ndarray) -> list[dict[str, float]]:
     return [{"t": round(float(times[i]), 2), "v": round(_volume(float(db[i])), 4)} for i in keep]
 
 
+def bed_body(loud: Loudness) -> tuple[float, float]:
+    """Where a measured bed's music has faded in and starts to fade out, in file seconds. Its
+    whole length when it has no body to speak of. A short-term reading covers the 3 s before
+    it ends, so the curve is moved back 1.5 s to sit on the music it heard."""
+    span = body_span(loud.short, STEP_S)
+    if span is None:
+        return 0.0, loud.seconds
+    start, end = span
+    return max(0.0, start - 1.5), max(0.0, min(loud.seconds, end - 1.5))
+
+
+def _rate(c: _Clip) -> float:
+    return _float(c.attrs.get("data-playback-rate")) or 1.0
+
+
+def _seam_length(b: _Clip) -> float | None:
+    """The crossfade `b` asks for, CROSSFADE_S when it asks for none, None for "off"."""
+    raw = b.attrs.get("data-crossfade", "").strip().lower()
+    if raw in ("off", "none", "no", "false"):
+        return None
+    asked = _float(raw)
+    if asked is None:
+        return CROSSFADE_S
+    return min(MAX_CROSSFADE_S, max(MIN_CROSSFADE_S, asked))
+
+
+def _crossfade(clips: list[_Clip]) -> list[str]:
+    """Overlap every pair of beds laid back to back so they crossfade inside their music, not
+    through both songs' fades (owner, 2026-12-28: a repeated track left long quiet stretches
+    at each repeat). The first bed's fade-in and the last one's fade-out, the video's own start
+    and end, are left as the songs wrote them. Edits each clip and its tag in place."""
+    beds = sorted(
+        (
+            c
+            for c in clips
+            if not c.voice and c.start is not None and c.length and "data-automation" not in c.attrs
+        ),
+        key=lambda c: c.start or 0.0,
+    )
+    # Found on the page as written, then worked in order: a bed cut short moves the next seam.
+    pairs = [
+        (a, b)
+        for a, b in zip(beds, beds[1:], strict=False)
+        if a.start is not None
+        and a.length is not None
+        and b.start is not None
+        and abs(b.start - (a.start + a.length)) <= SEAM_JOIN_S
+    ]
+    lines: list[str] = []
+    for a, b in pairs:
+        name_a, name_b = a.attrs.get("id", "?"), b.attrs.get("id", "?")
+        want = _seam_length(b)
+        if want is None:
+            lines.append(f"{name_b}: data-crossfade=off, its join with {name_a} left as written")
+            continue
+        if a.loud is None or b.loud is None or not len(a.loud.short) or not len(b.loud.short):
+            continue
+        if abs(_rate(a) - 1.0) > 1e-6 or abs(_rate(b) - 1.0) > 1e-6:
+            continue
+        assert a.start is not None and a.length is not None
+        assert b.start is not None and b.length is not None
+        # Only a bed long enough to be music has a seam; a short tail is fine when it is the
+        # same file, the last repeat of a track sized to fill what was left.
+        if a.length < MIN_BED_S or (
+            b.length < MIN_BED_S and a.attrs.get("src") != b.attrs.get("src")
+        ):
+            continue
+        a_end = a.media_start + a.length
+        a_cut = min(a_end, bed_body(a.loud)[1])
+        b_in = max(b.media_start, bed_body(b.loud)[0])
+        plays_a = a_cut - a.media_start
+        if plays_a < MIN_BED_S:
+            continue
+        x = min(want, plays_a / 2)
+        silent_at = a.start + plays_a
+        b_start = silent_at - x
+        b_end = b.start + b.length
+        b_len = min(b_end - b_start, b.loud.seconds - b_in)
+        if b_len < 2 * x or x < MIN_CROSSFADE_S:
+            continue
+        skipped_out, skipped_in = a_end - a_cut, b_in - b.media_start
+        a.length, a.xf_out = plays_a, x
+        a.tag = _drop_attr(_set_attr(a.tag, "data-duration", f"{plays_a:.2f}"), "data-fade-out")
+        b.start, b.media_start, b.length, b.xf_in = b_start, b_in, b_len, x
+        tag = _drop_attr(_drop_attr(b.tag, "data-fade-in"), "data-playback-start")
+        tag = _set_attr(tag, "data-start", f"{b_start:.2f}")
+        tag = _set_attr(tag, "data-media-start", f"{b_in:.2f}")
+        b.tag = _set_attr(tag, "data-duration", f"{b_len:.2f}")
+        short = b_end - (b_start + b_len)
+        ends = f"; the music now ends {short:.1f} s sooner" if short > 0.05 else ""
+        lines.append(
+            f"{name_b}: crossfades in from {name_a} over {x:g} s at {clock(b_start)},"
+            f" past {name_a}'s {skipped_out:.1f} s fade-out and its own {skipped_in:.1f} s"
+            f" fade-in{ends}"
+        )
+    return lines
+
+
+def crossfade_db(times: np.ndarray, length: float, xf_in: float, xf_out: float) -> np.ndarray:
+    """The equal-power ramps a clip's crossfades add: up over its first `xf_in` seconds, down
+    over its last `xf_out`. Power sums to one through a seam, so the level holds."""
+    gain = np.ones_like(times)
+    if xf_in > 0:
+        rising = times < xf_in
+        gain[rising] = np.sin(0.5 * np.pi * times[rising] / xf_in)
+    if xf_out > 0:
+        falling = times > length - xf_out
+        gain[falling] *= np.cos(0.5 * np.pi * (times[falling] - (length - xf_out)) / xf_out)
+    with np.errstate(divide="ignore"):
+        return np.maximum(XFADE_FLOOR_DB, 20 * np.log10(np.clip(gain, 0.0, 1.0)))
+
+
 def _chain(chain: dict[str, Any]) -> str:
     return json.dumps(chain, separators=(",", ":"))
 
@@ -520,11 +657,16 @@ def mix_page(
             continue  # read, and silent
         voices.append((c.start, c.start + c.length, level))
 
+    lines += _crossfade(clips)
+    for i, c in enumerate(clips):
+        if c.xf_in or c.xf_out:
+            new_tags[i] = c.tag
     for i, c in enumerate(clips):
         if c.voice:
             continue
         name = c.attrs.get("id", "?")
-        if c.length is None or c.length < MIN_BED_S or c.start is None:
+        crossfaded = bool(c.xf_in or c.xf_out)
+        if c.length is None or c.start is None or (c.length < MIN_BED_S and not crossfaded):
             continue
         tag = c.tag
         gain = _static_db(c.loud, target)
@@ -550,6 +692,8 @@ def mix_page(
             if e > c.start and s < c.start + c.length
         ]
         duck = duck_db(spans, times, bed_level) if spans else np.zeros_like(times)
+        if crossfaded:
+            duck = duck + crossfade_db(times, c.length, c.xf_in, c.xf_out)
         points = lane_points(times, curve + duck)
         if points:
             if points[0]["t"] > 0:

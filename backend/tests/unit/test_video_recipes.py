@@ -14,6 +14,7 @@ from jbrain.video.recipes import (
     build_recipe,
     nearest_recipe,
     outline_from_html,
+    with_track,
 )
 from jbrain.videorender import remote_references
 
@@ -184,6 +185,36 @@ def test_capped_track_fades_out_and_a_full_track_does_not() -> None:
     assert 'data-duration="180" data-volume="1" data-fade-out="2"' in capped.html
     full = build_recipe("slideshow", {}, _manifest(track=_track(40)), width=640, height=360)
     assert "data-fade-out" not in full.html
+
+
+def test_a_video_longer_than_its_track_plays_it_again_back_to_back() -> None:
+    page = build_recipe(
+        "slideshow", {"seconds": 100}, _manifest(track=_track(40)), width=640, height=360
+    )
+    tags = re.findall(
+        r'<audio id="(track\d*)"[^>]*data-start="([^"]*)" data-duration="([^"]*)"'
+        r"([^>]*)>",
+        page.html,
+    )
+    assert [(t, float(a), float(d)) for t, a, d, _ in tags] == [
+        ("track", 0, 40),
+        ("track2", 40, 40),
+        ("track3", 80, 20),
+    ]
+    # Only the last play, cut short by the video's end, fades out; the joins are the mix's.
+    assert [("data-fade-out" in rest) for *_, rest in tags] == [False, False, True]
+
+
+def test_with_track_repeats_the_track_under_a_longer_page() -> None:
+    page = (
+        '<html><body><div id="root" data-composition-id="v" data-start="0"'
+        ' data-duration="50" data-width="640" data-height="360"></div></body></html>'
+    )
+    out, added = with_track(page, {"track": {"name": "track.mp3", "duration_s": 30}})
+    assert added
+    assert re.findall(r'id="(track\d*)"', out) == ["track", "track2"]
+    assert 'id="track2" src="assets/track.mp3" data-scene="track" data-asset="track.mp3"' in out
+    assert 'data-start="30" data-duration="20"' in out
 
 
 @pytest.mark.parametrize("bad", [4, 901, "60", True])
