@@ -93,17 +93,19 @@ const HOUR_STEPS = [1, 2, 3, 6, 12] as const;
 /** The readings from `lo` to `hi`, found by halving: `pts` is sorted by x and can hold a year of
  *  minutes, and this runs on every frame of a pan. */
 export function between(pts: ReadonlyArray<FinePt>, lo: number, hi: number): FinePt[] {
-  const first = (x: number) => {
+  // The first index whose x is past `x` (or, `inclusive` false, at or past it).
+  const cut = (x: number, inclusive: boolean) => {
     let a = 0;
     let b = pts.length;
     while (a < b) {
       const m = (a + b) >> 1;
-      if ((pts[m]?.x ?? 0) < x) a = m + 1;
+      const at = pts[m]?.x ?? 0;
+      if (at < x || (inclusive && at === x)) a = m + 1;
       else b = m;
     }
     return a;
   };
-  return pts.slice(first(lo), first(hi + Number.EPSILON));
+  return pts.slice(cut(lo, false), cut(hi, true));
 }
 
 export function compact(v: number): string {

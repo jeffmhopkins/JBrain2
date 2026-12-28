@@ -256,6 +256,9 @@ describe("TrendsView", () => {
     const pts = [0.1, 0.5, 1.2, 2.9, 3.0].map((x) => ({ x, v: x }));
     expect(between(pts, 0.5, 2.9).map((q) => q.x)).toEqual([0.5, 1.2, 2.9]);
     expect(between(pts, 4, 5)).toEqual([]);
+    // Both edges hold at day indexes far past 1, where a float's epsilon is lost.
+    const late = [300, 300.5, 301].map((x) => ({ x, v: x }));
+    expect(between(late, 300, 301).map((q) => q.x)).toEqual([300, 300.5, 301]);
   });
 
   it("pans every chart together with one drag", async () => {

@@ -107,6 +107,8 @@ function Body({
   // Each day's minute heart rate, read once the window is narrow enough to draw it.
   const [minutes, setMinutes] = useState<ReadonlyMap<string, HeartSample[]>>(new Map());
   const asked = useRef(new Set<string>());
+  // Bumped when the year is read again, so a read that started before it is dropped.
+  const generation = useRef(0);
   const dateOf = useCallback(
     (i: number) => new Date(`${days[Math.max(0, Math.min(n - 1, i))]?.date ?? today}T12:00`),
     [days, n, today],
@@ -140,16 +142,22 @@ function Body({
       // Asked once: a window that shifts while the read is out doesn't ask again.
       asked.current.add(date);
       const { t0, t1 } = dayBounds(date);
+      const gen = generation.current;
       api
         .foodHeartDay(date, tzOffsetMinutes(t0), tzOffsetMinutes(t1))
-        .then((d) => setMinutes((m) => new Map(m).set(date, d.samples)))
+        .then((d) => {
+          if (gen === generation.current) setMinutes((m) => new Map(m).set(date, d.samples));
+        })
         // A day that won't load is drawn without its minutes, and asked for again next pinch.
-        .catch(() => asked.current.delete(date));
+        .catch(() => {
+          if (gen === generation.current) asked.current.delete(date);
+        });
     }
   }, [wantKey]);
   // A sync or a reload read the year again: today's minutes have grown, so read them again too.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `trends` changing is the signal.
   useEffect(() => {
+    generation.current += 1;
     asked.current.clear();
     setMinutes(new Map());
   }, [trends]);
