@@ -110,7 +110,7 @@ DEADLINE_SLACK_S = 100
 HCI_CHANNEL_MONITOR = 2
 HCI_DEV_NONE = 0xFFFF
 SO_RCVBUFFORCE = 33
-TRACE_LINES = 24
+TRACE_LINES = 12
 
 
 class RingError(RuntimeError):
@@ -181,7 +181,13 @@ class Link:
         self.notes: list[bytes] = []
 
     @classmethod
-    def open(cls, address: str, address_type: int, timeout_s: float) -> Link:
+    def open(
+        cls,
+        address: str,
+        address_type: int,
+        timeout_s: float,
+        trace: HciTrace | None = None,
+    ) -> Link:
         sock = socket.socket(AF_BLUETOOTH, socket.SOCK_SEQPACKET, BTPROTO_L2CAP)
         try:
             libc = ctypes.CDLL(None, use_errno=True)
@@ -196,9 +202,19 @@ class Link:
                 err = ctypes.get_errno()
                 if err not in (errno.EINPROGRESS, errno.EAGAIN):
                     raise OSError(err, os.strerror(err))
-                _, ready, _ = select.select([], [sock], [], timeout_s)
-                if not ready:
-                    raise RingError("the Tile didn't accept a connection in time")
+                # Waits on the radio trace too, read as it comes: a full queue would
+                # drop the newest packets, the connect's own outcome among them.
+                watch = [trace.sock] if trace is not None and trace.sock else []
+                deadline = time.monotonic() + timeout_s
+                while True:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise RingError("the Tile didn't accept a connection in time")
+                    readable, ready, _ = select.select(watch, [sock], [], left)
+                    if readable and trace is not None:
+                        trace.drain()
+                    if ready:
+                        break
                 err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
                 if err:
                     raise OSError(err, os.strerror(err))
@@ -534,7 +550,7 @@ class HciTrace:
     def __init__(self, sock: socket.socket | None, dev_id: int) -> None:
         self.sock = sock
         self.dev_id = dev_id
-        self.note = "" if sock is not None else "radio trace: unavailable"
+        self.kept: list[tuple[int, bytes]] = []
 
     @classmethod
     def open(cls, dev_id: int) -> HciTrace:
@@ -547,37 +563,40 @@ class HciTrace:
         if libc.bind(sock.fileno(), ctypes.c_char_p(addr), len(addr)) != 0:
             sock.close()
             return cls(None, dev_id)
-        # Read only once the connects end, so the queue has to hold a busy room's
-        # adverts for both; FORCE (NET_ADMIN, which the helper has) passes rmem_max.
+        # Headroom for a busy room between reads; FORCE (NET_ADMIN, which the helper
+        # has) passes rmem_max.
         for opt in (SO_RCVBUFFORCE, socket.SO_RCVBUF):
             with contextlib.suppress(OSError):
-                sock.setsockopt(socket.SOL_SOCKET, opt, 8 << 20)
+                sock.setsockopt(socket.SOL_SOCKET, opt, 2 << 20)
                 break
         sock.setblocking(False)
         return cls(sock, dev_id)
 
-    def _packets(self) -> Iterator[tuple[int, bytes]]:
+    def drain(self) -> None:
+        """Read what has queued, keeping this adapter's packets."""
         if self.sock is None:
             return
         while True:
             try:
                 pkt = self.sock.recv(1024)
-            except (BlockingIOError, InterruptedError):
-                return
-            except OSError:
+            except OSError:  # BlockingIOError once the queue is empty
                 return
             if len(pkt) < 6:
                 continue
             opcode, index, _length = struct.unpack_from("<HHH", pkt)
             if index == self.dev_id:
-                yield opcode, pkt[6:]
+                self.kept.append((opcode, pkt[6:]))
 
-    def summary(self) -> list[str]:
+    def take(self) -> list[str]:
+        """The lines since the last take, so each connect attempt gets its own."""
         if self.sock is None:
-            return [self.note]
-        try:
-            return fold_trace(self._packets())
-        finally:
+            return ["radio trace: unavailable"]
+        self.drain()
+        packets, self.kept = self.kept, []
+        return fold_trace(packets)
+
+    def close(self) -> None:
+        if self.sock is not None:
             self.sock.close()
             self.sock = None
 
@@ -612,8 +631,8 @@ def fold_trace(
                     say(f"hci: {LE_COMMANDS[op]} refused (0x{status:02x})")
             elif event == 0x3E and body:
                 sub = body[0]
-                if sub in (0x02, 0x0D):
-                    adverts += 1
+                if sub in (0x02, 0x0D) and len(body) >= 2:
+                    adverts += body[1]  # one event can carry several reports
                 elif sub in LE_CONNECTED and len(body) >= 2:
                     say(f"hci: {LE_CONNECTED[sub]}, status 0x{body[1]:02x}")
             elif event == 0x05 and len(body) >= 4:
@@ -652,15 +671,19 @@ def ring(
         try:
             for attempt in (1, 2):
                 try:
-                    link = Link.open(address, address_type, timeout_s=CONNECT_WAIT_S)
+                    link = Link.open(
+                        address, address_type, timeout_s=CONNECT_WAIT_S, trace=trace
+                    )
+                    steps.extend(trace.take())
                     break
                 except (OSError, RingError) as exc:
+                    steps.extend(trace.take())
                     if attempt == 2 or isinstance(exc, RingTimeout):
                         raise
                     steps.append(f"connect failed ({exc}); trying again")
                     time.sleep(1.0)
         finally:
-            steps.extend(trace.summary())
+            trace.close()
         assert link is not None
         steps.append("connected")
         try:
