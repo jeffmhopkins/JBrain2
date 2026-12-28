@@ -1,17 +1,31 @@
 """Jerv's `log_food`: a meal from a chat photo or the owner's words, logged only on his
-approval (docs/plans/FOOD_TRACKER_PLAN.md F6).
+approval (docs/plans/FOOD_TRACKER_PLAN.md F6, "Logging by word").
 
 The tool proposes exactly what the PWA's Photo and Type make: a held note and an unapproved
 `general` meal with its estimate queued (`food/capture.py`), stamped with the chat and run
-that proposed it. It waits for the on-box estimate and answers with a meal card whose
-buttons are the owner's own routes (`POST /meals/{id}/approve`, `DELETE /meals/{id}`).
+that proposed it. It waits for the on-box estimate and answers in one of two ways, by the
+chat's Food log switch (`agent/health_pass.py`):
+
+- **Food log on** (owner, 2026-12-27: "just really estimates need to be double-checked … not an
+  approval component, just a verbal confirmation"): no card. An estimate is held and Jerv says
+  its total and asks; the owner's yes, typed or spoken, logs it through `approve`, his
+  correction changes it first, his no discards it. A clear-cut entry (a favourite he named,
+  calories he stated, a barcode and weight he gave) is logged at once, answered with the
+  receipt card's Undo and undone by word through `discard`.
+- **Food log off**: the meal card, whose buttons are the owner's own routes
+  (`POST /meals/{id}/approve`, `DELETE /meals/{id}`), as before.
+
+A task run never logs a meal (owner: "I don't think I plan on ever having a task estimate a
+meal").
 
 The model never approves. A typed "yes" logs the meal only when every check below holds,
 each read from what the server knows rather than from anything the model wrote: the
 turn's latest owner message is a short affirmative, the meal was proposed by this chat in
 its previous turn, it is still waiting, and the turn is the owner's own (no helper, relay,
 ask-back, task run or plan continuation, none of which carry `owner_words`). A spoken yes
-stays off until the owner chooses otherwise (`SPOKEN_APPROVAL`).
+logs only with the Food log on, where it is the whole point; with it off the card waits
+(`SPOKEN_APPROVAL`). "Clear-cut" is checked the same way: every number the entry rests on is
+in the owner's own latest message, never only in the model's call.
 
 Item names are the vision model's read of a photo, so every name the tool repeats goes
 back inside the data frame: writing on a plate or a menu cannot speak to the model.
@@ -32,13 +46,21 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.agent.attachments import AttachmentInfo, TurnAttachmentRepo
 from jbrain.agent.chat_images import _is_uuid, id_prefix
 from jbrain.agent.contracts import ViewPayload
-from jbrain.agent.foodtools import _food_session, _framed, _n, _offset_minutes, _zone
+from jbrain.agent.foodtools import (
+    _chat_switch,
+    _food_session,
+    _framed,
+    _n,
+    _offset_minutes,
+    _zone,
+)
+from jbrain.agent.health_pass import FOOD_LOG_TOOL
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.food import capture
+from jbrain.food import capture, refs
 from jbrain.food.capture import StoredPhoto
-from jbrain.food.logic import MAX_GRAMS, MAX_KCAL, meal_time_refusal
+from jbrain.food.logic import MAX_GRAMS, MAX_KCAL, ItemDraft, meal_time_refusal
 from jbrain.food.repo import FoodConflict, FoodRepo, Provenance
 from jbrain.food.views import FavouriteOut, MealOut
 from jbrain.models.agent import AgentTurn
@@ -53,20 +75,24 @@ MEAL_CARD_VIEW = "meal_card"
 ESTIMATE_WAIT_S = 90.0
 SPOKEN_WAIT_S = 20.0
 POLL_S = 1.0
-# A "yes" spoken at the desk panel, which cannot tell who is talking, does not log a meal
-# until the owner chooses so (plan §8). Turning it on is this flag; every other check stays.
+# A "yes" spoken at the desk panel, which cannot tell who is talking, does not log a meal from a
+# card (plan §8). With the Food log on he chose the spoken yes (2026-12-27), and it logs there.
 SPOKEN_APPROVAL = False
 MAX_TEXT_CHARS = 2000
 MAX_NAME_CHARS = 200
 # Meals one run may propose or change: a photo of a buffet is a handful of lines on one meal,
 # so more than this is a loop or text steering the model, not the owner logging food.
 MAX_PROPOSALS_PER_RUN = 3
-_PLEASE = r"(?:please|pls|thanks|thank you|log it|do it|go ahead)"
+_PLEASE = r"(?:please|pls|thanks|thank you|log it|log that|do it|go ahead)"
 _AFFIRMATIVE = re.compile(
-    r"^\s*(?:yes|yeah|yep|yup|ok|okay|sure|approve|approved|confirm|log it|do it|go ahead)"
+    r"^\s*(?:yes|yeah|yep|yup|ok|okay|sure|approve|approved|confirm|log it|log that|do it"
+    r"|go ahead|correct|that'?s right|that’s right|sounds (?:good|right)|perfect)"
     rf"(?:[\s,]+{_PLEASE})?[\s.!]*$",
     re.IGNORECASE,
 )
+_THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+_NUMBER = re.compile(r"(?<![\d.])\d+(?:[.,]\d+)?(?![\d])")
+_BARCODE = re.compile(r"^\d{8,14}$")
 
 
 def is_affirmative(text: str) -> bool:
@@ -76,6 +102,24 @@ def is_affirmative(text: str) -> bool:
 
 
 _NEGATION = re.compile(r"\b(?:no|not|don[’']?t|do not|never|skip|without)\b", re.IGNORECASE)
+
+
+def _owner_said(value: float, owner_words: tuple[str, ...]) -> bool:
+    """The number is one the owner's latest message states ("500 kcal", "1,200", "330ml"), so
+    the call didn't make it up or read it off a photo."""
+    if not owner_words:
+        return False
+    said = _THOUSANDS.sub("", owner_words[0])
+    return any(abs(float(n.replace(",", ".")) - value) < 0.5 for n in _NUMBER.findall(said))
+
+
+def _owner_said_code(code: str, owner_words: tuple[str, ...]) -> bool:
+    """The barcode is in the owner's latest message, spaces and dashes between its digits
+    allowed: one read off a photo is the vision model's reading, which a digit can go wrong in."""
+    if not owner_words:
+        return False
+    joined = re.sub(r"(?<=\d)[\s-](?=\d)", "", owner_words[0])
+    return re.search(rf"(?<!\d){re.escape(code)}(?!\d)", joined) is not None
 
 
 def _favourite_named(name: str, owner_words: tuple[str, ...]) -> bool:
@@ -101,6 +145,10 @@ def _turn_refusal(ctx: ToolContext) -> str | None:
     if not ctx.owner_words:
         return "Only the owner approves a meal, from his own message in this chat."
     return None
+
+
+def _task_run(ctx: ToolContext) -> bool:
+    return ctx.health_stats is not None and ctx.health_stats.task
 
 
 def _provenance(ctx: ToolContext) -> Provenance:
@@ -244,6 +292,49 @@ def _waiting_lead(meal: MealOut, spoken: bool) -> str:
     )
 
 
+def _asking_lead(meal: MealOut, ctx: ToolContext) -> str:
+    """The Food log's held estimate: no card, so Jerv asks in words."""
+    if not _provenance(ctx).by_owner:
+        return (
+            "Held, NOT logged. This turn isn't the owner's own message, so it can't be "
+            "confirmed here: he logs it from Today on the Food page, where it waits as Needs "
+            "review. No card is shown."
+        )
+    if meal.status == "estimating":
+        return (
+            "Held, NOT logged: the count isn't back yet. Say it is still counting; when he "
+            f"asks again, call log_food with meal_id={meal.id} alone to read it. No card is "
+            "shown, so don't mention one."
+        )
+    if meal.status == "failed" or not meal.items:
+        return (
+            "Held, NOT logged: the estimate failed. Ask him what it was and how much, then add "
+            f"the lines with meal_id={meal.id} and edit; or he fixes it on the Food page."
+        )
+    return (
+        f"Held, NOT logged. Tell the owner the total, {_n(meal.kcal)} kcal, in a sentence (it "
+        "is an estimate) and ask whether that's right. On his yes, call log_food with "
+        f"approve={meal.id}. If he corrects it, change it first: meal_id={meal.id} with edit "
+        "for a line, or with text to count it again from his words, then ask again. If he says "
+        f"no, call log_food with discard={meal.id}. No card is shown, so don't mention one."
+    )
+
+
+def _logged_lead(meal: MealOut, what: str) -> str:
+    return (
+        f"Logged {what}. Tell him in one sentence what you logged and its total, "
+        f"{_n(meal.kcal)} kcal. If he says undo, call log_food with discard={meal.id}; on a "
+        "screen the receipt below has Undo too."
+    )
+
+
+def _answer(meal: MealOut, ctx: ToolContext, *, verbal: bool, card_lead: str) -> ToolOutput:
+    """A waiting meal's answer: the Food log's words with no card, or the card."""
+    if verbal:
+        return ToolOutput(meal_text(meal, _asking_lead(meal, ctx)), result_brief=_brief(meal))
+    return _card(meal, card_lead, spoken=ctx.spoken)
+
+
 async def _previous_assistant_run(
     maker: async_sessionmaker[AsyncSession], ctx: SessionContext, session_id: str
 ) -> str | None:
@@ -331,10 +422,25 @@ def build_food_log_handlers(
             result_brief="refused",
         )
 
-    async def propose(arguments: dict, ctx: ToolContext, session: SessionContext) -> ToolOutput:
+    async def food_log_on(ctx: ToolContext) -> bool:
+        """The chat's Food log switch (or Health statistics, which covers it): a chat turn
+        carries its pass, a background turn reads its chat's own."""
+        granted = ctx.health_stats or await _chat_switch(maker, ctx)
+        return granted.reads(FOOD_LOG_TOOL)
+
+    async def propose(
+        arguments: dict, ctx: ToolContext, session: SessionContext, verbal: bool
+    ) -> ToolOutput:
         text_raw = arguments.get("text")
         text = text_raw.strip()[:MAX_TEXT_CHARS] if isinstance(text_raw, str) else ""
         photo_raw = arguments.get("photo")
+        if arguments.get("kcal") is not None or arguments.get("barcode"):
+            if photo_raw:
+                return ToolOutput(
+                    "Give kcal or a barcode without a photo: a photo is estimated, and those "
+                    "are already counted."
+                )
+            return await stated(arguments, text, ctx, session, verbal)
         if not text and not photo_raw:
             return ToolOutput("log_food needs a photo (this chat's attachment id) or text.")
         when = _eaten_at(arguments.get("eaten_at"), ctx)
@@ -368,9 +474,102 @@ def build_food_log_handlers(
         except (FoodConflict, capture.CaptureDeleted, capture.CaptureBusy) as exc:
             return ToolOutput(f"Couldn't propose the meal: {exc}.")
         meal = await wait_estimate(meal, ctx, session)
-        return _card(meal, _waiting_lead(meal, ctx.spoken), spoken=ctx.spoken)
+        return _answer(meal, ctx, verbal=verbal, card_lead=_waiting_lead(meal, ctx.spoken))
 
-    async def favourite(arguments: dict, ctx: ToolContext, session: SessionContext) -> ToolOutput:
+    async def stated(
+        arguments: dict, text: str, ctx: ToolContext, session: SessionContext, verbal: bool
+    ) -> ToolOutput:
+        """A meal already counted: the owner's own kcal, or a barcode's product at his weight.
+        Nothing is estimated. Logged at once with the Food log on when every number it rests on
+        is in his own latest message; otherwise held like an estimate."""
+        kcal, grams = arguments.get("kcal"), arguments.get("grams")
+        for value, top in ((kcal, MAX_KCAL), (grams, MAX_GRAMS)):
+            if value is not None and (
+                not isinstance(value, (int, float))
+                or isinstance(value, bool)
+                or not 0 <= value <= top
+            ):
+                return ToolOutput(f"kcal and grams must be numbers from 0 to {top}.")
+        code = str(arguments.get("barcode") or "").strip()
+        when = _eaten_at(arguments.get("eaten_at"), ctx)
+        if isinstance(when, str):
+            return ToolOutput(when)
+        at, tz = when
+        words = ctx.owner_words
+        if code:
+            if not _BARCODE.match(code):
+                return ToolOutput("barcode must be its 8 to 14 digits.")
+            if grams is None or grams <= 0:
+                return ToolOutput("A barcode needs grams: how much of it he had.")
+            found = await refs.lookup(maker, ctx.session, code)
+            if not found:
+                return ToolOutput(
+                    "No product has that barcode in the box's food tables. Log it from his "
+                    "words instead (text), which is estimated.",
+                    result_brief="no match",
+                )
+            ref = found[0]
+            share = float(grams) / 100
+            name = f"{ref.name} ({ref.brand})" if ref.brand else ref.name
+            line = ItemDraft(
+                name=name[:MAX_NAME_CHARS],
+                grams=float(grams),
+                kcal=ref.kcal * share,
+                protein_g=ref.protein_g * share,
+                carbs_g=ref.carbs_g * share,
+                fat_g=ref.fat_g * share,
+                source="owner",
+                ref_source=ref.source,
+                ref_id=ref.source_id,
+                ref_name=ref.name,
+            )
+            body = text or name
+            clear = _owner_said_code(code, words) and _owner_said(float(grams), words)
+        else:
+            if not text:
+                return ToolOutput("kcal needs text: what he had.")
+            assert kcal is not None
+            line = ItemDraft(
+                name=text[:MAX_NAME_CHARS],
+                grams=float(grams or 0),
+                kcal=float(kcal),
+                protein_g=0.0,
+                carbs_g=0.0,
+                fat_g=0.0,
+                source="owner",
+            )
+            body = text
+            clear = _owner_said(float(kcal), words) and (
+                grams is None or _owner_said(float(grams), words)
+            )
+        now = verbal and clear and _turn_refusal(ctx) is None
+        if (capped := await over_cap(ctx, session)) is not None:
+            return capped
+        try:
+            meal = await capture.capture_stated(
+                notes,
+                food,
+                maker,
+                session,
+                principal_id=session.principal_id,
+                client_id=_client_id("stated", ctx, f"{code}|{kcal}|{grams}|{text}"),
+                text=body,
+                lines=[line],
+                eaten_at=at,
+                tz_offset_minutes=tz,
+                log_now=now,
+                proposed=_provenance(ctx),
+            )
+        except (FoodConflict, capture.CaptureDeleted, capture.CaptureBusy) as exc:
+            return ToolOutput(f"Couldn't log the meal: {exc}.")
+        if meal.approved_at is not None:
+            what = "the barcode's product at his weight" if code else "the calories he gave"
+            return _card(meal, _logged_lead(meal, what), spoken=ctx.spoken, logged_now=True)
+        return _answer(meal, ctx, verbal=verbal, card_lead=_waiting_lead(meal, ctx.spoken))
+
+    async def favourite(
+        arguments: dict, ctx: ToolContext, session: SessionContext, verbal: bool
+    ) -> ToolOutput:
         name = str(arguments.get("favourite") or "").strip()[:MAX_NAME_CHARS]
         fav: FavouriteOut | None = await food.favourite_by_name(session, name) if name else None
         if fav is None:
@@ -384,11 +583,11 @@ def build_food_log_handlers(
         if isinstance(when, str):
             return ToolOutput(when)
         at, tz = when
-        # Logged at once only on the owner's own words naming it, on a turn that is his and
-        # not spoken; anything else is a proposal his tap or yes logs.
+        # Logged at once only on the owner's own words naming it, on a turn that is his; a
+        # spoken one only with the Food log on. Anything else waits for his tap or yes.
         now = (
             _turn_refusal(ctx) is None
-            and not (ctx.spoken and not SPOKEN_APPROVAL)
+            and not (ctx.spoken and not (SPOKEN_APPROVAL or verbal))
             and _favourite_named(fav.name, ctx.owner_words)
         )
         if (capped := await over_cap(ctx, session)) is not None:
@@ -411,13 +610,13 @@ def build_food_log_handlers(
         if meal is None:
             return ToolOutput("That favourite was just deleted.", result_brief="gone")
         if now:
-            return _card(
-                meal,
-                "Logged the owner's favourite. He can Undo it on the card.",
-                spoken=ctx.spoken,
-                logged_now=True,
+            lead = (
+                _logged_lead(meal, "the owner's favourite")
+                if verbal
+                else "Logged the owner's favourite. He can Undo it on the card."
             )
-        return _card(meal, _waiting_lead(meal, ctx.spoken), spoken=ctx.spoken)
+            return _card(meal, lead, spoken=ctx.spoken, logged_now=True)
+        return _answer(meal, ctx, verbal=verbal, card_lead=_waiting_lead(meal, ctx.spoken))
 
     async def proposed_here(
         meal_id: str, ctx: ToolContext, session: SessionContext
@@ -428,16 +627,68 @@ def build_food_log_handlers(
             return "That isn't a meal this chat proposed."
         return meal, origin
 
-    async def edit(arguments: dict, ctx: ToolContext, session: SessionContext) -> ToolOutput:
+    def already_logged() -> ToolOutput:
+        return ToolOutput(
+            "That meal is already logged; the owner fixes it on the Food page.",
+            result_brief="refused",
+        )
+
+    async def check(
+        arguments: dict, ctx: ToolContext, session: SessionContext, verbal: bool
+    ) -> ToolOutput:
+        """Where a meal this chat proposed stands now: a count that wasn't back in time."""
         found = await proposed_here(str(arguments.get("meal_id") or ""), ctx, session)
         if isinstance(found, str):
             return ToolOutput(found, result_brief="refused")
         meal, _ = found
         if meal.approved_at is not None:
-            return ToolOutput(
-                "That meal is already logged; the owner fixes it on the Food page.",
-                result_brief="refused",
+            return ToolOutput(meal_text(meal, "Already logged."), result_brief=_brief(meal))
+        # Read out now, it is this answer's meal: the owner's next yes answers it.
+        try:
+            await food.repropose(session, meal.id, _provenance(ctx))
+        except FoodConflict:
+            return already_logged()
+        return _answer(meal, ctx, verbal=verbal, card_lead=_waiting_lead(meal, ctx.spoken))
+
+    async def retext(
+        arguments: dict, ctx: ToolContext, session: SessionContext, verbal: bool
+    ) -> ToolOutput:
+        """His correction in words ("it was two eggs, not three"): the waiting meal's
+        description retyped, and counted again from it, as the Food page's retype does."""
+        found = await proposed_here(str(arguments.get("meal_id") or ""), ctx, session)
+        if isinstance(found, str):
+            return ToolOutput(found, result_brief="refused")
+        meal, _ = found
+        if meal.approved_at is not None:
+            return already_logged()
+        words = str(arguments.get("text") or "").strip()[:MAX_TEXT_CHARS]
+        try:
+            # This run's proposal first, under the repo's lock: his next yes answers it.
+            await food.repropose(session, meal.id, _provenance(ctx))
+            updated = await capture.retext_meal(
+                notes, food, jobs, session, meal.id, words, principal_id=session.principal_id
             )
+        except FoodConflict as exc:
+            return ToolOutput(f"Couldn't change it: {exc}.", result_brief="refused")
+        if updated is None:
+            return ToolOutput("That meal was just discarded.", result_brief="gone")
+        updated = await wait_estimate(updated, ctx, session)
+        return _answer(
+            updated,
+            ctx,
+            verbal=verbal,
+            card_lead="Counted again. Still NOT logged: " + _waiting_lead(updated, ctx.spoken),
+        )
+
+    async def edit(
+        arguments: dict, ctx: ToolContext, session: SessionContext, verbal: bool
+    ) -> ToolOutput:
+        found = await proposed_here(str(arguments.get("meal_id") or ""), ctx, session)
+        if isinstance(found, str):
+            return ToolOutput(found, result_brief="refused")
+        meal, _ = found
+        if meal.approved_at is not None:
+            return already_logged()
         change = arguments.get("edit")
         if not isinstance(change, dict):
             return ToolOutput("edit must be an object: {line, grams?, kcal?, name?, remove?}.")
@@ -487,37 +738,38 @@ def build_food_log_handlers(
                 )
             )
         # The repo checks the meal is still this chat's and waiting under its lock, and makes
-        # it this run's proposal: a yes answers the card as it now stands, from the next turn.
+        # it this run's proposal: a yes answers the meal as it now stands, from the next turn.
         try:
             updated = await pending
         except FoodConflict:
-            return ToolOutput(
-                "That meal is already logged; the owner fixes it on the Food page.",
-                result_brief="refused",
-            )
+            return already_logged()
         if updated is None:
             return ToolOutput("That meal was just discarded.", result_brief="gone")
-        return _card(
+        return _answer(
             updated,
-            "Changed. Still NOT logged: " + _waiting_lead(updated, ctx.spoken),
-            spoken=ctx.spoken,
+            ctx,
+            verbal=verbal,
+            card_lead="Changed. Still NOT logged: " + _waiting_lead(updated, ctx.spoken),
         )
 
-    async def approve(arguments: dict, ctx: ToolContext, session: SessionContext) -> ToolOutput:
+    async def approve(
+        arguments: dict, ctx: ToolContext, session: SessionContext, verbal: bool
+    ) -> ToolOutput:
         meal_id = str(arguments.get("approve") or "")
         refusal = _turn_refusal(ctx)
         if refusal is not None:
             return ToolOutput(refusal, result_brief="refused")
-        if ctx.spoken and not SPOKEN_APPROVAL:
+        if ctx.spoken and not (SPOKEN_APPROVAL or verbal):
             return ToolOutput(
                 "A spoken yes doesn't log a meal: tell the owner it is waiting on the phone "
                 "for his Approve and log.",
                 result_brief="waiting on the phone",
             )
+        ask = "say yes" if verbal else "tap Approve and log on the card or reply yes"
         if not is_affirmative(ctx.owner_words[0]):
             return ToolOutput(
                 "The owner's latest message isn't a plain yes, so nothing was logged. Ask him "
-                "to tap Approve and log on the card or reply yes.",
+                f"to {ask}.",
                 result_brief="refused",
             )
         found = await proposed_here(meal_id, ctx, session)
@@ -526,26 +778,31 @@ def build_food_log_handlers(
         meal, origin = found
         assert ctx.agent_session_id is not None
         previous = await _previous_assistant_run(maker, ctx.session, ctx.agent_session_id)
-        # The proposing run itself never approves: his yes answers a card he has seen.
+        # The proposing run itself never approves: his yes answers a total he has been told.
         if previous is None or origin.turn_id != previous or origin.turn_id == ctx.run_id:
             return ToolOutput(
-                "That meal wasn't the one shown in your last answer, so a yes now doesn't "
-                "log it. The owner can tap Approve and log on its card.",
+                "That meal wasn't the one shown in your last answer, so a yes now doesn't log it. "
+                + (
+                    "Tell him its total again and ask."
+                    if verbal
+                    else "The owner can tap Approve and log on its card."
+                ),
                 result_brief="refused",
             )
         if not origin.by_owner:
             return ToolOutput(
-                "That meal was proposed on a turn the owner didn't write, so only his tap on "
-                "its card logs it.",
+                "That meal was proposed on a turn the owner didn't write, so only his tap "
+                + ("on Today in the Food page" if verbal else "on its card")
+                + " logs it.",
                 result_brief="refused",
             )
         if meal.approved_at is not None:
-            return _card(meal, "Already logged.", spoken=ctx.spoken)
+            return ToolOutput(meal_text(meal, "Already logged."), result_brief=_brief(meal))
         # As the approve route: a failed count the owner filled in by hand is his to log.
         if meal.status == "estimating" or not meal.items:
+            lead = _asking_lead(meal, ctx) if verbal else _waiting_lead(meal, ctx.spoken)
             return ToolOutput(
-                "That meal can't be logged yet: it has no count. "
-                + _waiting_lead(meal, ctx.spoken),
+                "That meal can't be logged yet: it has no count. " + lead,
                 result_brief="refused",
             )
         try:
@@ -554,12 +811,51 @@ def build_food_log_handlers(
             return ToolOutput(f"Couldn't log it: {exc}.", result_brief="refused")
         if logged is None:
             return ToolOutput("That meal was just discarded.", result_brief="gone")
+        if verbal:
+            return ToolOutput(
+                meal_text(
+                    logged,
+                    f"Logged on the owner's yes: {_n(logged.kcal)} kcal. Say so in a few words.",
+                ),
+                result_brief=_brief(logged),
+            )
         return _card(logged, "Logged on the owner's yes.", spoken=ctx.spoken)
+
+    async def discard(arguments: dict, ctx: ToolContext, session: SessionContext) -> ToolOutput:
+        """His no to a held meal, or his undo of one just logged: the meal's note deleted, as
+        the card's Discard and Undo do. Only his own turn, only this chat's meal, and a logged
+        one only from the answer just before (an Undo is for a log just made)."""
+        refusal = _turn_refusal(ctx)
+        if refusal is not None:
+            return ToolOutput(refusal, result_brief="refused")
+        found = await proposed_here(str(arguments.get("discard") or ""), ctx, session)
+        if isinstance(found, str):
+            return ToolOutput(found, result_brief="refused")
+        meal, origin = found
+        if meal.approved_at is not None:
+            assert ctx.agent_session_id is not None
+            previous = await _previous_assistant_run(maker, ctx.session, ctx.agent_session_id)
+            if origin.turn_id not in (previous, ctx.run_id):
+                return ToolOutput(
+                    "That meal was logged earlier, not in your last answer: he removes it on "
+                    "the Food page.",
+                    result_brief="refused",
+                )
+        if not await notes.delete_note(session, meal.note_id):
+            return ToolOutput("That meal was already gone.", result_brief="gone")
+        done = "Undone: the meal is off his log." if meal.approved_at else "Discarded."
+        return ToolOutput(f"{done} Say so in a few words.", result_brief="discarded")
 
     async def log_food_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         if ctx.depth > 0:
             return ToolOutput(
                 "A helper can't log food: only Jerv's own turn in the owner's chat can.",
+                result_brief="refused",
+            )
+        if _task_run(ctx):
+            return ToolOutput(
+                "A task doesn't log meals: the owner logs food himself, in a chat or on the "
+                "Food page.",
                 result_brief="refused",
             )
         session = _food_session(ctx)
@@ -572,12 +868,19 @@ def build_food_log_handlers(
                 "This chat can't log food; the owner can log it from the Food page.",
                 result_brief="refused",
             )
+        verbal = await food_log_on(ctx)
         if arguments.get("approve"):
-            return await approve(arguments, ctx, session)
+            return await approve(arguments, ctx, session, verbal)
+        if arguments.get("discard"):
+            return await discard(arguments, ctx, session)
         if arguments.get("meal_id"):
-            return await edit(arguments, ctx, session)
+            if arguments.get("edit") is not None:
+                return await edit(arguments, ctx, session, verbal)
+            if arguments.get("text"):
+                return await retext(arguments, ctx, session, verbal)
+            return await check(arguments, ctx, session, verbal)
         if arguments.get("favourite"):
-            return await favourite(arguments, ctx, session)
-        return await propose(arguments, ctx, session)
+            return await favourite(arguments, ctx, session, verbal)
+        return await propose(arguments, ctx, session, verbal)
 
     return {LOG_FOOD: log_food_tool}

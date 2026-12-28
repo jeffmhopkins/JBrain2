@@ -743,6 +743,12 @@ class FoodRepo:
         await session.flush()
         return usual.id
 
+    async def repropose(self, ctx: SessionContext, meal_id: str, proposed: Provenance) -> None:
+        """Make a waiting meal this run's proposal before a change the repo's own edit calls
+        don't carry (a retype): FoodConflict unless it is still this chat's and waiting."""
+        async with scoped_session(self._maker, ctx) as session:
+            await self._reproposed(session, meal_id, proposed)
+
     async def _reproposed(
         self, session: AsyncSession, meal_id: str, proposed: Provenance | None
     ) -> None:

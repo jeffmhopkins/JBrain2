@@ -12,6 +12,8 @@ from jbrain.agent.foodlogtools import (
     LOG_FOOD,
     SPOKEN_APPROVAL,
     _card,
+    _owner_said,
+    _owner_said_code,
     is_affirmative,
     meal_text,
 )
@@ -19,7 +21,22 @@ from jbrain.food.views import ItemOut, MealOut
 
 
 @pytest.mark.parametrize(
-    "words", ["yes", "Yes!", "yep", "yeah, log it", "log it", "do it", "approve", "ok please"]
+    "words",
+    [
+        "yes",
+        "Yes!",
+        "yep",
+        "yeah, log it",
+        "log it",
+        "do it",
+        "approve",
+        "ok please",
+        # Said aloud to a total Jerv read back (the Food log's verbal confirm).
+        "that's right",
+        "sounds good",
+        "correct",
+        "yes, log that",
+    ],
 )
 def test_a_plain_yes_is_affirmative(words: str) -> None:
     assert is_affirmative(words)
@@ -150,3 +167,29 @@ def test_a_shown_card_tells_jerv_not_to_relist_its_lines() -> None:
 
 def test_a_spoken_turn_has_no_card_in_front_of_him_so_no_such_line() -> None:
     assert CARD_SHOWS_LINES not in _card(_meal(), "Logged.", spoken=True)
+
+
+@pytest.mark.parametrize(
+    ("value", "said", "ok"),
+    [
+        (500, "a protein bar, 500 kcal", True),
+        (1200, "lunch was 1,200 calories", True),
+        (330, "a 330ml can", True),
+        (2.5, "2,5 servings", True),
+        (500, "a protein bar", False),
+        (500, "5000 kcal", False),
+        (50, "a 500 kcal bar", False),
+    ],
+)
+def test_a_stated_number_is_one_in_his_own_words(value: float, said: str, ok: bool) -> None:
+    assert _owner_said(value, (said,)) is ok
+    assert not _owner_said(value, ())
+
+
+def test_a_barcode_is_his_only_when_he_typed_it() -> None:
+    code = "5000112637922"
+    assert _owner_said_code(code, (f"log {code}",))
+    assert _owner_said_code(code, ("log 5000 1126-37922 please",))
+    assert not _owner_said_code(code, ("log 50001126379221",))
+    assert not _owner_said_code(code, ("log this can",))
+    assert not _owner_said_code(code, ())

@@ -2525,11 +2525,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "5a8c2482776395201986e1d60d2223cfa3c8f77b312c4de34135b2be195c7b6f",
         ),
-        # A meal from the chat (F6): proposed with a card, approved only by the owner.
+        # A meal from the chat (F6): a card, or with the Food log on asked in words; approved
+        # only by the owner.
         "log_food.tool": (
             "log_food",
-            1,
-            "287a0f76f599af0e085d6a51b5b9cfca07717c11f11b21f066e8cfe80e527628",
+            2,
+            "cfbad3b806e3f0d771e0767008142c6e0d06f8c9f1762be70ef466b23657cb42",
         ),
         # The box's food tables (F8a): reference data, read-only.
         "lookup_food.tool": (

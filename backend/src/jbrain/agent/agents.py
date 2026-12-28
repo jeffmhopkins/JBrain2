@@ -137,8 +137,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "read_weight",
         "read_sleep",
         "read_heart_rate",
-        # A meal from the chat (F6): proposed with a card, logged only on the owner's tap or
-        # his own typed yes (agent/foodlogtools.py).
+        # A meal from the chat (F6): logged only on the owner's tap or his own yes, asked in
+        # words with the chat's Food log on, or at once for one he counted (foodlogtools.py).
         "log_food",
         # The box's copy of USDA and Open Food Facts (F8a): public reference data, read-only.
         "lookup_food",

@@ -21,6 +21,7 @@ from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.briefs import FEED_TAG
 from jbrain.agent.chat_message_pass import AskBackPass, ChatMessagePass
 from jbrain.agent.foodlogtools import LOG_FOOD, MEAL_CARD_VIEW, build_food_log_handlers
+from jbrain.agent.health_pass import HealthStatsPass
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.transcript_store import AgentTranscript
@@ -44,6 +45,9 @@ OWNER = SessionContext(principal_kind="owner")
 JERV = OWNER
 GENERAL = OWNER
 EGGS = [ItemDraft("fried eggs", 100, 180, 12, 1, 14, "model")]
+# The chat's Food log switch: off is the card, as F6 built it; on is logging by word.
+CARD = HealthStatsPass(allowed=False, can_ask=True, food=False)
+WORDS = HealthStatsPass(allowed=False, can_ask=True, food=True)
 
 
 @pytest.fixture(autouse=True)
@@ -113,6 +117,7 @@ class _World:
 
     async def call(self, sid: str, run: str, words: tuple[str, ...], **kw: Any) -> ToolOutput:
         args = kw.pop("args")
+        kw.setdefault("health_stats", CARD)
         ctx = ToolContext(
             session=kw.pop("session", JERV),
             scopes=(),
@@ -671,3 +676,329 @@ async def test_a_proposed_favourite_counts_a_use_once_approved(
     used = await w.food.favourite_by_name(GENERAL, "afternoon latte")
     assert used is not None and used.times_used == fav.times_used + 1
     assert used.last_used_at is not None
+
+
+# --- Logging by word: the chat's Food log switch on (FOOD_TRACKER_PLAN.md "Logging by word") ---
+
+
+async def _end(w: _World, sid: str, run: str) -> None:
+    """The turn ends: its answer is the chat's previous assistant turn now."""
+    async with scoped_session(w.maker, OWNER) as s:
+        await s.execute(
+            text(
+                "INSERT INTO app.runs (id, kind, session_id, prompt_version)"
+                " VALUES (CAST(:run AS uuid), 'agent', CAST(:sid AS uuid), 'v')"
+            ),
+            {"run": run, "sid": sid},
+        )
+    await AgentTranscript(w.maker).record_answer(
+        OWNER, session_id=sid, run_id=run, assistant_text="180 kcal, right?", tools=[]
+    )
+
+
+async def _said(w: _World, sid: str, words: str, **kw: Any) -> tuple[str, ToolOutput]:
+    """A meal proposed in words with the Food log on, counted, and the turn ended."""
+    run = str(uuid.uuid4())
+    out = await w.call(sid, run, (words,), args={"text": words}, health_stats=WORDS, **kw)
+    meal_id = await _meal_of(w, sid, run)
+    await w.ready(meal_id)
+    await _end(w, sid, run)
+    return meal_id, out
+
+
+async def _meal_of(w: _World, sid: str, run: str) -> str:
+    async with scoped_session(w.maker, GENERAL) as s:
+        return (
+            await s.execute(
+                text(
+                    "SELECT id::text FROM app.food_meals WHERE proposed_session_id = CAST(:s AS"
+                    " uuid) AND proposed_turn_id = CAST(:r AS uuid)"
+                ),
+                {"s": sid, "r": run},
+            )
+        ).scalar_one()
+
+
+async def test_with_the_food_log_on_an_estimate_is_asked_in_words_and_logged_on_yes(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    meal_id, out = await _said(w, sid, "two eggs")
+    # No card: the estimate is held, and Jerv is told to ask.
+    assert out.view is None and "Held, NOT logged" in out
+    assert not await w.approved(meal_id)
+    told = await w.call(
+        sid, str(uuid.uuid4()), ("is it ready?",), args={"meal_id": meal_id}, health_stats=WORDS
+    )
+    assert told.view is None and "180 kcal" in told and f"approve={meal_id}" in told
+    # That read made it the last answer's meal again; a "yes" to an older answer is refused.
+    stale = await w.call(
+        sid, str(uuid.uuid4()), ("yes",), args={"approve": meal_id}, health_stats=WORDS
+    )
+    assert "Logged" not in stale and not await w.approved(meal_id)
+
+    meal_id, _ = await _said(w, sid, "toast")
+    yes = await w.call(
+        sid, str(uuid.uuid4()), ("yep",), args={"approve": meal_id}, health_stats=WORDS
+    )
+    assert "Logged on the owner's yes" in yes and yes.view is None
+    assert await w.approved(meal_id)
+
+
+async def test_with_the_food_log_on_a_spoken_yes_logs_and_a_relay_never_does(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    meal_id, _ = await _said(w, sid, "two eggs", spoken=True)
+    for words, extra in (
+        (("yes",), {"chat_message": ChatMessagePass(closed=True)}),
+        (("yes",), {"depth": 1}),
+        ((), {}),
+        (("yes and add toast",), {}),
+    ):
+        out = await w.call(
+            sid,
+            str(uuid.uuid4()),
+            words,
+            args={"approve": meal_id},
+            health_stats=WORDS,
+            **extra,
+        )
+        assert "Logged" not in out and not await w.approved(meal_id), (words, extra)
+    spoken = await w.call(
+        sid,
+        str(uuid.uuid4()),
+        ("that's right",),
+        args={"approve": meal_id},
+        health_stats=WORDS,
+        spoken=True,
+    )
+    assert "Logged" in spoken and await w.approved(meal_id)
+
+
+async def test_with_the_food_log_on_a_correction_changes_it_before_the_yes(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    meal_id, _ = await _said(w, sid, "three eggs")
+    fixing = str(uuid.uuid4())
+    fixed = await w.call(
+        sid,
+        fixing,
+        ("make it two eggs",),
+        args={"meal_id": meal_id, "edit": {"line": 1, "grams": 70, "kcal": 120}},
+        health_stats=WORDS,
+    )
+    assert fixed.view is None and "120 kcal" in fixed
+    await _end(w, sid, fixing)
+    retyping = str(uuid.uuid4())
+    recounted = await w.call(
+        sid,
+        retyping,
+        ("no, it was two eggs and toast",),
+        args={"meal_id": meal_id, "text": "two eggs and toast"},
+        health_stats=WORDS,
+    )
+    assert recounted.view is None and "NOT logged" in recounted
+    meal = await w.food.get_meal(GENERAL, meal_id)
+    assert meal is not None and meal.note_text == "two eggs and toast"
+    jobs = "SELECT count(*) FROM app.jobs WHERE kind = 'food_estimate' AND payload->>'meal_id' = "
+    assert await _count(maker, f"{jobs}'{meal_id}'") == 2
+    await w.ready(meal_id)
+    await _end(w, sid, retyping)
+    yes = await w.call(
+        sid, str(uuid.uuid4()), ("yes",), args={"approve": meal_id}, health_stats=WORDS
+    )
+    assert "Logged" in yes and await w.approved(meal_id)
+
+
+async def test_with_the_food_log_on_a_no_discards_only_on_his_own_turn(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    other = await w.chat()
+    meal_id, _ = await _said(w, sid, "two eggs")
+    for target, words, extra in (
+        (sid, ("no",), {"chat_message": ChatMessagePass(closed=True)}),
+        (sid, (), {}),
+        (other, ("no",), {}),
+    ):
+        out = await w.call(
+            target, str(uuid.uuid4()), words, args={"discard": meal_id}, health_stats=WORDS, **extra
+        )
+        assert out.result_brief == "refused", (target, words)
+        assert await w.food.get_meal(GENERAL, meal_id) is not None
+    out = await w.call(
+        sid, str(uuid.uuid4()), ("no, scrap that",), args={"discard": meal_id}, health_stats=WORDS
+    )
+    assert "Discarded" in out and await w.food.get_meal(GENERAL, meal_id) is None
+
+
+async def test_calories_he_stated_log_at_once_and_undo_by_word(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    run = str(uuid.uuid4())
+    words = ("log a protein bar, 1,200 kcal",)
+    out = await w.call(
+        sid, run, words, args={"text": "protein bar", "kcal": 1200}, health_stats=WORDS
+    )
+    # Logged at once, nothing estimated, with the receipt's Undo.
+    assert out.view is not None and out.view.data["approved"] is True
+    assert out.view.data["logged_now"] is True and "Logged" in out
+    meal_id = out.view.data["meal_id"]
+    meal = await w.food.get_meal(GENERAL, meal_id)
+    assert meal is not None and meal.kcal == 1200 and meal.items[0].source == "owner"
+    jobs = "SELECT count(*) FROM app.jobs WHERE kind = 'food_estimate' AND payload->>'meal_id' = "
+    assert await _count(maker, f"{jobs}'{meal_id}'") == 0
+    await _end(w, sid, run)
+    later = str(uuid.uuid4())
+    await _end(w, sid, later)
+    # An undo is for a log just made: two answers on, it's the Food page's.
+    old = await w.call(
+        sid, str(uuid.uuid4()), ("undo",), args={"discard": meal_id}, health_stats=WORDS
+    )
+    assert old.result_brief == "refused" and await w.approved(meal_id)
+
+    run = str(uuid.uuid4())
+    out = await w.call(
+        sid, run, ("a muffin, 400 kcal",), args={"text": "muffin", "kcal": 400}, health_stats=WORDS
+    )
+    assert out.view is not None
+    muffin = out.view.data["meal_id"]
+    await _end(w, sid, run)
+    undo = await w.call(
+        sid, str(uuid.uuid4()), ("undo that",), args={"discard": muffin}, health_stats=WORDS
+    )
+    assert "Undone" in undo and await w.food.get_meal(GENERAL, muffin) is None
+
+
+@pytest.mark.parametrize(
+    ("words", "extra"),
+    [
+        # A number the call gives that his message doesn't: the model's, so it's held and asked.
+        (("log a protein bar",), {"health_stats": WORDS}),
+        (("log a protein bar, 250 kcal",), {"health_stats": WORDS}),
+        # His number on a turn that isn't his own words.
+        (
+            ("log a protein bar, 300 kcal",),
+            {"health_stats": WORDS, "chat_message": ChatMessagePass(closed=True)},
+        ),
+        # With the Food log off, it is the card's, as before.
+        (("log a protein bar, 300 kcal",), {"health_stats": CARD}),
+    ],
+)
+async def test_stated_calories_not_his_or_not_on_are_held(
+    maker: async_sessionmaker,  # noqa: F811
+    words: tuple[str, ...],
+    extra: dict[str, Any],
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    run = str(uuid.uuid4())
+    out = await w.call(sid, run, words, args={"text": "protein bar", "kcal": 300}, **extra)
+    meal_id = await _meal_of(w, sid, run)
+    assert not await w.approved(meal_id) and "Logged" not in out
+    assert (out.view is not None) == (extra["health_stats"] is CARD)
+
+
+async def test_a_barcode_and_weight_he_gave_log_from_the_product(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    code = str(uuid.uuid4().int)[:13]
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text(
+                "INSERT INTO app.food_refs"
+                " (source, source_id, kind, name, brand, barcode, kcal, protein_g, carbs_g, fat_g)"
+                " VALUES ('off', :id, 'branded', 'Cola', 'Fizz', :code, 42, 0, 10.6, 0)"
+            ),
+            {"id": f"t-{code}", "code": code},
+        )
+    w = _World(maker)
+    sid = await w.chat()
+    spaced = f"{code[:4]} {code[4:]}"
+    out = await w.call(
+        sid,
+        str(uuid.uuid4()),
+        (f"log barcode {spaced}, a 330 ml can",),
+        args={"barcode": code, "grams": 330},
+        health_stats=WORDS,
+    )
+    assert out.view is not None and out.view.data["approved"] is True
+    meal = await w.food.get_meal(GENERAL, out.view.data["meal_id"])
+    assert meal is not None and meal.kcal is not None and round(meal.kcal) == round(42 * 3.3)
+    assert meal.items[0].ref_source == "off" and meal.items[0].name == "Cola (Fizz)"
+
+    # Read off a photo, not typed: the digits are the vision model's, so it's held and asked.
+    run = str(uuid.uuid4())
+    held = await w.call(
+        sid,
+        run,
+        ("log this can, 330 ml",),
+        args={"barcode": code, "grams": 330},
+        health_stats=WORDS,
+    )
+    assert held.view is None and "Held, NOT logged" in held
+    assert not await w.approved(await _meal_of(w, sid, run))
+    missing = await w.call(
+        sid,
+        str(uuid.uuid4()),
+        ("log 00000000",),
+        args={"barcode": "00000000", "grams": 10},
+        health_stats=WORDS,
+    )
+    assert missing.result_brief == "no match"
+
+
+async def test_a_task_run_never_logs_food(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    before = await _made(maker)
+    task = HealthStatsPass(allowed=True, task=True, food=True)
+    for args in ({"text": "two eggs"}, {"text": "bar", "kcal": 100}, {"favourite": "coffee"}):
+        out = await w.call(sid, str(uuid.uuid4()), ("two eggs 100",), args=args, health_stats=task)
+        assert out.result_brief == "refused" and "task" in out
+    assert await _made(maker) == before
+
+
+async def test_a_background_turn_reads_its_chats_food_log_switch(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    # No pass on the turn (a plan step, a reminder): the chat's own switch, on by default.
+    out = await w.call(sid, str(uuid.uuid4()), (), args={"text": "two eggs"}, health_stats=None)
+    assert out.view is None and "isn't the owner's own message" in out
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text("UPDATE app.agent_sessions SET food_log = false WHERE id = CAST(:s AS uuid)"),
+            {"s": sid},
+        )
+    carded = await w.call(sid, str(uuid.uuid4()), (), args={"text": "toast"}, health_stats=None)
+    assert carded.view is not None
+
+
+async def test_with_the_food_log_on_a_spoken_favourite_he_named_logs(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    await _favourite(w, sid, "Morning Coffee")
+    out = await w.call(
+        sid,
+        str(uuid.uuid4()),
+        ("log my morning coffee",),
+        args={"favourite": "morning coffee"},
+        health_stats=WORDS,
+        spoken=True,
+    )
+    assert out.view is not None and out.view.data["logged_now"] is True
+    assert f"discard={out.view.data['meal_id']}" in out
