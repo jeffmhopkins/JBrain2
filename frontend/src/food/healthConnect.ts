@@ -297,7 +297,7 @@ export async function fillGap(
   const oldest = shiftDate(today, -(SYNC_DAYS - 1));
   const lastRecent = shiftDate(synced, -(MINUTES_RECENT_DAYS - 1));
   const from = lastRecent > oldest ? lastRecent : oldest;
-  return fillRange(b, from, shiftDate(today, -MINUTES_RECENT_DAYS), SYNC_DAYS));
+  return fillRange(b, from, shiftDate(today, -MINUTES_RECENT_DAYS), SYNC_DAYS);
 }
 
 /** The one-time fill of the heart lines' minutes for the days before the routine sync's own:
