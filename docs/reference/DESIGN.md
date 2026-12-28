@@ -5434,8 +5434,10 @@ through. `LocationScreen` is now one screen, top to bottom:
   the whole range again.
 - **Week / Month**: a time bar over the whole range (*Tue 22 3:12 PM · Office*; the heat
   map gets the dot only once the owner touches it), *Nights home*, *Places*, *Driven*,
-  then **Where the time went**, one bar per place. This replaces the L7a inline digest
-  panel.
+  then **Where the time went**, one bar per place. Pressing and holding a place's row (owner
+  2026-12-28: "the same way as long pressing locations in a day view") opens the saved place,
+  or *Add place* with the pin on that name's longest stop in the range. This replaces the L7a
+  inline digest panel.
 - **Add / edit place** (owner 2026-12-24: "I'm not supposed to be putting in GPS
   coordinates"): a name, a small map with a pin to drag (or a tap to drop it) and the
   place's circle, *Use where I am* (this device's location, else the phone's newest fix
