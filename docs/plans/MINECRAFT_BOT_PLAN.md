@@ -72,7 +72,7 @@ placeholder (§6).
                    wrapper POST /command  "scriptevent jb:bot {op, id, verb, args}"
                                   │
    BDS ── jbrain-bot pack (Beta APIs, its test world only)
-            ├─ spawns/despawns the SimulatedPlayer "JB-Bot" (tag jb_bot)
+            ├─ spawns/despawns the SimulatedPlayer "JB-Bot" (known by its entity id)
             ├─ runs one verb over ticks (system.runInterval), with a timeout
             └─ logs  [jbrain] {"ev":"bot","id":…,"status":"done|failed|running","why":…,"obs":{…}}
                                   │
@@ -142,23 +142,65 @@ rest of the plan rests on, and the answers are written back into this section.
   debug API proxies the route, with a row in `DEBUG_ACCESS.md`.
 - **Flagged worlds stay put.** A snapshot of a flagged world restored or imported into an
   owner slot would make that slot experimental forever. So restore and import read the
-  incoming `level.dat` and refuse a flagged world into a slot that isn't `test`, with a
-  plain message. Two paths clear the `test` mark today without an import: the owner
-  renaming or changing the slot (`_update_slot`) and any restore (`restore_snapshot`). For a
-  slot whose `level.dat` carries the flag, both **keep** the mark, so a flagged world is
-  always a test world. The PWA shows such a slot as *test world (experimental)*. A test-world
-  reset regenerates `level.dat`, which drops the flag; that is expected, and it clears the
-  bot switch (B1).
+  incoming `level.dat`, with a plain message for a refusal. Restore refuses a flagged world
+  into a slot that isn't `test`. Import refuses a flagged world into **any** slot, test
+  slots included, because an owner import never keeps the mark. Two paths clear the `test`
+  mark today without an import: the owner renaming or changing the slot (`_update_slot`) and
+  any restore (`restore_snapshot`). For a slot that was `test` and whose `level.dat` carries
+  the flag, both **keep** the mark. **A slot never gains the mark from the flag**: only the
+  test-world route sets it, and the flag only lets a slot keep a mark it has. So a world the
+  owner flagged in-game stays an owner world. The cost is availability: the owner can't
+  import a flagged world anywhere, or restore one outside a test slot. The PWA shows a
+  flagged test slot as *test world (experimental)*. A test-world reset regenerates
+  `level.dat`, which drops the flag; that is expected, and it clears the bot switch (built
+  in B0).
 - **The bot pack, minimal.** It has `jb:bot` `spawn`, `despawn`, `go_to` and `observe`.
   `spawn` calls `spawnSimulatedPlayer` at the world spawn (or at a given block) in survival,
   and records the bot's entity id. The pack gets a `COPY` line in `Dockerfile.minecraft`
   beside the other packs. Its tests get their own supervisor module (as
   `supervisor/tests/test_minecraft_jbrain_pack.py` does for `jbrain-pack`), with a fake
   `@minecraft/server-gametest` (`SimulatedPlayer`, `spawnSimulatedPlayer`) in `jbrain-sim`.
+- **Built (the code half, 2026-12-28; the on-box answers below are still open):**
+  - `worlds.py` has a typed level.dat reader and writer (`parse_level_dat`,
+    `dump_level_dat`) that round-trip byte for byte and keep the header's storage
+    version. `set_beta_apis` writes the three tags atomically, and `beta_apis` reads the
+    flag for the slot listing.
+  - The wrapper has `POST /worlds/{slot}/experiments` and the bot switch
+    `POST /worlds/{slot}/bot`. The debug API proxies them as `POST …/worlds/{slot}/experiments`
+    and `PUT …/worlds/{slot}/bot`, each with a `DEBUG_ACCESS.md` row. The B0 switch is the one B1
+    describes; B1 keeps it.
+  - Import refuses a flagged world into any slot. Restore refuses one into a slot that
+    isn't `test`. An owner edit and a restore keep `test` only for a slot that was `test`
+    and is flagged, and never add it. `set_experiments` checks the mark again under the
+    lifecycle lock before it writes.
+  - A reset, an import or a restore without the flag clears the bot switch, and so does
+    any start that finds the mark or the flag gone.
+  - `deploy/minecraft/jbrain-bot` handles `jb:bot` `spawn`, `despawn`, `go_to` and
+    `observe`, and refuses any source but the server console. Its rules are in
+    `bot_rules.js`. It is tested in `jbrain-sim` (`bot_rules.test.mjs`, `bot.test.mjs`,
+    `fake_server_gametest.mjs`) through `supervisor/tests/test_minecraft_jbrain_bot.py`.
+    The wrapper's side is in `test_minecraft_sidecar.py`.
+  - Driving the bot needs no new route. `scriptevent jb:bot {json}` goes through
+    `POST /api/debug/minecraft/console`, and the answers come back as that call's reply
+    lines, or in `GET …/logs` for a walk's later outcome.
+  - Question 2's code answer is `botapi.py`. npm lists each build's betas as
+    `X.Y.Z-beta.<build>-stable`, for example `@minecraft/server`
+    `2.13.0-beta.1.26.71-stable` for the box's BDS 1.26.71.1. At each start that installs
+    the pack, the wrapper looks the build up and writes `X.Y.Z-beta` into the installed
+    copy's manifest. The lookup has a 15 s deadline for both modules and is cached. A
+    build with no betas listed borrows the nearest lower patch of its own release line
+    (1.26.71 for 1.26.75, never 1.26.71 for 1.26.80), and reports `fallback`, asked again
+    after 10 minutes. With no answer the shipped pins stay (`2.13.0-beta` and
+    `1.0.0-beta`), and `GET /status` reports `bot_api.state: "unverified"` with the reason.
+    An exact match reports `ok` with the versions. B0 still checks on the box that BDS loads
+    the pinned modules.
+  - The on-box steps are `MINECRAFT_HOME_TEST.md`, "The bot (B0)". Not built yet: the
+    PWA's *test world (experimental)* label.
 - **Questions to answer on 1.26.x:**
   1. Does BDS honor the `level.dat` flag, and does `@minecraft/server-gametest` load on BDS
      with no GameTest running? Canopy says yes; check it on our build.
-  2. **Which beta module versions does this BDS build take**, and can the wrapper learn them
+  2. *(Answered in code; see "Built" above. It still needs the on-box load check.)*
+     **Which beta module versions does this BDS build take**, and can the wrapper learn them
      with no PR (a content-log line naming the available versions, or a file BDS ships)? BDS
      updates are one tap in the PWA (§M3), so the pin can't depend on a code change. If
      there's no way to learn them, the bot's status says "needs an update for BDS x.y" and
@@ -177,6 +219,11 @@ rest of the plan rests on, and the answers are written back into this section.
   8. `navigateToLocation` over 50 to 100 blocks of rough ground: how often does it arrive,
      get stuck, or fall? Does `breakBlock` take the real tool-dependent time, and do the
      drops land as item entities it can walk over and pick up?
+  9. Does a script `/reload` (or a pack update while BDS runs) leave the old `JB-Bot` body
+     standing without a script handle? `spawn` looks the recorded entity id up with
+     `world.getEntity(id)` and disconnects (or removes) a leftover body before it spawns a
+     new one. Check that this works on a real body, since a plain `Player` read back may
+     refuse `remove()`.
 - **Done when** the answers are written here and `JB-Bot` walks to a block the debug API
   names.
 

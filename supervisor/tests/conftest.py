@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import os
 import sys
 import tempfile
@@ -316,6 +317,22 @@ def _mc_data_in_tmp(
     for mod in _mc_modules:
         for name, rel in MC_DATA_PATHS.items():
             monkeypatch.setattr(mod, name, data / rel if rel else data)
+
+
+@pytest.fixture(autouse=True)
+def _mc_no_npm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The wrapper looks the bot pack's betas up on npm at a start (botapi.py). No test
+    reaches the network: a test that wants an answer passes its own fetch."""
+    mc_dir = str(MC_SERVER_PY.parent)
+    if mc_dir not in sys.path:
+        sys.path.append(mc_dir)
+    # The copy server.py imports by bare name, loaded now if no test has yet.
+    mod = importlib.import_module("botapi")
+
+    def offline(url: str, _timeout: float) -> bytes:
+        raise OSError(f"no network in tests: {url}")
+
+    monkeypatch.setattr(mod, "_get", offline)
 
 
 @pytest.fixture(autouse=True, scope="session")

@@ -36,6 +36,7 @@ from typing import Any
 
 import blocks
 import bds
+import botapi
 import containers
 import entities
 import install
@@ -113,6 +114,11 @@ JBRAIN_RP_SRC = Path(__file__).resolve().parent / "jbrain-rp"
 # armed when it was created; its structures are built into it at image build.
 WRECK_PACK_SRC = Path(__file__).resolve().parent / "wreck-pack"
 WRECK_PACK_DIR = "jbrain_wreck"
+# The bot's body (docs/plans/MINECRAFT_BOT_PLAN.md §B0): a pack on the beta script
+# modules, kept apart from the stable jbrain pack so a broken beta can't take Dave down.
+# It goes only into a test world whose level.dat carries the Beta APIs flag.
+BOT_PACK_SRC = Path(__file__).resolve().parent / "jbrain-bot"
+BOT_PACK_DIR = "jbrain_bot"
 # How long a brand-new armed world's first start may take to generate (a slow box), and
 # then how long its pack has to say it loaded.
 WRECK_START_S = 600.0
@@ -156,6 +162,10 @@ class Rig:
         self.maintenance = False
         self.public_ip: str | None = None
         self.latest: dict[str, Any] = {}
+        # The bot pack's beta versions for the running build (§B0), None while the loaded
+        # world has no bot.
+        self.bot_resolver = botapi.Resolver()
+        self.bot_api: dict[str, Any] | None = None
         self.update_state: dict[str, Any] = {"state": "idle"}
         # One lifecycle at a time: first-boot install, Start/Stop/Restart, an update,
         # the probe pack. `_busy` names the holder so a refusal can say why.
@@ -348,6 +358,7 @@ class Rig:
         except OSError as exc:
             # The travel log loses deaths, but the server itself must still start.
             print(f"[minecraft] jbrain pack not installed: {exc}", flush=True)
+        self._install_bot()
         # The home-test kit, where a world has it, is refreshed the same way: a copy left
         # from an older image kept registering `/jb:dave` after the command moved to the
         # jbrain pack, so the new one failed to register and the kit ran stale code.
@@ -414,6 +425,7 @@ class Rig:
             "exit_code": b.exit_code,
             "snapshots": len(self.index.listing()),
             "pending_restart": self.pending_restart(),
+            "bot_api": self.bot_api,
             "last_job": self.last_job,
             "job": {
                 "what": self._busy,
@@ -760,6 +772,9 @@ class Rig:
                     "last_download": self.index.last_download(folder),
                     # Where an armed world's build has got to: loaded, pod, ship, failed.
                     "wreck_phase": self._phase_of(rec),
+                    # From the world's own level.dat, never a setting: the game is the
+                    # one that loads experimental worlds, so it is the one asked.
+                    "beta_apis": rec["exists"] and worlds.beta_apis(d),
                 }
             )
         return {"slots": out, "active": active, "keep_per_slot": worlds.KEEP_PER_SLOT}
@@ -849,8 +864,15 @@ class Rig:
         fields = {k: body[k] for k in ("name", "gamemode", "difficulty") if k in body}
         if "cheats" in body:
             fields["cheats"] = bool(body["cheats"])
-        # The owner changing a test world makes it theirs, out of the debug API's reach.
-        rec = self.slots.update(slot_id, **fields, test=False)
+        # The owner changing a test world makes it theirs, out of the debug API's reach,
+        # unless it carries Beta APIs: a flagged test world keeps its mark, so the
+        # token can still reset it. The flag never makes a mark (an owner world the
+        # owner flagged in-game stays theirs).
+        rec = self.slots.get(slot_id)
+        keep = bool(rec["test"]) and worlds.beta_apis(self.world_dir(rec["folder"]))
+        if not keep:
+            fields["bot"] = False
+        rec = self.slots.update(slot_id, **fields, test=keep)
         active = rec["folder"] == self.active_folder()
         if active and "difficulty" in fields and self.bds.running:
             with contextlib.suppress(bds.ConsoleError):
@@ -871,6 +893,12 @@ class Rig:
         and its folder is only removed once the new world is in place."""
         rec = self.slots.get(slot_id)
         prefix = worlds.check_world_zip(upload)
+        if worlds.zip_beta_apis(upload, f"{prefix}level.dat"):
+            # Into any slot, a test one too: an owner import never makes or keeps a
+            # mark, so a flagged world there would be an owner world stuck experimental.
+            raise ValueError(
+                "that world has Beta APIs turned on, so it can't be imported"
+            )
         folder = rec["folder"]
         world = self.world_dir(folder)
         with self._exclusive("importing a world"):
@@ -904,6 +932,7 @@ class Rig:
                     rules={},
                     wreck=None,  # the owner's own world: never touched
                     test=False,
+                    bot=False,
                     power_pack_keep=False,
                     power_pack_transport=True,
                 )
@@ -955,6 +984,8 @@ class Rig:
                     created_at=time.time(),
                     wreck=self._arm(wreck),
                     test=test,
+                    # The new level.dat has no Beta APIs, so the bot can't be on.
+                    bot=False,
                 )
                 if active:
                     self._apply_slot(fresh)
@@ -968,8 +999,16 @@ class Rig:
         path = self.snapshot_file(name)  # validates before anything is touched
         source = self.index.entry(name)["folder"]
         src = self.slots.by_folder(source) or {}
+        flagged = worlds.zip_beta_apis(path, "level.dat")
+        _refuse_flagged(flagged, rec)
         # A restored world is the one in the backup, built or not; it is never re-armed.
-        fields: dict[str, Any] = {"origin": "restored", "wreck": None, "test": False}
+        # It is a test world only if it carries Beta APIs, which only a test slot takes.
+        fields: dict[str, Any] = {
+            "origin": "restored",
+            "wreck": None,
+            "test": bool(rec["test"]) and flagged,
+            "bot": bool(rec.get("bot")) and bool(rec["test"]) and flagged,
+        }
         if source != folder:
             # Another world's backup: the slot becomes that world, so its old seed and
             # settings no longer describe it. Rules come with the source's choices.
@@ -1207,6 +1246,100 @@ class Rig:
         if dest.exists():
             shutil.rmtree(dest)
         listing.write_text(json.dumps(packs, indent=2))
+
+    def set_experiments(self, slot_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Turn Beta APIs on in a test world's level.dat (MINECRAFT_BOT_PLAN.md §B0,
+        the owner's yes for test worlds only). BDS must not hold the file, so the
+        loaded world is refused while it runs. There is no off: the game can't turn an
+        experiment off either, and the world list marks the world for good."""
+        if body.get("beta_apis") is not True:
+            raise ValueError(
+                'only {"beta_apis": true}: an experiment can\'t be turned off again'
+            )
+        rec = self.slots.get(slot_id)
+        if not rec["test"]:
+            raise ValueError(
+                f"{rec['name'] or slot_id} isn't a test world; Beta APIs go only on one"
+            )
+        world = self.world_dir(rec["folder"])
+        if not (world / "level.dat").is_file():
+            raise ValueError(
+                f"{rec['name'] or slot_id} isn't generated yet; load it once first"
+            )
+        with self._exclusive("turning on Beta APIs"):
+            # Again under the lock: an owner edit or a restore may have taken the mark
+            # since the check above.
+            rec = self.slots.get(slot_id)
+            if not rec["test"]:
+                raise ValueError(
+                    f"{rec['name'] or slot_id} isn't a test world any more"
+                )
+            if rec["folder"] == self.active_folder() and self.bds.running:
+                raise RuntimeError(
+                    "that world is loaded and running; stop the server first"
+                )
+            if not worlds.beta_apis(world):
+                self._step("backing up")
+                self.snapshot(
+                    "pre-experiments",
+                    folder=rec["folder"],
+                    auto=True,
+                    note="before turning on Beta APIs",
+                )
+                self._step("writing")
+                worlds.set_beta_apis(world)
+        return {**self.slots.get(slot_id), "beta_apis": worlds.beta_apis(world)}
+
+    def set_bot(self, slot_id: str, on: Any) -> dict[str, Any]:
+        """The bot's switch (§B0). On needs the `test` mark and the Beta APIs flag; the
+        pack itself goes in or out at the next start, which checks all three again."""
+        if not isinstance(on, bool):
+            raise ValueError("`on` is true or false")
+        with self._locked():
+            rec = self.slots.get(slot_id)
+            if on and not self._bot_allowed(rec):
+                raise ValueError(
+                    "the bot plays only in a test world with Beta APIs turned on"
+                )
+            rec = self.slots.update(slot_id, bot=on)
+        return {**rec, "applies": "next start"}
+
+    def _bot_allowed(self, rec: dict[str, Any]) -> bool:
+        return bool(rec["test"]) and worlds.beta_apis(self.world_dir(rec["folder"]))
+
+    def _install_bot(self) -> None:
+        """The bot's pack goes into the loaded world only while its switch, its `test`
+        mark and its level.dat flag all hold, and comes out of any other, like the
+        wreck's. A switch left on after the mark or the flag went is cleared here."""
+        rec = self.slots.by_folder(self.active_folder())
+        want = bool(rec and rec.get("bot") and self._bot_allowed(rec))
+        if rec and rec.get("bot") and not want:
+            self.slots.update(rec["id"], bot=False)
+        if not want:
+            self.bot_api = None
+        try:
+            self.install_pack(BOT_PACK_SRC, BOT_PACK_DIR, want)
+            if want:
+                self._pin_bot_api()
+        except OSError as exc:
+            print(f"[minecraft] bot pack not installed: {exc}", flush=True)
+
+    def _pin_bot_api(self) -> None:
+        """Point the installed bot pack at the betas of the BDS build about to start
+        (§B0 question 2), so a one-tap BDS update needs no PR. With no answer the
+        shipped pins stay, and status says they are unverified. A cold lookup holds
+        the start for at most botapi.DEADLINE_S; a cached one costs nothing."""
+        running = install.installed_version(SERVER_DIR) or self.bds.version or ""
+        got = self.bot_resolver.resolve(running)
+        manifest = self.world_dir() / "behavior_packs" / BOT_PACK_DIR / "manifest.json"
+        if not manifest.is_file():
+            return  # a world BDS hasn't generated: no pack yet, so nothing to pin
+        if got["state"] in ("ok", "fallback"):
+            botapi.apply(manifest, got["versions"])
+            self.bot_api = got
+        else:
+            self.bot_api = {**got, "versions": botapi.shipped(manifest)}
+            print(f"[minecraft] bot pack betas unverified: {got['why']}", flush=True)
 
     def _phase_of(self, rec: dict[str, Any]) -> str | None:
         # A phase from before the slot's world was (re)made is the old world's build.
@@ -2131,6 +2264,15 @@ class Rig:
         self.bds.stop()
 
 
+def _refuse_flagged(flagged: bool, rec: dict[str, Any]) -> None:
+    # A Beta APIs world landing in an owner slot would make that slot experimental for
+    # good, and the owner said yes to experiments for test worlds only.
+    if flagged and not rec["test"]:
+        raise ValueError(
+            "that world has Beta APIs turned on, so it can only go into a test world"
+        )
+
+
 def effective_rules(rec: dict[str, Any] | None) -> dict[str, bool | int | str]:
     """The rules a world runs with: the owner's saved choices, with what a box feature
     holds on top — the Power Pack charm keeps keepInventory on (§M10's fail-safe
@@ -2630,6 +2772,10 @@ class Handler(BaseHTTPRequestHandler):
                 )
             elif self.path == "/probe-pack":
                 self._send(200, rig.probe_pack(bool(body.get("install", True))))
+            elif m := _WORLD_EXPERIMENTS.match(self.path):
+                self._send(200, rig.set_experiments(m.group(1), body))
+            elif m := _WORLD_BOT.match(self.path):
+                self._send(200, rig.set_bot(m.group(1), body.get("on")))
             else:
                 self._send(404, {"detail": "not found"})
         except bds.ConsoleError as exc:
@@ -2708,6 +2854,8 @@ _WORLD_RULES = re.compile(r"^/worlds/(slot\d+)/rules$")
 _WORLD_POWER_PACK = re.compile(r"^/worlds/(slot\d+)/power-pack$")
 _WORLD_TRANSPORT = re.compile(r"^/worlds/(slot\d+)/power-pack-transport$")
 _WORLD_IMPORT = re.compile(r"^/worlds/(slot\d+)/import$")
+_WORLD_EXPERIMENTS = re.compile(r"^/worlds/(slot\d+)/experiments$")
+_WORLD_BOT = re.compile(r"^/worlds/(slot\d+)/bot$")
 _BLOCK_NAME = re.compile(r"^(minecraft:)?[a-z0-9_]{2,60}$")
 # An item id, its namespace optional (the box's own items are `jbrain:`).
 _ITEM_NAME = re.compile(r"^([a-z0-9_]{1,32}:)?[a-z0-9_]{2,64}$")
