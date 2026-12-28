@@ -1,7 +1,9 @@
 // The box-wide widget library (docs/plans/WIDGETS_PLAN.md "Widget library"; the owner's pick in
 // docs/mocks/widgets/library.html, 2026-12-27: Library B). A list with search and topic chips; a
 // row opens the widget's page (its picture, what it fetches, its files, which chats use it and a
-// tap-twice Remove). There is no Add here: Dave adds a library widget to a chat when the owner
+// tap-twice Remove). The picture opens full screen on a tap, says when it was drawn, and has a
+// Refresh that runs the widget on its own and keeps what it draws (owner, 2026-12-28: the page
+// showed a countdown frozen at its save as if it were live). There is no Add here: Dave adds a library widget to a chat when the owner
 // asks him to (owner, 2026-12-27: "Agent should be the one to add"), so the page browses and
 // says so. The search is ranked as Dave's library_find ranks it, so it finds what he would.
 
@@ -15,6 +17,7 @@ import {
 } from "../api/client";
 import { ChevronLeftIcon, GridIcon, SearchIcon } from "../components/icons";
 import { ARM_MS } from "./FutureTasks";
+import { Lightbox } from "./views/Lightbox";
 
 const ALL = "All";
 
@@ -91,10 +94,16 @@ export function useLibrary(): {
   return { items, topics, error, q, setQ, topic, setTopic, reload };
 }
 
-function Thumb({ item }: { item: Pick<LibraryItem, "id" | "has_preview"> }): ReactNode {
+function Thumb({
+  item,
+}: { item: Pick<LibraryItem, "id" | "has_preview" | "preview_at"> }): ReactNode {
   return (
     <span className="wl-thumb">
-      {item.has_preview ? <img src={libraryPreviewUrl(item.id)} alt="" /> : <GridIcon size={18} />}
+      {item.has_preview ? (
+        <img src={libraryPreviewUrl(item.id, item.preview_at)} alt="" />
+      ) : (
+        <GridIcon size={18} />
+      )}
     </span>
   );
 }
@@ -156,6 +165,45 @@ function day(at: string): string {
   return new Date(at).toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
+function stamp(at: string): string {
+  return new Date(at).toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/** How old the picture is, so a saved countdown never reads as live. An item saved before the
+ * time was kept has a picture as old as its save. */
+export function pictureAge(item: Pick<LibraryItem, "preview_at" | "created_at">): string {
+  return item.preview_at
+    ? `Picture from ${stamp(item.preview_at)}`
+    : `Picture from when it was saved, ${day(item.created_at)}`;
+}
+
+/** A Refresh that drew nothing: the old picture stays, and the run's own error is behind
+ * Details, as on a chat's card. */
+function RefreshFailed({ error }: { error: string }): ReactNode {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="wg-err" role="alert">
+      <p className="wg-err-line">
+        It didn’t refresh, so this is still the last picture.{" "}
+        <button
+          type="button"
+          className="wg-err-more"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? "Hide details" : "Details"}
+        </button>
+      </p>
+      {open && <pre className="wg-err-text">{error}</pre>}
+    </div>
+  );
+}
+
 /** A widget's page: its picture, what it fetches, its files, which chats use it. */
 export function LibraryDetailView({
   id,
@@ -170,6 +218,9 @@ export function LibraryDetailView({
   const [error, setError] = useState("");
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState("");
+  const [zoom, setZoom] = useState(false);
   useEffect(() => {
     let live = true;
     api.widgetLibraryItem(id).then(
@@ -189,6 +240,21 @@ export function LibraryDetailView({
     const t = window.setTimeout(() => setArmed(false), ARM_MS);
     return () => window.clearTimeout(t);
   }, [armed]);
+
+  async function refresh(): Promise<void> {
+    setRefreshing(true);
+    setFailed("");
+    setError("");
+    try {
+      const got = await api.refreshLibraryItem(id);
+      setItem(got.item);
+      if (got.error) setFailed(got.error);
+    } catch (err) {
+      setError(why(err));
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   async function remove(): Promise<void> {
     if (!armed) {
@@ -225,10 +291,43 @@ export function LibraryDetailView({
           !error && <p className="muted">Loading…</p>
         ) : (
           <>
-            {item.has_preview && (
-              <div className="wl-card wl-pic">
-                <img src={libraryPreviewUrl(item.id)} alt={`${item.title}, as it last ran`} />
-              </div>
+            <div className="wl-card wl-pic">
+              {item.has_preview ? (
+                <button
+                  type="button"
+                  className="wl-zoom"
+                  aria-label={`Open ${item.title} full screen`}
+                  onClick={() => setZoom(true)}
+                >
+                  <img
+                    src={libraryPreviewUrl(item.id, item.preview_at)}
+                    alt={`${item.title}, ${pictureAge(item).toLowerCase()}`}
+                  />
+                </button>
+              ) : (
+                <div className="wg-none">No picture yet</div>
+              )}
+            </div>
+            <div className="wl-picbar">
+              <span className="wl-age">{item.has_preview ? pictureAge(item) : ""}</span>
+              <button
+                type="button"
+                className={`wg-chip${refreshing ? " spin" : ""}`}
+                disabled={refreshing}
+                aria-busy={refreshing}
+                aria-label={refreshing ? `Refreshing ${item.title}` : `Refresh ${item.title}`}
+                onClick={() => void refresh()}
+              >
+                <span aria-hidden="true">↻</span> {refreshing ? "Refreshing…" : "Refresh"}
+              </button>
+            </div>
+            {failed && <RefreshFailed error={failed} />}
+            {zoom && item.has_preview && (
+              <Lightbox
+                src={libraryPreviewUrl(item.id, item.preview_at)}
+                alt={`${item.title}, ${pictureAge(item).toLowerCase()}`}
+                onClose={() => setZoom(false)}
+              />
             )}
             {item.description && <p className="wl-dsc">{item.description}</p>}
             <div className="wl-card wl-kv">
@@ -300,7 +399,11 @@ export function WidgetLibraryPage({ onClose }: { onClose: () => void }): ReactNo
     return (
       <LibraryDetailView
         id={open}
-        onBack={() => setOpen(null)}
+        onBack={() => {
+          // A Refresh there drew a new picture: the row's thumbnail should be it.
+          setOpen(null);
+          lib.reload();
+        }}
         onRemoved={() => {
           setOpen(null);
           lib.reload();

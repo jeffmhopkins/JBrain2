@@ -606,9 +606,16 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   **Remove** (owner-only `DELETE`, tap twice) takes the item out; the chats keep their copies and
   their `library_id` clears.
 - **Where.** The Tasks page has a *Widget library* row under its chips (the page opens over it,
-  ending *Ask Dave to add one to a chat*); a widget's page shows its picture, *Saved … from
+  ending *Ask Dave to add one to a chat*); a widget's page shows its picture (tap for full
+  screen) with when it was drawn (`preview_at`) and a **Refresh**, then *Saved … from
   "<chat>"*, *Fetches*, *Files*, *Inputs*, *In chats*, *Ask Dave to add it to a chat* and
-  **Remove**. Debug: `GET /api/debug/widget-library`
+  **Remove**. **Refresh** (owner-only `POST /api/agent/widget-library/{id}/refresh`) runs the
+  item in no chat (`WidgetRunner.run_detached`): its saved sources, the inputs' defaults, its
+  files and pad files from the library's own copies, nothing written back; the picture it draws
+  becomes the item's (`preview_at` set, `updated_at` left, since the widget itself is unchanged),
+  and a failed run keeps the old picture and returns why. Before it, the page showed the picture
+  packed at save as current, and a saved countdown read hours off (owner, 2026-12-28).
+  Debug: `GET /api/debug/widget-library`
   (`runbooks/DEBUG_ACCESS.md`). `widget.tool` v7 documents the three actions.
 
 ## 8. Waves

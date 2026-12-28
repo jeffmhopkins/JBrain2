@@ -5012,7 +5012,12 @@ chips (the Tasks page's `.task-chip`), and one card of rows (`.wl-row`, each one
 64-wide thumbnail of the widget's last picture, the title with a steel topic pill, the description,
 and small print (*1 address · world-land.txt · used in 2 chats*, *not in a chat now*). Under the
 card, a steel line: *Ask Dave to add one to a chat, in your own words: "put the space station map
-here".* A row opens **the widget's page**: its picture, the description, a key/value card (*Saved*
+here".* A row opens **the widget's page**: its picture (a tap opens it full screen in the
+`Lightbox`), under it a muted *Picture from Dec 28, 11:57 AM* (or *Picture from when it was saved,
+Dec 28* for an item saved before that time was kept) and an **↻ Refresh** chip (the chat card's
+`.wg-chip`, *Refreshing…* while it runs), which runs the widget on its own and swaps in the new
+picture; a failed run keeps the old one under *It didn't refresh, so this is still the last
+picture.* with the run's error behind *Details*. Then the description, a key/value card (*Saved*
 *Dec 27 from "ISS Position Tracking"*, *Fetches*, *Files* with sizes, *Inputs*, *In chats*), the
 steel *Ask Dave to add it to a chat: "put the Where's the ISS widget here".*, a rose **Remove**
 that takes a second tap (*Tap again*), and *Removing it from the library leaves the copies already

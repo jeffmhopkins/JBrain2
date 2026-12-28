@@ -70,6 +70,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from jbrain.agent.attachments import TurnAttachmentRepo
+    from jbrain.agent.widgettools import WidgetRunner
     from jbrain.models.images import GeneratedImageRepo
     from jbrain.storage import BlobStore
 
@@ -163,6 +164,8 @@ class LibraryItem:
     source_digest: str | None
     created_at: datetime
     updated_at: datetime
+    # When the picture was drawn: at its save, or by the library page's Refresh since.
+    preview_at: datetime | None = None
 
     @property
     def hosts(self) -> list[str]:
@@ -192,6 +195,7 @@ def _item(row: WidgetLibraryItem) -> LibraryItem:
         source_digest=row.source_digest,
         created_at=row.created_at,
         updated_at=row.updated_at,
+        preview_at=row.preview_at,
     )
 
 
@@ -504,6 +508,7 @@ class LibraryRepo:
         replace_id: str | None,
         now: datetime,
         source_digest: str | None = None,
+        preview_at: datetime | None = None,
     ) -> LibraryItem:
         """Write the copy: a new item, or over `replace_id` (one `ctx` sees). NameTaken when a
         new item's name is held in this domain already."""
@@ -521,6 +526,7 @@ class LibraryRepo:
             "alert_hold": widget.alert_hold,
             "files": [f.as_json() for f in files],
             "preview_sha256": preview_sha256,
+            "preview_at": preview_at if preview_sha256 is not None else None,
             "code_by_owner": widget.code_by_owner,
             "source_session_id": uuid.UUID(widget.session_id),
             "source_widget_id": uuid.UUID(widget.id),
@@ -566,6 +572,19 @@ class LibraryRepo:
                 raise LibraryRefused(
                     "A widget of that name was saved at the same moment; save again."
                 ) from exc
+            return _item(row)
+
+    async def set_preview(
+        self, ctx: SessionContext, item_id: str, sha256: str, at: datetime
+    ) -> LibraryItem | None:
+        """Keep a refreshed picture. Not `updated_at`: the widget itself is as it was saved."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = await session.get(WidgetLibraryItem, uuid.UUID(item_id), with_for_update=True)
+            if row is None:
+                return None
+            row.preview_sha256 = sha256
+            row.preview_at = at
+            await session.flush()
             return _item(row)
 
     async def remove(self, ctx: SessionContext, item_id: str) -> bool:
@@ -659,8 +678,9 @@ class WidgetLibrary:
 
     async def _pack_preview(
         self, scoped: SessionContext, widget: Widget, image_id: str | None
-    ) -> str | None:
-        """The card's picture, when it is one this widget's chat drew; else its newest."""
+    ) -> tuple[str, datetime] | None:
+        """The card's picture, when it is one this widget's chat drew; else its newest. With
+        when it was drawn, which the library page shows, since a save can come long after."""
         wanted = image_id or widget.last_image_id
         if wanted is None:
             return None
@@ -668,11 +688,11 @@ class WidgetLibrary:
             row = await self._images.get(session, wanted)
             if row is None or str(row.agent_session_id) != widget.session_id:
                 return None
-            sha = row.blob_sha256
+            sha, drawn = row.blob_sha256, row.created_at
         if sha is None:
             return None
         try:
-            return await self._blobs.put(await self._blobs.get(sha))
+            return await self._blobs.put(await self._blobs.get(sha)), drawn
         except FileNotFoundError:
             return None
 
@@ -732,7 +752,8 @@ class WidgetLibrary:
             topic=group,
             widget=widget,
             files=files,
-            preview_sha256=preview,
+            preview_sha256=preview[0] if preview else None,
+            preview_at=preview[1] if preview else None,
             replace_id=replace_id,
             now=now or utcnow(),
             source_digest=bound,
@@ -906,6 +927,50 @@ class WidgetLibrary:
         except (FileNotFoundError, UndecodableImage, ImageTooLarge):
             return None
         return str(row.id)
+
+    async def refresh(
+        self, owner: SessionContext, item_id: str, runner: WidgetRunner
+    ) -> tuple[LibraryItem, str | None]:
+        """The library page's Refresh: the item run on its own, in no chat, with its inputs'
+        defaults, its files and pad files from the library's copies (a pad file it changes is
+        not kept), and the new picture kept as the item's. Its sources were allowed when the
+        owner saved it, and nothing a run reads can change them. A failed run keeps the old
+        picture and says why (the item, and the error). LookupError when there is no item;
+        WidgetBusy while a refresh of it runs."""
+        item = await self.repo.get(owner, item_id)
+        if item is None:
+            raise LookupError("no such library widget")
+        artifacts: dict[str, bytes] = {}
+        pad: dict[str, str] = {}
+        for f in item.files:
+            try:
+                data = await self._blobs.get(f.sha256)
+            except FileNotFoundError:
+                return item, f"its file {f.filename or f.name} is missing from the box"
+            if f.pad:
+                pad[f.name] = data.decode()
+            else:
+                artifacts[f.name] = data
+        loose = Widget(
+            id=item.id,
+            session_id="",
+            name=item.name,
+            sources=item.sources,
+            code=item.code,
+            pad=bool(pad),
+            width=item.width,
+            theme=item.theme,
+            controls=item.controls,
+            approved_at=item.updated_at,
+        )
+        ran = await runner.run_detached(loose, artifacts=artifacts, pad=pad)
+        if ran.png is None:
+            return item, ran.error or "it drew no picture"
+        sha = await self._blobs.put(ran.png)
+        kept = await self.repo.set_preview(owner, item.id, sha, utcnow())
+        if kept is None:
+            raise LookupError("no such library widget")
+        return kept, None
 
     async def preview(self, ctx: SessionContext, item_id: str) -> bytes | None:
         item = await self.repo.get(ctx, item_id)
