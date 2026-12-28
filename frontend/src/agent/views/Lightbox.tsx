@@ -88,16 +88,20 @@ export function Lightbox({
       // Typing in the footer (a name, a note) is not paging or closing.
       const el = e.target as Element | null;
       if (el?.closest?.("input, textarea")) return;
-      if (e.key === "Escape") onClose();
-      else if (e.key === "ArrowRight") setIndexBy(1);
+      if (e.key === "Escape") {
+        // The viewer is the top layer: Escape closes it alone, not a sheet it opened from,
+        // whose own window listener would otherwise close in the same keypress.
+        e.stopImmediatePropagation();
+        onClose();
+      } else if (e.key === "ArrowRight") setIndexBy(1);
       else if (e.key === "ArrowLeft") setIndexBy(-1);
     };
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     // Freeze the chat behind the viewer while it's open.
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
       document.body.style.overflow = prevOverflow;
     };
   }, [onClose]);
