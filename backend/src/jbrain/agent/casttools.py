@@ -823,6 +823,34 @@ async def _play(
     replace: bool = False,
     hold_s: int | None = None,
 ) -> CastView:
+    return await play_clip(
+        casts,
+        sender="jerv",
+        title=title or "A video from Jerv",
+        frame=frame,
+        sound=sound,
+        film=film,
+        tv_ids=[tv_id],
+        replace=replace,
+        hold_s=hold_s,
+    )
+
+
+async def play_clip(
+    casts: CastService,
+    *,
+    sender: str,
+    title: str,
+    frame: bytes,
+    sound: bytes | None,
+    film: bytes | Path | None,
+    tv_ids: list[str],
+    replace: bool = False,
+    hold_s: int | None = None,
+) -> CastView:
+    """A video (`film`, best a file, which is never read into memory) or `frame` held under
+    `sound`, made into the TVs' clip and cast to `tv_ids`: jerv's tool and the video card's
+    Cast button both come here. Raises `K.ClipError` when the clip can't be made."""
     # A video's clip is a file as big as the video, kept only until the TVs have their copies,
     # and removed off the loop: unlinking gigabytes is not free.
     tmp = await asyncio.to_thread(tempfile.mkdtemp, prefix="jbrain-cast-")
@@ -840,12 +868,12 @@ async def _play(
                 f"it comes to {size // 2**20} MB, over the {VIDEO_MAX_BYTES // 2**20} MB a TV takes"
             )
         return await casts.play(
-            sender="jerv",
-            title=title or "A video from Jerv",
+            sender=sender,
+            title=title,
             poster=frame,
             clip=clip,
             clip_seconds=seconds,
-            tv_ids=[tv_id],
+            tv_ids=tv_ids,
             replace=replace,
         )
     finally:

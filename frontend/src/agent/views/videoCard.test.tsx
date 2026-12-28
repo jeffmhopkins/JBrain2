@@ -1,6 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, type GeneratedVideoStatus, type ShareItem, api } from "../../api/client";
+import {
+  ApiError,
+  type CastSendResult,
+  type CastTv,
+  type GeneratedVideoStatus,
+  type ShareItem,
+  api,
+} from "../../api/client";
 import { ShareModeContext } from "../shareMode";
 import { ToolView } from "./registry";
 import { LOST_POLL_MS, MAX_POLL_FAILURES, VIDEO_POLL_MS } from "./videoCard";
@@ -342,6 +349,78 @@ describe("generated_video card", () => {
     show(card());
     fireEvent.click(screen.getByRole("button", { name: /Share/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't make the link.");
+  });
+
+  const TVS: CastTv[] = [
+    {
+      id: "tv-big",
+      name: "Big TV",
+      model: null,
+      state: "idle",
+      why: "",
+      castable: true,
+      reading: { app_id: null, display_name: null, connected: true },
+    },
+    {
+      id: "tv-parents",
+      name: "Parents",
+      model: null,
+      state: "standby",
+      why: "",
+      castable: true,
+      reading: { app_id: null, display_name: null, connected: true },
+    },
+  ]; // fmt: skip
+
+  function sent(outcome: string): CastSendResult {
+    return {
+      sent: {
+        id: "n1",
+        sender: "owner",
+        title: "Starport at dusk",
+        body: "",
+        seconds: 40,
+        created_at: "",
+        stopped_at: null,
+        tvs: [{ tv_id: "tv-parents", name: "Parents", outcome, why: "" }],
+      },
+    } as CastSendResult;
+  }
+
+  it("casts a ready video to the TV picked, with none picked to start", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue({ tvs: TVS } as Awaited<
+      ReturnType<typeof api.castTvs>
+    >);
+    const castVideo = vi.spyOn(api, "castVideo").mockResolvedValue(sent("woke"));
+    show(card());
+    fireEvent.click(screen.getByRole("button", { name: /Cast/ }));
+    const go = await screen.findByRole("button", { name: "Pick a TV" });
+    expect(go).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /Parents/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Cast to Parents" }));
+    expect(await screen.findByText("Cast to 1 of 1")).toBeInTheDocument();
+    expect(castVideo).toHaveBeenCalledWith(ID, ["tv-parents"]);
+    expect(screen.queryByRole("button", { name: "Cast to Parents" })).toBeNull();
+  });
+
+  it("keeps the pick open and says why when the box refuses", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue({ tvs: TVS } as Awaited<
+      ReturnType<typeof api.castTvs>
+    >);
+    vi.spyOn(api, "castVideo").mockResolvedValue({
+      refused: { status: 422, reason: "bad_video" },
+    });
+    show(card());
+    fireEvent.click(screen.getByRole("button", { name: /Cast/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Big TV/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Cast to Big TV" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("That video can't be sent to a TV.");
+    expect(screen.getByRole("button", { name: "Cast to Big TV" })).toBeInTheDocument();
+  });
+
+  it("offers no Cast on a render still running", () => {
+    show(card({ status: "rendering", progress: 0.4 }));
+    expect(screen.queryByRole("button", { name: /^Cast$/ })).toBeNull();
   });
 
   it("is withheld from a shared chat", () => {
