@@ -503,7 +503,7 @@ async def test_the_note_the_agent_reads_carries_one_ocr_block_per_dual_engine_an
     stack — up on the owner's box on every deploy. Turn 0 must still carry ONE reading of
     the receipt: two would spend the machine-read-text budget twice on a scanned PDF (the
     input the cap exists for, truncating it at half the pages), and would put the VLM's
-    wording in the prompt while the chunk table holds RapidOCR's, so a fact quoting it
+    wording in the prompt while the chunk table held the other engine's, so a fact quoting it
     could never have its span attested.
 
     The unit tests pin the rule; this pins that the rule meets the real cache, which is
@@ -544,9 +544,9 @@ async def test_the_note_the_agent_reads_carries_one_ocr_block_per_dual_engine_an
             )
         ).scalars()
         ocr_chunks = list(chunked)
-    assert ocr_chunks == ["RAPID: Total 41.20"]
-    assert "[ocr from receipt.png]\nRAPID: Total 41.20" in text_read
-    assert "VLM: Total 41.20" not in text_read
+    assert ocr_chunks == ["VLM: Total 41.20"]
+    assert "[ocr from receipt.png]\nVLM: Total 41.20" in text_read
+    assert "RAPID: Total 41.20" not in text_read
 
 
 async def test_the_extract_cache_comes_back_in_the_same_order_every_read(

@@ -16,6 +16,7 @@ from jbrain.ingest.ocr import (
     RAPIDOCR_TOOL,
     OcrPipeline,
     _agreement,
+    _clean_ocr,
     build_extract,
 )
 from jbrain.vision import OcrResult, OcrServiceError
@@ -41,6 +42,25 @@ def _pipeline(rapid: object | None) -> OcrPipeline:
     # Only the RapidOCR helpers are exercised here — the DB/router deps aren't touched, so
     # None is fine (the full round trip is integration-tested in test_ocr_pg).
     return OcrPipeline(None, None, None, rapid)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "This image contains no legible text.",
+        "No text.",
+        "  There is no readable text in this photo.\n",
+        "The image has no visible writing.",
+    ],
+)
+def test_a_reply_that_only_says_there_is_no_text_is_stored_empty(reply: str) -> None:
+    assert _clean_ocr(reply) == ""
+
+
+def test_a_real_transcription_is_kept_even_when_it_says_no_text() -> None:
+    assert _clean_ocr("  NO TEXTING WHILE DRIVING\n") == "NO TEXTING WHILE DRIVING"
+    long = "Nutrition Facts\n" + "Total Fat 9g 12%\n" * 10 + "no legible text below the fold"
+    assert _clean_ocr(long) == long.strip()
 
 
 def test_agreement_is_whitespace_and_case_insensitive() -> None:

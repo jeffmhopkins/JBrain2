@@ -95,14 +95,18 @@ _RAPIDOCR_TOOL = "rapidocr"
 
 def _prefer_ocr(candidate: CachedExtract, current: CachedExtract) -> bool:
     """Between two `ocr` rows for the same anchor (the VLM's reading and RapidOCR's
-    deterministic transcription), which chunks? Prefer text over empty first — never drop a
-    text-bearing VLM row for an empty RapidOCR one — then prefer the deterministic engine."""
+    deterministic transcription), which chunks? Prefer text over empty first, then the
+    vision model. On the box's own pictures (nutrition labels, appointment screenshots,
+    a visit summary) every side-by-side had the VLM equal or ahead: RapidOCR fuses words
+    ("Total Sugars1og"), misreads digits ("Cholesterol Oig") and scrambles two-column
+    labels, and the fact pipeline mined those errors. RapidOCR stays the fallback when
+    the model read nothing, and its row stays in the cache as the cross-check."""
     cand_text, cur_text = bool(candidate.text.strip()), bool(current.text.strip())
     if cand_text != cur_text:
         return cand_text
-    cand_rapid = candidate.tool == _RAPIDOCR_TOOL
-    if cand_rapid != (current.tool == _RAPIDOCR_TOOL):
-        return cand_rapid
+    cand_vlm = candidate.tool != _RAPIDOCR_TOOL
+    if cand_vlm != (current.tool != _RAPIDOCR_TOOL):
+        return cand_vlm
     return False  # stable — keep the first seen
 
 
@@ -116,8 +120,8 @@ def image_segments(extracts: Iterable[CachedExtract]) -> list[Segment]:
 
     Dual-engine OCR (docs/plans/RAPIDOCR_PLAN.md): the cross-validation stores BOTH the VLM
     `ocr` row and RapidOCR's `tool="rapidocr"` row. Exactly one is chunked per anchor —
-    `_prefer_ocr` picks the deterministic transcription when it has text, so the fact
-    pipeline reads verbatim OCR, not the model's reading — while preserving original order.
+    `_prefer_ocr` picks the vision model's reading when it has text, and RapidOCR's only
+    when the model read nothing — while preserving original order.
     """
     rows = list(extracts)
     winner: dict[str | None, CachedExtract] = {}
