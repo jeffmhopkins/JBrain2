@@ -796,6 +796,15 @@ def test_a_short_loop_fills_a_long_video_with_no_holes() -> None:
     assert not any("crossfades in" in line for line in report.lines)
 
 
+def test_a_short_last_tail_of_a_loop_is_gained_like_the_rest() -> None:
+    page = _page(
+        '<audio id="m0" src="assets/q.flac" data-start="0" data-duration="9"></audio>'
+        '<audio id="m1" src="assets/q.flac" data-start="9" data-duration="1"></audio>'
+    )
+    out, _ = mix_page(page, {"assets/q.flac": _flat(-24.0, 9)})
+    assert _bed(out, "m0")["data-volume"] == _bed(out, "m1")["data-volume"] != "1"
+
+
 def test_a_seamless_loop_is_joined_as_written() -> None:
     page = _repeat()
     out, report = mix_page(page, {"assets/t.flac": _flat(-14.0, 60)})

@@ -801,6 +801,9 @@ def mix_page(
         voices.append((c.start, c.start + c.length, level))
 
     lines += _crossfade(page, clips, bars or {})
+    # A short play of a file the page also plays at length is a tail of that music, not a
+    # sound effect, and is gained like the rest of it.
+    long_srcs = {c.attrs.get("src") for c in clips if not c.voice and (c.length or 0) >= MIN_BED_S}
     for i, c in enumerate(clips):
         if c.xf_in or c.xf_out or c.span[0] == c.span[1]:
             new_tags[i] = c.tag
@@ -809,7 +812,9 @@ def mix_page(
             continue
         name = c.attrs.get("id", "?")
         # An added play is the music, however short: it is gained like the play before it.
-        crossfaded = bool(c.xf_in or c.xf_out) or c.span[0] == c.span[1]
+        crossfaded = (
+            bool(c.xf_in or c.xf_out) or c.span[0] == c.span[1] or c.attrs.get("src") in long_srcs
+        )
         if c.length is None or c.start is None or (c.length < MIN_BED_S and not crossfaded):
             continue
         tag = c.tag
