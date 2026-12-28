@@ -2424,6 +2424,27 @@ describe("chart & lab_chart views", () => {
     expect(container.querySelector(".tv-cc-rv")?.textContent).toContain("96");
   });
 
+  it("keeps the marked point and the readout on the same draw across a tab switch", () => {
+    const { container } = render(<ToolView payload={labPayload} />);
+    const plot = container.querySelector(".tv-plot-wrap");
+    if (plot) fireEvent.keyDown(plot, { key: "ArrowLeft" });
+    expect(container.querySelector(".tv-cc-rv")?.textContent).toContain("96");
+    // Away to Table and back: the chart mounts again, and must mark the 96 the readout names.
+    fireEvent.click(screen.getByRole("tab", { name: "Table" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Trend" }));
+    expect(container.querySelector(".tv-cc-rv")?.textContent).toContain("96");
+    const marked = [...container.querySelectorAll(".tv-plot-pt")].findIndex((c) =>
+      c.classList.contains("sel"),
+    );
+    expect(marked).toBe(1);
+  });
+
+  it("says which way a chart moved without calling it good or bad", () => {
+    const { container } = render(<ToolView payload={chartPayload} />);
+    const delta = container.querySelector(".tv-cc-delta");
+    expect(delta?.textContent).toContain("▼ 8 lb since");
+  });
+
   it("zooms on wheel and reveals the reset control", () => {
     const { container } = render(<ToolView payload={chartPayload} />);
     expect(container.querySelector(".tv-plot-reset")).toBeNull();

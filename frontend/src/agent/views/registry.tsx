@@ -3081,6 +3081,12 @@ function ChartCard({ data }: ViewProps): ReactNode {
   const tabs: CardTab[] = ref ? ["trend", "table", "range"] : ["trend", "table", "stats"];
   const [tab, setTab] = useState<CardTab>("trend");
   const [sel, setSel] = useState<CardPoint | null>(() => pts.at(-1) ?? null);
+  // New points (the card updated in place) start the readout on the newest again, as the
+  // chart does: a held point from the old set may not be in the new one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `pts` changing is the signal.
+  useEffect(() => {
+    setSel(pts.at(-1) ?? null);
+  }, [pts]);
 
   const last = pts.at(-1);
   const first = pts[0];
@@ -3142,14 +3148,16 @@ function ChartCard({ data }: ViewProps): ReactNode {
             sel && <ReadoutLine point={sel} unit={unit} band={ref} />
           )}
           <InteractiveChart
-            // Remount on (re)entering Trend so pointer listeners bind once and the view resets.
-            key="trend"
+            // Remount on (re)entering Trend so pointer listeners bind once and the view resets,
+            // and on new points, which the readout above starts over on too.
+            key={`trend-${pts.length}-${last.x}`}
             points={pts}
             y={yScale}
             domain={domain}
             kind={data.kind === "area" ? "area" : "line"}
             label={`${title} over time`}
             onScrub={(p) => setSel(p as CardPoint)}
+            selectedX={sel?.x ?? null}
             {...(ref ? { refBand: ref } : {})}
             {...(multi ? { extraSeries } : {})}
           />

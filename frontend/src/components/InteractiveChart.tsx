@@ -48,6 +48,9 @@ export interface InteractiveChartProps {
   extraSeries?: ExtraLine[];
   /** Called when the selection changes (tap / keyboard), for the parent's readout. */
   onScrub?: (point: ChartPoint, index: number) => void;
+  /** The x the parent's readout already holds, so a chart mounted again (back on its tab)
+   *  marks the same point the readout names instead of falling back to the last. */
+  selectedX?: number | null | undefined;
   /** Accessible name for the plot (e.g. "Platelet count over time"). */
   label: string;
 }
@@ -81,6 +84,7 @@ export function InteractiveChart({
   refBand,
   extraSeries,
   onScrub,
+  selectedX,
   label,
 }: InteractiveChartProps): ReactNode {
   const multi = !!extraSeries && extraSeries.length > 0;
@@ -97,7 +101,10 @@ export function InteractiveChart({
   }, [pts]);
 
   const [view, setView] = useState<{ vs: number; ve: number } | null>(null);
-  const [sel, setSel] = useState(pts.length - 1);
+  const [sel, setSel] = useState(() => {
+    const at = selectedX == null ? -1 : pts.findIndex((p) => p.x === selectedX);
+    return at >= 0 ? at : pts.length - 1;
+  });
   const svgRef = useRef<SVGSVGElement>(null);
   const clipId = useId();
   const pointers = useRef(new Map<number, { x: number; y: number }>());
