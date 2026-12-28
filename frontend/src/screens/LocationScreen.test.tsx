@@ -24,6 +24,7 @@ import {
   readShow,
   relativeTime,
 } from "./LocationScreen";
+import { MAP_CREDIT } from "./tileScheme";
 
 // Leaflet needs a real layout engine; stub the map glue so the screen's behavior is what's
 // under test. The `update` spy shows the state handed to the map.
@@ -793,7 +794,7 @@ describe("LocationScreen, map options and places", () => {
     await screen.findByText("Office");
     fireEvent.click(screen.getByRole("button", { name: "Map options" }));
     // The tiles' credit lives here as well as folded on the map.
-    expect(screen.getByText(/Map data © OpenStreetMap contributors © CARTO/)).toBeInTheDocument();
+    expect(screen.getByText(`Map data ${MAP_CREDIT}`)).toBeInTheDocument();
     // The map style moved to Device settings → This phone (DeviceSettingsScreen.test.tsx).
     expect(screen.queryByRole("group", { name: "Map style" })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Show saved places" }));

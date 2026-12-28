@@ -44,6 +44,7 @@ import { TimeSeriesPlot } from "../../components/TimeSeriesPlot";
 import { VideoAnalysis, type VideoFrame } from "../../components/VideoAnalysis";
 import { bucketWidth, serverMetricSeries } from "../../components/serverMetricSeries";
 import { safeHref } from "../../safeHref";
+import { MAP_CREDIT } from "../../screens/tileScheme";
 import { ChatMessageCard, ChatQuestionCard } from "../ChatMessage";
 import { CoderAskCard } from "../CoderAskCard";
 import { DeepestRunCard } from "../DeepResearchProgress";
@@ -2335,9 +2336,9 @@ function HuTrackMap({
           </span>
         )}
       </div>
-      {/* OSM/CARTO credit, carried here as a compact static line since the map's own
+      {/* The map credit, carried here as a compact static line since the map's own
           Leaflet attribution banner is off (it overlapped the storm on a phone card). */}
-      <div className="tv-hu-attr">© OpenStreetMap contributors · © CARTO</div>
+      <div className="tv-hu-attr">{MAP_CREDIT}</div>
     </div>
   );
 }

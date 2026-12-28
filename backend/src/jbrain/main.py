@@ -473,7 +473,13 @@ from jbrain.tile_trackers.listener import BoxListener, run_tile_listener_loop
 from jbrain.tile_trackers.places import TilePlaces, home_spot
 from jbrain.tile_trackers.ring import TileRinger
 from jbrain.tile_trackers.sightings import SqlSightings
-from jbrain.tiles import FsTileCache, HttpTileFetcher, TileService, TileSet, tile_cache_namespace
+from jbrain.tiles import (
+    CACHE_DIR_NAME,
+    FsMapCache,
+    HttpMapFetcher,
+    MapService,
+    retire_old_tile_sets,
+)
 from jbrain.toolreview.announce import run_announce_loop
 from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
 from jbrain.toolreview.nightly import REVIEW_SPEC as TOOL_REVIEW_SPEC
@@ -890,29 +896,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # every limiter keys on the client `client_ip` reads through them (api/client_ip.py).
         client_ip_task = asyncio.create_task(client_ip_api.refresh_forever())
         unroled_task = asyncio.create_task(_warn_unroled_panels(maker))
-        # Server-side basemap tile proxy/cache: the map's Leaflet layer fetches
-        # tiles only from this box (api/tiles.py); the upstream is fetched once and
-        # cached. One independent service per selectable scheme (dark/light), each
-        # cache-namespaced by its upstream URL so a style change — or the app's
-        # light/dark toggle — re-fetches cleanly instead of serving the old style's
-        # cached z/x/y tiles. Empty upstream disables that scheme (map falls back to
-        # the on-box schematic).
-        fetcher = HttpTileFetcher(settings.tile_user_agent)
-
-        def _scheme(upstream: str) -> TileService:
-            return TileService(
-                FsTileCache(Path(settings.tile_cache_dir) / tile_cache_namespace(upstream)),
-                fetcher,
-                upstream_template=upstream,
-                max_zoom=settings.tile_max_zoom,
-            )
-
-        app.state.tile_set = TileSet(
-            {
-                "dark": _scheme(settings.tile_upstream_url),
-                "light": _scheme(settings.tile_upstream_url_light),
-            },
-            default=settings.tile_default_scheme,
+        # Server-side basemap proxy/cache: the maps load their style, tiles, fonts and
+        # sprite only from this box (api/tiles.py); the upstream is fetched once and
+        # cached. Empty upstream disables the map (it falls back to the schematic).
+        tile_root = Path(settings.tile_cache_dir)
+        retired = await asyncio.to_thread(retire_old_tile_sets, tile_root)
+        if retired:
+            structlog.get_logger().info("tiles.retired_old_sets", removed=retired)
+        app.state.map_service = MapService(
+            FsMapCache(tile_root / CACHE_DIR_NAME),
+            HttpMapFetcher(settings.tile_user_agent),
+            upstream=settings.map_upstream_url,
+            styles={"dark": settings.map_style_dark, "light": settings.map_style_light},
         )
         # Per-device ingest cap: 60 fixes/min sustained, burst 120 so a batched
         # offline backfill (up to MAX_BATCH=100 fixes in one POST) is accepted at

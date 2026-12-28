@@ -1,6 +1,6 @@
 // Leaflet glue for the location Map, isolated from React so the screen stays
-// testable (tests mock this module). Tiles come only from the server-side proxy
-// (/api/tiles), so the phone never talks to a tile host. Markers are
+// testable (tests mock this module). The basemap comes only from the server-side proxy
+// (/api/tiles, drawn by basemap.ts), so the phone never talks to a map host. Markers are
 // circle/polyline/circleMarker — no default icon images to 404 — and their colors
 // live in CSS (the `loc-lf-*` classes) to keep tokens-only styling.
 
@@ -24,7 +24,8 @@ export type MapMode = "live" | "trail" | "heat";
 // tool-views can share them (including the cache-bust token); re-exported here so
 // existing `./leafletMap` importers keep working.
 export { type TileScheme, readTileScheme, writeTileScheme } from "./tileScheme";
-import { MAP_CREDIT, type TileScheme, readTileScheme, tileUrl } from "./tileScheme";
+import { addBasemap } from "./basemap";
+import { MAP_CREDIT, MAP_MAX_ZOOM, type TileScheme, readTileScheme } from "./tileScheme";
 
 /** A person's current-location pin (the member map's switcher targets). Color is a
  * palette class (`loc-pin-c*`) so it stays tokens-only; the initial is drawn in the
@@ -153,8 +154,8 @@ function drawMetricTrail(
 /** How long the map's credit shows before it folds into its "i". */
 export const CREDIT_SHOW_MS = 5000;
 
-// OpenStreetMap's guideline wants the credit seen on load without a tap, and CARTO's free
-// tiles want it on the map; the owner wanted Leaflet's white bar gone (2026-12-23). So the
+// OpenStreetMap's guideline wants the credit seen on load without a tap, and OpenFreeMap
+// asks for it on the map; the owner wanted Leaflet's white bar gone (2026-12-23). So the
 // credit shows as quiet text on load, folds to a small "i" a few seconds later, and a tap
 // on the "i" opens it again.
 function addQuietCredit(map: L.Map): void {
@@ -199,16 +200,14 @@ export function createLocationMap(
   const map = L.map(container, {
     attributionControl: false,
     zoomControl: false,
+    maxZoom: MAP_MAX_ZOOM,
   }).setView([20, 0], 2);
   L.control.zoom({ position: "bottomright" }).addTo(map);
   addQuietCredit(map);
   // A tap on the basemap (not on the trail/pins — Leaflet doesn't bubble those to the
   // map) clears the inspected point.
   if (onPointSelect) map.on("click", () => onPointSelect(null));
-  const tiles = L.tileLayer(tileUrl(scheme), {
-    maxZoom: 19,
-  }).addTo(map);
-  let currentScheme = scheme;
+  const basemap = addBasemap(map, scheme);
   let overlay = L.layerGroup().addTo(map);
   let pick = L.layerGroup().addTo(map);
   let lastPins: MapPin[] = [];
@@ -474,11 +473,7 @@ export function createLocationMap(
         drawHeat();
       });
     },
-    setScheme: (next) => {
-      if (next === currentScheme) return;
-      currentScheme = next;
-      tiles.setUrl(tileUrl(next)); // re-requests the grid under the new scheme's path
-    },
+    setScheme: (next) => basemap.setScheme(next),
     destroy: () => {
       cancelAnimationFrame(heatFrame);
       resize.disconnect();
@@ -508,8 +503,12 @@ export function createPinMap(
   onMove: (at: LatLon) => void,
   scheme: TileScheme = readTileScheme(),
 ): PinMapHandle {
-  const map = L.map(container, { attributionControl: false, zoomControl: false });
-  L.tileLayer(tileUrl(scheme), { maxZoom: 19 }).addTo(map);
+  const map = L.map(container, {
+    attributionControl: false,
+    zoomControl: false,
+    maxZoom: MAP_MAX_ZOOM,
+  });
+  addBasemap(map, scheme);
   addQuietCredit(map);
   const icon = L.divIcon({ className: "loc-lf-dragpin", iconSize: [28, 28], iconAnchor: [14, 14] });
   let pin: L.Marker | null = null;
