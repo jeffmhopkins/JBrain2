@@ -179,3 +179,67 @@ async def test_leaf_executor_dispatches_by_op() -> None:
     assert analysis.merged == [("e1", "e2")]
     # A predicate_resolve leaf applies the card resolution via the shipped resolve_review.
     assert analysis.resolved == [("card-1", "map_to_existing", {"canonical_name": "spouse"})]
+
+
+async def test_a_local_answer_stages_nothing() -> None:
+    """The medical tools answer from the box's own tables first (MEDICAL_REFS.md)."""
+    from jbrain.agent.loop import ToolOutput
+    from jbrain.agent.medicaltools import Miss
+
+    proposals = FakeProposals()
+    asked: list[dict] = []
+
+    async def hit(arguments: dict, ctx: ToolContext) -> ToolOutput | Miss:
+        asked.append(arguments)
+        return ToolOutput("metformin (ingredient)", result_brief="1 match on the box")
+
+    tool = build_connector_handlers(
+        REGISTRY,
+        proposals,  # type: ignore[arg-type]
+        {"lookup_medication": hit},
+    )["lookup_medication"]
+    out = await tool({"name": "metformin"}, HEALTH)
+    assert out == "metformin (ingredient)"
+    assert isinstance(out, ToolOutput) and out.result_brief == "1 match on the box"
+    assert proposals.staged == []
+    assert asked == [{"name": "metformin"}]
+
+
+async def test_a_local_miss_stages_the_online_lookup_and_says_why() -> None:
+    from jbrain.agent.loop import ToolOutput
+    from jbrain.agent.medicaltools import Miss
+
+    proposals = FakeProposals()
+
+    async def miss(arguments: dict, ctx: ToolContext) -> ToolOutput | Miss:
+        return Miss("'zzz' isn't in the box's copy of RxNorm.")
+
+    tool = build_connector_handlers(
+        REGISTRY,
+        proposals,  # type: ignore[arg-type]
+        {"lookup_medication": miss},
+    )["lookup_medication"]
+    out = await tool({"name": "zzz"}, HEALTH)
+    assert out.startswith("'zzz' isn't in the box's copy of RxNorm. That needs an off-box lookup")
+    assert len(proposals.staged) == 1
+
+
+async def test_the_scope_check_runs_before_the_local_lookup() -> None:
+    from jbrain.agent.medicaltools import Miss
+
+    called: list[str] = []
+
+    async def local(arguments: dict, ctx: ToolContext) -> Miss:
+        called.append("x")
+        return Miss("")
+
+    general = ToolContext(
+        session=SessionContext(principal_kind="owner", principal_id="p1"), scopes=("general",)
+    )
+    tool = build_connector_handlers(
+        REGISTRY,
+        FakeProposals(),  # type: ignore[arg-type]
+        {"lookup_condition": local},
+    )["lookup_condition"]
+    assert "isn't scoped to health" in await tool({"name": "migraine"}, general)
+    assert called == []

@@ -2237,8 +2237,8 @@ The starter connectors:
 
 | Tool | Upstream (recommended) | Typed input | Returns | Domain |
 |---|---|---|---|---|
-| `lookup_medication` | NLM **RxNorm/RxNav** (+ openFDA/DailyMed) — free, no-auth | `{name}` or `{rxcui}` | ingredients, dose forms, interactions, label highlights | health |
-| `lookup_condition` | NLM **MedlinePlus Connect** / Clinical Tables (ICD-10/SNOMED/MeSH) | `{name}` or `{code:{system,value}}` | overview, typical management, source link | health |
+| `lookup_medication` | **on-box first** (the box's RxNorm prescribable copy), then NLM **RxNorm/RxNav** — free, no-auth | `{name}` | ingredients, brands, strengths, dose forms | health |
+| `lookup_condition` | **on-box first** (the box's MedlinePlus health topics), then NLM **MedlinePlus Connect** | `{name}` | overview, other names, source link | health |
 | `geocode_reverse` | **on-box, offline** (bundled GeoNames cities) | `{lat,lon}` | nearest city/region/country | location |
 
 **Geocoding is local-first by design.** A GPS fix or home address sent to an
@@ -2253,6 +2253,11 @@ owner-configured lookup). There is no on-box forward (address→coordinate) geoc
 This is consistent with dossier G's no-external-map-**tile** rule — we still render no
 basemaps; geocoding only *names* a coordinate locally, which is what lets a
 `place_card` show a resolved place as text.
+
+**Medical lookups are local-first too** (`MEDICAL_REFS.md`): the two medical tools search
+the box's own copies of RxNorm and MedlinePlus, downloaded from Settings, and a match there
+is the answer, with no Proposal and nothing sent. Only a miss, or a table not downloaded yet,
+stages the egress Proposal above, its text saying why.
 
 Medical/medicine lookups are **reference enrichment, not authority**: results are
 data the agent may cite to the owner with source attribution, never minted as facts

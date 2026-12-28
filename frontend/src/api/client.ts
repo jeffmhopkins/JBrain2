@@ -5346,6 +5346,21 @@ export interface MapPlacesProgress {
   percent: number | null;
 }
 
+/** One of the box's medical tables (Server settings → Medicines & conditions). */
+export interface MedicalRefSource {
+  id: "rxnorm" | "medlineplus";
+  title: string;
+  license: string;
+  size_bytes: number;
+  state: "idle" | "downloading" | "importing" | "ready" | "failed";
+  bytes_done: number;
+  bytes_total: number;
+  rows: number;
+  release: string;
+  error: string;
+  finished_at: string | null;
+}
+
 export interface MapPlaces {
   regions: MapRegion[];
   states: { code: string; name: string }[];
@@ -13001,6 +13016,24 @@ export const api = {
         method: "POST",
       })
     ).json();
+  },
+
+  /** The box's medical tables, which Brain's medicine and condition lookups read first. */
+  async medicalRefs(): Promise<MedicalRefSource[]> {
+    const response = await request("/api/medical/refs");
+    return (await response.json()) as MedicalRefSource[];
+  },
+
+  /** Download a medical table, or fetch it again; it runs on the box. */
+  async medicalInstallRef(id: MedicalRefSource["id"]): Promise<MedicalRefSource[]> {
+    const response = await request(`/api/medical/refs/${encodeURIComponent(id)}`, {
+      method: "POST",
+    });
+    return (await response.json()) as MedicalRefSource[];
+  },
+
+  async medicalRemoveRef(id: MedicalRefSource["id"]): Promise<void> {
+    await request(`/api/medical/refs/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   /** Map places on the box (Server settings → Map places): the states downloaded, every

@@ -11,6 +11,7 @@ agent-note kinds (correction/knowledge) and egress.
 """
 
 import uuid
+from collections.abc import Mapping
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -19,6 +20,7 @@ from jbrain.agent.camerachat import CAMERA_SEE_OP, CAMERA_TALK_OP
 from jbrain.agent.casttools import CAST_OP
 from jbrain.agent.jcontroltools import ACT_OP as JCONTROL_ACT_OP
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.medicaltools import LocalLookup, Miss
 from jbrain.agent.mergetools import entity_merge_executor
 from jbrain.agent.minecraftadmin import MINECRAFT_OPS, minecraft_executor
 from jbrain.agent.prefstools import PREFS_OP, owner_prefs_executor
@@ -47,18 +49,33 @@ from jbrain.queue import JobEnqueuer
 
 
 def build_connector_handlers(
-    registry: ConnectorRegistry, proposals: ProposalRepo
+    registry: ConnectorRegistry,
+    proposals: ProposalRepo,
+    local: Mapping[str, LocalLookup] | None = None,
 ) -> dict[str, ToolHandler]:
     """One handler per enabled connector — each stages an egress Proposal rather
-    than calling out."""
-    return {name: _handler(name, registry, proposals) for name in registry.names()}
+    than calling out. A connector with a `local` lookup (the medical ones,
+    `medicaltools`) answers from the box first and stages only on a miss."""
+    local = local or {}
+    return {name: _handler(name, registry, proposals, local.get(name)) for name in registry.names()}
 
 
-def _handler(name: str, registry: ConnectorRegistry, proposals: ProposalRepo) -> ToolHandler:
+def _handler(
+    name: str,
+    registry: ConnectorRegistry,
+    proposals: ProposalRepo,
+    local: LocalLookup | None = None,
+) -> ToolHandler:
     async def connector_tool(arguments: dict, ctx: ToolContext) -> str:
         connector = registry.get(name)
         if ctx.scopes and connector.domain not in ctx.scopes:
             return f"can't look that up — this session isn't scoped to {connector.domain}."
+        missed = ""
+        if local is not None:
+            answer = await local(arguments, ctx)
+            if not isinstance(answer, Miss):
+                return answer
+            missed = f"{answer.reason} " if answer.reason else ""
         if not ctx.session.principal_id:
             return "can't stage an off-box lookup without an owner principal."
         # Fill only the connector's declared slots from the tool args (the guard
@@ -94,9 +111,9 @@ def _handler(name: str, registry: ConnectorRegistry, proposals: ProposalRepo) ->
             ctx.session, principal_id=ctx.session.principal_id, spec=spec
         )
         return ToolOutput(
-            f"That needs an off-box lookup, which I won't make on my own. I've staged it for your"
-            f" approval (proposal {prop_id}) — it calls {request.url} with {request.query}, and"
-            " nothing leaves the box until you approve.",
+            f"{missed}That needs an off-box lookup, which I won't make on my own. I've staged it"
+            f" for your approval (proposal {prop_id}) — it calls {request.url} with"
+            f" {request.query}, and nothing leaves the box until you approve.",
             # Nothing left the box. Every connector tool ends here, so this one phrase covers
             # the whole family — and it must not read like an answer that came back.
             result_brief="staged, nothing sent",

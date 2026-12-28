@@ -25,6 +25,7 @@ import { DebugAccessLine } from "./DebugAccessLine";
 import { EngineLines, engineSummary, useEngineSettings, useEngineWord } from "./EngineSettings";
 import { ExternalLlmLine } from "./ExternalLlmLine";
 import { MapPlacesLines, mapPlacesSummary, useMapPlaces } from "./MapPlacesSettings";
+import { MedicalRefsLines, medicalRefsSummary, useMedicalRefs } from "./MedicalRefsSettings";
 import { NetworkLines, networkSummary, useNetwork } from "./NetworkSettings";
 import { TileLine, useTiles } from "./TileSettings";
 import { AutoUpdateLines, autoSummary, useAutoUpdates } from "./UpdateSettings";
@@ -95,6 +96,7 @@ export function ServerSettingsScreen({
   const web = useWebSearch();
   const tiles = useTiles();
   const mapPlaces = useMapPlaces();
+  const medicalRefs = useMedicalRefs();
   const jcontrol = useJControlAccess();
   const network = useNetwork();
   const autoUpdates = useAutoUpdates();
@@ -379,6 +381,14 @@ export function ServerSettingsScreen({
           onToggle={() => toggle("mapplaces")}
         >
           <MapPlacesLines m={mapPlaces} />
+        </SettingsCategory>
+        <SettingsCategory
+          title="Medicines & conditions"
+          value={medicalRefsSummary(medicalRefs)}
+          open={open === "medical"}
+          onToggle={() => toggle("medical")}
+        >
+          <MedicalRefsLines m={medicalRefs} />
         </SettingsCategory>
         <SettingsCategory
           title="Connections"

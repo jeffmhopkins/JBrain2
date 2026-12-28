@@ -262,6 +262,7 @@ from jbrain.api import keyboard as keyboard_api
 from jbrain.api import lists as lists_api
 from jbrain.api import llm_settings as llm_settings_api
 from jbrain.api import map_places as map_places_api
+from jbrain.api import medical_refs as medical_refs_api
 from jbrain.api import minecraft as minecraft_api
 from jbrain.api import moltbook_settings as moltbook_settings_api
 from jbrain.api import panel_ws as panel_ws_api
@@ -417,6 +418,7 @@ from jbrain.locations.turnposition import OwnerTurnPosition
 from jbrain.mapplaces import SqlMapPlaces
 from jbrain.mapplaces.loader import PlaceLoader
 from jbrain.media import ffmpeg_available
+from jbrain.medical import refs as medical_refs
 from jbrain.minecraft.changelog import Changelog as MinecraftChangelog
 from jbrain.minecraft.door import DaveDoor, run_dave_door
 from jbrain.minecraft.sessions import SessionDrain, run_session_drain
@@ -833,6 +835,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # A food-table download dies with the process that ran it (jbrain.food.refs).
         with suppress(Exception):
             await food_refs.mark_interrupted(maker, SYSTEM_CTX)
+        with suppress(Exception):
+            await medical_refs.mark_interrupted(maker, SYSTEM_CTX)
         # Every call to an outside service, so "how often do we use X" has an answer that
         # outlives the container log (jbrain.external_calls).
         external_calls.configure(maker, source="api")
@@ -939,6 +943,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.appointments_repo = SqlAppointmentsRepo(maker)
         app.state.blob_store = FsBlobStore(settings.blob_dir)
         food_refs.clear_spool(app.state.blob_store)
+        medical_refs.clear_spool(app.state.blob_store)
         # Small versions of photos (api/small_versions.py), beside the blobs they come from,
         # where `FsBlobStore.delete` removes them with their blob.
         app.state.derived_store = FsDerivedStore(Path(settings.blob_dir) / DERIVED_DIR)
@@ -3536,6 +3541,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(llm_internal.router, prefix="/internal")
     app.include_router(notes.router, prefix="/api")
     app.include_router(food.router, prefix="/api")
+    app.include_router(medical_refs_api.router, prefix="/api")
     app.include_router(cards_api.router, prefix="/api")
     app.include_router(notifications.router, prefix="/api")
     app.include_router(ops.router, prefix="/api")

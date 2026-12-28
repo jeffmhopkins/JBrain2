@@ -1,19 +1,22 @@
 ---
 name: lookup_medication
-version: 2
+version: 3
 permission: external
 params:
   type: object
   properties:
     name:
       type: string
-      description: The medication name to look up (e.g. metformin).
+      description: The medication's name (e.g. metformin, Lipitor), with a strength when it matters (metformin 500).
   required: [name]
 ---
-Look up reference information about a medication — its ingredients, dose forms, and
-related concepts — from the NLM drug database. This is an OFF-BOX lookup, so it does
-not run on its own: it stages the exact outbound request (a medication name, nothing
-else) for the owner to approve, and the call is made only after approval. The result
-is reference data to cite with its source, never a fact about the owner.
-After the owner approves or declines the lookup, the outcome is reported back to you
-in this chat, so continue from what actually ran.
+Look up reference information about a medication: its ingredients, brands, strengths and dose
+forms. It searches the box's own copy of NLM RxNorm first, and a match there answers at once,
+with nothing sent anywhere. Only when the box has no match (or no copy yet) does it stage an
+OFF-BOX request to NLM's drug database instead: the exact outbound request (a medication name,
+nothing else) goes to the owner to approve, and the call is made only after approval. After the
+owner approves or declines that, the outcome is reported back to you in this chat, so continue
+from what actually ran.
+
+The result is reference data to cite with its source (NLM RxNorm), never a fact about the owner.
+It names drugs, not what they are for or their side effects: say so rather than guess.
