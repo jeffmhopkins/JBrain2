@@ -18,6 +18,7 @@ PHONE: Final[dict[str, Value]] = {
     "location.enter_moving_m": 30.0,
     "location.still_radius_m": 20.0,
     "location.still_after_ms": 5 * 60_000,
+    "location.wake_settle_ms": 60_000,
     "location.max_accuracy_m": 50,
     "location.flush_ms": 60_000,
     "location.retry_ms": 2 * 60_000,

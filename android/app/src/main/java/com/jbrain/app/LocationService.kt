@@ -15,6 +15,9 @@ import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.hardware.TriggerEvent
 import android.hardware.TriggerEventListener
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -36,7 +39,6 @@ import java.util.concurrent.Executors
  * paused phone keeps nothing. Away from home the fixes wait in the queue until the box answers. */
 class LocationService : Service() {
     private val main = Handler(Looper.getMainLooper())
-    private val work = Executors.newSingleThreadExecutor()
     // The box's numbers as they were when the service began (LocationTuning): one service run
     // keeps one set, so a change mid-trip can't reset the motion state under it.
     private val tuned by lazy { LocationTuning((application as App).tuning.current) }
@@ -46,11 +48,25 @@ class LocationService : Service() {
     private var motionSensor: Sensor? = null
     private var watchingMotion = false
     private lateinit var state: PrefsTrackState
-    private lateinit var queue: FileFixQueue
     private lateinit var site: OwnerSite
     private var listening: RequestParams? = null
     private var nextFlushAtMs = 0L
     private var backoffMs = 0L
+    // The last round left fixes waiting on the box, so a network coming back is worth a try at once
+    // rather than at the end of a backoff that may have grown to the heartbeat.
+    private var behind = false
+    private var lastNetwork: Network? = null
+    private var lastValidated = false
+    private lateinit var connectivity: ConnectivityManager
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        // Signal back on the same mobile network is no new network, only one that works again. The
+        // callback also comes for every change in signal strength: only a new network, or one
+        // that has just begun to work, is news, or a box that is down is asked on every bar.
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            main.post { networkChanged(network, validated) }
+        }
+    }
     // Set once the service is in the foreground, and cleared for good when it goes: work still
     // queued, a late fix or a timer must then do nothing.
     @Volatile private var running = false
@@ -71,11 +87,21 @@ class LocationService : Service() {
         backoffMs = tuned.retryMs
         places = getSystemService(LocationManager::class.java)
         sensors = getSystemService(SensorManager::class.java)
-        // A wake-up sensor in the motion hub: it costs next to nothing to hold, and fires once.
-        motionSensor = sensors.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
+        motionSensor = motionSensor(sensors)
         state = PrefsTrackState(this)
         site = app.ownerSite
-        work.execute { queue = FileFixQueue(File(filesDir, QUEUE)) }
+        val trail = Trail.of(applicationContext)
+        val file = File(filesDir, QUEUE)
+        work.execute {
+            // A full disk must cost fixes, not the app: thrown here it would take the process down.
+            try {
+                if (queue == null) queue = FileFixQueue(file) { trail.note("location.dropped", "oldest" to it) }
+            } catch (e: java.io.IOException) {
+                trail.note("location.queue_failed", "at" to "open", "error" to e.javaClass.simpleName)
+            }
+        }
+        connectivity = getSystemService(ConnectivityManager::class.java)
+        runCatching { connectivity.registerDefaultNetworkCallback(network) }
         channel(this)
         try {
             startForeground(NOTE, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
@@ -103,8 +129,8 @@ class LocationService : Service() {
         running = false
         stopListening()
         TileScan.stop(this)
+        runCatching { connectivity.unregisterNetworkCallback(network) }
         main.removeCallbacksAndMessages(null)
-        work.shutdownNow()
         super.onDestroy()
     }
 
@@ -192,7 +218,7 @@ class LocationService : Service() {
     }
 
     /** While still, the provider is asked for a fix only each heartbeat, so the motion sensor is
-     * what notices the phone set off. A phone without one wakes at the first fix that is clearly
+     * what notices the phone set off ([motionSensor]). A phone without one wakes at the first fix that is clearly
      * elsewhere, which from the rough still-time fixes can take a heartbeat or two. */
     private fun watchMotion() {
         val sensor = motionSensor ?: return
@@ -211,7 +237,7 @@ class LocationService : Service() {
         // One-shot: it has disarmed itself. It runs on the main looper, like everything here.
         watchingMotion = false
         if (!running || listening == null || !state.sharing.recording(System.currentTimeMillis())) return
-        Trail.of(this).note("location.moving", "why" to "motion")
+        Trail.of(this).note("location.moving", "why" to "motion", "sensor" to motionSensor?.type)
         listen(policy.onMotion())
     }
 
@@ -232,7 +258,13 @@ class LocationService : Service() {
             courseDeg = if (fix.hasBearing()) fix.bearing.toInt() else null,
             batteryPct = battery(),
         )
-        work.execute { queue.enqueue(report) }
+        work.execute {
+            try {
+                queue?.enqueue(report)
+            } catch (e: java.io.IOException) {
+                Trail.of(applicationContext).note("location.queue_failed", "at" to "save", "error" to e.javaClass.simpleName)
+            }
+        }
         // With the box out of reach each try costs a lookup and a timeout, so a fix waits out the backoff too.
         if (now >= nextFlushAtMs) flushNow()
     }
@@ -241,25 +273,36 @@ class LocationService : Service() {
         if (!running) return
         main.removeCallbacks(tick)
         nextFlushAtMs = System.currentTimeMillis() + tuned.flushMs
-        try {
-            work.execute {
-                val outcome = try {
-                    Uplink.flush(queue, state, ::status, TileScan.queue(this), site::call)
-                } catch (_: Exception) {
-                    Uplink.Outcome.LATER
-                }
-                main.post { flushed(outcome) }
+        work.execute {
+            // A round queued before the service stopped sends nothing: the switch may be off, or the
+            // pairing gone.
+            val q = queue
+            if (!running || q == null) return@execute
+            val outcome = try {
+                Uplink.flush(q, state, ::status, TileScan.queue(this), site::call)
+            } catch (_: Exception) {
+                Uplink.Outcome.LATER
             }
-        } catch (_: java.util.concurrent.RejectedExecutionException) {
-            // Shutting down.
+            val left = q.size()
+            main.post { flushed(outcome, left) }
         }
     }
 
-    private fun flushed(outcome: Uplink.Outcome) {
+    private fun networkChanged(network: Network, validated: Boolean) {
+        val news = validated && (network != lastNetwork || !lastValidated)
+        lastNetwork = network
+        lastValidated = validated
+        if (!running || !behind || !news) return
+        behind = false
+        flushNow()
+    }
+
+    private fun flushed(outcome: Uplink.Outcome, left: Int) {
         if (!running) return
+        behind = outcome == Uplink.Outcome.LATER
         // The box took the fixes, so it will take the trail too; a failed round is worth a line.
         if (outcome == Uplink.Outcome.LATER) {
-            Trail.of(this).note("location.later", "queued" to queue.size())
+            Trail.of(this).note("location.later", "queued" to left)
         } else {
             Trail.of(this).shipSoon()
         }
@@ -288,7 +331,7 @@ class LocationService : Service() {
             backgroundOk = granted(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION),
             preciseOk = granted(this, Manifest.permission.ACCESS_FINE_LOCATION),
             batterySaver = getSystemService(PowerManager::class.java).isPowerSaveMode,
-            queued = queue.size(),
+            queued = queue?.size() ?: 0,
             appVersion = packageManager.getPackageInfo(packageName, 0).longVersionCode,
         )
     }
@@ -339,6 +382,10 @@ class LocationService : Service() {
     )
 
     companion object {
+        // One queue and one thread for the process, not per service run: a run that is stopping can
+        // still have work queued, and two queues on one file would each rewrite it from their own copy.
+        private val work = Executors.newSingleThreadExecutor()
+        private var queue: FileFixQueue? = null
         private const val CHANNEL = "location"
         private const val NOTE = 0x10c
         private const val QUEUE = "fixes.ndjson"
@@ -381,9 +428,25 @@ class LocationService : Service() {
         fun forget(context: Context) {
             context.stopService(Intent(context, LocationService::class.java))
             TileScan.forget(context)
-            File(context.filesDir, QUEUE).delete()
+            val file = File(context.filesDir, QUEUE)
+            // On the queue's own thread, after anything a stopping service handed it.
+            work.execute {
+                queue = null
+                FileFixQueue.delete(file)
+            }
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { clear() }
         }
+
+        /** The motion sensor that wakes a still phone. The motion detector fires after about five
+         * seconds of movement; significant motion waits for a change it is sure of, which in a car
+         * came half a minute to three minutes into the drive, all of it missing from the track
+         * (owner, 2026-12-28: a straight line leaving Titusville). Only a wake-up one-shot sensor
+         * will do: anything else waits for the phone to wake on its own. A false wake, the phone
+         * picked up and put down, costs about a minute of GPS ([SamplingPolicy.onMotion]). */
+        fun motionSensor(sensors: SensorManager): Sensor? =
+            listOf(Sensor.TYPE_MOTION_DETECT, Sensor.TYPE_SIGNIFICANT_MOTION).firstNotNullOfOrNull { type ->
+                sensors.getDefaultSensor(type, true)?.takeIf { it.reportingMode == Sensor.REPORTING_MODE_ONE_SHOT }
+            }
 
         fun channel(context: Context) {
             val channel = NotificationChannel(

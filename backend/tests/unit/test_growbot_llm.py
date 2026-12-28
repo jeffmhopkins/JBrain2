@@ -240,6 +240,21 @@ def test_only_chat_fields_reach_the_engine(tmp_path: Path) -> None:
     }
 
 
+@pytest.mark.parametrize("header", ["x-growbot-dream", "x-growbot-page-dream"])
+def test_a_dream_is_held_to_a_json_object_and_a_turn_is_not(tmp_path: Path, header: str) -> None:
+    """Owner, 2026-12-28: a dream came back with a list left open and was dropped whole. A
+    dream, the page's or the sidecar's for later, is held to a JSON object by the engine; a
+    turn, or a dream that only says it is one in its body, keeps the box's own fields."""
+    app, auth, gw = _app(tmp_path)
+    c = TestClient(app)
+    body = _chat(response_format={"type": "text"})
+    assert c.post(_COMPLETIONS, json=body, headers={**auth, header: "1"}).status_code == 200
+    assert gw.sent[-1]["json"]["response_format"] == growbot_llm.DREAM_FORMAT
+    for headers in (auth, {**auth, header: "yes"}):
+        assert c.post(_COMPLETIONS, json=body, headers=headers).status_code == 200
+        assert "response_format" not in gw.sent[-1]["json"]
+
+
 def test_his_live_turns_keep_a_checkpoint_on_gufo(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

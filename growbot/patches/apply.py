@@ -3716,7 +3716,8 @@ function gbDreamPrint(){ try{
 /* dream()'s one model call. Packing hands it to the box and unwinds (the catch below); a
    collected answer stands in for the call; anything else is today's call. */
 function gbDreamCall(sys,msgs,slug,maxTok){
-  if(_gbCannedGo&&_gbCanned){ var c=_gbCanned; _gbCannedGo=false; _gbCanned=null; return Promise.resolve(c.raw); }
+  if(_gbCannedGo&&_gbCanned){ var c=_gbCanned, r=gbDreamRead(c.raw); _gbCannedGo=false; _gbCanned=null;
+    return r!==null?Promise.resolve(r):Promise.reject(new Error("dream unreadable")); }
   if(_gbPackGo){ _gbPackGo=false; var P=_gbPersona(), e=new Error("dream handed to the box"); e.gbPacked=true;
     try{ var msg=JSON.stringify({op:"later",persona:P,print:gbDreamPrint(),pw:typeof PW==="number"?PW:0,ph:typeof PH==="number"?PH:0,
         body:_mkBody(slug,maxTok,[{role:"system",content:sys}].concat(msgs))});
@@ -3729,7 +3730,7 @@ function gbDreamCall(sys,msgs,slug,maxTok){
       logEv("dream_later",{n:nb});
     }catch(_pe){}
     return Promise.reject(e); }
-  return callModel.apply(null,arguments);
+  return gbDreamAsk(arguments);
 }
 function gbPackUnwind(preSky){
   inFlight=false; dreaming=false; _flightT=0; dreamScene=false; _skyHue=preSky; _gbSleepWhy="";
@@ -3768,6 +3769,72 @@ function gbCannedDream(){
    diary's beacon is out first and keeps its share of the keepalive budget. */
 window.addEventListener("visibilitychange",function(){ if(document.hidden) gbDreamPack(0); else { _gbAsked=false; _gbBoxAsk=true; } });
 """
+# A dream's answer must be read whole, or nothing of it lands (owner, 2026-12-28: one list the
+# model left open, and the dream, its picture, its diary summary and its facts were all dropped,
+# while the page went on as if he had dreamed). The box holds a dream to a JSON object
+# (growbot_llm.DREAM_FORMAT, asked for by the x-gb-dream header); this is the page's net under
+# that. A slip the model makes in the JSON (a list or an object closed in the wrong place, a
+# trailing comma) is mended, and one that cannot be, or was cut off, is asked again once.
+# Twice unreadable is a dream that slipped away: dream()'s failure path keeps the conversation
+# for the next dream, backs off, and tells his person to ask him to dream again.
+_GB_DREAM_READ_JS = r"""function gbJsonMend(s){
+  s=String(s||"").replace(/```[a-z]*|```/gi,""); var a=s.indexOf("{"); if(a<0) return ""; s=s.slice(a);
+  var out=[], st=[], inStr=false, esc=false, i, c, j, k, e2, rest;
+  function trim(){ var n=out.length; while(n&&/\s/.test(out[n-1])) n--; if(n&&out[n-1]===",") n--; out.length=n; }
+  for(i=0;i<s.length;i++){ c=s.charAt(i);
+    if(inStr){ out.push(c); if(esc) esc=false; else if(c==="\\") esc=true; else if(c==='"') inStr=false; continue; }
+    if(c==='"'){
+      if(st.length&&st[st.length-1]==="["){
+        // A string in a list followed by a colon is a key: the list was never closed.
+        for(j=i+1,e2=false;j<s.length;j++){ if(e2){ e2=false; continue; } if(s.charAt(j)==="\\"){ e2=true; continue; } if(s.charAt(j)==='"') break; }
+        for(k=j+1;k<s.length&&/\s/.test(s.charAt(k));k++){}
+        if(s.charAt(k)===":"){ trim(); out.push("]"); st.pop(); if(st.length&&st[st.length-1]==="{") out.push(","); }
+      }
+      inStr=true; out.push(c); continue; }
+    if(c==="{"||c==="["){ st.push(c); out.push(c); continue; }
+    if(c==="}"||c==="]"){
+      if(!st.length) continue;
+      if(c==="}"&&st[st.length-1]==="["){ trim(); out.push("]"); st.pop(); }
+      if(!st.length||st[st.length-1]!==(c==="}"?"{":"[")) continue;
+      // The whole answer closed early, with more of its fields still to come: the close was the slip.
+      if(st.length===1){ rest=s.slice(i+1).replace(/^\s+/,""); if(rest.charAt(0)===","&&rest.indexOf(":")>0) continue; }
+      trim(); out.push(c); st.pop(); if(!st.length) break; continue; }
+    out.push(c);
+  }
+  // Cut off before it ended (a budget, a dropped stream): closing it would land its half lists
+  // as whole ones, and a short keep_rules or wants prunes what was never meant to go. Ask again.
+  if(inStr||st.length) return "";
+  return out.join("");
+}
+function gbDreamRead(raw){
+  var o=jparse(raw); if(o&&typeof o==="object"&&!Array.isArray(o)) return String(raw);
+  try{ var p=JSON.parse(gbJsonMend(raw)); if(p&&typeof p==="object"&&!Array.isArray(p)){ logEv("dream_mended",{n:String(raw||"").length}); return JSON.stringify(p); } }catch(e){}
+  return null;
+}
+function gbDreamAsk(args){
+  var g=_flightGen;
+  return callModel.apply(null,args).then(function(raw){ var r=gbDreamRead(raw); if(r!==null) return r;
+    // A dream the watchdog or a person's words already ended is not asked again: no answer could land.
+    if(g!==_flightGen||!dreaming) throw new Error("dream unreadable");
+    logEv("dream_unreadable",{n:String(raw||"").length,again:1});
+    // The ask again gets the stuck-call watchdog's whole window, and is a plain dream call: a
+    // tester arm's handle (the 9th argument) was the first attempt's.
+    _flightT=Date.now(); var a=Array.prototype.slice.call(args,0,8);
+    return callModel.apply(null,a).then(function(raw2){ var r2=gbDreamRead(raw2); if(r2!==null) return r2;
+      logEv("dream_unreadable",{n:String(raw2||"").length,again:0}); throw new Error("dream unreadable"); }); });
+}
+"""
+DREAM_READ_PATCHES: list[tuple[str, str, str, int]] = [
+    ("v3/next.html", "function dream(force){", _GB_DREAM_READ_JS + "function dream(force){", 1),
+    (
+        "v3/next.html",
+        'try{ if(!L&&brainChoice()==="free") hdr["x-gb-free-lane"]="1"; }catch(_fl){}   // 0920 F1: the',
+        'try{ if(!L&&brainChoice()==="free") hdr["x-gb-free-lane"]="1"; }catch(_fl){}'
+        ' if(!L&&typeof dreaming!=="undefined"&&dreaming) hdr["x-gb-dream"]="1";   // 0920 F1: the',
+        1,
+    ),
+]
+
 DREAM_LATER_PATCHES: list[tuple[str, str, str, int]] = [
     ("v3/next.html", "function dream(force){", _GB_DREAM_LATER_JS + "function dream(force){", 1),
     # dream()'s gate for the sleep screen (WAKE_GATE_PATCHES): an answer already dreamed costs
@@ -3818,6 +3885,7 @@ DREAM_LATER_PATCHES: list[tuple[str, str, str, int]] = [
     ),
 ]
 PATCHES += DREAM_LATER_PATCHES
+PATCHES += DREAM_READ_PATCHES
 
 # Talking over his own remarks, and saying the same line again (owner, 2026-11-14, a 37-minute
 # drive). Every cut-off that drive was one of his unprompted beats (a road bump read as a shake,
@@ -6688,7 +6756,8 @@ CLIP_PATCHES: list[tuple[str, str, str, int]] = [
         'luma:luma,fd:frameDiff,asleep:energyState==="asleep",dreaming:!!dreaming,paused:!!paused,'
         'travel:typeof TRAVEL!=="undefined"&&!!TRAVEL,selfMove:!!_motion||Date.now()<selfMoveUntil,'
         'riding:typeof _rideOn!=="undefined"&&!!_rideOn,act:typeof _actEMA==="number"?_actEMA:0,'
-        "face:!!(faceAPI&&faceSeen),speechT:typeof vadStartT===\"number\"?vadStartT:0},camV,LOW_POWER,"
+        "face:!!(faceAPI&&faceSeen),speechT:typeof vadStartT===\"number\"?vadStartT:0,"
+        "humanT:typeof _humanT===\"number\"?_humanT:0},camV,LOW_POWER,"
         'function(m,why){ if(why!=="motion"&&(vadOn||Date.now()<vadHoldUntil)) return; think(m,why==="motion"?"tick":"event",{clip:why}); });'
         " }catch(_gbCt){}",
         1,

@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-12-27
+> **Status:** Living · **Last verified:** 2026-12-28
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -903,6 +903,11 @@ runs) and P3 (a compare-and-contrast preset from the library) open.
 **Superseded** (deleted in `plans/JERV_PLANS_AND_TASKS_PLAN.md` P4): Deep-research scratchpad (build plan: `docs/archive/DEEP_RESEARCH_SCRATCHPAD_PLAN.md`)
 — an in-memory, run-scoped findings ledger with an explicit visibility model for `deep_research`.
 P1 + P1.5 landed; P2 (scope-model unlocks) deferred until a comparison mode needs it.
+
+**Scheduled:** Minecraft bot (build plan: `docs/plans/MINECRAFT_BOT_PLAN.md`) — the box's own
+model plays on our Bedrock server, as Mojang's SimulatedPlayer in a Beta-APIs test world
+(owner, 2026-12-28), choosing one high-level verb at a time; a stable-API drone body for the
+family's world follows. B0 (the spike on the box) is next.
 
 **In progress:** Minecraft Bedrock server (build plan: `docs/plans/MINECRAFT_BEDROCK_PLAN.md`)
 — a Bedrock dedicated server for the family, run and backed up from the PWA, then **Dave**, an

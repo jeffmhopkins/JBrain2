@@ -48,11 +48,14 @@ list) and the Keystore key (`DeviceKey`).
   and pauses it for an hour. It records only while the owner's switch on the box is on, and stops listening otherwise
   (`SamplingPolicy` sets the cadence: a fix every 5 s while moving, and a fix every 15 minutes while still, with no distance
   floor, so the box always knows where a parked phone is; a phone counts as still after five minutes in one spot, and
-  while still the significant-motion sensor wakes it the moment it sets off; `FixGate` drops poor fixes). Fixes wait in `FixQueue` and go in batches to
+  while still the motion detector wakes it about five seconds after it sets off, falling back to significant motion on a
+  phone without one, which in a car fired up to minutes late and left the start of the drive out; a wake that goes
+  nowhere, the phone only picked up, settles again after a minute; `FixGate` drops poor fixes). Fixes wait in `FixQueue`,
+  a file each fix is appended to, which holds a day of driving and survives a crash, a reboot and an update, and go in batches to
   `/api/locations/app/fixes` over the app's own TLS socket to `:8443` (`OwnerSite`, `Http`, `Uplink`), with the same key and
   the same one CA as the page. Each answer carries the switch. Opening the app, a restart and an update all start it
   again; with the switch off it stops and waits for the app to be opened. Fixes made with the box out of reach
-  wait in the queue.
+  wait in the queue, leave it only once the box has answered for them, and go as soon as a network comes back.
 
 - **The assistant.** The app can be the phone's digital assistant (Settings → Apps → Default apps → Digital
   assistant app), so holding the power button or the corner swipe opens a sheet over whatever app is showing

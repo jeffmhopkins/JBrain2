@@ -27,6 +27,9 @@ enum class Motion { MOVING, STATIONARY }
  * whole heartbeat (owner, 2026-12-24: three 7-minute straight lines on one trip, each
  * after a two-minute stop). The caller watches the motion sensor while still and calls
  * [onMotion]. [stillAfterMs] is longer than a red light, so a stop seldom settles at all.
+ * The sensor wakes it within seconds of any movement, the phone picked up from a table too, so
+ * a wake that hasn't left the spot settles again after only [wakeSettleMs]: a minute of GPS for
+ * a phone that went nowhere, against the five a real stop waits.
  * Moving has no distance floor: a floor holds back every fix from a phone that stopped, and
  * a phone that sends nothing can never be seen to settle, so a false wake would keep the
  * GPS on for good.
@@ -41,6 +44,7 @@ class SamplingPolicy(
     private val enterMovingM: Double = 30.0,
     private val stillRadiusM: Double = 20.0,
     private val stillAfterMs: Long = 5 * 60_000L,
+    private val wakeSettleMs: Long = 60_000L,
     private val maxAccuracyM: Double = FixGate.MAX_ACCURACY_M.toDouble(),
 ) {
     var motion: Motion = Motion.MOVING
@@ -52,6 +56,8 @@ class SamplingPolicy(
     private var anchorAccM = 0.0
     private var anchorSinceMs = 0L
     private var hasAnchor = false
+    // Woken by the motion sensor and not yet seen to leave the spot it woke at.
+    private var probing = false
 
     /** Feed every fix (epoch ms), the ones too poor to keep as well, with its accuracy radius;
      * returns the desired request params for the resulting motion state. It starts MOVING so
@@ -73,13 +79,18 @@ class SamplingPolicy(
             // Clearly left the anchor area — moving; re-anchor here.
             dist > maxOf(enterMovingM, error) -> {
                 motion = Motion.MOVING
+                probing = false
                 resetAnchor(lat, lon, atMs, accuracyM)
             }
             // Drifting inside the dead-band: while moving, push the anchor forward so
             // the still-timer only accrues once genuinely settled. While stationary,
             // hold (hysteresis) — only enterMovingM wakes it.
             dist > maxOf(stillRadiusM, error) -> {
-                if (motion == Motion.MOVING) resetAnchor(lat, lon, atMs, accuracyM)
+                if (motion == Motion.MOVING) {
+                    // Past the still radius is a move, if a slow one: a car creeping out of a lot.
+                    probing = false
+                    resetAnchor(lat, lon, atMs, accuracyM)
+                }
             }
             // Held within the still radius: once long enough, settle to stationary.
             else -> {
@@ -91,8 +102,10 @@ class SamplingPolicy(
                     anchorLon = lon
                     anchorAccM = fixAccM
                 }
-                if (motion == Motion.MOVING && atMs - anchorSinceMs >= stillAfterMs) {
+                val settleMs = if (probing) wakeSettleMs else stillAfterMs
+                if (motion == Motion.MOVING && atMs - anchorSinceMs >= settleMs) {
                     motion = Motion.STATIONARY
+                    probing = false
                 }
             }
         }
@@ -100,9 +113,11 @@ class SamplingPolicy(
     }
 
     /** The motion sensor saw the phone start to move: dense again at once, re-anchored at the
-     * next fix, since the still anchor is where it no longer is. */
+     * next fix, since the still anchor is where it no longer is. Until a fix leaves that spot it
+     * settles after [wakeSettleMs], since it may only have been picked up. */
     fun onMotion(): RequestParams {
         motion = Motion.MOVING
+        probing = true
         hasAnchor = false
         return params()
     }
