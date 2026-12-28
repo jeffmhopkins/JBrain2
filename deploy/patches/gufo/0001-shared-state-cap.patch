@@ -10,21 +10,21 @@ when every session's fixed state plus the pool exceeds free memory. Wide
 copy verification narrows to leave room for it.
 ---
  src/ext/text.hpp                             |  6 ++
- src/families/qwen/qwen4exp_engine/runner.cpp | 64 ++++++++++++-
- src/models/qwen4_35b_a3b/extension.json      | 11 +++
- src/runtime/mem/account.cpp                  | 48 ++++++++++
- src/runtime/mem/account.hpp                  | 18 ++++
- src/serving/text/text_model_runner.cpp       | 37 ++++++--
- tests/runtime/mem/CMakeLists.txt             |  5 +
- tests/runtime/mem/shared_cap_test.cpp        | 96 ++++++++++++++++++++
+ src/families/qwen/qwen4exp_engine/runner.cpp | 64 +++++++++++++++++--
+ src/models/qwen4_35b_a3b/extension.json      | 11 ++++
+ src/runtime/mem/account.cpp                  | 48 ++++++++++++++
+ src/runtime/mem/account.hpp                  | 18 ++++++
+ src/serving/text/text_model_runner.cpp       | 37 ++++++++---
+ tests/runtime/mem/CMakeLists.txt             |  5 ++
+ tests/runtime/mem/shared_cap_test.cpp        | 96 ++++++++++++++++++++++++++++
  8 files changed, 270 insertions(+), 15 deletions(-)
  create mode 100644 tests/runtime/mem/shared_cap_test.cpp
 
 diff --git a/src/ext/text.hpp b/src/ext/text.hpp
-index 8e70d0f6..726334d4 100644
+index 19fb80044..a7220ff9b 100644
 --- a/src/ext/text.hpp
 +++ b/src/ext/text.hpp
-@@ -331,6 +331,12 @@ struct TextRunnerResourceClaim {
+@@ -330,6 +330,12 @@ struct TextRunnerResourceClaim {
    /// Experimental: the expert cache serving sizes with the prompt cache.
    /// Declared last for the same reason.
    TextRunnerExpertCacheClaim expert_cache{};
@@ -38,7 +38,7 @@ index 8e70d0f6..726334d4 100644
  
  /// The automatic RAM prompt-cache budget the claim allows for `sessions`:
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index 4cee175f..ad1e1831 100644
+index 10e0e50e1..0cee3265a 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
 @@ -24,6 +24,7 @@
@@ -49,7 +49,7 @@ index 4cee175f..ad1e1831 100644
  #include "gufo/ext/sha256.hpp"
  #include "src/ext/text_tp.hpp"
  #include "src/families/qwen/control_tokens/control_tokens.hpp"
-@@ -418,6 +419,21 @@ public:
+@@ -417,6 +418,21 @@ public:
        bound.set_position(0);
      }
    }
@@ -71,7 +71,7 @@ index 4cee175f..ad1e1831 100644
    void FinalizeRegistration(std::size_t sessions) override {
      // The uploaded factors took device memory the creation fit counted.
      FitCopyRows(sessions);
-@@ -448,6 +464,7 @@ public:
+@@ -447,6 +463,7 @@ public:
          .requires_device_runtime_lock = true,
          .demand_mapped_state_bytes =
              model_->DemandMappedBytes(mode, max_context_),
@@ -125,7 +125,7 @@ index 4cee175f..ad1e1831 100644
    const bool use_mtp =
        options.speculative.backend == ext::TextSpeculativeBackend::kMtp;
    const bool use_dflash =
-@@ -1234,11 +1270,28 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1238,11 +1274,28 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
                            : gufo::core::SessionMode::kAutoregressive;
      const std::uint64_t sessions =
          std::max<std::size_t>(1, options.session_count);
@@ -156,7 +156,7 @@ index 4cee175f..ad1e1831 100644
      const std::uint64_t fixed =
          gufo::mem::HostFreeFloorBytes() + model->DeferredScratchBytes();
      model->PlaceNgramTable(claimed > std::numeric_limits<std::uint64_t>::max() -
-@@ -1251,6 +1304,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1255,6 +1308,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
        std::move(model), max_context, use_mtp,
        options.speculative.max_draft_tokens, runner_ids.model, runner_ids.draft,
        runner_ids.model_scheme, runner_ids.draft_scheme);
@@ -165,7 +165,7 @@ index 4cee175f..ad1e1831 100644
    runner->SetTpModelIdentity(std::move(tp_identity));
    return runner;
 diff --git a/src/models/qwen4_35b_a3b/extension.json b/src/models/qwen4_35b_a3b/extension.json
-index fd362b58..62b7b673 100644
+index fd362b58b..62b7b673b 100644
 --- a/src/models/qwen4_35b_a3b/extension.json
 +++ b/src/models/qwen4_35b_a3b/extension.json
 @@ -164,6 +164,17 @@
@@ -187,7 +187,7 @@ index fd362b58..62b7b673 100644
    ],
    "targets": {
 diff --git a/src/runtime/mem/account.cpp b/src/runtime/mem/account.cpp
-index aa5546b8..1b3d9b18 100644
+index aa5546b8d..1b3d9b18d 100644
 --- a/src/runtime/mem/account.cpp
 +++ b/src/runtime/mem/account.cpp
 @@ -54,6 +54,54 @@ SessionFit FitSessions(std::size_t sessions, std::size_t session_bytes,
@@ -246,7 +246,7 @@ index aa5546b8..1b3d9b18 100644
    if (charged_ != 0)
      StateLedger::Process().Uncharge(charged_);
 diff --git a/src/runtime/mem/account.hpp b/src/runtime/mem/account.hpp
-index 8de2bef1..ff125a19 100644
+index 8de2bef1e..ff125a198 100644
 --- a/src/runtime/mem/account.hpp
 +++ b/src/runtime/mem/account.hpp
 @@ -63,6 +63,24 @@ struct SessionFit {
@@ -275,7 +275,7 @@ index 8de2bef1..ff125a19 100644
  ///
  /// A session's regions reserve their whole context as addresses, but the
 diff --git a/src/serving/text/text_model_runner.cpp b/src/serving/text/text_model_runner.cpp
-index d586f1b5..f6296371 100644
+index f03dc142f..30607d705 100644
 --- a/src/serving/text/text_model_runner.cpp
 +++ b/src/serving/text/text_model_runner.cpp
 @@ -271,19 +271,36 @@ ValidatedRunner ValidateRunner(std::shared_ptr<TextModelRunner> runner,
@@ -326,7 +326,7 @@ index d586f1b5..f6296371 100644
        std::ostringstream message;
        message << "text runner request-state claim exceeds state capacity: "
 diff --git a/tests/runtime/mem/CMakeLists.txt b/tests/runtime/mem/CMakeLists.txt
-index 745ff915..8528717b 100644
+index 745ff9152..8528717bd 100644
 --- a/tests/runtime/mem/CMakeLists.txt
 +++ b/tests/runtime/mem/CMakeLists.txt
 @@ -3,6 +3,11 @@ target_link_libraries(mem_ledger_test PRIVATE gufo_mem)
@@ -343,7 +343,7 @@ index 745ff915..8528717b 100644
  target_compile_options(mem_state_declaration_test PRIVATE -UNDEBUG)
 diff --git a/tests/runtime/mem/shared_cap_test.cpp b/tests/runtime/mem/shared_cap_test.cpp
 new file mode 100644
-index 00000000..09e47e7e
+index 000000000..09e47e7ec
 --- /dev/null
 +++ b/tests/runtime/mem/shared_cap_test.cpp
 @@ -0,0 +1,96 @@
@@ -443,3 +443,6 @@ index 00000000..09e47e7e
 +  std::puts("shared_cap_test: ok");
 +  return 0;
 +}
+-- 
+2.43.0
+

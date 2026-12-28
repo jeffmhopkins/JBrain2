@@ -122,10 +122,8 @@ rm -f "$SCRATCH"/greedy-*.log "$SCRATCH/bench.log" "$SCRATCH/gputests.log"
 log "building the patched Gufo image and its GPU tests from this checkout"
 started=$(date +%s)
 build_rc=0
-# This re-tags jbrain2-gufo:local from this checkout: the current engine alone, so the api must
-# stop offering the next one (deploy/local-engine.sh) until an update builds it again.
+# This re-tags jbrain2-gufo:local from this checkout, the same image an update builds.
 quiet timeout "$(budget)" docker compose --profile gufo build gufo || build_rc=$?
-[ "$build_rc" -ne 0 ] || rm -f local-models/gufo-next.txt
 engine_s=$(( $(date +%s) - started ))
 tests_rc=0
 quiet timeout "$(budget)" docker compose --profile gufo-probe build gufo-gputests || tests_rc=$?
@@ -344,7 +342,7 @@ if [ "$STAGE" = g1 ]; then
     all_rc=0
     all_budget=$(budget)
     all_start=$(date +%s)
-    quiet timeout "$all_budget" docker build -f src/deploy/Dockerfile.gufo --target runtime --build-arg 'GUFO_EXTENSIONS=*' \
+    quiet timeout "$all_budget" docker build -f src/deploy/Dockerfile.gufo --build-arg 'GUFO_EXTENSIONS=*' \
       -t jbrain2-gufo-all:probe src || all_rc=$?
     docker image rm jbrain2-gufo-all:probe >/dev/null 2>&1 || true
     # Out of time is not a break in another model: it compiles every extension's kernels.

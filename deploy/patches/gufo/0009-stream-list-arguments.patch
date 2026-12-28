@@ -20,17 +20,17 @@ rewrites, say) stops the prefix there and leaves the rest to the final
 parse. The corpus's assembled arguments are unchanged; only where its
 stream deltas split moves.
 ---
- .../generation_parse/src/args/json_out.rs     | 137 ++++++++++++
- .../text/generation_parse/src/args/schema.rs  |  12 ++
- .../text/generation_parse/src/markup/qwen.rs  |  31 ++-
- .../text/generation_parse/src/tests.rs        | 196 +++++++++++++++++-
- .../generation_parse/expected/mutations.json  |   6 +-
- .../expected/trace-flash-next-q4.json         |   2 +-
- .../expected/trace-qwen27-q4.json             |   4 +-
+ .../text/generation_parse/src/args/json_out.rs     | 137 ++++++++++++++
+ .../text/generation_parse/src/args/schema.rs       |  12 ++
+ .../text/generation_parse/src/markup/qwen.rs       |  31 ++--
+ src/serving/text/generation_parse/src/tests.rs     | 196 ++++++++++++++++++++-
+ .../generation_parse/expected/mutations.json       |   6 +-
+ .../expected/trace-flash-next-q4.json              |   2 +-
+ .../generation_parse/expected/trace-qwen27-q4.json |   4 +-
  7 files changed, 370 insertions(+), 18 deletions(-)
 
 diff --git a/src/serving/text/generation_parse/src/args/json_out.rs b/src/serving/text/generation_parse/src/args/json_out.rs
-index 5a093571..156f5b82 100644
+index 5a0935711..156f5b828 100644
 --- a/src/serving/text/generation_parse/src/args/json_out.rs
 +++ b/src/serving/text/generation_parse/src/args/json_out.rs
 @@ -61,3 +61,140 @@ pub fn partial_string(call: &mut Call, name: &str, value: &str) -> Result<(), Er
@@ -175,7 +175,7 @@ index 5a093571..156f5b82 100644
 +    char::from_u32(0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00)).map(|c| (c, 10))
 +}
 diff --git a/src/serving/text/generation_parse/src/args/schema.rs b/src/serving/text/generation_parse/src/args/schema.rs
-index f29ae4c3..0496499d 100644
+index f29ae4c3d..0496499d3 100644
 --- a/src/serving/text/generation_parse/src/args/schema.rs
 +++ b/src/serving/text/generation_parse/src/args/schema.rs
 @@ -200,6 +200,18 @@ fn accepts_at(
@@ -198,7 +198,7 @@ index f29ae4c3..0496499d 100644
  pub fn string_only(root: &Value, schema: &Value) -> Result<bool, Error> {
      string_only_at(root, schema, 0, &mut Memo::new())
 diff --git a/src/serving/text/generation_parse/src/markup/qwen.rs b/src/serving/text/generation_parse/src/markup/qwen.rs
-index 3b4c65de..c2265871 100644
+index 3b4c65de0..c22658713 100644
 --- a/src/serving/text/generation_parse/src/markup/qwen.rs
 +++ b/src/serving/text/generation_parse/src/markup/qwen.rs
 @@ -1,8 +1,8 @@
@@ -248,7 +248,7 @@ index 3b4c65de..c2265871 100644
              }
          } else if syntax.complete
 diff --git a/src/serving/text/generation_parse/src/tests.rs b/src/serving/text/generation_parse/src/tests.rs
-index 2a177a69..718caf64 100644
+index 2a177a691..718caf642 100644
 --- a/src/serving/text/generation_parse/src/tests.rs
 +++ b/src/serving/text/generation_parse/src/tests.rs
 @@ -2,8 +2,8 @@
@@ -466,7 +466,7 @@ index 2a177a69..718caf64 100644
 +    }
 +}
 diff --git a/tests/fixtures/generation_parse/expected/mutations.json b/tests/fixtures/generation_parse/expected/mutations.json
-index 06e41993..01c0b46e 100644
+index 06e419939..01c0b46e5 100644
 --- a/tests/fixtures/generation_parse/expected/mutations.json
 +++ b/tests/fixtures/generation_parse/expected/mutations.json
 @@ -15,7 +15,7 @@
@@ -494,7 +494,7 @@ index 06e41993..01c0b46e 100644
    "parse": [["final_reasoning",""],["final_content",""],["final_end","hide"]],
    "split_dependence": {}},
 diff --git a/tests/fixtures/generation_parse/expected/trace-flash-next-q4.json b/tests/fixtures/generation_parse/expected/trace-flash-next-q4.json
-index f58f5411..f4fd0c77 100644
+index f58f54110..f4fd0c77f 100644
 --- a/tests/fixtures/generation_parse/expected/trace-flash-next-q4.json
 +++ b/tests/fixtures/generation_parse/expected/trace-flash-next-q4.json
 @@ -95,7 +95,7 @@
@@ -507,7 +507,7 @@ index f58f5411..f4fd0c77 100644
    "parse": [["final_reasoning","The user wants me to call the `record` function exactly once with the exact values from the schema constants. Let me carefully copy them:\n\n1. `text` - must be exactly the const value:\n```\nFirst line: preserve \"quotes\", backslashes \\\\, and café.\nLiteral <tool_call>, </parameter> is data, \n\n\n"],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
    "split_dependence": {}},
 diff --git a/tests/fixtures/generation_parse/expected/trace-qwen27-q4.json b/tests/fixtures/generation_parse/expected/trace-qwen27-q4.json
-index 930c6483..a778a00a 100644
+index 930c64838..a778a00ae 100644
 --- a/tests/fixtures/generation_parse/expected/trace-qwen27-q4.json
 +++ b/tests/fixtures/generation_parse/expected/trace-qwen27-q4.json
 @@ -20,7 +20,7 @@
@@ -528,3 +528,6 @@ index 930c6483..a778a00a 100644
    "buffered": [["reasoning","The"],["reasoning"," user"],["reasoning"," wants"],["reasoning"," me"],["reasoning"," to"],["reasoning"," call"],["reasoning"," the"],["reasoning"," `"],["reasoning","record"],["reasoning","`"],["reasoning"," function"],["reasoning"," exactly"],["reasoning"," once"],["reasoning",","],["reasoning"," copying"],["reasoning"," the"],["reasoning"," constant"],["reasoning"," values"],["reasoning"," from"],["reasoning"," its"],["reasoning"," schema"],["reasoning"," exactly"],["reasoning","."],["reasoning"," Let"],["reasoning"," me"],["reasoning"," extract"],["reasoning"," them"],["reasoning",":"],["reasoning","\n\n"],["reasoning","-"],["reasoning"," `"],["reasoning","text"],["reasoning","`:"],["reasoning"," \""],["reasoning","First"],["reasoning"," line"],["reasoning",":"],["reasoning"," preserve"],["reasoning"," \\\""],["reasoning","quotes"],["reasoning","\\\","],["reasoning"," back"],["reasoning","slashes"],["reasoning"," \\\\"],["reasoning",","],["reasoning"," and"],["reasoning"," café"],["reasoning",".\\"],["reasoning","n"],["reasoning","Literal"],["reasoning"," "],["reasoning","<tool_call>,"],["reasoning"," "],["reasoning","</parameter"],["reasoning",">"],["reasoning"," is"],["reasoning"," data"],["reasoning",","],["reasoning"," "],["tool",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}","begin","complete"],["final_reasoning","The user wants me to call the `record` function exactly once, copying the constant values from its schema exactly. Let me extract them:\n\n- `text`: \"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, "],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
    "parse": [["final_reasoning","The user wants me to call the `record` function exactly once, copying the constant values from its schema exactly. Let me extract them:\n\n- `text`: \"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, "],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
    "split_dependence": {}},
+-- 
+2.43.0
+

@@ -55,12 +55,6 @@ def test_gufo_gets_rocm_access_and_nothing_more() -> None:
     assert svc["group_add"] == ["${VIDEO_GID:-video}", "${RENDER_GID:-render}"]
 
 
-def test_the_service_builds_the_current_engine_alone() -> None:
-    """The file's last stage adds the next Gufo; deploy/local-engine.sh builds that after, so
-    one that fails leaves this image."""
-    assert _services()["gufo"]["build"]["target"] == "runtime"
-
-
 def test_gufo_mounts_the_weights_read_only_and_its_cache_home() -> None:
     vols = _services()["gufo"]["volumes"]
     assert "./local-models:/models:ro" in vols

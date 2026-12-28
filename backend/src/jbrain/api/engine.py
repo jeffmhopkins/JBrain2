@@ -22,7 +22,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from jbrain.api.deps import OwnerDep
 from jbrain.api.notes import ctx_for
 from jbrain.host_metrics import read_memory_gb
-from jbrain.llm import drain, llama_swap_config, local_catalog
+from jbrain.llm import drain, local_catalog
 from jbrain.llm import engine as engines
 from jbrain.llm.engine_switch import (
     EngineSwitcher,
@@ -50,9 +50,6 @@ class EngineIn(BaseModel):
     # FLASH_ENGINE_QWEN4_MTP_PLAN §3.2, GUFO_ENGINE_PLAN G7). With that engine already serving
     # it is a model change on the running engine; null keeps the model it serves now.
     model: str | None = Field(default=None, max_length=64)
-    # Which of the image's two Gufo programs runs (GUFO_ENGINE_PLAN G8): "current", or "next",
-    # upstream's main with our patches. Null keeps the one it runs now.
-    build: engines.GufoBuild | None = None
 
 
 class LoadChoiceOut(BaseModel):
@@ -179,9 +176,6 @@ class SwitchStatusOut(BaseModel):
     # model choice (they named the Pooled engine's), and the PWA reads them.
     flash_model: str | None = None
     flash_model_previous: str | None = None
-    # A Gufo build change, likewise: the build asked for and the one it replaces.
-    gufo_build: engines.GufoBuild | None = None
-    gufo_build_previous: engines.GufoBuild | None = None
 
 
 class EngineStateOut(BaseModel):
@@ -210,11 +204,6 @@ class EngineStateOut(BaseModel):
     # entry) and every model it can serve, each with its own saved pool and K/V type.
     gufo_model: str | None = None
     gufo_models: list[EngineModelOut] = []
-    # The Gufo build the engine's config launches (null when it names no model), and what the
-    # image's next build was made from (null when the image holds none, so a switch to it is
-    # refused).
-    gufo_build: engines.GufoBuild | None = None
-    gufo_next_source: str | None = None
     # When the effective engine last became effective (ISO), wherever that was written — a
     # switch, or the update's deploy/local-engine.sh. Null before the first record.
     effective_since: str | None = None
@@ -385,12 +374,7 @@ def switch_deps(request: Request, ctx: Any) -> SwitchDeps:
         quiet_guard=_guard,
         memory_used_gb=_gtt_used,
         primary_model=_primary,
-        next_build=engines.gufo_next_source(_models_dir(request)) is not None,
     )
-
-
-def _models_dir(request: Request) -> str:
-    return str(getattr(request.app.state.settings, "local_models_dir", "") or "")
 
 
 async def _memory(request: Request) -> EngineMemoryOut:
@@ -492,8 +476,6 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
             list(deps.local_models),
         ),
         gufo_models=await _engine_models(request, ctx, installed, engines.GUFO),
-        gufo_build=llama_swap_config.served_gufo_build_from_config(_models_dir(request)),
-        gufo_next_source=engines.gufo_next_source(_models_dir(request)),
     )
 
 
@@ -603,7 +585,6 @@ async def begin_switch(
             source=source,
             force=body.force,
             model=body.model,
-            build=body.build,
             fail_smoke=fail_smoke,
         )
     except SwitchRefused as exc:

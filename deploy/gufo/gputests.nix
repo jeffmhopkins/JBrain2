@@ -19,4 +19,8 @@ checked.overrideAttrs (old: {
   # Upstream's install check expects discovery and every extension's licence file; this is a
   # test bundle, never shipped, and the tests themselves are the check.
   doInstallCheck = false;
+  # Upstream picks its targets with `ninja -t targets all | grep -q` under pipefail. With every
+  # test target listed, `grep -q` leaves before ninja has finished writing, the pipe reads as
+  # failed, and the install then lacks the shell completions. `-c` reads to the end.
+  buildPhase = builtins.replaceStrings [ "| grep -q " ] [ "| grep -c " ] old.buildPhase;
 })

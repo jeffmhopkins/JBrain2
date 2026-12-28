@@ -1112,19 +1112,6 @@ def set_gufo_selection(model_id: object) -> None:
     _gufo_selection = model_id if isinstance(model_id, str) and model_id else None
 
 
-# Which Gufo build the engine runs (`engine.GUFO_BUILDS`), kept like `_gufo_selection`.
-_gufo_build: engines.GufoBuild = engines.DEFAULT_GUFO_BUILD
-
-
-def set_gufo_build(build: object) -> None:
-    global _gufo_build
-    _gufo_build = engines.parse_gufo_build(build)
-
-
-def gufo_build() -> engines.GufoBuild:
-    return _gufo_build
-
-
 def gufo_model(selection: str | None = None) -> LocalModel | None:
     """The Gufo entry `selection` names, falling back to the first one when it names none. With
     no argument: the model the engine actually serves in this process (`served_gufo_model`)."""

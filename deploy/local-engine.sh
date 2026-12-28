@@ -108,50 +108,6 @@ local_engine_image_present() {
   docker image inspect "$LOCAL_ENGINE_GUFO_IMAGE" >/dev/null 2>&1
 }
 
-# --- the next Gufo, beside the current one (GUFO_ENGINE_PLAN G8) ------------------------------
-#
-# The image holds one Gufo, or that one and `gufo-next`: upstream's main with the same patches,
-# which the owner can switch to and compare. It is built after the current one and over the same
-# tag only when it succeeds, so a next build that fails, or runs out of time, costs nothing but
-# the choice of it.
-LOCAL_ENGINE_NEXT_MARKER="${LOCAL_ENGINE_NEXT_MARKER:-local-models/gufo-next.txt}"
-
-# Tell the api, which cannot look inside the image, whether it holds the next build
-# (jbrain.llm.engine.GUFO_NEXT_MARKER). Read from the image each time, never assumed from a
-# build's exit code: a failed build of the current engine keeps the image before it, and
-# whatever that held. Fails when there is none.
-_le_next_mark() {
-  _le_next="$(docker run --rm --network none --entrypoint head "$LOCAL_ENGINE_GUFO_IMAGE" \
-    -n 1 /opt/gufo-next-source.txt 2>/dev/null || true)"
-  if [ -z "$_le_next" ]; then
-    rm -f "$LOCAL_ENGINE_NEXT_MARKER"
-    return 1
-  fi
-  printf '%s\n' "$_le_next" > "$LOCAL_ENGINE_NEXT_MARKER" && chmod 644 "$LOCAL_ENGINE_NEXT_MARKER"
-}
-
-# Build both into the image: the service's own build (the current engine), then the next one
-# over it. Returns 1 when the current engine did not build, 2 when only the next one did not.
-_le_build_images() {
-  _le_src_rc=0
-  # Gone while the tag may point at an image without the next build, so a build cut short leaves
-  # the api on the current one.
-  rm -f "$LOCAL_ENGINE_NEXT_MARKER"
-  # shellcheck disable=SC2086  # the runner is a deliberately word-split command prefix.
-  $LOCAL_ENGINE_BUILD_RUNNER docker compose --profile "$LOCAL_ENGINE_SERVICE" build "$LOCAL_ENGINE_SERVICE" \
-    || _le_src_rc=1
-  if [ "$_le_src_rc" -eq 0 ]; then
-    local_engine_say "building the next Gufo beside it"
-    # shellcheck disable=SC2086  # the runner is a deliberately word-split command prefix.
-    $LOCAL_ENGINE_BUILD_RUNNER docker build --target with-next -t "$LOCAL_ENGINE_GUFO_IMAGE" \
-      -f src/deploy/Dockerfile.gufo src || _le_src_rc=2
-    [ "$_le_src_rc" -eq 0 ] \
-      || local_engine_say "WARNING: the next Gufo did not build — only the current one can be chosen"
-  fi
-  _le_next_mark || true
-  return "$_le_src_rc"
-}
-
 # "1" when Gufo can run: one of its models is installed per LOCAL_MODELS AND its image exists
 # (nothing here builds one). Else empty. The value local_engine_start takes.
 local_engine_ready() {
@@ -274,6 +230,22 @@ local_engine_retire() {
   return 0
 }
 
+# The days the image held two Gufos (GUFO_ENGINE_PLAN G8) can leave launch lines that name the
+# second, `gufo-next`, which this image no longer has. The api writes them again as it boots, but
+# only when it can read its settings then, and an engine started on the old lines never loads a
+# model. So the update calls this after its builds and before it starts the engine; `gufo` is a
+# program of the previous image too, when the build failed. Best-effort, like the retire.
+local_engine_drop_next() {
+  rm -f -- "$PWD/local-models/gufo-next.txt" || true
+  _le_cfg="$PWD/local-models/llama-swap.gufo.yaml"
+  grep -q -e gufo-next -e prompt-next "$_le_cfg" 2>/dev/null || return 0
+  if sed -i -e 's/gufo-next/gufo/g' -e 's#/prompt-next#/prompt#g' "$_le_cfg"; then
+    local_engine_say "the launch lines named the removed gufo-next; they now name gufo"
+  else
+    local_engine_say "WARNING: could not take gufo-next out of the launch lines"
+  fi
+}
+
 # The update's first release, while the api is still up with Coder admission closed: wait
 # (bounded, in the CLI) for Coder completions in flight before unloading. The CLI runs INSIDE
 # the running api (`exec`), because the api answers its in-flight count on loopback only —
@@ -364,18 +336,9 @@ local_engine_rebuild() {
   [ -z "$_le_was" ] || local_engine_release
   _le_brc=0
   local_engine_say "building $LOCAL_ENGINE_SERVICE with no engine running (bounded)"
-  _le_images=0
-  _le_build_images || _le_images=$?
-  [ "$_le_images" -eq 0 ] || _le_brc=1
-  [ "$_le_images" -ne 1 ] \
-    || local_engine_say "WARNING: $LOCAL_ENGINE_SERVICE did not build — keeping its previous image"
-  if [ ! -e "$LOCAL_ENGINE_NEXT_MARKER" ] \
-    && grep -q gufo-next local-models/llama-swap.gufo.yaml 2>/dev/null; then
-    # The launch lines name a build this image no longer holds. The api writes them again,
-    # for the current one, as it starts.
-    local_engine_say "going back to the current Gufo"
-    docker compose restart api >/dev/null 2>&1 || _le_brc=1
-  fi
+  # shellcheck disable=SC2086  # the runner is a deliberately word-split command prefix.
+  $LOCAL_ENGINE_BUILD_RUNNER docker compose --profile "$LOCAL_ENGINE_SERVICE" build "$LOCAL_ENGINE_SERVICE" \
+    || { _le_brc=1; local_engine_say "WARNING: $LOCAL_ENGINE_SERVICE did not build — keeping its previous image"; }
   docker compose --profile "$LOCAL_ENGINE_SERVICE" up --no-start --no-build "$LOCAL_ENGINE_SERVICE" >/dev/null 2>&1 \
     || { _le_brc=1; local_engine_say "WARNING: could not recreate $LOCAL_ENGINE_SERVICE (stopped)"; }
   if [ -n "$_le_was" ]; then
@@ -409,8 +372,7 @@ LOCAL_ENGINE_GRAFT_OWED="${LOCAL_ENGINE_GRAFT_OWED:-.jbrain-gufo-graft-owed}"
 LOCAL_ENGINE_KEEP_MIN_GB="${LOCAL_ENGINE_KEEP_MIN_GB:-30}"
 # Everything that decides what Gufo is and how it is launched: its image's sources, the MTP
 # graft on its weights, and the catalog and launch line its config is rendered from.
-LOCAL_ENGINE_INPUTS="deploy/Dockerfile.gufo deploy/gufo deploy/patches/gufo
-  deploy/patches/gufo-next deploy/mtpgraft
+LOCAL_ENGINE_INPUTS="deploy/Dockerfile.gufo deploy/gufo deploy/patches/gufo deploy/mtpgraft
   backend/src/jbrain/llm/local_catalog.py backend/src/jbrain/llm/llama_swap_config.py
   backend/src/jbrain/llm/launch_flags.py backend/src/jbrain/llm/slot_roles.py"
 
@@ -487,8 +449,7 @@ local_engine_keep_room() {
 # The update's engine decision, run once after the image build (update-inner.sh). Sets:
 #   SELECTED_ENGINE, ENGINE  gufo, the only engine
 #   GUFO_READY               "1" when a Gufo model is installed and its image exists
-#   GUFO_BUILT               "1" when the current engine's image was built here, so it holds
-#                            this source
+#   GUFO_BUILT               "1" when the image was built here, so it holds this source
 #
 # The image is BUILT here, bounded, only when a Gufo model is installed (LOCAL_MODELS) or queued
 # for install and not queued for removal — a box that never provisions it never builds it, and
@@ -516,12 +477,9 @@ local_engine_select() {
   case "$(local_engine_answer "$_le_ids")" in
     yes)
       local_engine_say "a Gufo model is installed or queued — building the gufo engine image"
-      _le_images=0
-      _le_build_images || _le_images=$?
-      # A failed next build counts as done: trying it again on every update would take the
-      # current engine down each time. A change to its inputs, or an engine refresh, tries again.
-      [ "$_le_images" -eq 1 ] || GUFO_BUILT=1
-      [ "$_le_images" -ne 1 ] \
+      # shellcheck disable=SC2086  # the runner is a deliberately word-split command prefix.
+      $LOCAL_ENGINE_BUILD_RUNNER docker compose --profile "$LOCAL_ENGINE_SERVICE" build "$LOCAL_ENGINE_SERVICE" \
+        && GUFO_BUILT=1 \
         || local_engine_say "WARNING: the gufo image did not build — keeping its previous image, if any"
       GUFO_READY="$(local_engine_ready)"
       ;;
@@ -530,7 +488,6 @@ local_engine_select() {
       # container; drop the image and the cache volume (its weight digests and primed
       # prefixes) too, so backing out from the PWA leaves nothing behind.
       docker image rm "$LOCAL_ENGINE_GUFO_IMAGE" >/dev/null 2>&1 || true
-      rm -f "$LOCAL_ENGINE_NEXT_MARKER"
       docker volume rm "${COMPOSE_PROJECT_NAME:-jbrain}_gufo_cache" >/dev/null 2>&1 || true
       ;;
     *)

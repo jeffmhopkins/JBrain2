@@ -7,11 +7,11 @@ Flash-Next runs on the same qwen4exp runner as Qwen4, which already reads
 both options (patches 0001 and 0003); declaring them for its provider lets
 it serve an operator-sized shared K/V pool and the Q8_0 engram table.
 ---
- src/models/qwen38_flash_next/extension.json | 24 +++++++++++++++++++++
+ src/models/qwen38_flash_next/extension.json | 24 ++++++++++++++++++++++++
  1 file changed, 24 insertions(+)
 
 diff --git a/src/models/qwen38_flash_next/extension.json b/src/models/qwen38_flash_next/extension.json
-index eb6c2c1d..55e07ca3 100644
+index eb6c2c1d8..55e07ca32 100644
 --- a/src/models/qwen38_flash_next/extension.json
 +++ b/src/models/qwen38_flash_next/extension.json
 @@ -119,6 +119,30 @@
@@ -45,3 +45,6 @@ index eb6c2c1d..55e07ca3 100644
      }
    ],
    "targets": {
+-- 
+2.43.0
+
