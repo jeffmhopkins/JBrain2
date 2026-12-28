@@ -208,8 +208,10 @@ def build_card_handlers(
             text = stack_text(found, await link_for(found, session))
             return ToolOutput(text, result_brief=f"{len(found.kept)} card(s)")
         if action == "scan":
-            run = ctx.run_id or ""
-            if started.get(run, 0) >= MAX_SCANS_PER_RUN:
+            # A turn with no run id (a task run) has nothing to count against: no cap rather
+            # than one counter every such turn on the box shares.
+            run = ctx.run_id
+            if run is not None and started.get(run, 0) >= MAX_SCANS_PER_RUN:
                 return "That's enough scans for one turn: read the ones already started."
             raw = arguments.get("attachments")
             ids = [str(x) for x in raw] if isinstance(raw, list) else []
@@ -239,9 +241,10 @@ def build_card_handlers(
             except Exception:
                 await repo.fail_scan(session, stack.id, "the scan could not be queued; scan again")
                 raise
-            if len(started) > 256:
-                started.clear()
-            started[run] = started.get(run, 0) + 1
+            if run is not None:
+                if len(started) > 256:
+                    started.clear()
+                started[run] = started.get(run, 0) + 1
             log.info("cards.chat_scan", stack_id=stack.id, files=len(picked))
             return ToolOutput(
                 f'Started scanning "{title}" (stack id {stack.id}). A short clip takes a minute'

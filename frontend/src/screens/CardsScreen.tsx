@@ -443,7 +443,7 @@ function StackView({
   const kept = stack.cards.filter((c) => !c.removed);
   const setAside = stack.cards.filter((c) => c.removed);
   const questions = kept.filter((c) => c.match === null && c.question && !c.rejected);
-  const sure = kept.length - questions.length;
+  const sure = kept.filter((c) => c.match !== null).length;
   const open = detail ? stack.cards.find((c) => c.id === detail) : undefined;
   const link = stack.share_url ? stackShareLink(stack.share_url) : null;
 
@@ -471,7 +471,7 @@ function StackView({
             type="button"
             className="cv-link"
             disabled={busy}
-            onClick={() => void act(() => deps.rescan(stackId), "The box is still scanning it.")}
+            onClick={() => void act(() => deps.rescan(stackId), "Couldn't start it again.")}
           >
             Start it again
           </button>
@@ -497,7 +497,7 @@ function StackView({
             <span className="cv-total-n">{money(stack.total_value, "USD")}</span>
             <span className="cv-muted">
               {stackSummary(stack)}
-              {questions.length === 0 && kept.length > 0 ? " · all sure" : ""}
+              {sure === kept.length && kept.length > 0 ? " · all sure" : ""}
             </span>
             {kept.length > 0 && (
               <div className="cv-bar" aria-hidden="true">
@@ -581,7 +581,11 @@ function StackView({
                   <span className="cv-muted">{setLine(card)}</span>
                 </span>
                 <span className={card.match ? "cv-price" : "cv-price cv-price-ask"}>
-                  {card.match ? money(card.value, card.currency) : "check"}
+                  {card.match
+                    ? money(card.value, card.currency)
+                    : card.rejected
+                      ? "no price"
+                      : "check"}
                 </span>
               </button>
             ))}
