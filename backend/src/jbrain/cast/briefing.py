@@ -193,6 +193,14 @@ class BriefingCasts:
     def get(self, job_id: str) -> Job | None:
         return self._jobs.get(job_id)
 
+    def cancel(self, job_id: str) -> Job | None:
+        """Call off a cast still being made: it never goes to the TV (the clip is still kept,
+        so casting it again starts at once). One already cast is stopped as any cast is."""
+        job = self._jobs.get(job_id)
+        if job is not None and job.state not in ("cast", "failed"):
+            job.state, job.why = "failed", "cancelled"
+        return job
+
     def for_notice(self, notice_id: str) -> Job | None:
         """The briefing a cast notice is, for its stories' starts."""
         return next((j for j in self._jobs.values() if j.notice_id == notice_id), None)
@@ -231,6 +239,8 @@ class BriefingCasts:
                     building.add_done_callback(lambda _t: self._building.pop(key, None))
                 built = await asyncio.shield(building)
                 self._keep(key, built)
+            if job.why == "cancelled":
+                return
             job.done, job.chapters, job.seconds = job.total, built.chapters, built.seconds
             job.state = "casting"
             view = await self._casts.play(
@@ -246,13 +256,13 @@ class BriefingCasts:
             )
             self._settle(job, view)
         except CastRefused as exc:
-            job.state, job.why = "failed", exc.reason
+            _fail(job, exc.reason)
         except K.ClipError as exc:
             log.warning("cast.briefing_clip_failed", job=job.id, error=str(exc))
-            job.state, job.why = "failed", "clip_failed"
+            _fail(job, "clip_failed")
         except Exception as exc:  # noqa: BLE001 - a background job: its state is the report
             log.warning("cast.briefing_failed", job=job.id, error=repr(exc))
-            job.state, job.why = "failed", getattr(exc, "reason", "") or "unavailable"
+            _fail(job, getattr(exc, "reason", "") or "unavailable")
 
     @staticmethod
     def _settle(job: Job, view: CastView) -> None:
@@ -297,7 +307,8 @@ class BriefingCasts:
             )
             voiced.append(await _story_track(parts, folder / f"s{k:02d}.wav", lead=k == 0))
             job.done = k + 1
-        job.state = "making"
+        if job.state == "speaking":
+            job.state = "making"
         lengths: list[float] = []
         for track in voiced:
             got = await probe_duration_s(track)
@@ -323,6 +334,13 @@ class BriefingCasts:
         await asyncio.to_thread(_drop_sound, folder)
         poster = await asyncio.to_thread(slides[0].read_bytes)
         return Built(out, total, chapters, [s.title or "Intro" for s in found], poster)
+
+
+def _fail(job: Job, why: str) -> None:
+    """A called-off job stays called off, whatever its build then ran into."""
+    job.state = "failed"
+    if job.why != "cancelled":
+        job.why = why
 
 
 def _drop_sound(folder: Path) -> None:

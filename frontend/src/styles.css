@@ -16702,6 +16702,91 @@ button.small {
   font-size: calc(12px * var(--font-scale));
   cursor: pointer;
 }
+/* Play on a TV: a steel square beside Play (and in the player's head), the house's TVs as
+   rows to pick from, and the remote's "getting it ready" while the box reads the brief. */
+.rp-idle-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 11px;
+}
+.rp-idle-row .rp-idle {
+  margin-top: 0;
+  flex: 1;
+}
+.rp-cast {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--steel-tint);
+  color: var(--steel);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.rp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rp-head .rp-cast {
+  width: 44px;
+  height: 44px;
+  margin: -8px -4px -8px 0;
+  background: none;
+}
+.rp-head .rp-cast.on {
+  color: var(--amber);
+}
+.rp-note {
+  margin-top: 8px;
+  font-size: calc(12px * var(--font-scale));
+  color: var(--text-3);
+}
+.rp-tvs {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rp-tv {
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.rp-tv svg {
+  grid-row: span 2;
+  color: var(--steel);
+}
+.rp-tv-name {
+  font-weight: 600;
+  font-size: calc(14px * var(--font-scale));
+}
+.rp-tv-state {
+  font-size: calc(11px * var(--font-scale));
+  color: var(--text-3);
+}
+.rp-tv:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 /* The report-body disclosure (collapsed by default), a touch of room above it. */
 .fb-shell .tv-dr-report-toggle {
   margin-top: calc(2px * var(--font-scale));

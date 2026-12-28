@@ -6860,6 +6860,24 @@ export interface CastNow {
   live_end?: number | null;
 }
 
+/** POST/GET /api/cast/briefing: a report read aloud on one TV, a screen per story. The box
+ *  reads it through first (`speaking`, `done` of `total` stories), makes the clip (`making`),
+ *  casts it (`casting`), then it is `cast` (with its notice and each story's start in seconds)
+ *  or `failed` with `why`. */
+export interface BriefingCast {
+  id: string;
+  title: string;
+  tv_id: string;
+  state: "speaking" | "making" | "casting" | "cast" | "failed";
+  done: number;
+  total: number;
+  titles: string[];
+  chapters: number[];
+  seconds: number;
+  notice_id: string | null;
+  why: string;
+}
+
 export type CastControlOp = "play" | "pause" | "seek" | "jump" | "mute" | "unmute";
 
 /** POST /api/cast/{id}/control: `why` is "" when done, else "not_ours", "cant_pause",
@@ -13457,6 +13475,26 @@ export const api = {
       jsonInit("POST", seconds === undefined ? { tv_id: tvId, op } : { tv_id: tvId, op, seconds }),
     );
     return (await response.json()) as CastControl;
+  },
+
+  /** Start reading a report aloud on a TV; the job is followed with `castBriefingJob`. */
+  async castBriefing(tvId: string, reportMd: string, title: string): Promise<BriefingCast> {
+    const response = await request(
+      "/api/cast/briefing",
+      jsonInit("POST", { tv_id: tvId, report_md: reportMd, title }),
+    );
+    return (await response.json()) as BriefingCast;
+  },
+
+  /** Call off a briefing still being made: it never goes to the TV. */
+  async castBriefingCancel(id: string): Promise<void> {
+    await request(`/api/cast/briefing/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  async castBriefingJob(id: string): Promise<BriefingCast> {
+    return (await (
+      await request(`/api/cast/briefing/${encodeURIComponent(id)}`)
+    ).json()) as BriefingCast;
   },
 
   /** Read a TV's volume, or set it (0-100), while this cast is the one on its screen. */

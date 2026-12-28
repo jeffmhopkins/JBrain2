@@ -2105,7 +2105,12 @@ function DeepResearchReport({ data, onOpenSession, readAloud }: ViewProps): Reac
           story-by-story skip, so the brief can be played in the car. A distinct key from
           the turn so playing the report doesn't collide with the turn's audio. */}
       {reportMd && readAloud && (
-        <ReportPlayer playKey={`dr-report:${question}`} reportMd={reportMd} readAloud={readAloud} />
+        <ReportPlayer
+          playKey={`dr-report:${question}`}
+          reportMd={reportMd}
+          readAloud={readAloud}
+          title={question}
+        />
       )}
       <div className="tv-dr-chips">
         {chips.map((c) => (

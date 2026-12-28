@@ -8,8 +8,8 @@ docs/plans/JPANEL_CAST_PLAN.md (K1), mock docs/mocks/jpanel-cast/. Two routers o
   `GET /cast/{id}/frame`, `POST /cast/{id}/stop` (every TV, or the `tv_ids` given),
   `POST /cast/{id}/volume` (a TV's volume while the notice is on it), `POST /cast/{id}/control`
   (the remote: play, pause, seek, jump, mute), and
-  `POST /cast/preview` (the frame the TVs would get, nothing cast), `POST /cast/briefing` and
-  `GET /cast/briefing/{job}` (a report read aloud on a TV, `cast.briefing`), and
+  `POST /cast/preview` (the frame the TVs would get, nothing cast), `POST /cast/briefing`,
+  `GET` and `DELETE /cast/briefing/{job}` (a report read aloud on a TV, `cast.briefing`), and
   `POST /cast/grant` (a cast card's "This chat", agent/casttools.py), and
   `GET /cast/chat/{chat}` with `PUT /cast/chat/{chat}/all` and `PUT /cast/chat/{chat}/tv/{tv}`
   (a chat's Settings: the TVs Jerv casts to there without a card, always).
@@ -317,6 +317,15 @@ async def owner_briefing_job(job_id: str, request: Request, _o: OwnerDep) -> Bri
     """Where a briefing cast is: reading aloud, being made, cast (with its notice and each
     story's start, for the phone's Prev and Next), or failed and why."""
     job = briefings(request).get(job_id)
+    if job is None:
+        raise HTTPException(404, detail={"reason": "no_such_job"})
+    return _briefing_out(job)
+
+
+@router.delete("/briefing/{job_id}")
+async def owner_briefing_cancel(job_id: str, request: Request, _o: OwnerDep) -> BriefingOut:
+    """Call off a briefing still being made, so it never goes to the TV."""
+    job = briefings(request).cancel(job_id)
     if job is None:
         raise HTTPException(404, detail={"reason": "no_such_job"})
     return _briefing_out(job)

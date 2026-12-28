@@ -42,6 +42,12 @@ class FakeBriefings:
     def get(self, job_id: str) -> Job | None:
         return self.jobs.get(job_id)
 
+    def cancel(self, job_id: str) -> Job | None:
+        job = self.jobs.get(job_id)
+        if job is not None:
+            job.state, job.why = "failed", "cancelled"
+        return job
+
 
 def _app() -> Any:
     return create_app(
@@ -67,6 +73,7 @@ def test_every_route_needs_the_owner() -> None:
         app.state.auth_repo = FakeAuthRepo()
         assert anon.post("/api/cast/briefing", json={}).status_code == 401
         assert anon.get("/api/cast/briefing/job-1").status_code == 401
+        assert anon.delete("/api/cast/briefing/job-1").status_code == 401
 
 
 def test_a_briefing_starts_and_is_followed_by_id(client: tuple[TestClient, FakeBriefings]) -> None:
@@ -90,6 +97,14 @@ def test_a_briefing_starts_and_is_followed_by_id(client: tuple[TestClient, FakeB
     job.state, job.notice_id, job.chapters = "cast", "n-1", [5.0, 40.2]
     got = c.get("/api/cast/briefing/job-1").json()
     assert got["state"] == "cast" and got["notice_id"] == "n-1" and got["chapters"] == [5.0, 40.2]
+
+
+def test_a_briefing_is_called_off(client: tuple[TestClient, FakeBriefings]) -> None:
+    c, _ = client
+    c.post("/api/cast/briefing", json={"tv_id": "t", "report_md": "Hi."})
+    got = c.delete("/api/cast/briefing/job-1")
+    assert got.status_code == 200 and got.json()["why"] == "cancelled"
+    assert c.delete("/api/cast/briefing/nope").status_code == 404
 
 
 def test_unknown_job_and_nothing_to_say(client: tuple[TestClient, FakeBriefings]) -> None:

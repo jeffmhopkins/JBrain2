@@ -187,9 +187,8 @@ async def test_a_tv_that_skips_it_fails_the_job_with_its_words(tmp_path: Path) -
     async def speak(_w: str) -> bytes:
         return _wav(0.4)
 
-    svc = B.BriefingCasts(
-        FakeCasts(outcome="skipped", why="busy"), speak, slide=_slide, root=tmp_path
-    )  # type: ignore[arg-type]
+    skips = FakeCasts(outcome="skipped", why="busy")
+    svc = B.BriefingCasts(skips, speak, slide=_slide, root=tmp_path)  # type: ignore[arg-type]
     job = await _settle(svc, svc.start(report_md="Hello.", title="", tv_id="t", sender="owner").id)
     assert job.state == "failed" and job.why == "busy" and job.title == "News briefing"
 
@@ -242,3 +241,24 @@ def test_nothing_to_say_is_refused_up_front(tmp_path: Path) -> None:
 def test_default_slide_draws_a_frame() -> None:
     png = B.default_slide("Daily news", B.stories(REPORT), 1)
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+@pytestmark_ffmpeg
+async def test_a_cancelled_job_never_reaches_the_tv(tmp_path: Path) -> None:
+    gate = asyncio.Event()
+
+    async def speak(_w: str) -> bytes:
+        await gate.wait()
+        return _wav(0.4)
+
+    casts = FakeCasts()
+    svc = B.BriefingCasts(casts, speak, slide=_slide, root=tmp_path)  # type: ignore[arg-type]
+    job = svc.start(report_md="Hello.", title="x", tv_id="t", sender="owner")
+    assert svc.cancel(job.id) is job and job.why == "cancelled"
+    gate.set()
+    for _ in range(200):
+        if not svc._tasks:
+            break
+        await asyncio.sleep(0.05)
+    assert job.state == "failed" and job.why == "cancelled" and casts.plays == []
+    assert svc.cancel("nope") is None
