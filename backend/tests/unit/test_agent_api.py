@@ -753,7 +753,11 @@ def test_chat_streams_text_then_done(
     repo: FakeAuthRepo,
     sessions_store: FakeAgentSessions,
     runlog: FakeRunLog,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The live meter flushes on wall time, so a slow runner pausing half a second between
+    # the two deltas would slip an extra estimate between them.
+    monkeypatch.setattr("jbrain.agent.loop._USAGE_FLUSH_S", float("inf"))
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "what do I know?"})
