@@ -614,10 +614,14 @@ class JBrainVoice(private val ime: LatinIME) {
         val from = easedFrom(liveText, liveTarget)
         val coming = words(liveTarget.substring(from.length))
         if (ease <= 0 || coming <= 1) return showLive(liveTarget)
-        // What still stands shows at once; the words after it come in one by one, all of them
-        // within [ease], so a burst never falls behind the speaker.
-        if (from != liveText) showLive(from)
-        easeStep = (ease.toLong() / coming).coerceAtLeast(EASE_MIN_STEP_MS)
+        // What still stands stays; the words after it come in one by one (a few at a time past a
+        // step's floor), all of them within [ease], so a burst never falls behind the speaker. The
+        // first step replaces what showed at once: an empty set between would be read, when the
+        // field answers late, as the owner moving the cursor.
+        easeAt = from
+        val steps = minOf(coming.toLong(), (ease / EASE_MIN_STEP_MS).coerceAtLeast(1)).toInt()
+        easeWords = (coming + steps - 1) / steps
+        easeStep = ease.toLong() / steps
         easeOn.run()
     }
 
@@ -629,11 +633,15 @@ class JBrainVoice(private val ime: LatinIME) {
 
     /** The live words still to show, eased toward one word at a time. */
     private var liveTarget = ""
+    private var easeAt = ""
+    private var easeWords = 1
     private var easeStep = 0L
     private val easeOn: Runnable = Runnable {
         if (livePaused || !ime.mInputLogic.mConnection.isConnected) return@Runnable
         if (liveShown && !stillShown()) return@Runnable forgetLive("ease")
-        val next = nextWord(liveText, liveTarget)
+        var next = easeAt
+        repeat(easeWords) { next = nextWord(next, liveTarget) }
+        easeAt = next
         showLive(next)
         if (next.length < liveTarget.length) main.postDelayed(easeOn, easeStep)
     }
@@ -1062,8 +1070,6 @@ class JBrainVoice(private val ime: LatinIME) {
         private const val EASE_MIN_STEP_MS = 30L
         private val HELD_KEYS = setOf('.'.code, ','.code, '?'.code, '!'.code)
 
-        /** The phrase landing is the one whose live words showed: their first words begin alike
-         * (the final hearing may change the rest, "gonna" to "Going"). */
         /** The longest start of [target] that [shown] already has, ending at a word's end. */
         fun easedFrom(shown: String, target: String): String {
             var same = 0
@@ -1084,6 +1090,8 @@ class JBrainVoice(private val ime: LatinIME) {
 
         fun words(text: String): Int = text.split(' ', '\n').count { it.isNotEmpty() }
 
+        /** The phrase landing is the one whose live words showed: their first words begin alike
+         * (the final hearing may change the rest, "gonna" to "Going"). */
         fun samePhrase(live: String, landing: String): Boolean {
             fun first(t: String) = t.trim().takeWhile { it.isLetterOrDigit() || it == '\'' }.lowercase()
             // Live words that start with no word ("$5", a quote) can't be told apart: taken as these.
