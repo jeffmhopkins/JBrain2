@@ -89,6 +89,9 @@ TASK_DEFAULTS: dict[str, str] = {
     # calories from a meal photo and its note. A `vision.` task, so it routes to the box's
     # vision model like OCR.
     "vision.meal": DEFAULT_SPEC,
+    # The card scan's reads (docs/plans/CARD_VALUES_PLAN.md): every card in a frame, with its
+    # outline, printed number and an eyeballed condition. A `vision.` task like the meal.
+    "vision.cards": DEFAULT_SPEC,
     # The tool-using personal agent's turn (docs/reference/ASSISTANT.md). Strong tier by
     # default — agent reasoning over tools is the high-stakes path.
     "agent.turn": DEFAULT_SPEC,

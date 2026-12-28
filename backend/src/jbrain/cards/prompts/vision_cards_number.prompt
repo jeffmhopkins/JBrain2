@@ -1,0 +1,36 @@
+---
+name: vision.cards
+version: vision-cards-number-v1
+description: Read the collector number from an enlarged strip of a card's bottom edge.
+strength: vision
+config:
+  max_tokens: 4096
+output:
+  format: json
+  schema:
+    type: object
+    properties:
+      number:
+        type:
+        - string
+        - 'null'
+      illustrator:
+        type:
+        - string
+        - 'null'
+      confidence:
+        type: number
+    required:
+    - number
+    - illustrator
+    - confidence
+---
+You are shown the enlarged bottom strip of one trading card. Read the small print.
+
+- "number": the collector number exactly as printed, digit by digit, like "064/128", "6/102" or "SWSH223". It is usually at the bottom left or bottom right. null if you cannot read it.
+- "illustrator": the name after "Illus.", or null.
+- "confidence": 0 to 1, how sure you are that "number" is exactly right digit by digit.
+
+Read only what is printed. Do not guess a digit you cannot see: lower the confidence instead.
+
+Reply with ONLY JSON: {"number": "...", "illustrator": "...", "confidence": 0.0}.

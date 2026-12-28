@@ -135,6 +135,7 @@ _TASK_LABELS: dict[str, str] = {
     "vision.ocr": "reading text in an image",
     "vision.caption": "captioning an image",
     "vision.meal": "estimating a meal",
+    "vision.cards": "reading trading cards",
     "video.summarize": "summarizing a video",
     "wiki.rewrite": "writing a wiki article",
     "wiki.ground": "checking a wiki article",

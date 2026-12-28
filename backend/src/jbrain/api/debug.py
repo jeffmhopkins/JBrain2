@@ -72,6 +72,7 @@ from jbrain.api import endpoint as endpoint_api
 from jbrain.api import engine as engine_api
 from jbrain.api import llm_settings, nudge, panel_ws
 from jbrain.api import sdr as sdr_api
+from jbrain.api.debug_cards import CardsProbeOut, CardsProbeRequest, run_scan
 from jbrain.api.debug_expiry import token_expiry
 from jbrain.api.deps import AuthRepoDep, DebugDep, SettingsDep
 from jbrain.api.llm_settings import LlmSettingsOut, LlmSettingsPut, LoadedModelsOut
@@ -79,6 +80,8 @@ from jbrain.api.notifications import TestOut, send_test
 from jbrain.api.ops import gpu_sharing
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.service import PrincipalInfo
+from jbrain.cards.catalog import CardCatalog
+from jbrain.cards.pipeline import CardScanner
 from jbrain.coder import desktop as coder_desktop
 from jbrain.coder import registry as coder_registry
 from jbrain.coder import runner as coder_runner
@@ -1784,6 +1787,7 @@ class JobStatusOut(BaseModel):
         CompleteOut
         | SdrSweepOut
         | VideoProbeOut
+        | CardsProbeOut
         | BrowseOut
         | CoderProbeOut
         | CoderDesktopProbeOut
@@ -1815,6 +1819,7 @@ def _submit_job(
         Awaitable[
             CompleteOut
             | VideoProbeOut
+            | CardsProbeOut
             | BrowseOut
             | CoderProbeOut
             | CoderDesktopProbeOut
@@ -1998,6 +2003,30 @@ async def video_async(body: VideoProbeRequest, request: Request, _p: DebugDep) -
     att = await _video_attachment(request, body.attachment_id)
     router_, blobs = _llm_router(request), _blobs(request)
     return _submit_job(request, lambda: _run_video(router_, blobs, att, body))
+
+
+@router.post("/cards-async", status_code=202)
+async def cards_async(body: CardsProbeRequest, request: Request, _p: DebugDep) -> JobSubmitOut:
+    """Scan on-box attachments for trading cards (one video, or photos) as a background job;
+    poll GET /jobs/{job_id}. Reads stay on the box; only card names go to the catalog."""
+    request.state.debug_detail = f"cards {len(body.attachment_ids)} attachment(s)"
+    atts = [await _video_attachment(request, att_id) for att_id in body.attachment_ids]
+    router_, blobs = _llm_router(request), _blobs(request)
+    started = time.perf_counter()
+
+    async def work() -> CardsProbeOut:
+        files = [(att.media_type, await blobs.get(att.sha256)) for att in atts]
+        try:
+            return await run_scan(
+                CardScanner(router_, CardCatalog()),
+                files,
+                with_crops=body.with_crops,
+                started=started,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return _submit_job(request, work)
 
 
 async def _run_browse(agent: BrowseAgent, body: BrowseRequest) -> BrowseOut:
