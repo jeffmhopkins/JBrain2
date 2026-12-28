@@ -3084,7 +3084,7 @@ function ChartCard({ data }: ViewProps): ReactNode {
   // New points (the card updated in place) start the readout on the newest again: a held
   // point from the old set may not be in the new one. Keyed on content, so the same points
   // read again leave a held point alone; set during render, so the chart sees it at once.
-  const sig = pts.map((p) => `${p.x}:${p.y}`).join(",");
+  const sig = pts.map((p) => `${p.x}:${p.y}:${p.flag ?? ""}:${p.note ?? ""}`).join(",");
   const [seen, setSeen] = useState(sig);
   if (seen !== sig) {
     setSeen(sig);
