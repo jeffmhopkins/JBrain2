@@ -555,15 +555,21 @@ sleep in a bed at all.
   routine pauses when no real player is online, as a goal does. On, the code loop keeps
   running alone, with model calls still capped. It is stored with the slot's bot record
   (`bot_alone`), set by a debug route (`PUT /api/debug/minecraft/worlds/{slot}/bot-alone`)
-  with a `DEBUG_ACCESS.md` row, and is a switch on B4's Bot card.
-- **A timer on the switch** (owner, 2026-12-28: "maybe also a timer, so like let him work
-  for eight hours"). Turning the switch on takes an optional `hours` (1 to 24, or none
-  for "until I turn it off"). It is stored as a wall-clock end time (`bot_alone_until`), so
-  a restart doesn't reset it. When the time passes, the switch turns itself off and the
-  routine finishes its current step, walks home, deposits, and pauses. The Bot card
-  offers 2, 4, 8 hours or "until off", and shows the time left. Either way the routine
+  with a `DEBUG_ACCESS.md` row, and is a switch on B4's Bot card. Either way the routine
   runs only while its test world is the loaded world. A box update or a server stop ends it,
-  and it resumes from its home at the next start if the bot switch is still on.
+  and it resumes from its home at the next start if the slot's `bot` switch is still on.
+- **A timer on the switch** (owner, 2026-12-28: "maybe also a timer, so like let him work
+  for eight hours").
+  - Turning the switch on takes an optional `hours` (1 to 24, or none for "until I turn it
+    off"). The same `PUT …/bot-alone` route and its `DEBUG_ACCESS.md` row carry it.
+  - It is stored as a wall-clock end time, `bot_alone_until`, beside `bot_alone`, so a
+    restart doesn't reset it. Turning the switch off clears it.
+  - The routine checks the stored end time at every step and at each start. So a timer
+    that ran out while the server was stopped is already off when it comes back.
+  - When the time passes, `bot_alone` turns itself off. The bot then acts as if the switch
+    had been off all along: if nobody is online, it finishes its current step, walks home,
+    deposits and pauses; if a player is on, it keeps working.
+  - The Bot card offers 2, 4 or 8 hours or "until off", and shows the time left.
 - **Done when**, on the box, from a fresh spawn, over one hour of real time and at least
   three sunrises:
   - the bot sets up a home with a bed and two chests;
