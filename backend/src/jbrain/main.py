@@ -12,7 +12,14 @@ import structlog
 from fastapi import FastAPI, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from jbrain import box_events, box_updates, external_calls, model_calls, public_base
+from jbrain import (
+    box_events,
+    box_updates,
+    external_calls,
+    model_calls,
+    phone_trail,
+    public_base,
+)
 from jbrain.access_log import hide_secret_params
 from jbrain.agent.agents import MINECRAFT_DAVE_INGAME_TOOLS
 from jbrain.agent.artifact_labels import ArtifactLabelRepo
@@ -919,7 +926,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.location_rate_limiter = TokenBucket(capacity=120, refill_per_sec=1.0)
         # The phone sends its trail in a few batches each time the box answers it; a phone whose
         # line keeps dropping may connect every minute, and still fits.
-        app.state.phone_trail = PhoneTrail()
+        app.state.phone_trail = PhoneTrail(maker=maker, ctx=SYSTEM_CTX)
+        # Kept through a box update (jbrain.phone_trail).
+        try:
+            await asyncio.wait_for(app.state.phone_trail.load(), timeout=5.0)
+        except Exception as exc:  # noqa: BLE001 - an empty trail is better than no api
+            structlog.get_logger().warning("phone_trail.load_failed", error=repr(exc))
+        phone_trail.configure(app.state.phone_trail)
         app.state.phone_trail_limiter = TokenBucket(capacity=30, refill_per_sec=0.1)
         app.state.notes_repo = SqlNotesRepo(maker)
         app.state.lists_repo = SqlListsRepo(maker)
@@ -3253,6 +3266,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # on a disposed engine.
         box_events.reset()
         model_calls.reset()
+        # The last lines before an update are the ones most likely to be asked about.
+        phone_trail.configure(None)
+        with suppress(Exception):
+            await asyncio.wait_for(app.state.phone_trail.settled(), timeout=5.0)
         # The last couple of seconds of outside calls are still buffered; land them first.
         await external_calls.close()
         await engine.dispose()

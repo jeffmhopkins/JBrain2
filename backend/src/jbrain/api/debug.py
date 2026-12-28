@@ -2631,7 +2631,8 @@ async def phone_logs(
     """The Android app's own trail (`jbrain.phone_trail`): what its listening service and tracker
     did, as the phone last sent it. `event` matches a prefix (`notify.`, `location.`).
     `phones` says which phones have sent any, and how many lines each dropped before the box
-    heard them. Empty after a box update: the phones keep only what the box has not had."""
+    heard them. Kept a week, through box updates. The box's own dictation timings (each
+    phrase's live and whole-phrase engine times) read as the phone `box`."""
     trail = cast(PhoneTrail, request.app.state.phone_trail)
     lines = trail.read(device=device, event=event, since=since, limit=limit)
     return {"phones": trail.phones(), "lines": [line.out() for line in lines]}
