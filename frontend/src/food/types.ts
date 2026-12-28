@@ -46,8 +46,10 @@ export interface Meal {
   /** False once its note carries clarification answers, or a waiting meal moved out of the
    *  food log: the box refuses a retext (409), so the sheet offers none. */
   note_editable?: boolean;
-  /** Logged from a favorite: Today marks it with a star. */
+  /** Logged from a favorite, or the meal a favorite was made from: Today marks it with a star. */
   favourite?: boolean;
+  /** That favorite, while it exists (the box clears it when the favorite is deleted). */
+  favourite_id?: string | null;
 }
 
 /** The owner's own last 7 complete days at this hour (box `food/typical.py`): never a goal. */

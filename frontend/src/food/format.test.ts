@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   convertWeight,
   dayTitle,
+  favouriteOf,
   mealKcalWith,
   mealSub,
   mealTitle,
@@ -13,6 +14,7 @@ import {
   tzOffsetFor,
 } from "./format";
 import { item, lunch } from "./testMeals";
+import type { Favourite } from "./types";
 
 describe("food arithmetic", () => {
   it("steps grams by 5, and by 1 under 20 g", () => {
@@ -91,5 +93,49 @@ describe("food arithmetic", () => {
     expect(shortClock("18:00")).toBe("6p");
     expect(shortClock("00:05")).toBe("12:05a");
     expect(shortClock("12:00")).toBe("12p");
+  });
+});
+
+describe("favouriteOf", () => {
+  const latte: Favourite = {
+    id: "fav-latte",
+    name: "Morning latte",
+    kcal: 125,
+    times_used: 3,
+    last_used_at: null,
+    items: [
+      { position: 0, name: "Latte", grams: 240, kcal: 120, protein_g: 6, carbs_g: 9, fat_g: 6 },
+      { position: 1, name: "Sugar", grams: 2, kcal: 5, protein_g: 0, carbs_g: 1, fat_g: 0 },
+    ],
+  };
+  const lines = [
+    item({ id: "a", name: "latte ", position: 0, kcal: 120.4 }),
+    item({ id: "b", name: "Sugar", position: 1, kcal: 5 }),
+  ];
+
+  it("names the favorite the meal was logged from", () => {
+    const meal = lunch({ favourite: true, favourite_id: "fav-latte" });
+    expect(favouriteOf(meal, [latte])).toEqual({ name: "Morning latte", from: true });
+  });
+
+  it("is still a favorite, unnamed, before the list is loaded", () => {
+    expect(favouriteOf(lunch({ favourite: true, favourite_id: "x" }), [])).toEqual({
+      name: null,
+      from: true,
+    });
+  });
+
+  it("matches a logged meal's lines to a favorite, name for name and kcal for kcal", () => {
+    expect(favouriteOf(lunch({ items: lines }), [latte])).toEqual({
+      name: "Morning latte",
+      from: false,
+    });
+    // A meal still waiting for review is never a favorite, whatever it holds.
+    expect(favouriteOf(lunch({ items: lines, approved_at: null }), [latte])).toBeNull();
+    const more = [...lines, item({ id: "c", name: "Muffin", position: 2 })];
+    expect(favouriteOf(lunch({ items: more }), [latte])).toBeNull();
+    const bigger = [lines[0], item({ id: "b", name: "Sugar", position: 1, kcal: 20 })];
+    expect(favouriteOf(lunch({ items: bigger as never }), [latte])).toBeNull();
+    expect(favouriteOf(lunch({ items: [] }), [latte])).toBeNull();
   });
 });

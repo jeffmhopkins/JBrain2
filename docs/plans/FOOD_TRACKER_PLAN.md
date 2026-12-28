@@ -361,8 +361,8 @@ usuals rather than replace them:
   - It also remembers each line as a usual, so a later photo of the same coffee is counted the
     same way.
 - **The Favorites sheet** lists them, most used first, with a search box.
-  - One tap logs a favorite now, with no review, since its count was approved once already. A
-    toast offers *Undo*, which deletes that meal.
+  - One tap logs a favorite now, with no review, since its count was approved once already. Its
+    row offers *Undo*, which deletes that meal (2026-12-28, "Said on the row").
   - Swiping a row shows Rename and Delete.
 - **Typing a name.** Typing a favorite's name in the Type box offers it as a match above *Count
   calories*. The match runs on the client against the list it already holds.
@@ -1164,6 +1164,70 @@ a check mark to approve it."*
   go) and `FoodScreen.test.tsx` (each shot accepted
   before it reaches the composer, no composer before the check, Retake, and a meal retyped after
   its poll gave up polled again until Approve comes back with no Try again).
+
+### Said on the row: the toast goes (2026-12-28)
+
+The owner, 2026-12-28: *"Food need to find a better way for these notifications"*, with a
+screenshot of *Logged black coffee… · 40 kcal · Undo* covering the meal it had just logged and the
+top of the docked bar.
+
+- **No toast.** `.food-toast` is gone. What just happened to a meal is said on its row in the
+  Meals card (`MealsCard` `done`, `FoodScreen.say`): the row is lit and carries a chip, *Logged* or
+  *Saved as a favorite*, with **Undo** where something can take it back, for `DONE_MS` (6s, as the
+  toast stayed). The row is scrolled into view clear of the docked bar, and saying it from the Log
+  switches to Today, where the meal is. DESIGN.md "Said on the row" has the look.
+- **Each former toast, placed:** Approve and log says *Logged* with no Undo, since no route
+  takes a log back (the meal's sheet deletes it). A favorite logged from the bar or the composer
+  says *Logged* · Undo (deletes the meal, as the toast's did; its row arrives with the day's
+  reload, and the chip waits for it). *Make a favorite* says *Saved as a favorite* · Undo, which
+  now deletes the favorite it made, and shows the row's ★ at once. Nothing else ever toasted:
+  a delete leaves no row to sit on and has no restore route, so no strip was added for it; a
+  weigh-in changes its card in place.
+- **"Favorites" on the bar.** The docked bar said `Favourites`, a one-word label the American
+  spelling gate skips (single-word strings are left alone as possible stored values). Fixed; the
+  food UI's other visible strings were checked. Identifiers (`foodFavourites`, `onFavourites`)
+  and the food-icon keyword `yoghurt`, which matches what he may type, stay.
+- **The header's "0 %"** is the box's GPU meter at idle, by design, and unchanged.
+- **Tests:** `MealsCard.test.tsx` (only that row lit with its chip and Undo, brought into view,
+  a jump under reduced motion, nothing before the row is there) and `FoodScreen.f4.test.tsx`
+  (Approve's *Logged* with no Undo and no toast; a favorite's *Logged* · Undo deleting the meal;
+  *Saved as a favorite* · Undo deleting the favorite; a favorite logged from the Log confirmed on
+  Today and settled after `DONE_MS`; the bar's *Favorites*).
+
+### The sheet matches its row: icon and favorite (2026-12-28)
+
+The owner, 2026-12-28: *"The icon should show when I expand it into the modal"*, with the coffee
+row (its cup icon and gold ★) beside its sheet (no icon, an empty star and *Make a favorite*).
+
+- **The icon.** The meal sheet shows the row's food icon (`iconForMeal`, `FoodIcon` in a 56px
+  tile) left of the kcal when the meal has no photo; a meal with a photo shows the photo, as the
+  row picks.
+- **The favorite.** `MealOut.favourite_id` names the favorite a meal was logged from (cleared
+  when the favorite is deleted, `ON DELETE SET NULL`; no migration, the column was F4's). Making
+  a favorite leaves its meal as it was (`create_favourite` reads it locked, so its lines can't
+  change under the copy). `favouriteOf` (`food/format.ts`) reads the link (*From your favorite:
+  <name>*), else, for a logged meal only, a favorite whose lines it matches name for name and
+  kcal for kcal (*Matches your favorite: <name>*: the meal it was made from, or the same food
+  logged by hand). Such a meal is starred on its row, its sheet shows that line with the star
+  filled and no *Make a favorite*, and a held press on it opens no Make a favorite. *Saved as a
+  favorite* puts the box's answer into the list at once; its Undo deletes the favorite and reads
+  the day and the favorites again, so the star goes and the offer returns. The usuals the
+  favorite remembered for lines that had none stay after Undo.
+- **From review (PR #3043):** every Meals row has the same wrapper, so lighting one never
+  remounts its row (focus and a held press survive), and a row that goes drops a press still
+  held. The chip speaks through a live region always on the card, its Undo is named *Undo log* or
+  *Undo favorite*, its 6s stop while it has the pointer or focus, and focus returns to the row
+  when it goes from under focus.
+- **Tests:** `test_food_f4_pg.py` (the source meal left unlinked, a logged favorite's meal naming
+  it, the link cleared on delete), `format.test.ts` (`favouriteOf` by link, unnamed before the
+  list loads, by matching lines on a logged meal only, not on a mismatch), `MealSheet.test.tsx`
+  (the icon without a photo, the photo with one, *From* and *Matches* with no offer, the offer
+  otherwise), `MealsCard.test.tsx` (one wrapper for every row, the same button through the light
+  and a held press firing once as the chip clears, a press dropped when the row goes, the live
+  region, the Undo names, the pause on pointer and focus, focus back to the row) and
+  `FoodScreen.f4.test.tsx` (a meal from a favorite named in its sheet, starred, its long press
+  offering nothing; Make a favorite showing *Matches* from the box's answer, then Undo bringing
+  the offer back; the chip's time stopped under the pointer).
 
 ### F7 · Trends redrawn as bands, and the night sheet
 

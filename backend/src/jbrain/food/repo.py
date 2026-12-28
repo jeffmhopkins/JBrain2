@@ -212,6 +212,7 @@ def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
         # async session can't; a meal made in this session has no answers yet.
         note_editable=not meal.__dict__.get("note_answered", False) and not _stuck(meal),
         favourite=meal.favourite_id is not None,
+        favourite_id=None if meal.favourite_id is None else str(meal.favourite_id),
     )
 
 
@@ -1520,10 +1521,12 @@ class FoodRepo:
         self, ctx: SessionContext, *, meal_id: str, name: str
     ) -> FavouriteOut | None:
         """Save a logged meal's current lines under a name. A line with no usual yet is also
-        remembered as one, so a later photo of the same food is counted the same way."""
+        remembered as one, so a later photo of the same food is counted the same way. The meal
+        itself is left as it is: the phone matches it to the favorite by its lines."""
         try:
             async with scoped_session(self._maker, ctx) as session:
-                meal = await self._meal(session, meal_id)
+                # Locked, so its lines can't change under the copy.
+                meal = await self._meal(session, meal_id, lock=True)
                 if meal is None:
                     return None
                 if meal.approved_at is None:

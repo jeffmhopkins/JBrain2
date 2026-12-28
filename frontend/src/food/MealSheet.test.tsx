@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MealSheet } from "./MealSheet";
-import { lunch } from "./testMeals";
+import { item, lunch } from "./testMeals";
 import type { Meal } from "./types";
 
 afterEach(() => vi.restoreAllMocks());
@@ -104,5 +104,66 @@ describe("MealSheet's account of the estimate (F8b)", () => {
   it("shows nothing for a meal counted before there was an account", () => {
     show(lunch());
     expect(screen.queryByText("How this was worked out")).not.toBeInTheDocument();
+  });
+});
+
+describe("MealSheet header and favorite", () => {
+  function open(meal: Meal, extra: Record<string, unknown> = {}) {
+    const onFavourite = vi.fn();
+    render(
+      <MealSheet
+        meal={meal}
+        photo={null}
+        saving={false}
+        unsaved={false}
+        stale={false}
+        refusal={null}
+        onClose={() => {}}
+        onFix={() => {}}
+        onRetry={async () => {}}
+        onDelete={async () => {}}
+        onFavourite={onFavourite}
+        {...extra}
+      />,
+    );
+    return onFavourite;
+  }
+
+  it("shows the row's food icon where a meal has no photo", () => {
+    const coffee = lunch({
+      photo_attachment_id: null,
+      items: [item({ id: "c", name: "black coffee", kcal: 5 })],
+    });
+    open(coffee);
+    expect(document.querySelector(".food-est-icon")).toHaveAttribute("data-food-icon", "coffee");
+  });
+
+  it("shows the photo, not the icon, where the meal has one", () => {
+    open(lunch(), { photo: "blob:plate" });
+    expect(screen.getByRole("img", { name: "The meal" })).toHaveAttribute("src", "blob:plate");
+    expect(document.querySelector(".food-est-icon")).toBeNull();
+  });
+
+  it("names the favorite a meal is, with the star filled, instead of offering one", () => {
+    open(lunch(), { favourite: { name: "Picnic lunch", from: true } });
+    expect(screen.getByText("Picnic lunch").closest("p")).toHaveTextContent(
+      "From your favorite: Picnic lunch",
+    );
+    expect(screen.queryByRole("button", { name: /Make a favorite/ })).toBeNull();
+  });
+
+  it("says a meal only matching a favorite matches it", () => {
+    open(lunch(), { favourite: { name: "Picnic lunch", from: false } });
+    expect(screen.getByText("Picnic lunch").closest("p")).toHaveTextContent(
+      "Matches your favorite: Picnic lunch",
+    );
+    expect(screen.queryByRole("button", { name: /Make a favorite/ })).toBeNull();
+  });
+
+  it("offers Make a favorite for a logged meal that isn't one", () => {
+    const onFavourite = open(lunch());
+    fireEvent.click(screen.getByRole("button", { name: /Make a favorite/ }));
+    expect(onFavourite).toHaveBeenCalled();
+    expect(screen.queryByText(/From your favorite/)).toBeNull();
   });
 });
