@@ -805,7 +805,7 @@ def test_a_clip_lives_only_as_long_as_its_cast() -> None:
     [
         ({"auth": "Bearer wrong"}, 401),
         ({"length": 0}, 413),
-        ({"length": 600 * 1024 * 1024}, 413),
+        ({"length": media.MAX_BYTES + 1}, 413),
         ({"body": b"not an mp4 at all"}, 400),
         ({"target": f"/tvs/{TV}/play?seconds=soon"}, 400),
         ({"target": "/tvs/00000000-0000-0000-0000-000000000000/play"}, 404),

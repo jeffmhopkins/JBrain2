@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from dataclasses import replace as dc_replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -361,12 +362,13 @@ class CastService:
         sender: str,
         title: str,
         poster: bytes,
-        clip: bytes,
+        clip: bytes | Path,
         clip_seconds: float,
         tv_ids: list[str],
         replace: bool = False,
     ) -> CastView:
-        """A notice with sound or motion (K3): `clip` is the MP4 the TVs play to its end, and
+        """A notice with sound or motion (K3): `clip` is the MP4 the TVs play to its end (a file is
+        streamed to each TV's sidecar upload from disk), and
         `poster` the still the record and the Sent list show for it."""
         title = title.strip()
         if not title or len(title.encode()) > TITLE_MAX:
