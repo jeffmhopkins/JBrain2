@@ -1,7 +1,7 @@
 """Clips cast with sound or motion (JPANEL_CAST_PLAN.md K3): an MP4 the api made, offered to
 one TV under a one-time name the way a notice's frame is.
 
-On disk, not in memory: the container has 128 MB and a video can be hundreds of megabytes,
+On disk, not in memory: the container has 128 MB and a video can be gigabytes,
 so the upload is written in chunks as it arrives and served in chunks as the TV reads it.
 The TV's player seeks with HTTP ranges, so `/media/<nonce>.mp4` answers them.
 """
@@ -18,10 +18,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
-#: The most a clip may be: about half an hour of 1080p at the bitrate the api encodes.
-MAX_BYTES = 512 * 1024 * 1024
-#: The most all clips on offer may hold at once: one per TV in the house, at the most.
-MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
+#: The most a clip may be: about half an hour of a 1080p render at its own quality, which
+#: the api sends as it is when the TV decodes it (backend jbrain/cast/clip.py).
+MAX_BYTES = 2 * 1024 * 1024 * 1024
+#: The most all clips on offer may hold at once: two full-size clips, as when one video goes
+#: to two TVs (each takes its own upload).
+MAX_TOTAL_BYTES = 2 * MAX_BYTES
 #: One fixed folder, emptied when the sidecar starts: a clip left by a crash or an OOM kill
 #: is never served again, and there is no terminal to clear it by hand (CLAUDE.md #10).
 ROOT = Path(os.environ.get("CAST_MEDIA_DIR", "/tmp/cast-media"))
@@ -61,6 +63,8 @@ class Media:
         self._max_total = max_total
         self._lock = threading.Lock()
         self._live: dict[str, float] = {}
+        # The cast each clip is playing under, so a stop or a replacement frees its disk.
+        self._casts: dict[str, str] = {}
 
     def receive(self, body: Source, length: int, ttl_s: float) -> str:
         """Write `length` bytes of `body` as a new clip and offer it for `ttl_s`. Raises
@@ -105,9 +109,23 @@ class Media:
         p = self._root / f"{nonce}.mp4"
         return p if p.is_file() else None
 
+    def bind(self, cast_id: str, nonce: str) -> None:
+        with self._lock:
+            if nonce in self._live:
+                self._casts[cast_id] = nonce
+
+    def drop_cast(self, cast_id: str) -> None:
+        """The clip the cast played, once the cast is over: stopped, or replaced on its TV."""
+        with self._lock:
+            nonce = self._casts.pop(cast_id, None)
+        if nonce is not None:
+            self.drop(nonce)
+
     def drop(self, nonce: str) -> None:
         with self._lock:
             self._live.pop(nonce, None)
+            for k in [k for k, v in self._casts.items() if v == nonce]:
+                del self._casts[k]
         (self._root / f"{nonce}.mp4").unlink(missing_ok=True)
 
     def sweep(self) -> None:
@@ -116,11 +134,23 @@ class Media:
             gone = [k for k, until in self._live.items() if until <= now]
             for k in gone:
                 del self._live[k]
+            for k in [k for k, v in self._casts.items() if v in gone]:
+                del self._casts[k]
         for k in gone:
             (self._root / f"{k}.mp4").unlink(missing_ok=True)
 
     def close(self) -> None:
         shutil.rmtree(self._root, ignore_errors=True)
+
+
+def drain(body: Source, length: int) -> None:
+    """Read and discard `length` bytes of an upload that is refused after it was sized."""
+    left = length
+    while left > 0:
+        chunk = body.read(min(CHUNK, left))
+        if not chunk:
+            return
+        left -= len(chunk)
 
 
 def byte_range(header: str, size: int) -> tuple[int, int] | None:

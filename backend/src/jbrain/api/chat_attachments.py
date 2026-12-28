@@ -87,7 +87,7 @@ def _out(att: AttachmentInfo) -> AttachmentOut:
 
 
 # A shelved file is never decoded for the model, only handed to a tool by key, so it may be as
-# big as the biggest thing a tool takes: a video cast to a TV (casttools.MEDIA_MAX_BYTES).
+# big as the biggest file a tool reads into memory (casttools.MEDIA_MAX_BYTES).
 SHELF_MAX_BYTES = MEDIA_MAX_BYTES
 # What a multipart envelope adds around the file: boundaries and the part's headers.
 _FORM_SLACK = 64 * 1024

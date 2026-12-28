@@ -2,16 +2,21 @@
 
 The Default Media Receiver plays H.264 video with AAC sound in an MP4 from a link, so every
 clip is made into exactly that, whatever it came from: a still frame held under a track or a
-spoken announcement, or a video re-encoded to fit a 1080p screen. `+faststart` puts the index
-first, so the TV starts playing before it has the whole file.
+spoken announcement, or a video. A video whose picture the TV already decodes (a render from
+`make_video`, most phone clips) keeps every frame as it is, only rewrapped with a fresh AAC
+track; any other is re-encoded to fit a 1080p screen. `+faststart` puts the index first, so
+the TV starts playing before it has the whole file.
 
-ffmpeg needs files, as the rest of `jbrain.media` does: each run works in its own temporary
-folder, removed on exit, and the clip comes back as bytes.
+ffmpeg needs files, as the rest of `jbrain.media` does. A still's clip is small and comes back
+as bytes from a temporary folder of its own; a video's is written into the caller's folder and
+comes back as that file, since a full-quality one can run to gigabytes and is streamed to the
+sidecar from disk, never held in memory.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,7 +33,7 @@ _SCALE = (
 )
 # H.264 High at level 4.1 (1080p30) is what the oldest Chromecasts decode, and AAC stereo at
 # 48 kHz what every receiver plays, whatever rate a TTS or a phone recorded at.
-_OUT = [
+_H264 = [
     "-c:v",
     "libx264",
     "-preset",
@@ -39,6 +44,8 @@ _OUT = [
     "4.1",
     "-pix_fmt",
     "yuv420p",
+]
+_AAC_MP4 = [
     "-c:a",
     "aac",
     "-b:a",
@@ -52,6 +59,14 @@ _OUT = [
     "-f",
     "mp4",
 ]
+_OUT = [*_H264, *_AAC_MP4]
+#: What the oldest Chromecast decodes as it is (the encode above is the ceiling): a picture
+#: inside all of these is copied, frame for frame, at the quality it was made at.
+_COPY_CODEC = "h264"
+_COPY_PROFILES = frozenset({"Constrained Baseline", "Main", "High"})
+_COPY_LEVEL_MAX = 41
+_COPY_PIX_FMT = "yuv420p"
+_COPY_WIDTH, _COPY_HEIGHT, _COPY_FPS_MAX = 1920, 1080, 30.0
 
 
 #: Inputs come from uploads too: only these demuxers may read them, so a crafted file can't
@@ -62,8 +77,9 @@ _FORMATS = [
     "image2,png_pipe,jpeg_pipe,webp_pipe,gif,bmp_pipe",
 ]
 _IN = [*INPUT_PROTOCOLS, *_FORMATS]
-#: Under the sidecar's 512 MB a clip, for half an hour at most: 2 Mb/s of picture.
-_VIDEO_RATE = ["-maxrate", "2M", "-bufsize", "4M"]
+#: Under the sidecar's 2 GB a clip, for half an hour at most: 8 Mb/s of picture, about what
+#: a streaming service sends a 1080p set. CRF 23 keeps most video well under it.
+_VIDEO_RATE = ["-maxrate", "8M", "-bufsize", "16M"]
 
 
 #: Silence before a still's sound. Measured on the house's sets (2026-12-22): the receiver
@@ -80,6 +96,23 @@ class ClipError(RuntimeError):
 class Clip:
     data: bytes
     seconds: float
+
+
+@dataclass(frozen=True)
+class FileClip:
+    """A video's clip, left in the folder the caller gave for it."""
+
+    path: Path
+    seconds: float
+
+
+async def _staged(source: bytes | Path, root: Path) -> Path:
+    """A source ffmpeg can open: a file as it is, bytes written under `root`."""
+    if isinstance(source, Path):
+        return source
+    src = root / "in"
+    await asyncio.to_thread(src.write_bytes, source)
+    return src
 
 
 async def still_with_sound(frame: bytes, sound: bytes, hold_s: float | None = None) -> Clip:
@@ -134,66 +167,108 @@ async def still_with_sound(frame: bytes, sound: bytes, hold_s: float | None = No
         return Clip(await asyncio.to_thread(out.read_bytes), seconds)
 
 
-async def video(source: bytes) -> Clip:
-    """`source` re-encoded for the TV, with a silent track added if it has none, so every
-    clip plays the same way."""
-    with tempfile.TemporaryDirectory(prefix="jbrain-castclip-") as tmp:
-        root = Path(tmp)
-        src, out = root / "in", root / "out.mp4"
-        await asyncio.to_thread(src.write_bytes, source)
-        seconds = await probe_duration_s(src)
-        if seconds is None:
-            raise ClipError("the video can't be read")
-        seconds = min(seconds, MAX_SECONDS)
-        # The TV plays every clip the same way only if each has a sound track. The silent
-        # one is endless, so `-t` is what ends the clip.
-        if await _has_audio(src):
-            silence: list[str] = []
-            sound = "0:a:0"
-        else:
-            silence = ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
-            sound = "1:a"
-        await _ffmpeg(
+async def video(source: bytes | Path, root: Path) -> FileClip:
+    """`source` made into the clip a TV plays, written to `root/out.mp4` (the caller's folder,
+    which it removes when the clip has gone to the TVs), with a silent track added if it has
+    none, so every clip plays the same way. A picture the TV decodes as it is goes out
+    untouched; any other is re-encoded to 1080p30."""
+    src = await _staged(source, root)
+    out = root / "out.mp4"
+    seconds = await probe_duration_s(src)
+    if seconds is None:
+        raise ClipError("the video can't be read")
+    seconds = min(seconds, MAX_SECONDS)
+    # The TV plays every clip the same way only if each has a sound track. The silent
+    # one is endless, so `-t` is what ends the clip.
+    if await _has_audio(src):
+        silence: list[str] = []
+        sound = "0:a:0"
+    else:
+        silence = ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
+        sound = "1:a"
+    if await _tv_ready(src):
+        picture = ["-c:v", "copy"]
+    else:
+        # At most 30 frames a second: level 4.1 holds 1080p30, and a phone's 60 fps would
+        # come out at 4.2.
+        picture = ["-vf", f"{_SCALE},fps=30", "-crf", "23", *_VIDEO_RATE, *_H264]
+    await _ffmpeg(
+        [
+            *_IN,
+            "-i",
+            str(src),
+            *silence,
+            "-map",
+            "0:v:0",
+            "-map",
+            sound,
+            *picture,
+            "-t",
+            f"{seconds:.3f}",
+            *_AAC_MP4,
+            str(out),
+        ]
+    )
+    return FileClip(out, seconds)
+
+
+async def _tv_ready(path: Path) -> bool:
+    """Whether the first picture stream is one the oldest Chromecast decodes as it is."""
+    try:
+        rc, stdout, _ = await run_media_proc(
             [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=codec_name,profile,level,pix_fmt,width,height,avg_frame_rate"
+                ":stream_side_data=rotation",
+                "-of",
+                "json",
                 *_IN,
-                "-i",
-                str(src),
-                *silence,
-                "-map",
-                "0:v:0",
-                "-map",
-                sound,
-                # At most 30 frames a second: level 4.1 holds 1080p30, and a phone's 60 fps
-                # would come out at 4.2.
-                "-vf",
-                f"{_SCALE},fps=30",
-                "-crf",
-                "23",
-                *_VIDEO_RATE,
-                "-t",
-                f"{seconds:.3f}",
-                *_OUT,
-                str(out),
-            ]
+                str(path),
+            ],
+            timeout_s=60,
         )
-        return Clip(await asyncio.to_thread(out.read_bytes), seconds)
+    except (OSError, TimeoutError):
+        return False
+    if rc != 0:
+        return False
+    try:
+        (v,) = json.loads(stdout)["streams"]
+        num, _, den = str(v["avg_frame_rate"]).partition("/")
+        fps = float(num) / float(den or 1)
+        # A phone's portrait clip is stored on its side with a turn to apply; a copy would
+        # leave that to the receiver, so it is re-encoded upright instead.
+        turned = any(int(d.get("rotation") or 0) % 360 for d in v.get("side_data_list") or [])
+        return (
+            not turned
+            and v["codec_name"] == _COPY_CODEC
+            and v["profile"] in _COPY_PROFILES
+            and 0 < int(v["level"]) <= _COPY_LEVEL_MAX
+            and v["pix_fmt"] == _COPY_PIX_FMT
+            and 0 < int(v["width"]) <= _COPY_WIDTH
+            and 0 < int(v["height"]) <= _COPY_HEIGHT
+            and 0 < fps <= _COPY_FPS_MAX
+        )
+    except (ValueError, KeyError, TypeError, ZeroDivisionError):
+        return False
 
 
-async def duration(source: bytes) -> float | None:
+async def duration(source: bytes | Path) -> float | None:
     """How long a track or video runs, held to MAX_SECONDS; None when it can't be read."""
     with tempfile.TemporaryDirectory(prefix="jbrain-castclip-") as tmp:
-        src = Path(tmp) / "in"
-        await asyncio.to_thread(src.write_bytes, source)
-        seconds = await probe_duration_s(src)
+        seconds = await probe_duration_s(await _staged(source, Path(tmp)))
     return None if seconds is None else min(seconds, MAX_SECONDS)
 
 
-async def first_frame(source: bytes) -> bytes:
+async def first_frame(source: bytes | Path) -> bytes:
     """A video's opening frame as a JPEG, for the approval card."""
     with tempfile.TemporaryDirectory(prefix="jbrain-castclip-") as tmp:
         root = Path(tmp)
-        src, out = root / "in", root / "poster.jpg"
-        await asyncio.to_thread(src.write_bytes, source)
+        src, out = await _staged(source, root), root / "poster.jpg"
         await _ffmpeg(
             [*_IN, "-i", str(src), "-frames:v", "1", "-vf", _SCALE, str(out)],
             timeout_s=60.0,

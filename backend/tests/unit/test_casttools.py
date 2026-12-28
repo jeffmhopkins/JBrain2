@@ -11,11 +11,14 @@ test_proposal_kinds_pg's.
 
 from __future__ import annotations
 
+import hashlib
 import io
+import tempfile
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -78,6 +81,9 @@ class FakeCasts:
         )
 
     async def play(self, **kw: Any) -> CastView:
+        # A video's clip is a file that is gone once the cast returns: keep what it held.
+        if isinstance(kw.get("clip"), Path):
+            kw["clip"] = kw["clip"].read_bytes()
         self.sent.append({"play": True, **kw})
         tv = kw["tv_ids"][0]
         name = next(t["name"] for t in TVS if t["id"] == tv)
@@ -572,12 +578,27 @@ FILES = {
 }
 
 
+_STORE = Path(tempfile.mkdtemp(prefix="casttools-test-"))
+
+
+def _stored(data: bytes) -> Path:
+    """The file the blob store would hand back for `data`."""
+    path = _STORE / hashlib.sha256(data).hexdigest()
+    path.write_bytes(data)
+    return path
+
+
+def _bytes(data: bytes | Path) -> bytes:
+    return data.read_bytes() if isinstance(data, Path) else data
+
+
 async def fake_fetch(ctx: ToolContext, ref: str, limit: int) -> Any:
-    assert limit == C.MEDIA_MAX_BYTES
+    # Sized against a video's cap: a picture or track is held to its own after it is found.
+    assert limit == C.VIDEO_MAX_BYTES
     got = FILES.get(ref)
     if got is None:
         return f"artifacts: no artifact {ref} found; find_artifacts lists this chat's."
-    return [(n, _png() if d is None else d) for n, d in got]
+    return [(n, _stored(_png() if d is None else d)) for n, d in got]
 
 
 @pytest.fixture
@@ -585,11 +606,11 @@ def clips(monkeypatch: pytest.MonkeyPatch, kept: list[bytes]) -> list[tuple[str,
     """ffmpeg faked: what each clip was made from."""
     made: list[tuple[str, Any]] = []
 
-    async def duration(data: bytes) -> float | None:
-        return None if data == b"broken" else 42.4
+    async def duration(data: bytes | Path) -> float | None:
+        return None if _bytes(data) == b"broken" else 42.4
 
-    async def first_frame(data: bytes) -> bytes:
-        made.append(("poster", data))
+    async def first_frame(data: bytes | Path) -> bytes:
+        made.append(("poster", _bytes(data)))
         return _png(1920, 1080)
 
     async def still(frame: bytes, sound: bytes, hold_s: float | None = None) -> Any:
@@ -598,9 +619,12 @@ def clips(monkeypatch: pytest.MonkeyPatch, kept: list[bytes]) -> list[tuple[str,
             made.append(("hold", hold_s))
         return C.K.Clip(b"MP4 still", 42.4)
 
-    async def video(data: bytes) -> Any:
-        made.append(("video", data))
-        return C.K.Clip(b"MP4 film", 42.4)
+    async def video(data: bytes | Path, root: Path) -> Any:
+        assert isinstance(data, Path), "a video is never read into memory"
+        made.append(("video", _bytes(data)))
+        out = root / "out.mp4"
+        out.write_bytes(b"MP4 film")
+        return C.K.FileClip(out, 42.4)
 
     monkeypatch.setattr(C.K, "duration", duration)
     monkeypatch.setattr(C.K, "first_frame", first_frame)
@@ -664,6 +688,53 @@ async def test_a_granted_video_plays_at_once(clips: list[Any]) -> None:
     assert sent["play"] and sent["clip"] == b"MP4 film" and sent["tv_ids"] == [BIG]
     assert sent["title"] == "A video from Jerv" and sent["clip_seconds"] == 42.4
     assert ("video", b"a phone video") in clips
+
+
+async def test_a_video_over_the_picture_cap_still_plays_from_disk(
+    clips: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Parents TV, 2026-12-27: a 542 MB render was over the 512 MB everything was once held
+    to. Only what is read into memory keeps that cap; a video is streamed from its file."""
+    monkeypatch.setattr(C, "MEDIA_MAX_BYTES", 4)
+    casts = FakeCasts()
+    out = await _tool(casts, Grants((CHAT, BIG)), fetch=fake_fetch)(
+        {"tv": "Big TV", "artifact": "genvideo:feed1234"}, _ctx()
+    )
+    assert "showing on Big TV" in str(out)
+    assert ("video", b"the film") in clips
+
+
+async def test_a_track_over_its_cap_is_refused_with_the_true_cap(
+    clips: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(C, "MEDIA_MAX_BYTES", 4 * 2**20)
+    FILES["music:big"] = [("music-big.mp3", b"x" * (5 * 2**20))]
+    try:
+        out = await _tool(FakeCasts(), Grants((CHAT, BIG)), fetch=fake_fetch)(
+            {"tv": "Big TV", "artifact": "music:big"}, _ctx()
+        )
+    finally:
+        del FILES["music:big"]
+    assert out == "music:big is 5 MB, over the 4 MB a sound can be."
+    assert clips == []
+
+
+async def test_a_clip_over_what_a_tv_takes_is_refused_and_its_file_removed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    kept: list[Path] = []
+
+    async def video(data: bytes | Path, root: Path) -> Any:
+        out = root / "out.mp4"
+        out.write_bytes(b"x" * 10)
+        kept.append(out)
+        return C.K.FileClip(out, 3.0)
+
+    monkeypatch.setattr(C.K, "video", video)
+    monkeypatch.setattr(C, "VIDEO_MAX_BYTES", 9)
+    with pytest.raises(C.K.ClipError, match="over the 0 MB a TV takes"):
+        await C._play(FakeCasts(), BIG, "t", b"frame", None, _stored(b"film"))  # type: ignore[arg-type]
+    assert kept and not kept[0].exists()
 
 
 async def test_an_announcement_is_spoken_over_its_own_words(clips: list[Any]) -> None:

@@ -8,6 +8,9 @@ as the sidecar said them.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any, cast
 
 import httpx
@@ -24,6 +27,8 @@ SIDECAR_TIMEOUT_S = 15.0
 #: and the whole open again if the TV closes it) before it answers (deploy/cast/tvs.py):
 #: about 190 s at worst.
 CAST_TIMEOUT_S = 200.0
+#: A clip on disk crosses in pieces this size, so a gigabyte video never sits in memory.
+UPLOAD_CHUNK = 1024 * 1024
 # Tests swap in an httpx.MockTransport; None is the real network.
 _transport: httpx.AsyncBaseTransport | None = None
 
@@ -42,10 +47,12 @@ class Sidecar:
         *,
         json: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
-        content: bytes | None = None,
+        content: bytes | Path | None = None,
         timeout_s: float = SIDECAR_TIMEOUT_S,
     ) -> dict[str, Any]:
-        """`content` is a raw body (a clip for `/play`), sent instead of `json`."""
+        """`content` is a raw body (a clip for `/play`), sent instead of `json`: bytes, or a
+        file streamed from disk with its length declared, which the sidecar sizes the clip
+        by before it reads a byte."""
         if not self._base:
             raise HTTPException(status_code=503, detail="No cast sidecar on this box.")
         token = self._secrets.read(internal_auth.CAST)
@@ -58,7 +65,19 @@ class Sidecar:
                 transport=_transport,
                 headers={"Authorization": f"Bearer {token.decode()}"},
             ) as client:
-                if content is not None:
+                if isinstance(content, Path):
+                    size = (await asyncio.to_thread(content.stat)).st_size
+                    resp = await client.request(
+                        method,
+                        path,
+                        content=_chunks(content),
+                        params=params,
+                        headers={
+                            "Content-Type": "video/mp4",
+                            "Content-Length": str(size),
+                        },
+                    )
+                elif content is not None:
                     resp = await client.request(
                         method,
                         path,
@@ -90,6 +109,12 @@ class Sidecar:
 def for_request(request: Request, settings: Any) -> Sidecar:
     secrets = cast(InternalSecrets, request.app.state.internal_secrets)
     return Sidecar(secrets, str(settings.cast_url or ""))
+
+
+async def _chunks(path: Path) -> AsyncIterator[bytes]:
+    with path.open("rb") as f:
+        while chunk := await asyncio.to_thread(f.read, UPLOAD_CHUNK):
+            yield chunk
 
 
 async def call(
