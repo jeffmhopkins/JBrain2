@@ -226,20 +226,21 @@ export function BoxFade({
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    // On an update, not a bare start: Gboard opens a composition just for a caret resting in a
+    // word, which would otherwise stop every dictated phrase after it from fading.
     const start = () => {
       composing.current = true;
-      end();
     };
     const stop = () => {
       composing.current = false;
     };
-    el.addEventListener("compositionstart", start);
+    el.addEventListener("compositionupdate", start);
     el.addEventListener("compositionend", stop);
     return () => {
-      el.removeEventListener("compositionstart", start);
+      el.removeEventListener("compositionupdate", start);
       el.removeEventListener("compositionend", stop);
     };
-  }, [box, end]);
+  }, [box]);
 
   useLayoutEffect(() => {
     const before = prev.current;

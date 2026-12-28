@@ -114,8 +114,20 @@ describe("the box", () => {
     draw();
     const box = screen.getByLabelText("Composer") as HTMLTextAreaElement;
     fireEvent.compositionStart(box);
+    fireEvent.compositionUpdate(box);
     fireEvent.change(box, { target: { value: "Hel" } });
     expect(document.querySelector(".box-fade")).toBeNull();
     expect(box.style.color).toBe("");
+    fireEvent.compositionEnd(box);
+    fireEvent.change(box, { target: { value: "Hel and more" } });
+    expect(fading()).toEqual([" and", " more"]);
+  });
+
+  it("still fades a phrase when the keyboard only opened a composition on a resting caret", () => {
+    draw();
+    const box = screen.getByLabelText("Composer") as HTMLTextAreaElement;
+    fireEvent.compositionStart(box);
+    fireEvent.change(box, { target: { value: "Picked up" } });
+    expect(fading()).toEqual(["Picked", " up"]);
   });
 });
