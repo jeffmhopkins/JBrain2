@@ -169,8 +169,8 @@ def test_system_prompt_pinned_to_its_version() -> None:
     editing it must be a deliberate version bump, like every .prompt file."""
     digest = hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest()
     assert (SYSTEM_VERSION, digest) == (
-        "agent-system-v16",
-        "9e66accd3e4819fe8a87b0547a8c774bf9c96cdad24a9f777240af987bb853a2",
+        "agent-system-v17",
+        "d71f43373608c16949ffc79790f3ddf564f65e6fe84ab814ee5f11cbe9a606e0",
     )
 
 
