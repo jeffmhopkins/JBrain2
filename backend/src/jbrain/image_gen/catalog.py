@@ -202,11 +202,12 @@ _ACE_RESIDENT_GB = 9.5
 # track peaked at 17.2 GB, about 5 GB of it ComfyUI's own RAM. Before `--gpu-only` the peak was
 # 12.5 GB (2026-12-14). Cold peak plus ~1.5 GB headroom.
 _ACE_COLOAD_GB = 18.5
-# Length costs far less than first feared: warm 60 s and 90 s tracks peaked within ~2 GB of each
-# other, because the VAE decode runs in tiles. A 3 min track with lyrics took the box down
-# (2026-12-14) only while admission ignored length; 1 GB a minute covers the latent, the
-# planner's codes and the decode's tiles, and the render's floor watch backs it.
-_ACE_COLOAD_GB_PER_MIN = 1.0
+# Length costs almost nothing, because the VAE decode runs in tiles: a cold 8 min track peaked
+# at 17.7 GB beside Gufo (2026-12-28), half a GB over the cold 30 s one. The 1 GB a minute this
+# replaced was never measured and refused an 8 min XL track with 29.9 GB above the floor. A
+# 3 min track with lyrics took the box down (2026-12-14) only while admission ignored length;
+# the render's floor watch backs what this leaves out.
+_ACE_COLOAD_GB_PER_MIN = 0.1
 _ACE_STEPS = 8
 
 # ACE-Step 1.5 XL turbo: the 4B-parameter DiT and the 4B planner (Comfy-Org's own XL turbo
@@ -230,10 +231,13 @@ _ACE_XL_SIZE_GB = 18.5
 _ACE_XL_RESIDENT_GB = 19.0
 # Measured on the box 2026-12-23: one cold 30 s track peaked at 26.9 GB, 18.5 GB of it weights.
 # `--gpu-only` keeps the planner in memory while the track is made; before it, ComfyUI could shed
-# it and the peak was 15.8 GB (2026-12-14). A 3 min track asks 31 GB with this, which the box
-# had free beside Gufo that day (about 50 GB with nothing warm).
+# it and the peak was 15.8 GB (2026-12-14). The box had about 43 GB above the floor beside Gufo
+# that day (about 50 GB with nothing warm).
 _ACE_XL_COLOAD_GB = 28.0
-_ACE_XL_COLOAD_GB_PER_MIN = 1.0
+# As flat as the standard model's: a cold 90 s track peaked at 23.5 GB and an 8 min one at
+# 21.2 GB (2026-12-28 probes beside Gufo), both under the 30 s peak above, so the 30 s headroom
+# already covers length and 8 min asks 28.8 GB.
+_ACE_XL_COLOAD_GB_PER_MIN = 0.1
 
 
 # YuE2 3B (M-A-P with HKUST, CC BY-NC 4.0 weights, Apache-2.0 code), served by Gufo's
