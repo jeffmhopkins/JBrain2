@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type CardMatch, type CardStack, type StackCard } from "../api/client";
 import { type CardsDeps, CardsScreen, money, stackSummary } from "./CardsScreen";
@@ -45,6 +45,7 @@ function card(over: Partial<StackCard> = {}): StackCard {
     match: { ...match("base1-6", "6", 53.03), name: "Gyarados", set_total: 102 },
     candidates: [],
     question: "",
+    rejected: false,
     removed: false,
     value: 21.21,
     currency: "USD",
@@ -197,7 +198,39 @@ describe("CardsScreen", () => {
     await waitFor(() =>
       expect(d.answer).toHaveBeenCalledWith("s1", "c2", { catalog_id: "30th-064" }),
     );
-    expect(d.get).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(d.get).toHaveBeenCalledTimes(2));
+  });
+
+  it("takes none of these from the question card, and asks no more about a rejected card", async () => {
+    const d = deps();
+    await openStack(d);
+    fireEvent.click(screen.getByRole("button", { name: "None of these" }));
+    await waitFor(() => expect(d.answer).toHaveBeenCalledWith("s1", "c2", { none_of_these: true }));
+    cleanup();
+    const rejected = { ...ASKED, rejected: true, question: "you said it is none of these" };
+    const quiet = stack({ open_questions: 0, cards: [card(), rejected] });
+    await openStack(deps({ list: vi.fn(async () => [quiet]), get: vi.fn(async () => quiet) }));
+    expect(screen.queryByText(/Which Mewtwo ex is this\?/)).not.toBeInTheDocument();
+  });
+
+  it("says so when the clipboard can't be reached", async () => {
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      clipboard: { writeText: vi.fn(async () => Promise.reject(new Error("denied"))) },
+    });
+    const shared = stack({ share_url: "https://box.example/s/abc/" });
+    await openStack(deps({ list: vi.fn(async () => [shared]), get: vi.fn(async () => shared) }));
+    fireEvent.click(screen.getByRole("button", { name: /Copy link/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't reach the clipboard");
+  });
+
+  it("offers to start a stuck scan again", async () => {
+    const scanning = stack({ status: "scanning", cards: [] });
+    const d = deps({ list: vi.fn(async () => [scanning]), get: vi.fn(async () => scanning) });
+    render(<CardsScreen deps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Holiday stack/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start it again" }));
+    await waitFor(() => expect(d.rescan).toHaveBeenCalledWith("s1"));
   });
 
   it("fixes a card's condition or sets it aside from its sheet", async () => {

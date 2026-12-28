@@ -26,7 +26,7 @@ from jbrain.blob_refs import free_unreferenced
 from jbrain.cards.catalog import Match
 from jbrain.cards.job import CARD_SCAN_KIND, MAX_PHOTO_BYTES, enqueue_scan
 from jbrain.cards.page import build_site
-from jbrain.cards.repo import CONDITIONS, CardStackRepo, Stack, StoredCard
+from jbrain.cards.repo import CONDITIONS, REJECTED, CardStackRepo, Stack, StoredCard
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.jshare import store as jshare_store
 from jbrain.jshare.content import new_slug
@@ -107,6 +107,8 @@ class CardOut(BaseModel):
     candidates: list[MatchOut]
     # What the box could not settle, in words; empty when the card is matched.
     question: str
+    # The owner said it is none of the candidates: unmatched, but not asked about again.
+    rejected: bool
     removed: bool
     value: float | None
     currency: str | None
@@ -189,6 +191,7 @@ def card_out(card: StoredCard) -> CardOut:
         match=_match_out(card.match) if card.match is not None else None,
         candidates=[_match_out(m) for m in card.candidates],
         question="" if card.match is not None else card.question,
+        rejected=card.match is None and card.question == REJECTED,
         removed=card.removed,
         value=card.value,
         currency=card.currency,

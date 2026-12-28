@@ -79,10 +79,12 @@ class _World:
         assert hashlib.sha256(data).hexdigest() == sha
         return info.id
 
-    async def call(self, sid: str | None, args: dict, scopes: tuple[str, ...] = ()) -> str:
+    async def call(
+        self, sid: str | None, args: dict, scopes: tuple[str, ...] = (), run: str = "run-1"
+    ) -> str:
         session = read_context(self.owner.principal_id, scopes) if scopes else self.jerv
         out = await self.tool(
-            args, ToolContext(session=session, scopes=scopes, agent_session_id=sid)
+            args, ToolContext(session=session, scopes=scopes, agent_session_id=sid, run_id=run)
         )
         assert getattr(out, "view", None) is None, "data only: no chat card"
         return str(out)
@@ -126,9 +128,15 @@ async def test_list_and_read_give_the_values_and_the_open_question(world: _World
     assert '"Holiday"' in listed and "$40.00" in listed and "1 open question" in listed
 
     read = await world.call(sid, {"action": "read", "stack_id": stack.id[:8]})
+    assert "<" in read and 'source="card-values"' in read, "card text is framed as data"
     assert "Gyarados (Base Set 6/102, LP): $40.00" in read
     assert "not settled (more than one printing fits); candidates: Base Set 6 $3.00" in read
     assert "No share page yet" in read
+    mewtwo = next(c for c in (await repo.get(world.owner, stack.id)).cards if c.match is None)  # type: ignore[union-attr]
+    await repo.update_card(world.owner, stack.id, mewtwo.id, unmatch=True)
+    rejected = await world.call(sid, {"action": "read", "stack_id": stack.id})
+    assert "none of the catalog's printings; no price" in rejected
+    assert "0 open question(s)" in rejected
 
     item = await jshare_store.add(
         world.maker,
@@ -180,3 +188,11 @@ async def test_scan_takes_only_this_chats_general_video_or_photos(world: _World)
     assert "private records" in refused
     assert "action must be" in await world.call(sid, {"action": "dance"})
     assert len(await world.queued()) == 1
+
+    # One turn can't queue the same clip's vision job over and over.
+    for _ in range(2):
+        await world.call(sid, {"action": "scan", "attachments": [clip]})
+    capped = await world.call(sid, {"action": "scan", "attachments": [clip]})
+    assert "enough scans for one turn" in capped
+    assert len(await world.queued()) == 3
+    assert "Started" in await world.call(sid, {"action": "scan", "attachments": [clip]}, run="r2")

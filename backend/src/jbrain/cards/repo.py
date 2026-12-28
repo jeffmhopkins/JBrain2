@@ -23,6 +23,8 @@ from jbrain.storage import BlobStore
 
 CARDS_DOMAIN = "general"
 CONDITIONS = ("NM", "LP", "MP", "HP", "unknown")
+# The owner's "none of these": the card stays unmatched but is no longer asked about.
+REJECTED = "you said it is none of these"
 
 
 @dataclass(frozen=True)
@@ -91,7 +93,9 @@ class Stack:
 
     @property
     def open_questions(self) -> int:
-        return sum(1 for c in self.kept if c.match is None and c.question)
+        return sum(
+            1 for c in self.kept if c.match is None and c.question and c.question != REJECTED
+        )
 
 
 _STACK_FIELDS = (
@@ -398,7 +402,7 @@ class CardStackRepo:
             elif unmatch:
                 if match is not None:
                     candidates = [match, *candidates]
-                match, question = None, "you said it is none of these"
+                match, question = None, REJECTED
             values = {
                 "card": card_id,
                 "match": json.dumps(match_json(match)) if match is not None else None,

@@ -401,10 +401,26 @@ function StackView({
   }
 
   async function answer(card: StackCard, body: CardAnswer) {
-    await act(async () => {
-      await deps.answer(stackId, card.id, body);
-      return deps.get(stackId);
-    }, "That answer didn't save. Try again.");
+    setBusy(true);
+    setProblem(null);
+    try {
+      const saved = await deps.answer(stackId, card.id, body);
+      // The card as saved at once; the totals and order follow from the reload.
+      setStack((s) =>
+        s ? { ...s, cards: s.cards.map((c) => (c.id === saved.id ? saved : c)) } : s,
+      );
+    } catch (err) {
+      setProblem(errText(err, "That answer didn't save. Try again."));
+      setBusy(false);
+      return;
+    }
+    try {
+      setStack(await deps.get(stackId));
+    } catch {
+      setProblem("Saved, but the totals didn't refresh. Pull back in to see them.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (failed && !stack) {
@@ -426,7 +442,7 @@ function StackView({
 
   const kept = stack.cards.filter((c) => !c.removed);
   const setAside = stack.cards.filter((c) => c.removed);
-  const questions = kept.filter((c) => c.match === null && c.question);
+  const questions = kept.filter((c) => c.match === null && c.question && !c.rejected);
   const sure = kept.length - questions.length;
   const open = detail ? stack.cards.find((c) => c.id === detail) : undefined;
   const link = stack.share_url ? stackShareLink(stack.share_url) : null;
@@ -447,6 +463,19 @@ function StackView({
             is done.
           </span>
         </div>
+      )}
+      {stack.status === "scanning" && (
+        <p className="cv-muted">
+          Stuck for more than a few minutes?{" "}
+          <button
+            type="button"
+            className="cv-link"
+            disabled={busy}
+            onClick={() => void act(() => deps.rescan(stackId), "The box is still scanning it.")}
+          >
+            Start it again
+          </button>
+        </p>
       )}
       {stack.status === "failed" && (
         <div className="cv-panel">
@@ -510,12 +539,22 @@ function StackView({
                       {m.price ? ` · ${money(m.price.market, m.price.currency)}` : ""}
                     </button>
                   ))}
+                  {card.candidates.length > 0 && (
+                    <button
+                      type="button"
+                      className="cv-choice cv-choice-quiet"
+                      disabled={busy}
+                      onClick={() => void answer(card, { none_of_these: true })}
+                    >
+                      None of these
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="cv-choice cv-choice-quiet"
                     onClick={() => setDetail(card.id)}
                   >
-                    {card.candidates.length ? "None of these" : "Look closer"}
+                    Look closer
                   </button>
                 </div>
               </div>
@@ -568,10 +607,17 @@ function StackView({
             onShare={() => void act(() => deps.share(stackId), "Couldn't make the page.")}
             onCopy={() => {
               if (!link) return;
-              void navigator.clipboard?.writeText(link).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), COPIED_MS);
-              });
+              void (async () => {
+                try {
+                  await navigator.clipboard.writeText(link);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), COPIED_MS);
+                } catch {
+                  setProblem(
+                    "Couldn't reach the clipboard — open the link and copy it from there.",
+                  );
+                }
+              })();
             }}
             onUnshare={() => setConfirm("unshare")}
           />

@@ -3924,6 +3924,8 @@ export interface StackCard {
   candidates: CardMatch[];
   /** What the box could not settle, in words; "" once the card is matched. */
   question: string;
+  /** The owner said it is none of the candidates: unmatched, but not asked about again. */
+  rejected: boolean;
   removed: boolean;
   value: number | null;
   currency: string | null;

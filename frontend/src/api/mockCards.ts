@@ -82,6 +82,7 @@ function card(
     match: m,
     candidates: [],
     question: "",
+    rejected: false,
     removed: false,
     value: m?.price ? Math.round(m.price.market * (FACTOR[condition] ?? 1) * 100) / 100 : null,
     currency: m?.price?.currency ?? null,
@@ -148,7 +149,7 @@ function finish(s: CardStack): CardStack {
   return {
     ...s,
     card_count: kept.length,
-    open_questions: kept.filter((c) => !c.match && c.question).length,
+    open_questions: kept.filter((c) => !c.match && c.question && !c.rejected).length,
     total_value: total(s.cards),
     cards: [...kept]
       .sort((a, b) => (b.value ?? -1) - (a.value ?? -1))
@@ -281,13 +282,20 @@ export function mockCards(url: URL, method: string, init?: RequestInit): Respons
       const chosen = pool.find((x) => x.catalog_id === a.catalog_id);
       if (!chosen)
         return json({ detail: "that printing is not one of this card's candidates" }, 422);
-      next = { ...next, match: chosen, candidates: pool.filter((x) => x !== chosen), question: "" };
+      next = {
+        ...next,
+        match: chosen,
+        candidates: pool.filter((x) => x !== chosen),
+        question: "",
+        rejected: false,
+      };
     } else if (a.none_of_these) {
       next = {
         ...next,
         candidates: [...(next.match ? [next.match] : []), ...next.candidates],
         match: null,
         question: "you said it is none of these",
+        rejected: true,
       };
     }
     if (a.condition) next.condition = a.condition;

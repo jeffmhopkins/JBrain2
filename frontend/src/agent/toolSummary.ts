@@ -160,7 +160,7 @@ const STEP_LABELS: Record<string, string> = {
   read_heart_rate: "Read heart rate",
   log_food: "Logged food",
   lookup_food: "Looked up a food",
-  card_values: "Card values",
+  card_values: "Read card values",
   chart_measurements: "Charted measurements",
   make_intake_link: "Made an intake link",
   // Lists + appointments + plans
