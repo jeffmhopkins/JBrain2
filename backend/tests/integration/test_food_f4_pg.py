@@ -238,6 +238,9 @@ async def test_favourites_round_trip(
         assert made.status_code == 201, made.text
         fav = made.json()
         assert fav["kcal"] == 290.0 and [i["name"] for i in fav["items"]] == ["fried eggs", "toast"]
+        # The meal it was made from is that favorite now: its star, and its sheet names it.
+        source = client.get(f"/api/food/meals/{meal['id']}").json()
+        assert source["favourite"] is True and source["favourite_id"] == fav["id"]
         # Each line is remembered as a usual too, so a later photo is counted the same way.
         usuals = {u["name"]: u for u in client.get("/api/food/usuals").json()}
         assert set(usuals) == {"fried eggs", "toast"}
@@ -246,6 +249,8 @@ async def test_favourites_round_trip(
         assert second.status_code == 201, second.text
         assert {u["name"]: u for u in client.get("/api/food/usuals").json()} == usuals
         client.delete(f"/api/food/favourites/{second.json()['id']}")
+        # The meal keeps the favorite it already named.
+        assert client.get(f"/api/food/meals/{meal['id']}").json()["favourite_id"] == fav["id"]
         # Names are unique case-blind.
         dup = {"meal_id": meal["id"], "name": "BIG breakfast"}
         assert client.post("/api/food/favourites", json=dup).status_code == 409
@@ -262,6 +267,7 @@ async def test_favourites_round_trip(
         assert again.json()["id"] == logged.json()["id"]
         out = logged.json()
         assert out["status"] == "ready" and out["approved_at"] is not None and out["kcal"] == 290.0
+        assert out["favourite_id"] == fav["id"]
         announced = (
             "SELECT count(*) FROM app.events WHERE type = 'note.created'"
             " AND payload->>'note_id' = :n"
@@ -298,6 +304,9 @@ async def test_favourites_round_trip(
 
         assert client.delete(f"/api/food/favourites/{fav['id']}").status_code == 204
         assert client.delete(f"/api/food/favourites/{fav['id']}").status_code == 404
+        # Gone, so the meal it was made from offers Make a favorite again.
+        source = client.get(f"/api/food/meals/{meal['id']}").json()
+        assert source["favourite"] is False and source["favourite_id"] is None
         gone = {"client_id": f"f-{uuid.uuid4()}"}
         assert client.post(f"/api/food/favourites/{fav['id']}/log", json=gone).status_code == 404
         lines = "SELECT count(*) FROM app.food_favourite_items WHERE favourite_id = :f"

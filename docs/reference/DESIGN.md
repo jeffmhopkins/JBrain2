@@ -3245,7 +3245,14 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   long press / a right-click), opens *Make a favorite*: its lines, a Name field prefilled from the
   meal, **Save favorite**. The **Favorites** sheet lists them most used first with a search box;
   a tap logs one now, with no review, and its row says *Logged* with **Undo**, which deletes
-  that meal. Each row's ⋯ button opens Rename and Delete
+  that meal. A meal that is a favorite (logged from one, made into one, or whose lines match
+  one name for name and kcal for kcal, `favouriteOf`) shows the gold ★ on its row, and its sheet
+  agrees: a line with the ★ filled in `--warn-text`, *From your favorite: **Morning coffee***
+  (*From one of your favorites* until the list loads), in place of *Make a favorite*; a held
+  press on it offers nothing more than a tap (owner, 2026-12-28).
+- **The meal sheet opens on the row's picture** (owner, 2026-12-28: *"The icon should show when I
+  expand it into the modal"*): a meal with no photo shows the row's food icon, a 56px tile in its
+  category's tint, left of the kcal; one with a photo shows the photo, as the row picks. Each row's ⋯ button opens Rename and Delete
   (two-tap) in place of the mock's swipe, which has no keyboard or screen-reader path.
 - **Said on the row, never over the page** (owner, 2026-12-28: *"Food need to find a better way
   for these notifications"*; the foot toast covered the meal it had just logged and the top of

@@ -736,6 +736,35 @@
   gap: 10px;
   justify-content: space-between;
 }
+/* The row's food icon, larger, where a meal with no photo would show one: the sheet opens on the
+   meal the owner tapped. */
+.food-est-icon {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 14px;
+}
+.food-est-icon + .food-big {
+  margin-right: auto;
+}
+/* A meal that is a favorite says which, with the row's gold star filled, in place of the offer. */
+.food-fav-from {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-note);
+}
+.food-fav-from svg {
+  flex: none;
+  color: var(--warn-text);
+}
+.food-fav-from b {
+  color: var(--text);
+  font-weight: 600;
+}
 .food-chip {
   display: inline-flex;
   align-items: center;

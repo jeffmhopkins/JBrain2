@@ -245,8 +245,43 @@ describe("FoodScreen F4: typed meals and favorites", () => {
     expect(chip.closest("[data-done]")).toHaveAttribute("data-done", "m-lunch");
     // The row shows its star at once, and Undo takes the favorite back.
     expect(screen.getByRole("img", { name: "favorite" })).toBeInTheDocument();
-    fireEvent.click(within(chip).getByRole("button", { name: "Undo" }));
+    // Its sheet agrees with the star now: it names the favorite and offers no second one.
+    fireEvent.click(screen.getByText("Sausage, sliced, almonds, grapes"));
+    expect(within(screen.getByRole("dialog")).getByText(/From one of your favorites/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Make a favorite" })).toBeNull();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    fireEvent.click(within(screen.getByRole("status")).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(unmake).toHaveBeenCalledWith(coffee.id));
+    // Taken back, the offer returns.
+    fireEvent.click(screen.getByText("Sausage, sliced, almonds, grapes"));
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Make a favorite" }),
+    ).toBeInTheDocument();
+  });
+
+  it("names the favorite a meal was logged from, and holding it offers no second one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "foodFavourites").mockResolvedValue([coffee]);
+    const fromFav = lunch({ favourite: true, favourite_id: coffee.id });
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate(), meals: [fromFav] }));
+    render(<FoodScreen onClose={() => {}} />);
+    const row = (await screen.findByText("Sausage, sliced, almonds, grapes")).closest("button");
+    if (!row) throw new Error("no row");
+    expect(within(row).getByRole("img", { name: "favorite" })).toBeInTheDocument();
+    fireEvent.pointerDown(row);
+    await act(async () => {
+      vi.advanceTimersByTime(600);
+    });
+    fireEvent.pointerUp(row);
+    expect(screen.queryByRole("button", { name: "Save favorite" })).toBeNull();
+    fireEvent.click(row);
+    const sheet = screen.getByRole("dialog");
+    await waitFor(() =>
+      expect(within(sheet).getByText(coffee.name).closest("p")).toHaveTextContent(
+        `From your favorite: ${coffee.name}`,
+      ),
+    );
+    expect(within(sheet).queryByRole("button", { name: "Make a favorite" })).toBeNull();
   });
 
   it("opens Make a favorite on a long press, and the press's click opens nothing else", async () => {

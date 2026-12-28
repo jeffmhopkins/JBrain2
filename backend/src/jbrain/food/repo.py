@@ -212,6 +212,7 @@ def meal_out(meal: FoodMeal, *, analysis: bool = True) -> MealOut:
         # async session can't; a meal made in this session has no answers yet.
         note_editable=not meal.__dict__.get("note_answered", False) and not _stuck(meal),
         favourite=meal.favourite_id is not None,
+        favourite_id=None if meal.favourite_id is None else str(meal.favourite_id),
     )
 
 
@@ -1553,6 +1554,12 @@ class FoodRepo:
                         )
                     )
                 await session.flush()
+                # The meal is that favorite now: its row's star and its sheet say so, and a
+                # second Make a favorite isn't offered. Deleting the favorite clears it (SET
+                # NULL). It is logged already, so this counts no use; one it already names
+                # keeps that one.
+                if meal.favourite_id is None:
+                    meal.favourite_id = fav.id
                 if meal.domain_code == USUALS_DOMAIN:
                     # Only a food with no usual yet is remembered: saving a favorite is
                     # not a use of each line, and an existing usual holds the owner's own

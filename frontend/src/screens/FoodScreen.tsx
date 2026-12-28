@@ -37,6 +37,7 @@ import { flushCancels, queueCancel } from "../food/cancelQueue";
 import { draftTime, useDraft } from "../food/draftPhotos";
 import {
   dayTitle,
+  favouriteOf,
   localDate,
   noonOf,
   shiftDate,
@@ -564,12 +565,14 @@ export function FoodScreen({
     const fav = await api.foodCreateFavourite(meal.id, name);
     setSheet(null);
     loadFavourites();
-    putMeal({ ...meal, favourite: true });
+    putMeal({ ...meal, favourite: true, favourite_id: fav.id });
     say({
       id: meal.id,
       text: "Saved as a favorite",
       undo: async () => {
         await api.foodDeleteFavourite(fav.id);
+        // The box clears the meal's link with the favorite; say so here before the reload.
+        putMeal({ ...meal, favourite: false, favourite_id: null });
         loadFavourites();
         setReloads((n) => n + 1);
       },
@@ -886,7 +889,10 @@ export function FoodScreen({
                 onOpen={() => setSheet({ kind: "weight" })}
               />
               <MealsCard
-                meals={meals}
+                // A meal that matches a favorite is starred as its sheet names it.
+                meals={meals.map((m) =>
+                  !m.favourite && favouriteOf(m, favourites) ? { ...m, favourite: true } : m,
+                )}
                 isToday={isToday}
                 photoOf={photoOf}
                 unsaved={unsaved}
@@ -898,7 +904,12 @@ export function FoodScreen({
                 }}
                 onOpen={(m) => setSheet({ kind: "meal", id: m.id })}
                 onHold={(m) =>
-                  m.approved_at !== null && m.status === "ready" && m.items.length > 0
+                  // A meal that already is a favorite has nothing to make: a held press does
+                  // nothing more than a tap, which opens its sheet naming the favorite.
+                  m.approved_at !== null &&
+                  m.status === "ready" &&
+                  m.items.length > 0 &&
+                  !favouriteOf(m, favourites)
                     ? () => setSheet({ kind: "makeFav", mealId: m.id })
                     : undefined
                 }
@@ -990,6 +1001,7 @@ export function FoodScreen({
           onDelete={() => deleteMeal(openMeal.id)}
           onApprove={() => approve(openMeal.id)}
           onFavourite={() => setSheet({ kind: "makeFav", mealId: openMeal.id })}
+          favourite={favouriteOf(openMeal, favourites)}
           onAddLine={() => addLine(openMeal)}
           onLogZero={() => logZero(openMeal)}
           onRetext={(text) => retext(openMeal.id, text)}

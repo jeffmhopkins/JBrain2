@@ -1194,6 +1194,30 @@ top of the docked bar.
   *Saved as a favorite* · Undo deleting the favorite; a favorite logged from the Log confirmed on
   Today and settled after `DONE_MS`; the bar's *Favorites*).
 
+### The sheet matches its row: icon and favorite (2026-12-28)
+
+The owner, 2026-12-28: *"The icon should show when I expand it into the modal"*, with the coffee
+row (its cup icon and gold ★) beside its sheet (no icon, an empty star and *Make a favorite*).
+
+- **The icon.** The meal sheet shows the row's food icon (`iconForMeal`, `FoodIcon` in a 56px
+  tile) left of the kcal when the meal has no photo; a meal with a photo shows the photo, as the
+  row picks.
+- **The favorite.** `MealOut.favourite_id` names the favorite a meal was logged from, and
+  *Make a favorite* now links the meal it was made from to the new favorite (a meal already
+  naming one keeps it; deleting the favorite clears the link, `ON DELETE SET NULL`; no
+  migration, the column was F4's). `favouriteOf` (`food/format.ts`) reads that link, else a
+  favorite whose lines the meal matches name for name and kcal for kcal, for meals from before
+  the link. Such a meal is starred on its row, its sheet says *From your favorite: <name>* with
+  the star filled and no *Make a favorite*, and a held press on it opens no Make a favorite. The
+  *Saved as a favorite* chip's Undo deletes the favorite and unlinks the meal, so the offer
+  returns.
+- **Tests:** `test_food_f4_pg.py` (the source meal linked, kept on a second favorite, cleared on
+  delete; a logged favorite's meal names it), `format.test.ts` (`favouriteOf` by link, unnamed
+  before the list loads, by matching lines, not on a mismatch), `MealSheet.test.tsx` (the icon
+  without a photo, the photo with one, the favorite named with no offer, the offer otherwise)
+  and `FoodScreen.f4.test.tsx` (a meal from a favorite named in its sheet, starred, and its long
+  press offering nothing; Make a favorite then Undo turning the sheet's line back into the offer).
+
 ### F7 · Trends redrawn as bands, and the night sheet
 
 The owner, 2026-12-27: *"Trends graphs should be better as far as pinch zoom and pan, we need better

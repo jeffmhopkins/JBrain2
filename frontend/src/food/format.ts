@@ -1,6 +1,6 @@
 // The JHealth screen's arithmetic and words, kept pure so the tests can hold them.
 
-import type { FoodItem, Meal, MealLabel, WeightUnit } from "./types";
+import type { Favourite, FoodItem, Meal, MealLabel, WeightUnit } from "./types";
 
 const LABEL: Record<MealLabel, string> = {
   breakfast: "Breakfast",
@@ -151,4 +151,30 @@ export function convertWeight(value: number, from: WeightUnit, to: WeightUnit): 
 
 export function weightText(value: number): string {
   return value.toFixed(1);
+}
+
+/** The favorite a meal is: the one it was logged from or made into, else one whose lines it
+ *  matches name for name and kcal for kcal (a meal from before the box linked them). A meal the
+ *  box marks as a favorite whose list isn't loaded yet is still one, named or not. */
+export function favouriteOf(
+  meal: Meal,
+  favourites: readonly Favourite[],
+): { name: string | null } | null {
+  const linked = meal.favourite_id ? favourites.find((f) => f.id === meal.favourite_id) : null;
+  if (linked) return { name: linked.name };
+  if (meal.favourite) return { name: null };
+  const lines = [...meal.items].sort((a, b) => a.position - b.position);
+  if (lines.length === 0) return null;
+  const same = favourites.find(
+    (f) =>
+      f.items.length === lines.length &&
+      [...f.items]
+        .sort((a, b) => a.position - b.position)
+        .every(
+          (it, i) =>
+            it.name.trim().toLowerCase() === lines[i]?.name.trim().toLowerCase() &&
+            Math.abs(it.kcal - (lines[i]?.kcal ?? Number.NaN)) < 1,
+        ),
+  );
+  return same ? { name: same.name } : null;
 }

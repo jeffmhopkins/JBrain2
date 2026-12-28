@@ -8,6 +8,8 @@ import { useEffect, useRef, useState } from "react";
 import { BrainGlyph } from "../agent/glyphs";
 import { Sheet } from "../components/Sheet";
 import { CheckIcon, ChevronRightIcon, StarIcon } from "../components/icons";
+import { FoodIcon } from "./FoodIcon";
+import { iconForMeal } from "./foodIcons";
 import { clockTime, dayTitle, kcalText, localDate, localInput, mealLabel } from "./format";
 import type { FoodItem, Meal } from "./types";
 
@@ -32,6 +34,9 @@ interface MealSheetProps {
   onApprove?: (() => Promise<void>) | undefined;
   /** Open Make a favorite for a logged meal. */
   onFavourite?: (() => void) | undefined;
+  /** The favorite this meal is (`favouriteOf`), named when the list is loaded: said in place of
+   *  Make a favorite, so the sheet agrees with the row's star. */
+  favourite?: { name: string | null } | null;
   /** Add a line the count missed, then open it to fix. */
   onAddLine?: (() => Promise<void>) | undefined;
   /** Approve a meal that counted nothing (water, black coffee) as one 0 kcal line. */
@@ -158,6 +163,7 @@ export function MealSheet({
   onDelete,
   onApprove,
   onFavourite,
+  favourite = null,
   onAddLine,
   onLogZero,
   onRetext,
@@ -204,6 +210,8 @@ export function MealSheet({
       <div className="food-est">
         {photo && <Photos first={photo} more={more} />}
         <div className="food-est-head">
+          {/* What the row shows in the photo's place, so the sheet opens on the same meal. */}
+          {!photo && <FoodIcon id={iconForMeal(meal)} className="food-est-icon" size={30} />}
           <span className="food-big">
             {ready ? kcalText(meal.kcal) : "–"}
             <small>kcal</small>
@@ -487,10 +495,26 @@ export function MealSheet({
             {meal.status === "estimating" ? "Counting…" : "Approve and log"}
           </button>
         )}
-        {logged && onFavourite && meal.status === "ready" && items.length > 0 && (
-          <button type="button" className="food-btn food-btn-block" onClick={onFavourite}>
-            <StarIcon size={16} /> Make a favorite
-          </button>
+        {logged && favourite ? (
+          <p className="food-fav-from">
+            <StarIcon size={16} filled />
+            {favourite.name ? (
+              <span>
+                From your favorite: <b>{favourite.name}</b>
+              </span>
+            ) : (
+              <span>From one of your favorites</span>
+            )}
+          </p>
+        ) : (
+          logged &&
+          onFavourite &&
+          meal.status === "ready" &&
+          items.length > 0 && (
+            <button type="button" className="food-btn food-btn-block" onClick={onFavourite}>
+              <StarIcon size={16} /> Make a favorite
+            </button>
+          )
         )}
 
         {error && (
