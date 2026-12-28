@@ -28,6 +28,7 @@ import { Stream } from "../components/Stream";
 import { TopBar } from "../components/TopBar";
 import { useRegisterHomeBack } from "../homeBack";
 import { useModelLoad } from "../hostVitals";
+import { useNativeViewing } from "../nativeOpen";
 import type { SegState } from "../notes/modes";
 import type { NoteActions } from "../notes/useNoteActions";
 import { useNoteThreads } from "../notes/useNoteThreads";
@@ -48,6 +49,8 @@ export interface ComposeHandoff {
 }
 
 interface HomeScreenProps {
+  /** Home is the screen showing, not hidden under a sub-screen or the launcher. */
+  onScreen?: boolean;
   notes: NotesController;
   actions: NoteActions;
   /** Open a note's own SCREEN (body, files, and what the graph holds from it). The stream
@@ -122,6 +125,7 @@ function markDraftSeen(key: string): void {
 }
 
 export function HomeScreen({
+  onScreen = true,
   notes,
   actions,
   onOpenNote,
@@ -392,6 +396,9 @@ export function HomeScreen({
   // A conversation is on screen — Research, Full Brain, or Entry with a note open;
   // everything else is capture.
   const conversational = convMode !== null;
+  // The chat counts as on screen only with nothing over its transcript (Sessions, a proposal).
+  const chatShows = onScreen && conversational && fb.panel === "none" && fb.openProposal === null;
+  useNativeViewing(chatShows ? (fb.active?.id ?? null) : null);
   // Which stream rows have a thread waiting on an answer. Only polled while the stream is
   // actually on screen — a conversation tab has no rows to chip.
   const threads = useNoteThreads(!conversational);

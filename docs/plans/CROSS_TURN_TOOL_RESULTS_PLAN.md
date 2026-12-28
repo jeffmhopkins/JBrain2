@@ -20,7 +20,7 @@ every follow-up ("break down the transcript", "next", "get the whole transcript"
 - **re-fetched offset 0 from the network** and re-emitted "Section 1" → the owner's
   complaint *"What? This is the same first section."*;
 - reached for `read_external_video` / `search_external_video` (library-only tools) →
-  `No analysed video in the library matches …` plus a pointless `web_search` for a URL
+  `No analyzed video in the library matches …` plus a pointless `web_search` for a URL
   it already had;
 - **fabricated** transcript text between windows (each "Section 1" differed).
 

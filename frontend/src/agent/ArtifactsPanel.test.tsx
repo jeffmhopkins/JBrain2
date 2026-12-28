@@ -1136,7 +1136,7 @@ describe("ArtifactsPanel", () => {
     it("says why a refused save didn't stick, and puts back the box's value", async () => {
       vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
       vi.spyOn(api, "setArtifactLabel").mockRejectedValue(
-        new ApiError(409, "labelled under a scope this chat no longer has"),
+        new ApiError(409, "labeled under a scope this chat no longer has"),
       );
       render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
       fireEvent.click(await screen.findByRole("button", { name: /^Why foxes\?/ }));

@@ -23,7 +23,7 @@ describe("the chats list's watch pill", () => {
     expect(chip.textContent).toContain("1:16");
   });
 
-  it("says pushed, failing or paused in its colour, and counts several", () => {
+  it("says pushed, failing or paused in its color, and counts several", () => {
     const { rerender } = render(<WatchPillChip pill={pill({ state: "pushed" })} />);
     expect(screen.getByRole("img").className).toContain("amb");
     expect(screen.getByText("pushed")).toBeTruthy();

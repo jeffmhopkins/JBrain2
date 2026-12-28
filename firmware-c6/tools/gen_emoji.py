@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the panel's colour emoji from Noto Color Emoji's PNGs (README "Emoji").
+"""Builds the panel's color emoji from Noto Color Emoji's PNGs (README "Emoji").
 
     python3 firmware-c6/tools/gen_emoji.py            # rewrite components/ui_kit/emoji/*.c
     python3 firmware-c6/tools/gen_emoji.py --check    # exit 1 if the checked-in files are stale

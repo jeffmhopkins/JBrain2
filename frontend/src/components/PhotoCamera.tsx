@@ -3,12 +3,16 @@
 // app" mode: a 4:3 box between black bars, which no page can restyle (owner, 2026-12-27: "the
 // camera looks like this instead of the full screen"). So the viewfinder is our own, edge to
 // edge, with the phone's camera one tap away for its extra lenses and night processing.
+//
+// With `review`, the shutter freezes the shot as a still with a large check (use it) and Retake
+// (owner, 2026-12-27: "take the picture and then show me the still, and then I hit a check mark
+// to approve it"). The lens keeps running under the still, so Retake is live again at once.
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBackLayer } from "../backLayers";
 import { type Camera, type Facing, type StartCamera, type Zoom, startCamera } from "../faceCam";
-import { FlipIcon, ImageIcon, XIcon } from "./icons";
+import { CheckIcon, FlipIcon, ImageIcon, RefreshIcon, XIcon } from "./icons";
 
 /** The photo's long side: the screen that takes it shrinks it again to what it keeps. */
 export const CAMERA_PHOTO_MAX = 1920;
@@ -37,7 +41,14 @@ interface Props {
   /** Opens the phone's photo picker instead, for a picture already taken: where a phone
    *  camera keeps its gallery, left of the shutter. Handed off like the phone's camera. */
   onLibrary?: () => void;
+  /** Show each shot as a still to accept or retake before it goes to `onPhoto`. */
+  review?: boolean;
   camera?: StartCamera;
+}
+
+interface Still {
+  file: File;
+  url: string;
 }
 
 export function PhotoCamera({
@@ -45,6 +56,7 @@ export function PhotoCamera({
   onClose,
   onPhoneCamera,
   onLibrary,
+  review = false,
   camera = startCamera,
 }: Props): ReactNode {
   const [facing, setFacing] = useState<Facing>("environment");
@@ -65,6 +77,21 @@ export function PhotoCamera({
     };
   }, []);
   const [away, setAway] = useState(false);
+  const [still, setStill] = useState<Still | null>(null);
+  const stillRef = useRef<Still | null>(null);
+  stillRef.current = still;
+  // Its picture is let go however the camera closes: accepted, retaken or backed out of.
+  useEffect(
+    () => () => {
+      if (stillRef.current) URL.revokeObjectURL(stillRef.current.url);
+    },
+    [],
+  );
+  // The check takes focus with the still, so the shutter's focus doesn't fall to the body.
+  const acceptRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (still) acceptRef.current?.focus();
+  }, [still]);
   useBackLayer(onClose);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -127,7 +154,12 @@ export function PhotoCamera({
       const frame = await c.grab(v);
       if (!mounted.current) return;
       if (frame) {
-        onPhoto(new File([frame.jpeg], "photo.jpg", { type: "image/jpeg" }));
+        const file = new File([frame.jpeg], "photo.jpg", { type: "image/jpeg" });
+        if (review) {
+          setStill({ file, url: URL.createObjectURL(file) });
+          return;
+        }
+        onPhoto(file);
         return;
       }
       void v?.play().catch(() => undefined);
@@ -136,6 +168,24 @@ export function PhotoCamera({
     } finally {
       if (mounted.current) setBusy(false);
     }
+  }
+
+  function retake() {
+    const shown = stillRef.current;
+    if (shown) URL.revokeObjectURL(shown.url);
+    setStill(null);
+    // The shutter waits for the lens's next frame, so a tap can't grab the paused one again.
+    setPlaying(false);
+    void preview.current?.play().catch(() => undefined);
+  }
+
+  function accept() {
+    const shown = stillRef.current;
+    if (!shown) return;
+    stillRef.current = null;
+    URL.revokeObjectURL(shown.url);
+    setStill(null);
+    onPhoto(shown.file);
   }
 
   function handOff(to: () => void) {
@@ -158,7 +208,7 @@ export function PhotoCamera({
   // On the body, so no transformed sheet it opens from can trap its fixed, full-screen box.
   if (away)
     return createPortal(
-      // Still a way out where the page never loses focus (a cancelled picker over the page).
+      // Still a way out where the page never loses focus (a canceled picker over the page).
       <section className="photo-camera" aria-label="Camera">
         <div className="photo-camera-top">
           <button
@@ -184,6 +234,15 @@ export function PhotoCamera({
         playsInline
         aria-label="Viewfinder"
       />
+      {still && (
+        <>
+          {/* Its own back layer and history entry: Back retakes, and the camera's entry stays
+              for the Back that closes it. Unmirrored even from the front lens: the still is
+              the picture as it will be kept, not the selfie view. */}
+          <StillBack onBack={retake} />
+          <img className="photo-camera-still" src={still.url} alt="The shot just taken" />
+        </>
+      )}
       <div className="photo-camera-top">
         <button
           type="button"
@@ -193,11 +252,13 @@ export function PhotoCamera({
         >
           <XIcon size={20} />
         </button>
-        <button type="button" className="photo-camera-pill" onClick={phoneCamera}>
-          Phone camera
-        </button>
+        {!still && (
+          <button type="button" className="photo-camera-pill" onClick={phoneCamera}>
+            Phone camera
+          </button>
+        )}
       </div>
-      {failed && (
+      {failed && !still && (
         <div className="photo-camera-fail" role="alert">
           <p>Couldn’t open the camera here.</p>
           <button type="button" className="photo-camera-pill" onClick={phoneCamera}>
@@ -210,53 +271,79 @@ export function PhotoCamera({
           )}
         </div>
       )}
-      <div className="photo-camera-foot">
-        {zoom && (
-          <fieldset className="photo-camera-zoom" aria-label="Zoom">
-            {zoomStops(zoom).map((s) => (
+      {still ? (
+        <div className="photo-camera-foot">
+          <div className="photo-camera-row">
+            <button type="button" className="photo-camera-retake" onClick={retake}>
+              <RefreshIcon size={20} />
+              Retake
+            </button>
+            <button
+              type="button"
+              className="photo-camera-accept"
+              aria-label="Use photo"
+              onClick={accept}
+              ref={acceptRef}
+            >
+              <CheckIcon size={40} />
+            </button>
+            <span />
+          </div>
+        </div>
+      ) : (
+        <div className="photo-camera-foot">
+          {zoom && (
+            <fieldset className="photo-camera-zoom" aria-label="Zoom">
+              {zoomStops(zoom).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={s === level ? "on" : undefined}
+                  aria-pressed={s === level}
+                  onClick={() => zoomTo(s)}
+                >
+                  {chip(s)}
+                </button>
+              ))}
+            </fieldset>
+          )}
+          <div className="photo-camera-row">
+            {library ? (
               <button
-                key={s}
                 type="button"
-                className={s === level ? "on" : undefined}
-                aria-pressed={s === level}
-                onClick={() => zoomTo(s)}
+                className="photo-camera-btn"
+                aria-label="Choose from phone"
+                onClick={library}
               >
-                {chip(s)}
+                <ImageIcon size={22} />
               </button>
-            ))}
-          </fieldset>
-        )}
-        <div className="photo-camera-row">
-          {library ? (
+            ) : (
+              <span />
+            )}
+            <button
+              type="button"
+              className="photo-camera-shutter"
+              aria-label="Take photo"
+              disabled={!playing || busy || failed}
+              onClick={() => void shoot()}
+            />
             <button
               type="button"
               className="photo-camera-btn"
-              aria-label="Choose from phone"
-              onClick={library}
+              aria-label="Flip camera"
+              onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}
             >
-              <ImageIcon size={22} />
+              <FlipIcon size={22} />
             </button>
-          ) : (
-            <span />
-          )}
-          <button
-            type="button"
-            className="photo-camera-shutter"
-            aria-label="Take photo"
-            disabled={!playing || busy || failed}
-            onClick={() => void shoot()}
-          />
-          <button
-            type="button"
-            className="photo-camera-btn"
-            aria-label="Flip camera"
-            onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}
-          >
-            <FlipIcon size={22} />
-          </button>
+          </div>
         </div>
-      </div>
+      )}
     </section>,
     document.body,
   );
+}
+
+function StillBack({ onBack }: { onBack: () => void }): null {
+  useBackLayer(onBack);
+  return null;
 }

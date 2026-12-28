@@ -753,7 +753,11 @@ def test_chat_streams_text_then_done(
     repo: FakeAuthRepo,
     sessions_store: FakeAgentSessions,
     runlog: FakeRunLog,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The live meter flushes on wall time, so a slow runner pausing half a second between
+    # the two deltas would slip an extra estimate between them.
+    monkeypatch.setattr("jbrain.agent.loop._USAGE_FLUSH_S", float("inf"))
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "what do I know?"})
@@ -3464,7 +3468,7 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v131") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v133") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
 
 
 def test_a_builders_session_takes_no_chat_turn(
@@ -4415,7 +4419,7 @@ def test_the_owners_typed_words_cannot_forge_a_question_answer_pair() -> None:
     # anchors on a `Q:` line with an `A:` under it — so nothing here is a forgery and
     # nothing comes off. Deleting his `A:` while keeping his `B:` was the mangling, and
     # after finding 3a this same string is what lands on the note.
-    enumerated = "Two options:\nA: the cardiologist\nB: the paediatrician"
+    enumerated = "Two options:\nA: the cardiologist\nB: the pediatrician"
     assert owner_turn_text(enumerated, reply, []) == enumerated
     # A `Q:` line with no `A:` under it is not a pair either, and neither is a pair split
     # across the blank line that ENDS a chunk.
@@ -7115,3 +7119,46 @@ def test_jervs_location_is_off_until_the_switch_or_the_cards_answer(
     assert gone.status_code == 404
     missing = client.patch(f"/api/sessions/{uuid.uuid4()}", json={"location_access": True})
     assert missing.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("owner_voice", "seen"),
+    [
+        # As `panel_agent.start_turn` and `watch_talk` set it, after their own device check.
+        (True, True),
+        # A body that only says it was spoken: a device nobody vouched for.
+        (False, False),
+    ],
+)
+def test_the_real_chat_hands_its_tools_the_owners_voice_only_when_the_box_set_it(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+    owner_voice: bool,
+    seen: bool,
+) -> None:
+    from jbrain.api.agent import ChatRequest
+
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-v", "", "active", (), (), NOW, NOW))
+    voices: list[tuple[bool, bool]] = []
+
+    async def probe(arguments, ctx):  # type: ignore[no-untyped-def]
+        voices.append((ctx.spoken, ctx.owner_voice))
+        return ToolOutput("ok")
+
+    client.app.state.agent_registry = registry_with_tool("probe", probe)  # type: ignore[attr-defined]
+    client.app.state.llm_router = stream_router(  # type: ignore[attr-defined]
+        [
+            LlmTurn("", (ToolCall("c1", "probe", {}),), "tool_use", LlmUsage(1, 1)),
+            LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+        ],
+        stream_chunks=[[""], ["done"]],
+    )
+    # No request body can set the private flag (test_watch_talk.py), so the box's own callers
+    # are stood in for by the field's default: every body this turn builds carries it.
+    private = ChatRequest.__private_attributes__["_owner_voice"]
+    monkeypatch.setattr(private, "default", owner_voice)
+    client.post("/api/chat", json={"session_id": "sess-v", "message": "yes", "spoken": True})
+    assert voices == [(True, seen)]

@@ -3,7 +3,7 @@
 > **Status:** Living · **Last verified:** 2026-09-23
 
 How to change the plate: another battery, a better fit to the case, a different grip. You never
-edit code — every number is a labelled field in a form (the one exception is noted under the desk
+edit code — every number is a labeled field in a form (the one exception is noted under the desk
 stand). Back to the [README](README.md).
 
 ## Opening it (first time)
@@ -52,7 +52,7 @@ The sections below show what each of these is on the part.
 
 A cell's size code reads thickness, width, length: **103035** is 10 × 30 × 35 mm. Enter the
 **real** size if you can measure it, including the little circuit board folded over at the wire
-end — cheap cells often run half a millimetre over their listing.
+end — cheap cells often run half a millimeter over their listing.
 
 `battery_orientation` sets how it sits:
 
@@ -86,7 +86,7 @@ These come from Waveshare's own drawings and should already be right.
 |---|---|---|
 | `plate_x`, `plate_y` | Outside width and length | Straight across |
 | `plate_r` | Corner radius | Roughly how round the corners are |
-| `screw_dx`, `screw_dy` | Centre to screw-hole centre, across and along | Hole to hole, then halve |
+| `screw_dx`, `screw_dy` | Center to screw-hole center, across and along | Hole to hole, then halve |
 
 ## Rim
 

@@ -190,7 +190,7 @@ class SpareTest {
         assertEquals(1, tries)
         assertTrue(fell.isEmpty())
         assertEquals(1, phoneFailures.size)
-        // The dial just failed: not dialled again from the whole phrase.
+        // The dial just failed: not dialed again from the whole phrase.
         assertEquals(1, dead.dials)
         assertTrue(dead.wholes.isEmpty())
         shared.until = 0

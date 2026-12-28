@@ -313,7 +313,7 @@ async def test_owner_entity_id_resolves_the_subject_linked_me(
     maker: async_sessionmaker,
 ) -> None:
     """The ambient owner-self anchor: owner_entity_id resolves the subject-linked,
-    non-merged "Me" entity — the owner at the centre — so the turn can hand the agent
+    non-merged "Me" entity — the owner at the center — so the turn can hand the agent
     its id. A pure read (a SELECT that never mints the entity), RLS-scoped like every
     read tool; the module DB is shared, so this asserts the contract, not a specific
     id."""

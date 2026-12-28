@@ -1207,7 +1207,7 @@ describe("FullBrainSurface", () => {
     expect(screen.getAllByText("Outdoor only.").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Stop this helper" }));
     await waitFor(() => expect(stopChatHelper).toHaveBeenCalledWith("run-7", "k1"));
-    // The parent's turn is not cancelled.
+    // The parent's turn is not canceled.
     expect(cancelChatRun).not.toHaveBeenCalled();
     await act(async () => release());
   });

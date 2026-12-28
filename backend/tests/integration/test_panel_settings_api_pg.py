@@ -123,7 +123,7 @@ def box(database_url: str, maker: Maker, tmp_path: Path) -> Iterator[Box]:  # no
 def test_before_any_report_the_pwa_has_nothing_to_ask_over(box: Box) -> None:
     got = box.owner("GET", box.url()).json()
     assert got["supported"] is False and got["reported"] is None and got["pending"] == {}
-    assert got["zones"][5] == "New York" and got["night_colors"] == ["Red", "Amber", "Grey"]
+    assert got["zones"][5] == "New York" and got["night_colors"] == ["Red", "Amber", "Gray"]
     refused = box.ask(brightness=60)
     assert refused.status_code == 409 and refused.json()["detail"]["reason"] == "not_reported"
     # A pickup from firmware before 0.0.21 (the notice switches only) reports no settings.

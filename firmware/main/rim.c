@@ -15,7 +15,7 @@
 #include "face.h"
 #include "font.h"
 
-/* Polar placements on the glass, from the glass's centre: the angle of the band's centre, its
+/* Polar placements on the glass, from the glass's center: the angle of the band's center, its
    distance, and its turn (the tangent there). Each is the outermost spot where all four of the
    turned band's corners are both on the circle (radius 233, 2 px spare) and inside the frame the
    blit sends (49..417 x 9..457 of the glass): the frame's side edge, not the rim, is what stops a

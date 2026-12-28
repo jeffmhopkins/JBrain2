@@ -832,7 +832,7 @@ def test_the_reference_names_every_helper_the_library_checks() -> None:
 
 
 def test_check_video_tool_text_stays_small() -> None:
-    # The JBFX catalogue moved to `reference=true` (2026-12-23): the tool text rides on every
+    # The JBFX catalog moved to `reference=true` (2026-12-23): the tool text rides on every
     # turn of every chat, so it holds the page rules and the helper names only.
     tool = Path(videomaketools.__file__).parent / "tools" / "check_video.tool"
     assert len(tool.read_bytes()) < 7_000

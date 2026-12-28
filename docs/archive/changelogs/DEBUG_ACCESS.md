@@ -48,7 +48,7 @@ Prior: `POST /image/beside-gufo` `{"minutes": 1-60}` lets renders run beside a l
 
 Prior: Gufo serves one of four entries, each with its own pool (`../../plans/GUFO_ENGINE_PLAN.md` G7): `POST /llm/engine` takes `"model"` for Gufo as for the Pooled engine, and the Flash-Next entries' pools are 256k / 384k / 512k (`PUT /llm/local-models/{id}/context-window`).
 
-Prior: `POST /image/music-probe` (and `/start`) takes `model=yue2-3b`, the one way YuE2 renders until it is measured (`../../plans/YUE2_MUSIC_PLAN.md` Y0), with `duration_s` optional and a `score`, and reports the song's real length, `finish`, its score and the score header's tempo, key and metre beside `audio_bpm` (the beat the audio keeps), and Gufo's `phase_seconds` and `telemetry`.
+Prior: `POST /image/music-probe` (and `/start`) takes `model=yue2-3b`, the one way YuE2 renders until it is measured (`../../plans/YUE2_MUSIC_PLAN.md` Y0), with `duration_s` optional and a `score`, and reports the song's real length, `finish`, its score and the score header's tempo, key and meter beside `audio_bpm` (the beat the audio keeps), and Gufo's `phase_seconds` and `telemetry`.
 
 Prior: `GET /gpu` reads GPU-sharing health: the kernel's queue-eviction fixes, the MES firmware and BIOS carve-out, each KFD process's queue-eviction time and queues, and free 2 MiB blocks.
 

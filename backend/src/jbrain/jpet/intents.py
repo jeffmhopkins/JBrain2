@@ -13,7 +13,7 @@ Pure and deterministic: it unit-tests with no DB and no model.
 import re
 from dataclasses import dataclass
 
-# The named colors the wall knows how to recolour to (mirrored in pet.html). `rainbow`
+# The named colors the wall knows how to recolor to (mirrored in pet.html). `rainbow`
 # cycles. Aliases fold onto these.
 PET_COLORS = (
     "cyan",
@@ -53,7 +53,7 @@ _COLOR_ALIASES = {
 # itself. Ordered phrase → canonical target key the WALL renders under (mirrored in pet.html).
 # Multi-word phrases come first so "ball pit"/"toy box" win over a bare "ball"/"toy". These are
 # EPHEMERAL wall effects (never persisted): a reload resets them. `robot` maps color to the
-# pet's own recolour path and size to the pet's scale.
+# pet's own recolor path and size to the pet's scale.
 TARGETS: tuple[tuple[str, str], ...] = (
     ("ball pit", "ball_pit"),
     ("ballpit", "ball_pit"),
@@ -75,7 +75,7 @@ TARGETS: tuple[tuple[str, str], ...] = (
     ("drum", "drums"),
     ("guitar", "guitar"),
     ("ball", "ball"),
-    # The robot's recolour zones — recolour only (the wall paints each separately). Before the
+    # The robot's recolor zones — recolor only (the wall paints each separately). Before the
     # whole-"robot" target so "turn your head blue" hits the head, not the whole pet. Plurals
     # first so "arms" wins over a stray "arm".
     ("head", "head"),
@@ -392,7 +392,7 @@ CHAT_BABBLE = (
 @dataclass(frozen=True)
 class Intent:
     """A classified request. `kind` is 'action' (a canned button action), 'chat' (a small
-    emote + a funny conversational reply), 'color' (recolour the robot), 'recolor' (recolour a
+    emote + a funny conversational reply), 'color' (recolor the robot), 'recolor' (recolor a
     room object named by `target`), or 'resize' (grow/shrink/reset `target`'s size — the robot
     or a room object). 'chat' and 'action' both run `value`'s canned script; only the speech
     differs. For 'recolor' `value` is the color; for 'resize' `value` is 'grow'|'shrink'|
@@ -495,7 +495,7 @@ def classify(text: str) -> Intent | None:
     if size is not None:
         tgt = target or "robot"
         return Intent(kind="resize", value=size, target=tgt, speech=resize_speech(tgt, size))
-    # Color next. A named room thing → recolour that object; otherwise the robot itself (the
+    # Color next. A named room thing → recolor that object; otherwise the robot itself (the
     # original behavior). "turn the floor normal" resets that object's color (color "default").
     color = _color_in(t.replace("!", " ").replace(".", " ").split())
     if color is not None:
@@ -542,7 +542,7 @@ def color_speech(color: str) -> str:
 
 
 def recolor_speech(target: str, color: str) -> str:
-    """A friendly line for recolouring a room thing (a wall effect, not the robot)."""
+    """A friendly line for recoloring a room thing (a wall effect, not the robot)."""
     name = _TARGET_NAMES.get(target, target)
     if color == "default":
         return f"The {name} is back to normal!"

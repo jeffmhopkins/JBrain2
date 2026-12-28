@@ -396,7 +396,7 @@ def play(
     streams: live.Streams | None = None,
     frames: Frames | None = None,
 ) -> Reply:
-    """`POST /tvs/<id>/play`: the body is the clip. Authorised and sized before a byte of
+    """`POST /tvs/<id>/play`: the body is the clip. Authorized and sized before a byte of
     it is read, then written to disk, then cast under the gate like a notice."""
     url = urlparse(target)
     m = _PLAY.match(url.path)

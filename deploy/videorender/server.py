@@ -211,7 +211,7 @@ class Job:
     fps: int
     quality: str
     workers: int = WORKERS
-    state: str = "running"  # running | done | failed | cancelled
+    state: str = "running"  # running | done | failed | canceled
     stage: str = "starting"
     done: int = 0
     total: int = 0
@@ -506,7 +506,7 @@ GRADE_RANGES: dict[str, tuple[float, float, float]] = {
 }
 GRADE_CHANNELS = frozenset({"lift", "gamma", "gain"})
 # A grade's `strength` takes every param that far from neutral toward its value, so a preset
-# can be dialled down ("warm" at 0.4) without spelling out its params.
+# can be dialed down ("warm" at 0.4) without spelling out its params.
 GRADE_STRENGTH_RANGE = (0.0, 1.0)
 GRADE_PRESETS: dict[str, dict[str, object]] = {
     "neutral": {},
@@ -518,7 +518,7 @@ GRADE_PRESETS: dict[str, dict[str, object]] = {
         "gain": [1.06, 0.99, 0.88],
     },
     "mono": {"saturation": 0.0, "contrast": 1.15},
-    # Lifted blacks, softened whites and muted colour, as an old print.
+    # Lifted blacks, softened whites and muted color, as an old print.
     "faded": {"lift": [0.1, 0.08, 0.1], "gain": [0.95, 0.92, 0.85], "saturation": 0.78,
               "contrast": 0.92},
     "punchy": {"contrast": 1.2, "saturation": 1.35},
@@ -648,7 +648,7 @@ def _n(x: float) -> str:
 def tone_curve(grade: dict[str, float | tuple[float, float, float]]) -> str:
     """The grade's per-channel tone curve: lutrgb, 256 entries a channel, so free per frame.
     Lift and gain set where black and white land, gamma bends the mids, contrast turns about
-    mid grey, brightness offsets, and warmth and tint lean red against blue and green against
+    mid gray, brightness offsets, and warmth and tint lean red against blue and green against
     magenta. '' when the curve is a straight line."""
     p = {k: _channels(k, grade[k]) if k in grade else (v[2],) * 3 for k, v in GRADE_RANGES.items()}
     if all(p[k] == (GRADE_RANGES[k][2],) * 3 for k in GRADE_RANGES if k != "saturation"):
@@ -679,7 +679,7 @@ def finish_filters(finish: Finish | None, scale: float = 1.0) -> tuple[str, str]
     yuv = []
     sat = finish.grade.get("saturation", 1.0)
     if isinstance(sat, float) and sat != 1.0:
-        # Luma as it is: lutyuv's default clips it to TV range, greying a full-range still.
+        # Luma as it is: lutyuv's default clips it to TV range, graying a full-range still.
         chroma = f"'clip((val-128)*{_n(sat)}+128,0,255)'"
         yuv.append(f"lutyuv=y=val:u={chroma}:v={chroma}")
     if finish.vignette:

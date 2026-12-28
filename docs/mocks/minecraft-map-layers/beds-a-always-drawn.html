@@ -328,7 +328,7 @@ Object.assign(VILLAGERS[2], {lvl:4, lock:true, x:-142, z:-128, mending:true});
 Object.assign(VILLAGERS[1], {lvl:1, lock:false});
 Object.assign(VILLAGERS[3], {lvl:0, lock:false});
 Object.assign(VILLAGERS[23], {lvl:2, lock:true});
-// keep the tapped librarian's neighbours a step apart, as a real village's would rarely stand on one block
+// keep the tapped librarian's neighbors a step apart, as a real village's would rarely stand on one block
 for (const q of VILLAGERS.slice(1)) for (const t of [VILLAGERS[0], VILLAGERS[2]]) if (Math.hypot(q.x - t.x, q.z - t.z) < 7) { q.x += q.x >= t.x ? 7 : -7; q.z += q.z >= t.z ? 5 : -5; }
 const PETS = [
   {n:"Rex", kind:"dog", by:"BlockyFox", x:52, y:70, z:52, sit:true, coat:"pale"},
@@ -487,7 +487,7 @@ function gateLine(ctx, view, g){
   ctx.strokeStyle = T.halo; ctx.lineWidth = 6; ctx.stroke(); ctx.strokeStyle = T.violet; ctx.lineWidth = 2.5; ctx.stroke();
   ctx.restore();
 }
-// the goal-chest reach round a tapped place: 48 blocks across, a hairline circle in its owner's colour
+// the goal-chest reach round a tapped place: 48 blocks across, a hairline circle in its owner's color
 function reach(ctx, view, p){
   const [x, y] = toS(view, p.x, p.z), r = 48 * view.k;
   ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7);
@@ -629,7 +629,7 @@ function drawPlaces(ctx, view, st, labels){
   const list = (st.many ? MANY : PLACES).filter((p) => !p.dim && (!st.whose || p.by === st.whose));
   const items = list.map((p) => { const [sx, sy] = toS(view, p.x, p.z); return {p, sx, sy}; });
   const selP = st.sel && st.sel.type === "place" ? st.sel.p : null;
-  // B merges only one player's places (a badge in their colour); A and C merge pins with pins
+  // B merges only one player's places (a badge in their color); A and C merge pins with pins
   const cl = cluster(items.filter((i) => i.p !== selP), 40, V === "b" ? (i) => i.p.by : null);
   if (selP) cl.push({sx:toS(view, selP.x, selP.z)[0], sy:toS(view, selP.x, selP.z)[1], m:[{p:selP}]});
   const labelled = (p) => V === "a" ? true : V === "b" ? view.k >= 2 || p === selP : (!!st.whose || p === selP);
@@ -797,7 +797,7 @@ function overlays(st){
   const bea = ov(I.shield, "No-Spawn Beacons", "3 in this world · each with its 48 × 48 protected area", true, "bea") + ov(I.portal, "Wormhole gates", "2 open · 1 dormant · a dotted line to where each leads", true, "gate");
   if (SEC === "places") {
     const counts = PLAYERS.map((p) => `${p.n}&nbsp;${PLACES.filter((q) => q.by === p.n).length}`).join(" · ");
-    const sub = V === "a" ? `7 in this world · ${counts} · each labelled` : V === "b" ? `7 in this world · names from 2&nbsp;px a block, or tap` : `7 in this world · pick whose, and they're named`;
+    const sub = V === "a" ? `7 in this world · ${counts} · each labeled` : V === "b" ? `7 in this world · names from 2&nbsp;px a block, or tap` : `7 in this world · pick whose, and they're named`;
     const whose = V === "c" ? `<div class="chips ly-chips" role="group" aria-label="Whose places">${chip("Everyone", !st.whose)}${PLAYERS.map((p) => chip(p.n, st.whose === p.n, p.n)).join("")}</div>` : "";
     rows.push(base, ov(I.bed, "Beds & spawn", "the world spawn, in the Overworld", true), ov(I.castle, "Structures", "from the server's locate · exact", true), bea, ov(I.pin, "Saved places", sub, true, "", whose, true));
     if (V !== "b") {

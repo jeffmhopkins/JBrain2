@@ -1495,7 +1495,7 @@ button.chip-ask {
 
 /* A prompt being read (owner's pick C, docs/mocks/prefill-meter/): until the first token the
    bar is that read's progress. The dotted lane is the new part of the prompt, the fill is how
-   much of it is read. Violet, the Box vitals prefill trace's colour, so a read never passes
+   much of it is read. Violet, the Box vitals prefill trace's color, so a read never passes
    for the context fill it replaces (owner, 2026-12-23). The box reports four times a second,
    so the fill eases across that quarter rather than stepping. */
 .ctx-meter.ctx-prefill {
@@ -3714,7 +3714,7 @@ fieldset.settings-field > legend {
 .settings-error {
   color: var(--danger);
 }
-/* A standing caution, so the hint colour: amber is for something wrong now. */
+/* A standing caution, so the hint color: amber is for something wrong now. */
 .debug-caution {
   display: flex;
   align-items: flex-start;
@@ -10878,16 +10878,21 @@ button.small {
   }
 }
 /* Cards and bubbles turn to frosted glass over it, like the omnibox: the picture shows through
-   at their edges while the words sit on their own surface. */
-.fb-shell.has-bg .bubble.ai,
-.fb-shell.has-bg .bubble.me,
+   while the words sit on their own surface. The owner asked to "let a little bit in, kind of
+   like how the Omnibox does" (2026-12-28), so they share its recipe: a thinner tint, with
+   --glass-dim carrying readability over a bright picture (it darkens in dark themes and lifts
+   in the light one). More tint than the omnibox's 45%, since an answer is long prose. The
+   :not()s are load-bearing: `.fb-shell .bubble.ai` further down has the same specificity and
+   would otherwise put its opaque surface back, and a media bubble keeps its bare frame. Every
+   bubble still frosts what is behind it, so a caption or a waiting mid-turn note stays legible. */
+.fb-shell.has-bg .bubble.ai:not(.bubble-media),
 .fb-shell.has-bg .rem-strip {
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.1);
-  backdrop-filter: blur(14px) saturate(1.1);
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
 }
-.fb-shell.has-bg .bubble.me {
-  background: color-mix(in srgb, var(--surface-2) 72%, var(--steel) 14%);
+.fb-shell.has-bg .bubble,
+.fb-shell.has-bg .rem-strip {
+  -webkit-backdrop-filter: blur(12px) saturate(1.3) brightness(var(--glass-dim));
+  backdrop-filter: blur(12px) saturate(1.3) brightness(var(--glass-dim));
 }
 .fb-shell .fullbrain {
   /* Hosts the pinned helpers' bar over the chat's top (.fb-hsm-pin). */
@@ -10899,7 +10904,7 @@ button.small {
 }
 /* A chat's pending reminders, pinned under its title (owner's pick C of
    docs/mocks/reminder-strip/): the soonest one's countdown and how far along it is, then every
-   one with its pencil and cancel. Amber is the reminder's own colour across the chat. */
+   one with its pencil and cancel. Amber is the reminder's own color across the chat. */
 .fb-shell .rem-strip {
   flex: none;
   margin: calc(6px * var(--font-scale)) calc(12px * var(--font-scale)) 0;
@@ -15326,7 +15331,7 @@ button.small {
   color: var(--text-2);
 }
 
-/* A plan step that started itself after the pause: a centred label between hairlines, the
+/* A plan step that started itself after the pause: a centered label between hairlines, the
    seam between two of the agent's turns rather than a turn of its own. */
 .fb-shell .fb-plan-continue {
   display: flex;
@@ -17106,7 +17111,7 @@ button.small {
 }
 /* jerv's Markdown document (agent/views/documentCard.tsx): a titled card whose body reads like
    a reply. In the chat it previews its opening lines behind a fade; opened from Artifacts it
-   reads in full under a row of labelled Share / Download / Copy buttons. */
+   reads in full under a row of labeled Share / Download / Copy buttons. */
 .fb-shell .tv-doc-head {
   display: flex;
   align-items: center;
@@ -19509,7 +19514,7 @@ button.small {
   text-transform: uppercase;
   color: var(--text-3);
 }
-/* A video's tile: a still from it, a centred play badge, and its title over a bottom
+/* A video's tile: a still from it, a centered play badge, and its title over a bottom
    scrim, so three takes of one title still read apart by their pictures. */
 .fb-shell .art-video-thumb {
   position: relative;
@@ -19538,7 +19543,7 @@ button.small {
   background: var(--scrim);
   color: var(--text);
 }
-/* The glyph scales with its badge, so the triangle stays centred at every font scale. */
+/* The glyph scales with its badge, so the triangle stays centered at every font scale. */
 .fb-shell .art-video-play svg {
   width: 50%;
   height: 50%;
@@ -34888,7 +34893,7 @@ button.wf-sigpill {
   min-width: 0;
 }
 /* What the question blocks — the reason to answer it — in sans at --text-2, which
-   DESIGN.md certifies for read text; the old grey mono line sat at --text-3. */
+   DESIGN.md certifies for read text; the old gray mono line sat at --text-3. */
 .fb-shell .fb-q-why {
   margin: 0 0 calc(2px * var(--font-scale));
   color: var(--text-2);
@@ -41525,7 +41530,7 @@ button.lyc-pill {
 
 /* ============================================================================
    generated_video — jerv's chat video card (HTML_VIDEO_PLAN §6, no mock: the music
-   card's mould). The player full width at the video's own shape, then the title, the
+   card's mold). The player full width at the video's own shape, then the title, the
    meta line and the music card's chips; a render in flight shows the task card's bar.
    Tokens only.
    ============================================================================ */
@@ -42635,7 +42640,7 @@ button.lyc-pill {
   line-height: 1.45;
   color: var(--text-2);
 }
-/* A switch row in a sheet or a card: one title colour for every row, and no stray bottom
+/* A switch row in a sheet or a card: one title color for every row, and no stray bottom
    margin under its words, so the row's padding is even. */
 .cp-sheet .settings-meta,
 .fb-shell .cp-group .settings-meta {
@@ -42741,7 +42746,7 @@ button.lyc-pill {
 
 /* Future tasks (agent/FutureTasks.tsx; FUTURE_TASKS_PLAN §6, §8; docs/mocks/future-tasks/ E-H):
    the future_task card in the chat and the Settings tab's Future tasks rows. Amber is the
-   pending colour, so the calendar tile, the repeat glyph and an ask's border are amber. */
+   pending color, so the calendar tile, the repeat glyph and an ask's border are amber. */
 .ft-ic {
   flex: none;
   width: 26px;
@@ -42953,7 +42958,7 @@ button.lyc-pill {
 }
 /* The widget approval card (agent/WidgetApproval.tsx; docs/mocks/widgets/approve-sources.png):
    the future-task ask's frame and buttons, with the exact addresses in a mono box. An address
-   the approved widget lacks is amber, the pending colour. */
+   the approved widget lacks is amber, the pending color. */
 .wg-name {
   font-family: var(--font-mono);
   color: var(--text);
@@ -42994,7 +42999,7 @@ button.lyc-pill {
 }
 /* The widget card (WIDGETS_PLAN.md §5, card B): the picture, then a row with its time chip at
    the right (the refresh) and the Controls chip at the left (controls C). The row sits under the
-   picture, not on it, so neither chip covers what the picture shows. Stale greys the picture and
+   picture, not on it, so neither chip covers what the picture shows. Stale grays the picture and
    turns the chip amber, on the client clock, so a card never looks live when it isn't. */
 .wg-card {
   display: flex;
@@ -44738,7 +44743,7 @@ span.cm-link {
 .spad-pick .seg {
   min-width: 48px;
 }
-/* A pad's initial takes its mode's colour, so Off reads as muted at a glance. */
+/* A pad's initial takes its mode's color, so Off reads as muted at a glance. */
 .spad-initial.read {
   background: var(--steel-tint);
   color: var(--steel-text);
@@ -44930,7 +44935,7 @@ span.cm-link {
 
 /* An outline icon set into a line of text, sized by that text so it scales with the
    font-scale setting. The app's marks are monochrome strokes (DESIGN.md "Iconography"):
-   an emoji draws in its own colours and breaks that, so a label never carries one. */
+   an emoji draws in its own colors and breaks that, so a label never carries one. */
 .ico-inline {
   display: inline-flex;
   flex: none;
@@ -45432,7 +45437,7 @@ span.cm-link {
   padding: 0 16px 8px;
 }
 /* One row shape for every model: name and kind, one line of size under it, the control on
-   the right, centred against both lines. */
+   the right, centered against both lines. */
 .llm-img-row.llm-model-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -46269,15 +46274,15 @@ button.msgref:focus-visible,
   }
 }
 
-/* A soft glow in the app's own colours around the screen's edge while the sheet is up (owner,
+/* A soft glow in the app's own colors around the screen's edge while the sheet is up (owner,
    2026-12-25: "a slight glow around the border… like the Google thing"). Only the edges: the
-   colour sweeps round the frame and fades to nothing a little way in, over the screenshot and
+   color sweeps round the frame and fades to nothing a little way in, over the screenshot and
    under the box. */
 .assist-glow {
   /* How far in it fades (owner, 2026-12-26: narrower, twice; it was ~37px at the sides and ~50px
      top and bottom), and the screen's own corner
      radius, which the app reads off the phone (`?corner=`, `--assist-corner`). The mask is cut
-     in nine: a straight fade along each edge, and round each corner a ring centred where the
+     in nine: a straight fade along each edge, and round each corner a ring centered where the
      screen's curve is, so the glow follows the curve rather than squaring it off. The edges overlap the corners by
      1px: butted exactly, a fractional pixel ratio rounds a dark hairline between them. */
   --glow-w: 18px;
@@ -46289,7 +46294,7 @@ button.msgref:focus-visible,
   pointer-events: none;
   /* Plain, not screen-blended: a screen blend washes out over a light app's screenshot. It
      breathes (owner: "slowly pulsing"; its peak then halved, "lower the max brightness by
-     half") while its colours turn slowly round the frame ("slowly rotate around and pulse"). */
+     half") while its colors turn slowly round the frame ("slowly rotate around and pulse"). */
   opacity: 0.4;
   animation: assist-glow-pulse 2.8s ease-in-out infinite alternate;
   will-change: opacity;
@@ -46425,7 +46430,7 @@ button.msgref:focus-visible,
     no-repeat;
 }
 
-/* The colours, on a square wide enough to cover the screen at any angle, turned by a transform
+/* The colors, on a square wide enough to cover the screen at any angle, turned by a transform
    so the compositor spins it without repainting; the frame's mask above stays put. */
 .assist-glow-spin {
   position: absolute;
@@ -46522,7 +46527,7 @@ button.msgref:focus-visible,
   transition: opacity 0.15s;
 }
 
-/* Hidden until its first frame plays: before that a WebView draws its grey play-button poster,
+/* Hidden until its first frame plays: before that a WebView draws its gray play-button poster,
    stretched over the whole viewfinder. */
 .assist-camera video.on {
   opacity: 1;
@@ -46688,7 +46693,7 @@ button.msgref:focus-visible,
   text-align: center;
 }
 
-/* The words being typed sit exactly where they will be burned in, in their own colour. */
+/* The words being typed sit exactly where they will be burned in, in their own color. */
 input.markup-text {
   position: absolute;
   min-width: 2ch;
@@ -46704,7 +46709,7 @@ input.markup-text {
   text-shadow: 0 0 3px rgba(0, 0, 0, 0.8);
 }
 
-/* The colour and size card floats over the foot of the picture, as the Pixel's does, so opening
+/* The color and size card floats over the foot of the picture, as the Pixel's does, so opening
    it never moves the picture. */
 .markup-panel {
   position: absolute;
@@ -46796,7 +46801,7 @@ input.markup-text {
   background: #3c4043;
 }
 
-/* Each marking tool wears the colour it will draw in. */
+/* Each marking tool wears the color it will draw in. */
 .markup-tool-dot {
   position: absolute;
   bottom: 7px;

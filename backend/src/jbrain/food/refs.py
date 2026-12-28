@@ -790,7 +790,7 @@ async def _import(
                 member_progress,
             )
             before += sizes[(path, table)]
-        # Temp tables are never analysed on their own; without statistics the planner guesses
+        # Temp tables are never analyzed on their own; without statistics the planner guesses
         # a few rows each and picks joins that take minutes over millions.
         for table in _STAGE_USDA:
             await session.execute(text(f"ANALYZE stage_{table}"))

@@ -44,7 +44,7 @@ import { ThemeBackground } from "./ThemeBackground";
 const SAVE_AFTER_MS = 700;
 // The box keeps at most this many (api/themes.py MAX_THEMES).
 const MAX_OWN = 50;
-// Any of these ends a drag; a cancelled one must not leave the square following the mouse.
+// Any of these ends a drag; a canceled one must not leave the square following the mouse.
 const ENDS = ["pointerup", "pointercancel", "lostpointercapture"] as const;
 
 /** What Device settings shows beside "Theme" while the line is closed. */

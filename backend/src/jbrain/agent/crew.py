@@ -2,7 +2,7 @@
 
 `spawn_subagent` on a streaming /chat turn starts its children here and returns at once, so
 jerv keeps working in its own stream while they run; `wait_subagents` collects them. The crew
-belongs to the turn: the loop that made it closes it when the turn ends, cancelling any child
+belongs to the turn: the loop that made it closes it when the turn ends, canceling any child
 still running, so a helper never outlives the turn that asked for it.
 
 It is also where jerv and its helpers talk (owner 2026-12-19, "Jerv and its helpers working

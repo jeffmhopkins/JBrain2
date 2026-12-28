@@ -1,6 +1,6 @@
 ---
 name: reminder
-version: 8
+version: 9
 permission: web
 side_effecting: true
 params:
@@ -71,7 +71,7 @@ the prompt so your later self can act without this turn's context: name the ids,
 the next step. Confirm the time back to the owner in their own zone, as the result gives it.
 When the owner asks for one "every hour" (or every N minutes, or daily), set ONE repeating
 reminder with every_minutes and times instead of many one-offs; each occurrence runs your
-prompt in its own turn, and cancelling its id stops the rest. Fit the whole ask into that
+prompt in its own turn, and canceling its id stops the rest. Fit the whole ask into that
 one: a reminder's own turn can't start a new repeat, so never promise to set it again later.
 A reminder is for telling the owner something at a time. For work to do more than an hour from
 now (check back on something, redo a search, follow up on a job), use future_task instead: it

@@ -151,7 +151,7 @@ def test_a_look_that_shows_what_the_last_did_is_not_kept() -> None:
         "console.log(JSON.stringify(["
         "L.same({g,p},{g:g.map(v=>v+3),p:{x:0.1,y:0,h:100}}),"  # same view, same spot
         "L.same({g,p},{g:h,p}),"  # a different view
-        "L.same({g,p},{g,p:{x:0.5,y:0,h:90}}),"  # walked half a metre
+        "L.same({g,p},{g,p:{x:0.5,y:0,h:90}}),"  # walked half a meter
         "L.same({g,p},{g,p:{x:0,y:0,h:-150}}),"  # turned round
         "L.same({g,p:{x:0,y:0,h:179}},{g,p:{x:0,y:0,h:-179}}),"  # across the wrap
         "L.same(undefined,{g,p}),L.same({g},{g})]))"

@@ -510,6 +510,7 @@ _TOOL_ARG_KEY = {
     "relate": "relationship",
     "find_when_at": "place",
     "time_at_place": "place",
+    "where_are_my_tiles": "tile",
     "location_query": "place",
     "where_is": "subject",
     "weather": "location",
@@ -1714,7 +1715,7 @@ class SpawnService:
                     raise
                 # jerv (or the owner) stopped this one helper: the cancel was aimed at it
                 # alone, so it ends here with what it had, and the others keep going.
-                # The cancel was ours and is answered here, so the task is not cancelling.
+                # The cancel was ours and is answered here, so the task is not canceling.
                 _uncancel()
                 partial = _partial(stats, stop)
                 await _settle("error", "stopped")

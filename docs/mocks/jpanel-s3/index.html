@@ -283,7 +283,7 @@ const fb = $('fb').getContext('2d');
 const img = fb.createImageData(panel.W, panel.H);
 let tiltDeg = 0, tiltScale = 1;
 // The case is turned (and shrunk to keep its turned outline in its own box) by the tilt slider,
-// so a press is turned back about the glass's centre, which neither moves, before it is scaled
+// so a press is turned back about the glass's center, which neither moves, before it is scaled
 // to panel pixels.
 function toPanel(ev) {
   const r = glass.getBoundingClientRect();

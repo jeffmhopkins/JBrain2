@@ -1,6 +1,6 @@
 # JShare — publishing files at their own public links
 
-> **Status:** Living · **Last verified:** 2026-12-23
+> **Status:** Living · **Last verified:** 2026-12-28
 
 JShare is where the owner publishes a file for other people: a picture, a sound, a video,
 an HTML page, a zip holding a self-contained website, or any other file. Each upload gets
@@ -36,6 +36,11 @@ Cloudflare's edge keeps no copy. The bytes are freed unless something else on th
 attachment with identical content, another item) still holds them (`blob_refs.py`). That check and the delete are not atomic, so deleting an item while uploading the
 identical bytes elsewhere at the same moment can still lose the file; the blob store has no
 refcount yet.
+
+A card stack's showcase page (Card values, `../plans/CARD_VALUES_PLAN.md`) is a site item made
+by `/api/cards`, listed here with the rest. Publishing it again from the card screen points the
+same item at the rebuilt zip (`store.replace_blob`), so a link already sent keeps working;
+deleting it here takes the page down, and the card screen shows it as unshared.
 
 ## Every other share link, in one place
 

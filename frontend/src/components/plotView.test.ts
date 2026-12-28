@@ -18,7 +18,7 @@ describe("clampView", () => {
 
 describe("pinchView", () => {
   it("zooms in around the fingers, keeping that column under them", () => {
-    // Fingers twice as far apart at the window's middle: half the window, centred.
+    // Fingers twice as far apart at the window's middle: half the window, centered.
     expect(pinchView({ from: 0, to: 90 }, b, 0.5, 0.5, 0.5)).toEqual({ from: 22.5, to: 67.5 });
   });
 

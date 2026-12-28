@@ -1,0 +1,354 @@
+"""The /api/cards surface end to end against real Postgres, with the scan itself stubbed:
+upload, a stack and its queued job, the job's save, the owner's answers, the showcase page at
+a JShare link that keeps its address when rebuilt and 404s when taken down, and a delete
+that frees the stack's bytes (docs/plans/CARD_VALUES_PLAN.md W2-W3)."""
+
+import hashlib
+import io
+import zipfile
+from collections.abc import AsyncIterator
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from jbrain import queue
+from jbrain.auth import service
+from jbrain.auth.repo import SqlAuthRepo
+from jbrain.cards import job as card_job
+from jbrain.cards.catalog import Lookup
+from jbrain.cards.job import CARD_SCAN_KIND, CardScanJob
+from jbrain.cards.pipeline import ScanResult
+from jbrain.cards.repo import CardStackRepo
+from jbrain.config import Settings
+from jbrain.db.session import scoped_session
+from jbrain.llm import FakeLlmClient, LlmRouter
+from jbrain.main import create_app
+from jbrain.storage import FsBlobStore
+from jbrain.worker import resolve_exec_context
+from tests.conftest import docker_available
+from tests.integration.test_card_stacks_rls import match, scanned
+from tests.integration.test_rls import OWNER, database_url, scoped_owner  # noqa: F401
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
+]
+
+CLIP = b"\x00\x00\x00\x18ftypmp42" + b"\x01" * 2048
+
+
+@pytest.fixture
+async def maker(database_url: str) -> AsyncIterator[async_sessionmaker]:  # noqa: F811
+    engine: AsyncEngine = create_async_engine(database_url, poolclass=NullPool)
+    yield async_sessionmaker(engine, expire_on_commit=False)
+    await engine.dispose()
+
+
+def _jpeg(color: str) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (63, 88), color).save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+class _StubbedScan(CardScanJob):
+    """The real job around a canned scan: what was found is the pipeline's own tests' job."""
+
+    def __init__(self, *args: object, result: ScanResult, **kw: object) -> None:
+        super().__init__(*args, **kw)  # pyright: ignore[reportArgumentType]
+        self.result = result
+        self.kinds: list[str] = []
+
+    async def _scan(self, kind: str, sources: list[bytes] | Path) -> ScanResult:
+        self.kinds.append(kind)
+        # The clip by its stored file, never read into the worker's memory.
+        assert isinstance(sources, Path) and sources.read_bytes() == CLIP  # noqa: ASYNC240
+        return self.result
+
+
+def _result(*, red: bytes, blue: bytes) -> ScanResult:
+    ask = Lookup(
+        None,
+        (match("a-1", "Mewtwo ex", 3.0), match("b-2", "Mewtwo ex", 9.0)),
+        "more than one printing fits what was read",
+    )
+    cards = [
+        scanned("Gyarados", Lookup(match("base1-6", "Gyarados", 50.0)), condition="LP", crop=red),
+        scanned("Mewtwo ex", ask, crop=blue),
+    ]
+    return ScanResult(cards=cards, frames=120, stills=2, reads=2)
+
+
+async def _run_scans(maker: async_sessionmaker, tmp_path: Path, result: ScanResult) -> None:
+    """Every queued scan, the way the worker would run it: under the job's own scope."""
+    async with scoped_session(maker, queue.SYSTEM_CTX) as s:
+        rows = (
+            await s.execute(
+                text(
+                    "UPDATE app.jobs SET status = 'done' WHERE kind = :kind"
+                    " AND status = 'queued' RETURNING id, payload, principal_id, domain_code"
+                ),
+                {"kind": CARD_SCAN_KIND},
+            )
+        ).all()
+    assert rows, "a scan was queued"
+    job = _StubbedScan(
+        maker,
+        FsBlobStore(tmp_path),
+        LlmRouter({"local": FakeLlmClient([])}, {}),
+        result=result,
+    )
+    for row in rows:
+        ctx = resolve_exec_context(
+            queue.Job(
+                id=str(row.id),
+                kind=CARD_SCAN_KIND,
+                payload=row.payload,
+                attempts=0,
+                max_attempts=1,
+                principal_id=str(row.principal_id),
+                domain_code=row.domain_code,
+            )
+        )
+        assert ctx.owner_scoped and tuple(ctx.domain_scopes) == ("general",)
+        await job.run(row.payload, ctx)
+    assert job.kinds == ["video"] * len(rows)
+
+
+async def test_scan_answer_share_and_delete(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    app = create_app(
+        Settings(secure_cookies=False, database_url=database_url, blob_dir=str(tmp_path))
+    )
+    blobs = FsBlobStore(tmp_path)
+    with TestClient(app) as client:
+        login = client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        assert login.status_code == 204
+
+        refused = client.post(
+            "/api/cards/uploads", params={"media_type": "text/plain"}, content=b"hi"
+        )
+        assert refused.status_code == 415
+        up = client.post("/api/cards/uploads", params={"media_type": "video/mp4"}, content=CLIP)
+        assert up.status_code == 201, up.text
+        clip = up.json()
+        assert clip["size_bytes"] == len(CLIP)
+
+        missing = {"uploads": [{"sha256": "f" * 64, "media_type": "video/mp4"}]}
+        assert client.post("/api/cards/stacks", json=missing).status_code == 409
+        mixed = {
+            "uploads": [
+                {"sha256": clip["sha256"], "media_type": "video/mp4"},
+                {"sha256": clip["sha256"], "media_type": "image/jpeg"},
+            ]
+        }
+        assert client.post("/api/cards/stacks", json=mixed).status_code == 422
+
+        made = client.post(
+            "/api/cards/stacks",
+            json={"uploads": [{"sha256": clip["sha256"], "media_type": "video/mp4"}]},
+        )
+        assert made.status_code == 201, made.text
+        stack = made.json()
+        assert (stack["status"], stack["title"], stack["source_kind"]) == (
+            "scanning",
+            "Card video",
+            "video",
+        )
+        sid = stack["id"]
+
+        # Its scan is queued, so a second one is refused.
+        assert client.post(f"/api/cards/stacks/{sid}/scan").status_code == 409
+        red, blue = _jpeg("red"), _jpeg("blue")
+        await _run_scans(maker, tmp_path, _result(red=red, blue=blue))
+
+        got = client.get(f"/api/cards/stacks/{sid}").json()
+        assert got["status"] == "ready" and (got["frames"], got["stills"]) == (120, 2)
+        assert got["card_count"] == 2 and got["open_questions"] == 1
+        assert got["total_value"] == 40.0
+        gyarados, mewtwo = got["cards"]
+        assert gyarados["name"] == "Gyarados" and gyarados["value"] == 40.0
+        assert gyarados["match"]["price"]["currency"] == "USD"
+        assert mewtwo["question"] == "more than one printing fits what was read"
+        assert [c["catalog_id"] for c in mewtwo["candidates"]] == ["a-1", "b-2"]
+
+        crop = client.get(f"/api/cards/stacks/{sid}/crops/{gyarados['crop_sha256']}")
+        assert crop.status_code == 200 and crop.content == red
+        # Only a picture of this stack's own cards, never any blob by its digest.
+        foreign = client.get(f"/api/cards/stacks/{sid}/crops/{clip['sha256']}")
+        assert foreign.status_code == 404
+        assert client.get("/api/cards/stacks/not-a-uuid").status_code == 404
+
+        card_url = f"/api/cards/stacks/{sid}/cards/{mewtwo['id']}"
+        assert client.patch(card_url, json={"catalog_id": "zzz"}).status_code == 422
+        both = client.patch(card_url, json={"catalog_id": "b-2", "none_of_these": True})
+        assert both.status_code == 422
+        picked = client.patch(card_url, json={"catalog_id": "b-2"})
+        assert picked.status_code == 200, picked.text
+        assert picked.json()["match"]["catalog_id"] == "b-2" and picked.json()["question"] == ""
+
+        renamed = client.patch(f"/api/cards/stacks/{sid}", json={"title": "Holiday stack"})
+        assert renamed.json()["title"] == "Holiday stack"
+
+        shared = client.post(f"/api/cards/stacks/{sid}/share")
+        assert shared.status_code == 200, shared.text
+        url = shared.json()["share_url"]
+        slug = url.rstrip("/").rsplit("/", 1)[-1]
+        page = client.get(f"/s/{slug}/")
+        assert page.status_code == 200, (url, page.text)
+        assert "Holiday stack" in page.text and "Gyarados" in page.text and "$49.00" in page.text
+        first_page = await _page_sha(maker, sid)
+        assert zipfile.ZipFile(io.BytesIO(await blobs.get(first_page))).namelist()
+
+        # A rebuilt page keeps its address and frees the old page's bytes.
+        client.patch(card_url, json={"condition": "HP"})
+        again = client.post(f"/api/cards/stacks/{sid}/share").json()
+        assert again["share_url"] == url
+        assert await _page_sha(maker, sid) != first_page
+        assert not await blobs.exists(first_page)
+        listed = client.get("/api/cards/stacks").json()
+        assert [s["share_url"] for s in listed if s["id"] == sid] == [url]
+
+        down = client.delete(f"/api/cards/stacks/{sid}/share")
+        assert down.status_code == 200 and down.json()["share_url"] is None
+        assert client.get(f"/s/{slug}/").status_code == 404
+
+        assert client.post(f"/api/cards/stacks/{sid}/scan").json()["status"] == "scanning"
+        assert client.post(f"/api/cards/stacks/{sid}/scan").status_code == 409
+        assert client.post(f"/api/cards/stacks/{sid}/share").status_code == 409
+        # The job failed: right away the stack is still refused (a double tap's job may not be
+        # committed yet), and once it has sat it is taken over, not stuck for good.
+        await _drop_queued_scans(maker)
+        assert client.post(f"/api/cards/stacks/{sid}/scan").status_code == 409
+        await _age(maker, sid)
+        retaken = client.post(f"/api/cards/stacks/{sid}/scan")
+        assert retaken.status_code == 200 and retaken.json()["status"] == "scanning"
+        await _run_scans(maker, tmp_path, _result(red=_jpeg("green"), blue=blue))
+        # The rescan's own picture replaced the red one, which nothing else holds.
+        assert not await blobs.exists(gyarados["crop_sha256"])
+        assert await blobs.exists(mewtwo["crop_sha256"])
+
+        reshared = client.post(f"/api/cards/stacks/{sid}/share").json()["share_url"]
+        assert reshared != url
+        reslug = reshared.rstrip("/").rsplit("/", 1)[-1]
+        assert client.delete(f"/api/cards/stacks/{sid}").status_code == 204
+        assert client.get(f"/api/cards/stacks/{sid}").status_code == 404
+        assert client.get(f"/s/{reslug}/").status_code == 404
+        assert not await blobs.exists(clip["sha256"])
+        assert not await blobs.exists(mewtwo["crop_sha256"])
+
+
+async def _drop_queued_scans(maker: async_sessionmaker) -> None:
+    async with scoped_session(maker, queue.SYSTEM_CTX) as s:
+        await s.execute(
+            text("UPDATE app.jobs SET status = 'failed' WHERE kind = :k AND status = 'queued'"),
+            {"k": CARD_SCAN_KIND},
+        )
+
+
+async def _age(maker: async_sessionmaker, stack_id: str) -> None:
+    async with scoped_session(maker, queue.SYSTEM_CTX) as s:
+        await s.execute(
+            text(
+                "UPDATE app.card_stacks SET updated_at = now() - interval '5 minutes'"
+                " WHERE id = cast(:id AS uuid)"
+            ),
+            {"id": stack_id},
+        )
+
+
+async def _page_sha(maker: async_sessionmaker, stack_id: str) -> str:
+    async with scoped_session(maker, queue.SYSTEM_CTX) as s:
+        return (
+            await s.execute(
+                text(
+                    "SELECT i.blob_sha256 FROM app.card_stacks c JOIN app.jshare_items i"
+                    " ON i.id = c.share_item_id WHERE c.id = cast(:id AS uuid)"
+                ),
+                {"id": stack_id},
+            )
+        ).scalar_one()
+
+
+class _BrokenScan(CardScanJob):
+    def __init__(self, *args: object, error: Exception) -> None:
+        super().__init__(*args)  # pyright: ignore[reportArgumentType]
+        self.error = error
+
+    async def _scan(self, kind: str, sources: list[bytes] | Path) -> ScanResult:
+        raise self.error
+
+
+async def test_a_failed_scan_says_why_and_a_deleted_stack_is_skipped(
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    blobs = FsBlobStore(tmp_path)
+    sha = await blobs.put(CLIP)
+    repo = CardStackRepo(maker)
+    stack = await repo.create(OWNER, title="t", source_kind="video", source_sha256s=[sha])
+    router = LlmRouter({"local": FakeLlmClient([])}, {})
+    ctx = scoped_owner("general")
+
+    await _BrokenScan(maker, blobs, router, error=RuntimeError("ffmpeg could not read it")).run(
+        {"stack_id": stack.id}, ctx
+    )
+    failed = await repo.get(OWNER, stack.id)
+    assert failed is not None and failed.status == "failed"
+    assert failed.error == "ffmpeg could not read it"
+
+    await _BrokenScan(maker, blobs, router, error=OSError("disk")).run({"stack_id": stack.id}, ctx)
+    again = await repo.get(OWNER, stack.id)
+    assert again is not None and again.error == "the scan stopped (OSError)"
+
+    # Every still read and every read failed: the model is down, not the table empty.
+    dead = ScanResult(frames=50, stills=3, reads=0, failed_reads=3)
+    stub = _StubbedScan(maker, blobs, router, result=dead)
+    await stub.run({"stack_id": stack.id}, ctx)
+    down = await repo.get(OWNER, stack.id)
+    assert down is not None and down.error == "the vision model did not answer"
+
+    # A save Postgres refuses (an HP no int4 holds) fails the stack and stores no pictures.
+    hostile = scanned("Gyarados", Lookup(None), crop=_jpeg("purple"))
+    hostile = replace(hostile, read=replace(hostile.read, hp=2**40))
+    crop_sha = hashlib.sha256(hostile.crop_jpeg or b"").hexdigest()
+    await _StubbedScan(
+        maker, blobs, router, result=ScanResult(cards=[hostile], stills=1, reads=1)
+    ).run({"stack_id": stack.id}, ctx)
+    refused = await repo.get(OWNER, stack.id)
+    assert refused is not None and refused.status == "failed" and refused.cards == ()
+    assert not await blobs.exists(crop_sha)
+
+    await repo.delete(OWNER, stack.id)
+    gone = _StubbedScan(maker, blobs, router, result=ScanResult())
+    await gone.run({"stack_id": stack.id}, ctx)
+    assert gone.kinds == []
+
+
+async def test_a_photo_over_the_cap_fails_the_scan_before_it_is_read(
+    maker: async_sessionmaker,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The cap is checked at upload by the declared type; a stack naming a clip's digest as a
+    # photo still never gets it read whole into the worker.
+    monkeypatch.setattr(card_job, "MAX_PHOTO_BYTES", len(CLIP) - 1)
+    blobs = FsBlobStore(tmp_path)
+    sha = await blobs.put(CLIP)
+    repo = CardStackRepo(maker)
+    stack = await repo.create(OWNER, title="t", source_kind="photos", source_sha256s=[sha])
+    router = LlmRouter({"local": FakeLlmClient([])}, {})
+    job = _StubbedScan(maker, blobs, router, result=ScanResult())
+    await job.run({"stack_id": stack.id}, scoped_owner("general"))
+    failed = await repo.get(OWNER, stack.id)
+    assert failed is not None and failed.error == "a photo is larger than 50 MB"
+    assert job.kinds == []

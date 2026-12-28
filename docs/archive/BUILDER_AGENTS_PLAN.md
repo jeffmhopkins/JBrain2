@@ -382,7 +382,7 @@ the role moves to B2, with the role-first semaphores that need it.
   the chat's own items (no member's uploads, no plan tie), each `by` its member, so jerv's
   `find_artifacts` and `name_artifact` reach it at depth 0 (the crew's listed after the chat's
   own, their titles framed as data), its labels are stored under the root chat, and the per-turn
-  label block names a labelled crew item by title and maker. `GET /api/sessions/{id}/crew` gives
+  label block names a labeled crew item by title and maker. `GET /api/sessions/{id}/crew` gives
   the panel the members' turns (read again when a turn settles), and a crew tile is tagged
   "by <member>".
 - **B2b-3 ✅** — a builder holds `find_artifacts` and `name_artifact`: its catalog is the root
@@ -435,7 +435,7 @@ spawning surfaces" gains the builder.
 jerv's own renders included, so two renders never race the GPU or each other's refusal:
 
 - One render at a time per turn, in order of request. A queued call reports its place and waits
-  (cancelled with its child, and by Stop). The queue sits in front of the shared render core, so
+  (canceled with its child, and by Stop). The queue sits in front of the shared render core, so
   refuse-not-evict is unchanged: a render that won't fit beside the language model still comes
   back as a refusal, never an eviction.
 - A builder may not take the *unload the language model and render* path; that stays an owner's
@@ -453,10 +453,10 @@ B4 lands in three parts:
   tool takes the turn's one slot (`TreeState.render_lock`) after `admit_render` counts it
   against the caps (`TreeState.renders_by`, `crew_renders`; a refusal costs nothing, a render
   that fails later still spent its place); a waiting call says *Queued 2nd for a render* on its
-  live line, and a cancelled one leaves the line. `generate_image`, `edit_image` and
+  live line, and a canceled one leaves the line. `generate_image`, `edit_image` and
   `generate_music` join `BUILD_TOOLS`; jerv's `edit_music` re-renders and `make_loop` renders
   queue too (and, from B4b, a stem remix). A render that never ran
-  (cancelled in line, or refused by the render core) hands its place in the caps back. An
+  (canceled in line, or refused by the render core) hands its place in the caps back. An
   owner-filed song wins over a newer chat track of the same name, so a builder's title cannot
   shadow it.
   The render core stamps each picture and track with the asking session

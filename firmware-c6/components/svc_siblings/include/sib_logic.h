@@ -30,12 +30,12 @@ bool sib_parse(const char *json, size_t len, sib_list_t *out);
 void sib_clean_name(const char *in, char *out, size_t cap);
 /* The tile's letter: the first letter or digit, upper-cased; '?' when there is none. */
 char sib_initial(const char *name);
-/* One of the four people's colours, from the name, avoiding the ones in `taken` (a bit each)
- * while any is free — two siblings never share a colour unless there are more than four. */
+/* One of the four people's colors, from the name, avoiding the ones in `taken` (a bit each)
+ * while any is free — two siblings never share a color unless there are more than four. */
 uint8_t sib_accent_for(const char *name, uint8_t taken);
 
-/* Brings `slots` to `list`: a listed device keeps its slot (its name and colour follow the box),
+/* Brings `slots` to `list`: a listed device keeps its slot (its name and color follow the box),
  * a device no longer listed leaves its slot, and a new one takes the lowest free slot. Returns a
  * bit per slot whose device changed — that thread's history belonged to someone else and is
- * cleared — and sets `*renamed` when only names or colours moved. */
+ * cleared — and sets `*renamed` when only names or colors moved. */
 uint8_t sib_merge(sib_slots_t *slots, const sib_list_t *list, bool *renamed);

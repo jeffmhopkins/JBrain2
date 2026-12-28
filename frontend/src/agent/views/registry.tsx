@@ -688,7 +688,7 @@ function asDim(value: unknown): number {
 // Exported so the image-launcher screen reuses the same swipe-compare rather than
 // duplicating it (the .tv-genimg-* classes work in either scope, see styles.css).
 // The sampler's live preview is a small latent approximation, not the decoded image:
-// sharper than this its pixels and colour noise show. The live card stops sharpening at
+// sharper than this its pixels and color noise show. The live card stops sharpening at
 // it and a result's placeholder holds the same frame at the same blur, so the hand-off
 // from the live card to the final view doesn't jump.
 export const PREVIEW_BLUR_FLOOR = 3;
@@ -4664,7 +4664,7 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   generated_image: GeneratedImage,
   // jerv's generate_music track: the launcher's player in a chat frame (musicCard.tsx).
   generated_music: GeneratedMusicCard,
-  // jerv's generate_video render: a player card in the music card's mould (videoCard.tsx).
+  // jerv's generate_video render: a player card in the music card's mold (videoCard.tsx).
   generated_video: GeneratedVideoCard,
   // The lines one video_assets call recorded, each playable (narrationCard.tsx).
   narration_lines: NarrationCard,

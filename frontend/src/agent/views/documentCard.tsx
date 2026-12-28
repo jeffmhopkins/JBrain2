@@ -1,6 +1,6 @@
 // jerv's `write_document` card (owner, 2026-12-16): a Markdown document the owner keeps. In the
 // chat it previews its opening lines under its title; opened from the Artifacts panel it reads
-// in full, with Share, Download and Copy as labelled buttons (the panel is where the owner goes
+// in full, with Share, Download and Copy as labeled buttons (the panel is where the owner goes
 // to do something with it). The body renders through the reply's own <Markdown>, so it fetches
 // nothing an answer couldn't (DESIGN.md "Agent tool views").
 
@@ -109,7 +109,7 @@ export function DocumentCard({
   full = false,
 }: {
   data: Record<string, unknown>;
-  /** Opened from the Artifacts panel: the whole document, with labelled actions. */
+  /** Opened from the Artifacts panel: the whole document, with labeled actions. */
   full?: boolean;
 }): ReactNode {
   const doc = documentData(data);

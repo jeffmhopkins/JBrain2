@@ -798,6 +798,9 @@ async def test_run_registers_all_job_handlers(
         # The food tracker's meal estimate (docs/plans/FOOD_TRACKER_PLAN.md) — in-code
         # only; /api/food enqueues it directly, narrowed to health.
         "food_estimate",
+        # The card scan (docs/plans/CARD_VALUES_PLAN.md) — in-code only; /api/cards enqueues
+        # it directly, narrowed to general.
+        "card_scan",
         # The tool-use review (docs/reference/TOOL_USE_REVIEW.md) — in-code only; migration
         # 0318 seeds its nightly schedule and the report's manual trigger.
         "review_tool_use",

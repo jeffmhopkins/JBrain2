@@ -40,7 +40,7 @@ real and fixed) is wrong where it says otherwise. See ROOM_ENDPOINT_PLAN.md §10
 
 **Do not trust `pmu_history: []`.** Until 0.2.28 it could not be anything else: the RTC ring's
 validity magic was written only by `pmu_history_clear()`, which `main.c` calls only when a
-report already carried samples — which needs the magic. A power cycle randomised it and the
+report already carried samples — which needs the magic. A power cycle randomized it and the
 ring became permanently unreadable while still being written. `pmu_report_history()` now copies
 the survivors and arms the ring unconditionally at every boot, and samples the **TCA9554 at
 0x20** alongside the AXP2101, because the expander is the one chip on this bus nobody has ever
@@ -59,7 +59,7 @@ anything either.
 
 0.2.25 writes **breadcrumbs**: the render loop stores its stage in `RTC_NOINIT` memory, which
 survives the reset a panic performs, and the next boot reports the last stage reached as
-`crash_phase`. Not a line number, but it localises the crash — the backtrace is unreachable
+`crash_phase`. Not a line number, but it localizes the crash — the backtrace is unreachable
 because it prints to a console this panel does not have and which resets it on open, and there
 is no coredump partition to add without a USB reflash. The stage list is next to `PHASE()` in
 `display.c` and in ROOM_ENDPOINT_PLAN.md §10.4aj; keep the two together. **Read it as the
@@ -107,8 +107,8 @@ so in its own header. They keep the reference's numbers:
 
 A tap picks a reaction rather than doing one thing, and hammering it softens the magnitude
 toward a 0.35 floor — never to zero, because a motionless response is indistinguishable from a
-broken one. Emotion is carried by lid geometry, whole-face motion and timing, **never colour**
-(`docs/reference/DESIGN.md`); the colour cycle stays orthogonal, as the one thing a child steers.
+broken one. Emotion is carried by lid geometry, whole-face motion and timing, **never color**
+(`docs/reference/DESIGN.md`); the color cycle stays orthogonal, as the one thing a child steers.
 
 Two deliberate omissions: whole-figure **rotation** (a per-pixel resample 25 times a second;
 `ang` becomes a head tilt instead) and therefore `spin`, which is left out of the pools rather
@@ -117,7 +117,7 @@ than faked badly. See ROOM_ENDPOINT_PLAN.md §10.4an.
 ## Two bodies: the ostrich is the default
 
 `face_state_t.form` selects which body is drawn. **The rig, the emotions and the tweening are
-shared** — a form decides the shapes, never the behaviour, which is what stops a second body
+shared** — a form decides the shapes, never the behavior, which is what stops a second body
 from becoming a second animation system. The eyes in particular are byte-for-byte the same
 call in both, so the six emotions come across for free.
 
@@ -203,7 +203,7 @@ settings → Desk panels shows the level and plots it over 24 h, 7 d or 30 d.
 side: *"The whole game view shifts left and right and the robot doesn't actually change."* The
 square slides into the glass's bands with the pet's lean (0.4.6, `orient_window`), and a game is
 steered by that same side tilt, so the whole field slid sideways while he drifted inside it and
-the slide was what the eye saw. While a game is on the window stays centred; the lean is the
+the slide was what the eye saw. While a game is on the window stays centered; the lean is the
 pet's, and in a game the tilt belongs to him. Both games, and portrait never had a band to slide.
 
 **0.4.19: forward and back the right way round.** Owner, on the panel: *"Direction of games
@@ -335,10 +335,10 @@ over the run's own fart is the same action, but a takeover all the same.
 
 **0.4.12: a tickle that looks like a tickle.** Owner: *"when he's in tickle mode if I touch him
 he still acts like I'm poking him versus tickling."* He did: the four tickles were `ACT_GIGGLE`,
-one of the poke pools' own reactions, with the poke's flinch and colour change. Now each is
+one of the poke pools' own reactions, with the poke's flinch and color change. Now each is
 `ACT_TICKLED` — the fit's squirm, short, with the tickle marks and `CUE_TICKLED`, a held-in
 "hehehe" — at a magnitude that rises tickle by tickle (`tickle_mag`), and a tickle neither
-flinches him nor changes his colour. And while he is warned and doing nothing else he holds the
+flinches him nor changes his color. And while he is warned and doing nothing else he holds the
 brace, hunched and shivering (`tickle_wait_p`), so the game is visibly on.
 
 **One fart in ten is the long one (0.4.12).** Owner: *"about a 1 in 10 chance that when he
@@ -354,7 +354,7 @@ last left off, so no two start alike). A poke cannot cut it off.
 **A different snack every time (0.4.11).** Owner: *"Kids are also requesting a random item to
 eat, maybe one out of eight possibilities."* `food_t`: a cookie, an apple, a banana, a slice of
 pizza, a donut, a carrot, a slice of watermelon or a strawberry, each a per-pixel shape in its
-own colours (`food_px` in `face.c`), bitten and crumbed exactly as the cookie was. `display.c`
+own colors (`food_px` in `face.c`), bitten and crumbed exactly as the cookie was. `display.c`
 picks one per meal with `food_pick`, which never brings the last one again.
 
 **What goes in must come out (0.4.11).** Owner: *"If he eats three times and within 1 minute,
@@ -421,7 +421,7 @@ panel's one state machine — which mode it is in, what a finger at (x, y) means
 what is drawn — a module that takes a frame's facts and returns ordered effects and a view.
 `run_sm_tests` steps it one frame at a time against a fake engine, speaker and microphone, so a
 notification, a press, a stop, a reply and a deep-sleep request can all be asserted without a
-panel, and `test_storm` runs it through 300k randomised frames checking its invariants on every
+panel, and `test_storm` runs it through 300k randomized frames checking its invariants on every
 one. That matters because *every* fault the owner reported on the evening of 2026-09-28 was an
 arbitration fault. `firmware/host/README.md` says how to add a scenario.
 
@@ -474,21 +474,21 @@ into the left extent of the screen"*). The square now slides into those bands wi
 mapped back through the same `orient_panel_to_frame`, so the two cannot disagree. And while the
 body slides downhill, the head turns back toward true up by 0.6 of the panel's angle, eased
 (`orient_upright`, `face_state_t.upright`): the ostrich's head swings about its neck and its
-crest, eyes and beak turn about the head's centre; the robot, with no neck, nods its head over a
+crest, eyes and beak turn about the head's center; the robot, with no neck, nods its head over a
 little. The browser bench has a tilt slider for it.
 
 **0.4.8: the righted head's eyes and beak turn with it.** 0.4.6 turned where each feature sat
 but drew every one square to the glass, so on a panel held on its side the happy lower lid sat
 beside each eye instead of under it and the beak's four segments stacked into level bars (owner,
 with a photo). Each eye is now drawn turned through `upright` — outline, pupil, glint and both
-lids — and the beak, its line and the cheeks turn about the head's centre with the jaw opening
+lids — and the beak, its line and the cheeks turn about the head's center with the jaw opening
 along the head's own down. Upright the drawing is unchanged, pixel for pixel; the host test
 turns the upright face and requires the turned one to match it.
 
 **0.4.9: the play button rings with how much has been heard.** While a message plays, a ring
 round the play/pause button fills clockwise from twelve o'clock (owner: *"a little circle border
 that progresses to show how far it is until it's all the way complete"*). The whole track shows
-from the first moment in grey, so how much is left is visible, and a paused message keeps its
+from the first moment in gray, so how much is left is visible, and a paused message keeps its
 ring where it got to. The panel streams a message and never holds all of it, so the length comes
 from the box: `X-Jpanel-Duration-Ms` on `/next` and on a replay's `/message/{id}/pcm`, which the
 engine publishes with the stream (`jp_cur_t.duration_ms`) and the machine turns into
@@ -557,7 +557,7 @@ host suite holds it to the properties its comments claim.
 It does **not** call `esp_lcd_panel_disp_on_off(false)`. This controller has a documented habit
 of not coming back from display state transitions, and a sleep whose wake path is the operation
 most likely to fail is not a power saving, it is a toy that is dead every morning. Brightness 0
-leaves the display initialised and the io handle untouched, so waking is one 0x51 and one
+leaves the display initialized and the io handle untouched, so waking is one 0x51 and one
 frame — both of which the render loop already does thousands of times an hour.
 
 Note that this deliberately drives the brightness the settings API refuses to accept: the
@@ -597,9 +597,9 @@ negative strands an owner who has no terminal.
 
 ## Touch calibration: five taps, then hold
 
-The middle of the panel reads true and the outer 20% is skewed — the ordinary edge behaviour of
+The middle of the panel reads true and the outer 20% is skewed — the ordinary edge behavior of
 these controllers, and exactly what a fixed scale cannot fix, because the error is zero in the
-centre and grows outward.
+center and grows outward.
 
 Sixteen targets (4 knots per axis), **three or more taps each**, then a piecewise-linear
 correction per axis.
@@ -609,13 +609,13 @@ across distortion strengths, which matters because the real curve is unknown and
 model we invented would be its own mistake.
 
 **One tap is not a measurement.** Where a tap lands moves with how much fingertip goes down,
-and on a 1.8" panel a millimetre of contact-patch drift is about eleven pixels — more noise
+and on a 1.8" panel a millimeter of contact-patch drift is about eleven pixels — more noise
 than the edge error the routine exists to remove. So each target takes taps until they
 *agree* (three minimum, six cap) and contributes their **median**: one slip with the side of a
 finger drags a mean and cannot move a median. The crosshair is amber while it wants more and
 turns green when they agree, with a dot per tap recorded.
 
-Modelled against occasional gross misses — one tap in six landing up to 40 px off, which is
+Modeled against occasional gross misses — one tap in six landing up to 40 px off, which is
 what the owner actually described — the difference is in the tail rather than the mean:
 
 | | mean worst | worst case | runs over 15 px |
@@ -655,7 +655,7 @@ negative strands an owner who has no terminal with no way to force a firmware re
 ## It listens, and what it hears scrolls along the bottom
 
 The owner asked for two things in one sentence: understand the microphone **on the panel**
-rather than over Wi-Fi, and **put the text on the screen as it recognises it**. Both are built,
+rather than over Wi-Fi, and **put the text on the screen as it recognizes it**. Both are built,
 and the honest account of what that means is the important half.
 
 **MultiNet resolves a list, it does not transcribe.** `vocab.c` holds every phrase the panel can
@@ -795,7 +795,7 @@ boot once speech started, so `link_start` now comes up in the HTTPS fallback des
 session per request, one at a time under one lock — creates no socket task, and push reaches the
 panel through the nudge and the poll. The socket code is compiled out, not deleted. Every request
 also runs to an absolute `deadline_ms` (plan §7.5a): each wait is cut into 250 ms steps clamped to
-what is left, a request can be cancelled between steps, the head is fetched in steps rather than
+what is left, a request can be canceled between steps, the head is fetched in steps rather than
 one long read, and a body is bounded by 20 s per network gap. The arithmetic is `wsproto.c`'s and
 is host-tested in `run_link_tests`. The rest of this section is 0.3.39's design, kept for the day
 the socket returns as a budgeted wave of its own.
@@ -875,7 +875,7 @@ three app slots are equal, **every app slot is bigger than the committed image**
 the old "≥ 4 MB" constant was standing in for, now checked against the bytes that ship), and
 `otadata` is in the flash set.
 
-## Generic image, personalised at flash time
+## Generic image, personalized at flash time
 
 The artifact CI publishes carries **no credentials**: no Wi-Fi password, no device token, no
 certificate. It is byte-identical for both units and safe to publish.

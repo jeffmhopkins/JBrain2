@@ -768,7 +768,7 @@ static void on_swipe(sm_t *sm, const sm_in_t *in, sm_out_t *out, int dir)
 {
     const jp_view_t *s = &in->snap;
     /* The press that opened this mode IS this swipe's down edge: touch queues the press on the
-       down edge and a swipe is recognised only after 60 px of travel, so a smear that began on
+       down edge and a swipe is recognized only after 60 px of travel, so a smear that began on
        the notice (or a cell) has already pressed it. Unwind it, then apply the swipe. */
     const bool opening = sm->mode_press_at != 0 && sm->down.active && sm->down.at == sm->since;
     /* A SWIPE ON THE MENU TURNS ITS PAGE: left to the games, right back (owner, 0.4.17). A cell

@@ -7,7 +7,7 @@
 > both twins. Three targets on one 4080×3072 photo (large, medium, small) all agreed,
 > the boxes nested correctly (a nose box inside its head box), and read as 0–1 the same
 > reply collapses to a zero-width box clamped at the frame edge — so the two bases are
-> nowhere near each other and the reading is not a judgement call. Grounding quality
+> nowhere near each other and the reading is not a judgment call. Grounding quality
 > looks genuinely usable: the small target returned a proportionate 771×676 box rather
 > than a shrug.
 >

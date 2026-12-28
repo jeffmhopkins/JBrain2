@@ -1,6 +1,6 @@
 # JBrain2 — Assistant
 
-> **Status:** Living · **Last verified:** 2026-12-27
+> **Status:** Living · **Last verified:** 2026-12-28
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ASSISTANT.md`; later ones are in git.
 
@@ -358,7 +358,7 @@ reopen refused while its helper ran is a new call once it finishes: on
 2026-12-26 jerv re-sent one refused call 24 times in five minutes. A finished child of the turn can be started again (`reopen` on a
 spawn task): a new child in the same role whose brief is its earlier brief, what it handed back,
 and what jerv says changed, so a recheck after a fix keeps what the first pass found. A helper of
-an earlier turn of the chat restarts the same way (labelled "<label> restart N"), briefed from its
+an earlier turn of the chat restarts the same way (labeled "<label> restart N"), briefed from its
 own kept transcript; that reaches only the chat's own children (`AgentSessionRepo.helpers`). A
 helper cut off when its turn ends (a Stop, a shutdown, the turn clock) keeps its brief and what it
 had (its answer so far or the end of its thinking, and its last tool calls) on its transcript
@@ -830,7 +830,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   list of three tools: `web_search`, `web_fetch` and **`pass_to_jerv`**, the hand-off
   (`agent/handoff.py`). The hand-off opens a NEW jerv chat (origin `pwa`, never the Desk
   panel's rolling one) with the owner's words as its first message (the words the voice turn
-  heard, `ToolContext.owner_words`, when it has them, with jerv light's restatement labelled
+  heard, `ToolContext.owner_words`, when it has them, with jerv light's restatement labeled
   beside them) and runs one ordinary jerv turn there in the background, as a reminder's turn
   runs: the /chat engine, a `_LiveTurn` so the app streams it when opened, the box-wide
   live-turn cap (it waits up to ten minutes for a place, then says so in the chat; a waiting
@@ -944,15 +944,17 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   included) lets `read_food_log` alone read while the rest stays off (`HealthStatsPass.food`,
   `reads(tool)`). Health statistics on covers it whatever it says. A helper or debug chat reads
   none by it (`owners_own_chat`), and a relay none at all. A Jerv task has the same switch,
-  `allowances.food_log`, on unless switched off. `log_food` keeps its own approval and is not
-  behind either switch.
+  `allowances.food_log`, on unless switched off. `log_food` keeps its own approval: the switch
+  decides only how it asks (below), never whether a meal logs without the owner.
   **The owner's own location history** sits behind the same kind of switch (owner, 2026-12-27,
   `agent/location_pass.py`): `agent_sessions.location_access` (a Jerv chat's *Location history*
   setting, migration 0404) is off by default, and while it is off a read of `where_was_i`,
-  `location_history`, `location_query`, `time_at_place`, `find_when_at` or `nearby_now` returns a
+  `location_history`, `location_query`, `time_at_place`, `find_when_at`, `nearby_now` or
+  `where_are_my_tiles` (where the owner's linked Tile Bluetooth trackers were last heard, by the
+  box or the phone, and when; owner, 2026-12-28) returns a
   `location_access_ask` card (*Just once* · *All chat*, `location_once_at` claimed by the next
   typed owner turn within 10 minutes, `sessions.claim_location_once`). The registry admits these
-  six to Jerv's closed list past its empty scopes (`toolregistry._admits`); the location wrapper
+  seven to Jerv's closed list past its empty scopes (`toolregistry._admits`); the location wrapper
   (`locationtools._owner_only` → `_jerv_gate`) checks the pass first, refuses any `subject` but
   the owner (a non-string one too) and drops it before the handler parses it, then reads as the
   full owner with place names held to `general` + `location`; a stop inside a fence those hide
@@ -997,12 +999,58 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   his saved places and Tiles itself, so his list of places and Tiles never leaves the box. Jerv (and Brain, by its wildcard) also holds one
   tracker write, **`log_food`** (F6, `agent/foodlogtools.py`): a meal proposed from this chat's
   own `general` photo or the owner's words lands held and unapproved, stamped with the chat and
-  run that proposed it, and shows as a `meal_card` whose buttons are the owner's routes. The
-  model never approves: a typed yes logs the meal only when the turn's latest owner message is a
-  plain affirmative, the meal was proposed (or last edited) in the chat's previous answer on a
-  turn that carried his words, it has a count, and the turn is a direct owner turn (no helper,
-  relay, ask-back or turn without owner words). A spoken yes stays off (`SPOKEN_APPROVAL`). A
-  favourite logs at once only when his own message names it whole, with no "no" or "don't" ahead.
+  run that proposed it. With the chat's **Food log off** it shows as a `meal_card` whose buttons
+  are the owner's routes, and everything below about the switch on is absent (the call's new
+  arguments, the wider affirmatives, the read-back, `discard`). With it **on** (the default;
+  owner, 2026-12-27: *"just really estimates need to be double-checked … not an approval
+  component, just a verbal confirmation"*) there is no card: the result tells Jerv to say the
+  total and ask, and the owner's typed yes, correction or no answers in words (`approve`;
+  `meal_id` + `edit`, or `meal_id` + `text` to retype and recount; `discard`; `meal_id` alone
+  reads a count that wasn't back). The model never approves: a yes logs the meal only when the
+  turn's latest owner message is a plain affirmative, the meal was proposed (or last edited or
+  read back) in the chat's previous answer on a turn that carried his words, it has a count, and
+  the turn is a direct owner turn (no helper, relay, ask-back or turn without owner words). With
+  the Food log on it also logs only **the total he was told**: a result that reads a total out
+  starts with the tool's own mark, `[log_food asked meal=<id> kcal=<total>]`, and the yes reads
+  the previous answer's stored `log_food` steps (`agent_turns.tools[].summary`, the handler's
+  output verbatim, which the model never writes; first line only, since item names follow) and
+  refuses unless the meal's current total is one marked there. A *still counting* answer carries
+  no mark; a count that lands, or a line changed on the Food page, after he heard the total is
+  read out again instead. A read-back (`meal_id` alone) takes only the previous answer's meal,
+  reproposes it only once its count is back, and no change ever raises `proposed_by_owner`
+  (`FoodRepo.repropose`, and every line edit and retype through `_take_proposal`); a retype is
+  checked under the meal's lock before its note is touched (`capture.retext_meal`) and again
+  inside `FoodRepo.retext_meal`. A yes makes the meal its run's before approving it, so the undo
+  on the next turn finds it logged in the answer before. **A spoken turn acts only in his own device's voice.**
+  With the Food log on, a spoken yes, undo, favorite, kcal or barcode acts as a typed one when
+  the server traced the voice to the owner's own device (`ToolContext.owner_voice`, set only by
+  the box's voice callers through the private `ChatRequest._owner_voice`, which no request body
+  can set): any display panel he switched the agent on for (a `display` whose
+  `endpoint_panel.agent_access` is on; today only his desk panel, so switching it on for another
+  display makes that one speak as him), re-asked of Postgres at each turn's start (`panel_agent.start_turn` → `agent_allowed`), or his
+  enrolled, confirmed watch or phone matched by `OwnerDeviceGuard` (`watch_talk`). Owner,
+  2026-12-28: *"the desk panel that I talk to, that it's not the kid's desk panel, is always just
+  me"*. The twins' `jpet` panels, a panel he never switched on, and a body that only says
+  `spoken` are held for the screen; the yes still answers only the total just read out, and undo
+  still needs an undo word. Helpers never carry it. With the Food log off, `SPOKEN_APPROVAL`
+  (off) still governs: a spoken yes never logs from the card. **Clear-cut entries log at once** when typed: a
+  favorite his own message names whole, with no "no" or "don't" ahead; calories he stated (`kcal`,
+  with `text`); a barcode and weight he gave (`barcode` + `grams`, the product's per-100 g from
+  `food_refs`, `capture.capture_stated`, nothing estimated). Clear-cut means every number the entry
+  rests on is in his own latest message beside its unit (kcal/cal/calories; g/grams/ml), not inside
+  a word, version, time or range, not negated, and in a message with no link, the barcode's own
+  digits (typed with or without spaces or dashes) never counting as a weight (`_owner_said`,
+  `_owner_said_code`), in a message of at most 200 characters (`CLEAR_CUT_MAX_CHARS`, the
+  favorite's message too); anything else is held and asked like an estimate.
+  **`discard`** needs his own typed, short no or undo (`is_negative`, as strict as the yes): a
+  waiting meal only from this answer or the one before, a logged one only on an undo word
+  (`is_undo`: undo, scrap, remove, delete; a bare no answers a total, never a log) and only if
+  this tool logged it in the previous answer, by the `[log_food logged meal=<id>]` mark on that
+  result. It deletes the
+  meal's note as the card's Discard and Undo do. **A task run never logs food** (owner: *"I don't
+  think I plan on ever having a task estimate a meal"*): `log_food` refuses on
+  `HealthStatsPass.task`. A background turn reads its chat's switch
+  (`foodtools._chat_switch`) and, carrying no owner words, can only hold a meal for the Food page.
   A chat that reads a firewalled domain gives it no photo, and a run proposes at most three meals.
   Every item name it repeats is framed as data. Its result tells him the card already shows
   every line, so he answers in one sentence rather than relisting them (not on a spoken turn,
@@ -1015,7 +1063,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   forbids volunteering or sending to the web. See the sandbox bound below. A turn nobody
   typed (a reminder, a future or scheduled task, a plan step, a relayed message) carries no
   position, so it answers from the newest fix the box holds from either source, the PWA's
-  cached one or the phone tracker's (`locations/turnposition.py`), labelled with its age;
+  cached one or the phone tracker's (`locations/turnposition.py`), labeled with its age;
   the owner's switch and the `location` scope hold exactly as for a typed turn.
   **Plans and tasks** (`plan` / `update_task`, `web`-gated jerv-only) give jerv a
   per-conversation plan of tasks with one level of sub-tasks, each with a status, a one-line
@@ -1198,7 +1246,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   `model` standard or xl), through the same render core
   (`ImageRenderService.music`, the Music launcher's path and memory rules), `web`,
   side-effecting and `expensive`, on the same ComfyUI gate. The prompt is style tags;
-  length, BPM, key, metre and seed are their own arguments. The result is the
+  length, BPM, key, meter and seed are their own arguments. The result is the
   `generated_music` player card and a row in the Music screen's library; the model cannot
   hear it, so it describes what it asked for. **`make_loop`** (same module, gate and grant)
   cuts a seamless loop of whole bars from a track in the chat (`source_music_id`) or from one
@@ -1232,7 +1280,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   as pictures on every lint-clean check, with no set count of revisions, drafts or stills
   (the owner left that to jerv, 2026-12-20; `check_video` v20); what `vendor/jb-fx.js`
   could not do as written (an unknown option or name, a lost WebGL context) comes back as
-  `JBFX issues`, and `reference=true` answers the full JBFX catalogue, kept out of the
+  `JBFX issues`, and `reference=true` answers the full JBFX catalog, kept out of the
   every-turn tool text. A draft follows one pad file, its only copy: edits are saved to it
   and `draft_id` alone checks it again (`check_video` v24, 2026-12-23); **`read_video`**
   gives a video's outline, sizes and asset names and a fresh draft of its page in the pad

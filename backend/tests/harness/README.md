@@ -65,7 +65,7 @@ A scenario is one JSON file in `scenarios/`:
 ```jsonc
 {
   "name": "short human title",
-  "description": "what behaviour this pins and why it matters",
+  "description": "what behavior this pins and why it matters",
   "xfail": "reason — OMIT unless a known-open gap means it can't pass yet",
   "steps": [
     {

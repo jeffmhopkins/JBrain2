@@ -153,7 +153,7 @@
   function reschedule(){ flash("Opening chat — “reschedule my hematologist appointment to …” (stages a Proposal you approve)"); }
   function cancelAppt(btnEl){
     if(!cancelArmed){ cancelArmed=true; btnEl.textContent='tap again to cancel'; setTimeout(()=>{cancelArmed=false; if(btnEl)btnEl.textContent='cancel';},2600); return; }
-    cancelArmed=false; flash("Staged a cancellation for your approval — it’s marked cancelled once you OK it");
+    cancelArmed=false; flash("Staged a cancellation for your approval — it’s marked canceled once you OK it");
   }
   function addCal(){ flash("Downloads hematologist.ics → add to your phone calendar"); }
   function askAgent(){ flash("Opening chat about this appointment"); }
@@ -183,13 +183,13 @@
     $('#rows').innerHTML=m.rows.join('');
     // source block
     $('#sourceBlock').style.display=m.source?'':'none';
-    // actions: reschedule (hidden if cancelled) · open note · add-to-calendar
+    // actions: reschedule (hidden if canceled) · open note · add-to-calendar
     const a=[];
     if(m.flag!=='cancelled') a.push(btn('','<path d="M4 9a7 7 0 0 1 12-3l3 3M20 15a7 7 0 0 1-12 3l-3-3"/>','reschedule','reschedule()'));
     a.push(btn('ghost','<path d="M7 8h10M7 12h10M7 16h6"/><rect x="3" y="3" width="18" height="18" rx="3"/>','open note','flash(\'→ opens the source note\')'));
     a.push(btn('ghost full','<path d="M8 2v4M16 2v4M3 9h18M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/>','','addCal()'));
     $('#actions').innerHTML=a.join('');
-    // secondary: cancel (unless already cancelled) + ask agent
+    // secondary: cancel (unless already canceled) + ask agent
     const s=[];
     if(m.flag!=='cancelled') s.push(btn('danger','','cancel','cancelAppt(this)'));
     s.push(btn('ghost','<path d="M21 11.5a8.4 8.4 0 0 1-11.9 7.6L3 21l1.9-5.7A8.4 8.4 0 1 1 21 11.5z"/>','ask the agent','askAgent()'));

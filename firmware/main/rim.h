@@ -23,7 +23,7 @@ typedef enum {
 
 typedef struct {
     int sx, sy, sw, sh; /* the band, in frame coordinates */
-    int cx, cy;         /* where its centre lands, in frame coordinates */
+    int cx, cy;         /* where its center lands, in frame coordinates */
     int rot_deg;        /* its turn, clockwise on the glass */
 } rim_geom_t;
 
@@ -45,7 +45,7 @@ void rim_text(uint16_t *fb, rim_band_t b, int dy, int x, int y, int scale, const
 bool rim_hit(rim_band_t b, int dy, int fx, int fy, int pad);
 
 /* THE NAME, LEVEL, TOP LEFT. Along the rim it read as the way up, and a pet standing straight
-   under a slanted word looked tilted (owner, 2026-12-25). Not centred: the crest and the robot's
+   under a slanted word looked tilted (owner, 2026-12-25). Not centered: the crest and the robot's
    antenna own the top middle from row ~7, and the head's top edge comes up to row ~46 at the top
    of its bob. Frame row `RIM_LEVEL_Y` keeps the name above the head while the glass still reaches
    far enough left (x ~58) for 9 letters at scale 2 to end before the crest and the antenna. Drawn

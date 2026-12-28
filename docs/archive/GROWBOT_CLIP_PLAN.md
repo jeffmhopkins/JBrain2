@@ -48,7 +48,7 @@ right), sent through the creature's lane (`debug-connect.sh growbot-replay`), ea
 - **The turn.** A finished clip asks for a turn (a tick for motion, an event for the other two)
   with a moment line that says what the frames are, and asks again every 0.7 s for 12 s while
   turns refuse (one in flight, one just ran); then it is dropped. Whichever turn runs first
-  takes it: its 4 to 12 frames, thinned evenly, replace that turn's stills, each labelled
+  takes it: its 4 to 12 frames, thinned evenly, replace that turn's stills, each labeled
   `[camera clip (eye) — frame k of n, s into s]`, the last with how long ago it ended. The
   labels open `[camera` so a lane that cannot see strips them with the pictures.
 - **What is kept** (owner's pick, 2026-12-25). The frames live in page memory for that one

@@ -112,7 +112,7 @@ function dirA(s) {
     if (typ && typ.avg > 0) out += `<line x1="${x(typ.avg)}" x2="${x(typ.avg)}" y1="-4" y2="${H + 4}" stroke="var(--text)" stroke-width="2" opacity=".85"/>`;
     return out + `</svg>`;
   };
-  // The gap: the longer bar's overhang past the shorter one, bracketed and labelled.
+  // The gap: the longer bar's overhang past the shorter one, bracketed and labeled.
   const lo = Math.min(b, e), hi = Math.max(b, e), gapW = x(hi) - x(lo);
   const gap = (e > 0 && gapW > 26) ? `<svg width="${W}" height="18" viewBox="0 0 ${W} 18"><path d="M${x(lo)},2 v5 H${x(hi)} v-5" fill="none" stroke="var(--text-3)" stroke-width="1.2"/><text x="${(x(lo) + x(hi)) / 2}" y="17" text-anchor="middle" font-size="11.5" fill="var(--text-2)">${b > e ? "burned" : "eaten"} ${fmt(hi - lo)} more</text></svg>` : "";
   return `<div class="card">${head(s)}${headline(s)}
@@ -207,7 +207,7 @@ function dirC(s) {
 }
 
 const DIRS = [
-  ["A · Two bars", "Burned and eaten as two bars on one scale, one under the other, so the longer one wins at a glance and the gap is labelled in words. The eaten bar is split by meal, so the big lunch reads as the big block. Tick and shade are your usual by this hour.", dirA],
+  ["A · Two bars", "Burned and eaten as two bars on one scale, one under the other, so the longer one wins at a glance and the gap is labeled in words. The eaten bar is split by meal, so the big lunch reads as the big block. Tick and shade are your usual by this hour.", dirA],
   ["B · Through the day", "A since-midnight chart. Eaten climbs in steps at each meal, burned climbs steadily, and the space between them is tinted by who's ahead. A dashed line carries burned on to where your days usually end, marked on the midnight edge, so you can see the evening coming.", dirB],
   ["C · This week", "Today next to the six days before it, as pairs of columns with each day's balance on top, and the week's total underneath. Today glows and grows through the day toward a dashed outline of where your days usually end.", dirC],
 ];

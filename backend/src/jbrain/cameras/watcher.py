@@ -6,7 +6,7 @@ Read in the api, with the ffmpeg its image already ships (the same as the microp
 in `audio.FfmpegPcm`): ffmpeg decodes go2rtc's RTSP restream of the camera's `ch1` substream
 and hands raw RGB frames up a pipe, so the api never opens a connection to a camera for
 video, and go2rtc keeps the one session to it. Decoding is ffmpeg's, on the CPU; the
-differencing (`framediff`) is numpy on a 320 x 180 grey copy. The object detector is asked
+differencing (`framediff`) is numpy on a 320 x 180 gray copy. The object detector is asked
 only by the pipeline, only when the differencer found motion, at most every
 `TRIGGER_EVERY_S` per camera.
 
@@ -269,7 +269,7 @@ class MotionWatcher:
         for task in tasks:
             task.cancel()
         # gather collects the tasks' own CancelledErrors as results, but raises if the caller
-        # itself is cancelled meanwhile, so a shutdown that cancels refresh() still stops.
+        # itself is canceled meanwhile, so a shutdown that cancels refresh() still stops.
         await asyncio.gather(*tasks, return_exceptions=True)
 
     async def stop(self) -> None:

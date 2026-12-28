@@ -1,6 +1,6 @@
 # Tile trackers: the owner's Tiles found by the box and the phone (in progress)
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** T0✅ T1✅ T2✅ T3✅ T4◻️ T5◻️ T6🟡
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** T0✅ T1✅ T2✅ T3✅ T4◻️ T5◻️ T6🟡
 
 The owner, 2026-12-27: *"Are you able to try and do something where we use that Bluetooth to see the
 tiles around?"*, then *"we should be able to use the actual phone as well"*. The box's MediaTek radio
@@ -45,8 +45,10 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   the supervisor's scan, and only once a Tile is linked and the location switch allows it; a busy
   radio or a scan that fails is skipped. Only the owner's matched Tiles are stored. `GET
   /api/tile-trackers` now fills `last_heard`, `signal` (while heard in the last 5 minutes) and
-  `recent` (the last 5 visits). Unlinking deletes every sighting. Agent reads, which follow the
-  location approval Jerv's Research chats get, come later. Built.
+  `recent` (the last 5 visits). Unlinking deletes every sighting. Jerv reads them with `where_are_my_tiles`
+  (2026-12-28), one of its location reads behind the chat's Location switch
+  (`agent/location_pass.py`), and a Brain chat by its `location` scope: names and times, never a
+  coordinate, and no card. Built.
 - **T3 ✅ The phone.** Settings → Connections → Tile shows **Listen with this phone too** inside the
   Android app once Tiles are linked; it asks for Nearby devices (`BLUETOOTH_SCAN`, not
   `neverForLocation`, since each hearing is placed). The location tracker then runs a system scan
@@ -71,7 +73,7 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   per crossing, a type of its own so the phone's dwell history never reads a Tile as a device. A
   placed hearing inside a subject-less fence is an arrival and one past its 50 m buffer a departure;
   a fix worse than 100 m says nothing. The box knows no location of its own, so it stands at the
-  saved place named Home: its hearings carry Home's centre (accuracy: Home's radius) so home Tiles
+  saved place named Home: its hearings carry Home's center (accuracy: Home's radius) so home Tiles
   show on the map, and they put the Tile at Home and outside every other place. Silence is a
   departure only from Home, and only after 20 minutes of a box that kept scanning (a gap in its
   scans restarts the count, and a Tile the scan heard is never gone); elsewhere silence just means

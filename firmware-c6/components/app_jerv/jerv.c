@@ -1,4 +1,4 @@
-/* Jerv: the shared conversation (convo) with Jerv's thread, title and colour. Its own instance,
+/* Jerv: the shared conversation (convo) with Jerv's thread, title and color. Its own instance,
  * so nothing here is Dave's (app_minecraft holds his). */
 #include "app_jerv.h"
 #include "convo.h"

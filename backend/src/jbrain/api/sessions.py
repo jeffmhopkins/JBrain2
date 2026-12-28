@@ -649,7 +649,7 @@ async def set_artifact_label(
         )
     except LabelConflict as exc:
         raise HTTPException(
-            status_code=409, detail="labelled under a scope this chat no longer has"
+            status_code=409, detail="labeled under a scope this chat no longer has"
         ) from exc
     if label is None:
         return ArtifactLabelOut.of(Label(body.key, "", ""))

@@ -598,7 +598,7 @@ function useChatRelays(chatId: string | null, shown: boolean, busy: boolean): Ch
 const RELAY_FLAG: Record<ChatRelay["state"], [string, string]> = {
   waiting: ["Needs your OK", "flag-not_approved"],
   replaced: ["Replaced", "flag-failed"],
-  declined: ["Cancelled", "flag-failed"],
+  declined: ["Canceled", "flag-failed"],
   sent: ["Sent", "flag-not_approved"],
   taken_back: ["Taken back", "flag-failed"],
   read: ["Working", "flag-not_approved"],

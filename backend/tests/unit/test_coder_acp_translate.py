@@ -417,7 +417,7 @@ async def test_diffs_are_capped_per_update_and_per_turn(monkeypatch: pytest.Monk
 async def test_a_crafted_diff_is_killed_and_never_uses_a_thread(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Swapped neighbouring lines make difflib's matcher quadratic: these ~100 KB sides take
+    # Swapped neighboring lines make difflib's matcher quadratic: these ~100 KB sides take
     # tens of seconds. In a thread that time would be spent whatever the budget said, so no
     # thread may be used at all, and the child running it is gone by the answer.
     def no_thread(*_a: object, **_k: object) -> None:

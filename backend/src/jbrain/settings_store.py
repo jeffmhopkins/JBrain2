@@ -178,7 +178,7 @@ LLM_LOCAL_ENGINE_KEY = "llm_local_engine"
 # Which engine is ACTUALLY up — what the api routes, lists and re-stamps by. Written by
 # whatever starts an engine (deploy/local-engine.sh via `jbrain.cli
 # set-local-engine-effective`, the debug engine route). Separate from the desired key so the
-# api keys off what is up rather than what was asked for. Normalised like the desired key:
+# api keys off what is up rather than what was asked for. Normalized like the desired key:
 # anything but "gufo" reads and writes as "gufo".
 LLM_LOCAL_ENGINE_EFFECTIVE_KEY = "llm_local_engine_effective"
 
@@ -779,7 +779,7 @@ def _is_time(value: Any) -> bool:
 
 def parse_chat_retention(raw: object) -> tuple[int | None, str]:
     """The stored new-chat retention as `(days, action)`. Nothing stored is the default; anything
-    unrecognised reads as forever, so a bad row can never start deleting chats."""
+    unrecognized reads as forever, so a bad row can never start deleting chats."""
     if raw is None:
         return CHAT_RETENTION_DEFAULT
     if not isinstance(raw, dict):

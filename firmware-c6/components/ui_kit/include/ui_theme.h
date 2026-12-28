@@ -26,7 +26,7 @@
 /* DESIGN.md accents. Jerv is the PWA's own blue (owner, 2026-10-12: "the PWA's actual icon in
  * the PWA's blue"): the favicon's #7FA7C9, the same value as steel. */
 #define UI_C_JERV 0x7FA7C9
-/* The people's threads: four colours, one per sibling panel, chosen from its name (svc_siblings). */
+/* The people's threads: four colors, one per sibling panel, chosen from its name (svc_siblings). */
 #define UI_C_PERSON_A 0xC9A36A
 #define UI_C_PERSON_B 0x6FB6B1
 #define UI_C_PERSON_C 0xB79AD6
@@ -74,7 +74,7 @@ typedef enum {
     UI_ACCENT_PERSON_D,
     UI_ACCENT_MINECRAFT,
     UI_ACCENT_STEEL,
-    UI_ACCENT_NEUTRAL, /* Clock, Settings: grey glyph on a raised disc */
+    UI_ACCENT_NEUTRAL, /* Clock, Settings: gray glyph on a raised disc */
 } ui_accent_t;
 
 typedef enum {

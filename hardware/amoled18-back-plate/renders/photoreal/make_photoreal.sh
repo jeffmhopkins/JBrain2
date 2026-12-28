@@ -60,7 +60,7 @@ wait
 echo "Screen (the firmware's face.c)"
 cc -O2 -I"$FIRMWARE" -o "$WORK/pet_frame" pet_frame.c \
   "$FIRMWARE"/{face,emotion,rig,variants,font}.c -lm
-"$WORK/pet_frame" 1 "$WORK/pet_up.ppm" 0          # colour 1, the ostrich
+"$WORK/pet_frame" 1 "$WORK/pet_up.ppm" 0          # color 1, the ostrich
 "$WORK/pet_frame" 1 "$WORK/pet_side.ppm" 0 side
 "$CACHE/tools/bin/python" screens.py "$WORK"
 

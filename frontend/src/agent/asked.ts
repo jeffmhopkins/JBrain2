@@ -449,7 +449,7 @@ const PAIR_CHUNK = /^Q: ([^\n]+)\nA: ([\s\S]+)$/;
  *
  * ⟲ **It used to take the labels off EVERY line, which deleted words that were the
  * owner's** (R3f's third review, finding 3b): `Two options:` / `A: the cardiologist` /
- * `B: the paediatrician` came back with his `A:` gone and his `B:` kept, an enumerated
+ * `B: the pediatrician` came back with his `A:` gone and his `B:` kept, an enumerated
  * reply mangled into nonsense — and the backend now runs this same sanitizer on the way
  * to the NOTE, where that is a sentence nobody wrote in his own corpus. So the cut is made
  * only where the forgery is: a chunk that `PAIR_CHUNK` (what `answersFromReply` accepts)

@@ -56,7 +56,7 @@ describe("a watch's words", () => {
     expect(pushed.tone).toBe("amb");
     expect(pushed.text).toMatch(/^Pushed \d.*: N100DZ 4.1 nm$/);
     expect(watchTone(w({ ...push, pushed_today: true }))).toBe("amb");
-    // Yesterday's push still reads in the news line, with its day, but colours nothing.
+    // Yesterday's push still reads in the news line, with its day, but colors nothing.
     const older = newsLine(w({ ...push, pushed_today: false }));
     expect(older.tone).toBe("ok");
     expect(older.text).toMatch(/^Pushed \D+ ?\d+, .*: N100DZ 4.1 nm$/);

@@ -251,6 +251,54 @@ async def delete(
     return item
 
 
+async def replace_blob(
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    item_id: str,
+    *,
+    blob_sha256: str,
+    size_bytes: int,
+    title: str | None = None,
+    blobs: BlobStore | None = None,
+) -> tuple[ShareItem, str] | None:
+    """Point an item at new bytes, keeping its slug, so a page rebuilt from fresh data stays at
+    the link already sent out (the card stack's page). Returns the item and the digest it held
+    before, for the caller to free; None when the item is gone, or (with `blobs`) when the new
+    file vanished before its lock was taken.
+
+    The row is locked first, so two rebuilds at once each hand back the digest the other did
+    not; with `blobs` the new digest is recorded under its blob lock, as `find_or_add` does."""
+    if not _is_uuid(item_id):
+        return None
+    async with scoped_session(maker, ctx) as session:
+        old = (
+            await session.execute(
+                text(
+                    "SELECT blob_sha256 FROM app.jshare_items WHERE id = cast(:id AS uuid)"
+                    " FOR UPDATE"
+                ),
+                {"id": item_id},
+            )
+        ).first()
+        if old is None:
+            return None
+        if blobs is not None:
+            await lock_blobs(session, [blob_sha256])
+            if not await blobs.exists(blob_sha256):
+                return None
+        row = (
+            await session.execute(
+                text(
+                    "UPDATE app.jshare_items SET blob_sha256 = :sha, size_bytes = :size,"
+                    " title = coalesce(:title, title)"
+                    f" WHERE id = cast(:id AS uuid) RETURNING {_FIELDS}"
+                ),
+                {"id": item_id, "sha": blob_sha256, "size": size_bytes, "title": title},
+            )
+        ).one()
+    return _row(row), str(old.blob_sha256)
+
+
 async def blob_in_use(
     maker: async_sessionmaker[AsyncSession], ctx: SessionContext, sha256: str
 ) -> bool:

@@ -869,7 +869,7 @@
   color: var(--accent);
 }
 
-/* Labelled like Repeat above it; the bar itself is the app's pick-one control. */
+/* Labeled like Repeat above it; the bar itself is the app's pick-one control. */
 .jp-alarm-sounds {
   display: flex;
   flex-direction: column;

@@ -98,7 +98,7 @@ def test_undo_takes_back_one_change_and_keeps_later_ones() -> None:
     after = "a\nB\nc\nd\ne\n"
     later = "a\nB\nc\nd\nE\n"
     assert unpatch(after, before, later, 2) == "a\nb\nc\nd\nE\n"
-    # An insertion is taken back by its neighbours.
+    # An insertion is taken back by its neighbors.
     assert unpatch("a\nnew\nb\n", "a\nb\n", "a\nnew\nb\nz\n", 2) == "a\nb\nz\n"
 
 

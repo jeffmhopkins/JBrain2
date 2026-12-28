@@ -4,7 +4,7 @@
 photo, a flowchart, a comparison table, a report card — otherwise has to either
 hand-roll a rasterizer per shape or send model-authored markup to the owner's browser.
 The second is the one `docs/reference/DESIGN.md` refuses: the tool-view registry is
-closed and a model may not author markup, URLs, or colour that reaches the DOM.
+closed and a model may not author markup, URLs, or color that reaches the DOM.
 Rendering server-side to pixels *resolves* that tension rather than dodging it — the
 model gets the full expressiveness of a language it is genuinely fluent in, and the
 PWA only ever receives an image. Pixels cannot execute.

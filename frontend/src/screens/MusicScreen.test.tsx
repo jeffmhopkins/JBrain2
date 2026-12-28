@@ -430,7 +430,7 @@ describe("MusicScreen", () => {
     expect(screen.queryByRole("button", { name: "YuE2" })).toBeNull();
   });
 
-  it("YuE2 takes a maximum with auto first, hints for tempo and key, and no metre", async () => {
+  it("YuE2 takes a maximum with auto first, hints for tempo and key, and no meter", async () => {
     const m = stubFetch({ yue2: "ready" });
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
     fireEvent.change(promptField(), { target: { value: "warm piano pop" } });
@@ -1140,7 +1140,7 @@ describe("MusicScreen", () => {
     );
   });
 
-  it("Lyrics keep a 3/4 song on ACE-Step, since YuE2's score sets its own metre", async () => {
+  it("Lyrics keep a 3/4 song on ACE-Step, since YuE2's score sets its own meter", async () => {
     stubFetch({ yue2: "ready" });
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
     await screen.findByRole("button", { name: "YuE2" });

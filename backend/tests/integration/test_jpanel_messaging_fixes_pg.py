@@ -40,7 +40,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 
 def _tone(ms: int) -> bytes:
     """`ms` of a loud square wave at the panel rate: speech as far as `_trim_to_speech` and the
-    leveller are concerned, so nothing but the cap decides how much of it is kept."""
+    leveler are concerned, so nothing but the cap decides how much of it is kept."""
     period = 40
     one = (b"\x00\x40" * (period // 2)) + (b"\x00\xc0" * (period // 2))
     n = jpanel.PANEL_RATE * ms // 1000

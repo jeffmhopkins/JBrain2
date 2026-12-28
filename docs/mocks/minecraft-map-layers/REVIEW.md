@@ -8,7 +8,7 @@
 > `beds-{a-always-drawn,b-with-the-player}.html` (branch `docs/mc-map-layers-mocks`, commit
 > `ce620898`). The reviewer did not build them and had not seen the designer's reasoning
 > (PROCESS.md, "GUI gate"). The README was read for the brief, the fixture and the states, and
-> its claims about the data path were checked against the code. Every design judgement is of the
+> its claims about the data path were checked against the code. Every design judgment is of the
 > rendered pages and PNGs, measured against `docs/reference/DESIGN.md` ("Map-only tokens",
 > "Accessibility", "The Minecraft map", "Beacons and gates on the Minecraft map", "The Tricorder's
 > live scan on the Minecraft map", "The Minecraft map share") and the shipped map code. The format

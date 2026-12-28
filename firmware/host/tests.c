@@ -76,7 +76,7 @@ static void test_emotion_asymmetry(void)
 static void test_emotion_distinct(void)
 {
     /* Every face must differ from every other in GEOMETRY, because emotion is carried by lid
-       geometry and never by colour (DESIGN.md). Two emotions that resolve to the same numbers
+       geometry and never by color (DESIGN.md). Two emotions that resolve to the same numbers
        are two names for one feeling. */
     face_params_t f[FACE_KEY_COUNT];
     for (int i = 0; i < FACE_KEY_COUNT; i++) emotion_resolve((face_key_t)i, &f[i]);
@@ -331,9 +331,9 @@ static void test_every_face_and_action_draws(void)
     }
 }
 
-/* The renderer's own RGB565-byte-swapped packing, so the test can name a colour. Counting
+/* The renderer's own RGB565-byte-swapped packing, so the test can name a color. Counting
    non-black pixels cannot see a blink at all: the eye is drawn OVER the head, so shutting it
-   swaps one non-black colour for another and the silhouette is identical. */
+   swaps one non-black color for another and the silhouette is identical. */
 #define CUE_RATE 16000
 
 static uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b)
@@ -647,7 +647,7 @@ static void test_a_quarter_turn_is_a_permutation(void)
     CHECK(cw != NULL && back != NULL && src != NULL, "scratch frames allocated");
 
     /* A pattern where every pixel in the square is distinct, so a duplicate or a dropped
-       pixel cannot hide behind a neighbour of the same colour. */
+       pixel cannot hide behind a neighbor of the same color. */
     for (int y = 0; y < FACE_H; y++) {
         for (int x = 0; x < FACE_W; x++) src[y * FACE_W + x] = (uint16_t)(y * FACE_W + x);
     }
@@ -1024,7 +1024,7 @@ static void test_tickle_tickle_makes_him_laugh_and_laugh_again(void)
     CHECK(tickle_poke(&tk, 7500) == TICKLE_NO, "after which a poke is a poke again");
     /* AND A TICKLE LOOKS LIKE A TICKLE (owner: "if I touch him he still acts like I'm poking
        him versus tickling"). The four were ACT_GIGGLE, one of the poke pools' own reactions,
-       with the poke's flinch and colour change: indistinguishable from a poke. Now each is its
+       with the poke's flinch and color change: indistinguishable from a poke. Now each is its
        own squirm with the tickle marks and its own sound, rising tickle by tickle. */
     CHECK(cue_for_action(ACT_TICKLED) == CUE_TICKLED && CUE_TICKLED != CUE_GIGGLE,
           "a tickle has its own held-in laugh, not the poke giggle");
@@ -1261,7 +1261,7 @@ static void test_eight_poops_each_its_own(void)
         }
         stink_px[k] = most;
         CHECK((poop_look(k)->flies > 0) == (flies_px > 20), "flies buzz only where they belong");
-        CHECK((poop_look(k)->stink > 0) == (most > 20), "an odourless one gives off nothing");
+        CHECK((poop_look(k)->stink > 0) == (most > 20), "an odorless one gives off nothing");
         st.poop_t = 1.0f;
         face_draw(fb, 0, &st);
         uint32_t h = 2166136261u;
@@ -2245,8 +2245,8 @@ static void test_a_snack_is_one_of_eight_and_never_the_same_twice(void)
     }
     for (int k = 0; k < FOOD_COUNT; k++) CHECK(seen[k] > 20, "every one of them turns up");
 
-    /* EACH ONE IS DRAWN AND EATEN: its own colour on the screen to start, none of it left
-       after the last bite. Its crumb colour is its body's, so that is what is counted. */
+    /* EACH ONE IS DRAWN AND EATEN: its own color on the screen to start, none of it left
+       after the last bite. Its crumb color is its body's, so that is what is counted. */
     static const uint32_t BODY[FOOD_COUNT] = {0xD9A05B, 0xE03030, 0xF5D040, 0xF6C645,
                                               0xF07CB0, 0xF0861E, 0xF04A5A, 0xE82E3C};
     for (int k = 0; k < FOOD_COUNT; k++) {
@@ -2321,7 +2321,7 @@ static void test_three_meals_in_a_minute_and_he_has_to_go(void)
     for (t = 8000; t < 10000; t += 40) poop_step(&pp, t, 0.0f, 40, 150.0f);
     const float rest = pp.x;
     poop_step(&pp, 10040, 0.0f, 40, 150.0f);
-    CHECK(pp.x == rest, "levelled, it settles and stays");
+    CHECK(pp.x == rest, "leveled, it settles and stays");
 
     /* THE PLOP: no sound as he squats, one as it lands, exactly once. */
     CHECK(!rig_cue_on_start(ACT_POOP), "silent while he squats");
@@ -2412,7 +2412,7 @@ static void test_the_square_slides_into_the_bands_with_one_mapping(void)
     for (int q = 1; q <= 3; q += 2) {
         CHECK(orient_window(q, FACE_LEAN_MAX_SIDE, FACE_LEAN_MAX_SIDE, true) == 0 &&
                   orient_window(q, -FACE_LEAN_MAX_SIDE, FACE_LEAN_MAX_SIDE, true) == 0,
-              "in a game the square stays centred whatever the tilt");
+              "in a game the square stays centered whatever the tilt");
     }
     int fx, fy;
     orient_panel_to_frame(0, 40, 17, 29, &fx, &fy);
@@ -2511,7 +2511,7 @@ static void test_the_righted_head_turns_its_eyes_and_beak_too(void)
        stacked into a ladder.
 
        So: the features of a turned head are the upright features, turned. Each upright pixel is
-       turned by the same angle about the features' centroid and must find its own colour there.
+       turned by the same angle about the features' centroid and must find its own color there.
        Square-to-the-glass features match 65-77% at 30-45 degrees; turned ones 96-97%, the rest
        being where two roundings of one edge disagree. */
     static uint16_t a[FACE_W * FACE_H], b[FACE_W * FACE_H];
@@ -2586,13 +2586,13 @@ static void test_the_orientation_needs_a_band_crossed_on_purpose(void)
     CHECK(orient_quarter(2, 100, -80) == 2, "a flat panel keeps the orientation it had");
     CHECK(orient_quarter(1, 0, 0) == 1, "including a perfectly still one");
 
-    /* All four are reachable, and each from its own centre. */
+    /* All four are reachable, and each from its own center. */
     for (int q = 0; q < 4; q++) {
         static const float CENTRE[4] = {0.0f, 270.0f, 180.0f, 90.0f};
         gravity_at(CENTRE[q], &ax, &ay);
-        CHECK(orient_quarter(q, ax, ay) == q, "every quarter is stable at its own centre");
+        CHECK(orient_quarter(q, ax, ay) == q, "every quarter is stable at its own center");
         /* And is reached from the opposite one, rather than stepping round through a
-           neighbour: a panel set down and picked up the other way should land where it is. */
+           neighbor: a panel set down and picked up the other way should land where it is. */
         const int opposite = (q + 2) % 4;
         CHECK(orient_quarter(opposite, ax, ay) == q, "and reachable from the far side");
     }
@@ -2920,7 +2920,7 @@ static void test_the_open_mouth_is_the_smile_opening(void)
 
        THE PROPERTY THAT SEPARATES THEM IS THE CORNERS. A real mouth closes where the lips
        meet, so the opening tapers to nothing at each end; a box is full height right out to
-       its edge. Comparing a column at the centre against one near the corner catches that,
+       its edge. Comparing a column at the center against one near the corner catches that,
        and would have caught it before the owner had to. */
     face_state_t st;
     face_rest(&st);
@@ -2951,7 +2951,7 @@ static void test_the_open_mouth_is_the_smile_opening(void)
     const int span = edge - widest;
     CHECK(span > 8, "the opening is wide enough to have corners at all");
     /* NINE TENTHS OF THE WAY OUT, and the fraction is measured rather than picked. The lens
-       profile runs 23 px at the centre and 8 at 90% — a rounded box of the same width is
+       profile runs 23 px at the center and 8 at 90% — a rounded box of the same width is
        still near full height there, because its corner radius only bites in the last fifth.
        Checked on BOTH sides, since a taper on one is a shape that slid rather than a mouth
        that opened. */
@@ -3124,14 +3124,14 @@ static void test_the_case_geometry_is_the_case(void)
           "and where the microphone dot used to sit, which is how this was found");
     CHECK(face_inside_case(FACE_W / 2, 0, FACE_W, FACE_H), "the top edge's middle is visible");
     CHECK(face_inside_case(0, FACE_H / 2, FACE_W, FACE_H), "so is the left edge's");
-    CHECK(face_inside_case(FACE_W / 2, FACE_H / 2, FACE_W, FACE_H), "and the centre");
+    CHECK(face_inside_case(FACE_W / 2, FACE_H / 2, FACE_W, FACE_H), "and the center");
     CHECK(!face_inside_case(-1, 10, FACE_W, FACE_H), "off the panel is not on the panel");
     CHECK(!face_inside_case(10, FACE_H, FACE_W, FACE_H), "in either direction");
 
     /* The corner is a quarter circle, not a diagonal cut: a point on the arc is in, one just
        outside it is out, and a predicate that got the sense backwards fails both. */
     const int r = FACE_CASE_CORNER_R;
-    CHECK(face_inside_case(r, r, FACE_W, FACE_H), "the arc's own centre is inside");
+    CHECK(face_inside_case(r, r, FACE_W, FACE_H), "the arc's own center is inside");
     CHECK(face_inside_case(r - (r * 70) / 100, r - (r * 70) / 100, FACE_W, FACE_H),
           "and a point just inside the arc");
     CHECK(!face_inside_case(r - (r * 72) / 100, r - (r * 72) / 100, FACE_W, FACE_H),
@@ -3253,7 +3253,7 @@ static void test_the_blush_lands_on_the_face(void)
 static void test_the_gag_puff_shows_on_both_forms(void)
 {
     /* The puff is the whole fart gag; `EXTRA_PUFF` anchored off the HEAD put it in the middle
-       of the ostrich's chest. Its colour is unique to it, so it can simply be counted. */
+       of the ostrich's chest. Its color is unique to it, so it can simply be counted. */
     const uint16_t puff = rgb565(0x8C, 0x9A, 0x8C);
     for (int f = 0; f < FORM_COUNT; f++) {
         face_state_t st;
@@ -3294,9 +3294,9 @@ static void test_blink_is_a_line_not_a_hole(void)
     memcpy(shut, fb, (size_t)FACE_W * FACE_H * sizeof(uint16_t));
     CHECK(count_colour(white) == 0, "a shut eye shows no white");
     /* The BOUNDING BOX, not the lit count. Lids are drawn black inside the eye — the same as
-       the web renderer's `#000` fills — and black is the field colour, so a happy face's
+       the web renderer's `#000` fills — and black is the field color, so a happy face's
        cheek-raise punches "unlit" pixels into the head and a shut eye covers them. Counting
-       lit pixels therefore says a blink makes the robot BIGGER, which is an artefact of the
+       lit pixels therefore says a blink makes the robot BIGGER, which is an artifact of the
        probe rather than anything on the glass. The figure's extent is what must not move. */
     int bx0, bx1, by0, by1;
     bbox(&bx0, &bx1, &by0, &by1);
@@ -3366,7 +3366,7 @@ static void test_zones_follow_the_lean(void)
     CHECK(face_zone(FORM_ROBOT, FIG_X + lean, FIG_Y + 36, false, lean) == ZONE_BODY,
           "the belly moves with the lean");
     CHECK(face_zone(FORM_ROBOT, FIG_X, FIG_Y + 36, false, lean) == ZONE_BODY,
-          "and is still wide enough to hit at centre");
+          "and is still wide enough to hit at center");
 }
 
 static void test_every_zone_is_reachable(void)
@@ -3408,7 +3408,7 @@ static void test_every_pool_answers(void)
 /* ---- calibration ------------------------------------------------------------------- */
 
 /* The fault the owner actually reported: the middle reads true and the outer band is pulled
-   in toward the centre. Modelled here as a cubic ease that is the identity at the centre and
+   in toward the center. Modeled here as a cubic ease that is the identity at the center and
    compresses increasingly toward both edges — sensed = f(true). Calibration must invert it. */
 static int16_t squash(int v, int span, float k)
 {
@@ -3649,7 +3649,7 @@ static void test_calib_exact_at_the_knots(void)
 
 static void test_calib_corrects_the_edges(void)
 {
-    /* The point of the whole exercise: error near the bezel must come DOWN, and the centre
+    /* The point of the whole exercise: error near the bezel must come DOWN, and the center
        must not be made worse in the process. */
     int16_t mx[CAL_KNOTS][CAL_KNOTS], my[CAL_KNOTS][CAL_KNOTS];
     calib_t c;
@@ -3730,7 +3730,7 @@ static void test_calib_round_trips_through_nvs(void)
     calib_t c, back;
     CHECK(calib_build(mx, my, &c), "the grid builds");
     uint8_t blob[CAL_BLOB_BYTES];
-    CHECK(calib_save(&c, blob, sizeof(blob)) == CAL_BLOB_BYTES, "it serialises");
+    CHECK(calib_save(&c, blob, sizeof(blob)) == CAL_BLOB_BYTES, "it serializes");
     CHECK(calib_load(blob, CAL_BLOB_BYTES, &back), "and loads");
     CHECK(memcmp(&c, &back, sizeof(c)) == 0, "unchanged by the round trip");
 
@@ -3888,7 +3888,7 @@ static void test_gesture_child_mashing(void)
      * The model has to include LEANS — a child resting a hand on the panel for several
      * seconds — or it proves nothing: a stream of short presses could never reach a five
      * second hold under either scheme. So 15% of presses here are 3-9 s, which is what the
-     * old single-hold gesture was defenceless against.
+     * old single-hold gesture was defenseless against.
      *
      * The assertion is a COMPARISON, not a magic number: the old gesture fired on every lean
      * past five seconds, and the new one must be far below that. Not zero — three short taps
@@ -3915,7 +3915,7 @@ static void test_gesture_child_mashing(void)
 
 static void test_gesture_selects_by_tap_count(void)
 {
-    /* The point of the generalisation: the same rhythm, a different count, a different
+    /* The point of the generalization: the same rhythm, a different count, a different
        action — and a count that means nothing does nothing. */
     gesture_t g;
     gesture_reset(&g);
@@ -4158,7 +4158,7 @@ static void test_no_cue_clips_or_sits_off_centre(void)
                 sum += buf[i];
             }
             const long mean = sum / n;
-            CHECK(mean < 900 && mean > -900, "a cue is centred on silence");
+            CHECK(mean < 900 && mean > -900, "a cue is centered on silence");
         }
     }
 }
@@ -4326,7 +4326,7 @@ static void test_the_body_noises_are_the_lowest_things_here(void)
    the flow stopping and restarting while the sound is still going. */
 static float cue_sputter(const int16_t *b, int n)
 {
-    enum { F = 80, WIN = 6 }; /* 5 ms frames, a +/-30 ms neighbourhood */
+    enum { F = 80, WIN = 6 }; /* 5 ms frames, a +/-30 ms neighborhood */
     static int pk[CUE_MAX_SAMPLES / F + 2];
     int m = 0;
     for (int i = 0; i + F <= n; i += F, m++) {
@@ -4455,7 +4455,7 @@ static void test_no_two_cues_are_the_same_sound(void)
 static void test_cue_busy_distinct(void)
 {
     /* A refusal used to borrow CUE_STOP, so a child whose press was refused heard the panel say
-       she had cancelled. CUE_BUSY must be its own sound — apart from the stop, the apology and
+       she had canceled. CUE_BUSY must be its own sound — apart from the stop, the apology and
        a plain tap on the same measures `test_no_two_cues_are_the_same_sound` uses — and it must
        not move, since a refusal is neither an ending nor a question. */
     int16_t a[CUE_MAX_SAMPLES], b[CUE_MAX_SAMPLES];
@@ -4595,15 +4595,15 @@ static void test_vocab_arguments_are_real(void)
             forms++;
             break;
         case VOCAB_COLOUR:
-            /* A named colour must land on a colour that EXISTS. "turn red" resolving past the
-               end of the palette would wrap to some other colour and look like the recogniser
+            /* A named color must land on a color that EXISTS. "turn red" resolving past the
+               end of the palette would wrap to some other color and look like the recogniser
                mishearing — a bug that would be chased in the microphone for hours. */
-            CHECK(v[i].arg < face_colour_count(), "a named colour is in the palette");
+            CHECK(v[i].arg < face_colour_count(), "a named color is in the palette");
             if (v[i].arg >= 0) named_colours++;
             colours++;
             break;
         case VOCAB_STOP:
-            /* No argument to be wrong: it names no action, form or colour. Counted so the
+            /* No argument to be wrong: it names no action, form or color. Counted so the
                table cannot lose the only way out of a self-continuing conversation. */
             stops++;
             break;
@@ -4663,8 +4663,8 @@ static void test_vocab_arguments_are_real(void)
     CHECK(forms >= 2, "both bodies can be asked for");
     CHECK(actions >= 8 && colours >= 1, "there is something worth saying");
     /* The owner asked for "turn [color]" by name, so a palette command that only ever steps
-       to the next colour no longer satisfies the request. */
-    CHECK(named_colours >= 6, "colours can be asked for by name, not only cycled");
+       to the next color no longer satisfies the request. */
+    CHECK(named_colours >= 6, "colors can be asked for by name, not only cycled");
     /* ONE PHRASE PER RECIPIENT, EXACTLY. Two ways to reach the same person would be harmless;
        two recipients behind one phrase would not — a message posted to the wrong sibling is
        the failure the 409 refusal in `jpanel.c` exists to prevent, and it must not be
@@ -4924,7 +4924,7 @@ static void test_a_phoneme_string_outside_the_alphabet_is_refused_whole(void)
 {
     (void)vocab_set_name("fish", "Fgs");
     CHECK(vocab_set_name("fish", "Fg5"), "a digit is not a phoneme class: back to empty");
-    CHECK(wake_entry()->phonemes[0] == '\0', "refused whole rather than sanitised");
+    CHECK(wake_entry()->phonemes[0] == '\0', "refused whole rather than sanitized");
 }
 
 static void test_phonemes_too_long_to_hold_are_refused_rather_than_truncated(void)
@@ -5132,7 +5132,7 @@ static void test_the_transport_discs_do_not_move_between_play_and_pause(void)
     CHECK(left_diff > 0, "the left glyph actually changes");
 
     /* And the DISC underneath is the same in both — only the white glyph inside may differ, so
-       every differing pixel has to be one of the two glyph colours or the blue it sits on. */
+       every differing pixel has to be one of the two glyph colors or the blue it sits on. */
     for (int y = 0; y < FACE_H; y++) {
         for (int x = 0; x < FACE_W / 2; x++) {
             const int i = y * FACE_W + x;
@@ -5145,7 +5145,7 @@ static void test_the_transport_discs_do_not_move_between_play_and_pause(void)
 }
 
 /* PAUSE IS TWO BARS AND PLAY IS ONE TRIANGLE, which is the one thing the child actually reads.
- * Counted by scanning the row through the disc's centre: the triangle crosses it as a single
+ * Counted by scanning the row through the disc's center: the triangle crosses it as a single
  * run of glyph pixels, the bars as two separated ones. A test that merely asserted "some
  * pixels differ" would pass on a pause glyph that had come out as a solid block. */
 static void test_pause_reads_as_two_bars_and_play_as_one_shape(void)
@@ -5166,9 +5166,9 @@ static void test_pause_reads_as_two_bars_and_play_as_one_shape(void)
             in_run = on;
         }
         if (pass == 0) {
-            CHECK(runs == 1, "play is one shape across its centre");
+            CHECK(runs == 1, "play is one shape across its center");
         } else {
-            CHECK(runs == 2, "pause is two bars across its centre");
+            CHECK(runs == 2, "pause is two bars across its center");
         }
     }
 }
@@ -5251,7 +5251,7 @@ static void test_the_who_grid_has_four_distinct_answers(void)
     CHECK(sendto_hit(CONFIRM_CX_CANCEL, bottom, over_h) == SENDTO_CANCEL, "bottom left exits");
 
     /* THE FOURTH CORNER IS THE PET, and pressing it starts the same conversation turn the wake
-       phrase does — which matters most for the child who cannot get a phrase recognised at all. */
+       phrase does — which matters most for the child who cannot get a phrase recognized at all. */
     CHECK(sendto_hit(CONFIRM_CX_SEND, bottom, over_h) == SENDTO_PET, "bottom right is the pet");
 
     /* THE GRID IS MODAL AND THE WHOLE BAND IS LIVE, which is the opposite of the tick and
@@ -5292,7 +5292,7 @@ static void test_the_who_grid_fits_a_side_mounted_panel(void)
        caption and the label were both moved to avoid. Checked at the smallest band the
        firmware ever draws into. */
     /* `SQ` and `SQ_Y0` live in `display.c` rather than a header, so the band is spelled out
-       here: the square a quarter turn preserves is FACE_W wide, centred in the frame, so the
+       here: the square a quarter turn preserves is FACE_W wide, centered in the frame, so the
        band runs from (FACE_H - FACE_W) / 2 to the bottom of that square. */
     const int over_h = (FACE_H - FACE_W) / 2 + FACE_W;
     CHECK(over_h == 408, "the side-mounted band is the square, 40..408");
@@ -5337,7 +5337,7 @@ static void test_the_who_grid_draws_two_faces_told_apart_by_where_the_hair_is(vo
           "the girl must NOT have a beard");
     CHECK(fb[(top + chin) * FACE_W + dx] == SENDTO_HAIR, "the man must have a beard");
 
-    /* HER HAIR IS AT THE SIDES AND IT IS LONG: dark well out from the centre and well below
+    /* HER HAIR IS AT THE SIDES AND IT IS LONG: dark well out from the center and well below
        the jaw, which is the cue his beard does not have. */
     int side = 0;
     for (int y = top; y <= top + CONFIRM_R; y++) {
@@ -5484,7 +5484,7 @@ static void test_the_backoff_survives_a_clock_rollover(void)
     const uint32_t before = 0xFFFFFF00u; /* moments from the top of the range */
     CHECK(!cadence_retry_due(before + 10u, before, backoff), "just after the attempt, not due");
     /* `now` has wrapped past zero; the elapsed time is small and unsigned arithmetic says so. */
-    CHECK(!cadence_retry_due(0x00000100u, before, backoff), "a wrap is not a licence to retry");
+    CHECK(!cadence_retry_due(0x00000100u, before, backoff), "a wrap is not a license to retry");
     CHECK(cadence_retry_due(before + backoff + 1u, before, backoff),
           "and a genuine backoff across the wrap is still due");
 }
@@ -5556,7 +5556,7 @@ static void test_a_failing_box_is_asked_less_often_but_is_still_asked(void)
     CHECK(asks > 10 && asks < 25, "about seventeen asks a period, not three hundred and not one");
 
     /* Unbounded `fails` is the input here — a panel offline for a week climbs as high as its int
-       goes — and an unguarded `1 << 32` is undefined behaviour, not a big number. */
+       goes — and an unguarded `1 << 32` is undefined behavior, not a big number. */
     CHECK(cadence_backoff_ms(base, 31, cap) == cap, "a long outage saturates rather than shifting");
     CHECK(cadence_backoff_ms(base, 1000000, cap) == cap, "and stays saturated however long it is");
     CHECK(cadence_backoff_ms(base, -1, cap) == base, "a negative streak is no streak");
@@ -6226,13 +6226,13 @@ static void test_rim_text_moves_the_corner_and_keeps_the_pet(void)
     CHECK(in_corner == 0, "nothing of it is left in the corner the circle hides");
     CHECK(lit + kept == FACE_W * FACE_H, "the band's black never paints over the pet");
     const rim_geom_t *g = rim_geom(RIM_TOP_LEFT);
-    CHECK(rim_hit(RIM_TOP_LEFT, 0, g->cx, g->cy, 0), "the band's centre is a hit");
+    CHECK(rim_hit(RIM_TOP_LEFT, 0, g->cx, g->cy, 0), "the band's center is a hit");
     CHECK(!rim_hit(RIM_TOP_LEFT, 0, FACE_W / 2, FACE_H / 2, 14), "the pet's middle is not");
 }
 
 /* The name is level, every lit pixel on the round glass, clear of the pet at rest and behind him
    when he reaches up: slanted along the rim it made a pet standing straight look tilted (owner,
-   2026-12-25), and centred at the top it sat on the crest. */
+   2026-12-25), and centered at the top it sat on the crest. */
 static void test_the_round_name_is_level_inside_the_circle(void)
 {
     static uint16_t pet[FACE_W * FACE_H];

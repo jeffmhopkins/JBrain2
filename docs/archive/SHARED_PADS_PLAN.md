@@ -194,7 +194,7 @@ above:
 - **No `outside_text` column on chat-pad versions.** A helper (or builder) exists only through
   `spawn_subagent` and the crew tools, none of them clean, so a chat whose pad a helper wrote is
   already flagged; the chat's own pad tools are on the clean list.
-- **Insertions join a mark only inside it** (both neighbours marked), not at its edge, so a
+- **Insertions join a mark only inside it** (both neighbors marked), not at its edge, so a
   clean chat's line appended after a source block stays plain.
 - **Undo** is its own kind, `undo`, and like a restore it may add only lines some kept version
   held.

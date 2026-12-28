@@ -329,13 +329,13 @@ function LiveTalk({
 type Mic = "idle" | "starting" | "on" | "sending";
 
 /** Press and hold: the microphone records until let go, then the clip goes to the door. A
- *  press let go (or cancelled) before the microphone opened sends nothing, and the recording
+ *  press let go (or canceled) before the microphone opened sends nothing, and the recording
  *  stops itself at the box's 30 s, as the panel's does. */
 function HoldToTalk({ talkId }: { talkId: string }) {
   const [mic, setMic] = useState<Mic>("idle");
   const [error, setError] = useState<string | null>(null);
   const rec = useRef<Recorder | null>(null);
-  // Each press's number: a microphone that opens for a press since let go, cancelled or
+  // Each press's number: a microphone that opens for a press since let go, canceled or
   // replaced (or for a page since gone) is shut at once, so it can't stay on unseen.
   const press = useRef(0);
   const opening = useRef(false);

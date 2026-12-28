@@ -260,7 +260,7 @@ async def get_pet(request: Request, principal: PrincipalDep) -> PetOut:
 @router.post("/command")
 async def send_command(request: Request, principal: PrincipalDep, body: CommandIn) -> PetOut:
     """Apply a command, broadcast the new state to every subscriber, and return it. `say`
-    runs the hybrid talk router (keyword first, LLM only for open-ended); `color` recolours
+    runs the hybrid talk router (keyword first, LLM only for open-ended); `color` recolors
     the robot; a play button runs its canned script; `move` sends the pet to a floor point."""
     ctx = ctx_for(principal)
     state = await _ensure(request, ctx)

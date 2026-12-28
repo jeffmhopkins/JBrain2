@@ -459,7 +459,7 @@ async def test_a_chat_that_could_not_be_opened_is_removed() -> None:
     assert runner.live_turns == {} and runner._turns == set()  # noqa: SLF001
 
 
-# --- review fixes: concurrent caps, forged labels, the relayed title, cancelled opens ---------
+# --- review fixes: concurrent caps, forged labels, the relayed title, canceled opens ---------
 
 
 class _SlowSessions(_Sessions):

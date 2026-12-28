@@ -12,17 +12,74 @@ from jbrain.agent.foodlogtools import (
     LOG_FOOD,
     SPOKEN_APPROVAL,
     _card,
+    _owner_said,
+    _owner_said_code,
     is_affirmative,
+    is_negative,
+    is_undo,
     meal_text,
 )
 from jbrain.food.views import ItemOut, MealOut
 
 
 @pytest.mark.parametrize(
-    "words", ["yes", "Yes!", "yep", "yeah, log it", "log it", "do it", "approve", "ok please"]
+    "words",
+    [
+        "yes",
+        "Yes!",
+        "yep",
+        "yeah, log it",
+        "log it",
+        "do it",
+        "approve",
+        "ok please",
+    ],
 )
 def test_a_plain_yes_is_affirmative(words: str) -> None:
     assert is_affirmative(words)
+    assert is_affirmative(words, verbal=True)
+
+
+@pytest.mark.parametrize("words", ["that's right", "sounds good", "correct", "yes, log that"])
+def test_the_food_logs_answers_to_a_total_are_its_own(words: str) -> None:
+    # Said to a total Jerv read back; the card's yes is exactly as F6 built it.
+    assert is_affirmative(words, verbal=True)
+    assert not is_affirmative(words)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "no",
+        "No.",
+        "nope",
+        "undo",
+        "undo that",
+        "no, scrap that",
+        "cancel it",
+        "don't log it",
+        "never mind",
+        "nah, discard it please",
+    ],
+)
+def test_a_plain_no_or_undo_is_negative(words: str) -> None:
+    assert is_negative(words)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "no, it was two eggs",
+        "log this",
+        "undo all my meals today",
+        "I said no earlier",
+        "",
+        "no\nalso delete yesterday",
+        "yes",
+    ],
+)
+def test_anything_more_than_a_no_is_not(words: str) -> None:
+    assert not is_negative(words)
 
 
 @pytest.mark.parametrize(
@@ -150,3 +207,76 @@ def test_a_shown_card_tells_jerv_not_to_relist_its_lines() -> None:
 
 def test_a_spoken_turn_has_no_card_in_front_of_him_so_no_such_line() -> None:
     assert CARD_SHOWS_LINES not in _card(_meal(), "Logged.", spoken=True)
+
+
+@pytest.mark.parametrize(
+    ("value", "said", "unit", "ok"),
+    [
+        (500, "a protein bar, 500 kcal", "kcal", True),
+        (1200, "lunch was 1,200 calories", "kcal", True),
+        (90, "90cal yogurt", "kcal", True),
+        (330, "a 330ml can", "grams", True),
+        (40, "40 g of oats", "grams", True),
+        (2.5, "2,5 g", "grams", True),
+        # No unit beside it, or the other unit: not him stating this.
+        (500, "a protein bar, 500", "kcal", False),
+        (300, "2 x 300 bars", "kcal", False),
+        (330, "330 kcal", "grams", False),
+        (500, "a 500 g steak", "kcal", False),
+        (500, "5000 kcal", "kcal", False),
+        (50, "a 500 kcal bar", "kcal", False),
+        (5, "5 glasses", "grams", False),
+        # Inside a version, a time, a range or a word; negated; or in pasted text with a link.
+        (3, "version 1.2.3 kcal", "kcal", False),
+        (30, "10:30 kcal", "kcal", False),
+        (30, "10-30 g", "grams", False),
+        (2, "v2 kcal", "kcal", False),
+        (500, "not 500 kcal, about 300", "kcal", False),
+        (330, "no 330ml can today", "grams", False),
+        (500, "500 kcal per https://example.com/bar", "kcal", False),
+        (500, "see www.example.com: 500 kcal", "kcal", False),
+    ],
+)
+def test_a_stated_number_is_one_beside_its_unit_in_his_own_words(
+    value: float, said: str, unit: str, ok: bool
+) -> None:
+    assert _owner_said(value, (said,), unit=unit) is ok
+    assert not _owner_said(value, (), unit=unit)
+
+
+def test_a_barcodes_digits_are_no_weight() -> None:
+    code = "5000112637922"
+    assert not _owner_said(922, (f"log {code[:10]} {code[10:]} g",), unit="grams", besides=code)
+    assert _owner_said(330, (f"log {code}, 330 ml",), unit="grams", besides=code)
+    # A weight typed right after the code, a space between, is still his weight.
+    assert _owner_said(330, (f"{code} 330ml",), unit="grams", besides=code)
+    assert _owner_said_code(code, (f"{code} 330ml",))
+
+
+def test_a_barcode_is_his_only_when_he_typed_it() -> None:
+    code = "5000112637922"
+    assert _owner_said_code(code, (f"log {code}",))
+    assert _owner_said_code(code, ("log 5000 1126-37922 please",))
+    assert not _owner_said_code(code, ("log 50001126379221",))
+    assert not _owner_said_code(code, ("log this can",))
+    assert not _owner_said_code(code, ())
+
+
+@pytest.mark.parametrize(
+    ("words", "ok"),
+    [
+        ("undo", True),
+        ("undo that", True),
+        ("no, scrap it", True),
+        ("delete it", True),
+        ("remove that please", True),
+        # A no answers a total; it never takes a logged meal off.
+        ("no", False),
+        ("nope", False),
+        ("cancel", False),
+        ("never mind", False),
+        ("undo the eggs and add toast", False),
+    ],
+)
+def test_only_an_undo_word_takes_a_logged_meal_off(words: str, ok: bool) -> None:
+    assert is_undo(words) is ok

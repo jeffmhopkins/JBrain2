@@ -38,7 +38,7 @@ typedef struct {
 
 static clock_t_ s_clock;
 static const ui_icon_t ICON = {UI_GLYPH_CLOCK, 0};
-static const char *const NIGHT_NAMES[] = {"Red", "Amber", "Grey"};
+static const char *const NIGHT_NAMES[] = {"Red", "Amber", "Grey"};  /* spelling-ok: respelled with the next firmware build */
 
 static void show(app_t *self, view_t v);
 
@@ -84,7 +84,7 @@ static void face_pressed(lv_event_t *e)
         return;
     }
     if (!fill) {
-        ring_drop(c); /* released early, or moved: cancelled quietly */
+        ring_drop(c); /* released early, or moved: canceled quietly */
         return;
     }
     if (!c->ring) c->ring = ui_hold_ring(c->view, p.x, p.y, c->ring_color);
@@ -144,7 +144,7 @@ static void build_face(app_t *self, lv_obj_t *v)
     c->sig = face_sig();
     c->ring = NULL;
     c->hold = (ui_hold_t){0};
-    /* The ring in the night colour when the night face is on — never a bright stroke in the dark —
+    /* The ring in the night color when the night face is on — never a bright stroke in the dark —
        and steel by day. */
     c->ring_color = f.night ? f.color : UI_C_STEEL;
     lv_obj_add_flag(v, LV_OBJ_FLAG_CLICKABLE);

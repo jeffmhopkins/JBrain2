@@ -12,7 +12,7 @@ typedef enum {
     SET_NOTIF_QUIET,  /* refuse them during night hours */
     SET_NOTIF_CHIME,
     SET_NIGHT_ON,
-    SET_NIGHT_COLOR,  /* 0 red, 1 amber, 2 grey */
+    SET_NIGHT_COLOR,  /* 0 red, 1 amber, 2 gray */
     SET_NIGHT_FROM,   /* minute of day; the same window is the notice quiet hours */
     SET_NIGHT_TO,
     SET_SHOW_DATE,    /* the day and date under the clock face */

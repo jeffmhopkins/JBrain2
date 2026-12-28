@@ -146,7 +146,7 @@ export function bar(w: Walk): Bar[] {
 const KEY = "jbrain.watchWalk";
 const WATCH_ID = /^[0-9a-fA-F-]{1,64}$/;
 
-/** What survives the page being closed: where the walk stopped and what it learnt. Not a busy
+/** What survives the page being closed: where the walk stopped and what it learned. Not a busy
  *  or failed step, which is shown afresh. */
 export function save(w: Walk, store: Storage = localStorage): void {
   try {

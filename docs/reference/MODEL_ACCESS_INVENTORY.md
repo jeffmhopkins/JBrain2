@@ -43,7 +43,7 @@
 > **What this is.** A factual inventory of every place in this tree that loads, unloads, admits,
 > warms, evicts, measures, or *demands* a model — across all five things that consume this box's
 > unified memory. It is the evidence base for `LOCAL_MODEL_ACCESS_PLAN.md`. It contains no waves,
-> no recommendations, and no judgements.
+> no recommendations, and no judgments.
 
 > **Why it exists.** Four successive plans for this work were withdrawn after cold review. Every
 > one died the same way: a claim asserted from a docstring, a log label, an env-var name, or a
@@ -463,7 +463,7 @@ Notes on the load chokepoint itself (all of L1–L7 pass through it):
 - Two branches skip that gate, quoted:
   `local_gateway.py:757-766`
   ```
-          if self._gpu_probe is None:  # no probe wired: the prior, unguarded behaviour
+          if self._gpu_probe is None:  # no probe wired: the prior, unguarded behavior
               try:
                   await _do_load()
               finally:
@@ -2541,7 +2541,7 @@ turn; **(c)** agent-initiated, no human waiting; **(d)** scheduled/background.
 | tasks tick | `jbrain/tasks/scheduler.py:28` `TICK_INTERVAL_SECONDS = 60.0` | `jbrain/main.py:1096` |
 | plan continuation sweep | `jbrain/agent/continuation.py:62` `SWEEP_INTERVAL_S = 15` | `jbrain/main.py:1116` `        plan_continuation_task = asyncio.create_task(` |
 | warm keeper | `jbrain/llm/warm_keeper.py:63-64` `        interval_ready: float = 60.0,` / `        interval_wait: float = 5.0,` | `jbrain/main.py:1176` |
-| jpet tick | `jbrain/jpet/scheduler.py:27` `TICK_INTERVAL_SECONDS = 30.0` — `jbrain/jpet/scheduler.py:8` `queue, so the pet always takes second seat to real processing: it resolves the single` / `:9` `owner principal, ensures the pet, and touches `last_tick_at`. No LLM, no behaviour, no` | `jbrain/main.py:1137` |
+| jpet tick | `jbrain/jpet/scheduler.py:27` `TICK_INTERVAL_SECONDS = 30.0` — `jbrain/jpet/scheduler.py:8` `queue, so the pet always takes second seat to real processing: it resolves the single` / `:9` `owner principal, ensures the pet, and touches `last_tick_at`. No LLM, no behavior, no` | `jbrain/main.py:1137` |
 | intake reaper | `jbrain/intake/sweep.py:21` `REAP_INTERVAL_SECONDS = 15 * 60` — no router call in the module (`grep LlmRouter jbrain/intake/sweep.py` → no hit) | `jbrain/main.py:1121` |
 
 Code-mode pause on the worker (`jbrain/worker.py:452-456`):
@@ -3097,7 +3097,7 @@ Reader, `settings_store.py:886`–`:890`:
 ```
     async def llm_local_auto_restore(self, ctx: SessionContext) -> bool:
         """Whether the evictor may restore displaced models at end of turn. Defaults to True
-        (the long-standing behaviour) — only an explicit stored `False` turns it off, so a
+        (the long-standing behavior) — only an explicit stored `False` turns it off, so a
         garbled value can never silently leave the box refusing to restore."""
         return await self.get(ctx, LLM_LOCAL_AUTO_RESTORE_KEY, True) is not False
 ```
@@ -3187,7 +3187,7 @@ Stored, `:205` `        self._auto_restore_loader = auto_restore_loader`, with t
         # took — models come back only when a turn actually needs them. It exists because a
         # restore is a model load the owner did not ask for at that moment, and while
         # diagnosing the box "nothing loads unless I say so" has to be reachable from the
-        # PWA. Absent loader → on, the long-standing behaviour.
+        # PWA. Absent loader → on, the long-standing behavior.
 ```
 Accessor, `:267`–`:274`:
 ```

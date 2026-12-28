@@ -59,7 +59,7 @@ async def test_the_reading_run_asks_and_the_message_waits_for_the_answer(
     assert (asked.state, asked.options, asked.answer) == ("waiting", ("16:9", "Square"), None)
     # One open at a time.
     with pytest.raises(Refused, match="already asked"):
-        await questions.ask(owner, relay_id, run, "And the colour?")
+        await questions.ask(owner, relay_id, run, "And the color?")
     # Its turn ends, and the message is still being read: no reply yet.
     await _end(maker, owner, there, run)
     assert await relays.finish(owner) == []

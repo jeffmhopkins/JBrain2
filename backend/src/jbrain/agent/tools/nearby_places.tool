@@ -1,6 +1,6 @@
 ---
 name: nearby_places
-version: 1
+version: 2
 permission: web
 params:
   type: object
@@ -21,6 +21,6 @@ Find businesses and amenities near the owner, in one step: "nearest gas station"
 (or their last known one, and says so) and OpenStreetMap. Returns names, distance and
 compass direction, street address and opening hours when mapped, and a directions link
 for each. Use this instead of web_search, web_fetch or browse for anything "near me": map
-and review sites block automated reading. Only a coarse search square of a few kilometres
+and review sites block automated reading. Only a coarse search square of a few kilometers
 leaves the box, never the owner's exact position. Distances are straight-line; say so if
 the owner asks about driving time. If nothing is found, offer a wider radius.

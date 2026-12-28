@@ -779,7 +779,7 @@ class Component extends DCLogic {
           msgs: q("When's low tide today?", 'Low 14:52, high 21:07.', false)
             .concat(q('Good for rock pools later?', 'Yes. Go after 14:00, back up the beach by 16:30.', false)) },
         { id: 'j3', title: 'T-Rex fossils', when: 'Yesterday 19:40', from: 'panel', more: true,
-          msgs: q('How big was a T-Rex?', 'About 12 metres long and 4 metres tall at the hip. Longer than a bus.', true)
+          msgs: q('How big was a T-Rex?', 'About 12 meters long and 4 meters tall at the hip. Longer than a bus.', true)
             .concat(q("Where's the best one ever found?", 'Sue, in Chicago. About 90% of the skeleton was found.', true)) },
         { id: 'j4', title: 'Desk panel', when: 'Yesterday 07:58', from: 'panel', msgs: q('Turn the porch light off at eleven.', 'Done. The porch light goes off at 11:00 tonight.', true) },
         { id: 'j5', title: 'Car insurance renewal', when: 'Sat 16:10', from: 'app', more: true, msgs: q('When does the car insurance renew?', 'On the 28th. I added a reminder for the 21st.', false) },
@@ -819,7 +819,7 @@ class Component extends DCLogic {
   // The box's whole conversation behind a thread; the panel holds a window of it (see win).
   historySeed() {
     const jerv = [
-      ['How big was a T-Rex?', 'About 12 metres long and 4 metres tall at the hip. Longer than a bus.'],
+      ['How big was a T-Rex?', 'About 12 meters long and 4 meters tall at the hip. Longer than a bus.'],
       ['How heavy?', 'Around 8 tonnes, as much as a big elephant and a half.'],
       ['When did it live?', 'At the very end of the dinosaurs, 68 to 66 million years ago.'],
       ['Where?', 'Western North America: Montana, the Dakotas, Wyoming and up into Canada.'],
@@ -883,12 +883,12 @@ class Component extends DCLogic {
   }
 
   // Listen reads a reply in the PWA's voice, about 2.5 words a second; the panel does not know
-  // the length until the box has synthesised the last sentence, so only the text's share is drawn.
+  // the length until the box has synthesized the last sentence, so only the text's share is drawn.
   speechSecs(m) {
     return Math.max(2, Math.round(m.text.split(/\s+/).length / 2.5));
   }
 
-  // Plays one reply; any other stops. The box synthesises sentence by sentence, so there is a
+  // Plays one reply; any other stops. The box synthesizes sentence by sentence, so there is a
   // short "starting" while the first one is made.
   listenTo(m) {
     const b = this.base(this.state);
@@ -1193,7 +1193,7 @@ class Component extends DCLogic {
     if (m) this.playListen(m);
   }
 
-  // Deep red first: it is the colour least disruptive to dark-adapted eyes, and on an AMOLED
+  // Deep red first: it is the color least disruptive to dark-adapted eyes, and on an AMOLED
   // dim digits on black light almost nothing else in the room.
   nightPalette() {
     return {
@@ -1491,7 +1491,7 @@ class Component extends DCLogic {
     if (!s.rec || s.rec.frozen) return;
     const to = s.rec.to;
     const secs = s.rec.secs;
-    if (!send) { this.put({ rec: null }); this.say('Cancelled — nothing sent'); return; }
+    if (!send) { this.put({ rec: null }); this.say('Canceled — nothing sent'); return; }
     if (secs < 0.6) { this.put({ rec: null }); this.say('Hold KEY the whole time you talk'); return; }
     const said = {
       jerv: ['Remind me to call the vet tomorrow at nine.', 'Turn the porch light off at eleven.'],
@@ -1989,7 +1989,7 @@ class Component extends DCLogic {
         if (b.ring) { this.put({ ring: null, off: false }); this.say('Alarm stopped'); return; }
         if (b.notes.length && (b.noteOpen || !(b.screen === 'clock' && b.clockView === 'face'))) { this.put({ notes: b.notes.slice(1), noteOpen: false, noteAge: 0 }); this.say('Dismissed — no answer sent'); return; }
         if (b.listen) { clearInterval(this.listenTimer); clearTimeout(this.listenStart); this.put({ listen: null }); return; }
-        if (b.calib) { this.put({ calib: null }); this.say('Calibration cancelled — old one kept'); return; }
+        if (b.calib) { this.put({ calib: null }); this.say('Calibration canceled — old one kept'); return; }
         if (b.menu) { this.put({ menu: null }); return; }
         if (b.recent) { this.put({ recent: null }); return; }
         this.put({ screen: 'home', page: 0, rec: null, playing: null, off: false });

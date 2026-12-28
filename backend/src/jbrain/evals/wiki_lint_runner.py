@@ -1,7 +1,7 @@
 """LLM-in-the-loop calibration for the wiki_lint (Wave B) verifier prompts.
 
 Drives the REAL `wiki.lint.contradiction` / `wiki.lint.stale` system prompts + schemas (imported
-from `jbrain.wiki.lint`, so a prompt edit is calibrated verbatim) over labelled cases and scores
+from `jbrain.wiki.lint`, so a prompt edit is calibrated verbatim) over labeled cases and scores
 precision/recall — the false-positive guard the disabled-in-prod state is waiting on
 (docs/archive/WIKI_LINT_PLAN.md §7 criterion 8, §8 criterion 9).
 

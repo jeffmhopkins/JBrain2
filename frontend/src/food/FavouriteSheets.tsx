@@ -1,5 +1,5 @@
-// Favourites (FOOD_TRACKER_PLAN.md F4; logging-flow.html "Make a favourite" and "Favourites").
-// A favourite is a whole named meal: made from a logged meal by its star or a long press, and
+// Favorites (FOOD_TRACKER_PLAN.md F4; logging-flow.html "Make a favorite" and "Favourites").
+// A favorite is a whole named meal: made from a logged meal by its star or a long press, and
 // logged again in one tap with no review, because its count was approved once already. Undo
 // on the toast covers a mis-tap.
 
@@ -23,7 +23,7 @@ export function MakeFavouriteSheet({
   const [error, setError] = useState<string | null>(null);
   const items = [...meal.items].sort((a, b) => a.position - b.position);
   return (
-    <Sheet title="Make a favourite" onClose={onClose}>
+    <Sheet title="Make a favorite" onClose={onClose}>
       <div className="food-fav">
         <div className="food-items">
           {items.map((i) => (
@@ -69,7 +69,7 @@ export function MakeFavouriteSheet({
             });
           }}
         >
-          <StarIcon size={16} filled /> Save favourite
+          <StarIcon size={16} filled /> Save favorite
         </button>
       </div>
     </Sheet>
@@ -111,11 +111,11 @@ export function FavouritesSheet({
   }
 
   return (
-    <Sheet title="Favourites" onClose={onClose}>
+    <Sheet title="Favorites" onClose={onClose}>
       <div className="food-fav">
         {favourites.length === 0 ? (
           <p className="food-hint">
-            No favourites yet. Hold a logged meal, or tap its star, to save it under a name.
+            No favorites yet. Hold a logged meal, or tap its star, to save it under a name.
           </p>
         ) : (
           <>
@@ -123,7 +123,7 @@ export function FavouritesSheet({
               <SearchIcon size={16} />
               <input
                 className="food-input"
-                aria-label="Search favourites"
+                aria-label="Search favorites"
                 placeholder="Search by name"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}

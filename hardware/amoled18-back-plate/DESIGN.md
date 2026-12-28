@@ -21,7 +21,7 @@ are in the front shell, so the plate has no other openings.
   default still has 1.85 mm spare at each end beyond it. A 40 mm cell such as an 852540 doesn't
   fit flat or on its edge once its wires have room.
 - **Clearances.** The console warns `TIGHT` when anything comes within 0.5 mm of the cell and
-  refuses to export under 0.2 mm, because real cells run up to half a millimetre over.
+  refuses to export under 0.2 mm, because real cells run up to half a millimeter over.
 - **Bracing.** A 45° chamfer where the walls meet the floor (`wall_chamfer`, 3 mm) and a 45°
   flare where each tower meets it (`tower_flare`, 2 mm). Both shrink near the cell to stay
   0.5 mm off its bottom edge, so they never lift it.
@@ -113,7 +113,7 @@ cover's shape:
 - **Box size.** The cell lies on that long flat wall, as far along it as its corners allow 0.5 mm
   from the rounded corners. The box is then made just long enough that the head clears the top of
   the cell (in the print frame) plus tape, foam, wires and `extra_clearance`, but its short wall
-  is never shorter than `stand_front_min`. The box is modelled in its print frame; `part = stand`
+  is never shorter than `stand_front_min`. The box is modeled in its print frame; `part = stand`
   shows it lying as it's used (`stand_pose()` in the `.scad`).
 - **Printing.** Standing on its floor, the box's walls are vertical and its cut end slopes at
   `stand_angle`, so it prints with no supports; the band's walls lean at that angle too, the
@@ -166,7 +166,7 @@ stock case is 3.85 × 24 × 28 mm; the stock back label window is 27.6 × 27.6 m
 
 Every image in these guides is rendered from the model: `renders/make_renders.sh` rebuilds them
 all (OpenSCAD 2021+; on a headless machine it uses `xvfb-run`). The figure sources are in
-`renders/src/`; the labelled ones draw their dimension lines and text in OpenSCAD itself
+`renders/src/`; the labeled ones draw their dimension lines and text in OpenSCAD itself
 (`renders/src/annot.scad`), so a change to the model only needs a re-run.
 
 The photoreal shots on the README, `renders/hero-<plate|stand>-<orange|black>.jpg`, come from

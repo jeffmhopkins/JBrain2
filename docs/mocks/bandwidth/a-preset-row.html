@@ -87,8 +87,8 @@ const LADDER = {
   wbfm: [],
 };
 // MEASURED on the real chain, AM only: two equal AM carriers 5 kHz apart, the wanted
-// one modulated at 1 kHz and the neighbour at 1.7 kHz, and this is how far the
-// neighbour's tone lands below the wanted one in the audio. 16 kHz is today's default.
+// one modulated at 1 kHz and the neighbor at 1.7 kHz, and this is how far the
+// neighbor's tone lands below the wanted one in the audio. 16 kHz is today's default.
 const REJECT = { 16000: 0.0, 8000: 14.8, 6000: 85.2, 4000: 110.0, 3000: 103.1 };
 let mode = "am", bw = 8000;
 const SPAN = 24000; // the strip covers -12..+12 kHz
@@ -97,7 +97,7 @@ function bins() {
   const wf = document.getElementById("wf"); wf.innerHTML = "";
   const W = wf.clientWidth || 358;
   const x = (hz) => ((hz + SPAN / 2) / SPAN) * W;
-  // Wanted station: carrier at 0, sidebands out to +/-4 kHz. Neighbour at +5 kHz.
+  // Wanted station: carrier at 0, sidebands out to +/-4 kHz. Neighbor at +5 kHz.
   for (let hz = -11800; hz <= 11800; hz += 200) {
     const d0 = Math.abs(hz), d1 = Math.abs(hz - 5000);
     let h = 4 + Math.random() * 5;                                  // noise floor
@@ -155,10 +155,10 @@ function draw() {
   // rather than guessing, which is the whole point of putting it on screen.
   const r = document.getElementById("rej"), db = mode === "am" ? REJECT[bw] : null;
   if (db === null || db === undefined) {
-    r.className = "rej"; r.innerHTML = "<span>Neighbour at +5 kHz</span><b>—</b>";
+    r.className = "rej"; r.innerHTML = "<span>Neighbor at +5 kHz</span><b>—</b>";
   } else {
     r.className = "rej " + (db >= 40 ? "good" : "bad");
-    r.innerHTML = "<span>Neighbour at +5 kHz</span><b>" +
+    r.innerHTML = "<span>Neighbor at +5 kHz</span><b>" +
       (db >= 40 ? "−" + db.toFixed(0) + " dB" : db < 1 ? "as loud as the station" : "−" + db.toFixed(0) + " dB") + "</b>";
   }
   place();

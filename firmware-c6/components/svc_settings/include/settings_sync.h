@@ -21,7 +21,7 @@
 /* The panel-settings answer: thirteen `"xx":[nnnn,nnnn]` and the version, with room. */
 #define SYNC_BODY_MAX 512
 #define SYNC_PATH "/endpoint/panel-settings"
-/* A request still signalled after it was fetched (the apply and the next report cross) is
+/* A request still signaled after it was fetched (the apply and the next report cross) is
  * fetched again no sooner than this. */
 #define SYNC_REFETCH_MS 15000
 
@@ -41,7 +41,7 @@ typedef struct {
 void settings_sync_query(int32_t (*get)(setting_t), char *out, size_t cap);
 /* The pickup's `X-Panel-Settings`: the queue's version, 0 for none or anything not a number. */
 uint32_t settings_sync_header(const char *header);
-/* Whether to fetch: a version is signalled that was not fetched, or fetched SYNC_REFETCH_MS ago. */
+/* Whether to fetch: a version is signaled that was not fetched, or fetched SYNC_REFETCH_MS ago. */
 bool settings_sync_due(uint32_t signalled, uint32_t fetched, uint32_t since_fetch_ms);
 /* `{"v":N,"s":{"xx":[value,base],…}}`. A short name this panel does not take is skipped. False on
  * anything that is not that shape. */

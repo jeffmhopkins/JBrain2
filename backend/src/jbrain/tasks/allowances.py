@@ -11,7 +11,7 @@ approval card's "This chat" writes (`SqlSettingsStore.grant_casts`), keyed to th
 creates and expiring `WINDOW_S` after the run starts, so the tool's own gate stays the only
 gate and that chat asks again once the window is up. Past-chat search is narrower still: the
 run writes its own answered ask (`ChatSearchAsks.grant_task`), claimed by that run alone and
-honoured by the database for `TASK_WINDOW`, and only the run's own turn is handed it.
+honored by the database for `TASK_WINDOW`, and only the run's own turn is handed it.
 
 The switched-off groups bind the run's own turn only. A later turn in that chat (a plan step,
 the owner typing) gets the chat's ordinary tools, and needs an owner step to exist at all.

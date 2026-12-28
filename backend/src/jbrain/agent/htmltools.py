@@ -5,10 +5,10 @@ figure (`agent/drawtools.py`, `draw/page.py`). What a page is stays what that to
 it, and these constants are why a card looks the same:
 
 - It renders OPAQUE on a themed ground — a transparent PNG gets flattened onto an
-  unknown colour somewhere downstream, and light text on it disappears.
+  unknown color somewhere downstream, and light text on it disappears.
 - It renders at 2x, so type survives the downscale every vision path applies.
 - `docs/reference/DESIGN.md` keeps the tool-view registry closed and bars
-  model-authored markup, URLs and colour from the DOM; a rendered image is not DOM, so
+  model-authored markup, URLs and color from the DOM; a rendered image is not DOM, so
   the expressiveness costs the PWA nothing.
 
 The renderer has no network, so `jbrain-image:<id>` refs in the markup are inlined here,

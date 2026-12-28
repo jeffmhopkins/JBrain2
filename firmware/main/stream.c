@@ -4,7 +4,7 @@
 
 /* Every per-chunk decision about the speaker (plan §7.4), kept free of ESP-IDF so the host suite
  * drives it with a fake clock. Four tasks touch `stream_t` and each word has one writer; the
- * orderings below are the whole of the synchronisation, so each one says what it pairs with. */
+ * orderings below are the whole of the synchronization, so each one says what it pairs with. */
 
 #define SEQ_MASK 0xFFFFFFu
 #define SEQ_HALF 0x800000u

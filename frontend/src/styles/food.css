@@ -168,7 +168,7 @@
     animation: none;
   }
 }
-/* The docked bar (health-tabs/logging-flow.html frame 3): four labelled columns on a
+/* The docked bar (health-tabs/logging-flow.html frame 3): four labeled columns on a
    full-width glass bar, Photo filled. Clear of the gesture handle; the list fades out under it. */
 .food-dock-fade {
   position: absolute;
@@ -500,7 +500,7 @@
   opacity: 0;
   transition: opacity 0.15s;
 }
-/* Hidden until its first frame plays, or a WebView stretches its grey poster over it. */
+/* Hidden until its first frame plays, or a WebView stretches its gray poster over it. */
 .photo-camera video.on {
   opacity: 1;
 }
@@ -617,6 +617,46 @@
 }
 .photo-camera-shutter:disabled {
   opacity: 0.5;
+}
+/* The shot held as a still (PhotoCamera `review`): over the live lens, framed as it was, with a
+   large white check to use it and Retake beside it, both clear of the gesture bar. */
+.photo-camera-still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photo-camera-accept {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: #000;
+  cursor: pointer;
+  box-shadow: 0 0 0 6px color-mix(in srgb, #fff 30%, transparent);
+}
+.photo-camera-accept:active {
+  transform: scale(0.96);
+}
+.photo-camera .photo-camera-retake {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, #000 55%, transparent);
+  color: #fff;
+  font: inherit;
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  cursor: pointer;
 }
 .food-btn {
   min-height: 44px;
@@ -1478,7 +1518,7 @@
   background: color-mix(in srgb, var(--text) 4%, transparent);
 }
 
-/* The night sheet: a lane per stage, joined where the stage changes; colours as the card's bar. */
+/* The night sheet: a lane per stage, joined where the stage changes; colors as the card's bar. */
 .sn {
   display: flex;
   flex-direction: column;
@@ -1725,7 +1765,7 @@ button.food-est-note {
   cursor: pointer;
 }
 /* Jerv's sleep cards in chat (SleepChatCard.tsx): one compact card per question, in the Today
-   tab's stage colours with Trends' Glow. */
+   tab's stage colors with Trends' Glow. */
 .slc {
   padding: 12px 14px;
   margin: 4px 0;
@@ -2454,7 +2494,7 @@ button.food-est-note {
   cursor: pointer;
 }
 
-/* The stand-in for a meal photo (FoodIcon): the glyph in its family's word colour on that
+/* The stand-in for a meal photo (FoodIcon): the glyph in its family's word color on that
    family's tint, so a drink reads apart from a meal before the name does. Last in the file so
    it overrides the photo boxes' neutral background. */
 .food-ico {

@@ -235,7 +235,7 @@ class WatchWork(context: Context) : WatchSteps {
         if (looking.isNotEmpty() || !hasLocalNetwork()) return
         stopped = false
         // Wireless debugging takes new ports each time it is turned on: what an earlier look saw
-        // would be dialled at once instead of waiting for the watch's new announcement.
+        // would be dialed at once instead of waiting for the watch's new announcement.
         found.clear()
         pairAt = null
         listOf(WatchLink.PAIRING_SERVICE, WatchLink.CONNECT_SERVICE).forEach { type ->

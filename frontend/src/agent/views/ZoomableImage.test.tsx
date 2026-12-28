@@ -148,7 +148,7 @@ describe("ZoomableImage taps", () => {
     expect(onTap).not.toHaveBeenCalled();
   });
 
-  it("a cancelled touch is never a tap, and unmounting drops a pending close", () => {
+  it("a canceled touch is never a tap, and unmounting drops a pending close", () => {
     vi.useFakeTimers();
     const onTap = vi.fn();
     const { unmount } = render(<ZoomableImage src="/a.png" alt="a" onTap={onTap} />);

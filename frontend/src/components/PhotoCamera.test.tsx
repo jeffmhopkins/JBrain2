@@ -1,6 +1,9 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { type ReactNode, useCallback } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { closeTopModalLayer, useModalLayerCount } from "../backLayers";
 import type { StartCamera } from "../faceCam";
+import { useBackGesture } from "../useBackGesture";
 import { PhotoCamera, chip, zoomStops } from "./PhotoCamera";
 
 const still = { jpeg: new Blob(["x"], { type: "image/jpeg" }), width: 4, height: 3 };
@@ -174,7 +177,7 @@ describe("PhotoCamera", () => {
     fireEvent.click(screen.getByRole("button", { name: "Phone camera" }));
     await act(async () => started({ stream: null, stop, grab: vi.fn() }));
     expect(stop).toHaveBeenCalledTimes(1);
-    // The dark screen keeps its X, for a picker cancelled without the page losing focus.
+    // The dark screen keeps its X, for a picker canceled without the page losing focus.
     expect(screen.getByRole("button", { name: "Close camera" })).toBeInTheDocument();
     act(() => {
       window.dispatchEvent(new Event("focus"));
@@ -209,5 +212,158 @@ describe("PhotoCamera", () => {
     await act(async () => undefined);
     unmount();
     expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  describe("with a still to review", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    // App's own wiring: the open layers mirrored into history, a popstate closing the top one.
+    function WithBack({ children }: { children: ReactNode }) {
+      const depth = useModalLayerCount();
+      useBackGesture(
+        depth,
+        useCallback(() => void closeTopModalLayer(), []),
+      );
+      return children;
+    }
+
+    async function shot(onClose = vi.fn(), withBack = false) {
+      // jsdom has no object URLs of its own.
+      URL.createObjectURL = vi.fn(() => "blob:still");
+      URL.revokeObjectURL = vi.fn();
+      const stop = vi.fn();
+      const grab = vi.fn(async () => still);
+      let fail: () => void = () => undefined;
+      const camera = vi.fn<StartCamera>(async (_facing, onFail) => {
+        fail = onFail;
+        return { stream: null, stop, grab };
+      });
+      const onPhoto = vi.fn();
+      const ui = (
+        <PhotoCamera
+          camera={camera}
+          onPhoto={onPhoto}
+          onClose={onClose}
+          onPhoneCamera={vi.fn()}
+          onLibrary={vi.fn()}
+          review
+        />
+      );
+      render(withBack ? <WithBack>{ui}</WithBack> : ui);
+      await act(async () => undefined);
+      const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
+      vi.spyOn(video, "pause").mockImplementation(() => undefined);
+      const play = vi.spyOn(video, "play").mockResolvedValue(undefined);
+      fireEvent.playing(video);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      return { onPhoto, camera, stop, grab, play, onClose, video, fail: () => act(() => fail()) };
+    }
+
+    it("holds the shot as a still, with a check to use it and Retake", async () => {
+      const { onPhoto } = await shot();
+      expect(onPhoto).not.toHaveBeenCalled();
+      expect(screen.getByRole("img", { name: "The shot just taken" })).toHaveAttribute(
+        "src",
+        "blob:still",
+      );
+      // Nothing that would leave the still: no shutter, flip, phone camera or photos.
+      expect(screen.queryByRole("button", { name: "Take photo" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Flip camera" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Phone camera" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Choose from phone" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Use photo" }));
+      expect(onPhoto).toHaveBeenCalledTimes(1);
+      expect(onPhoto.mock.calls[0]?.[0].name).toBe("photo.jpg");
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:still");
+    });
+
+    it("goes back to the live view on Retake, keeping the lens it has", async () => {
+      const { onPhoto, camera, stop, grab, play, video } = await shot();
+      fireEvent.click(screen.getByRole("button", { name: /Retake/ }));
+      expect(screen.queryByRole("img", { name: "The shot just taken" })).toBeNull();
+      expect(play).toHaveBeenCalled();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:still");
+      // The same lens, never let go: Retake is live at once.
+      expect(camera).toHaveBeenCalledTimes(1);
+      expect(stop).not.toHaveBeenCalled();
+      // Not on the paused frame: the shutter waits for the lens to play again.
+      expect(screen.getByRole("button", { name: "Take photo" })).toBeDisabled();
+      fireEvent.playing(video);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      expect(grab).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByRole("button", { name: "Use photo" }));
+      expect(onPhoto).toHaveBeenCalledTimes(1);
+    });
+
+    it("takes Back from a still as Retake, and from the live view as close", async () => {
+      const { onPhoto, onClose } = await shot();
+      act(() => {
+        closeTopModalLayer();
+      });
+      expect(screen.queryByRole("img", { name: "The shot just taken" })).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      act(() => {
+        closeTopModalLayer();
+      });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(onPhoto).not.toHaveBeenCalled();
+    });
+
+    it("gives the still its own history entry, so Back retakes and stays in the camera", async () => {
+      const push = vi.spyOn(window.history, "pushState");
+      const go = vi.spyOn(window.history, "go").mockImplementation(() => undefined);
+      const onClose = vi.fn();
+      await shot(onClose, true);
+      // The root trap, the camera, and the still: one entry each.
+      expect(push).toHaveBeenCalledTimes(3);
+      act(() => window.dispatchEvent(new PopStateEvent("popstate")));
+      expect(screen.queryByRole("img", { name: "The shot just taken" })).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      // The still's entry was the one Back used: the camera's is still there, nothing re-pushed.
+      expect(push).toHaveBeenCalledTimes(3);
+      expect(go).not.toHaveBeenCalled();
+      act(() => window.dispatchEvent(new PopStateEvent("popstate")));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("unwinds the still's entry when it is used, not one more", async () => {
+      const push = vi.spyOn(window.history, "pushState");
+      const go = vi.spyOn(window.history, "go").mockImplementation(() => undefined);
+      await shot(vi.fn(), true);
+      fireEvent.click(screen.getByRole("button", { name: "Use photo" }));
+      expect(go).toHaveBeenCalledTimes(1);
+      expect(go).toHaveBeenCalledWith(-1);
+      expect(push).toHaveBeenCalledTimes(3);
+    });
+
+    it("puts focus on Use photo, and shows the still as kept, not mirrored", async () => {
+      await shot();
+      expect(screen.getByRole("button", { name: "Use photo" })).toHaveFocus();
+      fireEvent.click(screen.getByRole("button", { name: /Retake/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Flip camera" }));
+      await act(async () => undefined);
+      const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
+      vi.spyOn(video, "pause").mockImplementation(() => undefined);
+      fireEvent.playing(video);
+      expect(video).toHaveClass("mirror");
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      expect(screen.getByRole("img", { name: "The shot just taken" })).not.toHaveClass("mirror");
+    });
+
+    it("keeps the still clear of a lens that fails under it", async () => {
+      const { fail } = await shot();
+      fail();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("button", { name: "Use photo" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /Retake/ }));
+      expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t open the camera here.");
+    });
+
+    it("lets go of a still the camera closes over", async () => {
+      await shot();
+      // The camera unmounts with its still up: backed out of, or the screen left.
+      cleanup();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:still");
+    });
   });
 });

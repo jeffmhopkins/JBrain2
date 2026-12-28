@@ -387,7 +387,7 @@ def _slew(values: np.ndarray, fall_db_s: float, rise_db_s: float) -> np.ndarray:
 
 
 def _short_at(loud: Loudness, times: np.ndarray) -> np.ndarray:
-    """The bed's short-term loudness centred on each file time (a reading covers the 3 s
+    """The bed's short-term loudness centered on each file time (a reading covers the 3 s
     before it ends, so the one ending 1.5 s later is the one around t)."""
     idx = np.clip(np.round((times + 1.5) / STEP_S).astype(int) - 1, 0, len(loud.short) - 1)
     return loud.short[idx]

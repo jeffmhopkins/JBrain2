@@ -5,7 +5,7 @@
 > **Decided and built, all three sections (owner, 2026-10-13):** places and villagers and
 > pets (their sections' decisions), and beds, variant B (§3's decision block). The owner
 > asked for these three map follow-ups on 2026-10-13; the independent review is
-> `REVIEW.md`. Behaviour sources:
+> `REVIEW.md`. Behavior sources:
 > `docs/plans/MINECRAFT_BEDROCK_PLAN.md`:
 > - the saved places (`app.mc_places`, migration 0228's docstring) and §M24's goal chests;
 > - §M4e, the entity index (*Not built (later): pets and villagers on the map*);
@@ -173,7 +173,7 @@ count chests within 48 blocks of them (§M24).
   - *Wormhole gate 1 leads here, from X 30 · Z 14* (violet), when a gate is aimed at it;
   - ***Goals count chests within 48 blocks*** *(the circle) · 9 of 23 iron blocks toward Get
     23 iron blocks*. That is §M24's count. The **48-block circle** is drawn round the
-    tapped place: a 1.5 px hairline in the player's colour over a halo, with a 10 % wash.
+    tapped place: a 1.5 px hairline in the player's color over a halo, with a 10 % wash.
     It is round because M24's reach is measured across, and so it never reads as a
     beacon's dashed square or the scan's viewfinder corners.
   - **Point BlockyFox's Tricorder here**. This is an owner action that changes a player's
@@ -253,7 +253,7 @@ live. In the app the owner sees everything: Dave's in-game rules (own pets first
     - map: cartographer;
     - person: everyone else, unemployed and nitwit included.
   - A **pet** is a paw tile ringed in its owner's color. A **named mob** is a neutral tag
-    tile. Both are labelled with their names.
+    tile. Both are labeled with their names.
 - **A villager card** gives:
   - the job glyph, ***Librarian · Expert***, a *job locked in* pill (it has been traded
     with), *in the village of 23*;

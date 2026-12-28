@@ -858,7 +858,7 @@ async function locateMe(d: LocationDeps, phoneId: string | null): Promise<LatLon
 
 // --- Day ------------------------------------------------------------------
 
-/** The place band under the time bar: each stop in its place's color, trips in grey. */
+/** The place band under the time bar: each stop in its place's color, trips in gray. */
 function bandsOf(visits: Visit[], slots: Map<string, number>): Band[] {
   return visits.map((v) => ({
     key: `${v.kind}-${v.start}`,

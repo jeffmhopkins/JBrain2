@@ -647,7 +647,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (typeof
 setInterval(() => { if (S.server === 'running') { S.uptimeMin++; S.online.forEach(o => o.min++); render(); } }, 60000);
 if (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) { S.theme = 'light'; document.documentElement.dataset.theme = 'light'; }
 
-/* ---- the surrounding Ops stack (static neighbours, so the new card is judged in place) ---- */
+/* ---- the surrounding Ops stack (static neighbors, so the new card is judged in place) ---- */
 function vitalsMini() {
   const h = [6,9,7,12,15,11,8,6,10,14,9,7,5,8,11,13,9,6];
   return `<div class="vitals" aria-label="GPU 14%, synced"><div class="cols">${h.map(x => `<i style="height:${x}px"></i>`).join('')}</div><b class="num">14%</b></div>`;

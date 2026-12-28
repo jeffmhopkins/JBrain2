@@ -75,7 +75,7 @@ _STYLE = (
     "shapes, like a picture in a children's book. No text, no letters, no words, no captions, "
     "no speech bubbles."
 )
-_KID = "Soft colours and a cosy mood; nothing frightening, dark, sad or violent."
+_KID = "Soft colors and a cozy mood; nothing frightening, dark, sad or violent."
 # The creature itself, as each face growbot-face.js draws looks.
 _LOOKS: dict[str, str] = {
     "lantern": "a small round robot whose face is two big glowing lantern eyes",
@@ -159,7 +159,7 @@ def build_prompt(ask: Ask, *, face: str, kid: bool) -> tuple[str, str]:
         parts = [
             "One tall picture divided into a 2 by 2 grid of four equal panels separated by thin "
             "plain gutters, read left to right, then top to bottom. Each panel is its own small "
-            "scene from the same dream, in the same style and colours."
+            "scene from the same dream, in the same style and colors."
         ]
         for i, beat in enumerate(cells):
             parts.append(f"{where[i]} panel: {_with_look(beat, look)}.")
@@ -260,7 +260,7 @@ class DreamArt:
         resolution: str = RESOLUTION,
     ) -> bytes:
         """The picture's PNG, or Refused. The whole paint, waits included, runs inside
-        `budget_s`: past it the render is cancelled, which interrupts ComfyUI, so no picture
+        `budget_s`: past it the render is canceled, which interrupts ComfyUI, so no picture
         keeps painting after the stage has given up."""
         render = self.render
         if render is None or not self.on():
@@ -277,7 +277,7 @@ class DreamArt:
         cold = warming is not None or model is None or not render.is_warm(model)
         if warming is None and cold and self.warm() == "started":
             # The load runs as a warm, shielded below, so a paint that runs out of time leaves
-            # the painter loading rather than cancelling the load with it.
+            # the painter loading rather than canceling the load with it.
             warming = self._warming
         try:
             async with asyncio.timeout(budget):

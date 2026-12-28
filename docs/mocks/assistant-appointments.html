@@ -274,7 +274,7 @@
       me('Cancel the standup');
       setTimeout(()=> worked('manage_appointment · staged'), 350);
       setTimeout(()=>{
-        add(`<div class="msg ai">Staged a request to cancel it. Once you approve, it’s marked cancelled — the calendar feed sends a removal to anything subscribed.</div>`);
+        add(`<div class="msg ai">Staged a request to cancel it. Once you approve, it’s marked canceled — the calendar feed sends a removal to anything subscribed.</div>`);
         cancelMode = true;
         const chip = add(`<div class="chip"><svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Review proposal</div>`);
         chip.onclick = openSheet;
@@ -311,7 +311,7 @@
       $('#pDiff').innerHTML = `<div class="col old" style="flex:none;width:46px;text-align:center;"><div class="k">was</div><div class="v">✓</div></div>
         <span class="arrow"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
         <div class="col new" style="border-color:var(--rose)"><div class="k">Team standup · Tue 10:00 AM</div><div class="v" style="color:var(--rose)">Cancelled</div></div>`;
-      $('#pDoneT').textContent='Approved — cancelling';
+      $('#pDoneT').textContent='Approved — canceling';
     } else {
       $('#pTitle').textContent='Reschedule appointment';
       $('#pKind').textContent='appointment · 1 change';
@@ -326,7 +326,7 @@
   sheet.onclick = e => { if(e.target===sheet) sheet.classList.remove('open'); };
   $('#pReject').onclick = ()=>{ sheet.classList.remove('open'); flash('Proposal rejected'); };
   $('#pApprove').onclick = ()=>{ panel.classList.add('enacted');
-    setTimeout(()=>{ sheet.classList.remove('open'); flash(cancelMode?'Standup cancelled':'Dentist moved to Jun 22'); cancelMode=false; }, 1400); };
+    setTimeout(()=>{ sheet.classList.remove('open'); flash(cancelMode?'Standup canceled':'Dentist moved to Jun 22'); cancelMode=false; }, 1400); };
 
   // calendar feed
   const tok = () => 'jbf_' + Math.random().toString(36).slice(2,10) + Math.random().toString(36).slice(2,8);

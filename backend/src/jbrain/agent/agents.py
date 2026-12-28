@@ -49,7 +49,7 @@ call, and whether it reads the owner's knowledge base:
   its own notes, not the owner's (docs/archive/EMAIL_ARCHIVIST_PLAN.md).
 
 The set is closed and code-defined: a session's stored `agent` is validated
-against `AGENT_NAMES` before it is honoured.
+against `AGENT_NAMES` before it is honored.
 """
 
 from dataclasses import dataclass, replace
@@ -137,8 +137,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "read_weight",
         "read_sleep",
         "read_heart_rate",
-        # A meal from the chat (F6): proposed with a card, logged only on the owner's tap or
-        # his own typed yes (agent/foodlogtools.py).
+        # A meal from the chat (F6): logged only on the owner's tap or his own yes, asked in
+        # words with the chat's Food log on, or at once for one he counted (foodlogtools.py).
         "log_food",
         # The box's copy of USDA and Open Food Facts (F8a): public reference data, read-only.
         "lookup_food",
@@ -1469,7 +1469,7 @@ def narrow_for_unlanded_reply(profile: AgentProfile) -> AgentProfile:
       the reading is of a note that does not say it, and no correction note can reach it.
       Pinning would make it survive AND be permanent.
 
-    So the honest behaviour is to refuse the WRITE and say so, which is what removing the
+    So the honest behavior is to refuse the WRITE and say so, which is what removing the
     verb does. The agent keeps every read, `ask_owner`, `merge_entities` (which stages a
     fold of two rows already on file and mints no fact) and `correct_fact` — but only for
     what it is FOR. ⟲ The first round left that last verb whole, and the comment on

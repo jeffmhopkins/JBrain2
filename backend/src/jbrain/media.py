@@ -388,7 +388,7 @@ async def sample_frames(
     unavailable or the clip yields no decodable frames (never raises for empty).
 
     Async so the ffmpeg/ffprobe legs run as cancel-safe subprocesses on the event
-    loop — a cancelled turn or job kills them promptly (DEFERRED_TOOL_CALLS_PLAN.md
+    loop — a canceled turn or job kills them promptly (DEFERRED_TOOL_CALLS_PLAN.md
     P1), where the old thread-offloaded blocking call left ffmpeg orphaned."""
     if not ffmpeg_available():
         log.info("video.sample_skipped", reason="ffmpeg unavailable")
@@ -409,18 +409,23 @@ async def sample_frames(
 
 
 async def sample_frames_at(
-    video: bytes, *, fps: float, longest_edge: int, max_frames: int
+    video: bytes | Path, *, fps: float, longest_edge: int, max_frames: int
 ) -> list[SampledFrame]:
     """Every frame at a fixed rate, with no dedup: for a caller that chooses its own frames
     from the motion between them (the card scan), where even sampling would land on blur.
-    Returns [] when ffmpeg is unavailable or nothing decodes."""
+    A path (a stored blob's, from `BlobStore.path_for`) is read by ffmpeg in place, so a
+    long clip is never held in memory. Returns [] when ffmpeg is unavailable or nothing
+    decodes."""
     if not ffmpeg_available():
         log.info("video.sample_skipped", reason="ffmpeg unavailable")
         return []
     with tempfile.TemporaryDirectory(prefix="jbrain-vid-") as tmp:
         tmpdir = Path(tmp)
-        src = tmpdir / "in"
-        src.write_bytes(video)
+        if isinstance(video, Path):
+            src = video
+        else:
+            src = tmpdir / "in"
+            src.write_bytes(video)
         duration = await probe_duration_s(src)
         frames = await _extract(
             src, tmpdir, fps=fps, longest_edge=longest_edge, max_frames=max_frames
@@ -628,7 +633,7 @@ def gallery_thumbnail(
             # for a multi-megapixel photo; other formats ignore the hint. Square, so both raw
             # sides stay at least `width` and a rotated photo is still wide enough upright.
             img.draft("RGB", (width, width))
-            # The browser honours EXIF orientation on the full image, so the tile must too.
+            # The browser honors EXIF orientation on the full image, so the tile must too.
             upright = ImageOps.exif_transpose(img)
             out = upright.convert("RGBA" if upright.mode in ("RGBA", "LA", "P") else "RGB")
             ratio = GALLERY_THUMB_MAX_RATIO if crop else SMALL_MAX_RATIO

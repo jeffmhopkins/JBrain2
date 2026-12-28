@@ -86,7 +86,7 @@ BURNED_SOURCE = "health_connect"
 # else neither reads nor writes the usuals.
 USUALS_DOMAIN = FOOD_DOMAIN
 
-# A favourite is a one-tap shortcut; past a few hundred the sheet is a list nobody scrolls,
+# A favorite is a one-tap shortcut; past a few hundred the sheet is a list nobody scrolls,
 # and the cap keeps a runaway client from filling the table.
 MAX_FAVOURITES = 200
 # The estimate's running account (F8b), as the column's CHECK holds it.
@@ -138,6 +138,15 @@ class Provenance:
     turn_id: str
     # Whether that turn carried the owner's own words (a typed yes may log only such a meal).
     by_owner: bool = False
+
+
+def _take_proposal(meal: FoodMeal, proposed: Provenance) -> None:
+    """The locked, waiting meal of this chat made this run's proposal, its owner's mark only
+    ever kept or lowered."""
+    if meal.approved_at is not None or str(meal.proposed_session_id) != proposed.session_id:
+        raise FoodConflict("only this chat's waiting meal can change here")
+    meal.proposed_turn_id = uuid.UUID(proposed.turn_id)
+    meal.proposed_by_owner = bool(meal.proposed_by_owner) and proposed.by_owner
 
 
 def _proposed(p: Provenance | None) -> dict[str, Any]:
@@ -229,10 +238,10 @@ def favourite_out(row: FoodFavourite) -> FavouriteOut:
 
 
 def favourite_body(name: str, items: Sequence[FoodFavouriteItem]) -> str:
-    """A logged favourite's note text: the lines it was logged with, so the note alone says
+    """A logged favorite's note text: the lines it was logged with, so the note alone says
     what was eaten, as a photo or a typed meal's note does."""
     lines = ", ".join(f"{i.name} {i.grams:g} g" if i.grams else i.name for i in items)
-    return f"{name} (favourite): {lines}" if lines else f"{name} (favourite)"
+    return f"{name} (favorite): {lines}" if lines else f"{name} (favorite)"
 
 
 def weight_out(row: WeightEntry) -> WeightOut:
@@ -448,7 +457,7 @@ class FoodRepo:
     ) -> bool:
         """Claim `client_id` with a note that is born deleted, so a capture still in flight
         is refused when it lands. One insert, never a live note to delete afterwards: a
-        crash in between would otherwise leave the meal the owner cancelled on the log.
+        crash in between would otherwise leave the meal the owner canceled on the log.
         Nothing is derived from a note that never lived, so there is nothing to purge.
 
         False when a note already holds the client_id (the capture landed first)."""
@@ -539,7 +548,12 @@ class FoodRepo:
             return True
 
     async def retext_meal(
-        self, ctx: SessionContext, meal_id: str, text: str | None
+        self,
+        ctx: SessionContext,
+        meal_id: str,
+        text: str | None,
+        *,
+        proposed: Provenance | None = None,
     ) -> tuple[MealOut, bool] | None:
         """The meal's own description, as the owner retyped it. A meal still waiting for
         approval is counted again from it (True), its lines replaced by the new estimate; a
@@ -550,6 +564,10 @@ class FoodRepo:
                 return None
             if _stuck(meal):
                 raise FoodConflict(RETEXT_STUCK)
+            if proposed is not None:
+                # Checked under the lock the words change under: a tap logging it, or the
+                # meal moving chats, between the tool's read and here refuses the retype.
+                _take_proposal(meal, proposed)
             meal.note_text = text
             meal.updated_at = datetime.now(UTC)
             recount = meal.approved_at is None
@@ -743,20 +761,25 @@ class FoodRepo:
         await session.flush()
         return usual.id
 
+    async def repropose(self, ctx: SessionContext, meal_id: str, proposed: Provenance) -> None:
+        """Make a waiting meal this run's proposal (a retype, a read-back): FoodConflict unless
+        it is still this chat's and waiting. Never raises `proposed_by_owner`: a meal a turn
+        without his words proposed stays tap-only however often it is read back."""
+        async with scoped_session(self._maker, ctx) as session:
+            meal = await self._meal(session, meal_id, lock=True)
+            if meal is None:
+                raise FoodConflict("only this chat's waiting meal can change here")
+            _take_proposal(meal, proposed)
+
     async def _reproposed(
         self, session: AsyncSession, meal_id: str, proposed: Provenance | None
     ) -> None:
         if proposed is None:
             return
         meal = await self._meal(session, meal_id, lock=True)
-        if (
-            meal is None
-            or meal.approved_at is not None
-            or str(meal.proposed_session_id) != proposed.session_id
-        ):
+        if meal is None:
             raise FoodConflict("only this chat's waiting meal can change here")
-        meal.proposed_turn_id = uuid.UUID(proposed.turn_id)
-        meal.proposed_by_owner = proposed.by_owner
+        _take_proposal(meal, proposed)
 
     async def delete_item(
         self, ctx: SessionContext, item_id: str, *, proposed: Provenance | None = None
@@ -1420,7 +1443,7 @@ class FoodRepo:
             now = datetime.now(UTC)
             meal.approved_at = now
             meal.updated_at = now
-            # A favourite Jerv proposed counts as used once it is logged, as a tap's does.
+            # A favorite Jerv proposed counts as used once it is logged, as a tap's does.
             if meal.favourite_id is not None:
                 fav = await self._favourite(session, str(meal.favourite_id), lock=True)
                 if fav is not None:
@@ -1462,7 +1485,7 @@ class FoodRepo:
             ).scalar_one()
 
     async def favourite_by_name(self, ctx: SessionContext, name: str) -> FavouriteOut | None:
-        """The favourite with this name, case-blind, as its unique key holds it."""
+        """The favorite with this name, case-blind, as its unique key holds it."""
         wanted = name.strip().casefold()
         for fav in await self.list_favourites(ctx):
             if fav.name.casefold() == wanted:
@@ -1504,7 +1527,7 @@ class FoodRepo:
                 if meal is None:
                     return None
                 if meal.approved_at is None:
-                    raise FoodConflict("log this meal before making it a favourite")
+                    raise FoodConflict("log this meal before making it a favorite")
                 if not meal.items:
                     raise FoodConflict("this meal has nothing to save")
                 count = (
@@ -1512,7 +1535,7 @@ class FoodRepo:
                 ).scalar_one()
                 if count >= MAX_FAVOURITES:
                     raise FoodConflict(
-                        f"there are {MAX_FAVOURITES} favourites already; delete one first"
+                        f"there are {MAX_FAVOURITES} favorites already; delete one first"
                     )
                 fav = FoodFavourite(name=name, times_used=0, domain_code=meal.domain_code)
                 session.add(fav)
@@ -1531,7 +1554,7 @@ class FoodRepo:
                     )
                 await session.flush()
                 if meal.domain_code == USUALS_DOMAIN:
-                    # Only a food with no usual yet is remembered: saving a favourite is
+                    # Only a food with no usual yet is remembered: saving a favorite is
                     # not a use of each line, and an existing usual holds the owner's own
                     # numbers, which this meal's portion must not overwrite.
                     for item in meal.items:
@@ -1542,7 +1565,7 @@ class FoodRepo:
         except IntegrityError as exc:
             if not _is_duplicate(exc, "food_favourites_name_idx"):
                 raise
-            raise FoodConflict("a favourite already has that name") from None
+            raise FoodConflict("a favorite already has that name") from None
 
     async def rename_favourite(
         self, ctx: SessionContext, favourite_id: str, name: str
@@ -1558,7 +1581,7 @@ class FoodRepo:
         except IntegrityError as exc:
             if not _is_duplicate(exc, "food_favourites_name_idx"):
                 raise
-            raise FoodConflict("a favourite already has that name") from None
+            raise FoodConflict("a favorite already has that name") from None
 
     async def delete_favourite(self, ctx: SessionContext, favourite_id: str) -> bool:
         async with scoped_session(self._maker, ctx) as session:
@@ -1571,8 +1594,8 @@ class FoodRepo:
     async def favourite_note(
         self, ctx: SessionContext, favourite_id: str
     ) -> tuple[str, str] | None:
-        """The body a logged favourite's note carries and the domain it is made in (the
-        favourite's, which its meal takes too); None when there is no such favourite."""
+        """The body a logged favorite's note carries and the domain it is made in (the
+        favorite's, which its meal takes too); None when there is no such favorite."""
         async with scoped_session(self._maker, ctx) as session:
             fav = await self._favourite(session, favourite_id)
             if fav is None:
@@ -1590,10 +1613,10 @@ class FoodRepo:
         approve: bool = True,
         proposed: Provenance | None = None,
     ) -> tuple[MealOut, bool] | None:
-        """A meal made from the favourite's lines, logged at once: its count was approved
-        when the favourite was saved. As `create_meal`, a racing twin's meal comes back with
-        False; None when the favourite is gone. With `approve` False (Jerv's log_food, when
-        the favourite's name was not the owner's own words) the meal waits for his approval
+        """A meal made from the favorite's lines, logged at once: its count was approved
+        when the favorite was saved. As `create_meal`, a racing twin's meal comes back with
+        False; None when the favorite is gone. With `approve` False (Jerv's log_food, when
+        the favorite's name was not the owner's own words) the meal waits for his approval
         on a held note, and counts as a use only once logged."""
         existing = await self.meal_for_note(ctx, note_id)
         if existing is not None:

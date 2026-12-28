@@ -51,7 +51,7 @@ Shipped in the PR that adds this plan.
   removed, along with their Dockerfiles, llama.cpp patches, chat templates, the perplexity job,
   the standard smoke test, auto-update and the patch-restore CLI.
 - `engine.SELECTABLE` holds Gufo alone. A stored engine setting naming a retired engine
-  normalises to `gufo`. The retired names stayed in `ENGINES` so old rows still parsed, until W2.
+  normalizes to `gufo`. The retired names stayed in `ENGINES` so old rows still parsed, until W2.
 - The catalog retires the four models in §2 (`RETIRED_IDS`, pruned on the next update).
   jcode's default model is `qwen4-35b-a3b-q8e-gufo`.
 - Ops → Update removes leftover `local-llm` / `flash-next` containers and images

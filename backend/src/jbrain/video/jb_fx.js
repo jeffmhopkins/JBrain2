@@ -52,7 +52,7 @@
   }
 
   // ---- issues: what a page asked for that JBFX could not do, each said once
-  // A misspelt option or an unknown name fell back without a word, so a video came out plain
+  // A misspelled option or an unknown name fell back without a word, so a video came out plain
   // and nothing told the model why. Each one lands in JBFX.issues and on the console as
   // "JBFX issue: ...", which the renderer's check passes back to check_video.
   var issues = [], said = {}, MAX_ISSUES = 30, calling = null;
@@ -138,7 +138,7 @@
     return a && o[a] !== undefined && o[a] !== null ? o[a] : d;
   }
 
-  // A lone colour string was indexed per character ("#" as a gradient stop threw), so it is a
+  // A lone color string was indexed per character ("#" as a gradient stop threw), so it is a
   // one-colour list, as `color` is where `colors` is the option. False (no sky) stays.
   function colorsOpt(o, k, d) {
     var c = opt(o, k, null);
@@ -146,10 +146,10 @@
     if (c === null) return d;
     if (c === false) return c;
     var list = typeof c[0] === "number" ? [c] : [].concat(c);
-    // A canvas takes colour strings only: an [r, g, b] list (0-255) was dropped without a word.
+    // A canvas takes color strings only: an [r, g, b] list (0-255) was dropped without a word.
     list = list.map(function (x) {
       if (Array.isArray(x)) return rgba(x);
-      if (typeof x !== "string") warn(k + ": " + JSON.stringify(x) + " is not a colour");
+      if (typeof x !== "string") warn(k + ": " + JSON.stringify(x) + " is not a color");
       return x;
     });
     return list.length ? list : d;
@@ -227,7 +227,7 @@
     return out;
   }
 
-  // n values in [0, 1] from the 16 bands: cosine resampling, a 3-tap blur across neighbours,
+  // n values in [0, 1] from the 16 bands: cosine resampling, a 3-tap blur across neighbors,
   // `gain`, then a mild curve so the floor stays low and peaks stand out.
   function bands(t, n, smoothing, gain, floor) {
     var gn = Math.max(0, gain === undefined ? 1 : gain), fl = clamp(floor === undefined ? 0.03 : floor, 0, 0.9);
@@ -599,7 +599,7 @@
   var grainTiles = {}, grainKeys = [], grainLayers = [];
 
   // Overlay inside a canvas over the picture blends with its transparent pixels, leaving the
-  // tile's grey as a veil that lifted black ~10/255. So a page's canvas gets its grain on a
+  // tile's gray as a veil that lifted black ~10/255. So a page's canvas gets its grain on a
   // root layer CSS blends with the frame beneath (beside the canvas it would blend only inside
   // a host with a z-index), following the canvas's place, opacity and visibility.
   function grainLayer(cv) {
@@ -1088,7 +1088,7 @@
       return [p[0], p[1], p[2], p[3] === undefined ? 1 : p[3]];
     }
     // A name ("red") or hsl() mixed as white: only the three forms here are read.
-    warn("colour " + JSON.stringify(c) + " is not #hex, rgb() or [r, g, b]; used white");
+    warn("color " + JSON.stringify(c) + " is not #hex, rgb() or [r, g, b]; used white");
     return [255, 255, 255, 1];
   }
 
@@ -1098,13 +1098,13 @@
       +clamp(a, 0, 1).toFixed(4) + ")";
   }
 
-  // Two colours (#hex, rgb() or [r, g, b]) mixed u of the way, as an rgba() string.
+  // Two colors (#hex, rgb() or [r, g, b]) mixed u of the way, as an rgba() string.
   function mix(a, b, u) {
     var p = rgbOf(a), q = rgbOf(b);
     return rgba([lerp(p[0], q[0], u), lerp(p[1], q[1], u), lerp(p[2], q[2], u), lerp(p[3], q[3], u)]);
   }
 
-  // Along a palette of colours, u in [0, 1].
+  // Along a palette of colors, u in [0, 1].
   function palette(cols, u) {
     var x = clamp(u, 0, 1) * (cols.length - 1), i = Math.min(cols.length - 2, Math.floor(x));
     return cols.length < 2 ? rgba(cols[0]) : mix(cols[i], cols[i + 1], x - i);
@@ -1386,7 +1386,7 @@
     return (d.querySelector && d.querySelector("[data-composition-id]")) || d.body;
   }
 
-  // A full-frame layer of one colour above everything, for fades and flashes.
+  // A full-frame layer of one color above everything, for fades and flashes.
   function overlay(color, z) {
     var d = root.document, ov = d.createElement("div"), host = rootEl();
     ov.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;" +
@@ -1571,7 +1571,7 @@
           "power2.in", false);
         continue;
       } else if (kind === "dip") {
-        // Through a colour (black unless `dipColor`): the old shot is gone and the new one
+        // Through a color (black unless `dipColor`): the old shot is gone and the new one
         // waiting while the screen is fully covered.
         dip = dip || overlay(opt(o, "dipColor", "#000000"), 7900);
         var half = d / 2;
@@ -1661,7 +1661,7 @@
     return ov;
   }
 
-  // From a colour (black by default) at the start: the opening every music video hand-built.
+  // From a color (black by default) at the start: the opening every music video hand-built.
   function fadeIn(tl, o) {
     var ov = overlay(opt(o, "color", "#000000"), 9000), dur = opt(o, "duration", 1.5);
     ov.style.opacity = "1";
@@ -1980,7 +1980,7 @@
     cool: [[0, 0.22, 0.46, 0.72, 0.95], [0.02, 0.25, 0.5, 0.76, 0.98], [0.05, 0.3, 0.56, 0.8, 1], 0.95],
   };
 
-  // A colour grade on an element (the root grades everything): curves per channel and
+  // A color grade on an element (the root grades everything): curves per channel and
   // saturation, `strength` of the way from untouched.
   function grade(target, o) {
     var e = el(target), L = named(LOOKS, "look", opt(o, "look", "warm"), "warm");
@@ -2443,7 +2443,7 @@
     return words;
   }
 
-  // Karaoke as a fill: each word's colour wipes left to right while it is sung, from its start
+  // Karaoke as a fill: each word's color wipes left to right while it is sung, from its start
   // to the next word's (or `last` s for the final one), set from t.
   function sweep(tl, words, times, hl, base, o) {
     var at = times.map(function (x) { return typeof x === "number" ? x : x && x.start; });
@@ -2464,7 +2464,7 @@
     return words;
   }
 
-  // Each helper's option keys, so one misspelt or misplaced ("durration", `params` on slides)
+  // Each helper's option keys, so one misspelled or misplaced ("durration", `params` on slides)
   // is named instead of ignored. `duration` also takes `dur`, `colors` also `color`.
   var BOX = "x y w h ", HITS = "on at every from to ", CUES = "cuts on from to ";
   var KEYS = {

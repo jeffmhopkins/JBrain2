@@ -62,7 +62,7 @@ the trained forward away from the person. `trained_turns` holds the turns.
 
 The follower's camera flip (`run.Options.cam_flip`) is on, as a phone whose owner set it
 from the PWA's Body tab (Follow dry run, then Flip if the arrow points away). In the sim,
-on the robot's wiring as modelled, every unflipped follow turned away from the face; that
+on the robot's wiring as modeled, every unflipped follow turned away from the face; that
 is a sim finding for a body test to confirm, and `follow_unflipped` pins it. `follow_walks_after`
 walks a standing person (face at 1.55 m; a 0.6 m face drops out of the frame's bottom as
 they back off) away and sideways for a minute: he walked 0.85 m after them and held
@@ -87,7 +87,7 @@ phone model's errors: a whole-frame scale that wanders by about 8%, 3% jitter pe
 holes and 5% of labels lost. The page reduces the maps with the same code a phone source would
 use, so a run tests that code and what Dave does with it, and the sim's blank walls stop
 mattering. Off by default, as on today's phone. Against rays cast in the house, its distances
-per direction came within a few centimetres of the truth. Each frame also carries the lens's own place and heading
+per direction came within a few centimeters of the truth. Each frame also carries the lens's own place and heading
 (`lens`), since the camera sits about 8 cm ahead of his middle and a map built from his middle
 smears every wall. When he presses his face to a wall the lens can end up inside it and render
 the room beyond; the sim then hands the page a frame that is all wall at 1 cm, as a real camera
@@ -124,7 +124,7 @@ soul, so a run folder stays on the machine that made it.
 `python -m dave_sim.battery` (wave E0 of `docs/plans/GROWBOT_EXPLORE_PLAN.md`) runs exploring
 with no model over the flat and the three maze houses, `--seeds` starts each (the scene's start
 turned a third of the way round per seed), `--parallel` at once, for `--minutes` each, and
-writes `battery.md` and `battery.json` under `sim-runs/battery/`: rooms reached of all, metres
+writes `battery.md` and `battery.json` under `sim-runs/battery/`: rooms reached of all, meters
 walked, seconds stuck (under 5 cm and 10° in 30 s), falls (down 3 s or more), and how far his map's
 idea of where he is ends from the truth. `--pose truth` feeds the page the sim's own pose a few
 times a second (`growbot-map.js` `gbPose`), so a planner is judged on a perfect pose first;
@@ -184,7 +184,7 @@ the kitchen and come back to say where it is, and checks he saw it in that room,
 it sooner, came back within 1.5 m of them and named the cat and the room; `flat_piano` and
 `flat_cat` are the same two asks across the flat. `explore_alone` leaves him alone for ten minutes and scores how far he went. `explore_flat` leaves him alone for twenty-five minutes in the flat's living-room corner, where the rest of the flat is out of sight, and checks he walks out into the hallway and on through another doorway. `explore_maze1`..`explore_maze3` do the same in three of the training repo's seeded maze houses (six 2.6 m rooms in a three by two grid, the doorways a random tree plus one loop), so a fix tuned to the flat's one layout has to carry over to rooms he has never seen. They run for
 minutes, so their reports skip the onlooker video, which re-renders every pose. Every run
-instead draws `plan.svg` (`dave_sim/plan.py`): his path from above, coloured by speed, with
+instead draws `plan.svg` (`dave_sim/plan.py`): his path from above, colored by speed, with
 arrows for where his camera faced and a numbered dot wherever he said something, and the
 report lists how far he walked, how long he spent in each room and how close he came to each
 piece of furniture.

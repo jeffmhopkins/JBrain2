@@ -2,7 +2,7 @@
 
 The owner slides cards under the phone one at a time: each card is held still for a moment
 between slides. Reading every frame with the vision model would cost minutes per minute of
-video, so the frames are chosen here with arithmetic alone: the motion between neighbours
+video, so the frames are chosen here with arithmetic alone: the motion between neighbors
 finds the held moments, and a sharpness score picks the crispest frame in each. Only those
 frames reach the model.
 
@@ -140,7 +140,7 @@ def pick_stills(
     """The sharpest frame of each held moment, in clip order.
 
     `min_run` frames in a row must be calm to count as held (two at 6 fps is a third of a
-    second). Neighbouring picks that hash alike are one card and keep the sharper. Past
+    second). Neighboring picks that hash alike are one card and keep the sharper. Past
     `max_stills`, the sharpest are kept: a long clip costs a bounded number of model reads."""
     measured = [m for m in (_measure(f) for f in frames) if m is not None]
     if not measured:

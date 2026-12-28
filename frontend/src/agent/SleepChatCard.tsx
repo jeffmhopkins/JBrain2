@@ -1,6 +1,6 @@
 // Jerv's sleep cards (docs/plans/FOOD_TRACKER_PLAN.md, "Sleep cards in chat"; mock
 // docs/mocks/food-tracker/sleep-chat-cards): one compact card per question, picked by Jerv
-// through read_sleep's `card`, and none unless it asks. Drawn in the Today tab's stage colours
+// through read_sleep's `card`, and none unless it asks. Drawn in the Today tab's stage colors
 // with Trends' Glow, and every duration in h m. Read only: the numbers are the box's, already
 // summed, so the card never adds stages up itself.
 
@@ -513,7 +513,7 @@ function TrendCard({ nights }: { nights: CardNight[] }) {
   const iMax = values.indexOf(max);
   const labelled = (i: number) => few || i === iMin || i === iMax || i === values.length - 1;
   const every = Math.ceil(nights.length / 7);
-  // A night lower than both neighbours takes its label under the dot, off the line.
+  // A night lower than both neighbors takes its label under the dot, off the line.
   const dip = (i: number) =>
     (values[i - 1] ?? Number.POSITIVE_INFINITY) > (values[i] ?? 0) &&
     (values[i + 1] ?? Number.POSITIVE_INFINITY) > (values[i] ?? 0);

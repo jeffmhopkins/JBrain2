@@ -51,6 +51,7 @@ import {
   MoreIcon,
   TerminalIcon,
 } from "../components/icons";
+import { useNativeViewing } from "../nativeOpen";
 import type { SegState } from "../notes/modes";
 import type { SyncStatus } from "../notes/useNotes";
 import { TerminalPane } from "../terminal/TerminalPane";
@@ -125,6 +126,8 @@ export function CoderSessionScreen({
   // plan turn. A best guess, kept on this device: a reopened chat starts from the remembered
   // pick, and an ask card's answer (sent in the current mode) leaves it as it was.
   const [sentMode, setSentMode] = useState(mode);
+  // Its ask cards are a chat's questions too: no notification for one while its chat shows.
+  useNativeViewing(tab === "chat" ? (fb.active?.id ?? null) : null);
   const { requestOpen } = fb;
   const sessionId = row.session_id;
   // biome-ignore lint/correctness/useExhaustiveDependencies: open once per chat id; requestOpen is a fresh closure each render

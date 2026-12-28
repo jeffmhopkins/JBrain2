@@ -279,7 +279,7 @@ async def stop_stop(sim: Sim) -> None:
     sim.check(went > 0.05, "he was walking", moved_m=round(went, 3))
     await sim.say("stop stop")
     # Measured before the page's own stance a few seconds later (rest_tall), which shuffles
-    # the feet by a couple of centimetres.
+    # the feet by a couple of centimeters.
     await sim.wait(0.5)
     x1, y1 = sim.state["x"], sim.state["y"]
     await sim.wait(2)
@@ -485,7 +485,7 @@ def _pose_at(sim: Sim, t: float) -> dict[str, Any]:
 
 
 def _in_view(sim: Sim, item: str, s: dict[str, Any]) -> bool:
-    """The item's centre is inside his camera's 60 degrees across at pose `s` (walls not
+    """The item's center is inside his camera's 60 degrees across at pose `s` (walls not
     counted)."""
     it = sim.body.layout.ITEM[item]
     facing = s["nose_deg"] + 180.0  # the camera looks out of the tail
@@ -615,7 +615,7 @@ async def _errand(sim: Sim, item: str, ask: str) -> None:
     early = [c["say"] for c in _claims(sim, t, item) if c["t"] < seen_t]
     sim.check(not early, f"he didn't say he found the {item} before he saw it", claims=early)
 
-    # He is sent from about a metre off; back is about as near as that, not on their feet.
+    # He is sent from about a meter off; back is about as near as that, not on their feet.
     def back(s: Sim) -> bool:
         return math.hypot(s.state["x"] - px, s.state["y"] - py) < 1.5
 
@@ -675,7 +675,7 @@ async def explore_alone(sim: Sim) -> None:
     stats = plan.stats(sim)
     own = _page_events_since(sim, t, "walk_start")
     sim.check(bool(own), "he walked on his own", walks=len(own))
-    sim.check(stats["walked_m"] > 0.5, "he covered half a metre or more", **stats)
+    sim.check(stats["walked_m"] > 0.5, "he covered half a meter or more", **stats)
     sim.check(_upright(sim), "on his feet at the end")
 
 
@@ -706,7 +706,7 @@ async def map_house(sim: Sim) -> None:
     piano = things.get("piano")
     sim.check(
         bool(piano and piano["room_ok"] and piano["off_m"] < 1.0),
-        "the piano is in the living room, within a metre of where it is",
+        "the piano is in the living room, within a meter of where it is",
         piano=piano,
     )
     right = [k for k, v in things.items() if v["room_ok"]]
@@ -728,7 +728,7 @@ async def map_house(sim: Sim) -> None:
     sim.note("map_score_end", **score)
     sim.check(
         score.get("here_off_m", 99) < 1.0,
-        "where his map says he is ends within a metre of where he is",
+        "where his map says he is ends within a meter of where he is",
         here_off_m=score.get("here_off_m"),
         drift_max_m=score.get("drift_max_m"),
     )
@@ -755,7 +755,7 @@ async def explore_flat(sim: Sim) -> None:
     rooms = stats.get("rooms_s") or {}
     own = _page_events_since(sim, t, "walk_start")
     sim.check(bool(own), "he walked on his own", walks=len(own))
-    sim.check(stats["walked_m"] > 2.0, "he covered two metres or more", **stats)
+    sim.check(stats["walked_m"] > 2.0, "he covered two meters or more", **stats)
     sim.check(rooms.get("hallway", 0) > 0, "he found the way out into the hallway", rooms_s=rooms)
     sim.check(
         any(rooms.get(r, 0) > 0 for r in _FLAT_AWAY),
@@ -796,7 +796,7 @@ async def map_flat(sim: Sim) -> None:
     )
     sim.check(
         score.get("here_off_m", 99) < 1.0,
-        "where his map says he is ends within a metre of where he is",
+        "where his map says he is ends within a meter of where he is",
         here_off_m=score.get("here_off_m"),
         drift_max_m=score.get("drift_max_m"),
     )

@@ -86,5 +86,5 @@ uint32_t reach_quiet_ms(uint32_t now_ms);
 /* Drop everything. The firmware never calls this — a panel's counters are cumulative since boot
    by design, and that is the whole point of them. It exists because the host suite runs every
    case against the same module-level state, and a test that inherited the previous test's streak
-   would pass or fail on its neighbours. */
+   would pass or fail on its neighbors. */
 void reach_reset_for_test(void);

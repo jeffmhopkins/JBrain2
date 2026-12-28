@@ -45,7 +45,7 @@ _HOST = re.compile(r"(?i)https?://(?:[^/?#\s@]*@)?(\[[^\]/?#\s]*\]|[^/?#\s:@\[\]
 _TRAIL = ")]>,;:.'\""
 _CODE_FAILED = "the code failed: "
 # Anchored: only the error's own type, so a type the pattern misses never falls through to a
-# capitalised word from its message.
+# capitalized word from its message.
 _ERROR_TYPE = re.compile(r"^(?:line \d+: )?([A-Z][\w.]*)(?::|\s|$)")
 _NOT_JSON = re.compile(r"^(.{0,80}? is not JSON):.*", re.DOTALL)
 

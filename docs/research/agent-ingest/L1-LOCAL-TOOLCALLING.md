@@ -7,7 +7,7 @@
 > the binding constraint that **inference is local-only** (`gpt-oss-120b`, ~69 GB resident,
 > 131,072 ctx; `qwen3.8-27b-abliterated` for vision; one Strix Halo box, 128 GB unified).
 >
-> **Every claim is labelled.** `[REPO]` = measured or read in this tree, with `path:line`.
+> **Every claim is labeled.** `[REPO]` = measured or read in this tree, with `path:line`.
 > `[WEB]` = published elsewhere, with a URL. `[DERIVED]` = arithmetic over `[REPO]` numbers,
 > shown so it can be checked. Line numbers rot; re-grep before citing (the same warning
 > `docs/reference/MODEL_ACCESS_INVENTORY.md:24` gives, having measured 24% drift in itself).

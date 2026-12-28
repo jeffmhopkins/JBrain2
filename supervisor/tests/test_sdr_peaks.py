@@ -332,7 +332,7 @@ def _dial_at(
     stations_hz: Sequence[float],
     half_hz: float = 60_000.0,
 ):
-    """A row with a real hump at each named frequency — highest at the centre.
+    """A row with a real hump at each named frequency — highest at the center.
 
     A ROUNDED top, not the flat ragged one the counting tests use: these tests ask WHERE
     a signal was reported, so the fixture has to have an unambiguous answer. The ripple

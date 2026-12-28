@@ -264,7 +264,7 @@ const presentTypes=TYPE_ORDER.filter(t=>typeCount[t]);
 // each present type is ON unless in `offTypes`; `soloType` (or null) isolates one type.
 const offTypes=new Set();
 let soloType=null;
-// a type is allowed into the on-graph neighbourhood unless toggled off
+// a type is allowed into the on-graph neighborhood unless toggled off
 function typeAllowed(kind){return !offTypes.has(kind);}
 
 // ====================================================================
@@ -353,7 +353,7 @@ function ensureEdgeEl(key,pred){
 // ---- transition into a new local subgraph -------------------------------
 function setFocal(id,pushCrumb=true){
   if(!byId[id])return;
-  // changing focal clears the pinned edge labels from the previous neighbourhood
+  // changing focal clears the pinned edge labels from the previous neighborhood
   pinnedEdges.clear();
   focalId=id;
   const prev=local;
@@ -378,7 +378,7 @@ function setFocal(id,pushCrumb=true){
 }
 function snapRadii(){for(const nid in sim){const s=sim[nid];s.r=s.present?(s.r0||9):0;}}
 
-// rebuild the neighbourhood in place after a lens change (keep focal & positions)
+// rebuild the neighborhood in place after a lens change (keep focal & positions)
 function refreshLens(){
   const prev=local;
   local=buildLocal(focalId);
@@ -578,7 +578,7 @@ document.getElementById('chiprow').addEventListener('click',e=>{
   }
   const chip=e.target.closest('.tchip');if(!chip)return;
   const t=chip.dataset.kind;
-  // toggling OFF/ON re-runs the neighbourhood build honoring the filter
+  // toggling OFF/ON re-runs the neighborhood build honoring the filter
   if(offTypes.has(t))offTypes.delete(t);else offTypes.add(t);
   // turning a type off while it is soloed makes no sense — clear solo of that type
   if(soloType===t&&offTypes.has(t))soloType=null;
@@ -668,7 +668,7 @@ stage.addEventListener('wheel',e=>{
   zoomTo(scale*factor,p.x,p.y);
 },{passive:false});
 
-// fit the current neighbourhood into view
+// fit the current neighborhood into view
 function fitView(animate=true){
   const xs=[],ys=[];
   for(const nid of local.ids){const s=sim[nid];if(!s)continue;xs.push(s.x);ys.push(s.y);}

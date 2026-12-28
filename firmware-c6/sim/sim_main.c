@@ -677,7 +677,7 @@ static void fixtures(void)
     } else {
         for (size_t i = 2; i < 4; i++) svc_messages_fake_add(SAMPLES[i].thread, &SAMPLES[i].m);
     }
-    /* 0.0.23: emoji in both bubbles. Carried ones in colour; a heart with VS16 and a toned thumb
+    /* 0.0.23: emoji in both bubbles. Carried ones in color; a heart with VS16 and a toned thumb
        as their base; a ZWJ service dog as its two parts; a flag as nothing; and one the set
        lacks (shaking face) as the dim mark, never a box. */
     static const msg_t EMOJI[] = {
@@ -1021,7 +1021,7 @@ typedef struct {
 #define SPEECH "speech"
 #define HIST_GO "history go"
 /* Not a debug command (0.0.21): the PWA's change reaches the panel (brightness 30, auto-rotate
- * off, the night colour amber) through the panel's own parse and apply. */
+ * off, the night color amber) through the panel's own parse and apply. */
 #define PWA_SETTINGS "pwa settings"
 /* Not a debug command (0.0.21): the fake box streams four steps, the last still running. */
 #define STEPS_N(n) "steps " #n
@@ -1105,7 +1105,7 @@ static const state_t STATES[] = {
     /* The face opens its alarms on a two-second hold, not a tap (owner, 2026-10-12). */
     {"clock-alarms", NULL, {OPEN("clock"), HOLD_MS(240, 240, 2100), WAIT(2400)}},
     {"clock-alarms-end", NULL, {OPEN("clock"), HOLD_MS(240, 240, 2100), WAIT(2900), SCROLL_END}},
-    /* Mid-hold: the ring filling, steel by day and the night colour at night. */
+    /* Mid-hold: the ring filling, steel by day and the night color at night. */
     {"clock-hold", NULL, {OPEN("clock"), HOLD_MS(240, 240, 3000), WAIT(1200)}},
     {"clock-hold-night", night, {OPEN("clock"), HOLD_MS(240, 240, 3000), WAIT(1200)}},
     /* A tap on the face: nothing. */
@@ -1133,7 +1133,7 @@ static const state_t STATES[] = {
     {"notify-banner", notify_banner, {WAIT(100)}},
     {"notify-audio", notify_audio, {WAIT(100), SOUND_PLAYING}},
     {"notify-picture-turned", notify_picture_turned, {WAIT(2900)}},
-    /* 0.0.23: colour emoji in a conversation and in a notice. */
+    /* 0.0.23: color emoji in a conversation and in a notice. */
     {"jerv-emoji", emoji_chat, {OPEN("jerv")}},
     {"notify-emoji", notify_emoji, {WAIT(1900)}},
     /* KEY from Settings: the shell's talk to Jerv, over whatever is open. */
@@ -1666,7 +1666,7 @@ static int thread_checks(void)
 }
 
 /* Every rule a real finger meets that the debug pointer's fixed stroke never did. The first
- * tile's centre is (134, 126). */
+ * tile's center is (134, 126). */
 static int touch_checks(void)
 {
     shell_set_pointer(finger_feed);
@@ -1915,7 +1915,7 @@ static int touch_checks(void)
     run("{\"cmd\":\"inject\",\"event\":\"boot\"}");
     run(KEY_UP);
     step(100);
-    expect(svc_messages_count("jerv") == answered, "(that hold cancelled, nothing sent)");
+    expect(svc_messages_count("jerv") == answered, "(that hold canceled, nothing sent)");
 
     finger(240, 240, true);
     step(800);

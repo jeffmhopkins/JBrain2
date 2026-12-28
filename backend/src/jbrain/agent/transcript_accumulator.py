@@ -247,7 +247,7 @@ class TranscriptAccumulator:
                 if event.args:
                     step["args"] = event.args
         elif event.type == "tool_call_patch":
-            # A Coder tool row relabelled in place (§7): the stored step takes the new label.
+            # A Coder tool row relabeled in place (§7): the stored step takes the new label.
             step = self._steps.get(event.id)
             if step is not None:
                 if event.name is not None:

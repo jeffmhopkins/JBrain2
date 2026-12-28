@@ -63,7 +63,7 @@ def bedrock(name: str, pos: tuple[int, int, int], blocks: dict) -> tuple[str, di
     states: dict[str, Any] = {}
     if name in ("polished_basalt", "ochre_froglight", "oak_log", "hay_block"):
         # Lie along a run of the same block (a turret barrel, a console strip), unless it
-        # also has one above or below; neighbours are looked up by the design's name.
+        # also has one above or below; neighbors are looked up by the design's name.
         axis = "y"
         for a, (dx, dz) in (("x", (1, 0)), ("z", (0, 1))):
             if blocks.get((x + dx, y, z + dz)) == original or blocks.get((x - dx, y, z - dz)) == original:
@@ -105,7 +105,7 @@ def safe_fires(blocks: dict[tuple[int, int, int], str]) -> int:
             blocks.get((x + dx, y + dy, z + dz)) in FLAMMABLE
             for dx in range(-2, 3)
             for dz in range(-2, 3)
-            # Fire lights air at ±1 and -1..+4, which catches from its own neighbours.
+            # Fire lights air at ±1 and -1..+4, which catches from its own neighbors.
             for dy in range(-2, 6)
             if (dx, dy, dz) != (0, -1, 0)
         )

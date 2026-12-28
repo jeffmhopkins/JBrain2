@@ -47,7 +47,7 @@ from jbrain.models.video import GeneratedVideoRepo
 
 MAX_NAME = 120
 MAX_NOTE = 1000
-# How many labelled artifacts the per-turn block names: a long chat's finals stay in view
+# How many labeled artifacts the per-turn block names: a long chat's finals stay in view
 # without the block growing into a wall (finals, then sources, then the newest names).
 MAX_LABEL_REFS = 20
 MAX_FIND_RESULTS = 30
@@ -407,7 +407,7 @@ def _clip(text: str, limit: int) -> str:
 
 
 class LabelConflict(Exception):
-    """The key is labelled under a domain this chat can no longer see."""
+    """The key is labeled under a domain this chat can no longer see."""
 
 
 class ArtifactLabelRepo:
@@ -460,7 +460,7 @@ class ArtifactLabelRepo:
         """Change the fields given (None leaves one as it is) and return the label, or None
         once it holds nothing. A create that loses a race to another (the panel and jerv on
         one key) is retried once as the update it now is; a key still taken is a row this
-        context can't see (the chat was re-scoped since it was labelled): LabelConflict."""
+        context can't see (the chat was re-scoped since it was labeled): LabelConflict."""
         for attempt in range(2):
             try:
                 return await self._set(
@@ -569,7 +569,7 @@ def describe(a: ChatArtifact | None, key: str, label: Label | None) -> str:
 
 
 def label_block(labels: Sequence[Label], artifacts: Sequence[ChatArtifact]) -> str | None:
-    """The per-turn reminder of the chat's labelled artifacts, or None when none are. A label
+    """The per-turn reminder of the chat's labeled artifacts, or None when none are. A label
     holding only the owner's Keep tag says nothing jerv works from, so it isn't listed."""
     labels = [lb for lb in labels if lb.name or lb.note or lb.role]
     if not labels:

@@ -3,7 +3,7 @@
 Every meal and weigh-in hangs off a note: the note is the source, these are the tracker's
 reading of it. Each row carries its own `domain_code` so RLS can fence it without a
 join, and a note's domain move carries it along (notes/repo.py). The exceptions are the
-watch's telemetry (`EnergyBurned`, `SleepSession`, `HeartDaily`) and the favourites,
+watch's telemetry (`EnergyBurned`, `SleepSession`, `HeartDaily`) and the favorites,
 shortcuts the owner saved: no note stands behind those.
 """
 
@@ -97,7 +97,7 @@ class FoodMeal(Base):
     analysis: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
     # Bumped by each re-ask, so an earlier job's late writes are told apart and dropped.
     estimate_run: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
-    # The favourite it was made from, so approving a proposed one counts a use of it.
+    # The favorite it was made from, so approving a proposed one counts a use of it.
     favourite_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("app.food_favourites.id", ondelete="SET NULL"),

@@ -14,7 +14,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** What the box's pages may ask of the phone: say how signing in went, open the share sheet, save
- * a file, offer a held picture's menu, open GrowBot's creature in the page's place, start (or recheck) location tracking, listen for the owner's Tiles, open Add a watch or Update the watch, open the phone keyboard's setup, and set its noise gate.
+ * a file, say which chat it shows, offer a held picture's menu, open GrowBot's creature in the page's place, start (or recheck) location tracking, listen for the owner's Tiles, open Add a watch or Update the watch, open the phone keyboard's setup, and set its noise gate.
  * Only the box's own origin, and only its main frame; anything else is dropped. */
 class PageBridge(
     private val web: WebView,
@@ -25,6 +25,8 @@ class PageBridge(
     private val addWatch: (update: Boolean) -> Unit,
     /** Ask for leave to hear the owner's Tiles over Bluetooth, then start listening. */
     private val listenForTiles: () -> Unit = {},
+    /** The chat the page shows, as its tap target, or null for none (notify/OnScreen.kt). */
+    private val viewing: (String?) -> Unit = {},
 ) {
     interface Host {
         fun started(answer: StartPage.Answer, homeAddress: String?, awayUrl: String?)
@@ -75,8 +77,9 @@ class PageBridge(
         WebViewCompat.addDocumentStartJavaScript(web, SCRIPT, origins)
     }
 
-    /** The page is gone, and with it the rest of the file. */
+    /** The page is gone, and with it the rest of the file and the chat it showed. */
     fun reset() {
+        viewing(null)
         saving?.abandon()
         saving = null
     }
@@ -137,6 +140,7 @@ class PageBridge(
             "tiles" -> listenForTiles()
             "watch" -> addWatch(false)
             "watch_update" -> addWatch(true)
+            "viewing" -> viewing(o.optString("chat").takeIf(String::isNotEmpty)?.let(::assistTarget))
             "keyboard" -> host.keyboard()
             "dictate_gate" -> Ear.Gate.named(o.optString("level"))?.let(host::dictateGate)
             "unsaved" -> {
@@ -245,6 +249,8 @@ class PageBridge(
               };
               window.__jbrainTrackLocation = () => tell({ do: "location" });
               window.__jbrainListenTiles = () => tell({ do: "tiles" });
+              // The chat on screen, "" for none: its question needs no notification while it shows.
+              window.__jbrainViewing = (chat) => tell({ do: "viewing", chat: String(chat ?? "") });
               window.__jbrainAddWatch = () => tell({ do: "watch" });
               window.__jbrainUpdateWatch = () => tell({ do: "watch_update" });
               window.__jbrainKeyboard = {

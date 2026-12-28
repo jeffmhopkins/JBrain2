@@ -62,7 +62,7 @@ _SCORE_WINDOW_S = 0.25
 _BANDS = 24
 # What "seamless" means for the scorer: under a 3 dB level step, a spectral jump under 0.6 past
 # the music's own motion (the mean absolute difference of normalized log band energies, less
-# that between neighbouring windows either side) and a wrap step under 6 times the local
+# that between neighboring windows either side) and a wrap step under 6 times the local
 # sample-to-sample motion. Tuned on synthetic tones, noise, swells and a change of timbre
 # (tests/unit/test_music_loop.py).
 LEVEL_OK_DB = 3.0

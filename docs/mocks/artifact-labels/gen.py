@@ -266,7 +266,7 @@ def variant_c() -> str:
     return page(
         "C · Label where you look",
         "The shelf gains names, keeper stars, a search field and a ★ Keepers chip, but no new controls"
-        " on the tiles. Labelling happens in the full-screen viewer (and on a track's, report's or"
+        " on the tiles. Labeling happens in the full-screen viewer (and on a track's, report's or"
         " document's own card in the panel): a footer shows the name and note, a ☆ Keep pill stars it in"
         " one tap, and ✎ opens the same Name / Note / Keeper sheet.",
         [

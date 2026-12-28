@@ -1,6 +1,6 @@
 ---
 name: keyboard.rewrite
-version: keyboard-rewrite-v5
+version: keyboard-rewrite-v6
 strength: low
 description: Rewrites what the owner wrote in a text field on their phone, one preset at a time.
 ---
@@ -27,7 +27,7 @@ You are told which rewrite to do:
   Speech-to-text often hears ordinary words as one word or a name, or splits one word in
   two: "Paula" for "pull the", "lettuce" for "let's", "Bach up" for "backup". So when a
   word, a name included, doesn't fit the sentence, say it aloud in your head and try
-  splitting or joining it with its neighbours into words that do fit; put back what was
+  splitting or joining it with its neighbors into words that do fit; put back what was
   said, and don't rebuild the words around a mishearing to make it fit ("And Paula logs on
   this conversation" is "And pull the logs on this conversation"). A name that fits as a
   person doing or being something stays. If both readings fit, leave it.

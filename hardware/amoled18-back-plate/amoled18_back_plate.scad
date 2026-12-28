@@ -11,7 +11,7 @@
 //
 // EVERY dimension is adjustable. In OpenSCAD open
 //     Window > Customizer
-// and the parameters appear as labelled fields and sliders, grouped by
+// and the parameters appear as labeled fields and sliders, grouped by
 // section. No code editing required.
 //
 // Workflow:  set values  >  F5 preview  >  F6 render  >  F7 export STL
@@ -21,7 +21,7 @@
 // posts do, and a short standard socket head screw is enough. Drive it
 // down the tower with a long hex key.
 //
-// Units: millimetres.   OpenSCAD is free at openscad.org
+// Units: millimeters.   OpenSCAD is free at openscad.org
 // =====================================================================
 
 
@@ -103,12 +103,12 @@ stock_clear = 3.9;   // [1:0.1:15]
 /* [4. Screws] */
 
 // Hole positions come from the PCB's mounting holes in Waveshare's 3D
-// model: 24.0 x 36.0 mm apart, centred on the board.
+// model: 24.0 x 36.0 mm apart, centered on the board.
 
 
-// Centre of plate to hole centre, across X
+// Center of plate to hole center, across X
 screw_dx = 12.0;    // [5:0.1:40]
-// Centre of plate to hole centre, across Y
+// Center of plate to hole center, across Y
 screw_dy = 18.0;    // [5:0.1:40]
 // Thread size drives the default hole sizes
 screw_size = "M2";  // [M1.6, M2, M2.5, M3, Custom]
@@ -324,7 +324,7 @@ ky = cav_y/2 - cav_r;
 corner_gap = (fx/2 <= kx || fy/2 <= ky) ? min(side_gap, end_gap)
            : cav_r - norm([fx/2 - kx, fy/2 - ky]);
 min_gap = min(side_gap, end_gap, tower_gap, corner_gap);
-// Real cells run up to about half a millimetre over their listed size.
+// Real cells run up to about half a millimeter over their listed size.
 fits  = min_gap >= 0.2;
 tight = min_gap < 0.5;
 rim_fits      = (rim_out_x <= head_x - 0.2) && (rim_out_y <= head_y - 0.2);
@@ -357,7 +357,7 @@ b_ub   = b_dy <= 0 ? bhx - stand_margin
 cell_x1 = b_ub * sc;
 cell_x0 = cell_x1 - fx;
 // Height the plane must clear over the cell's front top edge, then the pivot
-// height Zh (head centre) that achieves it without making the short wall (the
+// height Zh (head center) that achieves it without making the short wall (the
 // box's top in use) shorter than stand_front_min.
 top_needed = box_floor + tape_t + cell_h + foam_t + lead_space + extra_clearance;
 stand_zh = max(top_needed - cell_x0 * ss / sc, stand_front_min + p_out_x * ss);
@@ -573,7 +573,7 @@ module grip_bump() {
 module hex_2d()    { rotate(30) circle(d = grip_size / cos(30), $fn = 6); }
 module square_2d() { square(grip_size, center = true); }
 
-// Lays bumps over one straight face of width w centred at the origin.
+// Lays bumps over one straight face of width w centered at the origin.
 module grip_face(w) {
     pitch_u = grip_size + grip_gap;
     hexes   = grip_style == "honeycomb";

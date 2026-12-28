@@ -31,7 +31,8 @@ Device settings ends its stream at once. Each turn then runs as the owner, throu
 own `/chat` (the desk panel's way in, `panel_agent.chat_turn`), as jerv light: its own router
 task (`agent.voice_turn`), voice role and level (`VOICE_TURN_EFFORT`), chosen in `chat` by the
 persona. The owner's words are the message, so the hand-off records them as his
-(`ToolContext.owner_words`). Nothing is approved from the watch.
+(`ToolContext.owner_words`). No Proposal is approved from the watch; the turn is his own voice
+(`ChatRequest._owner_voice`), so with the Food log on his spoken yes to a meal's total logs it.
 
 THE BOX LISTENS WHILE A TALK IS ON. Each turn stamps `voice_awake_until`, which pauses the
 worker's background model work as a talking GrowBot creature does (`growbot_awake_until`), and
@@ -436,6 +437,8 @@ async def talk_turn(
                 for role, said in history
             ],
         )
+        # His enrolled, confirmed device, matched by `OwnerDeviceGuard` for this whole stream.
+        body._owner_voice = True  # noqa: SLF001
         # The talk's first thing said carries where the talk began, the app's divider above it.
         if not resumed:
             body._user_marker = {"talk_began": began.isoformat()}  # noqa: SLF001

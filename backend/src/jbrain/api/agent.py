@@ -436,6 +436,12 @@ class ChatRequest(BaseModel):
     # watch's `{"talk_began": iso}` on a talk's first turn (`api/watch_talk.py`). Private, so
     # only the box's own callers set it; no request body can.
     _user_marker: dict[str, Any] | None = PrivateAttr(default=None)
+    # Set only by the box's own voice callers, after their own device check: any display panel
+    # he switched the agent on for (`panel_agent.start_turn`, behind `agent_allowed`; today his
+    # desk panel) or his enrolled watch
+    # (`watch_talk`, behind `OwnerDeviceGuard`). Private, so no request body can claim it: a
+    # `spoken` turn without it is a voice from a device nobody vouched for.
+    _owner_voice: bool = PrivateAttr(default=False)
     # The message menu's references (agent/message_refs.py): earlier messages this one quotes,
     # and at most one older message of the owner's it corrects.
     refs: list[ChatRefIn] = Field(default_factory=list, max_length=message_refs.MAX_REFS)
@@ -2056,7 +2062,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # confirm takes any later turn it is offered in for the owner's yes, and this is not one.
     loop.allow_chat_search(past_chats, by_note=past_chats_on)
     loop.allow_chat_message(chat_message)
-    loop.speak_aloud(body.spoken)
+    loop.speak_aloud(body.spoken, owner_voice=body._owner_voice)  # noqa: SLF001 — box-set only
     # Health statistics: the chat's switch, or the Just once the owner tapped on its card, spent
     # by this turn whether or not it reads. Only his own typed turn spends it: the card's reply
     # is one, and a spoken or debug turn would otherwise read under a pass meant for the screen.

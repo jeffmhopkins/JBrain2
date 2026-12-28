@@ -216,7 +216,7 @@ listed and revocable in Settings, and never extend to the Never tier.
   3. **A stop threw the page away.** A run that ends on `timeout`, `step_budget`,
      `page_budget`, `no_action`, `loop` or `stuck` now returns its final page's text
      (quarantined like the answer, capped at 6,000 chars, one line between
-     `<<<BROWSE PAGE TEXT BEGIN/END>>>` markers after the host lines, labelled UNVERIFIED),
+     `<<<BROWSE PAGE TEXT BEGIN/END>>>` markers after the host lines, labeled UNVERIFIED),
      with the final URL — that page's own, blank when it reported none, never an earlier
      page's — so jerv can answer from it (`browse.tool` v2 says so). The forgery test covers
      this path. `gave_up` and `error` carry none. The quarantine now NFKC-folds and strips
@@ -291,7 +291,7 @@ listed and revocable in Settings, and never extend to the Never tier.
   1. **The model navigates; the host reads.** `finish` (v3) carries no answer — only an
      optional `note` of where on the page the answer is (`agent-browse-v4`). The host then
      makes ONE extraction call: its own small prompt (`prompts/browse_extract.prompt`,
-     `agent-browse-extract-v1`), one user message with the goal, the note (labelled as where to look — "The browsing
+     `agent-browse-extract-v1`), one user message with the goal, the note (labeled as where to look — "The browsing
      agent says to look at: …" — never as the answer) and the final page's
      readable text (quarantined, its strings one per line, up to the 16k view cap, fenced as
      data), **no tools, reasoning effort `none`, 700 max tokens**, same `browse.step` task and
@@ -314,7 +314,7 @@ listed and revocable in Settings, and never extend to the Never tier.
      the deadline is still read; one that runs out of time is `not_found` with the page text.
   2. **Host-side verification replaces the evidence quote** (`browse_policy.facts_on_page`).
      From each answer line the host takes its salient tokens — clock times (folded so "7:15PM",
-     "7:15 p.m." and "7:15 PM" are one), standalone numbers, prices and dates, and capitalised
+     "7:15 p.m." and "7:15 PM" are one), standalone numbers, prices and dates, and capitalized
      words of 3+ letters other than a few function words — and looks each up, as a whole token,
      in the final page's FULL text (NFKC, casefolded, single-spaced). Verified needs EVERY
      time and price found (one invented showtime fails the answer), ≥80% of the names and

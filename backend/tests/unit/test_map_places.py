@@ -75,7 +75,7 @@ def test_every_state_and_dc_is_downloadable() -> None:
 
 def test_the_state_query_keeps_its_own_region_and_drops_weak_places(tmp_path: Any) -> None:
     # Run the real SQL over a local parquet shaped like Overture's: a place tagged with the
-    # neighbouring state, a low-confidence one, a nameless one, and one outside the box are
+    # neighboring state, a low-confidence one, a nameless one, and one outside the box are
     # all left out; both spellings of the region and an untagged place stay.
     path = str(tmp_path / "p.parquet")
     con = duckdb.connect()

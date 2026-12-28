@@ -1,4 +1,4 @@
-"""`/api/food`: meals, weigh-ins, usuals and favourites (docs/plans/FOOD_TRACKER_PLAN.md §5).
+"""`/api/food`: meals, weigh-ins, usuals and favorites (docs/plans/FOOD_TRACKER_PLAN.md §5).
 
 Every meal and weigh-in is a note created through the notes repo (in `general` since F5), so it is
 searched, cited and purged like any note; the tracker's rows ride on it. Deletes go
@@ -73,7 +73,7 @@ router = APIRouter(prefix="/food", dependencies=[Depends(owner_only)])
 
 DOMAIN = FOOD_DOMAIN
 WEIGHT_DESTINATION = "Weight"
-CANCELLED_BODY = "Cancelled meal capture"
+CANCELLED_BODY = "Canceled meal capture"
 
 
 def get_food_repo(maker: SessionMakerDep) -> FoodRepo:
@@ -900,7 +900,7 @@ async def rename_favourite(
     except FoodConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     if fav is None:
-        raise HTTPException(status_code=404, detail="favourite not found")
+        raise HTTPException(status_code=404, detail="favorite not found")
     return fav
 
 
@@ -909,7 +909,7 @@ async def delete_favourite(
     favourite_id: str, principal: PrincipalDep, food: FoodRepoDep
 ) -> Response:
     if not await food.delete_favourite(ctx_for(principal), favourite_id):
-        raise HTTPException(status_code=404, detail="favourite not found")
+        raise HTTPException(status_code=404, detail="favorite not found")
     return Response(status_code=204)
 
 
@@ -922,7 +922,7 @@ async def log_favourite(
     food: FoodRepoDep,
     maker: SessionMakerDep,
 ) -> MealOut:
-    """Log a favourite now, with no review: its count was approved when it was saved. The
+    """Log a favorite now, with no review: its count was approved when it was saved. The
     meal's id is the Undo (DELETE /meals/{id}). Idempotent on `client_id`."""
     try:
         logged = await capture.log_favourite(
@@ -938,7 +938,7 @@ async def log_favourite(
     except (FoodConflict, CaptureDeleted) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     if logged is None:
-        raise HTTPException(status_code=404, detail="favourite not found")
+        raise HTTPException(status_code=404, detail="favorite not found")
     return logged
 
 

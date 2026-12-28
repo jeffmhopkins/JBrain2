@@ -28,7 +28,9 @@ list) and the Keystore key (`DeviceKey`).
   that, once done, opens the file on a tap: `DownloadNote`), a held picture's
   Copy, Download and Share image menu (`Pictures`; only the box's own pictures, and only where the page has no hold menu
   of its own), and `window.__jbrainTrackLocation()`, which asks for location leave (then "all the time") and starts the
-  tracker.
+  tracker. The home page also says which chat is on screen (`window.__jbrainViewing`, the web app's `useNativeViewing`):
+  while the app shows, `notify/OnScreen` keeps every answer's notification quiet, and a question's (Needs you) only
+  while its own chat is the one open.
 - **Calories burned.** The versioned bridge's `health.v1` (`health/HealthBridge.kt`, `HealthConnectSource`) lets the
   box's Food page read Health Connect's total calories burned for each local day, which the owner's watch fills through
   the Google Health app, and reads nothing else. Today is read only up to now (`HealthBridge.spans`): Health
@@ -71,7 +73,7 @@ list) and the Keystore key (`DeviceKey`).
   page calls `window.__jbrainAssist.open(chatId)` to carry on in the app (only a chat id, checked against the
   notification tap grammar), `.close()`, or `.settings()` for Android's assistant settings. Each hold leaves
   `assist.show` / `assist.shot` lines in the Trail. On the lock screen the sheet first asks
-  Android to unlock and closes if that is cancelled: the box's page never shows over the lock screen. It closes itself
+  Android to unlock and closes if that is canceled: the box's page never shows over the lock screen. It closes itself
   when it leaves the screen (except under Android's unlock or a file picker), so each hold starts fresh; a second hold
   replaces it. No wake word: Android keeps always-on listening for its
   preinstalled assistant.
@@ -106,7 +108,7 @@ list) and the Keystore key (`DeviceKey`).
   out of its backups and exports, since it can fetch it again. The same choice and download are offered in JBrain Keyboard's
   own settings through `dictate/HearingChoice`, a provider that answers only an app signed with the app's key.
 - **JBrain Keyboard (`keyboard`, `com.jbrain.keyboard`).** HeliBoard, built from source here under its own GPL-3.0
-  licence, in its own Gradle build that shares no code with the apps above (`keyboard/README.md` lists the upstream
+  license, in its own Gradle build that shares no code with the apps above (`keyboard/README.md` lists the upstream
   commit and each patch). Its mic key opens JBrain voice typing ahead of any other, it starts Gboard-like, and on its
   first start it takes the swipe library from the app. Its mic key listens in the keyboard itself,
   keys up, as Gboard's does: it records and hands the audio to `dictate/VoiceService` (`IVoice`,

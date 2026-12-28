@@ -17,7 +17,7 @@
 #define POOP_SHOW_MS 20000u     /* how long it stays on the floor */
 #define POOP_POP_MS 220u        /* it plops in rather than appearing */
 #define POOP_SHRINK_MS 600u     /* and shrinks away rather than vanishing */
-/* The floor it slides on, either side of centre, and where it lands behind him, in figure units
+/* The floor it slides on, either side of center, and where it lands behind him, in figure units
    (which the panel's 368 square on its side scales down with everything else). Here rather than
    in `display.c` so the bench uses the same numbers. */
 #define POOP_HALF 150.0f
@@ -65,7 +65,7 @@ typedef struct {
     bool owed;                  /* three meals in a minute: the next quiet moment is for this */
     bool on;                    /* on the floor */
     uint32_t born;
-    float x;                    /* figure units from the floor's centre */
+    float x;                    /* figure units from the floor's center */
     float v;                    /* figure units a second */
     int kind;                   /* which of POOP_KINDS this one is; POOP_KINDS before any */
 } poop_t;

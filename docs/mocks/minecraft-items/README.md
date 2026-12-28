@@ -19,7 +19,7 @@
 >   overrule it.
 >
 > Story source: Bleepbloop_City `notes/lore.md` ("Dave, the crew and the Tricorder" and "The
-> Replicator"). Behaviour source: `docs/plans/MINECRAFT_BEDROCK_PLAN.md` §M9, §M10 and §DW1.
+> Replicator"). Behavior source: `docs/plans/MINECRAFT_BEDROCK_PLAN.md` §M9, §M10 and §DW1.
 > The Replicator's plan is §M15 (added after revision 1); the wave that builds it takes this
 > page's facts in — its placer item and one generic programmed look are recorded here.
 
@@ -100,7 +100,7 @@ the most strongly canon materials of the three.
   - **Front:** the program window is dark amethyst when blank and lit amethyst when
     programmed. The two side lights go from dim to lit green.
   - **Top:** eight of A's own capped cells, with pearl cores, stand in one tuff panel round
-    the furnace. That's the recipe seen from above. Programmed, every core and the centre light
+    the furnace. That's the recipe seen from above. Programmed, every core and the center light
     up.
 
 **Tricorder, A or A2:**

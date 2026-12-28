@@ -101,7 +101,7 @@ async def test_the_agent_is_asked_on_its_task_and_a_bad_answer_is_still_an_answe
 
 class FakeAudio:
     """The camera: what it said, and the visitor's turns, scripted. A turn of None is
-    silence; a turn of "hold" waits until it is cancelled (End mid-turn)."""
+    silence; a turn of "hold" waits until it is canceled (End mid-turn)."""
 
     def __init__(self, turns: list[Any] | None = None, fail_say: bool = False) -> None:
         self.turns = list(turns or [])

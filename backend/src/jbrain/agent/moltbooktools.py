@@ -391,7 +391,7 @@ def _fenced(label: str, payload: Any) -> str:
 
 def _render_listing(data: Any, *, handle: str) -> str | None:
     """A feed / submolt / search result as attributed entries, or None when the payload has
-    no recognisable list of authored items (then the caller falls back to JSON).
+    no recognizable list of authored items (then the caller falls back to JSON).
 
     These paths carry the SAME hazard as a thread and far more of it by volume: measured
     across two nights, `profile` and `submolt` alone were 64% of every character of Moltbook

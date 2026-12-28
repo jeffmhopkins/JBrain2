@@ -123,7 +123,7 @@
   color: var(--text-3);
 }
 
-/* The Watching chip and its view (tasks/Watching.tsx; WIDGETS_PLAN §7): green, the colour a
+/* The Watching chip and its view (tasks/Watching.tsx; WIDGETS_PLAN §7): green, the color a
    running watch's dot is, and one line per chat that holds one. */
 .task-chip.watching,
 .task-chip.watching .task-chip-n {
@@ -184,7 +184,7 @@
 /* The watch rows (Rows A of docs/mocks/widgets/watch-layouts.html, the owner's pick): one card
    per watch, like its receipt in the chat. In the chat panel's Tasks tab and on the Tasks page,
    so not scoped to .fb-shell. The dot, the cadence pill, the news line and the bar share one
-   tone: green running, amber once it pushed, red failing, grey paused or asking. A tap on the
+   tone: green running, amber once it pushed, red failing, gray paused or asking. A tap on the
    card opens the chat at the turn that set it. */
 .ct-was {
   display: flex;

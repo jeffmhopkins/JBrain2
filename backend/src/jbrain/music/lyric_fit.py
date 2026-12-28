@@ -50,7 +50,7 @@ def bar_seconds(bpm: float, metre: str) -> float:
 
 
 def needed_seconds(lyrics: str, bpm: float, metre: str) -> float:
-    """The seconds these lyrics take at this tempo and metre, unrounded."""
+    """The seconds these lyrics take at this tempo and meter, unrounded."""
     sung, tags = counts(lyrics)
     bar_s = bar_seconds(bpm, metre)
     return bar_s * (2 * sung + tags + 4)

@@ -16,7 +16,7 @@ LV_FONT_DECLARE(ui_glyphs_28)
 LV_FONT_DECLARE(ui_glyphs_30)
 
 /* Where the line is. LVGL places a glyph against the label's own font (the Montserrat in front
- * of this one), so each emoji font carries that font's metrics to centre its cell on the line;
+ * of this one), so each emoji font carries that font's metrics to center its cell on the line;
  * ui_emoji_metrics_ok holds them to the built-ins. */
 typedef struct {
     const ui_emoji_tier_t *tier;

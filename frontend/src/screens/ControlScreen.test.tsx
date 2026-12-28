@@ -108,7 +108,7 @@ describe("ControlScreen", () => {
     );
   });
 
-  it("recolours the pet from a palette swatch", async () => {
+  it("recolors the pet from a palette swatch", async () => {
     const { deps, sendPetCommand } = makeDeps();
     render(<ControlScreen onClose={() => {}} deps={deps} />);
     await screen.findByText(/paired to Wall/);

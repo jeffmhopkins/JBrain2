@@ -31,7 +31,7 @@ const OWN_TABS = new Set(["task-chip"]);
 
 /** Bespoke pick rows kept because each option draws what it picks. */
 const OWN_PICKS = new Set([
-  // Each night colour is drawn in itself on black, as the wall panel shows it.
+  // Each night color is drawn in itself on black, as the wall panel shows it.
   "jp-set-seg",
   // Icon-only Compare / Edited, sharing its row with the edit's caption in a chat card.
   "tv-genimg-seg",
