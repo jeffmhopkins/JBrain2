@@ -157,7 +157,7 @@ execution in the agent**.
 > compose topology, read-only, holding no owner data and no credentials — exactly as
 > the api posts a render to `htmlrender` and proxies a session to `jcode`.
 > With `pad: true` the post also carries the chat's pad files (text the model itself
-> wrote there), which land in the run's scratch directory and leave with it; the
+> wrote there, or a read tool's `to_pad` CSV of rows the chat was already allowed to read), which land in the run's scratch directory and leave with it; the
 > changed ones come back to the pad through the api, never from the sandbox's side.
 > `docs/archive/JCODE_PLAN.md` settled this reconciliation in its own words: *"jcode
 > does not violate that, because it is not the agent."* JBrain **fronts** a sandbox;
@@ -924,7 +924,14 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   session: a device key, an intake link or the observer reads nothing. Brain reads them through
   its chat's own scopes. The handlers touch only the tracker's tables, so nothing else in
   `general` is reachable through them. Their sidecars say these are watch estimates, not medical
-  readings, to give no medical advice, and that the data never goes into a web query or URL. Each
+  readings, to give no medical advice, and that the data never goes into a web query or URL.
+  For analysis, each takes `to_pad: "<name>.csv"` (owner, 2026-12-28: "route raw data into some
+  kind of format where the agent can run analysis in Python"): the rows go to the chat's pad as
+  CSV, an unknown value an empty cell, and the answer is only the columns, row count and the
+  `pd.read_csv` line for `run_python` with `pad: true` (`agent/pad_export.py`); `read_heart_rate`'s
+  `minutes: true` writes the one-minute averages, local time, up to 31 days a file (a pad file's
+  1 MB). A file past that is refused whole, never cut. The sandbox has no network, so the export
+  is the model reading the numbers, not sending them; a persona without the pad gets no file. Each
   chat asks first: `agent_sessions.health_stats` (the chat's *Health statistics* setting) is off
   by default, and while it is off a read returns a `health_stats_ask` card (*Just once* · *All
   chat*) and holds the turn (`agent/health_pass.py`, `foodtools.health_gate`). *All chat* turns

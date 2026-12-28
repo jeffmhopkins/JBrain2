@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -32,6 +32,7 @@ from jbrain.agent.health_pass import (
     HealthStatsPass,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.pad_export import export_csv, wants_pad
 from jbrain.agent.session import owners_own_chat
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.food import refs
@@ -60,6 +61,8 @@ WEIGHT_DEFAULT_DAYS = 30
 SLEEP_DEFAULT_DAYS = 7
 HEART_DEFAULT_DAYS = 14
 MAX_SPAN_DAYS = 400
+# A pad file holds 1 MB; a day of minutes as "YYYY-MM-DD HH:MM,bpm" is about 29 KB.
+MINUTES_MAX_DAYS = 31
 
 
 def _food_session(ctx: ToolContext) -> SessionContext:
@@ -122,6 +125,10 @@ def _range(
         first = last - timedelta(days=MAX_SPAN_DAYS - 1)
         note = f" (clipped to the last {MAX_SPAN_DAYS} days)"
     return first, last, tz, note, today
+
+
+def _local(at: datetime, zone: tzinfo) -> str:
+    return at.astimezone(zone).strftime("%Y-%m-%d %H:%M")
 
 
 def _n(v: float) -> str:
@@ -700,6 +707,27 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         )
         burned = await repo.burned_between(session, first, last)
         rows = daily_totals(meals, first, last, tz, burned)
+        if wants_pad(arguments):
+            return await export_csv(
+                maker,
+                ctx,
+                arguments,
+                ["date", "kcal", "meals", "protein_g", "carbs_g", "fat_g", "burned_kcal"],
+                (
+                    [
+                        r.date.isoformat(),
+                        r.kcal,
+                        r.meals,
+                        r.protein_g,
+                        r.carbs_g,
+                        r.fat_g,
+                        r.burned_kcal,
+                    ]
+                    for r in rows
+                ),
+                tool=READ_FOOD_LOG,
+                span=f"one per day, {first} to {last}{note}",
+            )
         text = food_log_text(rows, meals, tz, first, last, today) + note
         n = len(meals)
         brief = f"{n} meal{'' if n == 1 else 's'}" if n else "none logged"
@@ -722,6 +750,17 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         unit, converted = in_one_unit(raw)
         weights = [w for w in converted if w.measured_at >= start]
         averages = rolling_average(converted, first, last, tz) if weights else []
+        if wants_pad(arguments):
+            zone = _zone(ctx.timezone)
+            return await export_csv(
+                maker,
+                ctx,
+                arguments,
+                ["time", "value", "unit"],
+                ([_local(w.measured_at, zone), w.value, w.unit] for w in weights),
+                tool=READ_WEIGHT,
+                span=f"one per weigh-in, local time, {first} to {last}{note}",
+            )
         text = weight_text(weights, averages, unit, tz, first, last) + note
         n = len(weights)
         brief = f"{n} weigh-in{'' if n == 1 else 's'}" if n else "none on record"
@@ -740,6 +779,38 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         first, last, _, note, today = _range(arguments, ctx, SLEEP_DEFAULT_DAYS)
         nights = await repo.nights_between(_food_session(ctx), first, last)
         rows = [nights[d] for d in sorted(nights)]
+        if wants_pad(arguments):
+            zone = _zone(ctx.timezone)
+            return await export_csv(
+                maker,
+                ctx,
+                arguments,
+                [
+                    "night",
+                    "bed",
+                    "wake",
+                    "asleep_min",
+                    "awake_min",
+                    "light_min",
+                    "deep_min",
+                    "rem_min",
+                ],
+                (
+                    [
+                        n.night.isoformat(),
+                        _local(n.start_at, zone),
+                        _local(n.end_at, zone),
+                        n.asleep_min,
+                        n.awake_min,
+                        n.light_min,
+                        n.deep_min,
+                        n.rem_min,
+                    ]
+                    for n in rows
+                ),
+                tool=READ_SLEEP,
+                span=f"one per night, by the day woken, {first} to {last}{note}",
+            )
         text = sleep_text(rows, _zone(ctx.timezone), first, last, today) + note
         n = len(rows)
         brief = f"{n} night{'' if n == 1 else 's'}" if n else "none on record"
@@ -754,8 +825,23 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         if (refused := await gate(ctx)) is not None:
             return refused
         first, last, _, note, _ = _range(arguments, ctx, HEART_DEFAULT_DAYS)
+        if wants_pad(arguments) and arguments.get("minutes") is True:
+            return await _heart_minutes(arguments, ctx, first, last, note)
         heart = await repo.heart_between(_food_session(ctx), first, last)
         rows = [heart[d] for d in sorted(heart)]
+        if wants_pad(arguments):
+            return await export_csv(
+                maker,
+                ctx,
+                arguments,
+                ["date", "resting_bpm", "min_bpm", "avg_bpm", "max_bpm"],
+                (
+                    [d.date.isoformat(), d.resting_bpm, d.min_bpm, d.avg_bpm, d.max_bpm]
+                    for d in rows
+                ),
+                tool=READ_HEART_RATE,
+                span=f"one per day with readings, {first} to {last}{note}",
+            )
         text = heart_text(rows, first, last) + note
         n = len(rows)
         brief = f"{n} day{'' if n == 1 else 's'}" if n else "none on record"
@@ -763,6 +849,30 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         if view is not None:
             return ToolOutput(text, view=view, result_brief=brief)
         return ToolOutput(text, result_brief=brief)
+
+    async def _heart_minutes(
+        arguments: dict, ctx: ToolContext, first: date, last: date, note: str
+    ) -> ToolOutput:
+        """Every stored one-minute average from `first` to `last`, local time, at most
+        MINUTES_MAX_DAYS of them: past that, one pad file would not hold them."""
+        if (last - first).days + 1 > MINUTES_MAX_DAYS:
+            first = last - timedelta(days=MINUTES_MAX_DAYS - 1)
+            note = (
+                f" (clipped to the last {MINUTES_MAX_DAYS} days; read earlier spans to more files)"
+            )
+        zone = _zone(ctx.timezone)
+        start = datetime.combine(first, time(), zone)
+        end = datetime.combine(last + timedelta(days=1), time(), zone) - timedelta(seconds=1)
+        samples = await repo.heart_samples(_food_session(ctx), start, end)
+        return await export_csv(
+            maker,
+            ctx,
+            arguments,
+            ["time", "bpm"],
+            ([_local(s.at, zone), s.bpm] for s in samples),
+            tool=READ_HEART_RATE,
+            span=f"one per minute the watch read, local time, {first} to {last}{note}",
+        )
 
     return {
         READ_FOOD_LOG: read_food_log_tool,

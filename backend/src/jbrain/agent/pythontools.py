@@ -12,7 +12,8 @@ feature, not plumbing — see that module and `deploy/pysandbox/server.py` for w
 shipped, and `docs/archive/EXACT_MATH_TOOLS_PLAN.md` for the decision record.
 
 **It is sent the model's snippet and nothing else**, plus, with `pad: true`, the chat's pad:
-files the model itself wrote (agent/padtools.py); with `audio`, tracks the box rendered
+files the model itself wrote (agent/padtools.py), or a read tool's rows it exported there with
+`to_pad` (agent/pad_export.py); with `audio`, tracks the box rendered
 (`generated_music`, read under the owner's RLS session) as WAVs under `audio/`, so the code can
 measure what jerv cannot hear; and with `artifacts`, the chat's pictures, tracks, videos and
 uploads as stored under `artifacts/` (agent/sandbox_inputs.py; owner, 2026-12-20). No note

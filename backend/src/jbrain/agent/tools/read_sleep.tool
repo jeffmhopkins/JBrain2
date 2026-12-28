@@ -1,6 +1,6 @@
 ---
 name: read_sleep
-version: 4
+version: 5
 permission: read
 params:
   type: object
@@ -15,6 +15,9 @@ params:
       type: string
       enum: [night, wakeups, nights, trend, compare]
       description: A card to show in the chat with the answer. Optional; leave it out to read the data only, which suits most questions and any turn that uses the numbers for something else.
+    to_pad:
+      type: string
+      description: A pad file name ending .csv, e.g. "sleep.csv". Writes every row there as CSV instead of answering with them, and returns only the file's columns and row count, for run_python (pad true) to analyze with pandas. Posts no chart.
   required: []
 ---
 Read the owner's sleep in JHealth, as their watch recorded it through Health Connect. Each night
@@ -61,3 +64,7 @@ Only nights the current session may see are returned.
 
 The numbers stay on the box: never put them, or anything derived from them, into a web search, a
 fetched URL or any other tool that leaves the box.
+
+For analysis (trends, correlations, statistics, anything past a glance), pass `to_pad` and work on
+the file in run_python with `pad: true`; don't copy numbers out of an answer by hand. run_python's
+sandbox has no network, so the file stays on the box.
