@@ -366,7 +366,7 @@ async def test_handlers_read_under_the_granted_context(monkeypatch: pytest.Monke
     ctx = _ctx((), JERV_TOOLS)
     out = await handlers[READ_FOOD_LOG]({"from": "2026-12-20", "to": "2026-12-21"}, ctx)
     assert isinstance(out, ToolOutput)
-    assert out.result_brief == "2 meals" and out.view is not None
+    assert out.result_brief == "2 meals" and out.view is None
     assert "burned 2480 kcal" in out
     out = await handlers[READ_WEIGHT]({"from": "2026-12-01", "to": "2026-12-08"}, ctx)
     assert isinstance(out, ToolOutput)
@@ -375,9 +375,17 @@ async def test_handlers_read_under_the_granted_context(monkeypatch: pytest.Monke
     assert isinstance(out, ToolOutput) and out.result_brief == "2 nights"
     out = await handlers[READ_HEART_RATE]({"from": "2026-12-20", "to": "2026-12-21"}, ctx)
     assert isinstance(out, ToolOutput) and out.result_brief == "2 days"
+    # The food log is data only unless Jerv passes `show: true`; anything else stays quiet.
+    food = {"from": "2026-12-20", "to": "2026-12-21"}
+    shown = await handlers[READ_FOOD_LOG]({**food, "show": True}, ctx)
+    assert isinstance(shown, ToolOutput) and shown.view is not None
+    assert shown.view.view == "bar_chart"
+    for flag in (False, "true", 1):
+        quiet = await handlers[READ_FOOD_LOG]({**food, "show": flag}, ctx)
+        assert isinstance(quiet, ToolOutput) and quiet.view is None, flag
+        assert str(quiet) == str(shown)
     # `show: false` reads the same numbers with no chart in the chat.
     for name, span in (
-        (READ_FOOD_LOG, ("2026-12-20", "2026-12-21")),
         (READ_WEIGHT, ("2026-12-01", "2026-12-08")),
         (READ_HEART_RATE, ("2026-12-20", "2026-12-21")),
     ):

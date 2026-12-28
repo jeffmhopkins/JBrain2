@@ -2526,10 +2526,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # no target exists unless the owner states one, burned is never a deficit to act on.
         # v3/v2 (F5): personal statistics, not medical readings, with a spoken-answer hint.
         # read_food_log v4: the tracker is JHealth, once "Food & weight", and both names mean it.
+        # v7: the chart is off unless asked for (`show: true`); the numbers are the answer.
         "read_food_log.tool": (
             "read_food_log",
-            6,
-            "ae53349b04483e8b0b7d405a5b585a9e7d08b302ef22e11bf90aaf8e31bad30d",
+            7,
+            "d24934a5ff68fae81bd308171f14fcf391ed4936e98a37c04212cfd7b3546f0c",
         ),
         "read_weight.tool": (
             "read_weight",
