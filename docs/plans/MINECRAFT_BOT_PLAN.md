@@ -155,6 +155,29 @@ rest of the plan rests on, and the answers are written back into this section.
   beside the other packs. Its tests get their own supervisor module (as
   `supervisor/tests/test_minecraft_jbrain_pack.py` does for `jbrain-pack`), with a fake
   `@minecraft/server-gametest` (`SimulatedPlayer`, `spawnSimulatedPlayer`) in `jbrain-sim`.
+- **Built (the code half, 2026-12-28; the on-box answers below are still open):**
+  - `worlds.py` has a typed level.dat reader and writer (`parse_level_dat`,
+    `dump_level_dat`) that round-trip byte for byte and keep the header's storage
+    version. `set_beta_apis` writes the three tags atomically, and `beta_apis` reads the
+    flag for the slot listing.
+  - The wrapper has `POST /worlds/{slot}/experiments` and the bot switch
+    `POST /worlds/{slot}/bot`. The debug API proxies them as `POST …/worlds/{slot}/experiments`
+    and `PUT …/worlds/{slot}/bot`, each with a `DEBUG_ACCESS.md` row. The B0 switch is the one B1
+    describes; B1 keeps it.
+  - Import and restore refuse a flagged world into a slot that isn't `test`. An owner
+    edit, a restore and an import keep `test` for a flagged world.
+  - `deploy/minecraft/jbrain-bot` handles `jb:bot` `spawn`, `despawn`, `go_to` and
+    `observe`, and refuses any source but the server console. Its rules are in
+    `bot_rules.js`. It is tested in `jbrain-sim` (`bot_rules.test.mjs`, `bot.test.mjs`,
+    `fake_server_gametest.mjs`) through `supervisor/tests/test_minecraft_jbrain_bot.py`.
+    The wrapper's side is in `test_minecraft_sidecar.py`.
+  - Driving the bot needs no new route. `scriptevent jb:bot {json}` goes through
+    `POST /api/debug/minecraft/console`, and the answers come back as that call's reply
+    lines, or in `GET …/logs` for a walk's later outcome.
+  - The manifest pins `@minecraft/server` `2.10.0-beta` and `@minecraft/server-gametest`
+    `1.0.0-beta`. Both are guesses until question 2 is answered.
+  - The on-box steps are `MINECRAFT_HOME_TEST.md`, "The bot (B0)". Not built yet: the
+    PWA's *test world (experimental)* label.
 - **Questions to answer on 1.26.x:**
   1. Does BDS honor the `level.dat` flag, and does `@minecraft/server-gametest` load on BDS
      with no GameTest running? Canopy says yes; check it on our build.

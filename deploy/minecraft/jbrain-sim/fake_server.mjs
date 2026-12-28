@@ -10,6 +10,9 @@ export const EquipmentSlot = {
 export const CommandPermissionLevel = { Any: 0 };
 export const CustomCommandParamType = { String: "String" };
 export const CustomCommandStatus = { Success: 0, Failure: 1 };
+// The bot pack's (jbrain-bot, its own suite bot.test.mjs): 2.x's PascalCase values.
+export const GameMode = { Survival: "Survival", Creative: "Creative", Adventure: "Adventure" };
+export const ScriptEventSource = { Block: "Block", Entity: "Entity", NPCDialogue: "NPCDialogue", Server: "Server" };
 // The block ids the Tricorder's scan tests use (scan.test.mjs); replicator_fake.mjs has
 // its own for the Replicator's tests.
 const BLOCK_IDS = new Set([
@@ -360,8 +363,9 @@ export const sim = {
   breakBlock(ev) {
     for (const fn of subs.break) fn(ev);
   },
-  scriptevent(id, message) {
-    for (const fn of subs.script) fn({ id, message });
+  // From the console unless a test says otherwise, as the wrapper sends every one.
+  scriptevent(id, message, sourceType = "Server") {
+    for (const fn of subs.script) fn({ id, message, sourceType });
   },
   tick() {
     for (const fn of intervals) fn();

@@ -2485,3 +2485,327 @@ def test_the_watcher_keeps_the_last_address_through_a_failed_lookup(
     server.watch_public_ip(rig, lookup)
     assert rig.public_ip == "50.88.136.173"
     assert rig.status()["public_ip"] == "50.88.136.173"
+
+
+# ---- Beta APIs in a test world, and the bot's switch (MINECRAFT_BOT_PLAN §B0) ----
+
+
+def _every_tag() -> bytes:
+    """A level.dat with every tag type the reader keeps, a nested list of compounds
+    and a name that isn't UTF-8, built by the writer so the round trip is checked both
+    ways."""
+    root: dict[str, tuple[int, Any]] = {
+        "b": (1, -3),
+        "s": (2, 300),
+        "i": (3, -70000),
+        "l": (4, 2**40),
+        "f": (5, 0.5),
+        "d": (6, -1.25),
+        "bytes": (7, [1, -2, 3]),
+        "name": (8, "caf\udcc3"),
+        "spawns": (9, (10, [{"x": (3, 1)}, {"x": (3, 2), "tag": (8, "a")}])),
+        "empty": (9, (1, [])),
+        "abilities": (10, {"flySpeed": (5, 0.25), "deep": (10, {"y": (2, 7)})}),
+        "ints": (11, [5, -6]),
+        "longs": (12, [2**50]),
+    }
+    return worlds.dump_level_dat(worlds.LevelDat(9, "", root))
+
+
+def test_the_level_dat_writer_round_trips_byte_for_byte() -> None:
+    for data in (CASTLE, _every_tag()):
+        level = worlds.parse_level_dat(data)
+        assert worlds.dump_level_dat(level) == data
+    level = worlds.parse_level_dat(_every_tag())
+    assert level.version == 9  # the header's storage version is kept, not assumed
+    assert level.root["spawns"] == (
+        9,
+        (10, [{"x": (3, 1)}, {"x": (3, 2), "tag": (8, "a")}]),
+    )
+    assert level.root["abilities"][1]["deep"] == (10, {"y": (2, 7)})
+    version, length = struct.unpack("<ii", _every_tag()[:8])
+    assert (version, length) == (9, len(_every_tag()) - 8)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        CASTLE[:-1],  # truncated
+        CASTLE + b"\x00",  # trailing bytes
+        struct.pack("<ii", 10, 99) + CASTLE[8:],  # header length lies
+        b"",
+    ],
+)
+def test_a_level_dat_the_writer_cant_read_whole_is_refused(bad: bytes) -> None:
+    with pytest.raises(ValueError):
+        worlds.parse_level_dat(bad)
+    assert worlds.beta_apis_in(bad) is False
+
+
+def test_turning_beta_apis_on_writes_the_games_three_tags_and_nothing_else(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "level.dat").write_bytes(CASTLE)
+    before = worlds.world_facts(tmp_path)
+    assert worlds.beta_apis(tmp_path) is False
+    worlds.set_beta_apis(tmp_path)
+    assert worlds.beta_apis(tmp_path) is True
+    level = worlds.parse_level_dat((tmp_path / "level.dat").read_bytes())
+    assert level.version == 10
+    assert level.root["experiments"] == (
+        10,
+        {
+            "gametest": (1, 1),
+            "experiments_ever_used": (1, 1),
+            "saved_with_toggled_experiments": (1, 1),
+        },
+    )
+    assert worlds.world_facts(tmp_path) == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["level.dat"]  # no .tmp left
+
+
+def test_an_existing_experiments_compound_keeps_its_other_toggles(
+    tmp_path: Path,
+) -> None:
+    level = worlds.parse_level_dat(CASTLE)
+    level.root["experiments"] = (10, {"data_driven_items": (1, 1)})
+    (tmp_path / "level.dat").write_bytes(worlds.dump_level_dat(level))
+    worlds.set_beta_apis(tmp_path)
+    got = worlds.parse_level_dat((tmp_path / "level.dat").read_bytes())
+    assert got.root["experiments"][1]["data_driven_items"] == (1, 1)
+    assert got.root["experiments"][1]["gametest"] == (1, 1)
+
+
+def test_an_unreadable_level_dat_is_refused_not_rewritten(tmp_path: Path) -> None:
+    (tmp_path / "level.dat").write_bytes(b"junk-not-nbt")
+    with pytest.raises(ValueError):
+        worlds.set_beta_apis(tmp_path)
+    assert (tmp_path / "level.dat").read_bytes() == b"junk-not-nbt"
+
+
+def _flagged() -> bytes:
+    level = worlds.parse_level_dat(CASTLE)
+    level.root["experiments"] = (10, {"gametest": (1, 1)})
+    return worlds.dump_level_dat(level)
+
+
+def _test_world(rig: Any, slot: str = "slot4") -> Path:
+    rig.create_slot(slot, {"name": "Test 42", "seed": "42", "test": True})
+    return _make_world(worlds.folder_of(slot), CASTLE)
+
+
+def test_beta_apis_go_only_on_a_test_world_with_a_backup_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server.install, "apply_properties", lambda p, o: None)
+    _make_world("world", CASTLE)
+    rig = _world_rig(running=True)
+    with pytest.raises(ValueError, match="isn't a test world"):
+        rig.set_experiments("slot1", {"beta_apis": True})
+    rig.create_slot("slot3", {"name": "Fresh", "test": True})
+    with pytest.raises(ValueError, match="isn't generated"):
+        rig.set_experiments("slot3", {"beta_apis": True})
+    world = _test_world(rig)
+    for body in ({}, {"beta_apis": False}, {"beta_apis": "true"}):
+        with pytest.raises(ValueError, match="can't be turned off"):
+            rig.set_experiments("slot4", body)
+    assert not worlds.beta_apis(world)
+    got = rig.set_experiments("slot4", {"beta_apis": True})
+    assert got["beta_apis"] is True and worlds.beta_apis(world)
+    backups = rig.index.listing("slot4")
+    assert [b["label"] for b in backups] == ["pre-experiments"]
+    assert not worlds.beta_apis(Path("/nonexistent"))
+    rig.set_experiments("slot4", {"beta_apis": True})  # already on: no second backup
+    assert len(rig.index.listing("slot4")) == 1
+    view = {s["id"]: s for s in rig.worlds_view()["slots"]}
+    assert view["slot4"]["beta_apis"] is True and view["slot1"]["beta_apis"] is False
+    assert view["slot2"]["beta_apis"] is False  # an empty slot has no level.dat to read
+
+
+def test_the_loaded_test_world_takes_beta_apis_only_while_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server.install, "apply_properties", lambda p, o: None)
+    rig = _world_rig(running=True)
+    world = _test_world(rig, "slot1")
+    with pytest.raises(RuntimeError, match="stop the server first"):
+        rig.set_experiments("slot1", {"beta_apis": True})
+    assert not worlds.beta_apis(world)
+    rig.bds.running = False
+    assert rig.set_experiments("slot1", {"beta_apis": True})["beta_apis"] is True
+
+
+def test_a_flagged_world_stays_a_test_world_through_an_owner_edit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server.install, "apply_properties", lambda p, o: None)
+    rig = _world_rig()
+    world = _test_world(rig)
+    (world / "level.dat").write_bytes(_flagged())
+    rig.slots.update("slot4", bot=True)
+    rec = rig.update_slot("slot4", {"name": "Bot lab"})
+    assert rec["test"] is True and rec["bot"] is True and rec["name"] == "Bot lab"
+    (world / "level.dat").write_bytes(CASTLE)  # a plain world: the owner's now
+    rec = rig.update_slot("slot4", {"name": "Ours"})
+    assert rec["test"] is False and rec["bot"] is False
+
+
+def test_a_flagged_world_never_imports_into_an_owner_slot(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(server.install, "apply_properties", lambda p, o: None)
+    _make_world("slot2", b"old")
+    rig = _world_rig()
+    rig.slots.update("slot2", name="Castle Hill")
+    upload = tmp_path / "up.mcworld"
+    upload.write_bytes(_zip({"Lab/level.dat": _flagged(), "Lab/db/1.ldb": b"c"}))
+    with pytest.raises(ValueError, match="Beta APIs"):
+        rig.import_slot("slot2", upload)
+    assert (server.SERVER_DIR / "worlds/slot2/level.dat").read_bytes() == b"old"
+    assert not rig.index.listing("slot2")  # refused before the backup, nothing touched
+    _test_world(rig)
+    rec = rig.import_slot("slot4", upload)
+    assert rec["test"] is True and rec["bot"] is False
+    upload.write_bytes(_zip({"level.dat": CASTLE, "db/1.ldb": b"c"}))
+    assert (
+        rig.import_slot("slot4", upload)["test"] is False
+    )  # a plain import, as before
+
+
+def test_a_flagged_backup_restores_only_into_a_test_slot_and_keeps_the_mark(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server.install, "apply_properties", lambda p, o: None)
+    _make_world("world", CASTLE)
+    rig = _world_rig(running=False)
+    rig.bds.state = "stopped"
+    world = _test_world(rig)
+    rig.set_experiments("slot4", {"beta_apis": True})
+    rig.set_bot("slot4", True)
+    snap = rig.snapshot("lab", folder="slot4", auto=False)["name"]
+    with pytest.raises(ValueError, match="Beta APIs"):
+        rig.restore_snapshot(snap, "slot1")
+    assert not worlds.beta_apis(server.SERVER_DIR / "worlds/world")
+    with pytest.raises(ValueError, match="Beta APIs"):
+        rig.restore_snapshot(snap, "slot3")  # an empty slot isn't a test slot either
+    rec = rig.restore_snapshot(snap, "slot4")
+    assert rec["test"] is True and rec["bot"] is True and worlds.beta_apis(world)
+    plain = rig.snapshot("plain", folder="world", auto=False)["name"]
+    rec = rig.restore_snapshot(plain, "slot4")
+    assert rec["test"] is False and rec["bot"] is False
+
+
+def test_the_bot_switch_needs_the_mark_and_the_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server.install, "apply_properties", lambda p, o: None)
+    _make_world("world", CASTLE)
+    rig = _world_rig(running=False)
+    with pytest.raises(ValueError, match="test world with Beta APIs"):
+        rig.set_bot("slot1", True)  # the owner's world
+    _test_world(rig)
+    with pytest.raises(ValueError, match="test world with Beta APIs"):
+        rig.set_bot("slot4", True)  # a test world without the flag
+    with pytest.raises(ValueError, match="true or false"):
+        rig.set_bot("slot4", "yes")
+    rig.set_experiments("slot4", {"beta_apis": True})
+    got = rig.set_bot("slot4", True)
+    assert got["bot"] is True and got["applies"] == "next start"
+    assert rig.set_bot("slot4", False)["bot"] is False  # off needs nothing
+
+
+BOT_PACK_ID = json.loads((DEPLOY / "minecraft/jbrain-bot/manifest.json").read_text())[
+    "header"
+]["uuid"]
+
+
+def _bot_packs(world: Path) -> list[str]:
+    listing = world / "world_behavior_packs.json"
+    return [p["pack_id"] for p in json.loads(listing.read_text())]
+
+
+def test_the_bot_pack_goes_only_where_switch_mark_and_flag_all_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server.install, "apply_properties", lambda p, o: None)
+    rig = _world_rig(running=False)
+    monkeypatch.setattr(rig, "_apply_rules_when_up", lambda folder: None)
+    world = _test_world(rig, "slot1")
+    rig.set_experiments("slot1", {"beta_apis": True})
+    rig._start()
+    assert BOT_PACK_ID not in _bot_packs(world)  # the switch is off
+    rig.set_bot("slot1", True)
+    rig._start()
+    assert BOT_PACK_ID in _bot_packs(world) and JBRAIN_PACK_ID in _bot_packs(world)
+    assert (world / "behavior_packs/jbrain_bot/scripts/bot.js").is_file()
+    assert not (world / "behavior_packs/jbrain_bot/README.md").exists()
+    # The flag gone behind the record's back (a reset regenerates level.dat): the next
+    # load takes the pack out and clears the switch.
+    (world / "level.dat").write_bytes(CASTLE)
+    rig._start()
+    assert BOT_PACK_ID not in _bot_packs(world)
+    assert not (world / "behavior_packs/jbrain_bot").exists()
+    assert rig.slots.get("slot1")["bot"] is False
+
+
+def test_a_mark_lost_also_takes_the_bot_pack_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server.install, "apply_properties", lambda p, o: None)
+    rig = _world_rig(running=False)
+    monkeypatch.setattr(rig, "_apply_rules_when_up", lambda folder: None)
+    world = _test_world(rig, "slot1")
+    rig.set_experiments("slot1", {"beta_apis": True})
+    rig.set_bot("slot1", True)
+    rig._start()
+    assert BOT_PACK_ID in _bot_packs(world)
+    rig.slots.update("slot1", test=False)
+    rig._start()
+    assert BOT_PACK_ID not in _bot_packs(world)
+    assert rig.slots.get("slot1")["bot"] is False
+
+
+def test_a_reset_test_world_drops_the_flag_and_the_switch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server.install, "apply_properties", lambda p, o: None)
+    rig = _world_rig(running=False)
+    _test_world(rig)
+    rig.set_experiments("slot4", {"beta_apis": True})
+    rig.set_bot("slot4", True)
+    rec = rig.reset_slot("slot4", "same_seed", test=True)
+    assert rec["test"] is True and rec["bot"] is False and not rec["exists"]
+
+
+def test_the_experiments_and_bot_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    import urllib.error
+    import urllib.request
+
+    httpd, _get = _serve(monkeypatch, "s3cret")
+
+    def post(path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{httpd.server_port}{path}",
+            data=json.dumps(body).encode(),
+            headers={"Authorization": "Bearer s3cret"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read())
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read())
+
+    try:
+        rig = server.RIG
+        assert rig is not None
+        _make_world("world", CASTLE)
+        assert post("/worlds/slot1/experiments", {"beta_apis": True})[0] == 400
+        _test_world(rig)
+        assert post("/worlds/slot4/bot", {"on": True})[0] == 400
+        code, got = post("/worlds/slot4/experiments", {"beta_apis": True})
+        assert code == 200 and got["beta_apis"] is True
+        code, got = post("/worlds/slot4/bot", {"on": True})
+        assert code == 200 and got["bot"] is True
+        assert post("/worlds/slot4/experiments", {"beta_apis": False})[0] == 400
+    finally:
+        httpd.shutdown()

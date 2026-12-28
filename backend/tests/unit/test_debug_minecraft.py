@@ -234,6 +234,10 @@ async def test_worlds_and_rules_are_read_only_views_of_the_sidecar(sidecar) -> N
         ("POST", "/debug/minecraft/test-worlds/{slot}/reset"),
         ("PUT", "/debug/minecraft/worlds/{slot}/power-pack"),
         ("PUT", "/debug/minecraft/worlds/{slot}/power-pack-transport"),
+        # A test world's Beta APIs and the bot's switch (MINECRAFT_BOT_PLAN §B0), each
+        # refused for an owner world (below).
+        ("POST", "/debug/minecraft/worlds/{slot}/experiments"),
+        ("PUT", "/debug/minecraft/worlds/{slot}/bot"),
     }
 
 
@@ -619,3 +623,55 @@ async def test_a_made_but_ungenerated_owner_world_is_not_a_free_slot(sidecar) ->
         )
     assert exc.value.status_code == 409
     assert _writes(seen) == []
+
+
+async def test_beta_apis_go_only_on_a_test_world_and_only_on(sidecar) -> None:
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(
+        {"id": "slot2", "name": "Castle Hill", "exists": True},
+        {"id": "slot4", "name": "Test 42", "exists": True, "test": True},
+    )
+    req = _request(FakeSupervisor(RUNNING))
+    on = mc.ExperimentsIn(beta_apis=True)
+    with pytest.raises(HTTPException) as exc:
+        await mc.minecraft_world_experiments("slot2", on, req, SETTINGS, PRINCIPAL)
+    assert exc.value.status_code == 409 and "Castle Hill" in str(exc.value.detail)
+    assert _writes(seen) == []
+    await mc.minecraft_world_experiments("slot4", on, req, SETTINGS, PRINCIPAL)
+    assert _writes(seen) == [("/worlds/slot4/experiments", {"beta_apis": True})]
+    assert req.state.debug_detail == "minecraft beta apis on slot4"
+    with pytest.raises(ValueError):
+        mc.ExperimentsIn(beta_apis=False)  # type: ignore[arg-type]
+
+
+async def test_the_bot_switch_needs_a_flagged_test_world_to_go_on(sidecar) -> None:
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(
+        {"id": "slot2", "name": "Castle Hill", "exists": True},
+        {"id": "slot3", "name": "Plain test", "exists": True, "test": True},
+        {"id": "slot4", "name": "Bot lab", "exists": True, "test": True, "beta_apis": True},
+    )
+    req = _request(FakeSupervisor(RUNNING))
+    for slot in ("slot2", "slot3"):
+        with pytest.raises(HTTPException) as exc:
+            await mc.minecraft_world_bot(slot, mc.BotSwitchIn(on=True), req, SETTINGS, PRINCIPAL)
+        assert exc.value.status_code == 409
+    assert _writes(seen) == []
+    await mc.minecraft_world_bot("slot4", mc.BotSwitchIn(on=True), req, SETTINGS, PRINCIPAL)
+    await mc.minecraft_world_bot("slot2", mc.BotSwitchIn(on=False), req, SETTINGS, PRINCIPAL)
+    assert _writes(seen) == [
+        ("/worlds/slot4/bot", {"on": True}),
+        ("/worlds/slot2/bot", {"on": False}),
+    ]
+    assert req.state.debug_detail == "minecraft bot slot2 on=False"
+
+
+async def test_the_bot_is_driven_through_the_plain_console(sidecar) -> None:
+    """B0 adds no route to drive the bot: `scriptevent jb:bot {json}` is one console
+    line, which the console passes through as it does every other."""
+    seen, _ = sidecar
+    command = 'scriptevent jb:bot {"op":"go_to","id":"g1","to":{"x":10,"y":64,"z":-4}}'
+    await mc.minecraft_console(
+        mc.ConsoleIn(command=command), _request(FakeSupervisor(RUNNING)), SETTINGS, PRINCIPAL
+    )
+    assert json.loads(seen[-1].content)["command"] == command

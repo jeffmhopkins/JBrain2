@@ -352,6 +352,61 @@ async def minecraft_reset_test_world(
     )
 
 
+class ExperimentsIn(BaseModel):
+    # Only on: the game can't turn an experiment off, so neither can this route.
+    beta_apis: Literal[True]
+
+
+@router.post("/worlds/{slot}/experiments")
+async def minecraft_world_experiments(
+    slot: Annotated[str, Path(pattern=_SLOT)],
+    body: ExperimentsIn,
+    request: Request,
+    settings: SettingsDep,
+    _p: DebugDep,
+) -> dict[str, Any]:
+    """Turn the Beta APIs experiment on in a test world (docs/plans/MINECRAFT_BOT_PLAN.md
+    §B0) so the bot's SimulatedPlayer can load. The owner said yes for test worlds only,
+    and it is permanent for the world, so an owner world is refused here and again by
+    the wrapper, which also backs the world up first and refuses the loaded world while
+    it runs."""
+    request.state.debug_detail = f"minecraft beta apis on {slot}"
+    rec = await _slot(settings, slot)
+    if not rec.get("test"):
+        raise HTTPException(409, f"{rec.get('name') or slot} isn't a test world — owner-only")
+    return await _sidecar(
+        settings,
+        "POST",
+        f"/worlds/{slot}/experiments",
+        json={"beta_apis": body.beta_apis},
+        timeout_s=WORLD_JOB_TIMEOUT_S,
+    )
+
+
+class BotSwitchIn(BaseModel):
+    on: bool
+
+
+@router.put("/worlds/{slot}/bot")
+async def minecraft_world_bot(
+    slot: Annotated[str, Path(pattern=_SLOT)],
+    body: BotSwitchIn,
+    request: Request,
+    settings: SettingsDep,
+    _p: DebugDep,
+) -> dict[str, Any]:
+    """The bot's switch (§B0): on installs the `jbrain-bot` pack at the next start, and
+    only in a test world whose level.dat carries Beta APIs. Off is always allowed."""
+    request.state.debug_detail = f"minecraft bot {slot} on={body.on}"
+    if body.on:
+        rec = await _slot(settings, slot)
+        if not (rec.get("test") and rec.get("beta_apis")):
+            raise HTTPException(
+                409, f"{rec.get('name') or slot} isn't a test world with Beta APIs on"
+            )
+    return await _sidecar(settings, "POST", f"/worlds/{slot}/bot", json={"on": body.on})
+
+
 @router.post("/worlds/{slot}/load")
 async def minecraft_load_world(
     slot: Annotated[str, Path(pattern=_SLOT)],

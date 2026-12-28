@@ -1,8 +1,8 @@
 # Minecraft home test — the at-home checks, in one sitting
 
-> **Status:** Living · **Last verified:** 2026-10-13
+> **Status:** Living · **Last verified:** 2026-12-28
 >
-> Verified against the code only (rows added, not yet run on the box: beds and respawn points on the map, §M8 rows 29–32; /dave with cheats off; Dave's welcome lines 6 s apart; the Tricorder's equip pop-up and once-a-session hint; villagers, pets and the portal arrow, §M4e; the /dave quick menu and the arrival chime; prior: Dave's welcome and first-time beats, DW1)
+> Verified against the code only (the bot's B0 steps, MINECRAFT_BOT_PLAN §B0; rows added, not yet run on the box: beds and respawn points on the map, §M8 rows 29–32; /dave with cheats off; Dave's welcome lines 6 s apart; the Tricorder's equip pop-up and once-a-session hint; villagers, pets and the portal arrow, §M4e; the /dave quick menu and the arrival chime; prior: Dave's welcome and first-time beats, DW1)
 
 The checks in `../plans/MINECRAFT_BEDROCK_PLAN.md` §M0b that need a real player on a real
 client. Every in-game feature waits on them: Dave in game (M5/M6), the tricorder (M9),
@@ -109,3 +109,47 @@ world** in slot 1, never on an imported real world.
   "Before". Usually the item's `format_version` or a component name.
 - **The Xbox can't see the server under LAN Games:** add it as a server by the LAN address
   and port 19132. Note which one worked; it decides the join instructions for the family.
+
+## The bot (B0)
+
+The on-box spike for `../plans/MINECRAFT_BOT_PLAN.md` §B0, all over the debug API: Beta
+APIs in a test world, then Mojang's SimulatedPlayer `JB-Bot` walking to a block. The
+assistant runs it alone. Only the client-join check (step 9) needs the owner. Write
+each answer back into the plan's B0 section.
+
+1. **Make a test world** in an empty slot (say slot 4):
+   `POST /api/debug/minecraft/test-worlds/slot4 {"seed": "42"}`. Then load it once so BDS
+   generates it: `POST /api/debug/minecraft/worlds/slot4/load` (refused while anyone is
+   on).
+2. **Load another world back**, such as the owner's slot 1:
+   `POST /api/debug/minecraft/worlds/slot1/load`. The loaded world's `level.dat` can't be
+   written while BDS holds it, and the debug API's `stop` stops the whole container, wrapper
+   included. A test world that isn't loaded can be written with the server running.
+3. **Turn on Beta APIs:** `POST /api/debug/minecraft/worlds/slot4/experiments
+   {"beta_apis": true}`. The answer shows `beta_apis: true`, and `GET
+   /api/debug/minecraft/snapshots` lists a `pre-experiments` backup.
+4. **Turn the bot's switch on and load the world:**
+   `PUT /api/debug/minecraft/worlds/slot4/bot {"on": true}`, then
+   `POST /api/debug/minecraft/worlds/slot4/load`. The start installs `jbrain-bot`.
+5. **Check the pack loaded:** `GET /api/debug/minecraft/logs`. Look for content-log errors
+   naming `@minecraft/server` or `@minecraft/server-gametest`. A version BDS doesn't have
+   is logged there, and that line answers question 2. Fix the pin in
+   `deploy/minecraft/jbrain-bot/manifest.json` with a PR.
+6. **Spawn it:** `POST /api/debug/minecraft/console
+   {"command": "scriptevent jb:bot {\"op\":\"spawn\",\"id\":\"b0-1\"}"}`. The reply's lines
+   hold `[jbrain] {"ev":"bot","id":"b0-1","status":"done","entity":…}`. Then check
+   question 3 with `list`, `querytarget @a` and the `/status` players list.
+7. **Look:** `scriptevent jb:bot {"op":"observe","id":"b0-2"}` returns `obs`, with the
+   position, health and inventory on one line.
+8. **Walk:** `scriptevent jb:bot {"op":"go_to","id":"b0-3","to":{"x":…,"y":…,"z":…}}`,
+   aimed 50 to 100 blocks away. The reply says `running` at once. The outcome (`done`
+   `arrived`, or `failed` `stuck` / `timeout`) arrives later as a log line, so poll
+   `GET /api/debug/minecraft/logs`. Repeat it several times over rough ground (question
+   8).
+9. **Owner, once:** join the test world from Windows and from the Xbox, and note whether
+   the world list marks it experimental (question 5).
+10. **Despawn:** `scriptevent jb:bot {"op":"despawn","id":"b0-9"}`. To finish, turn the
+    switch off (`PUT …/worlds/slot4/bot {"on": false}`) and load the owner's world back.
+
+A message sent any other way, from a command block, an NPC or a player's own
+`/scriptevent`, is answered `refused` with no id, and the bot doesn't move.

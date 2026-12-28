@@ -86,7 +86,8 @@ wreck and Dave's welcome.
 | --- | --- |
 | [`jbrain-pack/`](jbrain-pack/README.md) | The box's own **behavior pack**, installed into every world on every start: the `/dave` door, the Tricorder, Power Packs, transport, wormhole gates, the Replicator, the No-Spawn Beacon, Dave's welcome, and the event lines above. |
 | [`jbrain-rp/`](jbrain-rp/README.md) | Its **resource pack**: the custom items' icons and blocks' faces, pushed to every player on join. |
-| [`jbrain-sim/`](jbrain-sim/README.md) | Node tests for `jbrain-pack`, against a fake `@minecraft/server`. |
+| [`jbrain-bot/`](jbrain-bot/README.md) | The **bot's body** (`docs/plans/MINECRAFT_BOT_PLAN.md`): one SimulatedPlayer on the beta script modules, driven by `scriptevent jb:bot` from the console. Only installed into a test world with Beta APIs on and its bot switch on. |
+| [`jbrain-sim/`](jbrain-sim/README.md) | Node tests for `jbrain-pack` and `jbrain-bot`, against a fake `@minecraft/server` (and `@minecraft/server-gametest`). |
 | [`wreck-pack/`](wreck-pack/README.md) | The **spawn wreck**: builds the crashed escape pod and the mothership at a new world's spawn, once. Only installed into worlds the box generated itself. |
 | `wreck/` | The wreck's builds as compact block lists, exported by `spikes/minecraft-spawn-wreck/export.py`. |
 | `wreck-sim/` | Node tests for `wreck-pack`: its pure planning, and the real `main.js` against synthetic worlds. See [`wreck-pack/README.md`](wreck-pack/README.md#testing). |
@@ -181,7 +182,8 @@ the default width would reformat the files.
 - `test_minecraft_mapping.py`, `_containers.py`, `_entities.py` read real LevelDB files
   written on disk, and real entity records captured from BDS 1.26.52.3.
 - `test_minecraft_jbrain_pack.py`, `_replicator.py`, `_wormhole.py`, `_beacon.py`,
-  `_transport_switch.py` cover `jbrain-pack`; `test_minecraft_wreck.py` covers the wreck.
+  `_transport_switch.py` cover `jbrain-pack`; `test_minecraft_jbrain_bot.py` covers
+  `jbrain-bot`; `test_minecraft_wreck.py` covers the wreck.
 
 CI also builds `deploy/Dockerfile.minecraft` whenever anything here changes, so the image's
 build-time checks run on every PR.

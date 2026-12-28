@@ -62,6 +62,8 @@ COPY deploy/minecraft/structure_sweep.py ./structure_sweep.py
 COPY deploy/minecraft/probe-pack ./probe-pack
 COPY deploy/minecraft/jbrain-rp ./jbrain-rp
 COPY deploy/minecraft/jbrain-pack ./jbrain-pack
+# The bot's body (MINECRAFT_BOT_PLAN §B0): installed only into a flagged test world.
+COPY deploy/minecraft/jbrain-bot ./jbrain-bot
 # The spawn wreck (§SW1): its builds become .mcstructure files inside its pack here, so
 # the repo carries compact block lists rather than megabytes of generated binaries.
 COPY deploy/minecraft/wreck ./wreck

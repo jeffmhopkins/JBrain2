@@ -141,6 +141,10 @@ class SlotStore:
                 # Transport on request (§M10): on by default; off, the jbrain pack
                 # refuses every Power Pack teleport in this world.
                 "power_pack_transport": True,
+                # The bot's switch (MINECRAFT_BOT_PLAN.md §B0): its pack goes in
+                # only while this, the `test` mark and level.dat's Beta APIs flag all
+                # hold, each checked at every load.
+                "bot": False,
                 **raw.get(sid, {}),
             }
             rec["exists"] = self.exists(rec["folder"])
@@ -169,7 +173,11 @@ class SlotStore:
                     raise ValueError(
                         f"game mode must be one of {', '.join(GAMEMODES)}"
                     )
-                if key in ("power_pack_keep", "power_pack_transport") and not isinstance(
+                if key in (
+                    "power_pack_keep",
+                    "power_pack_transport",
+                    "bot",
+                ) and not isinstance(
                     value, bool
                 ):
                     raise ValueError(f"{key} is true or false")
@@ -531,3 +539,166 @@ def world_facts(world: Path) -> dict[str, Any]:
     if rules:
         out["rules_known"] = {**DEFAULT_RULES, **rules}
     return out
+
+
+# The Beta APIs experiment (docs/plans/MINECRAFT_BOT_PLAN.md §B0): the game's own
+# toggle is a compound in level.dat, so turning it on means writing level.dat back. The
+# reader above keeps only top-level scalars; this pair keeps every tag with its type,
+# because BDS rejects a level.dat whose tags changed type (a byte read back as an int).
+BETA_APIS = "gametest"
+_EXPERIMENTS = "experiments"
+# What the game itself writes when a world is saved with a toggle on: the toggle, and
+# the two markers that make the world list show it as experimental for good.
+_BETA_TAGS = (BETA_APIS, "experiments_ever_used", "saved_with_toggled_experiments")
+_TAG_BYTE, _TAG_LIST, _TAG_COMPOUND = 1, 9, 10
+
+
+class LevelDat:
+    """A whole level.dat: the header's storage version, the root's name, and the root
+    compound as {name: (tag, value)}. A list's value is (element tag, [values]); a
+    compound's is another such dict, in file order."""
+
+    def __init__(self, version: int, name: str, root: dict[str, tuple[int, Any]]):
+        self.version, self.name, self.root = version, name, root
+
+
+class _TreeReader(_Nbt):
+    # Strings round-trip byte for byte even when they aren't valid UTF-8.
+    def string(self) -> str:
+        return self.take(self.unpack("<H")).decode("utf-8", "surrogateescape")
+
+    def payload(self, tag: int, depth: int) -> Any:
+        if depth > 32:
+            raise ValueError("level.dat nests too deep")
+        if tag in _NBT_FIXED:
+            return self.unpack(_NBT_FIXED[tag])
+        if tag in _NBT_ARRAY:
+            width = _NBT_ARRAY[tag]
+            count = self.unpack("<i")
+            raw = self.take(count * width)
+            fmt = {1: "b", 4: "i", 8: "q"}[width]
+            return list(struct.unpack(f"<{count}{fmt}", raw))
+        if tag == 8:
+            return self.string()
+        if tag == _TAG_LIST:
+            inner, count = self.unpack("<b"), self.unpack("<i")
+            return (inner, [self.payload(inner, depth + 1) for _ in range(count)])
+        if tag == _TAG_COMPOUND:
+            return self.compound(depth)
+        raise ValueError(f"level.dat has an unknown tag {tag}")
+
+    def compound(self, depth: int) -> dict[str, tuple[int, Any]]:
+        out: dict[str, tuple[int, Any]] = {}
+        while (inner := self.unpack("<b")) != 0:
+            name = self.string()
+            out[name] = (inner, self.payload(inner, depth + 1))
+        return out
+
+
+def parse_level_dat(data: bytes) -> LevelDat:
+    if len(data) > _LEVEL_DAT_MAX:
+        raise ValueError("level.dat is too big")
+    r = _TreeReader(data)
+    try:
+        version, length = struct.unpack("<ii", r.take(8))
+        if length != len(data) - 8:
+            raise ValueError("level.dat's length doesn't match its header")
+        if r.unpack("<b") != _TAG_COMPOUND:
+            raise ValueError("level.dat does not start with a compound")
+        name = r.string()
+        root = r.compound(0)
+    except struct.error as exc:
+        raise ValueError("level.dat is truncated") from exc
+    if r.pos != len(data):
+        raise ValueError("level.dat has bytes after its compound")
+    return LevelDat(version, name, root)
+
+
+def _put_string(out: list[bytes], text: str) -> None:
+    raw = text.encode("utf-8", "surrogateescape")
+    out.append(struct.pack("<H", len(raw)) + raw)
+
+
+def _put(out: list[bytes], tag: int, value: Any) -> None:
+    if tag in _NBT_FIXED:
+        out.append(struct.pack(_NBT_FIXED[tag], value))
+    elif tag in _NBT_ARRAY:
+        fmt = {1: "b", 4: "i", 8: "q"}[_NBT_ARRAY[tag]]
+        out.append(struct.pack(f"<i{len(value)}{fmt}", len(value), *value))
+    elif tag == 8:
+        _put_string(out, value)
+    elif tag == _TAG_LIST:
+        inner, items = value
+        out.append(struct.pack("<bi", inner, len(items)))
+        for item in items:
+            _put(out, inner, item)
+    elif tag == _TAG_COMPOUND:
+        for name, (inner, item) in value.items():
+            out.append(struct.pack("<b", inner))
+            _put_string(out, name)
+            _put(out, inner, item)
+        out.append(b"\x00")
+    else:
+        raise ValueError(f"can't write tag {tag}")
+
+
+def dump_level_dat(level: LevelDat) -> bytes:
+    """The file back: the header keeps its storage version and gets the new length."""
+    out: list[bytes] = [struct.pack("<b", _TAG_COMPOUND)]
+    _put_string(out, level.name)
+    _put(out, _TAG_COMPOUND, level.root)
+    body = b"".join(out)
+    return struct.pack("<ii", level.version, len(body)) + body
+
+
+def beta_apis_in(data: bytes) -> bool:
+    """Whether a level.dat's bytes carry the Beta APIs toggle; False for any file that
+    isn't a readable level.dat."""
+    try:
+        root = parse_level_dat(data).root
+    except ValueError:
+        return False
+    tag, experiments = root.get(_EXPERIMENTS, (0, None))
+    if tag != _TAG_COMPOUND:
+        return False
+    flag_tag, flag = experiments.get(BETA_APIS, (0, 0))
+    return flag_tag == _TAG_BYTE and flag == 1
+
+
+def beta_apis(world: Path) -> bool:
+    path = world / "level.dat"
+    try:
+        if path.stat().st_size > _LEVEL_DAT_MAX:
+            return False
+        return beta_apis_in(path.read_bytes())
+    except OSError:
+        return False
+
+
+def zip_beta_apis(path: Path, member: str) -> bool:
+    """The same answer for a world still inside a .mcworld, before it is unpacked."""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            info = zf.getinfo(member)
+            if info.file_size > _LEVEL_DAT_MAX:
+                return False
+            return beta_apis_in(zf.read(info))
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return False
+
+
+def set_beta_apis(world: Path) -> None:
+    """Turn the Beta APIs toggle on in a stopped world's level.dat, atomically: a file
+    that can't be parsed is refused rather than rewritten, so a world BDS can read is
+    never replaced by one it can't."""
+    path = world / "level.dat"
+    level = parse_level_dat(path.read_bytes())
+    tag, experiments = level.root.get(_EXPERIMENTS, (_TAG_COMPOUND, {}))
+    if tag != _TAG_COMPOUND:
+        raise ValueError("level.dat's experiments isn't a compound")
+    for key in _BETA_TAGS:
+        experiments[key] = (_TAG_BYTE, 1)
+    level.root[_EXPERIMENTS] = (_TAG_COMPOUND, experiments)
+    tmp = path.with_name("level.dat.tmp")
+    tmp.write_bytes(dump_level_dat(level))
+    os.replace(tmp, path)

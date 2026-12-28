@@ -1,0 +1,23 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "JBrain Bot",
+    "description": "The box's bot body: one Mojang SimulatedPlayer, driven only from the server console. Test worlds with Beta APIs only.",
+    "uuid": "6171bb0a-3678-441e-a357-cf9af2c8e467",
+    "version": [0, 1, 0],
+    "min_engine_version": [1, 21, 90]
+  },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "adc23498-2cd3-4bf4-87a5-7688989e6593",
+      "version": [0, 1, 0],
+      "entry": "scripts/bot.js"
+    }
+  ],
+  "dependencies": [
+    { "module_name": "@minecraft/server", "version": "2.10.0-beta" },
+    { "module_name": "@minecraft/server-gametest", "version": "1.0.0-beta" }
+  ]
+}
