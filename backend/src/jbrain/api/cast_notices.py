@@ -8,6 +8,7 @@ docs/plans/JPANEL_CAST_PLAN.md (K1), mock docs/mocks/jpanel-cast/. Two routers o
   `GET /cast/{id}/frame`, `POST /cast/{id}/stop` (every TV, or the `tv_ids` given),
   `POST /cast/{id}/volume` (a TV's volume while the notice is on it), `POST /cast/{id}/control`
   (the remote: play, pause, seek, jump, mute), and
+  `POST /cast/video` (a rendered video at its own quality, the video card's Cast button),
   `POST /cast/preview` (the frame the TVs would get, nothing cast), `POST /cast/briefing`,
   `GET` and `DELETE /cast/briefing/{job}` (a report read aloud on a TV, `cast.briefing`), and
   `POST /cast/grant` (a cast card's "This chat", agent/casttools.py), and
@@ -34,12 +35,22 @@ from typing import Annotated, Any, Literal, cast
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-from jbrain.agent.casttools import CAST_OP, CAST_PROPOSAL_KIND
+from jbrain.agent.casttools import CAST_OP, CAST_PROPOSAL_KIND, VIDEO_MAX_BYTES, play_clip
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.api.notes import ctx_for
+from jbrain.cast import clip as K
 from jbrain.cast import frame as F
 from jbrain.cast.briefing import BriefingCasts, Job
-from jbrain.cast.service import KEEP_S, CastRefused, CastService, CastView, meta_line
+from jbrain.cast.service import (
+    KEEP_S,
+    TITLE_MAX,
+    CastRefused,
+    CastService,
+    CastView,
+    meta_line,
+)
+from jbrain.db.session import scoped_session
+from jbrain.storage import BlobStore
 
 router = APIRouter(prefix="/cast", tags=["cast"])
 debug_router = APIRouter(prefix="/debug/cast")
@@ -53,6 +64,11 @@ SENT_MAX = 500
 
 def service(request: Request) -> CastService:
     return cast(CastService, request.app.state.cast_notices)
+
+
+class VideoCastIn(BaseModel):
+    video_id: uuid.UUID
+    tv_ids: list[str] = Field(min_length=1, max_length=16)
 
 
 class CastIn(BaseModel):
@@ -224,6 +240,50 @@ async def owner_send(body: CastIn, request: Request, _o: OwnerDep) -> CastOut:
     """Cast a notice to the chosen TVs now. Each TV's gate is checked at the instant of
     casting; the reply says how each took it (`shown`, `woke`, `skipped` with why, `failed`)."""
     return await send(request, body, "owner")
+
+
+@router.post("/video")
+async def owner_cast_video(body: VideoCastIn, request: Request, owner: OwnerDep) -> CastOut:
+    """A finished render on the chosen TVs, played to its end at its own quality: the file is
+    streamed from where the box keeps it, never read whole (`casttools.play_clip`). 404 for a
+    video that isn't the owner's, 409 (`not_ready`) for one still rendering or failed, 422
+    (`too_big`) for one over what a TV takes and (`bad_video`) for a file the clip can't be
+    made from."""
+    state = request.app.state
+    async with scoped_session(state.session_maker, ctx_for(owner)) as session:
+        row = await state.generated_video_repo.get(session, str(body.video_id))
+    if row is None:
+        raise HTTPException(404, detail={"reason": "not_found"})
+    if row.status != "ready" or not row.blob_sha256:
+        raise HTTPException(409, detail={"reason": "not_ready"})
+    blobs = cast(BlobStore, state.blob_store)
+    path = blobs.path_for(row.blob_sha256)
+    if not await blobs.exists(row.blob_sha256):
+        raise HTTPException(404, detail={"reason": "not_found"})
+    if (await asyncio.to_thread(path.stat)).st_size > VIDEO_MAX_BYTES:
+        raise HTTPException(422, detail={"reason": "too_big"})
+    try:
+        poster = (
+            await blobs.get(row.poster_sha256)
+            if row.poster_sha256 and await blobs.exists(row.poster_sha256)
+            else await K.first_frame(path)
+        )
+        view = await play_clip(
+            service(request),
+            sender="owner",
+            title=((row.title or "").strip() or "A video")
+            .encode()[:TITLE_MAX]
+            .decode(errors="ignore"),
+            frame=poster,
+            sound=None,
+            film=path,
+            tv_ids=body.tv_ids,
+        )
+    except K.ClipError:
+        raise HTTPException(422, detail={"reason": "bad_video"}) from None
+    except CastRefused as exc:
+        raise HTTPException(exc.status, detail=exc.detail()) from None
+    return _out(view)
 
 
 @router.get("/sent")

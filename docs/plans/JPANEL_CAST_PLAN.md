@@ -168,6 +168,13 @@ could cast that to a TV"* (no interaction needed). Shipped for Jerv's `cast_to_t
   to the sidecar with its length declared. A picture or track keeps the 512 MB cap
   (`MEDIA_MAX_BYTES`), since those are read. A refusal names the caller's own cap; every one
   had said run_python's "64 MB in all", which Jerv repeated as the cast's.
+- **The video card's Cast button** (owner 2026-12-28: "I want a cast button on these video
+  renders too"). A finished render's card has Cast beside Download and Share: the Cast screen's
+  "Cast to" pick (nothing picked to start, so no bedroom TV lights up by default), then
+  `POST /api/cast/video` (`{video_id, tv_ids}`, owner-only) sends the render's own file through
+  the same `casttools.play_clip` Jerv's tool uses, under the owner's name, its poster as the
+  record's picture. A refusal (`not_ready`, `bad_video`, `no_tvs`) keeps the pick open with
+  why; a cast closes it and the card says how many TVs took it.
 - **What plays.** `artifact` is a chat artifact key (`music:` a track, `genvideo:` or an uploaded
   video, `img:` a picture), read as `run_python`'s artifacts are (`sandbox_inputs`); `say` is
   spoken in the read-aloud voice (`NoticeService.voice_wav`, the whole WAV, not the panel's

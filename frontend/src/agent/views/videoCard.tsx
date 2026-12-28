@@ -1,8 +1,8 @@
 // generated_video — jerv's generate_video card (docs/plans/HTML_VIDEO_PLAN.md §6): a player
 // card in generated_music's mold, with no mock gate (owner: no UI design work here). The
-// player with its poster, then the title, length, size and quality, and Download, Share and,
-// on a draft, Render full quality. A render too heavy to stream plays a lighter re-encode; then
-// the meta line marks its size as the stream's and Download names the original's. A render still
+// player with its poster, then the title, length, size and quality, and Download, Share, Cast
+// (to the house's TVs, at the render's own quality) and, on a draft, Render full quality. A
+// render too heavy to stream plays a lighter re-encode; then the meta line marks its size as the stream's and Download names the original's. A render still
 // running shows the live render view (the frame it has reached, a filmstrip once its stills are
 // taken), polling the status route until it lands, then swaps the player in. Data-only slots, the V1 contract's
 // status dict: the MP4 and poster come from the owner-only routes by id (invariant #9).
@@ -18,11 +18,12 @@ import {
   generatedVideoUrl,
   shareLink,
 } from "../../api/client";
-import { DownloadIcon, ShareIcon, ZapIcon } from "../../components/icons";
+import { CastIcon, DownloadIcon, ShareIcon, ZapIcon } from "../../components/icons";
 import { fmtTime } from "../../screens/MusicPlayer";
 import { isForeground, onForegroundSignals } from "../../visibility";
 import { VideoRenderStatus } from "../VideoRenderStatus";
 import type { StripStill } from "../types";
+import { CastVideoSheet } from "./CastVideoSheet";
 
 export const VIDEO_POLL_MS = 2000;
 // A blip is not a failure: the render runs on the box regardless. A run of misses marks the
@@ -115,6 +116,7 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
   const [lost, setLost] = useState(false);
   const [upgrading, setUpgrading] = useState<"idle" | "busy">("idle");
   const [sharing, setSharing] = useState(false);
+  const [casting, setCasting] = useState(false);
   const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
   const [strip, setStrip] = useState<StripStill[]>([]);
   const failures = useRef(0);
@@ -333,6 +335,9 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
           >
             <ShareIcon size={16} /> {sharing ? "Sharing…" : "Share"}
           </button>
+          <button type="button" className="tv-music-chip" onClick={() => setCasting(true)}>
+            <CastIcon size={16} /> Cast
+          </button>
           {video.quality === "draft" && (
             <button
               type="button"
@@ -344,6 +349,16 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
             </button>
           )}
         </div>
+      )}
+      {casting && video.status === "ready" && (
+        <CastVideoSheet
+          videoId={video.video_id}
+          title={video.title}
+          onDone={(words) => {
+            setCasting(false);
+            if (words) setNote(words);
+          }}
+        />
       )}
       {note && (
         <p
