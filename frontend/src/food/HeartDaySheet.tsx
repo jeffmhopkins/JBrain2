@@ -160,10 +160,12 @@ function DayLine({ date, line }: { date: string; line: HeartLine }) {
   const step = span > 720 ? 360 : span > 360 ? 180 : span > 120 ? 60 : span > 60 ? 15 : 10;
   // By the wall clock, so a DST day's ticks still fall on the hour.
   const ticks: number[] = [];
+  // A spring-forward day's skipped hour lands on the hour after it: one tick there, not two.
   for (let wall = 0; wall <= 1500; wall += step) {
     const m =
       (new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, wall).getTime() - t0) /
       60000;
+    if (m <= (ticks.at(-1) ?? -1)) continue;
     if (m >= a && m < b && X(m) > 24 && X(m) < width - 24) ticks.push(m);
   }
   return (
