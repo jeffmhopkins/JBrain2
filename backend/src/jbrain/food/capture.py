@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext
 from jbrain.food.estimate import FOOD_ESTIMATE_KIND
+from jbrain.food.logic import ItemDraft
 from jbrain.food.repo import FoodRepo, Provenance
 from jbrain.food.views import MealOut
 from jbrain.models.food import FOOD_DOMAIN
@@ -166,6 +167,64 @@ async def capture_meal(
         return (await food.get_meal(ctx, meal.id) or meal) if len(attachment_ids) > 1 else meal
 
 
+# The model name a meal counted from the owner's own numbers carries, where an estimate's
+# carries the vision model's: nothing was estimated.
+STATED_MODEL = "owner"
+
+
+async def capture_stated(
+    notes: SqlNotesRepo,
+    food: FoodRepo,
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    *,
+    principal_id: str,
+    client_id: str,
+    text: str,
+    lines: Sequence[ItemDraft],
+    eaten_at: datetime,
+    tz_offset_minutes: int,
+    log_now: bool,
+    proposed: Provenance | None = None,
+) -> MealOut:
+    """A meal whose lines are already known (the owner's own kcal, a barcode's product at his
+    weight), so nothing is estimated: a held note and a ready meal, logged at once when
+    `log_now`. Idempotent on `client_id` like `capture_meal`, whose errors it raises."""
+    async with food.capture_lock(ctx, principal_id, client_id) as held:
+        if not held:
+            raise CaptureBusy("this meal is still being saved")
+        info, created = await notes.create_note(
+            ctx,
+            client_id=client_id,
+            domain=FOOD_DOMAIN,
+            destination=MEAL_DESTINATION,
+            body=text,
+            created_at=eaten_at,
+            tz_offset_minutes=tz_offset_minutes,
+            held=True,
+        )
+        if not created:
+            await _alive(notes, ctx, info.id)
+        meal = await food.meal_for_note(ctx, info.id)
+        if meal is None:
+            meal, _ = await food.create_meal(
+                ctx,
+                note_id=info.id,
+                domain=info.domain,
+                photo_attachment_id=None,
+                eaten_at=eaten_at,
+                tz_offset_minutes=tz_offset_minutes,
+                note_text=text,
+                proposed=proposed,
+            )
+        if meal.status == "estimating":
+            # Written as an estimate would be, so a twin's retry finds the lines in place.
+            meal = await food.apply_estimate(ctx, meal.id, lines, STATED_MODEL) or meal
+    if log_now and meal.approved_at is None:
+        return await approve(food, maker, ctx, meal.id) or meal
+    return meal
+
+
 async def approve(
     food: FoodRepo,
     maker: async_sessionmaker[AsyncSession],
@@ -248,20 +307,27 @@ async def retext_meal(
     text: str | None,
     *,
     principal_id: str,
+    proposed: Provenance | None = None,
 ) -> MealOut | None:
     """The owner's new description of a meal: the note's body and the meal's text change, a
     held note stays held, and a meal still waiting is counted again from the words. A logged
-    meal keeps its count and its note is re-read for search. None when the meal is gone."""
+    meal keeps its count and its note is re-read for search. None when the meal is gone.
+    `proposed`: a chat's retype, which only that chat's waiting meal takes (FoodConflict)."""
     meal = await food.get_meal(ctx, meal_id)
     if meal is None:
         return None
     if text is None and meal.photo_attachment_id is None:
         raise NoDescription("a meal needs a photo or a note")
     await food.check_retext(ctx, meal_id)
+    # A chat's retype is refused before the note is touched, and again under the meal's lock
+    # where its words change: retyping the note of a meal since logged or taken over by
+    # another chat would leave the note and the meal disagreeing.
+    if proposed is not None:
+        await food.repropose(ctx, meal_id, proposed)
     info = await notes.update_note(ctx, meal.note_id, NoteUpdate(body=text or PHOTO_ONLY_BODY))
     if info is None:
         return None
-    changed = await food.retext_meal(ctx, meal_id, text)
+    changed = await food.retext_meal(ctx, meal_id, text, proposed=proposed)
     if changed is None:
         return None
     updated, recount = changed

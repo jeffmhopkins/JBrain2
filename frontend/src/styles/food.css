@@ -618,6 +618,46 @@
 .photo-camera-shutter:disabled {
   opacity: 0.5;
 }
+/* The shot held as a still (PhotoCamera `review`): over the live lens, framed as it was, with a
+   large white check to use it and Retake beside it, both clear of the gesture bar. */
+.photo-camera-still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photo-camera-accept {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: #000;
+  cursor: pointer;
+  box-shadow: 0 0 0 6px color-mix(in srgb, #fff 30%, transparent);
+}
+.photo-camera-accept:active {
+  transform: scale(0.96);
+}
+.photo-camera .photo-camera-retake {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, #000 55%, transparent);
+  color: #fff;
+  font: inherit;
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  cursor: pointer;
+}
 .food-btn {
   min-height: 44px;
   padding: 0 16px;

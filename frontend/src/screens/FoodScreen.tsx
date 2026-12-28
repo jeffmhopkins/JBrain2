@@ -579,7 +579,23 @@ export function FoodScreen({
   /** The owner retyped what he had: a meal still waiting is counted again, so it polls anew. */
   async function retext(id: string, text: string) {
     const meal = await api.foodRetextMeal(id, text);
-    if (meal.status === "estimating") pollStart.current.set(id, Date.now());
+    if (meal.status === "estimating") {
+      pollStart.current.set(id, Date.now());
+      // A new count: a give-up or refusal from the last one would keep it from being polled,
+      // and the sheet would sit on Counting… with Approve off until a Try again.
+      setStale((s) => {
+        if (!s.has(id)) return s;
+        const next = new Set(s);
+        next.delete(id);
+        return next;
+      });
+      setRefused((r) => {
+        if (!r.has(id)) return r;
+        const next = new Map(r);
+        next.delete(id);
+        return next;
+      });
+    }
     putMeal(meal);
     setLogged((n) => n + 1);
   }
@@ -938,6 +954,8 @@ export function FoodScreen({
       {shooting && (
         <PhotoCamera
           camera={camera}
+          // Each shot is shown as a still to accept or retake before it joins the meal.
+          review
           onClose={() => {
             setShooting(null);
             // Backing out of the composer's camera goes back to it, draft and slot kept.
