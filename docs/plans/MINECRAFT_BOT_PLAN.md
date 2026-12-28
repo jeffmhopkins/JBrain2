@@ -643,12 +643,14 @@ picture needs B3, so until B3 lands the preview is the text layers alone.
   (`POST /api/debug/minecraft/bot/fill-materials`, with a `DEBUG_ACCESS.md` row) fills the
   bot's chests with a blueprint's materials, so building is tested apart from mining. It is
   refused unless the loaded slot is `test` and its bot switch is on.
-- **Done when**, on the box, from an owner chat "build a small house next to your home",
+- **Done when**, on the box, from the goal "build a small house next to your home" (sent through the
+  debug goal route; from chat once B4 lands),
   with the materials filled by the debug route, and once more gathered by the bot itself:
   - the bot builds at least a 7 × 7 house with walls, a door, a roof and windows;
   - the world matches the blueprint block for block;
   - the flood fill shows it enclosed;
-  - it took at most 8 model calls;
+  - the build goal took at most 8 model calls (the gathering goals count apart, under
+    B2's caps);
   - the eval's numbers are written here.
 
 ### B3 — Vision: does a picture help?
