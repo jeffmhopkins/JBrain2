@@ -405,3 +405,67 @@ def test_the_date_line_names_the_year() -> None:
     out = subprocess.run([node, "-e", prog], capture_output=True, text=True, check=True)
     line = json.loads(out.stdout)
     assert "it is saturday evening, december 26, 2026 (your person's local day)." in line
+
+
+def test_motion_while_people_talk_waits_for_the_next_turn_instead_of_asking() -> None:
+    # Owner, 2026-12-28: "if we're having a conversation, motion shouldn't interrupt it like
+    # that. But obviously if we are not talking and he's sitting there by himself and he
+    # detects motion, that should trigger a turn."
+    got = _node(
+        "const L=[]; const c=C.make({log:(k,d)=>L.push([k,d])}); c.heard('hey dave',0);"
+        "const asks=run(c,0,20000,t=>t===8000?6:0,()=>({face:true}));"
+        "const k=c.take(20000);"
+        "console.log(JSON.stringify({asks:asks,talk:k.frames.map(f=>f.c.talk),"
+        "rides:L.filter(x=>x[0]==='clip_rides').length,"
+        "label:C.label(k.frames[k.frames.length-1],'your eye',20000)}))"
+    )
+    assert got["asks"] == []
+    assert got["rides"] == 1
+    assert got["talk"] == [1] * len(got["talk"])
+    assert got["label"].endswith(
+        "filmed while you were talking with your person: answer them first, and bring it up"
+        " only if it matters]"
+    )
+
+
+def test_a_clip_waiting_on_the_talk_outlives_the_usual_wait_then_lets_go() -> None:
+    got = _node(
+        "const c=C.make(); const h=[0,15000,30000,45000];"
+        "const asks=run(c,0,60000,t=>t===1000?6:0,t=>{ if(h.includes(t)) c.heard('more talk',t);"
+        " return {face:true}; });"
+        "console.log(JSON.stringify({asks:asks.length,busy:c.busy()}))"
+    )
+    # Ready at 2.5 s, kept to 32.5 s without one ask, then dropped.
+    assert got == {"asks": 0, "busy": False}
+    got = _node(
+        "const c=C.make(); c.heard('hey',0); run(c,0,20000,t=>t===8000?6:0,()=>({face:true}));"
+        "console.log(JSON.stringify(c.take(20000)!==null))"
+    )
+    # Twelve seconds after it was ready (past the usual wait) a turn still takes it.
+    assert got is True
+
+
+def test_motion_asks_again_once_the_talk_is_over() -> None:
+    got = _node(
+        "const c=C.make(); c.heard('bye dave',0);"
+        "const asks=run(c,0,70000,t=>t===50000?6:0,()=>({face:true}));"
+        "console.log(JSON.stringify(asks.slice(0,1)))"
+    )
+    # Ready at 51.5 s, still inside the talk; it asks once the last words are 60 s old.
+    assert got == [[60000, "motion"]]
+    got = _node(
+        "const c=C.make(); const asks=run(c,0,12000,t=>t===8000?6:0,()=>({face:true}));"
+        "console.log(JSON.stringify(asks.slice(0,1)))"
+    )
+    # Alone, nothing has changed.
+    assert got == [[9500, "motion"]]
+
+
+def test_watch_this_replaces_motion_waiting_on_the_talk() -> None:
+    got = _node(
+        "const c=C.make(); c.heard('hi',0); run(c,0,12000,t=>t===8000?6:0,()=>({face:true}));"
+        "const ok=c.heard('watch this',12000);"
+        "const asks=run(c,12250,16000,null,()=>({face:true}));"
+        "console.log(JSON.stringify({ok:ok,asks:asks.slice(0,1)}))"
+    )
+    assert got["ok"] is True and got["asks"] == [[15000, "asked"]]

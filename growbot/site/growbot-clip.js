@@ -18,7 +18,14 @@
      (a light switched on). At most one every GAP_MS, or ALONE_GAP_MS when nobody is around
      (no face or speech in PERSON_MS): an empty room cannot spend turns on curtains, and he
      still notices the cat (owner's pick, 2026-12-25). The clip runs PRE_MS before the jump
-     and POST_MS after it.
+     and POST_MS after it. While a conversation is going (a person's words in TALK_MS), a
+     motion clip asks for no turn of its own: it waits up to TALK_TTL_MS for the next one,
+     most often the reply to that person, and rides it, marked as filmed while they talked
+     (owner, 2026-12-28: "if we're having a conversation, motion shouldn't interrupt it like
+     that. But obviously if we are not talking and he's sitting there by himself and he
+     detects motion, that should trigger a turn"). In twelve minutes with the owner and two
+     kids that day, motion filmed every 20 s, and 22 of his 23 remarks of his own came from a
+     clip, talking over the room. If the talk ends while the clip waits, it asks as before.
    - ASKED: a person's words "watch this" (and the like) film the next AHEAD_MS.
    - HIS OWN: "watch":true in his reply films the next AHEAD_MS, at most once every
      SELF_GAP_MS (ASK_GAP_MS on a turn answering his person, who asked him to look), and never
@@ -52,6 +59,7 @@
   var MOTION_FD = 3, LIGHT_SHARE = 0.6, GAP_MS = 20000, ALONE_GAP_MS = 120000, PERSON_MS = 60000;
   var ASK_GAP_MS = 5000, SELF_GAP_MS = 30000, TTL_MS = 12000, RETRY_MS = 700, STILL_ACT = 0.8;
   var RIDE_HOLD_MS = 120000, HELD_MAX_MS = 20000, HELD_QUIET_MS = 2000;
+  var TALK_MS = 60000, TALK_TTL_MS = 30000;
   var PX = 320, PX_LOW = 240, Q = 0.55;
   var ASK_RE = /\b(?:watch|look at)\s+(?:this|that|me|what i do|what happens)\b|\bwatch\s+(?:closely|carefully)\b|\bkeep\s+(?:watching|an eye on (?:this|that))\b/i;
 
@@ -91,8 +99,10 @@
     if (!c) return "";
     var at = ((f.t - c.t0) / 1000).toFixed(1), len = ((c.t1 - c.t0) / 1000).toFixed(1);
     var ago = Math.max(0, Math.round((now - c.t1) / 1000));
+    var end = c.k + 1 === c.n ? ", ended " + (ago <= 1 ? "now" : ago + "s ago") +
+      (c.talk ? ", filmed while you were talking with your person: answer them first, and bring it up only if it matters" : "") : "";
     return "[camera clip (" + eyeWord + ") \u2014 frame " + (c.k + 1) + " of " + c.n + ", " + at + " s into " + len +
-      " s" + (c.k + 1 === c.n ? ", ended " + (ago <= 1 ? "now" : ago + "s ago") : "") + "]";
+      " s" + end + "]";
   }
 
   /* The words his turn record carries about a watch he asked for: what his eye did, so the next
@@ -136,10 +146,11 @@
   function make(opt) {
     opt = opt || {};
     var ring = [], clip = null, lastClipT = -Infinity, lastAskT = -Infinity, lastSelfT = -Infinity;
-    var rideT = -Infinity, watchRes = null;
+    var rideT = -Infinity, watchRes = null, talkT = -Infinity;
     var prevLuma = null, faceT = -Infinity, log = opt.log || function () {};
+    function ttl(c) { return c.talk ? TALK_TTL_MS : TTL_MS; }
     function start(now, why, t0, t1) {
-      clip = { why: why, t0: t0, t1: t1, ready: false, readyT: 0, tryT: 0, taken: false };
+      clip = { why: why, t0: t0, t1: t1, ready: false, readyT: 0, tryT: 0, taken: false, talk: false };
       lastClipT = now;
       log("clip_start", { why: why });
     }
@@ -172,14 +183,19 @@
           clip.ready = true; clip.readyT = now;
         }
         if (clip && clip.ready && !clip.taken) {
-          if (now - clip.readyT > TTL_MS) { log("clip_dropped", { why: clip.why }); clip = null; return null; }
-          if (now - clip.tryT >= RETRY_MS) { clip.tryT = now; return { think: moment(clip.why), why: clip.why }; }
+          var talking = clip.why === "motion" && now - talkT < TALK_MS;
+          if (talking && !clip.talk) { clip.talk = true; log("clip_rides", {}); }
+          if (now - clip.readyT > ttl(clip)) { log("clip_dropped", { why: clip.why, talk: clip.talk ? 1 : 0 }); clip = null; return null; }
+          if (!talking && now - clip.tryT >= RETRY_MS) { clip.tryT = now; return { think: moment(clip.why), why: clip.why }; }
         }
         return null;
       },
       /* A person's words: "watch this" films what comes next. */
       heard: function (txt, now) {
-        if (typeof txt !== "string" || !ASK_RE.test(txt) || clip || now - lastAskT < ASK_GAP_MS) return false;
+        if (typeof txt === "string" && txt.trim()) talkT = now;
+        if (typeof txt !== "string" || !ASK_RE.test(txt) || now - lastAskT < ASK_GAP_MS) return false;
+        if (clip && clip.why === "motion" && clip.talk) clip = null;   // what they ask him to watch outranks motion waiting on the talk
+        if (clip) return false;
         lastAskT = now; start(now, "asked", now, now + AHEAD_MS); return true;
       },
       /* His reply's "watch":true. `fromSelf`: the turn was one his own watch set off.
@@ -196,9 +212,10 @@
       turnStart: function () { watchRes = null; },
       /* From think(): the finished clip's frames, which this turn takes, or null. */
       take: function (now) {
-        if (!clip || !clip.ready || clip.taken || now - clip.readyT > TTL_MS) return null;
+        if (!clip || !clip.ready || clip.taken || now - clip.readyT > ttl(clip)) return null;
         clip.taken = true;
         var c = clip; clip = null;
+        if (c.talk) c.frames.forEach(function (f) { f.c.talk = 1; });
         log("clip_sent", { why: c.why, n: c.frames.length, ms: c.frames[c.frames.length - 1].t - c.frames[0].t });
         return { frames: c.frames, why: c.why };
       },
@@ -212,7 +229,7 @@
     label: label, moment: moment, ASK_RE: ASK_RE, RIDE_HOLD_MS: RIDE_HOLD_MS, HELD_MAX_MS: HELD_MAX_MS,
     HELD_QUIET_MS: HELD_QUIET_MS, ASK_GAP_MS: ASK_GAP_MS,
     RING_MS: RING_MS, PRE_MS: PRE_MS, POST_MS: POST_MS, AHEAD_MS: AHEAD_MS, CLIP_MAX: CLIP_MAX, CLIP_MIN: CLIP_MIN,
-    GAP_MS: GAP_MS, ALONE_GAP_MS: ALONE_GAP_MS, PERSON_MS: PERSON_MS, SELF_GAP_MS: SELF_GAP_MS, TTL_MS: TTL_MS };
+    TALK_MS: TALK_MS, TALK_TTL_MS: TALK_TTL_MS, GAP_MS: GAP_MS, ALONE_GAP_MS: ALONE_GAP_MS, PERSON_MS: PERSON_MS, SELF_GAP_MS: SELF_GAP_MS, TTL_MS: TTL_MS };
   if (typeof module !== "undefined" && module.exports) { module.exports = api; return; }
 
   /* The page half. The camera tick calls gbClip.tick with the page's globals; think() calls
