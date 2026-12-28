@@ -27,6 +27,7 @@ export function SleepCard({
   isToday,
   onCheckAgain,
   onOpen,
+  onHeart,
 }: {
   sleep: Night | null;
   restingBpm: number | null;
@@ -39,6 +40,8 @@ export function SleepCard({
   onCheckAgain?: (() => void) | undefined;
   /** Opens the night's stage lanes (SleepNight). */
   onOpen?: (() => void) | undefined;
+  /** Opens the day's heart rate by the minute (HeartDaySheet). */
+  onHeart?: (() => void) | undefined;
 }) {
   const waiting = !sleep && isToday && onCheckAgain !== undefined;
   if (!sleep && restingBpm === null && !waiting) return null;
@@ -125,6 +128,11 @@ export function SleepCard({
           Resting heart rate <b>{restingBpm} bpm</b>
           {restingAvg7 !== null && ` · 7-day ${Math.round(restingAvg7)}`}
         </span>
+      )}
+      {restingBpm !== null && onHeart && (
+        <button type="button" className="ft-heart" onClick={onHeart}>
+          See the day's heart rate ›
+        </button>
       )}
     </section>
   );

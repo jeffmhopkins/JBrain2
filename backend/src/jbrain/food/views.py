@@ -170,6 +170,18 @@ class DayOut(BaseModel):
     resting_avg7: float | None = None
 
 
+class HeartLineOut(BaseModel):
+    """One local day's heart rate for the day's heart sheet: its figures and every slice from
+    its midnight to the next."""
+
+    date: date
+    resting_bpm: int | None = None
+    min_bpm: int | None = None
+    avg_bpm: int | None = None
+    max_bpm: int | None = None
+    samples: list[HeartSampleOut] = []
+
+
 class TrendDayOut(BaseModel):
     date: date
     # None, not 0, on a day with no finished estimate: unknown is not "ate nothing".

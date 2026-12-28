@@ -8,7 +8,7 @@ import uuid
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import delete, func, null, select, update
@@ -53,6 +53,7 @@ from jbrain.food.views import (
     FavouriteItemOut,
     FavouriteOut,
     HeartDayOut,
+    HeartLineOut,
     HeartSampleOut,
     ItemOut,
     LogDayOut,
@@ -1250,6 +1251,18 @@ class FoodRepo:
             HeartSampleOut(at=datetime.fromtimestamp(at, UTC), bpm=bpm)
             for at, bpm in sorted(pairs.items())
         ]
+
+    async def heart_line(
+        self, ctx: SessionContext, day: date, tz_offset_minutes: int
+    ) -> HeartLineOut:
+        """`day`'s figures and its slices from local midnight to the next, on the client's
+        clock (`local_day`'s offset), so the line runs the day the owner lived."""
+        start = datetime.combine(day, time(), UTC) - timedelta(minutes=tz_offset_minutes)
+        figures = (await self.heart_between(ctx, day, day)).get(day)
+        samples = await self.heart_samples(ctx, start, start + timedelta(days=1, seconds=-1))
+        if figures is None:
+            return HeartLineOut(date=day, samples=samples)
+        return HeartLineOut(**figures.model_dump(), samples=samples)
 
     async def clear_heart(self, ctx: SessionContext) -> int:
         async with scoped_session(self._maker, ctx) as session:

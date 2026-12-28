@@ -1268,6 +1268,12 @@ as mocked.
   each within a day of its date, and a day sent without `samples` keeps the ones stored, while an
   empty list clears them. `GET /day` adds `heart_samples` (`{at, bpm}`) from bed to wake of its
   night. Needs the phone app update as well as the box's.
+- **The day's heart rate** (`HeartDaySheet`, 2026-12-28): the same minutes from local midnight to
+  midnight, opened from Today's "See the day's heart rate" under the resting rate and from a day
+  held on Trends' heart card. A rose line and area with the day's peak marked, pinch to zoom to
+  half an hour, hold to read a minute, a day back or forward in its head, and the day's resting,
+  lowest, average and highest. `GET /heart/day?date=&tz_offset_minutes=` answers the figures and
+  the slices of that local day (`FoodRepo.heart_line`), empty rather than 404 for a day with none.
 
 ### F8 · Food references: USDA and Open Food Facts on the box, searched by the model
 

@@ -337,3 +337,53 @@ async def test_the_syncs_need_a_session(
         assert client.delete("/api/food/heart").status_code == 401
     finally:
         client.__exit__(None, None, None)
+
+
+async def test_the_day_heart_line_runs_local_midnight_to_midnight(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    client = await _client(database_url, maker, tmp_path)
+    try:
+        assert client.delete("/api/food/heart").status_code == 204
+        window = {"from": YESTERDAY.isoformat(), "to": TODAY.isoformat()}
+        days = [
+            # 23:30 UTC yesterday is 18:30 the same evening five hours west.
+            {"date": YESTERDAY.isoformat(), "samples": [[_ts(YESTERDAY, 23, 30), 70]]},
+            {
+                "date": TODAY.isoformat(),
+                "resting": 58,
+                "min": 50,
+                "avg": 72,
+                "max": 140,
+                "samples": [[_ts(TODAY, 4, 59), 55], [_ts(TODAY, 12), 90], [_ts(TODAY, 1), 52]],
+            },
+        ]
+        assert client.put("/api/food/heart", json={"days": days, **window}).status_code == 200
+
+        def line(day: date, offset: int) -> dict:
+            got = client.get(
+                "/api/food/heart/day",
+                params={"date": day.isoformat(), "tz_offset_minutes": offset},
+            )
+            assert got.status_code == 200, got.text
+            return got.json()
+
+        utc = line(TODAY, 0)
+        assert (utc["resting_bpm"], utc["min_bpm"], utc["avg_bpm"], utc["max_bpm"]) == (
+            58,
+            50,
+            72,
+            140,
+        )
+        assert [s["bpm"] for s in utc["samples"]] == [52, 55, 90]
+        # Five hours west, today began at 05:00 UTC: the night's slices are yesterday's.
+        west = line(TODAY, -300)
+        assert [s["bpm"] for s in west["samples"]] == [90]
+        assert [s["bpm"] for s in line(YESTERDAY, -300)["samples"]] == [70, 52, 55]
+        # A day with nothing stored answers empty, not 404.
+        empty = line(TODAY - timedelta(days=10), 0)
+        assert empty["samples"] == [] and empty["resting_bpm"] is None
+    finally:
+        client.__exit__(None, None, None)
