@@ -60,10 +60,10 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   route. The phone holds no keys: the box matches each advert against the owner's and drops the
   rest, records `phone` sightings, and drops a hearing from while the switch was off. A fix more than
   15 minutes from the hearing places it as "Near your phone" rather than at a stale spot. Built.
-- **T4 🟡 Ring.** From the box, built (2026-12-28): Jerv's `ring_tile`, a **Ring** button beside
-  each Tile in Settings → Connections → Tile (`POST /api/tile-trackers/{id}/ring`), and the debug
-  console's `POST /api/debug/ble/ring`, all through `tile_trackers/ring.py`. It scans 8 s to find the
-  Tile's current address by its key (the scan now reports each address's type), then the
+- **T4 🟡 Ring.** From the box, built (2026-12-28): Jerv's `ring_tile`, a **Ring** button beside each
+  Tile in Settings → Connections → Tile (`POST /api/tile-trackers/{id}/ring`), and the debug
+  console's `POST /api/debug/ble/ring`, all through `tile_trackers/ring.py`. It scans 8 s to find
+  the Tile's current address by its key (the scan now reports each address's type), then the
   supervisor's `POST /ble/ring` runs `supervisor/ble_ring.py` in the scan's throwaway helper, under
   the same one-radio lock: an LE link over the kernel's own L2CAP socket on the ATT channel (no
   bluetoothd), the two Tile characteristics found by ATT discovery, then the TOA/MEP handshake and
@@ -71,10 +71,15 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   (ported from tile-ble-ha's `toa_protocol.py` and `ring_ble.py`, MIT, verified there on live
   Tiles). The key reaches the helper in its environment, never its command line or any answer. The
   helper first turns on the kernel's LE switch through the management channel, which bluetoothd
-  would otherwise do. Whether a ring worked tells whether the Tile is at home, so Jerv and tasks
-  need the Location pass for it; the api allows one ring per 20 s and ten an hour. Not
-  yet proven on the owner's own Tiles; the debug route's `steps` say how far a ring got. Ringing
-  from the phone, for a Tile away from home, is the next step.
+  would otherwise do, and resets the radio (a power cycle when it is already up). The first ring on
+  the box, 2026-12-28, heard the Tile at -64 dBm but both connects timed out, with the radio already
+  up. Two causes fit: the controller still locked into the scan's legacy commands, or the Tile held
+  by the phone's Tile app (a Tile takes one link at a time). So the scan now counts each Tile's
+  adverts that invite a connection against those that don't, and a ring's steps open with that count
+  and the signal, naming a Tile heard only as held. Whether a ring worked tells whether the Tile is
+  at home, so Jerv and tasks need the Location pass for it; the api allows one ring per 20 s and ten
+  an hour. Not yet proven on the owner's own Tiles; the debug route's `steps` say how far a ring
+  got. Ringing from the phone, for a Tile away from home, is the next step.
 - **T5 ◻️ Tile's own network.** Optional and off by default: sign in to Tile with the stored pair on a
   schedule and read each Tile's crowd-sourced last location as `network` sightings.
 

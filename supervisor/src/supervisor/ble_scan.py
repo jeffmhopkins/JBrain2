@@ -118,16 +118,20 @@ def _addr(raw: bytes) -> str:
 def parse_le_meta(payload: bytes) -> list[tuple[str, int, bytes]]:
     """(address, rssi, advert data) for each report in one LE meta event, legacy or
     extended. Anything truncated is dropped rather than guessed at."""
-    return [(a, r, d) for a, r, d, _random in parse_le_reports(payload)]
+    return [(a, r, d) for a, r, d, _random, _conn in parse_le_reports(payload)]
 
 
-def parse_le_reports(payload: bytes) -> list[tuple[str, int, bytes, bool]]:
+def parse_le_reports(
+    payload: bytes,
+) -> list[tuple[str, int, bytes, bool, bool | None]]:
     """`parse_le_meta` plus whether each address is a random one, which a connection
-    to it (ringing, `ble_ring`) has to name."""
+    to it (ringing, `ble_ring`) has to name, and whether the advert invites a
+    connection (None for a scan response, which says neither). A Tile already held by
+    another device, such as its phone app, advertises without inviting one."""
     if not payload:
         return []
     sub, rest = payload[0], payload[1:]
-    out: list[tuple[str, int, bytes, bool]] = []
+    out: list[tuple[str, int, bytes, bool, bool | None]] = []
     if not rest:
         return out
     count, i = rest[0], 1
@@ -135,6 +139,9 @@ def parse_le_reports(payload: bytes) -> list[tuple[str, int, bytes, bool]]:
         if sub == LE_ADV_REPORT:
             if i + 9 > len(rest):
                 break
+            event = rest[i]
+            # ADV_IND and ADV_DIRECT_IND invite a connection; 4 is a scan response.
+            connectable: bool | None = None if event == 4 else event in (0, 1)
             kind = rest[i + 1]
             addr = rest[i + 2 : i + 8]
             dlen = rest[i + 8]
@@ -146,6 +153,9 @@ def parse_le_reports(payload: bytes) -> list[tuple[str, int, bytes, bool]]:
         elif sub == LE_EXT_ADV_REPORT:
             if i + 24 > len(rest):
                 break
+            props = struct.unpack_from("<H", rest, i)[0]
+            # Bit 0 is "connectable", bit 3 "scan response".
+            connectable = None if props & 0x08 else bool(props & 0x01)
             kind = rest[i + 2]
             addr = rest[i + 3 : i + 9]
             rssi = struct.unpack_from("<b", rest, i + 13)[0]
@@ -157,7 +167,7 @@ def parse_le_reports(payload: bytes) -> list[tuple[str, int, bytes, bool]]:
         else:
             return out
         # 0 public, 1 random, 2 and 3 the same resolved from a private one.
-        out.append((_addr(addr), rssi, data, kind in (1, 3)))
+        out.append((_addr(addr), rssi, data, kind in (1, 3), connectable))
     return out
 
 
@@ -171,6 +181,8 @@ class Sighting:
     service_data: dict[int, str] = field(default_factory=dict)
     tile: bool = False
     random: bool = True
+    connectable: int = 0
+    not_connectable: int = 0
 
 
 class Tally:
@@ -182,7 +194,13 @@ class Tally:
         self.adverts = 0
 
     def add(
-        self, address: str, rssi: int, data: bytes, at_s: float, random: bool = True
+        self,
+        address: str,
+        rssi: int,
+        data: bytes,
+        at_s: float,
+        random: bool = True,
+        connectable: bool | None = None,
     ) -> None:
         self.adverts += 1
         ad = parse_ad(data)
@@ -191,6 +209,10 @@ class Tally:
             s = self.seen[address] = Sighting(address, at_s, at_s)
         s.last_s = at_s
         s.random = random
+        if connectable is True:
+            s.connectable += 1
+        elif connectable is False:
+            s.not_connectable += 1
         # 127 is the spec's "RSSI not available".
         if rssi != 127:
             s.rssi.append(rssi)
@@ -216,6 +238,10 @@ class Tally:
                     "rssi_max": max(s.rssi, default=None),
                     "rssi_median": sorted(s.rssi)[len(s.rssi) // 2] if s.rssi else None,
                     "heard": len(s.rssi),
+                    # Adverts that did and didn't invite a connection: a Tile heard
+                    # only without is held by another device and can't be rung.
+                    "connectable": s.connectable,
+                    "not_connectable": s.not_connectable,
                     "first_s": round(s.first_s, 1),
                     "last_s": round(s.last_s, 1),
                     "name": s.name,
@@ -350,15 +376,15 @@ def scan(seconds: float, dev_id: int = 0) -> dict[str, Any]:
         out.update(mode=mode, notes=notes)
         while (left := seconds - (time.monotonic() - t0)) > 0:
             while hci.pending:
-                for addr, rssi, data, rnd in parse_le_reports(hci.pending.pop(0)):
-                    tally.add(addr, rssi, data, time.monotonic() - t0, rnd)
+                for addr, rssi, data, rnd, conn in parse_le_reports(hci.pending.pop(0)):
+                    tally.add(addr, rssi, data, time.monotonic() - t0, rnd, conn)
             ready, _, _ = select.select([hci.sock], [], [], min(left, 0.5))
             if not ready:
                 continue
             pkt = hci.sock.recv(1024)
             if len(pkt) > 3 and pkt[0] == HCI_EVENT_PKT and pkt[1] == EVT_LE_META:
-                for addr, rssi, data, rnd in parse_le_reports(pkt[3:]):
-                    tally.add(addr, rssi, data, time.monotonic() - t0, rnd)
+                for addr, rssi, data, rnd, conn in parse_le_reports(pkt[3:]):
+                    tally.add(addr, rssi, data, time.monotonic() - t0, rnd, conn)
     except OSError as exc:
         # A downed or rfkill-blocked radio fails its first send with ENETDOWN. The
         # adapter list is what explains that, so it must still reach the caller.

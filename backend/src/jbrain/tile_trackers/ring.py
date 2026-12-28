@@ -104,7 +104,8 @@ class TileRinger:
         found = _find(scan, row)
         if found is None:
             return RingOutcome("not_heard", row["name"])
-        address, address_type = found
+        address, address_type, tile = found
+        heard = _heard_step(tile)
         body = {
             "address": address,
             "address_type": address_type,
@@ -114,12 +115,14 @@ class TileRinger:
         }
         rang = await self._post("/ble/ring", body, RING_SECONDS + 90)
         if isinstance(rang, RingOutcome):
-            return RingOutcome(rang.status, row["name"], rang.detail)
-        steps = [str(s) for s in cast(list[Any], rang.get("steps") or [])][:40]
+            return RingOutcome(rang.status, row["name"], rang.detail, [heard])
+        steps = [heard, *(str(s) for s in cast(list[Any], rang.get("steps") or []))][:40]
         self._rings.append(self._clock())
         if rang.get("rang") is True:
             return RingOutcome("rang", row["name"], steps=steps)
         detail = str(rang.get("error") or "the Tile didn't take the ring")[:300]
+        if "connected" not in steps and _held_elsewhere(tile):
+            detail = f"{detail}; {HELD}"[:300]
         log.info("tile_ring.failed", detail=detail, steps=steps)
         return RingOutcome("failed", row["name"], detail, steps)
 
@@ -155,14 +158,43 @@ class TileRinger:
         return RingOutcome("busy", detail="the Bluetooth radio stayed busy")
 
 
-def _find(scan: dict[str, Any], row: dict[str, str]) -> tuple[str, str] | None:
-    """The address this Tile advertises from now, by its key, loudest first."""
+def _find(scan: dict[str, Any], row: dict[str, str]) -> tuple[str, str, dict[str, Any]] | None:
+    """The address this Tile advertises from now, by its key, loudest first, with what
+    the scan heard of it."""
     for tile in cast(list[dict[str, Any]], scan.get("tiles") or []):
         feed = cast(dict[str, str], tile.get("service_data") or {}).get("feed", "")
         if feed and ids.match(feed, [row]) is not None:
             kind = "public" if tile.get("address_type") == "public" else "random"
-            return str(tile.get("address", "")), kind
+            return str(tile.get("address", "")), kind, tile
     return None
+
+
+HELD = (
+    "it never advertised as open to a connection, so another device, likely the Tile app"
+    " on a phone, may be holding it"
+)
+
+
+def _count(tile: dict[str, Any], key: str) -> int | None:
+    value = tile.get(key)
+    return value if isinstance(value, int) else None
+
+
+def _held_elsewhere(tile: dict[str, Any]) -> bool:
+    """Heard, but never inviting a connection: a Tile takes one link at a time, so it is
+    held by another device. An older supervisor counts neither, which says nothing."""
+    return _count(tile, "connectable") == 0 and (_count(tile, "not_connectable") or 0) > 0
+
+
+def _heard_step(tile: dict[str, Any]) -> str:
+    """The scan's view of the Tile, first in the steps, so a failed ring shows whether
+    the signal or the Tile's own state was the trouble."""
+    rssi = tile.get("rssi_max")
+    words = f"heard at {rssi} dBm" if isinstance(rssi, int) else "heard"
+    yes, no = _count(tile, "connectable"), _count(tile, "not_connectable")
+    if yes is not None and no is not None:
+        words += f", {yes} of {yes + no} adverts open to a connection"
+    return words
 
 
 def outcome_text(out: RingOutcome) -> str:

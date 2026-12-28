@@ -426,21 +426,34 @@ class Ringer:
         self.settle(seconds + 1.0)
 
 
-def _adapter_up(dev_id: int) -> bool:
-    """Power the adapter up; True when this did it, so it can be put back down. The box
-    keeps it down between scans, and powering up resets the controller, which also
-    clears whatever legacy-or-extended command set an earlier scan locked it into. The
-    kernel's LE and management flags outlive the power-down; the scan's own fallback
-    from the legacy commands to the extended ones is what keeps that harmless."""
+def _adapter_up(dev_id: int) -> tuple[bool, str]:
+    """Bring the adapter up fresh; True when it was down, so it can be put back down.
+    Powering up resets the controller, which clears the legacy-or-extended command set
+    an earlier raw scan locked it into. The kernel connects with the extended set, so a
+    controller still locked to legacy likely refuses the kernel's connect scan: on the
+    box's first ring (2026-12-28) the radio was already up and both connects timed out.
+    An adapter found up is cycled for the same reset and left up; one the cycle left
+    down raises, rather than spend the connects on a dead radio. The second value is
+    the step's words."""
     try:
         hci = socket.socket(AF_BLUETOOTH, socket.SOCK_RAW, BTPROTO_HCI)
-    except OSError:
-        return False
+    except OSError as exc:
+        return False, f"radio: no socket ({exc.strerror or exc})"
     try:
-        fcntl.ioctl(hci.fileno(), HCIDEVUP, dev_id)
-        return True
-    except OSError:
-        return False
+        try:
+            fcntl.ioctl(hci.fileno(), HCIDEVUP, dev_id)
+            return True, "radio powered up"
+        except OSError as exc:
+            if exc.errno != errno.EALREADY:
+                return False, f"radio: couldn't power up ({exc.strerror or exc})"
+        try:
+            fcntl.ioctl(hci.fileno(), HCIDEVDOWN, dev_id)
+            fcntl.ioctl(hci.fileno(), HCIDEVUP, dev_id)
+        except OSError as exc:
+            raise RingError(
+                f"couldn't reset the radio ({exc.strerror or exc})"
+            ) from exc
+        return False, "radio reset"
     finally:
         hci.close()
 
@@ -507,12 +520,12 @@ def ring(
 
     signal.signal(signal.SIGALRM, _late)
     signal.alarm(seconds + DEADLINE_SLACK_S)
-    raised = _adapter_up(dev_id)
-    if raised:
-        steps.append("radio powered up")
-    steps.append(mgmt_set_le(dev_id))
+    raised = False
     link: Link | None = None
     try:
+        raised, step = _adapter_up(dev_id)
+        steps.append(step)
+        steps.append(mgmt_set_le(dev_id))
         for attempt in (1, 2):
             try:
                 link = Link.open(address, address_type, timeout_s=15.0)
