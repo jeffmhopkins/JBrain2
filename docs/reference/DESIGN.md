@@ -3363,7 +3363,11 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   rate, from JHealth.* and the note *They're off in this chat until you allow them.* Only the
   newest waiting card carries the buttons: **Just once** (`plan-approve`, *This reply only*) and
   **All chat** (`plan-mini`, which turns the chat's switch on); its chip reads *Needs your OK*,
-  then *Asked*, or *On in this chat*. A shared transcript withholds it. A task's *Without
+  then what was tapped (*Allowed once*, *Allowed in this chat*, or *On in this chat* while the
+  switch is on), else *Asked*. A tap posts no bubble in the owner's voice: the turn it starts is
+  marked (`card_answer`) and the chat draws nothing for it, nor for the bubbles older chats hold
+  with those exact words (`agent/cardAnswers.ts`; owner, 2026-12-28). The same holds for a
+  widget approval card's Allow and Don't. A shared transcript withholds it. A task's *Without
   asking* carries its own *Health statistics* switch, off by default. In the chat's Health
   statistics sheet a **Food log** switch sits under the main one, indented on a rule
   (`settings-subswitch`), on by default; while health statistics are on it shows on, disabled,

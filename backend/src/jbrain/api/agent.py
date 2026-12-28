@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field, PrivateAttr
 
 from jbrain import model_calls
 from jbrain.agent import (
+    card_answers,
     chat_replay,
     desktoptools,
     history_replay,
@@ -78,6 +79,7 @@ from jbrain.agent.attachments import (
     is_video_media_type,
 )
 from jbrain.agent.brainevents import brain_text_enabled
+from jbrain.agent.card_answers import CardAnswer, CardAnswerError, card_words
 from jbrain.agent.chat_message_pass import EDIT_LINKED, ChatMessagePass, asks_to_message_chat
 from jbrain.agent.chat_search_asks import ChatSearchAsks
 from jbrain.agent.chat_search_pass import (
@@ -415,6 +417,11 @@ class ChatRequest(BaseModel):
     # The widget whose Ask Dave this is: the server fills the message again from the stored
     # template and the owner's values, and refuses a send that differs from it.
     widget_id: str | None = Field(default=None, max_length=40)
+    # The owner tapped an approval card (agent/card_answers.py): which answer, and a widget's
+    # slug for a widget's. The box writes the turn's words from these, whatever `message` held,
+    # and marks the stored turn so the chat draws no bubble he never typed.
+    card_answer: CardAnswer | None = None
+    card_name: str | None = Field(default=None, max_length=40)
     # The reply to the owner's answer on a past-chats ask (docs/archive/CHAT_SEARCH_PLAN.md): the
     # ask's id. The server claims it and writes `message` from the stored answer, so nothing else
     # the client sends with it counts but the model pick.
@@ -1614,6 +1621,15 @@ async def _check_widget_ask(
 
 @router.post("/chat")
 async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> StreamingResponse:
+    if body.card_answer is not None:
+        # First, so nothing below ever reads the client's text for a tap.
+        if body.widget_ask or body.edit_of is not None or not body.owner_authored:
+            raise HTTPException(status_code=422, detail="a card's answer is its own turn")
+        try:
+            body.message = card_words(body.card_answer, body.card_name)
+        except CardAnswerError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        body.refs, body.answers, body.attachment_ids = [], [], []
     owner_ctx = ctx_for(principal)
     sessions = get_agent_sessions(request)
     session = await sessions.get(owner_ctx, body.session_id)
@@ -2438,6 +2454,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     )
     if widget_ask:
         user_meta = {**(user_meta or {}), "widget_ask": True}
+    if body.card_answer is not None:
+        user_meta = {**(user_meta or {}), card_answers.META_KEY: body.card_answer}
 
     async def drive_turn(live: _LiveTurn) -> None:
         stop_reason = "error"

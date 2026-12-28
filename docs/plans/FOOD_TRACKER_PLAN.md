@@ -981,7 +981,9 @@ confirmation would be fine"*.
     root jerv or Brain chat, and set by `PATCH /api/sessions/{id}`.
   - **The card.** While it is off, a read in a typed turn returns a `health_stats_ask` card and
     holds the turn. *All chat* turns the switch on. *Just once* stamps `health_once_at`, and the
-    app sends *"Go ahead and read my health statistics, just this once."*; that turn claims the
+    app starts the turn as the card's answer (`card_answer: "health_once"`): the box writes *"Go
+    ahead and read my health statistics, just this once."* as the owner's turn, marked so the
+    chat draws no bubble he never typed (`agent/card_answers.py`); that turn claims the
     stamp (within 10 minutes, cleared on use) and reads this turn only. Both go through
     `POST /api/sessions/{id}/health-stats` `{answer: "once" | "chat"}`.
   - **No card possible.** A spoken turn (the desk panel, the watch) gets a short refusal unless
