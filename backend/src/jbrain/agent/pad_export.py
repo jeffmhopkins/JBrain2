@@ -21,7 +21,14 @@ from typing import TYPE_CHECKING
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.padtools import chat_of, has_pad, scope_of
 from jbrain.db.session import scoped_session
-from jbrain.models.pad import MAX_FILE_BYTES, PadError, PadRepo, check_name, to_sandbox
+from jbrain.models.pad import (
+    MAX_FILE_BYTES,
+    PadError,
+    PadRepo,
+    check_name,
+    is_desk,
+    to_sandbox,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -59,7 +66,8 @@ async def export_csv(
 ) -> ToolOutput:
     """Writes the rows to the pad file `to_pad` names and answers what it wrote and how to
     read it; or, refused (no pad, a bad name, too big), why, with nothing written."""
-    if not has_pad(ctx):
+    # pad_write's reach, not pad_read's: a reviewer reads the desk and must not write to it.
+    if not has_pad(ctx) or "pad_write" not in ctx.agent_tools:
         return ToolOutput(
             f"{tool} can't write to the pad here: this chat has no pad. Leave out to_pad."
         )
@@ -68,6 +76,15 @@ async def export_csv(
         return ToolOutput("The pad belongs to a chat; this turn has none. Leave out to_pad.")
     raw = str(arguments["to_pad"]).strip()
     name = raw[4:] if raw.startswith("pad:") else raw
+    # The desk is read by the whole crew, which holds the web; the owner's raw series stays in
+    # this chat's own pad, behind the health switch it was asked through. A helper's pad scope
+    # is the desk alone, so a helper gets no file either.
+    if is_desk(name):
+        return ToolOutput("Nothing written: an export goes to the chat's own pad, not the desk.")
+    if not name.endswith(".csv"):
+        return ToolOutput(
+            f"Nothing written: {name!r} must end in .csv, so no other file is replaced."
+        )
     text, count = to_csv(header, rows)
     size = len(text.encode())
     if size > MAX_FILE_BYTES:

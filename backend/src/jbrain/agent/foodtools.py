@@ -802,9 +802,12 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
                         _local(n.end_at, zone),
                         n.asleep_min,
                         n.awake_min,
-                        n.light_min,
-                        n.deep_min,
-                        n.rem_min,
+                        # An unstaged night carries 0 in all three; that is unknown, not none.
+                        *(
+                            [n.light_min, n.deep_min, n.rem_min]
+                            if n.light_min or n.deep_min or n.rem_min
+                            else [None, None, None]
+                        ),
                     ]
                     for n in rows
                 ),

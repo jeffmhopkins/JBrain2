@@ -930,7 +930,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   CSV, an unknown value an empty cell, and the answer is only the columns, row count and the
   `pd.read_csv` line for `run_python` with `pad: true` (`agent/pad_export.py`); `read_heart_rate`'s
   `minutes: true` writes the one-minute averages, local time, up to 31 days a file (a pad file's
-  1 MB). A file past that is refused whole, never cut. The sandbox has no network, so the export
+  1 MB). A file past that is refused whole, never cut, and so is a name off the chat's own pad (a `desk/` name the crew reads, a persona without `pad_write`) or one not ending `.csv`; an unstaged night's stages are empty, not 0. The sandbox has no network, so the export
   is the model reading the numbers, not sending them; a persona without the pad gets no file. Each
   chat asks first: `agent_sessions.health_stats` (the chat's *Health statistics* setting) is off
   by default, and while it is off a read returns a `health_stats_ask` card (*Just once* · *All

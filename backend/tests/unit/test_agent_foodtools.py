@@ -659,7 +659,9 @@ async def _no_db(*_args: object, **_kwargs: object):  # type: ignore[no-untyped-
     yield None
 
 
-def _pad_ctx(tools: frozenset[str] = frozenset({"pad_read", "run_python"})) -> ToolContext:
+def _pad_ctx(
+    tools: frozenset[str] = frozenset({"pad_read", "pad_write", "run_python"}),
+) -> ToolContext:
     return ToolContext(
         session=read_context(OWNER_ID, ()),
         scopes=(),
@@ -763,8 +765,11 @@ async def test_to_pad_needs_a_pad_and_a_chat_and_writes_nothing_otherwise(pad: F
     no_chat = replace(_pad_ctx(), agent_session_id=None)
     out = await handlers[READ_HEART_RATE](args, no_chat)
     assert "none" in out
-    out = await handlers[READ_HEART_RATE]({**args, "to_pad": "../x"}, _pad_ctx())
+    out = await handlers[READ_HEART_RATE]({**args, "to_pad": "../x.csv"}, _pad_ctx())
     assert out.startswith("Nothing written")
+    # A reviewer reads the pad but writes nothing to it.
+    out = await handlers[READ_HEART_RATE](args, _pad_ctx(frozenset({"pad_read", "run_python"})))
+    assert "has no pad" in out
     assert CHAT not in pad.files
 
 
@@ -786,3 +791,42 @@ async def test_a_file_too_big_for_the_pad_is_refused_whole(
     )
     assert out.startswith("Nothing written") and "shorter span" in out
     assert CHAT not in pad.files
+
+
+@pytest.mark.parametrize("name", ["desk/h.csv", "pad:desk/h.csv"])
+async def test_an_export_never_goes_to_the_desk_the_crew_reads(pad: FakePad, name: str) -> None:
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    out = await handlers[READ_HEART_RATE](
+        {"from": "2026-12-20", "to": "2026-12-21", "to_pad": name}, _pad_ctx()
+    )
+    assert out.startswith("Nothing written") and "desk" in out
+    assert CHAT not in pad.files
+
+
+async def test_an_export_replaces_no_file_but_a_csv(pad: FakePad) -> None:
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    out = await handlers[READ_HEART_RATE](
+        {"from": "2026-12-20", "to": "2026-12-21", "to_pad": "video.html"}, _pad_ctx()
+    )
+    assert out.startswith("Nothing written") and ".csv" in out
+    assert CHAT not in pad.files
+
+
+async def test_an_unstaged_night_exports_empty_stages_not_zero(
+    pad: FakePad, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _Repo()
+    unstaged = _night(21, 390).model_copy(update={"light_min": 0, "deep_min": 0, "rem_min": 0})
+
+    async def nights_between(session, first, last):  # noqa: ANN001, ANN202
+        return {n.night: n for n in (_night(20, 420), unstaged)}
+
+    monkeypatch.setattr(repo, "nights_between", nights_between)
+    monkeypatch.setattr(foodtools, "FoodRepo", lambda maker: repo)
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    await handlers[READ_SLEEP](
+        {"from": "2026-12-20", "to": "2026-12-21", "to_pad": "s.csv"}, _pad_ctx()
+    )
+    rows = pad.files[CHAT]["s.csv"].splitlines()[1:]
+    assert rows[0].endswith(",200,80,100")
+    assert rows[1].endswith(",390,20,,,")
