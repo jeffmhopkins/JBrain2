@@ -587,9 +587,13 @@ def _note_chat_size(task: str, provider: str, usage: LlmUsage) -> None:
         gufo_cache.note_size(usage.input_tokens)
 
 
-def _report(call: model_calls.Call, usage: LlmUsage) -> None:
+def _report(call: model_calls.Call, usage: LlmUsage, stop_reason: str = "") -> None:
     """Hand the server's usage to this call's vitals row. A zero is a provider that sent no
-    usage, recorded as unknown rather than as an empty call."""
+    usage, recorded as unknown rather than as an empty call. A turn cut on a loop carries
+    only a characters-over-four guess (`llm.repetition`), which the row never takes: it keeps
+    the engine's own count of what was written (owner, 2026-12-28)."""
+    if stop_reason == "repetition":
+        return
     call.usage(
         input_tokens=usage.input_tokens or None,
         output_tokens=usage.output_tokens or None,
@@ -656,7 +660,6 @@ class _Live:
         self._prompt_task: asyncio.Task[None] | None = None
         self._settling: asyncio.Task[None] | None = None
         self.begun = False
-        self._chars = 0
 
     async def begin(self) -> None:
         """The model answered. Prefill ended HERE, not when the call does: the row has to
@@ -701,12 +704,10 @@ class _Live:
                 self._streamed.observe(part)
             return
         await self.begin()
-        # Characters on any channel, at ~4 a token until the server's own count settles it.
-        # Tool-call arguments are decoded tokens like any other: left out, a 30k-token
-        # argument read as 549 written and 0.7 t/s on the vitals page.
+        # The text only: how many tokens it is comes from the engine's own count (the row's
+        # slot read, `model_calls`), never characters over four (owner, 2026-12-28).
         if isinstance(part, TextChunk | ReasoningChunk | ToolCallChunk):
-            self._chars += len(part.text)
-            self.call.progress(self._chars // 4)
+            self.call.first_token()
             self.call.wrote(part.text)
 
 
@@ -1545,7 +1546,7 @@ class LlmRouter:
             # Recorded per provider call (the re-ask spends tokens too): the
             # ledger tracks what was billed, not what was usable.
             await self._record(task, provider, model, result.usage)
-            _report(call, result.usage)
+            _report(call, result.usage, result.stop_reason)
             # A one-shot cut on a loop is asked once more like a bad JSON answer, and refused
             # if it loops again: its text is the loop, and no caller should store that.
             looped = result.stop_reason == "repetition"
@@ -1569,7 +1570,7 @@ class LlmRouter:
                         **slot_kw,
                     )
                 await self._record(task, provider, model, result.usage)
-                _report(call, result.usage)
+                _report(call, result.usage, result.stop_reason)
                 if result.stop_reason == "repetition":
                     raise LlmBadResponseError(
                         f"{provider}: task {task!r} looped again after re-ask"
@@ -1702,7 +1703,7 @@ class LlmRouter:
                         video_tokens=video_tokens,
                     ),
                 )
-            _report(live.call, turn.usage)
+            _report(live.call, turn.usage, turn.stop_reason)
             _note_chat_size(task, provider, turn.usage)
         turn = dataclasses.replace(turn, model=model, replayed_tokens=replayed_tokens)
         elapsed = time.perf_counter() - start
@@ -1885,7 +1886,7 @@ class LlmRouter:
                             part, model=model, replayed_tokens=replayed_tokens
                         )
                         final = part
-                        _report(call, part.usage)
+                        _report(call, part.usage, part.stop_reason)
                         _note_chat_size(task, provider, part.usage)
                     elif isinstance(part, TextChunk):
                         answered = True
@@ -1933,7 +1934,8 @@ class LlmRouter:
                             model=model,
                             replayed_tokens=replayed_tokens,
                         )
-                        _report(call, final.usage)
+                        # No usage arrived and the guess above is no count: the row keeps the
+                        # engine's own (`model_calls._slot_count`).
                         yield final
                         break
             except LlmStreamTruncatedError:
@@ -1968,7 +1970,7 @@ class LlmRouter:
                 if turn.text:
                     yield TextChunk(text=turn.text)
                 final = dataclasses.replace(turn, model=model, replayed_tokens=replayed_tokens)
-                _report(call, turn.usage)
+                _report(call, turn.usage, turn.stop_reason)
                 yield final
         if final is not None and (dropped or final.stop_reason == "repetition"):
             # A stream the caller or the adapter dropped on a loop: its usage is an estimate,

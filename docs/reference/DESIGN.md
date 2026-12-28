@@ -387,10 +387,12 @@ filled — the "empty bars after coming back to the PWA" symptom.
   `output_reading`): every writing slot of every ready model, timed off its exact decode
   count and summed, so two research helpers on one model read as both together, not one
   helper's speed, and a background job counts too. The box keeps it in its one-second ring
-  as each sample's `output`, so the trace survives a reload. Where the box writes nothing
-  (a cloud model's turn) or keeps no such reading (an older box), the browser's own rate off
-  the chat stream (`agent/tokenMeter.ts`) stands in. The two channels share a box but not a
-  y-scale, so each is comparable against itself over time and never against the other.
+  as each sample's `output`, so the trace survives a reload. It is always the engine's count
+  of tokens written, never characters divided by a guess [owner, 2026-12-28]: where the box
+  sends no reading, the readout and trace stay blank. A running call's speed on the vitals
+  page is its own slot's count too (`model_calls._slot_count`). The two channels share a box
+  but not a y-scale, so each is comparable against itself over time and never against the
+  other.
 - **Prefill tokens/sec** is a `--violet` trace on the same axis, drawn while the box is
   reading a prompt and nothing streams yet [owner, 2026-12-15]. It covers EVERYTHING the
   engine prefills, whatever route or process sent it (a chat turn, an uploaded image, a
@@ -715,10 +717,12 @@ fast it read and wrote.
   numbers (prompt in, from cache, prefill speed, written, decode speed, first word), and
   what it ran on (model, task, caller, process, what it belongs to). Under the numbers, a
   **graph of the call's decode speed across its own duration** [decided, owner 2026-12-13]:
-  a stepped line from its output count, which the router and the proxies narrate every two
-  seconds and the row keeps as `token_trace` (rescaled at the end to the server's count, so
-  the estimate never ends in a false burst), with the prefill stretch shaded and labeled by
-  its average. Prefill is one number because the engine reports the prompt read only as a
+  a stepped line from its output count, which is the engine's own: the call's slot's
+  `n_decoded`, read every two seconds and kept by the row as `token_trace`, ending on the
+  server's count [owner, 2026-12-28: real tokens, never characters over four]. A call the
+  engine never reported a prompt size for (the external-coder and Coder relays, which strip
+  `prompt_progress`) shows no live count until it settles. The prefill stretch is shaded
+  and labeled by its average. Prefill is one number because the engine reports the prompt read only as a
   whole, and drawing it on the decode scale would put two measures on one axis. A chat call
   whose turn is in the run log links to that turn's level 2.
 - **Speed rides on the graph as two lines** [decided, owner 2026-12-15, variant C of

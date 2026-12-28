@@ -818,6 +818,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         box_events.configure(maker, source="api")
         # Every model call this process makes, for the same surface (jbrain.model_calls).
         model_calls.configure(maker, source="api")
+        # A running call's token count, from its slot (never characters over four). A test app
+        # built without the gateway runs with no reader: its calls count nothing live.
+        gateway = getattr(app.state, "local_gateway", None)
+        model_calls.configure_slots(gateway.slots_now if gateway is not None else None)
         await model_calls.settle_orphans()
         # A food-table download dies with the process that ran it (jbrain.food.refs).
         with suppress(Exception):

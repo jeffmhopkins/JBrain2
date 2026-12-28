@@ -1191,6 +1191,35 @@ async def test_slots_if_ready_surfaces_a_failed_read_as_a_gateway_error() -> Non
         await gw.slots_if_ready("qwen", {"qwen": "ready"})
 
 
+async def test_slots_now_reads_running_first_and_only_a_ready_models_slots() -> None:
+    # A running call's token count: no snapshot of its own, so it reads `/running` first and
+    # holds to the same strict rule as the meter.
+    paths: list[str] = []
+    state = {"qwen": "ready"}
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        paths.append(req.url.path)
+        if req.url.path == "/running":
+            return httpx.Response(
+                200, json={"running": [{"model": m, "state": s} for m, s in state.items()]}
+            )
+        return httpx.Response(200, json=[{"id": 0, "is_processing": True}])
+
+    gw = _client(handle)
+    assert await gw.slots_now("qwen") == [{"id": 0, "is_processing": True}]
+    assert paths == ["/running", "/upstream/qwen/slots"]
+    state["qwen"] = "stopping"
+    with pytest.raises(local_gateway.LocalGatewayError):
+        await gw.slots_now("qwen")
+    assert paths[-1] == "/running"
+
+
+async def test_slots_now_refuses_when_running_cannot_be_read() -> None:
+    gw = _client(lambda req: httpx.Response(502))
+    with pytest.raises(local_gateway.LocalGatewayError):
+        await gw.slots_now("qwen")
+
+
 @pytest.mark.parametrize(
     ("status", "answers"), [(200, True), (200, False), (503, False), (None, False)]
 )

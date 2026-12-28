@@ -13,7 +13,6 @@ import { type CardAnswer, type CardAnswerKind, storedCardAnswer } from "./cardAn
 import { findHelper, helperBrief, helperTranscript } from "./helperChat";
 import { type ComposerRef, addRef, midTurnText, refsIn, shownRefs } from "./messageRefs";
 import { shelfHistorySuffix, takeKnownShelf } from "./shelf";
-import { endTurnRate, recordStreamedText } from "./tokenMeter";
 import {
   type TranscriptMessage,
   addWaitingNote,
@@ -1736,17 +1735,6 @@ export function useFullBrain(
             [turnSessionId]: { ...prev[turnSessionId], research: fill },
           }));
         }
-        // Weigh generated text for the top bar's rate — the owner's own answer, thinking and
-        // tool-call arguments, plus any running sub-agent's, so a deep-research fan (parent
-        // idle for minutes, children streaming) still reads as the box working.
-        if (
-          event.type === "text_delta" ||
-          event.type === "reasoning_delta" ||
-          event.type === "tool_call_delta" ||
-          event.type === "subagent_delta"
-        ) {
-          recordStreamedText(event.text);
-        }
         setSessionMessages(turnSessionId, (ms) => applyEvent(ms, event));
         // A child was just minted server-side (children persist eagerly) — refresh the
         // sessions list so the manager's rail shows the sub-agent nested under this chat
@@ -1954,10 +1942,6 @@ export function useFullBrain(
       // reopening it reloads the stored transcript (which carries the finished render)
       // instead of the live buffer, and drop the picker's activity glyph for it.
       releaseTurn(turnSessionId, turn);
-      // Drop the rate the instant the LAST live turn settles; without this the gauge
-      // coasts on the trailing window for a beat after the last token. While another
-      // chat still streams, the shared gauge keeps reading it.
-      if (turnsRef.current.size === 0) endTurnRate();
       // Refresh the session so the panel/top bar pick up server-side changes the
       // turn caused: an auto-generated title (first turn) and the card metadata
       // (turn count, preview, staged count).

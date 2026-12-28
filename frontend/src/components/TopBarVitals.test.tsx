@@ -12,12 +12,10 @@ import { TopBarVitals } from "./TopBarVitals";
 const gpu = vi.hoisted(() => ({
   value: { percent: null as number | null, state: "unknown" as "reading" | "absent" | "unknown" },
 }));
-const rate = vi.hoisted(() => ({ value: null as number | null }));
 const ring = vi.hoisted(() => ({
   samples: [] as {
     at: number;
     gpu: number | null;
-    tps: number | null;
     prefill?: number | null;
     output?: number | null;
   }[],
@@ -33,7 +31,6 @@ vi.mock("../hostVitals", async (importOriginal) => ({
     return ring.samples.filter((s) => s.at >= start);
   },
 }));
-vi.mock("../agent/tokenMeter", () => ({ useTokenRate: () => rate.value }));
 
 /** Advance the chart's own 1 Hz re-read clock by `seconds`. */
 function ticks(seconds: number): void {
@@ -43,8 +40,8 @@ function ticks(seconds: number): void {
 }
 
 /** One second of stream: a frame lands in the ring, then the strip's tick re-reads it. */
-function frame(gpuValue: number | null, tps: number | null = null): void {
-  ring.samples.push({ at: Date.now(), gpu: gpuValue, tps });
+function frame(gpuValue: number | null, output: number | null = null): void {
+  ring.samples.push({ at: Date.now(), gpu: gpuValue, output });
   ticks(1);
 }
 
@@ -52,7 +49,6 @@ describe("TopBarVitals", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     gpu.value = { percent: null, state: "unknown" };
-    rate.value = null;
     ring.samples = [];
   });
   afterEach(() => {
@@ -151,13 +147,12 @@ describe("TopBarVitals", () => {
     expect(screen.getByRole("status")).toHaveTextContent("synced");
   });
 
-  it("keeps the token row's space but hides it until a turn streams", () => {
+  it("keeps the token row's space but hides it until the box writes", () => {
     gpu.value = { percent: 40, state: "reading" };
-    const { container, rerender } = render(<TopBarVitals syncStatus="synced" />);
+    const { container } = render(<TopBarVitals syncStatus="synced" />);
     expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "idle");
 
-    rate.value = 48;
-    rerender(<TopBarVitals syncStatus="synced" />);
+    frame(40, 48);
 
     expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "live");
     expect(container.querySelector(".vitals-tps")).toHaveTextContent("48");
@@ -182,7 +177,7 @@ describe("TopBarVitals", () => {
     // the vitals screen's graph filled — the reported PWA resume symptom.
     const now = Date.now();
     for (let i = 11; i >= 0; i -= 1) {
-      ring.samples.push({ at: now - i * 1000, gpu: 70, tps: null });
+      ring.samples.push({ at: now - i * 1000, gpu: 70 });
     }
     const { container } = render(<TopBarVitals syncStatus="synced" />);
 
@@ -311,8 +306,8 @@ describe("TopBarVitals", () => {
 
   it("describes the whole reading for a screen reader", () => {
     gpu.value = { percent: 71, state: "reading" };
-    rate.value = 44;
     render(<TopBarVitals syncStatus="pending" />);
+    frame(71, 44);
 
     expect(screen.getByRole("status")).toHaveAttribute(
       "aria-label",
@@ -359,7 +354,7 @@ describe("TopBarVitals", () => {
     gpu.value = { percent: 96, state: "reading" };
     const { container } = render(<TopBarVitals syncStatus="synced" />);
     for (const value of [null, 820, 850]) {
-      ring.samples.push({ at: Date.now(), gpu: 96, tps: null, prefill: value });
+      ring.samples.push({ at: Date.now(), gpu: 96, prefill: value });
       ticks(1);
     }
 
@@ -379,7 +374,7 @@ describe("TopBarVitals", () => {
   it("drops the prefill readout when the stream stalls rather than freezing on it", () => {
     gpu.value = { percent: 96, state: "reading" };
     const { container, rerender } = render(<TopBarVitals syncStatus="synced" />);
-    ring.samples.push({ at: Date.now(), gpu: 96, tps: null, prefill: 850 });
+    ring.samples.push({ at: Date.now(), gpu: 96, prefill: 850 });
     ticks(1);
     expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "prefill");
 
@@ -391,18 +386,18 @@ describe("TopBarVitals", () => {
   it("keeps a thousands-fast prefill inside the readout's three-digit slot", () => {
     gpu.value = { percent: 90, state: "reading" };
     const { container } = render(<TopBarVitals syncStatus="synced" />);
-    ring.samples.push({ at: Date.now(), gpu: 90, tps: null, prefill: 1540 });
+    ring.samples.push({ at: Date.now(), gpu: 90, prefill: 1540 });
     ticks(1);
     expect(container.querySelector(".vitals-tps")).toHaveTextContent("1.5k/s");
-    ring.samples.push({ at: Date.now(), gpu: 90, tps: null, prefill: 999.7 });
+    ring.samples.push({ at: Date.now(), gpu: 90, prefill: 999.7 });
     ticks(1); // rounds to 1000, so it reads in thousands too
     expect(container.querySelector(".vitals-tps")).toHaveTextContent("1.0k/s");
   });
 
   it("gives the readout to the decode rate when both are live", () => {
-    rate.value = 31;
+    gpu.value = { percent: 90, state: "reading" };
     const { container } = render(<TopBarVitals syncStatus="synced" />);
-    ring.samples.push({ at: Date.now(), gpu: 90, tps: 31, prefill: 900 });
+    ring.samples.push({ at: Date.now(), gpu: 90, output: 31, prefill: 900 });
     ticks(1);
     expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "live");
     expect(container.querySelector(".vitals-tps")).toHaveTextContent("31t/s");
@@ -411,9 +406,8 @@ describe("TopBarVitals", () => {
   it("reads out the whole box's output speed, not just this chat's stream", () => {
     // Two research helpers on one model read as one helper's speed (owner, 2026-12-19).
     gpu.value = { percent: 98, state: "reading" };
-    rate.value = 6;
     const { container } = render(<TopBarVitals syncStatus="synced" />);
-    ring.samples.push({ at: Date.now(), gpu: 98, tps: 6, output: 41.6 });
+    ring.samples.push({ at: Date.now(), gpu: 98, output: 41.6 });
     ticks(1);
     expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "live");
     expect(container.querySelector(".vitals-tps")).toHaveTextContent("42t/s");
@@ -426,28 +420,33 @@ describe("TopBarVitals", () => {
   it("shows the box writing while this browser streams nothing", () => {
     gpu.value = { percent: 90, state: "reading" };
     const { container } = render(<TopBarVitals syncStatus="synced" />);
-    ring.samples.push({ at: Date.now() - 1000, gpu: 90, tps: null, output: 20 });
-    ring.samples.push({ at: Date.now(), gpu: 90, tps: null, output: 30 });
+    ring.samples.push({ at: Date.now() - 1000, gpu: 90, output: 20 });
+    ring.samples.push({ at: Date.now(), gpu: 90, output: 30 });
     ticks(1);
     expect(container.querySelector(".vitals-tps")).toHaveTextContent("30t/s");
     const path = container.querySelector(".vitals-trace:not(.prefill)")?.getAttribute("d") ?? "";
     expect(path.match(/[ML]/g)).toHaveLength(2);
   });
 
-  it("falls back to this chat's stream where the box is not writing", () => {
-    // A cloud model's turn: nothing on the box decodes, but words are arriving.
+  it("never guesses a rate where the box reports none", () => {
+    // The readout is the engine's count or nothing: no characters-over-four stand-in
+    // (owner, 2026-12-28).
     gpu.value = { percent: 5, state: "reading" };
-    rate.value = 55;
     const { container } = render(<TopBarVitals syncStatus="synced" />);
-    ring.samples.push({ at: Date.now(), gpu: 5, tps: 55, output: null });
+    ring.samples.push({ at: Date.now(), gpu: 5, output: null });
     ticks(1);
-    expect(container.querySelector(".vitals-tps")).toHaveTextContent("55t/s");
+    expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "idle");
+    expect(container.querySelector(".vitals-tps .vitals-value")).toBeEmptyDOMElement();
+    expect(screen.getByRole("status")).not.toHaveAttribute(
+      "aria-label",
+      expect.stringContaining("tokens/sec"),
+    );
   });
 
   it("drops the box's output readout when the stream stalls rather than freezing on it", () => {
     gpu.value = { percent: 90, state: "reading" };
     const { container, rerender } = render(<TopBarVitals syncStatus="synced" />);
-    ring.samples.push({ at: Date.now(), gpu: 90, tps: null, output: 30 });
+    ring.samples.push({ at: Date.now(), gpu: 90, output: 30 });
     ticks(1);
     expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "live");
     gpu.value = { percent: null, state: "unknown" };

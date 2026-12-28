@@ -6,8 +6,7 @@
 // then disagreed: whichever instance's stream had failed showed "no gpu" while
 // another showed 94%. Worse, browsers cap concurrent connections per origin, so with
 // a chat turn streaming and a log tail open, one of those duplicate streams simply
-// never reconnected and stayed dead for the rest of the session. Same bus pattern as
-// agent/tokenMeter.ts.
+// never reconnected and stayed dead for the rest of the session.
 //
 // Access is probed once with a normal fetch before any stream opens. EventSource
 // cannot see a status code — a rejected stream surfaces only as an error, and it
@@ -20,7 +19,6 @@
 
 import { useEffect, useState } from "react";
 
-import { currentTokenRate } from "./agent/tokenMeter";
 import { ApiError, type ModelLoad, api } from "./api/client";
 import { RESUME_EVENTS, isForeground } from "./visibility";
 
@@ -78,7 +76,6 @@ const HISTORY_SAMPLES = 3600;
 export interface VitalsSample {
   at: number;
   gpu: number | null;
-  tps: number | null;
   /** Prefill speed in tokens/sec while the box is reading a prompt, measured on the box and
    *  kept in its one-second ring, so a seeded second carries it too. Optional because an
    *  older box sent it only on the live stream. */
@@ -87,7 +84,8 @@ export interface VitalsSample {
    *  slots and kept in the same ring; absent from an older box. */
   decode?: Record<string, number> | null;
   /** The whole box's decode speed that second, every writing slot of every model summed: the
-   *  top bar's tokens/sec. Absent from an older box, which leaves the browser's own `tps`. */
+   *  top bar's tokens/sec, the engine's own count. Absent from an older box, which leaves the
+   *  top bar's rate blank rather than guessed. */
   output?: number | null;
 }
 
@@ -278,23 +276,19 @@ function remember(
 ): void {
   const samples = frameSamples(raw);
   if (samples.length === 0) {
-    append({ at: arrivedAt, gpu: busy.percent, tps: currentTokenRate(), prefill });
+    append({ at: arrivedAt, gpu: busy.percent, prefill });
     return;
   }
   const newest = samples[samples.length - 1];
   if (newest !== undefined) trackClockOffset(newest.at_ms, arrivedAt);
   for (const sample of samples) {
-    // The token rate rides the same sample as the GPU reading, on the stream's own 1 Hz
-    // tick, so the detail graph plots both channels against ONE time axis rather than two
-    // timers drifting against each other. It is a rolling browser-side measure with no
-    // history to look up, so a sample the box is only now catching us up on carries the
-    // rate as it is — true within a second or two, and closer than a hole would be.
-    // The prefill speed is the box's own for that second when it keeps one, so a sample it
-    // is catching us up on carries what was read then; an older box only has the frame's.
+    // The token rates ride the same sample as the GPU reading, all read on the box for that
+    // second, so the graphs plot every channel against ONE time axis. The prefill speed is
+    // the box's own for that second when it keeps one, so a sample it is catching us up on
+    // carries what was read then; an older box only has the frame's.
     append({
       at: sample.at_ms + clockOffset,
       gpu: sample.gpu,
-      tps: currentTokenRate(),
       prefill: sample.prefill !== undefined ? sample.prefill : prefill,
       decode: sample.decode ?? null,
       ...(sample.output !== undefined ? { output: sample.output } : {}),
@@ -358,13 +352,12 @@ export function seedVitalsHistory(
   const held = new Map(history.map((sample) => [Math.floor(sample.at / 1000), sample]));
   for (const seed of usable) {
     const second = Math.floor(seed.at / 1000);
-    // A sample this session saw wins: it carries the token rate, which the server
-    // never sees, and its timestamp is on the clock the plot buckets against.
+    // A sample this session saw wins: its timestamp is on the clock the plot buckets
+    // against.
     if (!held.has(second)) {
       held.set(second, {
         at: seed.at,
         gpu: seed.gpu,
-        tps: null,
         prefill: seed.prefill,
         decode: seed.decode,
         ...(seed.output !== undefined ? { output: seed.output } : {}),
