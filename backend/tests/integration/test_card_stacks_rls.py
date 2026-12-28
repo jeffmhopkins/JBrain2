@@ -7,6 +7,7 @@ in either table.
 """
 
 import uuid
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.auth.service import rotate_owner_key
+from jbrain.blob_refs import free_unreferenced
 from jbrain.cards.catalog import Lookup, Match, Price
 from jbrain.cards.pipeline import ScannedCard
 from jbrain.cards.read import CardRead
@@ -266,3 +268,62 @@ async def test_deleting_a_stack_takes_its_cards(
         )
         assert left.scalar() == 0
     assert not await repo.rename(OWNER, stack.id, "x")
+
+
+async def test_an_abandoned_upload_is_freed_a_day_on_unless_a_stack_holds_it(
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    from datetime import timedelta
+
+    from jbrain.cards.uploads import record_upload, sweep_uploads
+    from jbrain.storage import FsBlobStore
+
+    blobs = FsBlobStore(tmp_path)
+    general = scoped_owner("general")
+    walked_away = await blobs.put(b"a clip nobody made a stack of")
+    kept = await blobs.put(b"a clip that became a stack")
+    fresh = await blobs.put(b"a clip uploaded a minute ago")
+    for sha in (walked_away, kept, fresh):
+        assert await record_upload(maker, general, blobs, sha, "video/mp4")
+    await CardStackRepo(maker).create(
+        general, title="t", source_kind="video", source_sha256s=[kept]
+    )
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text(
+                "UPDATE app.card_uploads SET created_at = now() - interval '2 days'"
+                " WHERE sha256 IN (:a, :b)"
+            ),
+            {"a": walked_away, "b": kept},
+        )
+    # While its row stands, an upload holds its bytes against any other free.
+    async with scoped_session(maker, OWNER) as s:
+        assert await free_unreferenced(s, blobs, [fresh]) == []
+    assert await sweep_uploads(maker, OWNER, blobs) == [walked_away]
+    assert not await blobs.exists(walked_away)
+    assert await blobs.exists(kept) and await blobs.exists(fresh)
+    assert await sweep_uploads(maker, OWNER, blobs, older_than=timedelta(0)) == [fresh]
+    # Bytes freed before the row is written are asked for again, not recorded.
+    assert not await record_upload(maker, general, blobs, walked_away, "video/mp4")
+
+
+async def test_only_a_general_scope_sees_or_writes_uploads(
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    from jbrain.cards.uploads import record_upload
+    from jbrain.storage import FsBlobStore
+
+    blobs = FsBlobStore(tmp_path)
+    sha = await blobs.put(b"a photo")
+    assert await record_upload(maker, scoped_owner("general"), blobs, sha, "image/jpeg")
+    dev_pid, dev_sid = await _device(maker, "phone")
+    for ctx in (scoped_owner("health"), UNSCOPED, device_context(dev_pid, dev_sid)):
+        async with scoped_session(maker, ctx) as s:
+            seen = (await s.execute(text("SELECT count(*) FROM app.card_uploads"))).scalar_one()
+            assert seen == 0, ctx
+            gone = cast(CursorResult[Any], await s.execute(text("DELETE FROM app.card_uploads")))
+            assert gone.rowcount == 0, ctx
+        with pytest.raises(DBAPIError):
+            await record_upload(maker, ctx, blobs, sha, "image/jpeg")

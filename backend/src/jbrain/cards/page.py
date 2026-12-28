@@ -87,6 +87,8 @@ def _chips(card: StoredCard) -> list[str]:
         chips.append(_CONDITION_WORDS[card.condition])
     if card.first_edition:
         chips.append("1st Edition")
+    if card.finish == "reverse_holo":
+        chips.append("Reverse holo")
     rarity = card.match.rarity if card.match and card.match.rarity else card.rarity
     if rarity:
         chips.append(rarity)

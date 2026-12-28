@@ -24,7 +24,7 @@ from jbrain.api import jshare as jshare_api
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import BlobStoreDep, JobQueueDep, SessionMakerDep, ctx_for
 from jbrain.blob_refs import free_unreferenced
-from jbrain.cards.catalog import Match
+from jbrain.cards.catalog import Match, finish_of
 from jbrain.cards.graded import GradedPrices, OutOfCredits
 from jbrain.cards.job import CARD_SCAN_KIND, MAX_PHOTO_BYTES, enqueue_scan
 from jbrain.cards.page import build_site
@@ -36,6 +36,7 @@ from jbrain.cards.repo import (
     Stack,
     StoredCard,
 )
+from jbrain.cards.uploads import record_upload
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.jshare import store as jshare_store
 from jbrain.jshare.content import new_slug
@@ -95,6 +96,9 @@ class PriceOut(BaseModel):
     market: float
     low: float | None
     updated: str | None
+    # The finishes the catalog prices this printing in (holo, reverse_holo, non_holo), each
+    # once, for the sheet's finish buttons.
+    finishes: list[str] = Field(default_factory=list)
 
 
 class GradeOut(BaseModel):
@@ -160,6 +164,7 @@ class CardOut(BaseModel):
     # A slabbed copy's company and grade; its value is that grade's price.
     grade_company: str | None = None
     grade: str | None = None
+    finish: str = "unknown"
 
 
 class TraceStepOut(BaseModel):
@@ -212,6 +217,8 @@ class CardPatch(BaseModel):
     grade_company: Literal["PSA", "CGC", "BGS", "SGC"] | None = None
     grade: Literal["10", "9.5", "9", "8.5", "8", "7", "6", "5", "4", "3", "2", "1"] | None = None
     raw: bool = False
+    # Which copy of the printing it is; the card is priced as that finish.
+    finish: Literal["holo", "reverse_holo", "non_holo"] | None = None
 
 
 class TitleIn(BaseModel):
@@ -235,6 +242,7 @@ def _match_out(match: Match) -> MatchOut:
             market=price.market,
             low=price.low,
             updated=price.updated,
+            finishes=list(dict.fromkeys(finish_of(v) for v, _ in price.options)),
         )
         if price is not None
         else None,
@@ -287,6 +295,7 @@ def card_out(card: StoredCard) -> CardOut:
         reread_at=card.reread_at,
         grade_company=card.grade_company,
         grade=card.grade_value,
+        finish=card.finish,
     )
 
 
@@ -405,6 +414,10 @@ async def upload(
     if int(raw_length) == 0:
         raise HTTPException(status_code=422, detail="The upload was empty.")
     sha = await blobs.put_stream(chunks())
+    if not await record_upload(
+        request.app.state.session_maker, ctx_for(principal), blobs, sha, media_type
+    ):
+        raise HTTPException(status_code=409, detail="The upload was lost. Send it again.")
     return UploadOut(sha256=sha, media_type=media_type, size_bytes=size)
 
 
@@ -573,6 +586,7 @@ async def answer_card(
                 else None
             ),
             ungrade=body.raw,
+            finish=body.finish,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None

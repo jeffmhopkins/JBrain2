@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx
@@ -51,6 +51,9 @@ class Price:
     updated: str | None
     # TCGplayer's product id for the printing: the one identity a graded price is asked by.
     product_id: str | None = None
+    # Every TCGplayer finish's market price, so the owner can say which copy this is (a
+    # reverse holo, a plain one) and the card is priced again without asking the catalog.
+    options: tuple[tuple[str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -107,8 +110,23 @@ def _same_local(number: _Number, local_id: str) -> bool:
     return local_id.upper() == number.local
 
 
-def pick_price(pricing: Any, *, first_edition: bool) -> Price | None:
-    """The TCGplayer market price of the variant this copy is, else Cardmarket's trend."""
+FINISHES = ("holo", "reverse_holo", "non_holo", "unknown")
+
+
+def finish_of(variant: str) -> str:
+    """Which finish a TCGplayer variant name is."""
+    low = variant.lower()
+    if low.startswith("reverse"):
+        return "reverse_holo"
+    if "holo" in low:
+        return "holo"
+    return "non_holo"
+
+
+def pick_price(pricing: Any, *, first_edition: bool, finish: str = "unknown") -> Price | None:
+    """The TCGplayer market price of the variant this copy is, else Cardmarket's trend. A
+    finish that was seen (holo, reverse holo, plain) picks its own variant when the catalog
+    prices it; unseen, the holofoil leads, as the face of a printing usually is."""
     if not isinstance(pricing, dict):
         return None
     tcg = pricing.get("tcgplayer")
@@ -126,6 +144,11 @@ def pick_price(pricing: Any, *, first_edition: bool) -> Price | None:
         ]
         # A copy without the stamp is never priced as a 1st Edition: that is many times over.
         order += [k for k in rest if k not in order] + reverse
+        if not first_edition:
+            order = [k for k in order if k not in first] or order
+        if finish in ("holo", "reverse_holo", "non_holo"):
+            seen = [k for k in order if finish_of(k) == finish]
+            order = seen + [k for k in order if k not in seen]
         if order:
             key = order[0]
             chosen = variants[key]
@@ -142,6 +165,11 @@ def pick_price(pricing: Any, *, first_edition: bool) -> Price | None:
                     str(product)
                     if isinstance(product, int) and not isinstance(product, bool)
                     else None
+                ),
+                options=tuple(
+                    (k, float(variants[k]["marketPrice"]))
+                    for k in order
+                    if first_edition or k not in first
                 ),
             )
     market = pricing.get("cardmarket")
@@ -171,7 +199,7 @@ def _set_total(detail: dict[str, Any]) -> int | None:
     return official if isinstance(official, int) else None
 
 
-def _match(detail: dict[str, Any], *, first_edition: bool) -> Match:
+def _match(detail: dict[str, Any], *, first_edition: bool, finish: str = "unknown") -> Match:
     card_set = _dict(detail.get("set"))
     raw_types = detail.get("types")
     types: list[Any] = raw_types if isinstance(raw_types, list) else []
@@ -184,7 +212,7 @@ def _match(detail: dict[str, Any], *, first_edition: bool) -> Match:
         rarity=_str(detail.get("rarity")),
         illustrator=_str(detail.get("illustrator")),
         types=tuple(str(t) for t in types),
-        price=pick_price(detail.get("pricing"), first_edition=first_edition),
+        price=pick_price(detail.get("pricing"), first_edition=first_edition, finish=finish),
     )
 
 
@@ -278,7 +306,9 @@ class CardCatalog:
         if not found:
             return Lookup(None, reason="the card catalog did not answer")
         ranked = sorted(found, key=lambda d: score(read, number, d), reverse=True)
-        matches = tuple(_match(d, first_edition=read.first_edition) for d in ranked)
+        matches = tuple(
+            _match(d, first_edition=read.first_edition, finish=read.finish) for d in ranked
+        )
         top = score(read, number, ranked[0])
         runner = score(read, number, ranked[1]) if len(ranked) > 1 else -1
         # Taken without asking only when it carries the number that was read, its name is the
@@ -321,6 +351,7 @@ def match_json(match: Match) -> dict[str, Any]:
                 "low": price.low if price.low is None or math.isfinite(price.low) else None,
                 "updated": price.updated,
                 "product_id": price.product_id,
+                "options": [[k, v] for k, v in price.options if math.isfinite(v)],
             }
             if price is not None
             else None
@@ -345,6 +376,7 @@ def match_from_json(raw: Any) -> Match | None:
             low=float(low) if isinstance(low, int | float) else None,
             updated=_str(price_raw.get("updated")),
             product_id=_str(price_raw.get("product_id")),
+            options=_options(price_raw.get("options")),
         )
         if isinstance(market, int | float)
         else None
@@ -363,6 +395,32 @@ def match_from_json(raw: Any) -> Match | None:
         price=price,
         graded=graded_from_json(raw.get("graded")),
     )
+
+
+def _options(raw: Any) -> tuple[tuple[str, float], ...]:
+    out: list[tuple[str, float]] = []
+    for item in raw if isinstance(raw, list) else ():
+        if (
+            isinstance(item, list)
+            and len(item) == 2
+            and isinstance(item[0], str)
+            and isinstance(item[1], int | float)
+            and not isinstance(item[1], bool)
+        ):
+            out.append((item[0], float(item[1])))
+    return tuple(out)
+
+
+def with_finish(match: Match, finish: str) -> Match:
+    """The match priced as the finish the owner says the copy is: that variant's market, or
+    as it was when the catalog has no price for that finish."""
+    price = match.price
+    if price is None or price.source != "tcgplayer":
+        return match
+    for variant, market in price.options:
+        if finish_of(variant) == finish:
+            return replace(match, price=replace(price, variant=variant, market=market, low=None))
+    return match
 
 
 def card_value(

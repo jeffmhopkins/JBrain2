@@ -409,3 +409,53 @@ def test_the_test_button_says_what_happened(
     )
     out = test_client.post("/api/settings/card-prices/test").json()
     assert out["ok"] is ok and words in out["detail"]
+
+
+PRICING = {
+    "tcgplayer": {
+        "unit": "USD",
+        "normal": {"marketPrice": 0.5, "productId": 7},
+        "holofoil": {"marketPrice": 4.0, "productId": 7},
+        "reverse-holofoil": {"marketPrice": 1.5, "productId": 7},
+        "1stEditionHolofoil": {"marketPrice": 90.0, "productId": 7},
+    }
+}
+
+
+def test_a_seen_finish_picks_its_own_price_and_the_rest_are_kept_to_choose_from() -> None:
+    from jbrain.cards.catalog import pick_price, with_finish
+
+    unseen = pick_price(PRICING, first_edition=False)
+    assert unseen is not None and unseen.variant == "holofoil" and unseen.market == 4.0
+    # A copy without the stamp is never offered the 1st Edition price.
+    assert [k for k, _ in unseen.options] == ["holofoil", "normal", "reverse-holofoil"]
+    plain = pick_price(PRICING, first_edition=False, finish="non_holo")
+    assert plain is not None and (plain.variant, plain.market) == ("normal", 0.5)
+    rev = pick_price(PRICING, first_edition=False, finish="reverse_holo")
+    assert rev is not None and rev.market == 1.5
+    first = pick_price(PRICING, first_edition=True, finish="holo")
+    assert first is not None and first.market == 90.0
+    match = Match("x-1", "Eevee", "1", "Set", 10, None, None, (), unseen)
+    # The owner says which copy it is; it is priced again from the kept finishes, round trip.
+    back = match_from_json(json.loads(json.dumps(match_json(with_finish(match, "reverse_holo")))))
+    assert back is not None and back.price is not None and back.price.market == 1.5
+    assert back.price.options == unseen.options
+    # A finish the catalog doesn't price leaves the match as it was.
+    only = Match(
+        "x",
+        "x",
+        "1",
+        "",
+        None,
+        None,
+        None,
+        (),
+        pick_price({"tcgplayer": {"holofoil": {"marketPrice": 2.0}}}, first_edition=False),
+    )
+    assert with_finish(only, "non_holo") == only
+    assert with_finish(Match("x", "x", "1", "", None, None, None, (), None), "holo").price is None
+
+
+def test_the_finish_is_read_only_from_the_known_words() -> None:
+    reads = parse_cards({"cards": [_read(finish="reverse_holo"), _read(finish="shiny"), _read()]})
+    assert [r.finish for r in reads] == ["reverse_holo", "unknown", "unknown"]

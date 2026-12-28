@@ -12,6 +12,7 @@ import {
   ApiError,
   type CardAnswer,
   type CardCondition,
+  type CardFinish,
   type CardMatch,
   type CardPricesSettings,
   type CardStack,
@@ -99,6 +100,11 @@ const LIVE: CardsDeps = {
 };
 
 const COMPANIES: GradeCompany[] = ["PSA", "CGC", "BGS", "SGC"];
+const FINISH_WORDS: Record<CardFinish, string> = {
+  holo: "Holo",
+  reverse_holo: "Reverse holo",
+  non_holo: "Plain",
+};
 const GRADES = ["10", "9.5", "9", "8.5", "8", "7", "6", "5", "4", "3", "2", "1"];
 
 /** "PSA 10", or null for a raw copy. */
@@ -1360,6 +1366,33 @@ function CardSheet({
           {card.hp ? ` · HP ${card.hp}` : ""}
           {card.first_edition ? " · 1st Edition" : ""}
         </p>
+
+        {(card.match?.price?.finishes?.length ?? 0) > 1 && (
+          <>
+            <h3 className="cv-h">Finish</h3>
+            <fieldset className="cv-seg" aria-label="Finish">
+              {card.match?.price?.finishes?.map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  aria-pressed={card.finish === f}
+                  className={card.finish === f ? "cv-seg-on" : ""}
+                  disabled={busy}
+                  onClick={() => onAnswer({ finish: f })}
+                >
+                  {FINISH_WORDS[f]}
+                </button>
+              ))}
+            </fieldset>
+            {card.finish === "unknown" && (
+              <p className="cv-muted">
+                Priced as the{" "}
+                {FINISH_WORDS[card.match?.price?.finishes?.[0] ?? "holo"].toLowerCase()} until you
+                say which it is.
+              </p>
+            )}
+          </>
+        )}
 
         <GradePicker key={card.id} card={card} busy={busy} onAnswer={onAnswer} />
 

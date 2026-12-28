@@ -184,6 +184,7 @@ BLOB_REFERENCES: tuple[BlobRef, ...] = (
         "(crop_sha256 = :sha OR source_sha256 = :sha)",
         "a scanned card's picture, or the one it was read from",
     ),
+    BlobRef("app.card_uploads", "sha256 = :sha", "a card upload not yet in a stack"),
     # A library widget holds its own copies of its files and picture, named only here, so the
     # chat it was saved from can be deleted without taking them.
     BlobRef(

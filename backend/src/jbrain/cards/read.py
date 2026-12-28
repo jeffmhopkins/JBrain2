@@ -25,6 +25,7 @@ _READ = load_prompt(_DIR / "vision_cards.prompt")
 _NUMBER = load_prompt(_DIR / "vision_cards_number.prompt")
 CARDS_TASK = _READ.name
 
+FINISHES = ("holo", "reverse_holo", "non_holo", "unknown")
 SLAB_COMPANIES = ("PSA", "CGC", "BGS", "SGC")
 SLAB_GRADES = ("10", "9.5", "9", "8.5", "8", "7", "6", "5", "4", "3", "2", "1")
 KINDS = ("pokemon", "trainer", "energy", "other_game")
@@ -55,6 +56,8 @@ class CardRead:
     # A card in a grading company's slab: the company and grade printed on its label.
     slab_company: str | None = None
     slab_grade: str | None = None
+    # holo, reverse_holo, non_holo or unknown: which finish of the printing this copy is.
+    finish: str = "unknown"
 
 
 def _image(jpeg: bytes) -> LlmImage:
@@ -145,6 +148,11 @@ def parse_cards(parsed: Any) -> list[CardRead]:
                 number_confidence=_unit(raw.get("number_confidence")),
                 slab_company=str(company) if slabbed else None,
                 slab_grade=grade if slabbed else None,
+                finish=(
+                    finish
+                    if isinstance(finish := raw.get("finish"), str) and finish in FINISHES
+                    else "unknown"
+                ),
             )
         )
     return reads

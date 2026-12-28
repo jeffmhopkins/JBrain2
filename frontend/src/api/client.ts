@@ -3887,7 +3887,11 @@ export interface CardPrice {
   market: number;
   low: number | null;
   updated: string | null;
+  /** The finishes the catalog prices this printing in, for the sheet's finish buttons. */
+  finishes?: CardFinish[];
 }
+
+export type CardFinish = "holo" | "reverse_holo" | "non_holo";
 
 /** What graded copies of a printing sell for, in dollars: sold slabs tracked by
  *  PokemonPriceTracker. A grade with no sales is left out, never guessed. */
@@ -3955,6 +3959,8 @@ export interface StackCard {
   /** A slabbed copy: its company and grade, and its value is that grade's price. */
   grade_company?: GradeCompany | null;
   grade?: string | null;
+  /** Which copy of the printing it is, read off the card or the owner's; priced as that. */
+  finish?: CardFinish | "unknown";
 }
 
 export type StackStatus = "scanning" | "ready" | "failed";
@@ -4013,6 +4019,7 @@ export interface CardAnswer {
   grade_company?: GradeCompany;
   grade?: string;
   raw?: boolean;
+  finish?: CardFinish;
 }
 
 /** The graded-price key (GET /api/settings/card-prices). The key itself never comes back. */

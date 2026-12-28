@@ -378,6 +378,35 @@ describe("CardsScreen", () => {
     await waitFor(() => expect(d.answer).toHaveBeenCalledWith("s1", "c1", { raw: true }));
   });
 
+  it("says which finish a copy is when the printing comes in more than one", async () => {
+    const shiny = card({
+      finish: "unknown",
+      match: {
+        ...match("base1-6", "6", 53.03),
+        name: "Gyarados",
+        price: {
+          source: "tcgplayer",
+          variant: "holofoil",
+          currency: "USD",
+          market: 53.03,
+          low: null,
+          updated: null,
+          finishes: ["holo", "reverse_holo"],
+        },
+      },
+    });
+    const d = deps({ get: vi.fn(async () => stack({ cards: [shiny, ASKED] })) });
+    await openStack(d);
+    fireEvent.click(screen.getByRole("button", { name: /Gyarados/ }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText(/Priced as the holo until you say/)).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Plain" })).toBeNull();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Reverse holo" }));
+    await waitFor(() =>
+      expect(d.answer).toHaveBeenCalledWith("s1", "c1", { finish: "reverse_holo" }),
+    );
+  });
+
   it("asks for the price key when a slab has never been priced", async () => {
     const slab = card({ grade_company: "PSA", grade: "10", value: null });
     const d = deps({ get: vi.fn(async () => stack({ cards: [slab, ASKED] })) });
