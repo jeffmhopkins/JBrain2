@@ -296,3 +296,34 @@
   font-size: var(--fs-micro);
   word-break: break-word;
 }
+
+/* Under the place editor's pin map: the address guess and the Google Maps link, both
+   following the pin. */
+.loc-pin-where {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 4px;
+}
+.loc-pin-guess {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-body);
+}
+.loc-pin-guess-lab {
+  display: block;
+  margin-bottom: 2px;
+}
+.loc-pin-guess-near {
+  color: var(--text-2);
+}
+.loc-pin-gmaps {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  min-height: 44px;
+  color: var(--steel);
+  font-size: var(--fs-body);
+  text-decoration: none;
+}

@@ -42,6 +42,7 @@ from jbrain.locations.appsource import AppLink
 from jbrain.locations.digest import DayTrack, Digest, PlaceSeen, PlaceSegment, Trip, compute_digest
 from jbrain.locations.presence import Presence, read_owner_presence
 from jbrain.locations.visits import Stay, Visit, name_stays, segment
+from jbrain.mapplaces import SKIPPED_KINDS, SqlMapPlaces
 
 router = APIRouter(prefix="/locations", dependencies=[Depends(owner_only)])
 
@@ -78,6 +79,10 @@ def get_sql_device_repo(request: Request) -> SqlDeviceRepo:
 
 def get_city_geocoder(request: Request) -> CityGeocoder:
     return cast(CityGeocoder, request.app.state.city_geocoder)
+
+
+def get_map_places(request: Request) -> SqlMapPlaces:
+    return cast(SqlMapPlaces, request.app.state.map_places)
 
 
 log = structlog.get_logger()
@@ -331,6 +336,43 @@ async def reverse_geocode(request: Request, lat: float, lon: float) -> AddressOu
         log.warning("locations.geocode_failed", error=repr(exc))
         return AddressOut(address=None)
     return AddressOut(address=hit.label if hit else None)
+
+
+# Past this the nearest listed address is likely across a road or a parking lot from the pin,
+# too far to offer even as a guess (owner, 2026-12-28: "the closest address guess").
+_ADDRESS_GUESS_M = 150.0
+
+
+class AddressGuessOut(BaseModel):
+    """The street address nearest a point, from the map places kept on the box. `near` names
+    the place it belongs to, left out for the kinds that are usually somebody's home office."""
+
+    address: str | None
+    near: str | None = None
+    distance_m: float | None = None
+
+
+@router.get("/address-guess")
+async def address_guess(
+    request: Request, principal: PrincipalDep, lat: float, lon: float
+) -> AddressGuessOut:
+    """The place editor's "closest address" line. A local lookup only, so the point never
+    leaves the box; with no state downloaded or nothing numbered nearby it is null and the
+    editor shows nothing rather than a far-off guess."""
+    try:
+        hit = await get_map_places(request).nearest_address(
+            ctx_for(principal), lat, lon, radius_m=_ADDRESS_GUESS_M
+        )
+    except Exception as exc:  # noqa: BLE001 - a missing guess, not a 500
+        log.warning("locations.address_guess_failed", error=repr(exc))
+        return AddressGuessOut(address=None)
+    if hit is None:
+        return AddressGuessOut(address=None)
+    return AddressGuessOut(
+        address=hit.address,
+        near=hit.name if hit.name and hit.kind not in SKIPPED_KINDS else None,
+        distance_m=round(hit.distance_m),
+    )
 
 
 # ===== L7a — the nightly/weekly place digest (compute-on-read) =====

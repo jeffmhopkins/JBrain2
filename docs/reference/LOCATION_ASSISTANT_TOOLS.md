@@ -59,6 +59,13 @@ This is a **reference list** — only the ✅ items are slated to build now
   screen as `overture-maps`. While it runs, the list route carries `progress` (the step,
   places read so far, and DuckDB's own share of the scan done), which the line draws as a bar;
   Overture gives no size up front, so there is no time-based estimate.
+- **The place editor guesses the address under its pin.** Adding or editing a place (from
+  Saved places or a long-pressed stop) shows "Address guess · Near <street, town>" from the
+  same map places: the nearest one within 150 m whose street starts with a house number
+  (`GET /api/locations/address-guess`, `SqlMapPlaces.nearest_address`), naming the business
+  only when it isn't a home-office kind. Nothing shows when the state isn't downloaded or
+  nothing numbered is close. Beside it, "Open in Google Maps" links the pin's point; only
+  the owner's tap sends it to Google. Both follow the pin as it moves.
 
 ## The catalog
 

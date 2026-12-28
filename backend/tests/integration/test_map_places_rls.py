@@ -30,8 +30,8 @@ LAT, LON = 10.0, 20.0
 _M = 1 / 111_320  # about one meter of latitude, in degrees
 
 
-def _row(id_: str, name: str, kind: str, north_m: float) -> PlaceRow:
-    return (id_, name, kind, "1 Test Way", "Testville", "00000", 0.9, LON, LAT + north_m * _M)
+def _row(id_: str, name: str, kind: str, north_m: float, street: str = "1 Test Way") -> PlaceRow:
+    return (id_, name, kind, street, "Testville", "00000", 0.9, LON, LAT + north_m * _M)
 
 
 @pytest.fixture
@@ -93,6 +93,7 @@ async def test_both_tables_are_owner_only(maker: async_sessionmaker) -> None:
                 assert getattr(result, "rowcount", None) == 0
     assert await SqlMapPlaces(maker).regions(NON_OWNER) == []
     assert await SqlMapPlaces(maker).nearest(NON_OWNER, LAT, LON, radius_m=100) == []
+    assert await SqlMapPlaces(maker).nearest_address(NON_OWNER, LAT, LON, radius_m=100) is None
 
 
 async def test_nearest_skips_home_offices_and_far_places(maker: async_sessionmaker) -> None:
@@ -112,6 +113,29 @@ async def test_nearest_skips_home_offices_and_far_places(maker: async_sessionmak
     assert [h.name for h in hits] == ["Corner Grocer", "Next Door"]
     assert hits[0].address == "1 Test Way, Testville"
     assert 15 < hits[0].distance_m < 25
+
+
+async def test_nearest_address_wants_a_house_number_and_takes_any_kind(
+    maker: async_sessionmaker,
+) -> None:
+    repo = SqlMapPlaces(maker)
+    await repo.begin(OWNER, "US-DC", "District of Columbia")
+    await repo.replace(
+        OWNER,
+        "US-DC",
+        _batches(
+            [
+                _row("bare", "Tree Lot", "flowers_and_gifts_store", 5, street="Test Way"),
+                _row("plumber", "Home Plumbing", "home_service", 30, street="7 Elm St"),
+                _row("cafe", "Corner Cafe", "cafe", 60, street="9 Elm St"),
+                _row("far", "Far Cafe", "cafe", 400),
+            ]
+        ),
+    )
+    hit = await repo.nearest_address(OWNER, LAT, LON, radius_m=100)
+    assert hit is not None and hit.name == "Home Plumbing"
+    assert hit.address == "7 Elm St, Testville" and 25 < hit.distance_m < 35
+    assert await repo.nearest_address(OWNER, LAT + 1, LON, radius_m=100) is None
 
 
 async def test_a_place_in_two_downloaded_states_is_told_once(

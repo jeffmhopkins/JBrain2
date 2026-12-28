@@ -12,6 +12,7 @@
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
+  type AddressGuess,
   type DeviceAppReport,
   type DeviceSummary,
   type LocationFix,
@@ -79,6 +80,8 @@ export interface LocationDeps {
   setSharing: (state: SharingState, until: string | null) => Promise<LocationSharing>;
   filePlaceNote: (place: PlaceNoteInput) => Promise<void>;
   reverseGeocode: (lat: number, lon: number) => Promise<string | null>;
+  /** The street address nearest the place editor's pin, as a guess. */
+  addressGuess: (lat: number, lon: number) => Promise<AddressGuess | null>;
   /** This device's own location (the browser's), or null when it won't say. */
   deviceLocation: () => Promise<LatLon | null>;
   /** The Android app's "start tracking" hook, or null outside the app (or in one too old). */
@@ -143,6 +146,7 @@ const LIVE: LocationDeps = {
   setSharing: api.setLocationSharing,
   filePlaceNote: defaultFilePlaceNote,
   reverseGeocode: api.reverseGeocode,
+  addressGuess: api.addressGuess,
   appTracker: liveAppTracker,
   deviceLocation: browserLocation,
   now: () => Date.now(),
@@ -820,6 +824,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
           place={editing === "new" || "stop" in editing ? null : editing}
           start={editing !== "new" && "stop" in editing ? editing.stop : lastFixAt(fixes)}
           locate={() => locateMe(d, phoneId)}
+          guessAddress={d.addressGuess}
           onClose={() => setEditing(null)}
           onFile={async (p) => {
             await d.filePlaceNote(p);
