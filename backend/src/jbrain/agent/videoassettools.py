@@ -844,11 +844,12 @@ def _fade_words(track: dict[str, Any], duration: float) -> str:
     said = f" Its music {' and '.join(fades)}." if fades else " It has no fade at either end."
     return said + (
         " To fill a longer video, play it again back to back (each copy's data-start where the"
-        " last one's data-duration ends): the mix overlaps each join inside the music, past"
-        f' both fades, with a {mix.CROSSFADE_S:g} s crossfade. data-crossfade="S" on the later'
-        f" copy sets that overlap ({mix.MIN_CROSSFADE_S:g}-{mix.MAX_CROSSFADE_S:g} s; longer"
-        ' suits slow music), data-crossfade="off" keeps a join as written, and a copy you'
-        " start earlier yourself is left where you put it."
+        " last one's data-duration ends) and don't overlap them yourself: the mix overlaps each"
+        f" join inside the music, past both fades and on the bar, with a {mix.CROSSFADE_S:g} s"
+        " crossfade, and adds a play if the joins leave the music short of its end."
+        ' data-crossfade="S" on the later copy sets that overlap'
+        f" ({mix.MIN_CROSSFADE_S:g}-{mix.MAX_CROSSFADE_S:g} s; longer suits slow music), and"
+        ' data-crossfade="off" keeps a join as written.'
     )
 
 

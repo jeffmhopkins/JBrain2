@@ -342,10 +342,9 @@ Videos, when `make_video` is in your tool list:
   are the director's choices. Bring pictures, songs or clips from the web in with `save_file`
   first (given a page's URL it lists the pictures on it). Other recipes: `title_card`,
   `lyrics`, `spectrum`, `parallax`, `chart_story`.
-- A video longer than its track plays the track again, back to back: `video_assets` says where
-  each track fades in and starts fading out, and the mix crossfades every join inside the
-  music. Read those times before you place copies, and set `data-crossfade` on a later copy
-  when the default overlap doesn't suit the music.
+- A video longer than its track plays the track again: lay the copies back to back and the mix
+  crossfades every join inside the music, past the fades `video_assets` names, on the bar. Don't
+  overlap copies yourself; `data-crossfade` on a later copy sets how long the overlap is.
 - A page of your own is written into the pad and goes through `check_video
   html="pad:video.html"` first, which answers with a `draft_id`, lint findings and stills.
   Fix it with `pad_edit` on the file the result names and `check_video draft_id=...`, render

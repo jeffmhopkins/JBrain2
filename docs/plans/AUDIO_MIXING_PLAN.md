@@ -174,13 +174,16 @@ fade-in. Now:
 - `mix._crossfade` takes every pair of beds laid back to back (within 1 s) and overlaps them
   inside the music: the earlier one stops where its fade-out would begin, the later one starts
   past its fade-in, and the two cross on equal-power curves (4 s by default) written into each
-  bed's volume lane, so the level holds. The later copy runs longer to keep the music's end
-  where the page had it, as far as its file allows. The first bed's fade-in and the last one's
-  fade-out are left alone. `data-crossfade="S"` (0.5-15 s) on the later bed sets the overlap,
-  `"off"` keeps the join; an overlap the page wrote itself is its own.
+  bed's volume lane, so the level holds. Where the track's bars are known (the manifest's
+  downbeats, passed by `render.build_project`), both sides of the crossfade start on a bar so the
+  two plays are in step. The later copy runs longer to keep the music's end where the page had
+  it; when its file runs out, the mix adds one more play, so a chain of repeats still reaches the
+  video's end. The first bed's fade-in and the last one's fade-out are left alone.
+  `data-crossfade="S"` (0.5-15 s) on the later bed sets the overlap, `"off"` keeps the join; an
+  overlap the page wrote itself is its own, and a short sound effect at a join is not a seam.
 - The recipes and `with_track` play the track again, back to back, for as long as the video
-  outruns it, so the mix crossfades their repeats too. Beat-synced effects past the first play
-  still follow the first play's beat grid.
+  outruns it, so the mix crossfades their repeats too. The slideshow's cut grid past the first
+  play continues the track's bar spacing, which the bar-aligned seams keep close to in step.
 
 **M3, next:** real asks through the debug console (a narrated story over an ACE-Step track,
 an owner MP3 music video, a hand-written page), heard on the owner's phone, and carve if it

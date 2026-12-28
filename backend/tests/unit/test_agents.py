@@ -907,7 +907,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v134: ring_tile makes one play its song from the box.
         "jerv": (
             "agent-jerv-v135",
-            "0d01e81846d3a6b505407a8ed7aacd381ed65c745b2bab7a464b1a2e59d9514b",
+            "5612e682ad446d036bb322061737137d4772d7650d8da9a2330205c7d0c71502",
         ),
         "archivist": (
             "agent-archivist-v16",

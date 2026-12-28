@@ -666,16 +666,29 @@ def test_a_short_last_repeat_still_crossfades() -> None:
     assert "data-automation" in two
 
 
-def test_a_repeat_with_too_little_music_left_says_so() -> None:
+def _music_end(page: str) -> float:
+    ends = [
+        float(t["data-start"]) + float(t["data-duration"])
+        for t in (mix._attrs(m) for m in re.findall(r"<audio\b[^>]*>", page))
+    ]
+    return max(ends)
+
+
+def test_a_repeat_with_too_little_music_left_gets_one_more_play() -> None:
     page = _repeat().replace('data-duration="30"', 'data-duration="58"')
     out, report = mix_page(page, {"assets/t.flac": _song()})
     two = _bed(out, "mus2")
-    # Past its fade-in the file has less than the page asked for, so it plays to its end.
-    assert float(two["data-media-start"]) + float(two["data-duration"]) == pytest.approx(60)
-    assert any("ends" in line and "sooner" in line for line in report.lines)
+    # Past its fade-in the file has less than the page asked for, so it is cut at its body
+    # and one more play from the top carries the music to where the page had it end.
+    assert float(two["data-media-start"]) > 0
+    again = _bed(out, "mus2-again1")
+    assert float(again["data-media-start"]) > 0  # crossfaded in past its own fade-in
+    assert _music_end(out) == pytest.approx(118, abs=0.05)
+    assert out.count("</audio>") == out.count("<audio")
+    assert any("one more play" in line for line in report.lines)
 
 
-def test_three_copies_chain() -> None:
+def test_three_copies_chain_and_still_reach_the_end() -> None:
     page = _page(
         "".join(
             f'<audio id="m{i}" src="assets/t.flac" data-start="{i * 60}" data-duration="60"'
@@ -686,7 +699,49 @@ def test_three_copies_chain() -> None:
     out, report = mix_page(page, {"assets/t.flac": _song()})
     starts = [float(_bed(out, f"m{i}")["data-start"]) for i in range(3)]
     assert starts[0] == 0 and starts[0] < starts[1] < starts[2] < 120
-    assert sum("crossfades in" in line for line in report.lines) == 2
+    assert sum("crossfades in" in line for line in report.lines) >= 2
+    assert _music_end(out) == pytest.approx(180, abs=0.05)
+
+
+@pytest.mark.parametrize("times", [1.5, 2.0, 5.0])
+def test_a_recipes_repeats_reach_the_videos_end(times: float) -> None:
+    from jbrain.video.recipes import with_track
+
+    length = 60 * times
+    silent = _page("").replace('data-duration="40"', f'data-duration="{length:g}"')
+    page, _ = with_track(silent, {"track": {"name": "t.flac", "duration_s": 60}})
+    out, _ = mix_page(page, {"assets/t.flac": _song()})
+    assert _music_end(out) == pytest.approx(length, abs=0.1)
+
+
+def test_a_seam_starts_on_the_bar_in_both_plays() -> None:
+    bars = [round(0.5 + 2.0 * i, 3) for i in range(30)]  # a bar every 2 s from 0.5 s
+    out, _ = mix_page(_repeat(), {"assets/t.flac": _song()}, bars={"assets/t.flac": bars})
+    one, two = _bed(out, "mus1"), _bed(out, "mus2")
+    blend_starts_in_one = float(one["data-duration"]) - mix.CROSSFADE_S
+    assert min(abs(blend_starts_in_one - b) for b in bars) < 0.01
+    assert min(abs(float(two["data-media-start"]) - b) for b in bars) < 0.01
+    body_start, _ = mix.bed_body(_song())
+    assert float(two["data-media-start"]) >= body_start
+
+
+def test_a_sound_effect_at_the_join_does_not_stop_the_crossfade() -> None:
+    page = _repeat().replace(
+        "</div>",
+        '<audio id="whoosh" src="assets/w.wav" data-start="60" data-duration="2"></audio></div>',
+    )
+    out, report = mix_page(page, {"assets/t.flac": _song(), "assets/w.wav": _flat(-20, 2)})
+    assert any("mus2: crossfades in from mus1" in line for line in report.lines)
+    assert _bed(out, "whoosh")["data-start"] == "60"
+
+
+def test_a_song_with_no_fade_keeps_its_first_beat_and_last_second() -> None:
+    # The meter reads nothing until its first 3 s are in.
+    short = np.full(400, -14.0)
+    short[:29] = -np.inf
+    start, end = mix.bed_body(_loud(-14.0, short))
+    assert start == 0.0
+    assert end == pytest.approx(40.0)
 
 
 def test_crossfade_curves_hold_the_power() -> None:
