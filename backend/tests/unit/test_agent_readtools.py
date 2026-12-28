@@ -1384,14 +1384,14 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v3: stops off every saved place are named from the on-box map (2026-12-25).
         "location_history.tool": (
             "location_history",
-            3,
-            "c5e4f153889e762bb29906dcdc1cd1d9b4a4ffea90cc220babb4b1a6930af9fd",
+            4,
+            "c86ea0d3d38c6be4615b9624ccca725dcb8c387d1a0087d715bb2136ae601aa7",
         ),
         # v2: chat-scope refusal wording; show opts into the card (2026-12-25).
         "location_query.tool": (
             "location_query",
-            2,
-            "192c1493c160032fbc52772f92268ac43918636ba84650fe4a6259c196d3baba",
+            3,
+            "65dec468ca816c6cb9e020ca62ae443086d044145b518f2c674e4ab6c68af900",
         ),
         # v2: refused only in a chat without the location domain (2026-12-25).
         "time_at_place.tool": (
@@ -2529,8 +2529,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v7: the chart is off unless asked for (`show: true`); the numbers are the answer.
         "read_food_log.tool": (
             "read_food_log",
-            7,
-            "d24934a5ff68fae81bd308171f14fcf391ed4936e98a37c04212cfd7b3546f0c",
+            8,
+            "15b283622bbe863f0334e2ca524b82a2cc278c73e1464b985e48b41870f6c255",
         ),
         "read_weight.tool": (
             "read_weight",
@@ -2547,8 +2547,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # weight v4, sleep v5, heart v3); heart's `minutes` writes its one-minute averages.
         "read_sleep.tool": (
             "read_sleep",
-            5,
-            "09dc01cfaa520d656d035fd309eb6a6a6e5cf1748d34bd12cad6fa73670efa01",
+            6,
+            "8f7c754a020c603d348fc71fb25720fa831f30eff555ad37a833d13005c7f839",
         ),
         "read_heart_rate.tool": (
             "read_heart_rate",

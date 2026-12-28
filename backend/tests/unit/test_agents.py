@@ -258,7 +258,10 @@ def test_curator_holds_its_extra_tools_via_the_grant_only() -> None:
     # absorbed. `calculate` is deliberately NOT here — it is `read`-class and needs no grant.
     # `ask_owner` rides it too: NEVER_DEFAULT, so the wildcard cannot absorb a tool that
     # puts a question in front of the owner and ends the turn.
-    assert curator.extra_tools == frozenset({"run_python", "ask_owner"})
+    # The pad rides it so a Brain chat's `to_pad` exports and run_python's `pad: true` work.
+    assert curator.extra_tools == frozenset(
+        {"run_python", "ask_owner", "pad_read", "pad_write", "pad_edit", "pad_delete"}
+    )
     assert "calculate" not in curator.extra_tools
     # No other persona carries an extra_tools grant — the grant does not leak.
     for name, profile in AGENTS.items():

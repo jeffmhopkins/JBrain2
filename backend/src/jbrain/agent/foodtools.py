@@ -707,6 +707,44 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         )
         burned = await repo.burned_between(session, first, last)
         rows = daily_totals(meals, first, last, tz, burned)
+        if wants_pad(arguments) and arguments.get("items") is True:
+            zone = _zone(ctx.timezone)
+            return await export_csv(
+                maker,
+                ctx,
+                arguments,
+                [
+                    "time",
+                    "meal",
+                    "status",
+                    "item",
+                    "grams",
+                    "kcal",
+                    "protein_g",
+                    "carbs_g",
+                    "fat_g",
+                ],
+                (
+                    [
+                        _local(m.eaten_at, zone),
+                        m.meal_label,
+                        m.status,
+                        i.name,
+                        i.grams,
+                        i.kcal,
+                        i.protein_g,
+                        i.carbs_g,
+                        i.fat_g,
+                    ]
+                    for m in meals
+                    for i in sorted(m.items, key=lambda i: i.position)
+                ),
+                tool=READ_FOOD_LOG,
+                span=(
+                    f"one per food in a meal, local time, {first} to {last}{note}; only status"
+                    " ready counts in the day's totals"
+                ),
+            )
         if wants_pad(arguments):
             return await export_csv(
                 maker,
@@ -780,6 +818,29 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         first, last, _, note, today = _range(arguments, ctx, SLEEP_DEFAULT_DAYS)
         nights = await repo.nights_between(_food_session(ctx), first, last)
         rows = [nights[d] for d in sorted(nights)]
+        if wants_pad(arguments) and arguments.get("stages") is True:
+            zone = _zone(ctx.timezone)
+            return await export_csv(
+                maker,
+                ctx,
+                arguments,
+                ["night", "start", "end", "minutes", "stage"],
+                (
+                    [
+                        n.night.isoformat(),
+                        _local(st.start, zone),
+                        _local(st.end, zone),
+                        round((st.end - st.start).total_seconds() / 60, 1),
+                        st.stage,
+                    ]
+                    for n in rows
+                    for st in sorted(n.stages, key=lambda st: st.start)
+                ),
+                tool=READ_SLEEP,
+                span=(
+                    f"one per stage of each night's main sleep, local time, {first} to {last}{note}"
+                ),
+            )
         if wants_pad(arguments):
             zone = _zone(ctx.timezone)
             return await export_csv(

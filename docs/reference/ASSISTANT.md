@@ -932,7 +932,11 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   CSV, an unknown value an empty cell, and the answer is only the columns, row count and the
   `pd.read_csv` line for `run_python` with `pad: true` (`agent/pad_export.py`); `read_heart_rate`'s
   `minutes: true` writes the one-minute averages, local time, up to 31 days a file (a pad file's
-  1 MB). A file past that is refused whole, never cut, and so is a name off the chat's own pad (a `desk/` name the crew reads, a persona without `pad_write`) or one not ending `.csv`; an unstaged night's stages are empty, not 0. The sandbox has no network, so the export
+  1 MB); `read_sleep`'s `stages: true` writes each stage of a night's main sleep, and
+  `read_food_log`'s `items: true` one row per food with its meal's status. Brain (the curator)
+  holds the pad tools through `extra_tools` since 2026-12-28 (owner: Brain chats should bring
+  location, sleep and heart rate into Python), so these exports and `pad: true` work there; until
+  then a Brain export was refused as "this chat has no pad". A file past that is refused whole, never cut, and so is a name off the chat's own pad (a `desk/` name the crew reads, a persona without `pad_write`) or one not ending `.csv`; an unstaged night's stages are empty, not 0. The sandbox has no network, so the export
   is the model reading the numbers, not sending them; a persona without the pad gets no file. Each
   chat asks first: `agent_sessions.health_stats` (the chat's *Health statistics* setting) is off
   by default, and while it is off a read returns a `health_stats_ask` card (*Just once* · *All

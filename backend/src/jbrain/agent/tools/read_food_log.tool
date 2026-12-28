@@ -1,6 +1,6 @@
 ---
 name: read_food_log
-version: 7
+version: 8
 permission: read
 params:
   type: object
@@ -17,6 +17,9 @@ params:
     to_pad:
       type: string
       description: A pad file name ending .csv, e.g. "food.csv". Writes every row there as CSV instead of answering with them, and returns only the file's columns and row count, for run_python (pad true) to analyze with pandas. Posts no chart.
+    items:
+      type: boolean
+      description: With to_pad, writes one row per food in each meal instead of one per day (columns time, meal, status, item, grams, kcal, protein_g, carbs_g, fat_g, local time). Only status ready counts in a day's totals.
   required: []
 ---
 Read the owner's food log in JHealth, their tracker app (it was called "Food & weight"; "food and

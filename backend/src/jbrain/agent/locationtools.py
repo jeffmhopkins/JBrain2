@@ -22,7 +22,8 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from math import cos, radians
 from typing import TYPE_CHECKING, Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -45,6 +46,7 @@ from jbrain.agent.location_pass import (
     LocationPass,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.pad_export import export_csv, wants_pad
 from jbrain.agent.proposals import NodeSpec, ProposalSpec
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.devices.repo import SqlDeviceRepo
@@ -62,7 +64,7 @@ from jbrain.locations import (
 )
 from jbrain.locations.appsource import ReadsSharing, switch_note
 from jbrain.locations.trail import build_trail, trail_view_data
-from jbrain.locations.visits import Stay, name_stays, segment, usable
+from jbrain.locations.visits import Stay, haversine_m, name_stays, segment, usable
 from jbrain.models.agent import AgentSession
 from jbrain.models.note_conversation import AWAITING_OWNER
 from jbrain.tile_trackers.sightings import signal_out
@@ -322,12 +324,38 @@ def _format_nearby(places: list[NearbyPlace]) -> str:
     return "\n".join(f"- {p.name}: {round(p.distance_m / 10) * 10} m away" for p in places)
 
 
+def _day_arg(raw: object) -> date | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        return date.fromisoformat(raw.strip()[:10])
+    except ValueError:
+        return None
+
+
 def _window(
-    arguments: dict, *, default_hours: float, max_hours: float, now: datetime
+    arguments: dict,
+    *,
+    default_hours: float,
+    max_hours: float,
+    now: datetime,
+    tz: str | None = None,
 ) -> tuple[datetime, datetime]:
-    """Resolve `[since, until)` from the tool args: an explicit `hours` lookback
-    (clamped to `max_hours`), defaulting to `default_hours`. `until` is now. The
-    repo clamps again — this clamps first so the prose names the real window."""
+    """Resolve `[since, until)` from the tool args: local days `from`/`to` when either is
+    given (a month ago is not "the last N hours"), else an `hours` lookback, defaulting to
+    `default_hours`, ending now. Either way clamped to `max_hours`, keeping the newest end.
+    The repo clamps again — this clamps first so the prose names the real window."""
+    first, last = _day_arg(arguments.get("from")), _day_arg(arguments.get("to"))
+    if first is not None or last is not None:
+        zone = _zone(tz)
+        last = last or now.astimezone(zone).date()
+        first = first or last
+        if first > last:
+            first, last = last, first
+        since = datetime.combine(first, time(), zone)
+        until = min(now, datetime.combine(last + timedelta(days=1), time(), zone))
+        until = max(until, since)
+        return max(since, until - timedelta(hours=max_hours)), until
     hours = arguments.get("hours")
     span = default_hours if not isinstance(hours, (int, float)) else float(hours)
     span = max(0.1, min(max_hours, span))
@@ -775,6 +803,86 @@ def _clamp_radius(arguments: dict) -> float:
     return max(_SAVE_PLACE_MIN_RADIUS_M, min(_SAVE_PLACE_MAX_RADIUS_M, radius))
 
 
+# The export's columns (`to_pad`). Never a latitude or longitude: the model reads what a
+# snippet prints, and coordinates stay out of its text (LOCATION_ASSISTANT_TOOLS.md "Names, not
+# coordinates"). Speeds, headings and meters between fixes are what travel analysis needs; near
+# a saved place, meters east and north of its center place a fix on its streets without saying
+# where on Earth those streets are.
+_FIX_COLUMNS = (
+    "time",
+    "speed_mps",
+    "course_deg",
+    "accuracy_m",
+    "altitude_m",
+    "battery_pct",
+    "gap_s",
+    "step_m",
+)
+_PLACE_COLUMNS = ("dist_m", "east_m", "north_m")
+_EARTH_M_PER_RAD = 6_371_000.0
+
+
+def _r(v: float | None, places: int = 1) -> float | None:
+    return None if v is None else round(v, places)
+
+
+def _fix_rows(
+    fixes: list[FixPoint], tz: str | None, center: tuple[float, float] | None = None
+) -> tuple[list[str], list[list[Any]]]:
+    """One CSV row per fix, oldest first, at local time to the second. `gap_s`/`step_m` are
+    the seconds and meters since the fix before (empty on the first), so a speed between two
+    fixes is step_m / gap_s even where the phone gave none."""
+    zone = _zone(tz)
+    header = [*_FIX_COLUMNS, *(_PLACE_COLUMNS if center else ())]
+    rows: list[list[Any]] = []
+    prev: FixPoint | None = None
+    for f in fixes:
+        row: list[Any] = [
+            f.captured_at.astimezone(zone).strftime("%Y-%m-%d %H:%M:%S"),
+            _r(f.velocity_mps, 2),
+            _r(f.course_deg, 0),
+            _r(f.accuracy_m),
+            _r(f.altitude_m),
+            f.battery_pct,
+            None if prev is None else _r((f.captured_at - prev.captured_at).total_seconds()),
+            None
+            if prev is None
+            else _r(haversine_m(prev.latitude, prev.longitude, f.latitude, f.longitude)),
+        ]
+        if center is not None:
+            lat0, lon0 = center
+            row += [
+                _r(haversine_m(lat0, lon0, f.latitude, f.longitude)),
+                _r(radians(f.longitude - lon0) * _EARTH_M_PER_RAD * cos(radians(lat0))),
+                _r(radians(f.latitude - lat0) * _EARTH_M_PER_RAD),
+            ]
+        rows.append(row)
+        prev = f
+    return header, rows
+
+
+def _span(since: datetime, until: datetime, tz: str | None) -> str:
+    return f"one per fix, local time, {_when(since, tz)} to {_when(until, tz)}"
+
+
+async def _export_fixes(
+    maker: "async_sessionmaker[AsyncSession] | None",
+    ctx: ToolContext,
+    arguments: dict,
+    fixes: list[FixPoint],
+    span: str,
+    tool: str,
+    center: tuple[float, float] | None = None,
+) -> ToolOutput:
+    if maker is None:
+        return ToolOutput(f"{tool} can't write to the pad here. Leave out to_pad.")
+    header, rows = _fix_rows(fixes, ctx.timezone, center)
+    note = ""
+    if len(fixes) >= _HISTORY_FIX_LIMIT:
+        note = f" (the first {_HISTORY_FIX_LIMIT} fixes only; read the rest from a later `from`)"
+    return await export_csv(maker, ctx, arguments, header, rows, tool=tool, span=span + note)
+
+
 def build_location_handlers(
     locations: SqlLocationRepo,
     devices: SqlDeviceRepo,
@@ -785,13 +893,15 @@ def build_location_handlers(
     map_places: NearestPlaces | None = None,
     chat_switch: "ChatSwitch | None" = None,
     tiles: "TileReads | None" = None,
+    maker: "async_sessionmaker[AsyncSession] | None" = None,
 ) -> dict[str, ToolHandler]:
     """The location read tools, each bound with the registration-time owner wrapper
     (`_owner_only`), so a non-owner session or one without the `location` scope is refused
     BEFORE any location read runs — the un-forgettable primary barrier the weak-table reads
     (`app.events`, `place_geofence`) depend on. `chat_switch` reads a chat's Location switch
     for a Jerv turn that carries no pass of its own (agent/location_pass.py); without it such
-    a turn reads nothing. `tiles` reads the owner's linked Tile trackers' sightings."""
+    a turn reads nothing. `tiles` reads the owner's linked Tile trackers' sightings. `maker`
+    writes `to_pad` exports to the chat's pad; without it an export is refused."""
 
     async def where_is_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         name = str(arguments.get("subject", "")).strip()
@@ -889,11 +999,18 @@ def build_location_handlers(
         if sid is None:
             return ToolOutput(f"'{label}' has no linked device, so I can't map it.")
         since, until = _window(
-            arguments, default_hours=_HISTORY_DEFAULT_HOURS, max_hours=_HISTORY_MAX_HOURS, now=now
+            arguments,
+            default_hours=_HISTORY_DEFAULT_HOURS,
+            max_hours=_HISTORY_MAX_HOURS,
+            now=now,
+            tz=ctx.timezone,
         )
         fixes = await locations.fixes_within(
             ctx.session, subject_id=sid, since=since, until=until, limit=_HISTORY_FIX_LIMIT
         )
+        if wants_pad(arguments):
+            span = _span(since, until, ctx.timezone)
+            return await _export_fixes(maker, ctx, arguments, fixes, span, "location_history")
         trail = build_trail(fixes)
         data = trail_view_data(trail, timezone=ctx.timezone)
         summary = _format_trail_summary(label, data, ctx.timezone)
@@ -920,7 +1037,11 @@ def build_location_handlers(
             return ToolOutput("location_query needs a place name.")
         now = datetime.now(UTC)
         since, until = _window(
-            arguments, default_hours=_QUERY_DEFAULT_HOURS, max_hours=_QUERY_MAX_HOURS, now=now
+            arguments,
+            default_hours=_QUERY_DEFAULT_HOURS,
+            max_hours=_QUERY_MAX_HOURS,
+            now=now,
+            tz=ctx.timezone,
         )
         radius = max(
             1.0, min(_QUERY_MAX_RADIUS_M, float(arguments.get("radius_m", _QUERY_DEFAULT_RADIUS_M)))
@@ -947,6 +1068,19 @@ def build_location_handlers(
             radius_m=fence_radius,
             limit=_HISTORY_FIX_LIMIT,
         )
+        if wants_pad(arguments):
+            # An export may narrow below the fence (an intersection inside a wider saved place).
+            if isinstance(arguments.get("radius_m"), (int, float)):
+                fixes = [
+                    f
+                    for f in fixes
+                    if haversine_m(center[0], center[1], f.latitude, f.longitude) <= radius
+                ]
+                fence_radius = min(fence_radius, radius)
+            span = (
+                f"{_span(since, until, ctx.timezone)}, within {fence_radius:.0f} m of {place_name}"
+            )
+            return await _export_fixes(maker, ctx, arguments, fixes, span, "location_query", center)
         agg = _aggregate(fixes)
         text = _format_query(place_name, agg, ctx.timezone, fixes)
         if agg["count"] == 0:

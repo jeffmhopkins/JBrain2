@@ -89,6 +89,9 @@ WEB_TOOLS = frozenset({"web_search", "web_fetch"})
 CALCULATE_TOOL = "calculate"
 RUN_PYTHON_TOOL = "run_python"
 MATH_TOOLS = frozenset({CALCULATE_TOOL, RUN_PYTHON_TOOL})
+# The chat pad (agent/padtools.py), granted together: a pad that can be written but not
+# read or cleared would fill and stay full.
+PAD_TOOLS = frozenset({"pad_read", "pad_write", "pad_edit", "pad_delete"})
 
 # The spawn primitive (docs/archive/SUBAGENT_SPAWNING_PLAN.md): the single tool jerv — and,
 # formerly for nesting, the children — calls to launch a bounded fan of
@@ -997,7 +1000,11 @@ AGENTS: dict[str, AgentProfile] = {
         # and ENDS THE TURN has to be a deliberate line per persona rather than a class
         # (SHOW_THE_WORKING_PLAN.md W4). In a plain conversation it records its set on the
         # turn rather than on a note conversation; the halt is the same.
-        extra_tools=frozenset({RUN_PYTHON_TOOL, ASK_OWNER_TOOL}),
+        # The pad rides it too (owner, 2026-12-28: Brain chats should bring location, sleep and
+        # heart rate into Python). The read tools' `to_pad` exports and run_python's `pad: true`
+        # both need the chat's pad, and a wildcard can't absorb the `web`-class pad tools, so
+        # without this every export in a Brain chat was refused as "this chat has no pad".
+        extra_tools=frozenset({RUN_PYTHON_TOOL, ASK_OWNER_TOOL, *PAD_TOOLS}),
         names_chats=True,
     ),
     # teacher is the one persona whose EMPTY allowlist was the design, so widening it is a
