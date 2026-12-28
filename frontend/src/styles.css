@@ -10883,14 +10883,13 @@ button.small {
    --glass-dim carrying readability over a bright picture (it darkens in dark themes and lifts
    in the light one). More tint than the omnibox's 45%, since an answer is long prose. The
    :not()s are load-bearing: `.fb-shell .bubble.ai` further down has the same specificity and
-   would otherwise put its opaque surface back, and a media bubble or a waiting mid-turn note
-   keeps its own see-through chrome. */
+   would otherwise put its opaque surface back, and a media bubble keeps its bare frame. Every
+   bubble still frosts what is behind it, so a caption or a waiting mid-turn note stays legible. */
 .fb-shell.has-bg .bubble.ai:not(.bubble-media),
 .fb-shell.has-bg .rem-strip {
   background: color-mix(in srgb, var(--surface) 62%, transparent);
 }
-.fb-shell.has-bg .bubble.ai:not(.bubble-media),
-.fb-shell.has-bg .bubble.me:not(.waiting),
+.fb-shell.has-bg .bubble,
 .fb-shell.has-bg .rem-strip {
   -webkit-backdrop-filter: blur(12px) saturate(1.3) brightness(var(--glass-dim));
   backdrop-filter: blur(12px) saturate(1.3) brightness(var(--glass-dim));
