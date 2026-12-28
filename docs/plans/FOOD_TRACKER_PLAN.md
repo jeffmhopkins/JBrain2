@@ -875,11 +875,20 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
     one. A chat's own background turns (plan steps, reminders, watch wakes) read the chat's own
     switch. A relay turn (another chat's message) reads none, so a chat switched on can't read
     for one switched off. A helper is refused and told to let its parent ask; a helper or a
-    debug chat has no switch (`agent/session._owners_own_chat`: 404). A *Just once* whose reply
+    debug chat has no switch (`agent/session.owners_own_chat`: 404). A *Just once* whose reply
     came back busy is taken back (`{answer: "drop"}`).
   - **Tasks** have their own setting: a *Health statistics* switch in the task's *Without
     asking*, under *Your data* (`OPT_IN_GROUPS`, `tools_on: ["health"]`; moved out of Tools on
-    2026-12-27), off by default. With it off the four tools are hidden from the run.
+    2026-12-27), off by default. With it off the run is offered only the food log, and that only
+    while its Food log switch is on.
+  - **The food log** is a part of it with its own switch (owner, 2026-12-27: *"a separate toggle
+    … a subsetting of health, meaning if health is allowed then all food is allowed … default to
+    on all the time"*). `agent_sessions.food_log` (migration 0410, default true for every chat,
+    existing ones included) and a task's `allowances.food_log` (on unless switched off) let
+    `read_food_log` read with the rest of health off; Health statistics on covers it either way.
+    It is the *Food log* switch under *Health statistics* in a chat's settings and in a task's
+    *Your data*. Meal logging when it is on (clear-cut entries logged at once, estimates
+    confirmed in words) is the food tools' own change.
 - **A picture already on the phone.** The owner, 2026-12-27: Photo went straight to the camera,
   with no way to attach a picture already taken. The viewfinder's gallery slot (left of the
   shutter) is *Choose from phone*, an `accept="image/*"` input without `capture`; Photo and the

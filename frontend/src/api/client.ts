@@ -4619,6 +4619,8 @@ export interface TaskAllowances {
   shared_pads?: Record<string, "read" | "edit">;
   /** The task's own pad, which only its runs write, kept between runs. */
   task_pad?: boolean;
+  /** The food log alone with health statistics off; on unless switched off. */
+  food_log?: boolean;
   /** The owner's own data a run reads only once switched on in Without asking, the reverse of
    * `tools_off`: health statistics and location history. */
   tools_on?: ("health" | "location")[];

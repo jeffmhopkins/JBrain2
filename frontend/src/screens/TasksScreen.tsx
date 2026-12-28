@@ -528,6 +528,7 @@ interface Draft {
   /** Shared pads its runs may use, by id; a pad left out is Off. */
   sharedPads: Record<string, "read" | "edit">;
   taskPad: boolean;
+  foodLog: boolean;
   /** The saved place and the crossing that fire it (kind `on_place`). */
   placeId: string;
   placeTransition: PlaceTransition;
@@ -570,6 +571,7 @@ function draftFrom(task: Task | null): Draft {
       toolsOn: [],
       sharedPads: {},
       taskPad: false,
+      foodLog: true,
       placeId: "",
       placeTransition: "enter",
       placeTile: "",
@@ -608,6 +610,7 @@ function draftFrom(task: Task | null): Draft {
     ),
     sharedPads: task.allowances?.shared_pads ?? {},
     taskPad: task.allowances?.task_pad ?? false,
+    foodLog: task.allowances?.food_log !== false,
     placeId: task.place_entity_id ?? "",
     placeTransition: task.place_transition ?? "enter",
     placeTile: task.place_tile_uuid ?? "",
@@ -660,6 +663,7 @@ function draftToInput(d: Draft): TaskInput {
             tools_on: d.toolsOn,
             shared_pads: d.sharedPads,
             task_pad: d.taskPad,
+            food_log: d.foodLog,
           }
         : {
             cast_tvs: [],
@@ -1098,8 +1102,21 @@ function AllowedFields({
             }
           />
         ))}
+        {/* A part of health (owner, 2026-12-27): on by default, and covered while health is. */}
+        <DeliveryRow
+          sub
+          title="Food log"
+          desc={
+            draft.toolsOn.includes("health")
+              ? "Included while health statistics are on."
+              : "What you ate, readable with the rest of health off."
+          }
+          on={draft.foodLog || draft.toolsOn.includes("health")}
+          disabled={draft.toolsOn.includes("health")}
+          onToggle={() => set({ foodLog: !draft.foodLog })}
+        />
       </div>
-      {draft.toolsOn.length > 0 && !draft.toolsOff.includes("web") && (
+      {(draft.toolsOn.length > 0 || draft.foodLog) && !draft.toolsOff.includes("web") && (
         <p className="ted-hint">
           What a run reads here can reach a web search, like a stop's name in a search for its
           hours. Switch Web off in Tools if the task doesn't need it.
@@ -1832,14 +1849,19 @@ function DeliveryRow({
   desc,
   on,
   onToggle,
+  disabled = false,
+  sub = false,
 }: {
   title: string;
   desc?: string | undefined;
   on: boolean;
   onToggle: () => void;
+  disabled?: boolean;
+  /** A part of the row above it, indented under it. */
+  sub?: boolean;
 }) {
   return (
-    <div className="ted-delivrow">
+    <div className={`ted-delivrow${sub ? " sub" : ""}`}>
       <span className="ted-dm">
         <span className="ted-dt">{title}</span>
         {desc && <span className="ted-dd">{desc}</span>}
@@ -1850,6 +1872,7 @@ function DeliveryRow({
         aria-checked={on}
         aria-label={title}
         className="task-sw"
+        disabled={disabled}
         onClick={onToggle}
       >
         <span className="task-knob" />

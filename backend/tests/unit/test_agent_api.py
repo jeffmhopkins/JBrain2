@@ -143,6 +143,12 @@ class FakeAgentSessions:
             return True
         return False
 
+    async def set_food_log(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
+        if session_id not in self._by_id:
+            return False
+        self._by_id[session_id] = replace(self._by_id[session_id], food_log=on)
+        return True
+
     async def set_location_access(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
         if session_id not in self._by_id:
             return False
@@ -6962,15 +6968,15 @@ def test_health_statistics_are_off_until_the_switch_or_the_cards_answer(
     turn()
     turn()
     assert passes == [
-        HealthStatsPass(allowed=False, can_ask=True),
-        HealthStatsPass(allowed=False, can_ask=False),
-        HealthStatsPass(allowed=True, can_ask=True),
-        HealthStatsPass(allowed=False, can_ask=True),
+        HealthStatsPass(allowed=False, can_ask=True, food=True),
+        HealthStatsPass(allowed=False, can_ask=False, food=True),
+        HealthStatsPass(allowed=True, can_ask=True, food=True),
+        HealthStatsPass(allowed=False, can_ask=True, food=True),
     ]
     assert client.post(f"/api/sessions/{sid}/health-stats", json={"answer": "chat"}).status_code
     assert flag() is True
     turn(spoken=True)
-    assert passes[-1] == HealthStatsPass(allowed=True, can_ask=False)
+    assert passes[-1] == HealthStatsPass(allowed=True, can_ask=False, food=True)
     assert client.patch(f"/api/sessions/{sid}", json={"health_stats": False}).status_code == 204
     assert flag() is False
     bad = client.post(f"/api/sessions/{sid}/health-stats", json={"answer": "always"})
@@ -7002,13 +7008,48 @@ def test_a_just_once_is_spent_only_by_the_owners_typed_turn(
 
     assert answer("once") == 204
     turn(spoken=True)
-    assert passes[-1] == HealthStatsPass(allowed=False, can_ask=False)
+    assert passes[-1] == HealthStatsPass(allowed=False, can_ask=False, food=True)
     assert sid in sessions_store.health_once
     turn()
-    assert passes[-1] == HealthStatsPass(allowed=True, can_ask=True)
+    assert passes[-1] == HealthStatsPass(allowed=True, can_ask=True, food=True)
     assert answer("once") == 204 and answer("drop") == 204
     turn()
-    assert passes[-1] == HealthStatsPass(allowed=False, can_ask=True)
+    assert passes[-1] == HealthStatsPass(allowed=False, can_ask=True, food=True)
+
+
+def test_the_food_log_is_on_by_default_and_its_own_switch(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Owner, 2026-12-27: a Food log switch under Health statistics, on by default. Off, the
+    turn's pass reads no food unless Health statistics are on."""
+    from jbrain.agent.health_pass import HealthStatsPass
+
+    login(client, repo)
+    sid = client.post("/api/sessions", json={"agent": "jerv"}).json()["id"]
+    passes = _spy_health(monkeypatch)
+
+    def turn() -> None:
+        body = {"session_id": sid, "message": "what did I eat", "history": []}
+        assert client.post("/api/chat", json=body).status_code == 200
+
+    def row() -> dict[str, Any]:
+        return next(s for s in client.get("/api/sessions").json() if s["id"] == sid)
+
+    assert row()["food_log"] is True
+    turn()
+    assert passes[-1] == HealthStatsPass(allowed=False, can_ask=True, food=True)
+    last = passes[-1]
+    assert isinstance(last, HealthStatsPass)
+    assert last.reads("read_food_log") and not last.reads("read_weight")
+    assert client.patch(f"/api/sessions/{sid}", json={"food_log": False}).status_code == 204
+    assert row()["food_log"] is False
+    turn()
+    last = passes[-1]
+    assert isinstance(last, HealthStatsPass) and not last.reads("read_food_log")
+    gone = client.patch(f"/api/sessions/{uuid.uuid4()}", json={"food_log": True})
+    assert gone.status_code == 404
 
 
 def test_jervs_location_is_off_until_the_switch_or_the_cards_answer(

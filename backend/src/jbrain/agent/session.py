@@ -160,6 +160,8 @@ class AgentSessionInfo:
     future_tasks_listed: bool = True
     # Health statistics: may this chat's turns read the tracker's statistics.
     health_stats: bool = False
+    # Food log: may this chat's turns read the food log with Health statistics off.
+    food_log: bool = True
     # Location for Jerv: may this chat's turns read the owner's own location history.
     location_access: bool = False
 
@@ -248,6 +250,9 @@ def _info(
         future_tasks_policy=row.future_tasks_policy,
         future_tasks_listed=row.future_tasks_listed,
         health_stats=row.health_stats,
+        # Only a chat with a switch of its own (`owners_own_chat`) reads by it: a helper or a
+        # debug chat starts with the column's default on but has no switch to turn it off.
+        food_log=row.food_log and row.parent_session_id is None and row.origin != "debug",
         location_access=row.location_access,
     )
 
@@ -298,7 +303,7 @@ _LAPSED = (
 )
 
 
-def _owners_own_chat() -> ColumnElement[bool]:
+def owners_own_chat() -> ColumnElement[bool]:
     """A chat whose switch the owner may turn: a root chat outside the debug console. A helper
     asks through its parent, and a debug chat's turns are the token holder's, not his."""
     return and_(
@@ -710,14 +715,14 @@ class AgentSessionRepo:
         self, ctx: SessionContext, session_id: str, **values: object
     ) -> bool:
         """One write to the owner's own chat row. False: no such chat, or a helper or debug chat
-        (`_owners_own_chat`)."""
+        (`owners_own_chat`)."""
         sid = _uuid_or_none(session_id)
         if sid is None:
             return False
         async with scoped_session(self._maker, ctx) as session:
             done = await session.execute(
                 update(AgentSession)
-                .where(AgentSession.id == sid, _owners_own_chat())
+                .where(AgentSession.id == sid, owners_own_chat())
                 .values(**values)
                 .returning(AgentSession.id)
             )
@@ -770,6 +775,10 @@ class AgentSessionRepo:
 
     async def claim_health_once(self, ctx: SessionContext, session_id: str) -> bool:
         return await self._claim_once(ctx, session_id, "health_once_at")
+
+    async def set_food_log(self, ctx: SessionContext, session_id: str, on: bool) -> bool:
+        """The chat's Food log switch. No Just once of its own: the health card's covers it."""
+        return await self._update_own_chat(ctx, session_id, food_log=on)
 
     async def set_location_access(self, ctx: SessionContext, session_id: str, on: bool) -> bool:
         """The chat's Location switch, the health one's twin: off drops an unclaimed Just once."""

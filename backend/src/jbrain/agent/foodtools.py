@@ -32,6 +32,7 @@ from jbrain.agent.health_pass import (
     HealthStatsPass,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.session import owners_own_chat
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.food import refs
 from jbrain.food.repo import FoodRepo
@@ -599,9 +600,9 @@ def heart_chart_view(days: list[HeartDayOut]) -> ViewPayload | None:
     )
 
 
-def health_gate(ctx: ToolContext, granted: HealthStatsPass) -> ToolOutput | None:
-    """None when the turn may read; otherwise the card, or the line saying why not."""
-    if granted.allowed:
+def health_gate(ctx: ToolContext, granted: HealthStatsPass, tool: str = "") -> ToolOutput | None:
+    """None when the turn may read `tool`; otherwise the card, or the line saying why not."""
+    if granted.reads(tool):
         return None
     if granted.can_ask and ctx.agent_session_id is not None:
         if ctx.crew is not None and ctx.crew.uncollected():
@@ -620,20 +621,32 @@ def health_gate(ctx: ToolContext, granted: HealthStatsPass) -> ToolOutput | None
     return ToolOutput(OFF_TASK if granted.task else OFF, failed=True)
 
 
-async def _chat_switch(maker: async_sessionmaker[AsyncSession], ctx: ToolContext) -> bool:
+async def _chat_switch(
+    maker: async_sessionmaker[AsyncSession], ctx: ToolContext
+) -> HealthStatsPass:
     """A background turn's pass (a plan step, a reminder, the watch; a relay passes its own
-    refusal): its chat's own switch, with nobody to ask. Read as the turn's own owner context;
-    any other reads none."""
+    refusal): its chat's own switches, with nobody to ask. Read as the turn's own owner context;
+    any other reads none. Food log only on a chat with a switch of its own: a helper's row starts
+    with the column's default on, but a helper reads through its parent."""
+    off = HealthStatsPass(allowed=False)
     session = ctx.chat_session or ctx.session
     if ctx.agent_session_id is None or session.principal_kind != "owner":
-        return False
+        return off
     try:
         sid = uuid.UUID(ctx.agent_session_id)
     except ValueError:
-        return False
+        return off
     async with scoped_session(maker, session) as s:
-        on = await s.execute(select(AgentSession.health_stats).where(AgentSession.id == sid))
-        return bool(on.scalar_one_or_none())
+        row = (
+            await s.execute(
+                select(AgentSession.health_stats, owners_own_chat() & AgentSession.food_log).where(
+                    AgentSession.id == sid
+                )
+            )
+        ).first()
+    if row is None:
+        return off
+    return HealthStatsPass(allowed=bool(row[0]), food=bool(row[1]))
 
 
 def lookup_text(query: str, found: list[refs.FoodRef], installed: bool) -> str:
@@ -659,11 +672,11 @@ def lookup_text(query: str, found: list[refs.FoodRef], installed: bool) -> str:
 def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, ToolHandler]:
     repo = FoodRepo(maker)
 
-    async def gate(ctx: ToolContext) -> ToolOutput | None:
+    async def gate(ctx: ToolContext, tool: str = "") -> ToolOutput | None:
         granted = ctx.health_stats
         if granted is None:
-            granted = HealthStatsPass(allowed=await _chat_switch(maker, ctx))
-        return health_gate(ctx, granted)
+            granted = await _chat_switch(maker, ctx)
+        return health_gate(ctx, granted, tool)
 
     async def lookup_food_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         query = str(arguments.get("query") or "").strip()[:200]
@@ -678,7 +691,7 @@ def build_food_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         return ToolOutput(lookup_text(query, found, installed), result_brief=brief)
 
     async def read_food_log_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
-        if (refused := await gate(ctx)) is not None:
+        if (refused := await gate(ctx, READ_FOOD_LOG)) is not None:
             return refused
         first, last, tz, note, today = _range(arguments, ctx, FOOD_LOG_DEFAULT_DAYS)
         session = _food_session(ctx)

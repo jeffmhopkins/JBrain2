@@ -164,12 +164,14 @@ export function HealthStatsSection({
   const [open, setOpen] = useState(false);
   if (chat.parent_session_id || (chat.agent !== "jerv" && chat.agent !== "curator")) return null;
   const on = chat.health_stats === true;
+  // On unless switched off (migration 0410); a box that doesn't send it yet reads it on too.
+  const food = chat.food_log !== false;
   return (
     <>
       <SettingRow
         title="Health statistics"
-        value={on ? "On" : "Asks first"}
-        changed={on}
+        value={on ? "On" : food ? "Food log only" : "Asks first"}
+        changed={on || !food}
         onOpen={() => setOpen(true)}
       />
       {open && (
@@ -194,6 +196,30 @@ export function HealthStatsSection({
               disabled={!setPolicy}
               className={`settings-switch${on ? " on" : ""}`}
               onClick={() => setPolicy?.(chat.id, { health_stats: !on })}
+            >
+              <span className="knob" />
+            </button>
+          </div>
+          {/* A part of health (owner, 2026-12-27): health on allows all food, so the switch
+              shows on and can't be turned off under it. */}
+          <div className="settings-switch-row cp-switch settings-subswitch">
+            <span className="settings-meta">
+              <b>Food log</b>
+              <br />
+              {on
+                ? "Included while health statistics are on."
+                : food
+                  ? "On: Jerv reads what you ate here without asking."
+                  : "Off: reading what you ate asks first too."}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-label="Read the food log in this chat"
+              aria-checked={on || food}
+              disabled={!setPolicy || on}
+              className={`settings-switch${on || food ? " on" : ""}`}
+              onClick={() => setPolicy?.(chat.id, { food_log: !food })}
             >
               <span className="knob" />
             </button>

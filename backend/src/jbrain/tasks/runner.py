@@ -530,6 +530,13 @@ class TaskRunner:
             # persona or a scope that is never searchable.
             searchable=True,
         )
+        # The food log is the one allowance on by default, so a later turn in the run's chat (a
+        # plan step, a reminder) would read it by the chat's own switch with the task's off.
+        if not (task.agent == "jerv" and task.allowances.reads_food()):
+            try:
+                await self._sessions.set_food_log(owner_ctx, session.id, False)
+            except Exception:  # noqa: BLE001 — the run's own pass still reads none
+                log.warning("task.food_log_off_failed", task_id=task.id, exc_info=True)
         self._chats.add(session.id)
         try:
             return await self._run_in(session, owner_ctx, task, profile, read_scopes, trigger, why)
@@ -631,7 +638,11 @@ class TaskRunner:
                         chat_search=searches,
                         shared_pads=pads,
                         health_stats=HealthStatsPass(
-                            allowed=HEALTH_GROUP in task.allowances.tools_on, task=True
+                            allowed=HEALTH_GROUP in task.allowances.tools_on,
+                            task=True,
+                            # Jerv's alone, like location: another agent's task is stored with
+                            # no allowances, which read the food log's default on.
+                            food=task.agent == "jerv" and task.allowances.reads_food(),
                         ),
                         # Only jerv reads location by this pass; a stale document on
                         # another agent's task opens nothing.

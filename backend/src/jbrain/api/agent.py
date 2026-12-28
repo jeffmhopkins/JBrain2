@@ -2065,7 +2065,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         and owner_spoke(request, body, session)
         and await sessions.claim_health_once(owner_ctx, str(session.id))
     )
-    loop.allow_health_stats(HealthStatsPass(allowed=health_on, can_ask=not body.spoken))
+    loop.allow_health_stats(
+        HealthStatsPass(allowed=health_on, can_ask=not body.spoken, food=session.food_log)
+    )
     # Location for Jerv (agent/location_pass.py): the same switch-or-Just-once, on its own column.
     location_on = session.location_access or (
         not body.spoken
