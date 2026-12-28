@@ -952,8 +952,6 @@ export interface TileTracker {
   recent: TileSighting[];
 }
 
-/** A stop or a trip, from GET /api/locations/visits (worked out from fixes on the box). A
- * stay is named by saved place first, else its street address; lat/lon are for drawing. */
 /** The closest street address to a pin, offered as a guess. `near` names the place it
  * belongs to, when that is a business rather than a likely home office. */
 export interface AddressGuess {
@@ -961,6 +959,8 @@ export interface AddressGuess {
   near: string | null;
 }
 
+/** A stop or a trip, from GET /api/locations/visits (worked out from fixes on the box). A
+ * stay is named by saved place first, else its street address; lat/lon are for drawing. */
 export type LocationVisit =
   | {
       kind: "stay";

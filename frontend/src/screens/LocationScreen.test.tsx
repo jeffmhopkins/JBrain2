@@ -855,6 +855,32 @@ describe("LocationScreen, map options and places", () => {
     expect(addressGuess).toHaveBeenLastCalledWith(40.1, -74.1);
   });
 
+  it("drops a slow guess for a spot the pin has left, and rounds the map link", async () => {
+    let answerFirst: (g: { address: string; near: null }) => void = () => {};
+    const addressGuess = vi.fn((lat: number) =>
+      lat > 40.05
+        ? Promise.resolve({ address: "9 Gym Rd, Townsville", near: null })
+        : new Promise<{ address: string; near: null }>((r) => {
+            answerFirst = r;
+          }),
+    );
+    render(<LocationScreen deps={deps({ addressGuess })} />);
+    await screen.findByText("Office");
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    fireEvent.click(screen.getByRole("button", { name: /Saved places/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Add a place/ }));
+    await waitFor(() => expect(addressGuess).toHaveBeenCalledTimes(1));
+    act(() => pinMap.onMove({ lat: 40.12345678, lon: -74.98765432 }));
+    expect(screen.getByRole("link", { name: /Open in Google Maps/ })).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps/search/?api=1&query=40.123457,-74.987654",
+    );
+    const guess = await screen.findByTestId("address-guess");
+    expect(guess).toHaveTextContent("Near 9 Gym Rd, Townsville");
+    await act(async () => answerFirst({ address: "1 Elm St, Townsville", near: null }));
+    expect(screen.getByTestId("address-guess")).toHaveTextContent("Near 9 Gym Rd, Townsville");
+  });
+
   it("shows no address guess when the box has none, but still links to Google Maps", async () => {
     const d = deps();
     render(<LocationScreen deps={d} />);
