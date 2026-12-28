@@ -2,6 +2,7 @@
 these check the page text: HyperFrames' required attributes, the cut grid, durations,
 escaping, and the outline read back from the page."""
 
+import json
 import re
 from typing import cast
 
@@ -338,7 +339,7 @@ def test_slideshow_needs_pictures() -> None:
 
 
 @pytest.mark.parametrize("transition", ["crossfade", "cut", "push", "zoom"])
-@pytest.mark.parametrize("motion", ["none", "gentle", "strong"])
+@pytest.mark.parametrize("motion", ["none", "gentle", "strong", "pan"])
 def test_transitions_and_motion_build(transition: str, motion: str) -> None:
     for recipe in ("slideshow", "parallax"):
         page = build_recipe(
@@ -856,3 +857,55 @@ def test_spectrum_blends_two_colors_the_owner_names(color: object, pair: tuple[s
 def test_spectrum_refuses_what_is_not_one_or_two_colors(color: str) -> None:
     with pytest.raises(RecipeError, match="one or two CSS colors"):
         build_recipe("spectrum", {"color": color}, _manifest(track=_track()), width=640, height=360)
+
+
+def _shot_data(html: str) -> list[list[object]]:
+    return json.loads(html.split("S=", 1)[1].split(",Z=", 1)[0])
+
+
+def test_crossfade_s_sets_the_blend_length() -> None:
+    page = build_recipe(
+        "slideshow",
+        {"crossfade_s": 4, "cut_on": "even", "seconds": 40},
+        _manifest(4, track=_track()),
+        width=640,
+        height=360,
+    )
+    assert "const X=4," in page.html
+    starts = [s[0] for s in _shot_data(page.html)]
+    # The blend is centred on each 10 s cut, so the next shot starts 2 s before it.
+    assert starts == [0.0, 8.0, 18.0, 28.0]
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ({"crossfade_s": 9}, "between 0.2 and 8"),
+        ({"crossfade_s": "long"}, "crossfade_s must be a number"),
+        ({"crossfade_s": 2, "transition": "cut"}, "leave it out for transition cut"),
+        ({"crossfade_s": 8, "seconds": 20, "cut_on": "even"}, "over half the shortest shot"),
+    ],
+)
+def test_crossfade_s_errors(params: dict[str, object], message: str) -> None:
+    with pytest.raises(RecipeError, match=message):
+        build_recipe("slideshow", params, _manifest(4), width=640, height=360)
+
+
+def test_motion_pan_slides_without_zooming() -> None:
+    page = build_recipe(
+        "slideshow", {"motion": "pan"}, _manifest(4, track=_track()), width=640, height=360
+    )
+    moves = [s[2] for s in _shot_data(page.html)]
+    for i, m in enumerate(moves):
+        assert isinstance(m, list)
+        assert m[0] == m[3] == 1.14
+        # Alternates direction, and slides no further than the scale leaves room for.
+        assert (m[4] > 0) == (i % 2 == 0)
+        assert abs(m[4]) <= (1.14 - 1) / 2 * 100
+    assert "Z=0," in page.html
+    parallax = build_recipe(
+        "parallax", {"motion": "pan"}, _manifest(4, track=_track()), width=640, height=360
+    )
+    assert "Z=0," in parallax.html and "scale:1+.07*Z" in parallax.html
+    gentle = build_recipe("slideshow", {}, _manifest(4), width=640, height=360)
+    assert "Z=1," in gentle.html
