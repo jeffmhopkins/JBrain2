@@ -307,10 +307,12 @@ async def retext_meal(
     text: str | None,
     *,
     principal_id: str,
+    proposed: Provenance | None = None,
 ) -> MealOut | None:
     """The owner's new description of a meal: the note's body and the meal's text change, a
     held note stays held, and a meal still waiting is counted again from the words. A logged
-    meal keeps its count and its note is re-read for search. None when the meal is gone."""
+    meal keeps its count and its note is re-read for search. None when the meal is gone.
+    `proposed`: a chat's retype, which only that chat's waiting meal takes (FoodConflict)."""
     meal = await food.get_meal(ctx, meal_id)
     if meal is None:
         return None
@@ -320,7 +322,7 @@ async def retext_meal(
     info = await notes.update_note(ctx, meal.note_id, NoteUpdate(body=text or PHOTO_ONLY_BODY))
     if info is None:
         return None
-    changed = await food.retext_meal(ctx, meal_id, text)
+    changed = await food.retext_meal(ctx, meal_id, text, proposed=proposed)
     if changed is None:
         return None
     updated, recount = changed

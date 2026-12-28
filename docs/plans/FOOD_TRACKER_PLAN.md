@@ -817,38 +817,58 @@ turn); off, everything in F6 stands unchanged.
 
 - **Estimates are asked in words.** A photo or a description is held exactly as before (held note,
   unapproved meal, `proposed_session_id`/`proposed_turn_id`, estimate queued), but the result has
-  no `meal_card`: it tells Jerv to say the total and ask. The owner's yes, typed or spoken, is
-  `approve`, under every F6 check (his own plain affirmative, this chat's meal from the previous
-  answer, a turn that carried his words, a count). A spoken yes logs here, where it is the point;
-  with the Food log off `SPOKEN_APPROVAL` still keeps it off. The affirmatives add *that's right*,
-  *sounds good*, *correct*, *log that*.
+  no `meal_card`: it tells Jerv to say the total and ask. The owner's typed yes is `approve`,
+  under every F6 check (his own plain affirmative, this chat's meal from the previous answer, a
+  turn that carried his words, a count) and one more: **the total he was told**. A result that
+  reads a total out starts with the tool's mark `[log_food asked meal=<id> kcal=<total>]`; the yes
+  reads the previous answer's stored `log_food` steps (`agent_turns.tools[].summary`, the
+  handler's output verbatim, first line only) and logs only if the meal's current total is a
+  marked one. *Still counting* carries no mark, so a count that lands after it, or a line changed on
+  the Food page after he heard the total, is read out again instead of logged. No migration: the
+  mark lives on the run's own tool-result record. The affirmatives add *that's right*, *sounds
+  good*, *correct*, *log that*, for the Food log only.
+- **Spoken input never acts at once.** `SPOKEN_APPROVAL` stays off with the switch on too: a
+  spoken yes, no or undo, and a spoken favourite, kcal or barcode, wait for him to type it or use
+  Today, since the desk panel can't tell who is speaking. Whether he wants voice confirmation is
+  his call, asked separately.
 - **Corrections before the yes** reuse the review's paths: `meal_id` + `edit` for a line, `meal_id`
-  + `text` to retype the description and count it again (`capture.retext_meal`, after
-  `FoodRepo.repropose` makes it this run's meal under its lock). `meal_id` alone reads a count that
-  wasn't back in time and makes the meal that answer's, so his next yes answers it. His no is
-  `discard`, which deletes the meal's note as the card's Discard does.
-- **Clear-cut entries log at once**, with no question: a favourite his own message names (spoken
-  too, now); calories he stated (`kcal` with `text`, one `owner` line); a barcode and weight he
-  gave (`barcode` + `grams`: the `food_refs` product's per-100 g at his weight, `owner` line with
-  `ref_source`/`ref_id`). `capture.capture_stated` writes them as a held note and a ready meal with
-  no estimate (`model = "owner"`) and approves it at once. Clear-cut is checked by the server, not
-  the model: every number the entry rests on (the kcal, the barcode's digits, the grams) is in his
-  own latest message. A number only in the call, or a barcode read off a photo, is held and asked
-  like an estimate. With the Food log off a stated meal is a card like any other.
-- **Undo.** A meal logged at once answers with the receipt card (`logged_now`, its Undo, today
-  only) on a screen, and his "undo" in words is `discard`, allowed only for this chat's meal logged
-  in the answer just before; an older one is the Food page's.
+  + `text` to retype the description and count it again (`capture.retext_meal`, whose
+  `FoodRepo.retext_meal` checks the meal is still waiting and this chat's under its lock and makes
+  it this run's). `meal_id` alone reads a count that wasn't back, for the previous answer's meal
+  only, and makes it this answer's only once the count is back. A read-back or retype never
+  raises `proposed_by_owner` (`FoodRepo.repropose`), so a meal a wordless turn proposed stays
+  tap-only.
+- **No and undo** are `discard`, which needs his own typed, short no or undo (`is_negative`, as
+  strict as the yes): a waiting meal only from this answer or the one before, a logged one only
+  if this tool logged it in the previous answer, by the `[log_food logged meal=<id>]` mark on that
+  result. It deletes the meal's note as the card's Discard and Undo do.
+- **Clear-cut entries log at once** when typed: a favourite his own message names; calories he
+  stated (`kcal` with `text`, one `owner` line); a barcode and weight he gave (`barcode` + `grams`:
+  the `food_refs` product's per-100 g at his weight, an `owner` line with `ref_source`/`ref_id`).
+  `capture.capture_stated` writes them as a held note and a ready meal with no estimate
+  (`model = "owner"`) and approves it at once. Clear-cut is checked by the server, not the model:
+  every number the entry rests on is in his own latest message beside its unit (kcal, cal,
+  calories; g, grams, ml), a barcode's own digits never count as its weight, and the message is at
+  most 200 characters. A number only in the call, one with no unit, a barcode read off a photo or
+  a long pasted message is held and asked like an estimate. A meal logged at once answers with the
+  receipt card (`logged_now`, its Undo, today only) on a screen.
+- **The switch off is F6 exactly.** None of the above exists there: `kcal`, `barcode` and
+  `discard` are ignored as before, `meal_id` alone is an edit missing its `edit`, and the yes is
+  F6's own.
 - **No task logs food.** `log_food` refuses a task run outright (`HealthStatsPass.task`), whatever
   its allowances. A background turn has no owner words, so it can only hold a meal for Today.
-- **Tests:** `test_food_log_tool_pg.py` (asked and logged on yes, a stale yes refused after a
-  read-back, a spoken yes logging while a relay, a helper, a wordless turn and a longer message
-  never do, a line edit and a retype before the yes, a no discarding only on his own turn and in
-  this chat, stated kcal logged at once with no estimate and undone only from the answer just
-  before, kcal not in his words or not his turn or with the switch off held, a barcode and weight
-  he typed logged from the product while one off a photo is held, no task logging, a background
-  turn reading the chat's switch, a spoken favourite) and `test_agent_foodlogtools.py` (the new
-  affirmatives, a number and a barcode read from his own words). The F6 suite runs with the switch
-  off.
+- **Tests:** `test_food_log_tool_pg.py` (a yes after *still counting* or after a Food-page change
+  is read out again, not logged; a read-back while counting or of an older meal proposes nothing;
+  a read-back never makes a tap-only meal his; a yes from a relay, a helper, a wordless turn, a
+  longer message or a spoken turn logs nothing; a line edit and a retype before the yes; a retype
+  refused under the lock once logged or another chat's; a discard needs his own typed no and only
+  this chat's meal from the last answer; typed kcal logged at once and undone only from the answer
+  just before; an undo reaching only a meal this tool logged; loose numbers, unit-less, wrong or
+  in a long message, held; a spoken favourite or kcal held; a typed barcode and weight logged
+  while a photo's digits or a weight inside the barcode are held; the switch off is F6; no task
+  logging; a background turn reading the chat's switch) and `test_agent_foodlogtools.py` (the
+  Food log's own affirmatives, the strict no, numbers beside their units, barcode digits that are
+  no weight). The F6 suite runs with the switch off.
 
 ### After F6 · the owner's first morning (2026-12-27)
 

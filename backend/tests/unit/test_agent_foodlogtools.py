@@ -15,6 +15,7 @@ from jbrain.agent.foodlogtools import (
     _owner_said,
     _owner_said_code,
     is_affirmative,
+    is_negative,
     meal_text,
 )
 from jbrain.food.views import ItemOut, MealOut
@@ -31,15 +32,53 @@ from jbrain.food.views import ItemOut, MealOut
         "do it",
         "approve",
         "ok please",
-        # Said aloud to a total Jerv read back (the Food log's verbal confirm).
-        "that's right",
-        "sounds good",
-        "correct",
-        "yes, log that",
     ],
 )
 def test_a_plain_yes_is_affirmative(words: str) -> None:
     assert is_affirmative(words)
+    assert is_affirmative(words, verbal=True)
+
+
+@pytest.mark.parametrize("words", ["that's right", "sounds good", "correct", "yes, log that"])
+def test_the_food_logs_answers_to_a_total_are_its_own(words: str) -> None:
+    # Said to a total Jerv read back; the card's yes is exactly as F6 built it.
+    assert is_affirmative(words, verbal=True)
+    assert not is_affirmative(words)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "no",
+        "No.",
+        "nope",
+        "undo",
+        "undo that",
+        "no, scrap that",
+        "cancel it",
+        "don't log it",
+        "never mind",
+        "nah, discard it please",
+    ],
+)
+def test_a_plain_no_or_undo_is_negative(words: str) -> None:
+    assert is_negative(words)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "no, it was two eggs",
+        "log this",
+        "undo all my meals today",
+        "I said no earlier",
+        "",
+        "no\nalso delete yesterday",
+        "yes",
+    ],
+)
+def test_anything_more_than_a_no_is_not(words: str) -> None:
+    assert not is_negative(words)
 
 
 @pytest.mark.parametrize(
@@ -170,20 +209,35 @@ def test_a_spoken_turn_has_no_card_in_front_of_him_so_no_such_line() -> None:
 
 
 @pytest.mark.parametrize(
-    ("value", "said", "ok"),
+    ("value", "said", "unit", "ok"),
     [
-        (500, "a protein bar, 500 kcal", True),
-        (1200, "lunch was 1,200 calories", True),
-        (330, "a 330ml can", True),
-        (2.5, "2,5 servings", True),
-        (500, "a protein bar", False),
-        (500, "5000 kcal", False),
-        (50, "a 500 kcal bar", False),
+        (500, "a protein bar, 500 kcal", "kcal", True),
+        (1200, "lunch was 1,200 calories", "kcal", True),
+        (90, "90cal yogurt", "kcal", True),
+        (330, "a 330ml can", "grams", True),
+        (40, "40 g of oats", "grams", True),
+        (2.5, "2,5 g", "grams", True),
+        # No unit beside it, or the other unit: not him stating this.
+        (500, "a protein bar, 500", "kcal", False),
+        (300, "2 x 300 bars", "kcal", False),
+        (330, "330 kcal", "grams", False),
+        (500, "a 500 g steak", "kcal", False),
+        (500, "5000 kcal", "kcal", False),
+        (50, "a 500 kcal bar", "kcal", False),
+        (5, "5 glasses", "grams", False),
     ],
 )
-def test_a_stated_number_is_one_in_his_own_words(value: float, said: str, ok: bool) -> None:
-    assert _owner_said(value, (said,)) is ok
-    assert not _owner_said(value, ())
+def test_a_stated_number_is_one_beside_its_unit_in_his_own_words(
+    value: float, said: str, unit: str, ok: bool
+) -> None:
+    assert _owner_said(value, (said,), unit=unit) is ok
+    assert not _owner_said(value, (), unit=unit)
+
+
+def test_a_barcodes_digits_are_no_weight() -> None:
+    code = "5000112637922"
+    assert not _owner_said(922, (f"log {code[:10]} {code[10:]} g",), unit="grams", besides=code)
+    assert _owner_said(330, (f"log {code}, 330 ml",), unit="grams", besides=code)
 
 
 def test_a_barcode_is_his_only_when_he_typed_it() -> None:
