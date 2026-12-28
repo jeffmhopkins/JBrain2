@@ -1463,7 +1463,11 @@ class AgentLoop:
             provider = ""
         asked = [m.text for m in conversation if isinstance(m, UserMessage)]
         return ScriptGuard(
-            make_repairer(self._router, spec_override=self._model_override),
+            make_repairer(
+                self._router,
+                spec_override=self._model_override,
+                local_only="local_only" in self._slot_pin_on_box,
+            ),
             owner_text=_user_text(conversation),
             question=asked[-1] if asked else "",
             sources=tool_results,

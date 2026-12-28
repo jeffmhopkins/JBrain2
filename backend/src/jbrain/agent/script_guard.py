@@ -236,7 +236,11 @@ def _last_foreign(text: str) -> int:
 
 
 def make_repairer(
-    router: LlmRouter, *, task: str = TASK, spec_override: str | None = None
+    router: LlmRouter,
+    *,
+    task: str = TASK,
+    spec_override: str | None = None,
+    local_only: bool = False,
 ) -> Repairer:
     """The one-shot that names what each marked run should have said, through the router."""
 
@@ -258,6 +262,8 @@ def make_repairer(
                 max_tokens=_MAX_TOKENS,
                 spec_override=spec_override,
                 slot_role=SlotRole.SMALL,
+                # It reads the turn's reply and question, so it stays where the turn does.
+                local_only=local_only,
                 # The answer waits on this inside an 8 s cap, and a word swap needs no thought:
                 # it keeps thinking off rather than run at the engine's one level.
                 effort_override="none",

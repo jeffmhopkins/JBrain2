@@ -2506,6 +2506,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                     str(session.id),
                     body.message,
                     spec_override=model_override,
+                    local_only=bool(SENSITIVE_SCOPES.intersection(session.domain_scopes))
+                    or health_on,
                 ),
                 lambda title: live.emit(
                     f"data: {SessionTitledEvent(title=title).model_dump_json()}\n\n".encode()
