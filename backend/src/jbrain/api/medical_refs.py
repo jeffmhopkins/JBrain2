@@ -1,12 +1,14 @@
 """The box's medical tables in Settings (docs/reference/MEDICAL_REFS.md): list RxNorm and
-MedlinePlus with their state, download or update one, remove one, and search them. The same
-shape as the Food page's `/api/food/refs`, so the PWA operates them with no shell step."""
+MedlinePlus with their state, download or update one, and remove one. The same shape as the
+Food page's `/api/food/refs`, so the PWA operates them with no shell step. There is no search
+route: a health query in a URL would land in the access log, and Brain's tools read the tables
+directly."""
 
 from __future__ import annotations
 
-from typing import Annotated, cast
+from typing import cast
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from jbrain.api.deps import PrincipalDep, owner_only
@@ -30,28 +32,6 @@ class MedicalSourceOut(BaseModel):
     release: str
     error: str
     finished_at: str | None
-
-
-class MedicineOut(BaseModel):
-    rxcui: str
-    tty: str
-    name: str
-    ingredients: str
-    brands: str
-    products: str
-
-
-class ConditionOut(BaseModel):
-    id: str
-    title: str
-    also_called: str
-    summary: str
-    url: str
-
-
-class LookupOut(BaseModel):
-    medicines: list[MedicineOut]
-    conditions: list[ConditionOut]
 
 
 def _imports(request: Request) -> refs.Imports:
@@ -106,40 +86,6 @@ async def list_sources(
     request: Request, principal: PrincipalDep, maker: SessionMakerDep
 ) -> list[MedicalSourceOut]:
     return await _out(maker, ctx_for(principal), _imports(request))
-
-
-@router.get("/lookup")
-async def lookup(
-    principal: PrincipalDep,
-    maker: SessionMakerDep,
-    q: Annotated[str, Query(min_length=1, max_length=200)],
-) -> LookupOut:
-    ctx = ctx_for(principal)
-    medicines = await refs.lookup_medicines(maker, ctx, q)
-    conditions = await refs.lookup_conditions(maker, ctx, q)
-    return LookupOut(
-        medicines=[
-            MedicineOut(
-                rxcui=m.rxcui,
-                tty=m.tty,
-                name=m.name,
-                ingredients=m.ingredients,
-                brands=m.brands,
-                products=m.products,
-            )
-            for m in medicines
-        ],
-        conditions=[
-            ConditionOut(
-                id=c.topic_id,
-                title=c.title,
-                also_called=c.also_called,
-                summary=c.summary,
-                url=c.url,
-            )
-            for c in conditions
-        ],
-    )
 
 
 @router.post("/{source}", status_code=202)

@@ -14,6 +14,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
+import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.camerachat import CAMERA_SEE_OP, CAMERA_TALK_OP
@@ -47,6 +48,8 @@ from jbrain.external.research_corpus import delete_report as delete_research_rep
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.queue import JobEnqueuer
 
+log = structlog.get_logger()
+
 
 def build_connector_handlers(
     registry: ConnectorRegistry,
@@ -72,7 +75,11 @@ def _handler(
             return f"can't look that up — this session isn't scoped to {connector.domain}."
         missed = ""
         if local is not None:
-            answer = await local(arguments, ctx)
+            try:
+                answer = await local(arguments, ctx)
+            except Exception as exc:  # noqa: BLE001 — a broken table falls back, as before
+                log.warning("connector.local_lookup_failed", connector=name, error=repr(exc))
+                answer = Miss("")
             if not isinstance(answer, Miss):
                 return answer
             missed = f"{answer.reason} " if answer.reason else ""
@@ -114,8 +121,8 @@ def _handler(
             f"{missed}That needs an off-box lookup, which I won't make on my own. I've staged it"
             f" for your approval (proposal {prop_id}) — it calls {request.url} with"
             f" {request.query}, and nothing leaves the box until you approve.",
-            # Nothing left the box. Every connector tool ends here, so this one phrase covers
-            # the whole family — and it must not read like an answer that came back.
+            # Nothing left the box. Every staged connector call ends here, so this one phrase
+            # covers the whole family — and it must not read like an answer that came back.
             result_brief="staged, nothing sent",
         )
 

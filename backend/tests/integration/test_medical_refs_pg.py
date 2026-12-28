@@ -139,6 +139,7 @@ def _rxnorm_zip() -> bytes:
         _conso("6809", "TMSY", "metFORMIN"),
         _conso("6809", "SU", "METFORMIN", sab="MTHSPL"),
         _conso("151827", "BN", "Glucophage"),
+        _conso("284743", "BN", "Glucovance"),
         _conso("235743", "PIN", "metformin hydrochloride"),
         _conso("4815", "IN", "glyburide"),
         _conso("285129", "MIN", "glyburide / metformin"),
@@ -152,6 +153,8 @@ def _rxnorm_zip() -> bytes:
     ]
     rel = [
         _rel("6809", "tradename_of", "151827"),
+        _rel("6809", "tradename_of", "284743"),
+        _rel("4815", "tradename_of", "284743"),
         _rel("6809", "form_of", "235743"),
         _rel("6809", "has_part", "285129"),
         _rel("4815", "has_part", "285129"),
@@ -245,32 +248,38 @@ async def test_import_then_lookup(maker: async_sessionmaker, tmp_path: Path) -> 
     rx, mp = states["rxnorm"], states["medlineplus"]
     assert rx.state == "ready", rx.error
     assert rx.release == "2026-12-07"
-    # metformin, Glucophage, the salt, glyburide, the combination, the two tablets and the
-    # pill with a hostile name; not the retired one, nor the component (SCDC).
-    assert rx.rows == 8
+    # metformin, Glucophage, Glucovance, the salt, glyburide, the combination, the two
+    # tablets and the pill with a hostile name; not the retired one, nor the component (SCDC).
+    assert rx.rows == 9
     assert mp.state == "ready", mp.error
     assert (mp.rows, mp.release) == (2, "2026-12-26")
     assert not [p for p in (tmp_path / "blobs").rglob("*") if p.is_file()]
 
     met = await refs.lookup_medicines(maker, NARROWED, "metformin")
     assert met[0].name == "metformin" and met[0].tty == "IN"
-    assert met[0].brands == "Glucophage"
+    # Single-ingredient brands before combination ones.
+    assert met[0].brands == "Glucophage; Glucovance"
     assert met[0].products == "metformin hydrochloride 500 MG Oral Tablet"
     brand = (await refs.lookup_medicines(maker, NARROWED, "Glucophage"))[0]
     assert (brand.tty, brand.ingredients) == ("BN", "metformin")
     assert brand.products == "metformin hydrochloride 500 MG Oral Tablet [Glucophage]"
     combo = next(m for m in met if m.tty == "MIN")
     assert combo.ingredients == "glyburide; metformin"
+    # A combination's brand is the one made of exactly its ingredients.
+    assert combo.brands == "Glucovance"
     tablet = (await refs.lookup_medicines(maker, NARROWED, "metformin 500"))[0]
     assert tablet.tty == "SCD"
     assert tablet.synonyms == "metFORMIN HCl 500 MG Oral Tablet"
     assert tablet.brands == "Glucophage"
     sbd = next(m for m in await refs.lookup_medicines(maker, NARROWED, "glucophage 500"))
     assert sbd.tty == "SBD" and sbd.ingredients == "metformin"
-    # Widened to OR when every word together finds nothing.
-    assert (await refs.lookup_medicines(maker, NARROWED, "metformin unobtainium"))[0].name == (
-        "metformin"
-    )
+    # Widened to the name alone when a strength or form finds nothing, but never to some
+    # other drug that shares a word.
+    assert (await refs.lookup_medicines(maker, NARROWED, "metformin 250 mg chewable"))[
+        0
+    ].name == "metformin"
+    assert await refs.lookup_medicines(maker, NARROWED, "zorblax tablet") == []
+    assert await refs.lookup_medicines(maker, NARROWED, "metformin unobtainium") == []
     assert await refs.lookup_medicines(maker, NARROWED, "unobtainium") == []
     assert await refs.lookup_medicines(maker, NARROWED, " ") == []
     assert await refs.lookup_medicines(maker, NARROWED, "egg & | !( ':*") is not None
@@ -283,6 +292,8 @@ async def test_import_then_lookup(maker: async_sessionmaker, tmp_path: Path) -> 
     assert hbp[0].url == "https://medlineplus.gov/highbloodpressure.html"
     assert (await refs.lookup_conditions(maker, NARROWED, "preeclampsia"))[0].topic_id == "1508"
     assert await refs.lookup_conditions(maker, NARROWED, "hola") == []
+    # Every word must match: a stray word in the summaries is no answer.
+    assert await refs.lookup_conditions(maker, NARROWED, "my strange blood thing") == []
 
 
 async def test_reimport_swaps_and_remove_clears(maker: async_sessionmaker, tmp_path: Path) -> None:
@@ -290,7 +301,7 @@ async def test_reimport_swaps_and_remove_clears(maker: async_sessionmaker, tmp_p
     await _import(maker, tmp_path)
     await _import(maker, tmp_path)
     async with scoped_session(maker, OWNER) as s:
-        assert (await s.execute(text("SELECT count(*) FROM app.medicine_refs"))).scalar() == 8
+        assert (await s.execute(text("SELECT count(*) FROM app.medicine_refs"))).scalar() == 9
     await refs.remove(maker, OWNER, "rxnorm")
     assert await refs.lookup_medicines(maker, OWNER, "metformin") == []
     assert (await refs.states(maker, OWNER))["rxnorm"].state == "idle"
@@ -439,18 +450,12 @@ async def test_the_settings_routes(
             await asyncio.sleep(0.1)
         assert mp["state"] == "failed"
         assert mp["error"] == "the box is offline"
-        found = client.get("/api/medical/refs/lookup", params={"q": "aspirin"}).json()
-        assert found["medicines"][0]["name"] == "aspirin"
-        assert (
-            client.get("/api/medical/refs/lookup", params={"q": "headache"}).json()["conditions"][
-                0
-            ]["title"]
-            == "Headache"
+        assert client.get("/api/medical/refs/lookup", params={"q": "aspirin"}).status_code in (
+            404,
+            405,
         )
         assert client.delete("/api/medical/refs/rxnorm").status_code == 204
-        assert (
-            client.get("/api/medical/refs/lookup", params={"q": "aspirin"}).json()["medicines"]
-            == []
-        )
+        async with scoped_session(maker, OWNER) as s:
+            assert (await s.execute(text("SELECT count(*) FROM app.medicine_refs"))).scalar() == 0
     finally:
         client.__exit__(None, None, None)

@@ -39,6 +39,9 @@ MAX_SUMMARY = 4000
 # 4,000 topics in 30 MB (2026-12-26); these leave years of room and stop a broken file.
 MAX_ROWS = 20_000_000
 MAX_XML_BYTES = 400_000_000
+# RXNREL is 200 MB unpacked (2026-12-07). ZipExtFile never reads past a member's declared
+# size, so refusing a large declared size is what stops a zip bomb.
+MAX_RRF_BYTES = 2_000_000_000
 _PROGRESS_EVERY_S = 1.0
 _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
@@ -47,6 +50,8 @@ def _rrf(zf: zipfile.ZipFile, name: str, tick: Callable[[int], None]) -> Iterato
     member = next((m for m in zf.infolist() if m.filename.endswith(f"/{name}")), None)
     if member is None:
         raise TooLarge(f"the download has no {name}")
+    if member.file_size > MAX_RRF_BYTES:
+        raise TooLarge(f"{name} unpacks past {MAX_RRF_BYTES:,} bytes")
     with zf.open(member) as raw:
         counted = _Counted(raw)
         text = io.TextIOWrapper(io.BufferedReader(counted, 1 << 20), encoding="utf-8")
@@ -107,6 +112,15 @@ def rxnorm_rows(zf: zipfile.ZipFile, tick: Callable[[int], None]) -> Iterator[tu
     for a, bs in rel["has_part"].items():
         if tty(a) == "MIN":
             ingredients[a] |= {b for b in bs if tty(b) == "IN"}
+    # A combination's brands are the brands made of exactly its ingredients (Bactrim for
+    # sulfamethoxazole / trimethoprim): RxNorm links a brand only to each ingredient.
+    by_parts = {
+        frozenset(ins): cui for cui, ins in ingredients.items() if tty(cui) == "MIN" and ins
+    }
+    for bn in [c for c in ingredients if tty(c) == "BN"]:
+        combo = by_parts.get(frozenset(ingredients[bn]))
+        if combo is not None and len(ingredients[bn]) > 1:
+            brands[combo].add(bn)
     for a, bs in rel["form_of"].items():
         if tty(a) == "PIN":
             ingredients[a] |= {b for b in bs if tty(b) == "IN"}
@@ -145,7 +159,7 @@ def rxnorm_rows(zf: zipfile.ZipFile, tick: Callable[[int], None]) -> Iterator[tu
                 ingredients[sbd] |= ingredients.get(scd, set())
                 brands[scd] |= brands.get(sbd, set())
 
-    def joined(cuis: set[str], limit: int | None = None) -> str:
+    def joined(cuis: set[str], limit: int | None = None, budget: int = 1000) -> str:
         # Single-ingredient products before combinations, so "metformin" lists metformin
         # tablets before the dozens of pills it shares with something else.
         order = sorted(
@@ -153,9 +167,17 @@ def rxnorm_rows(zf: zipfile.ZipFile, tick: Callable[[int], None]) -> Iterator[tu
             key=lambda c: (len(ingredients.get(c, ())), name(c).lower()),
         )
         found = list(dict.fromkeys(name(c) for c in order))
-        if limit is not None and len(found) > limit:
-            return "; ".join(found[:limit]) + f"; and {len(found) - limit} more"
-        return "; ".join(found)
+        # Whole names within the column's budget, with room kept for the count of the rest,
+        # so a long list never ends mid-name or loses how many it left out.
+        shown: list[str] = []
+        used = 0
+        for n in found[:limit]:
+            if used + len(n) + 2 > budget - 20:
+                break
+            shown.append(n)
+            used += len(n) + 2
+        rest = len(found) - len(shown)
+        return "; ".join(shown) + (f"; and {rest} more" if rest and shown else "")
 
     for cui, (kind, title) in names.items():
         seen = {title.lower()}
@@ -169,9 +191,9 @@ def rxnorm_rows(zf: zipfile.ZipFile, tick: Callable[[int], None]) -> Iterator[tu
             kind,
             title[:500],
             "; ".join(other)[:1000],
-            joined(ingredients.get(cui, set()))[:1000],
-            joined(brands.get(cui, set()), MAX_PRODUCTS)[:1000],
-            joined(products.get(cui, set()), MAX_PRODUCTS)[:2000],
+            joined(ingredients.get(cui, set())),
+            joined(brands.get(cui, set()), MAX_PRODUCTS),
+            joined(products.get(cui, set()), MAX_PRODUCTS, budget=2000),
         )
 
 
@@ -205,7 +227,8 @@ def medlineplus_rows(stream: IO[bytes]) -> Iterator[tuple[object, ...]]:
                 "; ".join(names)[:1000],
                 summary_text(summary),
                 "; ".join(groups)[:500],
-                (el.get("url") or "")[:500],
+                # Only MedlinePlus' own pages, should a link ever be shown as one.
+                url if (url := el.get("url") or "").startswith("https://medlineplus.gov/") else "",
             )
         el.clear()
 

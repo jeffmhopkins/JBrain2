@@ -243,3 +243,20 @@ async def test_the_scope_check_runs_before_the_local_lookup() -> None:
     )["lookup_condition"]
     assert "isn't scoped to health" in await tool({"name": "migraine"}, general)
     assert called == []
+
+
+async def test_a_broken_local_lookup_falls_back_to_staging() -> None:
+    from jbrain.agent.medicaltools import Miss
+
+    async def broken(arguments: dict, ctx: ToolContext) -> Miss:
+        raise RuntimeError("relation app.medicine_refs does not exist")
+
+    proposals = FakeProposals()
+    tool = build_connector_handlers(
+        REGISTRY,
+        proposals,  # type: ignore[arg-type]
+        {"lookup_medication": broken},
+    )["lookup_medication"]
+    out = await tool({"name": "metformin"}, HEALTH)
+    assert out.startswith("That needs an off-box lookup")
+    assert len(proposals.staged) == 1

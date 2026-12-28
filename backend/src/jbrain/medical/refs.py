@@ -22,6 +22,7 @@ import contextlib
 import re
 import time
 import zipfile
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -38,7 +39,6 @@ from jbrain.food.refs import (
     RefFile,
     _copy_from_child,
     _download_pinned,
-    _http_get,
 )
 from jbrain.storage import BlobStore
 
@@ -68,7 +68,7 @@ RXNORM = MedSource(
     url="https://download.nlm.nih.gov/rxnorm/RxNorm_full_prescribe_current.zip",
     cap=400_000_000,
     expected=75_153_777,  # 2026-12-07 release
-    # 2026-12-28: 75 MB download, 33,250 rows, about 40 MB in the table with its index.
+    # 2026-12-28: 75 MB download, 33,250 rows, 17 MB in the table with its index.
     needs_free=1_000_000_000,
 )
 MEDLINEPLUS = MedSource(
@@ -87,6 +87,50 @@ _MEDLINEPLUS_FILE = re.compile(
     r"https://medlineplus\.gov/xml/mplus_topics_compressed_(\d{4}-\d{2}-\d{2})\.zip"
 )
 _PAGE_CAP = 2_000_000
+# Every hop of a download, redirects included, stays on NLM's own hosts over HTTPS.
+_NLM_HOSTS = frozenset({"download.nlm.nih.gov", "medlineplus.gov", "www.nlm.nih.gov"})
+# What a drug query may carry besides the drug's name: a strength, a unit, a form. Widening
+# drops these and keeps every name word, so "zorblax tablet" stays a miss instead of
+# answering with some other tablet.
+_DOSE_WORDS = frozenset(
+    {
+        "mg",
+        "mcg",
+        "g",
+        "ml",
+        "unt",
+        "unit",
+        "units",
+        "iu",
+        "hr",
+        "tablet",
+        "tablets",
+        "tab",
+        "capsule",
+        "capsules",
+        "cap",
+        "oral",
+        "solution",
+        "suspension",
+        "injection",
+        "cream",
+        "ointment",
+        "patch",
+        "spray",
+        "drops",
+        "er",
+        "xr",
+        "sr",
+        "dr",
+        "extended",
+        "release",
+        "chewable",
+        "pill",
+        "pills",
+        "dose",
+        "daily",
+    }
+)
 _RXNORM_README = re.compile(r"Readme_Full_Prescribe_(\d{2})(\d{2})(\d{4})\.txt$")
 FETCH_TIMEOUT_S = 30 * 60
 _PROGRESS_WRITE_S = 2.0
@@ -178,7 +222,16 @@ async def lookup_medicines(
         strict = await _strict(session, query)
         if not strict:
             return []
-        for tq in (strict, strict.replace("&", "|")):
+        # Widened once, to the name words alone, when the strength or form finds nothing.
+        name_only = " ".join(
+            w
+            for w in re.split(r"\s+", query)
+            if w and w.lower() not in _DOSE_WORDS and not any(c.isdigit() for c in w)
+        )
+        wider = await _strict(session, name_only) if name_only != query else None
+        for tq in (strict, wider):
+            if not tq:
+                continue
             rows = await session.execute(
                 text(
                     "SELECT rxcui, tty, name, synonyms, ingredients, brands, products"
@@ -205,7 +258,9 @@ async def lookup_conditions(
     limit: int = CONDITION_LIMIT,
 ) -> list[ConditionRef]:
     """The closest MedlinePlus topics to `query`: a title or other name that is the query
-    itself first, then the topics whose title and other names match best."""
+    itself first, then the topics whose title and other names match best. Every word must
+    match: an OR over the summaries would answer "my strange skin thing" with Skin Aging, and
+    a wrong topic is worse than the online lookup a miss stages."""
     query = query.strip()[:200]
     if not query:
         return []
@@ -213,22 +268,18 @@ async def lookup_conditions(
         strict = await _strict(session, query)
         if not strict:
             return []
-        for tq in (strict, strict.replace("&", "|")):
-            rows = await session.execute(
-                text(
-                    "SELECT topic_id, title, also_called, summary, groups, url"
-                    " FROM app.condition_refs WHERE search @@ CAST(:tq AS tsquery)"
-                    " ORDER BY (lower(title) = lower(:q)"
-                    "   OR lower(:q) = ANY(string_to_array(lower(also_called), '; '))) DESC,"
-                    " ts_rank(search, CAST(:tq AS tsquery)) DESC, length(title), topic_id"
-                    " LIMIT :limit"
-                ),
-                {"tq": tq, "q": query, "limit": limit},
-            )
-            found = [ConditionRef(*r) for r in rows]
-            if found:
-                return found
-        return []
+        rows = await session.execute(
+            text(
+                "SELECT topic_id, title, also_called, summary, groups, url"
+                " FROM app.condition_refs WHERE search @@ CAST(:tq AS tsquery)"
+                " ORDER BY (lower(title) = lower(:q)"
+                "   OR lower(:q) = ANY(string_to_array(lower(also_called), '; '))) DESC,"
+                " ts_rank(search, CAST(:tq AS tsquery)) DESC, length(title), topic_id"
+                " LIMIT :limit"
+            ),
+            {"tq": strict, "q": query, "limit": limit},
+        )
+        return [ConditionRef(*r) for r in rows]
 
 
 async def release(
@@ -396,6 +447,27 @@ class _Progress:
             )
 
 
+async def _nlm_get(url: str) -> AsyncGenerator[bytes]:
+    """`food.refs._http_get` for NLM: the same streaming, but a redirect is followed only to
+    HTTPS on NLM's own hosts, so neither download can be sent somewhere the owner didn't pick."""
+
+    async def check(request: httpx.Request) -> None:
+        if request.url.scheme != "https" or request.url.host not in _NLM_HOSTS:
+            raise Mismatch(f"{request.url}: not an NLM download host")
+
+    async with (
+        httpx.AsyncClient(
+            follow_redirects=True,
+            timeout=httpx.Timeout(60.0),
+            event_hooks={"request": [check]},
+        ) as client,
+        client.stream("GET", url) as reply,
+    ):
+        reply.raise_for_status()
+        async for chunk in reply.aiter_bytes(1 << 20):
+            yield chunk
+
+
 # --- import -------------------------------------------------------------------------------------
 
 _MEDICINE_COLUMNS = ["rxcui", "tty", "name", "synonyms", "ingredients", "brands", "products"]
@@ -452,7 +524,7 @@ class Imports:
     """One download at a time for each source, in this process."""
 
     running: dict[str, asyncio.Task[None]] = field(default_factory=dict)
-    get: Getter = _http_get
+    get: Getter = _nlm_get
 
     def busy(self, source: str) -> bool:
         task = self.running.get(source)
@@ -478,7 +550,7 @@ async def run_import(
     ctx: SessionContext,
     blobs: BlobStore,
     src: MedSource,
-    get: Getter = _http_get,
+    get: Getter = _nlm_get,
 ) -> None:
     """Download `src`, parse it, swap its rows in. Every failure ends in the source's row as
     `failed` with a reason the PWA shows, the old rows still in place."""
