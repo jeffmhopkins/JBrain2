@@ -170,7 +170,7 @@ def test_system_prompt_pinned_to_its_version() -> None:
     digest = hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest()
     assert (SYSTEM_VERSION, digest) == (
         "agent-system-v17",
-        "d71f43373608c16949ffc79790f3ddf564f65e6fe84ab814ee5f11cbe9a606e0",
+        "ec29b41013ee3ac10b052f54acbeb23f286a7f7d127a5a45258ed45f59b2a569",
     )
 
 

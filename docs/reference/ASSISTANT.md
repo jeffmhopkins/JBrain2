@@ -184,7 +184,7 @@ execution in the agent**.
 > `run_python`: counting or finding a letter, spelling, anagrams, palindromes, word and
 > character counts, items in a list, alphabetical order, comparing decimals. Measured
 > 2026-12-28 on the box: 1 tool call in 8 such probes before (Brain said six days hold a "d"),
-> 12 of 12 after, and no Python on 8 ordinary questions (a capital, a definition, a poem).
+> 12 of 12 after, and no Python on 8 ordinary questions (a capital, a definition, a poem). Rhymes stay out (sound, not spelling), and a length limit is drafted then checked.
 
 **Lean litmus test for any agent feature:** does it reuse the LLM adapter, the
 storage abstraction, RLS-scoped Postgres, and the existing job queue / review

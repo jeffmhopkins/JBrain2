@@ -882,7 +882,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
     pins = {
         "curator": (
             "agent-system-v17",
-            "d71f43373608c16949ffc79790f3ddf564f65e6fe84ab814ee5f11cbe9a606e0",
+            "ec29b41013ee3ac10b052f54acbeb23f286a7f7d127a5a45258ed45f59b2a569",
         ),
         "teacher": (
             "agent-teacher-v4",
@@ -905,7 +905,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v135: letter, spelling, count, alphabetical and decimal questions go to run_python.
         "jerv": (
             "agent-jerv-v135",
-            "3d77c8c5efaa6bb6fc54c1df3ad3a6f0a64b9a8fd3427e9fb612cca18d78bb1c",
+            "e98707b6b87bb9076016abefe69158b4f1a196d8c4171991019a27ec70d423f5",
         ),
         "archivist": (
             "agent-archivist-v16",
