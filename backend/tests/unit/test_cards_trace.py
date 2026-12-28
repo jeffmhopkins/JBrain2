@@ -2,6 +2,7 @@
 streamed into the step it belongs to, each card named as it is found, and a failed step
 marked without stopping the rest."""
 
+import asyncio
 import json
 from typing import Any
 
@@ -9,6 +10,7 @@ import httpx
 import pytest
 
 from jbrain import media
+from jbrain.cards import trace as trace_mod
 from jbrain.cards.catalog import CardCatalog
 from jbrain.cards.pipeline import CardScanner
 from jbrain.cards.read import CARDS_TASK
@@ -160,3 +162,66 @@ async def test_thinking_keeps_its_end_and_a_step_raised_out_of_reads_failed() ->
 def test_a_card_with_no_name_or_number_still_has_a_label() -> None:
     assert card_label("Eevee", None) == "Eevee"
     assert card_label("", "1/10") == "Unnamed card 1/10"
+
+
+async def test_a_stray_control_character_is_dropped_and_a_failed_write_costs_nothing() -> None:
+    async def refuse(steps: list[dict[str, Any]]) -> None:
+        raise RuntimeError("jsonb said no")
+
+    trace = ScanTrace(refuse)
+    async with trace.step("read", "Reading\x00 photo 1 of 1") as step:
+        step.think("a\x00b\nc\x07")
+        step.end("Found\x00 1 card")
+    (stored,) = trace.as_json()
+    assert stored["reasoning"] == "ab\nc" and stored["detail"] == "Found 1 card"
+    assert stored["title"] == "Reading photo 1 of 1" and stored["state"] == "done"
+
+
+async def test_a_canceled_step_reads_canceled() -> None:
+    trace = ScanTrace()
+
+    async def run() -> None:
+        async with trace.step("read", "Reading photo 1 of 1"):
+            await asyncio.sleep(10)
+
+    task = asyncio.create_task(run())
+    await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert trace.steps[0].state == "failed" and trace.steps[0].detail == "canceled"
+
+
+async def test_a_long_trace_keeps_only_the_end_of_finished_thinking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(trace_mod, "MAX_TOTAL_REASONING_CHARS", 100)
+    monkeypatch.setattr(trace_mod, "KEPT_DONE_CHARS", 10)
+    stored: list[list[dict[str, Any]]] = []
+
+    async def flush(steps: list[dict[str, Any]]) -> None:
+        stored.append(steps)
+
+    trace = ScanTrace(flush)
+    for i in range(3):
+        async with trace.step("read", f"Reading photo {i + 1} of 3") as step:
+            step.think("x" * 60 + str(i))
+    lengths = [len(s["reasoning"]) for s in stored[-1]]
+    # The oldest finished steps are trimmed until the whole fits; the newest keeps its all.
+    assert lengths == [10, 10, 61] and stored[-1][0]["reasoning"].endswith("0")
+
+
+async def test_a_watch_runs_beside_the_routers_own_sink_and_a_failing_one_is_ignored() -> None:
+    seen: list[str] = []
+
+    async def router_sink(part: Any) -> None:
+        seen.append("router")
+
+    async def broken(part: Any) -> None:
+        raise RuntimeError("no")
+
+    with live.watching(broken), live.listening(router_sink):
+        await live.heard(ReasoningChunk("x"))
+    assert seen == ["router"]
+    await live.heard(ReasoningChunk("outside"))
+    assert seen == ["router"]

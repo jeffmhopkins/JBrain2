@@ -46,9 +46,11 @@ export function foundSoFar(steps: readonly TraceStep[]): string[] {
 export function ScanSteps({ steps, live }: { steps: readonly TraceStep[]; live: boolean }) {
   return (
     <ol className="cv-steps">
-      {steps.map((step, i) => (
+      {steps.map((step) => (
         <StepRow
-          key={`${i}-${step.started_at}`}
+          // By what the step is, not where it sits: the card sheet shows a filtered few, and a
+          // row's open thinking must stay with its step as the trace grows.
+          key={`${step.started_at}|${step.kind}|${step.title}`}
           step={step}
           live={live && step.state === "active"}
         />

@@ -107,7 +107,7 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
   zoom in on a number, look a card up, and the last word) with the cards it was about, what
   it found in words, and the model's thinking as it streams (`llm.live.watching`, a caller's
   own watch on the parts of every call it makes, beside the router's narration). The job
-  writes the list onto the stack (`card_stacks.trace`, migration 0413) about once a second
+  writes the list onto the stack (`card_stacks.trace`, migration 0413, with a `scan_id` so a scan taken over as stuck stops writing over the new one; thinking is cleaned of control characters, a failed write never fails the scan, and past 200,000 characters in all a finished step keeps the last 1,500) about once a second
   while it runs, which also keeps a working scan from reading as stuck, and keeps it after.
   The screen shows the step it is on, the cards found so far and a timeline whose live step
   has its thinking open; after the scan it folds into **How the box read them**, and a card's

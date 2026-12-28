@@ -10,6 +10,7 @@ grows, at most once a `every_s`, and it stays there after the scan.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -17,8 +18,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+import structlog
+
 from jbrain.llm import live
 from jbrain.llm.types import ReasoningChunk, StreamPart
+
+log = structlog.get_logger()
 
 StepKind = Literal["frames", "read", "zoom", "match", "done", "stopped"]
 StepState = Literal["active", "done", "failed"]
@@ -27,8 +32,22 @@ StepState = Literal["active", "done", "failed"]
 # many cards would otherwise put a long stack's whole trace past what a poll should carry.
 MAX_REASONING_CHARS = 8000
 MAX_DETAIL_CHARS = 300
+# A long clip is hundreds of steps, written whole once a second and polled whole every two:
+# past this much thinking in all, a finished step keeps only its last `KEPT_DONE_CHARS`.
+MAX_TOTAL_REASONING_CHARS = 200_000
+KEPT_DONE_CHARS = 1500
 
 Flush = Callable[[list[dict[str, Any]]], Awaitable[None]]
+
+
+def _clean(text: str) -> str:
+    """Postgres jsonb refuses a NUL, and the thinking is text a printed card can steer: a
+    stray control character must not wedge the scan's writes."""
+    return "".join(ch for ch in text if ch.isprintable() or ch in "\n\t")
+
+
+def _tail(text: str, limit: int) -> str:
+    return text if len(text) <= limit else "…" + text[-(limit - 1) :]
 
 
 def card_label(name: str | None, number: str | None) -> str:
@@ -49,24 +68,21 @@ class Step:
     _t0: float = field(default_factory=time.perf_counter, repr=False)
 
     def think(self, text: str) -> None:
-        joined = self.reasoning + text
-        if len(joined) > MAX_REASONING_CHARS:
-            joined = "…" + joined[-(MAX_REASONING_CHARS - 1) :]
-        self.reasoning = joined
+        self.reasoning = _tail(self.reasoning + _clean(text), MAX_REASONING_CHARS)
 
     def fail(self, detail: str) -> None:
         self.state = "failed"
-        self.detail = detail[:MAX_DETAIL_CHARS]
+        self.detail = _clean(detail)[:MAX_DETAIL_CHARS]
 
     def end(self, detail: str | None = None) -> None:
         if detail is not None:
-            self.detail = detail[:MAX_DETAIL_CHARS]
+            self.detail = _clean(detail)[:MAX_DETAIL_CHARS]
 
     def as_json(self) -> dict[str, Any]:
         return {
             "kind": self.kind,
-            "title": self.title,
-            "cards": list(self.cards),
+            "title": _clean(self.title),
+            "cards": [_clean(c) for c in self.cards],
             "detail": self.detail,
             "reasoning": self.reasoning,
             "state": self.state,
@@ -88,14 +104,29 @@ class ScanTrace:
     def as_json(self) -> list[dict[str, Any]]:
         return [s.as_json() for s in self.steps]
 
+    def _trim(self) -> None:
+        total = sum(len(s.reasoning) for s in self.steps)
+        for step in self.steps:
+            if total <= MAX_TOTAL_REASONING_CHARS:
+                return
+            if step.state != "active" and len(step.reasoning) > KEPT_DONE_CHARS:
+                total -= len(step.reasoning) - KEPT_DONE_CHARS
+                step.reasoning = _tail(step.reasoning, KEPT_DONE_CHARS)
+
     async def flush(self, *, force: bool = False) -> None:
+        """Store the steps so far. Best effort: the trace explains the scan, and a write that
+        fails must never be what fails it."""
         if self._flush is None:
             return
         now = time.monotonic()
         if not force and now - self._last < self._every_s:
             return
         self._last = now
-        await self._flush(self.as_json())
+        self._trim()
+        try:
+            await self._flush(self.as_json())
+        except Exception:  # noqa: BLE001 - a lost write costs a view, never the scan
+            log.warning("cards.trace_flush_failed", exc_info=True)
 
     @contextlib.asynccontextmanager
     async def step(
@@ -116,6 +147,9 @@ class ScanTrace:
         try:
             with live.watching(heard):
                 yield step
+        except asyncio.CancelledError:
+            step.fail("canceled")
+            raise
         except Exception as exc:
             step.fail(str(exc) or type(exc).__name__)
             raise

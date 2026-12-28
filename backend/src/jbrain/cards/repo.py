@@ -77,6 +77,8 @@ class Stack:
     cards: tuple[StoredCard, ...] = field(default=())
     # The scan's steps (cards/trace.py); read by `get` alone, since a list has no use for it.
     trace: tuple[dict[str, Any], ...] = field(default=())
+    # The scan that owns the stack now; a job writes only while it still holds it.
+    scan_id: str = ""
 
     @property
     def kept(self) -> list[StoredCard]:
@@ -102,13 +104,18 @@ class Stack:
 
 _STACK_FIELDS = (
     "id, title, source_kind, source_sha256s, status, error, frames, stills, share_item_id,"
-    " created_at, scanned_at"
+    " created_at, scanned_at, scan_id"
 )
 _CARD_FIELDS = (
     "id, position, kind, name, number, set_name, illustrator, hp, attacks, rarity,"
     " first_edition, condition, condition_notes, confidence, number_confidence, timestamp_ms,"
     " seen, crop_sha256, match, candidates, question, removed"
 )
+
+
+# A job's writes land only while its scan still owns the stack (a null `:scan` is a caller with
+# no scan of its own, such as a test).
+_HELD = " AND (cast(:scan AS uuid) IS NULL OR scan_id = cast(:scan AS uuid))"
 
 
 def _stack(
@@ -128,6 +135,7 @@ def _stack(
         scanned_at=row.scanned_at,
         cards=tuple(cards),
         trace=tuple(trace),
+        scan_id=str(row.scan_id),
     )
 
 
@@ -255,7 +263,7 @@ class CardStackRepo:
                 await session.execute(
                     text(
                         "UPDATE app.card_stacks SET status = 'scanning', error = NULL,"
-                        " trace = '[]'::jsonb, updated_at = now()"
+                        " trace = '[]'::jsonb, scan_id = gen_random_uuid(), updated_at = now()"
                         f" WHERE id = cast(:id AS uuid){guard}"
                         f" RETURNING {_STACK_FIELDS}"
                     ),
@@ -275,6 +283,7 @@ class CardStackRepo:
         crops: Mapping[str, bytes] | None = None,
         blobs: BlobStore | None = None,
         trace: Sequence[dict[str, Any]] = (),
+        scan_id: str | None = None,
     ) -> list[str] | None:
         """The scan's cards, replacing any earlier scan's, with each crop's digest. Returns the
         replaced cards' crop digests (for the caller to free), or None when the stack was
@@ -290,13 +299,14 @@ class CardStackRepo:
                         "UPDATE app.card_stacks SET status = 'ready', error = NULL,"
                         " frames = :frames, stills = :stills, scanned_at = now(),"
                         " trace = cast(:trace AS jsonb), updated_at = now()"
-                        " WHERE id = cast(:id AS uuid) RETURNING id"
+                        f" WHERE id = cast(:id AS uuid){_HELD} RETURNING id"
                     ),
                     {
                         "id": stack_id,
                         "frames": frames,
                         "stills": stills,
                         "trace": json.dumps(list(trace)),
+                        "scan": scan_id,
                     },
                 )
             ).first()
@@ -367,19 +377,29 @@ class CardStackRepo:
         stack_id: str,
         error: str,
         trace: Sequence[dict[str, Any]] = (),
+        scan_id: str | None = None,
     ) -> None:
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 text(
                     "UPDATE app.card_stacks SET status = 'failed', error = :error,"
                     " trace = cast(:trace AS jsonb), updated_at = now()"
-                    " WHERE id = cast(:id AS uuid)"
+                    f" WHERE id = cast(:id AS uuid){_HELD}"
                 ),
-                {"id": stack_id, "error": error[:500], "trace": json.dumps(list(trace))},
+                {
+                    "id": stack_id,
+                    "error": error[:500],
+                    "trace": json.dumps(list(trace)),
+                    "scan": scan_id,
+                },
             )
 
     async def set_trace(
-        self, ctx: SessionContext, stack_id: str, trace: Sequence[dict[str, Any]]
+        self,
+        ctx: SessionContext,
+        stack_id: str,
+        trace: Sequence[dict[str, Any]],
+        scan_id: str | None = None,
     ) -> None:
         """The steps so far, while the scan runs. It touches `updated_at` too, so a scan that
         is visibly working is never taken over as stuck."""
@@ -387,9 +407,9 @@ class CardStackRepo:
             await session.execute(
                 text(
                     "UPDATE app.card_stacks SET trace = cast(:trace AS jsonb), updated_at = now()"
-                    " WHERE id = cast(:id AS uuid) AND status = 'scanning'"
+                    f" WHERE id = cast(:id AS uuid) AND status = 'scanning'{_HELD}"
                 ),
-                {"id": stack_id, "trace": json.dumps(list(trace))},
+                {"id": stack_id, "trace": json.dumps(list(trace)), "scan": scan_id},
             )
 
     async def update_card(

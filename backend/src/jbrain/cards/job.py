@@ -89,8 +89,10 @@ class CardScanJob:
             return
         crops: dict[str, bytes] = {}
 
+        scan_id = stack.scan_id or None
+
         async def store(steps: list[dict[str, Any]]) -> None:
-            await self._repo.set_trace(ctx, stack_id, steps)
+            await self._repo.set_trace(ctx, stack_id, steps, scan_id)
 
         trace = ScanTrace(store)
         try:
@@ -117,6 +119,7 @@ class CardScanJob:
                 crops=crops,
                 blobs=self._blobs,
                 trace=trace.as_json(),
+                scan_id=scan_id,
             )
         except Exception as exc:  # noqa: BLE001 — any failure is the screen's Scan again
             # Never left `scanning`: the screen would refuse Scan again for good. A save
@@ -125,7 +128,7 @@ class CardScanJob:
             reason = _reason(exc)
             trace.steps = [s for s in trace.steps if s.kind != "done"]
             await trace.note("stopped", "The scan stopped", reason)
-            await self._repo.fail_scan(ctx, stack_id, reason, trace.as_json())
+            await self._repo.fail_scan(ctx, stack_id, reason, trace.as_json(), scan_id)
             # A save that failed part way may have stored pictures its rolled-back rows no
             # longer hold.
             await self._free(ctx, list(crops))

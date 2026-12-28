@@ -329,6 +329,16 @@ async def test_a_failed_scan_says_why_and_a_deleted_stack_is_skipped(
     await repo.set_trace(OWNER, stack.id, [{"kind": "read", "title": "Reading photo 1 of 1"}])
     live = await repo.get(OWNER, stack.id)
     assert live is not None and live.trace[0]["title"] == "Reading photo 1 of 1"
+    # Taken over: the old scan's writes no longer land on the new one.
+    old_scan = live.scan_id
+    await _age(maker, stack.id)
+    taken = await repo.start_scan(OWNER, stack.id, take_over=True)
+    assert taken is not None and taken.scan_id != old_scan
+    await repo.set_trace(OWNER, stack.id, [{"kind": "read", "title": "stale"}], old_scan)
+    assert await repo.save_scan(OWNER, stack.id, [], frames=1, stills=1, scan_id=old_scan) is None
+    await repo.fail_scan(OWNER, stack.id, "stale", scan_id=old_scan)
+    held = await repo.get(OWNER, stack.id)
+    assert held is not None and held.status == "scanning" and held.trace == ()
 
     await _BrokenScan(maker, blobs, router, error=OSError("disk")).run({"stack_id": stack.id}, ctx)
     again = await repo.get(OWNER, stack.id)
