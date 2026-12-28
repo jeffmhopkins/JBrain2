@@ -19,6 +19,7 @@ from jbrain.llm import retry
 _DEPLOY = Path(__file__).resolve().parents[3] / "deploy"
 _DOCKERFILE = _DEPLOY / "Dockerfile.gufo"
 _PATCHES = _DEPLOY / "patches" / "gufo"
+_NEXT = _DEPLOY / "patches" / "gufo-next"
 _SCRIPT = _PATCHES / "apply-gufo-patches.sh"
 
 
@@ -33,6 +34,44 @@ def test_the_patches_name_a_full_commit() -> None:
     assert re.fullmatch(r"[0-9a-f]{40}", pin), f"PIN {pin!r} is not a 40-char commit SHA"
     # Empty means "the PIN": one place to bump, so the image and the patches cannot disagree.
     assert _arg("GUFO_COMMIT") == ""
+
+
+def test_the_next_build_carries_the_same_patches_against_its_own_pin() -> None:
+    """The two builds are compared on the same weights and requests (G8), which means nothing
+    if one of them lacks a patch the launch line or a request relies on."""
+    pin = (_NEXT / "PIN").read_text().strip()
+    assert re.fullmatch(r"[0-9a-f]{40}", pin)
+    assert pin != (_PATCHES / "PIN").read_text().strip()
+    assert sorted(p.name for p in _NEXT.glob("*.patch")) == sorted(
+        p.name for p in _PATCHES.glob("*.patch")
+    )
+
+
+def _steps() -> str:
+    lines = _DOCKERFILE.read_text().splitlines(keepends=True)
+    return "".join(ln for ln in lines if not ln.lstrip().startswith("#"))
+
+
+def _stage(name: str) -> str:
+    return _steps().split(f" AS {name}\n", 1)[1].split("\nFROM ", 1)[0]
+
+
+def test_the_current_engine_does_not_depend_on_the_next_one() -> None:
+    """Its stages must build, and stay cached, whatever the next build's files do."""
+    text = _steps()
+    current = text.split(" AS runtime\n", 1)[0] + _stage("runtime")
+    assert "gufo-next" not in current and "build-next" not in current
+    assert "FROM runtime AS with-next" in text
+
+
+def test_both_builds_get_the_same_settings() -> None:
+    """The next build repeats these because a shared stage would rebuild the current engine."""
+    build, following = _stage("build"), _stage("build-next")
+    for name in ("GUFO_EXTENSIONS", "GUFO_REPO"):
+        value = re.search(rf"^ARG {name}=.*$", build, re.M)
+        assert value and value.group(0) in following, name
+    for setting in re.findall(r"GUFO_CACHE(?:_KEY)?=\S+", build):
+        assert setting in following
 
 
 def test_patches_are_numbered_and_carry_their_plan_names() -> None:

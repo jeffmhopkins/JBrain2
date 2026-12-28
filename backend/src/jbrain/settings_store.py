@@ -22,7 +22,7 @@ from jbrain.agent.compact_override import CompactOverride
 from jbrain.coder import netmode
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import local_catalog
-from jbrain.llm.engine import Engine
+from jbrain.llm.engine import Engine, GufoBuild, parse_gufo_build
 from jbrain.llm.engine import invalidate_cached as invalidate_engine_cache
 from jbrain.llm.engine import selectable as selectable_engine
 from jbrain.llm.engine_effort import ALL_LEVELS as ENGINE_EFFORT_LEVELS
@@ -188,6 +188,8 @@ LLM_LOCAL_ENGINE_EFFECTIVE_KEY = "llm_local_engine_effective"
 # fails. Absent reads as its first entry (Qwen4 with the Q8 engram). A retired Pooled-engine pick
 # (`llm_local_flash_model`) is no longer read.
 LLM_LOCAL_GUFO_MODEL_KEY = "llm_local_gufo_model"
+# Which of the image's two Gufo programs runs (`engine.GUFO_BUILDS`); absent = the current one.
+LLM_LOCAL_GUFO_BUILD_KEY = "llm_local_gufo_build"
 
 # When the effective engine last changed and, if it is not the desired one, why — written
 # with every effective write (the switch, deploy/local-engine.sh via the CLI's --reason):
@@ -2119,6 +2121,7 @@ class SqlSettingsStore:
         caches, the settings routes, the switch — then also routes by the model that engine
         serves, and the two facts can never be read apart."""
         local_catalog.set_gufo_selection(await self.llm_local_gufo_model(ctx))
+        local_catalog.set_gufo_build(await self.llm_local_gufo_build(ctx))
         # The K/V types price the pool, so every reader that routes by the engine prices by
         # the same types (`local_catalog.set_kv_type_selection`).
         local_catalog.set_kv_type_selection(await self.llm_local_kv_types(ctx))
@@ -2160,6 +2163,14 @@ class SqlSettingsStore:
         local_catalog.set_gufo_selection(model.id)
         invalidate_engine_cache()
         return model.id
+
+    async def llm_local_gufo_build(self, ctx: SessionContext) -> GufoBuild:
+        return parse_gufo_build(await self.get(ctx, LLM_LOCAL_GUFO_BUILD_KEY, None))
+
+    async def set_llm_local_gufo_build(self, ctx: SessionContext, build: GufoBuild) -> None:
+        await self.upsert(ctx, LLM_LOCAL_GUFO_BUILD_KEY, build)
+        local_catalog.set_gufo_build(build)
+        invalidate_engine_cache()
 
     async def llm_local_engine_model(self, ctx: SessionContext, engine: Engine) -> str:
         """The selected model of the engine (`llm_local_gufo_model`)."""

@@ -73,6 +73,7 @@
 #   scripts/debug-connect.sh image-probe [--resolution tiny|small|medium|large] [--aspect A] [--model ID] "prompt"
 #   scripts/debug-connect.sh edit-probe --out out.png "prompt" first.png [ref.png [ref.png]]
 #     (One real render beside whatever is loaded, nothing stored; prints its memory cost.)
+#   scripts/debug-connect.sh engine [next|current]     # what serves; a name switches the Gufo build
 #   scripts/debug-connect.sh props <model_id>          # engine's own build / n_ctx / total_slots
 #   scripts/debug-connect.sh slots <model_id>          # per-slot state; is speculation drafting?
 #   scripts/debug-connect.sh spec-metrics <model_id>   # tokens/step + PROMPT-CACHE reuse
@@ -910,6 +911,15 @@ print(json.dumps(out))' "$res" "$OUT"
     tail=400
     [ "${1:-}" = "--tail" ] && { tail="$2"; shift 2; }
     _call GET "/api/debug/llm/upstream-logs?stream=$stream&tail=$tail"
+    ;;
+
+  engine) # [next|current] — which local engine and Gufo build serves; a name switches the build
+    case "${1:-}" in
+      "") _call GET "/api/debug/llm/engine" | _pp ;;
+      next|current)
+        _call POST "/api/debug/llm/engine" "{\"engine\": \"gufo\", \"build\": \"$1\"}" | _pp ;;
+      *) echo "usage: debug-connect.sh engine [next|current]" >&2; exit 2 ;;
+    esac
     ;;
 
   props) # <model_id> — the engine's OWN build / n_ctx / total_slots (RESIDENT models only)

@@ -23,6 +23,9 @@ _WORKFLOWS = Path(__file__).resolve().parents[3] / ".github" / "workflows"
 _GITHUB_DEFAULT_MINUTES = 360
 # Nothing this repo does legitimately takes an hour; the slowest job observed is ~6m.
 _MAX_SANE_MINUTES = 60
+# The Gufo image with both engines (GUFO_ENGINE_PLAN G8) compiles two large C++/HIP programs on a
+# 4-core runner, where one takes about 45. It runs only when Gufo's inputs change.
+_LONGER = {"ci.yml:gufo-next-image": 120}
 
 
 def _workflows() -> dict[str, dict]:
@@ -50,9 +53,10 @@ def test_no_ceiling_is_so_loose_it_stops_being_one() -> None:
         for job, spec in (wf.get("jobs") or {}).items():
             budget = spec["timeout-minutes"]
             assert isinstance(budget, int), f"{name}:{job} budget is not a number: {budget!r}"
-            assert 0 < budget <= _MAX_SANE_MINUTES, (
-                f"{name}:{job} allows {budget}m; nothing here needs more than "
-                f"{_MAX_SANE_MINUTES}m, so this is a hang waiting to be billed"
+            most = _LONGER.get(f"{name}:{job}", _MAX_SANE_MINUTES)
+            assert 0 < budget <= most, (
+                f"{name}:{job} allows {budget}m; it needs no more than "
+                f"{most}m, so this is a hang waiting to be billed"
             )
 
 

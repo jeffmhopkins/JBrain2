@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-26 (Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007, the MTP gates as serve options, dropped, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡
+> **Status:** In progress · **Last verified:** 2026-12-28 (G8: a second Gufo build in the image, upstream's main with our patches, switchable beside the current one; prior: G7: a fifth choice, Unsloth's Dynamic v3.5 re-upload of the Qwen4 Q4, offered beside the qualified build for an on-box comparison, §G7; prior: Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007, the MTP gates as serve options, dropped, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡 G8🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -817,7 +817,7 @@ llama.cpp q8e reference can no longer be run on the box: compare against Gufo's 
 and earlier recorded llama.cpp results.)
 
 ### G7 — More models on Gufo 🟡 (built; box probe owed)
-The owner asked on 2026-12-18 for four choices on this engine, with Flash-Next on "much less
+The owner asked on 2026-12-18 for four choices on this engine (a fifth, Qwen4 v3.5, joined on 2026-12-28), with Flash-Next on "much less
 kvpool", the pool "by model/quant" and "settable before switch". What upstream supports decided
 the four (Gufo at `50f23c7`, Unsloth's repos at the revisions below):
 
@@ -825,9 +825,23 @@ the four (Gufo at `50f23c7`, Unsloth's repos at the revisions below):
 |---|---|---|---|---|---|
 | Qwen4 Q4 + Q8 engram (G2's) | `qwen4-35b-a3b-q8e-gufo` | q8e's, plus shard 2 and the projector | ~24 | 1M / 1.5M / **2M** | q8_0 (owner-set) |
 | Qwen4 Q8 | `qwen4-35b-a3b-q8-gufo` | UD-Q8_K_XL at `400b9113`, its own folder, 58.9 GiB | ~38.6 | 1M / 1.5M / **2M** | q8_0 (owner-set) |
+| Qwen4 Q4 v3.5 (added 2026-12-28) | `qwen4-35b-a3b-v35-gufo` | UD-Q4_K_XL at `b068eecc` (both shards, 34.9 GiB of its own) and the BF16 projector; q8e's Q8 engram | ~24.2 | 1M / 1.5M / **2M** | q8_0 (owner-set) |
 | Flash-Next Q4 | `qwen3.8-flash-next-gufo` | UD-Q4_K_XL at `d9620119` (the revision Gufo's lock pins), the shared Q8_0 MTP head and the BF16 projector, 107.1 GiB | ~80.3 | **256k** / 384k / 512k | F16 only |
 | Flash-Next Q4 + Q8 engram | `qwen3.8-flash-next-q8e-gufo` | the Q8_0 engram file alone (50.7 GiB); everything else from the Flash-Next Q4 folder | ~80.3 | **256k** / 384k / 512k | F16 only |
 
+- **Unsloth's Dynamic v3.5 (owner, 2026-12-28).** Unsloth re-uploaded the Qwen4 quants on
+  2026-12-28 with a new recipe and imatrix, claiming the best Terminal Bench 4.1 and DeepSWE scores
+  of any GGUF and 10-20% shorter reasoning (their own benchmarks; none independent yet). Read over
+  HTTP, UD-Q4_K_XL changed only in shard 1: `token_embd.weight` IQ4_NL to Q8_0 and `output.weight`
+  Q6_K to Q8_0 (+0.38 GB), the MTP layer kept; shard 2, the Q8_0 engram, the MTP files and the
+  projectors are byte-identical. It is a fifth choice rather than a pin bump so the owner can switch
+  between the two and compare speed and quality on the box first. Gufo's lock still pins
+  `400b9113`, so upstream has not run this file. Its loader re-encodes the embedding to Q8_0
+  either way, and a Q8_0 head takes the planar and screened Q8_0 routes instead of the Q6_K ones,
+  reading about 30% more bytes for the head. With MTP on, a Q6_K head today is held twice (the
+  Q6_K copy for the target and a Q8_0 copy for the drafts), so the v3.5 build holds about 0.4 GiB
+  less. Both shards are the entry's own, because a `weights_from` entry links only the shards it
+  lacks and q8e's shard 1 is the old one; it reads q8e's engram as G2's entry does.
 - **No Flash-Next Q8.** Unsloth ships no UD-Q8_K_XL for Flash-Next, and its plain Q8_0 holds
   about 125 GiB beside its table, past the ~108 GiB the GPU maps. Gufo's model page documents
   only UD-Q4_K_XL. The owner took the Q8_0 engram table in its place (the decision card,
@@ -885,6 +899,44 @@ the four (Gufo at `50f23c7`, Unsloth's repos at the revisions below):
 
 **Exit:** each of the four loads, passes the smoke and answers a chat turn; Flash-Next's measured
 GTT is within 15% of its booking (else the overhead and cache figures move to the reading).
+
+### G8 — A second Gufo build to compare with 🟡 (built; box comparison owed)
+The owner asked on 2026-12-28 for upstream's latest Gufo, and then for it to go in "as a separate
+engine" so the two can be compared through the debug token. The image can now hold two programs:
+`gufo`, the pinned build every box runs (`deploy/patches/gufo/PIN`), and `gufo-next`, upstream's
+main at `deploy/patches/gufo-next/PIN` with the same twelve patches ported to it.
+
+- **One runs at a time.** Two loaded at once would not fit, so the choice is a setting
+  (`llm_local_gufo_build`, `current` by default) that picks the program the gateway launches. The
+  launch line is otherwise the same: weights, pool, K/V type, sessions, MTP. Each build keeps its
+  own disk prompt cache (`prompt/` and `prompt-next/`), since a cache entry is one engine's format.
+- **Switching** is `POST /api/debug/llm/engine` with `"build": "next"` (or `"current"`), the engine
+  switch that changes a model: it drains, unloads, loads, smoke-tests, and puts the previous build
+  back if any of that fails. `GET /llm/engine` reports the build that serves and the source
+  of the next one. There is no PWA control: this is a trial, and it ends by moving one PIN.
+- **A next build cannot cost the box its engine.** `deploy/local-engine.sh` builds the current
+  engine first (the Dockerfile's `runtime` stage, which nothing in the next one's stages can
+  invalidate), then `with-next` over the same tag only if that succeeds. It then reads the image
+  and writes `local-models/gufo-next.txt`, which is how the api knows. Without that file the switch
+  is refused and the config names the current program, whatever the setting says. A next build
+  that failed is tried again when its files change or the engine is refreshed, not on every update,
+  which would take the current engine down each time.
+- **What the port changed.** Upstream moved the text scheduler from C++ to Rust, so 0010 and 0011
+  carry their two request flags through its new lanes. It also folded the two frames of a video pair
+  into one weight, so 0008 brings the second frame's weight back in its own kernel, with a
+  GPU test case that nothing here can run: the box check is its first. The rest moved with their files.
+- **Cost.** An update that changes either build compiles both, with the engine down; one that
+  changes neither leaves Gufo up as before. The second program adds to the image only the store
+  paths the first one lacks.
+
+**Box comparison** (debug console), changing one thing at a time:
+1. Ops → Update, then `GET /llm/engine` shows `gufo_next_source`.
+2. Decode, time to first token and prefill on `qwen4-35b-a3b-q8e-gufo`, current build, then next.
+3. The faster build with `qwen4-35b-a3b-v35-gufo` (G7), against the same model's old file.
+4. On the next build: a video, a long chat with pictures, a tool call that streams a list.
+
+**Exit:** the next build is at least as fast and passes every check, and then its PIN and patches
+replace the current ones and `gufo-next` leaves the image; or it is not, and it leaves the same way.
 
 ## 6. Risks
 

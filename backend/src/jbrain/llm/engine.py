@@ -17,9 +17,22 @@ import os
 import time
 import weakref
 from collections.abc import Awaitable, Callable, Iterable, Mapping
+from pathlib import Path
 from typing import Literal
 
 Engine = Literal["gufo"]
+
+# Which of the two Gufo programs in the engine's image serves (GUFO_ENGINE_PLAN G8): "current",
+# the pinned one every box has run, or "next", upstream's main with the same patches, built
+# beside it so the two can be compared on the same weights. One runs at a time.
+GufoBuild = Literal["current", "next"]
+GUFO_BUILDS: tuple[GufoBuild, ...] = ("current", "next")
+DEFAULT_GUFO_BUILD: GufoBuild = "current"
+GUFO_BINARY: Mapping[GufoBuild, str] = {"current": "gufo", "next": "gufo-next"}
+# Written under the models root by deploy/local-engine.sh once the image holds the next build,
+# and removed when it does not: the api cannot look inside the engine's image. Its text names
+# the source it was built from.
+GUFO_NEXT_MARKER = "gufo-next.txt"
 
 # Gufo (GUFO_ENGINE_PLAN): a C++/HIP server for Strix Halo that serves Qwen4 and Flash-Next with
 # its own prefix cache and sessions that float, so no call names a slot.
@@ -67,6 +80,25 @@ def parse(value: object) -> Engine:
 def selectable(value: object) -> Engine:
     """A stored or supplied engine as one that can run (`parse`)."""
     return parse(value)
+
+
+def parse_gufo_build(value: object) -> GufoBuild:
+    return "next" if value == "next" else DEFAULT_GUFO_BUILD
+
+
+def gufo_next_source(root: str) -> str | None:
+    """What the image's next build was made from, or None when the image does not hold one."""
+    try:
+        text = (Path(root) / GUFO_NEXT_MARKER).read_text().strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return text or None
+
+
+def served_gufo_build(root: str, chosen: GufoBuild) -> GufoBuild:
+    """The build a config may name: the chosen one, unless the image does not hold it. A failed
+    build of the next engine must leave the box serving on the current one."""
+    return chosen if chosen == DEFAULT_GUFO_BUILD or gufo_next_source(root) else DEFAULT_GUFO_BUILD
 
 
 def config_path(root: str, engine: Engine) -> str:
