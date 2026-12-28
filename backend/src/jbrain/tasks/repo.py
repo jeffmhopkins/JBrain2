@@ -236,8 +236,10 @@ _HELD_NAMES_SQL = text(
     " FROM (SELECT 1) one"
     " LEFT JOIN app.entities ent ON ent.id = CAST(:eid_uuid AS uuid)"
 )
+# Capped by when the box got each fix, as a crossing's own time is: a phone clock running fast
+# must not read as caught up before its Tile hearings arrived.
 _REPORTED_SQL = text(
-    "SELECT max(captured_at) FROM app.location_fixes"
+    "SELECT max(LEAST(captured_at, received_at)) FROM app.location_fixes"
     " WHERE subject_id = ANY(CAST(:subjects AS uuid[])) AND captured_at > :since"
 )
 _PHONE_HEARD_SQL = text(
