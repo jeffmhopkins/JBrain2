@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable
 from typing import Literal, cast
 
 import structlog
@@ -156,6 +157,7 @@ async def live_words(
     )
     if live:
         dictate_live.warm_soon(settings.brain_tts_url)
+    _hold(request)
     return StreamingResponse(
         dictate_live.events(listen, live),
         media_type="text/event-stream",
@@ -189,7 +191,7 @@ async def dictate(
         channel = dictate_live.channels.get(listen)
         live = dictate_live.LivePhrase(settings.brain_tts_url, channel, n)
     try:
-        pcm = await _read_phrase(request, live)
+        pcm = await _read_phrase(request, live, lambda: _hold(request))
         if pcm is None:
             return Heard(text="")
         if live is not None:
@@ -226,13 +228,25 @@ async def dictate(
     return Heard(text=(result.text or "").strip())
 
 
-async def _read_phrase(request: Request, live: dictate_live.LivePhrase | None) -> bytes | None:
+def _hold(request: Request) -> None:
+    """Background model work waits while audio arrives (jbrain.llm.dictation_hold)."""
+    hold = getattr(request.app.state, "dictation_hold", None)
+    if hold is not None:
+        hold.mark()
+
+
+async def _read_phrase(
+    request: Request,
+    live: dictate_live.LivePhrase | None,
+    heard: Callable[[], None] = lambda: None,
+) -> bytes | None:
     """The phrase's audio, read as it comes and handed to [live] as it arrives; None when the
     phone gave up on it mid-way. Read as it comes because JBrain Keyboard streams a phrase while
     it is being said (chunked, no length), so a runaway upload is cut here, not held whole."""
     body = bytearray()
     try:
         async for chunk in request.stream():
+            heard()
             body += chunk
             if len(body) > 2 * MAX_PHRASE_BYTES:
                 raise HTTPException(status_code=413, detail="phrase too long")

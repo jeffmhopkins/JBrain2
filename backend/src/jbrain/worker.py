@@ -60,7 +60,7 @@ from jbrain.ingest.pipeline import IngestPipeline
 from jbrain.ingest.stream_analysis import ANALYZE_STREAM_URL_SPEC, StreamAnalysisPipeline
 from jbrain.ingest.transcribe_job import TRANSCRIBE_ATTACHMENT_SPEC, TranscribePipeline
 from jbrain.ingest.video import VIDEO_ANALYSIS_SPEC, VideoPipeline
-from jbrain.llm import build_router, gateway_regen, gpu_guard
+from jbrain.llm import build_router, dictation_hold, gateway_regen, gpu_guard
 from jbrain.llm.drain import AdmissionGate
 from jbrain.llm.engine import ActiveEngine
 from jbrain.llm.engine_effort import EngineEffortCache
@@ -930,7 +930,14 @@ async def run() -> None:
         # job's `local:gpt-oss-120b` runs on Flash-Next while it serves instead of being
         # refused (FLASH_NEXT_ENGINE_PLAN §4c).
         engine_loader=worker_engine.get,
-        admission_gate=worker_admission.wait_open,
+        # And, for the jobs, the owner's dictation: they start once it is done
+        # (jbrain.llm.dictation_hold).
+        admission_gate=dictation_hold.gate(
+            worker_admission.wait_open,
+            dictation_hold.DictationHold(
+                lambda: worker_settings_store.dictation_hold(queue.SYSTEM_CTX), jobs=True
+            ),
+        ),
         # The owner's Flash-Next reasoning levels. The api invalidates its own cache on a
         # write; this process sees one through the TTL.
         engine_efforts_loader=EngineEffortCache(

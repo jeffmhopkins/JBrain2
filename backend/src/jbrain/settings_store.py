@@ -202,6 +202,10 @@ LLM_LOCAL_ENGINE_EFFECTIVE_META_KEY = "llm_local_engine_effective_meta"
 # also reopens it on boot (jbrain.llm.drain).
 LLM_LOCAL_ADMISSION_KEY = "llm_local_admission"
 
+# While the owner dictates, background model work waits: `{"until": epoch_s}`
+# (jbrain.llm.dictation_hold), written by the api as audio arrives, read by the worker too.
+DICTATION_HOLD_KEY = "dictation_hold"
+
 # The last engine switch's status — stage, outcome, reason, smoke results — written at every
 # stage so the PWA can poll a switch that outlives its HTTP request and show the last result
 # after a restart (jbrain.llm.engine_switch).
@@ -2192,6 +2196,13 @@ class SqlSettingsStore:
 
     async def set_llm_local_admission(self, ctx: SessionContext, row: dict[str, Any]) -> None:
         await self.upsert(ctx, LLM_LOCAL_ADMISSION_KEY, row)
+
+    async def dictation_hold(self, ctx: SessionContext) -> object:
+        """The raw dictation-hold row (`jbrain.llm.dictation_hold.until_from` reads it)."""
+        return await self.get(ctx, DICTATION_HOLD_KEY, None)
+
+    async def set_dictation_hold(self, ctx: SessionContext, row: dict[str, Any]) -> None:
+        await self.upsert(ctx, DICTATION_HOLD_KEY, row)
 
     async def llm_local_engine_switch(self, ctx: SessionContext) -> dict[str, Any] | None:
         """The last (or the in-flight) engine switch's status, or None before the first."""

@@ -671,11 +671,19 @@ class JBrainVoice(private val ime: LatinIME) {
         main.removeCallbacks(easeOn)
         if (!liveShown) return
         val connection = ime.mInputLogic.mConnection
-        if (!connection.isConnected || !stillShown()) return forgetLive("clear")
+        if (!connection.isConnected) return forgetLive("clear")
+        // Not just before the cursor as set (the app changed a letter, or put the cursor past a
+        // space it added), the live words are still the field's composing span, and an empty
+        // set takes that span out wherever it is; a field the app rewrote has none, and the set
+        // adds nothing. Left as they stood, they stayed underlined beside the final words
+        // (owner, 2026-12-28).
+        val shown = stillShown()
+        if (!shown) noted("live_lost", "where" to "clear", "chars" to liveText.length, "cleared" to true)
         liveShown = false
         connection.setComposingText("", 1)
         connection.finishComposingText()
-        placed(liveStart)
+        // Where the cursor lands is known only when the words sat where they were set.
+        if (shown) placed(liveStart)
     }
 
     // Punctuation pressed while a phrase's words were still coming in: it goes at that phrase's end,

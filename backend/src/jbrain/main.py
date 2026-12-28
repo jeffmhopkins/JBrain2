@@ -388,7 +388,7 @@ from jbrain.jpet.repo import SqlJpetRepo
 from jbrain.jpet.scheduler import run_jpet_loop
 from jbrain.jstream.link import JStreamLink, sidecar_discover
 from jbrain.lists.repo import SqlListsRepo
-from jbrain.llm import build_router, drain, engine_switch, gpu_guard
+from jbrain.llm import build_router, dictation_hold, drain, engine_switch, gpu_guard
 from jbrain.llm import engine as engine_mod
 from jbrain.llm.engine_effort import EngineEffortCache
 from jbrain.llm.ledger import ReservationLedger
@@ -1074,6 +1074,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.admission_gate = drain.AdmissionGate(
             lambda: settings_store.llm_local_admission(SYSTEM_CTX)
         )
+        # Background model work waits while the owner dictates (jbrain.llm.dictation_hold);
+        # the dictation routes mark it, the worker reads the same row.
+        app.state.dictation_hold = dictation_hold.DictationHold(
+            lambda: settings_store.dictation_hold(SYSTEM_CTX),
+            lambda row: settings_store.set_dictation_hold(SYSTEM_CTX, row),
+        )
         # The switch's memory-settle wait and the engine card read device memory through it.
         app.state.gpu_probe = gpu_probe
         app.state.residency = ResidencyCoordinator(
@@ -1156,7 +1162,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # The engine remap (plan §4c) and the switch's drain, read through the same
             # instances the coordinator above uses.
             engine_loader=app.state.active_engine.get,
-            admission_gate=app.state.admission_gate.wait_open,
+            admission_gate=dictation_hold.gate(
+                app.state.admission_gate.wait_open, app.state.dictation_hold
+            ),
             # The owner's Flash-Next reasoning levels, TTL-cached; the settings routes'
             # writes invalidate it in this process (jbrain.llm.engine_effort).
             engine_efforts_loader=app.state.engine_efforts.get,

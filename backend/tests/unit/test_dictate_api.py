@@ -457,3 +457,12 @@ async def test_a_live_end_slower_than_its_budget_hands_the_phrase_over(
     started = asyncio.get_running_loop().time()
     assert await phrase.finish() is None
     assert asyncio.get_running_loop().time() - started < 2
+
+
+def test_a_phrase_arriving_holds_background_model_work(heard: list[dict[str, Any]]) -> None:
+    client = _app()
+    marks: list[int] = []
+    client.app.state.dictation_hold = SimpleNamespace(mark=lambda: marks.append(1))  # type: ignore[attr-defined]
+    r = client.post("/api/dictate", content=b"\x01\x00" * 16000)
+    assert r.status_code == 200
+    assert marks
