@@ -27,6 +27,7 @@ import "./styles/food.css";
 import "./styles/location-tiles.css";
 import "./styles/widget-tasks.css";
 import "./styles/widget-library.css";
+import "./styles/cast-float.css";
 
 // A player's seat link carries the whole RPG table; loading it only on that path keeps it
 // out of the main bundle, which the service worker precaches only under 2 MiB.

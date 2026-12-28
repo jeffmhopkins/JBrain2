@@ -1,6 +1,6 @@
 # cast — the house's Chromecast TVs
 
-> **Status:** Living · **Last verified:** 2026-12-25
+> **Status:** Living · **Last verified:** 2026-12-28
 
 The `cast` sidecar is the first build of jpanel Cast (`docs/mocks/jpanel-cast/README.md`): a
 spike that answers what each real TV reports before any notice is cast to one. It finds every
@@ -55,6 +55,11 @@ A remote works that cast's player under the same rule (`POST /tvs/<id>/control`,
 id and an `op`: play, pause, seek to `seconds`, jump by `seconds`, mute, unmute). A seek stops
 5 s short of the end, since a video that ends is quit by the box's own watch. The reading
 carries where the player is, how long it runs and whether it can pause and seek.
+A YouTube video can loop: `"loop": true` on the cast, or the `loop` and `unloop` ops on one
+already up (a live stream is refused). Its watch then looks every 3 s instead of every 30 s,
+seeks it back to the start a second short of its end, so YouTube's end screen and autoplay never
+show, and hands it to the app again if it ends anyway. It loops until it is stopped, somebody
+else takes the TV, or its ceiling (12 h at most); the reading's `looping` says whether it is set.
 A live stream (the receiver says `LIVE`; its place is past YouTube's 12 h upload cap or well
 past its own duration; or, in the YouTube app, its first place sits exactly an hour short of
 its duration) also carries `live`, `live_end` (where live is now) and `live_start` (how far

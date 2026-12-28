@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.embed import vector_literal
-from jbrain.models.notes import NoteClarification
+from jbrain.models.notes import NoteClarification, not_tracker_sql
 from jbrain.notes.compose import compose_body
 from jbrain.search.service import ChunkHit, WikiHit
 
@@ -38,6 +38,9 @@ _SELECT = """
         FROM app.note_clarifications k WHERE k.note_id = n.id
     ) cl ON true
     WHERE n.deleted_at IS NULL
+      -- A meal or weigh-in is the tracker's, searched on the Food page (FOOD_TRACKER_PLAN
+      -- §3). New ones have no chunks; this hides the ones indexed before that rule.
+      AND {not_tracker}
       -- Derived chunks are per-domain citation backing (analysis "Mixed-domain
       -- notes"), not primary sources: skip them so the same text a note already
       -- carries in its capture domain is never surfaced twice.
@@ -46,7 +49,7 @@ _SELECT = """
 """
 
 _DENSE_SQL = (
-    _SELECT.format(extra="")
+    _SELECT.format(extra="", not_tracker=not_tracker_sql())
     + """
       AND c.embedding IS NOT NULL
     ORDER BY c.embedding <=> cast(:qvec AS vector), c.id
@@ -56,9 +59,10 @@ _DENSE_SQL = (
 
 _FTS_SQL = (
     _SELECT.format(
+        not_tracker=not_tracker_sql(),
         extra=""",
            ts_headline('english', c.text, websearch_to_tsquery('english', :q),
-                       'StartSel=<mark>, StopSel=</mark>, MaxFragments=2') AS headline"""
+                       'StartSel=<mark>, StopSel=</mark>, MaxFragments=2') AS headline""",
     )
     + """
       AND c.tsv @@ websearch_to_tsquery('english', :q)

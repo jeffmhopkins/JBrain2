@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator, model
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
+from jbrain.analysis.tracker_purge import purge_tracker_artifacts
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.images import sniff_image_type
 from jbrain.api.notes import (
@@ -37,7 +38,7 @@ from jbrain.api.notes import (
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
 from jbrain.food import capture, refs
-from jbrain.food.capture import MEAL_DESTINATION, CaptureBusy, CaptureDeleted, StoredPhoto
+from jbrain.food.capture import CaptureBusy, CaptureDeleted, StoredPhoto
 from jbrain.food.logic import (
     MAX_GRAMS,
     MAX_KCAL,
@@ -65,6 +66,7 @@ from jbrain.food.views import (
     WeightUnit,
 )
 from jbrain.models.food import FOOD_DOMAIN
+from jbrain.models.notes import MEAL_DESTINATION, WEIGHT_DESTINATION
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notes.service import ClarificationsAltered
 from jbrain.queue import JobEnqueuer
@@ -73,7 +75,6 @@ from jbrain.storage import BlobStore
 router = APIRouter(prefix="/food", dependencies=[Depends(owner_only)])
 
 DOMAIN = FOOD_DOMAIN
-WEIGHT_DESTINATION = "Weight"
 CANCELLED_BODY = "Canceled meal capture"
 
 
@@ -1103,3 +1104,21 @@ async def lookup_refs(
         )
         for r in found
     ]
+
+
+class TrackerPurgeIn(BaseModel):
+    # Off unless asked: what the purge deletes is not re-derived by anything.
+    apply: bool = False
+
+
+@router.post("/tracker-notes/purge")
+async def purge_tracker_notes(
+    principal: PrincipalDep, maker: SessionMakerDep, body: TrackerPurgeIn | None = None
+) -> dict[str, object]:
+    """Clear the graph artifacts meals and weigh-ins collected before tracker notes went
+    quiet. A dry run (the default) only counts; `{"apply": true}` deletes. The meals,
+    weigh-ins and notes themselves stay."""
+    report = await purge_tracker_artifacts(
+        maker, ctx_for(principal), dry_run=not (body and body.apply)
+    )
+    return report.as_dict()

@@ -374,7 +374,11 @@ async def decision_retracted_fact_ids(session: AsyncSession, fact_ids: list[str]
 
 
 async def purge_note_artifacts(
-    session: AsyncSession, note_id: uuid.UUID, *, keep_pinned: bool = False
+    session: AsyncSession,
+    note_id: uuid.UUID,
+    *,
+    keep_pinned: bool = False,
+    keep_source: bool = False,
 ) -> PurgeCounts:
     """Purge every artifact derived from `note_id`, repairing supersession
     chains first. A never-analyzed note has nothing here and is a no-op.
@@ -409,6 +413,12 @@ async def purge_note_artifacts(
        unable to re-derive from the notes, corpus-wide and silently. The whole premise
        of `keep_pinned=True` is re-deriving FROM the notes; a clarification is part of
        the note.
+
+    `keep_source=True` (with `keep_pinned=False`) is the tracker purge's posture
+    (`analysis/tracker_purge.py`): every DERIVED artifact goes as in a privacy delete,
+    but the note is not being deleted, so what the owner typed or logged stays — its
+    clarification blocks, its meal or weigh-in row, and its conversation, which that
+    purge closes rather than erases.
     """
     keep_ids = await rebuild_spare_fact_ids(session, note_id) if keep_pinned else set()
     keep_mentions = await rebuild_spare_mention_ids(session, note_id) if keep_pinned else set()
@@ -485,8 +495,9 @@ async def purge_note_artifacts(
     await project_emr(session, candidates)
     await project_place_geofences(session, candidates)
     if not keep_pinned:
-        await _purge_clarifications(session, note_id)
         await _purge_episodes(session, note_id)
+    if not keep_pinned and not keep_source:
+        await _purge_clarifications(session, note_id)
         await _purge_conversations(session, note_id)
         await _purge_tracker_rows(session, note_id)
     return PurgeCounts(purged=len(doomed), kept=len(keep_ids))

@@ -20,6 +20,7 @@ function item(over: Partial<LibraryItem> = {}): LibraryItem {
     buttons: 0,
     alert: false,
     has_preview: true,
+    preview_at: null,
     used_in: 2,
     created_at: "2026-12-27T18:00:00Z",
     updated_at: "2026-12-27T18:00:00Z",
@@ -125,5 +126,56 @@ describe("a widget's page", () => {
     await waitFor(() => expect(remove).toHaveBeenCalledWith("lib-1"));
     // Back on the list, read again.
     expect(await screen.findByText("2 saved")).toBeTruthy();
+  });
+
+  it("opens its picture full screen and says how old it is", async () => {
+    stubList();
+    vi.spyOn(api, "widgetLibraryItem").mockResolvedValue(DETAIL);
+    render(<WidgetLibraryPage onClose={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open Where's the ISS" }));
+    expect(await screen.findByText(/^Picture from when it was saved, Dec 27/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open Where's the ISS full screen" }));
+    const shown = await screen.findAllByRole("img", { name: /Where's the ISS, picture from/ });
+    expect(shown.length).toBe(2);
+    fireEvent.click(screen.getByRole("button", { name: "Close image" }));
+    await waitFor(() =>
+      expect(screen.getAllByRole("img", { name: /Where's the ISS, picture from/ }).length).toBe(1),
+    );
+  });
+
+  it("refreshes the picture, and keeps the old one when the run fails", async () => {
+    stubList();
+    vi.spyOn(api, "widgetLibraryItem").mockResolvedValue(DETAIL);
+    const fresh = { ...DETAIL, preview_at: "2026-12-28T22:15:00Z" };
+    const refresh = vi
+      .spyOn(api, "refreshLibraryItem")
+      .mockResolvedValueOnce({ item: fresh, error: null })
+      .mockResolvedValueOnce({ item: fresh, error: "the code failed: KeyError: 'net'" });
+    render(<WidgetLibraryPage onClose={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open Where's the ISS" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh Where's the ISS" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledWith("lib-1"));
+    expect(await screen.findByText(/^Picture from Dec 28/)).toBeTruthy();
+    const pic = screen.getByRole("img", { name: /Where's the ISS, picture from/ });
+    expect(pic.getAttribute("src")).toContain("?v=2026-12-28T22%3A15%3A00Z");
+    fireEvent.click(screen.getByRole("button", { name: "Refresh Where's the ISS" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/didn’t refresh/);
+    expect(screen.queryByText(/KeyError/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByText(/KeyError: 'net'/)).toBeTruthy();
+  });
+
+  it("offers Refresh for a widget with no picture yet", async () => {
+    stubList();
+    vi.spyOn(api, "widgetLibraryItem").mockResolvedValue({ ...DETAIL, has_preview: false });
+    vi.spyOn(api, "refreshLibraryItem").mockRejectedValue(
+      new ApiError(409, "Where's the ISS is already refreshing."),
+    );
+    render(<WidgetLibraryPage onClose={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open Where's the ISS" }));
+    expect(await screen.findByText("No picture yet")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /full screen/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh Where's the ISS" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/already refreshing/);
   });
 });

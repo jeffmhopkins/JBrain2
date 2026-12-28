@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.note_conversation import NoteConversationRepo
+from jbrain.models.notes import not_tracker_sql
 
 SYSTEM_CTX = SessionContext(principal_id="worker", principal_kind="owner")
 
@@ -657,7 +658,8 @@ async def backfill_pending_integration(
                 FROM app.notes n
                 WHERE n.ingest_state = 'indexed'
                   AND n.deleted_at IS NULL
-                  AND n.integration_state <> 'integrated'
+                  AND n.integration_state NOT IN ('integrated', 'skipped')
+                  AND {not_tracker_sql()}
                   AND NOT EXISTS (
                       SELECT 1 FROM app.jobs j
                       WHERE j.kind = 'note_converse'

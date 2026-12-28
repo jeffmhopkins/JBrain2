@@ -60,6 +60,7 @@ from jbrain import queue
 from jbrain.analysis.purge import purge_note_artifacts
 from jbrain.db.session import scoped_session
 from jbrain.ingest.pipeline import PDF_MEDIA_TYPE, ZIP_MEDIA_TYPES
+from jbrain.models.notes import not_tracker_sql
 from jbrain.workflow.registry import ActionSpec
 
 log = structlog.get_logger()
@@ -87,7 +88,9 @@ GRAPH_REBUILD_SPEC = ActionSpec(
 # The candidate corpus: every live, indexed note. A never-analyzed note purges to a
 # no-op and re-integrates normally, so no narrower predicate is warranted — and a
 # narrower one would silently skip exactly the notes whose analysis is suspect.
-_CANDIDATE_WHERE = "n.deleted_at IS NULL AND n.ingest_state = 'indexed'"
+# The tracker's quiet notes are the one exception: nothing re-integrates them, so a
+# rebuild that reset one to `pending_integration` would leave its drain waiting forever.
+_CANDIDATE_WHERE = f"n.deleted_at IS NULL AND n.ingest_state = 'indexed' AND {not_tracker_sql()}"
 
 # The cursor orders by id, NOT created_at: created_at is the CLIENT's capture time
 # (notes/repo.py), so an offline flush can insert a note behind the cursor and a
@@ -298,7 +301,7 @@ async def _integration_drained(maker: async_sessionmaker[AsyncSession]) -> bool:
             await session.execute(
                 text(
                     f"SELECT count(*) FROM app.notes n WHERE {_CANDIDATE_WHERE}"
-                    " AND n.integration_state <> 'integrated'"
+                    " AND n.integration_state NOT IN ('integrated', 'skipped')"
                     " AND NOT EXISTS (SELECT 1 FROM app.note_conversations c"
                     "                 WHERE c.note_id = n.id"
                     "                   AND c.state = 'waiting_on_owner')"

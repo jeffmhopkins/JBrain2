@@ -1903,3 +1903,73 @@ async def test_library_find_passes_the_owners_words_and_says_what_matched() -> N
     # Filler only asks for no widget in particular: the whole list.
     filler = await tool({"action": "library_find", "query": "the widget"}, ctx)
     assert library.repo.searched[-1] == ("", "", "general", LIST_LIMIT) and "newest first" in filler
+
+
+# --- a run no chat holds (the library page's Refresh) ------------------------------------------
+
+
+async def test_a_detached_run_returns_the_picture_and_writes_nothing() -> None:
+    repo, fetcher, sandbox, render = FakeRepo(), FakeFetcher(), FakeSandbox(), FakeRender()
+    controls = parse_controls(
+        [{"type": "number", "name": "nm", "label": "Range", "min": 5, "max": 50, "step": 5}]
+    )
+    w = _widget(session_id="", controls=controls, control_values={"nm": 40}, width=600)
+    ran = await _runner(repo, fetcher, sandbox, render).run_detached(
+        w, artifacts={"logo.b64": b"xx"}, pad={"table.csv": "a,b"}
+    )
+    assert ran == widgettools.DetachedRun(png=b"png")
+    assert fetcher.urls == [FEED]
+    [call] = sandbox.calls
+    assert call["files"] == {"table.csv": "a,b"}
+    assert call["artifacts"]["logo.b64"] == b"xx" and call["artifacts"]["near.json"]
+    # The inputs' defaults, never a chat's values.
+    assert json.loads(call["artifacts"][widgets.CONTROLS_FILE]) == {
+        "inputs": {"nm": 5},
+        "action": None,
+    }
+    assert render.calls[0]["width"] == 600
+    assert repo.runs == []
+
+
+async def test_a_detached_run_says_why_it_drew_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = FakeRepo()
+    fetcher = FakeFetcher()
+    fetcher.fail = WebFetchError("the site answered 429")
+    got = await _runner(repo, fetcher).run_detached(_widget(), artifacts={}, pad={})
+    assert got.png is None and "429" in (got.error or "")
+    failed = FakeSandbox(Ran(ok=False, stdout="", stderr="KeyError: 'net'", error="exit 1"))
+    got = await _runner(repo, sandbox=failed).run_detached(_widget(), artifacts={}, pad={})
+    assert got.error is not None and got.error.startswith("the code failed: exit 1")
+    assert "KeyError" in got.error
+    blank = FakeSandbox(Ran(ok=True, stdout='{"values": {}}'))
+    got = await _runner(repo, sandbox=blank).run_detached(_widget(), artifacts={}, pad={})
+    assert got.error is not None and "no html" in got.error
+    down = FakeSandbox()
+    down.down = True
+    got = await _runner(repo, sandbox=down).run_detached(_widget(), artifacts={}, pad={})
+    assert got.error is not None and "unavailable" in got.error
+    got = await _runner(repo, render=FakeRender(configured=False)).run_detached(
+        _widget(), artifacts={}, pad={}
+    )
+    assert got.error is not None and "no HTML renderer" in got.error
+    broken = FakeRender()
+    broken.fail = True
+    got = await _runner(repo, render=broken).run_detached(_widget(), artifacts={}, pad={})
+    assert got.error is not None and "didn't render" in got.error
+    slow = FakeFetcher()
+    slow.delay = 0.2
+    monkeypatch.setattr(widgettools, "RUN_WALL_SECONDS", 0.01)
+    got = await _runner(repo, slow).run_detached(_widget(), artifacts={}, pad={})
+    assert got.error is not None and "took over" in got.error
+
+
+async def test_a_detached_run_is_refused_while_one_of_the_same_widget_goes() -> None:
+    fetcher = FakeFetcher()
+    fetcher.delay = 0.05
+    runner = _runner(FakeRepo(), fetcher)
+    first = asyncio.create_task(runner.run_detached(_widget(), artifacts={}, pad={}))
+    await asyncio.sleep(0.01)
+    with pytest.raises(widgets.WidgetBusy, match="already refreshing"):
+        await runner.run_detached(_widget(), artifacts={}, pad={})
+    assert (await first).png == b"png"
+    assert not widgets.is_running(f"library:{WID}")

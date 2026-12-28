@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -19,6 +19,7 @@ from jbrain.models.notes import (
     CLARIFICATION_ADDITION,
     CLARIFICATION_ANSWER,
     INGEST_HELD,
+    TRACKER_DESTINATIONS,
     Attachment,
     AttachmentExtract,
     Chunk,
@@ -161,6 +162,8 @@ class SqlNotesRepo:
                     # A held note is a meal the owner has not approved yet: the Food page
                     # shows it as Needs review, the note stream does not.
                     Note.ingest_state != HELD,
+                    # A meal or weigh-in lives on the Food page, not in the stream.
+                    func.coalesce(Note.destination, "").not_in(TRACKER_DESTINATIONS),
                 )
                 .order_by(Note.created_at.desc(), Note.id.desc())
                 .limit(limit)

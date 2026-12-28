@@ -54,6 +54,7 @@ from jbrain.agent.widgetcontrols import (
     CONTROLS_FILE,
     ControlError,
     actions_of,
+    effective_values,
     parse_controls,
     slot_view,
 )
@@ -218,6 +219,15 @@ class DryRun:
 
     error: str | None = None
     skipped: str | None = None
+
+
+@dataclass(frozen=True)
+class DetachedRun:
+    """A run of a widget no chat holds (the library page's Refresh): the picture it drew, or
+    why it drew none."""
+
+    png: bytes | None = None
+    error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -411,23 +421,10 @@ class WidgetRunner:
         """Fetch the sources (their slots filled from `url_values`, always the owner's checked
         values for approved controls), hand the code its inputs and run it once. `keep_pad`
         False never writes the pad back, whatever the code changed."""
-        if self._fetcher is None and widget.sources:
-            return _Executed(
-                error="this box has no web fetcher, so the sources can't be read", stage="box"
-            )
-        started = utcnow()
-        try:
-            fetched = (
-                await fetch_sources(self._fetcher, widget, started, dict(url_values))
-                if self._fetcher is not None
-                else []
-            )
-        except WidgetRefused as exc:
-            return _Executed(error=str(exc), stage="box")
-        fetched_at = started.isoformat() if fetched else None
-        shelf = {f.source.name: f.body for f in fetched}
-        shelf[META_FILE] = _meta(widget, fetched)
-        shelf[CONTROLS_FILE] = json.dumps({"inputs": code_values, "action": action}).encode()
+        shelved = await self._shelf(widget, action, url_values, code_values)
+        if isinstance(shelved, _Executed):
+            return shelved
+        shelf, fetched_at = shelved
         loaded_files = await self._load_files(scoped, widget)
         if isinstance(loaded_files, str):
             return _Executed(error=loaded_files, stage="inputs")
@@ -473,6 +470,84 @@ class WidgetRunner:
                 notes=tuple(notes),
             )
         return _Executed(out=out, fetched_at=fetched_at, notes=tuple(notes))
+
+    async def _shelf(
+        self,
+        widget: Widget,
+        action: str | None,
+        url_values: dict[str, object],
+        code_values: dict[str, object],
+    ) -> tuple[dict[str, bytes], str | None] | _Executed:
+        """The sources fetched and the run's own files beside them, with when they were
+        fetched; or why the box couldn't (never the code's doing)."""
+        if self._fetcher is None and widget.sources:
+            return _Executed(
+                error="this box has no web fetcher, so the sources can't be read", stage="box"
+            )
+        started = utcnow()
+        try:
+            fetched = (
+                await fetch_sources(self._fetcher, widget, started, dict(url_values))
+                if self._fetcher is not None
+                else []
+            )
+        except WidgetRefused as exc:
+            return _Executed(error=str(exc), stage="box")
+        shelf = {f.source.name: f.body for f in fetched}
+        shelf[META_FILE] = _meta(widget, fetched)
+        shelf[CONTROLS_FILE] = json.dumps({"inputs": code_values, "action": action}).encode()
+        return shelf, started.isoformat() if fetched else None
+
+    async def run_detached(
+        self, widget: Widget, *, artifacts: dict[str, bytes], pad: dict[str, str]
+    ) -> DetachedRun:
+        """One run of a widget no chat holds, a library item's: its inputs' defaults, `artifacts`
+        beside the sources and `pad` as its working folder, nothing written back anywhere and
+        the picture returned rather than kept, so the caller decides where it goes. WidgetBusy
+        while another run of it goes."""
+        lock = run_lock(f"library:{widget.id}")
+        if lock.locked():
+            raise WidgetBusy(f"{widget.shown_title} is already refreshing.")
+        try:
+            async with lock, asyncio.timeout(RUN_WALL_SECONDS):
+                return await self._detached(widget, artifacts, pad)
+        except TimeoutError:
+            return DetachedRun(error=f"the run took over {RUN_WALL_SECONDS:.0f} s and was stopped")
+        finally:
+            drop_lock(f"library:{widget.id}", lock)
+
+    async def _detached(
+        self, widget: Widget, artifacts: dict[str, bytes], pad: dict[str, str]
+    ) -> DetachedRun:
+        # A library item holds no one's values: the defaults it was saved with.
+        values = effective_values(widget.controls, {})
+        shelved = await self._shelf(widget, None, values, values)
+        if isinstance(shelved, _Executed):
+            return DetachedRun(error=shelved.error)
+        shelf, _ = shelved
+        shelf.update(artifacts)
+        try:
+            out = await self._sandbox.run(
+                widget.code,
+                timeout_seconds=SANDBOX_TIMEOUT_SECONDS,
+                files=dict(pad),
+                artifacts=shelf,
+            )
+        except PySandboxError as exc:
+            return DetachedRun(error=f"the Python sandbox is unavailable: {exc}")
+        if not out.ok:
+            tail = quiet_stderr(out.stderr).strip()[-_STDERR_TAIL:]
+            return DetachedRun(
+                error=f"the code failed: {out.error}" + (f"\nstderr: {tail}" if tail else "")
+            )
+        try:
+            result = parse_result(out.stdout, out.files, truncated=out.truncated)
+        except WidgetRefused as exc:
+            return DetachedRun(error=str(exc))
+        if not result.html:
+            return DetachedRun(error="the code drew no picture this time (no html)")
+        png, _notes, error = await self._render(widget, result.html)
+        return DetachedRun(png=png, error=error)
 
     async def dry_run(
         self,
@@ -602,6 +677,31 @@ class WidgetRunner:
         """(image id, notes, error): the HTML drawn in `htmlrender` and kept as a chat image."""
         if not self._htmlrender.configured:
             return None, ["This box has no HTML renderer, so no card was drawn."], None
+        png, notes, error = await self._render(widget, html)
+        if png is None:
+            return None, notes, error
+        try:
+            row = await persist_chat_image(
+                self._maker,
+                ctx.session,
+                self._blobs,
+                self._images,
+                data=png,
+                provenance=PROVENANCE_WIDGET,
+                model="htmlrender",
+                prompt=f"widget {widget.name}",
+                agent_session_id=ctx.agent_session_id,
+            )
+        except (UndecodableImage, ImageTooLarge) as exc:
+            return None, [], f"the card didn't render: {exc}"
+        return str(row.id), notes, None
+
+    async def _render(
+        self, widget: Widget, html: str
+    ) -> tuple[bytes | None, list[str], str | None]:
+        """(PNG, notes, error): the HTML drawn in `htmlrender` at the widget's width and theme."""
+        if not self._htmlrender.configured:
+            return None, [], "this box has no HTML renderer, so no picture was drawn"
         try:
             shot = await self._htmlrender.render(
                 html,
@@ -611,23 +711,12 @@ class WidgetRunner:
                 pad=DEFAULT_PAD,
                 scale=RENDER_SCALE,
             )
-            row = await persist_chat_image(
-                self._maker,
-                ctx.session,
-                self._blobs,
-                self._images,
-                data=shot.png,
-                provenance=PROVENANCE_WIDGET,
-                model="htmlrender",
-                prompt=f"widget {widget.name}",
-                agent_session_id=ctx.agent_session_id,
-            )
-        except (HtmlRenderError, UndecodableImage, ImageTooLarge) as exc:
+        except HtmlRenderError as exc:
             return None, [], f"the card didn't render: {exc}"
         notes = []
         if shot.clipped:
             notes.append("The card ran past the size cap and its bottom was cut off.")
-        return str(row.id), notes, None
+        return shot.png, notes, None
 
 
 def _file_ref(item: object) -> tuple[str, str]:

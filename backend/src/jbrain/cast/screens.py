@@ -119,7 +119,13 @@ class Screens:
         )
 
     async def youtube(
-        self, tv_id: str, name: str, video_id: str, seconds: int, replace: bool
+        self,
+        tv_id: str,
+        name: str,
+        video_id: str,
+        seconds: int,
+        replace: bool,
+        loop: bool = False,
     ) -> TvOutcome:
         return await self._outcome(
             tv_id,
@@ -127,7 +133,12 @@ class Screens:
             self._sidecar.call(
                 "POST",
                 f"/tvs/{tv_id}/youtube",
-                json={"video_id": video_id, "seconds": seconds, "replace": replace},
+                json={
+                    "video_id": video_id,
+                    "seconds": seconds,
+                    "replace": replace,
+                    **({"loop": True} if loop else {}),
+                },
                 timeout_s=YOUTUBE_TIMEOUT_S,
             ),
         )
@@ -186,9 +197,9 @@ class Screens:
     async def control(
         self, tv_id: str, cast_id: str, op: str, seconds: float | None
     ) -> dict[str, Any]:
-        """A remote's button (play, pause, seek, jump, mute, unmute) for that cast's player,
-        while it is still the one on the screen (the sidecar checks): `{"done", "why",
-        "player"}`."""
+        """A remote's button (play, pause, seek, jump, mute, unmute, loop, unloop) for that
+        cast's player, while it is still the one on the screen (the sidecar checks):
+        `{"done", "why", "player"}`."""
         body: dict[str, Any] = {"cast_id": cast_id, "op": op}
         if seconds is not None:
             body["seconds"] = seconds

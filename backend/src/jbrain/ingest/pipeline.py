@@ -18,6 +18,7 @@ it simply resolves to full access for the owner kind.
 
 import asyncio
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -39,7 +40,15 @@ from jbrain.ingest.extract import (
 )
 from jbrain.ingest.ocr import MAX_OCR_BYTES
 from jbrain.ingest.transcribe_job import DEFAULT_TRANSCRIBE_MAX_BYTES
-from jbrain.models.notes import INGEST_HELD, AttachmentExtract, Chunk, Note
+from jbrain.models.notes import (
+    INGEST_HELD,
+    INTEGRATION_DONE,
+    INTEGRATION_SKIPPED,
+    AttachmentExtract,
+    Chunk,
+    Note,
+    is_tracker_destination,
+)
 from jbrain.notes.compose import compose_body
 from jbrain.queue import SYSTEM_CTX
 from jbrain.storage import BlobStore
@@ -192,6 +201,17 @@ class IngestPipeline:
                 # (a clarification, an attachment) must not index what he may still discard.
                 log.info("ingest.skipped", note_id=note_id, reason="held")
                 return
+            if is_tracker_destination(note.destination):
+                # A meal or weigh-in note is the tracker's record, not knowledge: settle it
+                # here, terminal, with no chunks, embeddings, OCR or note.ingested — so
+                # nothing extracts from it, integrates it or opens a conversation asking
+                # about it (FOOD_TRACKER_PLAN.md §3). Chunks it got before this rule are
+                # left for the owner's tracker purge rather than deleted under him.
+                note.ingest_state = "indexed"
+                note.indexed_at = datetime.now(UTC)
+                note.integration_state = INTEGRATION_SKIPPED
+                log.info("ingest.quiet", note_id=note_id, destination=note.destination)
+                return
             note.ingest_state = "processing"
             # D7: the composed text, so a clarification block is a CHUNK of this note.
             # Without it a fact extracted from an owner's answer has no chunk to cite,
@@ -234,7 +254,9 @@ class IngestPipeline:
                         # so would this genuine re-integration. Pre-cutover the direct
                         # integrate enqueue re-ran unconditionally; this preserves that.
                         integration_state=case(
-                            (Note.integration_state == "integrated", "stale"),
+                            # `skipped` too: a note that stopped being a tracker note
+                            # was never read, and now must be.
+                            (Note.integration_state.in_(INTEGRATION_DONE), "stale"),
                             else_=Note.integration_state,
                         ),
                     )

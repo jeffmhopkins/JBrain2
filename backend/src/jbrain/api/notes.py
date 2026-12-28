@@ -10,7 +10,7 @@ from jbrain.api.deps import OwnerDep, PrincipalDep, owner_only
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.note_conversation import WAITING_ON_OWNER, NoteConversationRepo, NoteThread
-from jbrain.models.notes import INGEST_HELD
+from jbrain.models.notes import INGEST_HELD, is_tracker_destination
 from jbrain.notes.service import (
     ClarificationsAltered,
     NoteInfo,
@@ -181,6 +181,16 @@ class UpdateNoteRequest(BaseModel):
     destination: str | None = None
 
 
+def _refuse_tracker_destination(destination: str | None) -> None:
+    """`Food` and `Weight` mark the tracker's quiet notes (FOOD_TRACKER_PLAN.md §3), which
+    only /api/food writes. A note filed there by hand would never be chunked, searched or
+    read, and would look like a meal with no meal behind it."""
+    if is_tracker_destination(destination):
+        raise HTTPException(
+            status_code=400, detail=f"{destination!r} is the food tracker's; log it there"
+        )
+
+
 class NoteListOut(BaseModel):
     notes: list[NoteOut]
     next_cursor: datetime | None
@@ -194,6 +204,7 @@ async def create_note(
     maker: SessionMakerDep,
 ) -> NoteOut:
     ctx = ctx_for(principal)
+    _refuse_tracker_destination(body.destination)
     try:
         note, created = await repo.create_note(
             ctx,
@@ -261,8 +272,17 @@ async def update_note(
 ) -> NoteOut:
     ctx = ctx_for(principal)
     # A held note is a meal awaiting approval: it is edited through /api/food until logged.
-    if await repo.get_note(ctx, note_id) is None:
+    existing = await repo.get_note(ctx, note_id)
+    if existing is None:
         raise HTTPException(status_code=404, detail="note not found")
+    if "destination" in body.model_fields_set and body.destination != existing.destination:
+        _refuse_tracker_destination(body.destination)
+        if is_tracker_destination(existing.destination):
+            # Off the tracker it would be an ordinary note that was never chunked or read,
+            # while its meal or weigh-in row still points at it.
+            raise HTTPException(
+                status_code=400, detail="a meal or weigh-in note keeps its destination"
+            )
     changes = NoteUpdate(
         body=body.body,
         domain=body.domain,
