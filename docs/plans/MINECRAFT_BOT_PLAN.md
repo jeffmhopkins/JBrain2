@@ -1,6 +1,6 @@
 # Minecraft bot — the box's own model plays on our Bedrock server
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B2b◻️ B3◻️ B4◻️ B5◻️
 
 The owner wants the box's local model (Qwen4 35B-A3B on Gufo: native vision, about 90 tokens
 a second for one chat) to **actually play Minecraft on our own Bedrock server** (owner,
@@ -500,6 +500,54 @@ After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
 - **Done when** the daylight wood-to-pickaxe goal finishes on the box in at most 40 model
   calls and 10 minutes, at least two runs out of three, and the numbers are written here. If
   it doesn't, the numbers and where it stalled go to the owner before B3.
+
+### B2b — Home base: a bot that lives in the world (owner, 2026-12-28)
+
+The owner's goal: *"survive, collect enough to make a bed and chests, put all the inventory
+in there and then just continuously mine, making the tools it needs and sleeping at night."*
+B2's goals end after 20 minutes. This wave adds a **standing routine** that runs for as long
+as the bot's test world is loaded. It needs B1b (`smelt`, `attack`) and B1c (`strip_mine`).
+
+- **New verbs** (B1's rules apply: one at a time, the protected window, the security rules):
+  - `deposit {items | "all_but_kit"}` and `withdraw {item, count}` work on a chest within 4
+    blocks that the bot placed itself.
+  - `sleep` uses a bed the bot placed. It is refused while a hostile mob is within 8 blocks.
+    It reports whether the night was skipped: that happens only if `playersSleepingPercentage`
+    counts the bot alone, which the box checks on the test world.
+  - `shear {mob}` is the one exception to "never a mob with a name tag". It only shears,
+    and never targets a tamed or named animal.
+- **Home**
+  - The bot remembers one home: a bed, and chests next to it that it placed.
+  - Home is a protected point for everyone else, and its own chests are the only containers
+    it opens.
+  - A first-day bootstrap builds it: wood, then a table, tools, a shelter at dusk, then
+    wool and a bed, then chests.
+- **The routine runs in the pack's code, not the model's.**
+  - The loop:
+    - check health, food and tools;
+    - craft or smelt a replacement before a pickaxe breaks (wood, then stone, then iron);
+    - strip mine;
+    - walk home when the inventory is nearly full or night falls;
+    - deposit everything but a kit (tools, food, torches);
+    - sleep, and repeat.
+  - It logs one progress line a minute: blocks mined, ores found, and what the chests hold.
+- **The model is the planner, not the driver.**
+  - A routine call to Qwen4 happens only at a decision point: where to dig next, a step that
+    failed twice, or a new night, at most a few times an hour.
+  - Each call is one short turn through the same agent as B2, with the same scope and caps.
+- **Alone or not: a switch** (owner, 2026-12-28: "maybe I should have a toggle to turn
+  them on"). *Work while nobody's on* is a per-bot switch, **off by default**. Off, the
+  routine pauses when no real player is online, as a goal does. On, the code loop keeps
+  running alone, with model calls still capped. It is a debug route from this wave, and a
+  switch on B4's Bot card. Either way the routine runs only while its test
+  world is the loaded world, and it stops at once for an owner chat or a box update.
+- **Done when**, on the box, from a fresh spawn:
+  - the bot sets up a home with a bed and two chests;
+  - it survives three in-game nights;
+  - it keeps itself in pickaxes;
+  - its chests hold at least 200 mined blocks and the ores it logged;
+  - the model makes at most 20 calls over the run.
+  - The numbers are written here.
 
 ### B3 — Vision: does a picture help?
 
