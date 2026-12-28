@@ -38,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain import queue
 from jbrain.analysis import flow_trace
 from jbrain.db.session import scoped_session
+from jbrain.ingest.extract import is_no_text_reply
 from jbrain.ingest.imageprep import downscale_for_vision, pdf_page_images
 from jbrain.llm import LlmImage, LlmRouter
 from jbrain.llm.promptfile import load_prompt
@@ -62,9 +63,16 @@ EXTRACT_CONFIDENCE = {"ocr": OCR_CONFIDENCE, "caption": DESCRIPTION_CONFIDENCE}
 
 # The deterministic RapidOCR engine's `tool` tag. Its transcription is stored as a SECOND
 # `kind="ocr"` row (same 0.7 health-safety confidence cap as the VLM row — the cross-check
-# raises trust in the string, never a fact's auto-supersede power); the chunker prefers it
-# per anchor (jbrain.ingest.extract.image_segments). docs/plans/RAPIDOCR_PLAN.md.
+# raises trust in the string, never a fact's auto-supersede power); the chunker takes it only
+# when the vision model read nothing (jbrain.ingest.extract.image_segments).
+# docs/plans/RAPIDOCR_PLAN.md.
 RAPIDOCR_TOOL = "rapidocr"
+
+
+def _clean_ocr(text: str) -> str:
+    """The VLM's transcription, or "" when it only reported that there was none."""
+    clean = text.strip()
+    return "" if is_no_text_reply(clean) else clean
 
 
 def _agreement(vlm_text: str, rapid_text: str) -> float:
@@ -172,7 +180,7 @@ async def ocr_pdf_pages(router: LlmRouter, data: bytes, filename: str) -> list[s
             strength=OCR_STRENGTH,
             sampling=OCR_SAMPLING,
         )
-        texts.append(result.text.strip())
+        texts.append(_clean_ocr(result.text))
     return texts
 
 
@@ -262,7 +270,7 @@ class OcrPipeline:
                     strength=OCR_STRENGTH,
                     sampling=OCR_SAMPLING,
                 )
-                return result.text
+                return _clean_ocr(result.text)
 
             # The VLM reading and the deterministic RapidOCR transcription run concurrently;
             # RapidOCR degrades to None (VLM-only) when the sidecar is off/unreachable.
@@ -397,7 +405,7 @@ class OcrPipeline:
         self, att_id: Any, domain: str, filename: str, note_id: str, text: str, anchor: str | None
     ) -> AttachmentExtract:
         """The deterministic transcription as a `kind="ocr"` row tagged `tool="rapidocr"` —
-        what the chunker prefers, at the same 0.7 health cap as the VLM row."""
+        the chunker's fallback when the VLM read nothing, at the same 0.7 health cap."""
         flow_trace.vision(
             str(att_id),
             note_id=note_id,

@@ -377,8 +377,8 @@ async def test_a_dual_engine_ocr_attachment_is_read_once_by_the_engine_that_chun
         CachedExtract(kind=r.kind, text=r.text, anchor=r.source_anchor, confidence=0.7, tool=r.tool)
         for r in rows
     )
-    assert [c.text for c in chunked] == ["Total: 41.20 RAPIDOCR"]
-    assert text == "body\n\n[ocr from receipt.png]\nTotal: 41.20 RAPIDOCR"
+    assert [c.text for c in chunked] == ["Total: 41.20  VLM reading"]
+    assert text == "body\n\n[ocr from receipt.png]\nTotal: 41.20  VLM reading"
 
 
 async def test_a_multi_page_dual_engine_scan_keeps_every_page_exactly_once() -> None:
@@ -411,12 +411,12 @@ async def test_a_multi_page_dual_engine_scan_keeps_every_page_exactly_once() -> 
     text = await note_text(_ScanRepo(), SessionContext(), note)  # type: ignore[arg-type]
 
     assert text.count("[ocr from records.pdf]") == 3  # every page, none twice
-    assert "VLM page" not in text
+    assert "RAPID page" not in text
     assert text == (
         "body\n\n"
-        "[ocr from records.pdf]\nRAPID page 1\n\n"
-        "[ocr from records.pdf]\nRAPID page 2\n\n"
-        "[ocr from records.pdf]\nRAPID page 3"
+        "[ocr from records.pdf]\nVLM page 1\n\n"
+        "[ocr from records.pdf]\nVLM page 2\n\n"
+        "[ocr from records.pdf]\nVLM page 3"
     )
 
 

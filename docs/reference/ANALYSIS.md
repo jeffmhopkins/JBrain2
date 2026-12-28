@@ -1,6 +1,6 @@
 # JBrain2 — Note Analysis Pipeline
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-28
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ANALYSIS.md`; later ones are in git.
 
@@ -769,9 +769,14 @@ Confidence caps are unchanged: OCR 0.7, description 0.6.
 `vision.ocr` call now runs alongside the deterministic **RapidOCR** sidecar
 (`asyncio.gather`), and **both** readings are stored as `kind='ocr'` rows,
 distinguished by `tool` (`rapidocr` vs the VLM's `provider:model`). The chunker
-(`image_segments`) prefers the RapidOCR row per anchor — falling back to the VLM
-row when RapidOCR is empty — so the fact pipeline reads verbatim OCR, not the
-model's reading, and divergence is logged (`ocr.crosscheck` agreement). Both
+(`image_segments`) prefers the **VLM** row per anchor — falling back to RapidOCR
+only when the model read nothing — and divergence is logged (`ocr.crosscheck`
+agreement). It preferred RapidOCR until 2026-12-28; the owner's stored pairs
+(nutrition labels, appointment screenshots, a visit summary) had the vision model
+equal or ahead on every one, while RapidOCR fused words, misread digits
+("Cholesterol Oig") and scrambled two-column labels into facts. A VLM reply that
+is only a "no legible text" sentence counts as empty, both when stored and when an
+older cached row is read, so it cannot outrank a real reading. Both
 rows keep the **0.7 cap regardless of engine** — the cross-check raises trust in
 the string, never a fact's auto-supersede power. A sidecar that's off/unreachable
 degrades to VLM-only; the cross-check never fails the OCR job.

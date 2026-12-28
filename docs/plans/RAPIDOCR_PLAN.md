@@ -1,6 +1,6 @@
 # RapidOCR — deterministic CPU OCR: sidecar, cross-validation, jerv + sandbox tools
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** R0✅ R1✅ R2✅ R3✅ R4✅ R5◻️ (R1–R4 all shipped on-branch; CI covers the client/pipeline/tools/bridge with fakes + a localhost stub and real-Postgres for the store-both round trip. R5 = on-box sign-off against the live RapidOCR sidecar — image + PDF quality, idle load/unload timing — plus a decision on whether to build the `rapidocr` image in CI, deliberately left out for now to keep the image job light.)
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** R0✅ R1✅ R2✅ R3✅ R4✅ R5◻️ (R1–R4 all shipped on-branch; CI covers the client/pipeline/tools/bridge with fakes + a localhost stub and real-Postgres for the store-both round trip. R5 = on-box sign-off against the live RapidOCR sidecar — image + PDF quality, idle load/unload timing — plus a decision on whether to build the `rapidocr` image in CI, deliberately left out for now to keep the image job light.)
 
 > The sidecar also serves `/detect/faces` (YuNet, `AGENT_CANVAS_PLAN.md` W5) and, since
 > 2026-12-17, `/depth` (Depth Anything V2 Small, for the video helpers' 2.5D parallax;
@@ -103,7 +103,9 @@ service stays a dumb, stateless OCR box. The `api` is the sole caller (pinned
   **Recommended default:** when both rows exist, the **RapidOCR row is the chunked/citeable
   transcription** (deterministic, verbatim) and the VLM row is retained for comparison but
   not independently chunked. One line of chunker selection (`prefer tool="rapidocr"`), no
-  schema change.
+  schema change. **Reversed 2026-12-28 (owner: "use native vision"):** the VLM row now
+  chunks and RapidOCR is the fallback when the model read nothing; on every stored pair the
+  vision model was equal or better (`ANALYSIS.md` "Dual-engine OCR cross-validation").
 - **Divergence signal:** compute normalized text agreement and record it via `flow_trace`
   (no schema change). *Open sub-decision:* if we want the agreement score persisted for a
   review surface, add a nullable `provenance`/`agreement` column to `attachment_extracts`
