@@ -1,0 +1,21 @@
+/* New words in the Omnibox fade in (components/BoxFade.tsx): a copy of the box's text lies
+   over it from the box's body while they do. */
+.omnibox-body {
+  position: relative;
+}
+
+/* A new word in the box eases up from transparent, as a streaming reply's does. */
+.box-fade-word {
+  animation-name: box-fade-in;
+  animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
+  animation-fill-mode: both;
+}
+
+@keyframes box-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
