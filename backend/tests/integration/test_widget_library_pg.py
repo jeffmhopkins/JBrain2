@@ -186,7 +186,7 @@ async def _save(box: Box, owner: SessionContext, widget, **kw: Any):  # type: ig
         topic=kw.pop("topic", "space"),
         replace_id=kw.pop("replace_id", None),
         image_id=kw.pop("image_id", None),
-        now=NOW,
+        now=kw.pop("now", NOW),
     )
 
 
@@ -808,6 +808,20 @@ async def test_a_refresh_runs_the_item_alone_and_keeps_its_new_picture(box: Box)
     )
     same, why = await box.library.refresh(owner, item.id, runner_fail)
     assert why is not None and "KeyError" in why and same.preview_at == fresh.preview_at
+
+    # A Replace that lands while a refresh runs keeps its own picture: the run drew old code.
+    replaced = await _save(
+        box,
+        owner,
+        saved.widget,
+        digest=save_digest(saved.widget, going),
+        replace_id=item.id,
+        now=datetime(2026, 12, 29, 9, 0, tzinfo=UTC),
+    )
+    stale = await box.repo.set_preview(
+        owner, item.id, "ef" * 32, datetime.now(UTC), drawn_from=fresh.updated_at
+    )
+    assert stale is not None and stale.preview_sha256 == replaced.preview_sha256
 
     # A health item is not refreshed from a context that can't see health.
     hid, health, hdomain = await box.chat(owner, ("health",))

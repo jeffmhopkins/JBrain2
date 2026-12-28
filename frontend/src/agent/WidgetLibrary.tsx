@@ -3,9 +3,9 @@
 // row opens the widget's page (its picture, what it fetches, its files, which chats use it and a
 // tap-twice Remove). The picture opens full screen on a tap, says when it was drawn, and has a
 // Refresh that runs the widget on its own and keeps what it draws (owner, 2026-12-28: the page
-// showed a countdown frozen at its save as if it were live). There is no Add here: Dave adds a library widget to a chat when the owner
-// asks him to (owner, 2026-12-27: "Agent should be the one to add"), so the page browses and
-// says so. The search is ranked as Dave's library_find ranks it, so it finds what he would.
+// showed a countdown frozen at its save as if it were live). There is no Add here: Dave adds a
+// library widget to a chat when the owner asks him to (owner, 2026-12-27: "Agent should be the
+// one to add"), so the page browses and says so. The search is ranked as Dave's library_find ranks it, so it finds what he would.
 
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -209,10 +209,13 @@ export function LibraryDetailView({
   id,
   onBack,
   onRemoved,
+  onRefreshed,
 }: {
   id: string;
   onBack: () => void;
   onRemoved: () => void;
+  /** A Refresh drew a new picture, so the list's thumbnail is old (even after Back). */
+  onRefreshed?: () => void;
 }): ReactNode {
   const [item, setItem] = useState<LibraryDetail | null>(null);
   const [error, setError] = useState("");
@@ -249,6 +252,7 @@ export function LibraryDetailView({
       const got = await api.refreshLibraryItem(id);
       setItem(got.item);
       if (got.error) setFailed(got.error);
+      else onRefreshed?.();
     } catch (err) {
       setError(why(err));
     } finally {
@@ -399,11 +403,8 @@ export function WidgetLibraryPage({ onClose }: { onClose: () => void }): ReactNo
     return (
       <LibraryDetailView
         id={open}
-        onBack={() => {
-          // A Refresh there drew a new picture: the row's thumbnail should be it.
-          setOpen(null);
-          lib.reload();
-        }}
+        onBack={() => setOpen(null)}
+        onRefreshed={lib.reload}
         onRemoved={() => {
           setOpen(null);
           lib.reload();

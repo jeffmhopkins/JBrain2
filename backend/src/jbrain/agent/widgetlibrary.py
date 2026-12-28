@@ -575,13 +575,17 @@ class LibraryRepo:
             return _item(row)
 
     async def set_preview(
-        self, ctx: SessionContext, item_id: str, sha256: str, at: datetime
+        self, ctx: SessionContext, item_id: str, sha256: str, at: datetime, *, drawn_from: datetime
     ) -> LibraryItem | None:
-        """Keep a refreshed picture. Not `updated_at`: the widget itself is as it was saved."""
+        """Keep a refreshed picture, unless a Replace wrote over the item since the run read it
+        (`drawn_from`, its `updated_at` then): that picture is of code it no longer has. Not
+        `updated_at`: the widget itself is as it was saved."""
         async with scoped_session(self._maker, ctx) as session:
             row = await session.get(WidgetLibraryItem, uuid.UUID(item_id), with_for_update=True)
             if row is None:
                 return None
+            if row.updated_at != drawn_from:
+                return _item(row)
             row.preview_sha256 = sha256
             row.preview_at = at
             await session.flush()
@@ -955,6 +959,7 @@ class WidgetLibrary:
             id=item.id,
             session_id="",
             name=item.name,
+            title=item.title,
             sources=item.sources,
             code=item.code,
             pad=bool(pad),
@@ -967,9 +972,13 @@ class WidgetLibrary:
         if ran.png is None:
             return item, ran.error or "it drew no picture"
         sha = await self._blobs.put(ran.png)
-        kept = await self.repo.set_preview(owner, item.id, sha, utcnow())
+        kept = await self.repo.set_preview(
+            owner, item.id, sha, utcnow(), drawn_from=item.updated_at
+        )
         if kept is None:
             raise LookupError("no such library widget")
+        if kept.updated_at != item.updated_at:
+            return kept, "it was replaced while refreshing, so its new picture wasn't kept"
         return kept, None
 
     async def preview(self, ctx: SessionContext, item_id: str) -> bytes | None:
