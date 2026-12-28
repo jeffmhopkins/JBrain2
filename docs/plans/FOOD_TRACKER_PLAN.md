@@ -967,8 +967,8 @@ confirmation would be fine"*.
   wake-ups and the others' average), `wakeups` (that night's wake-ups lit on its timeline, those
   within 20 minutes grouped into one line), `nights` (a row per night, bed to wake on one clock,
   in stages; plain bars past 14 nights), `trend` (Trends' Glow line of time asleep) and `compare`
-  (the last 7 days against the 7 before). Left out, the tool returns data only, the owner's rule
-  for every tool that both reads and shows. A card it can't draw (too few nights, no stages)
+  (the last 7 days against the 7 before). Left out, the tool returns data only, which keeps the
+  owner's rule that every tool that both reads and shows can return the data alone. A card it can't draw (too few nights, no stages)
   is named after the data so Jerv answers anyway. `agent/SleepChatCard.tsx` draws them, in the
   Today tab's stage colors, every duration in h m, with no tabs.
 - **The calorie chart on request.** The owner, 2026-12-28, of the *Calories by day* card on
