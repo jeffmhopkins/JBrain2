@@ -135,6 +135,9 @@ class Stack:
     auto_title: bool = False
     edited_at: datetime | None = None
     shared_at: datetime | None = None
+    # The chat that holds the stack's reels, and the newest (migration 0417).
+    reel_session_id: str | None = None
+    reel_video_id: str | None = None
 
     @property
     def share_stale(self) -> bool:
@@ -177,7 +180,8 @@ class Stack:
 
 _STACK_FIELDS = (
     "id, title, source_kind, source_sha256s, status, error, frames, stills, share_item_id,"
-    " created_at, scanned_at, scan_id, source_kinds, gone, auto_title, edited_at, shared_at"
+    " created_at, scanned_at, scan_id, source_kinds, gone, auto_title, edited_at, shared_at,"
+    " reel_session_id, reel_video_id"
 )
 _CARD_FIELDS = (
     "id, position, kind, name, number, set_name, illustrator, hp, attacks, rarity,"
@@ -223,6 +227,8 @@ def _stack(
         auto_title=bool(row.auto_title),
         edited_at=row.edited_at,
         shared_at=row.shared_at,
+        reel_session_id=str(row.reel_session_id) if row.reel_session_id else None,
+        reel_video_id=str(row.reel_video_id) if row.reel_video_id else None,
     )
 
 
@@ -757,6 +763,20 @@ class CardStackRepo:
                 {"id": stack_id},
             )
         return _stack(row, [_card(c) for c in cards])
+
+    async def set_reel(
+        self, ctx: SessionContext, stack_id: str, *, session_id: str, video_id: str
+    ) -> None:
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text(
+                    # The page no longer shows the newest reel: it reads out of date.
+                    "UPDATE app.card_stacks SET reel_session_id = cast(:chat AS uuid),"
+                    " reel_video_id = cast(:video AS uuid), edited_at = now()"
+                    " WHERE id = cast(:id AS uuid)"
+                ),
+                {"id": stack_id, "chat": session_id, "video": video_id},
+            )
 
     async def mark_shared(self, ctx: SessionContext, stack_id: str) -> None:
         """The page was rebuilt from the stack as it is now."""

@@ -3402,6 +3402,12 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   need the key. A raw card's sheet adds "Graded copies sell for PSA 9 … · PSA 10 …". The stacks
   list ends in a quiet **Graded prices** link to a sheet for the PokemonPriceTracker key
   (masked field, Save & test, Clear in rose, a link to get a free key).
+- **Reel.** Above sharing, a panel with one line on the reel and **Make reel**; while it
+  renders, "Rendering the reel… N%" over a green bar; then the portrait video plays in place
+  (about 280 px wide), with **Make it again** as a quiet link and, while the share page is
+  behind, a line saying Update page puts the reel on it. A failed render says why and offers
+  **Try again**. On the share page the reel sits under the total, tap to play (never autoplay
+  with sound).
 - **Sharing** is a panel at the foot: one sentence on what the page shows, **Make share page**;
   once live, the link, **Copy link** and **Open**, **Update page** (same link, rebuilt) and
   **Turn off link** behind a confirm. Scan again (says answered cards keep their answers and deleted ones stay out) and Delete

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.pool import NullPool
 
 from jbrain import queue
+from jbrain.api import cards as cards_api
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.cards import job as card_job
@@ -32,6 +33,7 @@ from jbrain.config import Settings
 from jbrain.db.session import scoped_session
 from jbrain.llm import FakeLlmClient, LlmRouter
 from jbrain.main import create_app
+from jbrain.models.video import GeneratedVideo, GeneratedVideoRepo
 from jbrain.storage import FsBlobStore
 from jbrain.worker import resolve_exec_context
 from tests.conftest import docker_available
@@ -399,3 +401,133 @@ async def test_a_photo_over_the_cap_fails_the_scan_before_it_is_read(
     failed = await repo.get(OWNER, stack.id)
     assert failed is not None and failed.error == "a photo is larger than 50 MB"
     assert job.kinds == []
+
+
+class _FakeRenders:
+    """The box's video renderer, with the render itself left out: a real `rendering` row in
+    the reel's chat, the page and manifest it was handed kept for the test to read."""
+
+    enabled = True
+
+    def __init__(self, maker: async_sessionmaker) -> None:
+        self.maker = maker
+        self.calls: list[dict[str, object]] = []
+
+    async def start_render(self, ctx: object, **kw: object) -> GeneratedVideo:
+        self.calls.append(kw)
+        async with scoped_session(self.maker, ctx) as s:  # pyright: ignore[reportArgumentType]
+            return await GeneratedVideoRepo().insert(
+                s,
+                html_sha256="0" * 64,
+                width=int(kw["width"]),  # pyright: ignore[reportArgumentType]
+                height=int(kw["height"]),  # pyright: ignore[reportArgumentType]
+                fps=30,
+                quality=str(kw["quality"]),
+                agent_session_id=kw["agent_session_id"],  # pyright: ignore[reportArgumentType]
+                manifest_id=kw["manifest_id"],  # pyright: ignore[reportArgumentType]
+                title=str(kw["title"]),
+                recipe="slideshow",
+            )
+
+
+async def test_make_reel_renders_a_countdown_and_the_share_page_carries_it(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    app = create_app(
+        Settings(secure_cookies=False, database_url=database_url, blob_dir=str(tmp_path))
+    )
+    blobs = FsBlobStore(tmp_path)
+    said: list[list[str]] = []
+
+    async def speak(lines: list[str]) -> list[dict[str, object]]:
+        said.append(lines)
+        return [
+            {"sha256": await blobs.put(t.encode()), "text": t, "duration_s": 2.0} for t in lines
+        ]
+
+    app.dependency_overrides[cards_api.reel_speaker] = lambda: speak
+    with TestClient(app) as client:
+        assert client.post("/api/auth/session", json={"owner_key": key, "device_label": "t"})
+        up = client.post("/api/cards/uploads", params={"media_type": "video/mp4"}, content=CLIP)
+        made = client.post(
+            "/api/cards/stacks",
+            json={"uploads": [{"sha256": up.json()["sha256"], "media_type": "video/mp4"}]},
+        )
+        sid = made.json()["id"]
+        real = app.state.video_render
+        # Not before the scan has finished, and not on a box that cannot render.
+        assert client.post(f"/api/cards/stacks/{sid}/reel").status_code == 409
+        await _run_scans(maker, tmp_path, _result(red=_jpeg("red"), blue=_jpeg("blue")))
+        app.state.video_render = type("Off", (), {"enabled": False})()
+        off = client.post(f"/api/cards/stacks/{sid}/reel")
+        assert off.status_code == 409 and "off" in off.json()["detail"]
+
+        renders = _FakeRenders(maker)
+        app.state.video_render = renders
+        try:
+            await _reel_flow(client, maker, blobs, sid, renders, said)
+        finally:
+            app.state.video_render = real
+
+
+async def _reel_flow(
+    client: TestClient,
+    maker: async_sessionmaker,
+    blobs: FsBlobStore,
+    sid: str,
+    renders: _FakeRenders,
+    said: list[list[str]],
+) -> None:
+    reel = client.post(f"/api/cards/stacks/{sid}/reel")
+    assert reel.status_code == 200, reel.text
+    video_id = reel.json()["reel_video_id"]
+    assert video_id
+    # The one priced card, said and shown; the unpriced Mewtwo is left out.
+    assert said == [["The best of 2 cards. Gyarados, about 40 dollars."]]
+    (call,) = renders.calls
+    assert (call["width"], call["height"], call["quality"]) == (1080, 1920, "standard")
+    assert "#1 · Gyarados · $40.00" in str(call["html"])
+    chat = str(call["agent_session_id"])
+    async with scoped_session(maker, OWNER) as s:
+        title, origin, note = (
+            await s.execute(
+                text(
+                    "SELECT a.title, a.origin, t.content FROM app.agent_sessions a"
+                    " JOIN app.agent_turns t ON t.session_id = a.id"
+                    " WHERE a.id = cast(:id AS uuid)"
+                ),
+                {"id": chat},
+            )
+        ).one()
+    assert (title, origin) == ("Card reel: Gyarados and 1 more", "pwa")
+    assert "narrated" in note and "add music" in note
+
+    # One reel at a time.
+    busy = client.post(f"/api/cards/stacks/{sid}/reel")
+    assert busy.status_code == 409 and "still rendering" in busy.json()["detail"]
+
+    mp4 = b"\x00\x00\x00\x18ftypisom" + b"\x02" * 512
+    sha = await blobs.put(mp4)
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text(
+                "UPDATE app.generated_videos SET status = 'ready', blob_sha256 = :sha"
+                " WHERE id = cast(:id AS uuid)"
+            ),
+            {"sha": sha, "id": video_id},
+        )
+    shared = client.post(f"/api/cards/stacks/{sid}/share")
+    assert shared.status_code == 200, shared.text
+    with zipfile.ZipFile(io.BytesIO(await blobs.get(await _page_sha(maker, sid)))) as zf:
+        assert zf.read("reel.mp4") == mp4
+        assert b'src="reel.mp4"' in zf.read("index.html")
+
+    # A second reel lands in the same chat, and the stack points at it.
+    again = client.post(f"/api/cards/stacks/{sid}/reel")
+    assert again.status_code == 200, again.text
+    assert again.json()["reel_video_id"] != video_id
+    assert str(renders.calls[1]["agent_session_id"]) == chat
+    assert again.json()["share_stale"] is True

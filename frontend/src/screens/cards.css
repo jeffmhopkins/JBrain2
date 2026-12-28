@@ -521,3 +521,19 @@
   border-radius: var(--r-card);
   background: var(--surface-2);
 }
+
+/* The reel is portrait, made for a phone: shown at a size that leaves the stack in view. */
+.cv-reel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cv-reel-video {
+  display: block;
+  width: 100%;
+  max-width: 280px;
+  aspect-ratio: 9 / 16;
+  margin: 0 auto;
+  border-radius: var(--r-card);
+  background: #000;
+}

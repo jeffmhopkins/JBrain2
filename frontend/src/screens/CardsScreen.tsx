@@ -17,12 +17,14 @@ import {
   type CardPricesSettings,
   type CardStack,
   type CardUpload,
+  type GeneratedVideoStatus,
   type GradeCompany,
   type StackCard,
   type TraceStep,
   api,
   cardCropUrl,
   cardSourceUrl,
+  generatedVideoUrl,
   stackShareLink,
 } from "../api/client";
 import { Dialog } from "../components/Dialog";
@@ -34,6 +36,7 @@ import {
   ExternalLinkIcon,
   ImageIcon,
   LayersIcon,
+  PlayIcon,
   PlusIcon,
   RefreshIcon,
   TrashIcon,
@@ -63,6 +66,8 @@ export interface CardsDeps {
   answer: (stackId: string, cardId: string, answer: CardAnswer) => Promise<StackCard>;
   share: (id: string) => Promise<CardStack>;
   unshare: (id: string) => Promise<CardStack>;
+  reel: (id: string) => Promise<CardStack>;
+  reelStatus: (videoId: string) => Promise<GeneratedVideoStatus>;
   remove: (id: string) => Promise<void>;
   add: (id: string, uploads: UploadRef[]) => Promise<CardStack>;
   combine: (id: string, fromStackId: string) => Promise<CardStack>;
@@ -87,6 +92,8 @@ const LIVE: CardsDeps = {
   answer: api.cardAnswer,
   share: api.cardStackShare,
   unshare: api.cardStackUnshare,
+  reel: api.cardStackReel,
+  reelStatus: api.getGeneratedVideo,
   remove: api.cardStackDelete,
   add: api.cardStackAdd,
   combine: api.cardStackCombine,
@@ -890,6 +897,14 @@ function StackView({
             </p>
           )}
 
+          <ReelPanel
+            videoId={stack.reel_video_id ?? null}
+            stale={!!link && !!stack.share_stale}
+            busy={busy}
+            status={deps.reelStatus}
+            onMake={() => void act(() => deps.reel(stackId), "Couldn't start the reel.")}
+          />
+
           <SharePanel
             link={link}
             stale={!!stack.share_stale}
@@ -1157,6 +1172,103 @@ function BackRow({ onBack, children }: { onBack: () => void; children?: React.Re
         <ChevronLeftIcon size={18} /> Stacks
       </button>
       {children}
+    </div>
+  );
+}
+
+const REEL_POLL_MS = 3000;
+
+/** The stack's narrated reel: made on the box's video renderer, followed while it renders,
+ *  then played here. The share page carries the newest one once it is rebuilt. */
+function ReelPanel({
+  videoId,
+  stale,
+  busy,
+  status,
+  onMake,
+}: {
+  videoId: string | null;
+  stale: boolean;
+  busy: boolean;
+  status: (videoId: string) => Promise<GeneratedVideoStatus>;
+  onMake: () => void;
+}) {
+  const [video, setVideo] = useState<GeneratedVideoStatus | null>(null);
+  useEffect(() => {
+    setVideo(null);
+    if (!videoId) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try {
+        const got = await status(videoId);
+        if (!live) return;
+        setVideo(got);
+        if (got.status === "rendering") timer = setTimeout(() => void poll(), REEL_POLL_MS);
+      } catch {
+        // A missed poll (the phone asleep, the box restarting) is tried again, not shown.
+        if (live) timer = setTimeout(() => void poll(), REEL_POLL_MS);
+      }
+    };
+    void poll();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [videoId, status]);
+
+  const rendering = !!videoId && (video === null || video.status === "rendering");
+  if (!videoId || video?.status === "failed") {
+    return (
+      <div className="cv-panel cv-reel">
+        {video?.status === "failed" ? (
+          <p className="cv-stale">The reel didn't finish{video.error ? `: ${video.error}` : "."}</p>
+        ) : (
+          <p className="cv-muted">
+            A short narrated video counting down to the most valuable card, to show someone or put
+            on the share page.
+          </p>
+        )}
+        <button type="button" className="cv-btn cv-btn-main" disabled={busy} onClick={onMake}>
+          <PlayIcon size={18} /> {video?.status === "failed" ? "Try again" : "Make reel"}
+        </button>
+      </div>
+    );
+  }
+  if (rendering) {
+    const pct = Math.round((video?.progress ?? 0) * 100);
+    return (
+      <div className="cv-panel cv-reel">
+        <output className="cv-muted">Rendering the reel… {pct}%</output>
+        {/* biome-ignore lint/a11y/useFocusableInteractive: a progressbar announces progress; it isn't operated. */}
+        <div
+          className="cv-bar"
+          role="progressbar"
+          aria-label="Reel"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct}
+        >
+          <div className="cv-bar-fill" style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="cv-panel cv-reel">
+      {/* biome-ignore lint/a11y/useMediaCaption: the narration is shown as captions in the frame */}
+      <video
+        className="cv-reel-video"
+        src={generatedVideoUrl(videoId)}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label="The stack's reel"
+      />
+      {stale && <p className="cv-muted">Update page below to put this reel on the share page.</p>}
+      <button type="button" className="cv-link" disabled={busy} onClick={onMake}>
+        <RefreshIcon size={16} /> Make it again
+      </button>
     </div>
   );
 }
