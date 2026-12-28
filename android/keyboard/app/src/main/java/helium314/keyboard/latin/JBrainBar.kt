@@ -53,13 +53,15 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
     // "I can't read it all").
     private val toolNote = label().apply {
         ellipsize = TextUtils.TruncateAt.MARQUEE
-        // Across once, then it goes on its own; a tap shows the whole of it.
+        // Across once, then it goes on its own; a tap runs it across again from the start. (A
+        // toast is no use here: from a keyboard on Android 13 it doesn't show, and it sits under it.)
         marqueeRepeatLimit = 1
         isSingleLine = true
-        setHorizontallyScrolling(true)
         setOnClickListener {
-            val words = text?.toString().orEmpty()
-            if (words.isNotEmpty()) android.widget.Toast.makeText(context, words, android.widget.Toast.LENGTH_LONG).show()
+            val words = text
+            text = null
+            text = words
+            voice.noteAgain()
         }
     }
     private val undo = icon(R.drawable.ic_undo_rounded, R.string.jbrain_undo, plain = true) { voice.undo() }
