@@ -8,6 +8,7 @@
 // lands.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Lightbox } from "../agent/views/Lightbox";
 import {
   ApiError,
   type CardAnswer,
@@ -32,6 +33,7 @@ import { Sheet } from "../components/Sheet";
 import {
   CameraIcon,
   ChevronLeftIcon,
+  ChevronRightIcon,
   CopyIcon,
   ExternalLinkIcon,
   ImageIcon,
@@ -993,6 +995,8 @@ function StackView({
         <CardSheet
           stackId={stackId}
           card={open}
+          neighbors={neighbors(kept, open)}
+          onGo={(id) => setDetail(id)}
           steps={stepsFor(trace, open)}
           onReread={(file) => void reread(open, file)}
           uploading={uploads.upload}
@@ -1440,9 +1444,26 @@ function GradePicker({
   );
 }
 
+/** The cards before and after `card` in the list as shown (most valuable first), for the
+ *  sheet's swipe; a set-aside card is in no list, so it has neither. */
+function neighbors(
+  list: StackCard[],
+  card: StackCard,
+): { prev: StackCard | null; next: StackCard | null; at: number; of: number } | null {
+  const i = list.findIndex((c) => c.id === card.id);
+  if (i < 0 || list.length < 2) return null;
+  return { prev: list[i - 1] ?? null, next: list[i + 1] ?? null, at: i + 1, of: list.length };
+}
+
+// A sideways drag this far, and clearly more sideways than down, pages the sheet: shorter is
+// a wobble on the way to a tap, and a steep one is the sheet's own scroll.
+const SWIPE_PX = 60;
+
 function CardSheet({
   stackId,
   card,
+  neighbors: near,
+  onGo,
   steps,
   busy,
   onClose,
@@ -1454,6 +1475,8 @@ function CardSheet({
 }: {
   stackId: string;
   card: StackCard;
+  neighbors: ReturnType<typeof neighbors>;
+  onGo: (cardId: string) => void;
   steps: TraceStep[];
   busy: boolean;
   onReread: (file?: File) => void;
@@ -1465,10 +1488,83 @@ function CardSheet({
 }) {
   const others = card.candidates;
   const picture = useRef<HTMLInputElement>(null);
+  // Which of the sheet's pictures is open full screen.
+  const [zoom, setZoom] = useState<"crop" | "source" | null>(null);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: card.id is the cue; a new card opens unzoomed
+  useEffect(() => setZoom(null), [card.id]);
+  const go = (to: StackCard | null | undefined) => {
+    if (to) onGo(to.id);
+  };
   return (
     <Sheet title={cardName(card)} onClose={onClose}>
-      <div className="cv-sheet">
-        <Crop stackId={stackId} card={card} big />
+      <div
+        className="cv-sheet"
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          // The zoomed picture pans with one finger; its touches are not the sheet's.
+          touch.current =
+            !zoom && t && e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+        }}
+        onTouchEnd={(e) => {
+          const from = touch.current;
+          const t = e.changedTouches[0];
+          touch.current = null;
+          if (!from || !t || !near) return;
+          const dx = t.clientX - from.x;
+          const dy = t.clientY - from.y;
+          if (Math.abs(dx) < SWIPE_PX || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+          go(dx < 0 ? near.next : near.prev);
+        }}
+      >
+        {near && (
+          <div className="cv-pager">
+            <button
+              type="button"
+              className="cv-link"
+              disabled={!near.prev}
+              onClick={() => go(near.prev)}
+              aria-label="Previous card"
+            >
+              <ChevronLeftIcon size={18} />
+            </button>
+            <span className="cv-muted">
+              {near.at} of {near.of}
+            </span>
+            <button
+              type="button"
+              className="cv-link"
+              disabled={!near.next}
+              onClick={() => go(near.next)}
+              aria-label="Next card"
+            >
+              <ChevronRightIcon size={18} />
+            </button>
+          </div>
+        )}
+        {card.crop_sha256 ? (
+          <button
+            type="button"
+            className="cv-crop-btn"
+            onClick={() => setZoom("crop")}
+            aria-label={`Zoom in on ${cardName(card)}`}
+          >
+            <Crop stackId={stackId} card={card} big />
+          </button>
+        ) : (
+          <Crop stackId={stackId} card={card} big />
+        )}
+        {zoom && (zoom === "crop" ? card.crop_sha256 : card.source_sha256) && (
+          <Lightbox
+            src={
+              zoom === "crop"
+                ? cardCropUrl(stackId, card.crop_sha256 ?? "")
+                : cardSourceUrl(stackId, card.source_sha256 ?? "")
+            }
+            alt={zoom === "crop" ? cardName(card) : `What the box saw when it read ${card.name}`}
+            onClose={() => setZoom(null)}
+          />
+        )}
         <p className="cv-muted">{setLine(card)}</p>
         {card.match && (
           <p className="cv-sheet-value">
@@ -1549,11 +1645,18 @@ function CardSheet({
         {card.source_sha256 && (
           <details className="cv-source">
             <summary className="cv-trace-sum">The picture it was read from</summary>
-            <img
-              className="cv-source-img"
-              src={cardSourceUrl(stackId, card.source_sha256)}
-              alt={`What the box saw when it read ${card.name}`}
-            />
+            <button
+              type="button"
+              className="cv-crop-btn"
+              onClick={() => setZoom("source")}
+              aria-label="Zoom in on the picture it was read from"
+            >
+              <img
+                className="cv-source-img"
+                src={cardSourceUrl(stackId, card.source_sha256)}
+                alt={`What the box saw when it read ${card.name}`}
+              />
+            </button>
           </details>
         )}
         <div className="cv-new-btns">

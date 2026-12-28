@@ -3389,6 +3389,12 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   a card you no longer have and that a rescan won't bring it back. While the share page is
   behind the stack, its panel says so in amber above Update page. An unnamed stack takes its
   best card's name ("Mega Golisopod ex and 3 more").
+- **Paging and zoom.** A card's sheet opens with "N of M" between chevrons under its title,
+  and a sideways swipe on the sheet goes to the next or previous card in the list's order
+  (most valuable first, no wrap; a set-aside card has no pager). Tapping the card's picture,
+  or the picture it was read from, opens it in the full-screen Lightbox to pinch, pan and
+  double-tap zoom; while it is open, swipes are the picture's, not the sheet's (owner,
+  2026-12-28).
 - **Finish.** When the catalog prices a printing in more than one finish, the card's sheet
   shows a **Finish** row above Graded (Holo, Reverse holo, Plain: only the ones priced), and
   until one is picked a muted line says which it is priced as. A reverse holo gets a chip on
