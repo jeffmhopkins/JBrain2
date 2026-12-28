@@ -65,6 +65,7 @@ from jbrain.locations.trail import build_trail, trail_view_data
 from jbrain.locations.visits import Stay, name_stays, segment, usable
 from jbrain.models.agent import AgentSession
 from jbrain.models.note_conversation import AWAITING_OWNER
+from jbrain.tile_trackers.sightings import signal_out
 
 if TYPE_CHECKING:
     from jbrain.citygeocode import CityGeocoder
@@ -783,13 +784,14 @@ def build_location_handlers(
     cities: "CityGeocoder | None" = None,
     map_places: NearestPlaces | None = None,
     chat_switch: "ChatSwitch | None" = None,
+    tiles: "TileReads | None" = None,
 ) -> dict[str, ToolHandler]:
     """The location read tools, each bound with the registration-time owner wrapper
     (`_owner_only`), so a non-owner session or one without the `location` scope is refused
     BEFORE any location read runs — the un-forgettable primary barrier the weak-table reads
     (`app.events`, `place_geofence`) depend on. `chat_switch` reads a chat's Location switch
     for a Jerv turn that carries no pass of its own (agent/location_pass.py); without it such
-    a turn reads nothing."""
+    a turn reads nothing. `tiles` reads the owner's linked Tile trackers' sightings."""
 
     async def where_is_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         name = str(arguments.get("subject", "")).strip()
@@ -1142,6 +1144,32 @@ def build_location_handlers(
             result_brief="staged, not saved",
         )
 
+    async def where_are_my_tiles_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
+        if tiles is None:
+            return ToolOutput("Tile trackers can't be read on this box.", failed=True)
+        linked = await tiles.whereabouts(ctx.session)
+        if not linked:
+            return ToolOutput(_NO_TILES, result_brief="none linked")
+        raw = arguments.get("tile")
+        want = raw.strip().casefold() if isinstance(raw, str) else ""
+        picked = [t for t in linked if want in t[0].casefold()] if want else linked
+        if not picked:
+            names = ", ".join(_CONTROL.sub(" ", name) for name, _ in linked)
+            return ToolOutput(
+                f"No linked Tile is named like that. The linked ones: {names}.",
+                result_brief="no such Tile",
+            )
+        now = datetime.now(UTC)
+        fences = await _stay_fences(locations, ctx)
+        lines = [
+            await _tile_line(name, visits, fences, cities, map_places, ctx, now=now)
+            for name, visits in picked
+        ]
+        return ToolOutput(
+            "\n".join(["Your Tile Bluetooth trackers:", *lines, _TILE_RANGE]),
+            result_brief=f"{len(picked)} Tile{'' if len(picked) == 1 else 's'}",
+        )
+
     handlers: dict[str, ToolHandler] = {
         "where_is": where_is_tool,
         "where_was_i": where_was_i_tool,
@@ -1153,6 +1181,7 @@ def build_location_handlers(
         "time_at_place": time_at_place_tool,
         "find_when_at": find_when_at_tool,
         "save_place": save_place_tool,
+        "where_are_my_tiles": where_are_my_tiles_tool,
     }
     return {
         name: _owner_only(
@@ -1160,6 +1189,87 @@ def build_location_handlers(
         )
         for name, handler in handlers.items()
     }
+
+
+class TileReads(Protocol):
+    """The owner's linked Tiles, each by name beside its newest visits, newest first
+    (`tile_trackers.sightings.LinkedTiles`)."""
+
+    async def whereabouts(self, ctx: SessionContext) -> list[tuple[str, list[Any]]]: ...
+
+
+_NO_TILES = (
+    "No Tile trackers are linked yet. The owner links them on the box in Settings, Tile"
+    " trackers; never ask for the Tile password in chat."
+)
+_TILE_RANGE = (
+    "A Tile is heard only within Bluetooth range (tens of metres) of the box or the phone, so"
+    " the place is where that listener was, and a Tile out of range since then may have moved."
+)
+_TILE_BY = {"box": "the box", "phone": "your phone", "network": "the Tile network"}
+# Where a hearing with no position was: the box predates its Home coordinates, and the phone
+# had no fix close enough in time, or wasn't sharing location then.
+_TILE_UNPLACED = {
+    "box": "near the box",
+    "phone": "near your phone (no position was kept with that hearing)",
+}
+# A visit worth telling its start: a Tile heard on and off for a while, not one advert.
+_TILE_SINCE = timedelta(minutes=10)
+
+
+async def _tile_line(
+    name: str,
+    visits: list[Any],
+    fences: list[PlaceGeofence],
+    cities: "CityGeocoder | None",
+    map_places: NearestPlaces | None,
+    ctx: ToolContext,
+    *,
+    now: datetime,
+) -> str:
+    """One Tile as a line: where and when it was last heard, by which listener, and whether
+    it is in range now. A position is named the way a stop is (`_name_stops`), never told."""
+    name = _CONTROL.sub(" ", name)
+    if not visits:
+        return f"- {name}: not heard yet by the box or your phone."
+    v = visits[0]
+    if v.lat is not None and v.lon is not None:
+        spot = Stay(
+            started_at=v.first_at,
+            ended_at=v.last_at,
+            latitude=v.lat,
+            longitude=v.lon,
+            radius_m=v.accuracy_m or 0.0,
+            fix_count=1,
+        )
+        spot = next(v for v in name_stays([spot], fences) if isinstance(v, Stay))
+        named = await _name_stops([spot], cities, map_places, ctx.session)
+        told, _ = _told_name(named[0][1], named[0][2])
+        where = f"at {told}"
+    else:
+        where = _TILE_UNPLACED.get(v.source, "at an unknown spot")
+    when = f"{_ago(now - v.last_at)} ({_when(v.last_at, ctx.timezone)})"
+    since = (
+        f", heard there since {_when(v.first_at, ctx.timezone)}"
+        if v.last_at - v.first_at >= _TILE_SINCE
+        else ""
+    )
+    live = signal_out(visits, now)
+    now_note = f" In range of {_TILE_BY[str(live['by'])]} right now." if live else ""
+    by = _TILE_BY.get(v.source, "a listener")
+    return f"- {name}: last heard {when} by {by}, {where}{since}.{now_note}"
+
+
+def _ago(gap: timedelta) -> str:
+    minutes = int(gap.total_seconds() // 60)
+    if minutes < 1:
+        return "just now"
+    if minutes < 60:
+        return f"{minutes} min ago"
+    hours = minutes // 60
+    if hours < 48:
+        return f"{hours} h ago"
+    return f"{hours // 24} days ago"
 
 
 # The tools that say where the owner is now (or act on it). While the owner's switch is off

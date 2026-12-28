@@ -109,6 +109,7 @@ from jbrain.search.service import (
     SearchService,
     WikiSearchResult,
 )
+from jbrain.tile_trackers.sightings import LinkedTiles, SqlSightings
 
 log = structlog.get_logger()
 
@@ -1364,6 +1365,9 @@ def build_registry(
                 city_geocoder,
                 SqlMapPlaces(maker),
                 chat_location_switch(maker),
+                # The settings store is built here rather than taken from `settings`, which
+                # a worker's registry leaves out: a task may read Tiles too.
+                LinkedTiles(_settings_store(maker), SqlSightings(maker)),
             ),
             # jerv's owner-approved, jerv-only location read (a `web`-gated, opt-in
             # tool, never offered to the curator). It names the live PWA fix the turn
@@ -1615,3 +1619,9 @@ def build_registry(
             router=router, maker=maker, feeds=feeds, searxng=searxng, fetcher=fetcher
         )
     return registry
+
+
+def _settings_store(maker: "async_sessionmaker[AsyncSession]") -> "SqlSettingsStore":
+    from jbrain.settings_store import SqlSettingsStore  # noqa: PLC0415 - pulls in the LLM stack
+
+    return SqlSettingsStore(maker)

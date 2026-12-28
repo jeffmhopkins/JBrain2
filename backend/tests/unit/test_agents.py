@@ -124,6 +124,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "time_at_place",
             "find_when_at",
             "nearby_now",
+            "where_are_my_tiles",
             # The owner's statistics, `general` since FOOD_TRACKER_PLAN F5.
             "read_food_log",
             "read_weight",
@@ -896,9 +897,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v130: the owner's own location history, behind a per-chat switch.
         # v131: trimmed by a third, mostly where it repeated the tools' own descriptions;
         # the compute and citation rules are unchanged (TOOL_CATALOG_PLAN.md T3).
+        # v132: "Tile" means the owner's Bluetooth trackers, read by where_are_my_tiles.
         "jerv": (
-            "agent-jerv-v131",
-            "ac13a94bd7ffad1830b3358f44562034bba07601b37f0f79c717a7db7c67eacd",
+            "agent-jerv-v132",
+            "31ca01dc0a8e4850001482630418c90c9919f340841c56748fe6e7e4e33f828c",
         ),
         "archivist": (
             "agent-archivist-v16",

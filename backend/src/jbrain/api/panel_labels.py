@@ -144,6 +144,7 @@ STEP_LABELS: dict[str, str] = {
     "time_at_place": "Tallied time at a place",
     "where_is": "Checked where someone is",
     "where_was_i": "Retraced where you were",
+    "where_are_my_tiles": "Checked where your Tiles are",
     "nearby_now": "Checked what's nearby",
     "save_place": "Saved a place",
     "geocode_reverse": "Looked up coordinates",
