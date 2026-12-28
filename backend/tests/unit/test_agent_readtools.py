@@ -2522,13 +2522,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # read_food_log v4: the tracker is JHealth, once "Food & weight", and both names mean it.
         "read_food_log.tool": (
             "read_food_log",
-            5,
-            "1881d7a904cfe4647e40ef8ccd48c140a715fe365d1c6bdc5b2f9e7f7a69aa57",
+            6,
+            "ae53349b04483e8b0b7d405a5b585a9e7d08b302ef22e11bf90aaf8e31bad30d",
         ),
         "read_weight.tool": (
             "read_weight",
-            3,
-            "355b54c96cd5ee259f722b806f95339b0197604833261265b2f1d77f9f6af618",
+            4,
+            "90e85a4b6c50866a78a8d36ebdaacb4ba595ad04b7dfbdd4a519cfd666d690dd",
         ),
         # F5: the watch's sleep and heart rate through Health Connect, watch estimates and
         # no medical advice, one spoken sentence. v2: wake-ups, fell asleep, the timeline, the
@@ -2536,15 +2536,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v3: the chart card only when asked for, each wake-up's clock times, and the newest
         # night against the others' average worked out by the tool. v4: card picks one of five
         # cards, each made for one question (SleepChatCard.tsx).
+        # 2026-12-28, all four: `to_pad` writes the rows to a pad CSV for run_python (food v6,
+        # weight v4, sleep v5, heart v3); heart's `minutes` writes its one-minute averages.
         "read_sleep.tool": (
             "read_sleep",
-            4,
-            "1eec3d25262c60adb89faec0a1a99870db51823889bc9cf68349d61d5e84eb20",
+            5,
+            "09dc01cfaa520d656d035fd309eb6a6a6e5cf1748d34bd12cad6fa73670efa01",
         ),
         "read_heart_rate.tool": (
             "read_heart_rate",
-            2,
-            "5a8c2482776395201986e1d60d2223cfa3c8f77b312c4de34135b2be195c7b6f",
+            3,
+            "1f9b33624040e3d70af1782ebd2179a856f1bd5dcf9c01ce69ad1dd52ac049fb",
         ),
         # A meal from the chat (F6): a card, or with the Food log on asked in words; approved
         # only by the owner. v3: American spelling, no change in what it does. v4: with the Food

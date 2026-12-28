@@ -2,12 +2,14 @@
 under (`general` alone for an owner turn with no scopes, nothing wider), and what they tell
 the model."""
 
+import uuid
+from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from jbrain.agent import foodtools
+from jbrain.agent import foodtools, pad_export
 from jbrain.agent.agents import AGENTS, JERV_TOOLS
 from jbrain.agent.foodtools import (
     READ_FOOD_LOG,
@@ -30,7 +32,8 @@ from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.session import read_context
 from jbrain.db.session import SessionContext
 from jbrain.food.trends import daily_totals, rolling_average
-from jbrain.food.views import HeartDayOut, ItemOut, MealOut, NightOut, WeightOut
+from jbrain.food.views import HeartDayOut, HeartSampleOut, ItemOut, MealOut, NightOut, WeightOut
+from tests.unit.pad_fakes import FakePad
 
 OWNER_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -221,6 +224,11 @@ class _Repo:
     async def heart_between(self, session, first, last):  # noqa: ANN001, ANN201
         self.calls.append(("heart", session))
         return {d.date: d for d in (_heart(20, 58), _heart(21, 61))}
+
+    async def heart_samples(self, session, start, end):  # noqa: ANN001, ANN201
+        self.calls.append(("minutes", (session, start, end)))
+        t0 = datetime(2026, 12, 21, 13, 0, tzinfo=UTC)
+        return [HeartSampleOut(at=t0 + timedelta(minutes=m), bpm=60 + m) for m in range(3)]
 
 
 def _night(day: int, asleep: int, source: str | None = "Pixel Watch") -> NightOut:
@@ -641,3 +649,184 @@ async def test_a_card_is_never_raised_over_helpers_still_running(
     )
     out = await handlers[READ_WEIGHT]({}, ctx)
     assert isinstance(out, ToolOutput) and out.halt is None and "wait_subagents" in out
+
+
+CHAT = uuid.uuid4()
+
+
+@asynccontextmanager
+async def _no_db(*_args: object, **_kwargs: object):  # type: ignore[no-untyped-def]
+    yield None
+
+
+def _pad_ctx(
+    tools: frozenset[str] = frozenset({"pad_read", "pad_write", "run_python"}),
+) -> ToolContext:
+    return ToolContext(
+        session=read_context(OWNER_ID, ()),
+        scopes=(),
+        persona_tools=JERV_TOOLS,
+        health_stats=ON,
+        timezone="America/New_York",
+        agent_session_id=str(CHAT),
+        agent_tools=tools,
+    )
+
+
+@pytest.fixture
+def pad(monkeypatch: pytest.MonkeyPatch) -> FakePad:
+    fake = FakePad()
+    monkeypatch.setattr(pad_export, "scoped_session", _no_db)
+    monkeypatch.setattr(pad_export, "PadRepo", lambda: fake)
+    monkeypatch.setattr(foodtools, "FoodRepo", lambda maker: _Repo())
+    return fake
+
+
+@pytest.mark.parametrize(
+    ("tool", "span", "header"),
+    [
+        (
+            READ_FOOD_LOG,
+            ("2026-12-20", "2026-12-21"),
+            "date,kcal,meals,protein_g,carbs_g,fat_g,burned_kcal",
+        ),
+        (READ_WEIGHT, ("2026-12-01", "2026-12-08"), "time,value,unit"),
+        (
+            READ_SLEEP,
+            ("2026-12-20", "2026-12-21"),
+            "night,bed,wake,asleep_min,awake_min,light_min,deep_min,rem_min",
+        ),
+        (READ_HEART_RATE, ("2026-12-20", "2026-12-21"), "date,resting_bpm,min_bpm,avg_bpm,max_bpm"),
+    ],
+)
+async def test_to_pad_writes_the_rows_as_csv_and_answers_only_how_to_read_them(
+    pad: FakePad, tool: str, span: tuple[str, str], header: str
+) -> None:
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    out = await handlers[tool]({"from": span[0], "to": span[1], "to_pad": "data.csv"}, _pad_ctx())
+    assert isinstance(out, ToolOutput) and out.view is None
+    text = pad.files[CHAT]["data.csv"]
+    lines = text.splitlines()
+    assert lines[0] == header
+    assert len(lines) == 3
+    assert 'pd.read_csv("data.csv")' in out and "run_python" in out and "2 rows" in out
+    assert out.result_brief == "data.csv · 2 rows"
+
+
+async def test_an_unknown_value_is_an_empty_cell_never_zero(pad: FakePad) -> None:
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    await handlers[READ_FOOD_LOG](
+        {"from": "2026-12-20", "to": "2026-12-21", "to_pad": "f.csv"}, _pad_ctx()
+    )
+    rows = pad.files[CHAT]["f.csv"].splitlines()[1:]
+    # The 21st burned nothing on record: its cell is empty.
+    assert rows[1].endswith(",")
+    assert rows[0].endswith(",2480.0")
+
+
+async def test_heart_minutes_go_to_the_pad_in_local_time_and_clip_to_a_month(
+    pad: FakePad, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _Repo()
+    monkeypatch.setattr(foodtools, "FoodRepo", lambda maker: repo)
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    out = await handlers[READ_HEART_RATE](
+        {"from": "2026-10-01", "to": "2026-12-21", "minutes": True, "to_pad": "hr.csv"},
+        _pad_ctx(),
+    )
+    lines = pad.files[CHAT]["hr.csv"].splitlines()
+    # 13:00 UTC is 08:00 in New York in December.
+    assert lines == [
+        "time,bpm",
+        "2026-12-21 08:00,60",
+        "2026-12-21 08:01,61",
+        "2026-12-21 08:02,62",
+    ]
+    assert "clipped to the last 31 days" in out
+    _, (_, start, end) = repo.calls[-1]  # type: ignore[misc]
+    assert start.isoformat() == "2026-11-21T00:00:00-05:00"
+    assert end.isoformat() == "2026-12-21T23:59:59-05:00"
+
+
+async def test_minutes_without_to_pad_answer_as_before(pad: FakePad) -> None:
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    out = await handlers[READ_HEART_RATE](
+        {"from": "2026-12-20", "to": "2026-12-21", "minutes": True}, _pad_ctx()
+    )
+    assert isinstance(out, ToolOutput) and out.result_brief == "2 days"
+    assert CHAT not in pad.files
+
+
+async def test_to_pad_needs_a_pad_and_a_chat_and_writes_nothing_otherwise(pad: FakePad) -> None:
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    args = {"from": "2026-12-20", "to": "2026-12-21", "to_pad": "h.csv"}
+    out = await handlers[READ_HEART_RATE](args, _pad_ctx(frozenset({"run_python"})))
+    assert "has no pad" in out
+    no_chat = replace(_pad_ctx(), agent_session_id=None)
+    out = await handlers[READ_HEART_RATE](args, no_chat)
+    assert "none" in out
+    out = await handlers[READ_HEART_RATE]({**args, "to_pad": "../x.csv"}, _pad_ctx())
+    assert out.startswith("Nothing written")
+    # A reviewer reads the pad but writes nothing to it.
+    out = await handlers[READ_HEART_RATE](args, _pad_ctx(frozenset({"pad_read", "run_python"})))
+    assert "has no pad" in out
+    assert CHAT not in pad.files
+
+
+async def test_to_pad_still_asks_the_health_switch_first(pad: FakePad) -> None:
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    ctx = replace(_pad_ctx(), health_stats=HealthStatsPass(allowed=False, can_ask=False))
+    out = await handlers[READ_HEART_RATE]({"to_pad": "h.csv"}, ctx)
+    assert CHAT not in pad.files
+    assert "h.csv" not in str(out)
+
+
+async def test_a_file_too_big_for_the_pad_is_refused_whole(
+    pad: FakePad, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pad_export, "MAX_FILE_BYTES", 40)
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    out = await handlers[READ_SLEEP](
+        {"from": "2026-12-20", "to": "2026-12-21", "to_pad": "s.csv"}, _pad_ctx()
+    )
+    assert out.startswith("Nothing written") and "shorter span" in out
+    assert CHAT not in pad.files
+
+
+@pytest.mark.parametrize("name", ["desk/h.csv", "pad:desk/h.csv"])
+async def test_an_export_never_goes_to_the_desk_the_crew_reads(pad: FakePad, name: str) -> None:
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    out = await handlers[READ_HEART_RATE](
+        {"from": "2026-12-20", "to": "2026-12-21", "to_pad": name}, _pad_ctx()
+    )
+    assert out.startswith("Nothing written") and "desk" in out
+    assert CHAT not in pad.files
+
+
+async def test_an_export_replaces_no_file_but_a_csv(pad: FakePad) -> None:
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    out = await handlers[READ_HEART_RATE](
+        {"from": "2026-12-20", "to": "2026-12-21", "to_pad": "video.html"}, _pad_ctx()
+    )
+    assert out.startswith("Nothing written") and ".csv" in out
+    assert CHAT not in pad.files
+
+
+async def test_an_unstaged_night_exports_empty_stages_not_zero(
+    pad: FakePad, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _Repo()
+    unstaged = _night(21, 390).model_copy(update={"light_min": 0, "deep_min": 0, "rem_min": 0})
+
+    async def nights_between(session, first, last):  # noqa: ANN001, ANN202
+        return {n.night: n for n in (_night(20, 420), unstaged)}
+
+    monkeypatch.setattr(repo, "nights_between", nights_between)
+    monkeypatch.setattr(foodtools, "FoodRepo", lambda maker: repo)
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    await handlers[READ_SLEEP](
+        {"from": "2026-12-20", "to": "2026-12-21", "to_pad": "s.csv"}, _pad_ctx()
+    )
+    rows = pad.files[CHAT]["s.csv"].splitlines()[1:]
+    assert rows[0].endswith(",200,80,100")
+    assert rows[1].endswith(",390,20,,,")
