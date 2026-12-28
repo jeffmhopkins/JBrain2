@@ -14,6 +14,7 @@ import asyncio
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import structlog
 
@@ -129,7 +130,7 @@ class CardScanner:
         result.cards = _merge(found)
         result.stage_ms["read"] = round((time.perf_counter() - started) * 1000)
 
-    async def scan_video(self, video: bytes) -> ScanResult:
+    async def scan_video(self, video: bytes | Path) -> ScanResult:
         result = ScanResult()
         started = time.perf_counter()
         sampled = await media.sample_frames_at(

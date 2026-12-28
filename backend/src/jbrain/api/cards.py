@@ -24,7 +24,7 @@ from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import BlobStoreDep, JobQueueDep, SessionMakerDep, ctx_for
 from jbrain.blob_refs import free_unreferenced
 from jbrain.cards.catalog import Match
-from jbrain.cards.job import enqueue_scan
+from jbrain.cards.job import CARD_SCAN_KIND, enqueue_scan
 from jbrain.cards.page import build_site
 from jbrain.cards.repo import CONDITIONS, CardStackRepo, Stack, StoredCard
 from jbrain.db.session import SessionContext, scoped_session
@@ -37,6 +37,8 @@ router = APIRouter(prefix="/cards", dependencies=[Depends(owner_only)])
 
 # A phone's few-minute clip, uploaded over the LAN; the tunnel caps a request at 100 MB anyway.
 MAX_UPLOAD_BYTES = 2 * 1024**3
+# A photo is read whole into the worker, and a stack may hold 30 of them.
+MAX_PHOTO_BYTES = 50 * 1024**2
 _FREE_MARGIN_BYTES = 1024**3
 MAX_PHOTOS = 30
 _SHA = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
@@ -268,8 +270,14 @@ async def upload(
     raw_length = request.headers.get("content-length", "")
     if not raw_length.isdigit():
         raise HTTPException(status_code=411, detail="The upload needs a Content-Length.")
-    if int(raw_length) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="That file is larger than 2 GB.")
+    cap = MAX_UPLOAD_BYTES if media_type.startswith("video/") else MAX_PHOTO_BYTES
+    too_big = (
+        "That file is larger than 2 GB."
+        if cap == MAX_UPLOAD_BYTES
+        else ("That photo is larger than 50 MB.")
+    )
+    if int(raw_length) > cap:
+        raise HTTPException(status_code=413, detail=too_big)
     if blobs.free_bytes() < int(raw_length) + _FREE_MARGIN_BYTES:
         raise HTTPException(status_code=507, detail="The box is too full to keep that file.")
     size = 0
@@ -278,13 +286,13 @@ async def upload(
         nonlocal size
         async for data in request.stream():
             size += len(data)
-            if size > MAX_UPLOAD_BYTES:
-                raise HTTPException(status_code=413, detail="That file is larger than 2 GB.")
+            if size > cap:
+                raise HTTPException(status_code=413, detail=too_big)
             yield data
 
-    sha = await blobs.put_stream(chunks())
-    if size == 0:
+    if int(raw_length) == 0:
         raise HTTPException(status_code=422, detail="The upload was empty.")
+    sha = await blobs.put_stream(chunks())
     return UploadOut(sha256=sha, media_type=media_type, size_bytes=size)
 
 
@@ -302,16 +310,20 @@ async def create_stack(
         raise HTTPException(status_code=422, detail="only videos and photos can be scanned")
     if videos and len(body.uploads) != 1:
         raise HTTPException(status_code=422, detail="scan one video on its own, or only photos")
-    for ref in body.uploads:
-        if not await blobs.exists(ref.sha256):
-            raise HTTPException(status_code=409, detail="an upload is missing; send it again")
     ctx = ctx_for(principal)
     kind = "video" if videos else "photos"
     title = body.title.strip() or ("Card video" if videos else "Card photos")
-    stack = await repo.create(
-        ctx, title=title, source_kind=kind, source_sha256s=[u.sha256 for u in body.uploads]
-    )
-    await enqueue_scan(jobs, ctx, principal.id, stack.id)
+    try:
+        stack = await repo.create(
+            ctx,
+            title=title,
+            source_kind=kind,
+            source_sha256s=[u.sha256 for u in body.uploads],
+            blobs=blobs,
+        )
+    except LookupError:
+        raise HTTPException(status_code=409, detail="an upload is missing; send it again") from None
+    await _enqueue(repo, jobs, ctx, principal.id, stack.id)
     return stack_out(stack, None)
 
 
@@ -352,15 +364,37 @@ async def rename_stack(
 
 @router.post("/stacks/{stack_id}/scan")
 async def rescan_stack(
-    stack_id: str, principal: PrincipalDep, repo: RepoDep, jobs: JobQueueDep
+    stack_id: str,
+    principal: PrincipalDep,
+    repo: RepoDep,
+    jobs: JobQueueDep,
+    request: Request,
+    settings: SettingsDep,
 ) -> StackOut:
+    """Scan the stack again from its clip or photos; the owner's answers start over with
+    the new reads. A stack left `scanning` with no job behind it (a killed worker) is
+    taken over rather than refused, so it never needs a delete to recover."""
     ctx = ctx_for(principal)
     await _get(repo, ctx, stack_id)
     started = await repo.start_scan(ctx, stack_id)
     if started is None:
-        raise HTTPException(status_code=409, detail="that stack is already being scanned")
-    await enqueue_scan(jobs, ctx, principal.id, stack_id)
-    return stack_out(await _get(repo, ctx, stack_id), None)
+        if await jobs.has_active(ctx, CARD_SCAN_KIND, payload_field="stack_id", value=stack_id):
+            raise HTTPException(status_code=409, detail="that stack is already being scanned")
+        await repo.start_scan(ctx, stack_id, take_over=True)
+    await _enqueue(repo, jobs, ctx, principal.id, stack_id)
+    stack = await _get(repo, ctx, stack_id)
+    return stack_out(stack, await _share_url(request, settings, ctx, stack))
+
+
+async def _enqueue(
+    repo: CardStackRepo, jobs: JobQueueDep, ctx: SessionContext, principal_id: str, stack_id: str
+) -> None:
+    try:
+        await enqueue_scan(jobs, ctx, principal_id, stack_id)
+    except Exception:
+        # Not left `scanning` with no job behind it.
+        await repo.fail_scan(ctx, stack_id, "the scan could not be queued; scan again")
+        raise
 
 
 @router.patch("/stacks/{stack_id}/cards/{card_id}")
@@ -398,8 +432,12 @@ async def card_crop(
     stack = await _get(repo, ctx_for(principal), stack_id)
     if not any(c.crop_sha256 == sha256 for c in stack.cards):
         raise HTTPException(status_code=404, detail="no such picture")
+    try:
+        data = await blobs.get(sha256)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="no such picture") from None
     return Response(
-        await blobs.get(sha256),
+        data,
         media_type="image/jpeg",
         headers={"Cache-Control": "private, max-age=31536000, immutable"},
     )
@@ -442,13 +480,21 @@ async def share_stack(
     item = None
     if stack.share_item_id is not None:
         replaced = await jshare_store.replace_blob(
-            maker, ctx, stack.share_item_id, blob_sha256=sha, size_bytes=len(site)
+            maker,
+            ctx,
+            stack.share_item_id,
+            blob_sha256=sha,
+            size_bytes=len(site),
+            title=stack.title,
+            blobs=blobs,
         )
         if replaced is not None:
             item, old_sha = replaced
             if old_sha != sha:
                 await _free(maker, ctx, blobs, [old_sha])
     if item is None:
+        # A plain add, not `find_or_add`: two stacks whose pages came out byte-identical
+        # must still get links of their own, or taking one down would take both.
         item = await jshare_store.add(
             maker,
             ctx,
@@ -461,7 +507,14 @@ async def share_stack(
             blob_sha256=sha,
             site_root="",
         )
-        await repo.set_share(ctx, stack_id, item.id)
+        if not await repo.claim_share(ctx, stack_id, item.id):
+            # Another tap published first: take this copy down rather than leave a live link
+            # the stack does not know about.
+            gone = await jshare_store.delete(maker, ctx, item.id)
+            if gone is not None:
+                await _free(maker, ctx, blobs, [gone.blob_sha256])
+            stack = await _get(repo, ctx, stack_id)
+            return stack_out(stack, await _share_url(request, settings, ctx, stack))
     log.info("cards.shared", stack_id=stack_id, item_id=item.id, bytes=len(site))
     base = await jshare_api.share_base(request, settings)
     return stack_out(await _get(repo, ctx, stack_id), _link(item, base))

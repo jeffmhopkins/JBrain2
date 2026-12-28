@@ -12,6 +12,7 @@ candidates so the owner can be asked, never with a silent best guess.
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -288,6 +289,9 @@ class CardCatalog:
 def match_json(match: Match) -> dict[str, Any]:
     """A match as stored on a card row (`card_stack_cards.match` and `.candidates`)."""
     price = match.price
+    if price is not None and not math.isfinite(price.market):
+        # jsonb refuses NaN, which Python's json reads from a catalog answer and writes back.
+        price = None
     return {
         "catalog_id": match.catalog_id,
         "name": match.name,
@@ -303,7 +307,7 @@ def match_json(match: Match) -> dict[str, Any]:
                 "variant": price.variant,
                 "currency": price.currency,
                 "market": price.market,
-                "low": price.low,
+                "low": price.low if price.low is None or math.isfinite(price.low) else None,
                 "updated": price.updated,
             }
             if price is not None

@@ -7,7 +7,7 @@ decides whether a stack is visible; a narrowed session without `general` sees no
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -15,9 +15,11 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.blob_refs import lock_blobs
 from jbrain.cards.catalog import Match, card_value, match_from_json, match_json
 from jbrain.cards.pipeline import ScannedCard
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.storage import BlobStore
 
 CARDS_DOMAIN = "general"
 CONDITIONS = ("NM", "LP", "MP", "HP", "unknown")
@@ -159,8 +161,16 @@ class CardStackRepo:
         title: str,
         source_kind: str,
         source_sha256s: Sequence[str],
+        blobs: BlobStore | None = None,
     ) -> Stack:
+        """With `blobs`, the stack is recorded under its bytes' blob locks, and only while
+        they are still stored: a delete freeing identical bytes cannot unlink them between
+        the check and the row (blob_refs.lock_blobs). LookupError when one is gone."""
         async with scoped_session(self._maker, ctx) as session:
+            if blobs is not None:
+                for sha in await lock_blobs(session, source_sha256s):
+                    if not await blobs.exists(sha):
+                        raise LookupError(sha)
             row = (
                 await session.execute(
                     text(
@@ -219,13 +229,18 @@ class CardStackRepo:
             ).all()
             return [_stack(r, await self._cards(session, str(r.id))) for r in rows]
 
-    async def start_scan(self, ctx: SessionContext, stack_id: str) -> Stack | None:
+    async def start_scan(
+        self, ctx: SessionContext, stack_id: str, *, take_over: bool = False
+    ) -> Stack | None:
+        """Mark the stack scanning; None when it already is. `take_over` restarts a stack
+        stuck in `scanning` with no job left to finish it (a killed worker)."""
+        guard = "" if take_over else " AND status <> 'scanning'"
         async with scoped_session(self._maker, ctx) as session:
             row = (
                 await session.execute(
                     text(
                         "UPDATE app.card_stacks SET status = 'scanning', error = NULL,"
-                        " updated_at = now() WHERE id = cast(:id AS uuid) AND status <> 'scanning'"
+                        f" updated_at = now() WHERE id = cast(:id AS uuid){guard}"
                         f" RETURNING {_STACK_FIELDS}"
                     ),
                     {"id": stack_id},
@@ -241,10 +256,16 @@ class CardStackRepo:
         *,
         frames: int,
         stills: int,
+        crops: Mapping[str, bytes] | None = None,
+        blobs: BlobStore | None = None,
     ) -> list[str] | None:
         """The scan's cards, replacing any earlier scan's, with each crop's digest. Returns the
         replaced cards' crop digests (for the caller to free), or None when the stack was
-        deleted while it scanned."""
+        deleted while it scanned.
+
+        `crops` (digest to bytes) are stored here, under their blob locks and inside the
+        transaction that records them, so a concurrent free of identical bytes cannot unlink
+        a file between its put and its row; a vanished stack stores none."""
         async with scoped_session(self._maker, ctx) as session:
             found = (
                 await session.execute(
@@ -258,6 +279,10 @@ class CardStackRepo:
             ).first()
             if found is None:
                 return None
+            if crops and blobs is not None:
+                for sha in await lock_blobs(session, crops):
+                    if not await blobs.exists(sha):
+                        await blobs.put(crops[sha])
             old = (
                 await session.execute(
                     text(
@@ -411,14 +436,48 @@ class CardStackRepo:
                 {"id": stack_id, "item": item_id},
             )
 
-    async def delete(self, ctx: SessionContext, stack_id: str) -> Stack | None:
-        """The stack as it was, so the caller can release its blobs and its page."""
-        stack = await self.get(ctx, stack_id)
-        if stack is None:
-            return None
+    async def claim_share(self, ctx: SessionContext, stack_id: str, item_id: str) -> bool:
+        """Record the stack's first page; False when another publish got there first (two
+        taps at once), so the caller takes its own item down instead of orphaning a link."""
         async with scoped_session(self._maker, ctx) as session:
+            won = (
+                await session.execute(
+                    text(
+                        "UPDATE app.card_stacks SET share_item_id = cast(:item AS uuid)"
+                        " WHERE id = cast(:id AS uuid) AND share_item_id IS NULL RETURNING id"
+                    ),
+                    {"id": stack_id, "item": item_id},
+                )
+            ).first()
+        return won is not None
+
+    async def delete(self, ctx: SessionContext, stack_id: str) -> Stack | None:
+        """The stack as it was, so the caller can release its blobs and its page. Its cards
+        are read and deleted in the one transaction, so a scan committing at the same moment
+        cannot slip in pictures that nobody frees."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = (
+                await session.execute(
+                    text(
+                        f"SELECT {_STACK_FIELDS} FROM app.card_stacks"
+                        " WHERE id = cast(:id AS uuid) FOR UPDATE"
+                    ),
+                    {"id": stack_id},
+                )
+            ).first()
+            if row is None:
+                return None
+            cards = (
+                await session.execute(
+                    text(
+                        "DELETE FROM app.card_stack_cards WHERE stack_id = cast(:id AS uuid)"
+                        f" RETURNING {_CARD_FIELDS}"
+                    ),
+                    {"id": stack_id},
+                )
+            ).all()
             await session.execute(
                 text("DELETE FROM app.card_stacks WHERE id = cast(:id AS uuid)"),
                 {"id": stack_id},
             )
-        return stack
+        return _stack(row, [_card(c) for c in cards])

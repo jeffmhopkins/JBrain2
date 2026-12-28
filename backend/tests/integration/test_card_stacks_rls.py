@@ -14,11 +14,14 @@ from sqlalchemy import CursorResult, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from jbrain.auth.repo import SqlAuthRepo
+from jbrain.auth.service import rotate_owner_key
 from jbrain.cards.catalog import Lookup, Match, Price
 from jbrain.cards.pipeline import ScannedCard
 from jbrain.cards.read import CardRead
 from jbrain.cards.repo import CardStackRepo
 from jbrain.db.session import SessionContext, device_context, scoped_session
+from jbrain.jshare.content import new_slug
 from tests.conftest import docker_available
 from tests.integration.test_location_rls import _device, maker  # noqa: F401
 from tests.integration.test_rls import OWNER, UNSCOPED, database_url, scoped_owner  # noqa: F401
@@ -227,6 +230,32 @@ async def test_deleting_a_stack_takes_its_cards(
         stills=1,
     )
     assert await repo.rename(OWNER, stack.id, "Renamed")
+    # Two publishes at once: only the first records its page.
+    await rotate_owner_key(SqlAuthRepo(maker))
+    async with scoped_session(maker, OWNER) as s:
+        owner_id = str(
+            (await s.execute(text("SELECT id FROM app.principals WHERE kind = 'owner'"))).scalar()
+        )
+        items = [
+            str(
+                (
+                    await s.execute(
+                        text(
+                            "INSERT INTO app.jshare_items (principal_id, slug, title, kind,"
+                            " filename, media_type, size_bytes, blob_sha256, site_root)"
+                            " VALUES (cast(:pid AS uuid), :slug, 't', 'site', 'cards.zip',"
+                            " 'application/zip', 1, :sha, '') RETURNING id"
+                        ),
+                        {"pid": owner_id, "slug": new_slug(), "sha": _sha(9)},
+                    )
+                ).scalar_one()
+            )
+            for _ in range(2)
+        ]
+    assert await repo.claim_share(OWNER, stack.id, items[0])
+    assert not await repo.claim_share(OWNER, stack.id, items[1])
+    shared = await repo.get(OWNER, stack.id)
+    assert shared is not None and shared.share_item_id == items[0]
     gone = await repo.delete(OWNER, stack.id)
     assert gone is not None and gone.title == "Renamed" and len(gone.cards) == 1
     assert await repo.get(OWNER, stack.id) is None

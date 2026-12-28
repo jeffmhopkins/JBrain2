@@ -65,10 +65,13 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
     `blob_refs.BLOB_REFERENCES`; isolation test `test_card_stacks_rls.py`.
   - **The scan job** (`cards/job.py`, worker action `card_scan`, narrowed to `general`): runs
     W1's pipeline over the stack's bytes, keeps each crop as a blob, replaces any earlier
-    scan's cards and frees their pictures. A failure marks the stack failed with a reason; the
-    screen's Scan again is the retry.
-  - **`/api/cards`** (owner-only): `POST /uploads` streams one clip or photo into the blob
-    store; `POST /stacks` makes a stack (one video, or up to 30 photos) and queues its scan;
+    scan's cards and frees their pictures. A clip is read by ffmpeg from its stored file, never
+    into memory. Crops are stored inside the save under their blob locks. Any failure, a save
+    Postgres refuses included, marks the stack failed with a reason (never left `scanning`);
+    the screen's Scan again is the retry, and it takes over a stack whose job died with its
+    worker. A rescan starts the owner's answers over.
+  - **`/api/cards`** (owner-only): `POST /uploads` streams one clip (up to 2 GB) or photo (up
+    to 50 MB) into the blob store; `POST /stacks` makes a stack (one video, or up to 30 photos) and queues its scan;
     `GET /stacks`, `GET /stacks/{id}`; `PATCH /stacks/{id}/cards/{card}` answers a question
     (one of the card's own candidates, none of these, a condition, or not a card; it never
     invents a printing); `GET /stacks/{id}/crops/{sha}` serves only that stack's own pictures;
@@ -91,4 +94,5 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
 - **W4 polish.** The narrated reel on the page (the existing `make_video` recipe over the
   renders), graded comps for the cards worth grading, a price for non-Pokémon promos by web
   lookup, telling holo from non-holo copies of one printing (W1 prices the holofoil when the
-  catalog has both), and threshold tuning from W1's on-box runs.
+  catalog has both), and threshold tuning from W1's on-box runs. Also: an upload abandoned before it becomes a
+  stack is never freed yet; a sweep of unreferenced uploads older than a day closes that.

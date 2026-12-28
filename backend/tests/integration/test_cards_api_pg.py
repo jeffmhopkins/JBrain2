@@ -3,9 +3,11 @@ upload, a stack and its queued job, the job's save, the owner's answers, the sho
 a JShare link that keeps its address when rebuilt and 404s when taken down, and a delete
 that frees the stack's bytes (docs/plans/CARD_VALUES_PLAN.md W2-W3)."""
 
+import hashlib
 import io
 import zipfile
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -61,9 +63,10 @@ class _StubbedScan(CardScanJob):
         self.result = result
         self.kinds: list[str] = []
 
-    async def _scan(self, kind: str, sources: list[bytes]) -> ScanResult:
+    async def _scan(self, kind: str, sources: list[bytes] | Path) -> ScanResult:
         self.kinds.append(kind)
-        assert sources == [CLIP]
+        # The clip by its stored file, never read into the worker's memory.
+        assert isinstance(sources, Path) and sources.read_bytes() == CLIP  # noqa: ASYNC240
         return self.result
 
 
@@ -162,6 +165,8 @@ async def test_scan_answer_share_and_delete(
         )
         sid = stack["id"]
 
+        # Its scan is queued, so a second one is refused.
+        assert client.post(f"/api/cards/stacks/{sid}/scan").status_code == 409
         red, blue = _jpeg("red"), _jpeg("blue")
         await _run_scans(maker, tmp_path, _result(red=red, blue=blue))
 
@@ -219,6 +224,10 @@ async def test_scan_answer_share_and_delete(
         assert client.post(f"/api/cards/stacks/{sid}/scan").json()["status"] == "scanning"
         assert client.post(f"/api/cards/stacks/{sid}/scan").status_code == 409
         assert client.post(f"/api/cards/stacks/{sid}/share").status_code == 409
+        # The worker died with the job: the stack is taken over, not stuck for good.
+        await _drop_queued_scans(maker)
+        retaken = client.post(f"/api/cards/stacks/{sid}/scan")
+        assert retaken.status_code == 200 and retaken.json()["status"] == "scanning"
         await _run_scans(maker, tmp_path, _result(red=_jpeg("green"), blue=blue))
         # The rescan's own picture replaced the red one, which nothing else holds.
         assert not await blobs.exists(gyarados["crop_sha256"])
@@ -232,6 +241,14 @@ async def test_scan_answer_share_and_delete(
         assert client.get(f"/s/{reslug}/").status_code == 404
         assert not await blobs.exists(clip["sha256"])
         assert not await blobs.exists(mewtwo["crop_sha256"])
+
+
+async def _drop_queued_scans(maker: async_sessionmaker) -> None:
+    async with scoped_session(maker, queue.SYSTEM_CTX) as s:
+        await s.execute(
+            text("UPDATE app.jobs SET status = 'failed' WHERE kind = :k AND status = 'queued'"),
+            {"k": CARD_SCAN_KIND},
+        )
 
 
 async def _page_sha(maker: async_sessionmaker, stack_id: str) -> str:
@@ -252,7 +269,7 @@ class _BrokenScan(CardScanJob):
         super().__init__(*args)  # pyright: ignore[reportArgumentType]
         self.error = error
 
-    async def _scan(self, kind: str, sources: list[bytes]) -> ScanResult:
+    async def _scan(self, kind: str, sources: list[bytes] | Path) -> ScanResult:
         raise self.error
 
 
@@ -284,6 +301,17 @@ async def test_a_failed_scan_says_why_and_a_deleted_stack_is_skipped(
     await stub.run({"stack_id": stack.id}, ctx)
     down = await repo.get(OWNER, stack.id)
     assert down is not None and down.error == "the vision model did not answer"
+
+    # A save Postgres refuses (an HP no int4 holds) fails the stack and stores no pictures.
+    hostile = scanned("Gyarados", Lookup(None), crop=_jpeg("purple"))
+    hostile = replace(hostile, read=replace(hostile.read, hp=2**40))
+    crop_sha = hashlib.sha256(hostile.crop_jpeg or b"").hexdigest()
+    await _StubbedScan(
+        maker, blobs, router, result=ScanResult(cards=[hostile], stills=1, reads=1)
+    ).run({"stack_id": stack.id}, ctx)
+    refused = await repo.get(OWNER, stack.id)
+    assert refused is not None and refused.status == "failed" and refused.cards == ()
+    assert not await blobs.exists(crop_sha)
 
     await repo.delete(OWNER, stack.id)
     gone = _StubbedScan(maker, blobs, router, result=ScanResult())

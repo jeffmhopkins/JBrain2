@@ -60,7 +60,10 @@ def _image(jpeg: bytes) -> LlmImage:
 def _text(value: Any, limit: int = 120) -> str | None:
     if not isinstance(value, str):
         return None
-    cleaned = " ".join(value.split())[:limit]
+    # Control characters (a NUL above all) are refused by Postgres text: the read is text a
+    # printed card can steer, so it never gets to wedge the stack's save.
+    printable = "".join(ch for ch in value if ch.isprintable() or ch.isspace())
+    cleaned = " ".join(printable.split())[:limit]
     return cleaned or None
 
 
@@ -101,6 +104,8 @@ def parse_cards(parsed: Any) -> list[CardRead]:
         if name is None:
             continue
         hp = raw.get("hp")
+        # An int4 column, and no card prints four digits of HP.
+        hp_ok = isinstance(hp, int) and not isinstance(hp, bool) and 0 < hp < 10_000
         raw_attacks = raw.get("attacks")
         attacks: list[Any] = raw_attacks if isinstance(raw_attacks, list) else []
         kind = raw.get("kind")
@@ -113,7 +118,7 @@ def parse_cards(parsed: Any) -> list[CardRead]:
                 number=_text(raw.get("number"), 24),
                 set_name=_text(raw.get("set_name")),
                 illustrator=_text(raw.get("illustrator")),
-                hp=hp if isinstance(hp, int) and not isinstance(hp, bool) and hp > 0 else None,
+                hp=hp if hp_ok else None,
                 attacks=tuple(a for a in (_text(x) for x in attacks) if a)[:6],
                 rarity=_text(raw.get("rarity"), 60),
                 first_edition=raw.get("first_edition") is True,
