@@ -40,7 +40,7 @@ import numpy as np
 import structlog
 
 from jbrain.media import AV_FORMATS, INPUT_PROTOCOLS, run_media_proc
-from jbrain.music.levels import body_span, clock
+from jbrain.music.levels import MIN_BODY_S, body_span, clock
 from jbrain.video import page_root
 
 log = structlog.get_logger(__name__)
@@ -86,7 +86,9 @@ MIN_CROSSFADE_S = 0.5
 MAX_CROSSFADE_S = 15.0
 SEAM_JOIN_S = 1.0
 # Plays the mix adds at most so a chain of repeats reaches its end (`_crossfade`).
-MAX_ADDED_PLAYS = 20
+MAX_ADDED_PLAYS = 60
+# The most of either song a seam passes over as fade; more under the body is quiet music.
+MAX_FADE_S = 20.0
 # The bottom of a crossfade's curve: silent, as a lane point HyperFrames can multiply by.
 XFADE_FLOOR_DB = -60.0
 # Static gain clamps: HyperFrames' data-volume tops out at 3.98 (+12 dB).
@@ -556,18 +558,28 @@ def _bar_at_or_after(bars: Sequence[float], t: float, ceiling: float) -> float:
 _CLOSE_AUDIO = re.compile(r"\s*</audio\s*>", re.IGNORECASE)
 
 
-def _again(page: str, b: _Clip, n: int, start: float, length: float) -> _Clip:
+def _again(page: str, b: _Clip, n: int, start: float, length: float) -> _Clip | None:
     """One more play of `b`'s file from its top, right after it: how a chain whose repeats
-    lost time to their crossfades still reaches the end the page wrote. Inserted as a new
-    element right after `b`'s (a zero-width span the rewrite fills)."""
-    tag = _set_attr(b.tag, "id", f"{b.attrs.get('id', 'track')}-again{n}")
+    lost time to their crossfades still reaches the end the page wrote. A new element right
+    after `b`'s (a zero-width span the rewrite fills); None when `b` has no closing tag to
+    put it after, since it would land inside `b`."""
+    if b.span[0] == b.span[1]:
+        at = b.span[1]  # itself an added play, closed in its own tag
+    elif (close := _CLOSE_AUDIO.match(page, b.span[1])) is not None:
+        at = close.end()
+    else:
+        return None
+    base = re.sub(r"-again\d+$", "", b.attrs.get("id", "track"))
+    tag = _set_attr(b.tag, "id", f"{base}-again{n}")
     for name in ("data-automation", "data-media-start", "data-playback-start", "data-fade-in"):
         tag = _drop_attr(tag, name)
     tag = _set_attr(_set_attr(tag, "data-start", f"{start:.2f}"), "data-duration", f"{length:.2f}")
-    close = _CLOSE_AUDIO.match(page, b.span[1])
-    at = close.end() if close else b.span[1]
-    # Its own closing tag when `b` had one; a void-style `<audio .../>` needs none.
-    tag += "</audio>" if close else ""
+    fade = b.attrs.get("data-fade-out")
+    if fade is not None:
+        # The page's last play faded at its end; this one is the last play now.
+        tag = _set_attr(tag, "data-fade-out", fade)
+    if not tag.endswith("</audio>"):
+        tag += "</audio>"
     return _Clip(
         tag=tag,
         span=(at, at),
@@ -617,79 +629,107 @@ def _crossfade(page: str, clips: list[_Clip], bars: Mapping[str, Sequence[float]
         and abs(b.start - (a.start + a.length)) <= SEAM_JOIN_S
     ]
     nexts = {id(a) for a, _ in pairs}
+    # Where each play's music ended as the page wrote it: what a chain must still reach.
+    written_end = {id(c): (c.start or 0.0) + (c.length or 0.0) for c in beds}
     lines: list[str] = []
     added = 0
     while pairs:
         a, b = pairs.pop(0)
-        name_a, name_b = a.attrs.get("id", "?"), b.attrs.get("id", "?")
-        want = _seam_length(b)
-        if want is None:
-            lines.append(f"{name_b}: data-crossfade=off, its join with {name_a} left as written")
-            continue
-        if a.loud is None or b.loud is None or not len(a.loud.short) or not len(b.loud.short):
-            continue
-        if abs(_rate(a) - 1.0) > 1e-6 or abs(_rate(b) - 1.0) > 1e-6:
-            continue
-        if a.start is None or a.length is None or b.start is None or b.length is None:
-            continue
-        # Only a bed long enough to be music has a seam; a short tail is fine when it is the
-        # same file, the last repeat of a track sized to fill what was left.
-        if a.length < MIN_BED_S or (
-            b.length < MIN_BED_S and a.attrs.get("src") != b.attrs.get("src")
-        ):
-            continue
-        a_end = a.media_start + a.length
-        a_body, b_body = bed_body(a.loud), bed_body(b.loud)
-        a_cut = min(a_end, a_body[1])
-        b_in = max(b.media_start, b_body[0])
-        if a_cut - a.media_start < MIN_BED_S:
-            continue
-        x = min(want, (a_cut - a.media_start) / 2)
-        bars_a, bars_b = bars.get(a.attrs.get("src", ""), ()), bars.get(b.attrs.get("src", ""), ())
-        if bars_a and bars_b:
-            # The crossfade starts on a bar in both: the earlier play is cut a bar line plus
-            # the crossfade in, and the later one starts at the first bar past its fade-in.
-            a_cut = _bar_at_or_before(bars_a, a_cut - x, a.media_start + x) + x
-            b_in = _bar_at_or_after(bars_b, b_in, b.loud.seconds - 2 * x)
-        plays_a = a_cut - a.media_start
-        silent_at = a.start + plays_a
-        b_start = silent_at - x
-        b_end = b.start + b.length
-        b_len = min(b_end - b_start, b.loud.seconds - b_in)
-        if b_len < x + MIN_CROSSFADE_S or x < MIN_CROSSFADE_S:
-            continue
-        skipped_out, skipped_in = a_end - a_cut, b_in - b.media_start
-        a.length, a.xf_out = plays_a, x
-        a.tag = _drop_attr(_set_attr(a.tag, "data-duration", f"{plays_a:.2f}"), "data-fade-out")
-        original = b.tag
-        b.start, b.media_start, b.length, b.xf_in = b_start, b_in, b_len, x
-        tag = _drop_attr(_drop_attr(b.tag, "data-fade-in"), "data-playback-start")
-        tag = _set_attr(tag, "data-start", f"{b_start:.2f}")
-        tag = _set_attr(tag, "data-media-start", f"{b_in:.2f}")
-        b.tag = _set_attr(tag, "data-duration", f"{b_len:.2f}")
-        lines.append(
-            f"{name_b}: crossfades in from {name_a} over {x:g} s at {clock(b_start)},"
-            f" past {name_a}'s {skipped_out:.1f} s fade-out and its own {skipped_in:.1f} s"
-            f" fade-in"
-        )
-        short = b_end - (b_start + b_len)
-        if short > SEAM_JOIN_S and id(b) not in nexts:
-            if added >= MAX_ADDED_PLAYS:
-                lines.append(f"{name_b}: the music ends {short:.1f} s before the page had it end")
-                continue
-            added += 1
-            more = _again(
-                page,
-                _Clip(**{**b.__dict__, "tag": original, "attrs": _attrs(original)}),
-                added,
-                b_start + b_len,
-                short,
+        said = _seam(a, b, bars)
+        if _seam_length(b) is None:
+            lines.append(
+                f"{b.attrs.get('id', '?')}: data-crossfade=off, its join with"
+                f" {a.attrs.get('id', '?')} left as written"
             )
-            clips.append(more)
-            nexts.add(id(b))
-            pairs.append((b, more))
-            lines.append(f"{more.attrs.get('id')}: one more play, so the music reaches its end")
+        if said is None and b.start is not None and a.start is not None and a.length:
+            # No crossfade here; if an earlier seam moved `a`, `b` follows it straight on
+            # rather than leaving a hole where the page had none.
+            gap = b.start - (a.start + a.length)
+            if (a.xf_in or a.xf_out) and gap > 0.05:
+                _shift(b, -gap)
+        elif said is not None:
+            lines.append(said)
+        if b.start is None or b.length is None:
+            continue
+        short = written_end.get(id(b), 0.0) - (b.start + b.length)
+        if short <= SEAM_JOIN_S or id(b) in nexts or b.loud is None:
+            continue
+        if added >= MAX_ADDED_PLAYS:
+            lines.append(
+                f"{b.attrs.get('id', '?')}: the music ends {short:.1f} s before the page had it"
+            )
+            continue
+        more = _again(page, b, added + 1, b.start + b.length, short)
+        if more is None:
+            continue
+        added += 1
+        clips.append(more)
+        written_end[id(more)] = b.start + b.length + short
+        nexts.add(id(b))
+        pairs.append((b, more))
+        lines.append(f"{more.attrs.get('id')}: one more play, so the music reaches its end")
     return lines
+
+
+def _shift(b: _Clip, by: float) -> None:
+    """`b` moved by `by` seconds and lengthened by as much, so it still ends where it did (as
+    far as its file runs)."""
+    if b.start is None or b.length is None:
+        return
+    length = b.length - by
+    if b.loud is not None:
+        length = min(length, b.loud.seconds - b.media_start)
+    b.start, b.length = b.start + by, max(0.0, length)
+    b.tag = _set_attr(
+        _set_attr(b.tag, "data-start", f"{b.start:.2f}"), "data-duration", f"{b.length:.2f}"
+    )
+
+
+def _seam(a: _Clip, b: _Clip, bars: Mapping[str, Sequence[float]]) -> str | None:
+    """Crossfade `b` in from `a`, editing both; what was done, or None when this join can't be
+    one (turned off, unmeasured, played at another rate, too little music)."""
+    name_a, name_b = a.attrs.get("id", "?"), b.attrs.get("id", "?")
+    want = _seam_length(b)
+    if want is None:
+        return None
+    if a.loud is None or b.loud is None or not len(a.loud.short) or not len(b.loud.short):
+        return None
+    if abs(_rate(a) - 1.0) > 1e-6 or abs(_rate(b) - 1.0) > 1e-6:
+        return None
+    if a.start is None or a.length is None or b.start is None or b.length is None:
+        return None
+    a_end = a.media_start + a.length
+    a_body, b_body = bed_body(a.loud), bed_body(b.loud)
+    # A stretch longer than MAX_FADE_S under the body is the song's own quiet music, not a fade.
+    a_cut = max(min(a_end, a_body[1]), a_end - MAX_FADE_S)
+    b_in = min(max(b.media_start, b_body[0]), b.media_start + MAX_FADE_S)
+    if a_cut - a.media_start < MIN_BODY_S:
+        return None
+    # At most a third of the play, so a short loop still moves on by most of itself a play.
+    x = min(want, (a_cut - a.media_start) / 3)
+    bars_a, bars_b = bars.get(a.attrs.get("src", ""), ()), bars.get(b.attrs.get("src", ""), ())
+    if bars_a and bars_b:
+        # The crossfade starts on a bar in both: the earlier play is cut a bar line plus the
+        # crossfade in, and the later one starts at the first bar past its fade-in.
+        a_cut = _bar_at_or_before(bars_a, a_cut - x, a.media_start + x) + x
+        b_in = _bar_at_or_after(bars_b, b_in, b.loud.seconds - 2 * x)
+    plays_a = a_cut - a.media_start
+    b_start = a.start + plays_a - x
+    b_len = min(b.start + b.length - b_start, b.loud.seconds - b_in)
+    if b_len < x + MIN_CROSSFADE_S or x < MIN_CROSSFADE_S:
+        return None
+    skipped_out, skipped_in = a_end - a_cut, b_in - b.media_start
+    a.length, a.xf_out = plays_a, x
+    a.tag = _drop_attr(_set_attr(a.tag, "data-duration", f"{plays_a:.2f}"), "data-fade-out")
+    b.start, b.media_start, b.length, b.xf_in = b_start, b_in, b_len, x
+    tag = _drop_attr(_drop_attr(b.tag, "data-fade-in"), "data-playback-start")
+    tag = _set_attr(tag, "data-start", f"{b_start:.2f}")
+    tag = _set_attr(tag, "data-media-start", f"{b_in:.2f}")
+    b.tag = _set_attr(tag, "data-duration", f"{b_len:.2f}")
+    return (
+        f"{name_b}: crossfades in from {name_a} over {x:g} s at {clock(b_start)},"
+        f" past {name_a}'s {skipped_out:.1f} s fade-out and its own {skipped_in:.1f} s fade-in"
+    )
 
 
 def crossfade_db(times: np.ndarray, length: float, xf_in: float, xf_out: float) -> np.ndarray:
@@ -759,7 +799,8 @@ def mix_page(
         if c.voice:
             continue
         name = c.attrs.get("id", "?")
-        crossfaded = bool(c.xf_in or c.xf_out)
+        # An added play is the music, however short: it is gained like the play before it.
+        crossfaded = bool(c.xf_in or c.xf_out) or c.span[0] == c.span[1]
         if c.length is None or c.start is None or (c.length < MIN_BED_S and not crossfaded):
             continue
         tag = c.tag

@@ -181,9 +181,14 @@ fade-in. Now:
   video's end. The first bed's fade-in and the last one's fade-out are left alone.
   `data-crossfade="S"` (0.5-15 s) on the later bed sets the overlap, `"off"` keeps the join; an
   overlap the page wrote itself is its own, and a short sound effect at a join is not a seam.
+  A join that can't crossfade (turned off, a song that couldn't be measured) follows the play
+  before it straight on, so a moved play never leaves a hole. A seam passes over at most 20 s of
+  either song as fade; more than that under the body is the song's own quiet music.
 - The recipes and `with_track` play the track again, back to back, for as long as the video
   outruns it, so the mix crossfades their repeats too. The slideshow's cut grid past the first
   play continues the track's bar spacing, which the bar-aligned seams keep close to in step.
+  Effects that react to the music's loudness and bands (`window.__audio`) read one play of the
+  file by video time, so past the first seam they follow the wrong part of the song.
 
 **M3, next:** real asks through the debug console (a narrated story over an ACE-Step track,
 an owner MP3 music video, a hand-written page), heard on the owner's phone, and carve if it

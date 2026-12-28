@@ -744,6 +744,93 @@ def test_a_song_with_no_fade_keeps_its_first_beat_and_last_second() -> None:
     assert end == pytest.approx(40.0)
 
 
+def _gaps(page: str) -> list[tuple[float, float]]:
+    """Stretches with no music, between plays, as the mixed page lays them."""
+    spans = sorted(
+        (float(t["data-start"]), float(t["data-start"]) + float(t["data-duration"]))
+        for t in (mix._attrs(m) for m in re.findall(r"<audio\b[^>]*>", page))
+    )
+    out, reach = [], spans[0][1]
+    for start, end in spans[1:]:
+        if start > reach + 0.05:
+            out.append((reach, start))
+        reach = max(reach, end)
+    return out
+
+
+OFF = ' data-crossfade="off"'
+
+
+def test_a_join_that_cannot_crossfade_follows_the_moved_play_with_no_hole() -> None:
+    page = _page(
+        "".join(
+            f'<audio id="m{i}" src="assets/t.flac" data-start="{i * 60}" data-duration="60"'
+            f' data-volume="1"{OFF if i == 2 else ""}></audio>'
+            for i in range(3)
+        )
+    )
+    out, report = mix_page(page, {"assets/t.flac": _song()})
+    assert _gaps(out) == []
+    assert any("m2: data-crossfade=off" in line for line in report.lines)
+    assert _music_end(out) == pytest.approx(180, abs=0.05)
+
+
+def test_an_unmeasured_song_after_a_repeat_has_no_hole_before_it() -> None:
+    page = _page(
+        '<audio id="m0" src="assets/t.flac" data-start="0" data-duration="60"></audio>'
+        '<audio id="m1" src="assets/t.flac" data-start="60" data-duration="60"></audio>'
+        '<audio id="other" src="assets/o.mp3" data-start="120" data-duration="30"></audio>'
+    )
+    out, _ = mix_page(page, {"assets/t.flac": _song(), "assets/o.mp3": None})
+    assert _gaps(out) == []
+
+
+def test_a_short_loop_fills_a_long_video_with_no_holes() -> None:
+    from jbrain.video.recipes import with_track
+
+    silent = _page("").replace('data-duration="40"', 'data-duration="100"')
+    page, _ = with_track(silent, {"track": {"name": "t.flac", "duration_s": 9}})
+    out, _ = mix_page(page, {"assets/t.flac": _song(9, 1.5, 2.5)})
+    assert _gaps(out) == []
+    assert _music_end(out) == pytest.approx(100, abs=0.1)
+
+
+def test_an_added_play_is_gained_like_the_one_before_it() -> None:
+    quiet = _song(9, 1.5, 2.5)
+    quiet = _loud(-24.0, quiet.short - 10)
+    page = _page(
+        '<audio id="m0" src="assets/q.flac" data-start="0" data-duration="9"></audio>'
+        '<audio id="m1" src="assets/q.flac" data-start="9" data-duration="9"></audio>'
+    )
+    out, _ = mix_page(page, {"assets/q.flac": quiet})
+    volumes = {
+        t["id"]: t["data-volume"]
+        for t in (mix._attrs(m) for m in re.findall(r"<audio\b[^>]*>", out))
+    }
+    assert len(set(volumes.values())) == 1, volumes
+
+
+def test_no_play_is_added_inside_an_unclosed_audio() -> None:
+    page = _repeat().replace('data-duration="30"', 'data-duration="58"')
+    page = page.replace('data-volume="0.45"></audio></div>', 'data-volume="0.45"></div>')
+    out, _ = mix_page(page, {"assets/t.flac": _song()})
+    assert "again" not in out
+
+
+def test_a_long_quiet_intro_is_music_not_a_fade() -> None:
+    def level(t: float) -> float:
+        return -30.0 if t < 40 else -14.0
+
+    ends = np.arange(1, 1201) * STEP_S
+    song = _loud(-16.0, [level(t - 1.5) for t in ends])
+    page = _page(
+        '<audio id="m0" src="assets/s.flac" data-start="0" data-duration="120"></audio>'
+        '<audio id="m1" src="assets/s.flac" data-start="120" data-duration="120"></audio>'
+    )
+    out, _ = mix_page(page, {"assets/s.flac": song})
+    assert float(_bed(out, "m1")["data-media-start"]) <= mix.MAX_FADE_S + 0.01
+
+
 def test_crossfade_curves_hold_the_power() -> None:
     times = np.arange(0.0, 10.05, STEP_S)
     rising = mix.crossfade_db(times, 10.0, 4.0, 0.0)

@@ -60,6 +60,7 @@ from jbrain.storage import BlobStore
 from jbrain.video import finish, page_root
 from jbrain.video.audio_data import (
     AUDIO_DATA_PATH,
+    DOWNBEAT_TRUST,
     JB_AUDIO_PATH,
     JB_FX_PATH,
     jb_audio_js,
@@ -530,7 +531,9 @@ def _track_bars(manifest: dict[str, Any] | None) -> dict[str, list[float]]:
     track = (manifest or {}).get("track")
     if not isinstance(track, dict) or not isinstance(track.get("name"), str):
         return {}
-    for key in ("downbeats", "beats"):
+    # Bars only when it is sure which beat starts them; a beat is still a safe place to cross.
+    trusted = float(track.get("downbeat_confidence") or 0.0) >= DOWNBEAT_TRUST
+    for key in ("downbeats", "beats") if trusted else ("beats",):
         times = track.get(key)
         if isinstance(times, list) and len(times) >= 2:
             try:
