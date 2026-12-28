@@ -663,6 +663,13 @@ def _crossfade(page: str, clips: list[_Clip], bars: Mapping[str, Sequence[float]
         short = written_end.get(id(b), 0.0) - (b.start + b.length)
         if short <= SEAM_JOIN_S or id(b) in nexts or b.loud is None:
             continue
+        if short < MIN_BED_S and b.media_start + b.length >= b.loud.seconds - 0.1:
+            # A few seconds short, it already plays to its own ending: better heard whole than
+            # cut for a moment of its intro again.
+            lines.append(
+                f"{b.attrs.get('id', '?')}: plays to its own end, {short:.1f} s before the page's"
+            )
+            continue
         if added >= MAX_ADDED_PLAYS:
             lines.append(
                 f"{b.attrs.get('id', '?')}: the music ends {short:.1f} s before the page had it"

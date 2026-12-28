@@ -912,9 +912,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v134: ring_tile makes one play its song from the box.
         # v135: letter, spelling, count, alphabetical and decimal questions go to run_python.
         # v136: a video longer than its track plays it again back to back; the mix crossfades.
+        # v137: songs that follow one another go in video_assets more_audio.
         "jerv": (
-            "agent-jerv-v136",
-            "f55e5ebbd12f3fb5bdde0bb20cd74d940d3df4b8ce285d1d45682a36450adfe4",
+            "agent-jerv-v137",
+            "c0e954a5c2db335aee9d3394c3477efdfe953d647d281db531be114276f9d6ee",
         ),
         "archivist": (
             "agent-archivist-v16",

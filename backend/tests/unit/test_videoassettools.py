@@ -326,7 +326,15 @@ def test_tool_file_is_a_web_side_effecting_tool_with_no_enum() -> None:
     assert tf.spec.name == "video_assets"
     assert tf.spec.permission == "web" and tf.spec.side_effecting is True
     props = tf.spec.params["properties"]
-    assert set(props) == {"pictures", "clips", "audio", "narration", "keep", "stop_narration"}
+    assert set(props) == {
+        "pictures",
+        "clips",
+        "audio",
+        "more_audio",
+        "narration",
+        "keep",
+        "stop_narration",
+    }
     assert '"enum"' not in json.dumps(tf.spec.params)
 
 
@@ -1135,3 +1143,34 @@ async def test_a_gathering_call_takes_a_finished_narration_without_a_note(env: _
     assert out.startswith("Video assets saved")
     assert len(env.manifest()["narration"]) == 12
     assert (await env.call()).startswith("This chat has video assets")
+
+
+# ---- songs that follow the soundtrack (2026-12-28) ---------------------------------------------
+
+ATT_SONG2 = "bbbb0005-0000-4000-8000-000000000005"
+
+
+async def test_more_audio_follows_the_soundtrack_as_track2(env: _Env) -> None:
+    env.attachments.add(ATT_SONG, env.blobs.add(b"ID3 mp3 bytes"), "audio/mpeg", size=13)
+    env.attachments.add(ATT_SONG2, env.blobs.add(b"fLaC bytes"), "audio/flac", size=10)
+
+    out = await env.call(audio=ATT_SONG, more_audio=[ATT_SONG2])
+
+    m = env.manifest()
+    assert m["track"]["name"] == "track.mp3"
+    [more] = m["more_tracks"]
+    assert more["name"] == "track2.flac" and more["duration_s"] == m["track"]["duration_s"]
+    assert "audio_data_sha256" not in more  # only the soundtrack drives audio reactions
+    assert "Then: track2.flac" in out and "the mix crossfades each join" in out
+    # Kept by a later call that gathers something else, cleared by an empty list.
+    _image(env, _jpeg(50, 40), IMG1)
+    await env.call(pictures=[IMG1])
+    assert [t["name"] for t in env.manifest()["more_tracks"]] == ["track2.flac"]
+    await env.call(more_audio=[])
+    assert env.manifest()["more_tracks"] == []
+
+
+async def test_more_audio_needs_a_soundtrack(env: _Env) -> None:
+    env.attachments.add(ATT_SONG2, env.blobs.add(b"fLaC bytes"), "audio/flac", size=10)
+    out = await env.call(more_audio=[ATT_SONG2])
+    assert "give `audio` first" in out

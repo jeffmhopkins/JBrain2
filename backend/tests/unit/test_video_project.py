@@ -556,3 +556,23 @@ async def test_an_oversized_picture_is_not_sent_for_depth(monkeypatch: pytest.Mo
 
     page = '<img src="assets/p1.jpg" data-depth>'
     assert (await build_project(page, manifest, blobs, depth=depth))["index.html"] == page.encode()
+
+
+async def test_songs_after_the_track_are_in_the_project_and_cross_on_their_bars() -> None:
+    blobs = MemBlobs()
+    manifest = await _manifest(blobs)
+    manifest["more_tracks"] = [
+        {
+            "name": "track2.flac",
+            "sha256": await blobs.put(b"flac"),
+            "downbeats": [0.5, 2.5, 4.5],
+            "beats": [0.5, 1.0, 1.5],
+            "downbeat_confidence": 0.9,
+        }
+    ]
+    files = await build_project(PAGE, manifest, blobs, jb_audio=b"", jb_fx=b"")
+    assert files["assets/track2.flac"] == b"flac"
+    bars = render._track_bars(manifest)
+    assert bars["assets/track2.flac"] == [0.5, 2.5, 4.5]
+    manifest["more_tracks"][0]["downbeat_confidence"] = 0.1
+    assert render._track_bars(manifest)["assets/track2.flac"] == [0.5, 1.0, 1.5]

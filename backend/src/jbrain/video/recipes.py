@@ -30,6 +30,7 @@ from typing import Any, TypeGuard
 
 from jbrain.video import finish, page_root
 from jbrain.video import narration as speech
+from jbrain.video.mix import CROSSFADE_S, SEAM_JOIN_S
 
 RECIPES: tuple[str, ...] = (
     "slideshow",
@@ -141,6 +142,42 @@ class _Assets:
     clips: dict[str, dict[str, Any]]
     track: dict[str, Any] | None
     narration: list[dict[str, Any]]
+    # The songs that follow the track, in order, when the video outruns it.
+    more_tracks: tuple[dict[str, Any], ...] = ()
+
+
+def _songs(track: dict[str, Any] | None, more: object) -> list[tuple[str, float]]:
+    """(name, seconds) of the track and each song after it."""
+    if track is None:
+        return []
+    listed = more if isinstance(more, list | tuple) else []
+    after = [
+        (str(t["name"]), _track_s(t))
+        for t in listed
+        if isinstance(t, dict) and isinstance(t.get("name"), str) and _track_s(t) > 0
+    ]
+    # The track always plays first, even unmeasured (the caller fills in its length).
+    return [(str(track["name"]), _track_s(track)), *after]
+
+
+def _songs_s(assets: _Assets) -> float:
+    """How long the track and the songs after it play in turn: each join crosses inside the
+    music, so the fades between them (`body_s`, where measured) are not heard. It leans short
+    by a bar and a second a join, since the mix moves each crossing to a bar: a last song cut
+    a moment early fades out, where one that ran out would be played again from its top."""
+    songs = [assets.track, *assets.more_tracks] if assets.track is not None else []
+    total = 0.0
+    for i, song in enumerate(songs):
+        seconds = _track_s(song)
+        body = _floats(song.get("body_s"))
+        start = min(max(0.0, body[0]), seconds) if len(body) == 2 else 0.0
+        end = min(max(start, body[1]), seconds) if len(body) == 2 else seconds
+        total += (end if i < len(songs) - 1 else seconds) - (start if i > 0 else 0.0)
+        if i > 0:
+            bpm = float(song.get("bpm") or 0)
+            bar = 240.0 / bpm if bpm > 0 else 2.0
+            total -= CROSSFADE_S + bar + SEAM_JOIN_S
+    return max(0.0, total)
 
 
 def _assets(manifest: dict[str, object] | None) -> _Assets:
@@ -158,11 +195,19 @@ def _assets(manifest: dict[str, object] | None) -> _Assets:
 
     track = m.get("track")
     narration = list(named("narration").values())
+    more = m.get("more_tracks")
     return _Assets(
         named("pictures"),
         named("clips"),
         track if isinstance(track, dict) and track.get("name") else None,
         narration,
+        tuple(
+            t
+            for t in more
+            if isinstance(t, dict) and isinstance(t.get("name"), str) and _track_s(t) > 0
+        )
+        if isinstance(more, list)
+        else (),
     )
 
 
@@ -270,7 +315,7 @@ class _Params:
 
 
 def _length(
-    p: _Params, assets: _Assets, default: float, *, narration: bool = False
+    p: _Params, assets: _Assets, default: float, *, narration: bool = False, songs: bool = False
 ) -> tuple[float, bool]:
     """The video's length, and whether it was asked for (so a picture count may not stretch
     it). With narration on, an untold length stretches to the last line's end, and a told one
@@ -287,7 +332,12 @@ def _length(
                 "seconds, fewer or shorter lines, or narration=false."
             )
         return _r(asked), True
-    if (track_s := _track_s(assets.track)) > 0:
+    if songs and assets.more_tracks and _track_s(assets.track) > 0:
+        # Songs given to follow the track are meant to be heard: a show of pictures runs
+        # through them all, as they play once the mix has crossed each join inside the music.
+        # A title card or a visualizer (which reads only the first song) stays on the track.
+        length = max(MIN_SECONDS, min(_songs_s(assets), MAX_SECONDS))
+    elif (track_s := _track_s(assets.track)) > 0:
         length = max(MIN_SECONDS, min(track_s, AUTO_CAP_S))
     else:
         length = default
@@ -494,18 +544,20 @@ def _audio(
             )
     track = assets.track
     if track is not None:
-        parts.insert(0, _track_tags(track["name"], _track_s(track) or length, length))
+        songs = _songs(track, assets.more_tracks)
+        parts.insert(0, _track_tags([(n, s or length) for n, s in songs], length))
     return "".join(parts), spoken
 
 
-def _track_tags(name: str, track_s: float, length: float) -> str:
-    """The track from 0 s, played again back to back for as long as the video outruns it, the
-    last play faded when the video stops before it does. The mix overlaps each repeat with
-    the one before inside the music, past both songs' fades (`video.mix._crossfade`), so a
-    repeat never dips through a fade-out and a fade-in."""
+def _track_tags(songs: list[tuple[str, float]], length: float) -> str:
+    """The track from 0 s, then each song after it, back to back and round again for as long
+    as the video outruns them, the last play faded when the video stops before it does. The
+    mix overlaps each join with the play before inside the music, past both songs' fades
+    (`video.mix._crossfade`), so a join never dips through a fade-out and a fade-in."""
     tags: list[str] = []
     at, n = 0.0, 0
     while at < length - 0.05 and n < MAX_REPEATS:
+        name, track_s = songs[n % len(songs)]
         plays = min(length - at, track_s)
         last = at + track_s >= length - 0.05 or n + 1 == MAX_REPEATS
         fade = (
@@ -542,7 +594,8 @@ def with_track(page: str, manifest: dict[str, Any] | None) -> tuple[str, bool]:
     length = root.seconds() or track_s
     if length <= 0:
         return page, False
-    audio = _track_tags(name, track_s or length, length)
+    songs = _songs(track, (manifest or {}).get("more_tracks"))
+    audio = _track_tags([(n, s or length) for n, s in songs], length)
     return page[: root.end] + audio + page[root.end :], True
 
 
@@ -734,7 +787,7 @@ def _shots(
     blend: float | None = None,
 ) -> tuple[float, _Shots]:
     count = len(order)
-    length, asked = _length(p, assets, DEFAULT_S, narration=narration)
+    length, asked = _length(p, assets, DEFAULT_S, narration=narration, songs=True)
     need = count * MIN_SHOT_S
     if need > length:
         if asked:

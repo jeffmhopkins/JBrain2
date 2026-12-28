@@ -388,6 +388,10 @@ def _entries(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     track = manifest.get("track")
     if track:
         entries.append(track)
+    more = manifest.get("more_tracks") or []
+    if not isinstance(more, list):
+        raise VideoProjectError("the manifest's more_tracks is not a list")
+    entries.extend(more)
     if len(entries) > MAX_ENTRIES:
         raise VideoProjectError(f"a video takes at most {MAX_ENTRIES} assets")
     for entry in entries:
@@ -526,21 +530,23 @@ async def build_project(
 
 
 def _track_bars(manifest: dict[str, Any] | None) -> dict[str, list[float]]:
-    """The chat's track's bar lines (its beats when it has too few bars), by the src a page
-    plays it as, so the mix lands a repeat's crossfade on the bar."""
-    track = (manifest or {}).get("track")
-    if not isinstance(track, dict) or not isinstance(track.get("name"), str):
-        return {}
-    # Bars only when it is sure which beat starts them; a beat is still a safe place to cross.
-    trusted = float(track.get("downbeat_confidence") or 0.0) >= DOWNBEAT_TRUST
-    for key in ("downbeats", "beats") if trusted else ("beats",):
-        times = track.get(key)
-        if isinstance(times, list) and len(times) >= 2:
-            try:
-                return {f"assets/{track['name']}": [float(t) for t in times]}
-            except (TypeError, ValueError):
-                return {}
-    return {}
+    """Each of the chat's songs' bar lines (its beats when it has too few bars), by the src a
+    page plays it as, so the mix lands a crossfade on the bar."""
+    songs = [(manifest or {}).get("track"), *((manifest or {}).get("more_tracks") or [])]
+    found: dict[str, list[float]] = {}
+    for track in songs:
+        if not isinstance(track, dict) or not isinstance(track.get("name"), str):
+            continue
+        # Bars only when it is sure which beat starts them; a beat is still a safe place to
+        # cross.
+        trusted = float(track.get("downbeat_confidence") or 0.0) >= DOWNBEAT_TRUST
+        for key in ("downbeats", "beats") if trusted else ("beats",):
+            times = track.get(key)
+            if isinstance(times, list) and len(times) >= 2:
+                with contextlib.suppress(TypeError, ValueError):
+                    found[f"assets/{track['name']}"] = [float(t) for t in times]
+                break
+    return found
 
 
 @dataclass
@@ -625,7 +631,12 @@ def _track_key(manifest: dict[str, Any] | None) -> tuple[object, ...] | None:
     track = (manifest or {}).get("track")
     if not isinstance(track, dict):
         return None
-    return (track.get("name"), track.get("sha256"), track.get("audio_data_sha256"))
+    more = tuple(
+        (t.get("name"), t.get("sha256"))
+        for t in (manifest or {}).get("more_tracks") or []
+        if isinstance(t, dict)
+    )
+    return (track.get("name"), track.get("sha256"), track.get("audio_data_sha256"), more)
 
 
 def assets_kept(old: dict[str, Any] | None, new: dict[str, Any] | None) -> bool:
