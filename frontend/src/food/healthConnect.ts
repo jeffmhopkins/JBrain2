@@ -27,6 +27,15 @@ export const BACKFILL_DAYS = 365;
 /** One bridge call and one PUT per chunk, well under the box's 400-day limit and small enough
  *  that each read of the watch's records stays a few pages. */
 export const BACKFILL_CHUNK_DAYS = 60;
+/** A phone app that reads heart rate by the minute (`minutes` on its status) sends a routine
+ *  sync's minutes for the last few days only, so the stored days' lines are filled once: the
+ *  last SYNC_DAYS, or the year with history, MINUTES_CHUNK_DAYS at a time (a week of minutes is
+ *  10,080 slices, inside the box's bound on one sync). */
+/** The oldest day filled so far, so a fill Health Connect cut short (its read quota) goes on
+ *  from there next visit rather than from the start. */
+export const MINUTES_FILLED_KEY = "jbrain.food.heart.minutesFilledTo";
+export const MINUTES_RECENT_DAYS = 3;
+export const MINUTES_CHUNK_DAYS = 7;
 /** Visits whose backfill failed so far; after BACKFILL_TRIES the year is left as it got. */
 export const BACKFILL_TRIES_KEY = "jbrain.food.burned.backfillTries";
 export const BACKFILL_TRIES = 3;
@@ -198,9 +207,10 @@ async function send(
   from: string,
   to: string,
   prune: boolean,
+  extra: Record<string, unknown> = {},
 ): Promise<number | null> {
   const spec = SPECS[type];
-  const answer = await b.call(spec.call, { from, to });
+  const answer = await b.call(spec.call, { from, to, ...extra });
   if (!answer.ok) return null;
   const rows = spec.read(answer).filter((r) => spec.day(r) >= from && spec.day(r) <= to);
   if (rows.length === 0) return 0;
@@ -244,6 +254,46 @@ export async function backfillType(
     to = shiftDate(from, -1);
   }
   return saved;
+}
+
+/** The heart lines' minutes for the days before the routine sync's own, newest first and
+ *  add-only, as the backfill is, from the day before the oldest one filled. Whether it reached
+ *  the oldest day there is to fill; each chunk saved moves MINUTES_FILLED_KEY on. */
+export async function fillMinutes(
+  b: NativeBridge,
+  today: string,
+  history: boolean,
+): Promise<boolean> {
+  const first = shiftDate(today, -((history ? BACKFILL_DAYS : SYNC_DAYS) - 1));
+  const recent = shiftDate(today, -MINUTES_RECENT_DAYS);
+  const done = readKey(MINUTES_FILLED_KEY);
+  let to = done !== null && done <= recent ? shiftDate(done, -1) : recent;
+  while (to >= first) {
+    const start = shiftDate(to, -(MINUTES_CHUNK_DAYS - 1));
+    const from = start > first ? start : first;
+    const got = await send(b, "heart", from, to, false, { minutes: "all" }).catch(() => null);
+    if (got === null) return false;
+    writeKey(MINUTES_FILLED_KEY, from);
+    to = shiftDate(from, -1);
+  }
+  return true;
+}
+
+function readKey(key: string): string | null {
+  try {
+    const v = localStorage.getItem(key);
+    return v !== null && DAY_RE.test(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeKey(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Private mode: the fill starts over next visit, which costs only time.
+  }
 }
 
 export async function backfillBurned(b: NativeBridge, today: string): Promise<number | null> {
@@ -359,6 +409,10 @@ export function useBurnedSync(onSynced: () => void) {
   // A type whose year failed this visit waits for the next visit, so a visit counts as one of
   // its BACKFILL_TRIES however often the screen comes back.
   const failedThisVisit = useRef(new Set<HealthType>());
+  // A fill tries once a visit: one cut short goes on from where it got next time.
+  const minutesTried = useRef(false);
+  // Whether the phone's app reads heart rate by the minute, as its last status or ask said.
+  const minutes = useRef(false);
 
   const runOnce = useCallback(async ({ b, day, history, types }: SyncArgs) => {
     // A type turned off on Health Connect's screen is skipped, never synced empty, which
@@ -366,6 +420,11 @@ export function useBurnedSync(onSynced: () => void) {
     for (const type of types) {
       const saved = await syncType(b, type, day).catch(() => null);
       if (saved !== null) told.current();
+    }
+    if (minutes.current && types.includes("heart") && !minutesTried.current) {
+      minutesTried.current = true;
+      await fillMinutes(b, day, history);
+      told.current();
     }
     if (!history) return;
     for (const type of types) {
@@ -428,6 +487,7 @@ export function useBurnedSync(onSynced: () => void) {
       if (!b) return;
       const status = await b.call("health.status").catch(() => null);
       if (gone || !status?.ok || status.available !== "ready") return;
+      minutes.current = status.minutes === true;
       setHeld(heldTypes(status));
       if (!status.granted) {
         setState(dismissed() ? "off" : "ask");

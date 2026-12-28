@@ -1255,9 +1255,15 @@ as mocked.
   there is no lane for it.
 - **Overnight heart rate** runs under the lanes on the same clock and window: a rose line with its
   low marked, and the slice under a held finger read beside its label. `health.heart` adds each
-  recent day's five-minute averages (`AggregateGroupByDurationRequest`, `HeartRateRecord.BPM_AVG`,
-  a week per request) as `samples: [[epoch second, bpm], …]`, on the 31 days ending today only,
-  so a year's backfill chunk carries none. They ride on that day's `heart_daily` row (migration
+  day's one-minute averages (`AggregateGroupByDurationRequest`, `HeartRateRecord.BPM_AVG`, a day
+  per request; five-minute ones until 2026-12-28, when the `health.probe` showed the watch app
+  writing a sample every 2 s) as `samples: [[epoch second, bpm], …]`. A routine sync carries them
+  for the last 3 days only (a 30-day sync of minutes would be 43,200 slices every ten minutes);
+  a phone app whose status says `minutes: true` takes `minutes: "all"`, and the page fills the
+  older days once with it, a week a call, add-only, from the day before the oldest it filled
+  (`jbrain.food.heart.minutesFilledTo`), so one cut short by Health Connect's read quota goes on
+  next visit: the 30 days, or the year with history. A year's backfill chunk carries none.
+  They ride on that day's `heart_daily` row (migration
   0397, `samples jsonb`), so its RLS policy covers them: `PUT /heart` takes at most 1,440 a day,
   each within a day of its date, and a day sent without `samples` keeps the ones stored, while an
   empty list clears them. `GET /day` adds `heart_samples` (`{at, bpm}`) from bed to wake of its

@@ -35,6 +35,7 @@ class HealthBridgeTest {
         var dailyFails = false
         var nights: List<HealthBridge.Sleep> = emptyList()
         var heart: Map<LocalDate, HealthBridge.Heart> = emptyMap()
+        var slicesFrom: LocalDate? = null
         var sleepAsked: Pair<LocalDate, LocalDate>? = null
 
         override fun availability() = available
@@ -59,8 +60,9 @@ class HealthBridgeTest {
             sleepAsked = from to to
             return nights
         }
-        override fun heart(from: LocalDate, to: LocalDate): Map<LocalDate, HealthBridge.Heart> {
+        override fun heart(from: LocalDate, to: LocalDate, slicesFrom: LocalDate): Map<LocalDate, HealthBridge.Heart> {
             if (unreadable) throw SecurityException("no read")
+            this.slicesFrom = slicesFrom
             return heart
         }
     }
@@ -372,6 +374,19 @@ class HealthBridgeTest {
         val second = days.getJSONObject(1)
         assertEquals(57.5, second.getDouble("resting"), 0.0)
         assertEquals(152.0, second.getDouble("max"), 0.0)
+    }
+
+    @Test
+    fun `a routine heart read asks for the recent days' minutes, and all of them only when the page says`() {
+        fake.held += HealthBridge.HEART_RATE
+        assertTrue(bridge.handle("health.status", JSONObject()).getBoolean("minutes"))
+        bridge.handle("health.heart", range("2026-11-27", "2026-12-26"))
+        assertEquals(LocalDate.of(2026, 12, 24), fake.slicesFrom)
+        bridge.handle("health.heart", range("2026-10-01", "2026-10-07").put("minutes", "all"))
+        assertEquals(LocalDate.of(2026, 10, 1), fake.slicesFrom)
+        // An older chunk asked for routinely starts its minutes after it ends: it reads none.
+        bridge.handle("health.heart", range("2026-10-01", "2026-10-07"))
+        assertEquals(LocalDate.of(2026, 12, 24), fake.slicesFrom)
     }
 
     @Test
