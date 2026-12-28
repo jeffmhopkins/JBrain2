@@ -482,7 +482,7 @@ def test_a_cycle_that_leaves_the_radio_down_stops_the_ring(
     _hci_socket(monkeypatch, ioctl)
     with pytest.raises(RingError, match="couldn't reset the radio"):
         ble_ring._adapter_up(0)
-    ioctl.up_fails = [errno.EALREADY, errno.EIO]
+    ioctl.up_fails[:] = [errno.EALREADY, errno.EIO]
     monkeypatch.setattr(ble_ring, "mgmt_set_le", lambda _d: "LE on")
     out = ble_ring.ring("06:0D:8C:B5:1E:E2", 2, KEY, volume="high", seconds=3)
     assert out["ok"] is False and "couldn't reset the radio" in out["error"]
