@@ -22,7 +22,7 @@ from jbrain.auth.repo import SqlAuthRepo
 from jbrain.cards.catalog import Lookup
 from jbrain.cards.job import CARD_SCAN_KIND, CardScanJob
 from jbrain.cards.pipeline import ScannedCard, ScanResult, SourceKind
-from jbrain.cards.repo import auto_title
+from jbrain.cards.repo import CardStackRepo, auto_title
 from jbrain.cards.trace import ScanTrace
 from jbrain.config import Settings
 from jbrain.db.session import scoped_session
@@ -32,7 +32,7 @@ from jbrain.storage import FsBlobStore
 from jbrain.worker import resolve_exec_context
 from tests.conftest import docker_available
 from tests.integration.test_card_stacks_rls import match, scanned
-from tests.integration.test_rls import database_url  # noqa: F401
+from tests.integration.test_rls import OWNER, database_url, scoped_owner  # noqa: F401
 
 pytestmark = [
     pytest.mark.integration,
@@ -170,7 +170,7 @@ async def test_editing_a_stack_keeps_the_owners_answers_and_deletions(
         after = client.delete(f"/api/cards/stacks/{sid}/cards/{best['id']}").json()
         assert [c["name"] for c in after["cards"]] == ["Mewtwo ex"]
         assert after["total_value"] == 9.0 and after["title"] == "Mewtwo ex"
-        assert client.delete(f"/api/cards/stacks/{sid}/cards/{best['id']}").status_code == 409
+        assert client.delete(f"/api/cards/stacks/{sid}/cards/{best['id']}").status_code == 404
 
         # Scanned again: the deleted card stays out and the answer is kept.
         assert client.post(f"/api/cards/stacks/{sid}/scan").status_code == 200
@@ -275,3 +275,63 @@ async def test_editing_a_stack_keeps_the_owners_answers_and_deletions(
 
 def test_a_stack_is_named_after_its_best_card() -> None:
     assert auto_title([]) == "New stack"
+
+
+async def test_copies_deletions_and_a_read_left_hanging(
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    blobs = FsBlobStore(tmp_path)
+    red, blue = _jpeg("red"), _jpeg("blue")
+    sha = await blobs.put(red)
+    new = await blobs.put(blue)
+    repo = CardStackRepo(maker)
+    ctx = scoped_owner("general")
+    stack = await repo.create(OWNER, title="t", source_kind="photos", source_sha256s=[sha])
+    other = await repo.create(OWNER, title="u", source_kind="photos", source_sha256s=[sha])
+    eevee = Lookup(match("e-1", "Eevee", 2.0))
+    copy = _card("Eevee", eevee, still=red)
+    for target in (stack, other):
+        await repo.save_scan(ctx, target.id, [(copy, None)], frames=1, stills=1, blobs=blobs)
+    # A second copy added later is kept beside the first.
+    await repo.save_scan(ctx, stack.id, [(copy, None)], frames=1, stills=1, append=True)
+    first, second = (await repo.get(OWNER, stack.id) or stack).cards
+    # Deleting one of two copies leaves the read off the gone list; deleting the last puts it on.
+    await repo.delete_card(OWNER, stack.id, first.id)
+    held = await repo.get(OWNER, stack.id)
+    assert held is not None and held.gone == ()
+    await repo.delete_card(OWNER, stack.id, second.id)
+    emptied = await repo.get(OWNER, stack.id)
+    assert emptied is not None and emptied.gone == (first.key,)
+    # A copy bought again and added is a new card, gone list or not.
+    await repo.save_scan(ctx, stack.id, [(copy, None)], frames=1, stills=1, append=True)
+    readded = await repo.get(OWNER, stack.id)
+    assert readded is not None and [c.name for c in readded.cards] == ["Eevee"]
+    card = readded.cards[0]
+
+    # A read again from a new picture says which picture it replaced; a second is refused
+    # until the first has hung for two minutes; combining waits for it.
+    started = await repo.start_reread(OWNER, stack.id, card.id, new, blobs=blobs)
+    assert started is not None and started[1] == card.source_sha256
+    assert await repo.start_reread(OWNER, stack.id, card.id, None) is None
+    assert await repo.combine(OWNER, stack.id, other.id) is None
+    async with scoped_session(maker, queue.SYSTEM_CTX) as s:
+        await s.execute(
+            text(
+                "UPDATE app.card_stack_cards SET reread_at = now() - interval '5 minutes'"
+                " WHERE id = cast(:id AS uuid)"
+            ),
+            {"id": card.id},
+        )
+    again = await repo.start_reread(OWNER, stack.id, card.id, None)
+    assert again is not None and again[1] is None
+    with pytest.raises(LookupError):
+        await repo.start_reread(OWNER, other.id, other.id, "0" * 64, blobs=blobs)
+    # Finished, the read is settled, and a second finish of the same read changes nothing.
+    fresh = _card("Eevee", eevee, still=blue, condition="LP")
+    assert await repo.finish_reread(OWNER, stack.id, card.id, fresh, crop_sha256=None) is None
+    done = await repo.get(OWNER, stack.id)
+    assert done is not None and done.cards[0].fixed and not done.cards[0].rereading
+    assert done.cards[0].condition == "LP"
+    assert await repo.finish_reread(OWNER, stack.id, card.id, fresh, crop_sha256=None) is None
+    assert await repo.combine(OWNER, stack.id, other.id) is not None

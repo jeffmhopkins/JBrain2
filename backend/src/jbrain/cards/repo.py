@@ -430,7 +430,8 @@ class CardStackRepo:
             for (card, crop_sha), still_sha in zip(cards, stills_of, strict=True):
                 read = card.read
                 key = card_key(read.name, read.number)
-                if key in gone:
+                # A card added later is a new copy, even of one deleted before.
+                if key in gone and not append:
                     continue
                 prior = answered.pop(key, None)
                 match = card.lookup.match
@@ -609,7 +610,8 @@ class CardStackRepo:
                 await session.execute(
                     text(
                         "UPDATE app.card_stacks SET title = :title, auto_title = false,"
-                        " updated_at = now() WHERE id = cast(:id AS uuid) RETURNING id"
+                        " updated_at = now(), edited_at = now()"
+                        " WHERE id = cast(:id AS uuid) RETURNING id"
                     ),
                     {"id": stack_id, "title": title},
                 )
@@ -768,14 +770,26 @@ class CardStackRepo:
             if row is None:
                 return None
             card = _card(row)
+            # Another copy still in the stack keeps the card: a rescan, which keeps one card
+            # per read, must still bring that one back.
+            others = (
+                await session.execute(
+                    text(
+                        "SELECT name, number FROM app.card_stack_cards"
+                        " WHERE stack_id = cast(:id AS uuid)"
+                    ),
+                    {"id": stack_id},
+                )
+            ).all()
+            gone = not any(card_key(o.name, o.number) == card.key for o in others)
             await session.execute(
                 text(
                     "UPDATE app.card_stacks SET gone = CASE"
-                    " WHEN gone @> cast(:key AS jsonb) THEN gone"
+                    " WHEN NOT :gone OR gone @> cast(:key AS jsonb) THEN gone"
                     " ELSE gone || cast(:key AS jsonb) END,"
                     " updated_at = now(), edited_at = now() WHERE id = cast(:id AS uuid)"
                 ),
-                {"id": stack_id, "key": json.dumps([card.key])},
+                {"id": stack_id, "key": json.dumps([card.key]), "gone": gone},
             )
         return card
 
@@ -805,6 +819,17 @@ class CardStackRepo:
             if into is None or source is None or "scanning" in (into.status, source.status):
                 return None
             if len(into.source_sha256s) + len(source.source_sha256s) > MAX_SOURCES:
+                return None
+            busy = (
+                await session.execute(
+                    text(
+                        "SELECT 1 FROM app.card_stack_cards WHERE rereading"
+                        " AND stack_id IN (cast(:a AS uuid), cast(:b AS uuid)) LIMIT 1"
+                    ),
+                    {"a": into_id, "b": from_id},
+                )
+            ).first()
+            if busy is not None:
                 return None
             await session.execute(
                 text(
@@ -840,27 +865,63 @@ class CardStackRepo:
         return _stack(source)
 
     async def start_reread(
-        self, ctx: SessionContext, stack_id: str, card_id: str, source_sha256: str | None
-    ) -> StoredCard | None:
-        """Mark one card being read again, from `source_sha256` (a new picture of it) or the
-        picture it was read from. None when there is no such card, it is already being read,
-        or the stack is scanning."""
+        self,
+        ctx: SessionContext,
+        stack_id: str,
+        card_id: str,
+        source_sha256: str | None,
+        *,
+        blobs: BlobStore | None = None,
+    ) -> tuple[StoredCard, str | None] | None:
+        """Mark one card being read again, from `source_sha256` (a new picture of it, held
+        under its blob lock and refused if gone) or the picture it was read from. Returns the
+        card and the picture a new one replaced, for the caller to free. None when there is no
+        such card, it is already being read (a read left for two minutes by a killed worker
+        is taken over), or the stack is scanning; LookupError when the new picture is gone."""
         async with scoped_session(self._maker, ctx) as session:
+            held = (
+                await session.execute(
+                    text(
+                        "SELECT status FROM app.card_stacks WHERE id = cast(:id AS uuid) FOR UPDATE"
+                    ),
+                    {"id": stack_id},
+                )
+            ).first()
+            if held is None or held.status == "scanning":
+                return None
+            if source_sha256 is not None and blobs is not None:
+                await lock_blobs(session, [source_sha256])
+                if not await blobs.exists(source_sha256):
+                    raise LookupError(source_sha256)
+            before = (
+                await session.execute(
+                    text(
+                        "SELECT source_sha256 FROM app.card_stack_cards"
+                        " WHERE id = cast(:card AS uuid) AND stack_id = cast(:id AS uuid)"
+                        " FOR UPDATE"
+                    ),
+                    {"id": stack_id, "card": card_id},
+                )
+            ).first()
+            if before is None:
+                return None
             row = (
                 await session.execute(
                     text(
-                        "UPDATE app.card_stack_cards c SET rereading = true, reread_error = NULL,"
-                        " source_sha256 = coalesce(:sha, c.source_sha256)"
-                        " FROM app.card_stacks s WHERE c.id = cast(:card AS uuid)"
-                        " AND c.stack_id = cast(:id AS uuid) AND s.id = c.stack_id"
-                        " AND s.status <> 'scanning' AND NOT c.rereading"
-                        " AND coalesce(:sha, c.source_sha256) IS NOT NULL"
-                        f" RETURNING {', '.join('c.' + f.strip() for f in _CARD_FIELDS.split(','))}"
+                        "UPDATE app.card_stack_cards SET rereading = true, reread_error = NULL,"
+                        " reread_at = now(), source_sha256 = coalesce(:sha, source_sha256)"
+                        " WHERE id = cast(:card AS uuid)"
+                        " AND (NOT rereading OR reread_at < now() - interval '2 minutes')"
+                        " AND coalesce(:sha, source_sha256) IS NOT NULL"
+                        f" RETURNING {_CARD_FIELDS}"
                     ),
-                    {"id": stack_id, "card": card_id, "sha": source_sha256},
+                    {"card": card_id, "sha": source_sha256},
                 )
             ).first()
-        return _card(row) if row is not None else None
+        if row is None:
+            return None
+        replaced = before.source_sha256
+        return _card(row), (replaced if source_sha256 and replaced != source_sha256 else None)
 
     async def finish_reread(
         self,
@@ -874,16 +935,30 @@ class CardStackRepo:
         blobs: BlobStore | None = None,
     ) -> str | None:
         """The card as read again: what was read, its picture and its match replace the old,
-        and the owner's earlier answers go, since they were about the old read. Returns the
-        old crop's digest for the caller to free, or None when the card is gone."""
+        and the owner's earlier answers go, since they were about the old read. The new read
+        counts as settled (`fixed`), so a rescan of the stack's older pictures keeps it.
+        Returns the old crop's digest for the caller to free, or None when the card is gone,
+        no longer being read, or its stack is scanning."""
         read = card.read
         async with scoped_session(self._maker, ctx) as session:
+            # The stack row first, the order a save and a delete take, so they wait on each
+            # other rather than deadlock.
+            held = (
+                await session.execute(
+                    text(
+                        "SELECT status FROM app.card_stacks WHERE id = cast(:id AS uuid) FOR UPDATE"
+                    ),
+                    {"id": stack_id},
+                )
+            ).first()
+            if held is None or held.status == "scanning":
+                return None
             old = (
                 await session.execute(
                     text(
                         "SELECT crop_sha256 FROM app.card_stack_cards"
                         " WHERE id = cast(:card AS uuid) AND stack_id = cast(:id AS uuid)"
-                        " FOR UPDATE"
+                        " AND rereading FOR UPDATE"
                     ),
                     {"id": stack_id, "card": card_id},
                 )
@@ -904,7 +979,7 @@ class CardStackRepo:
                     " condition_notes = :notes, confidence = :confidence,"
                     " number_confidence = :number_confidence, crop_sha256 = :crop,"
                     " match = cast(:match AS jsonb), candidates = cast(:candidates AS jsonb),"
-                    " question = :question, removed = false, fixed = false,"
+                    " question = :question, removed = false, fixed = true,"
                     " rereading = false, reread_error = NULL"
                     " WHERE id = cast(:card AS uuid)"
                 ),

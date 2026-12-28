@@ -824,6 +824,8 @@ function StackView({
           card={open}
           steps={stepsFor(trace, open)}
           onReread={(file) => void reread(open, file)}
+          uploading={uploads.upload}
+          uploadProblem={uploads.problem}
           onDelete={() => setConfirm("deleteCard")}
           busy={busy}
           onClose={() => setDetail(null)}
@@ -1077,6 +1079,8 @@ function CardSheet({
   onAnswer,
   onReread,
   onDelete,
+  uploading,
+  uploadProblem,
 }: {
   stackId: string;
   card: StackCard;
@@ -1084,6 +1088,8 @@ function CardSheet({
   busy: boolean;
   onReread: (file?: File) => void;
   onDelete: () => void;
+  uploading: Upload | null;
+  uploadProblem: string | null;
   onClose: () => void;
   onAnswer: (body: CardAnswer) => void;
 }) {
@@ -1153,7 +1159,7 @@ function CardSheet({
           <button
             type="button"
             className="cv-link"
-            disabled={busy || card.rereading || !card.source_sha256}
+            disabled={busy || !!uploading || card.rereading || !card.source_sha256}
             onClick={() => onReread()}
           >
             <RefreshIcon size={16} /> Read it again
@@ -1161,7 +1167,7 @@ function CardSheet({
           <button
             type="button"
             className="cv-link"
-            disabled={busy || card.rereading}
+            disabled={busy || !!uploading || card.rereading}
             onClick={() => picture.current?.click()}
           >
             <CameraIcon size={16} /> New picture of it
@@ -1180,6 +1186,12 @@ function CardSheet({
             }}
           />
         </div>
+        {uploading && <UploadBar upload={uploading} />}
+        {uploadProblem && !uploading && (
+          <p className="cv-problem" role="alert">
+            {uploadProblem}
+          </p>
+        )}
 
         {steps.length > 0 && (
           <>

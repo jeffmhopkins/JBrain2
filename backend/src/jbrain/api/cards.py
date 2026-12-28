@@ -745,11 +745,13 @@ async def combine_stacks(
         raise HTTPException(status_code=404, detail="no such stack")
     if stack_id == body.from_stack_id:
         raise HTTPException(status_code=422, detail="a stack can't be combined with itself")
+    await _get(repo, ctx, stack_id)
+    await _get(repo, ctx, body.from_stack_id)
     merged = await repo.combine(ctx, stack_id, body.from_stack_id)
     if merged is None:
         raise HTTPException(
             status_code=409,
-            detail="both stacks must exist and be done scanning, and hold 200 files at most",
+            detail="both stacks must be done scanning and reading, and hold 200 files at most",
         )
     if merged.share_item_id is not None:
         gone = await jshare_store.delete(maker, ctx, merged.share_item_id)
@@ -777,10 +779,12 @@ async def delete_card(
     ctx = ctx_for(principal)
     if not (_is_uuid(stack_id) and _is_uuid(card_id)):
         raise HTTPException(status_code=404, detail="no such card")
-    await _get(repo, ctx, stack_id)
+    stack = await _get(repo, ctx, stack_id)
+    if not any(c.id == card_id for c in stack.cards):
+        raise HTTPException(status_code=404, detail="no such card")
     card = await repo.delete_card(ctx, stack_id, card_id)
     if card is None:
-        raise HTTPException(status_code=409, detail="no such card, or the stack is scanning")
+        raise HTTPException(status_code=409, detail="the stack is scanning; try again after")
     await _free(maker, ctx, blobs, [card.crop_sha256, card.source_sha256])
     await repo.retitle(ctx, stack_id)
     stack = await _get(repo, ctx, stack_id)
@@ -796,26 +800,34 @@ async def reread_card(
     repo: RepoDep,
     jobs: JobQueueDep,
     blobs: BlobStoreDep,
+    maker: SessionMakerDep,
 ) -> CardOut:
     """Read one card again, from its own picture or a new one the owner just took, without
     scanning the whole stack. The owner's answers on it start over with the new read."""
     ctx = ctx_for(principal)
     if not (_is_uuid(stack_id) and _is_uuid(card_id)):
         raise HTTPException(status_code=404, detail="no such card")
-    await _get(repo, ctx, stack_id)
+    stack = await _get(repo, ctx, stack_id)
+    if not any(c.id == card_id for c in stack.cards):
+        raise HTTPException(status_code=404, detail="no such card")
     sha: str | None = None
     if body.upload is not None:
         if not body.upload.media_type.startswith("image/"):
             raise HTTPException(status_code=422, detail="a card is read again from a photo")
-        if not await blobs.exists(body.upload.sha256):
-            raise HTTPException(status_code=409, detail="the upload is missing; send it again")
         sha = body.upload.sha256
-    card = await repo.start_reread(ctx, stack_id, card_id, sha)
-    if card is None:
+    try:
+        started = await repo.start_reread(ctx, stack_id, card_id, sha, blobs=blobs)
+    except LookupError:
         raise HTTPException(
-            status_code=409,
-            detail="no such card, it is already being read, or the stack is scanning",
+            status_code=409, detail="the upload is missing; send it again"
+        ) from None
+    if started is None:
+        raise HTTPException(
+            status_code=409, detail="it is already being read, or the stack is scanning"
         )
+    card, replaced = started
+    if replaced is not None:
+        await _free(maker, ctx, blobs, [replaced])
     try:
         await enqueue_scan(jobs, ctx, principal.id, stack_id, mode="card", card_id=card_id)
     except Exception:
