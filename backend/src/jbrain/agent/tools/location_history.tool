@@ -1,6 +1,6 @@
 ---
 name: location_history
-version: 4
+version: 5
 permission: read
 domains: [location]
 params:
@@ -40,8 +40,10 @@ quiet and turned up somewhere else (a quiet stretch where it sat still is not a 
 distances only — never a coordinate (coordinates render only on the map).
 
 For travel analysis (speeds on a drive, time stopped, gaps), pass `to_pad` and work on the file in
-run_python with `pad: true`: one row per fix (columns time, speed_mps, course_deg, accuracy_m,
-altitude_m, battery_pct, gap_s, step_m; step_m and gap_s are meters and seconds since the fix
-before, so step_m / gap_s is a speed where speed_mps is empty). The phone saves a fix about every 2
-seconds while moving, so one day is a few thousand rows; a pad file holds about two to three days,
-so read a longer span as several files with from/to. The file has no coordinates, by design.
+run_python with `pad: true`: one row per fix (columns time, lat, lon, speed_mps, course_deg,
+accuracy_m, altitude_m, battery_pct, gap_s, step_m; step_m and gap_s are meters and seconds since
+the fix before, so step_m / gap_s is a speed where speed_mps is empty). The phone saves a fix about
+every 2 seconds while moving, so one day is a few thousand rows; a pad file holds about two to
+three days, so read a longer span as several files with from/to. lat and lon are there only in a
+chat that holds no tool off the box (a Brain chat); elsewhere the file has none. Filter by them in
+the code, and never write them into your answer: name the place instead.

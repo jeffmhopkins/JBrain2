@@ -24,8 +24,8 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.agent.position_gate import EGRESS_TOOLS, carries_position, guarded
 from jbrain.agent.position_gate import REFUSAL as POSITION_REFUSAL
+from jbrain.agent.position_gate import refused as position_refused
 from jbrain.db.session import scoped_session
 from jbrain.models.pad import (
     DESK,
@@ -388,7 +388,7 @@ def with_pad_refs(
     async def _go(arguments: dict, ctx: ToolContext) -> Any:
         # The loop checked the call as written; a file's text swapped in here is checked too,
         # or writing the fix to the pad first would carry it past (agent/position_gate.py).
-        if name in EGRESS_TOOLS and carries_position(arguments, guarded(ctx)):
+        if position_refused(name, arguments, ctx):
             return POSITION_REFUSAL
         return await handler(arguments, ctx)
 

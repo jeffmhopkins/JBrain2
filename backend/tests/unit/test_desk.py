@@ -546,7 +546,9 @@ async def test_a_pad_file_cannot_carry_the_owners_fix_past_the_gate() -> None:
     pad = FakePad()
     pad.files[CHAT] = {"go.py": "fetch('maps?q=35.22710,-80.84310')", "ok.py": "print(1)"}
     wrapped = with_pad_refs("run_python", _echo, None, pad)  # type: ignore[arg-type]
-    here = replace(_jerv(), here=(35.2271, -80.8431))
+    # A real jerv holds the web; a turn holding nothing but the offline sandbox is exempt.
+    jerv = _jerv()
+    here = replace(jerv, here=(35.2271, -80.8431), agent_tools=jerv.agent_tools | {"web_search"})
     refused = await wrapped({"code": "pad:go.py"}, here)
     assert "precise coordinates" in refused
     assert json.loads(await wrapped({"code": "pad:ok.py"}, here)) == {"code": "print(1)"}

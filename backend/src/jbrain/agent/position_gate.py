@@ -7,6 +7,9 @@ coarse area only"), so the same line is held here, in code, for every tool that 
 its arguments to the outside: a call whose arguments hold a coordinate pair near this
 turn's fix, to two or more decimals (about a kilometer or finer), is refused before it
 runs. One decimal (about 11 km) is city level, which the tools already share.
+
+The one exception is run_python in a turn with no other way off the box (`offline`, a Brain
+chat): its sandbox has no network, and the owner works on raw fixes there (2026-12-28).
 """
 
 import json
@@ -47,6 +50,9 @@ EGRESS_TOOLS: frozenset[str] = frozenset(
         "moltbook_post",
         "moltbook_comment",
         "moltbook_profile_update",
+        # Staged off-box medical lookups (NLM): their arguments are checked like any other's.
+        "lookup_condition",
+        "lookup_medication",
     }
 )
 
@@ -59,6 +65,57 @@ REFUSAL = (
     " box. For places near the owner use nearby_places; otherwise search by the city name"
     " from current_location."
 )
+
+
+# The sandbox has no network (deploy/pysandbox/runner.py), so run_python is gated for what a
+# turn could do next with what it printed. A turn holding no other tool that leaves the box (a
+# Brain chat) can't, and its owner asked to work on raw fixes in Python (2026-12-28): a filter
+# on the corner they live by names the corner.
+_OFFLINE_CODE = "run_python"
+# Outward tools that don't make a turn "online": each sends one name, only once the owner has
+# read the exact request on a staged card, and its arguments are still checked for the fix. Every
+# Brain chat holds them, so counting them would leave no Brain turn offline.
+_STAGED = frozenset({"lookup_condition", "lookup_medication"})
+
+
+def offline(ctx: Any) -> bool:
+    """Whether this turn holds no way off the box but the offline run_python: a Brain chat's
+    own turn. Not a turn relaying to another chat (`ask_back`), whose answer goes to a chat
+    that may hold the web. An unfilled tool set (a context built without the turn's tools) is
+    no proof of anything, so it is never offline."""
+    held = set(getattr(ctx, "agent_tools", None) or ())
+    if _OFFLINE_CODE not in held or getattr(ctx, "ask_back", None) is not None:
+        return False
+    return not (held & EGRESS_TOOLS) - _STAGED - {_OFFLINE_CODE}
+
+
+def egresses(name: str, ctx: Any) -> bool:
+    """Whether the call named `name` is checked for the owner's fix this turn."""
+    if name not in EGRESS_TOOLS:
+        return False
+    return name != _OFFLINE_CODE or not offline(ctx)
+
+
+# Three decimals is about 100 m. A drug or condition name holds no such number, so a pair of
+# them in a staged lookup is a position, the owner's or any other the export put in view.
+_FINE = re.compile(r"(?<![\d.])-?\d{1,3}\.\d{3,}")
+
+
+def refused(name: str, arguments: object, ctx: Any) -> bool:
+    """Whether the call is refused for carrying a position: near this turn's fix for any
+    outward tool, and any coordinate pair at all for a staged lookup, since a Brain turn that
+    is offline can hold a whole export's coordinates."""
+    if not egresses(name, ctx):
+        return False
+    if carries_position(arguments, guarded(ctx)):
+        return True
+    if name not in _STAGED:
+        return False
+    try:
+        text = json.dumps(arguments, ensure_ascii=False)
+    except (TypeError, ValueError):
+        text = str(arguments)
+    return len(_FINE.findall(unquote(unquote(text)))) >= 2
 
 
 def guarded(ctx: Any) -> tuple[float, float] | None:
