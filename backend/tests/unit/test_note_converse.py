@@ -1235,3 +1235,41 @@ def test_only_running_is_reclaimable_a_pending_question_waits_for_the_owner() ->
     # The reclaim writes `failed`, and that edge is reachable from `running` alone.
     assert "waiting_on_owner" not in _ALLOWED_SOURCES["failed"]
     assert "running" in _ALLOWED_SOURCES["failed"]
+
+
+async def test_a_tracker_note_is_never_read_or_asked_about() -> None:
+    """A meal or weigh-in is the tracker's record (FOOD_TRACKER_PLAN.md §3). Ingest emits
+    nothing for one, but a re-run, an OCR finish or a stray event still reaches this
+    handler, and a pass there is what put food questions in the owner's inbox. The
+    stubbed maker raises if the pass gets as far as opening a session."""
+    from jbrain.analysis.converse import note_converse_handler
+    from jbrain.models.notes import TRACKER_DESTINATIONS
+
+    class _TrackerNotes:
+        def __init__(self, destination: str) -> None:
+            self.destination = destination
+
+        async def get_note(self, _ctx: object, note_id: str) -> NoteInfo:
+            return replace(
+                _note_info(created_at=datetime(2026, 1, 1, tzinfo=UTC)),
+                id=note_id,
+                destination=self.destination,
+            )
+
+    async def _owner() -> str:
+        return "owner-1"
+
+    engine = create_async_engine("postgresql+asyncpg://u:p@127.0.0.1:1/none")
+    try:
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        runner = note_converse_handler(maker, LlmRouter({}, {})).__self__  # type: ignore[attr-defined]
+        for destination in TRACKER_DESTINATIONS:
+            quiet = replace(
+                runner,
+                maker=_Maker(),
+                notes=_TrackerNotes(destination),
+                owner_principal_id=_owner,
+            )
+            assert await quiet.note_converse({"note_id": str(uuid.uuid4())}) is None
+    finally:
+        await engine.dispose()

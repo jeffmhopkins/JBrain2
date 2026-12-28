@@ -75,9 +75,36 @@ policy `USING/WITH CHECK (app.has_domain_scope(domain_code))`, grants to `jbrain
   explicit.
 - **Domain move** (`notes/repo.py`) carries `domain_code` onto the meal, its items and the
   weigh-in in the same transaction, as it does for attachments.
-- Meal and weight notes go through ordinary ingest and integration. A weigh-in note may also land a
-  `me.bodyweight` fact, which the extraction floor already holds in `health`. If per-meal
-  integration proves noisy or slow on the box, skipping it for destination `Food` is a follow-up.
+- **Tracker notes are quiet** (decided 2026-12-28, after the owner asked why his food logs were in
+  his entry history with questions posed against them). A note with destination `Food` or
+  `Weight` (`TRACKER_DESTINATIONS`, `models/notes.py`) is stored and feeds the tracker, and
+  nothing else reads it:
+  - **Ingest** settles it at once: `ingest_state = 'indexed'`, `integration_state = 'skipped'`,
+    no chunks, no embedding, no OCR and no `note.ingested`. So nothing extracts facts, entity
+    mentions or temporal tokens from it, integrates it, or opens a note conversation that asks
+    about it. `note_converse` refuses one too, for the paths that enqueue it directly (a re-run,
+    an OCR finish), and the integration reconciler and the corpus rebuild skip them.
+  - **No chunks**, because the tracker has its own reads (the Food page, `read_food_log`,
+    `read_weight`) and a meal in keyword search was noise. It reads as `analyzed`, so no chip
+    says "analyzing…".
+  - **Hidden** from the note stream (`GET /api/notes`, which is also Home's history), from
+    search, and from the notes tab of the inbox. `GET /api/notes/{id}` still returns one, which
+    the Food page uses.
+  - **The marker is the destination**, not a join to the tracker tables: a weigh-in's note is
+    written before its `weight_entries` row, and a join would see an ordinary note in between.
+    Capture's destination picker offers neither name.
+  - **`me.bodyweight`.** No code read that fact: Jerv's `read_weight` and the Food page read
+    `weight_entries`, and the wiki only cites facts. Nothing new lands one now.
+- **The purge for what came before.** Notes logged before this were analyzed like any other, and
+  that stays until the owner clears it. `POST /api/food/tracker-notes/purge` (owner) and
+  `GET /api/debug/tracker-notes` / `POST /api/debug/tracker-notes/purge?apply=true` (debug
+  token) run `analysis/tracker_purge.py`. It is a **dry run by default** that counts the notes,
+  chunks, facts, mentions, tokens, analysis rows, open conversations, and the provisional
+  entities only those notes reference. With `apply` it runs `purge_note_artifacts(keep_source=True)`
+  per note (facts with their chain repair and review cards, tokens, mentions, the analysis row,
+  episodes, orphaned entities), deletes the chunks, and closes any live conversation as `failed`.
+  It keeps the note, its meal or weigh-in, its clarification blocks and the conversation's
+  transcript. A second apply is a no-op.
 
 ## 4. The estimate
 
@@ -531,8 +558,8 @@ The tracker moves to **`general`**:
      decides.
 4. **The extraction floor stays.** It puts `bodyweight`, `heartrate` and `restingheartrate`
    facts in `health` for any note, and that floor guards inferred health facts from free text,
-   which the owner did not open. The tracker reads its own tables, not facts. (Open question below:
-   skip fact extraction for tracker notes altogether.)
+   which the owner did not open. The tracker reads its own tables, not facts. Tracker notes
+   themselves are no longer extracted at all (§3, "Tracker notes are quiet").
 
 **Code that changes with it:**
 
@@ -1440,8 +1467,6 @@ As built (`food/analyze.py`, migration `food_meal_analysis`):
   it. A nudge after a day, or a discard after a week, are both easy.
 - Whether a favorite logged in one tap should still offer a quick review when its count is old
   (F4). The plan logs it at once, with Undo.
-- Whether tracker notes should skip fact extraction entirely (F5). Today a weigh-in can still
-  land a `bodyweight` fact, which the floor files in `health`.
 - Whether a spoken "yes" at the desk panel is enough to log a meal Jerv counted aloud. With the
   Food log on he decided (2026-12-28): yes, from a display panel he switched the agent on for,
   or his watch ("Spoken confirmation" under F6). With it off, the card's spoken yes stays

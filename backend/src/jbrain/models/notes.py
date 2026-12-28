@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     Text,
     func,
+    or_,
     select,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -33,6 +34,34 @@ INTEGRATION_STATES = frozenset(
 # and the ingest handler refuses a held note, so nothing is chunked, extracted or cited
 # until approval releases it.
 INGEST_HELD = "held"
+
+# The food tracker's own notes (FOOD_TRACKER_PLAN.md §3): a logged meal and a weigh-in.
+# The destination is the marker, not a join to the tracker tables, because a weigh-in's
+# note is written before its `weight_entries` row and a meal's before its approval — a
+# join would see an ordinary note in that window. Capture's destination picker offers
+# neither name, so only the tracker writes them. Such a note is QUIET: it is stored and
+# feeds the tracker, but it is never chunked, analyzed, integrated or asked about, and
+# the note stream and search leave it out. The tracker tables and Jerv's food tools are
+# where it is read.
+MEAL_DESTINATION = "Food"
+WEIGHT_DESTINATION = "Weight"
+TRACKER_DESTINATIONS = (MEAL_DESTINATION, WEIGHT_DESTINATION)
+# The terminal integration state a quiet note gets instead of `integrated`: nothing read
+# it, and the state says so (it is already in migration 0029's CHECK).
+INTEGRATION_SKIPPED = "skipped"
+# Integration states the reconcilers treat as finished.
+INTEGRATION_DONE = ("integrated", INTEGRATION_SKIPPED)
+
+
+def is_tracker_destination(destination: str | None) -> bool:
+    return destination in TRACKER_DESTINATIONS
+
+
+def not_tracker_sql(alias: str = "n") -> str:
+    """A SQL predicate keeping `alias` OFF the tracker's notes, for the raw-text queries.
+    Built from the constant, which is code, never input, so interpolating it is safe."""
+    names = ", ".join(f"'{d}'" for d in TRACKER_DESTINATIONS)
+    return f"({alias}.destination IS NULL OR {alias}.destination NOT IN ({names}))"
 
 
 class Note(Base):
@@ -105,8 +134,13 @@ class Note(Base):
     # NO row is what makes this false forever, which is a permanently amber chip
     # and a re-run button polling an analyzed_at that never moves (CLAUDE.md #10).
     # `emr_parse` stamps it through `settle_note`.
+    # A quiet tracker note is never analyzed, so it reads as done here: otherwise its
+    # chip would say "analyzing…" for good.
     analyzed: Mapped[bool] = column_property(
-        select(NoteAnalysis.note_id).where(NoteAnalysis.note_id == id).exists()
+        or_(
+            select(NoteAnalysis.note_id).where(NoteAnalysis.note_id == id).exists(),
+            func.coalesce(destination, "").in_(TRACKER_DESTINATIONS),
+        )
     )
 
     # Ordered like `clarifications` below, and for the same reason: every reader of the

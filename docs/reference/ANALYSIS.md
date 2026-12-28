@@ -1,6 +1,6 @@
 # JBrain2 — Note Analysis Pipeline
 
-> **Status:** Living · **Last verified:** 2026-12-24
+> **Status:** Living · **Last verified:** 2026-12-28
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/ANALYSIS.md`; later ones are in git.
 
@@ -20,6 +20,10 @@ capture (Phase 1)
   → chunk + embed + FTS            (local, no LLM — searchable within seconds)
   → note_converse                  (see the conversation block below)
 ```
+
+The food tracker's notes (destination `Food` or `Weight`) never enter this workflow:
+ingest settles them with no chunks and no `note.ingested`, and `note_converse` refuses one
+(`../plans/FOOD_TRACKER_PLAN.md` §3, "Tracker notes are quiet").
 
 and the deterministic EMR half, which writes through the same core and is the
 one producer the model has no verb for (W4/D9) —

@@ -20,12 +20,12 @@ from jbrain.food.logic import ItemDraft
 from jbrain.food.repo import FoodRepo, Provenance
 from jbrain.food.views import MealOut
 from jbrain.models.food import FOOD_DOMAIN
+from jbrain.models.notes import MEAL_DESTINATION
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notes.service import NoteUpdate
 from jbrain.queue import JobEnqueuer
 from jbrain.workflow import events as wf_events
 
-MEAL_DESTINATION = "Food"
 PHOTO_ONLY_BODY = "Meal photo"
 
 
