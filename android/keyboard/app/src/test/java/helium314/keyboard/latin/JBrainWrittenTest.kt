@@ -46,4 +46,17 @@ class JBrainWrittenTest {
         assertFalse(JBrainVoice.samePhrase("Is this work", "Hello, testing 123."))
         assertTrue(JBrainVoice.samePhrase("$5 for it", "Five dollars for it"))
     }
+
+    @Test
+    fun liveWordsEaseInFromWhatStillStands() {
+        assertEquals("hello there", JBrainVoice.easedFrom("hello there", "hello there friend"))
+        assertEquals("hello", JBrainVoice.easedFrom("hello thar", "hello there friend"))
+        assertEquals("", JBrainVoice.easedFrom("hel", "hello world"))
+        assertEquals("", JBrainVoice.easedFrom("", "hello world"))
+        assertEquals("hello world", JBrainVoice.easedFrom("hello world again", "hello world"))
+        assertEquals("hello", JBrainVoice.nextWord("", "hello there friend"))
+        assertEquals("hello there", JBrainVoice.nextWord("hello", "hello there friend"))
+        assertEquals("hello there friend", JBrainVoice.nextWord("hello there", "hello there friend"))
+        assertEquals(3, JBrainVoice.words(" there  friend\nhi"))
+    }
 }

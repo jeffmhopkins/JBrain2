@@ -70,6 +70,9 @@
     <string name="jbrain_voice_not_here">Voice typing is off in this field.</string>
     <string name="jbrain_voice_no_app">Install or update the JBrain app for voice typing.</string>
     <string name="jbrain_voice_no_mic">The microphone isn\'t available.</string>
+    <string name="jbrain_ease_in">Ease in live words</string>
+    <string name="jbrain_ease_in_summary">New words come in one at a time as you speak, rather than several at once</string>
+    <string name="jbrain_ease_ms">Ease-in time</string>
     <string name="jbrain_voice_nothing_heard">No words were heard. Tap the mic and try again.</string>
     <string name="jbrain_voice_mic_silent">The microphone isn\'t giving any sound yet. Tap the mic to stop.</string>
     <string name="jbrain_voice_mic_taken">Another app is using the microphone. Dictation picks up again when it lets go.</string>

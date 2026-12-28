@@ -34,6 +34,8 @@ import helium314.keyboard.settings.Setting
 import helium314.keyboard.settings.SettingsActivity
 import helium314.keyboard.settings.preferences.ListPreference
 import helium314.keyboard.settings.preferences.Preference
+import helium314.keyboard.settings.preferences.SliderPreference
+import helium314.keyboard.settings.preferences.SwitchPreference
 
 /** JBrain Keyboard: its voice typing's noise gate, its accent, and the owner's own AI buttons
  * beside Clean up, Shorten and More formal. */
@@ -47,6 +49,7 @@ fun JBrainAiScreen(onClickBack: () -> Unit) {
         title = stringResource(R.string.jbrain_ai_buttons),
         settings = listOf(
             R.string.jbrain_voice_typing, JBrainHearing.KEY, JBrainAi.PREF_GATE,
+            JBrainAi.PREF_EASE_IN, JBrainAi.PREF_EASE_MS,
             R.string.jbrain_look, JBrainAi.PREF_ACCENT,
             R.string.jbrain_custom_buttons, JBrainAi.PREF_BUTTONS,
         )
@@ -116,6 +119,20 @@ fun createJBrainAiSettings(context: Context) = listOf(
             ),
             JBrainAi.DEFAULT_GATE,
             description = it.description,
+        )
+    },
+    Setting(context, JBrainAi.PREF_EASE_IN, R.string.jbrain_ease_in, R.string.jbrain_ease_in_summary) {
+        SwitchPreference(it, true)
+    },
+    Setting(context, JBrainAi.PREF_EASE_MS, R.string.jbrain_ease_ms) { setting ->
+        val on = LocalContext.current.prefs().getBoolean(JBrainAi.PREF_EASE_IN, true)
+        if (on) SliderPreference(
+            name = setting.title,
+            key = setting.key,
+            default = JBrainAi.DEFAULT_EASE_MS,
+            range = 50f..1_000f,
+            stepSize = 50,
+            description = { stringResource(R.string.abbreviation_unit_milliseconds, it.toString()) },
         )
     },
     Setting(context, JBrainAi.PREF_ACCENT, R.string.jbrain_accent, R.string.jbrain_accent_summary) {
