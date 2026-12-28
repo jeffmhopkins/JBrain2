@@ -473,6 +473,53 @@ describe("CardsScreen", () => {
     expect(await screen.findByRole("button", { name: /Make share page/ })).toBeInTheDocument();
   });
 
+  it("swipes between cards and zooms into the picture", async () => {
+    const third = card({
+      id: "c3",
+      name: "Pikachu",
+      value: 1,
+      match: { ...match("base1-58", "58", 1), name: "Pikachu", set_total: 102 },
+    });
+    const d = deps({ get: vi.fn(async () => stack({ cards: [card(), ASKED, third] })) });
+    await openStack(d);
+    fireEvent.click(screen.getByRole("button", { name: /Gyarados/ }));
+    let sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("1 of 3")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Previous card" })).toBeDisabled();
+
+    // A swipe left is the next card; a mostly-downward drag is the sheet's scroll.
+    const body = sheet.querySelector(".cv-sheet") as HTMLElement;
+    const swipe = (x0: number, x1: number, dy = 0) => {
+      fireEvent.touchStart(body, { touches: [{ clientX: x0, clientY: 100 }] });
+      fireEvent.touchEnd(body, { changedTouches: [{ clientX: x1, clientY: 100 + dy }] });
+    };
+    swipe(300, 280, 0);
+    swipe(300, 200, 200);
+    expect(within(sheet).getByText("1 of 3")).toBeInTheDocument();
+    swipe(300, 100);
+    sheet = await screen.findByRole("dialog", { name: /Mewtwo ex/ });
+    expect(within(sheet).getByText("2 of 3")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Next card" }));
+    sheet = await screen.findByRole("dialog", { name: /Pikachu/ });
+    swipe(100, 300);
+    sheet = await screen.findByRole("dialog", { name: /Mewtwo ex/ });
+
+    fireEvent.click(within(sheet).getByRole("button", { name: /Zoom in on Mewtwo ex/ }));
+    const close = await screen.findByRole("button", { name: "Close image" });
+    // Swiping the full-screen picture pans it; it does not page the sheet beneath.
+    swipe(300, 100);
+    expect(within(sheet).getByText("2 of 3")).toBeInTheDocument();
+    fireEvent.click(close);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Close image" })).toBeNull());
+
+    // Escape closes the picture alone, not the card's sheet beneath it.
+    fireEvent.click(within(sheet).getByRole("button", { name: /Zoom in on Mewtwo ex/ }));
+    await screen.findByRole("button", { name: "Close image" });
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Close image" })).toBeNull());
+    expect(screen.getByRole("dialog", { name: /Mewtwo ex/ })).toBeInTheDocument();
+  });
+
   it("makes a reel, follows its render, then plays it", async () => {
     let polls = 0;
     const d = deps({
