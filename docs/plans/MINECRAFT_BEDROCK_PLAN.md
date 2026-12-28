@@ -1,6 +1,6 @@
 # Minecraft Bedrock — an on-box world server, its backups, and a companion that knows the world
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** M0✅ M1✅ T1✅ M2✅ M3✅ M4✅ M5✅ M6✅ M7◻️ M8✅ M8a✅ M9✅ M10✅ M11⏸️ M12✅ M13⏸️ M14⏸️ M15✅ M16✅ M17✅ M18✅ M19✅ M20✅ M21✅ M22✅ M23✅ M24✅ M25✅ M26✅ R1◻️ P1✅ P2✅ P3✅ SW1✅ SW2✅ SW3✅ SW4✅ DW1✅
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** M0✅ M1✅ T1✅ M2✅ M3✅ M4✅ M5✅ M6✅ M7◻️ M8✅ M8a✅ M9✅ M10✅ M11⏸️ M12✅ M13⏸️ M14⏸️ M15✅ M16✅ M17✅ M18✅ M19✅ M20✅ M21✅ M22✅ M23✅ M24✅ M25✅ M26✅ R1◻️ P1✅ P2✅ P3✅ SW1✅ SW2✅ SW3✅ SW4✅ DW1✅
 
 **What's left (audited against the code, 2026-10-13).** M0, M5, M6, M8, M9 and P2 are built;
 each section's "Remaining" paragraph names its small leftovers. Genuinely open, each the
@@ -1048,6 +1048,8 @@ measured reply latency against the 5 s target.
   the cost of a bigger download. The lighter option is a **vanilla mob** (an allay or
   villager named "Dave", made invulnerable by the pack). Which to use is the owner's call. Spawning it
   changes the world, so it is an owner action, never a player's.
+  A companion that actually **plays** (walks, mines, crafts) has its own plan:
+  `MINECRAFT_BOT_PLAN.md` (owner, 2026-12-28).
 - Scheduled backups: a workflow-scheduler entry that calls M3's on-demand route.
 
 ### T1 — Travel log: per-player trails and fog of war (owner, 2026-10-10)
