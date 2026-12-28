@@ -28,8 +28,8 @@ async def test_a_meal_moves_to_when_it_was_eaten(
 ) -> None:
     client = await _client(database_url, maker, tmp_path)
     try:
-        # Two days back: the move lands at 00:30 UTC the day after, which from yesterday it is
-        # still in the future for the first half hour after midnight UTC.
+        # Two days back: the move lands at 00:30 UTC the next day, which from yesterday would
+        # still be in the future for the first half hour after midnight UTC.
         day = (datetime.now(UTC) - timedelta(days=2)).date()
         made = client.post(
             "/api/food/meals",
