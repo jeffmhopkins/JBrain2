@@ -28,7 +28,6 @@ written until every call succeeds, so a failed run never half-fills the cache.
 import asyncio
 import base64
 import difflib
-import re
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain import queue
 from jbrain.analysis import flow_trace
 from jbrain.db.session import scoped_session
+from jbrain.ingest.extract import is_no_text_reply
 from jbrain.ingest.imageprep import downscale_for_vision, pdf_page_images
 from jbrain.llm import LlmImage, LlmRouter
 from jbrain.llm.promptfile import load_prompt
@@ -68,22 +68,11 @@ EXTRACT_CONFIDENCE = {"ocr": OCR_CONFIDENCE, "caption": DESCRIPTION_CONFIDENCE}
 # docs/plans/RAPIDOCR_PLAN.md.
 RAPIDOCR_TOOL = "rapidocr"
 
-# The prompt asks for no output when an image has no text, but the model still answers
-# "This image contains no legible text." That sentence would chunk as the image's text and
-# outrank a RapidOCR reading, so a short reply saying only that is stored empty. The length
-# bound keeps a real transcription that happens to contain the phrase.
-_NO_TEXT_MAX_CHARS = 120
-_NO_TEXT_RE = re.compile(
-    r"\bno\s+(?:legible|readable|visible|discernible)?\s*(?:text|writing|words)\b", re.I
-)
-
 
 def _clean_ocr(text: str) -> str:
     """The VLM's transcription, or "" when it only reported that there was none."""
     clean = text.strip()
-    if len(clean) <= _NO_TEXT_MAX_CHARS and _NO_TEXT_RE.search(clean):
-        return ""
-    return clean
+    return "" if is_no_text_reply(clean) else clean
 
 
 def _agreement(vlm_text: str, rapid_text: str) -> float:

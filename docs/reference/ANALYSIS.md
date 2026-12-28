@@ -775,7 +775,8 @@ agreement). It preferred RapidOCR until 2026-12-28; the owner's stored pairs
 (nutrition labels, appointment screenshots, a visit summary) had the vision model
 equal or ahead on every one, while RapidOCR fused words, misread digits
 ("Cholesterol Oig") and scrambled two-column labels into facts. A VLM reply that
-only says there is no text is stored empty, so it cannot outrank a real reading. Both
+is only a "no legible text" sentence counts as empty, both when stored and when an
+older cached row is read, so it cannot outrank a real reading. Both
 rows keep the **0.7 cap regardless of engine** — the cross-check raises trust in
 the string, never a fact's auto-supersede power. A sidecar that's off/unreachable
 degrades to VLM-only; the cross-check never fails the OCR job.

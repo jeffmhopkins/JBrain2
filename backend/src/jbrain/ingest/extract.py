@@ -15,6 +15,7 @@ Extractors are synchronous CPU work; the pipeline runs them off the event
 loop via asyncio.to_thread.
 """
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Protocol, cast
@@ -93,6 +94,33 @@ class CachedExtract:
 _RAPIDOCR_TOOL = "rapidocr"
 
 
+# The OCR prompt asks for no output when an image has no text, but the model still answers
+# "This image contains no legible text." That sentence must not chunk as the image's text
+# or outrank a RapidOCR reading. Only a reply that is wholly such a sentence counts, so a
+# sign or screenshot that says "No text messages" is kept.
+_NO_TEXT_SENTENCES = re.compile(
+    r"(?:(?:this|the) (?:image|picture|photo|page|screenshot) )?"
+    r"(?:(?:contains|has|shows) no|(?:does not|doesn't) (?:contain|have|show) any"
+    r"|there is no|there's no|i (?:do not|don't|cannot|can't) see any|no)"
+    r" (?:legible |readable |visible |discernible )?(?:text|writing|words)"
+    r"(?: (?:found|detected|visible|present|at all))?"
+    r"(?: (?:in|on) (?:this|the) (?:image|picture|photo|page|screenshot))?"
+)
+
+
+def is_no_text_reply(text: str) -> bool:
+    """Whether a vision transcription only reports that the image had no text."""
+    norm = " ".join(text.lower().replace("’", "'").split()).strip(" .!()[]")
+    return bool(norm) and _NO_TEXT_SENTENCES.fullmatch(norm) is not None
+
+
+def _has_text(e: CachedExtract) -> bool:
+    # A VLM row cached before replies like that were stored empty still says so.
+    if e.kind == "ocr" and e.tool != _RAPIDOCR_TOOL and is_no_text_reply(e.text):
+        return False
+    return bool(e.text.strip())
+
+
 def _prefer_ocr(candidate: CachedExtract, current: CachedExtract) -> bool:
     """Between two `ocr` rows for the same anchor (the VLM's reading and RapidOCR's
     deterministic transcription), which chunks? Prefer text over empty first, then the
@@ -101,7 +129,7 @@ def _prefer_ocr(candidate: CachedExtract, current: CachedExtract) -> bool:
     ("Total Sugars1og"), misreads digits ("Cholesterol Oig") and scrambles two-column
     labels, and the fact pipeline mined those errors. RapidOCR stays the fallback when
     the model read nothing, and its row stays in the cache as the cross-check."""
-    cand_text, cur_text = bool(candidate.text.strip()), bool(current.text.strip())
+    cand_text, cur_text = _has_text(candidate), _has_text(current)
     if cand_text != cur_text:
         return cand_text
     cand_vlm = candidate.tool != _RAPIDOCR_TOOL
@@ -133,7 +161,7 @@ def image_segments(extracts: Iterable[CachedExtract]) -> list[Segment]:
             winner[e.anchor] = e
     segments: list[Segment] = []
     for e in rows:
-        if not e.text.strip():
+        if not _has_text(e):
             continue
         if e.kind == "ocr" and winner.get(e.anchor) is not e:
             continue  # a non-chosen duplicate OCR row (the VLM row when RapidOCR won)

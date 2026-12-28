@@ -146,6 +146,25 @@ def test_image_segments_falls_back_to_rapidocr_when_the_vlm_read_nothing() -> No
     assert [s.text for s in image_segments(rows)] == ["rapid reading"]
 
 
+def test_an_old_vlm_row_saying_there_is_no_text_never_outranks_rapidocr() -> None:
+    # Rows cached before the handler stored such replies empty still carry the sentence.
+    rows = [
+        CachedExtract(
+            kind=KIND_OCR,
+            text="This image contains no legible text.",
+            anchor="f.png",
+            confidence=0.7,
+            tool="local:vlm",
+        ),
+        CachedExtract(
+            kind=KIND_OCR, text="EXIT 12", anchor="f.png", confidence=0.7, tool="rapidocr"
+        ),
+    ]
+    assert [s.text for s in image_segments(rows)] == ["EXIT 12"]
+    # Alone, it chunks nothing.
+    assert image_segments(rows[:1]) == []
+
+
 def test_image_segments_keeps_captions_and_preserves_order() -> None:
     rows = [
         CachedExtract(kind=KIND_CAPTION, text="a photo", anchor="f.png", confidence=0.6),

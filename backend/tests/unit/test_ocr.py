@@ -51,6 +51,9 @@ def _pipeline(rapid: object | None) -> OcrPipeline:
         "No text.",
         "  There is no readable text in this photo.\n",
         "The image has no visible writing.",
+        "The image does not contain any text.",
+        "I don't see any text.",
+        "[No text found]",
     ],
 )
 def test_a_reply_that_only_says_there_is_no_text_is_stored_empty(reply: str) -> None:
@@ -58,7 +61,16 @@ def test_a_reply_that_only_says_there_is_no_text_is_stored_empty(reply: str) -> 
 
 
 def test_a_real_transcription_is_kept_even_when_it_says_no_text() -> None:
-    assert _clean_ocr("  NO TEXTING WHILE DRIVING\n") == "NO TEXTING WHILE DRIVING"
+    for sign in [
+        "NO TEXTING WHILE DRIVING",
+        "No text messages",
+        "Messages\nNo text messages yet",
+        "No writing on the walls",
+        "NO TEXT ZONE",
+        "No words needed",
+        "Total $4.20 (no legible text otherwise)",
+    ]:
+        assert _clean_ocr(f"  {sign}\n") == sign
     long = "Nutrition Facts\n" + "Total Fat 9g 12%\n" * 10 + "no legible text below the fold"
     assert _clean_ocr(long) == long.strip()
 
