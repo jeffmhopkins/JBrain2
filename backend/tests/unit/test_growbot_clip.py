@@ -405,3 +405,88 @@ def test_the_date_line_names_the_year() -> None:
     out = subprocess.run([node, "-e", prog], capture_output=True, text=True, check=True)
     line = json.loads(out.stdout)
     assert "it is saturday evening, december 26, 2026 (your person's local day)." in line
+
+
+def test_motion_while_people_talk_waits_for_the_next_turn_instead_of_asking() -> None:
+    # Owner, 2026-12-28: "if we're having a conversation, motion shouldn't interrupt it like
+    # that. But obviously if we are not talking and he's sitting there by himself and he
+    # detects motion, that should trigger a turn."
+    got = _node(
+        "const L=[]; const c=C.make({log:(k,d)=>L.push([k,d])});"
+        "const asks=run(c,0,20000,t=>t===8000?6:0,()=>({face:true,humanT:1}));"
+        "const k=c.take(20000); const fr=k.frames, last=fr[fr.length-2];"
+        "console.log(JSON.stringify({asks:asks,talk:fr.slice(0,-1).every(f=>f.c.talk===1),"
+        "now:fr[fr.length-1],rides:L.filter(x=>x[0]==='clip_rides').length,"
+        "label:C.label(last,'your eye',20000)}))"
+    )
+    assert got["asks"] == []
+    assert got["rides"] == 1
+    assert got["talk"] is True
+    # The clip ended at 9.5 s; the ring's newest frame rides after it, plain, so he sees now.
+    assert got["now"] == {"t": 20000, "j": "j20000"}
+    assert got["label"].endswith(
+        "filmed while you were talking with your person: answer them first, and bring it up"
+        " only if it matters]"
+    )
+
+
+def test_a_raw_transcript_does_not_count_as_talk() -> None:
+    # A phantom "thank you" or his own echo reaches heard() before the page drops it; only a
+    # person's turn (_humanT) quiets motion, so an empty room still gets its turn.
+    got = _node(
+        "const c=C.make(); c.heard('thank you',0);"
+        "const asks=run(c,0,12000,t=>t===8000?6:0,()=>({face:true}));"
+        "console.log(JSON.stringify(asks.slice(0,1)))"
+    )
+    assert got == [[9500, "motion"]]
+
+
+def test_a_clip_waiting_on_the_talk_outlives_the_usual_wait_then_lets_go() -> None:
+    got = _node(
+        "const c=C.make();"
+        "const h=t=>Math.floor(t/15000)*15000+1;"
+        "const asks=run(c,0,60000,t=>t===1000?6:0,t=>({face:true,humanT:h(t)}));"
+        "console.log(JSON.stringify({asks:asks.length,busy:c.busy()}))"
+    )
+    # Ready at 2.5 s, kept to 32.5 s without one ask, then dropped.
+    assert got == {"asks": 0, "busy": False}
+    got = _node(
+        "const c=C.make(); run(c,0,20000,t=>t===8000?6:0,()=>({face:true,humanT:1}));"
+        "console.log(JSON.stringify(c.take(20000)!==null))"
+    )
+    # Ten seconds after it was ready (past the usual wait) a turn still takes it.
+    assert got is True
+
+
+def test_motion_asks_again_once_the_talk_is_over_without_the_talk_note() -> None:
+    got = _node(
+        "const c=C.make();"
+        "const asks=run(c,0,70000,t=>t===50000?6:0,()=>({face:true,humanT:1}));"
+        "const k=c.take(70000);"
+        "console.log(JSON.stringify({asks:asks.slice(0,1),talk:k.frames.some(f=>f.c&&f.c.talk)}))"
+    )
+    # Ready at 51.5 s, still inside the talk; it asks once the last words are 60 s old, and
+    # its own turn is not told to answer anyone first.
+    assert got == {"asks": [[60250, "motion"]], "talk": False}
+    got = _node(
+        "const c=C.make(); const asks=run(c,0,12000,t=>t===8000?6:0,()=>({face:true}));"
+        "console.log(JSON.stringify(asks.slice(0,1)))"
+    )
+    # Alone, nothing has changed.
+    assert got == [[9500, "motion"]]
+
+
+def test_watch_this_replaces_motion_waiting_on_the_talk() -> None:
+    got = _node(
+        "const c=C.make(); run(c,0,12000,t=>t===8000?6:0,()=>({face:true,humanT:1}));"
+        "const ok=c.heard('watch this',12000);"
+        "const asks=run(c,12250,16000,null,()=>({face:true,humanT:1}));"
+        "console.log(JSON.stringify({ok:ok,asks:asks.slice(0,1)}))"
+    )
+    assert got["ok"] is True and got["asks"] == [[15000, "asked"]]
+
+
+def test_the_page_counts_a_persons_turn_as_talk() -> None:
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    tick = page[page.index("function camTick(){") : page.index("var _faceSeenT=0, FACE_REARM_MS")]
+    assert 'humanT:typeof _humanT==="number"?_humanT:0}' in tick
