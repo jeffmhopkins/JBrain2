@@ -144,6 +144,17 @@ export function stackSummary(stack: CardStack): string {
   return `${cards} · ${stack.open_questions} to check`;
 }
 
+// The box takes a read of one card over once it has gone this long without finishing.
+const HUNG_MS = 2 * 60 * 1000;
+
+/** Being read right now: a read past two minutes is one a restart cut short, and can be
+ *  started again. */
+export function readingNow(card: StackCard, now = Date.now()): boolean {
+  if (!card.rereading) return false;
+  const at = card.reread_at ? Date.parse(card.reread_at) : Number.NaN;
+  return Number.isNaN(at) || now - at < HUNG_MS;
+}
+
 export function combineWords(from: CardStack, into: CardStack): string {
   const n = from.card_count;
   const cards = n === 1 ? "Its 1 card moves" : `Its ${n} cards move`;
@@ -457,7 +468,7 @@ function StackView({
   }, [load]);
 
   // Polled while the box is working on it: the whole stack, or one card read again.
-  const scanning = stack?.status === "scanning" || !!stack?.cards.some((c) => c.rereading);
+  const scanning = stack?.status === "scanning" || !!stack?.cards.some((c) => readingNow(c));
   useEffect(() => {
     if (!scanning) return;
     const t = setInterval(() => void load(), POLL_MS);
@@ -1137,7 +1148,7 @@ function CardSheet({
         </fieldset>
         {card.condition_notes && <p className="cv-muted">{card.condition_notes}</p>}
 
-        {card.rereading && (
+        {readingNow(card) && (
           <p className="cv-reread" aria-live="polite">
             <span className="cv-pulse" /> Reading this card again…
           </p>
@@ -1159,7 +1170,7 @@ function CardSheet({
           <button
             type="button"
             className="cv-link"
-            disabled={busy || !!uploading || card.rereading || !card.source_sha256}
+            disabled={busy || !!uploading || readingNow(card) || !card.source_sha256}
             onClick={() => onReread()}
           >
             <RefreshIcon size={16} /> Read it again
@@ -1167,7 +1178,7 @@ function CardSheet({
           <button
             type="button"
             className="cv-link"
-            disabled={busy || !!uploading || card.rereading}
+            disabled={busy || !!uploading || readingNow(card)}
             onClick={() => picture.current?.click()}
           >
             <CameraIcon size={16} /> New picture of it

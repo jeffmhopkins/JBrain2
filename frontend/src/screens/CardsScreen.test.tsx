@@ -8,7 +8,14 @@ import {
   type TraceStep,
 } from "../api/client";
 import { fmtMs, nowLine } from "./CardScanSteps";
-import { type CardsDeps, CardsScreen, combineWords, money, stackSummary } from "./CardsScreen";
+import {
+  type CardsDeps,
+  CardsScreen,
+  combineWords,
+  money,
+  readingNow,
+  stackSummary,
+} from "./CardsScreen";
 
 function match(id: string, number: string, market: number, set = "Base Set"): CardMatch {
   return {
@@ -153,6 +160,17 @@ describe("scan steps", () => {
     );
     expect(nowLine([step({ title: "Done: 1 card" })])).toBe("Done: 1 card");
     expect([fmtMs(450), fmtMs(2300), fmtMs(70_000)]).toEqual(["450 ms", "2s", "1m 10s"]);
+  });
+});
+
+describe("a card being read again", () => {
+  it("counts as reading for two minutes, then as cut short", () => {
+    const at = Date.parse("2026-12-28T05:00:00Z");
+    const c = card({ rereading: true, reread_at: "2026-12-28T05:00:00Z" });
+    expect(readingNow(c, at + 60_000)).toBe(true);
+    expect(readingNow(c, at + 3 * 60_000)).toBe(false);
+    expect(readingNow(card({ rereading: false }), at)).toBe(false);
+    expect(readingNow(card({ rereading: true, reread_at: null }), at)).toBe(true);
   });
 });
 

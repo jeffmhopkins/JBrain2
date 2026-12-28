@@ -3936,6 +3936,7 @@ export interface StackCard {
   /** Being read again on its own, or why the last try failed. */
   rereading?: boolean;
   reread_error?: string | null;
+  reread_at?: string | null;
 }
 
 export type StackStatus = "scanning" | "ready" | "failed";

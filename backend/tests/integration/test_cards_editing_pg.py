@@ -307,6 +307,8 @@ async def test_copies_deletions_and_a_read_left_hanging(
     await repo.save_scan(ctx, stack.id, [(copy, None)], frames=1, stills=1, append=True)
     readded = await repo.get(OWNER, stack.id)
     assert readded is not None and [c.name for c in readded.cards] == ["Eevee"]
+    # ...and is off the gone list, so a full rescan keeps it.
+    assert readded.gone == ()
     card = readded.cards[0]
 
     # A read again from a new picture says which picture it replaced; a second is refused
@@ -315,6 +317,8 @@ async def test_copies_deletions_and_a_read_left_hanging(
     assert started is not None and started[1] == card.source_sha256
     assert await repo.start_reread(OWNER, stack.id, card.id, None) is None
     assert await repo.combine(OWNER, stack.id, other.id) is None
+    # A scan of the stack waits for the read too.
+    assert await repo.start_scan(OWNER, stack.id) is None
     async with scoped_session(maker, queue.SYSTEM_CTX) as s:
         await s.execute(
             text(

@@ -140,6 +140,8 @@ class CardOut(BaseModel):
     # Being read again on its own, or why the last try failed.
     rereading: bool = False
     reread_error: str | None = None
+    # When the read started: one left past two minutes can be started again.
+    reread_at: datetime | None = None
 
 
 class TraceStepOut(BaseModel):
@@ -247,6 +249,7 @@ def card_out(card: StoredCard) -> CardOut:
         fixed=card.fixed,
         rereading=card.rereading,
         reread_error=card.reread_error,
+        reread_at=card.reread_at,
     )
 
 

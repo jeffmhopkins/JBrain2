@@ -76,6 +76,7 @@ class StoredCard:
     fixed: bool = False
     rereading: bool = False
     reread_error: str | None = None
+    reread_at: datetime | None = None
 
     @property
     def key(self) -> str:
@@ -163,13 +164,21 @@ _CARD_FIELDS = (
     "id, position, kind, name, number, set_name, illustrator, hp, attacks, rarity,"
     " first_edition, condition, condition_notes, confidence, number_confidence, timestamp_ms,"
     " seen, crop_sha256, match, candidates, question, removed, source_sha256, fixed, rereading,"
-    " reread_error"
+    " reread_error, reread_at"
 )
 
 
 # A job's writes land only while its scan still owns the stack (a null `:scan` is a caller with
 # no scan of its own, such as a test).
 _HELD = " AND (cast(:scan AS uuid) IS NULL OR scan_id = cast(:scan AS uuid))"
+
+
+# A scan replaces or adds to the rows a read of one card is about to write: it waits for a
+# read that is still live (one hung for two minutes is fair game).
+_NOT_READING = (
+    " AND NOT EXISTS (SELECT 1 FROM app.card_stack_cards c WHERE c.stack_id = card_stacks.id"
+    " AND c.rereading AND c.reread_at > now() - interval '2 minutes')"
+)
 
 
 def _stack(
@@ -227,6 +236,7 @@ def _card(row: Any) -> StoredCard:
         fixed=bool(row.fixed),
         rereading=bool(row.rereading),
         reread_error=row.reread_error,
+        reread_at=row.reread_at,
     )
 
 
@@ -326,7 +336,7 @@ class CardStackRepo:
             " AND (status <> 'scanning' OR updated_at < now() - interval '2 minutes')"
             if take_over
             else " AND status <> 'scanning'"
-        )
+        ) + _NOT_READING
         async with scoped_session(self._maker, ctx) as session:
             row = (
                 await session.execute(
@@ -430,9 +440,18 @@ class CardStackRepo:
             for (card, crop_sha), still_sha in zip(cards, stills_of, strict=True):
                 read = card.read
                 key = card_key(read.name, read.number)
-                # A card added later is a new copy, even of one deleted before.
-                if key in gone and not append:
-                    continue
+                if key in gone:
+                    if not append:
+                        continue
+                    # A copy added again is wanted again: a later rescan must keep it too.
+                    gone.discard(key)
+                    await session.execute(
+                        text(
+                            "UPDATE app.card_stacks SET gone = gone - cast(:key AS text)"
+                            " WHERE id = cast(:id AS uuid)"
+                        ),
+                        {"id": stack_id, "key": key},
+                    )
                 prior = answered.pop(key, None)
                 match = card.lookup.match
                 candidates = list(card.lookup.candidates)
@@ -711,6 +730,11 @@ class CardStackRepo:
         (the job's `add` mode). None when the stack is scanning, or would pass
         `MAX_SOURCES`; LookupError when an upload is gone."""
         async with scoped_session(self._maker, ctx) as session:
+            # The stack row before the blob locks, the order a read of one card takes.
+            await session.execute(
+                text("SELECT 1 FROM app.card_stacks WHERE id = cast(:id AS uuid) FOR UPDATE"),
+                {"id": stack_id},
+            )
             if blobs is not None:
                 for sha in await lock_blobs(session, [sha for _, sha in sources]):
                     if not await blobs.exists(sha):
@@ -726,7 +750,7 @@ class CardStackRepo:
                         " status = 'scanning', error = NULL, trace = '[]'::jsonb,"
                         " scan_id = gen_random_uuid(), updated_at = now()"
                         " WHERE id = cast(:id AS uuid) AND status <> 'scanning'"
-                        " AND cardinality(source_sha256s) + :n <= :cap"
+                        f" AND cardinality(source_sha256s) + :n <= :cap{_NOT_READING}"
                         f" RETURNING {_STACK_FIELDS}"
                     ),
                     {
