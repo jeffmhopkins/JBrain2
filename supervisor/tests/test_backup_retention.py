@@ -864,14 +864,15 @@ def test_the_phone_speech_model_and_food_downloads_are_not_backed_up(
     tmp_path: Path,
 ) -> None:
     # 660 MB the box fetches again from its pin (backend phone_models.py), and a food
-    # table's download, held only while it is read in (backend food/refs.py); other
-    # namespaces stay.
+    # or medical table's download, held only while it is read in (backend food/refs.py,
+    # medical/refs.py); other namespaces stay.
     vol = _volume(
         tmp_path,
         {
             "ab/cd/abcd1": "one",
             "ns-phone-models/92/8b/928b": "weights",
             "ns-food-refs/17/f1/17f1": "usda zip mid-import",
+            "ns-medical-refs/3c/9a/3c9a": "rxnorm zip mid-import",
             "ns-faces/ab/cd/abcd3": "face",
         },
     )

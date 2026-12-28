@@ -59,6 +59,7 @@ from jbrain.agent.listtools import build_list_handlers
 from jbrain.agent.locationtools import build_location_handlers, chat_location_switch
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.mathtools import build_math_handlers
+from jbrain.agent.medicaltools import build_medical_local
 from jbrain.agent.memory import MemoryService
 from jbrain.agent.memorytools import build_memory_handlers
 from jbrain.agent.mergetools import build_merge_handlers
@@ -1363,7 +1364,9 @@ def build_registry(
             **build_proposal_handlers(proposals),
             **build_intake_link_handlers(proposals),
             **build_merge_handlers(proposals, entities),
-            **build_connector_handlers(connectors, proposals),
+            # The medical connectors answer from the box's NLM tables first, and stage the
+            # online request only on a miss (MEDICAL_REFS.md).
+            **build_connector_handlers(connectors, proposals, build_medical_local(maker)),
             **build_geocode_handlers(city_geocoder),
             **build_location_handlers(
                 locations,

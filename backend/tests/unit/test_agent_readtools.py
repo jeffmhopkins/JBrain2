@@ -1279,15 +1279,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "2dc2c76d99bfcb2ffcc9f91747b506b595b08588714b5a4cd97cac9823e91fc1",
         ),
+        # v3: answered from the box's own RxNorm/MedlinePlus copy first; the staged NLM
+        # request is only the fallback on a miss (MEDICAL_REFS.md).
         "lookup_medication.tool": (
             "lookup_medication",
-            2,
-            "66fab04404884eeb9da92f2f0febfcae0c867f040f438ab3583ee16f5736b947",
+            3,
+            "46674ce84a9ec9d8ca848c3a563e2137d909bc6dcd6705b1043c97343c74706b",
         ),
         "lookup_condition.tool": (
             "lookup_condition",
-            2,
-            "9f883018796ab954acadb6a916529a7efc8c01d9a472e3f5bdba4420eaff3628",
+            3,
+            "807eda6070bc8593f072b9ea6f1bd7504869516b30e276a650d3b001ccb6b99d",
         ),
         "read_appointments.tool": (
             "read_appointments",

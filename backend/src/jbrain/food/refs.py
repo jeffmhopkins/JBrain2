@@ -578,14 +578,16 @@ async def _copy_from_child(
     columns: list[str],
     args: list[str],
     on_progress: Callable[[int, int], Any],
+    module: str = "jbrain.food.refs_parse",
 ) -> None:
-    """Run one `refs_parse` child and copy its stdout into the temp table `stage`."""
+    """Run one parser child (`refs_parse` unless `module` names another, as the medical
+    tables' does) and copy its stdout into the temp table `stage`."""
     proc = await asyncio.create_subprocess_exec(
         sys.executable,
         # Not the working directory on the child's path: only the installed package runs.
         "-P",
         "-m",
-        "jbrain.food.refs_parse",
+        module,
         *args,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,

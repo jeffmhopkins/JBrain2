@@ -14,34 +14,46 @@ const ABOUT: Record<FoodRefSource["id"], string> = {
   off: "Packaged products from around the world with their barcodes, entered by volunteers.",
 };
 
+/** What a reference row needs: the food tables' and the medical tables' sources share it. */
+export interface RefSourceLike {
+  title: string;
+  size_bytes: number;
+  state: "idle" | "downloading" | "importing" | "ready" | "failed";
+  bytes_done: number;
+  bytes_total: number;
+  rows: number;
+  release: string;
+  error: string;
+}
+
 function size(bytes: number): string {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
   return `${Math.round(bytes / 1e6)} MB`;
 }
 
-function count(rows: number): string {
-  if (rows >= 1e6) return `${(rows / 1e6).toFixed(1)} million foods`;
-  return `${rows.toLocaleString()} foods`;
+function count(rows: number, noun: string): string {
+  if (rows >= 1e6) return `${(rows / 1e6).toFixed(1)} million ${noun}`;
+  return `${rows.toLocaleString()} ${noun}`;
 }
 
-function running(s: FoodRefSource): boolean {
+export function refRunning(s: RefSourceLike): boolean {
   return s.state === "downloading" || s.state === "importing";
 }
 
-function status(s: FoodRefSource): string {
+function status(s: RefSourceLike, noun: string): string {
   if (s.state === "downloading") {
     const pct =
       s.bytes_total > 0 ? Math.min(99, Math.floor((100 * s.bytes_done) / s.bytes_total)) : 0;
     return `Downloading… ${pct}%`;
   }
   if (s.state === "importing") return "Reading it in…";
-  if (s.state === "ready") return `${count(s.rows)}${s.release ? ` · ${s.release}` : ""}`;
+  if (s.state === "ready") return `${count(s.rows, noun)}${s.release ? ` · ${s.release}` : ""}`;
   if (s.state === "failed") return said(s.error);
   return `Not downloaded · ${size(s.size_bytes)}`;
 }
 
-function progress(s: FoodRefSource): number | null {
-  if (!running(s) || s.bytes_total <= 0) return null;
+function progress(s: RefSourceLike): number | null {
+  if (!refRunning(s) || s.bytes_total <= 0) return null;
   return Math.min(1, s.bytes_done / s.bytes_total);
 }
 
@@ -55,12 +67,19 @@ function said(error: string): string {
   return error;
 }
 
-function RefRow({
+export function RefRow({
   source,
+  license,
+  about,
+  noun = "foods",
   onInstall,
   onRemove,
 }: {
-  source: FoodRefSource;
+  source: RefSourceLike;
+  license: string;
+  about: string;
+  /** What a row of this table is, for "33,250 drugs". */
+  noun?: string;
   onInstall: () => Promise<void>;
   onRemove: () => Promise<void>;
 }) {
@@ -85,17 +104,17 @@ function RefRow({
     <li className="food-ref">
       <div className="food-ref-head">
         <span className="food-ref-title">{source.title}</span>
-        <span className="food-ref-licence">{source.licence}</span>
+        <span className="food-ref-licence">{license}</span>
       </div>
-      <p className="food-ref-about">{ABOUT[source.id]}</p>
+      <p className="food-ref-about">{about}</p>
       <p className={`food-ref-status${source.state === "failed" ? " food-error-line" : ""}`}>
-        {status(source)}
+        {status(source, noun)}
       </p>
       {source.state === "ready" && source.error && (
         // An update that did not finish: the old copy still answers, and this says why.
         <p className="food-ref-status food-error-line">{said(source.error)}</p>
       )}
-      {running(source) && (
+      {refRunning(source) && (
         <progress
           className="food-ref-bar"
           aria-label={`${source.title} progress`}
@@ -103,7 +122,7 @@ function RefRow({
           {...(frac === null ? {} : { value: Math.round(frac * 100) })}
         />
       )}
-      {!running(source) && (
+      {!refRunning(source) && (
         <div className="food-ref-actions">
           <button
             type="button"
@@ -157,7 +176,7 @@ export function FoodRefsSheet({ onClose }: { onClose: () => void }) {
     void load();
   }, [load]);
 
-  const anyRunning = sources?.some(running) ?? false;
+  const anyRunning = sources?.some(refRunning) ?? false;
   useEffect(() => {
     if (!anyRunning) return;
     const timer = window.setInterval(() => void load(), POLL_MS);
@@ -195,6 +214,8 @@ export function FoodRefsSheet({ onClose }: { onClose: () => void }) {
               <RefRow
                 key={s.id}
                 source={s}
+                license={s.licence}
+                about={ABOUT[s.id]}
                 onInstall={() => install(s.id)}
                 onRemove={() => remove(s.id)}
               />

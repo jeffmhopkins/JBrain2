@@ -184,8 +184,10 @@ cd "$src"
 # The api writes an upload under a .tmp name and renames it into place: not an attachment yet.
 # A find error must fail the backup: a short list would restore as a short volume.
 # ns-phone-models holds the phone speech model, 660 MB the box can fetch again from its pin;
-# ns-food-refs only ever holds a food table download while it is read in (FOOD_TRACKER F7a).
-find . \( -path ./ns-phone-models -o -path ./ns-food-refs \) -prune -o -type f ! -name "*.tmp" \
+# ns-food-refs and ns-medical-refs only ever hold a food or medical table download while it is
+# read in (FOOD_TRACKER F7a, MEDICAL_REFS.md).
+find . \( -path ./ns-phone-models -o -path ./ns-food-refs -o -path ./ns-medical-refs \) -prune \
+  -o -type f ! -name "*.tmp" \
   -print > "$out/.blobs-$stamp.raw.tmp"
 LC_ALL=C sort "$out/.blobs-$stamp.raw.tmp" > "$out/.blobs-$stamp.sorting.tmp"
 mv "$out/.blobs-$stamp.sorting.tmp" "$paths"
