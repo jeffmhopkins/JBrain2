@@ -614,8 +614,10 @@ page's (`x-gb-dream`, forwarded as `X-Growbot-Page-Dream`) or the sidecar's for 
 (`X-Growbot-Dream`), is held to a JSON object by the engine (`growbot_llm.DREAM_FORMAT`; three of
 three valid on that dream's own prompt on the box, at no cost a run could tell apart), while a turn
 stays free. Under that the page mends a slip it can (a list or object closed in the wrong place, a
-trailing comma, an answer cut off; `gbJsonMend`, logged `dream_mended`), asks once more when it
-can't (`dream_unreadable`), and a dream unreadable twice fails as one that slipped away: the
+trailing comma; `gbJsonMend`, logged `dream_mended`), asks once more when it can't or when the
+answer was cut off, since closing one would land half a `keep_rules` or `wants` list as the whole
+of it (`dream_unreadable`; never once the dream has ended, and with the stuck-call watchdog's
+window started over), and a dream unreadable twice fails as one that slipped away: the
 conversation since he last slept is kept for the next dream and he says to ask him to dream again.
 
 **Brain log.** The owner asked (2026-11-12) for a brain log he can hand upstream's developer:

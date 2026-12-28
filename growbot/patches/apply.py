@@ -3774,7 +3774,7 @@ window.addEventListener("visibilitychange",function(){ if(document.hidden) gbDre
 # while the page went on as if he had dreamed). The box holds a dream to a JSON object
 # (growbot_llm.DREAM_FORMAT, asked for by the x-gb-dream header); this is the page's net under
 # that. A slip the model makes in the JSON (a list or an object closed in the wrong place, a
-# trailing comma, an answer cut off) is mended, and one that cannot be is asked again once.
+# trailing comma) is mended, and one that cannot be, or was cut off, is asked again once.
 # Twice unreadable is a dream that slipped away: dream()'s failure path keeps the conversation
 # for the next dream, backs off, and tells his person to ask him to dream again.
 _GB_DREAM_READ_JS = r"""function gbJsonMend(s){
@@ -3801,8 +3801,9 @@ _GB_DREAM_READ_JS = r"""function gbJsonMend(s){
       trim(); out.push(c); st.pop(); if(!st.length) break; continue; }
     out.push(c);
   }
-  if(inStr) out.push('"');
-  trim(); while(st.length) out.push(st.pop()==="{"?"}":"]");
+  // Cut off before it ended (a budget, a dropped stream): closing it would land its half lists
+  // as whole ones, and a short keep_rules or wants prunes what was never meant to go. Ask again.
+  if(inStr||st.length) return "";
   return out.join("");
 }
 function gbDreamRead(raw){
@@ -3811,9 +3812,15 @@ function gbDreamRead(raw){
   return null;
 }
 function gbDreamAsk(args){
+  var g=_flightGen;
   return callModel.apply(null,args).then(function(raw){ var r=gbDreamRead(raw); if(r!==null) return r;
+    // A dream the watchdog or a person's words already ended is not asked again: no answer could land.
+    if(g!==_flightGen||!dreaming) throw new Error("dream unreadable");
     logEv("dream_unreadable",{n:String(raw||"").length,again:1});
-    return callModel.apply(null,args).then(function(raw2){ var r2=gbDreamRead(raw2); if(r2!==null) return r2;
+    // The ask again gets the stuck-call watchdog's whole window, and is a plain dream call: a
+    // tester arm's handle (the 9th argument) was the first attempt's.
+    _flightT=Date.now(); var a=Array.prototype.slice.call(args,0,8);
+    return callModel.apply(null,a).then(function(raw2){ var r2=gbDreamRead(raw2); if(r2!==null) return r2;
       logEv("dream_unreadable",{n:String(raw2||"").length,again:0}); throw new Error("dream unreadable"); }); });
 }
 """

@@ -8759,7 +8759,6 @@ def test_a_dream_with_a_list_left_open_is_mended_whole() -> None:
     [
         ('{"a":[1,2,],"b":"x",}', {"a": [1, 2], "b": "x"}),
         ('```json\n{"a":{"b":1}}\n```', {"a": {"b": 1}}),
-        ('{"a":"cut off mid-wo', {"a": "cut off mid-wo"}),
         ('{"a":[1,2}', {"a": [1, 2]}),
         ('{"a":1}]', {"a": 1}),
     ],
@@ -8767,6 +8766,15 @@ def test_a_dream_with_a_list_left_open_is_mended_whole() -> None:
 def test_small_slips_in_a_dream_are_mended(raw: str, want: dict[str, Any]) -> None:
     got = _dream_read(f"console.log(JSON.stringify(jparse(gbDreamRead({json.dumps(raw)}))));")
     assert got == want
+
+
+@pytest.mark.parametrize(
+    "raw", ['{"a":"cut off mid-wo', '{"keep_rules":["be gentle","say please"', '{"a":{"b":1}']
+)
+def test_a_dream_cut_off_before_it_ended_is_never_mended(raw: str) -> None:
+    """Review: closed up, a cut-off keep_rules or wants would land as the whole list, and the
+    rules and wants it never reached would be pruned. It is asked again instead."""
+    assert _dream_read(f"console.log(JSON.stringify(gbDreamRead({json.dumps(raw)})));") is None
 
 
 def test_a_readable_dream_is_passed_on_as_it_came() -> None:
@@ -8778,14 +8786,15 @@ def test_a_readable_dream_is_passed_on_as_it_came() -> None:
     assert out == [raw, None, []]
 
 
-def _dream_ask(answers: list[str]) -> dict[str, Any]:
+def _dream_ask(answers: list[str], during: str = "") -> dict[str, Any]:
     script = f"""
-    var answers={json.dumps(answers)}, calls=[];
-    function callModel(){{ calls.push(Array.prototype.slice.call(arguments));
+    var answers={json.dumps(answers)}, calls=[], _flightGen=4, dreaming=true, _flightT=1;
+    function callModel(){{ calls.push(Array.prototype.slice.call(arguments)); {during}
       return Promise.resolve(answers.shift()); }}
-    gbDreamAsk(["sys",[],"slug",1000]).then(function(r){{ return {{ok:r}}; }},
+    var args=["sys",[],"slug",1000,90000,undefined,undefined,undefined,{{arm:1}}];
+    gbDreamAsk(args).then(function(r){{ return {{ok:r}}; }},
       function(e){{ return {{err:e.message}}; }}).then(function(o){{
-        o.calls=calls; o.rows=rows; console.log(JSON.stringify(o)); }});
+        o.calls=calls; o.rows=rows; o.t=_flightT; console.log(JSON.stringify(o)); }});
     """
     return _dream_read(script)
 
@@ -8798,10 +8807,21 @@ def test_an_unreadable_dream_is_asked_again_once_then_fails_as_a_dream() -> None
     assert once["ok"] == '{"dream_say":"ok"}' and len(once["calls"]) == 1
     again = _dream_ask(["not a dream", '{"dream_say":"ok"}'])
     assert again["ok"] == '{"dream_say":"ok"}'
-    assert again["calls"] == [["sys", [], "slug", 1000]] * 2
+    # The ask again is a plain dream call (a tester arm's handle was the first attempt's), and
+    # the stuck-call watchdog's window starts over for it.
+    first = ["sys", [], "slug", 1000, 90000, None, None, None, {"arm": 1}]
+    assert again["calls"] == [first, first[:8]] and again["t"] > 1
     lost = _dream_ask(["not a dream", "nor this"])
     assert lost["err"] == "dream unreadable" and len(lost["calls"]) == 2
     assert [r[1]["again"] for r in lost["rows"]] == [1, 0]
+
+
+@pytest.mark.parametrize("during", ["_flightGen++;", "dreaming=false;"])
+def test_a_dream_already_ended_is_not_asked_again(during: str) -> None:
+    """Review: the watchdog, or a person's words, ended the dream while it was asked; no
+    answer to an ask again could land, so none is made."""
+    out = _dream_ask(["not a dream", '{"dream_say":"ok"}'], during)
+    assert out["err"] == "dream unreadable" and len(out["calls"]) == 1
 
 
 def test_the_page_tells_the_box_which_call_is_his_dream() -> None:

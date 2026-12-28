@@ -15486,8 +15486,9 @@ function gbJsonMend(s){
       trim(); out.push(c); st.pop(); if(!st.length) break; continue; }
     out.push(c);
   }
-  if(inStr) out.push('"');
-  trim(); while(st.length) out.push(st.pop()==="{"?"}":"]");
+  // Cut off before it ended (a budget, a dropped stream): closing it would land its half lists
+  // as whole ones, and a short keep_rules or wants prunes what was never meant to go. Ask again.
+  if(inStr||st.length) return "";
   return out.join("");
 }
 function gbDreamRead(raw){
@@ -15496,9 +15497,15 @@ function gbDreamRead(raw){
   return null;
 }
 function gbDreamAsk(args){
+  var g=_flightGen;
   return callModel.apply(null,args).then(function(raw){ var r=gbDreamRead(raw); if(r!==null) return r;
+    // A dream the watchdog or a person's words already ended is not asked again: no answer could land.
+    if(g!==_flightGen||!dreaming) throw new Error("dream unreadable");
     logEv("dream_unreadable",{n:String(raw||"").length,again:1});
-    return callModel.apply(null,args).then(function(raw2){ var r2=gbDreamRead(raw2); if(r2!==null) return r2;
+    // The ask again gets the stuck-call watchdog's whole window, and is a plain dream call: a
+    // tester arm's handle (the 9th argument) was the first attempt's.
+    _flightT=Date.now(); var a=Array.prototype.slice.call(args,0,8);
+    return callModel.apply(null,a).then(function(raw2){ var r2=gbDreamRead(raw2); if(r2!==null) return r2;
       logEv("dream_unreadable",{n:String(raw2||"").length,again:0}); throw new Error("dream unreadable"); }); });
 }
 function dream(force){
