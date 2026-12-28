@@ -2,7 +2,7 @@
 
 > **Status:** Living · **Last verified:** 2026-12-28
 >
-> Verified against the code only (the bot's B0 steps, MINECRAFT_BOT_PLAN §B0; rows added, not yet run on the box: beds and respawn points on the map, §M8 rows 29–32; /dave with cheats off; Dave's welcome lines 6 s apart; the Tricorder's equip pop-up and once-a-session hint; villagers, pets and the portal arrow, §M4e; the /dave quick menu and the arrival chime; prior: Dave's welcome and first-time beats, DW1)
+> Verified against the code only (the bot's B1a steps, MINECRAFT_BOT_PLAN §B1a; the bot's B0 steps, §B0; rows added, not yet run on the box: beds and respawn points on the map, §M8 rows 29–32; /dave with cheats off; Dave's welcome lines 6 s apart; the Tricorder's equip pop-up and once-a-session hint; villagers, pets and the portal arrow, §M4e; the /dave quick menu and the arrival chime; prior: Dave's welcome and first-time beats, DW1)
 
 The checks in `../plans/MINECRAFT_BEDROCK_PLAN.md` §M0b that need a real player on a real
 client. Every in-game feature waits on them: Dave in game (M5/M6), the tricorder (M9),
@@ -154,3 +154,58 @@ each answer back into the plan's B0 section.
 
 A message sent any other way, from a command block, an NPC or a player's own
 `/scriptevent`, is answered `refused` with no id, and the bot doesn't move.
+
+## The bot (B1a)
+
+The verbs of `../plans/MINECRAFT_BOT_PLAN.md` §B1a, on the bot test world from "The bot
+(B0)" (loaded, Beta APIs on, the switch on), all over the debug API. Every verb is
+`POST /api/debug/minecraft/bot/verb {"verb": …, "args": {…}}`, which answers with an
+`id`; its outcome is `GET /api/debug/minecraft/bot/result/{id}?wait_s=20`, polled again
+while `status` is `running`. Write each answer back into the plan's B1 section.
+
+1. **The wrapper hears the pack.** `GET /api/debug/minecraft/bot` shows `on: true`. Send
+   `spawn`: its result is `done` with `entity`. If it stays `sent`, the wrapper's strict
+   line pattern (the full `[YYYY-MM-DD … INFO] [Scripting] [jbrain] ` prefix) doesn't
+   match this build's lines: read the spawn line in `GET /api/debug/minecraft/logs` and
+   fix `bds._BOT_LINE`.
+2. **The jbrain pack skips it.** Straight after the spawn, in `GET …/logs`: no `spawnpoint`
+   line for JB-Bot, no welcome, and `observe`'s `inv` holds no `tricorder`. If it does,
+   the bot pack's `jb:botbody` scriptevent reached the stable pack too late, or not as
+   `Server`: note which.
+3. **The ticking area.** `POST /api/debug/minecraft/console {"command": "tickingarea
+   list"}` lists `jb_bot` around the bot. After a long `go_to` it is centered near
+   where the bot stopped.
+4. **`go_to` 60 blocks of rough ground:** `{"verb": "go_to", "args": {"x": …, "z": …}}`
+   aimed about 60 blocks off. It should end `done` `arrived`. Repeat three times and note
+   any `stuck` with its `at`.
+5. **`collect oak_log 5`** next to trees: `{"verb": "collect", "args": {"block": "oak_log",
+   "count": 5}}`. The result's `broken` and `picked`, and `obs.inv`, should show 5 logs.
+   This answers question 8's second half: note how long each break takes, and whether
+   the drops were picked up.
+6. **`craft crafting_table 1`:** first `craft` `{"item": "planks", "count": 4}`, then
+   `{"item": "crafting_table", "count": 1}`. Then `place {"block": "crafting_table"}` and
+   `craft {"item": "stick", "count": 4}`, `craft {"item": "wooden_pickaxe", "count": 1}`.
+7. **`say`** `{"text": "hello"}` shows in chat, and **question 7**: `{"text": "/time set
+   night"}` is refused by the wrapper (400). To check what `chat()` itself does with a
+   leading `/`, run `scriptevent jb:bot {"op":"say","id":"q7","text":"/time set night"}`
+   on the console: the pack refuses it too, so `chat()` is never reached. Leave the
+   question as "not reachable" unless the owner wants it tested directly.
+8. **Question 6, the longest line.** With a full inventory and a few mobs about, send
+   `observe`, then find its line in `GET …/logs` and note its length and whether BDS cut
+   it. The observation is capped at 1,500 characters; lower `OBS_MAX` if BDS cuts sooner.
+9. **The reflexes.** At night, let a creeper come close: the running verb ends `failed`
+   with `reflex: "flee"`. With bread in the inventory and hunger at 6 or under (after a
+   long walk), it ends with `reflex: "eat"`. First check that `observe`'s `obs.hunger`
+   is a number. If it is null, and `GET …/logs` has a `notice` that hunger is
+   unreadable, the pack's hunger component name is wrong for a SimulatedPlayer.
+10. **A death and `respawn`.** If the bot dies, its running verb ends `failed` `the bot
+    died` with `died_at`. `respawn` brings it back with `restored` items, and reports
+    where it died.
+11. **Question 9, a script reload.** `POST …/console {"command": "reload"}`, then
+    `observe` (`failed` `no bot` is expected: the handle is gone). `spawn` again: its
+    result names the old body as `removed`, and `list` shows one JB-Bot, not two.
+12. **Question 4, a restart with the bot out.** `POST /api/debug/minecraft/restart`, then
+    `GET …/bot` and `list`. Note whether the body is still there after the restart, and
+    whether `spawn` restores its inventory.
+13. **`despawn`**, then turn the switch off and load the owner's world back, as in B0's
+    last step.

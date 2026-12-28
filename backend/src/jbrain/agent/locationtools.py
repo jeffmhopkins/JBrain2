@@ -47,6 +47,7 @@ from jbrain.agent.location_pass import (
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.pad_export import export_csv, wants_pad
+from jbrain.agent.position_gate import offline
 from jbrain.agent.proposals import NodeSpec, ProposalSpec
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.devices.repo import SqlDeviceRepo
@@ -804,11 +805,11 @@ def _clamp_radius(arguments: dict) -> float:
     return max(_SAVE_PLACE_MIN_RADIUS_M, min(_SAVE_PLACE_MAX_RADIUS_M, radius))
 
 
-# The export's columns (`to_pad`). Never a latitude or longitude: the model reads what a
-# snippet prints, and coordinates stay out of its text (LOCATION_ASSISTANT_TOOLS.md "Names, not
-# coordinates"). Speeds, headings and meters between fixes are what travel analysis needs; near
-# a saved place, meters east and north of its center place a fix on its streets without saying
-# where on Earth those streets are.
+# The export's columns (`to_pad`). The owner chose raw latitude and longitude in the file
+# (2026-12-28) for a Brain chat, which holds no tool that leaves the box. Jerv holds the web, so
+# its file keeps the old line (LOCATION_ASSISTANT_TOOLS.md "Names, not coordinates"): speeds,
+# headings and meters between fixes, and near a saved place the distance from it alone.
+_COORD_COLUMNS = ("lat", "lon")
 _FIX_COLUMNS = (
     "time",
     "speed_mps",
@@ -832,19 +833,21 @@ def _fix_rows(
     tz: str | None,
     center: tuple[float, float] | None = None,
     *,
-    bearing: bool = True,
+    raw: bool = False,
 ) -> tuple[list[str], list[list[Any]]]:
     """One CSV row per fix, oldest first, at local time to the second. `gap_s`/`step_m` are
     the seconds and meters since the fix before (empty on the first), so a speed between two
     fixes is step_m / gap_s even where the phone gave none."""
     zone = _zone(tz)
-    place = (_PLACE_COLUMNS if bearing else _PLACE_COLUMNS[:1]) if center else ()
-    header = [*_FIX_COLUMNS, *place]
+    place = (_PLACE_COLUMNS if raw else _PLACE_COLUMNS[:1]) if center else ()
+    header = [_FIX_COLUMNS[0], *(_COORD_COLUMNS if raw else ()), *_FIX_COLUMNS[1:], *place]
     rows: list[list[Any]] = []
     prev: FixPoint | None = None
     for f in fixes:
         row: list[Any] = [
             f.captured_at.astimezone(zone).strftime("%Y-%m-%d %H:%M:%S"),
+            # Six places is about 10 cm, finer than any phone fix.
+            *((round(f.latitude, 6), round(f.longitude, 6)) if raw else ()),
             _r(f.velocity_mps, 2),
             _r(f.course_deg, 0),
             _r(f.accuracy_m),
@@ -858,8 +861,7 @@ def _fix_rows(
         if center is not None:
             lat0, lon0 = center
             row += [
-                # Whole meters: enough for one intersection's lanes, and no finer a fix than
-                # a saved place's center plus an offset would give back.
+                # Whole meters: enough for one intersection's lanes.
                 round(haversine_m(lat0, lon0, f.latitude, f.longitude)),
                 round(radians(f.longitude - lon0) * _EARTH_M_PER_RAD * cos(radians(lat0))),
                 round(radians(f.latitude - lat0) * _EARTH_M_PER_RAD),
@@ -883,11 +885,14 @@ async def _export_fixes(
     center: tuple[float, float] | None = None,
     *,
     truncated: bool = False,
-    bearing: bool = True,
 ) -> ToolOutput:
     if maker is None:
         return ToolOutput(f"{tool} can't write to the pad here. Leave out to_pad.")
-    header, rows = _fix_rows(fixes, ctx.timezone, center, bearing=bearing)
+    # Coordinates only to a turn with no way off the box: not Jerv (its reads come through
+    # `_jerv_gate`), and nothing it holds besides the offline run_python leaves it.
+    jerv = ctx.persona_tools is not None and tool in ctx.persona_tools
+    raw = not jerv and offline(ctx)
+    header, rows = _fix_rows(fixes, ctx.timezone, center, raw=raw)
     note = ""
     if truncated or len(fixes) >= _HISTORY_FIX_LIMIT:
         note = f" (the first {_HISTORY_FIX_LIMIT} fixes only; read the rest from a later `from`)"
@@ -1094,9 +1099,6 @@ def build_location_handlers(
             span = (
                 f"{_span(since, until, ctx.timezone)}, within {fence_radius:.0f} m of {place_name}"
             )
-            # Jerv holds the web, so its file gets the distance from the place but not the
-            # bearing: an offset from a place whose address it can look up is a position.
-            jerv = ctx.persona_tools is not None and "location_query" in ctx.persona_tools
             return await _export_fixes(
                 maker,
                 ctx,
@@ -1106,7 +1108,6 @@ def build_location_handlers(
                 "location_query",
                 center,
                 truncated=truncated,
-                bearing=not jerv,
             )
         agg = _aggregate(fixes)
         text = _format_query(place_name, agg, ctx.timezone, fixes)

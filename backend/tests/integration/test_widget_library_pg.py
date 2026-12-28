@@ -32,6 +32,7 @@ from jbrain.agent.widgetlibrary import (
     NameTaken,
     WidgetLibrary,
     save_card,
+    save_digest,
 )
 from jbrain.agent.widgets import (
     MAX_WIDGETS_PER_CHAT,
@@ -44,6 +45,7 @@ from jbrain.agent.widgets import (
 )
 from jbrain.agent.widgettools import WidgetRunner, build_widget_handlers
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.htmlrender import Rendered
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.models.pad import JERV_SCOPE, PadRepo
 from jbrain.pysandbox import Ran
@@ -184,7 +186,7 @@ async def _save(box: Box, owner: SessionContext, widget, **kw: Any):  # type: ig
         topic=kw.pop("topic", "space"),
         replace_id=kw.pop("replace_id", None),
         image_id=kw.pop("image_id", None),
-        now=NOW,
+        now=kw.pop("now", NOW),
     )
 
 
@@ -738,3 +740,121 @@ async def test_a_brain_chats_widget_never_reaches_a_chat_without_its_firewall(
         with pytest.raises(LibraryRefused):
             await box.library.add(owner, item, cid, chat, cdomain, approved_by="owner_turn")
     assert pid
+
+
+class Drawing:
+    """The sandbox and renderer a Refresh runs through: what each got, and a picture to keep."""
+
+    def __init__(self, ok: bool = True) -> None:
+        self.ok = ok
+        self.calls: list[dict[str, Any]] = []
+        self.configured = True
+
+    async def run(self, code: str, **kw: Any) -> Ran:
+        self.calls.append({"code": code, **kw})
+        if not self.ok:
+            return Ran(ok=False, stderr="KeyError: 'net'", error="exit 1")
+        return Ran(ok=True, stdout='{"html": "<b>T-1</b>"}', files={"spacex-logo.b64": "gone"})
+
+    async def render(self, html: str, **kw: Any) -> Any:
+        out = io.BytesIO()
+        Image.new("RGB", (8, 4), "white").save(out, format="PNG")
+        return Rendered(png=out.getvalue(), width=8, height=4, clipped=False)
+
+
+async def test_a_refresh_runs_the_item_alone_and_keeps_its_new_picture(box: Box) -> None:
+    _, owner = await box.owner()
+    session_id, scoped, domain = await box.chat(owner, ())
+    async with scoped_session(box.maker, scoped) as session:
+        await PadRepo().put(
+            session, uuid.UUID(session_id), "spacex-logo.b64", "aGVsbG8=", scope=JERV_SCOPE
+        )
+    widget = await box.widget(owner, session_id, scoped, domain, pad=True)
+    saved = await box.widgets.save(
+        scoped,
+        session_id,
+        domain_code=domain,
+        name=widget.name,
+        sources=(),
+        code="logo = open('spacex-logo.b64').read()\nprint(1)",
+        pad=True,
+        width=widget.width,
+        theme=widget.theme,
+        outright=True,
+        now=NOW,
+        controls=widget.controls,
+        files=widget.files,
+    )
+    going = await box.library.pad_going(owner, saved.widget)
+    item = await _save(box, owner, saved.widget, digest=save_digest(saved.widget, going))
+    old = await box.library.preview(owner, item.id)
+    assert old == _png() and item.preview_at is not None
+
+    before = await box.widgets.get(scoped, session_id, saved.widget.id)
+    assert before is not None
+    drawing = Drawing()
+    runner = WidgetRunner(
+        box.widgets,
+        None,
+        drawing,  # type: ignore[arg-type]
+        drawing,  # type: ignore[arg-type]
+        box.maker,
+        box.blobs,
+        box.images,
+    )
+    fresh, error = await box.library.refresh(owner, item.id, runner)
+    assert error is None
+    assert fresh.preview_at is not None and fresh.preview_at > item.preview_at
+    assert fresh.updated_at == item.updated_at and fresh.source_digest == item.source_digest
+    assert (await box.library.preview(owner, item.id)) not in (None, old)
+    [call] = drawing.calls
+    # The library's own copies of its file and pad file, and the inputs' defaults.
+    assert call["artifacts"]["land.txt"] == b"0 0 coast\n"
+    assert call["files"] == {"spacex-logo.b64": "aGVsbG8="}
+    assert b'"zoom": 1' in call["artifacts"]["controls.json"]
+    # Nothing a run changes is kept, and no chat gets a picture or a run from it.
+    async with scoped_session(box.maker, scoped) as session:
+        kept = await PadRepo().get(
+            session, uuid.UUID(session_id), "spacex-logo.b64", scope=JERV_SCOPE
+        )
+    assert kept == "aGVsbG8="
+    assert await _images_in(box, scoped, session_id) == 1
+    chat_copy = await box.widgets.get(scoped, session_id, saved.widget.id)
+    assert chat_copy is not None and chat_copy.last_run_at == before.last_run_at
+
+    # A failed run keeps the picture it had and says why.
+    failing = Drawing(ok=False)
+    runner_fail = WidgetRunner(
+        box.widgets,
+        None,
+        failing,  # type: ignore[arg-type]
+        failing,  # type: ignore[arg-type]
+        box.maker,
+        box.blobs,
+        box.images,
+    )
+    same, why = await box.library.refresh(owner, item.id, runner_fail)
+    assert why is not None and "KeyError" in why and same.preview_at == fresh.preview_at
+
+    # A Replace that lands while a refresh runs keeps its own picture: the run drew old code.
+    replaced = await _save(
+        box,
+        owner,
+        saved.widget,
+        digest=save_digest(saved.widget, going),
+        replace_id=item.id,
+        now=datetime(2026, 12, 29, 9, 0, tzinfo=UTC),
+    )
+    stale = await box.repo.set_preview(
+        owner, item.id, "ef" * 32, datetime.now(UTC), drawn_from=fresh.updated_at
+    )
+    assert stale is not None and stale.preview_sha256 == replaced.preview_sha256
+
+    # A health item is not refreshed from a context that can't see health.
+    hid, health, hdomain = await box.chat(owner, ("health",))
+    hitem = await _save(box, owner, await box.widget(owner, hid, health, hdomain, name="h"))
+    general = read_context(owner.principal_id, ("general",))
+    with pytest.raises(LookupError):
+        await box.library.refresh(general, hitem.id, runner)
+    with pytest.raises(LookupError):
+        await box.library.refresh(owner, str(uuid.uuid4()), runner)

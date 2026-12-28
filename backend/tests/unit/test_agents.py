@@ -79,7 +79,7 @@ def test_curator_is_the_full_brain_default() -> None:
     curator = AGENTS["curator"]
     assert curator.tools is None
     assert curator.reads_knowledge_base is True
-    assert curator.version == "agent-system-v16"
+    assert curator.version == "agent-system-v17"
 
 
 def test_teacher_is_a_socratic_tutor_that_holds_only_the_math_tools() -> None:
@@ -889,8 +889,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
     version bump, like every .prompt file (DEVELOPMENT.md)."""
     pins = {
         "curator": (
-            "agent-system-v16",
-            "9e66accd3e4819fe8a87b0547a8c774bf9c96cdad24a9f777240af987bb853a2",
+            "agent-system-v17",
+            "ec29b41013ee3ac10b052f54acbeb23f286a7f7d127a5a45258ed45f59b2a569",
         ),
         "teacher": (
             "agent-teacher-v4",
@@ -910,9 +910,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v132: "Tile" means the owner's Bluetooth trackers, read by where_are_my_tiles.
         # v133: American spelling, no change in what it asks.
         # v134: ring_tile makes one play its song from the box.
+        # v135: letter, spelling, count, alphabetical and decimal questions go to run_python.
         "jerv": (
-            "agent-jerv-v134",
-            "612972d45215be22b6d38000a79fa61048ff6107b0cf46e0e92fe04394aa2657",
+            "agent-jerv-v135",
+            "e98707b6b87bb9076016abefe69158b4f1a196d8c4171991019a27ec70d423f5",
         ),
         "archivist": (
             "agent-archivist-v16",

@@ -12,6 +12,7 @@ export const CustomCommandParamType = { String: "String" };
 export const CustomCommandStatus = { Success: 0, Failure: 1 };
 // The bot pack's (jbrain-bot, its own suite bot.test.mjs): 2.x's PascalCase values.
 export const GameMode = { Survival: "Survival", Creative: "Creative", Adventure: "Adventure" };
+export const Direction = { Up: "Up", Down: "Down", North: "North", South: "South", East: "East", West: "West" };
 export const ScriptEventSource = { Block: "Block", Entity: "Entity", NPCDialogue: "NPCDialogue", Server: "Server" };
 // The block ids the Tricorder's scan tests use (scan.test.mjs); replicator_fake.mjs has
 // its own for the Replicator's tests.
@@ -34,7 +35,7 @@ const MAX = { "jbrain:power_pack": 16, "jbrain:tricorder": 1, "minecraft:ender_p
 export class ItemStack {
   constructor(typeId, amount = 1) {
     this.typeId = typeId;
-    this.amount = amount;
+    this._amount = amount;
     this.nameTag = undefined;
     this.lockMode = ItemLockMode.none;
     this.keepOnDeath = false;
@@ -57,6 +58,15 @@ export class ItemStack {
   getComponent(name) {
     if (name !== "minecraft:enchantable") return undefined;
     return { hasEnchantment: (id) => this.enchants.includes(id) };
+  }
+  // As Bedrock: an amount outside 1 to 255 throws; an empty stack is a slot set to
+  // undefined, never a stack of 0.
+  get amount() {
+    return this._amount;
+  }
+  set amount(n) {
+    if (!Number.isInteger(n) || n < 1 || n > 255) throw new RangeError(`amount ${n} is outside 1-255`);
+    this._amount = n;
   }
   get maxAmount() {
     return MAX[this.typeId] ?? 64;
@@ -100,6 +110,11 @@ class Container {
   }
   // As Bedrock: tops up matching stacks first, then the first empty slot; the remainder
   // comes back.
+  swapItems(i, j, other) {
+    const a = this.slots[i];
+    this.slots[i] = other.slots[j];
+    other.slots[j] = a;
+  }
   addItem(item) {
     let left = item.amount;
     for (const s of this.slots) {
@@ -131,6 +146,23 @@ export class Dimension {
     this.entities = []; // {id, loc}
     this.blocks = new Map(); // "x,y,z" -> typeId; anything else is air
     this.getBlocksCalls = [];
+    this.commands = []; // runCommand's lines, for the bot pack's ticking area
+    // The bot pack's walks stand on the ground: a column with no block set tops out here.
+    this.groundY = 63;
+  }
+  runCommand(line) {
+    this.commands.push(line);
+    return { successCount: 1 };
+  }
+  // The highest block in a column: a set one, else the plain ground at groundY.
+  getTopmostBlock({ x, z }) {
+    let top;
+    for (const [k, t] of this.blocks) {
+      const [bx, by, bz] = k.split(",").map(Number);
+      if (bx === Math.floor(x) && bz === Math.floor(z) && (top === undefined || by > top.y)) top = { y: by, t };
+    }
+    if (!top || top.y < this.groundY) top = { y: this.groundY, t: "minecraft:grass_block" };
+    return { typeId: top.t, location: { x: Math.floor(x), y: top.y, z: Math.floor(z) } };
   }
   // A test placing a block (undefined for air).
   setBlockAt(loc, typeId) {
@@ -175,6 +207,7 @@ export class Dimension {
       .slice(0, closest ?? Infinity)
       .map((e) => ({
         typeId: e.id,
+        nameTag: e.nameTag,
         location: { ...e.loc },
         // An item entity's stack (`dropItem` below), as 2.0.0's minecraft:item component.
         getComponent: (n) => (n === "minecraft:item" && e.item ? { itemStack: e.item.clone() } : undefined),
@@ -282,6 +315,7 @@ export const world = {
   setDynamicProperty: (k, v) => (v === undefined ? props.delete(k) : props.set(k, v)),
   getAllPlayers: () => [...players],
   getDefaultSpawnLocation: () => ({ x: 0, y: 64, z: 0 }),
+  getTimeOfDay: () => sim.timeOfDay,
   gameRules: rules,
 };
 
@@ -290,6 +324,8 @@ export const system = {
   beforeEvents: { startup: { subscribe: (fn) => subs.startup.push(fn) } },
   run: (fn) => queued.push(fn),
   runInterval: (fn) => intervals.push(fn),
+  // As the game, a script's own scriptevent reaches every pack from the Server source.
+  sendScriptEvent: (id, message) => sim.scriptevent(id, message, "Server"),
   runTimeout: (fn, ticks = 1) => timers.push({ due: now + Math.max(1, ticks), fn }),
   get currentTick() {
     return now;
@@ -299,6 +335,8 @@ export const system = {
 /** Test-side controls, not part of the game API. */
 export const sim = {
   logs: [],
+  joinTicks: 3,
+  timeOfDay: 1000,
   overworld: new Dimension(),
   reset() {
     props.clear();
@@ -349,9 +387,12 @@ export const sim = {
     player.isValid = true;
     players.push(player);
   },
+  // A first spawn's waking waits a few ticks for the bot's id (botskip.js), so a join
+  // here runs those ticks too; a test's clock then starts where the welcome does.
   spawn(player, initialSpawn) {
     for (const fn of subs.spawn) fn({ player, initialSpawn });
     sim.flush();
+    if (initialSpawn) sim.advance(sim.joinTicks);
   },
   die(player) {
     for (const fn of subs.die) fn({ deadEntity: player, damageSource: { cause: "fall" } });

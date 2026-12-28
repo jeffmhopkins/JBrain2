@@ -244,6 +244,9 @@ export interface LibraryItem {
   buttons: number;
   alert: boolean;
   has_preview: boolean;
+  /** When the picture was drawn (at its save, or by a Refresh since); null for one saved before
+   * that was kept, whose picture is as old as its save. */
+  preview_at: string | null;
   used_in: number;
   created_at: string;
   updated_at: string;
@@ -262,9 +265,11 @@ export interface LibrarySaveResult {
   taken?: { id: string; title: string } | null;
 }
 
-/** A library widget's own copy of its newest picture. */
-export function libraryPreviewUrl(id: string): string {
-  return `/api/agent/widget-library/${encodeURIComponent(id)}/preview`;
+/** A library widget's own copy of its newest picture. `version` (its `preview_at`) changes the
+ * address when a Refresh draws a new one, so the browser never shows the old one it holds. */
+export function libraryPreviewUrl(id: string, version?: string | null): string {
+  const base = `/api/agent/widget-library/${encodeURIComponent(id)}/preview`;
+  return version ? `${base}?v=${encodeURIComponent(version)}` : base;
 }
 
 /** A widget's watch as its card shows it (api/widgets.py WatchLine). */
@@ -7045,6 +7050,9 @@ export interface CastNow {
   live?: boolean;
   live_start?: number | null;
   live_end?: number | null;
+  /** Our YouTube video starts over each time it ends, and whether what is up could. */
+  loop?: boolean;
+  can_loop?: boolean;
 }
 
 /** POST/GET /api/cast/briefing: a report read aloud on one TV, a screen per story. The box
@@ -7065,17 +7073,33 @@ export interface BriefingCast {
   why: string;
 }
 
-export type CastControlOp = "play" | "pause" | "seek" | "jump" | "mute" | "unmute";
+export type CastControlOp =
+  | "play"
+  | "pause"
+  | "seek"
+  | "jump"
+  | "mute"
+  | "unmute"
+  | "loop"
+  | "unloop";
 
 /** POST /api/cast/{id}/control: `why` is "" when done, else "not_ours", "cant_pause",
- *  "cant_seek", "fixed", "busy" or "no_answer". */
+ *  "cant_seek", "cant_loop", "fixed", "busy" or "no_answer". */
 export interface CastControl {
   done: boolean;
   why: string;
   player: Partial<
     Pick<
       CastNow,
-      "player_state" | "position" | "duration" | "muted" | "live" | "live_start" | "live_end"
+      | "player_state"
+      | "position"
+      | "duration"
+      | "muted"
+      | "live"
+      | "live_start"
+      | "live_end"
+      | "loop"
+      | "can_loop"
     >
   >;
 }
@@ -12161,6 +12185,13 @@ export const api = {
   }): Promise<LibrarySaveResult> {
     const response = await request("/api/agent/widget-library", jsonInit("POST", body));
     return (await response.json()) as LibrarySaveResult;
+  },
+
+  /** The page's Refresh: the widget run on its own, its new picture kept, or why not. */
+  async refreshLibraryItem(id: string): Promise<{ item: LibraryDetail; error: string | null }> {
+    const path = `/api/agent/widget-library/${encodeURIComponent(id)}/refresh`;
+    const response = await request(path, { method: "POST" });
+    return (await response.json()) as { item: LibraryDetail; error: string | null };
   },
 
   /** Take a widget out of the library; the chats' copies stay. */

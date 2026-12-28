@@ -10,7 +10,8 @@ import { CHECK_TICKS, DIMENSIONS, blockKind, kindAt, samePoint, sameLine,
 const say = (msg) => console.log(`[jbrain] ${msg}`);
 const emit = (ev) => console.log(`[jbrain] ${JSON.stringify(ev)}`);
 
-export const initSpawnPoints = (world, system) => {
+// `isBot` skips the box's bot (botskip.js): its spawn point is no player's.
+export const initSpawnPoints = (world, system, isBot = () => false) => {
   // What each online player's last line said, by name: a rejoin or a script reload starts
   // empty, and the join's resend refills it.
   const sent = new Map();
@@ -35,7 +36,7 @@ export const initSpawnPoints = (world, system) => {
   };
 
   const check = (player, always = false) => {
-    if (player.isValid === false) return;
+    if (player.isValid === false || isBot(player)) return;
     let line;
     try {
       line = read(player);
@@ -60,7 +61,9 @@ export const initSpawnPoints = (world, system) => {
   world.afterEvents.playerSpawn.subscribe(({ player, initialSpawn }) => {
     // A respawn may have cleared a bed that was broken or blocked: the game only checks
     // it then. Joining sends whatever it is, so the map catches up after a restart.
-    system.run(() => check(player, initialSpawn));
+    // A first spawn waits a few ticks, so the bot's id (botskip.js) is in first.
+    if (initialSpawn) system.runTimeout(() => check(player, true), 3);
+    else system.run(() => check(player));
   });
   world.afterEvents.playerLeave?.subscribe(({ playerName }) => sent.delete(playerName));
   system.runInterval(() => {

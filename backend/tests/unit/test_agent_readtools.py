@@ -1384,14 +1384,14 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v3: stops off every saved place are named from the on-box map (2026-12-25).
         "location_history.tool": (
             "location_history",
-            4,
-            "c86ea0d3d38c6be4615b9624ccca725dcb8c387d1a0087d715bb2136ae601aa7",
+            5,
+            "a03aab504b406870eb64e376724229a64a8aa2051916db73ce90b9798c460961",
         ),
         # v2: chat-scope refusal wording; show opts into the card (2026-12-25).
         "location_query.tool": (
             "location_query",
-            3,
-            "74deb19f0cbaad9fac1ca7f14e166f32a53f6597b47fab685cd5928bfbcf73e5",
+            4,
+            "368f284bd66c1d727222b9522c08bcd2edef6d06dce06c29f780a7eac9f915c1",
         ),
         # v2: refused only in a chat without the location domain (2026-12-25).
         "time_at_place.tool": (
@@ -2505,11 +2505,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v10: `volume`, the TV's own volume while the box's cast is up there. v11: the
         # remote, pause / resume / seek / mute / unmute, under the same rule. v12: a full-size
         # video casts at its own quality, streamed from disk. v13: `briefing`, a report read
-        # aloud on the TV.
+        # aloud on the TV. v14: `loop`, and the loop / unloop actions, a YouTube video on repeat.
         "cast_to_tv.tool": (
             "cast_to_tv",
-            13,
-            "cdc05a70557ac322bc81f9bae4cbfe15f5c39379fe709729e60a9130dce9acf7",
+            14,
+            "42f56a5aab30f7ce38c0f6182676259acd6f8fdb8466ef05aeaf0fe159941532",
         ),
         "mc_server_status.tool": (
             "mc_server_status",

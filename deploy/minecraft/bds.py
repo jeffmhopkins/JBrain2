@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import botverbs
+
 LOG_LINES = 5000
 # Join/leave events kept for the api's drain. It polls every few seconds, so this is
 # hours of headroom; a gap (the api down longer than that) loses only events the api
@@ -49,6 +51,14 @@ _SCRIPTING = re.compile(_NO_LOG + r"(?:\[[^\[\]]*\] )?\[Scripting\] ")
 # player-influenced text ending in a `[jbrain] {...}` can't pass as an event.
 _PACK_LINE = re.compile(
     _NO_LOG + r"(?:\[[^\[\]]*\] )?(?:\[Scripting\] )?\[jbrain\] (\{.*\})\s*$"
+)
+# The bot pack's results (MINECRAFT_BOT_PLAN §B1a, §2), stricter than _PACK_LINE: only
+# behind BDS's own full `[YYYY-MM-DD … INFO] [Scripting] ` prefix, so nothing another
+# line quotes can pass as one. They go to the bot's own store, never the event ring.
+_BOT_LINE = re.compile(
+    _NO_LOG
+    + r"\[\d{4}-\d{2}-\d{2} [^\[\]]* INFO\] \[Scripting\] \[jbrain\] "
+    + r'(\{"ev":"bot",.*\})\s*$'
 )
 # `wreck` is the spawn wreck reporting its build (plan §SW1): loaded, pod, ship, done.
 # `beacon` and `gate` are a No-Spawn Beacon or a wormhole gate changing, `beacons` and
@@ -168,6 +178,8 @@ class Bds:
     # "stopped" over the state of the process that replaced it (a fast restart).
     _gen: int = 0
     _reader: threading.Thread | None = None
+    # The verbs the wrapper issued to the bot and their answers (§B1a).
+    bot: botverbs.BotResults = field(default_factory=botverbs.BotResults)
 
     def _default_spawn(self, server_dir: Path) -> subprocess.Popen[str]:
         return subprocess.Popen(
@@ -223,7 +235,9 @@ class Bds:
             self._seq += 1
             self._lines.append(Line(self._seq, time.time(), time.monotonic(), text))
             if _SCRIPTING.match(text) or "[jbrain] " in text:
-                if m := _PACK_LINE.match(text):
+                if m := _BOT_LINE.match(text):
+                    self.bot.offer(m.group(1))
+                elif m := _PACK_LINE.match(text):
                     self._pack_event(m.group(1))
             elif _STARTED.fullmatch(text):
                 self.state = "running"

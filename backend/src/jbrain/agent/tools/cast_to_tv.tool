@@ -1,6 +1,6 @@
 ---
 name: cast_to_tv
-version: 13
+version: 14
 permission: web
 side_effecting: true
 params:
@@ -8,7 +8,7 @@ params:
   properties:
     action:
       type: string
-      description: cast (the default) sends something; update sends it in place of what the box already has up on that `tv` (an ordinary cast when nothing is); status says what each TV is doing and what the box has up now, with the time left; stop takes one down (by `tv` or `notice`); volume reads that `tv`'s volume, or sets it with `level` or `change`; pause, resume, seek (with `to` or `by`), mute and unmute work the TV's player. Each of those only while the box's own cast is up on that `tv`.
+      description: cast (the default) sends something; update sends it in place of what the box already has up on that `tv` (an ordinary cast when nothing is); status says what each TV is doing and what the box has up now, with the time left; stop takes one down (by `tv` or `notice`); volume reads that `tv`'s volume, or sets it with `level` or `change`; pause, resume, seek (with `to` or `by`), mute and unmute work the TV's player; loop sets the YouTube video up there to start over each time it ends, and unloop lets it end. Each of those only while the box's own cast is up on that `tv`.
     notice:
       type: string
       description: For stop, the notice to take down, by the id status shows (8 characters are enough). Or give `tv` for the newest one up there.
@@ -57,6 +57,9 @@ params:
     seconds:
       type: integer
       description: How long a still stays up before the box takes it down, 5-300 (default 60). With `say` or a track over a picture, the picture stays up for `seconds` when you give it, even after the sound ends (the TV goes blank the moment a clip ends, so give it whenever the picture should outlast the words); without it, only while the sound plays. A video plays to its end (up to 30 minutes). A YouTube video plays until it ends or is stopped; give seconds only to have the box take it down sooner (at most 43200, the default).
+    loop:
+      type: boolean
+      description: With `youtube`, start the video over each time it ends, until it is stopped (or `seconds`, 12 hours by default, run out). For a song or video the owner wants on repeat ("play it on a loop", "keep playing it"). Not for a live stream.
     show:
       type: boolean
       description: Also show the cast frame in the chat. Default false; set it only when the owner asks to see what went up.
@@ -93,7 +96,12 @@ To change what is already up on a TV ("show the next slide", "now put the score 
 use `update` rather than stop and cast: a plain cast refuses a TV showing anything, the
 box's own notice included. An update waits on the owner's card like any cast.
 
-`status`, `stop`, `volume` and the remote (`pause`, `resume`, `seek`, `mute`, `unmute`) need
+To play a YouTube video on repeat ("the kids want that song on a loop"), cast it with `loop`
+true. To loop the one already up, or stop it looping, use the `loop` or `unloop` action on that
+`tv`: no new cast, no card.
+
+`status`, `stop`, `volume` and the remote (`pause`, `resume`, `seek`, `mute`, `unmute`, `loop`,
+`unloop`) need
 no approval: each only ever touches a TV while the box's own cast is still on its screen. They
 work under a YouTube video in the TV's own app too ("turn it down", "half the volume", "skip
 ahead two minutes", "go back to the start": seek `to` 0). `status` shows each TV's volume and

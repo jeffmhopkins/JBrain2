@@ -34,6 +34,7 @@ from jbrain.agent.widgets import (
     Source,
     StaleProposal,
     Widget,
+    WidgetBusy,
     WidgetFile,
     free_name,
     library_digest,
@@ -180,6 +181,18 @@ class FakeLibrary:
     async def preview(self, ctx: Any, item_id: str) -> bytes | None:
         return b"\x89PNG" if item_id == LID else None
 
+    async def refresh(
+        self, owner: Any, item_id: str, runner: Any
+    ) -> tuple[LibraryItem, str | None]:
+        if self.refuse is not None:
+            raise self.refuse
+        item = self.repo.items.get(item_id)
+        if item is None:
+            raise LookupError("no such library widget")
+        if runner == "failing":
+            return item, "the code failed: KeyError"
+        return replace(item, preview_at=NOW), None
+
 
 @pytest.fixture
 def library(client: TestClient, sessions_store: FakeAgentSessions) -> FakeLibrary:  # noqa: F811
@@ -221,6 +234,7 @@ def test_the_library_routes_require_the_owner(
         ("get", f"{BASE}/{LID}/preview"),
         ("delete", f"{BASE}/{LID}"),
         ("get", f"{BASE}/from-widget/{WID}"),
+        ("post", f"{BASE}/{LID}/refresh"),
     ):
         assert getattr(client, method)(path).status_code == 401, path
     assert library.saved == []
@@ -303,6 +317,29 @@ def test_a_save_cards_state_and_a_widgets_page(
     pic = client.get(f"{BASE}/{LID}/preview")
     assert pic.status_code == 200 and pic.headers["content-type"] == "image/png"
     assert client.get(f"{BASE}/{WID}/preview").status_code == 404
+
+
+def test_refresh_keeps_a_new_picture_or_says_why_not(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    library: FakeLibrary,
+) -> None:
+    login(client, repo)
+    state = client.app.state  # type: ignore[attr-defined]
+    state.widget_runner = None
+    assert client.post(f"{BASE}/{LID}/refresh").status_code == 503
+    state.widget_runner = "ok"
+    got = client.post(f"{BASE}/{LID}/refresh").json()
+    assert got["error"] is None and got["item"]["preview_at"] == NOW.isoformat()
+    assert got["item"]["chats"] == [{"id": SID, "title": "ISS night"}]
+    state.widget_runner = "failing"
+    failed = client.post(f"{BASE}/{LID}/refresh").json()
+    assert failed["error"] == "the code failed: KeyError" and failed["item"]["preview_at"] is None
+    assert client.post(f"{BASE}/{WID}/refresh").status_code == 404
+    assert client.post(f"{BASE}/nope/refresh").status_code == 404
+    library.refuse = WidgetBusy("Where's the ISS is already refreshing.")
+    busy = client.post(f"{BASE}/{LID}/refresh")
+    assert busy.status_code == 409 and "already refreshing" in busy.json()["detail"]
 
 
 def test_remove_is_owner_only_and_says_when_nothing_was_there(

@@ -2161,10 +2161,14 @@ local append with an amber "pending sync" chip until the outbox clears.
   trace's color, so a read never passes for the context fill (owner, 2026-12-23), and goes
   back to used/window at the first token: the chat's own stream closes it the moment the turn
   writes anything, before the box's next report says the read is over.
+- **Omnibox long press** (or right-click) on a main-row tab opens the chat on screen's
+  left-swipe panel at one of its tabs (owner 2026-12-28): **Entry** its **Artifacts**,
+  **Research** its **Settings**, **Brain** its **Sub agents**. It is always the open chat's
+  panel, whichever tab is lit. Medical and Financial have no long press, and neither do
+  the capture screen and a note's conversation, which have no chat panel to open.
 - **Per-conversation reasoning pick** (the chat panel's Settings tab): long-pressing
-  (or right-clicking) the **Research** or **Full Brain** tab opens the open chat's
-  left-swipe panel on its **Settings** tab (owner 2026-12-22; the bottom sheet that held
-  these is gone). The tab lists no models (owner 2026-12-22: a chat runs on the default
+  (or right-clicking) the **Research** tab opens the open chat's left-swipe panel on its
+  **Settings** tab (owner 2026-12-22; the bottom sheet that held these is gone). The tab lists no models (owner 2026-12-22: a chat runs on the default
   route). When the default route reasons, a **Reasoning** row opens a sheet with a radio pill row
   (None / Low / Medium / High, styled like the chat picker's Today/Older/Archived
   segments) — no separate "Auto": the route's effective default level carries a small
@@ -4723,7 +4727,9 @@ Chosen **C — tabbed multi-view card** (`docs/mocks/chat-charts/c-tabbed-card.h
 transcript, zoom behind one tap) and **B** direct-inline-manipulation (the chart *is* the
 bubble — fewest taps, but a taller bubble and gestures sharing the scroll surface). C
 reuses the settled `hurricane_card`/`weather_card` tabbed-card paradigm: one inline card
-with a compact headline (current value · delta) over a **Trend · Table · Range** tab row
+with a compact headline (current value · delta, the delta in neutral `--text-2` whichever way
+it moves: the card can't know which direction is good, so the mocks' green/red is not used)
+over a **Trend · Table · Range** tab row
 (the generic card's third tab is **Stats**). **Trend** is the zoom/pan chart + the scrub
 readout; **Table** is the raw rows (date · value · ref · flag · source); **Range** (lab
 only) gauges each recent reading against the reference band so the in-range judgment is
@@ -5012,7 +5018,12 @@ chips (the Tasks page's `.task-chip`), and one card of rows (`.wl-row`, each one
 64-wide thumbnail of the widget's last picture, the title with a steel topic pill, the description,
 and small print (*1 address · world-land.txt · used in 2 chats*, *not in a chat now*). Under the
 card, a steel line: *Ask Dave to add one to a chat, in your own words: "put the space station map
-here".* A row opens **the widget's page**: its picture, the description, a key/value card (*Saved*
+here".* A row opens **the widget's page**: its picture (a tap opens it full screen in the
+`Lightbox`), under it a muted *Picture from Dec 28, 11:57 AM* (or *Picture from when it was saved,
+Dec 28* for an item saved before that time was kept) and an **↻ Refresh** chip (the chat card's
+`.wg-chip`, *Refreshing…* while it runs), which runs the widget on its own and swaps in the new
+picture; a failed run keeps the old one under *It didn't refresh, so this is still the last
+picture.* with the run's error behind *Details*. Then the description, a key/value card (*Saved*
 *Dec 27 from "ISS Position Tracking"*, *Fetches*, *Files* with sizes, *Inputs*, *In chats*), the
 steel *Ask Dave to add it to a chat: "put the Where's the ISS widget here".*, a rose **Remove**
 that takes a second tap (*Tap again*), and *Removing it from the library leaves the copies already

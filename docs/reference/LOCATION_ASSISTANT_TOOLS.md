@@ -29,21 +29,31 @@ This is a **reference list** — only the ✅ items are slated to build now
   narrowed session itself and so refused every chat.
 - **Names, not coordinates.** Tools return names / times / distances / render-only
   GeoJSON to the owner UI — never raw lat/lon into the model's text, never the
-  `raw` jsonb / SSID metadata.
-- **Raw fixes for analysis, still no coordinates.** `location_history` and `location_query`
-  take `to_pad: "<name>.csv"` (owner, 2026-12-28: "pull the raw locations and raw speeds from
+  `raw` jsonb / SSID metadata. The one exception is a Brain chat's `to_pad` file (below).
+- **Raw fixes for analysis.** `location_history` and `location_query` take
+  `to_pad: "<name>.csv"` (owner, 2026-12-28: "pull the raw locations and raw speeds from
   fixes ... analysis on like speeds during travel"; and a month's waits at one red light): every
   fix in the window goes to the chat's pad (`agent/pad_export.py`) as time (local, to the
   second), the phone's speed, course, accuracy, altitude and battery, and `gap_s` / `step_m`
   since the fix before; `location_query` adds `dist_m`, `east_m`, `north_m` from the saved
-  place's center in whole meters (Jerv, which holds the web, gets `dist_m` alone: an offset from
-  a place whose address it can look up is a position), and a `radius_m` under the fence narrows
-  it to one corner. Never a latitude or
-  longitude: run_python prints into the model's text, so the file holds only what the model may
-  read. A spot that isn't a saved place is saved first. Both take local days `from`/`to` (up to
-  31). The owner gate runs first, as for every read. The phone saves a fix about every 2 s
-  while moving (about 5,000 a day since 2026-12-25) and keeps every fix, so a pad file's 1 MB
-  holds two to three days of the whole trail, or a month near one intersection.
+  place's center in whole meters, and a `radius_m` under the fence narrows it to one corner.
+  Both take local days `from`/`to` (up to 31). The owner gate runs first, as for every read.
+  **Latitude and longitude** (6 places) go in the file only for a turn holding no tool that
+  leaves the box besides the offline `run_python` (a Brain chat): the owner chose raw
+  coordinates over the names-only line for that case (2026-12-28). Brain's `widget` doesn't
+  count as leaving in a turn without `web_fetch`, where a widget takes no sources
+  (`widgettools.holds_web`); nor do the two staged NLM lookups, whose text is checked for a
+  coordinate pair instead. Jerv, which holds the web,
+  gets neither the coordinates nor `east_m`/`north_m` (an offset from a place whose address it
+  can look up is a position), only `dist_m`. For the same turn, `position_gate.egresses` lets
+  `run_python` carry a coordinate near the owner's fix (a filter on the corner they live by),
+  since its sandbox has no network; every other egress tool, and run_python for any turn that
+  holds one, is still checked. The tool's answer never holds a coordinate, and the sidecars tell
+  the model never to write one into its reply. An export is a copy in the chat's pad, which is
+  owner-only (migration 0323) but not behind the location firewall: it stays in that chat after
+  the chat drops `location` or the fixes are deleted, until the pad file is. The phone saves a fix about every 2 s while
+  moving (about 5,000 a day since 2026-12-25) and keeps every fix, so a pad file's 1 MB holds two
+  to three days of the whole trail, or a month near one intersection.
 - **Notes are the sole source of truth (#7).** No tool writes a fact or the
   `place_geofence` mirror directly; place authoring is an owner-approved note.
 - **Egress only via owner-approved Proposal (#9).** Anything off-box is staged.
