@@ -3623,6 +3623,30 @@ async def test_a_spoken_turn_tells_its_tools(spoken: bool) -> None:
     assert seen == [spoken]
 
 
+@pytest.mark.parametrize(
+    ("spoken", "owner_voice", "seen_voice"),
+    [(True, True, True), (True, False, False), (False, True, False)],
+)
+async def test_only_a_spoken_turn_carries_the_owners_voice(
+    spoken: bool, owner_voice: bool, seen_voice: bool
+) -> None:
+    seen: list[bool] = []
+
+    async def probe(arguments: dict, ctx: ToolContext) -> str:
+        seen.append(ctx.owner_voice)
+        return "ok"
+
+    turns = [
+        LlmTurn("", (ToolCall("c1", "probe", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = router_with(turns)
+    loop = AgentLoop(router, registry_with(make_tool("probe", probe)))
+    loop.speak_aloud(spoken, owner_voice=owner_voice)
+    await run(loop)
+    assert seen == [seen_voice]
+
+
 def test_outside_seed_marks_a_replayed_ask_dave_turn_in_its_window() -> None:
     """A widget's Ask Dave message replays as Dave's words, not the owner's, for as long as an
     outside read would (WIDGETS_PLAN.md §5b)."""

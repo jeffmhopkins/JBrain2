@@ -24,9 +24,13 @@ turn's latest owner message is a short affirmative, the meal was proposed by thi
 its previous turn, it is still waiting, and the turn is the owner's own (no helper, relay,
 ask-back, task run or plan continuation, none of which carry `owner_words`). With the Food
 log on, the total must also be the one the answer before read out, by the tool's own mark on
-its stored result. Nothing spoken acts at once (`SPOKEN_APPROVAL`): the desk panel can't tell
-who is talking. "Clear-cut" is checked the same way: every number the entry rests on is in the
-owner's own short, latest message beside its unit, never only in the model's call.
+its stored result. With the Food log off nothing spoken acts at once (`SPOKEN_APPROVAL`).
+With it on, a spoken yes, undo or clear-cut entry acts as a typed one only when the server traced
+the voice to the owner's own device (`ToolContext.owner_voice`: his desk panel or his enrolled
+watch or phone; owner, 2026-12-28: "the desk panel that I talk to, that it's not the kid's desk
+panel, is always just me"); any other voice is held for the screen. "Clear-cut" is checked
+the same way: every number the entry rests on is in the owner's own short, latest message
+beside its unit, never only in the model's call.
 
 Item names are the vision model's read of a photo, so every name the tool repeats goes
 back inside the data frame: writing on a plate or a menu cannot speak to the model.
@@ -76,8 +80,8 @@ MEAL_CARD_VIEW = "meal_card"
 ESTIMATE_WAIT_S = 90.0
 SPOKEN_WAIT_S = 20.0
 POLL_S = 1.0
-# A "yes" spoken at the desk panel, which cannot tell who is talking, does not log a meal (plan
-# §8), with the Food log on or off: nor does a spoken no, undo or clear-cut entry act at once.
+# The card's typed yes (Food log off) is never spoken: a panel can't tell who is talking (plan
+# §8). The Food log's own rule is `_voice_held`, by the device the server traced the voice to.
 SPOKEN_APPROVAL = False
 MAX_TEXT_CHARS = 2000
 MAX_NAME_CHARS = 200
@@ -202,6 +206,16 @@ def _turn_refusal(ctx: ToolContext) -> str | None:
     if not ctx.owner_words:
         return "Only the owner approves a meal, from his own message in this chat."
     return None
+
+
+def _voice_held(ctx: ToolContext, verbal: bool) -> bool:
+    """Whether a spoken turn waits for the screen rather than acting. With the Food log on, a
+    voice the server traced to the owner's own device acts as his typed words would; every
+    other voice (a panel he didn't switch on, the twins' panels, a body that only says it was
+    spoken) waits. The card's mode keeps `SPOKEN_APPROVAL` as F6 built it."""
+    if not ctx.spoken or SPOKEN_APPROVAL:
+        return False
+    return not (verbal and ctx.owner_voice)
 
 
 def _task_run(ctx: ToolContext) -> bool:
@@ -642,12 +656,12 @@ def build_food_log_handlers(
             clear = _owner_said(float(kcal), words, unit="kcal") and (
                 grams is None or _owner_said(float(grams), words, unit="grams")
             )
-        # Typed, short, his own turn: a spoken one is held for him to confirm on the screen,
-        # since the desk panel can't tell who said it.
+        # Short, his own turn, typed or in his own device's voice: any other voice is held for
+        # him to confirm on the screen.
         now = (
             clear
             and _turn_refusal(ctx) is None
-            and not (ctx.spoken and not SPOKEN_APPROVAL)
+            and not _voice_held(ctx, verbal)
             and len(words[0]) <= CLEAR_CUT_MAX_CHARS
         )
         if (capped := await over_cap(ctx, session)) is not None:
@@ -692,10 +706,10 @@ def build_food_log_handlers(
             return ToolOutput(when)
         at, tz = when
         # Logged at once only on the owner's own words naming it, on a turn that is his and
-        # not spoken; anything else is a proposal his tap or yes logs.
+        # not a voice held for the screen; anything else is a proposal his tap or yes logs.
         now = (
             _turn_refusal(ctx) is None
-            and not (ctx.spoken and not SPOKEN_APPROVAL)
+            and not _voice_held(ctx, verbal)
             and len(ctx.owner_words[0]) <= CLEAR_CUT_MAX_CHARS
             and _favourite_named(fav.name, ctx.owner_words)
         )
@@ -936,8 +950,9 @@ def build_food_log_handlers(
 
     def spoken_waits(what: str) -> ToolOutput:
         return ToolOutput(
-            f"A spoken {what} doesn't act here: the desk panel can't tell who is speaking. Ask "
-            "him to type it in this chat on his phone, or to use Today on the Food page.",
+            f"A spoken {what} doesn't act from this device: only his own desk panel or his "
+            "enrolled watch or phone is known to be him. Ask him to type it in this chat on his "
+            "phone, or to use Today on the Food page.",
             result_brief="waiting on the phone",
         )
 
@@ -950,7 +965,7 @@ def build_food_log_handlers(
         refusal = _turn_refusal(ctx)
         if refusal is not None:
             return ToolOutput(refusal, result_brief="refused")
-        if ctx.spoken and not SPOKEN_APPROVAL:
+        if _voice_held(ctx, True):
             return spoken_waits("yes")
         if not is_affirmative(ctx.owner_words[0], verbal=True):
             return ToolOutput(
@@ -1016,7 +1031,7 @@ def build_food_log_handlers(
         refusal = _turn_refusal(ctx)
         if refusal is not None:
             return ToolOutput(refusal, result_brief="refused")
-        if ctx.spoken and not SPOKEN_APPROVAL:
+        if _voice_held(ctx, True):
             return spoken_waits("no or undo")
         if not is_negative(ctx.owner_words[0]):
             return ToolOutput(

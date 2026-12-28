@@ -106,7 +106,7 @@ async def _stray_owner(maker: Maker) -> str:
     return str(pid)
 
 
-async def _desk(maker: Maker) -> PrincipalInfo:
+async def _desk(maker: Maker, role: str = "display") -> PrincipalInfo:
     from jbrain.devices import service as devices
     from jbrain.devices.repo import SqlDeviceRepo
 
@@ -114,7 +114,7 @@ async def _desk(maker: Maker) -> PrincipalInfo:
         SqlDeviceRepo(maker),
         OWNER,
         f"panel desk-{uuid.uuid4().hex[:6]}",
-        device_role="display",  # type: ignore[arg-type]
+        device_role=role,  # type: ignore[arg-type]
     )
     async with scoped_session(maker, OWNER) as s:
         pid = (
@@ -254,3 +254,46 @@ async def test_a_misfiled_thread_is_rehomed_by_the_migration_and_by_the_runtime(
     assert found == dave
     assert await _session_owner(maker, dave) == pwa
     assert await proposal_owner(dave) == pwa
+
+
+async def _switch_on(maker: Maker, panel: PrincipalInfo) -> None:
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text(
+                "INSERT INTO app.endpoint_panel (subject_id, agent_access)"
+                " VALUES (CAST(:s AS uuid), true)"
+                " ON CONFLICT (subject_id) DO UPDATE SET agent_access = true"
+            ),
+            {"s": panel.subject_id},
+        )
+
+
+async def test_only_his_own_switched_on_desk_panel_speaks_as_the_owner(
+    maker: Maker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Food log takes a spoken yes as his only from his desk panel: a `display` he switched
+    on, asked of Postgres at the turn's start. The twins' `jpet` panels never are, even with
+    the flag set on their row, and a panel he never switched on isn't either."""
+    if await owner_principal_id(maker) is None:
+        await _pwa_owner(maker)
+    sessions = AgentSessionRepo(maker)
+    monkeypatch.setattr(agent_api, "get_agent_sessions", lambda request: sessions)
+    bodies: list[Any] = []
+
+    async def chat(request: Any, principal: PrincipalInfo, body: Any) -> Any:
+        bodies.append(body)
+        return SimpleNamespace(headers={})
+
+    monkeypatch.setattr(agent_api, "chat", chat)
+    request = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(session_maker=maker, live_turns={}))
+    )
+    mine = await _desk(maker)
+    await _switch_on(maker, mine)
+    off = await _desk(maker)
+    twin = await _desk(maker, "jpet")
+    await _switch_on(maker, twin)
+    for panel in (mine, off, twin):
+        await panel_agent.start_turn(request, panel, "jerv", "yes", fresh=False)  # type: ignore[arg-type]
+    assert [b.spoken for b in bodies] == [True, True, True]
+    assert [b._owner_voice for b in bodies] == [True, False, False]  # noqa: SLF001

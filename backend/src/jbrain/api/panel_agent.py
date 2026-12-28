@@ -14,7 +14,9 @@ request can change: that the caller's subject was flashed as a `display` (the tw
 own row and writes none (migration 0233), so nothing the firmware sends can open it.
 
 NOTHING IS APPROVED HERE. A Proposal the agent stages waits for the owner's tap in the PWA; an
-`ask_owner` question waits for his answer there. The panel only says so out loud.
+`ask_owner` question waits for his answer there. The panel only says so out loud. The one voice
+act is the Food log's: a panel that passes the gate is his own voice (`ChatRequest._owner_voice`),
+so his spoken yes to a meal's total, or his undo, logs as typed (FOOD_TRACKER_PLAN.md).
 
 Rules: the LLM is reached only through the agent loop the PWA uses (#1); every query runs on an
 RLS-scoped session (#3); the TTS and STT are the on-box services the panels already use.
@@ -363,9 +365,12 @@ async def start_turn(
     session_id = await panel_thread(
         maker, sessions, owner_ctx, principal.subject_id, agent, fresh=fresh
     )
-    return await chat_turn(
-        request, owner, agent_api.ChatRequest(session_id=session_id, message=heard, spoken=True)
-    )
+    body = agent_api.ChatRequest(session_id=session_id, message=heard, spoken=True)
+    # His own desk panel, asked of Postgres again rather than trusted from the route: only a
+    # `display` he switched on is his voice (owner, 2026-12-28: "the desk panel that I talk to,
+    # that it's not the kid's desk panel, is always just me"). The twins' panels are `jpet`.
+    body._owner_voice = await agent_allowed(maker, principal)  # noqa: SLF001
+    return await chat_turn(request, owner, body)
 
 
 async def chat_turn(request: Request, owner: PrincipalInfo, body: Any) -> Started:

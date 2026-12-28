@@ -409,3 +409,19 @@ def test_no_request_can_set_the_marker() -> None:
         {"session_id": "s", "message": "hi", "_user_marker": {"talk_began": "x"}}
     )
     assert body._user_marker is None  # noqa: SLF001
+
+
+def test_each_watch_turn_is_the_owners_own_voice(box: SimpleNamespace) -> None:
+    """His enrolled watch, matched by the owner-device guard: the Food log takes its yes as his."""
+    talk = _talk(box).headers["x-talk-id"]
+    _talk(box, talk)
+    assert all(b.spoken and b._owner_voice for b in box.bodies)  # noqa: SLF001
+
+
+def test_no_request_can_claim_the_owners_voice() -> None:
+    from jbrain.api.agent import ChatRequest
+
+    body = ChatRequest.model_validate(
+        {"session_id": "s", "message": "yes", "spoken": True, "_owner_voice": True}
+    )
+    assert body.spoken and body._owner_voice is False  # noqa: SLF001

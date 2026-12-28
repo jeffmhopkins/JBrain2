@@ -618,6 +618,11 @@ class ToolContext:
     # A turn whose answer is read aloud (the desk panel, the watch) and the helpers it starts:
     # a tool that holds health data refuses there, since a room can hear what a screen hides.
     spoken: bool = False
+    # A spoken turn the SERVER traced to the owner's own device: his desk panel (a `display`
+    # whose agent switch he turned on, `panel_agent.agent_allowed`) or his enrolled watch or
+    # phone (`OwnerDeviceGuard`). Never from a request body or the model; helpers never carry
+    # it. The Food log lets such a turn's yes, undo or clear-cut entry act as a typed one.
+    owner_voice: bool = False
     tree: TreeState | None = None
     run_id: str | None = None
     # The helpers a streaming root turn runs beside jerv (agent/crew.py). Unset off the
@@ -1333,10 +1338,13 @@ class AgentLoop:
         self._location_access: LocationPass | None = None
         self._notes_may_ask = False
         self._spoken = False
+        self._owner_voice = False
 
-    def speak_aloud(self, spoken: bool) -> None:
-        """Whether this turn's answer is spoken, for `ToolContext.spoken`."""
+    def speak_aloud(self, spoken: bool, *, owner_voice: bool = False) -> None:
+        """Whether this turn's answer is spoken, for `ToolContext.spoken`, and whether the
+        server traced its voice to the owner's own device, for `ToolContext.owner_voice`."""
         self._spoken = spoken
+        self._owner_voice = spoken and owner_voice
 
     def hear_owner(self, texts: Sequence[str]) -> None:
         """The owner's own messages in this chat, for `ToolContext.owner_words`."""
@@ -1651,6 +1659,7 @@ class AgentLoop:
             agent_session_id=agent_session_id,
             persona_tools=frozenset(tools_allow) if tools_allow is not None else None,
             spoken=self._spoken,
+            owner_voice=self._owner_voice,
             health_stats=self._health_stats,
             location_access=self._location_access,
             model_override=self._model_override,
@@ -2078,6 +2087,7 @@ class AgentLoop:
             agent_session_id=agent_session_id,
             persona_tools=frozenset(tools_allow) if tools_allow is not None else None,
             spoken=self._spoken,
+            owner_voice=self._owner_voice,
             health_stats=self._health_stats,
             location_access=self._location_access,
             model_override=self._model_override,
@@ -2992,6 +3002,7 @@ class AgentLoop:
             agent_session_id=agent_session_id,
             persona_tools=frozenset(tools_allow) if tools_allow is not None else None,
             spoken=self._spoken,
+            owner_voice=self._owner_voice,
             health_stats=self._health_stats,
             location_access=self._location_access,
             model_override=self._model_override,
