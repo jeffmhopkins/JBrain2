@@ -1082,5 +1082,9 @@ async def reset_after_restart(
         ended_at=_now_iso(),
         updated_at=_now_iso(),
     )
+    if _changes_build(status) and not status.get("gufo_build_restored"):
+        # The build it was moving to never passed its smoke test, and the setting may name it.
+        with contextlib.suppress(Exception):
+            await store.set_llm_local_gufo_build(ctx, status["gufo_build_previous"])
     with contextlib.suppress(Exception):
         await store.set_llm_local_engine_switch(ctx, status)

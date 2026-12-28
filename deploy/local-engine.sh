@@ -134,6 +134,9 @@ _le_next_mark() {
 # over it. Returns 1 when the current engine did not build, 2 when only the next one did not.
 _le_build_images() {
   _le_src_rc=0
+  # Gone while the tag may point at an image without the next build, so a build cut short leaves
+  # the api on the current one.
+  rm -f "$LOCAL_ENGINE_NEXT_MARKER"
   # shellcheck disable=SC2086  # the runner is a deliberately word-split command prefix.
   $LOCAL_ENGINE_BUILD_RUNNER docker compose --profile "$LOCAL_ENGINE_SERVICE" build "$LOCAL_ENGINE_SERVICE" \
     || _le_src_rc=1
@@ -484,8 +487,8 @@ local_engine_keep_room() {
 # The update's engine decision, run once after the image build (update-inner.sh). Sets:
 #   SELECTED_ENGINE, ENGINE  gufo, the only engine
 #   GUFO_READY               "1" when a Gufo model is installed and its image exists
-#   GUFO_BUILT               "1" when the image was built here, both engines, so it holds this
-#                            source
+#   GUFO_BUILT               "1" when the current engine's image was built here, so it holds
+#                            this source
 #
 # The image is BUILT here, bounded, only when a Gufo model is installed (LOCAL_MODELS) or queued
 # for install and not queued for removal — a box that never provisions it never builds it, and
@@ -515,9 +518,9 @@ local_engine_select() {
       local_engine_say "a Gufo model is installed or queued — building the gufo engine image"
       _le_images=0
       _le_build_images || _le_images=$?
-      # Built only when both are, so an update whose next build failed is not the one the next
-      # update keeps the engine from: that one builds it again.
-      [ "$_le_images" -ne 0 ] || GUFO_BUILT=1
+      # A failed next build counts as done: trying it again on every update would take the
+      # current engine down each time. A change to its inputs, or an engine refresh, tries again.
+      [ "$_le_images" -eq 1 ] || GUFO_BUILT=1
       [ "$_le_images" -ne 1 ] \
         || local_engine_say "WARNING: the gufo image did not build — keeping its previous image, if any"
       GUFO_READY="$(local_engine_ready)"

@@ -181,6 +181,7 @@ RUN set -eux; \
     nix build --impure -L -f /jbrain/nix/tests.nix --argstr src /src/gufo --out-link /tests; \
     tail -n 3 /tests/ctest-mem-qwen4exp.log /tests/ctest-text-model-runner.log
 
+# The source file's first line, the upstream commit, is what the api shows for this build.
 RUN set -eux; \
     nix build --impure -L -f /jbrain/nix/package.nix --argstr src /src/gufo \
         --argstr extensions "${GUFO_EXTENSIONS}" --out-link /gufo; \
@@ -191,8 +192,8 @@ RUN set -eux; \
     mkdir -p /out/opt; \
     ln -s "$(readlink -f /gufo)" /out/opt/gufo-next; \
     printf '%s\n' "${rocr}" > /out/opt/gufo-next-rocr.txt; \
-    git -C /src/gufo log -1 --format='%H %s' > /out/opt/gufo-next-source.txt; \
-    git -C /src/gufo log -1 --format='%H %s' HEAD~1 >> /out/opt/gufo-next-source.txt
+    git -C /src/gufo log -1 --format='%H %s' HEAD~1 > /out/opt/gufo-next-source.txt; \
+    git -C /src/gufo log -1 --format='%H %s' >> /out/opt/gufo-next-source.txt
 
 # Only the store paths the current engine's closure lacks. Both sources pin one nixpkgs, so most
 # of ROCm is the same paths, and a second copy would double a multi-gigabyte layer.

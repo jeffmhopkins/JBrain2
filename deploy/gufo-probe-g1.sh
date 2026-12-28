@@ -122,7 +122,9 @@ rm -f "$SCRATCH"/greedy-*.log "$SCRATCH/bench.log" "$SCRATCH/gputests.log"
 log "building the patched Gufo image and its GPU tests from this checkout"
 started=$(date +%s)
 build_rc=0
-# This re-tags jbrain2-gufo:local from this checkout, the same image an update builds.
+# This re-tags jbrain2-gufo:local from this checkout: the current engine alone, so the api must
+# stop offering the next one (deploy/local-engine.sh) until an update builds it again.
+rm -f local-models/gufo-next.txt
 quiet timeout "$(budget)" docker compose --profile gufo build gufo || build_rc=$?
 engine_s=$(( $(date +%s) - started ))
 tests_rc=0

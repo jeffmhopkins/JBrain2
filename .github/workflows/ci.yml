@@ -687,7 +687,7 @@ jobs:
           persist-credentials: false
       - run: |
           set -euo pipefail
-          repo="$(sed -n 's/^ARG GUFO_REPO=//p' deploy/Dockerfile.gufo)"
+          repo="$(sed -n 's/^ARG GUFO_REPO=//p' deploy/Dockerfile.gufo | head -n 1)"
           git clone --filter=blob:none "$repo" "$RUNNER_TEMP/gufo"
           git -C "$RUNNER_TEMP/gufo" checkout --detach "$(tr -d '[:space:]' < deploy/patches/gufo/PIN)"
           bash deploy/patches/gufo/apply-gufo-patches.sh "$RUNNER_TEMP/gufo"
@@ -723,7 +723,7 @@ jobs:
           git -C "$rs" checkout -q FETCH_HEAD
           git -C "$rs/projects/rocr-runtime" apply --check --whitespace=nowarn "$patch"
           gufo="$RUNNER_TEMP/gufo"
-          git clone -q --filter=blob:none "$(sed -n 's/^ARG GUFO_REPO=//p' deploy/Dockerfile.gufo)" "$gufo"
+          git clone -q --filter=blob:none "$(sed -n 's/^ARG GUFO_REPO=//p' deploy/Dockerfile.gufo | head -n 1)" "$gufo"
           git -C "$gufo" checkout -q --detach "$(tr -d '[:space:]' < deploy/patches/gufo/PIN)"
           cmp "$patch" "$gufo/.devops/nix/patches/rocr-fixed-cwsr-rocm10.patch" \
             || { echo "::error::the ComfyUI runtime patch no longer matches Gufo's at PIN"; exit 1; }
@@ -813,7 +813,7 @@ jobs:
             head -n 3 version.txt
           done
           docker run --rm --network none --entrypoint head jbrain2-gufo:next -n 1 /opt/gufo-next-source.txt \
-            | grep .
+            | grep "^$(tr -d '[:space:]' < deploy/patches/gufo-next/PIN) "
           touch gufo-next-image-built
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.built.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4

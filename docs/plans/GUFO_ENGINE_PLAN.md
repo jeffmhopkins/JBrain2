@@ -918,8 +918,9 @@ main at `deploy/patches/gufo-next/PIN` with the same twelve patches ported to it
   engine first (the Dockerfile's `runtime` stage, which nothing in the next one's stages can
   invalidate), then `with-next` over the same tag only if that succeeds. It then reads the image
   and writes `local-models/gufo-next.txt`, which is how the api knows. Without that file the switch
-  is refused and the config names the current program, whatever the setting says. An update whose
-  next build failed is not recorded as finished, so the following update tries again.
+  is refused and the config names the current program, whatever the setting says. A next build
+  that failed is tried again when its files change or the engine is refreshed, not on every update,
+  which would take the current engine down each time.
 - **What the port changed.** Upstream moved the text scheduler from C++ to Rust, so 0010 and 0011
   carry their two request flags through its new lanes. It also folded the two frames of a video pair
   into one weight, so 0008 brings the second frame's weight back in its own kernel, with a

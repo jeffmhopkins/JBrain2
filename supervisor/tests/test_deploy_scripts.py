@@ -2924,7 +2924,7 @@ def test_select_survives_a_failed_build(tmp_path: Path) -> None:
 
 # The next Gufo, built beside the current one (GUFO_ENGINE_PLAN G8).
 
-_NEXT_SOURCE = "c887aed9 jbrain: Gufo patches"
+_NEXT_SOURCE = "c887aed9 perf: upstream's own commit"
 _NEXT_BUILD = "build --target with-next -t jbrain2-gufo:local"
 
 
@@ -2954,7 +2954,7 @@ def test_the_next_gufo_is_built_after_the_current_one_and_offered(
 
 def test_a_next_gufo_that_does_not_build_leaves_the_current_one(tmp_path: Path) -> None:
     """The engine every box runs is ready all the same, the api is told there is no
-    other to choose, and the next update builds again instead of keeping this one."""
+    other to choose, and the next update can keep this engine up."""
     marker = _marker(tmp_path, "an older next build\n")
     proc, _ = _run_engine(
         tmp_path,
@@ -2963,7 +2963,7 @@ def test_a_next_gufo_that_does_not_build_leaves_the_current_one(tmp_path: Path) 
         **_GUFO_INSTALLED,
     )
     assert proc.returncode == 0, proc.stderr
-    assert "G=1" in proc.stdout and "built:." in proc.stdout
+    assert "G=1" in proc.stdout and "built:1." in proc.stdout
     assert "the next Gufo did not build" in proc.stdout
     assert not marker.exists()
 
@@ -2982,6 +2982,17 @@ def test_a_failed_current_build_keeps_whatever_its_old_image_holds(
     assert proc.returncode == 0, proc.stderr
     assert not any(_NEXT_BUILD in c for c in calls), "it would replace the old image"
     assert marker.exists()
+
+
+def test_no_next_gufo_is_offered_while_the_image_is_being_built(tmp_path: Path) -> None:
+    """An updater that dies mid-build has moved the tag off the image that had it."""
+    _marker(tmp_path, _NEXT_SOURCE)
+    proc, _ = _run_engine(
+        tmp_path,
+        "LOCAL_ENGINE_BUILD_RUNNER=seen\nseen() { ls local-models; }\n_le_build_images",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "gufo-next.txt" not in proc.stdout
 
 
 def test_uninstalling_gufo_drops_the_next_builds_marker(tmp_path: Path) -> None:

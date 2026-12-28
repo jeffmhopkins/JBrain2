@@ -8,7 +8,7 @@ import pytest
 
 from jbrain.llm import engine as engines
 from jbrain.llm import llama_swap_config, local_catalog
-from jbrain.llm.engine_switch import EngineSwitcher, SwitchRefused
+from jbrain.llm.engine_switch import EngineSwitcher, SwitchRefused, reset_after_restart
 from tests.unit.fakes import FakeLocalGateway, FakeSettingsStore
 from tests.unit.test_engine_switch import (  # noqa: F401 - fixtures
     _FAST,
@@ -104,6 +104,17 @@ async def test_a_next_build_that_fails_its_smoke_puts_the_current_one_back(state
     assert status["stage"] == "rolled_back"
     assert store.values["llm_local_gufo_build"] == "current"
     assert "Gufo build put back to current" in status["notes"]
+
+
+async def test_a_restart_mid_switch_puts_the_untried_build_back() -> None:
+    """It never passed its smoke test, so nothing may leave it as the one that serves."""
+    store = FakeSettingsStore()
+    await store.set_llm_local_gufo_build(None, "next")
+    switch: dict[str, Any] = {"id": "a", "stage": "loading"}
+    switch |= {"gufo_build": "next", "gufo_build_previous": "current"}
+    await store.set_llm_local_engine_switch(None, switch)
+    await reset_after_restart(store, None)  # type: ignore[arg-type]
+    assert store.values["llm_local_gufo_build"] == "current"
 
 
 async def test_the_next_build_is_refused_until_the_image_holds_it() -> None:
