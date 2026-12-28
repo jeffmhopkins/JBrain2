@@ -3656,3 +3656,34 @@ def test_outside_seed_marks_a_replayed_ask_dave_turn_in_its_window() -> None:
     old = [("user", ()), ("assistant", ()), *[("user", ()), ("assistant", ())] * 3]
     marked = [True, *[False] * 7]
     assert outside_seed(old, text_history=[], attachments=False, marked=marked) == []
+
+
+async def test_a_turn_that_reads_health_is_held_to_the_box(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Brain chats hold the medical history by default (owner, 2026-12-28): every model call of
+    # a turn that reads `health` carries local_only, beside the loop's slot pin; any other
+    # turn's call is exactly as before.
+    turns = [LlmTurn("done", (), "end_turn", LlmUsage(5, 5))]
+    seen: list[dict[str, Any]] = []
+    for scopes, slot in ((("general", "health"), SlotRole.SCHEDULED), (("general",), None)):
+        router, _ = stream_router_with(list(turns))
+        real = router.converse_stream
+
+        def spy(*a: Any, _real: Any = real, **kw: Any) -> Any:
+            seen.append(kw)
+            return _real(*a, **kw)
+
+        monkeypatch.setattr(router, "converse_stream", spy)
+        loop = AgentLoop(router, registry_with(), slot_role=slot)
+        _ = [
+            e
+            async for e in loop.run_stream(
+                session=OWNER,
+                scopes=scopes,
+                conversation=[UserMessage(text="hi")],
+                context_window=1_000_000,
+            )
+        ]
+    assert seen[0]["local_only"] is True and seen[0]["slot_role"] is SlotRole.SCHEDULED
+    assert "local_only" not in seen[1] and "slot_role" not in seen[1]

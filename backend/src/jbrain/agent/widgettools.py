@@ -34,6 +34,7 @@ from jbrain.agent.chat_images import (
     UndecodableImage,
     id_prefix,
     persist_chat_image,
+    sniff_image_media_type,
 )
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.futuretasktools import outside_source
@@ -109,6 +110,7 @@ from jbrain.agent.widgets import (
     utcnow,
     watch_wake,
 )
+from jbrain.db.session import scoped_session
 from jbrain.htmlrender import HtmlRenderClient, HtmlRenderError
 from jbrain.models.pad import PadRepo
 from jbrain.pysandbox import PySandboxClient, PySandboxError, Ran
@@ -118,7 +120,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-    from jbrain.agent.attachments import TurnAttachmentRepo
+    from jbrain.agent.attachments import AttachmentInfo, TurnAttachmentRepo
     from jbrain.db.session import SessionContext
     from jbrain.models.images import GeneratedImageRepo
     from jbrain.storage import BlobStore
@@ -539,16 +541,23 @@ class WidgetRunner:
             ref, wanted = _file_ref(item)
             kind, _, rest = ref.rpartition(":")
             prefix = id_prefix(rest)
-            if kind.lower() not in ("", "att") or prefix is None or not _whole_or_short(prefix):
+            if (
+                kind.lower() not in ("", "att", "img")
+                or prefix is None
+                or not _whole_or_short(prefix)
+            ):
                 raise WidgetRefused(
-                    f"files: {ref!r} is not one of this chat's files; give att:<id> as"
-                    " find_artifacts lists them."
+                    f"files: {ref!r} is not one of this chat's files; give att:<id> or img:<id>"
+                    " as find_artifacts lists them."
                 )
-            info = await (
-                self._attachments.get(att_ctx, prefix)
-                if len(prefix) == 36
-                else self._attachments.get_by_prefix(att_ctx, session_id, prefix)
-            )
+            if kind.lower() == "img":
+                info = await self._picture_file(owner, session_id, prefix)
+            else:
+                info = await (
+                    self._attachments.get(att_ctx, prefix)
+                    if len(prefix) == 36
+                    else self._attachments.get_by_prefix(att_ctx, session_id, prefix)
+                )
             # RLS scopes a read by domain, not by chat: another chat's file is a miss here.
             if info is None or info.session_id != session_id:
                 raise WidgetRefused(f"files: no file {ref} in this chat.")
@@ -566,6 +575,51 @@ class WidgetRunner:
                 f"a widget's files come to at most {MAX_FILES_BYTES // 1_000_000} MB in all."
             )
         return tuple(out)
+
+    async def _picture_file(
+        self, owner: SessionContext, session_id: str, prefix: str
+    ) -> AttachmentInfo | None:
+        """A picture made or kept in THIS chat (a painted one, a grabbed frame) as one of its
+        files: copied in as a shelved attachment, so a run, the library's pack and a copy's
+        unpack all carry it the way they carry an upload (owner, 2026-12-28: pictures to spice
+        up Brain's widgets). A picture row carries no domain, so the chat it was made in is
+        the fence; another chat's picture is a miss. A save that names it again reuses the
+        copy rather than adding another."""
+        if self._attachments is None:
+            return None
+        async with scoped_session(self._maker, owner) as db:
+            row = await (
+                self._images.get(db, prefix)
+                if len(prefix) == 36
+                else self._images.get_by_prefix(db, prefix)
+            )
+        if row is None or str(row.agent_session_id) != session_id:
+            return None
+        write = await self._attachments.session_write_context(owner, session_id)
+        if write is None:
+            return None
+        att_ctx, att_domain = write
+        filename = f"img-{str(row.id)[:8]}"
+        for kept in await self._attachments.list_for_session(att_ctx, session_id):
+            if kept.sha256 == row.blob_sha256 and kept.filename.startswith(filename):
+                return kept
+        try:
+            data = await self._blobs.get(row.blob_sha256)
+        except FileNotFoundError:
+            return None
+        media_type = sniff_image_media_type(data)
+        if media_type is None:
+            return None
+        return await self._attachments.add(
+            att_ctx,
+            session_id,
+            sha256=row.blob_sha256,
+            filename=f"{filename}.{media_type.rpartition('/')[2]}",
+            media_type=media_type,
+            size_bytes=len(data),
+            domain_code=att_domain,
+            shelved=True,
+        )
 
     async def _load_files(self, scoped: SessionContext, widget: Widget) -> dict[str, bytes] | str:
         """The widget's files as their bytes, read again under the chat's attachment context on
@@ -628,6 +682,14 @@ class WidgetRunner:
         if shot.clipped:
             notes.append("The card ran past the size cap and its bottom was cut off.")
         return str(row.id), notes, None
+
+
+def holds_web(ctx: ToolContext) -> bool:
+    """Whether this turn's agent reads the web. Brain doesn't (owner, 2026-12-28: its widgets
+    stay on the box), so a widget saved or added there fetches nothing: the medical history a
+    Brain chat holds never sits beside an outbound request. The approval card's routes run
+    only what a save here could keep, so the gate at the save is the whole of it."""
+    return "web_fetch" in ctx.agent_tools
 
 
 def _file_ref(item: object) -> tuple[str, str]:
@@ -959,6 +1021,12 @@ def build_widget_handlers(
                     f"No library widget {ref!r} that this chat can use; widget"
                     " action=library_find lists them with their ids."
                 )
+            if item.sources and not holds_web(ctx):
+                return ToolOutput(
+                    f"{item.title or item.name} reads {_hosts(item.sources)}, and this chat has"
+                    " no internet, so it can't be added here. Add it in a Research chat.",
+                    result_brief="refused",
+                )
             # The sources were allowed when the owner saved it, so his own turn adds it outright
             # even after outside text; an unattended turn still gets his card. A copy that
             # carries pad files turns this chat's pad on, which reads this chat's own work, so
@@ -1256,6 +1324,13 @@ def build_widget_handlers(
         alert_template = check_alert_template(arguments.get("alert_template"))
         alert_hold = check_hold(arguments.get("alert_hold"))
         title = check_title(arguments.get("title"))
+        if arguments.get("sources") and not holds_web(ctx):
+            return ToolOutput(
+                "This chat has no internet, so a widget here takes no sources: save it without"
+                " them, reading this chat's pad (pad: true) or its files and pictures (files)."
+                " Put fresh numbers in the pad first, from a read tool's to_pad or run_python.",
+                result_brief="refused",
+            )
         sources = await check_sources(
             arguments.get("sources"), ctx, controls=controls, host_check=host_check
         )

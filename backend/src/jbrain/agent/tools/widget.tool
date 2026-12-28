@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 8
+version: 9
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -45,7 +45,8 @@ params:
         the code reads it by, e.g. {"name": "aircraft.json", "url": "https://..."}. Use only
         addresses the owner gave or a search or fetch produced. They are fixed: nothing the
         code computes changes them, so change a source by saving again. Empty for a widget
-        that only computes (a countdown).
+        that only computes (a countdown), and always empty in a chat with no internet, where
+        a widget reads only its pad and files.
     code:
       type: string
       description: >-
@@ -81,8 +82,9 @@ params:
         type: string
       description: >-
         For save, optional: up to 5 of this chat's files (uploads or save_file downloads, as
-        att:<id>, the way run_python's artifacts takes them), 2 MB in all, handed to every run
-        as artifacts/<name>; the save's result names each path (att-<id8>-<stem>.<ext>, as
+        att:<id>, the way run_python's artifacts takes them, or a picture made in this chat,
+        as img:<id>), 2 MB in all, handed to every run as artifacts/<name>; put a picture on
+        the card as a base64 data: URL; the save's result names each path (att-<id8>-<stem>.<ext>, as
         run_python names them). To pick the name, write "att:<id> as tle.txt" (a short file
         name, one extension). A file deleted later
         makes the run fail until you save without it. Adding or changing files needs the

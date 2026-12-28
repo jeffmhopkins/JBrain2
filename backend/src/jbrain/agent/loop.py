@@ -1281,6 +1281,21 @@ async def _with_live(
             await closer()
 
 
+class TurnPin(SlotPin, total=False):
+    local_only: bool
+
+
+def _turn_pin(pin: SlotPin, scopes: Sequence[str]) -> TurnPin:
+    """The loop's slot pin, plus the router keyword that holds a turn to the box's own models
+    when it reads the `health` domain (owner, 2026-12-28: Brain chats hold the whole medical
+    history by default). Without `health` it is the pin alone, so every other turn's call, and
+    a test fake without the keyword, is unchanged."""
+    out = TurnPin(**pin)
+    if "health" in scopes:
+        out["local_only"] = True
+    return out
+
+
 class AgentLoop:
     def __init__(
         self,
@@ -1324,6 +1339,9 @@ class AgentLoop:
         # in jerv's slot and evict its prefix. None keeps the task's default (interactive) and
         # the router call exactly as it was, so a caller that names no role changes nothing.
         self._slot_pin: SlotPin = slot_pin(slot_role)
+        # Set per turn from its read scopes (`_turn_pin`): a turn that reads medical records runs
+        # on the box's own models, whatever `agent.turn` is routed to.
+        self._turn_pin: TurnPin = _turn_pin(self._slot_pin, ())
         # The role named on every UsageEvent, so the meter knows which slot this fill is.
         self._slot_name: str = role_for(task, slot_role).value
         self._tool_images = False
@@ -1551,7 +1569,7 @@ class AgentLoop:
                 strength=SYSTEM_STRENGTH,
                 effort_override=effort,
                 spec_override=self._model_override,
-                **self._slot_pin,
+                **self._turn_pin,
             )
             return plain, plain.reasoning
         turn: LlmTurn | None = None
@@ -1569,7 +1587,7 @@ class AgentLoop:
             strength=SYSTEM_STRENGTH,
             effort_override=effort,
             spec_override=self._model_override,
-            **self._slot_pin,
+            **self._turn_pin,
         ):
             if isinstance(part, TextChunk):
                 if part.text:
@@ -1646,6 +1664,7 @@ class AgentLoop:
         helper: HelperLink | None = None,
     ) -> AgentResult:
         scopes = tuple(scopes)
+        self._turn_pin = _turn_pin(self._slot_pin, scopes)
         hidden = await self._hidden()
         tools = self._registry.schemas_for(scopes, tools_allow, hidden=hidden)
         allowed = self._registry.allowed_names(scopes, tools_allow, hidden=hidden)
@@ -2061,6 +2080,7 @@ class AgentLoop:
                 yield ev
             return
         scopes = tuple(scopes)
+        self._turn_pin = _turn_pin(self._slot_pin, scopes)
         # The selected agent supplies its persona prompt and tool allowlist
         # (docs/reference/ASSISTANT.md "Agent selection"); the default is the Full Brain curator.
         system_prompt = system or SYSTEM_PROMPT
@@ -2224,7 +2244,7 @@ class AgentLoop:
                     effort_override=self._effort_override,
                     spec_override=self._model_override,
                     stop_args=TaskListWatch().feed,
-                    **self._slot_pin,
+                    **self._turn_pin,
                 )
             )
             # While helpers run, their events reach the owner as jerv writes, not only when jerv
@@ -2872,6 +2892,7 @@ class AgentLoop:
         the ordinary per-turn budget, NOT the self-improvement budget (a live
         interactive turn must not be starved by a nightly eval)."""
         scopes = tuple(scopes)
+        self._turn_pin = _turn_pin(self._slot_pin, scopes)
         budget = [self._g.max_cost_tokens]  # mutable: shared remaining cap across attempts
         incumbent: list[tuple[_BufferedTurn, VerificationResult] | None] = [None]
 
@@ -3050,7 +3071,7 @@ class AgentLoop:
                 strength=SYSTEM_STRENGTH,
                 effort_override=self._effort_override,
                 spec_override=self._model_override,
-                **self._slot_pin,
+                **self._turn_pin,
             )
             spent = _billable_tokens(turn)
             budget[0] -= spent

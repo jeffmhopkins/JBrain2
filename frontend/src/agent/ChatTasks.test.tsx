@@ -255,9 +255,16 @@ describe("the chat's Tasks tab", () => {
     expect(screen.getByText("Waits for your OK on its card")).toBeTruthy();
   });
 
-  it("reads nothing for a chat no agent but jerv works in", async () => {
-    const calls = stub([watch()], [widget()]);
+  it("reads a Brain chat's widgets too", async () => {
+    const calls = stub([], [widget()]);
     render(<Tab agent="curator" />);
+    await waitFor(() => expect(calls.watches).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("button", { name: "Run Airspace sweep" })).toBeTruthy();
+  });
+
+  it("reads nothing for a chat no agent but Research or Brain works in", async () => {
+    const calls = stub([watch()], [widget()]);
+    render(<Tab agent="teacher" />);
     expect(screen.getByText(/Nothing runs on its own here yet/)).toBeTruthy();
     expect(calls.watches).not.toHaveBeenCalled();
     expect(calls.tasks).not.toHaveBeenCalled();

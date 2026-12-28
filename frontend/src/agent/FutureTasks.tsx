@@ -17,6 +17,12 @@ import type { ViewProps } from "./views/registry";
 /** The plan's per-chat cap, as the server counts it (futuretasktools.MAX_OPEN_PER_CHAT). */
 const CHAT_MAX = 3;
 
+/** Whether a chat's agent saves widgets and books future work: Research, and Brain since it
+ * gained the widget and future-task tools (2026-12-28). */
+export function booksWork(agent: string | undefined): boolean {
+  return agent === "jerv" || agent === "curator";
+}
+
 export function CalendarIcon({ size = 15 }: { size?: number }): ReactNode {
   return (
     <svg
@@ -753,7 +759,7 @@ export function FutureTasksSection({
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const chatId = chat.id;
-  const jerv = chat.agent === "jerv";
+  const jerv = booksWork(chat.agent);
   const { rows } = useChatFutureTasks(chatId, jerv);
   if (!jerv) return null;
 

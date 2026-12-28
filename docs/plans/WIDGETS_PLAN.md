@@ -559,6 +559,15 @@ dropped; the page browses, and Dave adds when the owner asks. As built in W6 (`a
   copy in it, its files, and any save back out would carry that stamp. So a chat finds and adds
   only items of its own stamped domain, and `WidgetLibrary.add` refuses any other (*It was saved
   from a health chat, so it goes only in a health chat*).
+- **Brain widgets stay on the box** (owner, 2026-12-28, picked on a card: *Brain widgets on-box
+  only*). Brain holds `widget` through `agents.BRAIN_MAKE_TOOLS` but no web, so in a turn
+  without `web_fetch` a save with sources and a library copy that fetches are refused
+  (`widgettools.holds_web`); a Brain widget reads its pad (fresh numbers from a read tool's
+  `to_pad` or `run_python`) and its files. A picture painted or kept in the same chat is one of
+  those files as `img:<id>`: `WidgetRunner._picture_file` copies it in as a shelved attachment
+  of that chat (another chat's picture is a miss, and a re-save reuses the copy), so a run, the
+  library's pack and a copy's unpack carry it like an upload (owner: *"That'll let it spice up
+  some of the widgets"*).
 - **Saving is always the owner's tap.** `widget library_save` (the chat widget's name, a title, a
   description, a topic) only posts the save card (`widget_library_save`), even in the owner's own
   clean turn, since the library is box-wide: the picture, editable Name, Description and Topic,
