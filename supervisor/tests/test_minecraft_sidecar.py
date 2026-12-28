@@ -2896,3 +2896,217 @@ def test_the_bot_pack_is_pinned_to_the_running_builds_betas(
     rig.bds.exit_code = None  # type: ignore[attr-defined]
     rig.bds.started_at = None  # type: ignore[attr-defined]
     assert rig.status()["bot_api"] is None  # what GET /status (and the debug API) show
+
+
+# ---- the bot's verbs and results (MINECRAFT_BOT_PLAN §B1a) -------------------------
+
+
+def _bot_rig(monkeypatch: pytest.MonkeyPatch, on: bool = True):
+    """A rig whose loaded world (slot1) is a flagged test world, its bot switch `on`,
+    with a console that answers each scriptevent as the pack would (`replies`)."""
+    monkeypatch.setattr(server.install, "apply_properties", lambda p, o: None)
+    rig = _world_rig(running=False)
+    _test_world(rig, "slot1")
+    rig.set_experiments("slot1", {"beta_apis": True})
+    if on:
+        rig.set_bot("slot1", True)
+    rig.bds.running = True
+    rig.bds.state = "running"
+    sent: list[str] = []
+    replies: dict[str, Any] = {}
+
+    def command(line: str, **_kw: Any) -> list[str]:
+        sent.append(line)
+        if line.startswith("scriptevent jb:bot "):
+            msg = json.loads(line.removeprefix("scriptevent jb:bot "))
+            answer = replies.get(msg["op"], {"status": "running"})
+            raw = json.dumps({"ev": "bot", "id": msg["id"], **answer})
+            rig.bot.offer(raw)
+        if line.startswith("querytarget"):
+            return replies.get("querytarget", [])
+        return []
+
+    rig.bds.command = command  # type: ignore[attr-defined]
+    return rig, sent, replies
+
+
+def test_a_verb_goes_only_to_the_loaded_bot_world_while_it_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig, sent, _ = _bot_rig(monkeypatch, on=False)
+    with pytest.raises(RuntimeError, match="isn't on"):
+        rig.bot_verb("observe", {})
+    rig.set_bot("slot1", True)
+    rig.bds.state = "stopped"
+    with pytest.raises(RuntimeError, match="isn't running"):
+        rig.bot_verb("observe", {})
+    rig.bds.state = "running"
+    rig.maintenance = True
+    with pytest.raises(RuntimeError):
+        rig.bot_protect([], {"dim": "overworld", "x": 0, "z": 0})
+    assert sent == []
+
+
+def test_a_verb_is_checked_given_a_fresh_id_and_sent_as_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig, sent, replies = _bot_rig(monkeypatch)
+    with pytest.raises(ValueError):
+        rig.bot_verb("collect", {"block": "oak_log", "count": 99})
+    with pytest.raises(ValueError):
+        rig.bot_verb("say", {"text": "/op Mallory"})
+    assert sent == []
+    got = rig.bot_verb("collect", {"block": "oak_log", "count": 5})
+    assert re.fullmatch(r"v[0-9a-f]{16}", got["id"])
+    assert got["result"]["status"] == "running"
+    assert sent == [
+        "scriptevent jb:bot "
+        + json.dumps(
+            {"op": "collect", "id": got["id"], "block": "oak_log", "count": 5},
+            separators=(",", ":"),
+        )
+    ]
+    assert rig.bot_view()["running"] == {"id": got["id"], "verb": "collect"}
+    replies["say"] = {"status": "done", "said": "hi"}
+    said = rig.bot_verb("say", {"text": "hi"})
+    assert rig.bot_result(said["id"], 0)["said"] == "hi"
+    # An id the model makes up, or one never issued, has no result.
+    for vid in ("v0000000000000000", "../etc", "x" * 50):
+        with pytest.raises(KeyError):
+            rig.bot_result(vid, 0)
+
+
+def test_a_verb_the_console_refused_waits_on_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig, _, _ = _bot_rig(monkeypatch)
+
+    def down(_line: str, **_kw: Any) -> list[str]:
+        raise bds.ConsoleError("server is not running")
+
+    rig.bds.command = down  # type: ignore[attr-defined]
+    with pytest.raises(bds.ConsoleError):
+        rig.bot_verb("observe", {})
+    assert rig.bot.running() is None and rig.bot._entries == {}
+
+
+def test_go_to_a_player_reads_where_they_are_from_the_server_never_the_bot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig, sent, replies = _bot_rig(monkeypatch)
+    replies["spawn"] = {"status": "done", "entity": "-4294967297"}
+    rig.bot_verb("spawn", {})
+    with pytest.raises(ValueError, match="isn't online"):
+        rig.bot_verb("go_to", {"player": "Steve42"})
+    rig.bds.players = {"Steve42": {"xuid": "111"}}
+    # The bot shares the name's selector reply here: it is passed over by its id.
+    replies["querytarget"] = [
+        '[x INFO] Target data: [{"dimension":0,"position":{"x":1,"y":64,"z":1},'
+        '"uniqueId":"-4294967297"},{"dimension":0,"position":{"x":30.2,"y":70,'
+        '"z":-8.4},"uniqueId":"-5"}]'
+    ]
+    got = rig.bot_verb("go_to", {"player": "steve42"})
+    assert 'querytarget "Steve42"' in sent
+    msg = json.loads(sent[-1].removeprefix("scriptevent jb:bot "))
+    assert msg["id"] == got["id"]
+    assert (msg["op"], msg["to"]) == ("go_to", {"x": 30.2, "y": 70, "z": -8.4})
+    nether = '[x INFO] [{"dimension":1,"position":{"x":1,"y":2,"z":3}}]'
+    replies["querytarget"] = [nether]
+    with pytest.raises(ValueError, match="overworld"):
+        rig.bot_verb("go_to", {"player": "Steve42"})
+
+
+def test_protected_points_go_over_in_chunks_and_say_when_loaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig, sent, replies = _bot_rig(monkeypatch)
+    replies["protect"] = {"status": "done", "loaded": True}
+    points = [{"dim": "overworld", "x": i, "y": 64, "z": 0} for i in range(100)]
+    here = {"dim": "overworld", "x": 5.2, "y": 64, "z": -7.9}
+    got = rig.bot_protect(points, here)
+    assert got == {"points": 100, "chunks": 2, "loaded": True}
+    bodies = [json.loads(s.removeprefix("scriptevent jb:bot ")) for s in sent]
+    assert [(b["op"], b["mode"], b["done"], b.get("center")) for b in bodies] == [
+        ("protect", "replace", False, [5, -8, 0]),
+        ("protect", "add", True, None),
+    ]
+    with pytest.raises(ValueError):
+        rig.bot_protect([{"dim": "mars", "x": 0, "z": 0}], here)
+    with pytest.raises(ValueError, match="center"):
+        rig.bot_protect([], None)
+
+
+def test_the_bot_view_shows_its_body_place_and_running_verb(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig, _, replies = _bot_rig(monkeypatch)
+    assert rig.bot_view() == {
+        "on": True,
+        "spawned": False,
+        "entity": None,
+        "position": None,
+        "running": None,
+        "bot_api": None,
+    }
+    replies["spawn"] = {"status": "done", "entity": "-9"}
+    rig.bot_verb("spawn", {})
+    replies["observe"] = {"status": "done", "entity": "-9", "obs": {"pos": {"x": 4}}}
+    rig.bot_verb("observe", {})
+    view = rig.bot_view()
+    assert (view["spawned"], view["entity"], view["position"]) == (True, "-9", {"x": 4})
+
+
+def test_travel_sampling_skips_the_bot_by_its_id() -> None:
+    reply = [
+        '[x INFO] Target data: [{"dimension":0,"position":{"x":5,"y":64,"z":5},'
+        '"uniqueId":"-77"}]'
+    ]
+    assert server.parse_querytarget(reply, skip=frozenset({"-77"})) is None
+    assert server.parse_querytarget(reply)["x"] == 5.0
+    rig = _world_rig(running=True)
+    rig.bds.state = "running"
+    rig.bds.players = {"Steve42": {"xuid": "111"}}
+    rig.bds.command = lambda c, **_k: reply  # type: ignore[attr-defined]
+    s = rig.bot.issue("spawn")
+    rig.bot.offer(json.dumps({"ev": "bot", "id": s, "status": "done", "entity": "-77"}))
+    assert rig.sample_positions() == 0
+
+
+def test_the_bot_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    import urllib.error
+    import urllib.request
+
+    httpd, _get = _serve(monkeypatch, "s3cret")
+    base = f"http://127.0.0.1:{httpd.server_port}"
+
+    def call(path: str, body: dict[str, Any] | None = None) -> tuple[int, Any]:
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(
+            base + path, data=data, headers={"Authorization": "Bearer s3cret"}
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read())
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read())
+
+    try:
+        rig = server.RIG
+        assert rig is not None
+        code, got = call("/bot")
+        assert code == 200 and got["on"] is False
+        assert call("/bot/verb", {"verb": "observe"})[0] == 409  # no bot world loaded
+        assert call("/bot/result/v0000000000000000?wait_s=0")[0] == 404
+        vid = rig.bot.issue("observe")
+        rig.bot.offer(json.dumps({"ev": "bot", "id": vid, "status": "done"}))
+        code, got = call(f"/bot/result/{vid}?wait_s=1")
+        assert code == 200 and got["status"] == "done"
+        code, got = call(f"/bot/result/{vid}?wait_s=soon")
+        assert code == 400
+        monkeypatch.setattr(rig, "_bot_ready", lambda: None)
+        code, got = call("/bot/verb", {"verb": "collect", "args": {"count": 99}})
+        assert code == 400 and "block" in got["detail"]
+        assert call("/bot/protect", {"points": "everything"})[0] == 400
+        assert call("/bot/protect", {"points": []})[0] == 400  # no center
+    finally:
+        httpd.shutdown()

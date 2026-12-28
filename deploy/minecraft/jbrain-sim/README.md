@@ -24,7 +24,7 @@ message; they are never skipped.
 | --- | --- |
 | `fake_server.mjs` | `@minecraft/server`: players, inventories, equipment, dynamic properties, scriptevents, custom commands, ticks. It is strict where the game is strict: an item read from a container is a copy, so a change only sticks once it is written back. |
 | `fake_server_ui.mjs` | `@minecraft/server-ui`: action and modal forms. A test picks each answer with `forms.answer`. |
-| `fake_server_gametest.mjs` | `@minecraft/server-gametest`, for the bot pack: `spawnSimulatedPlayer` and a `SimulatedPlayer` that records its navigations and moves only when a test moves it. |
+| `fake_server_gametest.mjs` | `@minecraft/server-gametest`, for the bot pack: `spawnSimulatedPlayer` and a `SimulatedPlayer` that records what it was told. It moves only when a test moves it, or, with `auto` on, arrives where it was sent and picks up the drops there. It also breaks, places, eats, chats and respawns. |
 | `replicator_fake.mjs` | `fake_server.mjs` plus placed blocks with states, block containers (chests, hoppers), stack sizes and loaded chunks, for the Replicator. It is installed with `fake_server.mjs` beside it as `base.mjs`. |
 
 The beacon, spawn-point and wormhole tests add the few extra game pieces they need in
@@ -35,14 +35,14 @@ their own file, so the shared fake stays small.
 | Suite | Covers | Run by |
 | --- | --- | --- |
 | `rules.test.mjs` | `rules.js`'s pure rules: the arrow, ownership, the death table, drop fates, unlocks, parsers, and Dave's lines. | `test_minecraft_jbrain_pack.py` |
-| `pack.test.mjs` | `main.js` end to end: the Tricorder beamed and bound, the owner-only arrow, no Tricorder means no Dave, the Power Pack charm's deaths, `/dave` and its menu. | `test_minecraft_jbrain_pack.py` |
+| `pack.test.mjs` | `main.js` end to end: the Tricorder beamed and bound, the owner-only arrow, no Tricorder means no Dave, the Power Pack charm's deaths, `/dave` and its menu, and the box's bot skipped by its id (`botskip.js`). | `test_minecraft_jbrain_pack.py` |
 | `welcome.test.mjs` | Dave's welcome and the first-time beats, played through `main.js`. | `test_minecraft_jbrain_pack.py` |
 | `scan.test.mjs` | The Tricorder's live scan. | `test_minecraft_jbrain_pack.py` |
 | `transport.test.mjs` | Transport on request: the form, the landing check, the burned pack. | `test_minecraft_jbrain_pack.py` |
 | `spawnpoint.test.mjs` | Respawn points and their kinds. | `test_minecraft_jbrain_pack.py` |
 | `beacon.test.mjs` | The No-Spawn Beacon's decision table and sweep, and its unlock. | `test_minecraft_beacon.py` |
 | `replicator.test.mjs` | The Replicator's rules and its script-run furnace. | `test_minecraft_replicator.py` |
-| `bot_rules.test.mjs`, `bot.test.mjs` | The bot pack's rules (messages, walk outcomes, the observation) and `bot.js` end to end. | `test_minecraft_jbrain_bot.py` |
+| `bot_rules.test.mjs`, `bot.test.mjs` | The bot pack's rules (messages, hops, the natural-block allowlist and protected points, tools, recipes, placing, food, reflexes, the observation) and `bot.js` end to end, with every verb, refusal and reflex. | `test_minecraft_jbrain_bot.py` |
 | `wormhole_rules.test.mjs`, `wormhole.test.mjs` | Gate rules, and gates through `main.js`. | `test_minecraft_wormhole.py` |
 
 A new suite only runs once a supervisor test copies and runs it. Add it to the right

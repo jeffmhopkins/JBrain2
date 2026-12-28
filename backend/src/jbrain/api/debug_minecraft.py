@@ -13,6 +13,7 @@ token — snapshots are listed, not downloaded, the same rule as `/debug/backup`
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
@@ -22,8 +23,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.minecraft import WORLD_JOB_TIMEOUT_S
 from jbrain.config import Settings
+from jbrain.minecraft import bot as mc_bot
 from jbrain.minecraft import client as mc
-from jbrain.minecraft import markers, scans, timeline, travel, visited
+from jbrain.minecraft import markers, places, scans, timeline, travel, visited
 
 router = APIRouter(prefix="/debug/minecraft")
 
@@ -405,6 +407,151 @@ async def minecraft_world_bot(
                 409, f"{rec.get('name') or slot} isn't a test world with Beta APIs on"
             )
     return await _sidecar(settings, "POST", f"/worlds/{slot}/bot", json={"on": body.on})
+
+
+# ---- driving the bot by hand (docs/plans/MINECRAFT_BOT_PLAN.md §B1a) -------------------
+
+BotVerb = Literal[
+    "spawn",
+    "despawn",
+    "observe",
+    "go_to",
+    "collect",
+    "craft",
+    "place",
+    "say",
+    "stop",
+    "respawn",
+    "eat",
+]
+_VERB_ID = r"v[0-9a-f]{16}"
+# The wrapper waits at most this long on a result, under the sidecar client's timeout.
+BOT_WAIT_MAX_S = 20.0
+# Protected points go over a few console lines before a collect.
+BOT_PROTECT_TIMEOUT_S = 60.0
+# The observe that fixes where the protected points are sent for answers in a tick or two.
+BOT_OBSERVE_WAIT_S = 5.0
+
+
+class BotVerbIn(BaseModel):
+    verb: BotVerb
+    # Checked by the wrapper, which owns the rules (ids, bounds, counts, say text). Here
+    # only `go_to {place, by}` is turned into coordinates.
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
+async def _bot_world(settings: Settings) -> dict[str, Any]:
+    # The wrapper refuses too; checked here first so nothing is read for an owner world.
+    worlds = await _sidecar(settings, "GET", "/worlds")
+    rec = next((s for s in worlds.get("slots", []) if s.get("active")), None)
+    if rec is None or not (rec.get("test") and rec.get("bot")):
+        raise HTTPException(409, "the loaded world isn't a test world with the bot on")
+    return rec
+
+
+async def _bot_spot(settings: Settings) -> dict[str, Any]:
+    # A fresh observe, never the wrapper's last-seen position: the set is only good for
+    # the window around where the bot stands now, and the pack holds collect and place to
+    # that window.
+    sent = await _sidecar(settings, "POST", "/bot/verb", json={"verb": "observe", "args": {}})
+    vid = sent.get("id")
+    if not isinstance(vid, str) or not re.fullmatch(_VERB_ID, vid):
+        raise HTTPException(409, "the wrapper didn't take the observe")
+    got = await _sidecar(
+        settings,
+        "GET",
+        f"/bot/result/{vid}",
+        params={"wait_s": BOT_OBSERVE_WAIT_S},
+        timeout_s=BOT_OBSERVE_WAIT_S + SIDECAR_TIMEOUT_S,
+    )
+    obs = got.get("obs") if got.get("status") == "done" else None
+    spot = mc_bot.spot_of(obs)
+    if spot is None:
+        raise HTTPException(409, f"can't tell where the bot is: {got.get('why') or 'no answer'}")
+    return spot
+
+
+async def _send_protected(
+    settings: Settings, maker: async_sessionmaker[AsyncSession], folder: str
+) -> None:
+    # Only the points near the bot, so a busy world never runs past the pack's cap; past
+    # it the verb is refused rather than sent with some left out.
+    spot = await _bot_spot(settings)
+    points = mc_bot.near(await mc_bot.gather(maker, folder), spot)
+    if len(points) > mc_bot.POINTS_MAX:
+        raise HTTPException(
+            409, f"{len(points)} protected points near the bot, over the pack's {mc_bot.POINTS_MAX}"
+        )
+    got = await _sidecar(
+        settings,
+        "POST",
+        "/bot/protect",
+        json={"points": points, "center": spot},
+        timeout_s=BOT_PROTECT_TIMEOUT_S,
+    )
+    if not got.get("loaded"):
+        raise HTTPException(409, "the bot's pack didn't confirm the protected points")
+
+
+@router.get("/bot")
+async def minecraft_bot(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, Any]:
+    """The bot as the wrapper sees it: spawned, its entity id and last position, the verb
+    it is running, and the beta modules' state. 409 unless the loaded world is a test
+    world with the bot on, so nothing it saw is read from another world."""
+    request.state.debug_detail = "minecraft bot status"
+    await _bot_world(settings)
+    return await _sidecar(settings, "GET", "/bot")
+
+
+@router.post("/bot/verb")
+async def minecraft_bot_verb(
+    body: BotVerbIn, request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, Any]:
+    """Send the bot one verb (§B1a's table). Answers with the wrapper's id for it and the
+    pack's first answer; poll `GET /bot/result/{id}` for the outcome. `go_to` takes
+    `{x, z}` (or `{x, y, z}`), `{player}` (an online gamertag) or `{place, by?}` (a saved
+    place, of player `by` when two have the name). Before a `collect` or a `place`, the
+    protected points near the bot go to the pack first; until they land, both refuse."""
+    request.state.debug_detail = f"minecraft bot {body.verb}"
+    rec = await _bot_world(settings)
+    folder = str(rec["folder"])
+    maker = cast(async_sessionmaker[AsyncSession], request.app.state.session_maker)
+    args = dict(body.args)
+    if body.verb == "go_to" and "place" in args:
+        name, by = args.pop("place"), args.pop("by", None)
+        if not isinstance(name, str) or (by is not None and not isinstance(by, str)):
+            raise HTTPException(422, "place (and by) are names")
+        saved = (await places.for_world(maker, folder))["places"]
+        try:
+            args["place"] = mc_bot.find_place(saved, name, by)
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    if body.verb in ("collect", "place"):
+        await _send_protected(settings, maker, folder)
+    return await _sidecar(settings, "POST", "/bot/verb", json={"verb": body.verb, "args": args})
+
+
+@router.get("/bot/result/{vid}")
+async def minecraft_bot_result(
+    vid: Annotated[str, Path(pattern=rf"^{_VERB_ID}$")],
+    request: Request,
+    settings: SettingsDep,
+    _p: DebugDep,
+    wait_s: Annotated[float, Query(ge=0, le=BOT_WAIT_MAX_S)] = 0.0,
+) -> dict[str, Any]:
+    """A verb's latest answer, waiting up to `wait_s` (at most 20 s) for its outcome:
+    `status` (`sent`, `running`, `done`, `failed` or `refused`), the outcome's fields,
+    and a fresh `obs`. Player-written text in `obs` is marked `{"untrusted": …}`."""
+    request.state.debug_detail = f"minecraft bot result {vid}"
+    return await _sidecar(
+        settings,
+        "GET",
+        f"/bot/result/{vid}",
+        params={"wait_s": wait_s},
+        timeout_s=wait_s + SIDECAR_TIMEOUT_S,
+    )
 
 
 @router.post("/worlds/{slot}/load")

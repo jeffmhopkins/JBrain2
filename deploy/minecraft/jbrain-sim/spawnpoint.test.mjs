@@ -86,6 +86,8 @@ beforeEach(() => {
   };
   initSpawnPoints(world, {
     run: (fn) => queued.push(fn),
+    // A first spawn's few-tick wait for the bot's id (botskip.js): one tick here.
+    runTimeout: (fn) => queued.push(fn),
     runInterval: (fn, every) => checks.push({ fn, every }),
   });
 });
