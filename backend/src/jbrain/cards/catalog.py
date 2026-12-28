@@ -12,6 +12,7 @@ candidates so the owner can be asked, never with a silent best guess.
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -283,3 +284,74 @@ class CardCatalog:
         else:
             reason = "more than one printing fits what was read"
         return Lookup(None, matches[:4], reason=reason)
+
+
+def match_json(match: Match) -> dict[str, Any]:
+    """A match as stored on a card row (`card_stack_cards.match` and `.candidates`)."""
+    price = match.price
+    if price is not None and not math.isfinite(price.market):
+        # jsonb refuses NaN, which Python's json reads from a catalog answer and writes back.
+        price = None
+    return {
+        "catalog_id": match.catalog_id,
+        "name": match.name,
+        "number": match.number,
+        "set_name": match.set_name,
+        "set_total": match.set_total,
+        "rarity": match.rarity,
+        "illustrator": match.illustrator,
+        "types": list(match.types),
+        "price": (
+            {
+                "source": price.source,
+                "variant": price.variant,
+                "currency": price.currency,
+                "market": price.market,
+                "low": price.low if price.low is None or math.isfinite(price.low) else None,
+                "updated": price.updated,
+            }
+            if price is not None
+            else None
+        ),
+    }
+
+
+def match_from_json(raw: Any) -> Match | None:
+    """The stored form back; None for anything that is not one (a row from before a change)."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("catalog_id"), str):
+        return None
+    price_raw = _dict(raw.get("price"))
+    market = price_raw.get("market")
+    low = price_raw.get("low")
+    price = (
+        Price(
+            source=str(price_raw.get("source", "")),
+            variant=str(price_raw.get("variant", "")),
+            currency=str(price_raw.get("currency", "USD")),
+            market=float(market),
+            low=float(low) if isinstance(low, int | float) else None,
+            updated=_str(price_raw.get("updated")),
+        )
+        if isinstance(market, int | float)
+        else None
+    )
+    total = raw.get("set_total")
+    types = raw.get("types")
+    return Match(
+        catalog_id=raw["catalog_id"],
+        name=str(raw.get("name", "")),
+        number=str(raw.get("number", "")),
+        set_name=str(raw.get("set_name", "")),
+        set_total=total if isinstance(total, int) else None,
+        rarity=_str(raw.get("rarity")),
+        illustrator=_str(raw.get("illustrator")),
+        types=tuple(str(t) for t in types) if isinstance(types, list) else (),
+        price=price,
+    )
+
+
+def card_value(match: Match | None, condition: str) -> float | None:
+    """Near-mint market price scaled to the copy's condition, in the price's own currency."""
+    if match is None or match.price is None:
+        return None
+    return round(match.price.market * CONDITION_FACTOR.get(condition, 1.0), 2)

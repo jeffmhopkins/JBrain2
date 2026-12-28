@@ -1,12 +1,21 @@
 """Matching a read card to TCGdex with the catalog faked: which printing is taken, when the
 owner is asked instead, what price is picked, and that only the name is ever sent."""
 
+import json
 from dataclasses import replace
 from typing import Any
 
 import httpx
 
-from jbrain.cards.catalog import CardCatalog, parse_number, pick_price
+from jbrain.cards.catalog import (
+    CardCatalog,
+    Match,
+    Price,
+    match_from_json,
+    match_json,
+    parse_number,
+    pick_price,
+)
 from jbrain.cards.read import CardRead
 
 READ = CardRead(
@@ -215,3 +224,16 @@ def test_price_falls_back_to_cardmarket_and_then_to_nothing() -> None:
         pick_price({"tcgplayer": {"holofoil": {"marketPrice": None}}}, first_edition=False) is None
     )
     assert pick_price(None, first_edition=False) is None
+
+
+def test_a_stored_match_round_trips_and_drops_a_price_jsonb_would_refuse() -> None:
+    price = Price("tcgplayer", "holofoil", "USD", 12.5, 3.0, "2026-12-27")
+    match = Match(
+        "base1-6", "Gyarados", "6", "Base Set", 102, "Rare Holo", "Arita", ("Water",), price
+    )
+    assert match_from_json(json.loads(json.dumps(match_json(match)))) == match
+    nan = replace(match, price=replace(price, market=float("nan")))
+    assert match_json(nan)["price"] is None
+    low_nan = match_json(replace(match, price=replace(price, low=float("inf"))))
+    assert low_nan["price"]["low"] is None
+    json.dumps(match_json(nan), allow_nan=False)

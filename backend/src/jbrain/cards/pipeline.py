@@ -14,12 +14,13 @@ import asyncio
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import structlog
 
 from jbrain import media
 from jbrain.cards import frames as card_frames
-from jbrain.cards.catalog import CONDITION_FACTOR, CardCatalog, Lookup
+from jbrain.cards.catalog import CardCatalog, Lookup, card_value
 from jbrain.cards.frames import Still
 from jbrain.cards.read import REREAD_BELOW, CardRead, read_frame, reread_number
 from jbrain.llm import LlmError, LlmRouter
@@ -52,10 +53,7 @@ class ScannedCard:
     @property
     def value(self) -> float | None:
         """Near-mint market price scaled to the copy's eyeballed condition."""
-        match = self.lookup.match
-        if match is None or match.price is None:
-            return None
-        return round(match.price.market * CONDITION_FACTOR.get(self.read.condition, 1.0), 2)
+        return card_value(self.lookup.match, self.read.condition)
 
 
 @dataclass
@@ -132,7 +130,7 @@ class CardScanner:
         result.cards = _merge(found)
         result.stage_ms["read"] = round((time.perf_counter() - started) * 1000)
 
-    async def scan_video(self, video: bytes) -> ScanResult:
+    async def scan_video(self, video: bytes | Path) -> ScanResult:
         result = ScanResult()
         started = time.perf_counter()
         sampled = await media.sample_frames_at(

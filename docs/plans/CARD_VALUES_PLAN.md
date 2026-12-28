@@ -1,6 +1,6 @@
 # Card values: a video of a card stack in, a valued showcase page out
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** W1✅ W2◻️ W3◻️ W4◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** W1✅ W2✅ W3◻️ W4◻️
 
 The owner, 2026-12-28: their wife collects Pokémon cards. On Dec 21 they valued 17 cards in a
 Jerv chat ("Trading Card Valuation"): a photo per card, a web search per price, a 16:9
@@ -57,18 +57,42 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
   /api/debug/cards-async` (`debug-connect.sh cards <attachment_id>... [--crops DIR]`): one video
   or several photos already on the box, scanned as a background job, nothing stored. It exists
   so the prompts and thresholds are tuned against real clips before any screen does.
-- **W2 the showcase page and its link.** One fixed showcase template in the Dec 21 style
-  (holofoil backdrop, card framed in gold, attacks, market ribbon), filled from each card's data
-  and colored by type, instead of a model designing each render. The page is mock 3: a ranked
-  scroll, the top cards in full, the rest in compact rows, the total up top. Published as a
-  zipped static site through JShare (`../runbooks/JSHARE.md`), so the link needs no sign-in,
-  appears with the owner's other links and dies on delete. It holds only crops, renders, names,
-  prices and the date.
-- **W3 the Card values screen and stacks.** The launcher screen from mocks 1–2: record or pick
-  a clip, or photos; the scan as a worker action; the review list with the box's questions as
-  tap-to-answer cards; past stacks. This adds the stack tables (RLS-scoped, `general` domain,
-  with their isolation test) and the Jerv tool with a data-only mode.
+- **W2 ✅ stored stacks, the showcase page and its link.** The backend the screen stands on:
+  - **Stacks** (migration 0412, `cards/repo.py`): `app.card_stacks` (title, the clip's or
+    photos' digests, status scanning/ready/failed, the JShare item) and `app.card_stack_cards`
+    (each read, its crop's digest, the match and candidates as JSON, the open question, and
+    the owner's answers). `general` domain, RLS-forced, both registered in
+    `blob_refs.BLOB_REFERENCES`; isolation test `test_card_stacks_rls.py`.
+  - **The scan job** (`cards/job.py`, worker action `card_scan`, narrowed to `general`): runs
+    W1's pipeline over the stack's bytes, keeps each crop as a blob, replaces any earlier
+    scan's cards and frees their pictures. A clip is read by ffmpeg from its stored file, never
+    into memory. Crops are stored inside the save under their blob locks. Any failure, a save
+    Postgres refuses included, marks the stack failed with a reason (never left `scanning`);
+    the screen's Scan again is the retry, and it takes over a stack whose job died with its
+    worker. A rescan starts the owner's answers over.
+  - **`/api/cards`** (owner-only): `POST /uploads` streams one clip (up to 2 GB) or photo (up
+    to 50 MB) into the blob store; `POST /stacks` makes a stack (one video, or up to 30 photos) and queues its scan;
+    `GET /stacks`, `GET /stacks/{id}`; `PATCH /stacks/{id}/cards/{card}` answers a question
+    (one of the card's own candidates, none of these, a condition, or not a card; it never
+    invents a printing); `GET /stacks/{id}/crops/{sha}` serves only that stack's own pictures;
+    `POST /stacks/{id}/scan`; `PATCH /stacks/{id}` renames; `DELETE /stacks/{id}` takes the
+    stack, its page and its bytes.
+  - **The page** (`cards/page.py`, `cards/showcase.css`): mock 3, the showcase scroll. The six
+    most valuable cards in full panels colored by type (crop, name, set and number,
+    illustrator, the value, condition, near-mint price, HP and attacks), the rest as compact
+    rows, the dollar total up top, an estimate disclaimer at the foot. Every string escaped,
+    `noindex`, nothing loaded from anywhere: a zip of `index.html` and the crops. `POST
+    /stacks/{id}/share` publishes it through JShare (`../runbooks/JSHARE.md`) as a `site`;
+    publishing again rebuilds it under the same link (`jshare.store.replace_blob`), and
+    `DELETE /stacks/{id}/share` takes it down at once. It holds only crops, names, numbers,
+    prices and the date. One fixed template, not a model designing each render: the Dec 21
+    renders took 2–8 fix rounds a card.
+- **W3 the Card values screen and the Jerv tool.** The launcher screen from mocks 1–2 over W2's
+  API: record or pick a clip, or photos; the scan's progress; the review list with the box's
+  questions as tap-to-answer cards; past stacks; make, copy and turn off the share link. And
+  the Jerv tool with a data-only mode.
 - **W4 polish.** The narrated reel on the page (the existing `make_video` recipe over the
   renders), graded comps for the cards worth grading, a price for non-Pokémon promos by web
   lookup, telling holo from non-holo copies of one printing (W1 prices the holofoil when the
-  catalog has both), and threshold tuning from W1's on-box runs.
+  catalog has both), and threshold tuning from W1's on-box runs. Also: an upload abandoned before it becomes a
+  stack is never freed yet; a sweep of unreferenced uploads older than a day closes that.
