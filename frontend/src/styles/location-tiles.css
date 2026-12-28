@@ -223,10 +223,37 @@
   transform: scale(1.25);
   box-shadow: 0 0 0 3px var(--steel-tint), 0 1px 4px rgba(0, 0, 0, 0.4);
 }
-.loc-tile-name {
+/* Every Tile at the spot, one name per line beside the square, each a tap target. */
+.loc-tile-names {
   position: absolute;
   left: 34px;
   top: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+.loc-tile {
+  position: relative;
+}
+.loc-tile-count {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--steel);
+  color: var(--bg);
+  font-size: var(--fs-micro);
+  line-height: 16px;
+  text-align: center;
+}
+.loc-tile-name.is-sel {
+  border-color: var(--steel);
+}
+.loc-tile-name {
   padding: 1px 9px;
   border-radius: var(--r-pill);
   background: var(--surface);
