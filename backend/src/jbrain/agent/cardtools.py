@@ -21,7 +21,14 @@ from jbrain.agent.foodtools import _framed
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.cards.job import MAX_PHOTO_BYTES, enqueue_scan
-from jbrain.cards.repo import CARDS_DOMAIN, REJECTED, CardStackRepo, Stack, StoredCard
+from jbrain.cards.repo import (
+    CARDS_DOMAIN,
+    DEFAULT_TITLE,
+    REJECTED,
+    CardStackRepo,
+    Stack,
+    StoredCard,
+)
 from jbrain.db.session import SessionContext
 from jbrain.jshare import store as jshare_store
 from jbrain.queue import JobEnqueuer
@@ -221,9 +228,9 @@ def build_card_handlers(
             if isinstance(picked, str):
                 return picked
             video = picked[0].media_type.startswith("video/")
-            title = str(arguments.get("title") or "").strip()[:120] or (
-                "Card video" if video else "Card photos"
-            )
+            named = str(arguments.get("title") or "").strip()[:120]
+            # Unnamed, the stack takes its best card's name once it is scanned.
+            title = named or DEFAULT_TITLE
             try:
                 stack = await repo.create(
                     session,
@@ -234,6 +241,8 @@ def build_card_handlers(
                 )
             except LookupError:
                 return "That file is no longer on the box."
+            if named:
+                await repo.rename(session, stack.id, named)
             principal = session.principal_id
             assert principal is not None
             try:

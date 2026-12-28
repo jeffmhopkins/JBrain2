@@ -8,7 +8,14 @@ import {
   type TraceStep,
 } from "../api/client";
 import { fmtMs, nowLine } from "./CardScanSteps";
-import { type CardsDeps, CardsScreen, money, stackSummary } from "./CardsScreen";
+import {
+  type CardsDeps,
+  CardsScreen,
+  combineWords,
+  money,
+  readingNow,
+  stackSummary,
+} from "./CardsScreen";
 
 function match(id: string, number: string, market: number, set = "Base Set"): CardMatch {
   return {
@@ -49,6 +56,7 @@ function card(over: Partial<StackCard> = {}): StackCard {
     seen: 1,
     has_crop: true,
     crop_sha256: "a".repeat(64),
+    source_sha256: "b".repeat(64),
     match: { ...match("base1-6", "6", 53.03), name: "Gyarados", set_total: 102 },
     candidates: [],
     question: "",
@@ -111,6 +119,10 @@ function deps(over: Partial<CardsDeps> = {}): CardsDeps {
     share: vi.fn(async () => stack({ share_url: "/s/abc/" })),
     unshare: vi.fn(async () => stack()),
     remove: vi.fn(async () => {}),
+    add: vi.fn(async () => stack({ status: "scanning" })),
+    combine: vi.fn(async () => stack({ title: "Combined" })),
+    deleteCard: vi.fn(async () => stack({ cards: [ASKED] })),
+    reread: vi.fn(async () => card({ rereading: true })),
     ...over,
   };
 }
@@ -148,6 +160,32 @@ describe("scan steps", () => {
     );
     expect(nowLine([step({ title: "Done: 1 card" })])).toBe("Done: 1 card");
     expect([fmtMs(450), fmtMs(2300), fmtMs(70_000)]).toEqual(["450 ms", "2s", "1m 10s"]);
+  });
+});
+
+describe("a card being read again", () => {
+  it("counts as reading for two minutes, then as cut short", () => {
+    const at = Date.parse("2026-12-28T05:00:00Z");
+    const c = card({ rereading: true, reread_at: "2026-12-28T05:00:00Z" });
+    expect(readingNow(c, at + 60_000)).toBe(true);
+    expect(readingNow(c, at + 3 * 60_000)).toBe(false);
+    expect(readingNow(card({ rereading: false }), at)).toBe(false);
+    expect(readingNow(card({ rereading: true, reread_at: null }), at)).toBe(true);
+  });
+});
+
+describe("combining words", () => {
+  it("says what moves, what goes and which page is behind", () => {
+    const from = stack({ title: "Binder", card_count: 1 });
+    expect(combineWords(from, stack())).toBe(
+      "Its 1 card moves here with your answers on them, and “Binder” is deleted.",
+    );
+    expect(combineWords({ ...from, card_count: 0 }, stack())).toBe(
+      "It has no cards, so “Binder” is just deleted.",
+    );
+    expect(combineWords({ ...from, card_count: 4 }, stack({ share_url: "/s/a/" }))).toBe(
+      "Its 4 cards move here with your answers on them, and “Binder” is deleted. This stack's page shows the old cards until you update it.",
+    );
   });
 });
 
@@ -389,6 +427,91 @@ describe("CardsScreen", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Holiday stack/ }));
     const wrap = (await screen.findByText(/How the box read them/)).closest("details");
     expect(wrap).toHaveAttribute("open");
+  });
+
+  it("deletes a card you no longer have, behind a confirm", async () => {
+    const d = deps();
+    await openStack(d);
+    fireEvent.click(screen.getByRole("button", { name: /Gyarados/ }));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("button", { name: /Delete card/ }));
+    const confirm = await screen.findByRole("dialog", { name: /Delete Gyarados/ });
+    expect(confirm).toHaveTextContent(/won't come back if you scan the stack again/);
+    fireEvent.click(within(confirm).getByRole("button", { name: "Delete card" }));
+    await waitFor(() => expect(d.deleteCard).toHaveBeenCalledWith("s1", "c1"));
+  });
+
+  it("reads one card again, from its own picture or a new one", async () => {
+    const d = deps();
+    await openStack(d);
+    fireEvent.click(screen.getByRole("button", { name: /Gyarados/ }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("The picture it was read from")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: /Read it again/ }));
+    await waitFor(() => expect(d.reread).toHaveBeenCalledWith("s1", "c1", undefined));
+    expect(await within(sheet).findByText(/Reading this card again/)).toBeInTheDocument();
+  });
+
+  it("sends a new picture of a card before reading it again", async () => {
+    const d = deps({ reread: vi.fn(async () => card()) });
+    await openStack(d);
+    fireEvent.click(screen.getByRole("button", { name: /Gyarados/ }));
+    const sheet = await screen.findByRole("dialog");
+    const photo = new File(["p"], "card.jpg", { type: "image/jpeg" });
+    fireEvent.change(within(sheet).getByLabelText("A new picture of this card"), {
+      target: { files: [photo] },
+    });
+    await waitFor(() =>
+      expect(d.reread).toHaveBeenCalledWith("s1", "c1", {
+        sha256: "f".repeat(64),
+        media_type: "image/jpeg",
+      }),
+    );
+  });
+
+  it("says why a card couldn't be read again", async () => {
+    const d = deps({
+      get: vi.fn(async () => stack({ cards: [card({ reread_error: "no card was found" })] })),
+    });
+    await openStack(d);
+    fireEvent.click(screen.getByRole("button", { name: /Gyarados/ }));
+    expect(await screen.findByText("Couldn't read it again: no card was found.")).toBeVisible();
+  });
+
+  it("adds cards to a stack from new photos", async () => {
+    const d = deps();
+    await openStack(d);
+    fireEvent.click(screen.getByRole("button", { name: /Add cards/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Add cards" });
+    const files = [new File(["a"], "a.jpg", { type: "image/jpeg" })];
+    fireEvent.change(within(sheet).getByLabelText("Pick a video or photos"), {
+      target: { files },
+    });
+    await waitFor(() =>
+      expect(d.add).toHaveBeenCalledWith("s1", [
+        { sha256: "f".repeat(64), media_type: "image/jpeg" },
+      ]),
+    );
+  });
+
+  it("combines another stack into this one after saying what happens", async () => {
+    const other = stack({ id: "s2", title: "Binder", share_url: "/s/x/", card_count: 3 });
+    const d = deps({ list: vi.fn(async () => [stack(), other]) });
+    await openStack(d);
+    fireEvent.click(screen.getByRole("button", { name: /Combine with another stack/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Combine with another stack" });
+    fireEvent.click(await within(sheet).findByRole("button", { name: /Binder/ }));
+    const confirm = await screen.findByRole("dialog", { name: /Combine “Binder”/ });
+    expect(confirm).toHaveTextContent("Its share page is turned off.");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Combine" }));
+    await waitFor(() => expect(d.combine).toHaveBeenCalledWith("s1", "s2"));
+    expect(await screen.findByText("Combined")).toBeInTheDocument();
+  });
+
+  it("says when the share page is behind the stack", async () => {
+    const d = deps({ get: vi.fn(async () => stack({ share_url: "/s/abc/", share_stale: true })) });
+    await openStack(d);
+    expect(screen.getByText(/changed this stack since the page was made/)).toBeInTheDocument();
   });
 
   it("deletes a stack on confirm and goes back to the list", async () => {

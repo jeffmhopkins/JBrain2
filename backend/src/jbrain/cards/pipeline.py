@@ -15,6 +15,7 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import structlog
 
@@ -37,6 +38,9 @@ SCAN_EDGE = 1280
 MAX_FRAMES = 1440
 
 
+SourceKind = Literal["video", "photo"]
+
+
 @dataclass(frozen=True)
 class ScannedCard:
     read: CardRead
@@ -45,6 +49,9 @@ class ScannedCard:
     lookup: Lookup
     # How many stills this card was seen in: a card held twice is listed once.
     seen: int = 1
+    # The picture it was read from (the photo, or the still a clip was held on), kept so the
+    # owner can see what the box saw and the card can be read again on its own.
+    still_jpeg: bytes | None = None
 
     @property
     def currency(self) -> str | None:
@@ -89,7 +96,12 @@ def _merge(cards: Sequence[ScannedCard]) -> list[ScannedCard]:
             continue
         better = card if card.read.confidence > prior.read.confidence else prior
         kept[key] = ScannedCard(
-            better.read, better.timestamp_ms, better.crop_jpeg, better.lookup, prior.seen + 1
+            better.read,
+            better.timestamp_ms,
+            better.crop_jpeg,
+            better.lookup,
+            prior.seen + 1,
+            better.still_jpeg,
         )
     return sorted(kept.values(), key=lambda c: (c.value is None, -(c.value or 0.0)))
 
@@ -163,17 +175,20 @@ class CardScanner:
                     label = fresh
         async with trace.step("match", f"Looking up {label}", [label]) as step:
             lookup = await self._catalog.lookup(read)
-            card = ScannedCard(read, still.timestamp_ms if timed else None, crop, lookup)
+            card = ScannedCard(
+                read, still.timestamp_ms if timed else None, crop, lookup, still_jpeg=still.jpeg
+            )
             step.end(_lookup_words(card))
         return card
 
     async def _scan(
-        self, stills: Sequence[Still], result: ScanResult, *, timed: bool, trace: ScanTrace
+        self, stills: Sequence[tuple[Still, bool]], result: ScanResult, *, trace: ScanTrace
     ) -> None:
+        """Each still read in turn; `timed` marks one from a clip, whose moment is kept."""
         started = time.perf_counter()
         found: list[ScannedCard] = []
-        noun = "still" if timed else "photo"
-        for i, still in enumerate(stills, start=1):
+        for i, (still, timed) in enumerate(stills, start=1):
+            noun = "still" if timed else "photo"
             async with trace.step("read", f"Reading {noun} {i} of {len(stills)}") as step:
                 try:
                     reads = await read_frame(self._router, still.jpeg)
@@ -194,11 +209,10 @@ class CardScanner:
         result.cards = _merge(found)
         result.stage_ms["read"] = round((time.perf_counter() - started) * 1000)
 
-    async def scan_video(self, video: bytes | Path, trace: ScanTrace | None = None) -> ScanResult:
-        trace = trace or ScanTrace()
-        result = ScanResult()
-        started = time.perf_counter()
-        async with trace.step("frames", "Pulling the held, sharp frames from the clip") as step:
+    async def _stills(
+        self, video: bytes | Path, trace: ScanTrace, title: str, result: ScanResult
+    ) -> list[Still]:
+        async with trace.step("frames", title) as step:
             sampled = await media.sample_frames_at(
                 video, fps=SCAN_FPS, longest_edge=SCAN_EDGE, max_frames=MAX_FRAMES
             )
@@ -207,15 +221,44 @@ class CardScanner:
                 f"Kept {_plural(len(stills), 'still')} of {_plural(len(sampled), 'frame')}: "
                 "the moments a card was held still and sharp."
             )
-        result.frames, result.stills = len(sampled), len(stills)
-        result.stage_ms["frames"] = round((time.perf_counter() - started) * 1000)
-        await self._scan(stills, result, timed=True, trace=trace)
+        result.frames += len(sampled)
+        return stills
+
+    async def scan(
+        self,
+        sources: Sequence[tuple[SourceKind, bytes | Path]],
+        trace: ScanTrace | None = None,
+    ) -> ScanResult:
+        """Clips and photos together, as a stack added to or combined holds them: each clip
+        gives its held stills, each photo is one, and a card seen in several is kept once."""
+        trace = trace or ScanTrace()
+        result = ScanResult()
+        started = time.perf_counter()
+        clips = sum(1 for kind, _ in sources if kind == "video")
+        stills: list[tuple[Still, bool]] = []
+        clip = 0
+        for kind, source in sources:
+            if kind == "video":
+                clip += 1
+                title = "Pulling the held, sharp frames from the clip" + (
+                    f" ({clip} of {clips})" if clips > 1 else ""
+                )
+                picked = await self._stills(source, trace, title, result)
+                stills.extend((still, True) for still in picked)
+            else:
+                jpeg = source if isinstance(source, bytes) else source.read_bytes()
+                result.frames += 1
+                stills.append((Still(0, jpeg, 0.0), False))
+        result.stills = len(stills)
+        if clips:
+            result.stage_ms["frames"] = round((time.perf_counter() - started) * 1000)
+        await self._scan(stills, result, trace=trace)
         return result
+
+    async def scan_video(self, video: bytes | Path, trace: ScanTrace | None = None) -> ScanResult:
+        return await self.scan([("video", video)], trace)
 
     async def scan_photos(
         self, photos: Sequence[bytes], trace: ScanTrace | None = None
     ) -> ScanResult:
-        result = ScanResult(frames=len(photos), stills=len(photos))
-        stills = [Still(0, p, 0.0) for p in photos]
-        await self._scan(stills, result, timed=False, trace=trace or ScanTrace())
-        return result
+        return await self.scan([("photo", p) for p in photos], trace)

@@ -3929,6 +3929,14 @@ export interface StackCard {
   removed: boolean;
   value: number | null;
   currency: string | null;
+  /** The picture it was read from: a photo, or the still a clip was held on. */
+  source_sha256?: string | null;
+  /** The owner answered about it, so a rescan keeps the answer. */
+  fixed?: boolean;
+  /** Being read again on its own, or why the last try failed. */
+  rereading?: boolean;
+  reread_error?: string | null;
+  reread_at?: string | null;
 }
 
 export type StackStatus = "scanning" | "ready" | "failed";
@@ -3936,7 +3944,7 @@ export type StackStatus = "scanning" | "ready" | "failed";
 export interface CardStack {
   id: string;
   title: string;
-  source_kind: "video" | "photos";
+  source_kind: "video" | "photos" | "mixed";
   status: StackStatus;
   error: string | null;
   frames: number;
@@ -3953,6 +3961,9 @@ export interface CardStack {
   cards: StackCard[];
   /** The scan's steps, live while it runs and kept after; empty in the list of stacks. */
   trace?: TraceStep[];
+  /** The page was built before the stack last changed. */
+  share_stale?: boolean;
+  source_count?: number;
 }
 
 /** One thing a card scan did: pull stills from a clip, read a frame, zoom in on a number, look a
@@ -3989,6 +4000,11 @@ export function stackShareLink(url: string): string {
 }
 
 /** A scanned card's picture: only one of that stack's own cards, never a blob by digest. */
+export function cardSourceUrl(stackId: string, sha256: string): string {
+  if (MOCK_MODE) return mockCardCropUrl(sha256);
+  return `/api/cards/stacks/${encodeURIComponent(stackId)}/sources/${encodeURIComponent(sha256)}`;
+}
+
 export function cardCropUrl(stackId: string, sha256: string): string {
   if (MOCK_MODE) return mockCardCropUrl(sha256);
   return `/api/cards/stacks/${encodeURIComponent(stackId)}/crops/${encodeURIComponent(sha256)}`;
@@ -11037,6 +11053,45 @@ export const api = {
       method: "DELETE",
     });
     return (await response.json()) as CardStack;
+  },
+
+  async cardStackAdd(
+    id: string,
+    uploads: { sha256: string; media_type: string }[],
+  ): Promise<CardStack> {
+    const response = await request(
+      `/api/cards/stacks/${encodeURIComponent(id)}/add`,
+      jsonInit("POST", { uploads }),
+    );
+    return (await response.json()) as CardStack;
+  },
+
+  async cardStackCombine(id: string, fromStackId: string): Promise<CardStack> {
+    const response = await request(
+      `/api/cards/stacks/${encodeURIComponent(id)}/combine`,
+      jsonInit("POST", { from_stack_id: fromStackId }),
+    );
+    return (await response.json()) as CardStack;
+  },
+
+  async cardDelete(stackId: string, cardId: string): Promise<CardStack> {
+    const response = await request(
+      `/api/cards/stacks/${encodeURIComponent(stackId)}/cards/${encodeURIComponent(cardId)}`,
+      { method: "DELETE" },
+    );
+    return (await response.json()) as CardStack;
+  },
+
+  async cardReread(
+    stackId: string,
+    cardId: string,
+    upload?: { sha256: string; media_type: string },
+  ): Promise<StackCard> {
+    const response = await request(
+      `/api/cards/stacks/${encodeURIComponent(stackId)}/cards/${encodeURIComponent(cardId)}/reread`,
+      jsonInit("POST", upload ? { upload } : {}),
+    );
+    return (await response.json()) as StackCard;
   },
 
   async cardStackDelete(id: string): Promise<void> {

@@ -361,6 +361,11 @@
 .cv-found {
   color: var(--text);
 }
+/* A details panel, not a flex column: shut, the panel's gap left a blank band under its
+   summary. */
+.cv-trace {
+  display: block;
+}
 .cv-trace-sum {
   font-size: var(--fs-secondary);
   color: var(--text-2);
@@ -479,4 +484,28 @@
   color: var(--text-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Stack editing (CARD_VALUES_PLAN.md W3c). */
+.cv-stale {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--warn-text);
+}
+.cv-reread {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.cv-source-img {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  margin-top: 8px;
+  object-fit: contain;
+  border-radius: var(--r-card);
+  background: var(--surface-2);
 }

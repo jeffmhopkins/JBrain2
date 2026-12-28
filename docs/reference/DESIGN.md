@@ -3379,9 +3379,19 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   open and following while that step runs, shut once it ends. After the scan the timeline folds
   into a **How the box read them** disclosure under the list (open when the scan stopped), and
   a card's sheet shows **How it read this card**, only that card's steps.
+- **Editing a stack.** Under the list, quiet links: **Add cards** (a sheet with the same three
+  capture buttons, its tip saying only the new cards are read) and **Combine with another
+  stack** (a sheet listing the others; picking one asks in a primary confirm what moves, what
+  is deleted and which page goes or falls behind). A card's sheet adds what the box is doing
+  with it ("Reading this card again…" with the pulse, or why it couldn't), **The picture it
+  was read from** as a disclosure, **Read it again** and **New picture of it** (the phone's
+  camera), and **Delete card** in rose beside Not a card, behind a confirm that says it is for
+  a card you no longer have and that a rescan won't bring it back. While the share page is
+  behind the stack, its panel says so in amber above Update page. An unnamed stack takes its
+  best card's name ("Mega Golisopod ex and 3 more").
 - **Sharing** is a panel at the foot: one sentence on what the page shows, **Make share page**;
   once live, the link, **Copy link** and **Open**, **Update page** (same link, rebuilt) and
-  **Turn off link** behind a confirm. Scan again (warns that answers start over) and Delete
+  **Turn off link** behind a confirm. Scan again (says answered cards keep their answers and deleted ones stay out) and Delete
   stack (confirm) sit under it as quiet links, the destructive ones (Delete stack, Turn off
   link, Not a card) in rose like the food screen's Delete meal.
 - **Amber is the money accent** (`--warn-text`, which keeps contrast on the light theme);

@@ -79,6 +79,10 @@ function card(
     seen: 1,
     has_crop: true,
     crop_sha256: `crop-${type}-${nextId}`,
+    source_sha256: `crop-${type}-src${nextId}`,
+    fixed: false,
+    rereading: false,
+    reread_error: null,
     match: m,
     candidates: [],
     question: "",
@@ -384,8 +388,66 @@ export function mockCards(url: URL, method: string, init?: RequestInit): Respons
     return json(put({ ...found, share_url: found.share_url ?? `/s/mock${found.id.slice(-6)}/` }));
   }
   if (rest === "/share" && method === "DELETE") return json(put({ ...found, share_url: null }));
+  if (rest === "/add" && method === "POST") {
+    if (found.status === "scanning") return json({ detail: "the stack is being scanned" }, 409);
+    polls.set(found.id, 0);
+    // Added cards land as the holiday stack's first card again, as a stand-in.
+    return json(
+      put({
+        ...found,
+        status: "scanning",
+        trace: liveTrace(0),
+        source_count: (found.source_count ?? 1) + 1,
+      }),
+    );
+  }
+  if (rest === "/combine" && method === "POST") {
+    const fromId = (body as { from_stack_id: string }).from_stack_id;
+    const from = stacks.find((s) => s.id === fromId);
+    if (!from || from.id === found.id) return json({ detail: "no such stack" }, 409);
+    stacks = stacks.filter((s) => s.id !== fromId);
+    return json(
+      put(
+        finish({
+          ...found,
+          source_kind: "mixed",
+          cards: [...found.cards, ...from.cards],
+          share_stale: !!found.share_url,
+        }),
+      ),
+    );
+  }
 
+  const rr = /^\/cards\/([^/]+)\/reread$/.exec(rest);
+  if (rr && method === "POST") {
+    const target = found.cards.find((x) => x.id === rr[1]);
+    if (!target || target.rereading) return json({ detail: "already being read" }, 409);
+    const busy = { ...target, rereading: true, reread_error: null };
+    put({ ...found, cards: found.cards.map((x) => (x.id === busy.id ? busy : x)) });
+    // Done on the next read of the stack, as the box's job would be a minute later.
+    setTimeout(() => {
+      const now = stacks?.find((x) => x.id === found.id);
+      if (!now) return;
+      put({
+        ...now,
+        cards: now.cards.map((x) => (x.id === busy.id ? { ...x, rereading: false } : x)),
+      });
+    }, 2500);
+    return json(busy);
+  }
   const c = /^\/cards\/([^/]+)$/.exec(rest);
+  if (c && method === "DELETE") {
+    if (!found.cards.some((x) => x.id === c[1])) return json({ detail: "no such card" }, 409);
+    return json(
+      put(
+        finish({
+          ...found,
+          cards: found.cards.filter((x) => x.id !== c[1]),
+          share_stale: !!found.share_url,
+        }),
+      ),
+    );
+  }
   if (c && method === "PATCH") {
     const target = found.cards.find((x) => x.id === c[1]);
     if (!target) return json({ detail: "no such card" }, 404);
