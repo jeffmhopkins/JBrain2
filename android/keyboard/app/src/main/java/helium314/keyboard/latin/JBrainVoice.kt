@@ -564,7 +564,14 @@ class JBrainVoice(private val ime: LatinIME) {
         note = words
         changed()
         main.removeCallbacks(clearNote)
-        main.postDelayed(clearNote, NOTE_MS)
+        main.postDelayed(clearNote, noteMs(words))
+    }
+
+    /** The note shown is read again: as long again before it goes. */
+    fun noteAgain() {
+        val words = note ?: return
+        main.removeCallbacks(clearNote)
+        main.postDelayed(clearNote, noteMs(words))
     }
 
     private val clearNote = Runnable {
@@ -1158,6 +1165,10 @@ class JBrainVoice(private val ime: LatinIME) {
         // Raw, under the app's lift: speech at arm's length is about -45 dBFS here.
         private const val QUIET = 0.003
         private const val NOTE_MS = 4_000L
+
+        /** Long enough for the bar's scroll to bring [words]' end into view: it waits about 1.2 s,
+         * then moves about four characters a second, past the ~30 that fit. */
+        fun noteMs(words: String): Long = (2_000L + maxOf(0, words.length - 30) * 250L).coerceIn(NOTE_MS, 20_000L)
         private const val CONTEXT = 64
         private const val MAX_REWRITE = 4000
         private const val MAX_PLACED = 8
