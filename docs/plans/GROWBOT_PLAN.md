@@ -1,6 +1,6 @@
 # GrowBot on the box — a LAN-only brain for the desk robot
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · Dave reads a book aloud (`read`, `growbot-read.js`) · **Waves:** G1✅ G2✅ (built; first real flash pending) G3◻️ G4✅ (G4a✅ G4b✅ G4c✅ G4d✅) G5◻️ · personas stand apart from the robot body (owner, 2026-11-10)
+> **Status:** In progress · **Last verified:** 2026-12-28 · Dave reads a book aloud (`read`, `growbot-read.js`) · **Waves:** G1✅ G2✅ (built; first real flash pending) G3◻️ G4✅ (G4a✅ G4b✅ G4c✅ G4d✅) G5◻️ · personas stand apart from the robot body (owner, 2026-11-10)
 
 The owner's ask (2026-11-10): *"I want to run it similar to my local jpanel and jwall … I
 want everything in this repo under a sub dir"*, after *"I don't want to send data beyond my
@@ -605,6 +605,20 @@ natural pause; its permission to sleep lasts three minutes and outranks the drea
 conversation since it last slept (newest 80 exchanges) rides the soul, so a dream after a reload
 or on the next open still sees it; that dream writes a session summary to the diary and up to 5
 facts to the fact book, then clears it, so the dream is the visit's long-term memory. Leave to sleep also ends any seek or mission under way, which would otherwise hold the dream back, and "go to sleep" or "go to bed" is leave to sleep, never a place to seek (found on the box, 2026-11-12). The moon button still dreams on demand (`SLEEP_PATCHES`).
+
+**A dream is read whole (owner, 2026-12-28).** A dream came back from the box's model with one list
+left open, so the page could not read it and dropped all of it: no dream screen, no picture, no
+diary summary, no facts, and only the stand-in "…I feel a little more me." The box held nothing to
+JSON, since the lane drops the page's `response_format` with its other fields. Now a dream, the
+page's (`x-gb-dream`, forwarded as `X-Growbot-Page-Dream`) or the sidecar's for later
+(`X-Growbot-Dream`), is held to a JSON object by the engine (`growbot_llm.DREAM_FORMAT`; three of
+three valid on that dream's own prompt on the box, at no cost a run could tell apart), while a turn
+stays free. Under that the page mends a slip it can (a list or object closed in the wrong place, a
+trailing comma; `gbJsonMend`, logged `dream_mended`), asks once more when it can't or when the
+answer was cut off, since closing one would land half a `keep_rules` or `wants` list as the whole
+of it (`dream_unreadable`; never once the dream has ended, and with the stuck-call watchdog's
+window started over), and a dream unreadable twice fails as one that slipped away: the
+conversation since he last slept is kept for the next dream and he says to ask him to dream again.
 
 **Brain log.** The owner asked (2026-11-12) for a brain log he can hand upstream's developer:
 pick 1, 3 or 6 hours and download one zip with what debugging needs. Upstream's own "brain

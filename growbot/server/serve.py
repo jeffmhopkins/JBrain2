@@ -3011,6 +3011,9 @@ class GrowBot:
         # The page reading a turn ahead while the person talks; the lane logs it apart.
         if req.header("x-gb-warm") == "1":
             headers["X-Growbot-Warm"] = "1"
+        # His dream: the lane holds its answer to a JSON object (growbot_llm.DREAM_FORMAT).
+        if req.header("x-gb-dream") == "1":
+            headers["X-Growbot-Page-Dream"] = "1"
         # Someone has just tapped Wake: the lane counts his greeting as a reply to them.
         if req.header("x-gb-woke") == "1":
             headers["X-Growbot-Woke"] = "1"

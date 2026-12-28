@@ -128,6 +128,7 @@ class _Fake(BaseHTTPRequestHandler):
                 "warm": self.headers.get("X-Growbot-Warm", ""),
                 "dream": self.headers.get("X-Growbot-Dream", ""),
                 "woke": self.headers.get("X-Growbot-Woke", ""),
+                "page_dream": self.headers.get("X-Growbot-Page-Dream", ""),
             }
         )
 
@@ -1218,6 +1219,15 @@ def test_llm_passes_on_a_wake_greeting(run: _Running) -> None:
         run.request("POST", "/api/llm-stream?target=openrouter", _chat("x"), sent).read()
         call = [s for s in _Fake.seen if s["path"].endswith("/chat/completions")][-1]
         assert call["woke"] == passed
+
+
+def test_llm_passes_on_his_dream(run: _Running) -> None:
+    """The lane holds a dream to a JSON object (growbot_llm.DREAM_FORMAT) when the page says
+    the call is one; anything else is a turn, and stays free."""
+    for sent, passed in (({"X-Gb-Dream": "1"}, "1"), ({"X-Gb-Dream": "yes"}, ""), ({}, "")):
+        run.request("POST", "/api/llm?target=openrouter", _chat("x"), sent).read()
+        call = [s for s in _Fake.seen if s["path"].endswith("/chat/completions")][-1]
+        assert call["page_dream"] == passed
 
 
 def test_llm_passes_on_a_warm_up_and_nothing_else(run: _Running) -> None:
