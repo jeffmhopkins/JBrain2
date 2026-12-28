@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import math
 import re
+import shutil
 import tempfile
 import uuid
 from collections.abc import Awaitable, Callable
@@ -814,8 +815,10 @@ async def _play(
     replace: bool = False,
     hold_s: int | None = None,
 ) -> CastView:
-    # A video's clip is a file as big as the video, kept only until the TVs have their copies.
-    with tempfile.TemporaryDirectory(prefix="jbrain-cast-") as tmp:
+    # A video's clip is a file as big as the video, kept only until the TVs have their copies,
+    # and removed off the loop: unlinking gigabytes is not free.
+    tmp = await asyncio.to_thread(tempfile.mkdtemp, prefix="jbrain-cast-")
+    try:
         clip: bytes | Path
         if film is not None:
             made = await K.video(film, Path(tmp))
@@ -837,6 +840,8 @@ async def _play(
             tv_ids=[tv_id],
             replace=replace,
         )
+    finally:
+        await asyncio.to_thread(shutil.rmtree, tmp, True)
 
 
 def build_cast_handlers(
