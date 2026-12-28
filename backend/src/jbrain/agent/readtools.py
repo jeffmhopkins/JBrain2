@@ -443,6 +443,9 @@ OPTIONAL_MOLTBOOK_TOOLS = frozenset({"moltbook"})
 # Jerv's `log_food` (FOOD_TRACKER_PLAN.md F6): built in main.py over the notes repo, the job
 # queue and the chat's attachments; optional so a build_registry() call without them drops it.
 OPTIONAL_FOOD_LOG_TOOL = frozenset({"log_food"})
+# `card_values` (CARD_VALUES_PLAN.md W3): built in main.py over the job queue, the chat's
+# attachments and the blob store; optional so a build_registry() call without them drops it.
+OPTIONAL_CARD_TOOL = frozenset({"card_values"})
 # jmolt's Moltbook WRITE tools (`web`-class, jmolt-only). Built in main.py over the outbox
 # + settings store; optional so a build_registry() call without them drops the sidecars.
 OPTIONAL_MOLTBOOK_WRITE_TOOLS = frozenset(
@@ -1307,6 +1310,7 @@ def build_registry(
     moltbook_handlers: dict[str, ToolHandler] | None = None,
     moltbook_write_handlers: dict[str, ToolHandler] | None = None,
     food_log_handlers: dict[str, ToolHandler] | None = None,
+    card_handlers: dict[str, ToolHandler] | None = None,
     wait_watches: Sequence[Watch] = (),
 ) -> ToolRegistry:
     """The agent's tool registry: every shipped sidecar bound to its handler — the
@@ -1350,6 +1354,8 @@ def build_registry(
             **build_food_handlers(maker),
             # `log_food` (F6): a meal proposed from the chat, logged only on the owner's approval.
             **(food_log_handlers or {}),
+            # `card_values` (CARD_VALUES_PLAN.md W3): the trading-card stacks, data only.
+            **(card_handlers or {}),
             **build_memory_handlers(memory),
             **build_proposal_handlers(proposals),
             **build_intake_link_handlers(proposals),
@@ -1601,6 +1607,7 @@ def build_registry(
             | OPTIONAL_MOLTBOOK_TOOLS
             | OPTIONAL_MOLTBOOK_WRITE_TOOLS
             | OPTIONAL_FOOD_LOG_TOOL
+            | OPTIONAL_CARD_TOOL
         ),
     )
     explain_ref.registry = registry

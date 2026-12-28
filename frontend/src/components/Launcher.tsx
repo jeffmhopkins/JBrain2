@@ -43,6 +43,7 @@ import {
   GlobeIcon,
   GraphIcon,
   ImageIcon,
+  LayersIcon,
   LinkIcon,
   ListIcon,
   MessageIcon,
@@ -99,6 +100,7 @@ export type LauncherTarget =
   | "jmolt"
   | "minecraft"
   | "jshare"
+  | "cards"
   | "food";
 
 interface Tile {
@@ -130,6 +132,9 @@ const TILES: Tile[] = [
   { title: "Music", icon: <MusicIcon size={24} />, target: "music" },
   // Files sent out as public links: a picture, a video, a zipped site for someone else to open.
   { title: "JShare", icon: <LinkIcon size={24} />, target: "jshare" },
+  // A stack of trading cards filmed, read and priced on the box, with a page to share
+  // (docs/plans/CARD_VALUES_PLAN.md); beside JShare, where its link lands.
+  { title: "Card values", icon: <LayersIcon size={24} />, target: "cards" },
   { title: "Coder", icon: <CodeIcon size={24} />, target: "coder" },
   // Long one-shot jobs on the box: math computations and robot training runs alike, so the
   // tile has a generic name (owner, 2026-11-14: it began as "Math").

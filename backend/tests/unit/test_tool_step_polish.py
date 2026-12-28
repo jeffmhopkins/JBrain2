@@ -340,6 +340,7 @@ _AUTHORS_BRIEF = {
     "read_heart_rate",
     "log_food",
     "lookup_food",
+    "card_values",
     "remove_research_report",
     "radio",
     "request_rebuild",

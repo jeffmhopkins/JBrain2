@@ -109,6 +109,7 @@ import type {
   WikiTalkOut,
   WikiTalkTopic,
 } from "./client";
+import { mockCards } from "./mockCards";
 import { coderAgentSessions, coderTranscript, mockCoder } from "./mockCoder";
 import { mockFood } from "./mockFood";
 import { mockSharedPads } from "./mockSharedPads";
@@ -7574,6 +7575,11 @@ export const mockFetch: typeof fetch = async (input, init) => {
   if (path.startsWith("/api/food/")) {
     const food = mockFood(url, method, init ?? undefined);
     if (food) return food;
+  }
+
+  if (path.startsWith("/api/cards/")) {
+    const cards = mockCards(url, method, init ?? undefined);
+    if (cards) return cards;
   }
 
   if (path.startsWith("/api/coder/")) {

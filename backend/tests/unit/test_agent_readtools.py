@@ -2541,6 +2541,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "7a730100cd2077326a9e1c377e52588866eed1a4fceba9fe8b51e2850248c970",
         ),
+        # The trading-card stacks (CARD_VALUES_PLAN.md W3): read, or a scan started, no card.
+        "card_values.tool": (
+            "card_values",
+            1,
+            "d1ed6371f09fa3b337fabf592b92eb362253a35d18c36cc07b1f62621b25a5b9",
+        ),
         # The box's food tables (F8a): reference data, read-only.
         "lookup_food.tool": (
             "lookup_food",

@@ -142,6 +142,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "log_food",
         # The box's copy of USDA and Open Food Facts (F8a): public reference data, read-only.
         "lookup_food",
+        # The owner's trading-card stacks (CARD_VALUES_PLAN.md W3), in `general`: read them and
+        # start a scan of a clip or photos attached in the chat. Data only, no card.
+        "card_values",
         *MATH_TOOLS,
         # Recent news (TOOL_CATALOG_PLAN.md T1): a dated search over SearXNG's news category
         # with a `query`, or the curated per-category RSS/Atom feeds (NEWS_FEED_PLAN.md) with a

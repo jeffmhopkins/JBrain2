@@ -132,6 +132,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "read_heart_rate",
             "log_food",
             "lookup_food",
+            "card_values",
             "weather",
             "analyze_image",
             "generate_image",

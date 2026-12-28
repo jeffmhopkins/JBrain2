@@ -12,7 +12,7 @@ import structlog
 from fastapi import FastAPI, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from jbrain import box_events, box_updates, external_calls, model_calls
+from jbrain import box_events, box_updates, external_calls, model_calls, public_base
 from jbrain.access_log import hide_secret_params
 from jbrain.agent.agents import MINECRAFT_DAVE_INGAME_TOOLS
 from jbrain.agent.artifact_labels import ArtifactLabelRepo
@@ -29,6 +29,7 @@ from jbrain.agent.cameraaudiotools import build_camera_audio_handlers
 from jbrain.agent.camerachat import ChatCameraGate
 from jbrain.agent.cameraeventtools import build_camera_event_handlers
 from jbrain.agent.cameratools import build_camera_handlers
+from jbrain.agent.cardtools import build_card_handlers
 from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
 from jbrain.agent.chat_media import ChatMediaReaper
 from jbrain.agent.chat_relays import ChatRelays
@@ -771,6 +772,14 @@ async def _warn_unroled_panels(maker: async_sessionmaker[AsyncSession]) -> None:
             count=count,
             hint="a device key with no device_role is a phone; re-flash the panel to give it one",
         )
+
+
+async def _card_public_base(app: FastAPI, settings: Settings) -> str:
+    """The origin a card stack's page link names in the chat, as JShare's own list would."""
+    base = await public_base.resolve(getattr(app.state, "settings_store", None), settings)
+    if base:
+        return base
+    return f"https://{settings.public_domain}" if settings.public_domain else ""
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -2181,6 +2190,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 notes=app.state.notes_repo,
                 jobs=app.state.job_queue,
                 attachments=app.state.turn_attachments,
+            ),
+            card_handlers=build_card_handlers(
+                maker=maker,
+                jobs=app.state.job_queue,
+                attachments=app.state.turn_attachments,
+                blobs=app.state.blob_store,
+                public_base=lambda: _card_public_base(app, settings),
             ),
             # A render the chat started ends its `wait`, so jerv hears the track, video or
             # narration landed then rather than when the pause runs out.

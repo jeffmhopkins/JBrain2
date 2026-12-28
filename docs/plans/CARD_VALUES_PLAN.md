@@ -1,6 +1,6 @@
 # Card values: a video of a card stack in, a valued showcase page out
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** W1✅ W2✅ W3◻️ W4◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** W1✅ W2✅ W3✅ W4◻️
 
 The owner, 2026-12-28: their wife collects Pokémon cards. On Dec 21 they valued 17 cards in a
 Jerv chat ("Trading Card Valuation"): a photo per card, a web search per price, a 16:9
@@ -87,10 +87,20 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
     `DELETE /stacks/{id}/share` takes it down at once. It holds only crops, names, numbers,
     prices and the date. One fixed template, not a model designing each render: the Dec 21
     renders took 2–8 fix rounds a card.
-- **W3 the Card values screen and the Jerv tool.** The launcher screen from mocks 1–2 over W2's
-  API: record or pick a clip, or photos; the scan's progress; the review list with the box's
-  questions as tap-to-answer cards; past stacks; make, copy and turn off the share link. And
-  the Jerv tool with a data-only mode.
+- **W3 ✅ the Card values screen and the Jerv tool.**
+  - **The screen** (`frontend/src/screens/CardsScreen.tsx`, DESIGN.md "Card values"): the
+    "Card values" launcher tile over W2's API. Record a clip with the phone's camera, take a
+    photo or pick files; the upload bar; the stack polling while it scans; the box's
+    questions as tap-to-answer cards; the ranked list with a sheet per card (condition, other
+    printings, wrong card, not a card); make, copy, update and turn off the share page; scan
+    again and delete. `npm run dev:mock` seeds a ready stack, a scanning one and a failed one
+    (`src/api/mockCards.ts`, `?cards=empty` for none).
+  - **`card_values`** (`backend/src/jbrain/agent/cardtools.py`, Jerv's): `list` the stacks,
+    `read` one (each card's printing, condition, value, open question and candidates, and the
+    share link), or `scan` a video or photos attached in this chat (this chat's own files,
+    filed in `general`, in a chat that reads nothing firewalled). Data only: it renders no
+    chat card, so it already meets the rule that a tool which shows a component must be able
+    to only fetch; answering questions and sharing stay on the screen.
 - **W4 polish.** The narrated reel on the page (the existing `make_video` recipe over the
   renders), graded comps for the cards worth grading, a price for non-Pokémon promos by web
   lookup, telling holo from non-holo copies of one printing (W1 prices the holofoil when the
