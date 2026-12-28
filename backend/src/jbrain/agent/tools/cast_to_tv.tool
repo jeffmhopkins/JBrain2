@@ -1,6 +1,6 @@
 ---
 name: cast_to_tv
-version: 12
+version: 13
 permission: web
 side_effecting: true
 params:
@@ -33,6 +33,9 @@ params:
     youtube:
       type: string
       description: What to play in the TV's own YouTube app. A video's link (youtube.com/watch?v=…, youtu.be/…, /live/…, /shorts/…) or 11-character id plays that video. A channel (@NASA, its link or its /live page) plays what it is streaming live now, or says nothing is live. A few words ("NASA launch") list the matching live streams with their channels, to cast one by its link. Give it alone, without a picture, artifact or `say`; `title` optionally renames it on the card.
+    briefing:
+      type: string
+      description: A research report or news briefing to play on the TV, read aloud in the owner's voice with a screen per story — `latest` for the newest news briefing, or a report's id from list_research_reports. The box reads it through first, so it starts a few minutes after the call. Give it alone, without a picture, artifact or `say`.
     camera:
       type: string
       description: One of the house's cameras by name ("Porch"), to show live on the TV, a few seconds behind real time. Give it alone, without a picture, artifact or `say`; `seconds` is how long it stays up (default 300, at most 7200).
@@ -74,6 +77,11 @@ with now and casts it, or says nothing is live. With only a name ("the NASA spac
 stream"), give the words: the tool lists what is live with each channel's name, so you can
 cast the one from the channel the owner meant. Don't search the web or fetch YouTube pages
 for a watch link first.
+
+A briefing ("cast the news briefing to the big TV", "play today's briefing on the parents'
+TV") goes in `briefing`: `latest`, or a report's id. It plays like a video, so pause, resume
+and seek work on it; `status` lists where each story starts, so "next story" or "skip the
+weather" is a seek `to` that story's start.
 
 A camera ("someone's at the door, put it on the TV") goes in `camera`: the TV shows that
 camera live until its time is up or you stop it.

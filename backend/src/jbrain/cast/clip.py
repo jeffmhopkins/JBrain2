@@ -88,6 +88,10 @@ _VIDEO_RATE = ["-maxrate", "8M", "-bufsize", "16M"]
 LEAD_IN_S = 5.0
 
 
+#: The pieces `cast.briefing` builds its own clip from, so both make the same kind of file.
+SCALE, IN_ARGS, OUT_ARGS = _SCALE, _IN, _OUT
+
+
 class ClipError(RuntimeError):
     """The clip could not be made; the message is ffmpeg's last words, never the media."""
 
@@ -307,3 +311,6 @@ async def _ffmpeg(args: list[str], *, timeout_s: float = ENCODE_TIMEOUT_S) -> No
         raise ClipError(type(exc).__name__) from None
     if rc != 0:
         raise ClipError(err.decode("utf-8", "replace").strip()[-300:] or f"ffmpeg exit {rc}")
+
+
+ffmpeg = _ffmpeg

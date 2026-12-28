@@ -2496,11 +2496,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # takes a channel (what it has live now) or words (the live streams that match).
         # v10: `volume`, the TV's own volume while the box's cast is up there. v11: the
         # remote, pause / resume / seek / mute / unmute, under the same rule. v12: a full-size
-        # video casts at its own quality, streamed from disk.
+        # video casts at its own quality, streamed from disk. v13: `briefing`, a report read
+        # aloud on the TV.
         "cast_to_tv.tool": (
             "cast_to_tv",
-            12,
-            "2eacc379ddc105b5a23e9a60cd397f1569a40984c68cffb7af587005230fa871",
+            13,
+            "cdc05a70557ac322bc81f9bae4cbfe15f5c39379fe709729e60a9130dce9acf7",
         ),
         "mc_server_status.tool": (
             "mc_server_status",

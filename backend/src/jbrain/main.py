@@ -308,6 +308,7 @@ from jbrain.cameras.thingino import ThinginoCamera
 from jbrain.cameras.views import CameraViewRepo
 from jbrain.cameras.watcher import MotionWatcher, run_watch_loop
 from jbrain.captions import fetch_caption_transcript
+from jbrain.cast.briefing import BriefingCasts
 from jbrain.cast.service import CastService, meta_line
 from jbrain.cast.sidecar import Sidecar
 from jbrain.citygeocode import CityGeocoder
@@ -2095,6 +2096,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             Sidecar(app.state.internal_secrets, settings.cast_url),
             activity=app.state.camera_activity,
         )
+        # A report read aloud on a TV, in the same voice as `say` (cast/briefing.py).
+        app.state.briefing_casts = BriefingCasts(
+            app.state.cast_notices, app.state.panel_notices.voice_wav
+        )
         # The same way onto the TVs as every notice, with no record kept (pairing_tv.py).
         app.state.pairing_tv = PairingTv(app.state.cast_notices.screens)
         panel_handlers = build_panel_handlers(
@@ -2121,6 +2126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             youtube=app.state.youtube_card_fetcher,
             # A camera's live picture: the owner's cameras, by name (LAN_CAMERAS_PLAN.md W3d).
             cameras=lambda ctx: load_cameras(settings_store, ctx),
+            briefings=app.state.briefing_casts,
         )
         app.state.agent_registry = build_registry(
             app.state.search_service,

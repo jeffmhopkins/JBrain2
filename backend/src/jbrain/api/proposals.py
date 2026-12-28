@@ -207,6 +207,7 @@ def _cast_executor(request: Request) -> Any:
         fetch=cast_artifacts(state),
         speak=notices.voice_wav if notices is not None else None,
         cameras=lambda ctx: load_cameras(state.settings_store, ctx),
+        briefings=getattr(state, "briefing_casts", None),
     )
 
 

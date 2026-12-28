@@ -28,6 +28,7 @@ from jbrain.external.research_corpus import (
     expire_reports,
     fetch_report,
     keep_report,
+    latest_report_id,
     list_reports,
     list_reports_for_session,
     persist_report,
@@ -639,3 +640,30 @@ async def test_title_job_carries_and_uses_the_per_conversation_model(maker) -> N
         {"report_id": plain_id}
     )
     assert router2.calls[0]["spec_override"] is None
+
+
+async def test_latest_report_id_is_one_tools_newest(maker) -> None:  # noqa: F811
+    """ "Cast today's briefing" from any chat: the newest report the briefing tool wrote,
+    passing over a newer report of another kind."""
+    await _clear_reports(maker)
+    assert await latest_report_id(maker, tool="news_briefing") is None
+    ids = {}
+    for q, tool in [("old brief", "news_briefing"), ("new brief", "news_briefing"),
+                    ("research", "deep_research")]:  # fmt: skip
+        ids[q] = await persist_report(
+            maker,
+            session_id=str(uuid.uuid4()),
+            question=q,
+            report_md=f"body {q}",
+            complexity="deep",
+            rounds=1,
+            sub_agents=1,
+            analyzed=False,
+            revised=False,
+            coverage_limited=False,
+            truncated=False,
+            sources=[],
+            tool=tool,
+        )
+    assert await latest_report_id(maker, tool="news_briefing") == ids["new brief"]
+    assert await latest_report_id(maker, tool="deep_research") == ids["research"]

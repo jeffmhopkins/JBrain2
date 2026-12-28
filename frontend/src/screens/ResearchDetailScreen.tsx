@@ -136,6 +136,7 @@ export function ReportDetailBody({
           playKey={`rl-report:${report.id}`}
           reportMd={report.report_md}
           readAloud={readAloud}
+          title={report.question}
         />
       )}
       <div className="rl-prov">

@@ -59,6 +59,7 @@ from jbrain.agent.proposals import (
 )
 from jbrain.agent.sandbox_inputs import ALL_KIND_TOOLS, ArtifactFiles, artifact_files
 from jbrain.cameras.config import CameraConfig, find_camera
+from jbrain.cast import briefing as B
 from jbrain.cast import clip as K
 from jbrain.cast import frame as F
 from jbrain.cast.screens import NOT_SEEN_YET
@@ -75,6 +76,13 @@ from jbrain.cast.service import (
     CastView,
 )
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.external.research_corpus import (
+    ReportRecord,
+    fetch_report,
+    latest_report_id,
+    list_reports,
+    list_reports_for_session,
+)
 from jbrain.jpanel.notice import NoticeRefused
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.models.video import VideoAssetsRepo
@@ -844,6 +852,64 @@ async def _play(
         await asyncio.to_thread(shutil.rmtree, tmp, True)
 
 
+#: The tool that writes the daily briefing (agent/news_briefing.py), preferred by "latest".
+_BRIEFING_TOOL = "news_briefing"
+#: The pace the phone's player estimates by (`reportSections.ts` WORDS_PER_SECOND).
+_WORDS_PER_S = 2.6
+
+
+async def find_report(
+    maker: async_sessionmaker[AsyncSession], ref: str, session_id: str | None, principal_id: str
+) -> ReportRecord | None:
+    """The report a `briefing` names: a library id (or exact question), or "latest" — the newest
+    briefing this chat wrote, else the newest anywhere (the daily one runs in its own session),
+    else this chat's newest report, else the library's newest."""
+    if ref.lower() not in ("latest", "last", "newest"):
+        return await fetch_report(maker, ref, principal_id=principal_id)
+    mine = await list_reports_for_session(
+        maker, session_id=session_id or "", limit=10, principal_id=principal_id
+    )
+    pick = next((r.id for r in mine if r.tool == _BRIEFING_TOOL), None)
+    pick = pick or await latest_report_id(maker, tool=_BRIEFING_TOOL, principal_id=principal_id)
+    if pick is None and mine:
+        pick = mine[0].id
+    if pick is None:
+        rows, _ = await list_reports(maker, limit=1, principal_id=principal_id)
+        pick = rows[0].id if rows else None
+    return await fetch_report(maker, pick, principal_id=principal_id) if pick else None
+
+
+def briefing_minutes(stories: list[B.Story]) -> int:
+    words = sum(len(s.words.split()) for s in stories)
+    return max(1, round(words / _WORDS_PER_S / 60))
+
+
+def chapter_words(briefings: B.BriefingCasts | None, up: Up) -> str:
+    """For each briefing the box has up, where each story starts, so a skip is a seek."""
+    if briefings is None:
+        return ""
+    lines = []
+    for view, _left, _on in up:
+        job = briefings.for_notice(view.id)
+        if job is None or not job.chapters:
+            continue
+        starts = ", ".join(
+            f"{k + 1} {t} {clock_words(at)}"
+            for k, (t, at) in enumerate(zip(job.titles, job.chapters, strict=False))
+        )
+        lines.append(f"“{view.title}” is a briefing; seek `to` a story's start: {starts}.")
+    return "\n".join(lines)
+
+
+def briefing_refusal(reason: str) -> str:
+    return {
+        "nothing_to_say": "that report has nothing to read aloud",
+        "too_long": f"read aloud it runs past the {K.MAX_SECONDS // 60} minutes a TV plays",
+        "tts_unavailable": "the box can't speak right now",
+        "too_many_stories": f"it has more than the {B.MAX_STORIES} stories a TV briefing takes",
+    }.get(reason, reason)
+
+
 def build_cast_handlers(
     casts: CastService,
     *,
@@ -860,6 +926,7 @@ def build_cast_handlers(
     cameras: Cameras | None = None,
     live_streams: LiveLister = list_channel_streams,
     live_search: LiveLister = search_live,
+    briefings: B.BriefingCasts | None = None,
 ) -> dict[str, ToolHandler]:
     """`granted` is the owner's "This chat" on an earlier card for that TV, or the chat's
     Settings switch for it, read per call;
@@ -867,7 +934,8 @@ def build_cast_handlers(
     `fetch` reads a chat artifact (a track or video to play), `speak` says `say` aloud, and
     `youtube` titles a YouTube link's card, `cameras` names the cameras a live picture
     can come from, and `live_streams` / `live_search` ask YouTube what a channel, or a few
-    words, has live now (blocking listers, run off the loop)."""
+    words, has live now (blocking listers, run off the loop), and `briefings` reads a report
+    aloud on a TV (`cast.briefing`)."""
 
     async def stage_card(
         ctx: ToolContext, tv_id: str, tv_name: str, label: str, preview: dict[str, Any]
@@ -1077,6 +1145,79 @@ def build_cast_handlers(
             },
         )
 
+    async def cast_briefing(
+        arguments: dict[str, Any], ctx: ToolContext, tv_id: str, tv_name: str, state: str
+    ) -> str | ToolOutput:
+        others = ("artifact", "image_id", "attachment_id", "say", "youtube", "camera")
+        if any(arguments.get(k) for k in others):
+            return "A briefing plays as it is: give `briefing` alone, without a picture or `say`."
+        if briefings is None:
+            return "Not cast: reports can't be read aloud on a TV from this box."
+        ref = str(arguments.get("briefing") or "").strip()
+        try:
+            report = await find_report(
+                maker, ref, ctx.agent_session_id, ctx.session.principal_id or ""
+            )
+        except Exception as exc:  # noqa: BLE001 - a DB read; say so, not a trace
+            log.warning("cast.briefing_report_failed", error=repr(exc))
+            return "The report library can't be read right now. Tell the owner."
+        if report is None:
+            return (
+                f"No report found for {ref!r}. Give a report's id from list_research_reports, or"
+                " `latest` for the newest briefing."
+            )
+        found = B.stories(report.report_md)
+        if not found:
+            return "Not cast: that report has nothing to read aloud."
+        title = report.question.encode()[:TITLE_MAX].decode(errors="ignore") or "News briefing"
+        mins = briefing_minutes(found)
+        frame = await asyncio.to_thread(briefings.slide, title, found, 0)
+        try:
+            row = await persist_chat_image(
+                maker,
+                ctx.session,
+                blobs,
+                images,
+                data=frame,
+                provenance=PROVENANCE_CAST,
+                model="cast",
+                prompt=title,
+            )
+        except (UndecodableImage, ImageTooLarge):
+            return "Not cast: the frame couldn't be kept."
+        if await granted(ctx.session, ctx.agent_session_id, tv_id):
+            try:
+                briefings.start(report_md=report.report_md, title=title, tv_id=tv_id, sender="jerv")
+            except CastRefused as exc:
+                return f"Not cast: {briefing_refusal(exc.reason)}."
+            return ToolOutput(
+                f"Getting the briefing ready for {tv_name}: the box is reading its {len(found)}"
+                f" stories aloud (about {mins} min), so it starts there in a few minutes. Tell"
+                " the owner. Once it is up, `status` lists where each story starts, so skipping"
+                " a story is a seek `to` its start.",
+                view=chat_image_view(row) if arguments.get("show") is True else None,
+                result_brief="getting ready",
+            )
+        return await stage_card(
+            ctx,
+            tv_id,
+            tv_name,
+            f"Play the briefing on {tv_name}",
+            {
+                "tv_id": tv_id,
+                "tv_name": tv_name,
+                "woke": state == "standby",
+                "image": str(row.id),
+                "title": title,
+                "body": f"{title} · {len(found)} stories, about {mins} min, read aloud",
+                "text": "",
+                "seconds": SECONDS_DEFAULT,
+                "meta": "",
+                # Read again by id when the owner approves (`cast_executor`).
+                "briefing": report.id,
+            },
+        )
+
     async def cast_to_tv(arguments: dict[str, Any], ctx: ToolContext) -> str | ToolOutput:
         try:
             tvs = list((await casts.tvs()).get("tvs") or [])
@@ -1088,8 +1229,12 @@ def build_cast_handlers(
             up = await live_now(casts, tvs)
             if isinstance(up, str):
                 return up
+            chapters = chapter_words(briefings, up)
             return ToolOutput(
-                listing(tvs) + "\n\n" + up_words(up, tv_players(tvs)),
+                listing(tvs)
+                + "\n\n"
+                + up_words(up, tv_players(tvs))
+                + (f"\n{chapters}" if chapters else ""),
                 result_brief=f"{len(up)} up now",
             )
         if action == "stop":
@@ -1127,6 +1272,8 @@ def build_cast_handlers(
                 f"Not cast: {tv_name} is {_state_words(tv)}. A cast never goes over something"
                 " on screen. Tell the owner rather than retrying."
             )
+        if str(arguments.get("briefing") or "").strip():
+            return await cast_briefing(arguments, ctx, tv_id, tv_name, state)
         if str(arguments.get("youtube") or "").strip():
             return await cast_youtube(arguments, ctx, tv_id, tv_name, state, replace)
         if str(arguments.get("camera") or "").strip():
@@ -1305,6 +1452,7 @@ def cast_executor(
     fetch: ArtifactFiles | None = None,
     speak: Speak | None = None,
     cameras: Cameras | None = None,
+    briefings: B.BriefingCasts | None = None,
 ) -> LeafExecutor:
     """Cast an approved card's frame. The card is stored data, so its frame is read back from
     the chat image it names (owner-only, under the enacting owner's session) and drawn through
@@ -1359,6 +1507,10 @@ def cast_executor(
             if not shown:
                 raise LeafRefused(said)
             return
+        briefing = str(p.get("briefing") or "")
+        if briefing:
+            await _enact_briefing(ctx, tv_id, briefing)
+            return
         video_id = str(p.get("youtube") or "")
         if video_id:
             await _enact_youtube(tv_id, title, frame, video_id, p.get("seconds"), replace)
@@ -1396,6 +1548,23 @@ def cast_executor(
         said, shown = outcome_words(view)
         if not shown:
             raise LeafRefused(said)
+
+    async def _enact_briefing(ctx: SessionContext, tv_id: str, report_id: str) -> None:
+        if briefings is None:
+            raise LeafRefused("reports can't be read aloud on a TV from this box")
+        try:
+            uuid.UUID(report_id)
+        except ValueError:
+            raise LeafRefused("the card's report is not a report id") from None
+        report = await fetch_report(maker, report_id, principal_id=ctx.principal_id or "")
+        if report is None:
+            raise LeafRefused("the report on the card is gone")
+        title = report.question.encode()[:TITLE_MAX].decode(errors="ignore")
+        try:
+            # It starts reading now and goes up in a few minutes; the card's answer is that.
+            briefings.start(report_md=report.report_md, title=title, tv_id=tv_id, sender="jerv")
+        except CastRefused as exc:
+            raise LeafRefused(briefing_refusal(exc.reason)) from None
 
     async def _enact_youtube(
         tv_id: str, title: str, frame: bytes, video_id: str, raw_seconds: Any, replace: bool
