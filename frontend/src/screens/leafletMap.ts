@@ -317,8 +317,54 @@ export function createLocationMap(
       // dozens of them: a high floor stacked them into red no matter the minutes.
       minOpacity: 0.05,
     }).addTo(overlay);
+    pinHeat(heat);
   }
   map.on("zoomend", drawHeat);
+
+  // Leaflet.heat redraws only when a move ends, and scales itself only for an animated
+  // zoom, so under a pinch the basemap (which redraws every frame) slid out from under
+  // the heat. Pin the heat's canvas to the spot and zoom it was drawn at, and move and
+  // scale it on every zoom frame like Leaflet's own overlays; the rebuild on zoomend
+  // then redraws it sharp.
+  function pinHeat(layer: L.Layer): void {
+    const canvas = (layer as unknown as { _canvas?: HTMLCanvasElement })._canvas;
+    if (!canvas) return;
+    canvas.style.transformOrigin = "0 0";
+    const anchor = { at: map.containerPointToLatLng([0, 0]), zoom: map.getZoom() };
+    // A finished pan redraws the heat for the new view (Leaflet.heat's own `moveend`,
+    // which runs first), so the pin moves with it.
+    const onMoveEnd = () => {
+      anchor.at = map.containerPointToLatLng([0, 0]);
+      anchor.zoom = map.getZoom();
+    };
+    const place = (zoom: number, at: L.Point) => {
+      L.DomUtil.setTransform(canvas, at, map.getZoomScale(zoom, anchor.zoom));
+    };
+    const onZoom = () => {
+      // An animated zoom is placed by `zoomanim` below, at its target.
+      if ((map as unknown as { _animatingZoom?: boolean })._animatingZoom) return;
+      place(map.getZoom(), map.latLngToLayerPoint(anchor.at));
+    };
+    const onZoomAnim = (e: L.ZoomAnimEvent) => {
+      const next = (
+        map as unknown as {
+          _latLngToNewLayerPoint: (ll: L.LatLng, zoom: number, center: L.LatLng) => L.Point;
+        }
+      )._latLngToNewLayerPoint(anchor.at, e.zoom, e.center);
+      place(e.zoom, next);
+    };
+    // Its own zoom animation scales about the canvas middle, which this replaces.
+    const own = layer as unknown as { _animateZoom?: (e: L.ZoomAnimEvent) => void };
+    if (own._animateZoom) map.off("zoomanim", own._animateZoom, layer);
+    map.on("zoom", onZoom);
+    map.on("zoomanim", onZoomAnim);
+    map.on("moveend", onMoveEnd);
+    layer.on("remove", () => {
+      map.off("zoom", onZoom);
+      map.off("zoomanim", onZoomAnim);
+      map.off("moveend", onMoveEnd);
+    });
+  }
   let heatFrame = 0;
 
   function update(state: MapState): void {
