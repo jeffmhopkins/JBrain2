@@ -788,11 +788,31 @@ def test_an_unmeasured_song_after_a_repeat_has_no_hole_before_it() -> None:
 def test_a_short_loop_fills_a_long_video_with_no_holes() -> None:
     from jbrain.video.recipes import with_track
 
-    silent = _page("").replace('data-duration="40"', 'data-duration="100"')
+    silent = _page("").replace('data-duration="40"', 'data-duration="600"')
     page, _ = with_track(silent, {"track": {"name": "t.flac", "duration_s": 9}})
-    out, _ = mix_page(page, {"assets/t.flac": _song(9, 1.5, 2.5)})
+    out, report = mix_page(page, {"assets/t.flac": _song(9, 1.5, 2.5)})
     assert _gaps(out) == []
-    assert _music_end(out) == pytest.approx(100, abs=0.1)
+    assert _music_end(out) == pytest.approx(600, abs=0.1)
+    assert not any("crossfades in" in line for line in report.lines)
+
+
+def test_a_seamless_loop_is_joined_as_written() -> None:
+    page = _repeat()
+    out, report = mix_page(page, {"assets/t.flac": _flat(-14.0, 60)})
+    assert _bed(out, "mus2")["data-start"] == "60"
+    assert not any("crossfades in" in line for line in report.lines)
+
+
+def test_two_skipped_joins_after_a_seam_leave_no_hole() -> None:
+    page = _page(
+        "".join(
+            f'<audio id="m{i}" src="assets/t.flac" data-start="{i * 60}" data-duration="60"'
+            f' data-volume="1"{OFF if i >= 2 else ""}></audio>'
+            for i in range(4)
+        )
+    )
+    out, _ = mix_page(page, {"assets/t.flac": _song()})
+    assert _gaps(out) == []
 
 
 def test_an_added_play_is_gained_like_the_one_before_it() -> None:

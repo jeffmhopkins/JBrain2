@@ -40,7 +40,7 @@ import numpy as np
 import structlog
 
 from jbrain.media import AV_FORMATS, INPUT_PROTOCOLS, run_media_proc
-from jbrain.music.levels import MIN_BODY_S, body_span, clock
+from jbrain.music.levels import body_span, clock
 from jbrain.video import page_root
 
 log = structlog.get_logger(__name__)
@@ -89,6 +89,12 @@ SEAM_JOIN_S = 1.0
 MAX_ADDED_PLAYS = 60
 # The most of either song a seam passes over as fade; more under the body is quiet music.
 MAX_FADE_S = 20.0
+# Less than this skipped on both sides is no fade: a seamless loop (`make_loop`) joins as is, and
+# a crossfade would only move its bars.
+NO_FADE_S = 0.5
+# A song whose body is shorter than this is a short loop: crossing inside it would cost most of
+# each play, so its joins stay as written.
+MIN_SEAM_BODY_S = 3 * CROSSFADE_S
 # The bottom of a crossfade's curve: silent, as a lane point HyperFrames can multiply by.
 XFADE_FLOOR_DB = -60.0
 # Static gain clamps: HyperFrames' data-volume tops out at 3.98 (+12 dB).
@@ -631,6 +637,7 @@ def _crossfade(page: str, clips: list[_Clip], bars: Mapping[str, Sequence[float]
     nexts = {id(a) for a, _ in pairs}
     # Where each play's music ended as the page wrote it: what a chain must still reach.
     written_end = {id(c): (c.start or 0.0) + (c.length or 0.0) for c in beds}
+    moved: set[int] = set()  # plays that now end before they did, by a seam or a shift
     lines: list[str] = []
     added = 0
     while pairs:
@@ -645,10 +652,12 @@ def _crossfade(page: str, clips: list[_Clip], bars: Mapping[str, Sequence[float]
             # No crossfade here; if an earlier seam moved `a`, `b` follows it straight on
             # rather than leaving a hole where the page had none.
             gap = b.start - (a.start + a.length)
-            if (a.xf_in or a.xf_out) and gap > 0.05:
+            if id(a) in moved and gap > 0.05:
                 _shift(b, -gap)
+                moved.add(id(b))
         elif said is not None:
             lines.append(said)
+            moved.update((id(a), id(b)))
         if b.start is None or b.length is None:
             continue
         short = written_end.get(id(b), 0.0) - (b.start + b.length)
@@ -676,9 +685,8 @@ def _shift(b: _Clip, by: float) -> None:
     far as its file runs)."""
     if b.start is None or b.length is None:
         return
-    length = b.length - by
-    if b.loud is not None:
-        length = min(length, b.loud.seconds - b.media_start)
+    # Unmeasured, its file's length is unknown, so it keeps the length the page gave it.
+    length = b.length if b.loud is None else min(b.length - by, b.loud.seconds - b.media_start)
     b.start, b.length = b.start + by, max(0.0, length)
     b.tag = _set_attr(
         _set_attr(b.tag, "data-start", f"{b.start:.2f}"), "data-duration", f"{b.length:.2f}"
@@ -703,9 +711,10 @@ def _seam(a: _Clip, b: _Clip, bars: Mapping[str, Sequence[float]]) -> str | None
     # A stretch longer than MAX_FADE_S under the body is the song's own quiet music, not a fade.
     a_cut = max(min(a_end, a_body[1]), a_end - MAX_FADE_S)
     b_in = min(max(b.media_start, b_body[0]), b.media_start + MAX_FADE_S)
-    if a_cut - a.media_start < MIN_BODY_S:
-        return None
-    # At most a third of the play, so a short loop still moves on by most of itself a play.
+    if a_end - a_cut < NO_FADE_S and b_in - b.media_start < NO_FADE_S:
+        return None  # no fade on either side: a seamless loop's join, already right
+    if min(a_body[1] - a_body[0], b_body[1] - b_body[0]) < MIN_SEAM_BODY_S:
+        return None  # too little music to cross inside: the join stays as written
     x = min(want, (a_cut - a.media_start) / 3)
     bars_a, bars_b = bars.get(a.attrs.get("src", ""), ()), bars.get(b.attrs.get("src", ""), ())
     if bars_a and bars_b:

@@ -183,7 +183,9 @@ fade-in. Now:
   overlap the page wrote itself is its own, and a short sound effect at a join is not a seam.
   A join that can't crossfade (turned off, a song that couldn't be measured) follows the play
   before it straight on, so a moved play never leaves a hole. A seam passes over at most 20 s of
-  either song as fade; more than that under the body is the song's own quiet music.
+  either song as fade; more than that under the body is the song's own quiet music. A seamless
+  loop (no fade at either side of the join, as `make_loop` writes them) and a song with under
+  12 s of body keep their joins as written.
 - The recipes and `with_track` play the track again, back to back, for as long as the video
   outruns it, so the mix crossfades their repeats too. The slideshow's cut grid past the first
   play continues the track's bar spacing, which the bar-aligned seams keep close to in step.
