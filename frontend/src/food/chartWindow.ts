@@ -98,6 +98,9 @@ export interface GestureOptions {
   /** Double-tap zooms in to this many times narrower, or back out to `outSpan` when already
    *  at the narrowest. */
   outSpan: number;
+  /** At a window this many days wide or narrower, the cursor is where the finger is, not the
+   *  day it falls in: zoomed to hours, Trends reads a minute, not a day. */
+  fineBelow?: number | undefined;
 }
 
 const HOLD_MS = 280;
@@ -126,7 +129,16 @@ export function bindGestures(el: HTMLElement, opts: { current: GestureOptions })
     return (x - p.left) / p.width;
   };
   const at = (x: number, w = opts.current.ctl.live()) => w.a + frac(x) * (w.b - w.a);
-  const day = (x: number) => Math.max(0, Math.min(opts.current.ctl.n - 1, Math.floor(at(x))));
+  const fine = () => {
+    const { fineBelow, ctl } = opts.current;
+    const w = ctl.live();
+    return fineBelow !== undefined && w.b - w.a <= fineBelow;
+  };
+  const day = (x: number) => {
+    const { n } = opts.current.ctl;
+    if (fine()) return Math.max(0, Math.min(n - 1e-6, at(x)));
+    return Math.max(0, Math.min(n - 1, Math.floor(at(x))));
+  };
   const pair = () => [...pts.values()] as [PointerEvent, PointerEvent];
 
   const down = (e: PointerEvent) => {
@@ -237,7 +249,12 @@ export function bindGestures(el: HTMLElement, opts: { current: GestureOptions })
     }
     lastTap = now;
     const d = day(e.clientX);
-    onCursor(cursor === d ? null : d);
+    const w = ctl.live();
+    // Fine, a tap near the cursor clears it, as a tap on its day does otherwise.
+    const same = fine()
+      ? cursor !== null && Math.abs(cursor - d) < (w.b - w.a) * 0.04
+      : cursor === d;
+    onCursor(same ? null : d);
   };
 
   const wheel = (e: WheelEvent) => {
@@ -257,7 +274,8 @@ export function bindGestures(el: HTMLElement, opts: { current: GestureOptions })
     }
   };
 
-  // Keyboard: arrows step the day (into view if it would leave it), Escape lets go.
+  // Keyboard: arrows step the day, or fine a slice of it (into view if it would leave it), Escape
+  // lets go.
   const key = (e: KeyboardEvent) => {
     const { ctl, cursor, onCursor } = opts.current;
     if (e.key === "Escape" && cursor !== null) {
@@ -267,10 +285,12 @@ export function bindGestures(el: HTMLElement, opts: { current: GestureOptions })
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
     const w = ctl.live();
-    const step = e.key === "ArrowLeft" ? -1 : 1;
+    // Fine, a step is a 48th of the window: half an hour at a day.
+    const by = fine() ? (w.b - w.a) / 48 : 1;
+    const step = e.key === "ArrowLeft" ? -by : by;
     const next = Math.max(
       0,
-      Math.min(ctl.n - 1, (cursor ?? Math.ceil(w.b) - 1) + (cursor === null ? 0 : step)),
+      Math.min(ctl.n - by, (cursor ?? Math.ceil(w.b) - by) + (cursor === null ? 0 : step)),
     );
     if (next < w.a) ctl.set({ a: next, b: next + (w.b - w.a) });
     else if (next >= w.b) ctl.set({ a: next + 1 - (w.b - w.a), b: next + 1 });

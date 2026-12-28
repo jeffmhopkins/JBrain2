@@ -1196,6 +1196,17 @@
 .fb-avg {
   stroke-width: 2.2;
 }
+/* Zoomed to hours: the readings themselves, thinner than an average so a minute's spike reads. */
+.fb-fine {
+  stroke-width: 1.5;
+}
+.fb-fine-area {
+  fill: color-mix(in srgb, var(--fb) 14%, transparent);
+  stroke: none;
+}
+.fb-fine-dot {
+  opacity: 1;
+}
 .fb-burned {
   fill: none;
   stroke: var(--green);
@@ -1305,8 +1316,7 @@
   font: inherit;
   font-size: var(--fs-secondary);
 }
-/* The day's heart rate (F7): the night button's twin in rose, raised over the sleep card's
-   stretched "See the night" target. */
+/* Trends' heart row opens a day (F7): the night button's twin in rose. */
 .ft-heart {
   position: relative;
   z-index: 1;
@@ -1333,11 +1343,6 @@
 .food-sleep {
   display: flex;
   flex-direction: column;
-}
-.food-sleep > .food-resting:first-child {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
 }
 .food-stages {
   display: flex;
@@ -2363,15 +2368,35 @@ button.food-est-note {
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
-.food-resting {
-  margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px solid var(--border);
-  font-size: var(--fs-secondary);
-  color: var(--text-2);
+/* Today's heart rate card (food/HeartCard.tsx): Last night's layout, its line in rose. */
+.fh-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
 }
-.food-resting b {
-  color: var(--text);
+.fh-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fh-spark {
+  margin: 8px 0 4px;
+  height: 46px;
+}
+.fh-spark svg {
+  display: block;
+}
+.fh-line {
+  stroke-width: 1.5;
+}
+.fh-range {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.fh-range b {
+  color: var(--text-2);
   font-weight: 600;
 }
 /* Weight as a slim row. */

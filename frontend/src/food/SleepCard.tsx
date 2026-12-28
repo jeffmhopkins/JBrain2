@@ -1,8 +1,9 @@
 // Today's "last night" card (FOOD_TRACKER_PLAN.md F5; mock docs/mocks/food-tracker/health-tabs,
 // direction A; set against the 7 nights before since "Today, direction A",
 // docs/mocks/food-tracker/today/dir-a.html): time asleep, the longest session's stages as one
-// bar with bed and wake under it, and the day's resting heart rate below. Read only: the watch rewrites a night on every sync, so a fix here
-// would be overwritten. Hidden until the phone has sent either.
+// bar with bed and wake under it. The day's heart rate has its own card (HeartCard). Read only: the
+// watch rewrites a night on every sync, so a fix here would be overwritten. Hidden until the phone
+// has sent a night.
 
 import { clockTime, minutesText } from "./format";
 import type { Night, SleepStage } from "./types";
@@ -21,36 +22,29 @@ export const BAND: Record<SleepStage, "awake" | "light" | "deep" | "rem"> = {
 
 export function SleepCard({
   sleep,
-  restingBpm,
   asleepAvg7 = null,
-  restingAvg7 = null,
   isToday,
   onCheckAgain,
   onOpen,
-  onHeart,
 }: {
   sleep: Night | null;
-  restingBpm: number | null;
-  /** The 7 nights and resting rates before this day; null with none to compare. */
+  /** The 7 nights before this one; null with none to compare. */
   asleepAvg7?: number | null;
-  restingAvg7?: number | null;
   isToday: boolean;
   /** Set when the phone syncs sleep: today with no night yet says so instead of hiding, since
    *  the watch hands last night to Health Connect some time after waking. */
   onCheckAgain?: (() => void) | undefined;
   /** Opens the night's stage lanes (SleepNight). */
   onOpen?: (() => void) | undefined;
-  /** Opens the day's heart rate by the minute (HeartDaySheet). */
-  onHeart?: (() => void) | undefined;
 }) {
   const waiting = !sleep && isToday && onCheckAgain !== undefined;
-  if (!sleep && restingBpm === null && !waiting) return null;
+  if (!sleep && !waiting) return null;
   const first = sleep?.stages[0];
   const span = sleep?.stages.length
     ? Date.parse(sleep.stages.at(-1)?.end ?? "") - Date.parse(first?.start ?? "")
     : 0;
   return (
-    <section className="food-card food-pad food-sleep" aria-label="Sleep and heart rate">
+    <section className="food-card food-pad food-sleep" aria-label="Sleep">
       {sleep && (
         <>
           {onOpen && sleep.stages.length > 0 && (
@@ -122,17 +116,6 @@ export function SleepCard({
             Check again
           </button>
         </>
-      )}
-      {restingBpm !== null && (
-        <span className="food-resting">
-          Resting heart rate <b>{restingBpm} bpm</b>
-          {restingAvg7 !== null && ` · 7-day ${Math.round(restingAvg7)}`}
-        </span>
-      )}
-      {restingBpm !== null && onHeart && (
-        <button type="button" className="ft-heart" onClick={onHeart}>
-          See the day's heart rate ›
-        </button>
       )}
     </section>
   );

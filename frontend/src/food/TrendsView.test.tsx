@@ -182,6 +182,57 @@ describe("TrendsView", () => {
     await waitFor(() => expect(screen.queryAllByTestId("fb-cursor")).toHaveLength(0));
   });
 
+  it("zoomed in past three days, draws heart rate by the minute on an axis of hours", async () => {
+    const t = trends();
+    vi.spyOn(api, "foodTrends").mockResolvedValue({
+      ...t,
+      days: t.days.map((d) => ({ ...d, resting_bpm: 60 })),
+    });
+    const today = localDate();
+    const minutes = vi.spyOn(api, "foodHeartDay").mockImplementation(async (date) => {
+      const [y = 0, mo = 1, d = 1] = date.split("-").map(Number);
+      return {
+        date,
+        resting_bpm: 60,
+        min_bpm: 60,
+        avg_bpm: 70,
+        max_bpm: 130,
+        // A minute a sample, 8:00 to 9:00, a climb to 130 at 8:30.
+        samples: Array.from({ length: 60 }, (_, m) => ({
+          at: new Date(y, mo - 1, d, 8, m).toISOString(),
+          bpm: m === 30 ? 130 : 70,
+        })),
+      };
+    });
+    render(<TrendsView onBack={() => {}} />);
+    const heart = await screen.findByRole("region", { name: "Heart rate" });
+    expect(minutes).not.toHaveBeenCalled();
+    expect(within(heart).queryByTestId("fb-fine")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "1W" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "1W" })).toHaveAttribute("aria-pressed", "true"),
+    );
+    // Two double-taps at the right edge: a week, then three and a half days, then under two.
+    const el = touchSurface(heart);
+    for (let round = 0; round < 2; round++) {
+      for (let k = 0; k < 2; k++) {
+        fireEvent.pointerDown(el, { clientX: 330, pointerId: 1 });
+        fireEvent.pointerUp(el, { clientX: 330, pointerId: 1 });
+      }
+      await new Promise((r) => setTimeout(r, 450));
+    }
+    await waitFor(() =>
+      expect(minutes).toHaveBeenCalledWith(today, expect.any(Number), expect.any(Number)),
+    );
+    await waitFor(() => expect(within(heart).getAllByTestId("fb-fine").length).toBeGreaterThan(0));
+    expect(within(heart).getByText("Heart rate · by the minute")).toBeInTheDocument();
+    expect(screen.getByText(/hold to read a minute/)).toBeInTheDocument();
+    // The axis reads hours now, not dates alone.
+    expect(within(heart).getByRole("img", { name: "Heart rate by the minute" })).toHaveTextContent(
+      /\d+[ap]/,
+    );
+  });
+
   it("pans every chart together with one drag", async () => {
     vi.spyOn(api, "foodTrends").mockResolvedValue(trends());
     render(<TrendsView onBack={() => {}} />);
