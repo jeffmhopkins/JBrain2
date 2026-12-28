@@ -1,0 +1,363 @@
+# Minecraft bot — the box's own model plays on our Bedrock server
+
+> **Status:** Scheduled · **Last verified:** 2026-12-28 · **Waves:** B0◻️ B1◻️ B2◻️ B3◻️ B4◻️ B5◻️
+
+The owner wants the box's local model (Qwen4 35B-A3B on Gufo: native vision, about 90 tokens
+a second for one chat) to **actually play Minecraft on our own Bedrock server** (owner,
+2026-12-28). It is a player in the world, not a chat helper: it walks, mines, crafts, fights
+and talks.
+
+This plan rests on a survey of prior work, the Claude Doc "Letting our local model play
+Minecraft" (2026-12-28). In short:
+
+- **Small models play through a bot API, not through the screen.** Every project that gets
+  them playing (Mindcraft and its Andy-4.2 9B and 4.5B fine-tunes, Voyager, mc-agents) gives
+  the model large verbs ("collect 10 oak logs", "craft a table"). Ordinary code does the
+  pathfinding, digging and recipes, and the model picks the next verb every few seconds.
+- **Pixel play fails for general models.** Pixel-to-keyboard models (JARVIS-VLA, OpenHA,
+  Lumine) are fine-tunes built for that one job. On VideoGameBench, frontier VLMs on raw
+  screens finished under 2% of real-time games, mostly because of latency.
+- **Raw small models fail at unaided crafting.** On the Orak benchmark, Qwen2.5-3B and 7B
+  scored 0 on Minecraft crafting. So recipes stay in code, and the model only names the item.
+- **None of that prior work runs on Bedrock.** It is all built on Mineflayer, which is Java
+  Edition only. Our server is BDS 1.26, which accepts NetherNet connections only
+  (`MINECRAFT_BEDROCK_PLAN.md` §M0b).
+
+So we build our own Bedrock version of that design. Mojang's own **SimulatedPlayer**
+(Script API, `@minecraft/server-gametest`) is the body. It is a server-side fake player with
+pathfinding (`navigateToLocation`), `breakBlock`, `attackEntity`, `useItemInSlotOnBlock`,
+`interactWithEntity`, `lookAt*` and `chat`. Canopy (current with Bedrock 26.50) uses it today
+for fake players in survival worlds. The brain is a Mindcraft-style agent turn on Qwen4 that
+picks one verb at a time from a text snapshot of the world.
+
+**The owner's call (2026-12-28, decision card): "Both: fake player first."** SimulatedPlayer
+needs the **Beta APIs** experiment, and `MINECRAFT_BEDROCK_PLAN.md` §3c says no experiment
+goes on without asking. The owner said yes for **a test world only**: a world the debug API
+made and marked `test` (§SW4), whichever slot it sits in, never a slot picked by number.
+That flag is permanent for the world, so the owner's own worlds never get it. A later wave
+(B5) builds a stable-API drone body, so the same brain can play in the real world.
+
+**What that means in practice:** until B5, the bot plays only while its test world is the
+loaded world, and loading a world is refused while anyone is online (§SW4). So the family can
+join the bot in its test world, but the bot can't play in the family's main world until B5.
+
+**The story is not decided here.** Who or what the bot is in the world (one of Dave's drones,
+a crew member, something else) is for the Bleepbloop_City lore page (`notes/lore.md`), and
+the code follows that page. Until the owner names it, the bot spawns as `JB-Bot`, a
+placeholder (§6).
+
+## 1. What already exists to build on
+
+| Need | Precedent |
+|---|---|
+| Backend → world action | A `scriptevent jb:<name> {json}` sent through the wrapper's `POST /command` (`minecrafttools.py`'s `jb:find`, `jb:waypoint`, `jb:scan`; `minecrafttransport.py`). The pack answers with `[jbrain] …` console lines, which come back in the command's reply. |
+| World → backend event | `[jbrain] {"ev":…}` log lines that `bds.py` turns into events, which the api drains (`jbrain.minecraft.door`, the track drain). Text from players is untrusted. |
+| Installing a pack into one slot only | `install_pack`/`remove_pack` in `deploy/minecraft/server.py` (the probe pack and the wreck pack are per-slot packs). |
+| Reading `level.dat` | `worlds.read_level_dat` (worlds.py's own `_Nbt` reader; `nbt.py` is a separate reader). Writing it back is new (B0). |
+| Test worlds the debug token may change | §SW4: `POST /debug/minecraft/test-worlds/{slot}` makes one only in an empty slot and marks it `test`; the owner resetting, importing or restoring over it clears the mark. |
+| A per-world pack, removed from every other world at load | `_install_wreck` in `server.py`, gated on the slot record. |
+| Tool results with pictures | `ToolOutput.images` in the agent loop. |
+| Nearby-world summaries | The pack's `scan.js` (§M25's live scan) and `jb:find` (mobs near players). |
+| A headless agent turn on the box | The door: `tasks.runner.LoopTurnExecutor` on the workshop slot, which never evicts the owner's chat prefix. Each turn goes in the run log (`AgentRunLog`), and its model calls are labeled with `model_calls.about(activity=GAMES, kind=…)`. |
+| A game creature in a tight model loop | GrowBot (`api/growbot_llm.py`): the box picks the model and a low reasoning level, every call goes in a call log, and frames go in as `image_url` parts. |
+| Pack logic tested without a server | `deploy/minecraft/jbrain-sim/` (fake `@minecraft/server`, `*.test.mjs`), with rules kept in pure `*_rules.js` modules. |
+| Owner actions without a terminal | The debug router (`api/debug.py`), with a row for each route in `docs/runbooks/DEBUG_ACCESS.md` (non-negotiable #10). |
+
+## 2. Shape of the system
+
+```
+ Qwen4 on Gufo ◄── LlmRouter ── bot agent turn (api)          one goal = one turn
+                                  │ tools: bot_go, bot_collect, bot_craft, …
+                                  ▼
+                   wrapper POST /command  "scriptevent jb:bot {op, id, verb, args}"
+                                  │
+   BDS ── jbrain-bot pack (Beta APIs, its test world only)
+            ├─ spawns/despawns the SimulatedPlayer "JB-Bot" (tag jb_bot)
+            ├─ runs one verb over ticks (system.runInterval), with a timeout
+            └─ logs  [jbrain] {"ev":"bot","id":…,"status":"done|failed|running","why":…,"obs":{…}}
+                                  │
+   wrapper (bds.py) keeps results for the ids it issued ── GET /bot/result/{id}?wait_s≤20
+```
+
+- **One verb at a time.** A tool call sends the verb, then polls its result in a loop of
+  short long-polls (each under the sidecar client's 30 s timeout and the wrapper's 20 s
+  `wait_s` cap, so a 120 s verb never ties a wrapper thread up for long). The result
+  carries the outcome ("collected 6 of 10 oak_log, no more within 32 blocks") and a fresh
+  **observation**, so the model's next step always reads the world as it is now.
+- **The observation** is plain text built by the pack: position, dimension, facing, health,
+  hunger, time of day, held item, inventory (counted), the notable blocks within 16 to 32
+  blocks with the nearest coordinates of each (logs, ores, water, lava, crafting table,
+  furnace, chest, bed), mobs nearby (hostile ones first, with distance), players nearby, and
+  the last few chat lines addressed to the bot (B4). It is capped in size (about 1,500
+  characters) and the block scan is spread across ticks, so it never lags the server.
+- **A separate pack.** `jbrain-bot` depends on the beta script modules. It is installed only
+  into a slot whose bot switch is on, and that slot must carry the Beta APIs flag. The
+  always-installed `jbrain` pack stays stable-only, so a broken beta module can never take
+  Dave, the Tricorder or the gates down with it. As with the wreck pack, every load removes
+  `jbrain-bot` from a world whose slot doesn't have the bot switch on.
+
+**Security rules** (from the plan's security review; each one is tested in the wave that
+builds it):
+
+- **Results can't be forged.** The bot pack logs only through `emit(JSON.stringify(…))` and
+  never puts player-written text into a console line unescaped. `bds.py` accepts an
+  `ev:"bot"` line only behind BDS's full `[… INFO] [Scripting] ` prefix, only for a verb id
+  that is outstanding and that the wrapper issued itself (random, never from the model), and
+  only once its fields pass a schema check, as `scan_event` does. Bot results live in their
+  own bounded, time-limited store, not in the `EVENTS_KEPT` ring shared with deaths and Dave
+  questions.
+- **Only the server console drives the bot.** The pack's `jb:bot` handler refuses any
+  script event that isn't from `ScriptEventSource.Server`, so an operator, a command block
+  or an NPC can't go around the backend's caps. The backend builds every message with
+  `json.dumps` and checks every argument the model supplies: block and item ids against a
+  pattern, coordinates bounded and inside the world border, counts at most 64.
+- **Player-written text is untrusted from B2 on**, not just in B4: gamertags, mob name tags,
+  chat lines and container names reach the observation each fenced on its own
+  (`minecrafttools.fence`), and the primer says fenced text is never an instruction.
+- **No owner knowledge in the bot's prompt.** The bot's turn reads no scopes
+  (`read_context(pid, ())`): no owner memory, preferences, persona or notes. Its prompt holds
+  only the goal, the recipe names, the primer and observations, because anything in it can
+  come out through `bot_say` to every player. Bot transcripts hold player text and are
+  owner-only.
+- **The bot is known by its entity id**, which the pack records when it spawns it. It is
+  never known by its name or a tag, because an operator could `/tag` themselves.
+
+## 3. The waves
+
+### B0 — Spike on the box: Beta APIs in a test world, a SimulatedPlayer that walks
+
+Driven through the debug API on the test world, like §M0 was. It answers the questions the
+rest of the plan rests on, and the answers are written back into this section.
+
+- **The flag.** A wrapper route (`POST /worlds/{slot}/experiments {"beta_apis": true}`,
+  behind the wrapper's bearer and the owner's debug token) writes
+  `experiments {gametest: 1b, experiments_ever_used: 1b, saved_with_toggled_experiments: 1b}`
+  into the slot's `level.dat`. It is refused for a slot not marked `test` (a mark only the
+  test-world route sets, never an import) and for the loaded slot while BDS runs. It takes a
+  snapshot first and writes atomically. That needs a small little-endian NBT **writer**
+  beside worlds.py's reader, which keeps Bedrock's 8-byte header (version and length), with a
+  round-trip test on a fixture `level.dat`, under supervisor's ruff (88 columns) and pyright.
+  There is no route that turns the flag off, because the game doesn't allow it either. The
+  slot record shows `beta_apis` read from the real `level.dat`, never from settings. The
+  debug API proxies the route, with a row in `DEBUG_ACCESS.md`.
+- **Flagged worlds stay put.** A snapshot of a flagged world restored or imported into an
+  owner slot would make that slot experimental forever. So restore and import read the
+  incoming `level.dat` and refuse a flagged world into a slot that isn't `test`, with a
+  plain message. Two paths clear the `test` mark today without an import: the owner
+  renaming or changing the slot (`_update_slot`) and any restore (`restore_snapshot`). For a
+  slot whose `level.dat` carries the flag, both **keep** the mark, so a flagged world is
+  always a test world. The PWA shows such a slot as *test world (experimental)*. A test-world
+  reset regenerates `level.dat`, which drops the flag; that is expected, and it clears the
+  bot switch (B1).
+- **The bot pack, minimal.** It has `jb:bot` `spawn`, `despawn`, `go_to` and `observe`.
+  `spawn` calls `spawnSimulatedPlayer` at the world spawn (or at a given block) in survival,
+  and records the bot's entity id. The pack gets a `COPY` line in `Dockerfile.minecraft`
+  beside the other packs. Its tests get their own supervisor module (as
+  `supervisor/tests/test_minecraft_jbrain_pack.py` does for `jbrain-pack`), with a fake
+  `@minecraft/server-gametest` (`SimulatedPlayer`, `spawnSimulatedPlayer`) in `jbrain-sim`.
+- **Questions to answer on 1.26.x:**
+  1. Does BDS honor the `level.dat` flag, and does `@minecraft/server-gametest` load on BDS
+     with no GameTest running? Canopy says yes; check it on our build.
+  2. **Which beta module versions does this BDS build take**, and can the wrapper learn them
+     with no PR (a content-log line naming the available versions, or a file BDS ships)? BDS
+     updates are one tap in the PWA (§M3), so the pin can't depend on a code change. If
+     there's no way to learn them, the bot's status says "needs an update for BDS x.y" and
+     M3's Update screen warns before an update would break it (B1).
+  3. Does a SimulatedPlayer show up as `Player connected`, in `list`, in `querytarget`, in
+     `world.getAllPlayers()`, or in the `jbrain` pack's join, death and respawn hooks? Each
+     one that sees it needs to skip it (B1): the sidecar's players list, T1's travel log, the
+     welcome and the Tricorder beam-in, the death log, and the deep-scan quota.
+  4. Does it survive a server restart? Does it keep its inventory across `despawn`/`spawn`?
+     Does it unload when no real player is near (simulation distance)?
+  5. Can a Windows and an Xbox client still join a world with Beta APIs on (§3c)? Does the
+     world list show it as experimental?
+  6. How long a script log line does BDS print before it cuts the line? That sets the
+     observation's cap.
+  7. Does `chat()` run text that starts with `/` as a command?
+  8. `navigateToLocation` over 50 to 100 blocks of rough ground: how often does it arrive,
+     get stuck, or fall? Does `breakBlock` take the real tool-dependent time, and do the
+     drops land as item entities it can walk over and pick up?
+- **Done when** the answers are written here and `JB-Bot` walks to a block the debug API
+  names.
+
+### B1 — The body: the verb set, safely
+
+B1 lands in two PRs: **B1a** is `go_to`, `collect`, `craft`, `place`, `say`, `stop`, the
+skip rules, the routes and the switch; **B1b** is `smelt`, `attack`, `eat`, `follow` and the
+reflexes.
+
+- **Verbs**, each a pure rules module (`bot_rules.js`) plus a thin driver (`bot.js`), tested
+  in `jbrain-sim` against a fake SimulatedPlayer:
+
+  | Verb | Does | Ends when |
+  |---|---|---|
+  | `go_to {x,y,z}` / `{player}` / `{place}` | `navigateToLocation`. The backend resolves a player from the wrapper's online list (never from text) and a place from the saved places of the player who set the goal (the owner's, for a debug-started goal) | arrived within 2 blocks, stuck (no progress for 5 s), or 60 s |
+  | `collect {block, count}` | nearest matching block within 32 → walk next to it → pick the best tool in the inventory → `breakBlock` → pick up the drops → repeat | count reached, none left in range, or 120 s |
+  | `craft {item, count}` | **our own recipe table** for the early game: planks, sticks, crafting table, wooden and stone tools, furnace, torch, chest, bread. 3×3 recipes need a crafting table within 4 blocks. The pack checks the inputs, takes them out of the inventory and puts the output in. | done, or which input is missing |
+  | `smelt {item, count}` | uses a furnace within 4 blocks: puts fuel and input in through its container, then waits | done, out of fuel, or 120 s |
+  | `place {block, at}` | `useItemInSlotOnBlock` at a spot next to the bot, or one block ahead. Refuses lava, fire, TNT, flint and steel and buckets, and never uses an item on a door, lever, button, trapdoor or container it didn't place | placed, or why not |
+  | `attack {mob}` | `navigateToEntity` and `attackEntity` until it dies or flees. Hostile mobs only, from an allowlist: never a player, a tamed animal, a villager or a mob with a name tag | dead, lost, the bot's health under 6, or 30 s |
+  | `eat` | the best food in the inventory | eaten, or no food |
+  | `follow {player}` | stays within 3 blocks | `stop`, the player leaves, or 5 min |
+  | `say {text}` | `chat`, at most 200 characters, with line breaks and `§` codes stripped, refused if it starts with `/`; at most one line every 10 s and 5 a goal | at once |
+  | `stop` | cancels the running verb | at once |
+
+- **Reflexes in the pack, not the model** (mc-agents' lesson): eat when hunger is 6 or under,
+  and retreat from a creeper within 4 blocks. A reflex interrupts a verb and says so in its
+  result, and follows the same attack rules.
+- **One verb at a time in the pack too:** a new verb is refused while one runs, unless a
+  `stop` comes first.
+- **No griefing.** `collect` takes only natural blocks (an allowlist: logs, leaves, dirt,
+  sand, gravel, stone and its variants, ores, clay; no crops, since those are player farms).
+  It never breaks a block within 8 blocks of a protected point: every player's saved places
+  (Postgres rows the backend sends the pack through `jb:config`), No-Spawn Beacons, wormhole
+  gates, and every known bed and respawn point. It can't tell a natural block from one a
+  player placed, so §6 asks whether this is enough. `place` never removes anything. The bot
+  opens only a chest whose spot it recorded when it placed it, and picks up only drops from
+  blocks it broke in the last 30 s, never things lying near a logged death.
+- **The stable pack ignores the bot.** Everything that B0 question 3 found to see it skips
+  the bot by its recorded entity id: the sidecar, T1, the welcome, deaths, quotas and the
+  map's players.
+- **Wrapper routes**: `GET /bot` (spawned, where it is, the running verb, the beta-version
+  state), `POST /bot/verb` (issues the id, sends the scriptevent) and
+  `GET /bot/result/{id}?wait_s=` (at most 20). Bot lines get their own, stricter regex (the
+  full BDS `[Scripting]` prefix, unlike the shared `_PACK_LINE`), and `_pack_event` branches
+  them to the bot store before the shared event ring, under the §2 security rules.
+- **The bot switch** is per slot (`bot: true`), allowed only on a `test` slot whose
+  `level.dat` carries the Beta APIs flag. Turning it on installs `jbrain-bot` at the next
+  start. Each load checks all three (the `test` mark, the real `level.dat` flag and `bot`)
+  before installing, as `_install_wreck` reads its slot record. The switch clears whenever
+  the mark or the flag goes. It has a debug route (`PUT /api/debug/minecraft/worlds/{slot}/bot`)
+  and a `DEBUG_ACCESS.md` row.
+- **Done when** every verb passes its `jbrain-sim` tests, and on the box `collect oak_log 5`
+  and `craft crafting_table 1` work when sent by hand through the debug console.
+
+### B2 — The brain: a goal becomes one agent turn on Qwen4
+
+- **A `Minecraft_Bot` agent** (`agents.py`) whose only tools are the verbs (`bot_go`,
+  `bot_collect`, `bot_craft`, `bot_smelt`, `bot_place`, `bot_attack`, `bot_eat`,
+  `bot_follow`, `bot_say`, `bot_stop`) and `bot_observe`. It has no notes, web, admin or
+  console tools, and reads no scopes (§2). It is kept out of the owner's chat agents (the
+  engine-only set in `agents.py`, or a new one).
+  Each tool is a `.tool` sidecar with a `toolSummary.ts` entry (the `test_tool_step_polish`
+  gate).
+- **A goal is one headless turn** on the door's path (`LoopTurnExecutor`). The
+  prompt carries the goal, the recipe names `craft` knows, a short survival primer (wood,
+  then a table, then a wooden pickaxe, then stone…), and the first observation. Each tool
+  result is the verb's outcome plus the new observation. **Low reasoning effort**, as GrowBot
+  uses: a step is a short decision, not an essay.
+- **The executor needs its own knobs.** Today `LoopTurnExecutor` sizes a turn from the global
+  `agent.turn` effort, where low effort means 20 steps, and the loop has a 200k cost-token
+  backstop. A goal needs more steps than that and low effort at once. So B2 adds a per-agent
+  step budget, a per-agent effort and its own LLM task, plus a cost cap sized for 80 steps.
+- **Its own lane.** A 20-minute goal on the workshop role would push the door's, the wiki's
+  and intake's prefixes out of the cache, so the bot gets its own slot role, as GrowBot
+  does (`SlotRole.GROWBOT`), with a `RoleReservation` sized above the compaction point plus
+  the prompt (GrowBot's is 65,536).
+- **Caps**: at most 80 tool calls and 20 minutes per goal, one goal at a time box-wide, and a
+  daily cap on goals (10 to start). The owner's own chat goes first: before each model call
+  the bot waits while an owner chat turn is running, tools included. `model_calls` only
+  holds open model calls, so B2 builds a small roster of running owner turns (opened and
+  closed around each turn, not each call) and checks it. The turn pauses (the verb `stop`s and the turn ends
+  with "paused") when no real player is online, counting BDS's connected list minus the bot,
+  so it never runs the GPU for an empty world. Its model calls are labeled
+  `model_calls.about(activity=GAMES, kind="minecraft_bot")`, and a goal the debug API
+  started carries `via=model_calls.DEBUG_TOKEN`, so the vitals page names it and doesn't show
+  it as the owner's.
+- **Context**: append-only, so the prompt cache holds from step to step. Rewriting older
+  results would make every step prefill again. When a goal's context passes about 48k
+  tokens, the turn compacts once into a summary of what's done and what's left. `AgentLoop`
+  has no compaction inside a turn today, so this is new loop code with its own tests.
+- **Who starts a goal**: the owner, through `POST /api/debug/minecraft/bot/goal {"goal": …}`,
+  with `GET …/bot/runs` and `…/bot/runs/{id}` for the transcript, tool steps and timings,
+  each with a `DEBUG_ACCESS.md` row. Runs live in `AgentRunLog`; if B2 needs a table of its
+  own, it is owner-RLS'd with an isolation test (non-negotiable #3). The owner's PWA screen
+  is B4 (GUI gate).
+- **The first test**, run on the box and written here with its numbers: from a fresh spawn
+  in daylight, *"get 10 oak logs, make a crafting table and a wooden pickaxe."* Record
+  whether it finishes, the wall time, the model calls, the prefill and decode tokens, and
+  where it got stuck. Then the same goal at night, and then *"get 3 iron ingots."*
+- **Tests**: tool handlers against a fake wrapper, the argument checks, the caps, the pause,
+  the compaction, the no-scope context, and a scripted multi-step goal with the LLM faked.
+- **Done when** the daylight wood-to-pickaxe goal finishes on the box in at most 40 model
+  calls and 10 minutes, at least two runs out of three, and the numbers are written here. If
+  it doesn't, the numbers and where it stalled go to the owner before B3.
+
+### B3 — Vision: does a picture help?
+
+The bot has no camera, so the pictures are drawn from world data:
+
+- **A map tile**: the existing map renderer (`mapping.py`) cropped to 64 blocks around the
+  bot, with the bot and mobs marked, attached to `bot_observe` when the model asks to look.
+- **A first-person sketch**: a coarse view rendered from the block data in front of the bot
+  (column heights and block colors from `blockcolors.py`). Built only if the map tile helps.
+- Tool results can already carry pictures (`ToolOutput.images`). **Measure** the B2 goals with and without pictures (success,
+  steps, tokens), keep pictures on only where they win, and write the numbers here.
+
+### B4 — Players and the owner's screen
+
+- **Players ask the bot**, through Dave (`/dave ask the bot to follow me`, `…to get me 20
+  logs`), so no new custom-command parameters are needed. Dave's in-game tier gets one tool,
+  `bot_request`, which queues the asker's exact words, fenced, with the asker's xuid from
+  BDS. It is **off by default** until the owner answers §6 question 3. A player's goal runs
+  in its own player-tier session, never the owner's, and gets no `attack` or `place`. The
+  pack enforces every tick that the bot stays within 64 blocks of that player and in their
+  dimension. Each player may have one goal queued, the queue holds 3, and the owner's goal
+  goes first. The queue is a new table, owner-RLS'd with an isolation test.
+- **Players chat to the bot**: the last lines addressed to `JB-Bot` reach its observation,
+  fenced as untrusted. That needs the beta `chatSend` event, which is fine because it lives
+  only in `jbrain-bot`.
+- **The owner's screen**: a Bot card on the Minecraft screen (spawn and despawn, a goal box,
+  the live run with each step, stop). **GUI gate first**: three mocks, and the owner picks.
+- **A Jerv tool** to start a goal from the owner's chat. Per the project rule, any tool that
+  both fetches data and shows a component has a data-only mode.
+
+### B5 — A drone body for the real world (no experiments)
+
+The owner's second half of "both": a body built only on stable APIs, so the same brain can
+play in the imported world.
+
+- **A custom entity** in the `jbrain` packs (its model and texture ride in the resource pack
+  that downloads on join), moved by our own script (A* over block data, with `teleport` or
+  impulse steps). It mines by timed `setType` to air, with drops from the block's loot table,
+  and fights with `applyDamage`.
+- It answers the **same verbs with the same results**, so B2's agent works on either body.
+- What it looks like, and what the lore says it is, go through the GUI gate and the lore
+  page. Scope and size get re-checked against B2's results before this wave is scheduled.
+
+## 4. Risks
+
+- **The bot plays only in its test world** until B5 (the intro). If the owner wants it in the
+  family's world sooner, B5 moves up.
+- **Beta APIs change with every BDS release**, and the server updates with one tap. B0
+  question 2 decides whether the version pin can follow by itself. If it can't, the bot
+  breaks after an update until a PR, and the update screen must warn first.
+- **SimulatedPlayer is built for tests.** Some events don't fire for it, and B0 lists which
+  ones matter. If pathfinding or breaking is too unreliable on 1.26, B5's drone body moves
+  ahead of B2.
+- **Gufo is shared.** The caps, the empty-world pause and one goal at a time keep the bot
+  from starving the owner's chats. Its own slot role (B2) keeps it off the chat, door and
+  wiki prefixes.
+- **The bot changes the world.** It changes only its test world until the owner says otherwise, the
+  natural-block allowlist and the protected radius apply, and the test world can be reset
+  from the debug API or the PWA.
+- **The model may stall** by looping on one verb or talking instead of acting (the Andy-4.2
+  model cards report this). The caps end it, and the transcript shows where. B2's measured
+  numbers decide whether the primer or the verb set needs to change.
+
+## 5. Out of scope
+
+- Driving a real Bedrock client from pixels with mouse and keyboard.
+- A Java server, Mineflayer or Mindcraft itself.
+- Fine-tuning a model for Minecraft.
+- More than one bot at a time.
+
+## 6. Owner decisions (open)
+
+1. **The bot's name and what it is in the story.** `JB-Bot` is a placeholder until the lore
+   page names it.
+2. **Whether the natural-blocks-only rule and the protected points are enough** to keep it
+   off players' builds. Beds and respawn points are protected by default.
+3. **Whether real players other than the owner may give it goals** (B4), or only the owner.
+4. **Whether it plays in the real world**, which means the B5 drone. The real world never gets
+   Beta APIs.
