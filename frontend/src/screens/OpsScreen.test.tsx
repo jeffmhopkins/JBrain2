@@ -1105,7 +1105,7 @@ describe("OpsScreen", () => {
         ? json({
             server: { sha: "abc", describe: "v1", built: "x", behind: 0, auto: false },
             phone: { version: 152, running: 150, auto: true },
-            watch: { version: 163, running: 163, auto: true },
+            watch: { version: 163, running: 160, auto: true },
             wanted: false,
           })
         : null,
@@ -1130,6 +1130,35 @@ describe("OpsScreen", () => {
     }
   });
 
+  it("offers no watch update while the watch runs the box's build", async () => {
+    window.__jbrainUpdateWatch = vi.fn();
+    let running: number | null = 163;
+    serve((path) =>
+      path === "/api/ops/updates"
+        ? json({
+            server: { sha: "abc", describe: "v1", built: "x", behind: 0, auto: false },
+            phone: { version: 150, running: 150, auto: true },
+            watch: { version: 163, running, auto: true },
+            wanted: false,
+          })
+        : null,
+    );
+    try {
+      const { unmount } = render(<OpsScreen />);
+      await openUpdates();
+      expect(await screen.findByText("Running 163 · box has 163")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Update the watch" })).toBeNull();
+      unmount();
+      // A watch that hasn't said its version may still be behind.
+      running = null;
+      render(<OpsScreen />);
+      await openUpdates();
+      expect(await screen.findByRole("button", { name: "Update the watch" })).toBeInTheDocument();
+    } finally {
+      window.__jbrainUpdateWatch = undefined;
+    }
+  });
+
   it("updates the watch on this page where the app's bridge can", async () => {
     const native = vi.fn();
     window.__jbrainUpdateWatch = native;
@@ -1143,7 +1172,7 @@ describe("OpsScreen", () => {
         ? json({
             server: { sha: "abc", describe: "v1", built: "x", behind: 0, auto: false },
             phone: { version: 150, running: 150, auto: true },
-            watch: { version: 163, running: 163, auto: true },
+            watch: { version: 163, running: 160, auto: true },
             wanted: false,
           })
         : null,
