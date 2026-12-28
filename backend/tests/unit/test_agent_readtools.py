@@ -1391,7 +1391,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "location_query.tool": (
             "location_query",
             3,
-            "65dec468ca816c6cb9e020ca62ae443086d044145b518f2c674e4ab6c68af900",
+            "74deb19f0cbaad9fac1ca7f14e166f32a53f6597b47fab685cd5928bfbcf73e5",
         ),
         # v2: refused only in a chat without the location domain (2026-12-25).
         "time_at_place.tool": (

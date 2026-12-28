@@ -1409,8 +1409,8 @@ async def test_query_exports_the_fixes_near_a_saved_place_as_meters_from_it(
     assert isinstance(out, ToolOutput) and "3 rows" in out and "Garden St light" in out
     lines = pad.files[_CHAT]["light.csv"].splitlines()
     assert lines[0].endswith(",gap_s,step_m,dist_m,east_m,north_m")
-    assert lines[1].endswith(",0.0,0.0,0.0")
-    assert lines[3].endswith(",44.5,0.0,44.5")
+    assert lines[1].endswith(",0,0,0")
+    assert lines[3].endswith(",44,0,44")
     _no_coordinate(pad.files[_CHAT]["light.csv"])
     # A radius under the fence's narrows the export to one corner of it.
     await _pad_handlers(loc)["location_query"](
@@ -1440,3 +1440,30 @@ async def test_an_export_needs_the_pad(pad: FakePad) -> None:
         "location_history"
     ]({"to_pad": "d.csv"}, _pad_ctx())
     assert "can't write to the pad" in out and _CHAT not in pad.files
+
+
+async def test_jervs_export_gives_the_distance_from_a_place_but_not_the_bearing(
+    pad: FakePad,
+) -> None:
+    from jbrain.agent.location_pass import LocationPass
+
+    loc = FakeLocations(fixes=_drive(), places=[_fence("Garden St light")])
+    jerv = replace(
+        _pad_ctx(FULL_OWNER_PID),
+        persona_tools=frozenset({"location_query"}),
+        location_access=LocationPass(allowed=True),
+    )
+    out = await _pad_handlers(loc)["location_query"](
+        {"place": "Garden St light", "to_pad": "j.csv"}, jerv
+    )
+    assert "3 rows" in out, out
+    lines = pad.files[_CHAT]["j.csv"].splitlines()
+    assert lines[0].endswith(",step_m,dist_m") and lines[3].endswith(",44")
+
+
+async def test_a_month_holding_a_fall_back_day_keeps_its_first_hour(pad: FakePad) -> None:
+    loc = FakeLocations(fixes=_drive())
+    await _pad_handlers(loc)["location_history"](
+        {"from": "2026-10-15", "to": "2026-11-14", "to_pad": "m.csv"}, _pad_ctx()
+    )
+    assert loc.within_calls[0]["since"] == datetime(2026, 10, 15, 4, 0, tzinfo=UTC)

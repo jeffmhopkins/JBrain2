@@ -352,10 +352,11 @@ def _window(
         first = first or last
         if first > last:
             first, last = last, first
+        # Clamped by local days, not hours: a month holding a fall-back day is 745 hours long.
+        first = max(first, last - timedelta(days=round(max_hours / 24) - 1))
         since = datetime.combine(first, time(), zone)
         until = min(now, datetime.combine(last + timedelta(days=1), time(), zone))
-        until = max(until, since)
-        return max(since, until - timedelta(hours=max_hours)), until
+        return since, max(until, since)
     hours = arguments.get("hours")
     span = default_hours if not isinstance(hours, (int, float)) else float(hours)
     span = max(0.1, min(max_hours, span))
@@ -827,13 +828,18 @@ def _r(v: float | None, places: int = 1) -> float | None:
 
 
 def _fix_rows(
-    fixes: list[FixPoint], tz: str | None, center: tuple[float, float] | None = None
+    fixes: list[FixPoint],
+    tz: str | None,
+    center: tuple[float, float] | None = None,
+    *,
+    bearing: bool = True,
 ) -> tuple[list[str], list[list[Any]]]:
     """One CSV row per fix, oldest first, at local time to the second. `gap_s`/`step_m` are
     the seconds and meters since the fix before (empty on the first), so a speed between two
     fixes is step_m / gap_s even where the phone gave none."""
     zone = _zone(tz)
-    header = [*_FIX_COLUMNS, *(_PLACE_COLUMNS if center else ())]
+    place = (_PLACE_COLUMNS if bearing else _PLACE_COLUMNS[:1]) if center else ()
+    header = [*_FIX_COLUMNS, *place]
     rows: list[list[Any]] = []
     prev: FixPoint | None = None
     for f in fixes:
@@ -852,10 +858,12 @@ def _fix_rows(
         if center is not None:
             lat0, lon0 = center
             row += [
-                _r(haversine_m(lat0, lon0, f.latitude, f.longitude)),
-                _r(radians(f.longitude - lon0) * _EARTH_M_PER_RAD * cos(radians(lat0))),
-                _r(radians(f.latitude - lat0) * _EARTH_M_PER_RAD),
-            ]
+                # Whole meters: enough for one intersection's lanes, and no finer a fix than
+                # a saved place's center plus an offset would give back.
+                round(haversine_m(lat0, lon0, f.latitude, f.longitude)),
+                round(radians(f.longitude - lon0) * _EARTH_M_PER_RAD * cos(radians(lat0))),
+                round(radians(f.latitude - lat0) * _EARTH_M_PER_RAD),
+            ][: len(place)]
         rows.append(row)
         prev = f
     return header, rows
@@ -873,12 +881,15 @@ async def _export_fixes(
     span: str,
     tool: str,
     center: tuple[float, float] | None = None,
+    *,
+    truncated: bool = False,
+    bearing: bool = True,
 ) -> ToolOutput:
     if maker is None:
         return ToolOutput(f"{tool} can't write to the pad here. Leave out to_pad.")
-    header, rows = _fix_rows(fixes, ctx.timezone, center)
+    header, rows = _fix_rows(fixes, ctx.timezone, center, bearing=bearing)
     note = ""
-    if len(fixes) >= _HISTORY_FIX_LIMIT:
+    if truncated or len(fixes) >= _HISTORY_FIX_LIMIT:
         note = f" (the first {_HISTORY_FIX_LIMIT} fixes only; read the rest from a later `from`)"
     return await export_csv(maker, ctx, arguments, header, rows, tool=tool, span=span + note)
 
@@ -1069,8 +1080,11 @@ def build_location_handlers(
             limit=_HISTORY_FIX_LIMIT,
         )
         if wants_pad(arguments):
+            # Read before narrowing: the repo's limit cut the whole fence's fixes, oldest first.
+            truncated = len(fixes) >= _HISTORY_FIX_LIMIT
             # An export may narrow below the fence (an intersection inside a wider saved place).
-            if isinstance(arguments.get("radius_m"), (int, float)):
+            asked = arguments.get("radius_m")
+            if isinstance(asked, (int, float)) and not isinstance(asked, bool):
                 fixes = [
                     f
                     for f in fixes
@@ -1080,7 +1094,20 @@ def build_location_handlers(
             span = (
                 f"{_span(since, until, ctx.timezone)}, within {fence_radius:.0f} m of {place_name}"
             )
-            return await _export_fixes(maker, ctx, arguments, fixes, span, "location_query", center)
+            # Jerv holds the web, so its file gets the distance from the place but not the
+            # bearing: an offset from a place whose address it can look up is a position.
+            jerv = ctx.persona_tools is not None and "location_query" in ctx.persona_tools
+            return await _export_fixes(
+                maker,
+                ctx,
+                arguments,
+                fixes,
+                span,
+                "location_query",
+                center,
+                truncated=truncated,
+                bearing=not jerv,
+            )
         agg = _aggregate(fixes)
         text = _format_query(place_name, agg, ctx.timezone, fixes)
         if agg["count"] == 0:

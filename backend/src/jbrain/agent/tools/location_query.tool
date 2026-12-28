@@ -39,7 +39,7 @@ the owner's device to be linked. Returns the place name and the aggregate number
 For analysis of the passes through one spot (how long the owner waits at a light, speeds through
 it), pass `to_pad` with a saved place and work on the file in run_python with `pad: true`: one row
 per fix inside the radius (the location_history columns plus dist_m, east_m and north_m, meters
-from the place's center, east and north positive). A run of rows with small gap_s is one pass; a
-gap of minutes starts the next. Up to 31 days a call. The file has no coordinates, by design; for a
-spot that isn't a saved place yet, the owner saves it first (save_place, or Add place on the
-Location screen).
+from the place's center in whole meters, east and north positive; Jerv gets dist_m alone). A run of
+rows with small gap_s is one pass; a gap of minutes starts the next. Up to 31 days a call. The file
+has no coordinates, by design; for a spot that isn't a saved place yet, the owner saves it first
+(save_place, or Add place on the Location screen).

@@ -36,7 +36,9 @@ This is a **reference list** — only the ✅ items are slated to build now
   fix in the window goes to the chat's pad (`agent/pad_export.py`) as time (local, to the
   second), the phone's speed, course, accuracy, altitude and battery, and `gap_s` / `step_m`
   since the fix before; `location_query` adds `dist_m`, `east_m`, `north_m` from the saved
-  place's center, and a `radius_m` under the fence narrows it to one corner. Never a latitude or
+  place's center in whole meters (Jerv, which holds the web, gets `dist_m` alone: an offset from
+  a place whose address it can look up is a position), and a `radius_m` under the fence narrows
+  it to one corner. Never a latitude or
   longitude: run_python prints into the model's text, so the file holds only what the model may
   read. A spot that isn't a saved place is saved first. Both take local days `from`/`to` (up to
   31). The owner gate runs first, as for every read. The phone saves a fix about every 2 s
