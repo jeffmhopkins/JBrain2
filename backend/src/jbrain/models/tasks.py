@@ -114,7 +114,7 @@ class Task(Base):
     place_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Whose crossing fires it: one of the owner's Tiles (0409), or NULL for their own phone.
     place_tile_uuid: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # The "only if" rule tree (tasks/conditions.py, 0410), and a crossing still waiting on a
+    # The "only if" rule tree (tasks/conditions.py, 0411), and a crossing still waiting on a
     # Tile check: {"at", "place_name", "tile_name"}.
     # `none_as_null`: None is SQL NULL, not the JSON `null` the CHECKs refuse.
     conditions: Mapped[dict[str, Any] | None] = mapped_column(

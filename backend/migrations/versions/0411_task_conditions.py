@@ -5,15 +5,15 @@ combined freely. `conditions` is the rule tree as JSON; NULL is no rule. `place_
 crossing that passed everything but a Tile check, which is only clear a few minutes after the
 owner leaves: the tick decides it on a later pass, then clears it.
 
-Revision ID: 0410
-Revises: 0409
+Revision ID: 0411
+Revises: 0410
 Create Date: 2026-12-27
 """
 
 from alembic import op
 
-revision = "0410"
-down_revision = "0409"
+revision = "0411"
+down_revision = "0410"
 branch_labels = None
 depends_on = None
 

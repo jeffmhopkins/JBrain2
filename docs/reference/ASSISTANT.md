@@ -980,7 +980,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   instead name one of the owner's linked Tiles (`place_tile_uuid`, migration 0409): it then reads
   that Tile's `location.tile_transition` events (`tile_trackers/places.py`), needs no device,
   and its run is told which Tile moved (docs/plans/TILE_TRACKERS_PLAN.md T6). A place task can
-  also carry an **"only if" rule** (`tasks.conditions`, migration 0410, `tasks/conditions.py`):
+  also carry an **"only if" rule** (`tasks.conditions`, migration 0411, `tasks/conditions.py`):
   a JSON tree of `all`/`any` groups over days, a time window (may pass midnight, and then
   belongs to the evening it started) and a Tile that stays behind or comes along, judged on when
   the crossing happened in the task's zone. A kind the code doesn't know fails closed. A Tile
