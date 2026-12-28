@@ -59,4 +59,12 @@ class JBrainWrittenTest {
         assertEquals("hello there friend", JBrainVoice.nextWord("hello there", "hello there friend"))
         assertEquals(3, JBrainVoice.words(" there  friend\nhi"))
     }
+
+    @Test
+    fun aLongerNoteStaysLongerToBeRead() {
+        assertEquals(4_000L, JBrainVoice.noteMs("Couldn't reach your box."))
+        assertTrue(JBrainVoice.noteMs("x".repeat(60)) > 4_000L)
+        assertEquals(10_750L, JBrainVoice.noteMs("x".repeat(65)))
+        assertEquals(20_000L, JBrainVoice.noteMs("x".repeat(500)))
+    }
 }

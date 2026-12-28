@@ -303,4 +303,24 @@ describe("widget_approval card, a watched widget's code and hold (W3)", () => {
     expect(allow).toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   });
+
+  it("starts the turn as the card's answer, naming the widget by its slug", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    vi.spyOn(api, "approveWidget").mockResolvedValue(state({ waiting: false, approved: true }));
+    const send = vi.fn();
+    const sendCard = vi.fn();
+    render(
+      <CoderAskContext.Provider value={{ live: true, answer: undefined, send, sendCard }}>
+        <ToolView payload={view(base)} />
+      </CoderAskContext.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Allow/ }));
+    await waitFor(() =>
+      expect(sendCard).toHaveBeenCalledWith("I allowed the widget airspace-sweep. Run it.", {
+        kind: "widget_allow",
+        name: "airspace-sweep",
+      }),
+    );
+    expect(send).not.toHaveBeenCalled();
+  });
 });

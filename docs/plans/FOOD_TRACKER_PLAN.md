@@ -967,10 +967,15 @@ confirmation would be fine"*.
   wake-ups and the others' average), `wakeups` (that night's wake-ups lit on its timeline, those
   within 20 minutes grouped into one line), `nights` (a row per night, bed to wake on one clock,
   in stages; plain bars past 14 nights), `trend` (Trends' Glow line of time asleep) and `compare`
-  (the last 7 days against the 7 before). Left out, the tool returns data only, the owner's rule
-  for every tool that both reads and shows. A card it can't draw (too few nights, no stages)
+  (the last 7 days against the 7 before). Left out, the tool returns data only, which keeps the
+  owner's rule that every tool that both reads and shows can return the data alone. A card it can't draw (too few nights, no stages)
   is named after the data so Jerv answers anyway. `agent/SleepChatCard.tsx` draws them, in the
   Today tab's stage colors, every duration in h m, with no tabs.
+- **The calorie chart on request.** The owner, 2026-12-28, of the *Calories by day* card on
+  "what about eating the last couple days": *"by default we should just make it not show it and
+  just give it data."* `read_food_log` v7's `show` defaults to false, so Jerv answers from the
+  numbers, and only a literal `show: true`, set when the owner asks to see a chart, posts the
+  `bar_chart`. `read_weight` and `read_heart_rate` still post theirs by default.
 - **Health statistics per chat.** The owner, 2026-12-27: *"a toggle in session settings for
   health statistics, default off, but if I ask about it, presents me with an approval card with
   just once/all chat (include all health stat)"*. `read_food_log`, `read_weight`, `read_sleep`
@@ -981,7 +986,9 @@ confirmation would be fine"*.
     root jerv or Brain chat, and set by `PATCH /api/sessions/{id}`.
   - **The card.** While it is off, a read in a typed turn returns a `health_stats_ask` card and
     holds the turn. *All chat* turns the switch on. *Just once* stamps `health_once_at`, and the
-    app sends *"Go ahead and read my health statistics, just this once."*; that turn claims the
+    app starts the turn as the card's answer (`card_answer: "health_once"`): the box writes *"Go
+    ahead and read my health statistics, just this once."* as the owner's turn, marked so the
+    chat draws no bubble he never typed (`agent/card_answers.py`); that turn claims the
     stamp (within 10 minutes, cleared on use) and reads this turn only. Both go through
     `POST /api/sessions/{id}/health-stats` `{answer: "once" | "chat"}`.
   - **No card possible.** A spoken turn (the desk panel, the watch) gets a short refusal unless

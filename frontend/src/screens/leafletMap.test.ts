@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CREDIT_SHOW_MS, createLocationMap } from "./leafletMap";
+import {
+  CREDIT_SHOW_MS,
+  type MapTile,
+  createLocationMap,
+  groupTiles,
+  liveliest,
+} from "./leafletMap";
 import { MAP_CREDIT } from "./tileScheme";
 
 describe("the location map's credit", () => {
@@ -185,5 +191,70 @@ describe("the owner's Tiles on the map", () => {
     expect(tapped).toEqual(["b"]);
     handle.destroy();
     circle.mockRestore();
+  });
+
+  it("lists every Tile at one spot beside a shared square, each name a tap target", () => {
+    if (!("ResizeObserver" in globalThis)) {
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          observe() {}
+          disconnect() {}
+        },
+      );
+    }
+    const el = document.createElement("div");
+    document.body.append(el);
+    const tapped: string[] = [];
+    const handle = createLocationMap(el, undefined, undefined, "dark", (id) => tapped.push(id));
+    const at = (id: string, name: string, lat: number, state: MapTile["state"]): MapTile => ({
+      id,
+      name,
+      lat,
+      lon: -74,
+      accuracyM: null,
+      state,
+      selected: false,
+    });
+    handle.update({
+      mode: "trail",
+      fixes: [],
+      places: [],
+      heatRadius: 20,
+      tiles: [
+        at("k", "Keys", 40, "heard"),
+        at("w", "Wallet", 40, "near"),
+        at("b", "Bag", 40.00005, "old"),
+        at("c", "Car", 40.01, "heard"),
+      ],
+    });
+    const squares = el.querySelectorAll(".loc-tile");
+    expect(squares).toHaveLength(2);
+    expect(squares[0]?.className).toContain("is-near");
+    expect(squares[0]?.querySelector(".loc-tile-count")?.textContent).toBe("3");
+    expect(squares[1]?.querySelector(".loc-tile-count")).toBeNull();
+    const names = [...el.querySelectorAll(".loc-tile-name")].map((n) => n.textContent);
+    expect(names).toEqual(["Bag", "Keys", "Wallet", "Car"]);
+    (el.querySelector('[data-tile="w"]') as HTMLElement).dispatchEvent(
+      new MouseEvent("click", { bubbles: true }),
+    );
+    squares[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(tapped).toEqual(["w", "b"]);
+    handle.destroy();
+  });
+
+  it("groups Tiles within a few meters and keeps far ones apart", () => {
+    const t = (id: string, lat: number, lon: number): MapTile => ({
+      id,
+      name: id,
+      lat,
+      lon,
+      accuracyM: null,
+      state: "old",
+      selected: false,
+    });
+    const groups = groupTiles([t("a", 40, -74), t("b", 40.0001, -74), t("c", 40.001, -74)]);
+    expect(groups.map((g) => g.map((x) => x.id))).toEqual([["a", "b"], ["c"]]);
+    expect(liveliest([t("a", 0, 0), { ...t("b", 0, 0), state: "left" }])).toBe("left");
   });
 });

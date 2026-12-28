@@ -371,6 +371,12 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
 
   const devices = meta.phase === "done" ? meta.value.devices : [];
   const places = meta.phase === "done" ? meta.value.places : [];
+  // A held stop (Day) or place row (Week, Month) inside a saved place opens that place; any
+  // other starts a new one with the pin on the stop.
+  const saveStay = (stay: Stay) =>
+    setEditing(
+      placeContaining(stay.lat, stay.lon, places) ?? { stop: { lat: stay.lat, lon: stay.lon } },
+    );
   const phone = pickDevice(devices);
   const followed = devices.find((x) => x.id === followId) ?? phone;
   const phoneId = followed?.id ?? null;
@@ -673,12 +679,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
                   setSel(null);
                 }}
                 onPick={pickVisit}
-                onSaveStay={(stay) => {
-                  // A stop already inside a saved place opens that place; any other starts a
-                  // new one with the pin on the stop.
-                  const known = placeContaining(stay.lat, stay.lon, places);
-                  setEditing(known ?? { stop: { lat: stay.lat, lon: stay.lon } });
-                }}
+                onSaveStay={saveStay}
               />
             ) : (
               <SpanView
@@ -691,6 +692,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
                   setScrub(t);
                   setSel(null);
                 }}
+                onSaveStay={saveStay}
               />
             )}
           </>
@@ -1177,6 +1179,7 @@ function SpanView({
   range,
   scrub,
   onScrub,
+  onSaveStay,
 }: {
   span: Span;
   visits: Visit[];
@@ -1185,8 +1188,11 @@ function SpanView({
   /** The picked time, or null before the owner touches the bar (no dot on the heat map). */
   scrub: number | null;
   onScrub: (t: number) => void;
+  /** A long press on a place's row: save or edit it, as a held stop does in Day. */
+  onSaveStay: (stay: Stay) => void;
 }) {
   const s = summarize(visits, range.since, range.until);
+  const longest = longestStays(visits, range.since, range.until);
   const top = s.places.slice(0, 8);
   const max = top[0]?.hours ?? 1;
   const slots = colorSlots(visits);
@@ -1233,16 +1239,15 @@ function SpanView({
       <span className="lr-lab">Where the time went</span>
       <div className="lr-bars">
         {top.map((p) => (
-          <div key={p.name} className="lr-bar">
-            <span className="lr-bar-name">{p.name}</span>
-            <span className="lr-bar-track">
-              <i
-                className={`lr-c${slots.get(p.name) ?? 0}`}
-                style={{ width: `${(p.hours / max) * 100}%` }}
-              />
-            </span>
-            <span className="lr-bar-h">{hours(p.hours)}</span>
-          </div>
+          <BarRow
+            key={p.name}
+            name={p.name}
+            hours={p.hours}
+            share={p.hours / max}
+            slot={slots.get(p.name) ?? 0}
+            stay={longest.get(p.name) ?? null}
+            onSave={onSaveStay}
+          />
         ))}
       </div>
       <div className="lr-legend" aria-hidden="true">
@@ -1251,6 +1256,60 @@ function SpanView({
         more time
       </div>
     </>
+  );
+}
+
+/** Per place name, its longest stop in the range: a row stands for every stop under that
+ * name, and the longest one is where the place most likely is (an unnamed town can cover
+ * several spots). */
+function longestStays(visits: Visit[], since: number, until: number): Map<string, Stay> {
+  const best = new Map<string, { stay: Stay; ms: number }>();
+  for (const v of visits) {
+    if (v.kind !== "stay") continue;
+    const ms = Math.min(v.end, until) - Math.max(v.start, since);
+    const name = stayName(v);
+    const had = best.get(name);
+    if (ms > 0 && (!had || ms > had.ms)) best.set(name, { stay: v, ms });
+  }
+  return new Map([...best].map(([n, b]) => [n, b.stay]));
+}
+
+function BarRow({
+  name,
+  hours: h,
+  share,
+  slot,
+  stay,
+  onSave,
+}: {
+  name: string;
+  hours: number;
+  share: number;
+  slot: number;
+  stay: Stay | null;
+  onSave: (stay: Stay) => void;
+}) {
+  const press = useLongPress(() => {
+    if (stay) onSave(stay);
+  });
+  return (
+    <button
+      type="button"
+      className="lr-bar"
+      title="Press and hold to save or edit this place"
+      {...press.handlers}
+      onClick={(e) => {
+        // Nothing to pick in a range, so a keyboard press (detail 0) stands in for the hold.
+        if (e.detail === 0 && stay) onSave(stay);
+        press.consumed();
+      }}
+    >
+      <span className="lr-bar-name">{name}</span>
+      <span className="lr-bar-track">
+        <i className={`lr-c${slot}`} style={{ width: `${share * 100}%` }} />
+      </span>
+      <span className="lr-bar-h">{hours(h)}</span>
+    </button>
   );
 }
 

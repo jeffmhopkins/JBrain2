@@ -9,6 +9,7 @@ import { freshCoords } from "../location";
 import { markChatOpened } from "../tasks/viewed";
 import { isForeground } from "../visibility";
 import { type AskedQuestion, answerList, openAsk, openQuestions, ownerTurnText } from "./asked";
+import { type CardAnswer, type CardAnswerKind, storedCardAnswer } from "./cardAnswers";
 import { findHelper, helperBrief, helperTranscript } from "./helperChat";
 import { type ComposerRef, addRef, midTurnText, refsIn, shownRefs } from "./messageRefs";
 import { shelfHistorySuffix, takeKnownShelf } from "./shelf";
@@ -412,6 +413,12 @@ function ownerNotes(t: TranscriptTurn): Pick<TranscriptMessage, "notes"> {
 /** Map a persisted turn back into a transcript message — assistant turns rebuild
  * their tool steps, note sources, and any staged-proposal / resolved-entity chips
  * so the bubble (and its inline entity links) replay in full. */
+function cardAnswerOf(t: TranscriptTurn): { cardAnswer?: CardAnswerKind } {
+  if (t.role !== "user") return {};
+  const kind = storedCardAnswer(t.meta, t.content);
+  return kind ? { cardAnswer: kind } : {};
+}
+
 export function fromTurn(t: TranscriptTurn): TranscriptMessage {
   return {
     role: t.role,
@@ -495,6 +502,7 @@ export function fromTurn(t: TranscriptTurn): TranscriptMessage {
     ...(t.at ? { at: t.at } : {}),
     ...(t.meta?.refs?.length ? { refs: t.meta.refs } : {}),
     ...(t.meta?.edited ? { edited: true } : {}),
+    ...cardAnswerOf(t),
     ...ownerNotes(t),
   };
 }
@@ -630,6 +638,8 @@ export interface FullBrain {
       widgetAsk?: string;
       /** The past-chats ask whose reply this starts; it carries no words of the owner's. */
       chatSearchAsk?: string;
+      /** An approval card's tap: the box writes the turn's words, and no bubble is drawn. */
+      cardAnswer?: CardAnswer;
       coderMode?: CoderMode;
       /** Sent mid-turn but read too late: it starts this turn instead (the bubble says so). */
       lateNote?: boolean;
@@ -1365,6 +1375,7 @@ export function useFullBrain(
       deferredOutcome?: boolean;
       widgetAsk?: string;
       chatSearchAsk?: string;
+      cardAnswer?: CardAnswer;
       coderMode?: CoderMode;
       lateNote?: boolean;
       uploaded?: ChatAttachment[];
@@ -1428,9 +1439,11 @@ export function useFullBrain(
     const draft = active ? (answerDrafts[active.id] ?? {}) : {};
     // The reply to a past-chats ask is not the owner writing: his half-filled block stays his.
     const chatSearchAsk = opts?.chatSearchAsk;
-    const answers = chatSearchAsk ? [] : answerList(asked, draft);
+    const cardAnswer = opts?.cardAnswer;
+    const answers = chatSearchAsk || cardAnswer ? [] : answerList(asked, draft);
     // The composer's references ride the owner's own sends only, never a server-made one.
-    const ownSend = !opts?.deferredOutcome && !opts?.proposalOutcome && !chatSearchAsk;
+    const ownSend =
+      !opts?.deferredOutcome && !opts?.proposalOutcome && !chatSearchAsk && !cardAnswer;
     // An edit leaves the composer's references for the composer's own next message: what the
     // edited message itself quoted rides its rerun from the box's record (`editRefs` shows it).
     const menuRefs =
@@ -1483,7 +1496,8 @@ export function useFullBrain(
     // The server binds what was shelved since the last turn to this one; the bubble shows it
     // as an "added" line at once, from what the shelf already knows (no wait on the box). One
     // that landed unseen shows on the next reload.
-    const shelved = opts?.deferredOutcome || chatSearchAsk ? [] : takeKnownShelf(active.id);
+    const shelved =
+      opts?.deferredOutcome || chatSearchAsk || cardAnswer ? [] : takeKnownShelf(active.id);
     const history = current.map((m) => ({ role: m.role, content: historyContent(m) }));
     // Snapshot before the optimistic append so a dropped-stream recovery knows how
     // many turns predate this exchange (the recovery loop waits for the transcript to grow).
@@ -1531,6 +1545,7 @@ export function useFullBrain(
               ...(opts?.lateNote ? { lateNote: true } : {}),
               ...(bubbleRefs.length ? { refs: bubbleRefs } : {}),
               ...(editOf !== undefined ? { edited: true } : {}),
+              ...(cardAnswer ? { cardAnswer: cardAnswer.kind } : {}),
             },
             streamingAssistant(sentAt),
           ],
@@ -1579,6 +1594,13 @@ export function useFullBrain(
       // seeds the turn's outside reads and what it saves or schedules only asks.
       ...(opts?.widgetAsk ? { widget_ask: true, widget_id: opts.widgetAsk } : {}),
       ...(chatSearchAsk ? { chat_search_ask: chatSearchAsk } : {}),
+      // A card's tap: the box writes the words from these and marks the turn (no bubble).
+      ...(cardAnswer
+        ? {
+            card_answer: cardAnswer.kind,
+            ...(cardAnswer.name ? { card_name: cardAnswer.name } : {}),
+          }
+        : {}),
       // A Coder chat's Plan/Build toggle: the OpenCode agent this turn runs as.
       ...(turnMode ? { coder_mode: turnMode } : {}),
       ...(menuRefs.length ? { refs: refsIn(menuRefs) } : {}),

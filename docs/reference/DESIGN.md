@@ -3363,7 +3363,11 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   rate, from JHealth.* and the note *They're off in this chat until you allow them.* Only the
   newest waiting card carries the buttons: **Just once** (`plan-approve`, *This reply only*) and
   **All chat** (`plan-mini`, which turns the chat's switch on); its chip reads *Needs your OK*,
-  then *Asked*, or *On in this chat*. A shared transcript withholds it. A task's *Without
+  then what was tapped (*Allowed once*, *Allowed in this chat*, or *On in this chat* while the
+  switch is on), else *Asked*. A tap posts no bubble in the owner's voice: the turn it starts is
+  marked (`card_answer`) and the chat draws nothing for it, nor for the bubbles older chats hold
+  with those exact words (`agent/cardAnswers.ts`; owner, 2026-12-28). The same holds for a
+  widget approval card's Allow and Don't. A shared transcript withholds it. A task's *Without
   asking* carries its own *Health statistics* switch, off by default. In the chat's Health
   statistics sheet a **Food log** switch sits under the main one, indented on a rule
   (`settings-subswitch`), on by default; while health statistics are on it shows on, disabled,
@@ -5430,8 +5434,10 @@ through. `LocationScreen` is now one screen, top to bottom:
   the whole range again.
 - **Week / Month**: a time bar over the whole range (*Tue 22 3:12 PM · Office*; the heat
   map gets the dot only once the owner touches it), *Nights home*, *Places*, *Driven*,
-  then **Where the time went**, one bar per place. This replaces the L7a inline digest
-  panel.
+  then **Where the time went**, one bar per place. Pressing and holding a place's row (owner
+  2026-12-28: "the same way as long pressing locations in a day view") opens the saved place,
+  or *Add place* with the pin on that name's longest stop in the range. This replaces the L7a
+  inline digest panel.
 - **Add / edit place** (owner 2026-12-24: "I'm not supposed to be putting in GPS
   coordinates"): a name, a small map with a pin to drag (or a tap to drop it) and the
   place's circle, *Use where I am* (this device's location, else the phone's newest fix

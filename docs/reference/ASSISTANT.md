@@ -460,7 +460,9 @@ boolean `show`, whose default stays what the tool did before. `show: false` retu
 text, images and ids to the model with `view=None`, minus any line saying a card was
 shown. Keep its description to one short line, since every parameter is in the warm
 prefix. A tool that picks between several cards takes a card-kind
-string instead (`read_sleep`'s `card`), and leaving it out means data only. An umbrella that
+string instead (`read_sleep`'s `card`), and leaving it out means data only. Where the owner
+has asked for it, `show` defaults to false instead: `read_food_log` (2026-12-28) posts its
+chart only for `show: true`, when the owner asks to see one. An umbrella that
 already has a `show` action (`external_video`, `research_report`, `search_chats`) needs
 nothing more. Each such tool has a test that `show: false` leaves the view out.
 Tools that show their own work in the step row (`calculate`, `run_python`, `browse`) are not
