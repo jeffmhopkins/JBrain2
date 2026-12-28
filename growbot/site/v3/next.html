@@ -8239,7 +8239,7 @@ function callModel(sys,msgs,slug,maxTok,tmo,_blind,_lane){
   var oai=[{role:"system",content:sys}].concat(_strip?_stripImages(msgs):msgs);   // a local model that can't see gets frames stripped up front (labels too — the 0807 confabulation pin), so a camera turn degrades to blind instead of 400ing
   if(!L&&!_visual&&typeof _csDream==="function"&&typeof CACHE_SPLIT!=="undefined"&&CACHE_SPLIT) oai=_csDream(oai,slug);   // 1109 CACHE SPLIT tester arm: a dream call gains the cache marker on its system message (see _csDream); everyone else, and every other call, passes untouched
   var url="/api/llm?target=openrouter", hdr={"content-type":"application/json"}, bodyObj;
-  try{ if(!L&&brainChoice()==="free") hdr["x-gb-free-lane"]="1"; }catch(_fl){}   // 0920 F1: the free brain never spends their money — the server puts a wall-slug call on the capped house lane
+  try{ if(!L&&brainChoice()==="free") hdr["x-gb-free-lane"]="1"; }catch(_fl){} if(!L&&typeof dreaming!=="undefined"&&dreaming) hdr["x-gb-dream"]="1";   // 0920 F1: the free brain never spends their money — the server puts a wall-slug call on the capped house lane
   if(L){ url=L.url+"/chat/completions"; if(L.key) hdr.authorization="Bearer "+L.key;      // vLLM --api-key style; ollama / lm studio just ignore it
     bodyObj={model:L.model,max_tokens:maxTok||256,messages:oai}; if(L.json) bodyObj.response_format={type:"json_object"}; if(L.nothink){ if(L.nothink!=="kw") bodyObj.reasoning_effort="none"; bodyObj.chat_template_kwargs={enable_thinking:false}; }   // json_object = the 0703 bakeoff lesson (3/7→20/20 schema fidelity); a checkbox because some servers reject the field
   }else{
@@ -15410,7 +15410,8 @@ function gbDreamPrint(){ try{
 /* dream()'s one model call. Packing hands it to the box and unwinds (the catch below); a
    collected answer stands in for the call; anything else is today's call. */
 function gbDreamCall(sys,msgs,slug,maxTok){
-  if(_gbCannedGo&&_gbCanned){ var c=_gbCanned; _gbCannedGo=false; _gbCanned=null; return Promise.resolve(c.raw); }
+  if(_gbCannedGo&&_gbCanned){ var c=_gbCanned, r=gbDreamRead(c.raw); _gbCannedGo=false; _gbCanned=null;
+    return r!==null?Promise.resolve(r):Promise.reject(new Error("dream unreadable")); }
   if(_gbPackGo){ _gbPackGo=false; var P=_gbPersona(), e=new Error("dream handed to the box"); e.gbPacked=true;
     try{ var msg=JSON.stringify({op:"later",persona:P,print:gbDreamPrint(),pw:typeof PW==="number"?PW:0,ph:typeof PH==="number"?PH:0,
         body:_mkBody(slug,maxTok,[{role:"system",content:sys}].concat(msgs))});
@@ -15423,7 +15424,7 @@ function gbDreamCall(sys,msgs,slug,maxTok){
       logEv("dream_later",{n:nb});
     }catch(_pe){}
     return Promise.reject(e); }
-  return callModel.apply(null,arguments);
+  return gbDreamAsk(arguments);
 }
 function gbPackUnwind(preSky){
   inFlight=false; dreaming=false; _flightT=0; dreamScene=false; _skyHue=preSky; _gbSleepWhy="";
@@ -15461,6 +15462,45 @@ function gbCannedDream(){
 /* On window, after the page's own listener there (next.html: the diary's hide flush), so the
    diary's beacon is out first and keeps its share of the keepalive budget. */
 window.addEventListener("visibilitychange",function(){ if(document.hidden) gbDreamPack(0); else { _gbAsked=false; _gbBoxAsk=true; } });
+function gbJsonMend(s){
+  s=String(s||"").replace(/```[a-z]*|```/gi,""); var a=s.indexOf("{"); if(a<0) return ""; s=s.slice(a);
+  var out=[], st=[], inStr=false, esc=false, i, c, j, k, e2, rest;
+  function trim(){ var n=out.length; while(n&&/\s/.test(out[n-1])) n--; if(n&&out[n-1]===",") n--; out.length=n; }
+  for(i=0;i<s.length;i++){ c=s.charAt(i);
+    if(inStr){ out.push(c); if(esc) esc=false; else if(c==="\\") esc=true; else if(c==='"') inStr=false; continue; }
+    if(c==='"'){
+      if(st.length&&st[st.length-1]==="["){
+        // A string in a list followed by a colon is a key: the list was never closed.
+        for(j=i+1,e2=false;j<s.length;j++){ if(e2){ e2=false; continue; } if(s.charAt(j)==="\\"){ e2=true; continue; } if(s.charAt(j)==='"') break; }
+        for(k=j+1;k<s.length&&/\s/.test(s.charAt(k));k++){}
+        if(s.charAt(k)===":"){ trim(); out.push("]"); st.pop(); if(st.length&&st[st.length-1]==="{") out.push(","); }
+      }
+      inStr=true; out.push(c); continue; }
+    if(c==="{"||c==="["){ st.push(c); out.push(c); continue; }
+    if(c==="}"||c==="]"){
+      if(!st.length) continue;
+      if(c==="}"&&st[st.length-1]==="["){ trim(); out.push("]"); st.pop(); }
+      if(!st.length||st[st.length-1]!==(c==="}"?"{":"[")) continue;
+      // The whole answer closed early, with more of its fields still to come: the close was the slip.
+      if(st.length===1){ rest=s.slice(i+1).replace(/^\s+/,""); if(rest.charAt(0)===","&&rest.indexOf(":")>0) continue; }
+      trim(); out.push(c); st.pop(); if(!st.length) break; continue; }
+    out.push(c);
+  }
+  if(inStr) out.push('"');
+  trim(); while(st.length) out.push(st.pop()==="{"?"}":"]");
+  return out.join("");
+}
+function gbDreamRead(raw){
+  var o=jparse(raw); if(o&&typeof o==="object"&&!Array.isArray(o)) return String(raw);
+  try{ var p=JSON.parse(gbJsonMend(raw)); if(p&&typeof p==="object"&&!Array.isArray(p)){ logEv("dream_mended",{n:String(raw||"").length}); return JSON.stringify(p); } }catch(e){}
+  return null;
+}
+function gbDreamAsk(args){
+  return callModel.apply(null,args).then(function(raw){ var r=gbDreamRead(raw); if(r!==null) return r;
+    logEv("dream_unreadable",{n:String(raw||"").length,again:1});
+    return callModel.apply(null,args).then(function(raw2){ var r2=gbDreamRead(raw2); if(r2!==null) return r2;
+      logEv("dream_unreadable",{n:String(raw2||"").length,again:0}); throw new Error("dream unreadable"); }); });
+}
 function dream(force){
   var _retry=(typeof _dreamRetry!=="undefined"&&_dreamRetry); _dreamRetry=false;   // 1021 (fix-check): the plain retry keeps the first attempt's turn count (_dreamPt0); read and cleared on every call, so an early return cannot leave it set
   var _od=!force&&(typeof _dreamOd!=="undefined"&&_dreamOd===true); _dreamOd=false;   // 1026: maybeDream's overdue override let this one through an activity or an event thought (dream_start od:1). Read and cleared on every call, so an early return cannot leave it set; the moon button is never an override

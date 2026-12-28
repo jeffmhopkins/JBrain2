@@ -106,6 +106,19 @@ _FIELDS: Final = frozenset(
         "reasoning",
     }
 )
+# A dream is held to a JSON object by the engine itself. The box drops the page's own
+# `response_format` with the rest above, so one slip from the model (a list left open, owner
+# 2026-12-28) made the whole dream unreadable, and the page dropped it: no picture, no diary
+# summary, no facts. A turn stays free, as it was: it streams its `say` first and pays no
+# grammar's cost; a dream is buffered and never read until whole. Measured on the box's model on
+# that dream's own prompt: three of three came back valid, at no cost a run could tell apart.
+DREAM_FORMAT: Final = {
+    "type": "json_schema",
+    "json_schema": {"name": "dream", "schema": {"type": "object"}, "strict": True},
+}
+# The sidecar's dream for later says so (`x-growbot-dream`), and so does the page's own dream,
+# which is still his conversation for the cache (`x-growbot-page-dream`).
+_DREAM_HEADERS: Final = ("x-growbot-dream", "x-growbot-page-dream")
 # A camera frame is tens of KiB; this bounds one inline image's base64 text.
 MAX_IMAGE_CHARS: Final = 4 * 1024 * 1024
 # The picture floor, in tokens, the creature's frames are encoded to (Flash-Next's engine
@@ -542,6 +555,8 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
     if unsafe is not None:
         return _openai_error(400, unsafe, "invalid_content")
     payload = {k: v for k, v in payload.items() if k in _FIELDS}
+    if any(request.headers.get(h) == "1" for h in _DREAM_HEADERS):
+        payload["response_format"] = DREAM_FORMAT
     if not _takes_clips(served):
         payload["messages"] = _clips_as_stills(payload["messages"])
     faces_seen = None

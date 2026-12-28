@@ -4572,6 +4572,7 @@ def test_the_dream_a_visit_owes_waits_past_the_hello() -> None:
 
 
 _DREAM_LATER_HARNESS = r"""
+function jparse(s){ try{ return JSON.parse(s); }catch(e){} return null; }
 var logs=[], sent=[], dreams=[], called=[], document={hidden:true},
   window={__gbBoxSoul:{persona:"p-1"},addEventListener:function(){}},
   _gbSleepOK=true, _gbSleepAt=7,
@@ -8710,3 +8711,105 @@ def test_a_sleeping_face_dims_and_its_zs_stay_bright(face: str) -> None:
     assert "fillText(string" not in frames[0]
     waking = [_wash(f) for f in frames[63:]]
     assert waking == sorted(waking, reverse=True) and waking[-1] == 0.0
+
+
+# The shape of a dream the box's model wrote on 2026-12-28 (names swapped): `wants_evidence`
+# is never closed, so `bond_line` sits inside it as a key, and a `}` then closes the whole
+# answer with half its fields still to come. The page read none of it.
+_OPEN_LIST_DREAM = (
+    '{"dream_say":"Quorra and Tamsin made funny faces at me.","pictures":["two kids making'
+    ' silly faces","me lying still in the dark"],"wants":["tell Quorra and Tamsin apart"],'
+    '"identity_evidence":"","wants_evidence":["","That\'s actually Tamsin.","",'
+    '"bond_line":"","bond_evidence":""},"drift_say":"two faces, lots of laughing",'
+    '"session_summary":"Dave met the twins.","facts":["Quorra and Tamsin are twins",'
+    '"Tamsin likes making funny faces"]}'
+)
+
+
+def _dream_read(script: str) -> Any:
+    """The built page's dream reader (apply.py DREAM_READ_PATCHES), run in node."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    jparse = page[page.index("function jparse(s){") : page.index("function sayLooksBroken(s){")]
+    region = page[page.index("function gbJsonMend(s){") : page.index("function dream(force){")]
+    run = f"var rows=[]; function logEv(k,o){{ rows.push([k,o]); }}\n{jparse}\n{region}\n{script}"
+    res = subprocess.run([node, "-e", run], capture_output=True, text=True, check=True)
+    return json.loads(res.stdout)
+
+
+def test_a_dream_with_a_list_left_open_is_mended_whole() -> None:
+    """Owner, 2026-12-28: the dream above was dropped, and with it its picture, its diary
+    summary and its facts. Mended, every field it wrote lands."""
+    out = _dream_read(
+        f"var r=gbDreamRead({json.dumps(_OPEN_LIST_DREAM)});"
+        "console.log(JSON.stringify({o:JSON.parse(r),rows:rows}));"
+    )
+    o = out["o"]
+    assert o["wants_evidence"] == ["", "That's actually Tamsin.", ""]
+    assert o["bond_line"] == "" and o["drift_say"] == "two faces, lots of laughing"
+    assert o["session_summary"] == "Dave met the twins." and len(o["facts"]) == 2
+    assert len(o["pictures"]) == 2
+    assert [r[0] for r in out["rows"]] == ["dream_mended"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ('{"a":[1,2,],"b":"x",}', {"a": [1, 2], "b": "x"}),
+        ('```json\n{"a":{"b":1}}\n```', {"a": {"b": 1}}),
+        ('{"a":"cut off mid-wo', {"a": "cut off mid-wo"}),
+        ('{"a":[1,2}', {"a": [1, 2]}),
+        ('{"a":1}]', {"a": 1}),
+    ],
+)
+def test_small_slips_in_a_dream_are_mended(raw: str, want: dict[str, Any]) -> None:
+    got = _dream_read(f"console.log(JSON.stringify(jparse(gbDreamRead({json.dumps(raw)}))));")
+    assert got == want
+
+
+def test_a_readable_dream_is_passed_on_as_it_came() -> None:
+    raw = '{"dream_say":"a \\"quoted\\" word"}'
+    out = _dream_read(
+        f"console.log(JSON.stringify([gbDreamRead({json.dumps(raw)}),"
+        "gbDreamRead('no json'),rows]));"
+    )
+    assert out == [raw, None, []]
+
+
+def _dream_ask(answers: list[str]) -> dict[str, Any]:
+    script = f"""
+    var answers={json.dumps(answers)}, calls=[];
+    function callModel(){{ calls.push(Array.prototype.slice.call(arguments));
+      return Promise.resolve(answers.shift()); }}
+    gbDreamAsk(["sys",[],"slug",1000]).then(function(r){{ return {{ok:r}}; }},
+      function(e){{ return {{err:e.message}}; }}).then(function(o){{
+        o.calls=calls; o.rows=rows; console.log(JSON.stringify(o)); }});
+    """
+    return _dream_read(script)
+
+
+def test_an_unreadable_dream_is_asked_again_once_then_fails_as_a_dream() -> None:
+    """A dream that cannot be mended is asked again with the same call. Twice unreadable
+    rejects, so dream()'s failure path keeps the conversation for the next dream and tells his
+    person it slipped away, rather than landing as a dream that changed nothing."""
+    once = _dream_ask(['{"dream_say":"ok"}'])
+    assert once["ok"] == '{"dream_say":"ok"}' and len(once["calls"]) == 1
+    again = _dream_ask(["not a dream", '{"dream_say":"ok"}'])
+    assert again["ok"] == '{"dream_say":"ok"}'
+    assert again["calls"] == [["sys", [], "slug", 1000]] * 2
+    lost = _dream_ask(["not a dream", "nor this"])
+    assert lost["err"] == "dream unreadable" and len(lost["calls"]) == 2
+    assert [r[1]["again"] for r in lost["rows"]] == [1, 0]
+
+
+def test_the_page_tells_the_box_which_call_is_his_dream() -> None:
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    call = page[page.index("function callModel(sys,") : page.index("function callModelStream(")]
+    assert 'if(!L&&typeof dreaming!=="undefined"&&dreaming) hdr["x-gb-dream"]="1";' in call
+    # Every dream reads its answer through the net, a box's answer collected on open too.
+    assert "return gbDreamAsk(arguments);" in page
+    assert "r=gbDreamRead(c.raw);" in page
+    # A dream that fails says so, and how to get it back.
+    assert "...the dream slipped away. give me a moment, then ask me to dream again." in page
