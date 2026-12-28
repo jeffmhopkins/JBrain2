@@ -594,6 +594,9 @@ function StackView({
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
+  // The card a new picture is being sent for: its progress and error show on that card's
+  // sheet alone, not on whichever card the sheet has been swiped to.
+  const [photoFor, setPhotoFor] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<"delete" | "unshare" | "rescan" | "deleteCard" | null>(
     null,
@@ -647,6 +650,7 @@ function StackView({
   async function reread(card: StackCard, file?: File) {
     let ref: UploadRef | undefined;
     if (file) {
+      setPhotoFor(card.id);
       const refs = await uploads.run([file], "photo");
       if (!refs) return;
       ref = refs[0];
@@ -999,8 +1003,8 @@ function StackView({
           onGo={(id) => setDetail(id)}
           steps={stepsFor(trace, open)}
           onReread={(file) => void reread(open, file)}
-          uploading={uploads.upload}
-          uploadProblem={uploads.problem}
+          uploading={photoFor === open.id ? uploads.upload : null}
+          uploadProblem={photoFor === open.id ? uploads.problem : null}
           onDelete={() => setConfirm("deleteCard")}
           busy={busy}
           onClose={() => setDetail(null)}
@@ -1491,17 +1495,41 @@ function CardSheet({
   // Which of the sheet's pictures is open full screen.
   const [zoom, setZoom] = useState<"crop" | "source" | null>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: card.id is the cue; a new card opens unzoomed
-  useEffect(() => setZoom(null), [card.id]);
+  const body = useRef<HTMLDivElement>(null);
+  const prevBtn = useRef<HTMLButtonElement>(null);
+  const nextBtn = useRef<HTMLButtonElement>(null);
+  // A paged-to card opens unzoomed and at its top, not partway down where the last one was.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: card.id is the cue
+  useEffect(() => {
+    setZoom(null);
+    body.current?.closest(".sheet")?.scrollTo?.(0, 0);
+  }, [card.id]);
+  // A chevron that just went disabled at the end of the list would drop focus to the page.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: card.id is the cue
+  useEffect(() => {
+    const focused = document.activeElement;
+    if (focused === nextBtn.current && !near?.next) prevBtn.current?.focus();
+    if (focused === prevBtn.current && !near?.prev) nextBtn.current?.focus();
+  }, [card.id]);
   const go = (to: StackCard | null | undefined) => {
     if (to) onGo(to.id);
   };
   return (
     <Sheet title={cardName(card)} onClose={onClose}>
       <div
+        ref={body}
         className="cv-sheet"
         onTouchStart={(e) => {
           const t = e.touches[0];
+          const target = e.target as Element | null;
+          // A drag in a form control, or one selecting text, is not a page turn.
+          if (
+            target?.closest?.("input, select, textarea") ||
+            (window.getSelection?.()?.toString() ?? "") !== ""
+          ) {
+            touch.current = null;
+            return;
+          }
           // The zoomed picture pans with one finger; its touches are not the sheet's.
           touch.current =
             !zoom && t && e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
@@ -1520,6 +1548,7 @@ function CardSheet({
         {near && (
           <div className="cv-pager">
             <button
+              ref={prevBtn}
               type="button"
               className="cv-link"
               disabled={!near.prev}
@@ -1532,6 +1561,7 @@ function CardSheet({
               {near.at} of {near.of}
             </span>
             <button
+              ref={nextBtn}
               type="button"
               className="cv-link"
               disabled={!near.next}
@@ -1643,7 +1673,7 @@ function CardSheet({
           <p className="cv-problem">Couldn't read it again: {card.reread_error}.</p>
         )}
         {card.source_sha256 && (
-          <details className="cv-source">
+          <details key={`source-${card.id}`} className="cv-source">
             <summary className="cv-trace-sum">The picture it was read from</summary>
             <button
               type="button"

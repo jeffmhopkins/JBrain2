@@ -511,6 +511,13 @@ describe("CardsScreen", () => {
     expect(within(sheet).getByText("2 of 3")).toBeInTheDocument();
     fireEvent.click(close);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Close image" })).toBeNull());
+
+    // Escape closes the picture alone, not the card's sheet beneath it.
+    fireEvent.click(within(sheet).getByRole("button", { name: /Zoom in on Mewtwo ex/ }));
+    await screen.findByRole("button", { name: "Close image" });
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Close image" })).toBeNull());
+    expect(screen.getByRole("dialog", { name: /Mewtwo ex/ })).toBeInTheDocument();
   });
 
   it("makes a reel, follows its render, then plays it", async () => {
