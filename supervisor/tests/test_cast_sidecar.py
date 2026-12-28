@@ -1144,8 +1144,10 @@ def test_a_looping_video_that_ends_is_started_over_not_quit(
     # Once for the cast, once more when it ended; then quit only at its ceiling.
     assert cc.plays == [STARSHIP, STARSHIP]
     assert cc.quits == 1
-    # Looked at every few seconds, never the half-minute a plain video waits.
-    assert max(slept) <= tvs.YOUTUBE_LOOP_GRACE_S
+    # Looked at every few seconds after its grace, never the half-minute a plain video
+    # waits.
+    assert slept[0] == tvs.YOUTUBE_LOOP_GRACE_S
+    assert set(slept[1:]) == {tvs.YOUTUBE_LOOP_POLL_S}
     looped = [e for e in fleet.history(TV) if e.get("event") == "youtube_looped"]
     assert [e["how"] for e in looped] == ["again"]
 
@@ -1185,6 +1187,42 @@ def test_a_loop_turned_off_meanwhile_is_not_seeked(
     monkeypatch.setattr(tvs.time, "sleep", sleep)
     fleet._loop_near_end(tv, "y1", 3600)
     assert cc.media_controller.sent == []
+
+
+def test_a_looping_video_that_will_not_play_again_is_given_up_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Handed over, yet idle again every time: tried a few times, then quit as ended,
+    # not relaunched under the TV's lock until its ceiling.
+    fleet, cc, _ = _looped(monkeypatch, ["IDLE"] * 40)
+    assert len(cc.plays) == 1 + tvs.YOUTUBE_LOOP_TRIES
+    assert cc.quits == 1
+    quit_ = [e for e in fleet.history(TV) if e.get("event") == "youtube_quit"]
+    assert quit_[0]["ended"] is True
+
+
+def test_a_stop_on_a_looping_videos_end_screen_is_never_undone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _youtube_fleet(monkeypatch)
+    out = fleet.youtube(TV, STARSHIP, 3600, loop=True)
+    tv = fleet._tvs[TV]
+    # Ended and idle: not "ours on the screen", so the stop itself quits nothing...
+    cc.media_controller.status.player_state = "IDLE"
+    fleet.stop(TV, out["cast_id"])
+    # ...but the loop is off, and the watch quits it as ended rather than again.
+    assert tv.loop is None and out["cast_id"] in tv.stopped
+
+
+def test_unloop_is_taken_on_a_looping_videos_end_screen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _youtube_fleet(monkeypatch)
+    out = fleet.youtube(TV, STARSHIP, 3600, loop=True)
+    cc.media_controller.status.player_state = "IDLE"
+    monkeypatch.setattr(tvs, "LOADING_GRACE_S", 0.0)
+    assert fleet.control(TV, out["cast_id"], "unloop")["done"] is True
+    assert fleet._tvs[TV].loop is None
 
 
 def test_a_video_not_set_to_loop_still_ends_and_is_quit(
@@ -1231,7 +1269,8 @@ def test_a_loop_ends_with_its_cast_and_never_carries_to_the_next(
     assert tv.loop == out["cast_id"] and tvs.reading(tv).looping is True
     again = fleet.youtube(TV, STARSHIP, 3600, replace=True)
     assert tv.loop is None and tvs.reading(tv).looping is False
-    fleet.control(TV, again["cast_id"], "loop")
+    assert fleet.control(TV, again["cast_id"], "loop")["done"] is True
+    assert tv.loop == again["cast_id"]
     assert fleet.stop(TV, again["cast_id"]) is True and tv.loop is None
 
 

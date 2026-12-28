@@ -63,8 +63,11 @@ YOUTUBE_GRACE_S = 90
 #: minute. Seeked back to the start this far ahead of its end, so the end screen and
 #: autoplay never come up; one that ends anyway is started again.
 YOUTUBE_LOOP_POLL_S = 3
-YOUTUBE_LOOP_GRACE_S = 15
+YOUTUBE_LOOP_GRACE_S = 45
 YOUTUBE_LOOP_LEAD_S = 1.0
+#: Hand-overs in a row that never get it playing again before the loop gives up and the
+#: video is quit as ended: each holds the TV's lock through a launch.
+YOUTUBE_LOOP_TRIES = 3
 #: How long the YouTube app may take to open, from off included.
 YOUTUBE_LAUNCH_S = 45
 #: How long the Default Media Receiver may take to open, from off included.
@@ -595,8 +598,12 @@ class Fleet:
         """Take a cast down now, if it is still the one on the screen, or if the receiver
         it opened is up and still empty (stopped before the TV had loaded it)."""
         tv = self._get(key)
-        # Whatever happens next, a stopped cast is never resent as lost.
+        # Whatever happens next, a stopped cast is never resent as lost, nor looped: a
+        # video on its end screen is not ours to quit here, and its watch must not start
+        # it again.
         tv.stopped.append(cast_id)
+        if tv.loop == cast_id:
+            tv.loop = None
         if self._quit_if_ours(tv, cast_id, "stop"):
             return True
         with tv.lock:
@@ -684,6 +691,10 @@ class Fleet:
             out: dict[str, Any] = {"id": key, "done": done, "player": _player(tv)}
             return {**out, "why": why} if why else out
 
+        if op == "unloop" and tv.casting is not None and tv.casting[0] == cast_id:
+            # Never refused while it is the box's cast: on its end screen it is not "ours"
+            # to work, yet its watch would start it again.
+            return self._set_loop(tv, cast_id, False, answer)
         if not self._volume_ours(tv, cast_id):
             return answer(False, "not_ours")
         r = reading(tv)
@@ -902,6 +913,7 @@ class Fleet:
             # unless this cast replaced it: the TV closed that with the app.
             if tv.casting is not None and tv.casting[0] == cast_id:
                 tv.casting = None if replaced is not None else casting
+                tv.loop = None if replaced is not None else loop_before
             return out
         # Timed from when it was handed over: a YouTube launch alone can take a minute.
         tv.cast_at = time.monotonic()
@@ -1237,6 +1249,7 @@ class Fleet:
         # Idle on two looks in a row, not one: the app may idle for a moment between an
         # ad and the video.
         idle_looks = 0
+        tries = 0
         looping = False
         while True:
             with tv.lock:
@@ -1249,8 +1262,12 @@ class Fleet:
                 ):
                     break
                 idle_looks = idle_looks + 1 if status.player_state == "IDLE" else 0
-                looping = tv.loop == cast_id
-                if idle_looks >= 2 and looping and start_again is not None:
+                if status.player_state == "PLAYING":
+                    tries = 0
+                looping = tv.loop == cast_id and cast_id not in tv.stopped
+                again = looping and start_again is not None and tries < YOUTUBE_LOOP_TRIES
+                if idle_looks >= 2 and again and start_again is not None:
+                    tries += 1
                     self._loop_again(tv, start_again)
                     idle_looks = 0
                 elif idle_looks >= 2:
