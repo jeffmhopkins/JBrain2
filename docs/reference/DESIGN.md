@@ -88,7 +88,9 @@ Dual theme, dark-first. Implementation:
   own theme can carry a set of pictures shown behind the open chat (`.fb-shell.has-bg`), with
   the theme's `--bg` laid over the picture at the theme's *Darkness* (20–90%, default 55%),
   so words keep their theme's contrast; bubbles and the reminder strip turn to frosted glass
-  over it, like the omnibox. Each conversation is given one picture from the set by the box
+  over it in the omnibox's recipe (a 12px blur with `--glass-dim`; answers and the strip at
+  62% `--surface`, the owner's bubbles keep their steel tint), so a little of the picture
+  shows through (owner, 2026-12-28). Each conversation is given one picture from the set by the box
   the first time it opens (round robin, `POST /api/themes/{id}/background/pick`) and keeps it
   on every phone; a new chat not saved yet shows the set's next (the one the box will give
   it). Whenever the picture changes (a new chat taking its own, switching chats or themes, a
