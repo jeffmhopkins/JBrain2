@@ -150,6 +150,10 @@ class NowUp:
     live: bool = False
     live_start: float | None = None
     live_end: float | None = None
+    #: Our YouTube video starts over each time it ends (the remote's loop), and whether
+    #: what is up could (a YouTube video of ours, not a live stream).
+    loop: bool = False
+    can_loop: bool = False
 
 
 #: How long a cast must read gone from its TV before the floating cast button is told it
@@ -171,8 +175,8 @@ class VolumeOut:
 @dataclass(frozen=True)
 class ControlOut:
     """A remote button's outcome. `why` is empty when done, else "not_ours", "cant_pause",
-    "cant_seek", "fixed", "busy", "no_answer" or "refused"; `player` is the player after
-    (`_player_of`)."""
+    "cant_seek", "cant_loop", "fixed", "busy", "no_answer" or "refused"; `player` is the
+    player after (`_player_of`)."""
 
     done: bool
     why: str
@@ -192,6 +196,8 @@ def _as_reading(player: Any) -> dict[str, Any]:
         "live": p.get("live"),
         "live_start": p.get("live_start"),
         "live_end": p.get("live_end"),
+        "looping": p.get("loop"),
+        "can_loop": p.get("can_loop"),
     }
 
 
@@ -263,6 +269,8 @@ def _player_of(tv: dict[str, Any] | None) -> dict[str, Any]:
         "live": r.get("live") is True,
         "live_start": _seconds_or_none(r.get("live_start")),
         "live_end": _seconds_or_none(r.get("live_end")),
+        "loop": r.get("looping") is True,
+        "can_loop": r.get("can_loop") is True,
     }
 
 
@@ -401,10 +409,11 @@ class CastService:
         seconds: int,
         tv_ids: list[str],
         replace: bool = False,
+        loop: bool = False,
     ) -> CastView:
         """A YouTube video, live or not, in each TV's own YouTube app: `poster` is the still the
         record and the Sent list show for it, and `seconds` when the box quits it if it is
-        still our video on the screen."""
+        still our video on the screen. `loop` starts it over each time it ends."""
         title = title.strip()
         if not title or len(title.encode()) > TITLE_MAX:
             raise CastRefused("bad_field", field="title", want="1-120 bytes")
@@ -423,7 +432,7 @@ class CastService:
             png,
             seconds,
             tv_ids,
-            lambda tv, name: self.screens.youtube(tv, name, video_id, seconds, replace),
+            lambda tv, name: self.screens.youtube(tv, name, video_id, seconds, replace, loop),
         )
 
     async def live(

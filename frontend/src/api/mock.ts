@@ -4720,6 +4720,8 @@ const MOCK_CAST_NOW: CastNow[] = [
     can_pause: true,
     can_seek: true,
     muted: false,
+    loop: false,
+    can_loop: true,
   },
   {
     notice_id: "mock-now-cam",
@@ -10562,12 +10564,13 @@ export const mockFetch: typeof fetch = async (input, init) => {
     if (body.op === "pause") c.player_state = "PAUSED";
     if (body.op === "play") c.player_state = "PLAYING";
     if (body.op === "mute" || body.op === "unmute") c.muted = body.op === "mute";
+    if (body.op === "loop" || body.op === "unloop") c.loop = body.op === "loop";
     if ((body.op === "seek" || body.op === "jump") && c.duration) {
       const to = body.op === "seek" ? (body.seconds ?? 0) : (c.position ?? 0) + (body.seconds ?? 0);
       c.position = Math.max(0, Math.min(c.duration - 5, to));
     }
     const player = { player_state: c.player_state, position: c.position, duration: c.duration };
-    return json({ done: true, why: "", player: { ...player, muted: c.muted } });
+    return json({ done: true, why: "", player: { ...player, muted: c.muted, loop: c.loop } });
   }
   const nowVolume = path.match(/^\/api\/cast\/(mock-now-[^/]+)\/volume$/);
   if (nowVolume && method === "POST") {

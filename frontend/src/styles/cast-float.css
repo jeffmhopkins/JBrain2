@@ -1,0 +1,9 @@
+/* ===== The floating cast button's remote (components/CastFloat.tsx) =====
+   Its own file because styles.css sits at biome's 1 MiB file limit; the rest of the
+   cast-float block still lives there, and these rules come after it. */
+
+/* Loop on is a mode the owner chose, not a warning like mute's pressed color. */
+.cast-float-keys .cast-float-key-on[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-tint);
+}

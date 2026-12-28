@@ -28,7 +28,9 @@ IDLE_APP_IDS = frozenset({BACKDROP_APP_ID})
 ACTIVE_PLAYER_STATES = frozenset({"PLAYING", "PAUSED", "BUFFERING"})
 
 #: What a remote may ask of our own cast's player (tvs.Fleet.control).
-CONTROL_OPS = frozenset({"play", "pause", "seek", "jump", "mute", "unmute"})
+CONTROL_OPS = frozenset(
+    {"play", "pause", "seek", "jump", "mute", "unmute", "loop", "unloop"}
+)
 
 HISTORY_LEN = 400
 #: A test card's bounds, enforced where the request lands: the LAN control port is not
@@ -108,6 +110,10 @@ class Reading:
     live: bool = False
     live_start: float | None = None
     live_end: float | None = None
+    #: Our YouTube video is set to start over each time it ends (tvs.Fleet.control), and
+    #: whether what the box has up could be: a YouTube video of ours, not a live stream.
+    looping: bool = False
+    can_loop: bool = False
 
 
 def verdict(r: Reading) -> tuple[str, str]:
