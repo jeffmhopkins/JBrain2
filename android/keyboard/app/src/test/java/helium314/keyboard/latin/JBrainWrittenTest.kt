@@ -27,6 +27,8 @@ class JBrainWrittenTest {
         assertEquals("Hi!", JBrainVoice.endWith("Hi", "!"))
         assertEquals("Really?! ", JBrainVoice.endWith("Really.", "?! "))
         assertEquals("Testing 123. ", JBrainVoice.endWith("Testing 123.", " "))
+        assertEquals("Hello there.\n\n", JBrainVoice.endWith("Hello there. ", "\n\n"))
+        assertEquals("Is it?\n", JBrainVoice.endWith("Is it. ", "?\n"))
         assertEquals("Testing 123. ", JBrainVoice.endWith("Testing 123", JBrainVoice.DOUBLE_SPACE))
         assertEquals("Is it? ", JBrainVoice.endWith("Is it?", JBrainVoice.DOUBLE_SPACE))
     }

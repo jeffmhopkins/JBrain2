@@ -20,6 +20,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import helium314.keyboard.latin.utils.InputTypeUtils
 import android.view.inputmethod.ExtractedTextRequest
 import com.jbrain.voice.IHeard
 import com.jbrain.voice.IVoice
@@ -237,6 +238,7 @@ class JBrainVoice(private val ime: LatinIME) {
         }
         if (!genuine()) return show(ime.getString(R.string.jbrain_voice_no_app))
         note = null
+        listenedFrom = SystemClock.elapsedRealtime()
         state = State.STARTING
         hearing = false
         changed()
@@ -485,9 +487,17 @@ class JBrainVoice(private val ime: LatinIME) {
         override fun phrase(text: String) {
             if (fromApp()) main.post {
                 if (mine == session) {
-                    clearLive()
-                    livePaused = false
-                    type(withHeld(text))
+                    // One edit: the live words taken out and the final ones put in apart had the
+                    // field draw without them a moment, and the text flashed (owner, 2026-12-28).
+                    val connection = ime.mInputLogic.mConnection
+                    connection.beginBatchEdit()
+                    try {
+                        clearLive()
+                        livePaused = false
+                        type(withHeld(text))
+                    } finally {
+                        connection.endBatchEdit()
+                    }
                 }
             }
         }
@@ -654,6 +664,16 @@ class JBrainVoice(private val ime: LatinIME) {
             }
             return true
         }
+        // Enter as a new line, not the field's send: typed now it went before the words still
+        // coming, and the phrase landed after it (owner, 2026-12-28).
+        if (code == '\n'.code && newLineEnter()) {
+            if (now == null) {
+                heldOver = liveText
+                heldPassed = 0
+            }
+            held = (now ?: "") + "\n"
+            return true
+        }
         if (code !in HELD_KEYS) return false
         val mark = String(Character.toChars(code))
         if (now == null) {
@@ -662,6 +682,12 @@ class JBrainVoice(private val ime: LatinIME) {
         }
         held = now?.trimEnd()?.plus(mark) ?: mark
         return true
+    }
+
+    private fun newLineEnter(): Boolean {
+        val editor = ime.currentInputEditorInfo ?: return false
+        val action = InputTypeUtils.getImeOptionsActionIdFromEditorInfo(editor)
+        return action == EditorInfo.IME_ACTION_NONE
     }
 
     private fun withHeld(text: String): String {
@@ -1012,6 +1038,12 @@ class JBrainVoice(private val ime: LatinIME) {
         /** [text] ending in [mark] in place of the recognizer's own punctuation at its end: "is
          * this working." and "?" make "is this working?". */
         fun endWith(text: String, mark: String): String {
+            // New lines held go after the rest, the phrase's own punctuation kept if none was held.
+            val breaks = mark.takeLastWhile { it == '\n' }
+            if (breaks.isNotEmpty()) {
+                val marks = mark.dropLast(breaks.length)
+                return (if (marks.isEmpty()) text.trimEnd() else endWith(text, marks).trimEnd()) + breaks
+            }
             val words = text.trimEnd()
             // A space alone: after the phrase, its own punctuation kept. Two: a period, unless the
             // phrase ends a sentence already ("Is it?" stays a question).

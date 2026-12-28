@@ -91,8 +91,9 @@ class Hearing(
                 trouble(lost!!)
                 null
             }
-            answered(n, clock() - ended, phrase.again, lost)
             if (!words.isNullOrBlank()) heard(words)
+            // After the words, so the note's disk write doesn't hold them up.
+            runCatching { answered(n, clock() - ended, phrase.again, lost) }
             count(-1)
         }
     }
