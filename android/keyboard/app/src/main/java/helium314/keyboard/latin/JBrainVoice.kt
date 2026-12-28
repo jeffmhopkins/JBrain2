@@ -607,9 +607,43 @@ class JBrainVoice(private val ime: LatinIME) {
         }
         val place = place(liveBefore, liveAfter, false, text, ime::jbrainKnowsWord)
         if (place.deleteBefore > 0 || place.deleteAfter > 0) return
-        liveText = place.text.trimEnd()
-        connection.setComposingText(liveText, 1)
+        liveTarget = place.text.trimEnd()
+        main.removeCallbacks(easeOn)
+        val ease = JBrainAi.easeMs(ime.prefs())
+        if (!liveShown) liveText = ""
+        val from = easedFrom(liveText, liveTarget)
+        val coming = words(liveTarget.substring(from.length))
+        if (ease <= 0 || coming <= 1) return showLive(liveTarget)
+        // What still stands stays; the words after it come in one by one (a few at a time past a
+        // step's floor), all of them within [ease], so a burst never falls behind the speaker. The
+        // first step replaces what showed at once: an empty set between would be read, when the
+        // field answers late, as the owner moving the cursor.
+        easeAt = from
+        val steps = minOf(coming.toLong(), (ease / EASE_MIN_STEP_MS).coerceAtLeast(1)).toInt()
+        easeWords = (coming + steps - 1) / steps
+        easeStep = ease.toLong() / steps
+        easeOn.run()
+    }
+
+    private fun showLive(text: String) {
+        liveText = text
+        ime.mInputLogic.mConnection.setComposingText(liveText, 1)
         liveShown = true
+    }
+
+    /** The live words still to show, eased toward one word at a time. */
+    private var liveTarget = ""
+    private var easeAt = ""
+    private var easeWords = 1
+    private var easeStep = 0L
+    private val easeOn: Runnable = Runnable {
+        if (livePaused || !ime.mInputLogic.mConnection.isConnected) return@Runnable
+        if (liveShown && !stillShown()) return@Runnable forgetLive("ease")
+        var next = easeAt
+        repeat(easeWords) { next = nextWord(next, liveTarget) }
+        easeAt = next
+        showLive(next)
+        if (next.length < liveTarget.length) main.postDelayed(easeOn, easeStep)
     }
 
     // The live words still sit just before the cursor; anything else (the app rewrote the field)
@@ -619,6 +653,7 @@ class JBrainVoice(private val ime: LatinIME) {
         ime.jbrainTypingConnection()?.getTextBeforeCursor(liveText.length, 0)?.toString() == liveText
 
     private fun forgetLive(where: String) {
+        main.removeCallbacks(easeOn)
         // The live words left in the field as they stand, underlined, until a key or a move.
         noted("live_lost", "where" to where, "chars" to liveText.length)
         liveShown = false
@@ -626,6 +661,7 @@ class JBrainVoice(private val ime: LatinIME) {
     }
 
     private fun clearLive() {
+        main.removeCallbacks(easeOn)
         if (!liveShown) return
         val connection = ime.mInputLogic.mConnection
         if (!connection.isConnected || !stillShown()) return forgetLive("clear")
@@ -1030,7 +1066,29 @@ class JBrainVoice(private val ime: LatinIME) {
         private const val NOTED = "com.jbrain.voice.NOTED"
         /** Two spaces held: the double-space period. */
         const val DOUBLE_SPACE = "  "
+        // A step any shorter reads as words arriving together, the jump easing is to smooth.
+        private const val EASE_MIN_STEP_MS = 30L
         private val HELD_KEYS = setOf('.'.code, ','.code, '?'.code, '!'.code)
+
+        /** The longest start of [target] that [shown] already has, ending at a word's end. */
+        fun easedFrom(shown: String, target: String): String {
+            var same = 0
+            while (same < shown.length && same < target.length && shown[same] == target[same]) same++
+            if (same == target.length) return target
+            if (same == shown.length && (same == 0 || target[same].isWhitespace())) return shown
+            while (same > 0 && !target[same - 1].isWhitespace()) same--
+            return target.substring(0, same).trimEnd()
+        }
+
+        /** [shown] and the next word of [target] after it. */
+        fun nextWord(shown: String, target: String): String {
+            var at = shown.length
+            while (at < target.length && target[at].isWhitespace()) at++
+            while (at < target.length && !target[at].isWhitespace()) at++
+            return target.substring(0, at)
+        }
+
+        fun words(text: String): Int = text.split(' ', '\n').count { it.isNotEmpty() }
 
         /** The phrase landing is the one whose live words showed: their first words begin alike
          * (the final hearing may change the rest, "gonna" to "Going"). */

@@ -38,6 +38,16 @@ object JBrainAi {
 
     fun setAutoClean(prefs: SharedPreferences, on: Boolean) = prefs.edit { putBoolean(PREF_AUTO_CLEAN, on) }
 
+    /** Live words coming in a word at a time over this long, rather than a few at once (owner,
+     * 2026-12-28, asked as a fade: the field is the app's to draw, so a fade can't be done there). */
+    const val PREF_EASE_IN = "jbrain_live_ease_in"
+    const val PREF_EASE_MS = "jbrain_live_ease_ms"
+    const val DEFAULT_EASE_MS = 300
+
+    /** The time new live words take to come in, or 0 for at once. */
+    fun easeMs(prefs: SharedPreferences): Int =
+        if (prefs.getBoolean(PREF_EASE_IN, true)) prefs.getInt(PREF_EASE_MS, DEFAULT_EASE_MS).coerceIn(0, 2_000) else 0
+
     /** The one accent the owner picks for the swipe trail and the lit mic (and a rewrite's busy
      * button): pale tones, so the dark keyboard stays quiet around them. Each has its mic's ring
      * (the same hue, darker) and the icon drawn on it (nearly black in that hue). */
