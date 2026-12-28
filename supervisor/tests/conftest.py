@@ -325,7 +325,7 @@ def _mc_no_npm(monkeypatch: pytest.MonkeyPatch) -> None:
     reaches the network: a test that wants an answer passes its own fetch."""
     mc_dir = str(MC_SERVER_PY.parent)
     if mc_dir not in sys.path:
-        sys.path.insert(0, mc_dir)
+        sys.path.append(mc_dir)
     # The copy server.py imports by bare name, loaded now if no test has yet.
     mod = importlib.import_module("botapi")
 
