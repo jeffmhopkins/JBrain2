@@ -1,0 +1,511 @@
+"""`/api/cards`: the Card values screen's backend (docs/plans/CARD_VALUES_PLAN.md W2-W3).
+
+Upload a clip or photos (streamed into the blob store), make a stack of them (which enqueues
+the `card_scan` job), read it back, answer the box's questions about a card, and publish the
+stack's showcase page at a JShare link that keeps its address when the page is rebuilt. All
+owner-only.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from collections.abc import AsyncIterator
+from datetime import datetime  # noqa: TC003 - Pydantic needs the runtime symbol
+from typing import Annotated, Literal
+
+import structlog
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import Response
+from pydantic import BaseModel, Field, StringConstraints
+
+from jbrain.api import jshare as jshare_api
+from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
+from jbrain.api.notes import BlobStoreDep, JobQueueDep, SessionMakerDep, ctx_for
+from jbrain.blob_refs import free_unreferenced
+from jbrain.cards.catalog import Match
+from jbrain.cards.job import enqueue_scan
+from jbrain.cards.page import build_site
+from jbrain.cards.repo import CONDITIONS, CardStackRepo, Stack, StoredCard
+from jbrain.db.session import SessionContext, scoped_session
+from jbrain.jshare import store as jshare_store
+from jbrain.jshare.content import new_slug
+
+log = structlog.get_logger()
+
+router = APIRouter(prefix="/cards", dependencies=[Depends(owner_only)])
+
+# A phone's few-minute clip, uploaded over the LAN; the tunnel caps a request at 100 MB anyway.
+MAX_UPLOAD_BYTES = 2 * 1024**3
+_FREE_MARGIN_BYTES = 1024**3
+MAX_PHOTOS = 30
+_SHA = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+def _repo(maker: SessionMakerDep) -> CardStackRepo:
+    return CardStackRepo(maker)
+
+
+RepoDep = Annotated[CardStackRepo, Depends(_repo)]
+
+
+class UploadOut(BaseModel):
+    sha256: str
+    media_type: str
+    size_bytes: int
+
+
+class UploadRef(BaseModel):
+    sha256: _SHA
+    media_type: str = Field(min_length=1, max_length=100)
+
+
+class StackIn(BaseModel):
+    title: str = Field(default="", max_length=120)
+    uploads: list[UploadRef] = Field(min_length=1, max_length=MAX_PHOTOS)
+
+
+class PriceOut(BaseModel):
+    source: str
+    variant: str
+    currency: str
+    market: float
+    low: float | None
+    updated: str | None
+
+
+class MatchOut(BaseModel):
+    catalog_id: str
+    name: str
+    number: str
+    set_name: str
+    set_total: int | None
+    rarity: str | None
+    types: list[str]
+    price: PriceOut | None
+
+
+class CardOut(BaseModel):
+    id: str
+    kind: str
+    name: str
+    number: str | None
+    set_name: str | None
+    illustrator: str | None
+    hp: int | None
+    attacks: list[str]
+    rarity: str | None
+    first_edition: bool
+    condition: str
+    condition_notes: str
+    confidence: float
+    timestamp_ms: int | None
+    seen: int
+    has_crop: bool
+    crop_sha256: str | None
+    match: MatchOut | None
+    candidates: list[MatchOut]
+    # What the box could not settle, in words; empty when the card is matched.
+    question: str
+    removed: bool
+    value: float | None
+    currency: str | None
+
+
+class StackOut(BaseModel):
+    id: str
+    title: str
+    source_kind: str
+    status: str
+    error: str | None
+    frames: int
+    stills: int
+    created_at: datetime
+    scanned_at: datetime | None
+    card_count: int
+    open_questions: int
+    # Dollars only: a euro-priced card is listed with its own currency, not added in.
+    total_value: float
+    # The public page's address while it is up; a bare `/s/<slug>/` path when the box has no
+    # public host configured.
+    share_url: str | None
+    cards: list[CardOut]
+
+
+class CardPatch(BaseModel):
+    # Exactly one answer per call, or a condition fix alongside none.
+    catalog_id: str | None = Field(default=None, max_length=80)
+    none_of_these: bool = False
+    condition: Literal["NM", "LP", "MP", "HP", "unknown"] | None = None
+    removed: bool | None = None
+
+
+class TitleIn(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+
+
+def _match_out(match: Match) -> MatchOut:
+    price = match.price
+    return MatchOut(
+        catalog_id=match.catalog_id,
+        name=match.name,
+        number=match.number,
+        set_name=match.set_name,
+        set_total=match.set_total,
+        rarity=match.rarity,
+        types=list(match.types),
+        price=PriceOut(
+            source=price.source,
+            variant=price.variant,
+            currency=price.currency,
+            market=price.market,
+            low=price.low,
+            updated=price.updated,
+        )
+        if price is not None
+        else None,
+    )
+
+
+def card_out(card: StoredCard) -> CardOut:
+    return CardOut(
+        id=card.id,
+        kind=card.kind,
+        name=card.name,
+        number=card.number,
+        set_name=card.set_name,
+        illustrator=card.illustrator,
+        hp=card.hp,
+        attacks=list(card.attacks),
+        rarity=card.rarity,
+        first_edition=card.first_edition,
+        condition=card.condition,
+        condition_notes=card.condition_notes,
+        confidence=card.confidence,
+        timestamp_ms=card.timestamp_ms,
+        seen=card.seen,
+        has_crop=card.crop_sha256 is not None,
+        crop_sha256=card.crop_sha256,
+        match=_match_out(card.match) if card.match is not None else None,
+        candidates=[_match_out(m) for m in card.candidates],
+        question="" if card.match is not None else card.question,
+        removed=card.removed,
+        value=card.value,
+        currency=card.currency,
+    )
+
+
+async def _share_urls(
+    request: Request, settings: SettingsDep, ctx: SessionContext
+) -> dict[str, str]:
+    """Each live JShare item's link by its id, read once per request."""
+    items = await jshare_store.list_items(request.app.state.session_maker, ctx)
+    base = await jshare_api.share_base(request, settings)
+    return {i.id: _link(i, base) for i in items}
+
+
+def _link(item: jshare_store.ShareItem, base: str) -> str:
+    # With no public host configured the link is the path alone, and the screen puts its own
+    # origin in front, as JShare's list does.
+    return jshare_api.item_out(item, base).url or f"/s/{item.slug}/"
+
+
+async def _share_url(
+    request: Request, settings: SettingsDep, ctx: SessionContext, stack: Stack
+) -> str | None:
+    if stack.share_item_id is None:
+        return None
+    return (await _share_urls(request, settings, ctx)).get(stack.share_item_id)
+
+
+def stack_out(stack: Stack, share_url: str | None) -> StackOut:
+    kept = stack.kept
+    removed = [c for c in stack.cards if c.removed]
+    return StackOut(
+        id=stack.id,
+        title=stack.title,
+        source_kind=stack.source_kind,
+        status=stack.status,
+        error=stack.error,
+        frames=stack.frames,
+        stills=stack.stills,
+        created_at=stack.created_at,
+        scanned_at=stack.scanned_at,
+        card_count=len(kept),
+        open_questions=stack.open_questions,
+        total_value=stack.total_value,
+        share_url=share_url,
+        cards=[card_out(c) for c in [*kept, *removed]],
+    )
+
+
+async def _get(repo: CardStackRepo, ctx: SessionContext, stack_id: str) -> Stack:
+    stack = await repo.get(ctx, stack_id) if _is_uuid(stack_id) else None
+    if stack is None:
+        raise HTTPException(status_code=404, detail="no such stack")
+    return stack
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+@router.post("/uploads", status_code=201)
+async def upload(
+    principal: PrincipalDep,
+    request: Request,
+    blobs: BlobStoreDep,
+    media_type: str = Query(min_length=1, max_length=100),
+) -> UploadOut:
+    """The clip or one photo as the raw request body, streamed into the blob store (a
+    multipart form would be spooled whole onto the container's disk first)."""
+    if not (media_type.startswith("video/") or media_type.startswith("image/")):
+        raise HTTPException(status_code=415, detail="only a video or a photo can be scanned")
+    raw_length = request.headers.get("content-length", "")
+    if not raw_length.isdigit():
+        raise HTTPException(status_code=411, detail="The upload needs a Content-Length.")
+    if int(raw_length) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="That file is larger than 2 GB.")
+    if blobs.free_bytes() < int(raw_length) + _FREE_MARGIN_BYTES:
+        raise HTTPException(status_code=507, detail="The box is too full to keep that file.")
+    size = 0
+
+    async def chunks() -> AsyncIterator[bytes]:
+        nonlocal size
+        async for data in request.stream():
+            size += len(data)
+            if size > MAX_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="That file is larger than 2 GB.")
+            yield data
+
+    sha = await blobs.put_stream(chunks())
+    if size == 0:
+        raise HTTPException(status_code=422, detail="The upload was empty.")
+    return UploadOut(sha256=sha, media_type=media_type, size_bytes=size)
+
+
+@router.post("/stacks", status_code=201)
+async def create_stack(
+    body: StackIn,
+    principal: PrincipalDep,
+    repo: RepoDep,
+    jobs: JobQueueDep,
+    blobs: BlobStoreDep,
+) -> StackOut:
+    videos = [u for u in body.uploads if u.media_type.startswith("video/")]
+    photos = [u for u in body.uploads if u.media_type.startswith("image/")]
+    if len(videos) + len(photos) != len(body.uploads):
+        raise HTTPException(status_code=422, detail="only videos and photos can be scanned")
+    if videos and len(body.uploads) != 1:
+        raise HTTPException(status_code=422, detail="scan one video on its own, or only photos")
+    for ref in body.uploads:
+        if not await blobs.exists(ref.sha256):
+            raise HTTPException(status_code=409, detail="an upload is missing; send it again")
+    ctx = ctx_for(principal)
+    kind = "video" if videos else "photos"
+    title = body.title.strip() or ("Card video" if videos else "Card photos")
+    stack = await repo.create(
+        ctx, title=title, source_kind=kind, source_sha256s=[u.sha256 for u in body.uploads]
+    )
+    await enqueue_scan(jobs, ctx, principal.id, stack.id)
+    return stack_out(stack, None)
+
+
+@router.get("/stacks")
+async def list_stacks(
+    principal: PrincipalDep, repo: RepoDep, request: Request, settings: SettingsDep
+) -> list[StackOut]:
+    ctx = ctx_for(principal)
+    stacks = await repo.list_stacks(ctx)
+    urls = await _share_urls(request, settings, ctx) if any(s.share_item_id for s in stacks) else {}
+    return [stack_out(s, urls.get(s.share_item_id or "")) for s in stacks]
+
+
+@router.get("/stacks/{stack_id}")
+async def get_stack(
+    stack_id: str, principal: PrincipalDep, repo: RepoDep, request: Request, settings: SettingsDep
+) -> StackOut:
+    ctx = ctx_for(principal)
+    stack = await _get(repo, ctx, stack_id)
+    return stack_out(stack, await _share_url(request, settings, ctx, stack))
+
+
+@router.patch("/stacks/{stack_id}")
+async def rename_stack(
+    stack_id: str,
+    body: TitleIn,
+    principal: PrincipalDep,
+    repo: RepoDep,
+    request: Request,
+    settings: SettingsDep,
+) -> StackOut:
+    ctx = ctx_for(principal)
+    await _get(repo, ctx, stack_id)
+    await repo.rename(ctx, stack_id, body.title.strip())
+    stack = await _get(repo, ctx, stack_id)
+    return stack_out(stack, await _share_url(request, settings, ctx, stack))
+
+
+@router.post("/stacks/{stack_id}/scan")
+async def rescan_stack(
+    stack_id: str, principal: PrincipalDep, repo: RepoDep, jobs: JobQueueDep
+) -> StackOut:
+    ctx = ctx_for(principal)
+    await _get(repo, ctx, stack_id)
+    started = await repo.start_scan(ctx, stack_id)
+    if started is None:
+        raise HTTPException(status_code=409, detail="that stack is already being scanned")
+    await enqueue_scan(jobs, ctx, principal.id, stack_id)
+    return stack_out(await _get(repo, ctx, stack_id), None)
+
+
+@router.patch("/stacks/{stack_id}/cards/{card_id}")
+async def answer_card(
+    stack_id: str, card_id: str, body: CardPatch, principal: PrincipalDep, repo: RepoDep
+) -> CardOut:
+    """The owner's answer about one card: which printing it is (one of its candidates), that
+    it is none of them, its condition, or that it isn't a card at all."""
+    if body.catalog_id is not None and body.none_of_these:
+        raise HTTPException(status_code=422, detail="pick a printing or none of them, not both")
+    if not (_is_uuid(stack_id) and _is_uuid(card_id)):
+        raise HTTPException(status_code=404, detail="no such card")
+    try:
+        card = await repo.update_card(
+            ctx_for(principal),
+            stack_id,
+            card_id,
+            catalog_id=body.catalog_id,
+            unmatch=body.none_of_these,
+            condition=body.condition if body.condition in CONDITIONS else None,
+            removed=body.removed,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if card is None:
+        raise HTTPException(status_code=404, detail="no such card")
+    return card_out(card)
+
+
+@router.get("/stacks/{stack_id}/crops/{sha256}")
+async def card_crop(
+    stack_id: str, sha256: str, principal: PrincipalDep, repo: RepoDep, blobs: BlobStoreDep
+) -> Response:
+    """A card's picture, only when it is one of this stack's cards: never any blob by digest."""
+    stack = await _get(repo, ctx_for(principal), stack_id)
+    if not any(c.crop_sha256 == sha256 for c in stack.cards):
+        raise HTTPException(status_code=404, detail="no such picture")
+    return Response(
+        await blobs.get(sha256),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=31536000, immutable"},
+    )
+
+
+async def _crops(blobs: BlobStoreDep, stack: Stack) -> dict[str, bytes]:
+    crops: dict[str, bytes] = {}
+    for card in stack.kept:
+        sha = card.crop_sha256
+        if sha and sha not in crops and await blobs.exists(sha):
+            crops[sha] = await blobs.get(sha)
+    return crops
+
+
+async def _free(
+    maker: SessionMakerDep, ctx: SessionContext, blobs: BlobStoreDep, shas: list[str | None]
+) -> None:
+    async with scoped_session(maker, ctx) as session:
+        await free_unreferenced(session, blobs, shas)
+
+
+@router.post("/stacks/{stack_id}/share")
+async def share_stack(
+    stack_id: str,
+    principal: PrincipalDep,
+    repo: RepoDep,
+    request: Request,
+    settings: SettingsDep,
+    blobs: BlobStoreDep,
+    maker: SessionMakerDep,
+) -> StackOut:
+    """Publish (or rebuild) the stack's showcase page. A rebuilt page keeps its link: the
+    JShare item is pointed at the new bytes, so the address already sent out still works."""
+    ctx = ctx_for(principal)
+    stack = await _get(repo, ctx, stack_id)
+    if stack.status != "ready":
+        raise HTTPException(status_code=409, detail="the stack is not scanned yet")
+    site = await asyncio.to_thread(build_site, stack, await _crops(blobs, stack))
+    sha = await blobs.put(site)
+    item = None
+    if stack.share_item_id is not None:
+        replaced = await jshare_store.replace_blob(
+            maker, ctx, stack.share_item_id, blob_sha256=sha, size_bytes=len(site)
+        )
+        if replaced is not None:
+            item, old_sha = replaced
+            if old_sha != sha:
+                await _free(maker, ctx, blobs, [old_sha])
+    if item is None:
+        item = await jshare_store.add(
+            maker,
+            ctx,
+            slug=new_slug(),
+            title=stack.title,
+            kind="site",
+            filename="cards.zip",
+            media_type="application/zip",
+            size_bytes=len(site),
+            blob_sha256=sha,
+            site_root="",
+        )
+        await repo.set_share(ctx, stack_id, item.id)
+    log.info("cards.shared", stack_id=stack_id, item_id=item.id, bytes=len(site))
+    base = await jshare_api.share_base(request, settings)
+    return stack_out(await _get(repo, ctx, stack_id), _link(item, base))
+
+
+@router.delete("/stacks/{stack_id}/share")
+async def unshare_stack(
+    stack_id: str,
+    principal: PrincipalDep,
+    repo: RepoDep,
+    blobs: BlobStoreDep,
+    maker: SessionMakerDep,
+) -> StackOut:
+    """Take the page down: its link 404s at once."""
+    ctx = ctx_for(principal)
+    stack = await _get(repo, ctx, stack_id)
+    if stack.share_item_id is not None:
+        gone = await jshare_store.delete(maker, ctx, stack.share_item_id)
+        await repo.set_share(ctx, stack_id, None)
+        if gone is not None:
+            await _free(maker, ctx, blobs, [gone.blob_sha256])
+    return stack_out(await _get(repo, ctx, stack_id), None)
+
+
+@router.delete("/stacks/{stack_id}", status_code=204)
+async def delete_stack(
+    stack_id: str,
+    principal: PrincipalDep,
+    repo: RepoDep,
+    blobs: BlobStoreDep,
+    maker: SessionMakerDep,
+) -> None:
+    """The stack, its page and its pictures. The clip or photos go too, unless something
+    else on the box holds the same bytes."""
+    ctx = ctx_for(principal)
+    stack = await _get(repo, ctx, stack_id)
+    page_sha: str | None = None
+    if stack.share_item_id is not None:
+        gone = await jshare_store.delete(maker, ctx, stack.share_item_id)
+        page_sha = gone.blob_sha256 if gone is not None else None
+    await repo.delete(ctx, stack_id)
+    shas: list[str | None] = [
+        *stack.source_sha256s,
+        *(c.crop_sha256 for c in stack.cards),
+        page_sha,
+    ]
+    await _free(maker, ctx, blobs, shas)

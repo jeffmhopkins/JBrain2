@@ -176,6 +176,10 @@ BLOB_REFERENCES: tuple[BlobRef, ...] = (
     BlobRef("app.cast_notice", "frame_sha256 = :sha", "a notice's frame, as the TVs were cast it"),
     BlobRef("app.wiki_articles", "image_sha = :sha", "a wiki article's portrait"),
     BlobRef("app.jshare_items", "blob_sha256 = :sha", "a JShare item"),
+    # The card scan (CARD_VALUES_PLAN W3): the video or photos a stack was scanned from, and
+    # each card's flattened crop.
+    BlobRef("app.card_stacks", ":sha = ANY(source_sha256s)", "the clip or photos of a card scan"),
+    BlobRef("app.card_stack_cards", "crop_sha256 = :sha", "a scanned card's picture"),
     # A library widget holds its own copies of its files and picture, named only here, so the
     # chat it was saved from can be deleted without taking them.
     BlobRef(
