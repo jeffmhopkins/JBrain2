@@ -126,9 +126,12 @@ instead enforced by RLS, by an owner confirmation, or by a fail-closed default.
 sends its arguments off the box (`EGRESS_TOOLS`: the web tools, `run_python`, `widget`, helper briefs) when
 they hold both halves of the turn's position fix to two decimals or finer, whatever the model
 reasoned (`agent/position_gate.py`). The staged NLM lookups (`lookup_condition`,
-`lookup_medication`) count too. One exception: `run_python` in a turn with no other tool on that
-list and no relay back to another chat (`position_gate.offline`, a Brain chat), whose sandbox has no
-network, so a filter on the owner's own corner in a raw location export runs (2026-12-28). "What is near me" goes through `nearby_places` instead: it
+`lookup_medication`) are checked too, and refuse any coordinate pair at all (two numbers to three
+decimals), not only the turn's own fix; they still leave a turn offline, since each sends one name
+only once the owner approves the exact request on its card. One exception: `run_python` in a turn
+with no other tool on that list and no relay back to another chat (`position_gate.offline`, a
+Brain chat), whose sandbox has no network, so a filter on the owner's own corner in a raw location
+export runs (2026-12-28). "What is near me" goes through `nearby_places` instead: it
 asks the Overpass server in `overpass_url` (empty turns it off) for a kind of place or a name
 inside a square snapped outward to a 0.05° grid, and ranks the answer on the box.
 

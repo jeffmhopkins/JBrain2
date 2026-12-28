@@ -61,7 +61,7 @@ from jbrain.agent.owner_notes import (
     note_images,
 )
 from jbrain.agent.position_gate import REFUSAL as POSITION_REFUSAL
-from jbrain.agent.position_gate import carries_position, egresses, guarded
+from jbrain.agent.position_gate import refused as position_refused
 from jbrain.agent.prompt_capture import record_prompt
 from jbrain.agent.reflexion import (
     MAX_RETRIES,
@@ -3354,7 +3354,7 @@ class AgentLoop:
             log.warning("agent.tool_refused", tool=call.name)
             self._log_call(call, ok=False, duration_ms=0, result_chars=0)
             return _Dispatched(err, (), None, (), None, None)
-        if egresses(call.name, tool_ctx) and carries_position(call.arguments, guarded(tool_ctx)):
+        if position_refused(call.name, call.arguments, tool_ctx):
             # The owner's fix never leaves the box in a query, however the model got there
             # (agent/position_gate.py).
             log.warning("agent.tool_refused_position", tool=call.name)

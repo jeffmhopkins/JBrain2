@@ -50,8 +50,7 @@ EGRESS_TOOLS: frozenset[str] = frozenset(
         "moltbook_post",
         "moltbook_comment",
         "moltbook_profile_update",
-        # Staged off-box medical lookups (NLM): an approval card is all that stands between the
-        # name they carry and the outside.
+        # Staged off-box medical lookups (NLM): their arguments are checked like any other's.
         "lookup_condition",
         "lookup_medication",
     }
@@ -73,6 +72,10 @@ REFUSAL = (
 # Brain chat) can't, and its owner asked to work on raw fixes in Python (2026-12-28): a filter
 # on the corner they live by names the corner.
 _OFFLINE_CODE = "run_python"
+# Outward tools that don't make a turn "online": each sends one name, only once the owner has
+# read the exact request on a staged card, and its arguments are still checked for the fix. Every
+# Brain chat holds them, so counting them would leave no Brain turn offline.
+_STAGED = frozenset({"lookup_condition", "lookup_medication"})
 
 
 def offline(ctx: Any) -> bool:
@@ -83,7 +86,7 @@ def offline(ctx: Any) -> bool:
     held = set(getattr(ctx, "agent_tools", None) or ())
     if _OFFLINE_CODE not in held or getattr(ctx, "ask_back", None) is not None:
         return False
-    return not (held & EGRESS_TOOLS) - {_OFFLINE_CODE}
+    return not (held & EGRESS_TOOLS) - _STAGED - {_OFFLINE_CODE}
 
 
 def egresses(name: str, ctx: Any) -> bool:
@@ -91,6 +94,28 @@ def egresses(name: str, ctx: Any) -> bool:
     if name not in EGRESS_TOOLS:
         return False
     return name != _OFFLINE_CODE or not offline(ctx)
+
+
+# Three decimals is about 100 m. A drug or condition name holds no such number, so a pair of
+# them in a staged lookup is a position, the owner's or any other the export put in view.
+_FINE = re.compile(r"(?<![\d.])-?\d{1,3}\.\d{3,}")
+
+
+def refused(name: str, arguments: object, ctx: Any) -> bool:
+    """Whether the call is refused for carrying a position: near this turn's fix for any
+    outward tool, and any coordinate pair at all for a staged lookup, since a Brain turn that
+    is offline can hold a whole export's coordinates."""
+    if not egresses(name, ctx):
+        return False
+    if carries_position(arguments, guarded(ctx)):
+        return True
+    if name not in _STAGED:
+        return False
+    try:
+        text = json.dumps(arguments, ensure_ascii=False)
+    except (TypeError, ValueError):
+        text = str(arguments)
+    return len(_FINE.findall(unquote(unquote(text)))) >= 2
 
 
 def guarded(ctx: Any) -> tuple[float, float] | None:

@@ -1477,3 +1477,27 @@ async def test_a_turn_holding_a_tool_that_leaves_the_box_gets_no_coordinate(pad:
     await _pad_handlers(loc)["location_history"]({"to_pad": "w.csv"}, web)
     assert pad.files[_CHAT]["w.csv"].startswith("time,speed_mps,")
     _no_coordinate(pad.files[_CHAT]["w.csv"])
+
+
+async def test_a_default_brain_chat_gets_lat_and_lon(pad: FakePad) -> None:
+    """With the tools Brain really holds (the registry's own admission, every domain on), not a
+    hand-built set: the owner asked for coordinates there, so a set that quietly turns them off
+    fails here."""
+    from pathlib import Path
+
+    from jbrain.agent.agents import AGENTS
+    from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry, load_tool
+
+    tools_dir = Path(__file__).parents[2] / "src/jbrain/agent/tools"
+    registry = ToolRegistry(
+        [RegisteredTool(load_tool(p), handler=None) for p in sorted(tools_dir.glob("*.tool"))]  # type: ignore[arg-type]
+    )
+    curator = AGENTS["curator"]
+    held = registry.allowed_names(
+        ["general", "health", "finance", "location"], curator.tools, curator.extra_tools
+    )
+    loc = FakeLocations(fixes=_drive())
+    await _pad_handlers(loc)["location_history"](
+        {"to_pad": "b.csv"}, replace(_pad_ctx(), agent_tools=held)
+    )
+    assert pad.files[_CHAT]["b.csv"].startswith("time,lat,lon,")
