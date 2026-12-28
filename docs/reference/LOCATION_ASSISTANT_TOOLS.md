@@ -30,6 +30,20 @@ This is a **reference list** — only the ✅ items are slated to build now
 - **Names, not coordinates.** Tools return names / times / distances / render-only
   GeoJSON to the owner UI — never raw lat/lon into the model's text, never the
   `raw` jsonb / SSID metadata.
+- **Raw fixes for analysis, still no coordinates.** `location_history` and `location_query`
+  take `to_pad: "<name>.csv"` (owner, 2026-12-28: "pull the raw locations and raw speeds from
+  fixes ... analysis on like speeds during travel"; and a month's waits at one red light): every
+  fix in the window goes to the chat's pad (`agent/pad_export.py`) as time (local, to the
+  second), the phone's speed, course, accuracy, altitude and battery, and `gap_s` / `step_m`
+  since the fix before; `location_query` adds `dist_m`, `east_m`, `north_m` from the saved
+  place's center in whole meters (Jerv, which holds the web, gets `dist_m` alone: an offset from
+  a place whose address it can look up is a position), and a `radius_m` under the fence narrows
+  it to one corner. Never a latitude or
+  longitude: run_python prints into the model's text, so the file holds only what the model may
+  read. A spot that isn't a saved place is saved first. Both take local days `from`/`to` (up to
+  31). The owner gate runs first, as for every read. The phone saves a fix about every 2 s
+  while moving (about 5,000 a day since 2026-12-25) and keeps every fix, so a pad file's 1 MB
+  holds two to three days of the whole trail, or a month near one intersection.
 - **Notes are the sole source of truth (#7).** No tool writes a fact or the
   `place_geofence` mirror directly; place authoring is an owner-approved note.
 - **Egress only via owner-approved Proposal (#9).** Anything off-box is staged.

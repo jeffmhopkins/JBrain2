@@ -1,6 +1,6 @@
 ---
 name: read_sleep
-version: 5
+version: 6
 permission: read
 params:
   type: object
@@ -18,6 +18,9 @@ params:
     to_pad:
       type: string
       description: A pad file name ending .csv, e.g. "sleep.csv". Writes every row there as CSV instead of answering with them, and returns only the file's columns and row count, for run_python (pad true) to analyze with pandas. Posts no chart.
+    stages:
+      type: boolean
+      description: With to_pad, writes every sleep stage instead of one row per night (columns night, start, end, minutes, stage; stage is light, deep, rem, awake, sleeping or another the watch names), local time.
   required: []
 ---
 Read the owner's sleep in JHealth, as their watch recorded it through Health Connect. Each night

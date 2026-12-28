@@ -838,3 +838,62 @@ async def test_an_unstaged_night_exports_empty_stages_not_zero(
     rows = pad.files[CHAT]["s.csv"].splitlines()[1:]
     assert rows[0].endswith(",200,80,100")
     assert rows[1].endswith(",390,20,,,")
+
+
+async def test_sleep_stages_export_one_row_per_stage_in_local_time(
+    pad: FakePad, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jbrain.food.views import SleepStageOut
+
+    repo = _Repo()
+    at = datetime(2026, 12, 21, 4, 0, tzinfo=UTC)
+    staged = _night(21, 390).model_copy(
+        update={
+            "stages": [
+                # Out of order on purpose: the file reads in time order.
+                SleepStageOut(
+                    start=at + timedelta(minutes=30), end=at + timedelta(minutes=75), stage="deep"
+                ),  # type: ignore[arg-type]
+                SleepStageOut(start=at, end=at + timedelta(minutes=30), stage="light"),  # type: ignore[arg-type]
+            ]
+        }
+    )
+
+    async def nights_between(session, first, last):  # noqa: ANN001, ANN202
+        return {n.night: n for n in (_night(20, 420), staged)}
+
+    monkeypatch.setattr(repo, "nights_between", nights_between)
+    monkeypatch.setattr(foodtools, "FoodRepo", lambda maker: repo)
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    out = await handlers[READ_SLEEP](
+        {"from": "2026-12-20", "to": "2026-12-21", "to_pad": "st.csv", "stages": True},
+        _pad_ctx(),
+    )
+    assert isinstance(out, ToolOutput) and "2 rows" in out
+    assert pad.files[CHAT]["st.csv"].splitlines() == [
+        "night,start,end,minutes,stage",
+        "2026-12-21,2026-12-20 23:00,2026-12-20 23:30,30.0,light",
+        "2026-12-21,2026-12-20 23:30,2026-12-21 00:15,45.0,deep",
+    ]
+
+
+async def test_food_items_export_one_row_per_food_with_its_meals_status(pad: FakePad) -> None:
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    out = await handlers[READ_FOOD_LOG](
+        {"from": "2026-12-20", "to": "2026-12-21", "to_pad": "items.csv", "items": True},
+        _pad_ctx(),
+    )
+    assert isinstance(out, ToolOutput) and "2 rows" in out and "status ready" in out
+    lines = pad.files[CHAT]["items.csv"].splitlines()
+    assert lines[0] == "time,meal,status,item,grams,kcal,protein_g,carbs_g,fat_g"
+    assert lines[1] == "2026-12-20 03:00,lunch,ready,eggs,100.0,400.0,12.0,1.0,9.0"
+
+
+async def test_stages_and_items_without_to_pad_answer_as_before(pad: FakePad) -> None:
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    span = {"from": "2026-12-20", "to": "2026-12-21"}
+    for tool, flag in ((READ_SLEEP, "stages"), (READ_FOOD_LOG, "items")):
+        plain = await handlers[tool](span, _pad_ctx())
+        flagged = await handlers[tool]({**span, flag: True}, _pad_ctx())
+        assert str(plain) == str(flagged), tool
+    assert CHAT not in pad.files

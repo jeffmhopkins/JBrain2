@@ -10,12 +10,15 @@ Person→operatedBy→Device traversal is exercised, not bypassed. The wrapper a
 refusal as a failed observation, and admits a narrowed chat only when it holds the
 `location` scope."""
 
+import uuid
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
+from jbrain.agent import pad_export
 from jbrain.agent.contracts import ProposalRef
 from jbrain.agent.locationtools import build_location_handlers
 from jbrain.agent.loop import ToolContext, ToolOutput
@@ -33,6 +36,7 @@ from jbrain.locations import (
     require_full_owner,
 )
 from jbrain.mapplaces import MapPlace
+from tests.unit.pad_fakes import FakePad
 
 # A full owner, a narrowed agent owner, and a non-owner — the three the wrapper
 # must distinguish (only the first is allowed).
@@ -1309,3 +1313,157 @@ async def test_save_place_refuses_without_an_approval_channel() -> None:
     handlers = _handlers(locations=locations, devices=devices, proposals=None)
     out = await handlers["save_place"]({"name": "Home"}, FULL_OWNER_PID)
     assert "no approval channel" in out
+
+
+# --- to_pad: a raw export for run_python, never a coordinate ------------------
+
+
+_CHAT = uuid.UUID("00000000-0000-0000-0000-0000000000c1")
+
+
+def _pad_ctx(base: ToolContext = CHAT_OWNER) -> ToolContext:
+    return replace(
+        base,
+        timezone="America/New_York",
+        agent_session_id=str(_CHAT),
+        agent_tools=frozenset({"pad_read", "pad_write", "run_python"}),
+    )
+
+
+@asynccontextmanager
+async def _no_db(*_args: object, **_kwargs: object):  # type: ignore[no-untyped-def]
+    yield None
+
+
+@pytest.fixture
+def pad(monkeypatch: pytest.MonkeyPatch) -> FakePad:
+    fake = FakePad()
+    monkeypatch.setattr(pad_export, "scoped_session", _no_db)
+    monkeypatch.setattr(pad_export, "PadRepo", lambda: fake)
+    return fake
+
+
+def _drive() -> list[FixPoint]:
+    t0 = datetime(2026, 12, 20, 17, 0, 0, tzinfo=UTC)
+    return [
+        FixPoint(
+            captured_at=t0 + timedelta(seconds=2 * i),
+            latitude=40.0 + i * 0.0002,
+            longitude=-105.0,
+            accuracy_m=5.0,
+            battery_pct=80,
+            velocity_mps=11.123 if i else None,
+            course_deg=0.4,
+            altitude_m=1600.25,
+        )
+        for i in range(3)
+    ]
+
+
+def _pad_handlers(loc: FakeLocations):  # noqa: ANN202
+    return build_location_handlers(
+        loc,  # type: ignore[arg-type]
+        FakeDevices(owner_subjects=["s-me"]),  # type: ignore[arg-type]
+        FakeEntities(),  # type: ignore[arg-type]
+        maker=object(),  # type: ignore[arg-type]
+    )
+
+
+def _no_coordinate(text: str) -> None:
+    assert "40.0" not in text and "-105" not in text and "lat" not in text, text
+
+
+async def test_history_exports_every_fix_with_speed_and_steps_but_no_coordinate(
+    pad: FakePad,
+) -> None:
+    loc = FakeLocations(fixes=_drive())
+    out = await _pad_handlers(loc)["location_history"](
+        {"from": "2026-12-20", "to": "2026-12-20", "to_pad": "drive.csv", "show": True},
+        _pad_ctx(),
+    )
+    assert isinstance(out, ToolOutput) and out.view is None
+    assert "3 rows" in out and 'pd.read_csv("drive.csv")' in out
+    text = pad.files[_CHAT]["drive.csv"]
+    assert text.splitlines() == [
+        "time,speed_mps,course_deg,accuracy_m,altitude_m,battery_pct,gap_s,step_m",
+        "2026-12-20 12:00:00,,0.0,5.0,1600.2,80,,",
+        "2026-12-20 12:00:02,11.12,0.0,5.0,1600.2,80,2.0,22.2",
+        "2026-12-20 12:00:04,11.12,0.0,5.0,1600.2,80,2.0,22.2",
+    ]
+    _no_coordinate(text)
+    _no_coordinate(str(out))
+    # The window is the local day asked for, not "the last 24 hours".
+    call = loc.within_calls[0]
+    assert call["since"] == datetime(2026, 12, 20, 5, 0, tzinfo=UTC)
+    assert call["until"] == datetime(2026, 12, 21, 5, 0, tzinfo=UTC)
+
+
+async def test_query_exports_the_fixes_near_a_saved_place_as_meters_from_it(
+    pad: FakePad,
+) -> None:
+    loc = FakeLocations(fixes=_drive(), places=[_fence("Garden St light")])
+    out = await _pad_handlers(loc)["location_query"](
+        {"place": "Garden St light", "from": "2026-12-20", "to_pad": "light.csv"},
+        _pad_ctx(),
+    )
+    assert isinstance(out, ToolOutput) and "3 rows" in out and "Garden St light" in out
+    lines = pad.files[_CHAT]["light.csv"].splitlines()
+    assert lines[0].endswith(",gap_s,step_m,dist_m,east_m,north_m")
+    assert lines[1].endswith(",0,0,0")
+    assert lines[3].endswith(",44,0,44")
+    _no_coordinate(pad.files[_CHAT]["light.csv"])
+    # A radius under the fence's narrows the export to one corner of it.
+    await _pad_handlers(loc)["location_query"](
+        {"place": "Garden St light", "radius_m": 30, "to_pad": "corner.csv"}, _pad_ctx()
+    )
+    assert len(pad.files[_CHAT]["corner.csv"].splitlines()) == 3
+
+
+async def test_an_export_is_refused_where_location_is(pad: FakePad) -> None:
+    loc = FakeLocations(fixes=_drive(), places=[_fence()])
+    for tool, args in (
+        ("location_history", {"to_pad": "d.csv"}),
+        ("location_query", {"place": "Home", "to_pad": "d.csv"}),
+    ):
+        out = await _pad_handlers(loc)[tool](args, _pad_ctx(HEALTH_CHAT_OWNER))
+        assert isinstance(out, ToolOutput) and out.failed, tool
+    assert loc.within_calls == [] and _CHAT not in pad.files
+
+
+async def test_an_export_needs_the_pad(pad: FakePad) -> None:
+    loc = FakeLocations(fixes=_drive())
+    no_pad = replace(_pad_ctx(), agent_tools=frozenset({"run_python"}))
+    out = await _pad_handlers(loc)["location_history"]({"to_pad": "d.csv"}, no_pad)
+    assert "no pad" in out and _CHAT not in pad.files
+    # Without a maker (a registry built with no database) it is refused the same way.
+    out = await _handlers(locations=loc, devices=FakeDevices(owner_subjects=["s-me"]))[
+        "location_history"
+    ]({"to_pad": "d.csv"}, _pad_ctx())
+    assert "can't write to the pad" in out and _CHAT not in pad.files
+
+
+async def test_jervs_export_gives_the_distance_from_a_place_but_not_the_bearing(
+    pad: FakePad,
+) -> None:
+    from jbrain.agent.location_pass import LocationPass
+
+    loc = FakeLocations(fixes=_drive(), places=[_fence("Garden St light")])
+    jerv = replace(
+        _pad_ctx(FULL_OWNER_PID),
+        persona_tools=frozenset({"location_query"}),
+        location_access=LocationPass(allowed=True),
+    )
+    out = await _pad_handlers(loc)["location_query"](
+        {"place": "Garden St light", "to_pad": "j.csv"}, jerv
+    )
+    assert "3 rows" in out, out
+    lines = pad.files[_CHAT]["j.csv"].splitlines()
+    assert lines[0].endswith(",step_m,dist_m") and lines[3].endswith(",44")
+
+
+async def test_a_month_holding_a_fall_back_day_keeps_its_first_hour(pad: FakePad) -> None:
+    loc = FakeLocations(fixes=_drive())
+    await _pad_handlers(loc)["location_history"](
+        {"from": "2026-10-15", "to": "2026-11-14", "to_pad": "m.csv"}, _pad_ctx()
+    )
+    assert loc.within_calls[0]["since"] == datetime(2026, 10, 15, 4, 0, tzinfo=UTC)
