@@ -11,6 +11,7 @@ import { shelveFiles } from "../agent/shelf";
 import { loadForChat } from "../agent/status";
 import type { AppointmentRef } from "../agent/types";
 import {
+  type ChatPanelTab,
   type ConvMode,
   type FullBrainDeps,
   MAX_LIVE_TURNS,
@@ -29,13 +30,19 @@ import { TopBar } from "../components/TopBar";
 import { useRegisterHomeBack } from "../homeBack";
 import { useModelLoad } from "../hostVitals";
 import { useNativeViewing } from "../nativeOpen";
-import type { SegState } from "../notes/modes";
+import type { Mode, SegState } from "../notes/modes";
 import type { NoteActions } from "../notes/useNoteActions";
 import { useNoteThreads } from "../notes/useNoteThreads";
 import type { NotesController, StreamItem } from "../notes/useNotes";
 import { anyHeld, useSdrSession } from "../sdrSession";
 
 const TOAST_MS = 4000;
+// Which page of the chat's panel a long press on each main-row tab opens.
+const LONG_PRESS_TAB: Partial<Record<Mode, ChatPanelTab>> = {
+  entry: "artifacts",
+  research: "settings",
+  fullbrain: "subagents",
+};
 
 /** A handoff into a conversation surface: the prose that seeds the composer, the
  * appointment it's about (the calendar path; the agent resolves the id, the owner sees
@@ -779,10 +786,19 @@ export function HomeScreen({
         // lease, not the tuner. Reading `listening` instead hid a radio that was
         // decoding APRS or sweeping, which is exactly what the sheet behind the icon
         // now exists to show and control.
-        // Long-press a conversation tab → the open chat's panel on Settings, where its
-        // model and reasoning are picked. Only offered on a conversation surface; the chip
-        // in the foot shows the active pick.
-        onLongPressTab={conversational ? fb.openChatSettings : undefined}
+        // Long-press a main-row tab → the chat on screen opens its panel at that tab's page:
+        // Entry its Artifacts, Research its Settings (model, reasoning), Brain its Sub agents
+        // (owner, 2026-12-28). Whichever tab is lit, it is this chat's panel. Only offered on
+        // a conversation surface: the capture screen has no chat to open, and a note's
+        // conversation draws no chat panel, so a press there would open one nobody sees.
+        onLongPressTab={
+          conversational && !noteOpen
+            ? (mode: Mode) => {
+                const tab = LONG_PRESS_TAB[mode];
+                if (tab) fb.openChatTab(tab);
+              }
+            : undefined
+        }
         // The chip names the pick and, when chosen, how hard it thinks — either can
         // stand alone (a reasoning level on the default route shows with no model).
         modelLabel={

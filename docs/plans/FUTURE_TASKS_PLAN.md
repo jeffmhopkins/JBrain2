@@ -1,6 +1,6 @@
 # Future tasks: a chat schedules work for later
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F0✅ F1✅ F2✅ F3✅ F4✅ F5◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** F0✅ F1✅ F2✅ F3✅ F4✅ F5◻️
 
 The owner asked on 2026-12-22 for "a scheduled task for future things, kind of like a reminder
 but in the future". Today's Tasks are standing jobs with their own prompt that run on a
@@ -72,7 +72,7 @@ schedule and is out of scope here. It shares the same live-turn cap and night ho
 
 ### The chat's Settings tab
 
-`frontend/src/agent/ChatPanel.tsx` (#2588; long-press a conversation tab opens it). Sections:
+`frontend/src/agent/ChatPanel.tsx` (#2588; long-press the Research tab opens it). Sections:
 the chat's facts and public link, model and reasoning, *Search*, *Keep this chat*, *Memory*,
 then archive and delete. Per-chat policy columns on `agent_sessions` (`past_chats_never`,
 `retention_days`, `retention_action`) save through one `setPolicy` call.
