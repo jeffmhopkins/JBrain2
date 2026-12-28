@@ -23657,10 +23657,21 @@ button.auto-sect[aria-expanded="true"] > svg {
   padding: 2px 16px;
 }
 .lr-bar {
+  /* A hold saves or edits the place, as on a Day stop: no selection or iOS callout. */
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
   min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
 }
 .lr-bar + .lr-bar {
   border-top: 1px solid var(--border);
