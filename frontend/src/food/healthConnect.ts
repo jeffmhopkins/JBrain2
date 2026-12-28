@@ -28,14 +28,18 @@ export const BACKFILL_DAYS = 365;
  *  that each read of the watch's records stays a few pages. */
 export const BACKFILL_CHUNK_DAYS = 60;
 /** A phone app that reads heart rate by the minute (`minutes` on its status) sends a routine
- *  sync's minutes for the last few days only, so the stored days' lines are filled once: the
- *  last SYNC_DAYS, or the year with history, MINUTES_CHUNK_DAYS at a time (a week of minutes is
- *  10,080 slices, inside the box's bound on one sync). */
-/** The oldest day filled so far, so a fill Health Connect cut short (its read quota) goes on
- *  from there next visit rather than from the start. */
-export const MINUTES_FILLED_KEY = "jbrain.food.heart.minutesFilledTo";
+ *  sync's minutes for this many last days only, so the stored days' lines are filled apart. */
 export const MINUTES_RECENT_DAYS = 3;
+/** A week of minutes is 10,080 slices, inside the box's bound on one sync. */
 export const MINUTES_CHUNK_DAYS = 7;
+/** Chunks of the one-time fill a visit: a year's is 52, and spent at once it would use up Health
+ *  Connect's read quota, and hold the visit's own syncs behind it. */
+export const MINUTES_CHUNKS_PER_VISIT = 8;
+/** The oldest day the one-time fill reached, so it goes on from there next visit. */
+export const MINUTES_FILLED_KEY = "jbrain.food.heart.minutesFilledTo";
+/** The day a routine sync last carried minutes: days that left the recent window while the page
+ *  was not opened are filled from it on the next visit, or they would keep no line. */
+export const MINUTES_SYNCED_KEY = "jbrain.food.heart.minutesSyncedOn";
 /** Visits whose backfill failed so far; after BACKFILL_TRIES the year is left as it got. */
 export const BACKFILL_TRIES_KEY = "jbrain.food.burned.backfillTries";
 export const BACKFILL_TRIES = 3;
@@ -256,27 +260,63 @@ export async function backfillType(
   return saved;
 }
 
-/** The heart lines' minutes for the days before the routine sync's own, newest first and
- *  add-only, as the backfill is, from the day before the oldest one filled. Whether it reached
- *  the oldest day there is to fill; each chunk saved moves MINUTES_FILLED_KEY on. */
+/** Minutes for `from` to `to`, newest first and add-only, as the backfill is, at most
+ *  `chunks` chunks: the oldest day reached, or null when none was (a read failed first, or
+ *  `chunks` is 0). `done` hears each chunk saved, so a fill cut short is kept as far as it got. */
+async function fillRange(
+  b: NativeBridge,
+  from: string,
+  to: string,
+  chunks: number,
+  done: (reached: string) => void = () => {},
+): Promise<{ ok: boolean; left: number }> {
+  let end = to;
+  let left = chunks;
+  while (end >= from) {
+    if (left === 0) return { ok: false, left };
+    const start = shiftDate(end, -(MINUTES_CHUNK_DAYS - 1));
+    const first = start > from ? start : from;
+    const got = await send(b, "heart", first, end, false, { minutes: "all" }).catch(() => null);
+    if (got === null) return { ok: false, left };
+    left -= 1;
+    done(first);
+    end = shiftDate(first, -1);
+  }
+  return { ok: true, left };
+}
+
+/** The days since the last routine sync with minutes (`synced`) that have left the recent
+ *  window, within the 30 days: whether they were all filled. None when there was no such sync,
+ *  since the one-time fill covers those days. */
+export async function fillGap(
+  b: NativeBridge,
+  today: string,
+  synced: string | null,
+): Promise<boolean> {
+  if (synced === null) return true;
+  const oldest = shiftDate(today, -(SYNC_DAYS - 1));
+  const lastRecent = shiftDate(synced, -(MINUTES_RECENT_DAYS - 1));
+  const from = lastRecent > oldest ? lastRecent : oldest;
+  return (await fillRange(b, from, shiftDate(today, -MINUTES_RECENT_DAYS), SYNC_DAYS)).ok;
+}
+
+/** The one-time fill of the heart lines' minutes for the days before the routine sync's own:
+ *  the 30 days, or the year with history, from the day before the oldest one filled, at most
+ *  `chunks` chunks a call. Whether it reached the oldest day there is to fill. */
 export async function fillMinutes(
   b: NativeBridge,
   today: string,
   history: boolean,
+  chunks = MINUTES_CHUNKS_PER_VISIT,
 ): Promise<boolean> {
   const first = shiftDate(today, -((history ? BACKFILL_DAYS : SYNC_DAYS) - 1));
   const recent = shiftDate(today, -MINUTES_RECENT_DAYS);
   const done = readKey(MINUTES_FILLED_KEY);
-  let to = done !== null && done <= recent ? shiftDate(done, -1) : recent;
-  while (to >= first) {
-    const start = shiftDate(to, -(MINUTES_CHUNK_DAYS - 1));
-    const from = start > first ? start : first;
-    const got = await send(b, "heart", from, to, false, { minutes: "all" }).catch(() => null);
-    if (got === null) return false;
-    writeKey(MINUTES_FILLED_KEY, from);
-    to = shiftDate(from, -1);
-  }
-  return true;
+  const to = done !== null && done <= recent ? shiftDate(done, -1) : recent;
+  const r = await fillRange(b, first, to, chunks, (reached) =>
+    writeKey(MINUTES_FILLED_KEY, reached),
+  );
+  return r.ok;
 }
 
 function readKey(key: string): string | null {
@@ -409,9 +449,9 @@ export function useBurnedSync(onSynced: () => void) {
   // A type whose year failed this visit waits for the next visit, so a visit counts as one of
   // its BACKFILL_TRIES however often the screen comes back.
   const failedThisVisit = useRef(new Set<HealthType>());
-  // A fill tries once a visit: one cut short goes on from where it got next time.
+  // The one-time fill goes once a visit: one cut short goes on from where it got next time.
   const minutesTried = useRef(false);
-  // Whether the phone's app reads heart rate by the minute, as its last status or ask said.
+  // Whether the phone's app reads heart rate by the minute, as its last status said.
   const minutes = useRef(false);
 
   const runOnce = useCallback(async ({ b, day, history, types }: SyncArgs) => {
@@ -420,6 +460,9 @@ export function useBurnedSync(onSynced: () => void) {
     for (const type of types) {
       const saved = await syncType(b, type, day).catch(() => null);
       if (saved !== null) told.current();
+      if (type !== "heart" || saved === null || !minutes.current) continue;
+      // The days the recent window passed by since the last such sync, before it moves on.
+      if (await fillGap(b, day, readKey(MINUTES_SYNCED_KEY))) writeKey(MINUTES_SYNCED_KEY, day);
     }
     if (minutes.current && types.includes("heart") && !minutesTried.current) {
       minutesTried.current = true;

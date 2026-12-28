@@ -10,6 +10,7 @@ import {
   DAY_CHECK_MS,
   MAX_STAGES,
   MINUTES_FILLED_KEY,
+  MINUTES_SYNCED_KEY,
   MORE_DISMISSED_KEY,
   MORE_REFUSED_KEY,
   PROMPT_DISMISSED_KEY,
@@ -18,6 +19,7 @@ import {
   backfillBurned,
   backfillTriesKey,
   backfilledKey,
+  fillGap,
   fillMinutes,
   healthBridge,
   heldTypes,
@@ -649,10 +651,46 @@ describe("sleep and heart rate (F5)", () => {
     call.mockClear();
     expect(await fillMinutes(healthBridge() as NativeBridge, today, false)).toBe(true);
     expect(call).not.toHaveBeenCalled();
-    // History allowed later: the year goes on from where the 30 days ended.
-    await fillMinutes(healthBridge() as NativeBridge, today, true);
+    // History allowed later: the year goes on from where the 30 days ended, 8 weeks a visit.
+    expect(await fillMinutes(healthBridge() as NativeBridge, today, true)).toBe(false);
+    expect(call).toHaveBeenCalledTimes(8);
     expect(call.mock.calls[0]?.[1]).toMatchObject({ to: shiftDate(today, -30) });
+    expect(localStorage.getItem(MINUTES_FILLED_KEY)).toBe(shiftDate(today, -85));
+    call.mockClear();
+    while (!(await fillMinutes(healthBridge() as NativeBridge, today, true))) {}
     expect(call.mock.calls.at(-1)?.[1]).toMatchObject({ from: shiftDate(today, -364) });
+  });
+
+  it("fills the days the recent window passed by while the page was shut, within the 30 days", async () => {
+    const call = vi.fn(async (_n: string, args?: Record<string, unknown>) => ({
+      ok: true,
+      days: [{ date: String(args?.to), resting: 60 }],
+    }));
+    window.__jbrainNative = { version: 1, capabilities: () => ["health.v1"], call };
+    vi.spyOn(api, "foodPutHeart").mockResolvedValue(1);
+    const b = healthBridge() as NativeBridge;
+    const today = "2026-12-28";
+    // Synced today or yesterday: nothing, or the one day that just left the window.
+    expect(await fillGap(b, today, today)).toBe(true);
+    expect(call).not.toHaveBeenCalled();
+    expect(await fillGap(b, today, "2026-12-27")).toBe(true);
+    expect(call.mock.calls.map(([, a]) => a)).toEqual([
+      { from: "2026-12-25", to: "2026-12-25", minutes: "all" },
+    ]);
+    call.mockClear();
+    // Ten days away: the eight days between, newest first.
+    expect(await fillGap(b, today, "2026-12-18")).toBe(true);
+    expect(call.mock.calls.map(([, a]) => a)).toEqual([
+      { from: "2026-12-19", to: "2026-12-25", minutes: "all" },
+      { from: "2026-12-16", to: "2026-12-18", minutes: "all" },
+    ]);
+    call.mockClear();
+    // Months away: only as far back as the routine sync's 30 days; never synced: nothing.
+    await fillGap(b, today, "2026-08-01");
+    expect(call.mock.calls.at(-1)?.[1]).toMatchObject({ from: "2026-11-29" });
+    call.mockClear();
+    expect(await fillGap(b, today, null)).toBe(true);
+    expect(call).not.toHaveBeenCalled();
   });
 
   it("fills the minutes only from a phone app that reads them", async () => {
@@ -673,11 +711,18 @@ describe("sleep and heart rate (F5)", () => {
         "health.heart": { ok: true, days: [] },
       });
       const { unmount } = renderHook(() => useBurnedSync(() => {}));
+      // The routine heart sync stamps the day only for an app that reads minutes, so the old
+      // app's case waits on the whole sync instead: its last call is the one-time fill's place.
       await waitFor(() => expect(call.mock.calls.some(([n]) => n === "health.heart")).toBe(true));
-      await waitFor(() => {
-        const all = call.mock.calls.filter(([, a]) => a?.minutes === "all");
-        expect(all.length > 0).toBe(minutes);
-      });
+      if (minutes) {
+        await waitFor(() => expect(localStorage.getItem(MINUTES_SYNCED_KEY)).not.toBeNull());
+        await waitFor(() => expect(localStorage.getItem(MINUTES_FILLED_KEY)).not.toBeNull());
+      } else {
+        await new Promise((r) => setTimeout(r, 50));
+        expect(localStorage.getItem(MINUTES_SYNCED_KEY)).toBeNull();
+      }
+      const all = call.mock.calls.filter(([, a]) => a?.minutes === "all");
+      expect(all.length > 0).toBe(minutes);
       unmount();
     }
   });
