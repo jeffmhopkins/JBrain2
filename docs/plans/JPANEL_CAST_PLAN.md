@@ -244,7 +244,7 @@ the box reads it whole and casts one clip (`cast/briefing.py`):
   making, casting, cast with each story's start, or failed with why); `DELETE` calls one off
   before it goes up. Jobs and the last three clips (by the report's hash, so a re-cast starts
   at once) are kept in memory and a temp folder: after a restart a cast already up still plays
-  and stops as any clip does. Longer than the 30 minutes a clip may run is refused.
+  and stops as any clip does. Longer than the 30 minutes a clip may run is refused (by an estimate up front, then exactly), as is a report of more than 60 stories; one build runs at a time box-wide, since each keeps the shared TTS busy, and a build every waiting job called off stops reading.
 - **The phone.** The drive-mode player has a cast button beside Play: pick a TV (one showing
   something can't be picked), see it getting ready, then the same big controls are that TV's
   remote — Pause, Prev and Next story seek to the story starts, Stop takes it down.

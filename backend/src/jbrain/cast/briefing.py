@@ -62,6 +62,12 @@ GOP = 10
 #: phone player's pace, with room for a voice that reads faster.
 _WORDS_PER_S = 2.6
 _TOO_LONG_MARGIN = 1.25
+#: Far more than any briefing has (the daily one runs to about ten); a report of hundreds of
+#: one-line "stories" would be hundreds of voice calls and an encode of as many inputs.
+MAX_STORIES = 60
+#: Builds at once, box-wide: each one keeps the TTS busy, which the phone's read-aloud and
+#: announcements share. Another waits its turn.
+BUILDS_AT_ONCE = 1
 
 State = Literal["speaking", "making", "casting", "cast", "failed"]
 
@@ -194,7 +200,11 @@ class BriefingCasts:
         self._casts = casts
         self._speak = speak
         self.slide = slide
-        self._root = root
+        # Its own folder, emptied now: clips and builds a restart cut short are never reused.
+        self._root = root or Path(tempfile.gettempdir()) / "jbrain-briefings"
+        shutil.rmtree(self._root, ignore_errors=True)
+        self._root.mkdir(parents=True, exist_ok=True)
+        self._turn = asyncio.Semaphore(BUILDS_AT_ONCE)
         self._jobs: OrderedDict[str, Job] = OrderedDict()
         self._built: OrderedDict[str, Built] = OrderedDict()
         #: One build per report at a time: a second cast of it waits on the first's.
@@ -225,7 +235,9 @@ class BriefingCasts:
         found = stories(report_md)
         if not found:
             raise CastRefused("nothing_to_say")
-        guess = sum(len(s.words.split()) for s in found) / _WORDS_PER_S
+        if len(found) > MAX_STORIES:
+            raise CastRefused("too_many_stories", max_stories=MAX_STORIES)
+        guess = sum(len(s.words.split()) for s in found) / _WORDS_PER_S + GAP_S * len(found)
         if guess > K.MAX_SECONDS * _TOO_LONG_MARGIN:
             raise CastRefused("too_long", seconds=round(guess), max_seconds=K.MAX_SECONDS)
         title = (title.strip() or "News briefing").encode()[:TITLE_MAX].decode(errors="ignore")
@@ -239,8 +251,12 @@ class BriefingCasts:
             titles=[s.title or "Intro" for s in found],
         )
         self._jobs[job.id] = job
-        while len(self._jobs) > JOBS_KEPT:
-            self._jobs.popitem(last=False)
+        # Only a settled job is forgotten: one still running stays where it can be followed
+        # and called off.
+        for old in [k for k, j in self._jobs.items() if j.state in ("cast", "failed")]:
+            if len(self._jobs) <= JOBS_KEPT:
+                break
+            del self._jobs[old]
         task = asyncio.create_task(self._run(job, found, _key(report_md, title)))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -331,14 +347,16 @@ class BriefingCasts:
                 shutil.rmtree(old.path.parent, ignore_errors=True)
 
     async def _build(self, title: str, found: list[Story], waiting: list[Job]) -> Built:
-        folder = Path(
-            await asyncio.to_thread(tempfile.mkdtemp, prefix="jbrain-brief-", dir=self._root)
-        )
-        try:
-            return await self._make(title, found, folder, waiting)
-        except BaseException:
-            await asyncio.to_thread(shutil.rmtree, folder, True)
-            raise
+        async with self._turn:
+            _check_wanted(waiting)
+            folder = Path(
+                await asyncio.to_thread(tempfile.mkdtemp, prefix="jbrain-brief-", dir=self._root)
+            )
+            try:
+                return await self._make(title, found, folder, waiting)
+            except BaseException:
+                await asyncio.to_thread(shutil.rmtree, folder, True)
+                raise
 
     async def _make(
         self, title: str, found: list[Story], folder: Path, waiting: list[Job]
@@ -352,6 +370,7 @@ class BriefingCasts:
 
         voiced: list[Path] = []
         for k, story in enumerate(found):
+            _check_wanted(waiting)
             parts = [folder / f"s{k:02d}_{i:03d}.wav" for i in range(len(chunks(story.words)))]
             await asyncio.gather(
                 *(say(p, w) for p, w in zip(parts, chunks(story.words), strict=True))
@@ -389,6 +408,12 @@ class BriefingCasts:
         await asyncio.to_thread(_drop_sound, folder)
         poster = await asyncio.to_thread(slides[0].read_bytes)
         return Built(out, total, chapters, [s.title or "Intro" for s in found], poster)
+
+
+def _check_wanted(waiting: list[Job]) -> None:
+    """A build every job waiting on has called off stops reading aloud."""
+    if waiting and all(j.why == "cancelled" for j in waiting):
+        raise CastRefused("cancelled")
 
 
 def _fail(job: Job, why: str) -> None:

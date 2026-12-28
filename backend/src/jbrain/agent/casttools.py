@@ -906,6 +906,7 @@ def briefing_refusal(reason: str) -> str:
         "nothing_to_say": "that report has nothing to read aloud",
         "too_long": f"read aloud it runs past the {K.MAX_SECONDS // 60} minutes a TV plays",
         "tts_unavailable": "the box can't speak right now",
+        "too_many_stories": f"it has more than the {B.MAX_STORIES} stories a TV briefing takes",
     }.get(reason, reason)
 
 

@@ -51,6 +51,7 @@ function set(key: string, patch: Partial<TvCast>): void {
 const WHY: Record<string, string> = {
   nothing_to_say: "this report has nothing to read aloud",
   too_long: "read aloud it runs past the half hour a TV plays",
+  too_many_stories: "it has more stories than a TV briefing takes",
   tts_unavailable: "the box can't speak right now",
   clip_failed: "the box couldn't make the video",
   no_tvs: "no TV was chosen",

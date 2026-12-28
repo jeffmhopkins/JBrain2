@@ -340,3 +340,49 @@ def test_plainly_too_long_is_refused_before_any_reading(tmp_path: Path) -> None:
     with pytest.raises(CastRefused) as exc:
         svc.start(report_md="word " * 10_000, title="x", tv_id="t", sender="owner")
     assert exc.value.reason == "too_long"
+
+
+def test_hundreds_of_stories_are_refused_up_front(tmp_path: Path) -> None:
+    async def speak(_w: str) -> bytes:
+        raise AssertionError("nothing is read")
+
+    svc = B.BriefingCasts(FakeCasts(), speak, root=tmp_path)  # type: ignore[arg-type]
+    md = "".join(f"## {k}\nWord.\n" for k in range(B.MAX_STORIES + 1))
+    with pytest.raises(CastRefused) as exc:
+        svc.start(report_md=md, title="x", tv_id="t", sender="owner")
+    assert exc.value.reason == "too_many_stories"
+
+
+async def test_a_build_everyone_called_off_stops_reading(tmp_path: Path) -> None:
+    said: list[str] = []
+    first = asyncio.Event()
+    go = asyncio.Event()
+
+    async def speak(w: str) -> bytes:
+        said.append(w)
+        first.set()
+        await go.wait()
+        return _wav(0.2)
+
+    svc = B.BriefingCasts(FakeCasts(), speak, slide=_slide, root=tmp_path)  # type: ignore[arg-type]
+    job = svc.start(report_md=REPORT, title="x", tv_id="t", sender="owner")
+    await asyncio.wait_for(first.wait(), 10)
+    svc.cancel(job.id)
+    go.set()
+    for _ in range(200):
+        if not svc._tasks:
+            break
+        await asyncio.sleep(0.05)
+    assert job.why == "cancelled" and len(said) == 1
+
+
+def test_its_folder_starts_empty(tmp_path: Path) -> None:
+    root = tmp_path / "briefs"
+    root.mkdir()
+    (root / "jbrain-brief-old").mkdir()
+
+    async def speak(_w: str) -> bytes:
+        return b""
+
+    B.BriefingCasts(FakeCasts(), speak, root=root)  # type: ignore[arg-type]
+    assert list(root.iterdir()) == []
