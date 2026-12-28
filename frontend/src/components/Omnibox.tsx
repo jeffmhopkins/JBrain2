@@ -31,7 +31,13 @@ import type { SendInput } from "../notes/useNotes";
 import { usePublishHeight } from "../publishHeight";
 import { useDictation } from "../useDictation";
 import { ContextSheet, fmtContext } from "./ContextSheet";
-import { DictatePill, DictationStrip, micLook, useHoldToDictate } from "./DictationStrip";
+import {
+  DictatePill,
+  DictationStrip,
+  keepsFocus,
+  micLook,
+  useHoldToDictate,
+} from "./DictationStrip";
 import { Sheet } from "./Sheet";
 import {
   BotIcon,
@@ -982,6 +988,7 @@ export function Omnibox({
                   className="icon-btn"
                   aria-label="Start listening"
                   aria-pressed={false}
+                  {...keepsFocus}
                   onClick={() => dictation.start()}
                 >
                   <MicIcon size={22} />
@@ -997,6 +1004,7 @@ export function Omnibox({
                   {...micLook(dictation)}
                   aria-label={dictation.state === "paused" ? "Resume listening" : "Pause listening"}
                   aria-pressed={dictation.state === "listening"}
+                  {...keepsFocus}
                   onClick={() => {
                     if (dictation.state === "paused") dictation.resume();
                     else dictation.pause();

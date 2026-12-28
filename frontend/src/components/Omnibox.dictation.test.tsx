@@ -394,6 +394,21 @@ describe("Omnibox hold-to-dictate", () => {
     expect(screen.queryByRole("button", { name: "Start listening" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pause listening" })).toBeInTheDocument();
   });
+
+  it("leaves focus in the box when a dictation button is pressed, so the keyboard stays up", () => {
+    // A press that moves focus is a mousedown left to run; fireEvent returns false once one
+    // was canceled.
+    const { rerender } = render(box({ micAlways: true }));
+    expect(fireEvent.mouseDown(screen.getByRole("button", { name: "Start listening" }))).toBe(
+      false,
+    );
+    expect(fireEvent.mouseDown(screen.getByRole("button", { name: "Send" }))).toBe(false);
+    fake.state = "listening";
+    rerender(box({ micAlways: true }));
+    expect(fireEvent.mouseDown(screen.getByRole("button", { name: "Pause listening" }))).toBe(
+      false,
+    );
+  });
 });
 
 describe("live words", () => {
