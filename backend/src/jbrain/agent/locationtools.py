@@ -1383,6 +1383,15 @@ async def _jerv_gate(
     return await handler(arguments, replace(ctx, session=owner, chat_session=ctx.session))
 
 
+async def location_refused(ctx: ToolContext, chat_switch: ChatSwitch | None) -> ToolOutput | None:
+    """For a tool outside this module that still tells where something is (`ring_tile`):
+    None when this Jerv turn's pass allows location, else the card or the refusal."""
+    granted = ctx.location_access
+    if granted is None:
+        granted = LocationPass(allowed=chat_switch is not None and await chat_switch(ctx))
+    return None if granted.allowed else _location_refusal(ctx, granted)
+
+
 def _location_refusal(ctx: ToolContext, granted: LocationPass) -> ToolOutput:
     if granted.can_ask and ctx.agent_session_id is not None:
         if ctx.crew is not None and ctx.crew.uncollected():

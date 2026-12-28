@@ -72,6 +72,7 @@ from jbrain.agent.jmolt_night import (
 from jbrain.agent.jmolt_sweep import JmoltSweep, run_jmolt_sweep_loop
 from jbrain.agent.jstreamtools import build_jstream_handlers
 from jbrain.agent.kept_artifacts import KeptArtifactRepo
+from jbrain.agent.locationtools import chat_location_switch
 from jbrain.agent.loop import ToolHandler
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryRepo, MemoryService
@@ -2194,7 +2195,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             crop_handlers=crop_handlers,
             panel_handlers=panel_handlers,
             cast_handlers=cast_handlers,
-            tile_ring_handlers=build_tile_ring_handlers(app.state.tile_ringer),
+            tile_ring_handlers=build_tile_ring_handlers(
+                app.state.tile_ringer, chat_location_switch(maker)
+            ),
             gmail_handlers=gmail_handlers,
             minecraft_handlers={
                 **build_minecraft_handlers(maker, settings, settings_store),

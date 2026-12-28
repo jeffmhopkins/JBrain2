@@ -9,6 +9,7 @@ supervisor on the box's internal network, and is never logged or returned.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, cast
@@ -21,13 +22,17 @@ from jbrain.tile_trackers import ids
 
 log = structlog.get_logger()
 
-Status = Literal["rang", "not_heard", "busy", "no_radio", "failed", "not_linked"]
+Status = Literal["rang", "not_heard", "busy", "limited", "no_radio", "failed", "not_linked"]
 
 FIND_SECONDS = 8
 RING_SECONDS = 8
-# The listener holds the radio 12 s every 2 minutes: a ring that lands on it waits it out.
-BUSY_TRIES = 4
-BUSY_WAIT_S = 5.0
+# The listener holds the radio about 15 s every 2 minutes: a ring that lands on it waits.
+BUSY_TRIES = 6
+BUSY_WAIT_S = 6.0
+# A ring is a sound in the house and holds the radio for half a minute, and Jerv reads web
+# pages that could ask for one: a few an hour is all finding things needs.
+RING_GAP_S = 20.0
+RINGS_PER_HOUR = 10
 
 
 class _Store(Protocol):
@@ -50,6 +55,7 @@ class TileRinger:
         token: str,
         *,
         busy_wait_s: float = BUSY_WAIT_S,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._store = store
         self._supervisor = supervisor
@@ -57,6 +63,8 @@ class TileRinger:
         self._busy_wait_s = busy_wait_s
         # One ring at a time from this api: a second would only find the radio busy.
         self._lock = asyncio.Lock()
+        self._clock = clock
+        self._rings: list[float] = []
 
     async def linked(self, ctx: SessionContext) -> list[dict[str, str]]:
         return await self._store.tile_trackers(ctx)
@@ -68,6 +76,14 @@ class TileRinger:
         if not rows:
             return RingOutcome("not_linked", detail="That Tile isn't linked any more.")
         row = rows[0]
+        if self._lock.locked():
+            return RingOutcome("busy", row["name"], "another ring is under way")
+        now = self._clock()
+        self._rings = [t for t in self._rings if now - t < 3600]
+        if self._rings and now - self._rings[-1] < RING_GAP_S:
+            return RingOutcome("busy", row["name"], "a ring just ran")
+        if len(self._rings) >= RINGS_PER_HOUR:
+            return RingOutcome("limited", row["name"])
         async with self._lock:
             scan = await self._post("/ble/scan", {"seconds": FIND_SECONDS}, FIND_SECONDS + 40)
             if isinstance(scan, RingOutcome):
@@ -80,6 +96,7 @@ class TileRinger:
             if found is None:
                 return RingOutcome("not_heard", row["name"])
             address, address_type = found
+            self._rings.append(self._clock())
             body = {
                 "address": address,
                 "address_type": address_type,
@@ -152,6 +169,11 @@ def outcome_text(out: RingOutcome) -> str:
             )
         case "busy":
             return "The box's Bluetooth radio is busy. Try again in a minute."
+        case "limited":
+            return (
+                f"The box has rung Tiles {RINGS_PER_HOUR} times in the last hour, so it won't"
+                " ring again yet. The Tile app can ring it meanwhile."
+            )
         case "no_radio":
             return f"The box's Bluetooth isn't working right now ({out.detail})."
         case "not_linked":

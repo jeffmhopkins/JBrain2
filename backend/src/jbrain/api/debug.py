@@ -3211,7 +3211,8 @@ async def ble_ring(body: BleRingIn, request: Request, _p: DebugDep) -> dict[str,
         raise HTTPException(503, "no Tile ringer on this box")
     linked = await ringer.linked(_OWNER_CTX)
     want = body.tile.strip().casefold()
-    picked = [r for r in linked if want in r["name"].casefold()]
+    exact = [r for r in linked if r["name"].casefold() == want]
+    picked = exact or [r for r in linked if want and want in r["name"].casefold()]
     if len(picked) != 1:
         raise HTTPException(
             404 if not picked else 409,

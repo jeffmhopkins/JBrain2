@@ -1,16 +1,17 @@
 """`ring_tile`: ring one of the owner's Tile trackers from the box (TILE_TRACKERS_PLAN.md T4).
 
-The owner asked Jerv "Can you ring my keys?" (2026-12-28). Ringing reads no location and
-shows nothing in the chat; it only makes a sound in the house, so it runs uncarded for the
-owner, and for nobody else. A Tile's name comes from the Tile app, so it is told the way
-`where_are_my_tiles` tells it (`locationtools.tile_name`).
+The owner asked Jerv "Can you ring my keys?" (2026-12-28). Ringing shows nothing in the chat
+and runs uncarded for the owner, and for nobody else. But whether it rang tells whether the
+Tile is near the box, at home, so Jerv (and a task) rings only where location is allowed: the
+same Location pass as `where_are_my_tiles` (`locationtools.location_refused`). A Tile's name
+comes from the Tile app, so it is told the way that tool tells it (`locationtools.tile_name`).
 """
 
 from __future__ import annotations
 
 from typing import Any, Protocol
 
-from jbrain.agent.locationtools import tile_name
+from jbrain.agent.locationtools import ChatSwitch, location_refused, tile_name
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.db.session import SessionContext
 from jbrain.tile_trackers.ring import RingOutcome, outcome_text
@@ -27,13 +28,19 @@ class Ringer(Protocol):
     ) -> RingOutcome: ...
 
 
-def build_tile_ring_handlers(ringer: Ringer | None) -> dict[str, ToolHandler]:
+def build_tile_ring_handlers(
+    ringer: Ringer | None, chat_switch: ChatSwitch | None = None
+) -> dict[str, ToolHandler]:
     if ringer is None:
         return {}
 
     async def ring_tile(arguments: dict[str, Any], ctx: ToolContext) -> ToolOutput:
         if ctx.session.principal_kind != "owner":
             return ToolOutput("Only the owner can ring a Tile.", failed=True)
+        if ctx.persona_tools is not None:
+            refused = await location_refused(ctx, chat_switch)
+            if refused is not None:
+                return refused
         owner = ctx.chat_session or ctx.session
         linked = await ringer.linked(owner)
         if not linked:

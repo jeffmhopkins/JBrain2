@@ -243,7 +243,7 @@ def test_discovery_finds_both_characteristics_and_the_switch() -> None:
     peer.send(struct.pack("<BH", ble_ring.MTU_REQ, 247))
     link = Link(ours)
     chars = link.characteristics()
-    assert [(d, v) for d, v, _ in chars] == [(0x20, CMD), (0x22, RSP)]
+    assert [(d, p, v) for d, p, v, _ in chars] == [(0x20, 0x1C, CMD), (0x22, 0x1C, RSP)]
     assert link.cccd(RSP, 0xFFFF) == 0x24
     t.join(2)
     assert answered == [struct.pack("<BH", ble_ring.MTU_RSP, ble_ring.OUR_MTU)]
@@ -348,3 +348,22 @@ def test_route_busy_is_409_and_missing_is_503(gateway: FakeGateway) -> None:
     app = create_app(Settings(supervisor_token=TOKEN), gateway, watch_api=False)
     with TestClient(app) as c:
         assert c.post("/ble/ring", json=BODY, headers=AUTH).status_code == 503
+
+
+def test_the_le_switch_always_answers_in_words() -> None:
+    # No Bluetooth here: the step still reads as words, never a raise.
+    assert ble_ring.mgmt_set_le(0, timeout_s=0.05).startswith("LE")
+
+
+def test_an_odd_failure_still_returns_the_steps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(*_a: Any, **_k: Any) -> Link:
+        raise struct.error("odd PDU")
+
+    monkeypatch.setattr(ble_ring, "_adapter_up", lambda _d: False)
+    monkeypatch.setattr(ble_ring, "mgmt_set_le", lambda _d: "LE on")
+    monkeypatch.setattr(Link, "open", broken)
+    out = ble_ring.ring("06:0D:8C:B5:1E:E2", 2, KEY, volume="high", seconds=3)
+    assert out["ok"] is False and out["error"] == "error: odd PDU"
+    assert out["steps"] == ["LE on"]

@@ -69,7 +69,10 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   bluetoothd), the two Tile characteristics found by ATT discovery, then the TOA/MEP handshake and
   the song command, each channel command tagged with an HMAC keyed from the Tile's `auth_key`
   (ported from tile-ble-ha's `toa_protocol.py` and `ring_ble.py`, MIT, verified there on live
-  Tiles). The key reaches the helper in its environment, never its command line or any answer. Not
+  Tiles). The key reaches the helper in its environment, never its command line or any answer. The
+  helper first turns on the kernel's LE switch through the management channel, which bluetoothd
+  would otherwise do. Whether a ring worked tells whether the Tile is at home, so Jerv and tasks
+  need the Location pass for it; the api allows one ring per 20 s and ten an hour. Not
   yet proven on the owner's own Tiles; the debug route's `steps` say how far a ring got. Ringing
   from the phone, for a Tile away from home, is the next step.
 - **T5 ◻️ Tile's own network.** Optional and off by default: sign in to Tile with the stored pair on a

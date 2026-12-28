@@ -16,8 +16,9 @@ github.com/jose1711/tile-ble-ha, `toa_protocol.py` and `ring_ble.py`, itself a p
 node-tile and the Tile app, verified there on live trackers): read the Tile's info,
 authenticate with a random challenge, open a channel whose every command carries a
 4-byte HMAC tag keyed from the Tile's `auth_key`, finish the handshake, then ask for a
-song. The key arrives in the environment (`JBRAIN_TILE_KEY`), never on the command line,
-where any process on the host could read it, and it never leaves in the output.
+song. The key arrives in the environment (`JBRAIN_TILE_KEY`), not on the command line
+where any process on the host could read it; root or docker access can still read it
+for the seconds the helper lives. It never leaves in the output.
 """
 
 from __future__ import annotations
@@ -40,13 +41,17 @@ import time
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from supervisor.ble_scan import AF_BLUETOOTH, BTPROTO_HCI, HCIDEVUP
+from supervisor.ble_scan import AF_BLUETOOTH, BTPROTO_HCI, HCIDEVDOWN, HCIDEVUP
 
 BTPROTO_L2CAP = 0
 ATT_CID = 4
 BDADDR_LE_PUBLIC = 1
 BDADDR_LE_RANDOM = 2
 KEY_ENV = "JBRAIN_TILE_KEY"
+# The kernel's Bluetooth management channel, where bluetoothd would turn LE on.
+HCI_CHANNEL_CONTROL = 3
+MGMT_INDEX_NONE = 0xFFFF
+MGMT_OP_SET_LE = 0x000D
 
 # ATT opcodes (Bluetooth Core, Vol 3, Part F).
 ERROR_RSP = 0x01
@@ -230,9 +235,10 @@ class Link:
                 return None
         raise RingError(f"no answer to ATT request 0x{pdu[0]:02x}")
 
-    def characteristics(self) -> list[tuple[int, int, bytes]]:
-        """(declaration handle, value handle, UUID) of every characteristic."""
-        out: list[tuple[int, int, bytes]] = []
+    def characteristics(self) -> list[tuple[int, int, int, bytes]]:
+        """(declaration handle, properties, value handle, UUID) of every
+        characteristic."""
+        out: list[tuple[int, int, int, bytes]] = []
         start = 1
         while start <= 0xFFFF:
             rsp = self.request(
@@ -243,8 +249,8 @@ class Link:
                 break
             size, last = rsp[1], start
             for i in range(2, len(rsp) - size + 1, size):
-                decl, _props, value = struct.unpack_from("<HBH", rsp, i)
-                out.append((decl, value, rsp[i + 5 : i + size]))
+                decl, props, value = struct.unpack_from("<HBH", rsp, i)
+                out.append((decl, props, value, rsp[i + 5 : i + size]))
                 last = decl
             if last < start:
                 break
@@ -410,13 +416,64 @@ class Ringer:
         self.settle(seconds + 1.0)
 
 
-def _adapter_up(dev_id: int) -> None:
+def _adapter_up(dev_id: int) -> bool:
+    """Power the adapter up; True when this did it, so it can be put back down. The box
+    keeps it down between scans, and powering up resets the controller, which also
+    clears whatever legacy-or-extended command set an earlier scan locked it into."""
+    try:
+        hci = socket.socket(AF_BLUETOOTH, socket.SOCK_RAW, BTPROTO_HCI)
+    except OSError:
+        return False
+    try:
+        fcntl.ioctl(hci.fileno(), HCIDEVUP, dev_id)
+        return True
+    except OSError:
+        return False
+    finally:
+        hci.close()
+
+
+def _adapter_down(dev_id: int) -> None:
     with contextlib.suppress(OSError):
         hci = socket.socket(AF_BLUETOOTH, socket.SOCK_RAW, BTPROTO_HCI)
         try:
-            fcntl.ioctl(hci.fileno(), HCIDEVUP, dev_id)
+            fcntl.ioctl(hci.fileno(), HCIDEVDOWN, dev_id)
         finally:
             hci.close()
+
+
+def mgmt_set_le(dev_id: int, timeout_s: float = 2.0) -> str:
+    """Turn on the kernel's LE switch through the management channel. bluetoothd
+    normally does this; without it the kernel refuses an LE connection (ECONNREFUSED)
+    even though a raw scan still hears everything. The step's words, for the log."""
+    try:
+        sock = socket.socket(AF_BLUETOOTH, socket.SOCK_RAW, BTPROTO_HCI)
+    except OSError as exc:
+        return f"LE switch: no socket ({exc})"
+    try:
+        addr = struct.pack("<HHH", AF_BLUETOOTH, MGMT_INDEX_NONE, HCI_CHANNEL_CONTROL)
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.bind(sock.fileno(), ctypes.c_char_p(addr), len(addr)) != 0:
+            return f"LE switch: {_os_error('bind').strerror}"
+        sock.send(struct.pack("<HHHB", MGMT_OP_SET_LE, dev_id, 1, 1))
+        deadline = time.monotonic() + timeout_s
+        while (left := deadline - time.monotonic()) > 0:
+            ready, _, _ = select.select([sock], [], [], left)
+            if not ready:
+                break
+            pkt = sock.recv(512)
+            if len(pkt) < 9:
+                continue
+            event, index, _length, opcode, status = struct.unpack_from("<HHHHB", pkt)
+            if index == dev_id and opcode == MGMT_OP_SET_LE and event in (1, 2):
+                return (
+                    "LE on" if status == 0 else f"LE switch refused (status {status})"
+                )
+        return "LE switch: no answer"
+    except OSError as exc:
+        return f"LE switch: {exc}"
+    finally:
+        sock.close()
 
 
 def ring(
@@ -430,7 +487,10 @@ def ring(
 ) -> dict[str, Any]:
     steps: list[str] = []
     out: dict[str, Any] = {"ok": False, "rang": False, "steps": steps}
-    _adapter_up(dev_id)
+    raised = _adapter_up(dev_id)
+    if raised:
+        steps.append("radio powered up")
+    steps.append(mgmt_set_le(dev_id))
     link: Link | None = None
     try:
         for attempt in (1, 2):
@@ -447,15 +507,18 @@ def ring(
         with contextlib.suppress(RingError):
             link.request(struct.pack("<BH", MTU_REQ, OUR_MTU), MTU_RSP)
         chars = link.characteristics()
-        handles = {uuid: value for _decl, value, uuid in chars}
-        command, response = handles.get(MEP_COMMAND), handles.get(MEP_RESPONSE)
-        if command is None or response is None:
+        handles = {uuid: (props, value) for _decl, props, value, uuid in chars}
+        if MEP_COMMAND not in handles or MEP_RESPONSE not in handles:
             raise RingError(
                 f"no Tile command channel among {len(chars)} characteristics"
             )
-        after = sorted(decl for decl, _v, _u in chars if decl > response)
+        command = handles[MEP_COMMAND][1]
+        props, response = handles[MEP_RESPONSE]
+        after = sorted(decl for decl, _p, _v, _u in chars if decl > response)
         switch = link.cccd(response, (after[0] - 1) if after else 0xFFFF)
-        if link.request(struct.pack("<BHH", WRITE_REQ, switch, 1), WRITE_RSP) is None:
+        # Notify when the Tile offers it, else indicate (each confirmed in `pump`).
+        on = 1 if props & 0x10 or not props & 0x20 else 2
+        if link.request(struct.pack("<BHH", WRITE_REQ, switch, on), WRITE_RSP) is None:
             raise RingError("the Tile refused notifications")
         steps.append("found its command channel")
         ringer = Ringer(link, command, response, auth_key, log=steps.append)
@@ -464,9 +527,13 @@ def ring(
         out.update(ok=True, rang=True)
     except (OSError, RingError) as exc:
         out["error"] = str(exc)
+    except Exception as exc:  # an odd PDU must still return the steps
+        out["error"] = f"{type(exc).__name__}: {exc}"
     finally:
         if link is not None:
             link.close()
+        if raised:
+            _adapter_down(dev_id)
     return out
 
 

@@ -13,6 +13,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from starlette.requests import Request
 
+from jbrain.agent.location_pass import ASKED, OFF_TASK, LocationPass
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.tiletools import build_tile_ring_handlers
 from jbrain.api import debug, tile_settings
@@ -72,7 +73,11 @@ SCAN = {
 }
 
 
-def _ringer(sup: _Supervisor | None, rows: list[dict[str, str]] | None = None) -> TileRinger:
+def _ringer(
+    sup: _Supervisor | None, rows: list[dict[str, str]] | None = None, clock: Any = None
+) -> TileRinger:
+    if clock is not None:
+        return TileRinger(_Store([ROW]), lambda: sup, "tok", busy_wait_s=0, clock=clock)  # type: ignore[arg-type,return-value]
     return TileRinger(_Store([ROW] if rows is None else rows), lambda: sup, "tok", busy_wait_s=0)  # type: ignore[arg-type,return-value]
 
 
@@ -108,12 +113,12 @@ async def test_a_busy_radio_is_waited_out_then_given_up_on() -> None:
     sup = _Supervisor(
         {
             "/ble/scan": [_r(409), _r(200, SCAN)],
-            "/ble/ring": [_r(409), _r(409), _r(409), _r(409)],
+            "/ble/ring": [_r(409)] * 6,
         }
     )
     out = await _ringer(sup).ring(OWNER, UUID)
     assert out.status == "busy" and "busy" in outcome_text(out)
-    assert [p for p, _ in sup.calls] == ["/ble/scan"] * 2 + ["/ble/ring"] * 4
+    assert [p for p, _ in sup.calls] == ["/ble/scan"] * 2 + ["/ble/ring"] * 6
 
 
 @pytest.mark.parametrize(
@@ -273,3 +278,83 @@ async def test_the_debug_route_shows_each_step_and_never_the_key() -> None:
     with pytest.raises(HTTPException) as missing:
         await debug.ble_ring(debug.BleRingIn(tile="bike"), _request(None), None)  # type: ignore[arg-type]
     assert missing.value.status_code == 503
+
+
+def _ok_sup(n: int) -> _Supervisor:
+    return _Supervisor(
+        {
+            "/ble/scan": [_r(200, SCAN) for _ in range(n)],
+            "/ble/ring": [_r(200, {"ok": True, "rang": True}) for _ in range(n)],
+        }
+    )
+
+
+async def test_rings_are_spaced_and_capped_per_hour() -> None:
+    now = [1000.0]
+    ringer = _ringer(_ok_sup(12), clock=lambda: now[0])
+    assert (await ringer.ring(OWNER, UUID)).status == "rang"
+    now[0] += 5
+    assert (await ringer.ring(OWNER, UUID)).status == "busy"
+    for _ in range(9):
+        now[0] += 25
+        assert (await ringer.ring(OWNER, UUID)).status == "rang"
+    now[0] += 25
+    limited = await ringer.ring(OWNER, UUID)
+    assert limited.status == "limited" and "10 times" in outcome_text(limited)
+    now[0] += 3600
+    assert (await ringer.ring(OWNER, UUID)).status == "rang"
+
+
+async def test_a_ring_while_one_runs_is_busy_at_once() -> None:
+    ringer = _ringer(_ok_sup(1))
+    async with ringer._lock:
+        out = await ringer.ring(OWNER, UUID)
+    assert out.status == "busy"
+
+
+def _jerv(granted: LocationPass | None) -> ToolContext:
+    return ToolContext(
+        session=SessionContext(principal_kind="owner", principal_id="p1", owner_scoped=True),
+        scopes=(),
+        agent_session_id="8b0f0d5e-4a8e-4b4f-9f6e-1b1d6b1c2a3f",
+        persona_tools=frozenset({"ring_tile"}),
+        location_access=granted,
+    )
+
+
+async def test_jerv_with_location_off_is_asked_first_and_rings_nothing() -> None:
+    ringer = _FakeRinger(ROWS)
+    out = await _tool(ringer)({"tile": "wallet"}, _jerv(LocationPass(allowed=False, can_ask=True)))
+    assert str(out) == ASKED and ringer.rung == [] and ringer.ctxs == []
+
+
+async def test_a_task_without_location_rings_nothing() -> None:
+    ringer = _FakeRinger(ROWS)
+    out = await _tool(ringer)({"tile": "wallet"}, _jerv(LocationPass(allowed=False, task=True)))
+    assert str(out) == OFF_TASK and ringer.rung == []
+
+
+async def test_jerv_reads_its_chats_switch_when_the_turn_carries_no_pass() -> None:
+    ringer = _FakeRinger(ROWS)
+
+    async def on(_ctx: ToolContext) -> bool:
+        return True
+
+    tool = build_tile_ring_handlers(ringer, on)["ring_tile"]
+    await tool({"tile": "wallet"}, _jerv(None))
+    assert ringer.rung == [("b", "high")]
+
+
+async def test_jerv_allowed_rings() -> None:
+    ringer = _FakeRinger(ROWS)
+    await _tool(ringer)({"tile": "wallet"}, _jerv(LocationPass(allowed=True)))
+    assert ringer.rung == [("b", "high")]
+
+
+async def test_the_debug_route_prefers_an_exact_name() -> None:
+    rows = [*ROWS, {"tile_uuid": "d", "name": "Keys", "archetype": "", "auth_key": KEY}]
+    ringer = _FakeRinger(rows)
+    await debug.ble_ring(debug.BleRingIn(tile=" keys "), _request(ringer), None)  # type: ignore[arg-type]
+    assert ringer.rung == [("d", "high")]
+    with pytest.raises(HTTPException):
+        await debug.ble_ring(debug.BleRingIn(tile="   "), _request(ringer), None)  # type: ignore[arg-type]

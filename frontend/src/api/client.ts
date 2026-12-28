@@ -2796,7 +2796,7 @@ export interface TileSettings {
 
 /** POST /api/tile-trackers/{id}/ring: what ringing one Tile from the box came to. */
 export interface TileRingResult {
-  status: "rang" | "not_heard" | "busy" | "no_radio" | "failed";
+  status: "rang" | "not_heard" | "busy" | "limited" | "no_radio" | "failed";
   message: string;
 }
 
