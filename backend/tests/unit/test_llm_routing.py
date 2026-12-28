@@ -16,6 +16,7 @@ EXPECTED_TASKS = {
     "vision.ocr",
     "vision.caption",
     "vision.meal",
+    "vision.cards",
     "agent.turn",
     "agent.voice_turn",
     "agent.vision",

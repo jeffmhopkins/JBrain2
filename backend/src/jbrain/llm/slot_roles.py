@@ -302,6 +302,7 @@ TASK_ROLES: Final[Mapping[str, SlotRole]] = {
     "vision.ocr": SlotRole.INGEST,
     "vision.caption": SlotRole.INGEST,
     "vision.meal": SlotRole.INGEST,
+    "vision.cards": SlotRole.INGEST,
     "emr.pathology_diagnosis": SlotRole.INGEST,
     "intake.materialize": SlotRole.WORKSHOP,
     "video.summarize": SlotRole.WORKSHOP,

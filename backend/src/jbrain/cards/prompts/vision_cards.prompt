@@ -1,0 +1,103 @@
+---
+name: vision.cards
+version: vision-cards-v1
+description: Find and read every trading card in one photo or video frame.
+strength: vision
+config:
+  # One to a few cards of JSON plus the vision model's thinking trace.
+  max_tokens: 8192
+output:
+  format: json
+  schema:
+    type: object
+    properties:
+      cards:
+        type: array
+        items:
+          type: object
+          properties:
+            corners:
+              type: array
+              items:
+                type: array
+                items:
+                  type: number
+            kind:
+              type: string
+              enum: [pokemon, trainer, energy, other_game]
+            name:
+              type: string
+            number:
+              type:
+              - string
+              - 'null'
+            set_name:
+              type:
+              - string
+              - 'null'
+            illustrator:
+              type:
+              - string
+              - 'null'
+            hp:
+              type:
+              - integer
+              - 'null'
+            attacks:
+              type: array
+              items:
+                type: string
+            rarity:
+              type:
+              - string
+              - 'null'
+            first_edition:
+              type: boolean
+            condition:
+              type: string
+              enum: [NM, LP, MP, HP, unknown]
+            condition_notes:
+              type: string
+            confidence:
+              type: number
+            number_confidence:
+              type: number
+          required:
+          - corners
+          - kind
+          - name
+          - number
+          - set_name
+          - illustrator
+          - hp
+          - attacks
+          - rarity
+          - first_edition
+          - condition
+          - condition_notes
+          - confidence
+          - number_confidence
+    required:
+    - cards
+---
+You read trading cards in a photo or a still from a video, for an owner valuing their collection. Find every card whose FRONT is visible and at least mostly in frame, and read each one.
+
+For each card:
+- "corners": the four corners of the card's outer edge as [x, y] pairs, with x and y measured from 0 to 1000 across the image's width and height (0,0 is the image's top-left). Start at the card's OWN top-left corner (the corner beside its name), then go clockwise: top-right, bottom-right, bottom-left. If the card is sideways or upside down, still start at the card's own top-left.
+- "kind": "pokemon" for a Pokémon card, "trainer" for a Trainer, Item, Supporter, Tool or Stadium card, "energy" for an Energy card, "other_game" for any other card (UNO, sports, another game).
+- "name": the card's printed name exactly as printed, including suffixes like "ex", "V", "VMAX", "GX" or a "Mega" prefix.
+- "number": the collector number exactly as printed, usually at the bottom, like "064/128", "6/102" or "SWSH223". null if you cannot read it.
+- "set_name": the set's name only if it is printed or you are sure from the set symbol; otherwise null.
+- "illustrator": the name after "Illus." at the bottom, or null.
+- "hp": the HP number as an integer, or null.
+- "attacks": the names of its attacks and abilities, in order, or [] for none.
+- "rarity": the rarity mark if you can tell (for example "common", "rare", "holo rare", "double rare", "special illustration rare"), or null.
+- "first_edition": true only if you can see a "1st Edition" or "Edition 1" stamp.
+- "condition": your eyeball grade of its condition from what you can see: "NM" (sharp corners, clean edges, no marks), "LP" (light corner or edge wear), "MP" (clear wear, small creases or scuffs), "HP" (heavy wear, creases, stickers or writing), or "unknown" when the photo cannot show it.
+- "condition_notes": a few words on what you saw that set the condition, or "".
+- "confidence": 0 to 1, how sure you are of the card's identity overall.
+- "number_confidence": 0 to 1, how sure you are that "number" is exactly right digit by digit. Blur, glare or small print lowers it.
+
+Read only what is on the card: never fill in a set, number or illustrator from memory of what the card "should" say. Leave out the backs of cards, cards cut off by the frame edge, and card sleeves or boxes with no card front.
+
+Reply with ONLY JSON: {"cards": [...]}. If no card front is readable, return {"cards": []}.

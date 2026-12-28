@@ -19,6 +19,7 @@ from jbrain.media import (
     probe_duration_s,
     run_media_proc,
     sample_frames,
+    sample_frames_at,
 )
 
 # A real ffmpeg that runs at native rate for ~30 wall-clock seconds (`-re`), so a
@@ -122,6 +123,24 @@ async def test_samples_evenly_spaced_downscaled_frames(tmp_path) -> None:
         with Image.open(io.BytesIO(f.jpeg)) as img:
             assert img.format == "JPEG"
             assert max(img.size) <= DEFAULT_LONGEST_EDGE
+
+
+async def test_fixed_rate_sampling_keeps_every_frame_at_that_rate(tmp_path) -> None:
+    # The card scan picks its own frames from the motion between them, so nothing is
+    # deduped and the spacing is the rate asked for, not the clip's length.
+    clip = _make_clip(tmp_path, seconds=3, size="640x480", rate=15)
+    frames = await sample_frames_at(clip, fps=6.0, longest_edge=320, max_frames=100)
+    assert 16 <= len(frames) <= 19
+    assert frames[1].timestamp_ms - frames[0].timestamp_ms == 166
+    with Image.open(io.BytesIO(frames[0].jpeg)) as img:
+        assert max(img.size) == 320
+    capped = await sample_frames_at(clip, fps=6.0, longest_edge=320, max_frames=5)
+    assert len(capped) == 5
+
+
+async def test_fixed_rate_sampling_without_ffmpeg_is_empty() -> None:
+    with mock.patch("jbrain.media.ffmpeg_available", return_value=False):
+        assert await sample_frames_at(b"x", fps=6.0, longest_edge=320, max_frames=5) == []
 
 
 async def test_frame_budget_is_capped(tmp_path) -> None:

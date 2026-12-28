@@ -89,6 +89,7 @@ TASK_LABELS: dict[str, str] = {
     "vision.ocr": "Vision OCR",
     "vision.caption": "Vision caption",
     "vision.meal": "Meal estimate",
+    "vision.cards": "Card reading",
     "video.summarize": "Video summary",
     "research.title": "Research report title",
     "session.title": "Chat title",

@@ -1,0 +1,287 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Card values: capture screen and shared page</title>
+<link rel="stylesheet" href="tokens.css" />
+<style>
+  body { margin: 0; background: #08090a; color: var(--text); padding: 28px; width: 1740px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .lede { color: var(--text-2); font-size: 14px; margin: 0 0 24px; max-width: 1300px; }
+  .row { display: flex; gap: 28px; align-items: flex-start; }
+  .col { width: 390px; }
+  .col h2 { font-size: 16px; margin: 0 0 4px; }
+  .col .why { font-size: 13px; color: var(--text-2); margin: 0 0 12px; min-height: 72px; }
+  .phone { width: 390px; height: 820px; background: var(--bg); border-radius: 28px; border: 1px solid #222;
+    overflow: hidden; display: flex; flex-direction: column; font-size: 16px; position: relative; }
+  .top { padding: 18px 16px 8px; display: flex; align-items: center; gap: 8px; font-size: 18px; }
+  .top .b { color: var(--text-2); }
+  .top .sp { flex: 1; }
+  .ic { color: var(--text-2); font-size: 15px; }
+
+  /* placeholder card face: type-colored, no real artwork */
+  .pc { aspect-ratio: 63 / 88; border-radius: 6%; position: relative; overflow: hidden;
+    border: 3px solid #d9c46a; box-sizing: border-box; flex: none; }
+  .pc::before { content: ""; position: absolute; left: 8%; right: 8%; top: 13%; height: 42%;
+    background: rgba(255,255,255,.16); border-radius: 3px; }
+  .pc::after { content: ""; position: absolute; left: 8%; right: 8%; top: 60%; height: 26%;
+    background: repeating-linear-gradient(180deg, rgba(0,0,0,.22) 0 2px, transparent 2px 9px); }
+  .pc .nm { position: absolute; left: 8%; top: 3%; font-size: 8px; font-weight: 700; color: #111; }
+  .fire { background: linear-gradient(160deg, #f0a050, #b8462e); }
+  .water { background: linear-gradient(160deg, #6fb2e0, #2d5c94); }
+  .psy { background: linear-gradient(160deg, #e3a3d6, #7d4fa0); }
+  .grass { background: linear-gradient(160deg, #a8d48a, #3f7a3c); }
+  .elec { background: linear-gradient(160deg, #f6e27a, #c7a12a); }
+  .dragon { background: linear-gradient(160deg, #b8c76a, #4f6c3a); }
+  .ghost { background: linear-gradient(160deg, #9d86c9, #3d2d63); }
+  .uno { background: linear-gradient(160deg, #e9524a, #f2c443); border-color: #fff; }
+  .trainer { background: linear-gradient(160deg, #c8c8c8, #6f7680); }
+
+  /* 1: viewfinder */
+  .vf { flex: 1; position: relative; background:
+      radial-gradient(500px 400px at 50% 40%, #3a3328 0%, #191612 70%); }
+  .table { position: absolute; inset: 0; background: repeating-linear-gradient(95deg, transparent 0 38px, rgba(255,255,255,.025) 38px 40px); }
+  .guide { position: absolute; left: 50%; top: 46%; width: 206px; transform: translate(-50%,-50%);
+    aspect-ratio: 63/88; border: 2px solid var(--green); border-radius: 12px; box-shadow: 0 0 0 2000px rgba(0,0,0,.28); }
+  .guide .pc { width: 100%; border-radius: 10px; transform: rotate(-3deg) scale(.96); }
+  .lock { position: absolute; left: 50%; top: calc(46% - 168px); transform: translateX(-50%);
+    background: var(--green-tint); color: var(--green); font-size: 13px; padding: 4px 10px; border-radius: 999px;
+    backdrop-filter: blur(6px); white-space: nowrap; }
+  .vtop { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 16px; }
+  .rec { background: rgba(207,138,143,.2); color: var(--rose); font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 999px; }
+  .rec::before { content: "●  "; }
+  .count { margin-left: auto; background: rgba(0,0,0,.5); color: var(--text); font-size: 13px; padding: 4px 10px; border-radius: 999px; }
+  .strip { position: absolute; left: 0; right: 0; bottom: 150px; display: flex; gap: 6px; padding: 0 16px; }
+  .strip .pc { width: 34px; border-width: 1.5px; }
+  .strip .pc::after, .strip .pc::before { display: none; }
+  .tip { position: absolute; bottom: 118px; left: 0; right: 0; text-align: center; color: var(--text-2); font-size: 13px; }
+  .ctrl { position: absolute; bottom: 0; left: 0; right: 0; height: 104px; background: var(--bg);
+    display: flex; align-items: center; justify-content: space-around; }
+  .seg { display: flex; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-seg); padding: 3px; }
+  .seg span { padding: 6px 12px; font-size: 13px; color: var(--text-2); border-radius: 11px; }
+  .seg .on { background: var(--surface-2); color: var(--text); font-weight: 600; }
+  .shutter { width: 64px; height: 64px; border-radius: 50%; border: 3px solid var(--text); display: grid; place-items: center; }
+  .shutter i { width: 26px; height: 26px; border-radius: 6px; background: var(--rose); display: block; }
+  .ghostbtn { font-size: 13px; color: var(--text-2); width: 70px; text-align: center; }
+
+  /* 2: review */
+  .scroll { flex: 1; overflow: hidden; padding: 0 16px; }
+  .sum { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 14px; margin-bottom: 12px; }
+  .sum .big { font-size: 28px; font-weight: 600; }
+  .sum .s { color: var(--text-2); font-size: 13px; margin-top: 2px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--surface-2); margin-top: 10px; overflow: hidden; display: flex; }
+  .bar i { display: block; background: var(--green); width: 82%; }
+  .bar b { display: block; background: var(--amber); width: 6%; }
+  .ask { background: var(--amber-tint); border: 1px solid transparent; border-radius: var(--r-card); padding: 12px; margin-bottom: 12px; display: flex; gap: 12px; }
+  .ask .pc { width: 52px; }
+  .ask .q { font-size: 14px; }
+  .ask .q b { font-weight: 600; }
+  .ask .opts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .ask .opts span { font-size: 13px; padding: 5px 11px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); }
+  .lh { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); padding: 6px 2px 8px; }
+  .list { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); overflow: hidden; }
+  .r { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
+  .r + .r { border-top: 1px solid var(--border); }
+  .r .pc { width: 30px; border-width: 1.5px; }
+  .r .pc::after, .r .pc::before { display: none; }
+  .r .m { flex: 1; min-width: 0; }
+  .r .t { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .r .s { font-size: 13px; color: var(--text-2); }
+  .r .v { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .cond { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: var(--surface-2); color: var(--text-2); margin-left: 4px; }
+  .foot { padding: 12px 16px 18px; display: flex; gap: 8px; border-top: 1px solid var(--border); }
+  .btn { flex: 1; text-align: center; padding: 12px; border-radius: var(--r-input); font-size: 15px; font-weight: 600; }
+  .btn.pri { background: var(--accent); color: #0e0f11; }
+  .btn.sec { background: var(--surface); border: 1px solid var(--border); }
+
+  /* 3 + 4: the shared page (public, its own look) */
+  .pub { background: radial-gradient(500px 300px at 20% 0%, #33195a 0%, transparent 70%), #0b0714; color: #f4effc; }
+  .pub .hero { padding: 26px 20px 10px; }
+  .pub .k { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: #c9a6ff; }
+  .pub .ttl { font-size: 26px; font-weight: 800; margin: 4px 0 2px; }
+  .pub .tot { font-size: 40px; font-weight: 800; background: linear-gradient(90deg,#f5c451,#ec7fd0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .pub .sub { font-size: 13px; color: #a89bc4; }
+  .show { margin: 10px 16px; border-radius: 16px; background: linear-gradient(135deg, rgba(255,255,255,.06), rgba(255,255,255,.02)); border: 1px solid rgba(232,197,106,.3); padding: 12px; display: flex; gap: 12px; position: relative; }
+  .show .rank { position: absolute; top: -9px; left: -6px; background: #f5c451; color: #1a1208; font-weight: 800; font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+  .show .pc { width: 104px; }
+  .show .info { flex: 1; min-width: 0; }
+  .show .n { font-size: 17px; font-weight: 700; }
+  .show .set { font-size: 12px; color: #a89bc4; margin: 2px 0 8px; }
+  .show .price { font-size: 24px; font-weight: 800; color: #f5c451; }
+  .ladder { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+  .ladder span { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(255,255,255,.07); color: #d9cdf0; }
+  .note { font-size: 12px; color: #d9cdf0; margin-top: 8px; line-height: 1.35; }
+  .small { margin: 6px 16px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.04); }
+  .small .pc { width: 34px; border-width: 1.5px; }
+  .small .pc::after, .small .pc::before { display: none; }
+  .small .n { flex: 1; font-size: 14px; }
+  .small .n span { display: block; font-size: 11px; color: #a89bc4; }
+  .small .p { font-weight: 700; color: #f5c451; }
+  .pubfoot { position: absolute; bottom: 0; left: 0; right: 0; padding: 10px; text-align: center; font-size: 11px; color: #7d6f99; background: linear-gradient(transparent, #0b0714 40%); }
+
+  .binder { background: #f3ede1; color: #2b241a; }
+  .binder .hero { padding: 22px 18px 8px; display: flex; align-items: flex-end; }
+  .binder .ttl { font-size: 22px; font-weight: 800; }
+  .binder .sub { font-size: 12px; color: #7a6c55; }
+  .binder .tot { margin-left: auto; text-align: right; font-size: 30px; font-weight: 800; color: #b8462e; }
+  .binder .tot span { display: block; font-size: 11px; font-weight: 600; color: #7a6c55; }
+  .chips { display: flex; gap: 6px; padding: 6px 18px 10px; }
+  .chips span { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #d8ccb4; color: #7a6c55; }
+  .chips .on { background: #2b241a; color: #f3ede1; border-color: #2b241a; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 0 18px; }
+  .slot { background: #e6dcc8; border-radius: 10px; padding: 6px; box-shadow: inset 0 1px 3px rgba(0,0,0,.12); }
+  .slot .pc { width: 100%; border-width: 2px; }
+  .slot .lbl { font-size: 11px; margin-top: 5px; display: flex; justify-content: space-between; }
+  .slot .lbl b { color: #b8462e; }
+  .slot.top3 { outline: 2px solid #c9a36a; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fffaf0; border-radius: 20px 20px 0 0; padding: 14px 18px 20px; box-shadow: 0 -8px 30px rgba(0,0,0,.18); }
+  .sheet .grab { width: 40px; height: 4px; background: #d8ccb4; border-radius: 2px; margin: 0 auto 10px; }
+  .sheet .row2 { display: flex; gap: 12px; }
+  .sheet .wide { width: 170px; aspect-ratio: 16/9; border-radius: 10px; background:
+      radial-gradient(160px 90px at 30% 0%, #34195e, transparent), #0a0614; position: relative; flex: none; }
+  .sheet .wide .pc { position: absolute; left: 10px; top: 10px; width: 50px; border-width: 1.5px; }
+  .sheet .wide .pc::after, .sheet .wide .pc::before { display: none; }
+  .sheet .wide i { position: absolute; left: 70px; top: 14px; right: 10px; height: 6px; background: #f5c45188; border-radius: 3px; }
+  .sheet .wide u { position: absolute; left: 70px; top: 28px; right: 30px; height: 4px; background: rgba(255,255,255,.2); border-radius: 2px; }
+  .sheet .wide s { position: absolute; left: 10px; right: 10px; bottom: 8px; height: 12px; background: rgba(245,196,81,.15); border-radius: 3px; }
+  .sheet .n { font-size: 16px; font-weight: 700; }
+  .sheet .s2 { font-size: 12px; color: #7a6c55; margin-top: 2px; }
+  .sheet .p { font-size: 22px; font-weight: 800; color: #b8462e; margin-top: 6px; }
+</style>
+</head>
+<body>
+<h1>Card values: the capture screen and the page you share</h1>
+<p class="lede">Placeholder card faces stand in for real photos and the showcase renders. Prices are the ones from your Dec 21 chat. Screens 1 and 2 are on your PWA; 3 and 4 are two takes on the public page your link opens, and only one of them gets built.</p>
+<div class="row">
+
+  <div class="col">
+    <h2>1 · Capture (video)</h2>
+    <p class="why">Hold the phone over the table and slide cards through the frame one at a time. The outline turns green when a card is flat and sharp; each card the box has locked onto drops into the strip at the bottom. A Photo mode does the same for one card at a time.</p>
+    <div class="phone">
+      <div class="vf">
+        <div class="table"></div>
+        <div class="vtop"><span class="ic">✕</span><span class="rec">0:42</span><span class="count">11 cards so far</span></div>
+        <div class="lock">Got it · hold for a moment</div>
+        <div class="guide"><div class="pc psy"><span class="nm">MEWTWO V</span></div></div>
+        <div class="strip">
+          <div class="pc water"></div><div class="pc psy"></div><div class="pc uno"></div><div class="pc dragon"></div><div class="pc psy"></div>
+          <div class="pc elec"></div><div class="pc psy"></div><div class="pc ghost"></div><div class="pc grass"></div><div class="pc fire"></div><div class="pc trainer"></div>
+        </div>
+        <div class="tip">One card at a time, front side up, slow is fine</div>
+      </div>
+      <div class="ctrl">
+        <div class="seg"><span class="on">Video</span><span>Photo</span></div>
+        <div class="shutter"><i></i></div>
+        <div class="ghostbtn">Upload<br>a clip</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <h2>2 · Review on the box</h2>
+    <p class="why">The box pulls the best still of each card, reads it, and prices it. It only stops to ask you when it isn't sure, like the 054 vs 064 Mewtwo last time. You tick it off, then make the page.</p>
+    <div class="phone">
+      <div class="top"><span class="b">‹</span><span>Dec 27 stack</span><span class="sp"></span><span class="ic">⋯</span></div>
+      <div class="scroll">
+        <div class="sum">
+          <div class="big">$69.20</div>
+          <div class="s">17 cards from a 1:48 video · 16 sure, 1 to check</div>
+          <div class="bar"><i></i><b></b></div>
+        </div>
+        <div class="ask">
+          <div class="pc psy"></div>
+          <div>
+            <div class="q"><b>Which Mewtwo ex is this?</b> The number reads like 054/128, but only 064/128 has this art and these attacks.</div>
+            <div class="opts"><span>064 · 30th Celebration</span><span>054 · Prismatic</span><span>Show me the corner</span></div>
+          </div>
+        </div>
+        <div class="lh">Most valuable first</div>
+        <div class="list">
+          <div class="r"><div class="pc water"></div><div class="m"><div class="t">Gyarados <span class="cond">HP</span></div><div class="s">Base Set · 6/102 · Unlimited</div></div><div class="v">$30.00</div></div>
+          <div class="r"><div class="pc psy"></div><div class="m"><div class="t">Mewtwo V <span class="cond">NM</span></div><div class="s">Pokémon GO promo · SWSH223</div></div><div class="v">$8.75</div></div>
+          <div class="r"><div class="pc uno"></div><div class="m"><div class="t">Sakura holo UNO <span class="cond">NM</span></div><div class="s">McDonald's × Naruto promo</div></div><div class="v">$7.47</div></div>
+          <div class="r"><div class="pc dragon"></div><div class="m"><div class="t">Mega Rayquaza ex <span class="cond">NM</span></div><div class="s">Delta Reign · 084/103</div></div><div class="v">$4.00</div></div>
+          <div class="r"><div class="pc psy"></div><div class="m"><div class="t">Mr. Mime <span class="cond">LP</span></div><div class="s">Base Set 2 · 27/130</div></div><div class="v">$2.99</div></div>
+          <div class="r"><div class="pc elec"></div><div class="m"><div class="t">Pikachu <span class="cond">LP</span></div><div class="s">XY · 42/146</div></div><div class="v">$2.81</div></div>
+          <div class="r"><div class="pc psy"></div><div class="m"><div class="t">Espeon ex <span class="cond">NM</span></div><div class="s">30th Celebration · 070/128</div></div><div class="v">$2.00</div></div>
+          <div class="r"><div class="pc ghost"></div><div class="m"><div class="t">Gengar ex <span class="cond">NM</span></div><div class="s">30th Celebration · 090/128</div></div><div class="v">$1.06</div></div>
+        </div>
+      </div>
+      <div class="foot"><div class="btn sec">Add more</div><div class="btn pri">Make share page</div></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <h2>3 · Shared page A: the showcase</h2>
+    <p class="why">One long scroll, most valuable first. The top cards get the full showcase treatment from last time (render, grade ladder, a line on why it matters); the rest fold into compact rows. Feels like a reveal.</p>
+    <div class="phone pub">
+      <div class="hero">
+        <div class="k">The collection · Dec 2026</div>
+        <div class="ttl">17 cards, ranked</div>
+        <div class="tot">$69.20</div>
+        <div class="sub">Raw near-mint market value, prices from Dec 27</div>
+      </div>
+      <div class="show">
+        <span class="rank">#1</span>
+        <div class="pc water"><span class="nm">GYARADOS</span></div>
+        <div class="info">
+          <div class="n">Gyarados</div>
+          <div class="set">Base Set 1999 · 6/102 · Illus. Mitsuhiro Arita</div>
+          <div class="price">~$30</div>
+          <div class="ladder"><span>LP $45</span><span>NM $48</span><span>1st Ed. $300+</span></div>
+          <div class="note">Unlimited print, heavily played. The oldest card in the stack.</div>
+        </div>
+      </div>
+      <div class="show">
+        <span class="rank">#2</span>
+        <div class="pc psy"><span class="nm">MEWTWO V</span></div>
+        <div class="info">
+          <div class="n">Mewtwo V</div>
+          <div class="set">Pokémon GO promo · SWSH223</div>
+          <div class="price">$8.75</div>
+          <div class="ladder"><span>PSA 9 $40</span><span>PSA 10 $400</span></div>
+          <div class="note">The one worth grading, if it's gem mint.</div>
+        </div>
+      </div>
+      <div class="small"><div class="pc uno"></div><div class="n">Sakura holo UNO<span>McDonald's × Naruto</span></div><div class="p">$7.47</div></div>
+      <div class="small"><div class="pc dragon"></div><div class="n">Mega Rayquaza ex<span>Delta Reign 084/103</span></div><div class="p">$4.00</div></div>
+      <div class="small"><div class="pc psy"></div><div class="n">Mr. Mime<span>Base Set 2 27/130</span></div><div class="p">$2.99</div></div>
+      <div class="pubfoot">▶ Watch the narrated reel · 1:43</div>
+    </div>
+  </div>
+
+  <div class="col">
+    <h2>4 · Shared page B: the binder</h2>
+    <p class="why">A binder page: every card in a 3-wide grid with its price, filters for set and value, and a tap opens that card's 16:9 showcase render. Better for a big stack; less of a show.</p>
+    <div class="phone binder">
+      <div class="hero">
+        <div><div class="ttl">The binder</div><div class="sub">17 cards · Dec 27</div></div>
+        <div class="tot"><span>TOTAL</span>$69.20</div>
+      </div>
+      <div class="chips"><span class="on">By value</span><span>By set</span><span>Holo only</span></div>
+      <div class="grid">
+        <div class="slot top3"><div class="pc water"></div><div class="lbl">Gyarados<b>$30</b></div></div>
+        <div class="slot top3"><div class="pc psy"></div><div class="lbl">Mewtwo V<b>$8.75</b></div></div>
+        <div class="slot top3"><div class="pc uno"></div><div class="lbl">Sakura<b>$7.47</b></div></div>
+        <div class="slot"><div class="pc dragon"></div><div class="lbl">M Rayquaza<b>$4</b></div></div>
+        <div class="slot"><div class="pc psy"></div><div class="lbl">Mr. Mime<b>$2.99</b></div></div>
+        <div class="slot"><div class="pc elec"></div><div class="lbl">Pikachu<b>$2.81</b></div></div>
+      </div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="row2">
+          <div class="wide"><div class="pc psy"></div><i></i><u></u><s></s></div>
+          <div>
+            <div class="n">Mewtwo V</div>
+            <div class="s2">Pokémon GO promo · SWSH223 · NM</div>
+            <div class="p">$8.75</div>
+            <div class="s2">PSA 10 trades ~$400</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
