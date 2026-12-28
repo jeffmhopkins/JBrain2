@@ -221,17 +221,23 @@ class JBrainBar(context: Context, private val ime: LatinIME, private val voice: 
         stripMic()?.let { strip ->
             val on = look.takeIf { live || voice.transcribing > 0 || voice.connecting }
             if (on != null) {
+                if (stripLit !== strip) {
+                    stripLit = strip
+                    stripPlain = strip.background
+                }
                 lit(strip, on, if (voice.state == JBrainVoice.State.LISTENING) voice.level else 0f)
-                stripLit = strip
             } else if (stripLit === strip) {
-                colors.setColor(strip, ColorType.TOOL_BAR_KEY)
-                colors.setBackground(strip, ColorType.STRIP_BACKGROUND)
+                // Its own pressed look back, and no filter over the tint the strip gave its icon.
+                strip.background = stripPlain
+                strip.clearColorFilter()
                 stripLit = null
+                stripPlain = null
             }
         }
     }
 
     private var stripLit: ImageButton? = null
+    private var stripPlain: android.graphics.drawable.Drawable? = null
 
     /** The strip's own pinned mic, there in this bar's place while suggestions or a copied clip
      * show: it wears the bar mic's look, so the mic's state reads whatever the strip holds (owner,
