@@ -2128,11 +2128,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # the card's controls (W2); v3: watches, the alert words and hold (W3); v4: `files`,
         # the try before a save, and the code cap being for code; v5: `title`, the name the
         # owner reads on the card, the Tasks tab and the push; v6: `show`; v7: the box-wide
-        # library (library_save, library_find, library_add).
+        # library (library_save, library_find, library_add); v8: rename, a library add that
+        # doesn't ask again after outside text, and the pad files a library copy carries.
         "widget.tool": (
             "widget",
-            7,
-            "476aed2b13c0c3b2a5645e9adcf999283ab207ece6492bddbe18d8aabbdf9581",
+            8,
+            "75a3db49c4490e6b7efb03630f848f0b1dd62e160d4ffa9f7d8f760e3ffbf061",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

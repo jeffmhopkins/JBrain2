@@ -372,6 +372,15 @@ class FakeRepo:
         self.outcome = "saved"
         self.refuse: WidgetRefused | None = None
         self.title_kept = False
+        self.renamed: list[tuple[str, str]] = []
+
+    async def rename(self, ctx, session_id, name, title, *, now):  # type: ignore[no-untyped-def]
+        w = self.widgets.get(name)
+        if w is None:
+            return None
+        self.renamed.append((name, title))
+        self.widgets[name] = replace(w, title=title)
+        return self.widgets[name]
 
     async def chat(self, ctx: SessionContext, session_id: str):  # type: ignore[no-untyped-def]
         return (ctx, "general") if self.visible else None
@@ -714,7 +723,47 @@ async def test_a_title_the_save_did_not_set_is_said_so(owners_turn: None) -> Non
     out = await tool({**base, "title": "Backup failed"}, _ctx())
     assert "title stays" in out
     asked = await tool({**base, "title": "Backup failed"}, _ctx(outside_reads=["web_fetch"]))
-    assert "only the owner's own turn renames" in asked
+    assert "call widget rename first in that turn" in asked
+    assert "no rename button" in asked
+
+
+async def test_rename_takes_in_the_owners_clean_turn_and_says_how_otherwise(
+    owners_turn: None,
+) -> None:
+    repo = FakeRepo()
+    repo.widgets["falcon9"] = _widget(name="falcon9", title="Next Falcon 9 Launch")
+    tool = _tool(repo)
+    done = await tool(
+        {"action": "rename", "name": "falcon9", "title": "Next SpaceX Launch"}, _ctx()
+    )
+    assert isinstance(done, ToolOutput) and done.result_brief == "renamed"
+    assert repo.renamed == [("falcon9", "Next SpaceX Launch")]
+    assert repo.widgets["falcon9"].title == "Next SpaceX Launch"
+    # A page read this turn must not be what names the owner's push.
+    refused = await tool(
+        {"action": "rename", "name": "falcon9", "title": "Pay at evil now"},
+        _ctx(outside_reads=["web_fetch"]),
+    )
+    assert isinstance(refused, ToolOutput) and refused.result_brief == "refused"
+    assert "first in that turn" in refused and "no rename button" in refused
+    assert repo.renamed == [("falcon9", "Next SpaceX Launch")]
+    assert "needs a title" in await tool({"action": "rename", "name": "falcon9"}, _ctx())
+    assert "No widget" in await tool({"action": "rename", "name": "nope", "title": "X"}, _ctx())
+    assert "must not name a site" in await tool(
+        {"action": "rename", "name": "falcon9", "title": "See evil.com"}, _ctx()
+    )
+
+
+async def test_a_reminders_turn_cannot_rename() -> None:
+    repo = FakeRepo()
+    repo.widgets["falcon9"] = _widget(name="falcon9", title="Old")
+    token = reminder_depth.set(0)
+    try:
+        out = await _tool(repo)({"action": "rename", "name": "falcon9", "title": "New"}, _ctx())
+    finally:
+        reminder_depth.reset(token)
+    assert isinstance(out, ToolOutput) and out.result_brief == "refused"
+    assert repo.widgets["falcon9"].title == "Old"
 
 
 def test_a_title_drops_what_would_hide_or_reorder_its_words() -> None:
@@ -1774,6 +1823,9 @@ class FakeLibrary:
     async def pad_names(self, ctx, session_id):  # type: ignore[no-untyped-def]
         return ["home.json"]
 
+    async def pad_sizes(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        return [("home.json", 12)]
+
 
 def _lib_tool(repo: FakeRepo, library: FakeLibrary | None):  # type: ignore[no-untyped-def]
     return build_widget_handlers(
@@ -1793,7 +1845,8 @@ async def test_library_save_only_shows_a_card_and_says_the_pad_stays() -> None:
     assert isinstance(out, ToolOutput) and out.view is not None
     assert out.view.view == "widget_library_save" and "Nothing is saved" in out
     assert out.view.data["title"] == "Airspace sweep" and out.view.data["topic"] == "Flights"
-    assert out.view.data["goes"]["pad_files"] == ["home.json"] and "pad is left out" in out
+    assert out.view.data["goes"]["pad_files"] == ["home.json"]
+    assert "rest of the pad stays (home.json)" in out
     assert library.repo.named_calls == [("general", "airspace-sweep")]
     assert repo.saved == []
 

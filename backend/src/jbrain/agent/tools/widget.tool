@@ -1,6 +1,6 @@
 ---
 name: widget
-version: 7
+version: 8
 permission: web
 side_effecting: true
 # No `enum` on `action`: a flat object of many optional properties, like canvas.tool (an enum
@@ -16,7 +16,7 @@ params:
       description: >-
         save keeps a widget by name (saving again over the same name changes it); run fetches
         its sources, runs its code and shows its card; list shows this chat's widgets; delete
-        removes one. watch reruns it on a schedule with no turn of yours, pushing the owner's
+        removes one; rename sets its title (the owner has no rename button: you do it). watch reruns it on a schedule with no turn of yours, pushing the owner's
         phone when its alert crosses; unwatch stops that; pause and resume hold and restart it.
         library_save offers to save this chat's widget to the box's widget library (the owner
         taps Save on the card); library_find finds library widgets from loose words; library_add
@@ -31,7 +31,8 @@ params:
       description: >-
         For save, optional: the name the owner reads on the card, the Tasks tab and a watch's
         push, e.g. "Where's the ISS" (60 characters at most, no site or address). Saving again
-        without one keeps it. For library_save, the name it gets in the library.
+        without one keeps it. For rename, the new title. For library_save, the name it gets in
+        the library.
     sources:
       type: array
       items:
@@ -159,6 +160,7 @@ examples:
   - {action: library_save, name: "wheres-the-iss", title: "Where's the ISS", description: "The space station's spot on a world map, with day and night", topic: "Space"}
   - {action: library_find, query: "space station map"}
   - {action: library_add, id: "3f2a9c1e"}
+  - {action: rename, name: "airspace-sweep", title: "Planes near the pad"}
   - {action: delete, name: "airspace-sweep"}
 ---
 Save a fetch-compute-draw loop once, then rerun it in one step. When the owner wants a card
@@ -186,6 +188,11 @@ tell the owner what it will fetch and why. Saving again with only new code, same
 controls and files, takes effect at once (on a watched widget it asks too). Your next turn
 starts with what the owner answered on each card.
 
+A widget's title heads the owner's pushes, so `widget rename` (like a save's title on an
+allowed widget) takes only in the owner's own turn before anything outside was read. When the
+owner asks for a new title, rename first in that turn. The owner has no rename button; never
+tell them to rename it themselves.
+
 The run's card shows in the chat with its time, and the owner can refresh it or work its
 controls himself, with no turn of yours. `widget run` takes no inputs: it runs with the values
 the owner last set.
@@ -203,12 +210,14 @@ receipt card to allow it.
 The box keeps a **widget library** every chat can add from. When a widget works and the owner
 may want it elsewhere, or asks to keep it, `widget library_save` it with a title, a one-line
 description and a one-word topic: the owner gets a card showing the name, the description and
-exactly what goes with it (its code, its addresses, its files; its pad and his control settings
-never go), and only his Save on it saves. Adding is yours: the owner's library page only browses,
+exactly what goes with it (its code, its addresses, its files, and the pad files its code opens
+by name; the rest of the pad and his control settings never go), and only his Save on it saves.
+A copy brings those pad files into its new chat's pad. Adding is yours: the owner's library page only browses,
 so when he asks for a widget the box may already have ("put the space station map here"),
 `widget library_find` with his words as he said them (it matches loosely, typos too, and says
 what matched; no query lists everything), then `widget library_add` the one he means, asking him
-when two fit. In his own turn before anything outside was read it is added at once, since its
-addresses were allowed when it was saved; otherwise he gets the usual card to allow it. Run it
+when two fit. In his own turn it is added at once, even after a fetch or search, since its
+addresses were allowed when it was saved; only a turn not his (a reminder's, a watch's) gets the
+usual card to allow it. Run it
 after adding so its card draws. Adding respects the
 chat's 5 widgets. A copy in a chat is its own: changing it never changes the library's.

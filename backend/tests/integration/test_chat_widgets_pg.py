@@ -822,6 +822,11 @@ async def test_a_title_is_kept_across_saves_and_only_the_owner_changes_an_approv
     assert kept.widget.title == "Where's the ISS" and kept.title_kept
     assert not (await save("Where's the ISS", outright=False)).title_kept
     assert (await save("ISS overhead")).widget.title == "ISS overhead"
+    renamed = await repo.rename(scoped, session_id, "wheres-the-iss", "Station now", now=NOW)
+    assert renamed is not None and renamed.title == "Station now" and renamed.approved
+    assert await repo.rename(scoped, session_id, "no-such", "X", now=NOW) is None
+    # The rename is the chat's own: back to what the rest of this test expects.
+    await repo.rename(scoped, session_id, "wheres-the-iss", "ISS overhead", now=NOW)
     async with scoped_session(maker, owner) as session:
         with pytest.raises(IntegrityError):
             await session.execute(

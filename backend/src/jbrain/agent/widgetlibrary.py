@@ -4,9 +4,12 @@ A widget that works in one chat can be saved here and added to others. A library
 self-contained copy: the widget's code, its approved sources (never an ask still open), its
 controls with their defaults (never the owner's current values), its alert words and hold, its
 card's width and theme, and its files and newest picture as blobs the library holds itself, so
-deleting the chat it came from takes nothing away. The pad is never copied: it is the chat's
-working state, and may hold anything the owner said there. A copy saved from a widget that
-reads the pad reads none, and the save card says so.
+deleting the chat it came from takes nothing away. The pad is the chat's working state and may
+hold anything the owner said there, so only the pad files the widget's code opens by name go
+(`code_pad_files`: a logo, a photo, a lookup table it reads) and the save card lists each one;
+the rest stay. A copy is added with those files written to its new chat's pad, so the code that
+opened `spacex-logo.b64` in its working folder still finds it (owner, 2026-12-28: a library
+copy failed on exactly that).
 
 **Saving is always the owner's tap.** The library is box-wide, so even the owner's own clean
 turn only puts a save card in the chat (`widget library_save`); the item is written by his Save
@@ -59,7 +62,7 @@ from jbrain.agent.widgets import (
 )
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.agent import AgentSession, ChatWidget, WidgetLibraryItem
-from jbrain.models.pad import JERV_SCOPE, PadRepo
+from jbrain.models.pad import JERV_SCOPE, PadError, PadRepo, is_desk
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -95,23 +98,27 @@ class NameTaken(LibraryRefused):
 
 @dataclass(frozen=True)
 class LibraryFile:
-    """One of a library item's files: the name its code opens under artifacts/, and the
-    library's own copy of the bytes."""
+    """One of a library item's files: the name its code opens under artifacts/ (or, with `pad`,
+    in its working folder, as a pad file), and the library's own copy of the bytes."""
 
     name: str
     sha256: str
     filename: str
     size: int
     media_type: str
+    pad: bool = False
 
     def as_json(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "name": self.name,
             "sha256": self.sha256,
             "filename": self.filename,
             "size": self.size,
             "media_type": self.media_type,
         }
+        if self.pad:
+            out["pad"] = True
+        return out
 
 
 def _lib_files(raw: object) -> tuple[LibraryFile, ...]:
@@ -124,6 +131,7 @@ def _lib_files(raw: object) -> tuple[LibraryFile, ...]:
             str(f.get("filename", "")),
             int(f.get("size") or 0),
             str(f.get("media_type") or "text/plain"),
+            f.get("pad") is True,
         )
         for f in raw
         if isinstance(f, dict)
@@ -594,9 +602,29 @@ class WidgetLibrary:
 
     async def pad_names(self, ctx: SessionContext, session_id: str) -> list[str]:
         """The chat's pad files by name, for the save card's "left out" line."""
+        return [name for name, _ in await self.pad_sizes(ctx, session_id)]
+
+    async def pad_sizes(self, ctx: SessionContext, session_id: str) -> list[tuple[str, int]]:
         async with scoped_session(self._maker, ctx) as session:
             entries = await self._pads.list(session, uuid.UUID(session_id), scope=JERV_SCOPE)
-            return [e.name for e in entries]
+            return [(e.name, e.size) for e in entries]
+
+    async def _pack_pad(self, owner: SessionContext, widget: Widget) -> tuple[LibraryFile, ...]:
+        """The pad files the widget's code opens by name, as the library's own copies."""
+        if not widget.pad:
+            return ()
+        chat = uuid.UUID(widget.session_id)
+        out: list[LibraryFile] = []
+        async with scoped_session(self._maker, owner) as session:
+            entries = await self._pads.list(session, chat, scope=JERV_SCOPE)
+            for name in code_pad_files(widget.code, [e.name for e in entries]):
+                content = await self._pads.get(session, chat, name, scope=JERV_SCOPE)
+                if content is None:
+                    continue
+                data = content.encode()
+                sha = await self._blobs.put(data)
+                out.append(LibraryFile(name, sha, name, len(data), "text/plain", pad=True))
+        return tuple(out)
 
     async def _pack_files(self, owner: SessionContext, widget: Widget) -> tuple[LibraryFile, ...]:
         """The widget's files as the library's own copies: read under the chat's attachment
@@ -684,7 +712,7 @@ class WidgetLibrary:
             raise LibraryRefused(
                 f"The library holds {MAX_ITEMS} widgets; remove one before saving another."
             )
-        files = await self._pack_files(owner, widget)
+        files = await self._pack_files(owner, widget) + await self._pack_pad(owner, widget)
         preview = await self._pack_preview(scoped, widget, image_id)
         return await self.repo.save(
             scoped,
@@ -740,8 +768,10 @@ class WidgetLibrary:
             approved_by=approved_by,
             code_by_owner=item.code_by_owner and approved_by is not None,
             now=now or utcnow(),
+            pad=any(f.pad for f in item.files),
         )
         try:
+            await self._unpack_pad(scoped, session_id, item)
             files = await self._unpack_files(owner, session_id, item)
             image_id = await self._unpack_preview(scoped, session_id, item)
         except BaseException:
@@ -753,10 +783,45 @@ class WidgetLibrary:
             scoped, session_id, widget.id, files=files, last_image_id=image_id
         )
 
+    async def _unpack_pad(self, scoped: SessionContext, session_id: str, item: LibraryItem) -> None:
+        """The item's pad files written to the chat's pad, where its code opens them. One the
+        pad already holds with the same text is left; a different one is never laid over, since
+        it is this chat's own work."""
+        wanted = [f for f in item.files if f.pad]
+        if not wanted:
+            return
+        chat = uuid.UUID(session_id)
+        async with scoped_session(self._maker, scoped) as session:
+            for f in wanted:
+                try:
+                    content = (await self._blobs.get(f.sha256)).decode()
+                except FileNotFoundError as exc:
+                    raise LibraryRefused(f"its pad file {f.name} is missing.") from exc
+                held = await self._pads.get(session, chat, f.name, scope=JERV_SCOPE, lock=True)
+                if held == content:
+                    continue
+                if held is not None:
+                    raise LibraryRefused(
+                        f"this chat's pad already has a different {f.name}, which the widget"
+                        " reads; add it in another chat, or rename that pad file first."
+                    )
+                try:
+                    await self._pads.put(
+                        session,
+                        chat,
+                        f.name,
+                        content,
+                        note=f"library widget {item.name}",
+                        scope=JERV_SCOPE,
+                        expect=0,
+                    )
+                except PadError as exc:
+                    raise LibraryRefused(f"its pad file {f.name} doesn't fit: {exc}") from exc
+
     async def _unpack_files(
         self, owner: SessionContext, session_id: str, item: LibraryItem
     ) -> tuple[WidgetFile, ...]:
-        if not item.files:
+        if not any(not f.pad for f in item.files):
             return ()
         if self._attachments is None:
             raise LibraryRefused("this box can't copy a widget's files into a chat.")
@@ -766,6 +831,8 @@ class WidgetLibrary:
         att_ctx, att_domain = write
         out: list[WidgetFile] = []
         for f in item.files:
+            if f.pad:
+                continue
             try:
                 data = await self._blobs.get(f.sha256)
             except FileNotFoundError as exc:
@@ -817,10 +884,25 @@ class WidgetLibrary:
             return None
 
 
-def what_goes(widget: Widget, pad_files: Sequence[str]) -> dict[str, Any]:
+def code_pad_files(code: str, names: Sequence[str]) -> list[str]:
+    """The pad files `code` opens by name: each quoted, or at the end of a path, in its text.
+    A guess from the text, which is why the save card lists each one the owner's Save takes."""
+    return [
+        n
+        for n in names
+        if not is_desk(n) and re.search(rf"""['"/]{re.escape(n)}['"]""", code) is not None
+    ]
+
+
+def what_goes(
+    widget: Widget, pad_files: Sequence[str], pad_sizes: Sequence[tuple[str, int]] = ()
+) -> dict[str, Any]:
     """The save card's "What goes with it", in data: the code's size, each address's host,
-    each file by name and size, the pad left out (and what it holds), the controls by count."""
+    each file by name and size, the pad files the code opens (which go, by name and size) and
+    the rest (left out), the controls by count."""
     inputs = inputs_of(widget.controls)
+    sizes = dict(pad_sizes)
+    going = code_pad_files(widget.code, pad_files) if widget.pad else []
     return {
         "code_bytes": len(widget.code.encode()),
         "sources": [
@@ -828,7 +910,8 @@ def what_goes(widget: Widget, pad_files: Sequence[str]) -> dict[str, Any]:
         ],
         "files": [{"name": f.name, "filename": f.filename, "size": f.size} for f in widget.files],
         "pad": widget.pad,
-        "pad_files": list(pad_files),
+        "pad_files": [n for n in pad_files if n not in going],
+        "pad_goes": [{"name": n, "size": sizes.get(n, 0)} for n in going],
         "inputs": len(inputs),
         "buttons": len(actions_of(widget.controls)),
         "alert": widget.alert_template is not None,
@@ -843,6 +926,7 @@ def save_card(
     topic: str,
     pad_files: Sequence[str],
     existing: LibraryItem | None,
+    pad_sizes: Sequence[tuple[str, int]] = (),
 ) -> ViewPayload:
     """The save card (docs/mocks/widgets/library.html, "Saving one"): the name, description and
     topic Dave suggests, which the owner may change, what goes with the copy, and the digest his
@@ -858,7 +942,7 @@ def save_card(
             "description": description,
             "topic": topic,
             "digest": library_digest(widget),
-            "goes": what_goes(widget, pad_files),
+            "goes": what_goes(widget, pad_files, pad_sizes),
             "existing": {"id": existing.id, "title": existing.title} if existing else None,
         },
     )

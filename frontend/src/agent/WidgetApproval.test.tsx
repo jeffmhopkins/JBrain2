@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type WidgetState, api } from "../api/client";
+import { CoderAskContext } from "./CoderAskCard";
+import { WIDGET_REPLY } from "./WidgetApproval";
 import type { ViewPayload } from "./types";
 import { ToolView } from "./views/registry";
 
@@ -251,5 +253,48 @@ describe("widget_approval card, a watched widget's code and hold (W3)", () => {
     vi.spyOn(api, "widget").mockResolvedValue(state());
     render(<ToolView payload={view({ ...base, change: "hold", alert_hold: 3 })} />);
     expect(screen.getByText(/alert to last 3 runs in a/)).toBeTruthy();
+  });
+
+  it("sends the owner's reply on the chat's last turn so Dave carries on", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    vi.spyOn(api, "approveWidget").mockResolvedValue(state({ waiting: false, approved: true }));
+    const send = vi.fn();
+    render(
+      <CoderAskContext.Provider value={{ live: true, answer: undefined, send }}>
+        <ToolView payload={view(base)} />
+      </CoderAskContext.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Allow/ }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(WIDGET_REPLY.allow));
+  });
+
+  it("says Don't in the owner's words, by what it did", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    vi.spyOn(api, "declineWidget").mockResolvedValue({ state: "kept" });
+    const send = vi.fn();
+    render(
+      <CoderAskContext.Provider value={{ live: true, answer: undefined, send }}>
+        <ToolView payload={view(base)} />
+      </CoderAskContext.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Don’t/ }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(WIDGET_REPLY.kept));
+  });
+
+  it("sends nothing from an older turn, or where nothing can send", async () => {
+    vi.spyOn(api, "widget").mockResolvedValue(state());
+    const allow = vi
+      .spyOn(api, "approveWidget")
+      .mockResolvedValue(state({ waiting: false, approved: true }));
+    const send = vi.fn();
+    render(
+      <CoderAskContext.Provider value={{ live: false, answer: undefined, send }}>
+        <ToolView payload={view(base)} />
+      </CoderAskContext.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Allow/ }));
+    await waitFor(() => expect(screen.getByText("Allowed")).toBeTruthy());
+    expect(allow).toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 });
