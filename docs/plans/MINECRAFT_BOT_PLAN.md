@@ -160,7 +160,7 @@ rest of the plan rests on, and the answers are written back into this section.
   beside the other packs. Its tests get their own supervisor module (as
   `supervisor/tests/test_minecraft_jbrain_pack.py` does for `jbrain-pack`), with a fake
   `@minecraft/server-gametest` (`SimulatedPlayer`, `spawnSimulatedPlayer`) in `jbrain-sim`.
-- **Built (the code half, 2026-12-28; the on-box answers below are still open):**
+- **Built (2026-12-28; the on-box answers follow the questions):**
   - `worlds.py` has a typed level.dat reader and writer (`parse_level_dat`,
     `dump_level_dat`) that round-trip byte for byte and keep the header's storage
     version. `set_beta_apis` writes the three tags atomically, and `beta_apis` reads the
@@ -192,14 +192,14 @@ rest of the plan rests on, and the answers are written back into this section.
     (1.26.71 for 1.26.75, never 1.26.71 for 1.26.80), and reports `fallback`, asked again
     after 10 minutes. With no answer the shipped pins stay (`2.13.0-beta` and
     `1.0.0-beta`), and `GET /status` reports `bot_api.state: "unverified"` with the reason.
-    An exact match reports `ok` with the versions. B0 still checks on the box that BDS loads
-    the pinned modules.
-  - The on-box steps are `MINECRAFT_HOME_TEST.md`, "The bot (B0)". Not built yet: the
-    PWA's *test world (experimental)* label.
+    An exact match reports `ok` with the versions. On the box, BDS loaded the pinned modules
+    (question 2).
+  - The on-box steps are `MINECRAFT_HOME_TEST.md`, "The bot (B0)". The PWA's *test world
+    (experimental)* label moves to B4's owner screen.
 - **Questions to answer on 1.26.x:**
   1. Does BDS honor the `level.dat` flag, and does `@minecraft/server-gametest` load on BDS
      with no GameTest running? Canopy says yes; check it on our build.
-  2. *(Answered in code; see "Built" above. It still needs the on-box load check.)*
+  2. *(Answered in code and on the box; see the answers below.)*
      **Which beta module versions does this BDS build take**, and can the wrapper learn them
      with no PR (a content-log line naming the available versions, or a file BDS ships)? BDS
      updates are one tap in the PWA (§M3), so the pin can't depend on a code change. If
@@ -264,21 +264,34 @@ rest of the plan rests on, and the answers are written back into this section.
      - `breakBlock` and drops are B1a's first box check.
   9. Not yet tested on a real `/reload`.
 
-  B0 is done: the bot walks to a block the debug API names. Questions 5, 6, 7 and 9 move to
-  B1a's box checks.
+  B0 is done: the bot walks to a block the debug API names. Questions 5, 6, 7 and 9, the
+  restart half of question 4 and the `breakBlock` half of question 8 move to B1a's box
+  checks.
 
 ### B1 — The body: the verb set, safely
 
-B1 lands in two PRs: **B1a** is `go_to`, `collect`, `craft`, `place`, `say`, `stop`, the
-skip rules, the routes and the switch; **B1b** is `smelt`, `attack`, `eat`, `follow` and the
-reflexes.
+B1 lands in two PRs: **B1a** is `go_to`, `collect`, `craft`, `place`, `say`, `stop`,
+`respawn`, the reflexes (B0 saw the bot killed at night within 30 s), the following ticking
+area, the kept inventory, the skip rules and the routes; **B1b** is `smelt`, `attack`, `eat`
+and `follow`.
+
+What B0 found on the box shapes the body:
+- **A ticking area follows the bot.** With no real player on, it loads almost nothing
+  around itself. The pack keeps one `tickingarea` (radius 4 chunks) centered on it, and
+  moves it when the bot gets within a chunk of its edge. BDS allows 10, and the bot uses
+  one.
+- **The pack keeps the bot's inventory.** A `despawn` and `spawn` make a fresh body with
+  nothing in it. So `despawn` saves the inventory into a dynamic property, and `spawn` puts
+  it back.
+- **`respawn`** brings a dead bot back at its spawn point with its kept inventory, and
+  reports where it died.
 
 - **Verbs**, each a pure rules module (`bot_rules.js`) plus a thin driver (`bot.js`), tested
   in `jbrain-sim` against a fake SimulatedPlayer:
 
   | Verb | Does | Ends when |
   |---|---|---|
-  | `go_to {x,y,z}` / `{player}` / `{place}` | `navigateToLocation`. The backend resolves a player from the wrapper's online list (never from text) and a place from the saved places of the player who set the goal (the owner's, for a debug-started goal) | arrived within 2 blocks, stuck (no progress for 5 s), or 60 s |
+  | `go_to {x,z}` / `{player}` / `{place}` | The pack finds the standing height itself (`dimension.getTopmostBlock`, skipping leaves) and walks a long trip as a chain of `navigateToLocation` hops of at most 16 blocks, because B0 saw a farther or wrongly-high target leave the bot standing still. A hop that comes back partial is re-planned shorter, up to 3 times. The backend resolves a player from the wrapper's online list (never from text) and a place from the saved places of the player who set the goal (the owner's, for a debug-started goal) | arrived within 2 blocks, stuck (a hop failed 3 times), or 5 s a block of the straight-line distance, at most 180 s |
   | `collect {block, count}` | nearest matching block within 32 → walk next to it → pick the best tool in the inventory → `breakBlock` → pick up the drops → repeat | count reached, none left in range, or 120 s |
   | `craft {item, count}` | **our own recipe table** for the early game: planks, sticks, crafting table, wooden and stone tools, furnace, torch, chest, bread. 3×3 recipes need a crafting table within 4 blocks. The pack checks the inputs, takes them out of the inventory and puts the output in. | done, or which input is missing |
   | `smelt {item, count}` | uses a furnace within 4 blocks: puts fuel and input in through its container, then waits | done, out of fuel, or 120 s |
@@ -303,8 +316,9 @@ reflexes.
   opens only a chest whose spot it recorded when it placed it, and picks up only drops from
   blocks it broke in the last 30 s, never things lying near a logged death.
 - **The stable pack ignores the bot.** Everything that B0 question 3 found to see it skips
-  the bot by its recorded entity id: the sidecar, T1, the welcome, deaths, quotas and the
-  map's players.
+  the bot by its recorded entity id: the `jbrain` pack's join, welcome, Tricorder beam-in,
+  death and spawn-point hooks, T1's `querytarget` sampling, and the deep-scan quota. BDS logs
+  no `Player connected` for it, so the sidecar's players list needs nothing.
 - **Wrapper routes**: `GET /bot` (spawned, where it is, the running verb, the beta-version
   state), `POST /bot/verb` (issues the id, sends the scriptevent) and
   `GET /bot/result/{id}?wait_s=` (at most 20). Bot lines get their own, stricter regex (the
@@ -316,8 +330,12 @@ reflexes.
   before installing, as `_install_wreck` reads its slot record. The switch clears whenever
   the mark or the flag goes. It has a debug route (`PUT /api/debug/minecraft/worlds/{slot}/bot`)
   and a `DEBUG_ACCESS.md` row.
-- **Done when** every verb passes its `jbrain-sim` tests, and on the box `collect oak_log 5`
-  and `craft crafting_table 1` work when sent by hand through the debug console.
+- **Done when** every verb passes its `jbrain-sim` tests, and on the box `go_to` crosses
+  60 blocks of rough ground, and `collect oak_log 5` and `craft crafting_table 1` work when
+  sent by hand through the debug console. B0's carried box checks are answered here too: a
+  server restart with the bot out, the longest log line (question 6), whether `chat()` runs
+  a `/` command (7), a script `/reload` (9), and `breakBlock` timing and drops (8). The
+  client join (5) waits on the owner.
 
 ### B2 — The brain: a goal becomes one agent turn on Qwen4
 
