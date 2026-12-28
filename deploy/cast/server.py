@@ -342,9 +342,11 @@ def route(
             frames.drop(cast_id)
             if streams is not None:
                 streams.drop_cast(cast_id)
+            stopped = fleet.stop(key, cast_id)
+            # After the stop, so a TV that isn't there (a 404) costs no clip its file.
             if clips is not None:
                 clips.drop_cast(cast_id)
-            return _json(200, {"id": key, "stopped": fleet.stop(key, cast_id)})
+            return _json(200, {"id": key, "stopped": stopped})
         if method == "POST" and leaf == "/volume":
             try:
                 asked = json.loads(body or b"{}")
