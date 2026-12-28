@@ -497,15 +497,16 @@ class HealthBridgeTest {
     }
 
     @Test
-    fun `an interval type's resolution is the gap between record starts, in time order`() {
+    fun `an interval type's resolution is the gap between its main app's record starts, in time order`() {
         val t0 = Instant.parse("2026-12-27T12:00:00Z")
         val records = listOf(600L, 0L, 60L, 120L).map { HealthBridge.Probed("com.fitbit.FitbitMobile", t0.plusSeconds(it), t0.plusSeconds(it + 60)) } +
             HealthBridge.Probed(watch, t0.plusSeconds(180), t0.plusSeconds(180))
         val r = HealthBridge.resolution(records)
-        assertEquals(5, r.points)
+        // The gaps are Fitbit's alone (starts 0, 60, 120, 600): the watch's record at 180 is another app's.
+        assertEquals(4, r.points)
         assertEquals(60L, r.gapMin)
         assertEquals(60L, r.gapMedian)
-        assertEquals(420L, r.gapP90)
+        assertEquals(480L, r.gapP90)
         assertEquals(60L, r.spanMedian)
         assertEquals(mapOf("com.fitbit.FitbitMobile" to 4, watch to 1), r.origins)
     }

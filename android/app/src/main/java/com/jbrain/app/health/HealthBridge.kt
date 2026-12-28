@@ -96,7 +96,9 @@ class HealthBridge(
     data class Probed(val origin: String, val start: Instant, val end: Instant, val points: List<Instant> = emptyList())
 
     /** How finely one record type arrives ([resolution]): `points` is the samples of series records,
-     * else the records; the gaps, in whole seconds, are between consecutive points by time. */
+     * else the records; the gaps, in whole seconds, are between consecutive points by time, of the
+     * origin with the most records alone, since a second app writing the same type would interleave
+     * its own and read as finer than either. */
     data class Resolution(
         val records: Int,
         val points: Int,
@@ -371,8 +373,11 @@ class HealthBridge(
          * which no documentation answers (2026-12-27: the night line was 5-minute averages and the
          * Google Health app's was finer), so it is measured on the phone and read from the Trail. */
         fun resolution(records: List<Probed>): Resolution {
-            val series = records.any { it.points.isNotEmpty() }
-            val times = (if (series) records.flatMap { it.points } else records.map { it.start }).sorted()
+            val origins = records.groupingBy { it.origin }.eachCount().toSortedMap()
+            val top = origins.maxByOrNull { it.value }?.key
+            val own = records.filter { it.origin == top }
+            val series = own.any { it.points.isNotEmpty() }
+            val times = (if (series) own.flatMap { it.points } else own.map { it.start }).sorted()
             val gaps = times.zipWithNext { a, b -> Duration.between(a, b).seconds }.sorted()
             val spans = records.map { Duration.between(it.start, it.end).seconds.coerceAtLeast(0) }.sorted()
             return Resolution(
@@ -382,7 +387,7 @@ class HealthBridge(
                 gapMedian = quantile(gaps, 0.5),
                 gapP90 = quantile(gaps, 0.9),
                 spanMedian = quantile(spans, 0.5),
-                origins = records.groupingBy { it.origin }.eachCount().toSortedMap(),
+                origins = origins,
             )
         }
 

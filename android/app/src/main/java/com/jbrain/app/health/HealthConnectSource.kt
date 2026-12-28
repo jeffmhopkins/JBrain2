@@ -18,8 +18,6 @@ import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.FloorsClimbedRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
-import androidx.health.connect.client.records.InstantaneousRecord
-import androidx.health.connect.client.records.IntervalRecord
 import androidx.health.connect.client.records.OxygenSaturationRecord
 import androidx.health.connect.client.records.PowerRecord
 import androidx.health.connect.client.records.Record
@@ -44,6 +42,7 @@ import java.time.LocalDateTime
 import java.time.Period
 import java.time.ZoneId
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToLong
 import kotlin.reflect.KClass
@@ -129,22 +128,27 @@ class HealthConnectSource(
         return out
     }
 
-    /** A `health.probe` line per held type in [PROBED] at most every [HealthBridge.PROBE_EVERY]:
+    /** A `health.probe` line per held type in [probes] at most every [HealthBridge.PROBE_EVERY]:
      * how many records and samples the last [HealthBridge.PROBE_WINDOW] holds and the gaps between
      * them, so how finely the watch app writes each type is read from `GET /api/debug/phone-logs
      * ?event=health.probe` rather than guessed. Never the reason a sync fails. */
     private fun probeSoon() {
-        val at = SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
         val last = lastProbe
-        if (last != null && at - last < HealthBridge.PROBE_EVERY.toMillis()) return
-        lastProbe = at
-        val held = runCatching { granted() }.getOrElse { return }
+        if (last != null && now - last < HealthBridge.PROBE_EVERY.toMillis()) return
+        lastProbe = now
+        // Its own thread: a day of every type is many reads, and the sync's answer waits on none.
+        probing.execute { runCatching { probe() } }
+    }
+
+    private fun probe() {
+        val held = granted()
         val end = Instant.now()
         val start = end.minus(HealthBridge.PROBE_WINDOW)
         val trail = Trail.of(context)
-        PROBED.filterKeys { "${PERMISSION}$it" in held }.forEach { (name, type) ->
+        probes.filterKeys { "${PERMISSION}$it" in held }.forEach { (name, probed) ->
             runCatching {
-                val r = HealthBridge.resolution(readAll(type, start, end).map(::probed))
+                val r = HealthBridge.resolution(probed.read(start, end))
                 trail.note(
                     "health.probe",
                     "type" to name,
@@ -176,16 +180,48 @@ class HealthConnectSource(
         return out
     }
 
-    private fun probed(r: Record): HealthBridge.Probed {
-        val origin = r.metadata.dataOrigin.packageName
-        return when (r) {
-            is HeartRateRecord -> HealthBridge.Probed(origin, r.startTime, r.endTime, r.samples.map { it.time })
-            is SpeedRecord -> HealthBridge.Probed(origin, r.startTime, r.endTime, r.samples.map { it.time })
-            is PowerRecord -> HealthBridge.Probed(origin, r.startTime, r.endTime, r.samples.map { it.time })
-            is IntervalRecord -> HealthBridge.Probed(origin, r.startTime, r.endTime)
-            is InstantaneousRecord -> HealthBridge.Probed(origin, r.time, r.time)
-            else -> error("no time on ${r::class.simpleName}")
+    /** One type's read for the probe. Health Connect's own interval and instant interfaces are
+     * internal to it, so each record class says where its times are. */
+    private inner class Probe<T : Record>(
+        private val type: KClass<T>,
+        private val times: (T) -> Triple<Instant, Instant, List<Instant>>,
+    ) {
+        fun read(start: Instant, end: Instant): List<HealthBridge.Probed> = readAll(type, start, end).map {
+            val (from, to, points) = times(it)
+            HealthBridge.Probed(it.metadata.dataOrigin.packageName, from, to, points)
         }
+    }
+
+    private fun <T : Record> span(type: KClass<T>, start: (T) -> Instant, end: (T) -> Instant) =
+        Probe(type) { Triple(start(it), end(it), emptyList()) }
+
+    private fun <T : Record> at(type: KClass<T>, time: (T) -> Instant) =
+        Probe(type) { Triple(time(it), time(it), emptyList()) }
+
+    /** The types a probe measures, by the suffix of their read permission: the watch's and the
+     * scale's, which a feature would chart. */
+    private val probes: Map<String, Probe<*>> by lazy {
+        mapOf(
+            "HEART_RATE" to Probe(HeartRateRecord::class) { Triple(it.startTime, it.endTime, it.samples.map { s -> s.time }) },
+            "RESTING_HEART_RATE" to at(RestingHeartRateRecord::class) { it.time },
+            "HEART_RATE_VARIABILITY" to at(HeartRateVariabilityRmssdRecord::class) { it.time },
+            "OXYGEN_SATURATION" to at(OxygenSaturationRecord::class) { it.time },
+            "RESPIRATORY_RATE" to at(RespiratoryRateRecord::class) { it.time },
+            "STEPS" to span(StepsRecord::class, { it.startTime }, { it.endTime }),
+            "DISTANCE" to span(DistanceRecord::class, { it.startTime }, { it.endTime }),
+            "FLOORS_CLIMBED" to span(FloorsClimbedRecord::class, { it.startTime }, { it.endTime }),
+            "ELEVATION_GAINED" to span(ElevationGainedRecord::class, { it.startTime }, { it.endTime }),
+            "ACTIVE_CALORIES_BURNED" to span(ActiveCaloriesBurnedRecord::class, { it.startTime }, { it.endTime }),
+            "TOTAL_CALORIES_BURNED" to span(TotalCaloriesBurnedRecord::class, { it.startTime }, { it.endTime }),
+            "BASAL_METABOLIC_RATE" to at(BasalMetabolicRateRecord::class) { it.time },
+            "SLEEP" to span(SleepSessionRecord::class, { it.startTime }, { it.endTime }),
+            "EXERCISE" to span(ExerciseSessionRecord::class, { it.startTime }, { it.endTime }),
+            "SPEED" to Probe(SpeedRecord::class) { Triple(it.startTime, it.endTime, it.samples.map { s -> s.time }) },
+            "POWER" to Probe(PowerRecord::class) { Triple(it.startTime, it.endTime, it.samples.map { s -> s.time }) },
+            "VO2_MAX" to at(Vo2MaxRecord::class) { it.time },
+            "WEIGHT" to at(WeightRecord::class) { it.time },
+            "BODY_FAT" to at(BodyFatRecord::class) { it.time },
+        )
     }
 
     private fun total(filter: TimeRangeFilter): Double? = runBlocking {
@@ -366,32 +402,10 @@ class HealthConnectSource(
 
         /** The last probe, by the clock that does not jump; null until this process probes. */
         @Volatile private var lastProbe: Long? = null
+        private val probing = Executors.newSingleThreadExecutor()
         private const val MAX_PROBE_PAGES = 50
         private const val PERMISSION = "android.permission.health.READ_"
 
-        /** The types a probe measures, by the suffix of their read permission: the watch's and the
-         * scale's, which a feature would chart. */
-        private val PROBED: Map<String, KClass<out Record>> = mapOf(
-            "HEART_RATE" to HeartRateRecord::class,
-            "RESTING_HEART_RATE" to RestingHeartRateRecord::class,
-            "HEART_RATE_VARIABILITY" to HeartRateVariabilityRmssdRecord::class,
-            "OXYGEN_SATURATION" to OxygenSaturationRecord::class,
-            "RESPIRATORY_RATE" to RespiratoryRateRecord::class,
-            "STEPS" to StepsRecord::class,
-            "DISTANCE" to DistanceRecord::class,
-            "FLOORS_CLIMBED" to FloorsClimbedRecord::class,
-            "ELEVATION_GAINED" to ElevationGainedRecord::class,
-            "ACTIVE_CALORIES_BURNED" to ActiveCaloriesBurnedRecord::class,
-            "TOTAL_CALORIES_BURNED" to TotalCaloriesBurnedRecord::class,
-            "BASAL_METABOLIC_RATE" to BasalMetabolicRateRecord::class,
-            "SLEEP" to SleepSessionRecord::class,
-            "EXERCISE" to ExerciseSessionRecord::class,
-            "SPEED" to SpeedRecord::class,
-            "POWER" to PowerRecord::class,
-            "VO2_MAX" to Vo2MaxRecord::class,
-            "WEIGHT" to WeightRecord::class,
-            "BODY_FAT" to BodyFatRecord::class,
-        )
 
         private const val PAGE_SIZE = 1000
         /** Origins named in the daily Trail line; the Trail keeps 16 fields a line. */

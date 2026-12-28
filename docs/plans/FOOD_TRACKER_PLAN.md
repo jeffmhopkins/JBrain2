@@ -202,8 +202,8 @@ four reads need the chat's switch, a *Just once* card answer, or the task's grou
   was sent before) and each app's own record kcal so far as `o:<package, dots as colons>` (the
   box's scrub turns a dotted name into `<host>`), read with `GET /api/debug/phone-logs`. At most
   hourly the same read also leaves a `health.probe` line for each held watch or scale type
-  (`HealthConnectSource.PROBED`): its records and samples over the last 24 hours, the min, median
-  and 90th-percentile gap between them in seconds, and each app's record count, so how finely the
+  (`HealthConnectSource.probes`): its records and samples over the last 24 hours, the min, median
+  and 90th-percentile gap between the main app's in seconds, and each app's record count, so how finely the
   watch app writes each type is measured before a feature charts it (2026-12-27: the night line's
   5-minute averages looked coarse beside Google Health's own). The page's
   30-day resend corrects the stored days on the first sync after the update. On 2026-12-27 the owner asked that the app request every Health
