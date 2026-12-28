@@ -42568,8 +42568,8 @@ button.lyc-pill {
 /* A part of the switch above it (the Food log under Health statistics): indented on a rule. */
 .settings-switch-row.settings-subswitch,
 .fb-shell .cp-sheet > .settings-switch-row.settings-subswitch {
-  margin-left: 6px;
-  padding-left: 14px;
+  margin-left: calc(6px * var(--font-scale));
+  padding-left: calc(14px * var(--font-scale));
   border-left: 2px solid var(--border);
 }
 .cp-sheet > .plan-mini {
