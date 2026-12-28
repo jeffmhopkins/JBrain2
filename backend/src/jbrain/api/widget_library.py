@@ -4,7 +4,8 @@ Owner-only, and read under the owner's whole context. A save is the owner's tap 
 card, bound to the widget as the card showed it (`digest`): it is copied under its own chat's
 context and stamped with that chat's domain. There is no add here: Dave adds a library widget
 to a chat when the owner asks him to (`widget action=library_add`; owner, 2026-12-27), so the
-page is for browsing and Remove.
+page is for browsing, Remove, and Refresh: a run of the item on its own that keeps its new
+picture, so the page never passes off the picture from its save as current.
 """
 
 import uuid
@@ -21,7 +22,8 @@ from jbrain.agent.widgetlibrary import (
     WidgetLibrary,
     rank,
 )
-from jbrain.agent.widgets import StaleProposal, WidgetRefused, WidgetRepo
+from jbrain.agent.widgets import StaleProposal, WidgetBusy, WidgetRefused, WidgetRepo
+from jbrain.agent.widgettools import WidgetRunner
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.db.session import SessionContext
@@ -79,6 +81,8 @@ class ItemOut(BaseModel):
     buttons: int
     alert: bool
     has_preview: bool
+    # When the picture was drawn; null for one saved before that was kept.
+    preview_at: str | None
     used_in: int
     created_at: str
     updated_at: str
@@ -100,6 +104,7 @@ class ItemOut(BaseModel):
             buttons=sum(k in ("button", "ask") for k in kinds),
             alert=item.alert_template is not None,
             has_preview=item.preview_sha256 is not None,
+            preview_at=item.preview_at.isoformat() if item.preview_at else None,
             used_in=used_in,
             created_at=item.created_at.isoformat(),
             updated_at=item.updated_at.isoformat(),
@@ -210,14 +215,8 @@ async def save_to_library(request: Request, principal: PrincipalDep, body: SaveI
     return SaveOut(item=ItemOut.of(item, 0))
 
 
-@router.get("/{item_id}")
-async def library_item(request: Request, principal: PrincipalDep, item_id: str) -> DetailOut:
-    owner = ctx_for(principal)
-    library = _library(request)
-    key = _key(item_id, "library widget")
-    item = await library.repo.get(owner, key)
-    if item is None:
-        raise HTTPException(status_code=404, detail="no such library widget")
+async def _detail(library: WidgetLibrary, owner: SessionContext, item: LibraryItem) -> DetailOut:
+    key = item.id
     chats = await library.repo.chats(owner, key)
     saved_from = None
     if item.source_session_id is not None:
@@ -235,6 +234,44 @@ async def library_item(request: Request, principal: PrincipalDep, item_id: str) 
             if c.get("type") in ("number", "choice", "toggle", "text")
         ],
     )
+
+
+@router.get("/{item_id}")
+async def library_item(request: Request, principal: PrincipalDep, item_id: str) -> DetailOut:
+    owner = ctx_for(principal)
+    library = _library(request)
+    item = await library.repo.get(owner, _key(item_id, "library widget"))
+    if item is None:
+        raise HTTPException(status_code=404, detail="no such library widget")
+    return await _detail(library, owner, item)
+
+
+class RefreshOut(BaseModel):
+    """The page after a Refresh: the item with its new picture, or as it was and why not."""
+
+    item: DetailOut
+    error: str | None = None
+
+
+@router.post("/{item_id}/refresh")
+async def refresh_library_item(
+    request: Request, principal: PrincipalDep, item_id: str
+) -> RefreshOut:
+    """The page's Refresh: the item run on its own with its inputs' defaults, no LLM turn and
+    no chat, its new picture kept as the item's. 409 while a refresh of it runs."""
+    runner = cast(WidgetRunner | None, getattr(request.app.state, "widget_runner", None))
+    if runner is None:
+        raise HTTPException(status_code=503, detail="This box has no Python sandbox to run it.")
+    owner = ctx_for(principal)
+    library = _library(request)
+    try:
+        item, error = await library.refresh(owner, _key(item_id, "library widget"), runner)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except WidgetBusy as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    log.info("widgets.library_refreshed", ok=error is None)
+    return RefreshOut(item=await _detail(library, owner, item), error=error)
 
 
 @router.get("/{item_id}/preview")

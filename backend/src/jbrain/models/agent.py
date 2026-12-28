@@ -548,6 +548,8 @@ class WidgetLibraryItem(Base):
     # Each `{name, sha256, filename, size, media_type}`: digests the library holds itself.
     files: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     preview_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When that picture was drawn (0420); null for one packed before it was kept.
+    preview_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     source_session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("app.agent_sessions.id", ondelete="SET NULL"),
