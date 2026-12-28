@@ -106,6 +106,24 @@ async def test_a_next_build_that_fails_its_smoke_puts_the_current_one_back(state
     assert "Gufo build put back to current" in status["notes"]
 
 
+async def test_a_switch_that_crashes_puts_the_untried_build_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = FakeSettingsStore()
+    sw = EngineSwitcher(_FAST)
+
+    async def boom(*a: object, **k: object) -> None:
+        assert store.values["llm_local_gufo_build"] == "next"
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(sw, "_smoke", boom)
+    gw = FakeLocalGateway(running={FN})
+    deps = _deps(_Sup({"gufo": "running"}), gw, store, next_build=True)
+    status = await _run(sw, deps, engines.GUFO, build="next")
+    assert status["stage"] in ("failed", "rolled_back")
+    assert store.values["llm_local_gufo_build"] == "current"
+
+
 async def test_a_restart_mid_switch_puts_the_untried_build_back() -> None:
     """It never passed its smoke test, so nothing may leave it as the one that serves."""
     store = FakeSettingsStore()

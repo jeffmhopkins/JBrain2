@@ -346,7 +346,8 @@ class EngineSwitcher:
         if build == "next" and not deps.next_build:
             raise SwitchRefused(
                 409,
-                "the new Gufo build is not in the engine's image yet — Ops → Update builds it. "
+                "the engine's image holds no next Gufo build: Ops → Update makes one, and if its "
+                "log says that failed, refreshing the engine tries again. "
                 "Nothing was changed.",
             )
         try:
@@ -500,6 +501,7 @@ class EngineSwitcher:
             except Exception as exc:  # noqa: BLE001 — a switch never leaves its status open
                 log.exception("engine_switch.crashed", target=target)
                 outcome, reason = FAILED, f"the switch crashed: {exc!r}"
+                await self._restore_build(deps, status)
             finally:
                 heartbeat.cancel()
                 await self._await_engine_caches()
