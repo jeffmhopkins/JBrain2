@@ -89,7 +89,7 @@ async def test_it_finds_the_tile_by_its_key_and_rings_that_address() -> None:
         }
     )
     out = await _ringer(sup).ring(OWNER, UUID)
-    assert out == RingOutcome("rang", "Jeff's Keys", steps=["connected", "ringing"])
+    assert out == RingOutcome("rang", "Jeff's Keys", steps=["heard", "connected", "ringing"])
     path, body = sup.calls[1]
     assert path == "/ble/ring"
     assert body == {
@@ -149,8 +149,36 @@ async def test_a_ring_the_tile_refused_carries_the_helpers_steps() -> None:
         }
     )
     out = await _ringer(sup).ring(OWNER, UUID)
-    assert out == RingOutcome("failed", "Jeff's Keys", "x", ["connected"])
+    assert out == RingOutcome("failed", "Jeff's Keys", "x", ["heard", "connected"])
     assert "couldn't ring it: x" in outcome_text(out)
+
+
+async def test_a_tile_held_by_another_device_says_so_with_what_the_scan_heard() -> None:
+    held = {**SCAN["tiles"][1], "rssi_max": -64, "connectable": 0, "not_connectable": 3}
+    sup = _Supervisor(
+        {
+            "/ble/scan": [_r(200, {"ok": True, "tiles": [held]})],
+            "/ble/ring": [
+                _r(200, {"ok": False, "error": "no connection", "steps": ["radio reset"]})
+            ],
+        }
+    )
+    out = await _ringer(sup).ring(OWNER, UUID)
+    assert out.steps == ["heard at -64 dBm, 0 of 3 adverts open to a connection", "radio reset"]
+    assert out.detail is not None and "Tile app on a phone" in out.detail
+
+
+async def test_a_tile_open_to_a_connection_is_not_blamed_on_another_device() -> None:
+    open_ = {**SCAN["tiles"][1], "rssi_max": -64, "connectable": 2, "not_connectable": 1}
+    sup = _Supervisor(
+        {
+            "/ble/scan": [_r(200, {"ok": True, "tiles": [open_]})],
+            "/ble/ring": [_r(200, {"ok": False, "error": "no connection", "steps": []})],
+        }
+    )
+    out = await _ringer(sup).ring(OWNER, UUID)
+    assert out.detail == "no connection"
+    assert out.steps == ["heard at -64 dBm, 2 of 3 adverts open to a connection"]
 
 
 async def test_a_tile_no_longer_linked_is_refused_before_any_scan() -> None:

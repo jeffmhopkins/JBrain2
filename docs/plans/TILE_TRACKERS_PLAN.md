@@ -71,7 +71,12 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   (ported from tile-ble-ha's `toa_protocol.py` and `ring_ble.py`, MIT, verified there on live
   Tiles). The key reaches the helper in its environment, never its command line or any answer. The
   helper first turns on the kernel's LE switch through the management channel, which bluetoothd
-  would otherwise do. Whether a ring worked tells whether the Tile is at home, so Jerv and tasks
+  would otherwise do, and resets the radio (a power cycle when it is already up). The first ring
+  on the box, 2026-12-28, heard the Tile at -64 dBm but both connects timed out, with the radio
+  already up. Two causes fit: the controller still locked into the scan's legacy commands, or the
+  Tile held by the phone's Tile app (a Tile takes one link at a time). So the scan now counts each
+  Tile's adverts that invite a connection against those that don't, and a ring's steps open with
+  that count and the signal, naming a Tile heard only as held. Whether a ring worked tells whether the Tile is at home, so Jerv and tasks
   need the Location pass for it; the api allows one ring per 20 s and ten an hour. Not
   yet proven on the owner's own Tiles; the debug route's `steps` say how far a ring got. Ringing
   from the phone, for a Tile away from home, is the next step.

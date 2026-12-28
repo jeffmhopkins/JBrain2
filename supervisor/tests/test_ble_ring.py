@@ -5,6 +5,8 @@ a real SEQPACKET socket, and the /ble/ring route."""
 from __future__ import annotations
 
 import base64
+import errno
+import os
 import socket
 import struct
 import threading
@@ -19,7 +21,14 @@ from supervisor.ble_ring import Link, Ringer, RingError
 from supervisor.ble_scan import BleScanBusyError, BleScans
 from supervisor.config import Settings
 from tests.conftest import AUTH, TOKEN, FakeGateway
-from tests.test_ble_scan import ADDR, TILE_AD, _Client, _Container, _legacy_report
+from tests.test_ble_scan import (
+    ADDR,
+    TILE_AD,
+    _Client,
+    _Container,
+    _ext_report,
+    _legacy_report,
+)
 
 KEY = bytes(range(16))
 CMD, RSP = 0x0021, 0x0023
@@ -284,6 +293,25 @@ def test_the_scan_says_whether_an_address_is_random() -> None:
     assert tally.report()["tiles"][0]["address_type"] == "public"
 
 
+def test_the_scan_counts_adverts_that_invite_a_connection() -> None:
+    held = bytearray(_legacy_report(ADDR, TILE_AD, -61))
+    held[2] = 0x03  # ADV_NONCONN_IND: a Tile another device is connected to
+    response = bytearray(held)
+    response[2] = 0x04
+    assert ble_scan.parse_le_reports(_legacy_report(ADDR, TILE_AD, -61))[0][4] is True
+    assert ble_scan.parse_le_reports(bytes(held))[0][4] is False
+    assert ble_scan.parse_le_reports(bytes(response))[0][4] is None
+    assert ble_scan.parse_le_reports(_ext_report(ADDR, TILE_AD, -61))[0][4] is True
+    ext = bytearray(_ext_report(ADDR, TILE_AD, -61))
+    ext[2] = 0x10  # legacy, not connectable
+    assert ble_scan.parse_le_reports(bytes(ext))[0][4] is False
+    tally = ble_scan.Tally()
+    for conn in (True, False, False, None):
+        tally.add("06:0D:8C:B5:1E:E2", -60, TILE_AD, 0.1, connectable=conn)
+    tile = tally.report()["tiles"][0]
+    assert (tile["connectable"], tile["not_connectable"]) == (1, 2)
+
+
 def test_the_ring_helper_gets_its_key_by_environment_not_argv() -> None:
     fake = _Client(_Container(b'{"ok": true, "rang": true}\n'))
     key = base64.b64encode(KEY).decode()
@@ -361,12 +389,12 @@ def test_an_odd_failure_still_returns_the_steps(
     def broken(*_a: Any, **_k: Any) -> Link:
         raise struct.error("odd PDU")
 
-    monkeypatch.setattr(ble_ring, "_adapter_up", lambda _d: False)
+    monkeypatch.setattr(ble_ring, "_adapter_up", lambda _d: (False, "radio reset"))
     monkeypatch.setattr(ble_ring, "mgmt_set_le", lambda _d: "LE on")
     monkeypatch.setattr(Link, "open", broken)
     out = ble_ring.ring("06:0D:8C:B5:1E:E2", 2, KEY, volume="high", seconds=3)
     assert out["ok"] is False and out["error"] == "error: odd PDU"
-    assert out["steps"] == ["LE on"]
+    assert out["steps"] == ["radio reset", "LE on"]
 
 
 def test_a_stuck_ring_runs_out_of_time_and_puts_the_radio_back(
@@ -381,7 +409,7 @@ def test_a_stuck_ring_runs_out_of_time_and_puts_the_radio_back(
         raise AssertionError("not reached")
 
     monkeypatch.setattr(ble_ring, "DEADLINE_SLACK_S", -1)
-    monkeypatch.setattr(ble_ring, "_adapter_up", lambda _d: True)
+    monkeypatch.setattr(ble_ring, "_adapter_up", lambda _d: (True, "radio powered up"))
     monkeypatch.setattr(ble_ring, "_adapter_down", downed.append)
     monkeypatch.setattr(ble_ring, "mgmt_set_le", lambda _d: "LE on")
     monkeypatch.setattr(Link, "open", stuck)
@@ -389,3 +417,56 @@ def test_a_stuck_ring_runs_out_of_time_and_puts_the_radio_back(
     assert out["error"] == "the ring ran out of time"
     assert downed == [0]
     assert out["steps"] == ["radio powered up", "LE on"]
+
+
+class _FakeIoctl:
+    def __init__(self, up_fails: list[int | None]) -> None:
+        self.calls: list[str] = []
+        self.up_fails = up_fails
+
+    def __call__(self, _fd: int, request: int, _dev: int) -> int:
+        name = "up" if request == ble_ring.HCIDEVUP else "down"
+        self.calls.append(name)
+        if name == "up" and self.up_fails:
+            err = self.up_fails.pop(0)
+            if err is not None:
+                raise OSError(err, os.strerror(err))
+        return 0
+
+
+def _hci_socket(monkeypatch: pytest.MonkeyPatch, ioctl: _FakeIoctl) -> None:
+    class Sock:
+        def fileno(self) -> int:
+            return 3
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(ble_ring.socket, "socket", lambda *_a: Sock())
+    monkeypatch.setattr(ble_ring.fcntl, "ioctl", ioctl)
+
+
+def test_a_down_radio_is_powered_up_and_owned(monkeypatch: pytest.MonkeyPatch) -> None:
+    ioctl = _FakeIoctl([None])
+    _hci_socket(monkeypatch, ioctl)
+    assert ble_ring._adapter_up(0) == (True, "radio powered up")
+    assert ioctl.calls == ["up"]
+
+
+def test_a_radio_already_up_is_cycled_to_clear_the_scan_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ioctl = _FakeIoctl([errno.EALREADY, None])
+    _hci_socket(monkeypatch, ioctl)
+    assert ble_ring._adapter_up(0) == (False, "radio reset")
+    assert ioctl.calls == ["up", "down", "up"]
+
+
+def test_a_refused_power_up_is_said_and_left_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ioctl = _FakeIoctl([errno.EPERM])
+    _hci_socket(monkeypatch, ioctl)
+    raised, step = ble_ring._adapter_up(0)
+    assert raised is False and step.startswith("radio: couldn't power up")
+    assert ioctl.calls == ["up"]
