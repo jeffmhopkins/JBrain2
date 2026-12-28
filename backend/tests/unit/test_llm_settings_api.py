@@ -71,6 +71,7 @@ def test_get_defaults_to_the_box_model_with_bucket_efforts_for_an_empty_store() 
     # picker (they run on the chat's own model, not a separate route).
     assert {t["id"] for t in body["tasks"]} == set(TASK_DEFAULTS) - {
         "session.title",
+        "tasks.rule",
         "research.title",
         "music.title",
         "music.lyrics",

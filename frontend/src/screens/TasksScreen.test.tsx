@@ -848,6 +848,57 @@ describe("TasksScreen", () => {
     expect(body?.place_transition).toBe("exit");
   });
 
+  it("reads the owner's words into a place trigger with its only-if rule, and saves it", async () => {
+    vi.spyOn(api, "listLocationPlaces").mockResolvedValue(PLACES);
+    vi.spyOn(api, "listTiles").mockResolvedValue([
+      { id: "t1", name: "Keys", last_heard: null, signal: null, recent: [] },
+    ]);
+    const rule = {
+      all: [
+        { kind: "days" as const, days: [3, 4, 5] },
+        { kind: "between" as const, from: "05:00", until: "12:00" },
+        { kind: "tile" as const, tile: "t1", is: "behind" as const },
+      ],
+    };
+    const read = vi.spyOn(api, "ruleFromWords").mockResolvedValue({
+      transition: "exit",
+      place_entity_id: HOME_ID,
+      place_tile_uuid: null,
+      conditions: rule,
+      assumed: ["the morning read as 5 AM to noon"],
+      unknown: [],
+      who_is_me: true,
+    });
+    const createTask = vi.spyOn(api, "createTask").mockResolvedValue(COMMAND_TASK);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    fireEvent.change(screen.getByPlaceholderText(/Tell the agent/), {
+      target: { value: "Tell me I forgot my keys." },
+    });
+    openRow("Schedule");
+    fireEvent.click(screen.getByRole("tab", { name: "Place" }));
+    await screen.findByLabelText("Place");
+    fireEvent.change(screen.getByLabelText("Say when it runs"), {
+      target: { value: "when I leave home wed to fri mornings and I left my keys" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Make it pieces" }));
+
+    expect(await screen.findByText("Check: the morning read as 5 AM to noon.")).toBeInTheDocument();
+    expect(read).toHaveBeenCalledWith("when I leave home wed to fri mornings and I left my keys");
+    expect(screen.getByLabelText("Place")).toHaveValue(HOME_ID);
+    expect(
+      screen.getByText(
+        "Runs when I leave Home, only if it's Wednesday to Friday and it's between 5 AM and 12 PM and Keys stays behind.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Save task"));
+
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    const body = createTask.mock.calls[0]?.[0];
+    expect(body?.place_transition).toBe("exit");
+    expect(body?.conditions).toEqual(rule);
+  });
+
   it("offers a place trigger only to the agents that can follow location", async () => {
     vi.spyOn(api, "listLocationPlaces").mockResolvedValue(PLACES);
     const createTask = vi.spyOn(api, "createTask").mockResolvedValue(COMMAND_TASK);

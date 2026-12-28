@@ -22,6 +22,7 @@ EXPECTED_TASKS = {
     "video.summarize",
     "research.title",
     "session.title",
+    "tasks.rule",
     "music.title",
     "music.lyrics",
     "agent.script_repair",

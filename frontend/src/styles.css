@@ -46849,3 +46849,160 @@ input.markup-text {
   color: var(--text-2);
   font-size: var(--fs-secondary);
 }
+
+/* A place task's "only if" rule (src/tasks/TriggerRule.tsx): the words box, then blocks that
+   group as all/any, then the sentence that reads the rule back (DESIGN.md "Tasks — the Edit
+   task page"). Days and times are amber, Tiles violet, matching the mock the owner picked. */
+.trule-say {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.trule-label {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.trule-words {
+  min-height: 72px;
+  resize: vertical;
+  line-height: 1.45;
+}
+.trule-read {
+  font: inherit;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--r-input);
+  background: var(--steel);
+  color: var(--bg);
+  font-weight: 600;
+}
+.trule-read:disabled {
+  opacity: 0.5;
+}
+.trule-warn {
+  color: var(--rose);
+}
+.trule-check {
+  display: block;
+  background: var(--amber-tint);
+  border: 1px solid var(--amber);
+  border-radius: var(--r-input);
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: var(--fs-secondary);
+  line-height: 1.45;
+}
+.trule-check p {
+  margin: 2px 0;
+}
+.trule-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+.trule-group.nested {
+  margin-top: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: 10px;
+  background: var(--bg);
+}
+.trule-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.trule-title {
+  flex: 1;
+  font-weight: 600;
+  font-size: var(--fs-secondary);
+}
+.trule-mode {
+  flex: 0 1 auto;
+}
+.trule-x {
+  font: inherit;
+  min-width: 44px;
+  min-height: 44px;
+  background: none;
+  border: 0;
+  color: var(--text-2);
+  font-size: var(--fs-title);
+}
+.trule-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--amber);
+  border-radius: var(--r-input);
+  padding: 4px 6px 12px 12px;
+}
+.trule-block.trule-tile {
+  border-left-color: var(--violet);
+}
+.trule-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  padding-right: 6px;
+}
+.trule-day,
+.trule-chip {
+  font: inherit;
+  min-height: 40px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.trule-chip {
+  padding: 0 14px;
+}
+.trule-day.on,
+.trule-chip.on {
+  border-color: var(--amber);
+  background: var(--amber-tint);
+  color: var(--text);
+  font-weight: 600;
+}
+.trule-chips,
+.trule-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.trule-times {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 6px;
+  color: var(--text-2);
+}
+.trule-times .ted-input {
+  flex: 1;
+  min-width: 0;
+}
+.trule-add {
+  font: inherit;
+  min-height: 44px;
+  border-radius: var(--r-input);
+  border: 1px dashed var(--text-3);
+  background: none;
+  color: var(--steel);
+}
+.trule-readback {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: 12px 14px;
+  line-height: 1.45;
+}
