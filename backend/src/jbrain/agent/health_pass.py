@@ -30,12 +30,13 @@ ASKED = (
 )
 OFF = (
     "Not read: health statistics (food, weight, sleep, heart rate) are off for this chat, and the"
-    " owner can't be asked here. Say so in a sentence: they can turn on Health statistics in this"
-    " chat's settings, or ask in a chat on their phone."
+    " owner can't be asked here. Say so in a sentence: they can turn on Health statistics (or, for"
+    " what they ate, just its Food log) in this chat's settings, or ask in a chat on their phone."
 )
 OFF_TASK = (
     "Not read: this task isn't allowed the owner's health statistics. Say the task can't read them"
-    " until the owner turns on Health statistics in the task's Without asking."
+    " until the owner turns on Health statistics (or, for what they ate, just its Food log) in"
+    " the task's Without asking."
 )
 HELPERS_FIRST = (
     "Not asked yet: asking ends your turn, which would stop your helpers. Collect them all with"

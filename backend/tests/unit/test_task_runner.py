@@ -50,7 +50,15 @@ def _task(**over: object) -> TaskInfo:
 
 
 class FakeSessions:
+    food_off: list[str]
+
+    async def set_food_log(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
+        if not on:
+            self.food_off.append(session_id)
+        return True
+
     def __init__(self) -> None:
+        self.food_off = []
         self.created: list[dict] = []
         self.touched: list[str] = []
 
@@ -472,12 +480,18 @@ async def test_only_a_jerv_task_reads_its_location_switch() -> None:
 @pytest.mark.asyncio
 async def test_a_task_reads_the_food_log_unless_switched_off_and_only_a_jerv_task() -> None:
     executor = HiddenExecutor()
-    runner = _runner(executor=executor)
+    sessions = FakeSessions()
+    runner = _runner(executor=executor, sessions=sessions)
     await runner.run(OWNER, _task(allowances=TaskAllowances(food_log=False)), trigger="manual")
     await runner.run(OWNER, _task(agent="curator"), trigger="manual")
+    await runner.run(OWNER, _task(), trigger="manual")
+    # Its chat's own switch follows, so a later turn there reads none either; the default
+    # jerv task's chat keeps the column's on.
+    assert sessions.food_off == ["sess-1", "sess-1"]
     assert executor.health == [
         HealthStatsPass(allowed=False, task=True, food=False),
         HealthStatsPass(allowed=False, task=True, food=False),
+        HealthStatsPass(allowed=False, task=True, food=True),
     ]
 
 

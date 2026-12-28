@@ -879,7 +879,8 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
     came back busy is taken back (`{answer: "drop"}`).
   - **Tasks** have their own setting: a *Health statistics* switch in the task's *Without
     asking*, under *Your data* (`OPT_IN_GROUPS`, `tools_on: ["health"]`; moved out of Tools on
-    2026-12-27), off by default. With it off the four tools are hidden from the run.
+    2026-12-27), off by default. With it off the run is offered only the food log, and that only
+    while its Food log switch is on.
   - **The food log** is a part of it with its own switch (owner, 2026-12-27: *"a separate toggle
     … a subsetting of health, meaning if health is allowed then all food is allowed … default to
     on all the time"*). `agent_sessions.food_log` (migration 0410, default true for every chat,

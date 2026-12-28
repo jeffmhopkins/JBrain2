@@ -1108,7 +1108,7 @@ function AllowedFields({
           onToggle={() => set({ foodLog: !draft.foodLog })}
         />
       </div>
-      {draft.toolsOn.length > 0 && !draft.toolsOff.includes("web") && (
+      {(draft.toolsOn.length > 0 || draft.foodLog) && !draft.toolsOff.includes("web") && (
         <p className="ted-hint">
           What a run reads here can reach a web search, like a stop's name in a search for its
           hours. Switch Web off in Tools if the task doesn't need it.
