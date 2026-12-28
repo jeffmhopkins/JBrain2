@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-25
+> **Status:** Living · **Last verified:** 2026-12-28
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/STRIX_HALO_SETUP.md`; later ones are in git.
 
@@ -1499,7 +1499,8 @@ ComfyUI's GPU pool as well as its container's RAM, since the container's figure 
 out. The cost is that ComfyUI can no longer shed a model in the middle of a render, so a long
 ACE-Step XL track may be stopped at the memory floor. Songs therefore cost more than before it: a
 cold 30 s track peaked at 17.2 GB on the standard model (12.5 before) and 26.9 GB on XL (15.8
-before), and the allowances are 18.5 and 28 GB plus 1 GB a minute (`image_gen/catalog.py`). About
+before), and the allowances are 18.5 and 28 GB plus 0.1 GB a minute (`image_gen/catalog.py`), since
+8 min tracks peaked at 17.7 and 21.2 GB (2026-12-28): length costs almost nothing. About
 5 GB of that is RAM in ComfyUI's container that appears while a song is made, cause unknown.
 
 **ROCm's pinned copies stay on.** Later ROCm never pins host pages to copy them on gfx1151, calling
