@@ -53,7 +53,7 @@ export function renderHurricaneMap(container: HTMLElement, data: HuMapData): HuM
   });
   // Always the dark basemap (matching the app UI); the light/dark toggle lives on the
   // interactive location maps, not these cards.
-  addBasemap(map, "dark");
+  addBasemap(map, "dark", { whileVisible: true });
 
   const bounds: L.LatLng[] = [];
 

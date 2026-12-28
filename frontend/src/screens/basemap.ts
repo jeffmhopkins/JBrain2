@@ -38,51 +38,104 @@ function hasWebGL(): boolean {
   );
 }
 
-export function addBasemap(map: L.Map, scheme: TileScheme): Basemap {
+export interface BasemapOptions {
+  /** Hold the map's WebGL context only while the map is on screen. Browsers keep about
+   * sixteen contexts and silently kill the oldest past that, so a chat with many map
+   * cards would blank its earlier ones; each card instead draws as it scrolls in and
+   * frees its context as it scrolls out. */
+  whileVisible?: boolean;
+}
+
+interface GlLayer {
+  remove: () => void;
+  getMaplibreMap: () => {
+    setStyle: (style: Json) => void;
+    on: (event: string, fn: () => void) => void;
+  };
+}
+
+export function addBasemap(
+  map: L.Map,
+  scheme: TileScheme,
+  { whileVisible = false }: BasemapOptions = {},
+): Basemap {
   let current = scheme;
   let gone = false;
-  let glMap: { setStyle: (style: Json) => void } | null = null;
+  let wanted = !whileVisible;
+  let layer: GlLayer | null = null;
+  let loading = false;
+  let observer: IntersectionObserver | null = null;
   map.on("unload", () => {
     gone = true;
+    observer?.disconnect();
   });
 
-  const restyle = (target: { setStyle: (style: Json) => void }, next: TileScheme) => {
+  const restyle = (target: GlLayer, next: TileScheme) => {
     loadStyle(next)
       .then((style) => {
-        if (!gone && current === next) target.setStyle(style);
+        if (!gone && current === next && layer === target) {
+          target.getMaplibreMap().setStyle(style);
+        }
       })
       .catch((err) => console.warn("basemap style unavailable", err));
   };
 
-  const start = async () => {
-    if (!hasWebGL()) return;
-    const first = current;
-    const [{ maplibreGL }, style, maplibre, worker] = await Promise.all([
-      import("@maplibre/maplibre-gl-leaflet"),
-      loadStyle(first),
-      import("maplibre-gl"),
-      import("maplibre-gl/dist/maplibre-gl-worker.mjs?url"),
-      import("maplibre-gl/dist/maplibre-gl.css"),
-    ]);
-    // MapLibre finds its worker beside its own file, which bundling moves; the build
-    // ships the worker as its own asset and this names it.
-    maplibre.setWorkerUrl(worker.default);
-    // The layer needs a view to place itself; a map with no data yet gets one later.
-    map.whenReady(() => {
-      // `unload` fires only for a map that had a view; a removed map has no panes.
-      if (gone || !map.getPane("tilePane")) return;
-      const gl = maplibreGL({ style, attributionControl: false }).addTo(map).getMaplibreMap();
-      glMap = gl;
-      if (current !== first) restyle(gl, current); // toggled while loading
-    });
+  const hide = () => {
+    layer?.remove(); // MapLibre's remove() gives its WebGL context back
+    layer = null;
   };
-  start().catch((err) => console.warn("basemap unavailable", err));
+
+  const show = async () => {
+    if (layer || loading || !hasWebGL()) return;
+    loading = true;
+    try {
+      const first = current;
+      const [{ maplibreGL }, style, maplibre, worker] = await Promise.all([
+        import("@maplibre/maplibre-gl-leaflet"),
+        loadStyle(first),
+        import("maplibre-gl"),
+        import("maplibre-gl/dist/maplibre-gl-worker.mjs?url"),
+        import("maplibre-gl/dist/maplibre-gl.css"),
+      ]);
+      // MapLibre finds its worker beside its own file, which bundling moves; the build
+      // ships the worker as its own asset and this names it.
+      maplibre.setWorkerUrl(worker.default);
+      // The layer needs a view to place itself; a map with no data yet gets one later.
+      map.whenReady(() => {
+        // `unload` fires only for a map that had a view; a removed map has no panes.
+        if (gone || !wanted || layer || !map.getPane("tilePane")) return;
+        const added = maplibreGL({ style, attributionControl: false }).addTo(map) as GlLayer;
+        layer = added;
+        // A context the browser took back stays blank; drop it so the next show
+        // builds a fresh one.
+        added.getMaplibreMap().on("webglcontextlost", () => {
+          if (layer === added) hide();
+        });
+        if (current !== first) restyle(added, current); // toggled while loading
+      });
+    } finally {
+      loading = false;
+    }
+  };
+  const showSafely = () => show().catch((err) => console.warn("basemap unavailable", err));
+
+  if (whileVisible && typeof IntersectionObserver !== "undefined") {
+    observer = new IntersectionObserver((entries) => {
+      wanted = entries.some((e) => e.isIntersecting);
+      if (wanted) void showSafely();
+      else hide();
+    });
+    observer.observe(map.getContainer());
+  } else {
+    wanted = true;
+    void showSafely();
+  }
 
   return {
     setScheme: (next) => {
       if (next === current) return;
       current = next;
-      if (glMap) restyle(glMap, next);
+      if (layer) restyle(layer, next);
     },
   };
 }

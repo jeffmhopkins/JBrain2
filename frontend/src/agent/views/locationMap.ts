@@ -35,7 +35,7 @@ function baseMap(container: HTMLElement, interactive: boolean): L.Map {
   } as L.MapOptions);
   // Inline tool-view maps always use the dark basemap (matching the app UI); the
   // light/dark toggle lives on the interactive maps, not these cards.
-  addBasemap(map, "dark");
+  addBasemap(map, "dark", { whileVisible: true });
   if (interactive) map.attributionControl.addAttribution(MAP_CREDIT);
   return map;
 }

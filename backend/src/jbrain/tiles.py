@@ -24,8 +24,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import shutil
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Protocol
@@ -37,6 +39,9 @@ import structlog
 log = structlog.get_logger()
 
 _TIMEOUT = 15.0
+# The largest asset the box will take from the upstream; a style is ~50 KB, a dense
+# vector tile well under 1 MB. Bounds what a broken or hostile upstream can make it hold.
+_MAX_BYTES = 4 * 1024 * 1024
 _DAY = 86400.0
 # Tiles, fonts and sprites change at most weekly upstream; a month keeps the box quiet
 # while still picking up map edits. A failed refresh serves the stale copy.
@@ -44,7 +49,7 @@ ASSET_MAX_AGE = 30 * _DAY
 # The style names the current tile build, which the upstream rolls weekly.
 STYLE_MAX_AGE = _DAY
 
-# The cache directory under `tile_cache_dir`; anything else there is a retired tile set.
+# The live cache directory under `tile_cache_dir`.
 CACHE_DIR_NAME = "ofm"
 
 # The phone's two schemes and the upstream style each one draws.
@@ -59,6 +64,14 @@ _FONTSTACK = re.compile(r"^[A-Za-z0-9 ,_-]{1,120}$")
 _GLYPH_RANGE = re.compile(r"^\d{1,5}-\d{1,5}$")
 _SPRITE = re.compile(r"^[a-z0-9_]{1,40}/[a-z0-9_]{1,40}(@2x)?\.(json|png)$")
 _SPRITE_BASE = re.compile(r"^[a-z0-9_]{1,40}/[a-z0-9_]{1,40}$")
+# The retired CARTO caches: directories named by the first 8 hex digits of a SHA-1.
+_RETIRED_SET = re.compile(r"^[0-9a-f]{8}$")
+# The top-level style keys the phone gets. Anything else, such as a future key that
+# loads URLs, is left out so the phone is never pointed off the box.
+_STYLE_KEYS = frozenset(
+    {"version", "name", "metadata", "center", "zoom", "bearing", "pitch", "light", "sky"}
+    | {"sources", "layers", "glyphs", "sprite", "transition"}
+)
 
 # Where the rewritten style points the phone. Origin-relative: the client prefixes its
 # own origin, because behind the tunnel the api cannot tell the visitor's scheme.
@@ -106,29 +119,31 @@ class FsMapCache:
     @staticmethod
     def _write(target: Path, data: bytes) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_suffix(target.suffix + ".tmp")
-        tmp.write_bytes(data)
-        tmp.rename(target)  # atomic: a crash never leaves a partial asset served
+        # A temp name per write, so two requests filling the same tile never share one.
+        fd, tmp = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            os.replace(tmp, target)  # atomic: a crash never leaves a partial asset served
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
 
 
-def retire_old_tile_sets(root: str | Path, keep: str = CACHE_DIR_NAME) -> list[str]:
-    """Delete every tile set under `root` but the live one. The CARTO raster caches went
-    first: since CARTO began requiring a key, they had been filling with its "API key
-    required" stamp, cached as if it were the map. Returns the names removed."""
-    base = Path(root)
+def retire_old_tile_sets(root: str | Path) -> list[str]:
+    """Delete the retired CARTO raster caches under `root`: since CARTO began requiring a
+    key, they had been filling with its "API key required" stamp, cached as if it were the
+    map. Only directories named like those caches go, so a misset `root` loses nothing
+    else. Returns the names removed."""
     removed: list[str] = []
     try:
-        children = list(base.iterdir())
+        children = list(Path(root).iterdir())
     except FileNotFoundError:
         return removed
     for child in children:
-        if child.name == keep:
-            continue
-        if child.is_dir():
+        if child.is_dir() and not child.is_symlink() and _RETIRED_SET.match(child.name):
             shutil.rmtree(child, ignore_errors=True)
-        else:
-            child.unlink(missing_ok=True)
-        removed.append(child.name)
+            removed.append(child.name)
     return removed
 
 
@@ -143,12 +158,19 @@ class HttpMapFetcher:
 
     async def fetch(self, url: str) -> bytes | None:
         try:
-            async with httpx.AsyncClient(
-                timeout=_TIMEOUT, transport=self._transport, follow_redirects=True
-            ) as client:
-                resp = await client.get(url, headers={"User-Agent": self._user_agent})
+            # No redirects: every URL is built for the one upstream host, and a redirect
+            # could point the box at anything, its own network included.
+            async with (
+                httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client,
+                client.stream("GET", url, headers={"User-Agent": self._user_agent}) as resp,
+            ):
                 resp.raise_for_status()
-                return resp.content
+                body = bytearray()
+                async for chunk in resp.aiter_bytes():
+                    body.extend(chunk)
+                    if len(body) > _MAX_BYTES:
+                        raise ValueError("map asset too large")
+                return bytes(body)
         except Exception as exc:  # noqa: BLE001 - a map miss must degrade, never 500
             log.warning("tiles.fetch_failed", url=url, error=repr(exc))
             return None
@@ -202,7 +224,9 @@ class MapService:
         template = self._vector_template or await self._learn_vector_template()
         if template is None:
             return None
-        url = template.format(z=z, x=x, y=y)
+        # Plain replacement: the template comes from the upstream, and str.format would
+        # run whatever fields it names.
+        url = template.replace("{z}", str(z)).replace("{x}", str(x)).replace("{y}", str(y))
         return await self._cached(f"v/{z}/{x}/{y}.pbf", url, ASSET_MAX_AGE)
 
     async def relief(self, z: int, x: int, y: int) -> bytes | None:
@@ -236,6 +260,7 @@ class MapService:
         """Point every URL in an upstream style back at this box. A source this proxy
         does not know how to serve is dropped with its layers, so the phone is never
         handed a third-party URL."""
+        style = {k: v for k, v in style.items() if k in _STYLE_KEYS}
         sources: dict[str, Any] = style.get("sources", {})
         kept: dict[str, Any] = {}
         for name, source in sources.items():
@@ -248,7 +273,7 @@ class MapService:
             for layer in style.get("layers", [])
             if "source" not in layer or layer["source"] in kept
         ]
-        if f"{self._upstream}/fonts/" in str(style.get("glyphs", "")):
+        if str(style.get("glyphs", "")).startswith(f"{self._upstream}/fonts/"):
             style["glyphs"] = f"{_LOCAL}/fonts/{{fontstack}}/{{range}}.pbf"
         else:
             style.pop("glyphs", None)
@@ -266,16 +291,20 @@ class MapService:
 
     async def _local_source(self, source: dict[str, Any]) -> dict[str, Any] | None:
         kind = source.get("type")
-        if kind == "vector" and str(source.get("url", "")).startswith(self._upstream):
+        if kind == "vector" and str(source.get("url", "")).startswith(f"{self._upstream}/"):
             tilejson = await self._cached("tilejson.json", source["url"], STYLE_MAX_AGE)
             if tilejson is None:
                 return None
             meta = json.loads(tilejson)
             tiles = meta.get("tiles") or []
-            if not tiles or not str(tiles[0]).startswith(self._upstream):
+            if not tiles or not str(tiles[0]).startswith(f"{self._upstream}/"):
                 return None
             self._vector_template = str(tiles[0])
-            self._vector_max_zoom = int(meta.get("maxzoom", _DEFAULT_VECTOR_MAX_ZOOM))
+            # Never deeper than the tiles really go: a bigger number only invites the
+            # phone to ask the box for tiles that don't exist.
+            self._vector_max_zoom = min(
+                int(meta.get("maxzoom", _DEFAULT_VECTOR_MAX_ZOOM)), _DEFAULT_VECTOR_MAX_ZOOM
+            )
             return {
                 "type": "vector",
                 "tiles": [f"{_LOCAL}/v/{{z}}/{{x}}/{{y}}.pbf"],
@@ -287,7 +316,7 @@ class MapService:
             return {
                 "type": "raster",
                 "tiles": [f"{_LOCAL}/relief/{{z}}/{{x}}/{{y}}.png"],
-                "tileSize": source.get("tileSize", 256),
+                "tileSize": 512 if source.get("tileSize") == 512 else 256,
                 "maxzoom": min(int(source.get("maxzoom", _RELIEF_MAX_ZOOM)), _RELIEF_MAX_ZOOM),
             }
         return None

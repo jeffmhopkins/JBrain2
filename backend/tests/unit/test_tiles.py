@@ -6,7 +6,17 @@ import json
 import os
 import time
 
-from jbrain.tiles import ASSET_MAX_AGE, FsMapCache, MapService, retire_old_tile_sets, valid_tile
+import httpx
+import pytest
+
+from jbrain.tiles import (
+    ASSET_MAX_AGE,
+    FsMapCache,
+    HttpMapFetcher,
+    MapService,
+    retire_old_tile_sets,
+    valid_tile,
+)
 
 UP = "https://maps.example"
 _PBF = b"\x1a\x02vector-tile"
@@ -232,15 +242,93 @@ async def test_unwritable_cache_still_serves_the_asset() -> None:
     assert await svc.relief(3, 2, 3) == _PBF
 
 
-def test_retiring_old_tile_sets_keeps_only_the_live_one(tmp_path) -> None:  # noqa: ANN001
+def test_retiring_old_tile_sets_removes_only_the_carto_caches(tmp_path) -> None:  # noqa: ANN001
     # The CARTO caches held its "API key required" stamp as if it were the map.
     (tmp_path / "ofm" / "v").mkdir(parents=True)
     (tmp_path / "ofm" / "v" / "keep.pbf").write_bytes(_PBF)
     (tmp_path / "1a2b3c4d" / "16" / "1").mkdir(parents=True)
     (tmp_path / "1a2b3c4d" / "16" / "1" / "2.png").write_bytes(b"stamp")
-    (tmp_path / "stray.tmp").write_bytes(b"x")
+    (tmp_path / "photos").mkdir()
+    (tmp_path / "deadbeef.txt").write_bytes(b"x")
     removed = retire_old_tile_sets(tmp_path)
-    assert sorted(removed) == ["1a2b3c4d", "stray.tmp"]
-    assert [p.name for p in tmp_path.iterdir()] == ["ofm"]
+    assert removed == ["1a2b3c4d"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["deadbeef.txt", "ofm", "photos"]
     assert (tmp_path / "ofm" / "v" / "keep.pbf").exists()
     assert retire_old_tile_sets(tmp_path / "missing") == []
+
+
+async def test_upstream_lookalike_hosts_are_not_trusted(tmp_path) -> None:  # noqa: ANN001
+    # `https://maps.example.evil/...` starts with `https://maps.example` but is elsewhere.
+    style = _style()
+    sources = style["sources"]
+    assert isinstance(sources, dict)
+    sources["openmaptiles"] = {"type": "vector", "url": f"{UP}.evil/planet"}
+    style["glyphs"] = f"{UP}.evil/fonts/{{fontstack}}/{{range}}.pbf"
+    raw = await _service(tmp_path, _upstream(style)).style("dark")
+    assert raw is not None
+    out = json.loads(raw)
+    assert "openmaptiles" not in out["sources"] and "glyphs" not in out
+    assert ".evil" not in raw.decode()
+
+
+async def test_the_tilejson_cannot_widen_zoom_or_run_format_fields(tmp_path) -> None:  # noqa: ANN001
+    fetcher = _upstream()
+    fetcher.routes[f"{UP}/planet"] = json.dumps(
+        {"tiles": [f"{UP}/planet/{{z}}/{{x}}/{{y}}.pbf?{{0}}{{z.__class__}}"], "maxzoom": 22}
+    ).encode()
+    fetcher.routes[f"{UP}/planet/5/1/1.pbf?{{0}}{{z.__class__}}"] = _PBF
+    svc = _service(tmp_path, fetcher)
+    raw = await svc.style("dark")
+    assert raw is not None
+    assert json.loads(raw)["sources"]["openmaptiles"]["maxzoom"] == 14
+    assert await svc.vector(15, 0, 0) is None
+    assert await svc.vector(5, 1, 1) == _PBF
+    assert f"{UP}/planet/5/1/1.pbf?{{0}}{{z.__class__}}" in fetcher.calls
+
+
+async def test_unknown_top_level_style_keys_are_dropped(tmp_path) -> None:  # noqa: ANN001
+    style = _style(**{"font-faces": {"x": "https://elsewhere.example/f.ttf"}, "name": "Dark"})
+    raw = await _service(tmp_path, _upstream(style)).style("dark")
+    assert raw is not None
+    out = json.loads(raw)
+    assert "font-faces" not in out and out["name"] == "Dark"
+
+
+def _fetcher(handler) -> HttpMapFetcher:  # noqa: ANN001
+    return HttpMapFetcher("JBrain2 test", transport=httpx.MockTransport(handler))
+
+
+async def test_the_fetcher_sends_its_user_agent_and_returns_the_body() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers["user-agent"])
+        return httpx.Response(200, content=_PBF)
+
+    assert await _fetcher(handler).fetch(f"{UP}/v/1/1/1.pbf") == _PBF
+    assert seen == ["JBrain2 test"]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(302, headers={"location": "http://169.254.169.254/"}),
+        httpx.Response(404),
+        httpx.Response(200, content=b"x" * (4 * 1024 * 1024 + 1)),
+    ],
+    ids=["redirect", "not-found", "too-large"],
+)
+async def test_the_fetcher_refuses_redirects_errors_and_huge_bodies(
+    response: httpx.Response,
+) -> None:
+    assert await _fetcher(lambda _r: response).fetch(f"{UP}/v/1/1/1.pbf") is None
+
+
+async def test_concurrent_writes_of_one_key_leave_a_whole_file(tmp_path) -> None:  # noqa: ANN001
+    import asyncio
+
+    cache = FsMapCache(tmp_path)
+    await asyncio.gather(*(cache.put("v/1/1/1.pbf", bytes([i]) * 1000) for i in range(8)))
+    hit = await cache.get("v/1/1/1.pbf")
+    assert hit is not None and len(hit[0]) == 1000 and len(set(hit[0])) == 1
+    assert [p.name for p in (tmp_path / "v" / "1" / "1").iterdir()] == ["1.pbf"]

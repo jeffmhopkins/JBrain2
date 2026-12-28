@@ -3,11 +3,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const setStyle = vi.fn();
 const added: unknown[] = [];
+const removed: unknown[] = [];
+const glHandlers: Record<string, () => void> = {};
 vi.mock("@maplibre/maplibre-gl-leaflet", () => ({
   maplibreGL: (options: unknown) => ({
     addTo: () => {
       added.push(options);
-      return { getMaplibreMap: () => ({ setStyle }) };
+      return {
+        remove: () => removed.push(options),
+        getMaplibreMap: () => ({
+          setStyle,
+          on: (event: string, fn: () => void) => {
+            glHandlers[event] = fn;
+          },
+        }),
+      };
     },
   }),
 }));
@@ -48,6 +58,7 @@ describe("addBasemap", () => {
 
   beforeEach(() => {
     added.length = 0;
+    removed.length = 0;
     setStyle.mockClear();
     fetchMock = vi.fn(async (url: string) => {
       const scheme = /style\/(\w+)\.json/.exec(url)?.[1] ?? "";
@@ -132,6 +143,57 @@ describe("addBasemap", () => {
       await vi.waitFor(() => expect(warn).toHaveBeenCalled());
       expect(added).toEqual([]);
       warn.mockRestore();
+    });
+
+    it("rebuilds after the browser takes its context back", async () => {
+      addBasemap(map, "dark");
+      await vi.waitFor(() => expect(added).toHaveLength(1));
+      glHandlers.webglcontextlost?.();
+      expect(removed).toHaveLength(1);
+    });
+
+    describe("while visible", () => {
+      let fire: (visible: boolean) => void = () => {};
+      let disconnected = false;
+      beforeEach(() => {
+        disconnected = false;
+        vi.stubGlobal(
+          "IntersectionObserver",
+          class {
+            constructor(cb: (entries: { isIntersecting: boolean }[]) => void) {
+              fire = (visible) => cb([{ isIntersecting: visible }]);
+            }
+            observe() {}
+            disconnect() {
+              disconnected = true;
+            }
+          },
+        );
+      });
+
+      it("draws only on screen and gives the context back off screen", async () => {
+        addBasemap(map, "dark", { whileVisible: true });
+        await flush();
+        expect(fetchMock).not.toHaveBeenCalled();
+        fire(true);
+        await vi.waitFor(() => expect(added).toHaveLength(1));
+        fire(false);
+        expect(removed).toHaveLength(1);
+        fire(true);
+        await vi.waitFor(() => expect(added).toHaveLength(2));
+        map.remove();
+        expect(disconnected).toBe(true);
+        map = L.map(document.createElement("div")); // for afterEach
+      });
+
+      it("skips a card that scrolled away before its map loaded", async () => {
+        addBasemap(map, "dark", { whileVisible: true });
+        fire(true);
+        fire(false);
+        await flush();
+        await flush();
+        expect(added).toEqual([]);
+      });
     });
   });
 });
