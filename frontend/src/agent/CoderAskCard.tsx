@@ -4,6 +4,7 @@
 // message. The agent has ended its turn to wait, so the answer is simply the next turn.
 
 import { type ReactNode, createContext, useContext } from "react";
+import type { CardAnswer } from "./cardAnswers";
 import type { ViewProps } from "./views/registry";
 
 export interface CoderAskState {
@@ -12,6 +13,8 @@ export interface CoderAskState {
   /** What the owner wrote next, once they did: the card shows it as the answer. */
   answer: string | undefined;
   send: (text: string) => void;
+  /** An approval card's tap: starts the turn with no bubble of the owner's (`cardAnswers.ts`). */
+  sendCard?: (text: string, answer: CardAnswer) => void;
 }
 
 /** Set per assistant turn by the transcript; absent, a card only reads. */

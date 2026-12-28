@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.agent import chat_shares
+from jbrain.agent import card_answers, chat_shares
 from jbrain.agent.chat_message_pass import ASK_BACK
 from jbrain.agent.foodlogtools import LOG_FOOD, MEAL_CARD_VIEW
 from jbrain.agent.relay_questions import QUESTION_VIEW
@@ -100,6 +100,8 @@ async def view_chat_share(
                 turn_out(t).model_copy(update={"plan": None, "seq": 0, "at": None, "meta": None})
             )
             for t in chat.turns
+            # A card's tap the owner never typed: the visitor sees the card, as the owner does.
+            if not (t.role == "user" and (t.meta or {}).get(card_answers.META_KEY))
         ],
     )
 

@@ -700,10 +700,12 @@ picture's corner. Fixed:
    ask card shows each file's short id (`att:<id8>`) and size, so two files named alike differ.
 6. **Dave hears the card's answer.** An Allow or Don't is kept (`chat_widget_answers`) and his
    next turn in the chat starts with a data-framed line per answer, told once and recorded with
-   the turn. A tap on the chat's last turn, with nothing running, also sends the owner's reply
-   (*I allowed the widget falcon9-next-launch. Run it.*, or Don't in his words, naming the
-   widget by its slug, never its title, which a turn after outside text may have written; from `WidgetApproval.tsx` through the transcript's
-   `CoderAskContext`), so Dave carries on and runs what was just allowed; an older card answered
+   the turn. A tap on the chat's last turn, with nothing running, also starts the turn as the
+   card's answer (`card_answer: "widget_allow"` with the widget's slug, from `WidgetApproval.tsx`
+   through the transcript's `CoderAskContext`): the box writes *I allowed the widget
+   falcon9-next-launch. Run it.* (or Don't), naming the widget by its slug, never its title,
+   which a turn after outside text may have written, and marks the turn so the chat draws no
+   bubble in the owner's voice (owner, 2026-12-28). So Dave carries on and runs what was just allowed; an older card answered
    later stays a tap (owner, 2026-12-28: he tapped Allow and nothing resumed). Best-effort: an
    answer is marked told when that turn reads it, so a turn that fails right after loses the line
    (the card still shows the answer).

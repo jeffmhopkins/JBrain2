@@ -7,6 +7,7 @@
 import { type ReactNode, createContext, useContext, useState } from "react";
 import { ApiError, api } from "../api/client";
 import { SettingRow, SettingSheet } from "./SettingRow";
+import { answeredAsks } from "./cardAnswers";
 import type { TranscriptMessage } from "./transcript";
 import type { AgentSession, HealthStatsAnswer, SessionPolicy } from "./types";
 import type { FullBrain } from "./useFullBrain";
@@ -14,7 +15,7 @@ import type { ViewProps } from "./views/registry";
 
 export const HEALTH_ASK_VIEW = "health_stats_ask";
 
-/** What the reply the tap starts says, in the owner's voice: the tap is his. */
+/** The words the turn a tap starts carries (the box writes the same; no bubble is drawn). */
 export const HEALTH_REPLY: Record<HealthStatsAnswer, string> = {
   once: "Go ahead and read my health statistics, just this once.",
   chat: "Go ahead and read my health statistics in this chat.",
@@ -41,6 +42,8 @@ export interface HealthStats {
   on: boolean;
   /** The card whose buttons still answer; every other one only reads. */
   waiting: string | null;
+  /** Each card's answer, by its ask id: the tap that followed it. */
+  answered: Map<string, "once" | "chat">;
   busy: boolean;
   error: string;
   answer: (answer: HealthStatsAnswer) => void;
@@ -59,6 +62,7 @@ export function useHealthStats(fb: FullBrain, onScreen: boolean): HealthStats | 
     chatId,
     on: chat.health_stats === true,
     waiting: waitingAsk(fb.messages),
+    answered: answeredAsks(fb.messages, HEALTH_ASK_VIEW, "health"),
     busy,
     error,
     answer: (given) => {
@@ -68,7 +72,9 @@ export function useHealthStats(fb: FullBrain, onScreen: boolean): HealthStats | 
         try {
           await api.answerHealthStats(chatId, given);
           if (given === "chat") fb.reloadSessions();
-          if (!(await fb.send(HEALTH_REPLY[given]))) {
+          // The tap is the answer: the box writes the turn's words and no bubble is drawn.
+          const kind = given === "once" ? "health_once" : "health_chat";
+          if (!(await fb.send(HEALTH_REPLY[given], { cardAnswer: { kind } }))) {
             // The reply a Just once was for never started: take the pass back so a later
             // turn doesn't read under it.
             if (given === "once") await api.answerHealthStats(chatId, "drop");
@@ -108,7 +114,17 @@ export function HealthStatsAsk({ data }: ViewProps): ReactNode {
   const askId = typeof data.ask_id === "string" ? data.ask_id : null;
   const mine = st !== null && st.chatId === data.session_id;
   const live = mine && !st.on && askId !== null && st.waiting === askId;
-  const chip = mine && st.on ? "On in this chat" : live ? "Needs your OK" : "Asked";
+  const given = mine && askId !== null ? st.answered.get(askId) : undefined;
+  const chip =
+    mine && st.on
+      ? "On in this chat"
+      : live
+        ? "Needs your OK"
+        : given === "once"
+          ? "Allowed once"
+          : given === "chat"
+            ? "Allowed in this chat"
+            : "Asked";
   return (
     <div className="plan-card pc-card">
       <div className="plan-head">

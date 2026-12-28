@@ -56,6 +56,7 @@ function shown(st: Partial<LocationAccess> | null, askId = "a2") {
           chatId: "s1",
           on: false,
           waiting: "a2",
+          answered: new Map(),
           busy: false,
           error: "",
           answer: vi.fn(),
@@ -92,6 +93,17 @@ describe("location card", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("says what the owner chose once he tapped", () => {
+    shown({ waiting: null, answered: new Map([["a2", "once" as const]]) });
+    expect(screen.getByText("Allowed once")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("says Allowed in this chat after All chat, once the switch is off again", () => {
+    shown({ waiting: null, answered: new Map([["a2", "chat" as const]]) });
+    expect(screen.getByText("Allowed in this chat")).toBeInTheDocument();
+  });
+
   it("an older card has no buttons", () => {
     shown({}, "a1");
     expect(screen.queryByRole("button")).toBeNull();
@@ -119,7 +131,11 @@ describe("useLocationAccess", () => {
     const { result } = renderHook(() => useLocationAccess(brain, true));
     expect(result.current?.waiting).toBe("a1");
     act(() => result.current?.answer("once"));
-    await waitFor(() => expect(brain.send).toHaveBeenCalledWith(LOCATION_REPLY.once));
+    await waitFor(() =>
+      expect(brain.send).toHaveBeenCalledWith(LOCATION_REPLY.once, {
+        cardAnswer: { kind: "location_once" },
+      }),
+    );
     expect(answer).toHaveBeenCalledWith("s1", "once");
     expect(brain.reloadSessions).not.toHaveBeenCalled();
   });
@@ -129,7 +145,11 @@ describe("useLocationAccess", () => {
     const brain = fb();
     const { result } = renderHook(() => useLocationAccess(brain, true));
     act(() => result.current?.answer("chat"));
-    await waitFor(() => expect(brain.send).toHaveBeenCalledWith(LOCATION_REPLY.chat));
+    await waitFor(() =>
+      expect(brain.send).toHaveBeenCalledWith(LOCATION_REPLY.chat, {
+        cardAnswer: { kind: "location_chat" },
+      }),
+    );
     expect(brain.reloadSessions).toHaveBeenCalled();
   });
 

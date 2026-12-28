@@ -158,6 +158,18 @@ async def test_chat_share_api_end_to_end(
         assert [t["content"] for t in later["turns"]][-1] == "A follow-up."
         # A Coder turn's plan is the owner's own working state: a share leaves it out.
         assert later["turns"][-1]["plan"] is None
+        # A card's tap the owner never typed is left out, as his own chat draws no bubble.
+        await transcript.record_exchange(
+            owner,
+            session_id=sid,
+            run_id=None,
+            user_text="I allowed the widget iss. Run it.",
+            assistant_text="Here it is.",
+            tools=[],
+            user_meta={"card_answer": "widget_allow"},
+        )
+        tapped = public.get(f"/api/chat-share/{token}").json()
+        assert [t["content"] for t in tapped["turns"]][-2:] == ["A follow-up.", "Here it is."]
 
         # Favicons: a host the chat reached is served (either spelling); any other 404s
         # without the box fetching it.
@@ -175,9 +187,12 @@ async def test_chat_share_api_end_to_end(
         assert client.post("/api/auth/session", json={"owner_key": key}).status_code == 204
         # The owner's own reopen does show it.
         mine = client.get(f"/api/sessions/{sid}/transcript").json()
-        assert mine[-1]["plan"] == plan
-        # Two page loads counted; favicon lookups are not views.
-        assert client.get(f"/api/sessions/{sid}/shares").json()[0]["view_count"] == 2
+        (follow_up,) = [t for t in mine if t["content"] == "A follow-up."]
+        assert follow_up["plan"] == plan
+        # And the card's tap, marked, which its chat draws no bubble for.
+        assert mine[-2]["meta"] == {"card_answer": "widget_allow"}
+        # Three page loads counted; favicon lookups are not views.
+        assert client.get(f"/api/sessions/{sid}/shares").json()[0]["view_count"] == 3
 
         assert client.delete(f"/api/sessions/shares/{share_id}").status_code == 204
         assert client.delete(f"/api/sessions/shares/{share_id}").status_code == 404
