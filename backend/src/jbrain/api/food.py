@@ -572,8 +572,8 @@ async def delete_burned(principal: PrincipalDep, food: FoodRepoDep) -> Response:
 MAX_SLEEP_NIGHTS = 400
 MAX_SLEEP_SESSIONS = 2000
 MAX_HEART_DAYS = 400
-# A day's slices: a day of minutes at most (the phone sends five-minute ones), and across one
-# request no more than two months of them, since only the recent days carry any.
+# A day's slices: a day of minutes at most (the phone's one-minute averages), and across one
+# request room for the page's largest send, a week of minutes (10,080) when it fills older days.
 MAX_HEART_SAMPLES = 1440
 MAX_HEART_SAMPLES_TOTAL = 62 * 288
 # Stages across one /sleep request: each session is capped at MAX_STAGES, but 2,000 sessions

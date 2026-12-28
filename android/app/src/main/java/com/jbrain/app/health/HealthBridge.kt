@@ -54,9 +54,9 @@ class HealthBridge(
 
         /** Each local day from [from] to [to] with heart-rate figures, by whichever of resting and
          * all-day heart rate the owner has granted; a day with no reading is absent. With all-day
-         * heart rate held, each that is among the last [SAMPLE_DAYS] days ending today also
-         * carries its [SAMPLE_MINUTES]-minute averages, which draw the night sheet's line. */
-        fun heart(from: LocalDate, to: LocalDate): Map<LocalDate, Heart>
+         * heart rate held, each from [slicesFrom] on also carries its [SAMPLE_MINUTES]-minute
+         * averages, which draw the night sheet's and the day's heart lines. */
+        fun heart(from: LocalDate, to: LocalDate, slicesFrom: LocalDate): Map<LocalDate, Heart>
     }
 
     /** A sleep session, with Health Connect's own stage codes ([STAGES]). */
@@ -182,7 +182,14 @@ class HealthBridge(
                 if (available != Availability.READY) return failed(available.name)
                 val (from, to) = range(args) ?: return failed(BAD_RANGE)
                 if (HEART_READS.none { it in source.granted() }) return failed(NOT_GRANTED)
-                val read = runCatching { source.heart(from, to) }.getOrElse { return failed(UNREADABLE) }
+                // A day of minutes is 1,440 slices, so a routine sync carries only the days a late
+                // watch sync can still change; the page asks for `all` once, a week at a time.
+                val slicesFrom = if (args.optString("minutes") == MINUTES_ALL) {
+                    from
+                } else {
+                    maxOf(from, today().minusDays(RECENT_SLICE_DAYS - 1))
+                }
+                val read = runCatching { source.heart(from, to, slicesFrom) }.getOrElse { return failed(UNREADABLE) }
                 val days = JSONArray()
                 read.toSortedMap().forEach { (day, heart) ->
                     if (day < from || day > to) return@forEach
@@ -229,7 +236,10 @@ class HealthBridge(
         }
         // `history`: Health Connect gives more than its 30 days before the first grant, so the page
         // can read the watch's year once (the backfill).
+        // `minutes`: this app reads heart rate by the minute and takes `minutes: all`, so the page
+        // fills the stored days' lines once; an older app's would only be its 5-minute ones again.
         return o.put("granted", calories).put("scope", scope).put("history", HISTORY in held).put("types", types(held))
+            .put("minutes", true)
     }
 
     /** The sessions whose night (the local day each ended on, by its own offset when it has one)
@@ -408,10 +418,13 @@ class HealthBridge(
         val MAX_SESSION: Duration = Duration.ofHours(24)
         const val MIN_BPM = 20.0
         const val MAX_BPM = 250.0
-        /** The night sheet's line: slices this long, on this many recent days (a backfill's older
-         * days read none), and no more slices on a day than a day of minutes. */
-        const val SAMPLE_MINUTES = 5L
-        const val SAMPLE_DAYS = 31L
+        /** The heart lines: slices this long, the Google Health app's own line being finer still
+         * (2026-12-28 `health.probe`: a sample every 2 s); on a routine sync the last this many days
+         * only, unless the page asks for [MINUTES_ALL]; and no more slices on a day than a day of
+         * minutes. */
+        const val SAMPLE_MINUTES = 1L
+        const val RECENT_SLICE_DAYS = 3L
+        const val MINUTES_ALL = "all"
         const val MAX_SAMPLES = 1440
     }
 }
