@@ -366,9 +366,11 @@ async def start_turn(
         maker, sessions, owner_ctx, principal.subject_id, agent, fresh=fresh
     )
     body = agent_api.ChatRequest(session_id=session_id, message=heard, spoken=True)
-    # His own desk panel, asked of Postgres again rather than trusted from the route: only a
-    # `display` he switched on is his voice (owner, 2026-12-28: "the desk panel that I talk to,
-    # that it's not the kid's desk panel, is always just me"). The twins' panels are `jpet`.
+    # Asked of Postgres again rather than trusted from the route: ANY `display` panel he switched
+    # the agent on for is his voice (owner, 2026-12-28: "the desk panel that I talk to, that it's
+    # not the kid's desk panel, is always just me"); today that is only his desk panel. The
+    # twins' panels are `jpet` and never pass. Switching the agent on for another display is
+    # what makes it speak as him.
     body._owner_voice = await agent_allowed(maker, principal)  # noqa: SLF001
     return await chat_turn(request, owner, body)
 

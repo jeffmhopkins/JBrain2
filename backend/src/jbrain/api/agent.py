@@ -436,8 +436,9 @@ class ChatRequest(BaseModel):
     # watch's `{"talk_began": iso}` on a talk's first turn (`api/watch_talk.py`). Private, so
     # only the box's own callers set it; no request body can.
     _user_marker: dict[str, Any] | None = PrivateAttr(default=None)
-    # Set only by the box's own voice callers, after their own device check: the owner's desk
-    # panel (`panel_agent.start_turn`, behind `agent_allowed`) or his enrolled watch
+    # Set only by the box's own voice callers, after their own device check: any display panel
+    # he switched the agent on for (`panel_agent.start_turn`, behind `agent_allowed`; today his
+    # desk panel) or his enrolled watch
     # (`watch_talk`, behind `OwnerDeviceGuard`). Private, so no request body can claim it: a
     # `spoken` turn without it is a voice from a device nobody vouched for.
     _owner_voice: bool = PrivateAttr(default=False)

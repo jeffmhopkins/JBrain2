@@ -889,8 +889,9 @@ confirmation would be fine"*.
   total just read out, by the same mark), undo (an undo word, from the answer just before),
   favourite, kcal or barcode logs as a typed one would, under every other check unchanged.
 - **Which voice is his is the server's call, never the model's.** `ToolContext.owner_voice` is
-  set only from the private `ChatRequest._owner_voice`, which no request body can set: the desk
-  panel's turn sets it from `panel_agent.agent_allowed` asked again at the turn's start (the
+  set only from the private `ChatRequest._owner_voice`, which no request body can set: a panel's
+  turn sets it, for any display panel he switched the agent on for (today only his desk panel;
+  switching it on for another display makes that one speak as him), from `panel_agent.agent_allowed` asked again at the turn's start (the
   caller is a `device_key` whose subject was flashed as a `display` and whose
   `endpoint_panel.agent_access` the owner switched on, read under the panel's own RLS context);
   the watch's turn sets it because `OwnerDeviceGuard` matched an enrolled, confirmed owner device
@@ -902,14 +903,15 @@ confirmation would be fine"*.
 - **No migration.** The panel's flag is the `display` role and the agent switch the panel already
   has; the watch's is its enrolment.
 - **The tool text is `log_food` v3**: with the Food log on, his spoken yes, undo or clear-cut
-  entry from his own panel or watch acts like a typed one, and the tool, not the model, knows
+  entry from a display panel he switched the agent on for, or his watch, acts like a typed one, and the tool, not the model, knows
   the device; otherwise Jerv says it waits on the phone.
-- **Tests:** `test_food_log_tool_pg.py` (his watch or phone and his desk panel: a spoken yes, undo,
-  kcal and favourite log, a bare no doesn't undo; the twins' panel and an unknown device: yes, no
-  and kcal held; his spoken yes to a stale total asked again; the Food log off still refuses his
+- **Tests:** `test_food_log_tool_pg.py` (his own device's voice: a spoken yes, undo, kcal and
+  favourite log, a bare no doesn't undo; any other voice: yes, no and kcal held; his spoken yes to a stale total asked again; the Food log off still refuses his
   own voice), `test_panel_owner_pg.py` (only his switched-on `display` sets the flag, not a
   display left off or a `jpet` with the flag on its row), `test_watch_talk.py` (every watch turn
-  sets it; no request body can) and `test_agent_loop.py` (only a spoken turn carries it to tools).
+  sets it; no request body can), `test_agent_api.py` (the real `/chat` hands a probe tool the flag
+  when the box set it, and not for a body that only says spoken) and `test_agent_loop.py` (only a
+  spoken turn carries it to tools).
 
 ### After F6 · the owner's first morning (2026-12-27)
 
@@ -1347,8 +1349,8 @@ As built (`food/analyze.py`, migration `food_meal_analysis`):
 - Whether tracker notes should skip fact extraction entirely (F5). Today a weigh-in can still
   land a `bodyweight` fact, which the floor files in `health`.
 - Whether a spoken "yes" at the desk panel is enough to log a meal Jerv counted aloud. With the
-  Food log on he decided (2026-12-28): yes, from his own panel or watch ("Spoken confirmation"
-  under F6). With it off, the card's spoken yes stays **off**. Proposals are never approved from
-  the panel.
+  Food log on he decided (2026-12-28): yes, from a display panel he switched the agent on for,
+  or his watch ("Spoken confirmation" under F6). With it off, the card's spoken yes stays
+  **off**. Proposals are never approved from the panel.
 - Whether more Health Connect types (steps, workouts, SpO₂) are copied to the box later (F5 adds
   only sleep and heart rate).

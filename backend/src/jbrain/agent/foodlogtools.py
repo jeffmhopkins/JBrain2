@@ -26,9 +26,10 @@ ask-back, task run or plan continuation, none of which carry `owner_words`). Wit
 log on, the total must also be the one the answer before read out, by the tool's own mark on
 its stored result. With the Food log off nothing spoken acts at once (`SPOKEN_APPROVAL`).
 With it on, a spoken yes, undo or clear-cut entry acts as a typed one only when the server traced
-the voice to the owner's own device (`ToolContext.owner_voice`: his desk panel or his enrolled
-watch or phone; owner, 2026-12-28: "the desk panel that I talk to, that it's not the kid's desk
-panel, is always just me"); any other voice is held for the screen. "Clear-cut" is checked
+the voice to the owner's own device (`ToolContext.owner_voice`: any display panel he switched
+the agent on for, today only his desk panel, or his enrolled watch or phone; owner,
+2026-12-28: "the desk panel that I talk to, that it's not the kid's desk panel, is always just
+me"); any other voice is held for the screen. "Clear-cut" is checked
 the same way: every number the entry rests on is in the owner's own short, latest message
 beside its unit, never only in the model's call.
 
@@ -950,9 +951,9 @@ def build_food_log_handlers(
 
     def spoken_waits(what: str) -> ToolOutput:
         return ToolOutput(
-            f"A spoken {what} doesn't act from this device: only his own desk panel or his "
-            "enrolled watch or phone is known to be him. Ask him to type it in this chat on his "
-            "phone, or to use Today on the Food page.",
+            f"A spoken {what} doesn't act from this device: only a display panel he switched "
+            "the agent on for, or his enrolled watch or phone, is known to be him. Ask him to "
+            "type it in this chat on his phone, or to use Today on the Food page.",
             result_brief="waiting on the phone",
         )
 

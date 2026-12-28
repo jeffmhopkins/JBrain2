@@ -1023,8 +1023,9 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   With the Food log on, a spoken yes, undo, favourite, kcal or barcode acts as a typed one when
   the server traced the voice to the owner's own device (`ToolContext.owner_voice`, set only by
   the box's voice callers through the private `ChatRequest._owner_voice`, which no request body
-  can set): his desk panel, a `display` whose `endpoint_panel.agent_access` he switched on,
-  re-asked of Postgres at each turn's start (`panel_agent.start_turn` → `agent_allowed`), or his
+  can set): any display panel he switched the agent on for (a `display` whose
+  `endpoint_panel.agent_access` is on; today only his desk panel, so switching it on for another
+  display makes that one speak as him), re-asked of Postgres at each turn's start (`panel_agent.start_turn` → `agent_allowed`), or his
   enrolled, confirmed watch or phone matched by `OwnerDeviceGuard` (`watch_talk`). Owner,
   2026-12-28: *"the desk panel that I talk to, that it's not the kid's desk panel, is always just
   me"*. The twins' `jpet` panels, a panel he never switched on, and a body that only says

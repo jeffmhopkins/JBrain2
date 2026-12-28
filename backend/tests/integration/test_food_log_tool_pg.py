@@ -1116,18 +1116,14 @@ async def test_a_spoken_clear_cut_entry_is_held_for_the_screen(
     assert "Held, NOT logged" in bar and not await w.approved(await _meal_of(w, sid, run))
 
 
-# Where a spoken turn came from, as the server traced it (`ToolContext.owner_voice`): his
-# enrolled watch or phone (`watch_talk`, `OwnerDeviceGuard`) and his own switched-on desk panel
-# (`panel_agent.agent_allowed`) are his; the twins' `jpet` panels and a body that only says it
-# was spoken are not (test_panel_owner_pg.py, test_watch_talk.py prove each source's flag).
-OWNER_VOICES = [
-    pytest.param({"spoken": True, "owner_voice": True}, id="owner's watch or phone"),
-    pytest.param({"spoken": True, "owner_voice": True}, id="owner's desk panel"),
-]
-OTHER_VOICES = [
-    pytest.param({"spoken": True}, id="twins' panel"),
-    pytest.param({"spoken": True}, id="unknown device"),
-]
+# Where a spoken turn came from, as the server traced it (`ToolContext.owner_voice`). The tool
+# sees one flag, so one param each: which sources set it (his enrolled watch or phone through
+# `OwnerDeviceGuard`, a display panel he switched the agent on for through
+# `panel_agent.agent_allowed`) and which never do (the twins' `jpet` panels, a display left off,
+# a body that only says it was spoken) is proven per source in test_panel_owner_pg.py,
+# test_watch_talk.py and test_agent_api.py.
+OWNER_VOICES = [pytest.param({"spoken": True, "owner_voice": True}, id="owner's device")]
+OTHER_VOICES = [pytest.param({"spoken": True}, id="any other device")]
 
 
 @pytest.mark.parametrize("voice", OWNER_VOICES)

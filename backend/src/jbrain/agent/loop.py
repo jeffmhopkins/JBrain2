@@ -618,8 +618,8 @@ class ToolContext:
     # A turn whose answer is read aloud (the desk panel, the watch) and the helpers it starts:
     # a tool that holds health data refuses there, since a room can hear what a screen hides.
     spoken: bool = False
-    # A spoken turn the SERVER traced to the owner's own device: his desk panel (a `display`
-    # whose agent switch he turned on, `panel_agent.agent_allowed`) or his enrolled watch or
+    # A spoken turn the SERVER traced to the owner's own device: any `display` panel he switched
+    # the agent on for (`panel_agent.agent_allowed`; today his desk panel) or his enrolled watch or
     # phone (`OwnerDeviceGuard`). Never from a request body or the model; helpers never carry
     # it. The Food log lets such a turn's yes, undo or clear-cut entry act as a typed one.
     owner_voice: bool = False
