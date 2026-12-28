@@ -1247,7 +1247,9 @@ def test_brain_makes_things_on_the_box_and_never_reaches_the_web() -> None:
     curator = AGENTS["curator"]
     admitted = registry.allowed_names(_EVERY_SCOPE, curator.tools, curator.extra_tools)
     assert BRAIN_MAKE_TOOLS <= JERV_TOOLS
-    assert {"canvas", "widget", "make_video", "generate_music", "generate_image"} <= admitted
+    # The owner's test case: a heart-rate chart page drawn in a Brain chat (2026-12-28).
+    assert {"read_heart_rate", "run_python", "pad_write", "canvas"} <= admitted
+    assert {"widget", "make_video", "generate_music", "generate_image"} <= admitted
     reaches_out = {
         *WEB_TOOLS,
         "fetch_image",
