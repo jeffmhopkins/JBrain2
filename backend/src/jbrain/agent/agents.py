@@ -347,6 +347,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # A picture on one of the house's TVs (agent/casttools.py). `web`-gated for the gate:
         # each cast waits on the owner's card unless he allowed that TV for the chat.
         "cast_to_tv",
+        # One of the owner's Tiles plays its song from the box's Bluetooth (agent/tiletools.py,
+        # TILE_TRACKERS_PLAN.md T4). `web`-gated for the gate: owner only, and only a sound.
+        "ring_tile",
         # The owner's pan/tilt cameras on the house network (agent/cameratools.py): a still,
         # and a move. `web`-gated; both run uncarded on a camera switched on in the chat (its
         # Settings tab, agent/camerachat.py) and ask once on one switched off. A move needs no

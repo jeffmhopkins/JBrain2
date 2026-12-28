@@ -57,6 +57,20 @@ export function TileLine({ t }: { t: Tiles }): ReactNode {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ringing, setRinging] = useState<string | null>(null);
+  const [rang, setRang] = useState<string | null>(null);
+
+  function ring(id: string) {
+    setRang(null);
+    setRinging(id);
+    void api
+      .ringTile(id)
+      .then((r) => setRang(r.message))
+      .catch((err: unknown) =>
+        setRang(err instanceof Error ? err.message : "Couldn't reach the box."),
+      )
+      .finally(() => setRinging(null));
+  }
 
   function run(work: Promise<TileSettings>) {
     setError(null);
@@ -157,9 +171,31 @@ export function TileLine({ t }: { t: Tiles }): ReactNode {
         <ul className="settings-meta" aria-label="Linked Tiles">
           {tiles.tiles.map((tile, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: two Tiles can share a name.
-            <li key={i}>{tile.name}</li>
+            <li key={i}>
+              {tile.name}
+              {tile.id && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="seg"
+                    aria-label={`Ring ${tile.name}`}
+                    disabled={ringing !== null}
+                    onClick={() => tile.id && ring(tile.id)}
+                  >
+                    {ringing === tile.id ? "Ringing…" : "Ring"}
+                  </button>
+                </>
+              )}
+            </li>
           ))}
         </ul>
+      )}
+      {tiles?.linked && (
+        <output className="settings-meta">
+          {rang ??
+            "Ring plays a Tile's song from the box, so it has to be near the box. It takes about 20 seconds."}
+        </output>
       )}
       {error && (
         <p className="settings-meta settings-error" role="alert">

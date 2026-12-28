@@ -2790,7 +2790,14 @@ export interface TileSettings {
   email: string;
   password_present: boolean;
   linked: boolean;
-  tiles: { name: string; archetype: string }[];
+  /** `id` is absent from a box older than the Ring button. */
+  tiles: { id?: string; name: string; archetype: string }[];
+}
+
+/** POST /api/tile-trackers/{id}/ring: what ringing one Tile from the box came to. */
+export interface TileRingResult {
+  status: "rang" | "not_heard" | "busy" | "limited" | "no_radio" | "failed";
+  message: string;
 }
 
 /** Result of POST /api/settings/reddit/test: a token fetched and one post read. */
@@ -9238,6 +9245,14 @@ export const api = {
   async linkTiles(creds: { email?: string; password?: string }): Promise<TileSettings> {
     const response = await request("/api/settings/tiles/link", jsonInit("POST", creds));
     return (await response.json()) as TileSettings;
+  },
+
+  async ringTile(id: string): Promise<TileRingResult> {
+    const response = await request(
+      `/api/tile-trackers/${encodeURIComponent(id)}/ring`,
+      jsonInit("POST", {}),
+    );
+    return (await response.json()) as TileRingResult;
   },
 
   async unlinkTiles(): Promise<TileSettings> {

@@ -72,6 +72,7 @@ from jbrain.agent.jmolt_night import (
 from jbrain.agent.jmolt_sweep import JmoltSweep, run_jmolt_sweep_loop
 from jbrain.agent.jstreamtools import build_jstream_handlers
 from jbrain.agent.kept_artifacts import KeptArtifactRepo
+from jbrain.agent.locationtools import chat_location_switch
 from jbrain.agent.loop import ToolHandler
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryRepo, MemoryService
@@ -109,6 +110,7 @@ from jbrain.agent.sdrtools import build_sdr_handlers
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.agent.streamtools import build_stream_handlers
 from jbrain.agent.task_pads import TaskPads
+from jbrain.agent.tiletools import build_tile_ring_handlers
 from jbrain.agent.tool_artifacts import ToolArtifactRepo
 from jbrain.agent.transcribetools import build_transcribe_handlers
 from jbrain.agent.transcript_store import AgentTranscript
@@ -469,6 +471,7 @@ from jbrain.theme_backgrounds import BackgroundPainter, SqlPictureRows
 from jbrain.theme_store import ThemeStore
 from jbrain.tile_trackers.listener import BoxListener, run_tile_listener_loop
 from jbrain.tile_trackers.places import TilePlaces, home_spot
+from jbrain.tile_trackers.ring import TileRinger
 from jbrain.tile_trackers.sightings import SqlSightings
 from jbrain.tiles import FsTileCache, HttpTileFetcher, TileService, TileSet, tile_cache_namespace
 from jbrain.toolreview.announce import run_announce_loop
@@ -2134,6 +2137,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             cameras=lambda ctx: load_cameras(settings_store, ctx),
             briefings=app.state.briefing_casts,
         )
+        # Ringing a Tile (TILE_TRACKERS_PLAN.md T4), from Jerv and the Settings screen: the
+        # supervisor client is made later in startup, so it is looked up at each ring.
+        app.state.tile_ringer = TileRinger(
+            settings_store,
+            lambda: getattr(app.state, "supervisor_client", None),
+            settings.supervisor_token,
+        )
         app.state.agent_registry = build_registry(
             app.state.search_service,
             app.state.notes_repo,
@@ -2185,6 +2195,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             crop_handlers=crop_handlers,
             panel_handlers=panel_handlers,
             cast_handlers=cast_handlers,
+            tile_ring_handlers=build_tile_ring_handlers(
+                app.state.tile_ringer, chat_location_switch(maker)
+            ),
             gmail_handlers=gmail_handlers,
             minecraft_handlers={
                 **build_minecraft_handlers(maker, settings, settings_store),

@@ -102,4 +102,42 @@ describe("TileLine", () => {
     await screen.findByLabelText("Linked Tiles");
     expect(screen.queryByRole("button", { name: "Listen with this phone too" })).toBeNull();
   });
+
+  it("rings a Tile from the box and says how it went", async () => {
+    vi.spyOn(api, "getTileSettings").mockResolvedValue({
+      ...LINKED,
+      tiles: [
+        { id: "t1", name: "Keys", archetype: "KEYS" },
+        { name: "Wallet", archetype: "WALLET" },
+      ],
+    });
+    let done: (r: { status: "rang"; message: string }) => void = () => {};
+    const ring = vi.spyOn(api, "ringTile").mockReturnValue(
+      new Promise((resolve) => {
+        done = resolve;
+      }),
+    );
+    openLine();
+    const button = await screen.findByRole("button", { name: "Ring Keys" });
+    // A box older than the button sends no id, so that Tile gets none.
+    expect(screen.queryByRole("button", { name: "Ring Wallet" })).toBeNull();
+    fireEvent.click(button);
+    expect(ring).toHaveBeenCalledWith("t1");
+    expect(button).toHaveTextContent("Ringing…");
+    expect(button).toBeDisabled();
+    done({ status: "rang", message: "Keys is ringing now (for about 8 seconds)." });
+    expect(await screen.findByText(/Keys is ringing now/)).toBeInTheDocument();
+    expect(button).toHaveTextContent("Ring");
+  });
+
+  it("says why a ring failed", async () => {
+    vi.spyOn(api, "getTileSettings").mockResolvedValue({
+      ...LINKED,
+      tiles: [{ id: "t1", name: "Keys", archetype: "KEYS" }],
+    });
+    vi.spyOn(api, "ringTile").mockRejectedValue(new ApiError(503, "Ringing isn't available"));
+    openLine();
+    fireEvent.click(await screen.findByRole("button", { name: "Ring Keys" }));
+    expect(await screen.findByText("Ringing isn't available")).toBeInTheDocument();
+  });
 });

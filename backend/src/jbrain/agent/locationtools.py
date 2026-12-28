@@ -1158,7 +1158,7 @@ def build_location_handlers(
         want = raw.strip().casefold() if isinstance(raw, str) else ""
         picked = [t for t in linked if want in t[0].casefold()] if want else linked
         if not picked:
-            names = ", ".join(_tile_name(name) for name, _ in linked)
+            names = ", ".join(tile_name(name) for name, _ in linked)
             return ToolOutput(
                 f"No linked Tile is named like that. The linked ones: {names}.",
                 result_brief="no such Tile",
@@ -1233,7 +1233,7 @@ async def _tile_line(
 ) -> str:
     """One Tile as a line: where and when it was last heard, by which listener, and whether
     it is in range now. A position is named the way a stop is (`_name_stops`), never told."""
-    name = _tile_name(name)
+    name = tile_name(name)
     if not visits:
         return f"- {name}: not heard yet by the box or your phone."
     v = visits[0]
@@ -1278,7 +1278,7 @@ _TILE_BREAKS = re.compile(r"[\x00-\x1f\x7f\x85\u2028\u2029]+")
 _PLAIN_NAME = re.compile(r"[\w '’.,&()#/-]+")
 
 
-def _tile_name(name: str) -> str:
+def tile_name(name: str) -> str:
     name = _TILE_BREAKS.sub(" ", name).strip()[:_TILE_NAME_LEN] or "Tile"
     if (
         len(name) <= _PLAIN_LEN
@@ -1381,6 +1381,15 @@ async def _jerv_gate(
     owner = replace(ctx.session, owner_scoped=False, domain_scopes=NAME_SCOPES)
     require_full_owner(owner)
     return await handler(arguments, replace(ctx, session=owner, chat_session=ctx.session))
+
+
+async def location_refused(ctx: ToolContext, chat_switch: ChatSwitch | None) -> ToolOutput | None:
+    """For a tool outside this module that still tells where something is (`ring_tile`):
+    None when this Jerv turn's pass allows location, else the card or the refusal."""
+    granted = ctx.location_access
+    if granted is None:
+        granted = LocationPass(allowed=chat_switch is not None and await chat_switch(ctx))
+    return None if granted.allowed else _location_refusal(ctx, granted)
 
 
 def _location_refusal(ctx: ToolContext, granted: LocationPass) -> ToolOutput:

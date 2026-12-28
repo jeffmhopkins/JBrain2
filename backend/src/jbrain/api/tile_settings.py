@@ -26,6 +26,7 @@ from jbrain.db.session import SessionContext
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.tile_trackers import ids as tile_ids
 from jbrain.tile_trackers.cloud import TileAuthError, TileRequestError, fetch_tiles
+from jbrain.tile_trackers.ring import TileRinger, outcome_text
 from jbrain.tile_trackers.sightings import place_out, signal_out
 
 router = APIRouter()
@@ -42,6 +43,8 @@ def _sightings(request: Request) -> _Sightings:
 
 
 class LinkedTileOut(BaseModel):
+    # The Tile's own UUID, which the Ring button names; not a secret (it is in no advert).
+    id: str
     name: str
     archetype: str
 
@@ -68,7 +71,9 @@ async def _status(principal: PrincipalInfo, store: SqlSettingsStore) -> TilesOut
         email=email,
         password_present=bool(password),
         linked=bool(rows),
-        tiles=[LinkedTileOut(name=r["name"], archetype=r["archetype"]) for r in rows],
+        tiles=[
+            LinkedTileOut(id=r["tile_uuid"], name=r["name"], archetype=r["archetype"]) for r in rows
+        ],
     )
 
 
@@ -145,6 +150,24 @@ async def list_tiles(request: Request, principal: OwnerDep, store: SettingsStore
             )
         )
     return TileListOut(tiles=out)
+
+
+class RingOut(BaseModel):
+    status: str
+    message: str
+
+
+@router.post("/tile-trackers/{tile_id}/ring")
+async def ring_tile(tile_id: str, request: Request, principal: OwnerDep) -> RingOut:
+    """Ring one of the owner's Tiles from the box's Bluetooth (TILE_TRACKERS_PLAN.md T4):
+    found by a short scan, then rung over its own key. Takes about 20 seconds."""
+    ringer = cast(TileRinger | None, getattr(request.app.state, "tile_ringer", None))
+    if ringer is None:
+        raise HTTPException(503, "Ringing isn't available on this box.")
+    out = await ringer.ring(ctx_for(principal), tile_id)
+    if out.status == "not_linked":
+        raise HTTPException(404, out.detail)
+    return RingOut(status=out.status, message=outcome_text(out))
 
 
 @router.delete("/settings/tiles")

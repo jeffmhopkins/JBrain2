@@ -201,7 +201,7 @@ def test_linking_keeps_keys_never_the_password_and_never_echoes_a_key(
         "email": "me@example.com",
         "password_present": True,
         "linked": True,
-        "tiles": [{"name": "Keys", "archetype": "KEYS"}],
+        "tiles": [{"id": UUID, "name": "Keys", "archetype": "KEYS"}],
     }
     assert KEY not in resp.text and '"pw"' not in resp.text
     assert store.values[TILE_TRACKERS_KEY] == [ROW]

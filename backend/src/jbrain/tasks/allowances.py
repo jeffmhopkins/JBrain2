@@ -65,7 +65,8 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
             "widget",
         }
     ),
-    "cast": frozenset({"cast_to_tv", "panel_notify"}),
+    # What a task makes happen in the house: a TV, the desk panel, a Tile's song.
+    "cast": frozenset({"cast_to_tv", "panel_notify", "ring_tile"}),
     "chats": frozenset({"search_chats", "message_chat", "ask_back", "edit_linked", "link_back"}),
     "making": frozenset(
         {
