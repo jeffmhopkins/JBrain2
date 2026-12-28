@@ -856,7 +856,7 @@ describe("Omnibox", () => {
     }
   });
 
-  it("right-clicks a conversation tab into the sheet, but leaves capture tabs alone", () => {
+  it("right-clicks a main-row tab into the panel, but leaves Medical and Financial alone", () => {
     const onLongPressTab = vi.fn();
     const { rerender } = render(
       <Omnibox
@@ -871,10 +871,15 @@ describe("Omnibox", () => {
     fireEvent.contextMenu(screen.getByRole("tab", { name: "Research" }));
     expect(onLongPressTab).toHaveBeenCalledWith("research");
 
+    fireEvent.contextMenu(screen.getByRole("tab", { name: "Entry" }));
+    expect(onLongPressTab).toHaveBeenLastCalledWith("entry");
+    fireEvent.contextMenu(screen.getByRole("tab", { name: "Brain" }));
+    expect(onLongPressTab).toHaveBeenLastCalledWith("fullbrain");
+
     onLongPressTab.mockClear();
     rerender(
       <Omnibox
-        seg={{ row: "main", mode: "entry" }}
+        seg={{ row: "sub", mode: "entry" }}
         onSegChange={vi.fn()}
         onSend={vi.fn()}
         onConversation={vi.fn()}
@@ -883,7 +888,8 @@ describe("Omnibox", () => {
       />,
     );
     // Still swallowed: the browser's menu on a tab was the long-press selection's sibling.
-    expect(fireEvent.contextMenu(screen.getByRole("tab", { name: "Entry" }))).toBe(false);
+    expect(fireEvent.contextMenu(screen.getByRole("tab", { name: "Medical" }))).toBe(false);
+    expect(fireEvent.contextMenu(screen.getByRole("tab", { name: "Financial" }))).toBe(false);
     expect(onLongPressTab).not.toHaveBeenCalled();
   });
 

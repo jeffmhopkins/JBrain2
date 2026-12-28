@@ -303,7 +303,7 @@ accumulation in between.
 
 **Per-conversation model pick.** The turn's model is the `agent.turn` route by
 default, but the owner can steer a single conversation onto a different **on-box
-model** from the chat panel's Settings tab (long-pressing a conversation tab opens it
+model** from the chat panel's Settings tab (long-pressing the Research tab opens it
 there; see DESIGN.md). The pick rides `/chat` as a `model` field (a **local catalog id**,
 validated server-side — an unknown id is ignored, never routed), and the endpoint
 threads it as a per-turn `spec_override` through the router so the effort, context

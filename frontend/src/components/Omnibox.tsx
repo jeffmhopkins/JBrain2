@@ -59,7 +59,7 @@ const MODE_ICON: Record<Mode, (p: { size?: number }) => ReactNode> = {
 
 const SWIPE_UP_PX = 48;
 const PANEL_PX = 56; // horizontal travel that commits a Full Brain lateral panel
-// Long-press a conversation tab to open the chat's settings: hold this long without
+// Long-press a main-row tab to open the chat's panel: hold this long without
 // moving past the slop (so a swipe or a scroll never trips it).
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_SLOP_PX = 10;
@@ -154,9 +154,10 @@ interface OmniboxProps {
    * attachments). A conversation mode allows it only when the agent's model is
    * vision-capable; with vision off the paperclip is simply hidden. Defaults to true. */
   attachEnabled?: boolean;
-  /** Long-press (or right-click) a CONVERSATION tab (Research / Full Brain) → open the
-   * open chat's panel on its Settings tab (model, reasoning). Only conversation tabs fire it; a long press
-   * suppresses the tab-switch tap that would otherwise follow. Absent = no long press. */
+  /** Long-press (or right-click) a main-row tab (Entry / Research / Brain) → the caller opens
+   * the chat on screen at the panel tab that mode stands for. Medical and Financial never fire
+   * it; a long press suppresses the tab-switch tap that would otherwise follow. Absent = no
+   * long press. */
   /** A session holds the tuner. Gates the composer's radio icon entirely. */
   /** Opens the tuner sheet. The icon stays inert without it, like the plan pill. */
   onLongPressTab?: ((mode: Mode) => void) | undefined;
@@ -610,10 +611,10 @@ export function Omnibox({
     if (Math.abs(dx) >= PANEL_PX) onLateralSwipe(dx);
   }
 
-  // Long-press only on conversation tabs (Research / Full Brain) — capture tabs keep
-  // their plain tap. Fires after the hold, and marks `longFired`
+  // Long-press only on the main row's three tabs (each opens one of the chat's panel tabs);
+  // Medical and Financial keep their plain tap. Fires after the hold, and marks `longFired`
   // so the release tap doesn't also flip the tab.
-  const longPressable = (mode: Mode) => onLongPressTab !== undefined && MODES[mode].domain === null;
+  const longPressable = (mode: Mode) => onLongPressTab !== undefined && ROWS.main.includes(mode);
 
   function clearPress() {
     if (pressTimer.current) {
@@ -631,7 +632,7 @@ export function Omnibox({
       pressTimer.current = null;
       longFired.current = true;
       // A browser that started selecting under the hold before the CSS could say no (an
-      // older WebView) would carry that selection into the settings that open.
+      // older WebView) would carry that selection into the panel that opens.
       window.getSelection()?.removeAllRanges();
       onLongPressTab?.(mode);
     }, LONG_PRESS_MS);
@@ -718,7 +719,7 @@ export function Omnibox({
                       : undefined
                   }
                   onClick={() => {
-                    // Swallow the tap that trails a long press (it already opened the settings).
+                    // Swallow the tap that trails a long press (it already opened the panel).
                     if (longFired.current) {
                       longFired.current = false;
                       return;
@@ -731,9 +732,9 @@ export function Omnibox({
                   onPointerLeave={clearPress}
                   onPointerCancel={clearPress}
                   onContextMenu={(e) => {
-                    // Desktop long-press analog: right-click a conversation tab opens the
-                    // chat's settings instead of the browser menu. A tab has no use for that
-                    // menu either way, and on Android the same hold raises it on Entry too.
+                    // Desktop long-press analog: right-click a main-row tab opens the chat's
+                    // panel instead of the browser menu. A tab has no use for that menu either
+                    // way, and on Android the same hold raises it on Medical and Financial too.
                     e.preventDefault();
                     if (!longPressable(mode)) return;
                     onLongPressTab?.(mode);

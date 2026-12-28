@@ -571,8 +571,9 @@ export interface FullBrain {
    * chat's panel starts on its shelf. */
   chatTab: ChatPanelTab;
   setChatTab: (tab: ChatPanelTab) => void;
-  /** Open the chat panel on its Settings tab, where the model and reasoning picks live (the
-   * omnibox's long-press on a conversation tab). */
+  /** Open the chat panel on one of its tabs (the omnibox's long press on a mode tab). */
+  openChatTab: (tab: ChatPanelTab) => void;
+  /** Open the chat panel on its Settings tab, where the model and reasoning picks live. */
   openChatSettings: () => void;
   /** Open the chat panel on its Tasks tab, where its watches and future tasks are listed (a
    * future task's card points there for its list). */
@@ -2408,14 +2409,15 @@ export function useFullBrain(
   const setChatTab = useCallback((tab: ChatPanelTab) => {
     setChatTabOf({ id: activeRef.current?.id ?? null, tab });
   }, []);
-  const openChatSettings = useCallback(() => {
-    setChatTab("settings");
-    setPanel("artifacts");
-  }, [setChatTab]);
-  const openChatTasks = useCallback(() => {
-    setChatTab("tasks");
-    setPanel("artifacts");
-  }, [setChatTab]);
+  const openChatTab = useCallback(
+    (tab: ChatPanelTab) => {
+      setChatTab(tab);
+      setPanel("artifacts");
+    },
+    [setChatTab],
+  );
+  const openChatSettings = useCallback(() => openChatTab("settings"), [openChatTab]);
+  const openChatTasks = useCallback(() => openChatTab("tasks"), [openChatTab]);
 
   // The active chat's model pick (or null for the default route); scoped to the open
   // session so switching chats shows each one's own pick.
@@ -2480,6 +2482,7 @@ export function useFullBrain(
     setPanel,
     chatTab,
     setChatTab,
+    openChatTab,
     openChatSettings,
     openChatTasks,
     openProposal,
