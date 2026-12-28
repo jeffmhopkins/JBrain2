@@ -43,7 +43,7 @@ The instrumental workflow is a candidate follow-up: our driver already has `plan
 
 **Built ahead of Y1 (Y2, held off by `probe_only`):** migration 0326 (`finish`, `score_abc`,
 insert-only) with its RLS test; `ImageRenderService.music` storing a YuE2 song with the score
-header's tempo, key and metre; `GET /api/music/generated/{id}/score`; `generate_music`'s
+header's tempo, key and meter; `GET /api/music/generated/{id}/score`; `generate_music`'s
 `model: yue2` (no cap unless asked, en/zh, a cap too short for the lyrics refused) and
 `make_loop` refusing it until Y4; `generation_models`' YuE2 notes; and the Music screen's
 three-way model row (owner's pick A of `docs/mocks/yue2-music-model/`) with the cards' *ended
@@ -97,7 +97,7 @@ Oobleck VAE decode. You can edit the score and render again.
 | Covers, SHS100K CLEWS mAP (same table) | 0.024 | 0.647 with a full score |
 | Speed on Strix Halo | about 2× real time (measured 2026-12-13: a 2 min track in 59 s) | 43.6 s of audio from a supplied score in 24.0 s, plus about 20 s to plan a 930-token score (Gufo, 2026-12-12). A full song is *estimated* at about real time |
 | Length | 10 s to 8 min, set by the caller | the model chooses and stops on its own, at most 360 s. `duration` only sets a lower maximum |
-| Controls | BPM, key, metre, language, length, seed | prompt, lyrics, seed, steps, guidance, planning mode, a score in or out. No tempo, key or language fields (`gufo:docs/models/yue2.md`) |
+| Controls | BPM, key, meter, language, length, seed | prompt, lyrics, seed, steps, guidance, planning mode, a score in or out. No tempo, key or language fields (`gufo:docs/models/yue2.md`) |
 | Languages | about 50 encoder codes | English and Chinese |
 | Weights | MIT | CC BY-NC 4.0, with individuals allowed to monetize their songs |
 | Runtime | ComfyUI, ROCm | `gufo serve audio-generation`, ROCm, **experimental**: "the routes, fields and job objects may change in any release" (`gufo:docs/internal/server.md`) |
@@ -123,8 +123,8 @@ scope here (§9).
 | Install by default | **No.** It's an opt-in download from Settings (`recommended=False`). Once installed, Ops → Update keeps it | 7.8 GB and non-commercial weights. The owner can ask for it to be recommended, as they did for ACE XL. Before Y0 every catalog entry was recommended and nothing installed one entry alone, so Y0 built a per-entry install and remove (§7): the model's own Download and Remove on its Settings row, a one-shot that names only it |
 | Catalog | An `ImageModel` entry `yue2-3b`, `kind="music"`, with a new field `backend="gufo"` (default `"comfyui"`) | Everything that lists, installs, sizes or admits music models already reads this catalog, so YuE2 appears wherever ACE XL does |
 | Switch | Per render, by model id: `model: "yue2"` in the tool call, a third choice on the Music screen, `model=yue2-3b` on the API and the debug probe | Matches how ACE XL is chosen today (owner, 2026-12-13: "keep both, switch between them") |
-| Fields YuE2 can't take | BPM and key are folded into the prompt as words ("88 BPM, D minor"), which is how Gufo's own example writes them. Metre is dropped from the request. A language other than `en` or `zh` is refused before any spend | Refusing BPM and key would break every caller that passes them out of habit. Gufo would 400 on them, so they are never sent as fields |
-| Stored BPM, key, metre | Read from the planned score's header lines, mapped onto the stored formats: `Q:<note>=<n>` gives the BPM in quarter notes (`Q:1/4=88` is 88, `Q:1/2=60` is 120, `Q:3/8=60` is 90, a bare `Q:88` is 88), clamped to 40-200, and Y4's loop grid reads the metre with it; `M:4/4`, `M:2/4`, `M:3/4`, `M:6/8` give `"4"`, `"2"`, `"3"`, `"6"` (the only metres `render.MUSIC_METRES` allows; `M:C` is 4, `M:C\|` is 2, anything else falls back); `K:D`, `K:Dm`, `K:Dmin`, `K:Dmaj` give `"D major"` or `"D minor"` (a mode such as `Ddor` or `Gmix` maps to the parallel minor or major by its third, and an unparseable key falls back). Each line falls back to the request's hint, then to `MUSIC_DEFAULT_*`. Every mapping and fallback has a unit test | `generated_music.bpm`, `keyscale` and `timesignature` are NOT NULL, and the card, the library and `make_loop` read them |
+| Fields YuE2 can't take | BPM and key are folded into the prompt as words ("88 BPM, D minor"), which is how Gufo's own example writes them. Meter is dropped from the request. A language other than `en` or `zh` is refused before any spend | Refusing BPM and key would break every caller that passes them out of habit. Gufo would 400 on them, so they are never sent as fields |
+| Stored BPM, key, meter | Read from the planned score's header lines, mapped onto the stored formats: `Q:<note>=<n>` gives the BPM in quarter notes (`Q:1/4=88` is 88, `Q:1/2=60` is 120, `Q:3/8=60` is 90, a bare `Q:88` is 88), clamped to 40-200, and Y4's loop grid reads the meter with it; `M:4/4`, `M:2/4`, `M:3/4`, `M:6/8` give `"4"`, `"2"`, `"3"`, `"6"` (the only meters `render.MUSIC_METRES` allows; `M:C` is 4, `M:C\|` is 2, anything else falls back); `K:D`, `K:Dm`, `K:Dmin`, `K:Dmaj` give `"D major"` or `"D minor"` (a mode such as `Ddor` or `Gmix` maps to the parallel minor or major by its third, and an unparseable key falls back). Each line falls back to the request's hint, then to `MUSIC_DEFAULT_*`. Every mapping and fallback has a unit test | `generated_music.bpm`, `keyscale` and `timesignature` are NOT NULL, and the card, the library and `make_loop` read them |
 | Output | WAV from Gufo, encoded to MP3 in the API with `soundfile` (already a backend dependency, `music/loop.py`), stored as `audio/mpeg` like every track | One media type for the card, the library, JShare and the lyric check. Y0 checks that the box's libsndfile writes MP3, and falls back to storing FLAC (`audio/flac`, which the lyric checker and loop reader already read) |
 | Language model | Never evicted. A render that doesn't fit is refused with the numbers, and the owner may lend the model away, exactly as for ACE (`image_gen/llm_lend.py`) | The owner's standing rule (2026-12-13) |
 
@@ -162,8 +162,8 @@ would make llama-swap cold-load it outside admission, the path that once froze t
 inside the admitted lock, may start the process.
 
 `ImageGen.generate_music` returns bytes today, and `music()` stores the requested length, BPM,
-key and metre. It changes to return a small result (audio, media type, real duration, BPM, key,
-metre, score, finish), filled from the request by the ComfyUI driver and from the WAV and the
+key and meter. It changes to return a small result (audio, media type, real duration, BPM, key,
+meter, score, finish), filled from the request by the ComfyUI driver and from the WAV and the
 score by the Gufo driver, and `music()` stores the result's values.
 
 ## 4. Memory, and the GPU pairing risk
@@ -205,9 +205,9 @@ Pooled engine before anything is offered:
 |---|---|---|
 | `generate_music` tool (`agent/tools/generate_music.tool`, `agent/musicmaketools.py` `_MODELS`) | `model`: `standard` or `xl` | `standard`, `xl` or `yue2`. The description says when to pick it: a sung English or Chinese song where the vocal matters most, when the owner names it, or when the owner wants the score. It also says the model chooses the length (`seconds` becomes "at most"), that it runs at about real time, and that key and BPM become hints. A non-`en`/`zh` `language` is refused with that sentence. `make_loop` refuses `yue2` until Y4 |
 | `generation_models` (`agent/genmodeltools.py`) | Lists the image and music models, installed and warm | YuE2 listed with its argument value `yue2` and a one-line note |
-| Music screen (`frontend/src/screens/MusicScreen.tsx`) | An XL toggle | A three-way model choice (Standard, XL, YuE2). YuE2 shows "Download in Settings" until installed. With YuE2 chosen, Key and BPM read as hints, Metre is hidden, Length becomes "Up to" with Auto as the default, and Language offers English and Chinese only. A mock comes first (`docs/reference/DESIGN.md`), and the owner picks |
+| Music screen (`frontend/src/screens/MusicScreen.tsx`) | An XL toggle | A three-way model choice (Standard, XL, YuE2). YuE2 shows "Download in Settings" until installed. With YuE2 chosen, Key and BPM read as hints, Meter is hidden, Length becomes "Up to" with Auto as the default, and Language offers English and Chinese only. A mock comes first (`docs/reference/DESIGN.md`), and the owner picks |
 | Music API (`api/music_render.py`) and debug probe (`api/debug_image.py` `/music-probe`) | `model` is one of `render.MUSIC_MODELS` | `yue2-3b` added to `MUSIC_MODELS` in Y0, refused outside the probe until Y2. Validation moves per model, in the core (Y0): the length cap is 360 s for YuE2, and the language set is `en` and `zh` |
-| Settings (On-box image models) | One Download for the recommended set | Per-entry Download and Remove (Y0); YuE2 appears with its size and its licence line |
+| Settings (On-box image models) | One Download for the recommended set | Per-entry Download and Remove (Y0); YuE2 appears with its size and its license line |
 
 **Lyric fit.** For ACE, `_sung_seconds` sizes a song to its lyrics and refuses a length too
 short for them, since ACE drops lines that don't fit. YuE2 chooses its own length. A song is
@@ -239,7 +239,7 @@ The planned ABC score is YuE2's one capability ACE has nothing like, and the rea
   2026-12-18: "No notation at this time. Unless is easy"): a preview under the text, drawn by
   abcjs's `renderAbc` into an SVG and redrawn as the text changes, loaded lazily so it costs the
   rest of the PWA nothing. Editing stays in the text; there is no click-to-edit on the notes.
-  It goes in only if abcjs's licence checks out as MIT at the pinned version and the preview
+  It goes in only if abcjs's license checks out as MIT at the pinned version and the preview
   lands in about a day; otherwise Y3 ships text alone. The new frontend dependency goes through
   `package.json`, and abcjs joins `scripts/dev-setup.sh`'s "npm deps of note" line in the same
   PR (CLAUDE.md #8). A mock of the Score view (text, plus the preview if it goes in) comes first
@@ -284,9 +284,9 @@ into four stems and mixed back without, or under, the ones the owner turns down.
 - **The model: Demucs `htdemucs`** (Hybrid Transformer Demucs v4, four stems: drums, bass, vocals,
   other), from `adefossez/demucs` 4.1, which now hosts its weights on Hugging Face. The code is
   MIT. The weights were trained on MUSDB18-HQ plus Meta's own data, and the author gives them no
-  licence beyond "research"; this is one owner's private box, with nothing published, so that
+  license beyond "research"; this is one owner's private box, with nothing published, so that
   fits, and it is noted here so a future share of stems knows. BS-RoFormer separates vocals a
-  little better, but its checkpoints come from the UVR community with mixed licences, and the
+  little better, but its checkpoints come from the UVR community with mixed licenses, and the
   2026 comparisons put htdemucs within about 1 dB on everything but bass. `htdemucs_ft` (four
   fine-tuned models, about 4x the time) is a later option, not the default.
 - **Where it runs: the CPU, in a new stock sidecar `stems`**, the pattern `rapidocr` set
@@ -315,7 +315,7 @@ into four stems and mixed back without, or under, the ones the owner turns down.
   sample for sample, and dropping the drums subtracts only the drums, so whatever the four stems
   missed stays in. Vocals only and karaoke are presets (vocals alone; vocals at 0). Gains run
   0-150% in the API, and 0-100% on the tab. The result is a new `generated_music` row with `source_id` set to the original, as a
-  loop is, titled "<title> (no drums)" or "(karaoke)", with the same model, seed, BPM, key, metre
+  loop is, titled "<title> (no drums)" or "(karaoke)", with the same model, seed, BPM, key, meter
   and score, so Y6's Versions tab lists it like any other version.
 - **The page:** the Stems tab (`StemsTab.tsx`, on every track but a loop) offers Split the first
   time, then plays the mix live while the song plays. The four stem MP3s play on their own audio
@@ -347,7 +347,7 @@ Paths are under `backend/src/jbrain` unless shown otherwise.
 |---|---|---|
 | Catalog | `image_gen/catalog.py` `ImageModel`, `ImageFile`, `MODEL_SUBDIRS` | `backend` on `ImageModel` (default `"comfyui"`); on `ImageFile`, `revision` (default none, the repo's main as today), with no other placement change: the model and VAE files land in their own folders by `dest_subdir`; the YuE2 files' `dest_subdir` is `gufo/YuE2-3B` and `gufo/YuE2-3B/vae`, and only its first part is checked against `MODEL_SUBDIRS` (`test_image_catalog.py`, the sync's keep-by-subdir logic); `weights.is_provisioned`, `weights.weights_size_gb`, the sync's manifest check and its disk sizing all resolve the same paths; `workflow` becomes optional for `backend="gufo"`, and the catalog test requiring a ComfyUI template skips those entries; the `yue2-3b` entry with its file list (`model.safetensors`, `config.json`, `generation_config.json`, `yue2_generation_config.json` (without which Gufo won't take the folder as a model, `gufo:src/models/yue2/config.cpp`), `weights_manifest.json`, `qwen.tiktoken`, and the VAE's `model.safetensors`, `config.json` and `weights_manifest.json`; no `assets/` and no `*.whl`, matching Gufo's lock), and `gufo` added to `MODEL_SUBDIRS` with the sync script's `MANAGED_SUBDIRS` (a unit test holds the two lists together) |
 | Weights sync and install | `deploy/image-models-sync.sh` places every file at `<subdir>/<basename>`, checks only that a file exists, prunes only the top level of each managed subdir, and syncs the recommended set unless given ids; `/image-provision` passes no ids and recreates only `comfyui` | The sync places each file under its nested `dest_subdir`, passes `--revision`, and writes a `.revision` marker per pinned folder so a changed revision downloads again; the prune walks `gufo/` recursively. A **per-entry install and remove**: ids from Settings, validated against the catalog and shell-quoted as `_rebuild_command` does, through the API and the supervisor's `/image-provision` (and a new remove one-shot) into the sync. The one-shot, not the sync, then builds `jbrain2-gufo-music:local` and runs `compose up` for `gufo-music` (and recreates `comfyui` only when a ComfyUI entry was among the ids); remove stops `gufo-music` when the last gufo-backed entry goes. **Remove is offered only for non-recommended entries**, so Ops → Update (the recommended set plus every installed non-recommended entry) never re-downloads something the owner removed. Remove goes through the core like provisioning: interrupt, bounded `free_now`, then the one-shot. Y0 checks Gufo starts without the repo's `modeling_*.py`, or else the file list carries them (they are inert to Gufo, which reads safetensors) |
-| Render core | `image_gen/render.py` `_budgeted`, `_release`, `_watch`, `free_now`, `_interrupt_quietly` | Dispatch by the **rendered** model's `backend` to `ComfyUiMemory` or `GufoMusicMemory`, and with no render in hand release every backend (§3). The "different warm model" check compares backends as well as base files. `render_music` builds a YuE2 spec in Y0, since Y1's probe needs it: an optional length capped at 360 s, `en` or `zh` only, BPM and key folded into the prompt, no metre. A `probe_only` model is refused by the core unless the caller passes an explicit `allow_probe_only`, which only the debug probe does (`_refuse_launcher_only` is an API-layer check, so the core needs its own) |
+| Render core | `image_gen/render.py` `_budgeted`, `_release`, `_watch`, `free_now`, `_interrupt_quietly` | Dispatch by the **rendered** model's `backend` to `ComfyUiMemory` or `GufoMusicMemory`, and with no render in hand release every backend (§3). The "different warm model" check compares backends as well as base files. `render_music` builds a YuE2 spec in Y0, since Y1's probe needs it: an optional length capped at 360 s, `en` or `zh` only, BPM and key folded into the prompt, no meter. A `probe_only` model is refused by the core unless the caller passes an explicit `allow_probe_only`, which only the debug probe does (`_refuse_launcher_only` is an API-layer check, so the core needs its own) |
 | Driver | `image_gen/comfyui.py` `generate_music` | New `image_gen/gufo_music.py`: post, poll (progress from `gufo.phase` and `gufo.completed`/`gufo.total`), WAV and score download, job delete, MP3 encode, ABC header parse. A fake beside `image_gen/fake.py` for tests |
 | Memory client | `image_gen/gateway.py` (ComfyUI `/free`, `/interrupt`) | `GufoMusicMemory`: a small client that can only call llama-swap's `POST /api/models/unload/yue2-3b` (which returns once the process has stopped) and read its running list. It has no load path, so it is not a `LocalGatewayClient` and needs no GPU probe; the load-guard chokepoint test learns it and asserts that |
 | Wiring | `main.py` builds the render service on the ComfyUI gate | `JBRAIN_GUFO_MUSIC_URL` is a fixed value in the `api` service's compose environment (`http://gufo-music:8080`), not an `.env` line, so no host script writes it. A YuE2 entry counts as ready when its files are present and `gufo-music` answers. The service comes up the way `comfyui` does today: the install one-shot (the supervisor's image-provision command) runs `docker compose --profile gufo-music up -d gufo-music` after the sync, `update-inner.sh`'s quiesce and unquiesce already stop and restart any running profile service, and its post-update step rebuilds the image and runs `up` for `gufo-music` when a gufo-backed entry's files are on disk. `deploy/jbrain` gains the same files-present rule so a host-side `jbrain up` matches. Boot unloads `yue2-3b` |
@@ -419,8 +419,8 @@ Eight probes through `POST /image/music-probe/start`, plus two klein renders bet
   processes evicting and restoring their queues. Judged safe.
 - **Beat.** Sung songs keep the score's tempo to within 0.3%. Instrumentals are mixed: the onset
   check reads pads and lo-fi swing loosely, with one 5% gap and one two-thirds reading. Worse
-  for splicing, YuE2's scores change metre mid-song (the ballad's score switches between `M:4/4`
-  and `M:2/4` bars). A bar grid from one stored metre would drift off the real bar lines after
+  for splicing, YuE2's scores change meter mid-song (the ballad's score switches between `M:4/4`
+  and `M:2/4` bars). A bar grid from one stored meter would drift off the real bar lines after
   the first change. **`YUE2_BEAT_CHECKED` stays False** until the splice reads bar lines from
   the score's own bar sequence (each bar's length from the `M:` in force). That follow-up gates
   *Redo this part* and *make it longer*.
@@ -449,8 +449,8 @@ The exit waits on Y1, as Y2's does.
 
 ### Y4 — loops from YuE2, if the beat holds ◻️
 
-Only if Y1 found that the score's tempo and metre match the audio: `make_loop` accepts
-`yue2`, with its bar grid taken from the stored BPM and metre (from the score) and its body
+Only if Y1 found that the score's tempo and meter match the audio: `make_loop` accepts
+`yue2`, with its bar grid taken from the stored BPM and meter (from the score) and its body
 picked clear of the intro and the ending, as for ACE. If the beat doesn't hold, this wave is
 dropped, and Y5 follows Y3.
 **Exit:** a YuE2 loop plays seamlessly at the repeat on the box.
@@ -461,7 +461,7 @@ Added 2026-12-18 at the owner's pick ("Both: prompt edit and stems"). A re-rende
 with "no drums" in the style (Y3) is a new take; to keep the take the owner liked, the finished
 audio is split into stems (drums, bass, vocals, other) by a source-separation model such as
 Demucs, and mixed back without the ones dropped. It works on any track, ACE-Step or YuE2. To
-be planned before it is built: the model and its licence, where it runs (a GPU service beside
+be planned before it is built: the model and its license, where it runs (a GPU service beside
 the render models under the same admission, or the CPU), its memory beside the language model,
 the stored result (a new row linked by `source_id`, like a loop), and jerv's tool
 argument (`edit_music`'s `remove`, never a tool of its own) and the song page's Stems tab: per-stem

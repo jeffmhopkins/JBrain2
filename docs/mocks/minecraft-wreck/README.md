@@ -6,8 +6,8 @@
 > binding spec for SW3's frontend, built in `MinecraftWorldSheets.tsx`, `MinecraftWorlds.tsx` and
 > `MinecraftServerSettings.tsx`; the reasoning is in `docs/reference/DESIGN.md` ("Minecraft server
 > screen" → "Crash site at spawn"). B and C are kept as the rivals.
-> Behaviour source: `docs/plans/MINECRAFT_BEDROCK_PLAN.md` §"SW1–SW4 — Spawn wreck", and the
-> sidecar behaviour SW1 and SW2 shipped ("Verified facts" below).
+> Behavior source: `docs/plans/MINECRAFT_BEDROCK_PLAN.md` §"SW1–SW4 — Spawn wreck", and the
+> sidecar behavior SW1 and SW2 shipped ("Verified facts" below).
 
 These are three interactive mocks of how the owner controls the **crash site**: an escape pod
 crashed at spawn with its parachute out behind it, and the damaged mothership hanging overhead.

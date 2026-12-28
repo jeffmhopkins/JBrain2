@@ -7,7 +7,7 @@ frame to a PPM, which is how the geometry gets checked before an OTA cycle rathe
 
 ```sh
 cc -I../main -o /tmp/face face_preview.c ../main/face.c -lm
-/tmp/face 0 /tmp/robot.ppm     # colour index; 0 is the robot's default steel
+/tmp/face 0 /tmp/robot.ppm     # color index; 0 is the robot's default steel
 ```
 
 It has already earned itself once: it showed the figure sitting high with ~100 px of dead

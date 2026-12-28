@@ -67,7 +67,7 @@
   .body{flex:1;overflow-y:auto;padding:12px 14px 28px;display:flex;flex-direction:column;gap:12px;}
   .settings-meta{color:var(--text-2);font-size:var(--fs-secondary);margin:0;}
 
-  /* collapsed neighbour cards (On-box models, Code mode, AI usage) */
+  /* collapsed neighbor cards (On-box models, Code mode, AI usage) */
   .stub{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);display:flex;align-items:center;gap:10px;min-height:48px;padding:12px 14px;flex:none;}
   .stub .sn{font-size:var(--fs-secondary);font-weight:600;}
   .stub .ss{margin-left:auto;font-size:var(--fs-micro);color:var(--text-2);display:flex;align-items:center;gap:6px;}
@@ -205,7 +205,7 @@ const TASKS0={
   'pet.statue':{label:'JPet — statue sculptor',provider:'claude',effort:null,bucket:'high'},
 };
 const PRESETS={
-  none:{ft:{},fg:{},open:[],hint:'No Flash-Next levels set — every local task runs on Flash-Next at its <b>default</b>, which is today\'s behaviour.'},
+  none:{ft:{},fg:{},open:[],hint:'No Flash-Next levels set — every local task runs on Flash-Next at its <b>default</b>, which is today\'s behavior.'},
   task:{ft:{'vision.ocr':'none','agent.turn':'high'},fg:{},open:['medium','vision'],
     hint:'Task overrides: <b>Vision OCR → None</b> (its default would be Medium) and <b>Agent turn → High</b>. Every other task stays on its default.'},
   tier:{ft:{'wiki.ground':'high'},fg:{high:'medium',low:'none'},open:['high','low'],
@@ -236,7 +236,7 @@ const groupOf=id=>GROUPS.find(g=>g.tasks.includes(id));
 const isVision=id=>id.startsWith('vision.')||id==='agent.vision';
 const remapped=id=>PROV[T(id).provider].local;
 const localTasks=g=>g.tasks.filter(remapped);
-// Today's behaviour, kept as "Default": the Standard pick's effort, re-gated on Flash-Next (which reasons).
+// Today's behavior, kept as "Default": the Standard pick's effort, re-gated on Flash-Next (which reasons).
 function derived(id){
   const t=T(id),p=PROV[t.provider];
   if(p.reasons&&t.effort)return{lvl:t.effort,src:'from the Standard pick',key:'std'};

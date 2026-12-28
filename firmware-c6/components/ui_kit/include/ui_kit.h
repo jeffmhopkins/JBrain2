@@ -1,5 +1,5 @@
 /* The shared widgets: thin LVGL wrappers that put the mock's tokens on a widget once, so no
- * app styles anything itself. No app knowledge lives here — a widget takes text and a colour,
+ * app styles anything itself. No app knowledge lives here — a widget takes text and a color,
  * never a principal or an app id. Every builder creates under `parent` and owns nothing
  * outside it, so deleting an app's root frees all of it. */
 #pragma once
@@ -26,7 +26,7 @@ lv_obj_t *ui_icon(lv_obj_t *parent, const ui_icon_t *icon, ui_accent_t accent, i
 /* The mock's microphone, `px` square, drawn as strokes: LVGL's symbol font has no microphone,
  * and LV_SYMBOL_AUDIO, the nearest, is a music note. */
 lv_obj_t *ui_mic(lv_obj_t *parent, int px, uint32_t color);
-/* A conversation's footer: the microphone and "Hold KEY to talk", centred along the bottom. */
+/* A conversation's footer: the microphone and "Hold KEY to talk", centered along the bottom. */
 lv_obj_t *ui_talk_hint(lv_obj_t *root);
 
 /* Back + icon + title, 76 px, the top of every page but the clock face. */
@@ -55,7 +55,7 @@ lv_obj_t *ui_slider_row(lv_obj_t *parent, int min, int max, int value, lv_event_
                         void *user);
 /* A hairline across a card, between rows. */
 lv_obj_t *ui_divider(lv_obj_t *parent);
-/* One of a row of choices: its own colour for the text, a steel ring when picked. */
+/* One of a row of choices: its own color for the text, a steel ring when picked. */
 lv_obj_t *ui_choice(lv_obj_t *parent, const char *text, uint32_t color, bool picked, bool enabled,
                     lv_event_cb_t cb, void *user);
 /* The clock face's corner badge: a bell and a count on a dark pill, in `color` at `opa`. */
@@ -103,7 +103,7 @@ typedef struct {
        left out, so ui_bubble_set can show it again without the row changing width. */
     ui_bubble_parts_t *parts;
 } ui_bubble_t;
-/* `accent` colours their play button; LV_EVENT_CLICKED on Play or Listen reaches `cb` with
+/* `accent` colors their play button; LV_EVENT_CLICKED on Play or Listen reaches `cb` with
  * `user`, and the control carries `tag` (lv_obj_get_user_data of the event's target). */
 lv_obj_t *ui_bubble(lv_obj_t *parent, const ui_bubble_t *b, ui_accent_t accent, lv_event_cb_t cb,
                     void *user);
@@ -123,7 +123,7 @@ lv_obj_t *ui_hist_start(lv_obj_t *parent, const char *when);
 /* Full-screen black base for everything modal: the talk ring, the push pop-up, the alarm. It
  * takes every press inside it, so nothing under it can be reached while it is drawn. */
 lv_obj_t *ui_overlay(lv_obj_t *parent);
-/* A small menu over a dimmed screen: a card titled `title`, centred, that the caller fills with
+/* A small menu over a dimmed screen: a card titled `title`, centered, that the caller fills with
  * buttons. A tap on the dim around it reaches `on_outside`; nothing under it can be reached.
  * Returns the card; its parent (the dim) is what to delete. */
 lv_obj_t *ui_menu(lv_obj_t *parent, const char *title, lv_event_cb_t on_outside, void *user);
@@ -146,7 +146,7 @@ void ui_talk_close(ui_talk_t *t);
 bool ui_talk_up(const ui_talk_t *t);
 void ui_talk_refresh(ui_talk_t *t);
 
-/* A long press's feedback (ui_hold): a thin ring centred where the finger is, filling clockwise
+/* A long press's feedback (ui_hold): a thin ring centered where the finger is, filling clockwise
  * from the top, in `color`. ui_hold_ring_set takes ui_hold_permille's 0-1000. Not clickable: the
  * finger's stroke stays with the widget it started on. */
 lv_obj_t *ui_hold_ring(lv_obj_t *parent, int x, int y, uint32_t color);
@@ -190,7 +190,7 @@ typedef struct {
 /* One of Recent's rows, 84 px; LV_EVENT_CLICKED reaches `cb` with `user`. */
 lv_obj_t *ui_convo_row(lv_obj_t *parent, const ui_convo_row_t *r, ui_accent_t accent,
                        lv_event_cb_t cb, void *user);
-/* A row still loading: grey bars where its words will be. */
+/* A row still loading: gray bars where its words will be. */
 lv_obj_t *ui_skeleton_row(lv_obj_t *parent, int w1_pct, int w2_pct, lv_opa_t opa);
 /* An empty list: a speech bubble on a disc, a title and a line under it. */
 lv_obj_t *ui_empty_state(lv_obj_t *parent, const char *title, const char *body);

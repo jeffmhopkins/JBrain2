@@ -543,7 +543,7 @@ class _Live:
     queued: bool = True
     cancelled: bool = False
     strip: tuple[tuple[float, str], ...] = ()
-    # The snapshot call filling `strip`: it holds the packed project, so it is cancelled when
+    # The snapshot call filling `strip`: it holds the packed project, so it is canceled when
     # the render ends. That frees the api's copy; the sidecar's snapshot runs on to its own end
     # in the spare slot it was given, so it never stands in check_video's way.
     strip_task: asyncio.Task[None] | None = field(default=None, repr=False)
@@ -1151,7 +1151,7 @@ class VideoRenderService:
                 await self._client.delete(live.job_id)
         elif live.queued:
             # Still waiting for the renderer: give its queue slot back now, not when it
-            # finally takes the lock only to find itself cancelled.
+            # finally takes the lock only to find itself canceled.
             self._live.pop(video_id, None)
             live.done.set()
 
@@ -1394,7 +1394,7 @@ class VideoRenderService:
         self, video_id: uuid.UUID, live: _Live, job: RenderJob, *, until: float
     ) -> RenderJob | None:
         """Poll the sidecar until the job ends, keeping the row's progress current. None when
-        the render was cancelled under it."""
+        the render was canceled under it."""
         seen = (-1, -1)
         while job.state == "running":
             live.note_plan(job)
@@ -1539,7 +1539,7 @@ class VideoRenderService:
         return again
 
     async def _release(self, ctx: SessionContext, shas: tuple[str | None, ...]) -> None:
-        """Unlink what a cancelled render stored, unless something else holds the bytes. The
+        """Unlink what a canceled render stored, unless something else holds the bytes. The
         check runs owner-wide, not under the chat's narrowed scope: that scope would hide a
         health or finance attachment holding identical bytes (blob_refs.blob_referenced)."""
         async with scoped_session(self._maker, replace(ctx, owner_scoped=False)) as session:
@@ -1547,7 +1547,7 @@ class VideoRenderService:
 
     async def _failed(self, live: _Live, video_id: uuid.UUID, exc: BaseException) -> None:
         """End a render that raised: the row gets its kind of failure, the log the detail. A
-        cancelled render's row is being deleted, so nothing is written for it."""
+        canceled render's row is being deleted, so nothing is written for it."""
         if live.cancelled:
             await self._ended(video_id, live, ok=False)
             return

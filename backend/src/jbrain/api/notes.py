@@ -616,7 +616,7 @@ async def analyze_attachment(
     re-ingests, so the note's lifecycle chip walks again."""
     ctx = ctx_for(principal)
     found = await repo.get_attachment(ctx, attachment_id)
-    # A held meal's photo is analysed once the meal is logged, never before.
+    # A held meal's photo is analyzed once the meal is logged, never before.
     if found is None or found.held:
         raise HTTPException(status_code=404, detail="attachment not found")
     if await jobs.has_active(

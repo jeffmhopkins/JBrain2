@@ -228,7 +228,7 @@ async def persist_chat_image(
     non-image / oversized input), put the blob (rule 2), and insert one owner-only
     `generated_images` row stamped with `provenance` on the caller's RLS-scoped
     session (rule 3). `steps`/`seed` are 0 (not meaningful for a non-generation);
-    `kind` stays 'generate' (the behaviour column) — `provenance` carries the origin."""
+    `kind` stays 'generate' (the behavior column) — `provenance` carries the origin."""
     width, height = image_dimensions(data)  # raises UndecodableImage / ImageTooLarge
     sha = await blobs.put(data)
     async with scoped_session(maker, session_ctx) as session:

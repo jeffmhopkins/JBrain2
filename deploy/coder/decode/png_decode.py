@@ -27,7 +27,7 @@ SIGNATURE = b"\x89PNG\r\n\x1a\n"
 MAX_WIDTH = 1920
 MAX_HEIGHT = 1200
 MAX_INPUT_BYTES = 4 * 1024 * 1024
-# Bytes per pixel by colour type: RGB and RGBA only.
+# Bytes per pixel by color type: RGB and RGBA only.
 _CHANNELS = {2: 3, 6: 4}
 
 

@@ -212,7 +212,7 @@ def snap(clip: np.ndarray, at: int) -> int:
 
 def group(prints: list[np.ndarray | None], at: float = GROUP_AT) -> list[int]:
     """A voice number for each stretch, in order of first appearance. A stretch with no print
-    (too short to know) goes with the one before it. Groups whose centres agree are merged, as a
+    (too short to know) goes with the one before it. Groups whose centers agree are merged, as a
     short first stretch can open a group the rest of that voice then misses."""
     centres: list[np.ndarray] = []
     raw: list[int] = []

@@ -4,7 +4,9 @@ artifacts? Then they could do image and analysis and other things from any artif
 A ref is an artifact key as the Artifacts panel and `find_artifacts` write it (`img:<id>`,
 `music:<id>`, `genvideo:<id>`, `narr:<manifest id>`, `att:<id>`), or a bare id (8 characters
 are enough), tried as a picture, a track, a video, then an upload. Each comes back as the
-stored bytes under a short name the snippet opens from `artifacts/`.
+stored bytes under a short name the snippet opens from `artifacts/`, or, for `cast_to_tv`
+(`artifact_files`), as where the blob store keeps it, so a long video is streamed to the TV
+rather than held in memory.
 
 A picture, track or video the box made is the owner's (those rows carry no domain) and is
 found by id under the owner's RLS session, as `view_images` and `find_artifacts` find them;
@@ -33,6 +35,8 @@ from jbrain.agent.chat_relays import lent_by
 from jbrain.db.session import scoped_session
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from jbrain.agent.attachments import TurnAttachmentRepo
@@ -46,6 +50,13 @@ if TYPE_CHECKING:
 # bytes the call has left: a ref bigger than that is refused before its blob is read.
 Fetched = list[tuple[str, bytes]]
 ArtifactFetch = Callable[["ToolContext", str, int], Awaitable[Fetched | str]]
+# The same files left where the blob store keeps them, for a caller that streams a video too
+# big to hold in memory (`cast_to_tv`); nothing is read.
+Located = list[tuple[str, "Path"]]
+ArtifactFiles = Callable[["ToolContext", str, int], Awaitable[Located | str]]
+# Before either: each file's name and blob, sized against the limit.
+_Found = list[tuple[str, str]]
+_MB = 1024 * 1024
 
 _IMAGE_TOOLS = frozenset({"view_images", "generate_image", "edit_image", "find_artifacts"})
 _MUSIC_TOOLS = frozenset({"generate_music", "edit_music", "make_loop", "track_levels"})
@@ -62,7 +73,22 @@ ALL_KIND_TOOLS = frozenset().union(*KIND_TOOLS.values())
 
 
 class _TooBig(Exception):
-    pass
+    def __init__(self, size: int, limit: int):
+        super().__init__(size, limit)
+        self.size, self.limit = size, limit
+
+    def words(self, ref: str) -> str:
+        # The limit is the caller's: what a run_python call has left, or what a cast takes.
+        # Saying the true one keeps the model from repeating a wrong cap to the owner.
+        size, limit = _amount(self.size, up=True), _amount(max(0, self.limit), up=False)
+        return f"artifacts: {ref} is {size}, over the {limit} this call can take."
+
+
+def _amount(n: int, *, up: bool) -> str:
+    """A size in whole MB, rounded the way that never shows a file inside its cap."""
+    if n < _MB:
+        return f"{n} bytes"
+    return f"{-(-n // _MB) if up else n // _MB} MB"
 
 
 _EXT = {
@@ -120,16 +146,68 @@ def artifact_inputs(
     assets: VideoAssetsRepo,
     attachments: TurnAttachmentRepo,
 ) -> ArtifactFetch:
-    async def read(sha: str, limit: int) -> bytes:
+    """A ref's files as bytes, each read only once the whole ref fits the limit."""
+    find = _finder(maker, blobs, images, music, videos, assets, attachments)
+
+    async def fetch(ctx: ToolContext, ref: str, limit: int) -> Fetched | str:
+        found = await find(ctx, ref, limit)
+        if isinstance(found, str):
+            return found
+        try:
+            return [(name, await blobs.get(sha)) for name, sha in found]
+        except FileNotFoundError:
+            return f"artifacts: {ref}'s file is missing from the box."
+
+    return fetch
+
+
+def artifact_files(
+    *,
+    maker: async_sessionmaker[AsyncSession],
+    blobs: BlobStore,
+    images: GeneratedImageRepo,
+    music: GeneratedMusicRepo,
+    videos: GeneratedVideoRepo,
+    assets: VideoAssetsRepo,
+    attachments: TurnAttachmentRepo,
+) -> ArtifactFiles:
+    """A ref's files where the blob store keeps them, found and sized as `artifact_inputs`
+    finds them, so a cast reaches exactly what run_python would."""
+    find = _finder(maker, blobs, images, music, videos, assets, attachments)
+
+    async def files(ctx: ToolContext, ref: str, limit: int) -> Located | str:
+        found = await find(ctx, ref, limit)
+        if isinstance(found, str):
+            return found
+        return [(name, blobs.path_for(sha)) for name, sha in found]
+
+    return files
+
+
+def _finder(
+    maker: async_sessionmaker[AsyncSession],
+    blobs: BlobStore,
+    images: GeneratedImageRepo,
+    music: GeneratedMusicRepo,
+    videos: GeneratedVideoRepo,
+    assets: VideoAssetsRepo,
+    attachments: TurnAttachmentRepo,
+) -> Callable[[ToolContext, str, int], Awaitable[_Found | str]]:
+    async def check(sha: str, limit: int) -> int:
         try:
             size = blobs.path_for(sha).stat().st_size
         except OSError:
             raise FileNotFoundError(sha) from None
         if size > limit:
-            raise _TooBig
-        return await blobs.get(sha)
+            raise _TooBig(size, limit)
+        return size
 
-    async def fetch(ctx: ToolContext, ref: str, limit: int) -> Fetched | str:
+    def head(sha: str) -> bytes:
+        """Enough of a picture to name its format by its magic bytes."""
+        with blobs.path_for(sha).open("rb") as f:
+            return f.read(16)
+
+    async def find(ctx: ToolContext, ref: str, limit: int) -> _Found | str:
         kind, _, raw = ref.strip().rpartition(":")
         kind = kind.lower()
         prefix = id_prefix(raw)
@@ -169,9 +247,9 @@ def artifact_inputs(
                         else images.get_by_prefix(session, prefix)
                     )
                     if row is not None:
-                        data = await read(row.blob_sha256, limit)
-                        ext = _ext(sniff_image_media_type(data) or "")
-                        return [(f"img-{str(row.id)[:8]}.{ext}", data)]
+                        await check(row.blob_sha256, limit)
+                        ext = _ext(sniff_image_media_type(head(row.blob_sha256)) or "")
+                        return [(f"img-{str(row.id)[:8]}.{ext}", row.blob_sha256)]
                 if kind in ("", "music") and may("music"):
                     track = await (
                         music.get(session, prefix)
@@ -179,8 +257,9 @@ def artifact_inputs(
                         else music.get_by_prefix(session, prefix)
                     )
                     if track is not None:
-                        data = await read(track.blob_sha256, limit)
-                        return [(f"music-{str(track.id)[:8]}.{_ext(track.media_type)}", data)]
+                        await check(track.blob_sha256, limit)
+                        name = f"music-{str(track.id)[:8]}.{_ext(track.media_type)}"
+                        return [(name, track.blob_sha256)]
                 if kind in ("", "genvideo", "video") and may("video"):
                     video = await (
                         videos.get(session, prefix)
@@ -192,8 +271,8 @@ def artifact_inputs(
                             return (
                                 f"artifacts: video {ref} has no finished file yet ({video.status})."
                             )
-                        data = await read(video.blob_sha256, limit)
-                        return [(f"video-{str(video.id)[:8]}.mp4", data)]
+                        await check(video.blob_sha256, limit)
+                        return [(f"video-{str(video.id)[:8]}.mp4", video.blob_sha256)]
                 if kind == "narr" and may("narr"):
                     return await _narration(ctx, session, ref, prefix, limit)
             if kind in ("", "att", "video") and may("att"):
@@ -202,13 +281,13 @@ def artifact_inputs(
                     return found
         except FileNotFoundError:
             return f"artifacts: {ref}'s file is missing from the box."
-        except _TooBig:
-            return f"artifacts: {ref} is too big for what this run has left (64 MB in all)."
+        except _TooBig as big:
+            return big.words(ref)
         return f"artifacts: no artifact {ref} found; find_artifacts lists this chat's."
 
     async def _crew_fetch(
         ctx: ToolContext, reach: CrewReach, kind: str, prefix: str, ref: str, limit: int
-    ) -> Fetched | str:
+    ) -> _Found | str:
         """A child's load, held to its crew's reach (BUILDER_AGENTS_PLAN.md §4.3): a picture
         or track the crew stored or jerv handed over, and an upload only by hand-over, read in
         jerv's chat where it was attached; a made video the crew made or jerv handed over; and
@@ -225,9 +304,9 @@ def artifact_inputs(
                         session, prefix, chat=reach.chat, granted=reach.images
                     )
                 if row is not None:
-                    data = await read(row.blob_sha256, limit)
-                    ext = _ext(sniff_image_media_type(data) or "")
-                    return [(f"img-{str(row.id)[:8]}.{ext}", data)]
+                    await check(row.blob_sha256, limit)
+                    ext = _ext(sniff_image_media_type(head(row.blob_sha256)) or "")
+                    return [(f"img-{str(row.id)[:8]}.{ext}", row.blob_sha256)]
             held = ctx.agent_tools
             if kind in ("", "music") and reach.chat is not None and KIND_TOOLS["music"] & held:
                 async with scoped_session(maker, ctx.session) as session:
@@ -235,8 +314,9 @@ def artifact_inputs(
                         session, prefix, chat=reach.chat, granted=reach.music
                     )
                 if track is not None:
-                    data = await read(track.blob_sha256, limit)
-                    return [(f"music-{str(track.id)[:8]}.{_ext(track.media_type)}", data)]
+                    await check(track.blob_sha256, limit)
+                    name = f"music-{str(track.id)[:8]}.{_ext(track.media_type)}"
+                    return [(name, track.blob_sha256)]
             # Each kind only for a role that holds a tool for it, as for tracks: a reviewer's
             # view_images must not open the turn's handed videos to its run_python.
             videos_held = bool(KIND_TOOLS["video"] & held)
@@ -248,8 +328,8 @@ def artifact_inputs(
                 if video is not None:
                     if not video.blob_sha256:
                         return f"artifacts: video {ref} has no finished file yet ({video.status})."
-                    data = await read(video.blob_sha256, limit)
-                    return [(f"video-{str(video.id)[:8]}.mp4", data)]
+                    await check(video.blob_sha256, limit)
+                    return [(f"video-{str(video.id)[:8]}.mp4", video.blob_sha256)]
             if kind == "narr" and reach.chat is not None and KIND_TOOLS["narr"] & held:
                 whole = len(prefix) == 36
                 if whole and uuid.UUID(prefix) in reach.narration:
@@ -265,8 +345,8 @@ def artifact_inputs(
                     return found
         except FileNotFoundError:
             return f"artifacts: {ref}'s file is missing from the box."
-        except _TooBig:
-            return f"artifacts: {ref} is too big for what this run has left (64 MB in all)."
+        except _TooBig as big:
+            return big.words(ref)
         return f"artifacts: {CREW_MISS}"
 
     async def _narration(
@@ -277,7 +357,7 @@ def artifact_inputs(
         limit: int,
         *,
         chat: str | None = None,
-    ) -> Fetched | str:
+    ) -> _Found | str:
         if len(prefix) != 36:
             return f"artifacts: give narration by its whole key (narr:<manifest id>), not {ref!r}."
         row = await assets.get(session, uuid.UUID(prefix))
@@ -289,16 +369,15 @@ def artifact_inputs(
         if not lines:
             return f"artifacts: no narration {ref} in this chat."
         tag = prefix[:8]
-        out: Fetched = []
+        out: _Found = []
         for line in lines:
-            data = await read(line["sha256"], limit)
-            limit -= len(data)
-            out.append((f"narr-{tag}-{line['name']}", data))
+            limit -= await check(line["sha256"], limit)
+            out.append((f"narr-{tag}-{line['name']}", line["sha256"]))
         return out
 
     async def _upload(
         ctx: ToolContext, prefix: str, limit: int, *, chat: str | None = None
-    ) -> Fetched | None:
+    ) -> _Found | None:
         sid = chat or ctx.agent_session_id
         if sid is None:
             return None
@@ -322,7 +401,7 @@ def artifact_inputs(
                 info = None
         if info is None:
             return None
-        data = await read(info.sha256, limit)
-        return [(upload_name(info.id, info.filename, info.media_type), data)]
+        await check(info.sha256, limit)
+        return [(upload_name(info.id, info.filename, info.media_type), info.sha256)]
 
-    return fetch
+    return find

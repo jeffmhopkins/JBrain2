@@ -16,7 +16,7 @@
  * starts the next. No tap within GAME_OVER_WAIT_MS of the hit, a minute with nobody tilting
  * or tapping, or "stop", and he walks back and grows. Nothing else said ends it (0.4.15).
  *
- * Pure, and host-tested. Coordinates are pixels from the centre of the visible field (the whole
+ * Pure, and host-tested. Coordinates are pixels from the center of the visible field (the whole
  * frame upright, the square on its side); `display.c` feeds it the tilt and draws it (`face.c`). */
 
 #include <stdbool.h>
@@ -66,7 +66,7 @@ enum {
 };
 
 typedef struct {
-    float x, y;   /* centre */
+    float x, y;   /* center */
     float vx, vy; /* px/s */
     float a, va;  /* rotation and spin, radians and radians/s */
     float size;   /* 0.9..1.25 of the kind's own size */
@@ -116,7 +116,7 @@ void game_tap(game_t *g, uint32_t now);
 void game_stop(game_t *g, uint32_t now);
 
 /* WHILE A GAME IS ON, WHAT IS SAID IS NOT FOR THE PET. Children playing shout, and any phrase
-   the panel caught (the name, "jump", a colour) ended the game (owner, 0.4.15: "if it recognizes
+   the panel caught (the name, "jump", a color) ended the game (owner, 0.4.15: "if it recognizes
    a word, it exits out of the game. That shouldn't happen"). True from the walk in to the round
    over: every phrase but "stop" and the game's own is then dropped. */
 bool game_deaf(const game_t *g);

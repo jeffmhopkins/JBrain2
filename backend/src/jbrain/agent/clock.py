@@ -102,7 +102,7 @@ T = TypeVar("T")
 async def unless_news(ctx: ToolContext, waiting: Awaitable[T]) -> tuple[bool, T | None]:
     """Hold a tool for `waiting` unless the owner writes mid-turn (or a helper asks jerv
     something) first: (True, its result), or (False, None) once news came in, with `waiting`
-    cancelled.
+    canceled.
     The loop hands jerv a note only between steps, so any tool that holds the turn on
     something slow must let a note through, or the owner's words sit unread behind it.
     Only for waits that are safe to cancel: the thing waited on runs on regardless."""
@@ -218,7 +218,7 @@ def build_clock_handlers(watches: Sequence[Watch] = ()) -> dict[str, ToolHandler
             waiters[asyncio.ensure_future(stir.wait())] = None
         if not waiters:
             # Nothing to end it early (no crew, no render): a plain sleep, which a Stop
-            # interrupts by cancelling the dispatch task.
+            # interrupts by canceling the dispatch task.
             await asyncio.sleep(seconds)
             return ToolOutput(f"Waited {seconds} seconds. Carry on.", result_brief=f"{seconds}s")
         started = asyncio.get_running_loop().time()

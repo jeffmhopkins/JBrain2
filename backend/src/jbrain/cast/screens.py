@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 from collections.abc import Awaitable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import structlog
@@ -23,7 +24,7 @@ from jbrain.cast.sidecar import CAST_TIMEOUT_S, Sidecar
 
 log = structlog.get_logger()
 
-#: A clip of hundreds of megabytes crosses to the sidecar in one request, which then casts
+#: A clip of up to 2 GB crosses to the sidecar in one request, which then casts
 #: it under the cast's own allowance (sidecar.CAST_TIMEOUT_S) before it answers.
 CLIP_UPLOAD_TIMEOUT_S = 270.0
 #: The sidecar launches the TV's YouTube app (up to 45 s from off, and once more if a waking TV
@@ -93,7 +94,13 @@ class Screens:
         )
 
     async def clip(
-        self, tv_id: str, name: str, clip: bytes, seconds: int, title: str, replace: bool
+        self,
+        tv_id: str,
+        name: str,
+        clip: bytes | Path,
+        seconds: int,
+        title: str,
+        replace: bool,
     ) -> TvOutcome:
         return await self._outcome(
             tv_id,

@@ -4,7 +4,7 @@
  * along the bottom edge that drains to the left over `hide_s`. A tap anywhere but a button hides
  * it, a question too (`dismissed`, no answer). A picture fills the glass or sits across the top,
  * drawn from its file a few rows at a time through an LVGL image decoder — never a frame in RAM;
- * at night every notice takes the night clock's colour and a picture waits behind Show picture.
+ * at night every notice takes the night clock's color and a picture waits behind Show picture.
  * What it looks like is notice_view.c's; this file only draws it, and the flush turns it with the
  * rest of the screen (auto-rotate). */
 #include "notice_overlay.h"
@@ -292,7 +292,7 @@ static void choices(lv_obj_t *card, const notice_t *n, const notice_look_t *l)
         lv_obj_set_flex_grow(b, 1);
         lv_obj_set_style_radius(b, UI_R_CHOICE, 0);
         if (l->night) {
-            /* The night colour on black, a hairline round each: nothing bright at 3 a.m. */
+            /* The night color on black, a hairline round each: nothing bright at 3 a.m. */
             lv_obj_set_style_bg_color(b, C(l->accent), 0);
             lv_obj_set_style_bg_opa(b, i == 0 ? 31 : 0, 0);
             lv_obj_set_style_border_color(b, C(l->accent), 0);

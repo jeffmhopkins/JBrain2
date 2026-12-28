@@ -71,7 +71,7 @@
 
 > **Applied (2026-08-10):** a live daily-news run exposed the deep-research scout over-searching
 > (34-36 `web_search` calls/angle), and a parallel audit checked the whole deep-research prompt
-> set against this guide. Fixes that landed, all keyed to the gpt-oss behaviours below: the
+> set against this guide. Fixes that landed, all keyed to the gpt-oss behaviors below: the
 > `research_scout` prompt (v5) traded a soft "stop early" plea for a countable ceiling and marks
 > the angle's named sources a MENU not a checklist (contradiction-sensitivity + "exhaustive
 > inflates"). A **second** live run (post-redeploy) showed the v5 prompt ceiling did **not**
@@ -85,7 +85,7 @@
 > the reader fallback) while its 4 peers finished in 2-3 min — so `web_fetch` got the same engine
 > cap at `SCOUT_FETCH_BUDGET` (10) and the prompt (v7) states both. The reader (`research_fetch`)
 > stays uncapped — it must open every URL it is handed. The lesson generalizes — see "Prompt
-> budgets need an engine backstop" under *Behaviours to design around*. The daily_news angle
+> budgets need an engine backstop" under *Behaviors to design around*. The daily_news angle
 > briefs were slimmed to remove the "at least three / don't
 > conclude empty / pivot" checklist; the synthesizer (`dr-synth-v13`) was made length-NEUTRAL so
 > the per-run target line wins (it no longer hard-codes "8-10 pages / comprehensive", which fought

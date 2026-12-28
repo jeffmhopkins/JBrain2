@@ -4418,7 +4418,7 @@ def normalise_transcript(raw: bytes) -> dict[str, Any]:
 NTP_PACKET = 48
 # Seconds from the NTP epoch (1900) to the Unix one (1970).
 NTP_UNIX_DELTA = 2208988800
-# Stratum 2 says "synchronised, not a reference clock"; the box's own clock is the host's.
+# Stratum 2 says "synchronized, not a reference clock"; the box's own clock is the host's.
 NTP_STRATUM = 2
 NTP_REFID = b"JBOX"
 

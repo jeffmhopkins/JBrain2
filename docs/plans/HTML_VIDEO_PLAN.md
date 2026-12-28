@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-28 (slideshow and parallax take `motion="pan"`, a slide with no zoom, and `crossfade_s`, each blend's length up to 8 s, and make_video tells Jerv to use them for slow music instead of a page by hand, §V2 `make_video`; prior: a narration over a minute of predicted speech is spoken in the background, its manifest saved when it lands and handed over on the next `video_assets`, and the chat's `wait` ends on it, §Narration bullet; prior: a span splices only into a video of the same page, with the same root look, §Span renders; prior: a vignette, grain or grade can go on one layer, such as the background shots, as a static JBFX overlay inside it, each with a 0-1 strength, and data-finish's grade takes a strength, §Finish at the encode; prior: a revision that changed only part of a page renders that span alone and splices it into the earlier full-quality video, or as a draft is a short clip of it, §Span renders; prior: a page's grade, grain and vignette are its root's `data-finish`, applied by FFmpeg in each worker's encoder and on check_video's stills instead of drawn in the page, §Finish at the encode; prior: a draft follows its pad file, its one copy: edits are saved there, `check_video draft_id` alone reads it again, make_video refuses a draft whose file moved on, and read_video names the file it wrote, §V2 `check_video`; a made video's `video_status` names what cheap automatic checks found (silent, loud, length, black ends) and asks Jerv to watch it before saying it is done, §V2 `make_video`; prior: JBFX names what it could not do: an unknown option (checked against each helper's keys, with the nearest name), look, style, kind, transition, gl cut, param or colour, a second look on a shot, a lost WebGL context, each once in `JBFX.issues` and on the console, and `check_video` lists them under `JBFX issues`; the JBFX catalogue left the every-turn `check_video` text for `check_video reference=true`, §V2 `check_video`; prior: a queued render waits while the one ahead makes progress, not a flat 10 minutes; a busy job nothing follows is dropped at the next start; a page over 900 s or with an odd side is refused at the check; one root reader for every quoting, §V1 hardening; prior: each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 (slideshow and parallax take `motion="pan"`, a slide with no zoom, and `crossfade_s`, each blend's length up to 8 s, and make_video tells Jerv to use them for slow music instead of a page by hand, §V2 `make_video`; prior: a narration over a minute of predicted speech is spoken in the background, its manifest saved when it lands and handed over on the next `video_assets`, and the chat's `wait` ends on it, §Narration bullet; prior: a span splices only into a video of the same page, with the same root look, §Span renders; prior: a vignette, grain or grade can go on one layer, such as the background shots, as a static JBFX overlay inside it, each with a 0-1 strength, and data-finish's grade takes a strength, §Finish at the encode; prior: a revision that changed only part of a page renders that span alone and splices it into the earlier full-quality video, or as a draft is a short clip of it, §Span renders; prior: a page's grade, grain and vignette are its root's `data-finish`, applied by FFmpeg in each worker's encoder and on check_video's stills instead of drawn in the page, §Finish at the encode; prior: a draft follows its pad file, its one copy: edits are saved there, `check_video draft_id` alone reads it again, make_video refuses a draft whose file moved on, and read_video names the file it wrote, §V2 `check_video`; a made video's `video_status` names what cheap automatic checks found (silent, loud, length, black ends) and asks Jerv to watch it before saying it is done, §V2 `make_video`; prior: JBFX names what it could not do: an unknown option (checked against each helper's keys, with the nearest name), look, style, kind, transition, gl cut, param or color, a second look on a shot, a lost WebGL context, each once in `JBFX.issues` and on the console, and `check_video` lists them under `JBFX issues`; the JBFX catalog left the every-turn `check_video` text for `check_video reference=true`, §V2 `check_video`; prior: a queued render waits while the one ahead makes progress, not a flat 10 minutes; a busy job nothing follows is dropped at the next start; a page over 900 s or with an odd side is refused at the check; one root reader for every quoting, §V1 hardening; prior: each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -97,11 +97,11 @@ day.
   headless-shell build that version pins. The current pin is 158; `htmlrender` is on 156, so
   `videorender` gets its own entry in `deploy/chrome/`. Updates are deliberate, never
   automatic: about monthly, gated on the V0 probe passing on the box.
-- **GSAP's licence.** HyperFrames' timelines use GSAP, which is under GreenSock's Standard
-  "No Charge" licence. That is free, including commercially, but it isn't open source, and it
+- **GSAP's license.** HyperFrames' timelines use GSAP, which is under GreenSock's Standard
+  "No Charge" license. That is free, including commercially, but it isn't open source, and it
   forbids building a no-code visual animation tool that competes with Webflow. Making our own
   videos, and sharing them through JShare, is fine. JBrain2 must not expose a general visual
-  animation builder. The exact GSAP version the CLI pins is vendored together with its licence
+  animation builder. The exact GSAP version the CLI pins is vendored together with its license
   file.
 
 The alternatives:
@@ -197,7 +197,7 @@ plays it and can seek.
   faked.
 - A compose-topology test asserts the network is `internal: true` with members exactly
   `{api, videorender}`, no profile, and `read_only`, `cap_drop` and `pids_limit` set. It is
-  modelled on `test_pysandbox_server.py`.
+  modeled on `test_pysandbox_server.py`.
 - `deploy/videorender/**` and the Dockerfile join the backend `changes` filter.
 - A PR-gate `docker build` smoke-runs `hyperframes --version` and one two-second render.
   Otherwise the first check of a broken Dockerfile would be the owner's Ops → Update.
@@ -358,15 +358,15 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    pictures on a seeing model, or are described on a text-only one. An edit is
    `{draft_id, find, replace}` (one or more pairs), so a fix never regenerates the page.
    Recipe output can be turned into a draft too, so a recipe video can be hand-tuned.
-   JBFX fell back without a word on a misspelt option (`durration`), an unknown look or
-   style, a param a gl cut has no uniform for, or a colour it could not read, so a video came
+   JBFX fell back without a word on a misspelled option (`durration`), an unknown look or
+   style, a param a gl cut has no uniform for, or a color it could not read, so a video came
    out plainer than asked and nothing said why. Each helper now checks its options against
    its own keys (a table in `jb_fx.js`) and each named choice against its list, and says what
    it used instead, once, in `JBFX.issues` and as a `JBFX issue: ...` console warning.
    `hyperframes check` reports console warnings, and `lint_report` hands those back apart as
    `jbfx_issues`, which `check_video` lists under `JBFX issues` beside the lint. They never
    hold back stills or `make_video`: the page renders, with the default. The full JBFX
-   catalogue (every helper's options, the transitions and looks, a worked page,
+   catalog (every helper's options, the transitions and looks, a worked page,
    `jbrain/video/jb_fx_reference.txt`) is not in the tool text, which every turn of every
    chat carries (about 10.9 KB, now about 6.4 KB): `check_video reference=true` answers it,
    once a chat before the first page, and the tool keeps the page rules and helper names.
@@ -505,7 +505,7 @@ polls it. Music's jobs are forgotten on a restart; these are not, and that part 
 
 The frontend touchpoints are `views/registry.tsx`, the `agent/artifacts.ts` switch (so the
 Artifacts panel lists videos) and `agent/shareMode.ts` (the shared-chat exclusion for
-owner-only media). There is no mock gate: it is a player card in `generated_music`'s mould,
+owner-only media). There is no mock gate: it is a player card in `generated_music`'s mold,
 and the owner asked for no UI design work here.
 
 ## 7. Security and the non-negotiables
@@ -599,7 +599,7 @@ busy:
   to 34 s (8 workers, one each), of which 14 s is the delivery pass. The default stays at 8:
   12 saves two more seconds and leaves less CPU for everything else.
 - A render shares the CPU with speech. While 8 workers rendered, a read-aloud's sentences took
-  two to three times as long to synthesise (about 2 to 6 s for 3 to 13 s of audio) and still
+  two to three times as long to synthesize (about 2 to 6 s for 3 to 13 s of audio) and still
   kept ahead of playback; the 60 s render took 19 to 21 s instead of 15. Chat
   speed during a render was only measured at 4 workers with one encoder (above).
 - Lowering the capture's JPEG quality also relieves the decoder, but the noise it adds made
@@ -659,7 +659,7 @@ page. Every recipe takes the same object as its `finish` param.
   with grain against 1.6 MB without (92 MB with JBFX's in-page grain), so a grained render
   takes the delivery pass.
 - `grade` also takes `strength` 0-1, which takes every param that far from neutral toward its
-  value (a preset dialled down, `{"preset": "warm", "strength": 0.4}`); clamped like the rest.
+  value (a preset dialed down, `{"preset": "warm", "strength": 0.4}`); clamped like the rest.
 - **A look on one layer** (the owner, 2026-12-23: a vignette on the background pictures only,
   or on the whole frame, each with a strength) is JBFX on that element, a selector (every
   match) or a list: `grade(el, {look, strength})` (an SVG filter), `vignette(el, {strength,
@@ -785,7 +785,7 @@ about two minutes end to end, from `generate_music`, `video_assets` and `make_vi
   quality"). The sidecar keeps the render as `source.mp4` beside the re-encoded `out.mp4`; the
   api stores both blobs, recording the original as `generated_videos.source_sha256` and
   `source_size_bytes`. The player streams the lighter file, and the card's Download fetches
-  `/download`, labelled *Download original · 371 MB* when there is an original. Under the cap
+  `/download`, labeled *Download original · 371 MB* when there is an original. Under the cap
   there is one file and the download is the stream. Deleting a video now unlinks its blobs
   once nothing else references them (`blob_refs`), since an original can be hundreds of MB.
 
@@ -892,7 +892,7 @@ about 225), only while it draws.
 **Lyric presets (2026-12-17).** `kinetic` gains five lyric-video styles: stomp (words slammed
 down), slot (letters rolled in on a drum), drop (letters bounced in), flip (words turned like
 cards) and stretch (letters snapped back from a stretch). `on: "beat"` lands one word or letter
-per beat instead of a fixed stagger. `karaoke` gains `style: "sweep"`, each word's colour
+per beat instead of a fixed stagger. `karaoke` gains `style: "sweep"`, each word's color
 wiping across while it is sung, set from t. `captions` and `lyrics` take `kinetic` (and `on`),
 so the song's sung lines come in with a style. `jb_fx.js`'s size cap rose to 100 KB for these.
 

@@ -31,7 +31,7 @@ PAGE = r"""<!doctype html>
 <title>Old Maker Items · A</title>
 <!-- GUI gate mock — docs/mocks/minecraft-items/README.md. Spec: docs/plans/MINECRAFT_BEDROCK_PLAN.md
      §M9, §M10, §DW1; canon: Bleepbloop_City notes/lore.md. Self-contained and offline; the icons are
-     the 16x16 PNGs beside this file, embedded. The vanilla neighbours are our own stand-ins. -->
+     the 16x16 PNGs beside this file, embedded. The vanilla neighbors are our own stand-ins. -->
 <style>
   :root{
     color-scheme:dark;
@@ -225,7 +225,7 @@ PAGE = r"""<!doctype html>
       </div>
       <div class="item">
         <div class="nm">Replicator · placed</div>
-        <div class="ds">The block in the world, drawn from its faces. The top shows the change too: every cell and the centre light up.</div>
+        <div class="ds">The block in the world, drawn from its faces. The top shows the change too: every cell and the center light up.</div>
         <div class="pair">
           <div class="sc"><div class="tile"><span class="blk rep" style="--s:7" role="img" aria-label="Placed Replicator, blank"><i class="t"></i><i class="l"></i><i class="r"></i></span></div><span>Blank</span></div>
           <div class="sc"><div class="tile"><span class="blk rep on" style="--s:7" role="img" aria-label="Placed Replicator, programmed"><i class="t"></i><i class="l"></i><i class="r"></i></span></div><span>Programmed</span></div>

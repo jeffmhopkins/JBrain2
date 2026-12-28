@@ -97,7 +97,7 @@ void tp_xform(const tp_xf_t *xf, uint16_t raw_a, uint16_t raw_b, int16_t *x, int
 }
 
 /* One axis of the least-squares fit: k0·x + k1·y + k2 ≈ t over the points, by Cramer's rule on the
-   normal equations (centred, so the numbers stay small). */
+   normal equations (centered, so the numbers stay small). */
 static void fit_axis(const tp_pt_t *got, const int32_t *t, uint8_t n, double mx, double my,
                      double sxx, double sxy, double syy, double det, double k[3])
 {
@@ -158,7 +158,7 @@ tp_fit_t tp_cal_fit(const tp_pt_t *want, const tp_pt_t *got, uint8_t n, tp_cal_t
     if (c.a < lo || c.a > hi || c.e < lo || c.e > hi || c.b > shear || c.b < -shear ||
         c.d > shear || c.d < -shear)
         return TP_FIT_WILD;
-    /* Nowhere on the glass moved further than a real panel's error: its corners and centre. */
+    /* Nowhere on the glass moved further than a real panel's error: its corners and center. */
     static const int16_t P[5][2] = {{0, 0}, {TP_SIDE - 1, 0}, {0, TP_SIDE - 1},
                                     {TP_SIDE - 1, TP_SIDE - 1}, {TP_SIDE / 2, TP_SIDE / 2}};
     for (int i = 0; i < 5; i++) {

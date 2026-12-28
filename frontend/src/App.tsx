@@ -852,6 +852,7 @@ export function App() {
       {/* Home stays mounted so stream scroll position survives sub-screens. */}
       <div className={`screen-home${card === null && !launcherOpen ? "" : " screen-hidden"}`}>
         <HomeScreen
+          onScreen={card === null && !launcherOpen}
           notes={notes}
           actions={actions}
           onOpenNote={openNoteFromStream}

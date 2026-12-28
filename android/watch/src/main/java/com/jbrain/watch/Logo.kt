@@ -19,8 +19,8 @@ import kotlin.math.cos
  * mock D has it: listening, the branch tips glow in turn and the core breathes; thinking, an amber
  * spark runs out along each branch; speaking, green, the long branch pulsing with the words;
  * offline, rose and dim. The same shape is `res/drawable/jbrain_logo.xml` for the icon, the
- * complication and the tile. [tint] is for a ground the state's own colour would not show on: the
- * solid disc while listening, the grey of a pause. */
+ * complication and the tile. [tint] is for a ground the state's own color would not show on: the
+ * solid disc while listening, the gray of a pause. */
 @Composable
 fun Logo(phase: TalkUi.Phase, modifier: Modifier = Modifier, tint: Color? = null) {
     val period = when (phase) {

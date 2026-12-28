@@ -37,7 +37,7 @@ const word: Mark = { kind: "text", x: 50, y: 50, text: "hi", color: "#fff", size
 const measure = (m: { text: string; size: number }) => m.text.length * m.size * 0.5;
 
 describe("fit", () => {
-  it("centres a tall picture in a wide box at the scale that fits", () => {
+  it("centers a tall picture in a wide box at the scale that fits", () => {
     const r = fit(400, 800, 400, 400);
     expect(r.scale).toBe(0.5);
     expect(r).toMatchObject({ w: 200, h: 400, x: 100, y: 0 });
@@ -143,7 +143,7 @@ describe("hits", () => {
   });
 });
 
-describe("sizes, colours and names", () => {
+describe("sizes, colors and names", () => {
   it("scales a mark with the picture, and a highlighter wider than a pen", () => {
     expect(inkWidth(2, 2000, false)).toBeCloseTo(22);
     expect(inkWidth(2, 2000, true)).toBeGreaterThan(inkWidth(2, 2000, false) * 3);
@@ -151,7 +151,7 @@ describe("sizes, colours and names", () => {
     expect(textSize(4, 2000)).toBeGreaterThan(textSize(0, 2000));
   });
 
-  it("tells light colours from dark for the text's edge", () => {
+  it("tells light colors from dark for the text's edge", () => {
     expect(isLight("#ffffff")).toBe(true);
     expect(isLight("#fbbc04")).toBe(true);
     expect(isLight("#202124")).toBe(false);

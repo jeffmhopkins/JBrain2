@@ -13,7 +13,7 @@ they are the tools jerv actually reaches for, and `web_fetch` carries the denses
 in the surface (never guess a URL; a search FORM is not evidence of absence). Keeping both hot
 costs ~4% of today's spend — see the accounting this script prints.
 
-Two constraints the build honours, both discovered the hard way:
+Two constraints the build honors, both discovered the hard way:
 
 1. **Some prose IS the schema.** `analyze_stream`'s `mode`/`captions` allowed values live in
    the description because a JSON-Schema `enum` on that object deterministically segfaults the
@@ -37,7 +37,7 @@ numbers in `scratchpad/prefill-probe-results.json`.
     b-strict                        11,747      51.8%   —
 
 **Selection parity at half the prefill.** Neither mode dominates: `today` misses the FL-licence
-case (it picks `public_records`, which covers medical NPI licences) and the court-records case;
+case (it picks `public_records`, which covers medical NPI licenses) and the court-records case;
 mode (b) misses the court-records case and one noisy science-search case. The single case both
 miss is a baseline defect, not a mode effect. On a narrower 7-case fixture mode (b) scored 7/7
 against today's 5/7 — that gap did not survive widening, which is the expected direction for a

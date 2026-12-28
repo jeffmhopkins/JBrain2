@@ -601,7 +601,7 @@ markup:
     it authority-aware.
   - **`think_tool` structured-reasoning pause** — a dedicated step that forces the agent
     to reason before acting. JBrain2's **reflect** step (3) is the orchestration-level
-    analogue (an explicit coverage-scoring call between gather and refill); no per-child
+    analog (an explicit coverage-scoring call between gather and refill); no per-child
     think tool is added — the children's native reasoning trace already covers it.
   - **3-tier Orchestrator→Searcher→Analyzer, downward-only** — maps onto jerv (root) +
     the `research` (searcher) and `review` (analyzer) personas; JBrain2's `MAX_DEPTH=1`

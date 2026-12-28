@@ -25,7 +25,7 @@ pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="a fake ffmpeg i
 
 FRAME = FRAME_W * FRAME_H * 3
 
-# The fake's behaviour by mode: it records its argv, then either floods stderr past any pipe
+# The fake's behavior by mode: it records its argv, then either floods stderr past any pipe
 # buffer before and between its frames, or gives one frame and hangs like a stalled stream.
 _FAKE = """#!{python}
 import json, os, sys, time

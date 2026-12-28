@@ -33,18 +33,18 @@ static inline uint16_t rgb(uint8_t r, uint8_t g, uint8_t b)
     return (uint16_t)((c >> 8) | (c << 8));
 }
 
-/* The 10 shipped colours (intents.py PET_COLORS), then the robot's own default. The mock's
+/* The 10 shipped colors (intents.py PET_COLORS), then the robot's own default. The mock's
    `rainbow` is a per-frame hue and belongs with the animation, not here. */
 static const uint32_t PALETTE[] = {
     0x7FA7C9, /* default — the robot's own steel, first so a tap LEAVES it rather than arriving */
     0x3BF0FF, 0xFF4FD8, 0xFFD23F, 0xFFB03A, 0x6A7BFF,
     0xFF477E, 0x49F08A, 0xFF8AD0, 0xB06AFF, 0xFFFFFF,
-    /* NAMED RED AND BLUE, APPENDED, and appended is the point: every index above is a colour
+    /* NAMED RED AND BLUE, APPENDED, and appended is the point: every index above is a color
        the tap cycle already visits in an approved order, and inserting would renumber them.
        These two exist because the owner asked for "turn red" and "turn blue" and this palette
        had neither. Its nearest to red was 0xFF477E, which a four-year-old calls pink, and its
-       nearest to blue was 0x6A7BFF, a periwinkle. A named colour command that produces a
-       colour the child would give a different name to is worse than no command. */
+       nearest to blue was 0x6A7BFF, a periwinkle. A named color command that produces a
+       color the child would give a different name to is worse than no command. */
     0xFF3B30, /* red */
     0x3B82F6, /* blue */
 };
@@ -54,7 +54,7 @@ int face_colour_count(void)
     return (int)(sizeof(PALETTE) / sizeof(PALETTE[0]));
 }
 
-/* The mock's `shade(hex, f)` — one silhouette tinted at draw time, so a colour change is a
+/* The mock's `shade(hex, f)` — one silhouette tinted at draw time, so a color change is a
    multiply rather than eleven hand-drawn robots. */
 static uint16_t shade(uint32_t hex, float f)
 {
@@ -77,7 +77,7 @@ static void fill_rect(uint16_t *fb, int x, int y, int w, int h, uint16_t c)
 
 /* ROWS, NOT PIXELS (0.4.4). The disc is the same set of pixels it always was, `i*i + j*j <= r*r`,
    but each row is found once and written as one run: no per-pixel test, no per-pixel bounds check.
-   The framebuffer is in PSRAM, where a run of neighbouring writes is what the cache is good at. */
+   The framebuffer is in PSRAM, where a run of neighboring writes is what the cache is good at. */
 
 /* The largest i with i*i + j*j <= r*r, or -1 when the row misses the disc. */
 static int disc_hw(int r, int j)
@@ -116,7 +116,7 @@ static void fill_circle(uint16_t *fb, int cx, int cy, int r, uint16_t c)
     face_fill_circle(fb, cx, cy, r, c);
 }
 
-/* Centre rectangle plus four quarter-discs. Everything the mock draws is a roundRect. */
+/* Center rectangle plus four quarter-discs. Everything the mock draws is a roundRect. */
 static void fill_round_rect(uint16_t *fb, int x, int y, int w, int h, int r, uint16_t c)
 {
     if (r * 2 > w) r = w / 2;
@@ -144,7 +144,7 @@ static void fill_turned_round_rect(uint16_t *fb, int x, int y, int w, int h, int
     if (r * 2 > w) r = w / 2;
     if (r * 2 > h) r = h / 2;
     const float a = deg * (float)M_PI / 180.0f, ca = cosf(a), sa = sinf(a);
-    /* The rect's centre and half sizes, in its own frame about the pivot. */
+    /* The rect's center and half sizes, in its own frame about the pivot. */
     const float hw = (float)w * 0.5f, hh = (float)h * 0.5f;
     const float lx = (float)(x - pvx) + hw - 0.5f, ly = (float)(y - pvy) + hh - 0.5f;
     const float tx = (float)pvx + lx * ca - ly * sa, ty = (float)pvy + lx * sa + ly * ca;
@@ -184,7 +184,7 @@ static void arc_stroke(uint16_t *fb, int cx, int cy, int r, float a0, float a1, 
 /* AND A LIMB IS THEIR UNION, ONE RUN PER ROW (0.4.4). It was a full disc stamped at every pixel of
    its length, about six writes for every pixel that ended up lit, and the limbs were most of the
    frame: the ostrich's legs, toes, tail and crest are ~80% of its pixel writes. Every disc of a limb
-   is one colour, so drawing order inside it never mattered and the union is the whole picture.
+   is one color, so drawing order inside it never mattered and the union is the whole picture.
    Each row's leftmost and rightmost covered pixel is gathered first, then the row is written once;
    `host/tests.c` holds the old stamping loop and checks the two agree pixel for pixel. */
 void face_draw_limb(uint16_t *fb, int x, int y, float deg, int len, int w, uint16_t c)
@@ -213,7 +213,7 @@ void face_draw_limb(uint16_t *fb, int x, int y, float deg, int len, int w, uint1
     if (table) {
         for (int j = -r; j <= r; j++) hw_r[j + r] = (int16_t)disc_hw(r, j);
     }
-    /* The stroke's discs at 0..len. Their centres move at most a pixel per step, so each row's
+    /* The stroke's discs at 0..len. Their centers move at most a pixel per step, so each row's
        coverage is one run. */
     for (int i = 0; i <= len; i++) {
         const int cx = x + (int)lrintf(ex * (float)i), cy = y + (int)lrintf(ey * (float)i);
@@ -280,7 +280,7 @@ void face_set_fit(float scale, int origin_y)
  *               x(t) = bw(2t-1), which is LINEAR in t. So t is recoverable from x directly
  *               and the curve is y(x) = ly - 2t(1-t)*bend with no root-finding at all.
  *
- * Lids are drawn in the field colour (black) rather than skipped, because an eye is drawn over
+ * Lids are drawn in the field color (black) rather than skipped, because an eye is drawn over
  * the head and "not drawn" would show the head through it.
  */
 static void draw_eye(uint16_t *fb, int cx, int cy, uint16_t dark, const eye_params_t *p,
@@ -318,7 +318,7 @@ static void draw_eye(uint16_t *fb, int cx, int cy, uint16_t dark, const eye_para
     const float lower_y = hh - h * p->ly; /* eye-local y where the lower lid starts */
     const float bend = h * p->lb;
 
-    /* TURNED WITH THE HEAD (`turn`, clockwise). Moving the eye's centre was not enough: the
+    /* TURNED WITH THE HEAD (`turn`, clockwise). Moving the eye's center was not enough: the
        lids and the pupil's glint stayed square to the glass, so on a head righting itself the
        happy cheek arc sat beside the eye instead of under it. Each pixel is turned back into
        the eye's own frame, and at zero that is the identity, so the upright eye is unchanged. */
@@ -340,14 +340,14 @@ static void draw_eye(uint16_t *fb, int cx, int cy, uint16_t dark, const eye_para
             }
 
             uint16_t c = white;
-            const float dpx = fx - gx * 0.0f, dpy = fy; /* pupil is centred; gaze is the glint */
+            const float dpx = fx - gx * 0.0f, dpy = fy; /* pupil is centered; gaze is the glint */
             if (dpx * dpx + dpy * dpy <= pr * pr) c = dark;
             if (pr > 5.0f) {
                 const float lx = fx - gx, ly2 = fy - gy;
                 if (lx * lx + ly2 * ly2 <= gr * gr) c = glint;
             }
 
-            /* Upper lid, in the frame rotated about the eye's top centre. */
+            /* Upper lid, in the frame rotated about the eye's top center. */
             if (p->uy > 0.01f) {
                 const float X = fx, Y = fy + hh;
                 const float py = -X * sa + Y * ca;
@@ -378,7 +378,7 @@ static void draw_eye(uint16_t *fb, int cx, int cy, uint16_t dark, const eye_para
  * one cannot be right for two silhouettes this different. */
 static void draw_puff(uint16_t *fb, int ax, int ay, float scale)
 {
-    /* Deliberately a cloud and not a colour: the gag has to read on a dark panel from across
+    /* Deliberately a cloud and not a color: the gag has to read on a dark panel from across
        a room, and a tinted robot reads as a new robot. */
     const uint16_t puff = rgb(0x8C, 0x9A, 0x8C);
     const int r = (int)(18.0f * scale);
@@ -404,7 +404,7 @@ static void draw_gas(uint16_t *fb, int ax, int ay, float scale, float p)
     }
 }
 
-/* The cheeks sit at +-(dx, dy) from the centre: along the head's own across, which is level
+/* The cheeks sit at +-(dx, dy) from the center: along the head's own across, which is level
    only while the head is. */
 static void draw_blush(uint16_t *fb, int cx, int cy, int dx, int dy, float scale)
 {
@@ -446,7 +446,7 @@ static void draw_star(uint16_t *fb, int cx, int cy, int r, uint16_t c)
 }
 
 /* THE ONE-SHOTS THAT LIVE ABOVE THE HEAD, drawn last so nothing paints over them. `cx` is the
-   head's centre, `top` its top edge and `half` its half-width, so each form puts them where its
+   head's center, `top` its top edge and `half` its half-width, so each form puts them where its
    own head is.
  *
  * STARS (dizzy): three, round the head on a flat ellipse — the cartoon shorthand a four-year-
@@ -456,7 +456,7 @@ static void draw_star(uint16_t *fb, int cx, int cy, int r, uint16_t c)
  * HEARTS (love): twelve, rising from beside the head in turn, swaying as they go and shrinking
  * away at the top rather than vanishing. */
 /* THE FOOD'S OWN PIXEL: whether (u, v) — the food's radius is 1, y down — is food, and which
- * colour. Eight simple shapes a four-year-old names at a glance, each in its own colours so
+ * color. Eight simple shapes a four-year-old names at a glance, each in its own colors so
  * that two meals running look different from across a room. Bites are cut out afterwards,
  * the same way for all of them. */
 static bool food_px(food_t f, float u, float v, int dx, int dy, uint16_t *c)
@@ -580,7 +580,7 @@ static bool food_px(food_t f, float u, float v, int dx, int dy, uint16_t *c)
     }
 }
 
-/* Its crumbs are the colour you would remember it by. */
+/* Its crumbs are the color you would remember it by. */
 static uint16_t food_crumb(food_t f)
 {
     static const uint32_t CRUMB[FOOD_COUNT] = {0xD9A05B, 0xE03030, 0xF5D040, 0xF6C645,
@@ -634,9 +634,9 @@ static void draw_food(uint16_t *fb, food_t f, int cx, int cy, float s, int bites
 }
 
 /* THE POOP: one of eight (`poop_look`): the swirl every child draws, a tower, a puddle, a
- * pile of pellets or a log, in its own colour, with a face (a four-year-old will want it to
+ * pile of pellets or a log, in its own color, with a face (a four-year-old will want it to
  * have one), stink lines rising off it and flies round it — as many as the kind says. `cx` is
- * its centre, `floor` the floor it sits on, `k` its size (it plops in and shrinks away). */
+ * its center, `floor` the floor it sits on, `k` its size (it plops in and shrinks away). */
 static int lift(int c)
 {
     return c + 40 > 255 ? 255 : c + 40;
@@ -775,7 +775,7 @@ static void draw_poop(uint16_t *fb, int kind, int cx, int floor, float s, float 
             fill_circle(fb, x, y, (int)lrintf(2.5f * s * (1.0f - q)) + 1, stink);
         }
     }
-    /* Flies: each on its own figure of eight round the top, wings beating. A grey body, not
+    /* Flies: each on its own figure of eight round the top, wings beating. A gray body, not
        a black one: black on the black floor is just the wings, and those read as eyes. */
     const uint16_t fly = rgb(0x6A, 0x70, 0x7C), wing = rgb(0xD8, 0xE6, 0xF0);
     for (int f = 0; f < lk->flies; f++) {
@@ -793,7 +793,7 @@ static void draw_poop(uint16_t *fb, int kind, int cx, int floor, float s, float 
 
 /* TICKLE MARKS: two arcs either side of the body, the way a comic draws a squirm, flickering
  * out of step side to side so they read as something happening TO him. `cx, cy` is the body's
- * centre and `half` its half width; both forms' bodies are 144 wide. */
+ * center and `half` its half width; both forms' bodies are 144 wide. */
 static void draw_tickle(uint16_t *fb, const face_state_t *st, int cx, int cy, int half, float s)
 {
     if (st->fig.extra != EXTRA_TICKLE) return;
@@ -836,7 +836,7 @@ static void fill_tri(uint16_t *fb, float x0, float y0, float x1, float y1, float
     }
 }
 
-/* A SHAPE IN ITS OWN TURNED FRAME: centre, rotation and size, so the hat and each of the
+/* A SHAPE IN ITS OWN TURNED FRAME: center, rotation and size, so the hat and each of the
    game's things can be drawn in their own units and come out turned. */
 typedef struct {
     float cx, cy, c, s, r;
@@ -1221,12 +1221,12 @@ static void draw_ostrich(uint16_t *fb, uint32_t hex, const face_state_t *st, int
     const int hx = ox + tilt + lean + SX(OS_HEAD_DX);
     const int hy = oy + SY(OS_HEAD_Y) + bob;
     /* THE HEAD RIGHTING ITSELF (`face_state_t.upright`): `tilt` already carries it to the
-       head as a swing about the neck's root, and the features turn about the head's centre so
+       head as a swing about the neck's root, and the features turn about the head's center so
        the face reads as turned, not merely moved. The head's own outline is not turned — it is
        nearly round, and resampling it is what `rig.h` refuses. */
     const float ur = st->upright * (float)M_PI / 180.0f;
     const float usin = sinf(ur), ucos = cosf(ur);
-    /* A feature at (hx + dx, oy + y) upright, turned about the head's centre. Written so that
+    /* A feature at (hx + dx, oy + y) upright, turned about the head's center. Written so that
        at zero it is EXACTLY the old arithmetic, pixel for pixel. */
 #define HC_Y (OS_HEAD_Y + OS_HEAD_H / 2)
     const int hcy = oy + SY(HC_Y) + bob;
@@ -1354,7 +1354,7 @@ static void draw_ostrich(uint16_t *fb, uint32_t hex, const face_state_t *st, int
             /* Progressive, so the jaw pivots at the hinge instead of sliding down in one
                piece: the further from the joint, the further it travels. */
             const int drop = i >= 1 ? SY(gape * (int)i / 3) : 0;
-            /* Laid out upright, then turned whole about the head's centre — the jaw's drop
+            /* Laid out upright, then turned whole about the head's center — the jaw's drop
                included, so it opens along the turned head's down and not the glass's. */
             fill_turned_round_rect(fb, hx - SX(BEAK[i].w / 2), oy + SY(BEAK[i].y) + bob + drop,
                                    SX(BEAK[i].w), SY(BEAK[i].h), (int)(5 * s), hx, hcy,
@@ -1411,7 +1411,7 @@ void face_rest(face_state_t *st)
     rig_figure(ACT_NONE, 0.0f, 1.0f, 0, 0.0f, &st->fig);
 }
 
-/* The neck's root to the head's centre: oy-26 to oy-137 for the ostrich. The robot has no
+/* The neck's root to the head's center: oy-26 to oy-137 for the ostrich. The robot has no
    neck, so its head NODS over rather than swinging — a short arm, or a 216 px head slides off
    its own shoulders. */
 #define OS_UPRIGHT_ARM 111
@@ -1424,7 +1424,7 @@ static int upright_dx(face_form_t form, float deg, float s)
 }
 
 /* THE GAME'S FIELD: the whole frame upright, the square on its side — the part the viewer
-   sees. Its centre, and how far it reaches either way. */
+   sees. Its center, and how far it reaches either way. */
 static void field(float *cy, float *hw, float *hh)
 {
     const bool side = s_fit_oy >= 0;
@@ -1448,7 +1448,7 @@ void face_game_home(int lean, float *x, float *y)
 }
 
 /* THE TWELVE THINGS TO DODGE, each in its own unit frame, about a unit across, turned by the
-   thing's own spin. Chunky shapes and loud colours: they are 30 px across on a panel a child
+   thing's own spin. Chunky shapes and loud colors: they are 30 px across on a panel a child
    holds at arm's length, so each has to read from its silhouette. */
 static void draw_thing(uint16_t *fb, int kind, const xf_t *t)
 {
@@ -2087,7 +2087,7 @@ void face_draw(uint16_t *fb, int colour, const face_state_t *st)
     const int tilt = (int)lrintf(st->fig.tilt * 1.6f) + upright_dx(st->form, st->upright, s);
     const uint32_t hex = PALETTE[colour % face_colour_count()];
 
-    /* Black, not dark grey: on an AMOLED an unlit pixel is OFF, which is why the mock's
+    /* Black, not dark gray: on an AMOLED an unlit pixel is OFF, which is why the mock's
        field is #000 and why the figure reads as emitting rather than as a picture. */
     memset(fb, 0, (size_t)FACE_W * FACE_H * sizeof(uint16_t));
 

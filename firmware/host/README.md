@@ -88,7 +88,7 @@ static void test_the_thing_that_matters(void)
 
 Conventions:
 
-- **One behaviour per test, named as a sentence.** The name is what a failure prints first.
+- **One behavior per test, named as a sentence.** The name is what a failure prints first.
 - **Every `CHECK` message says what is true, not what was compared.**
 - **Include the negative control** — that the thing does happen when it should — so a test
   cannot pass by the feature never appearing.

@@ -1291,7 +1291,7 @@ async def test_a_keep_warm_change_during_a_render_is_applied_after_it(
 async def test_a_second_cancel_mid_cleanup_still_holds_the_lock_until_released(
     tmp_path: Path, drops: list[str]
 ) -> None:
-    """Cancelled twice (a cancel scope, shutdown): the cleanup still finishes, and the next
+    """Canceled twice (a cancel scope, shutdown): the cleanup still finishes, and the next
     render waits for it, so A's free never lands in the middle of B."""
     events: list[str] = []
     started = asyncio.Event()
@@ -1357,7 +1357,7 @@ async def test_a_refusal_applies_a_keep_warm_change_that_landed_meanwhile(
 
 
 async def test_to_completion_keeps_a_cancel_that_lands_as_the_work_finishes() -> None:
-    """A request cancelled in the very tick its cleanup ends is still cancelled."""
+    """A request canceled in the very tick its cleanup ends is still canceled."""
     from jbrain.image_gen.render import _to_completion
 
     caller = asyncio.current_task()

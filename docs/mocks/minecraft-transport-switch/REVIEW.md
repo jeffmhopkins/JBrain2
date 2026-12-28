@@ -6,7 +6,7 @@
 > `c-power-pack-card.html` in `docs/mocks/minecraft-transport-switch/` (branch
 > `feat/mc-mocks-transport-map`, commit `08ce0603`). The reviewer did not build them and had not
 > seen the designer's reasoning (PROCESS.md, "GUI gate"). The README was read only for the brief
-> and the states. Every judgement below is of the rendered PNGs, measured against
+> and the states. Every judgment below is of the rendered PNGs, measured against
 > `docs/reference/DESIGN.md` ("Principles", "Color tokens", "Typography", "Spacing & shape",
 > "Accessibility", "Voice & microcopy", "Worlds and backups", "Crash site at spawn") and the
 > keep-inventory precedent (`../minecraft-keep-inventory/REVIEW.md`). Nothing in the mocks was

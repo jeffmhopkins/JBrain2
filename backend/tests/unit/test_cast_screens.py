@@ -4,12 +4,15 @@ reads as an outcome, and that a take-down never raises."""
 from __future__ import annotations
 
 import base64
+from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastapi import HTTPException
 
 from jbrain.cast import screens as S
+from jbrain.cast import sidecar as cast_sidecar
 from jbrain.cast.sidecar import CAST_TIMEOUT_S, Sidecar
 
 TV = "0f4e6b0a-6c1e-4b0a-9a5e-3f1a2b3c4d5e"
@@ -101,3 +104,29 @@ async def test_a_remote_button_names_its_cast_and_only_a_time_it_has() -> None:
         {"cast_id": "c1", "op": "jump", "seconds": -30.0},
     ]
     assert side.calls[0]["path"] == f"/tvs/{TV}/control"
+
+
+async def test_a_clip_on_disk_streams_with_its_length_declared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sidecar sizes a clip by its Content-Length before it reads a byte, and a video of
+    gigabytes must not be held in memory to send it: so a file goes in pieces, length first."""
+    seen: list[tuple[httpx.Headers, bytes]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.headers, await request.aread()))
+        return httpx.Response(200, json={"cast_id": "c"})
+
+    class _Secrets:
+        def read(self, name: str) -> bytes:
+            return b"tok"
+
+    monkeypatch.setattr(cast_sidecar, "_transport", httpx.MockTransport(handler))
+    monkeypatch.setattr(cast_sidecar, "UPLOAD_CHUNK", 3)
+    clip = tmp_path / "out.mp4"
+    clip.write_bytes(b"0123456789")
+    side = Sidecar(_Secrets(), "http://cast")  # type: ignore[arg-type]
+    await S.Screens(side).clip(TV, "Big TV", clip, 40, "Song", False)
+    ((headers, body),) = seen
+    assert body == b"0123456789"
+    assert headers["content-length"] == "10" and "transfer-encoding" not in headers

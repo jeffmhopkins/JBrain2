@@ -75,7 +75,7 @@ def test_a_wall_ahead_is_as_far_as_it_is_in_every_direction_he_looks() -> None:
 
 def test_nothing_near_his_height_is_clear_as_far_as_his_picture_reaches() -> None:
     # A wall 10 m off is seen only far above his height: clear, as far as the lowest ray
-    # carries under half a metre (0.4 m / tan(47 - 37.5 degrees), about 2.4 m).
+    # carries under half a meter (0.4 m / tan(47 - 37.5 degrees), about 2.4 m).
     sc = _node("console.log(JSON.stringify(V.reduce(draw(()=>['wall',10]))))")
     assert all(c["m"] is None for c in sc["cols"])
     assert sc["reach"] == pytest.approx(0.4 / 0.1673, abs=0.05)
@@ -100,7 +100,7 @@ def test_his_left_is_plus_as_everywhere_on_the_page_and_a_gap_is_an_opening() ->
 
 
 def test_a_table_top_above_his_head_is_a_thing_not_a_wall() -> None:
-    # What rises past half a metre within a metre (a table top) does not stop his legs.
+    # What rises past half a meter within a meter (a table top) does not stop his legs.
     sc = _node(
         "const s=V.reduce(draw((deg,slope)=>0.1+slope*0.9>0.6&&0.1+slope*0.9<0.8?['table',0.9]"
         ":['wall',10]));"

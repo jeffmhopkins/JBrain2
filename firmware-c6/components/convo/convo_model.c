@@ -57,7 +57,7 @@ convo_redraw_t convo_redraw(const convo_sig_t *drawn, const convo_sig_t *now)
 const char *convo_talk_toast(talk_outcome_t o)
 {
     switch (o) {
-    case TALK_CANCELLED: return "Cancelled — nothing sent";
+    case TALK_CANCELLED: return "Cancelled — nothing sent";  /* spelling-ok: respelled with the next firmware build */
     case TALK_TOO_SHORT: return "Hold KEY the whole time you talk";
     default: return NULL;
     }

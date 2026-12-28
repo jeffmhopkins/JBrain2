@@ -1258,7 +1258,7 @@ class Relay:
         self.agent = Agent(config)
         self.desktop = Desktop(config.desktop) if config.desktop else None
         self.vnc_addr = VNC_ADDR
-        # The one `/relay` client's task, replaced (cancelled) by the next client.
+        # The one `/relay` client's task, replaced (canceled) by the next client.
         self.acp_task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:

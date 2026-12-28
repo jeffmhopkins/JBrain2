@@ -4,7 +4,7 @@ the track when there is one. An option or name not listed here is ignored (a def
 instead) and check_video lists it under `JBFX issues`. Use JBFX for everything below; never
 redefine lerp, ease or noise or draw a scope or bars by hand. Drawers take `(ctx, t, {x, y, w, h, ...})` inside
 `JBFX.drawLoop(tl, (t) => ...)` on `JBFX.canvas(el)` (`glow(ctx, t, (ctx) => ..., {...})`); a
-`colors` option takes one colour or a list. Filter and move helpers on one element
+`colors` option takes one color or a list. Filter and move helpers on one element
 stack (grade first); tween your own filter on a wrapper. A `duration` option also takes `dur`,
 and countUp, scramble, focusPull and letterbox take either; a title's, lower third's,
 kinetic line's or montage's `dur` is its time on screen, never `duration`.
@@ -16,7 +16,7 @@ kinetic line's or montage's `dur` is its time on screen, never `duration`.
   `slides(tl, "#shots", {cuts: [{start, dur, transition}]})`; each drifts. Transitions
   crossfade, push, wipe, zoom, flash, dip (`dipColor`), morph, whip, glitch, dissolve, iris,
   cut (hard), or a list (an unknown name is a crossfade); or a WebGL cut "gl:<Name>" (drawn from shot pictures, so keep text outside
-  shots; `params` tunes it, colours "#ff8800" or [1,0.5,0]; ms per 1080p frame, keep slow
+  shots; `params` tunes it, colors "#ff8800" or [1,0.5,0]; ms per 1080p frame, keep slow
   ones rare): CrossWarp 40, Morph 54, LiquidFill 58, InkBleed 211, LuminanceMelt 57,
   WaterDrop 52, Ripple 40, HeatHaze 111, Refraction 259, Swirl 360, BurnThrough 54
   (`burnColor`), PerlinDissolve 43, Overexposure 31, DreamyZoom 40, GlitchDisplace 86,

@@ -806,7 +806,7 @@ class Fleet:
         )
         tv.cast_at = time.monotonic()
         tv.casting = (cast_id, content, app_id)
-        # A new cast starts at live: no pin or judgement carries over from the last one.
+        # A new cast starts at live: no pin or judgment carries over from the last one.
         with tv.live_lock:
             tv.live_mark = tv.live_judged = None
         tv.ours.append(content)

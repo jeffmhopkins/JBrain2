@@ -388,7 +388,7 @@ async def sample_frames(
     unavailable or the clip yields no decodable frames (never raises for empty).
 
     Async so the ffmpeg/ffprobe legs run as cancel-safe subprocesses on the event
-    loop — a cancelled turn or job kills them promptly (DEFERRED_TOOL_CALLS_PLAN.md
+    loop — a canceled turn or job kills them promptly (DEFERRED_TOOL_CALLS_PLAN.md
     P1), where the old thread-offloaded blocking call left ffmpeg orphaned."""
     if not ffmpeg_available():
         log.info("video.sample_skipped", reason="ffmpeg unavailable")
@@ -633,7 +633,7 @@ def gallery_thumbnail(
             # for a multi-megapixel photo; other formats ignore the hint. Square, so both raw
             # sides stay at least `width` and a rotated photo is still wide enough upright.
             img.draft("RGB", (width, width))
-            # The browser honours EXIF orientation on the full image, so the tile must too.
+            # The browser honors EXIF orientation on the full image, so the tile must too.
             upright = ImageOps.exif_transpose(img)
             out = upright.convert("RGBA" if upright.mode in ("RGBA", "LA", "P") else "RGB")
             ratio = GALLERY_THUMB_MAX_RATIO if crop else SMALL_MAX_RATIO

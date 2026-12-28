@@ -45,7 +45,7 @@ for x in range(-2, 13):
                 continue
             ang = math.degrees(math.atan2(z + 0.5, y + 0.5)) % 360
             if cx < 0.6:
-                # ablative heat shield: charred black, a grey rim where it meets the hull
+                # ablative heat shield: charred black, a gray rim where it meets the hull
                 b = "gray_concrete" if r > R0 - 0.9 and cx > -0.6 else "black_concrete"
             elif cx >= 9:
                 b = "gray_concrete" if r > 0.9 else "light_gray_concrete"
@@ -293,7 +293,7 @@ if hatch_out:
 # of folds standing up in wool, and its lines running back to the pod
 nose_w = R @ np.array([11.5, 0, 0]) + offset
 nz = np.array([nose_w[0], nose_w[2]])
-CA, CC, CD = 6.5, 5.5, 14.0  # canopy half-length, half-width, centre distance from collar
+CA, CC, CD = 6.5, 5.5, 14.0  # canopy half-length, half-width, center distance from collar
 for x in range(X0, X1):
     for z in range(Z0, Z1):
         d = np.array([x + 0.5, z + 0.5]) - nz

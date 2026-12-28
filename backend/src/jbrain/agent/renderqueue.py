@@ -54,7 +54,7 @@ def _ordinal(n: int) -> str:
 def admit_render(ctx: ToolContext, tool: str) -> str | None:
     """Why this render may not run (a crew cap reached), or None. Counts it when admitted, so
     a refusal costs nothing; `render_turn` hands the count back for a render that never ran
-    (cancelled in line, or refused by the render core before any GPU work), and a render that
+    (canceled in line, or refused by the render core before any GPU work), and a render that
     failed on the GPU still spent its place."""
     tree = ctx.tree
     if tree is None or ctx.depth == 0:

@@ -1,5 +1,5 @@
 // The docked bar (FOOD_TRACKER_PLAN.md F4; binding mock docs/mocks/food-tracker/health-tabs/
-// logging-flow.html frame 3, the owner's pick): four labelled columns across a full-width glass
+// logging-flow.html frame 3, the owner's pick): four labeled columns across a full-width glass
 // bar, Photo filled as the action used most. It replaces F1's floating camera tile and Weight
 // pill, which were two shapes at two heights with meals sliding under them.
 

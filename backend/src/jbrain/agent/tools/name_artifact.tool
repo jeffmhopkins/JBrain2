@@ -1,6 +1,6 @@
 ---
 name: name_artifact
-version: 3
+version: 4
 permission: mutate
 params:
   type: object
@@ -13,7 +13,7 @@ params:
     name:
       type: string
       description: >-
-        A short name the owner will recognise, e.g. "hero shot v3" or "birthday card
+        A short name the owner will recognize, e.g. "hero shot v3" or "birthday card
         front". An empty string clears the name. Omit to keep the current one.
     note:
       type: string

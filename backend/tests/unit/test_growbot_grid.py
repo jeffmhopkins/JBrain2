@@ -228,11 +228,11 @@ def test_a_frontier_running_back_to_his_feet_is_still_a_way_on() -> None:
         "const n=g.next(a.goal.x,a.goal.y,[]);"
         "console.log(JSON.stringify(n&&{cells:n.cells}))"
     )
-    # The unseen ring a metre out is still ahead of him: the old ring plus the new wedge.
+    # The unseen ring a meter out is still ahead of him: the old ring plus the new wedge.
     assert got is not None and got["cells"] > 100
 
 
-# The page half with its neighbours stubbed: a fed pose (FED) that moves FRAC of the way to his
+# The page half with its neighbors stubbed: a fed pose (FED) that moves FRAC of the way to his
 # last route's end each beat, routes that end WHY at once, and a beat run by hand until he is
 # done or has set off STOP times. The first REFUSE routes asked for are refused, as the page
 # refuses a walk while his legs cool after an abort. RETIP tips him over again after each walk.
@@ -310,7 +310,7 @@ def test_a_frame_with_no_floor_labels_leaves_clear_columns_to_the_picture_s_reac
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    # Nothing near: every column is clear. Labelled with floor, each says how far floor showed;
+    # Nothing near: every column is clear. Labeled with floor, each says how far floor showed;
     # unlabelled, none can, and the map falls back to the picture's reach.
     prog = (
         f"const V=require({json.dumps(str(_VISION))});"

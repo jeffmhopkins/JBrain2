@@ -315,7 +315,7 @@ console, instead of needing a catalog edit, a release and an Ops → Update per 
 
 > **Historical (v1): there is no `restore` route any more.** The v1 disk KV-slot cache exposed
 > one; the v2 prompt cache is app-internal — the load-time warm restores the KV file itself
-> before priming, with no console route to drive it. The v1 lesson still generalises: a 200
+> before priming, with no console route to drive it. The v1 lesson still generalizes: a 200
 > from a restore-shaped call does not mean the prefill was skipped (llama-server could accept
 > a restore and then discard it, logging `forcing full prompt re-processing`), so measure with
 > `POST …/prime` `elapsed_ms` against a known-cold prefill and read the logs — timing and log

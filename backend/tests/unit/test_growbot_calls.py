@@ -415,8 +415,8 @@ def test_writes_are_held_until_they_land() -> None:
 
 
 class _Hangup(_Gateway):
-    """Streams one chunk, then the phone hangs up; closing the client is cancelled again, as
-    every await is inside a cancelled scope."""
+    """Streams one chunk, then the phone hangs up; closing the client is canceled again, as
+    every await is inside a canceled scope."""
 
     def stream(self, method: str, path: str, *, json: dict[str, Any]) -> Any:
         inner = super().stream(method, path, json=json)

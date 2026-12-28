@@ -5,7 +5,7 @@
 > **Decided 2026-10-19: B — a Devices page** is the binding spec (`b-devices-page.html`);
 > A and C are kept as the rivals. Chosen because a phone waiting for the owner is a security
 > step, and a banner at the top of its own page is the hardest place to miss it; the link
-> address and the home network get room of their own. Behaviour source:
+> address and the home network get room of their own. Behavior source:
 > `docs/plans/OWNER_TUNNEL_PLAN.md` §3.5 and wave A5.
 
 Three interactive mocks of how the owner adds a phone and confirms it. Open each `.html` in

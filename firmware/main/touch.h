@@ -30,7 +30,7 @@ bool touch_take(int *x, int *y);
 
 /* How often the sampling task reads the controller. Fast enough that the shortest press a
    child can make spans several reads, and cheap: one 5-byte I2C transaction, on a bus whose
-   driver serialises per-bus so this is safe beside the render task's IMU and PMU reads. */
+   driver serializes per-bus so this is safe beside the render task's IMU and PMU reads. */
 #define TOUCH_SAMPLE_MS 15
 
 /* Whether a finger is down as of the last `touch_tapped()` — the LEVEL, which the edge

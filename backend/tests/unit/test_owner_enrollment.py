@@ -353,7 +353,7 @@ class _Sidecar(Sidecar):
         *,
         json: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
-        content: bytes | None = None,
+        content: bytes | Path | None = None,
         timeout_s: float = 0,
     ) -> dict[str, Any]:
         self.calls.append((path, json or {}))

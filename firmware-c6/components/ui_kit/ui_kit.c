@@ -196,7 +196,7 @@ lv_obj_t *ui_icon(lv_obj_t *parent, const ui_icon_t *icon, ui_accent_t accent, i
     switch (icon->glyph) {
     case UI_GLYPH_JERV: {
         /* The PWA's mark, rasterised from its SVG for each size the panel draws (an alpha mask,
-           recoloured here): the tile's, or the header's for anything smaller. */
+           recolored here): the tile's, or the header's for anything smaller. */
         lv_obj_t *img = lv_image_create(box);
         lv_image_set_src(img, g >= 40 ? &ui_jerv_mark_52 : &ui_jerv_mark_23);
         lv_obj_set_style_image_recolor(img, C(color), 0);
@@ -825,7 +825,7 @@ lv_obj_t *ui_step_row(lv_obj_t *parent, lv_obj_t **mark, lv_obj_t **text)
     *mark = ui_label(line, "", 16, UI_C_MUTED);
     lv_obj_set_width(*mark, 18);
     lv_obj_set_style_text_align(*mark, LV_TEXT_ALIGN_CENTER, 0);
-    /* The mock's italic status row: the image carries no italic face, so it is the dim colour and
+    /* The mock's italic status row: the image carries no italic face, so it is the dim color and
        a smaller size that set it apart from a message. */
     *text = ui_label(line, "", 18, UI_C_MUTED);
     lv_label_set_long_mode(*text, LV_LABEL_LONG_DOT);

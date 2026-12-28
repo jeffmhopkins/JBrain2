@@ -237,9 +237,9 @@ Caveat [U]: the meaning of page-0x20 registers 0x19 and 0x1C is not documented i
 | Flush rates achieved | **Not documented anywhere** (DOC, README, code). Theoretical: 40 MHz × 4 lines = 160 Mb/s, so a full 480×480×16 bpp frame (3.69 Mb) takes ~23 ms of wire time, ≈ 40 fps upper bound before LVGL render cost. A 100-row strip is ~4.8 ms. | [U] computed |
 | ESP-IDF version | DOC: examples developed on IDF **v5.5.2** (folder name says 5.5.3). BSP CI: v5.5.5 and v6.0.2. | [C] DOC ESP-IDF page; BSP README |
 
-## 9. Licences
+## 9. Licenses
 
-| Code | Licence | Marker / citation |
+| Code | License | Marker / citation |
 |---|---|---|
 | Vendor repo `main` (examples, init tables, BSP glue) | **No LICENSE file on `main`.** The unmerged PR #1 / branch `chore/repository-modernization` adds `LICENSE.txt` = **Apache-2.0** and labels the README "Apache-2.0". | [C] `vendor216` tree at `2945437`; branch @ `ac2513f` `LICENSE.txt` |
 | BSP `waveshare/esp32_c6_touch_amoled_2_16` (has the identical init table) | **Apache-2.0** (`LICENSE` in the component dir) | [C] `wscomp/bsp/…/LICENSE` |
@@ -257,7 +257,7 @@ Bottom line: port the init table and pin map from the **Apache-2.0 BSP** (keep i
 ## What firmware C2 should do first
 
 1. **Bring up I2C0 and the PMIC before anything else.** Use SDA=GPIO8, SCL=GPIO7, 400 kHz (PMU at 100-400 kHz). Probe AXP2101 at 0x34 and check chip ID reg 0x03 = 0x4A. Program DCDC1 = 3.3 V, ALDO1 = 3.3 V (codecs), ALDO4 = 1.8 V. Enable ALDO1 (+ALDO4). Set charge to 500 mA CC / 50 mA pre / 50 mA term and the VBUS limit to 2 A. Enable the battery ADC. Optionally set long-press-off (`0x22` bit1, `0x27`) as XZ does. Copy the register sequence from BSP `.c:198-255`.
-2. **Display:** ALDO3 off → 100 ms → on → 100 ms. Init SPI2 in quad mode (SCLK 0, D0-D3 = 1-4, CS 15, mode 0, 40 MHz). Size `max_transfer_sz` for SD sharing, and add the SDSPI device (CS 6) to the same bus later. Use `esp_lcd_sh8601` (or a small equivalent driver with 0x02/0x32 opcode framing). Send the §2 init table verbatim, then fill a solid colour to confirm. Then test brightness 0x51.
+2. **Display:** ALDO3 off → 100 ms → on → 100 ms. Init SPI2 in quad mode (SCLK 0, D0-D3 = 1-4, CS 15, mode 0, 40 MHz). Size `max_transfer_sz` for SD sharing, and add the SDSPI device (CS 6) to the same bus later. Use `esp_lcd_sh8601` (or a small equivalent driver with 0x02/0x32 opcode framing). Send the §2 init table verbatim, then fill a solid color to confirm. Then test brightness 0x51.
 3. **Enforce even-aligned flush rectangles** (x, y, width and height all even). Use the rounder from BSP `.c:658-674` or the equivalent in your own flush path.
 4. **Touch:** CST9217 driver @0x5A, RST 11, INT 5 (falling edge). Map display_x = rawB and display_y = 479 − rawA (= `swap_xy=1, mirror_y=1`). Verify on the device by tapping the corners.
 5. **Buttons:** BOOT = GPIO9 and KEY = GPIO10, both active-low with external pull-ups. PWR: read **GPIO18** (expected high while pressed, inverted via BSS138). Confirm the polarity on hardware, then decide whether to also poll the AXP2101 PEK IRQ flags.

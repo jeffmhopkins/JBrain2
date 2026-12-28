@@ -187,7 +187,7 @@
 }
 
 /* The owner's Tiles on the owner map: a solid square, its edge saying heard now (green),
- * heard a while ago (steel), left behind (dashed amber) or old (dashed grey). */
+ * heard a while ago (steel), left behind (dashed amber) or old (dashed gray). */
 .loc-tile-wrap {
   background: none;
   border: 0;

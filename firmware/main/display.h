@@ -10,7 +10,7 @@
    fixed. Returns whether the panel came up; the caller logs it and carries on either way. */
 bool display_start(void);
 
-/* Start the render loop: the robot, and a tap that changes its colour. Its own task, so the
+/* Start the render loop: the robot, and a tap that changes its color. Its own task, so the
    OTA loop's timing is not something a frame rate can disturb. */
 void display_run_face(void);
 
@@ -48,7 +48,7 @@ void display_frame_stats(display_frame_stats_t *out);
    1 loop top, 2 touch, 3 beep, 4 stack probe, 5 IMU, 6 face_draw, 7 label, 8 flip,
    9 full blit, 10 mic read, 11 meter blit, 12 panel re-assert, 13 PMU sample. */
 /* Whether the panel got a real HARDWARE reset at boot (`pmu_reset_panel`). False means the
-   expander did not answer and the CO5300 was initialised with only a software reset — the
+   expander did not answer and the CO5300 was initialized with only a software reset — the
    state every build before this one shipped in, and the one the post-OTA black screen lives
    in. Reported so the box can tell those two boots apart. */
 bool display_panel_reset(void);
@@ -115,7 +115,7 @@ const char *display_restart_reason(void);
  * An `esp_restart()` from any other task cuts a QSPI pixel transfer in half, and the CO5300
  * keeps the half it got: it is still waiting for the rest of a memory-write when the chip
  * comes back, so the next boot's init bytes are consumed as pixel data and the panel never
- * initialises. That is the black screen after every over-the-air update, and it is why the
+ * initializes. That is the black screen after every over-the-air update, and it is why the
  * driver's software reset does not rescue it — 0x01 is eaten as a parameter like everything
  * else. The renderer meanwhile queues frames into a controller that is not listening, which
  * is why telemetry reads `blit_ok` climbing with `blit_fail` at zero.
@@ -154,7 +154,7 @@ int display_boot_presses(void);
    controller's orientation is a measurement rather than an assumption — see display.c. */
 void display_last_tap(int *x, int *y, int *zone);
 
-/* HOW MANY SWIPES THIS PANEL HAS RECOGNISED, how far the last one travelled, and which waiting
+/* HOW MANY SWIPES THIS PANEL HAS RECOGNISED, how far the last one traveled, and which waiting
  * message is selected right now.
  *
  * FOR THE SAME REASON THE TAP POINT IS REPORTED, and a sharper one. The swipe gesture rests on the

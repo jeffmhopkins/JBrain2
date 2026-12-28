@@ -157,7 +157,7 @@ const adj={};N.forEach(n=>adj[n.id]=[]);E.forEach(([a,b,p])=>{adj[a].push({id:b,
 let focal='me',trail=['me'],scale=1,tx=0,ty=0;
 const gstage=document.getElementById('gstage'),gsvg=document.getElementById('gsvg'),gE=document.getElementById('gedges'),gNs=document.getElementById('gnodes');
 
-function neighborList(id){ // unique neighbours with a representative predicate
+function neighborList(id){ // unique neighbors with a representative predicate
   const seen=new Map();for(const e of adj[id]){if(!seen.has(e.id))seen.set(e.id,e);}return [...seen.values()];
 }
 let layoutPos={};
@@ -173,7 +173,7 @@ function render(){
   const reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const show=layoutLocal();gE.innerHTML='';gNs.innerHTML='';
   const set=new Set([focal,...show.map(s=>s.id)]);
-  // edges between focal and shown neighbours (+ neighbour-neighbour among shown)
+  // edges between focal and shown neighbors (+ neighbour-neighbour among shown)
   for(const[a,b,p]of E){if(!set.has(a)||!set.has(b))continue;const pa=layoutPos[a],pb=layoutPos[b];if(!pa||!pb)continue;
     const path=document.createElementNS('http://www.w3.org/2000/svg','line');path.setAttribute('x1',pa.x);path.setAttribute('y1',pa.y);path.setAttribute('x2',pb.x);path.setAttribute('y2',pb.y);
     path.setAttribute('class','edge'+((a===focal||b===focal)?' lit':''));gE.appendChild(path);

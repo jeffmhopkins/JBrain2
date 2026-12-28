@@ -20,7 +20,7 @@
   .caption b{color:var(--text);font-weight:500;}
   .caption .tag{display:inline-block;background:var(--steel-tint);color:var(--steel);font-size:11px;padding:2px 8px;border-radius:999px;margin-bottom:6px;}
 
-  /* ---- expressive chip: colour + icon shift per state, with a tool token & progress hairline ---- */
+  /* ---- expressive chip: color + icon shift per state, with a tool token & progress hairline ---- */
   .status{position:relative;display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:12px;
     background:var(--surface);border:1px solid var(--steel-tint);color:var(--steel);font-size:12px;font-weight:500;
     white-space:nowrap;max-width:calc(100% - 4px);overflow:hidden;}
@@ -31,7 +31,7 @@
   /* a 2px progress hairline sweeps along the bottom edge while active */
   .status.live::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:40%;border-radius:2px;
     background:linear-gradient(90deg,transparent,currentColor,transparent);animation:track 1.5s ease-in-out infinite;}
-  /* per-state recolour */
+  /* per-state recolor */
   .status.tool{border-color:var(--amber-tint);} .status.tool .gl{color:var(--amber);} .status.tool .tok{background:var(--amber-tint);color:var(--amber);}
   .status.done{border-color:var(--green-tint);} .status.done .gl{color:var(--green);}
   .status.err{border-color:var(--rose-tint);} .status.err .gl{color:var(--rose);} .status.err .lab{color:var(--rose);}

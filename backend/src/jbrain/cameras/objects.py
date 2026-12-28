@@ -63,7 +63,7 @@ def _overlaps(a: Box, b: Box) -> bool:
 
 class ObjectDetectClient:
     """`detect.ObjectDetector` over the sidecar's `POST /detect/objects`. `available` is what
-    the last call learnt (None before any), for the settings screen."""
+    the last call learned (None before any), for the settings screen."""
 
     def __init__(
         self,

@@ -139,7 +139,7 @@ void ota_confirm_health(bool reachable);
  * reliably cured the black screen short of pulling the plug. A panel that updates comes up
  * dark; rebooted again, same image, nothing reinstalled, it comes up lit. §10.4by's
  * mid-transfer theory was tested in 0.2.65 and falsified in 0.2.76, so this is a workaround
- * and is labelled one. The remaining suspect is the CO5300's reset line, which the vendor BSP
+ * and is labeled one. The remaining suspect is the CO5300's reset line, which the vendor BSP
  * leaves at `GPIO_NUM_NC` and which most likely hangs off the TCA9554 expander.
  *
  * NO FLAG, AND THAT IS THE FIX FOR 0.2.77. The first attempt carried the answer across the

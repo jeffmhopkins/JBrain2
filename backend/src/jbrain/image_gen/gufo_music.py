@@ -154,7 +154,7 @@ def audio_bpm(audio: bytes, bpm_range: tuple[int, int]) -> float | None:
     onset -= onset.mean()
     corr = np.correlate(onset, onset, mode="full")[len(onset) - 1 :]
     # A beat rarely falls on a whole number of frames: its peak spreads over the two lags
-    # around it, so each lag is read with its neighbours.
+    # around it, so each lag is read with its neighbors.
     smooth = np.convolve(corr, np.ones(3), mode="same")
     window = smooth[min_lag : max_lag + 1]
     best = float(window.max())
@@ -164,7 +164,7 @@ def audio_bpm(audio: bytes, bpm_range: tuple[int, int]) -> float | None:
     # comes close to the strongest is the beat, not its half.
     near = min_lag + int(np.flatnonzero(window >= 0.9 * best)[0])
     # The true lag between whole frames: the raw peak beside it, read off the parabola
-    # through it and its neighbours.
+    # through it and its neighbors.
     lag = near - 1 + int(np.argmax(corr[near - 1 : near + 2]))
     before, at, after = corr[lag - 1], corr[lag], corr[lag + 1]
     bend = before - 2 * at + after
@@ -379,8 +379,8 @@ def _percent(job: dict[str, Any], gufo: dict[str, Any]) -> int:
     return 0
 
 
-# The ABC header lines the stored BPM, key and metre come from (plan §2, "Stored BPM, key,
-# metre"). Gufo's score starts with `X:`; these are the field lines that follow it.
+# The ABC header lines the stored BPM, key and meter come from (plan §2, "Stored BPM, key,
+# meter"). Gufo's score starts with `X:`; these are the field lines that follow it.
 _Q = re.compile(
     r'^Q:\s*(?:"[^"]*"\s*)?(?:(\d+)\s*/\s*(\d+)\s*=\s*)?(\d+(?:\.\d+)?)\s*(?:"[^"]*"\s*)?$'
 )
@@ -442,7 +442,7 @@ def _key(line: str) -> str | None:
 
 
 def score_header(score: str, bpm_range: tuple[int, int]) -> ScoreHeader:
-    """The tempo (in quarter notes, clamped to `bpm_range`), key and metre from an ABC score's
+    """The tempo (in quarter notes, clamped to `bpm_range`), key and meter from an ABC score's
     header, which ends at its first `K:` line."""
     bpm = keyscale = metre = None
     for raw in score.splitlines():

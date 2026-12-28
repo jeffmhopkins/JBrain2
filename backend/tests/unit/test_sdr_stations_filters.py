@@ -71,7 +71,7 @@ class _Result:
 
 
 class _Session:
-    """Answers each of the roster's four reads by what it recognisably asks for, and
+    """Answers each of the roster's four reads by what it recognizably asks for, and
     keeps every statement so a test can read what was sent."""
 
     def __init__(self, rows: list[dict[str, Any]]) -> None:

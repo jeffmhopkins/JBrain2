@@ -566,7 +566,7 @@ Record a fact when it is one of two things:
    identifier, a status, a scheduled time, a home address, a medication or
    diagnosis, a measurement reading.
 Everything else — habits, opinions, everyday preferences, plans, to-dos, one-off
-events, sensory colour — stays in the note's prose. A skipped fact is still findable
+events, sensory color — stays in the note's prose. A skipped fact is still findable
 by search; a recorded fact is one the owner must curate forever.
 
 A rich paragraph that yields one fact is a CORRECT reading, not a lazy one.
@@ -737,7 +737,7 @@ the capture anchor with era precision — marked over, but undated.
 
 WORKED, AND CORRECTLY SILENT — "Lazy Sunday. Slept in, made pancakes, the kitchen
 smelled amazing. Read on the porch most of the morning, then my wife Celine and I
-walked over to Alder Park and argued happily about paint colours for the hallway —
+walked over to Alder Park and argued happily about paint colors for the hallway —
 we're leaning sage green. Need to buy primer this week." Mentions: Me, Celine, Alder
 Park. Exactly one fact: Me.spouse -> Celine. The pancakes and the porch are ephemera,
 the walk is a one-off event, "leaning sage green" is an everyday preference, and "buy

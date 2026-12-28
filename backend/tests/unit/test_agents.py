@@ -898,9 +898,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v131: trimmed by a third, mostly where it repeated the tools' own descriptions;
         # the compute and citation rules are unchanged (TOOL_CATALOG_PLAN.md T3).
         # v132: "Tile" means the owner's Bluetooth trackers, read by where_are_my_tiles.
+        # v133: American spelling, no change in what it asks.
         "jerv": (
-            "agent-jerv-v132",
-            "31ca01dc0a8e4850001482630418c90c9919f340841c56748fe6e7e4e33f828c",
+            "agent-jerv-v133",
+            "33895d116dba7127100e508b5cfcb3e32e477223c1cba4f4c39ae80cae473d19",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -920,7 +921,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         # v10: a draft follows its desk file; a made video is watched before the summary; the
-        # JBFX catalogue comes from check_video reference=true. v11: made videos and narration
+        # JBFX catalog comes from check_video reference=true. v11: made videos and narration
         # by key, and jerv's documents by the desk.
         "builder": (
             "agent-builder-v11",

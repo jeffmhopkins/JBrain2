@@ -542,7 +542,7 @@ const WORLDS = [
 const worldLine = w => w.kind === 'free' ? 'empty · no world here' : w.kind === 'none' ? 'never loaded · nothing to draw yet' : w.loaded ? 'loaded · being played now' : `last played ${w.played}`;
 const DIMS = { o: 'Overworld', n: 'Nether', e: 'The End' };
 const LAYERS = { biome: ['Biomes', 'hillshaded · live'] };
-const LATER_LAYERS = [['surface', 'Surface', 'true colour'], ['height', 'Height', 'contours']];
+const LATER_LAYERS = [['surface', 'Surface', 'true color'], ['height', 'Height', 'contours']];
 
 /* Structures, exactly as the server's own `locate structure` reports them (x, z; Y is
    unknown until the structure generates — `y?` in its answer). */
@@ -698,7 +698,7 @@ function buildLog() {
 
 /* ---------- which chunks exist ----------
    Generated: the server builds every chunk within view distance of a player (6 chunks here),
-   which is what the base layer draws in full colour. Explored-by: the travel log's stricter
+   which is what the base layer draws in full color. Explored-by: the travel log's stricter
    4-chunk rule, with a first-seen time per player — the optional fog-of-war overlay. */
 const ck = (cx, cz) => (cx + 1e5) * 4e5 + (cz + 1e5);
 function generatedFrom(samples, radius, extra = []) {
@@ -749,7 +749,7 @@ function worldData(slot) {
 
 /* ---------- tiles: 256×256 px, zoom k = one pixel per 2^k blocks, k = 0…4 ----------
    Zoomed-out pixels are point samples, as the renderer's are. Explored chunks draw in full
-   colour; the survey under them is half-desaturated at 65% brightness (mapping.py
+   color; the survey under them is half-desaturated at 65% brightness (mapping.py
    SURVEY_SATURATION / SURVEY_BRIGHTNESS). Tiles render a few per frame, like a network. */
 const TILE = 256, MAX_Z = 4;
 const TCACHE = new Map(), TQUEUE = [];
@@ -1237,9 +1237,9 @@ function htmlLegend(compact) {
   const ids = S.dim === 'o' ? [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 3, 2, 0, 1] : S.dim === 'n' ? [19, 20, 21, 22, 23] : [24];
   const ex = BIOMES[S.dim === 'o' ? 5 : S.dim === 'n' ? 19 : 24][1];
   const pair = `<div class="lg-row">${i(ex, 'Explored')}${i(surveyRgb(ex), 'Satellite survey')}</div>`;
-  if (compact) return `<div class="lg">${pair}<p class="note">Full colour is ground the server has generated; dimmed is predicted from the seed.</p></div>`;
-  let body = `${pair}<p class="note">Explored ground is drawn in full colour. Everything else is the satellite's survey — predicted from the seed, half-desaturated and dimmed. ${S.dim === 'e' ? 'Black is the void.' : 'It matches the real world at about 97% of blocks.'}</p>`;
-  body += `<div class="lg-row">${ids.map(k => i(BIOMES[k][1], BIOMES[k][0])).join('')}</div><p class="note">Biome colours, hillshaded from the north-west. Water darkens with depth.</p>`;
+  if (compact) return `<div class="lg">${pair}<p class="note">Full color is ground the server has generated; dimmed is predicted from the seed.</p></div>`;
+  let body = `${pair}<p class="note">Explored ground is drawn in full color. Everything else is the satellite's survey — predicted from the seed, half-desaturated and dimmed. ${S.dim === 'e' ? 'Black is the void.' : 'It matches the real world at about 97% of blocks.'}</p>`;
+  body += `<div class="lg-row">${ids.map(k => i(BIOMES[k][1], BIOMES[k][0])).join('')}</div><p class="note">Biome colors, hillshaded from the north-west. Water darkens with depth.</p>`;
   if (S.ov.explored) body += `<div class="lg-row"><span class="lg-i"><i style="background:var(--map-fog);opacity:.62"></i>Veiled: not explored by ${S.exBy === 'all' ? 'anyone' : S.exBy}</span></div>`;
   body += `<div class="lg-row" style="margin-top:2px"><span class="lg-i" style="color:var(--danger-text)">${IC.skull}<span style="color:var(--text-2)">Death</span></span><span class="lg-i">${IC.bed}Bed</span><span class="lg-i">${IC.flag}Spawn</span><span class="lg-i">${IC.pinp}Saved place</span><span class="lg-i">${IC.castle}Structure</span><span class="lg-i"><span class="lg-n" aria-hidden="true">3</span>Grouped — tap to zoom in</span>${S.tl.on ? `<span class="lg-i" style="color:var(--violet)">${IC.portal}<span style="color:var(--text-2)">Dimension change</span></span>` : ''}</div>`;
   return `<div class="lg">${body}</div>`;

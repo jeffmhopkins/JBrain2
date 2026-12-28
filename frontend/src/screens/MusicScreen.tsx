@@ -151,7 +151,7 @@ const CUSTOM_FIRST_S = 360;
 // The length row's "auto": sized from the lyrics at render time (`lyricsLengthS`).
 const AUTO_LEN = 0;
 const AUTO_FALLBACK_S = 60;
-// Quarter-note beats in a bar of each metre; 6/8 is two dotted quarters, three quarters long.
+// Quarter-note beats in a bar of each meter; 6/8 is two dotted quarters, three quarters long.
 const BAR_BEATS: Record<string, number> = { "2": 2, "3": 3, "4": 4, "6": 3 };
 // After an edge timeout, when to look for the track the box was still finishing.
 const RELIST_AFTER_MS = 90_000;
@@ -164,7 +164,7 @@ const BPM_STEP = 4;
 // afterwards makes the form Custom again. The tags follow ACE-Step 1.5's own tutorial
 // (docs/en/Tutorial.md): cover several dimensions at once, since a one-dimension caption
 // leaves the model guessing, in the order genre, mood, instruments, timbre, era or reference,
-// production and rhythm; and keep tempo, key and metre OUT of the caption, because the
+// production and rhythm; and keep tempo, key and meter OUT of the caption, because the
 // encoder takes those as their own inputs. The first two tags title the track.
 interface Mood {
   id: string;
@@ -679,7 +679,7 @@ export function MusicScreen({
       durationS: lengthOf(f),
       bpm: bpm === null ? null : Math.max(BPM_MIN, Math.min(BPM_MAX, bpm)),
       keyscale: f.keyscale || null,
-      // YuE2 ignores it: its score sets the metre.
+      // YuE2 ignores it: its score sets the meter.
       timesignature: f.sig,
       seed: parseIntOrNull(f.seed),
       lyrics: f.vocals ? f.lyrics.trim() : "",

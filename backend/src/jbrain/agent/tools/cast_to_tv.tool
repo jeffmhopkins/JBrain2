@@ -1,6 +1,6 @@
 ---
 name: cast_to_tv
-version: 11
+version: 12
 permission: web
 side_effecting: true
 params:
@@ -29,7 +29,7 @@ params:
       description: The TV, in the owner's words or as listed ("Parents", "Big TV"). Omit it to list the TVs and whether each would take a cast now.
     artifact:
       type: string
-      description: What to cast, as an artifact key from this chat (find_artifacts lists them) — img:<id> a picture, music:<id> a track played over the picture or a plain card, genvideo:<id> or an uploaded video played as it is, with its sound.
+      description: What to cast, as an artifact key from this chat (find_artifacts lists them) — img:<id> a picture, music:<id> a track played over the picture or a plain card, genvideo:<id> or an uploaded video played as it is, with its sound. A video up to 2 GB (about half an hour of a 1080p render) plays at its own quality; cast it rather than judging its size yourself, and if the tool refuses, tell the owner what it said.
     youtube:
       type: string
       description: What to play in the TV's own YouTube app. A video's link (youtube.com/watch?v=…, youtu.be/…, /live/…, /shorts/…) or 11-character id plays that video. A channel (@NASA, its link or its /live page) plays what it is streaming live now, or says nothing is live. A few words ("NASA launch") list the matching live streams with their channels, to cast one by its link. Give it alone, without a picture, artifact or `say`; `title` optionally renames it on the card.

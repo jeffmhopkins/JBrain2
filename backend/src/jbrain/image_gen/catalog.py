@@ -170,7 +170,7 @@ _KLEIN_9B_COLOAD_GB = 26.0
 # the two Qwen3 text encoders (0.6B for the caption, 1.7B as the planner that writes the audio
 # codes) and the music VAE. The standard model is ~9 GB of bf16 weights; XL below is the
 # owner's switchable step up (docs/plans/MUSIC_GEN_PLAN.md).
-# The graph saves through SaveAudioMP3, which ComfyUI now marks deprecated in favour of
+# The graph saves through SaveAudioMP3, which ComfyUI now marks deprecated in favor of
 # SaveAudioAdvanced; it still runs and reports under "audio". Moving needs the newer node's
 # dynamic-combo inputs checked on the box's ComfyUI first.
 _ACE_REPO = "Comfy-Org/ACE-Step-1.5"
@@ -244,7 +244,7 @@ _ACE_XL_COLOAD_GB_PER_MIN = 0.1
 # experimental audio-generation server: it plans an ABC score, then renders 48 kHz stereo from
 # it. The model folder and its `vae/` decoder folder are Gufo's own layout
 # (gufo:src/models/yue2/config.cpp), pinned to the revisions Gufo v0.43.0 locks
-# (gufo:src/models/yue2/models.lock.json); the repos' README, licences, examples and Python
+# (gufo:src/models/yue2/models.lock.json); the repos' README, licenses, examples and Python
 # modules are left out, since Gufo reads only these.
 _YUE2_REPO = "m-a-p/YuE2-3B"
 _YUE2_REVISION = "8f24312f187763b9854adeec87e437e2b03bbff1"

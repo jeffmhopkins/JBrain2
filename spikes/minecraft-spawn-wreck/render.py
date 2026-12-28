@@ -299,7 +299,7 @@ if os.environ.get("FAR_GROUND"):
     gp.visible_glossy = False
 
 if data.get("smoke") and os.environ.get("SMOKE", "1") == "1":
-    # stand-in for campfire particles: a soft grey volume column per campfire
+    # stand-in for campfire particles: a soft gray volume column per campfire
     sm = bpy.data.materials.new("smoke")
     sm.use_nodes = True
     nt = sm.node_tree

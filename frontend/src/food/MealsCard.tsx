@@ -3,7 +3,7 @@
 // the meals grouped by slot under one heading each (its time range, and its total when it holds
 // more than one). A meal with no photo shows a food icon picked from its words in the photo's
 // place (FoodIcon); the second line is always the protein, "fixed by you" a pencil mark on it
-// and a favourite a star.
+// and a favorite a star.
 
 import { type ReactNode, useRef } from "react";
 import { PencilIcon } from "../components/icons";
@@ -12,7 +12,7 @@ import { iconForMeal } from "./foodIcons";
 import { clockTime, kcalText, mealLabel, mealTitle } from "./format";
 import type { Meal, MealLabel } from "./types";
 
-/** How long a press must last to count as held (Make a favourite). */
+/** How long a press must last to count as held (Make a favorite). */
 export const LONG_PRESS_MS = 550;
 
 const STRIP_W = 346;
@@ -97,7 +97,7 @@ function Entry({
   unsaved: boolean;
   stale: boolean;
   onOpen: () => void;
-  /** A held press: Make a favourite, offered on a logged meal only. */
+  /** A held press: Make a favorite, offered on a logged meal only. */
   onHold?: (() => void) | undefined;
 }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -162,7 +162,7 @@ function Entry({
         {meal.favourite && (
           <>
             {" · "}
-            <span className="fm-fav" role="img" aria-label="favourite">
+            <span className="fm-fav" role="img" aria-label="favorite">
               ★
             </span>
           </>
@@ -224,7 +224,7 @@ export function MealsCard({
   unsaved: ReadonlySet<string>;
   stale: ReadonlySet<string>;
   onOpen: (m: Meal) => void;
-  /** Offered for a logged meal that can be a favourite. */
+  /** Offered for a logged meal that can be a favorite. */
   onHold: (m: Meal) => (() => void) | undefined;
 }) {
   // Only what the owner approved counts; the rest is waiting for him, not eaten yet.

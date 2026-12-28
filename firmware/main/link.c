@@ -1022,7 +1022,7 @@ static link_res_t http_request(run_t *x)
     phase(x);
     /* THE HEAD IN STEPS. `esp_http_client_fetch_headers` with a LINK_STEP_MS timeout returns
        EAGAIN with its parser state kept, so a 60 s transcription ticks the engine and can be
-       cancelled, instead of one blind read the length of the whole budget. */
+       canceled, instead of one blind read the length of the whole budget. */
     while (true) {
         if (cancel_asked(x)) {
             res.stopped = true;

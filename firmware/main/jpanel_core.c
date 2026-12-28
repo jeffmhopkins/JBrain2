@@ -1,6 +1,6 @@
 /* The voice-post engine (plan §7.3). See jpanel_core.h for the contract.
  *
- * ONE SERIAL LOOP, ONE SNAPSHOT. Every request — poll, fetch, acknowledgement, send — runs here, one
+ * ONE SERIAL LOOP, ONE SNAPSHOT. Every request — poll, fetch, acknowledgment, send — runs here, one
  * at a time, and everything render may know is published through one seqlocked `jp_view_t`. The
  * 0.3.39 bugs (A1, A2, A4, A7, A8) were all two writers sharing a flag; here each word has one.
  *
@@ -28,7 +28,7 @@
 
 /* A poll, a fetch's head: a request still running after this is broken, not slow. */
 #define JP_HTTP_MS 20000u
-/* An acknowledgement is a tiny POST; ten seconds is generous and keeps the PLAY expiry (35 s)
+/* An acknowledgment is a tiny POST; ten seconds is generous and keeps the PLAY expiry (35 s)
    above an HTTPS poll plus an ack (§7.1). */
 #define JP_ACK_MS 10000u
 #define JP_POLL_EVERY_MS 30000u
@@ -120,7 +120,7 @@ EXT_RAM_BSS_ATTR static int16_t s_chunk[2048];
 
 typedef enum { ACK_NONE = 0, ACK_PLAYED, ACK_RETURNED } ack_kind_t;
 
-/* The one acknowledgement slot (§7.3 step 2). RAM only: after a reboot the box may offer the
+/* The one acknowledgment slot (§7.3 step 2). RAM only: after a reboot the box may offer the
    message again, bounded by its cap (E2.5). */
 static struct {
     ack_kind_t kind;
@@ -559,7 +559,7 @@ static bool fetch_one(const char *id, int at, bool replay)
     char path[112];
     if (at < 0) at = 0;
     if (at > 127) at = 127;
-    /* By id when the box sent ids; `at` rides along because a rolled-back box honours it and
+    /* By id when the box sent ids; `at` rides along because a rolled-back box honors it and
        ignores `id` (§6). Replays use their own route so they never spend a delivery. */
     if (replay) {
         snprintf(rel, sizeof(rel), "/message/%s/pcm", id);
@@ -634,8 +634,8 @@ static void ack_clear(void)
     s_v.ack_owed = false;
 }
 
-/* One attempt; true when the slot is clear afterwards. Never cancelled: a stop must not cost an
-   acknowledgement. 204 clears; 409/404 clear (a 404 on `/returned` is a tunnel that does not
+/* One attempt; true when the slot is clear afterwards. Never canceled: a stop must not cost an
+   acknowledgment. 204 clears; 409/404 clear (a 404 on `/returned` is a tunnel that does not
    allow the path, so the refund did not happen); any other 4xx but 408/429 is terminal; the rest
    backs off 1, 2, 4 … 30 s for up to ten minutes (E5.2). */
 static bool ack_attempt(void)

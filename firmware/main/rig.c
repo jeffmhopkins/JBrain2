@@ -349,7 +349,7 @@ static void bird_channels(action_t a, float p, float mag, uint32_t t_ms, rig_pos
         if (p > 0.12f && p < 0.6f) out->neck += 30.0f * mag;
         break;
     case ACT_EAT: {
-        /* A BIRD EATS BY PECKING, which is the single most recognisable thing an ostrich does:
+        /* A BIRD EATS BY PECKING, which is the single most recognizable thing an ostrich does:
            the neck goes down and forward to the cookie on its wing, once a bite, and the head
            follows it. */
         const float w = p * (float)EAT_BITES - floorf(p * (float)EAT_BITES);

@@ -692,7 +692,7 @@ class TestNamingAPanelWithoutACable:
         """A HEADER NAME IS A CONTRACT SPELLED TWICE, which on this route has already gone
         wrong twice: the firmware called `/api/endpoint/jpanel/*` for a release, and `tap` was
         sent for months into a model that dropped it. This one fails quieter than either — a
-        misspelt header is simply absent, the box logs `upload_unverified` and accepts
+        misspelled header is simply absent, the box logs `upload_unverified` and accepts
         everything, and the verification silently does nothing at all.
 
         Read out of the firmware rather than transcribed, in both directions: the panel must

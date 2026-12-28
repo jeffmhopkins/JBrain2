@@ -1,7 +1,7 @@
 // The review sheet (FOOD_TRACKER_PLAN.md F4, logging-flow.html "Review" and "Photo"): what the
 // box counted, line by line, each one fixable. A meal not yet approved counts nowhere until
 // Approve and log; closing the sheet keeps it on the box as Needs review, and Discard deletes it.
-// A logged meal shows the same lines, a star to make it a favourite, and Delete. Both deletes
+// A logged meal shows the same lines, a star to make it a favorite, and Delete. Both deletes
 // sit behind a second tap.
 
 import { useEffect, useRef, useState } from "react";
@@ -30,7 +30,7 @@ interface MealSheetProps {
   onDelete: () => Promise<void>;
   /** Approve and log; absent once the meal is logged. */
   onApprove?: (() => Promise<void>) | undefined;
-  /** Open Make a favourite for a logged meal. */
+  /** Open Make a favorite for a logged meal. */
   onFavourite?: (() => void) | undefined;
   /** Add a line the count missed, then open it to fix. */
   onAddLine?: (() => Promise<void>) | undefined;
@@ -489,7 +489,7 @@ export function MealSheet({
         )}
         {logged && onFavourite && meal.status === "ready" && items.length > 0 && (
           <button type="button" className="food-btn food-btn-block" onClick={onFavourite}>
-            <StarIcon size={16} /> Make a favourite
+            <StarIcon size={16} /> Make a favorite
           </button>
         )}
 

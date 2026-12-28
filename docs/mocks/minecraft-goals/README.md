@@ -4,7 +4,7 @@
 >
 > **Decided (owner, 2026-10-13): B, "but expandable if clicked", look-only.** Built per
 > `docs/reference/DESIGN.md` "Players' goals on the Minecraft screen" and plan §M24 "Goals in
-> the app". Behaviour sources: `docs/plans/MINECRAFT_BEDROCK_PLAN.md` §M24 ("Goals that
+> the app". Behavior sources: `docs/plans/MINECRAFT_BEDROCK_PLAN.md` §M24 ("Goals that
 > count") and "Goals and the progress log" (`app.mc_goals`, `app.mc_goal_log`). The
 > independent review is `REVIEW.md`.
 

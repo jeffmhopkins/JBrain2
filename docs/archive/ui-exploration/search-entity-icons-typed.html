@@ -77,7 +77,7 @@
   .entity-list { display: flex; flex-direction: column; gap: 8px; }
   .entity-card { display: flex; align-items: center; gap: 12px; text-align: left; width: 100%; font: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 9px 12px; cursor: pointer; box-shadow: var(--shadow-card); }
   .entity-card:hover { border-color: color-mix(in srgb, var(--tc) 45%, var(--border)); }
-  /* Set 1 tinted disc; --tc = the tint colour (type or domain, set inline). */
+  /* Set 1 tinted disc; --tc = the tint color (type or domain, set inline). */
   .etype-icon { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: var(--r-pill); background: color-mix(in srgb, var(--tc) 16%, transparent); color: var(--tc); }
   .etype-icon svg { width: 21px; height: 21px; }
   .entity-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -165,7 +165,7 @@
   </div>
 
 <script>
-  // Domain colours (frontend/src/notes/modes.ts) — now used only for the dot.
+  // Domain colors (frontend/src/notes/modes.ts) — now used only for the dot.
   const DOMAIN = {
     general:  { c: "#8fbc9a", title: "General" },
     health:   { c: "#cf8a8f", title: "Medical" },
@@ -177,7 +177,7 @@
   // at the same saturation/lightness register. Reuses the existing accents
   // where a type maps naturally (Person=steel, Place=green, Event=amber,
   // CreativeWork=rose, Organization=violet); five new muted tones fill the gaps;
-  // Thing stays neutral grey as the uncategorised fallback.
+  // Thing stays neutral gray as the uncategorised fallback.
   const TYPE = {
     Person:           "#7fa7c9", // steel
     Organization:     "#a493c9", // violet
@@ -235,7 +235,7 @@
 
   const NOTE = {
     type:   "Tinting the disc by entity type: each of the 11 types gets its own muted hue, so a glance separates a Person from a Drug from a Place. Domain still rides the small dot.",
-    domain: "v1 for comparison — disc tinted by domain (4 colours). Type is only legible from the glyph shape; many discs share a colour.",
+    domain: "v1 for comparison — disc tinted by domain (4 colors). Type is only legible from the glyph shape; many discs share a color.",
   };
 
   const svg = inner => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;

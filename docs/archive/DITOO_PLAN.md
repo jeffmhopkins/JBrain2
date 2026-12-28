@@ -2,7 +2,7 @@
 
 > **Status:** Superseded 2026-09 · **Superseded-by:** `../plans/ROOM_ENDPOINT_PLAN.md`
 
-> **The device is out of the picture entirely** — the owner cancelled it rather than keep it
+> **The device is out of the picture entirely** — the owner canceled it rather than keep it
 > as a Bluetooth speaker, so nothing here is pending. The goal it chased (§0.2 — pixel art,
 > wireless, speaker and microphone in one small object) is met instead by two Waveshare
 > ESP32-S3-Touch-AMOLED-1.8 endpoints, which carry no Bluetooth at all and so delete §4
@@ -426,7 +426,7 @@ Waves, in the repo's usual shape (`docs/reference/PROCESS.md`). D0 is a hard gat
 | Wave | What | Notes |
 |---|---|---|
 | **D0** | **Bluetooth presence probe.** `KNOWN_BT_IDS` in `supervisor/usb_devices.py`, a verdict in the debug console, owner runs it from the PWA. Also confirm no host `bluetoothd`. | Hours. Blocking — everything else is conditional on it. Mirrors SDR S0a. |
-| **D1** | **The `ditoo` sidecar.** `deploy/ditoo/` + `Dockerfile.ditoo`, compose service under a `ditoo` profile (opt-in, never on a stock deploy), `network_mode: host`, `NET_ADMIN`/`NET_RAW`, own `bluez` + `dbus`, named volume for `/var/lib/bluetooth`. HTTP: `/status`, `/scan`, `/pair`, `/forget`, `/display`, `/text`, `/brightness`. Ships the frame encoder (`0xAA` framing, length, palette-indexed pixels at `log2(colours)` bits, checksum) over **RFCOMM channel 2** — audio-capable Divoom devices use 2, not 1. | The real work, and the real risk: does *this* unit's firmware speak the documented commands. Spike it against the physical device before committing to D2+. |
+| **D1** | **The `ditoo` sidecar.** `deploy/ditoo/` + `Dockerfile.ditoo`, compose service under a `ditoo` profile (opt-in, never on a stock deploy), `network_mode: host`, `NET_ADMIN`/`NET_RAW`, own `bluez` + `dbus`, named volume for `/var/lib/bluetooth`. HTTP: `/status`, `/scan`, `/pair`, `/forget`, `/display`, `/text`, `/brightness`. Ships the frame encoder (`0xAA` framing, length, palette-indexed pixels at `log2(colors)` bits, checksum) over **RFCOMM channel 2** — audio-capable Divoom devices use 2, not 1. | The real work, and the real risk: does *this* unit's firmware speak the documented commands. Spike it against the physical device before committing to D2+. |
 | **D2** | **Api seam.** `settings.ditoo_url` defaulting to `""` so the feature is simply absent when unset — exactly how `sdr_url` works — a pinned-URL client (**no tool ever supplies a host or URL**), debug endpoints, and a Settings → Devices card with scan/pair/test-pattern/brightness. | Conventional. Follows the SDR client precedent in `main.py`. |
 | **D3** | **Renderers.** Clock, box-vitals face, notification card. 16×16 is a *design* problem — needs a `docs/mocks/` artboard per `docs/reference/DESIGN.md` before code. | |
 | **D4** | **JPet on the panel.** One more `PetBroadcaster` subscriber + a 16×16 sprite renderer. | The payoff wave. |

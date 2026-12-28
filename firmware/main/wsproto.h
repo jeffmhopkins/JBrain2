@@ -34,7 +34,7 @@
 #define WSP_DEAD_MS 60000
 
 /* HOW MANY TIMES THE SOCKET MAY FAIL TO COME UP BEFORE THE PANEL STOPS INSISTING ON IT.
-   After this it falls back to one HTTPS request per connection — the 0.3.38 behaviour, which
+   After this it falls back to one HTTPS request per connection — the 0.3.38 behavior, which
    is exactly right for a box that predates the socket route — and tries the socket again every
    `WSP_FALLBACK_RETRY_MS`. A box that answers the upgrade with 403 (what Starlette says for a
    WebSocket path it has no route for), 404 or 405 has no such route at all, which is not a

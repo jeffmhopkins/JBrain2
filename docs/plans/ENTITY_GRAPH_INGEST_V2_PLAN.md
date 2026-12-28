@@ -802,7 +802,7 @@ I9 `rel_inverse_defers_to_primary` (derived-defers-primary, re-asserted since it
 
 **Trace-accuracy pass landed.** `trace.py`'s arbiter stage no longer frames `weight >= threshold →
 status` as the decision (the retired gate). The summary now reads `weight <w> stored · committed
-(no review flags)` | `held [<reasons>]`; the threshold row is labelled `(audit ref, not a gate)`;
+(no review flags)` | `held [<reasons>]`; the threshold row is labeled `(audit ref, not a gate)`;
 a `review` row carries the actual driver (safety flags + I5). `test_trace` updated: the old
 `test_inferred_below_threshold_shows_the_ceiling_arithmetic` became
 `test_inferred_fact_shows_the_stored_weight_arithmetic`, plus a new

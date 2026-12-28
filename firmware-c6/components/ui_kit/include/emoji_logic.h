@@ -6,7 +6,7 @@
 
 typedef enum {
     EMOJI_NOT,       /* plain text: left to Montserrat and the marks font, untouched */
-    EMOJI_IN_SET,    /* one of emoji_set.txt: drawn in colour */
+    EMOJI_IN_SET,    /* one of emoji_set.txt: drawn in color */
     EMOJI_INVISIBLE, /* part of a sequence that draws nothing of its own: zero width */
     EMOJI_UNKNOWN,   /* an emoji the panel does not carry: the dim placeholder, never a box */
 } emoji_kind_t;

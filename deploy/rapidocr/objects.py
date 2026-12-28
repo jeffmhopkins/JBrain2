@@ -95,7 +95,7 @@ _GRID, _STRIDE = _grids()
 
 def decode(raw: np.ndarray) -> np.ndarray:
     """The export's anchor-relative rows (N x 85: cx, cy, w, h, objectness, 80 classes) as
-    centre and size in input pixels; the scores are left as they are."""
+    center and size in input pixels; the scores are left as they are."""
     out = raw.astype(np.float32, copy=True)
     out[:, :2] = (out[:, :2] + _GRID) * _STRIDE
     out[:, 2:4] = np.exp(out[:, 2:4]) * _STRIDE

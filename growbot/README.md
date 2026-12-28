@@ -59,7 +59,7 @@ same-origin script, `import`, worker and injected `.src` the served `v3/next.htm
 modules reference (a path answered with an HTML page instead of the file counts as not served),
 pins each file whose bytes differ from GitHub's, and fails on a pinned file no longer served.
 Files the build excludes, and two the site serves that we never take (meSpeak, Vercel's
-insights), are skipped. The site's bytes are under the same licence as the GitHub repo
+insights), are skipped. The site's bytes are under the same license as the GitHub repo
 (PolyForm Noncommercial 1.0.0, confirmed with upstream's author on 2026-12-21).
 
 Three of upstream's switch families are cut out with their `/*NAME{*/ … /*}NAME*/` fences
@@ -122,8 +122,8 @@ is **off until the owner turns it on** with *Watch growbot.dev* on the same card
 Then each check lists the files that moved (`changed`, `new`, or a live file `gone`), and the
 owner gets one notification per new set of them. The box never pulls code from it: a catch-up
 is still a PR. The api reads the pin off a read-only mount of `patches/` (`growbot_patches_dir`). `backend/tests/unit/test_growbot_site.py` holds the promises on the built
-bytes. Upstream's licence (PolyForm Noncommercial 1.0.0) is `LICENSE`; the vendored projects'
-licence texts ship beside their files. The GrowBot name and logo are upstream's trademarks.
+bytes. Upstream's license (PolyForm Noncommercial 1.0.0) is `LICENSE`; the vendored projects'
+license texts ship beside their files. The GrowBot name and logo are upstream's trademarks.
 
 ## How it runs
 
@@ -304,7 +304,7 @@ What the upstream app calls, and what answers on the box:
 | `/api/config` | `{fast, active, dream, fallback}`: one installed model, vision-capable first. |
 | `/api/models` | `{simple, all}`: the box's installed models from the api, all free to run. |
 | `/api/llm?target=openrouter`, `/api/llm-stream?target=openrouter` | The api's `/internal/growbot/llm/v1/chat/completions`, body reduced to the engine fields; an unknown model becomes the default. The stream is passed through as SSE as it arrives. A chat carrying audio (the page's sound-naming ear) never reaches the brain, which cannot hear: its `input_audio` WAV goes to the speech service's sound tagger (`/tag`) and the answer is the ear's name for it, in the same chat shape. `SPEECH: someone is talking` when speech is the clip's clearest sound at 0.4 or more (the page then sends the clip to whisper), else up to two sounds at 0.3 or more, said as a likelihood ("a noise that might be bark or dog", or "what sounds like …" at 0.7 or more; place and family labels such as Inside or Animal dropped, a label inside one already said folded in), else empty, which the ear reads as silence. An `audio_url` is never fetched. A turn whose last user message carries a picture has the faces in its newest one named by the lane against the Voices tab's profile photos (`docs/plans/FACE_ID_PLAN.md`): one added line, and a maybe's photo after it to compare. |
-| `/api/llm?target=groq-audio\|deepinfra-audio` | Parakeet on `GROWBOT_TTS_URL`, the box's only speech-to-text, whatever language the page names (a phone set to another language is heard as English; the call log keeps the language it named). The request is rebuilt as `model=parakeet`, `response_format=verbose_json`, dropping upstream's whisper fields, and the answer normalised so `text` and every segment's `no_speech_prob` and `avg_logprob` exist (Parakeet gives no `no_speech_prob`, and a missing one reads as speech). 503 when it fails, never 429, with `error` saying which: not running, over 60 s, or the HTTP status it answered. A WAV clip is tagged alongside the transcription, and when the words are not empty, a sound other than the person's voice at 0.4 or more rides back as `gb_sounds` ("a noise that might be piano"); the page makes it the ear's newest hearing (`EAR_TAG_PATCHES`). Beside them the sidecar asks `tts-stt` for the clip's voiceprint and the api's `/internal/growbot/voices/match` for the family voice it matches (`docs/plans/VOICE_ID_PLAN.md`), and returns who spoke as `gb_voice` ("Quorra's voice, one you know", "a voice you don't know yet, maybe a woman's", or only the tagger's guess when no match could be had). A clip of 4 to 30 s is split where the voice changes (`tts-stt`'s `/voiceturns`), each voice matched (two prints of one named person are one voice), and Parakeet's word times say who said what ("2 voices took turns: Quorra's voice, one you know: \"hi Dave\"; then voice A, one you don't know, maybe a child's: \"can we play\""); the page puts it on the turn's sense lines for a minute (`VOICE_ID_PATCHES`), and the call log keeps it as `detail.voice`. |
+| `/api/llm?target=groq-audio\|deepinfra-audio` | Parakeet on `GROWBOT_TTS_URL`, the box's only speech-to-text, whatever language the page names (a phone set to another language is heard as English; the call log keeps the language it named). The request is rebuilt as `model=parakeet`, `response_format=verbose_json`, dropping upstream's whisper fields, and the answer normalized so `text` and every segment's `no_speech_prob` and `avg_logprob` exist (Parakeet gives no `no_speech_prob`, and a missing one reads as speech). 503 when it fails, never 429, with `error` saying which: not running, over 60 s, or the HTTP status it answered. A WAV clip is tagged alongside the transcription, and when the words are not empty, a sound other than the person's voice at 0.4 or more rides back as `gb_sounds` ("a noise that might be piano"); the page makes it the ear's newest hearing (`EAR_TAG_PATCHES`). Beside them the sidecar asks `tts-stt` for the clip's voiceprint and the api's `/internal/growbot/voices/match` for the family voice it matches (`docs/plans/VOICE_ID_PLAN.md`), and returns who spoke as `gb_voice` ("Quorra's voice, one you know", "a voice you don't know yet, maybe a woman's", or only the tagger's guess when no match could be had). A clip of 4 to 30 s is split where the voice changes (`tts-stt`'s `/voiceturns`), each voice matched (two prints of one named person are one voice), and Parakeet's word times say who said what ("2 voices took turns: Quorra's voice, one you know: \"hi Dave\"; then voice A, one you don't know, maybe a child's: \"can we play\""); the page puts it on the turn's sense lines for a minute (`VOICE_ID_PATCHES`), and the call log keeps it as `detail.voice`. |
 | `/api/fish-tts` | Kokoro `GET /tts` with the text, a `kokoro-*` voice (else Kokoro's default), speed and pitch; WAV back. A reply's first line gets 80 ms of silence ahead of it and a line that follows another (`cont`) 320 ms, not tts-stt's own 400 on every line. 503 when down, never 401/402, which upstream latches as a dead voice. |
 | `/api/device` | One owned device, nothing metered. |
 | `/api/redeem`, `/api/transfer` | 410: no credits on the box. |
@@ -370,7 +370,7 @@ The sidecar passes it in the `box_move` frame and serves the JSON at `GET /api/b
 (a page session, read from the api's `/internal/growbot/policies/{id}` and cached a minute).
 The page's `gbTrainedWalk` then loads the runner (`/growbot_runner.js`) and drives it the way
 GrowBot_Training trained it: legs glided to neutral from wherever they are held and a 1 s settle, the measured gravity rotated to +z,
-heading integrated from the levelled gyro, and `cmd_yaw` the wrapped heading error over 180
+heading integrated from the leveled gyro, and `cmd_yaw` the wrapped heading error over 180
 each tick (forward and the `look` trick hold heading; the spins aim ±90°; back backs away when the walk takes
 `cmd_forward`, else turns left until it faces behind). It spends the legs' duty budget as a
 stock walk does, and keeps the stock walks' stops: a tip or a grab, a pause, a hidden page, a
@@ -593,7 +593,7 @@ itself. The Dave simulator's house (`sim/README.md`) is where this is tried.
 ### Settings (migration 0263)
 
 The phone is only a display (owner, 2026-11-12). What upstream keeps outside the soul, each in a
-localStorage key of its own, is the persona's too when it is the creature's: its coat colour,
+localStorage key of its own, is the persona's too when it is the creature's: its coat color,
 its games guide, volume and speech speed, which camera it looks through (`gb_eye`), how it
 talks (`gb_talk`: kid, or grown-up), low power,
 visual memory on or off, *keep tracking me* per robot, whether it keeps a brain log and its
@@ -768,7 +768,7 @@ newest first, with finished chips after it, most recent first; on the wake gate 
 below the GrowBot logo bar instead of covering it. Each pending timer the creature set is a pill of its own at the
 top right (`#gbTimers`), with what it is for, a live countdown and the clock time it is due, read
 each frame from the page's own timers, so it goes the moment the timer is told, moved or
-cancelled; the strip stops short of them. A photo also flashes the
+canceled; the strip stops short of them. A photo also flashes the
 screen's edge. It watches from outside rather than patching each call site: it wraps `fetch`
 (the box's `/api/llm`, `/api/llm-stream` and `/api/fish-tts`, timed until the body is read, so a
 streamed reply counts as thinking until its last token) and the relay socket's `send` (a frame
@@ -902,7 +902,7 @@ wired in by `apply.py`'s `MAP_PATCHES`. It is a sketch, not a survey. The phone 
 it faces (the gyro) but not where it is, so his position is dead reckoning from his own walks
 (the trained forward at about 0.04 m/s, as the sim measured), and it drifts.
 
-- **What it holds.** `soul.map`: rooms as rectangles in metres (a new one is a 4 m square, or
+- **What it holds.** `soul.map`: rooms as rectangles in meters (a new one is a 4 m square, or
   pushed against the room it would overlap), doorways on their walls joining two rooms, things
   as points with the room they are in, and `here` (where he thinks he is, his heading and room).
   It lives in the soul, so the box keeps it with his memory. A merge keeps the newer map, a soul
@@ -916,7 +916,7 @@ it faces (the gyro) but not where it is, so his position is dead reckoning from 
   is what bounds the drift), `fix` (a thing is in another room, or somewhere else), `forget` and
   `rename`. Seeing a thing again near where it was refines it; more than 1.5 m away moves it.
 - **Asking it** (`where`, a tool like `recall`): a thing, a room, `me` or `map`. The answer comes
-  back next thought: where it is from him, in metres and degrees, and the way there through the
+  back next thought: where it is from him, in meters and degrees, and the way there through the
   doorways ("turn 67 degrees right (walk:{turn:-67}) and walk about 0.8 m to the doorway into the
   living room"). His own beats may ask once every 20 s; a follow-up never asks again.
 - **Every turn** carries a few lines: his room, the doorways and the nearest things from him,
@@ -968,11 +968,11 @@ from any domain, can then be in the file.
 cylinder") keeps the pictures he takes from one spot and paints them, at the headings they faced,
 into one 360-degree strip. It rides his next thought beside his camera's picture once he has seen
 most of a half turn from there: ahead in the middle, behind at both ends, marks every 45 degrees,
-grey where he has not looked, and eight numbered ways. Walking on starts a new strip.
+gray where he has not looked, and eight numbered ways. Walking on starts a new strip.
 
 Exploring follows "code moves, Dave picks" (the owner's choice from the research of 2026-11-17):
 `explore:{survey:true}` turns him all the way round in two half turns so the strip fills;
-`explore:{go:N}` faces way N and walks him about a metre along it; `explore:{stop:true}` ends
+`explore:{go:N}` faces way N and walks him about a meter along it; `explore:{stop:true}` ends
 it. The survey and the trip move him between his thoughts, not one step per thought, and a move
 of his own ends them. A walk that gets him nowhere ends the trip as blocked. While he explores,
 each turn's explore line says which step he is on, the room he is in and whether he has left it,
@@ -1000,7 +1000,7 @@ his news. Turns are asked long enough for the gyro, not the clock, to end them: 
 degrees a second first assumed, only 131 of 684 turns on 2026-11-18 reached their angle.
 
 Blocked is read from his camera, since the map's dead reckoning is by time and cannot feel a
-wall: while he walks forward a 16x20 grey thumbnail is compared every second, and three
+wall: while he walks forward a 16x20 gray thumbnail is compared every second, and three
 seconds in a row that barely change (mean difference under 2.5) stop the walk. In the sim's
 walks that never fired in the open and caught about a third of the walls he met; the rest the
 swing rule catches.
@@ -1011,10 +1011,10 @@ swing rule catches.
 `docs/plans/GROWBOT_VISION_PLAN.md`) is a layer between his camera and his thoughts. A source
 hands it a depth map and a label map of one camera frame (labels from a small fixed vocabulary:
 wall, door, sofa, person and so on), with the camera's pitch and height. It places each pixel in
-the room and keeps what is under half a metre, which is what his legs would walk into, and
+the room and keeps what is under half a meter, which is what his legs would walk into, and
 reduces the frame to nine directions across his view. Each direction gets how far the nearest
 thing is, or how far the picture can tell it is clear, plus the open ways among them and the
-labelled things in view with bearing and distance. His camera sits about 10 cm up and looks 31
+labeled things in view with bearing and distance. His camera sits about 10 cm up and looks 31
 degrees up in his tall stance (47 on neutral legs), so the floor shows only from about 0.9 m out,
 and depth per direction is what works.
 

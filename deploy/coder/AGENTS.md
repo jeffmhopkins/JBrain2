@@ -13,7 +13,7 @@ exactly what you need.
 screen shows your todo list as the session's task list, and files every command and edit
 under whichever item is `in_progress` when it runs. So:
 
-- Before any real work, write the plan: one item per outcome the owner would recognise
+- Before any real work, write the plan: one item per outcome the owner would recognize
   ("Build the project", "Fix the failing parser test"), not per command.
 - Break a big item into subtasks written as their own items directly under it, each
   starting with `- ` ("- Install the Rust toolchain").

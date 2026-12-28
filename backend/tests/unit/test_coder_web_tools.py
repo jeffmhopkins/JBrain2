@@ -2,7 +2,7 @@
 
 `web_search` runs on a SearXNG client with no hosted tier; `web_fetch` on Coder's own
 fetcher, whose only transport is coder-egress, re-checking every redirect hop, reading HTML
-and plain text only (never a PDF, whatever it is labelled), capped at 1 MiB, its extraction
+and plain text only (never a PDF, whatever it is labeled), capped at 1 MiB, its extraction
 off the event loop under a budget. Both are capped per day. No network: every request is
 answered by a handler, through a transport that leaves the body unread the way a real one
 does (httpx's `MockTransport` reads it first, decoding it, which would hide what the

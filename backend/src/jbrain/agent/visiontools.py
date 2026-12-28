@@ -206,7 +206,7 @@ def build_compare_handlers(
             return "region zooms into one image: pass exactly one id with it."
         resolved = await _resolve_all(sources, ctx)
         if isinstance(resolved, str):
-            # Labelled, so a miss is not read on the step list as a plain look that worked.
+            # Labeled, so a miss is not read on the step list as a plain look that worked.
             return ToolOutput(resolved, result_brief="not found")
         if region is not None:
             zoomed = await asyncio.to_thread(zoom_view, resolved[0], region)

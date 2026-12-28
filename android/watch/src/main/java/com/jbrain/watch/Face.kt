@@ -4,9 +4,9 @@ package com.jbrain.watch
  * choice: the redesign's rules (docs/mocks/watch-app, E), kept out of the composables so they are
  * JVM-unit-tested. */
 object Face {
-    /** The brain button's look. Each differs in shape as well as colour: an outline at rest, a solid
+    /** The brain button's look. Each differs in shape as well as color: an outline at rest, a solid
      * disc while the mic is open, a pause badge, a broken ring with no line to the box. [HEARING] is
-     * the open mic with a voice at it, a brighter disc in another colour, so the owner sees at once
+     * the open mic with a voice at it, a brighter disc in another color, so the owner sees at once
      * that he is heard; [WRAPPING] is that voice gone quiet, the disc already the amber of what comes
      * next, so the end of what he said is answered as fast as its start. [FAILED] is a thing said that the box never answered. */
     enum class Look { IDLE, LISTENING, HEARING, WRAPPING, THINKING, SPEAKING, PAUSED, OFFLINE, FAILED }

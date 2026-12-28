@@ -3,7 +3,7 @@ import { localDate, tzOffsetMinutes } from "../food/format";
 import type { Favourite, FoodDay, FoodLog, FoodTrends, Meal } from "../food/types";
 import { MAX_FAVOURITES, mockFood } from "./mockFood";
 
-// The F4 routes `npm run dev:mock` serves: the review flow, favourites and the Log read back
+// The F4 routes `npm run dev:mock` serves: the review flow, favorites and the Log read back
 // what the screen sends, so the mock build walks the whole owner flow without a box.
 async function call<T>(path: string, method = "GET", body?: unknown): Promise<[number, T]> {
   const init = body === undefined ? undefined : { body: JSON.stringify(body) };
@@ -29,7 +29,7 @@ describe("mock food (F4)", () => {
     expect(after.meals.some((m) => m.id === waiting.id)).toBe(true);
   });
 
-  it("makes, logs, renames and deletes a favourite", async () => {
+  it("makes, logs, renames and deletes a favorite", async () => {
     const [, day] = await call<FoodDay>(
       `/api/food/day?date=${localDate()}&tz_offset_minutes=${tzOffsetMinutes()}`,
     );
@@ -94,7 +94,7 @@ describe("mock food (F5, and F4's as-built rules)", () => {
     expect(matched.items.length + 1).toBe(plain.items.length);
   });
 
-  it("refuses a favourite past the box's cap", async () => {
+  it("refuses a favorite past the box's cap", async () => {
     const [, day] = await call<FoodDay>(
       `/api/food/day?date=${localDate()}&tz_offset_minutes=${tzOffsetMinutes()}`,
     );

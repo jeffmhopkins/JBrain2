@@ -83,7 +83,7 @@ function overlaps(a: Box, b: Box): boolean {
   return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 }
 
-/** The spot whose centre is nearest (cx, cy), passing over any another button already holds.
+/** The spot whose center is nearest (cx, cy), passing over any another button already holds.
  *  Home is never passed over: CSS keeps the buttons apart there. */
 export function nearestSpot(
   cx: number,

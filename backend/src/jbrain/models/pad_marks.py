@@ -61,7 +61,7 @@ def marked_lines(marks: Iterable[Mapping[str, Any]]) -> dict[int, str]:
 
 
 def spans(by_line: Mapping[int, str]) -> list[Mark]:
-    """Marked lines as spans: neighbours join, keeping the earliest day."""
+    """Marked lines as spans: neighbors join, keeping the earliest day."""
     out: list[Mark] = []
     for n in sorted(by_line):
         if out and out[-1]["to"] == n - 1:

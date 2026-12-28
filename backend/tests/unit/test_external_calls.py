@@ -191,7 +191,7 @@ async def test_close_waits_for_a_write_under_way(monkeypatch: pytest.MonkeyPatch
         await client.get("https://api.tavily.com/search")
     await started.wait()  # the batch has left the buffer and is being written
     await external_calls.close()
-    assert sum(written) == 1  # not cancelled half-way
+    assert sum(written) == 1  # not canceled half-way
     assert external_calls._maker is None  # noqa: SLF001
 
 

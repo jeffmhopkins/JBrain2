@@ -81,7 +81,7 @@ describe("the composer", () => {
     expect(p.onCount).toHaveBeenCalledWith("2 eggs", "lunch");
   });
 
-  it("sends a picture with no words, each removable, favourites set aside", () => {
+  it("sends a picture with no words, each removable, favorites set aside", () => {
     const pics = [shot(), shot()];
     const p = composer(pics);
     expect(screen.getAllByRole("img")).toHaveLength(2);
