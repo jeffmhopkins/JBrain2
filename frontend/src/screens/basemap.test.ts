@@ -150,6 +150,7 @@ describe("addBasemap", () => {
       await vi.waitFor(() => expect(added).toHaveLength(1));
       glHandlers.webglcontextlost?.();
       expect(removed).toHaveLength(1);
+      await vi.waitFor(() => expect(added).toHaveLength(2), { timeout: 3000 });
     });
 
     describe("while visible", () => {

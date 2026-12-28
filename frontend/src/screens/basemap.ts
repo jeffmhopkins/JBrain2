@@ -106,10 +106,14 @@ export function addBasemap(
         if (gone || !wanted || layer || !map.getPane("tilePane")) return;
         const added = maplibreGL({ style, attributionControl: false }).addTo(map) as GlLayer;
         layer = added;
-        // A context the browser took back stays blank; drop it so the next show
-        // builds a fresh one.
+        // A context the browser took back stays blank: drop it and build a fresh one,
+        // after a pause so a crowded page can't trade contexts back and forth quickly.
         added.getMaplibreMap().on("webglcontextlost", () => {
-          if (layer === added) hide();
+          if (layer !== added) return;
+          hide();
+          setTimeout(() => {
+            if (!gone && wanted) void showSafely();
+          }, 1000);
         });
         if (current !== first) restyle(added, current); // toggled while loading
       });
