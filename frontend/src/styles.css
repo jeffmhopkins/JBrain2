@@ -10878,16 +10878,22 @@ button.small {
   }
 }
 /* Cards and bubbles turn to frosted glass over it, like the omnibox: the picture shows through
-   at their edges while the words sit on their own surface. */
-.fb-shell.has-bg .bubble.ai,
-.fb-shell.has-bg .bubble.me,
+   while the words sit on their own surface. The owner asked to "let a little bit in, kind of
+   like how the Omnibox does" (2026-12-28), so they share its recipe: a thinner tint, with
+   --glass-dim carrying readability over a bright picture (it darkens in dark themes and lifts
+   in the light one). More tint than the omnibox's 45%, since an answer is long prose. The
+   :not()s are load-bearing: `.fb-shell .bubble.ai` further down has the same specificity and
+   would otherwise put its opaque surface back, and a media bubble or a waiting mid-turn note
+   keeps its own see-through chrome. */
+.fb-shell.has-bg .bubble.ai:not(.bubble-media),
 .fb-shell.has-bg .rem-strip {
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.1);
-  backdrop-filter: blur(14px) saturate(1.1);
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
 }
-.fb-shell.has-bg .bubble.me {
-  background: color-mix(in srgb, var(--surface-2) 72%, var(--steel) 14%);
+.fb-shell.has-bg .bubble.ai:not(.bubble-media),
+.fb-shell.has-bg .bubble.me:not(.waiting),
+.fb-shell.has-bg .rem-strip {
+  -webkit-backdrop-filter: blur(12px) saturate(1.3) brightness(var(--glass-dim));
+  backdrop-filter: blur(12px) saturate(1.3) brightness(var(--glass-dim));
 }
 .fb-shell .fullbrain {
   /* Hosts the pinned helpers' bar over the chat's top (.fb-hsm-pin). */
