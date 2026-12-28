@@ -23,9 +23,18 @@ export interface Hold {
     onPointerLeave: () => void;
     onPointerCancel: () => void;
     onContextMenu: (e: { preventDefault: () => void }) => void;
+    onMouseDown: (e: { preventDefault: () => void }) => void;
     onClick: () => void;
   };
 }
+
+/** Spread onto a composer button so pressing it leaves focus in the text box: a button that
+ *  took it would close the phone's keyboard just as dictation starts (owner, 2026-12-28:
+ *  *"When the dictation turns on in the Omni box, it shouldn't hide the keyboard"*). A touch
+ *  moves focus on its mousedown, so canceling that keeps it; the click still fires. */
+export const keepsFocus = {
+  onMouseDown: (e: { preventDefault: () => void }) => e.preventDefault(),
+};
 
 /** A press-and-hold that turns dictation on, or off, leaving the button's tap untouched. */
 export function useHoldToDictate(dictation: Dictation): Hold {
@@ -95,6 +104,7 @@ export function useHoldToDictate(dictation: Dictation): Hold {
       onPointerCancel: release,
       // Android's long-press menu would otherwise open over the button.
       onContextMenu: (e) => e.preventDefault(),
+      ...keepsFocus,
       onClick: () => {
         // The click that ends a hold is not a tap.
         if (!swallow()) onTap();
