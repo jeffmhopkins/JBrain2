@@ -330,6 +330,64 @@ What B0 found on the box shapes the body:
   before installing, as `_install_wreck` reads its slot record. The switch clears whenever
   the mark or the flag goes. It has a debug route (`PUT /api/debug/minecraft/worlds/{slot}/bot`)
   and a `DEBUG_ACCESS.md` row.
+- **Built (B1a, 2026-12-28; not yet run on the box):**
+  - `jbrain-bot` answers `go_to`, `collect`, `craft`, `place`, `say`, `stop`, `respawn`
+    and `eat`, plus `protect` (the protected points) and B0's `spawn`, `despawn` and
+    `observe`. The rules are in `bot_rules.js` and the driver is a 5-tick step loop in
+    `bot.js`. Each is tested in `jbrain-sim`, refusals and reflexes included.
+  - `go_to` takes `{x, z}` or `{x, y, z}`. A hop that fails (a partial path, or 5 s with
+    no gain) is tried again at half the length: 16, then 8, then 4 blocks. The third
+    failure of one hop is `stuck`. The table's "re-planned up to 3 times" was read as
+    "3 tries a hop".
+  - `collect` counts **blocks broken**, not items picked up, and reports both (`broken`,
+    `picked`). It refuses an ore its best tool can't harvest ("needs a stone_pickaxe or
+    better"). Each block has 15 s to break, and a block that won't is skipped.
+  - `say`'s 5-a-goal cap is B2's, since the pack doesn't know goals. The pack enforces
+    one line every 10 s.
+  - The reflexes run every step, with or without a verb. Their own lines carry
+    `id: null` and `status: "reflex"`, which the wrapper ignores. The interrupted verb's
+    result says `reflex`.
+  - The kept inventory is snapshotted every step, by id and amount only, so
+    enchantments and names are lost. `despawn` keeps it, and `spawn` and `respawn` put it
+    back into an empty body. A death leaves its drops on the ground as well, so a
+    respawn duplicates them. That is accepted in a test world.
+  - The observation is structured JSON, capped at 1,500 characters. Gamertags and name
+    tags are `{"untrusted": …}`.
+  - **Skipping the bot by id.** The bot pack sends its entity id with
+    `system.sendScriptEvent("jb:botbody", …)` the moment it spawns the body. The jbrain
+    pack takes it only from the `Server` source and keeps the last 4 ids
+    (`jbrain-pack/scripts/botskip.js`). It was chosen over the two options in the brief:
+    a pack can't read another pack's dynamic properties, and a `jb:config` from the
+    wrapper would land after the spawn hooks had run. The welcome, the Tricorder
+    beam-in, the death, respawn and spawn-point lines, the per-player arrow and unlock
+    loop, and `/dave` all skip it. Refusing `/dave` is what keeps it off the deep-scan
+    quota, which the backend charges per `dave` question. T1's sampling already reads
+    only BDS's connected list, which never holds the bot. `parse_querytarget` also
+    passes over any entry whose `uniqueId` is a body the wrapper saw spawned.
+  - **The wrapper** (`botverbs.py`) has `GET /bot`, `POST /bot/verb`,
+    `GET /bot/result/{id}?wait_s=` (at most 20) and `POST /bot/protect`. Ids are
+    `v` + 16 random hex digits. Results go to a store of 64 kept for 10 minutes. Only
+    lines behind the full `[YYYY-MM-DD … INFO] [Scripting] [jbrain] {"ev":"bot",…}`
+    prefix reach it (`bds._BOT_LINE`), only for an issued id that hasn't had its final
+    answer, and only the schema's fields. A bot line never enters the event ring.
+    `{player}` is read from the connected list and `querytarget`.
+  - **Protected points:** the debug route reads the world's saved places
+    (`app.mc_places`), beacons and gates (`markers`) and every current respawn point
+    (`spawnpoints`) before each `collect`, and sends them through `POST /bot/protect`.
+    These are the tables the jbrain pack already fills. The bot pack adds the online
+    players' live spawn points. `collect` refuses until a whole set has arrived, and
+    the set is kept in memory only, so a reload needs a fresh send. A place saved
+    without a height is protected at y 64.
+  - **The debug API:** `GET /api/debug/minecraft/bot`, `POST …/bot/verb` (with
+    `go_to {place, by?}` resolved from the saved places) and `GET …/bot/result/{id}`,
+    each with a `DEBUG_ACCESS.md` row. The on-box steps are `MINECRAFT_HOME_TEST.md`,
+    "The bot (B1a)".
+  - **Guesses for the box to confirm:**
+    - BDS's script line prefix.
+    - That `sendScriptEvent` arrives as `Server` before the spawn hooks' next tick.
+    - That world-spawned SimulatedPlayer methods take world coordinates.
+    - That `useItemInSlot` on food eats it within 2 s.
+    - That `dimension.runCommand("tickingarea …")` works from a script.
 - **Done when** every verb passes its `jbrain-sim` tests, and on the box `go_to` crosses
   60 blocks of rough ground, and `collect oak_log 5` and `craft crafting_table 1` work when
   sent by hand through the debug console. B0's carried box checks are answered here too: a
