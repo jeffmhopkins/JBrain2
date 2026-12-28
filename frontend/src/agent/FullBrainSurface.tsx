@@ -90,6 +90,7 @@ import {
   sentOutcomes,
   typedAside,
 } from "./asked";
+import type { CardAnswer } from "./cardAnswers";
 import {
   type LedgerRow,
   ledgerRows,
@@ -757,6 +758,8 @@ export function AgentTranscript({
                 onWheel={readerNudge}
               >
                 {fb.messages.map((m, i) => {
+                  // A card's tap starts a turn the owner never typed: the card shows the answer.
+                  if (m.role === "user" && m.cardAnswer) return null;
                   const isLast = i === fb.messages.length - 1;
                   const next = fb.messages[i + 1];
                   return (
@@ -819,6 +822,7 @@ const NO_ANSWERS: Readonly<Record<string, string>> = {};
 /** What a turn can call back into the chat with. */
 interface RowActions {
   send: (text: string) => void;
+  sendCard: (text: string, answer: CardAnswer) => void;
   setAnswer: FullBrain["setAnswer"];
   openNote: ((noteId: string) => void) | undefined;
   openEntity: ((entityId: string) => void) | undefined;
@@ -857,6 +861,7 @@ function useRowActions(now: {
   return useMemo(
     () => ({
       send: (text) => void box.now.fb.send(text),
+      sendCard: (text, answer) => void box.now.fb.send(text, { cardAnswer: answer }),
       setAnswer: (id, answer) => box.now.fb.setAnswer(id, answer),
       openNote: hasNote ? (id) => box.now.onOpenNote?.(id) : undefined,
       openEntity: hasEntity ? (id) => box.now.onOpenEntity?.(id) : undefined,
@@ -994,7 +999,7 @@ const TranscriptRow = memo(function TranscriptRow({
   actions: RowActions;
 }): ReactNode {
   const askCard = useMemo(
-    () => askState(m, isLast && !busy, replyText, actions.send),
+    () => askState(m, isLast && !busy, replyText, actions.send, actions.sendCard),
     [m, isLast, busy, replyText, actions],
   );
   // jerv's turn drawn in pieces around the mid-turn messages it read, each where it read it;
@@ -4179,6 +4184,7 @@ function askState(
   live: boolean,
   answer: string | undefined,
   send: (text: string) => void,
+  sendCard: (text: string, answer: CardAnswer) => void,
 ): CoderAskState | null {
   // The pronunciation picker's "More like B" chips answer the same way the Coder's ask does, and
   // a refused future task's *Just remind me* sends the owner's ask for a plain reminder, and a
@@ -4189,7 +4195,7 @@ function askState(
     v.view === "future_task" ||
     v.view === "widget_approval";
   if (m.role !== "assistant" || !m.views.some(asks)) return null;
-  return { live, answer, send };
+  return { live, answer, send, sendCard };
 }
 
 export function CoderTerminal({ steps }: { steps: readonly ToolStep[] }): ReactNode {

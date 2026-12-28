@@ -952,6 +952,47 @@ describe("LocationScreen, map options and places", () => {
     );
   });
 
+  it("a held place row in Week opens that saved place, as a held stop does in Day", async () => {
+    render(<LocationScreen deps={deps()} />);
+    await screen.findByText("Office");
+    fireEvent.click(screen.getByRole("button", { name: "Week" }));
+    await screen.findByText("Where the time went");
+    const row = screen.getByRole("button", { name: /^Office/ });
+    // A plain tap does nothing; there's no stop to pick in a range.
+    fireEvent.click(row, { detail: 1 });
+    expect(screen.queryByText("Edit Office")).toBeNull();
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerDown(row, { pointerId: 1, clientX: 10, clientY: 10 });
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      fireEvent.pointerUp(row, { pointerId: 1, clientX: 10, clientY: 10 });
+      // The lift's click, which the hold swallows.
+      fireEvent.click(row);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.getByText("Edit Office")).toBeInTheDocument();
+  });
+
+  it("a held unsaved place row in Month starts a new place at its longest stop", async () => {
+    // After the office, a short drive to an hour somewhere unsaved.
+    const more = [fix(764, 40.6, -74.6, 15)];
+    for (let m = 770; m <= 830; m += 10) more.push(fix(m, 41, -75));
+    const d = deps({ listFixes: vi.fn(async () => [...dayFixes(), ...more]) });
+    render(<LocationScreen deps={d} />);
+    await screen.findByText("Office");
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    await screen.findByText("Where the time went");
+    const rows = screen.getAllByTitle(/save or edit this place/);
+    const unsaved = rows.find((r) => !/^(Home|Office)/.test(r.textContent ?? ""));
+    if (!unsaved) throw new Error("no unsaved row");
+    fireEvent.contextMenu(unsaved);
+    expect(screen.getByText("Add place")).toBeInTheDocument();
+    expect(pinMap.start).toEqual({ lat: expect.closeTo(41, 4), lon: expect.closeTo(-75, 4) });
+  });
+
   it("an area place keeps its spot and says saving makes it a circle", async () => {
     const area: PlaceGeofence = {
       place_entity_id: "p",

@@ -118,3 +118,29 @@ describe("fromTurn on an old desk-panel turn", () => {
     expect(fromTurn(turn("assistant", answer)).text).toBe(answer);
   });
 });
+
+describe("fromTurn on a card's tap", () => {
+  const user = (content: string, meta?: Record<string, unknown>): TranscriptTurn =>
+    ({ role: "user", content, tools: [], ...(meta ? { meta } : {}) }) as unknown as TranscriptTurn;
+
+  it("marks a turn a card's tap started, so no bubble is drawn for it", () => {
+    expect(
+      fromTurn(user("I allowed the widget iss. Run it.", { card_answer: "widget_allow" }))
+        .cardAnswer,
+    ).toBe("widget_allow");
+    // An older chat's, by its exact words.
+    expect(fromTurn(user("Go ahead and read my health statistics in this chat.")).cardAnswer).toBe(
+      "health_chat",
+    );
+    expect(fromTurn(user("How was my sleep last night?")).cardAnswer).toBeUndefined();
+  });
+
+  it("never marks one of Dave's turns", () => {
+    const said = {
+      role: "assistant",
+      content: "Go ahead and read my health statistics in this chat.",
+      tools: [],
+    } as unknown as TranscriptTurn;
+    expect(fromTurn(said).cardAnswer).toBeUndefined();
+  });
+});

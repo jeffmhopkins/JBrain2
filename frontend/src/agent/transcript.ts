@@ -4,6 +4,7 @@
 // tool calls/results become activity rows and tool_view payloads collect for the
 // component registry.
 
+import type { CardAnswerKind } from "./cardAnswers";
 import type {
   ChatAttachment,
   ChatEvent,
@@ -268,6 +269,9 @@ export interface TranscriptMessage {
   refs?: MessageRef[];
   /** The owner edited this message and it was answered again. */
   edited?: boolean;
+  /** A user turn an approval card's tap started (`cardAnswers.ts`): no bubble is drawn for it,
+   * since the owner never typed it; the card shows what was chosen. */
+  cardAnswer?: CardAnswerKind;
 }
 
 /** One message the owner sent while jerv was working. Times are ms since the epoch. */

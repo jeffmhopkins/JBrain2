@@ -274,20 +274,28 @@ export function WidgetApprovalCard({ data }: ViewProps): ReactNode {
       setBusy(true);
       setError("");
       try {
-        let reply: string;
+        let kind: "widget_allow" | "widget_kept" | "widget_declined";
         if (allow) {
           setNow(await api.approveWidget(card.sessionId, card.widgetId, card.digest));
-          reply = widgetReply("allow", card.name);
+          kind = "widget_allow";
         } else {
           const { state } = await api.declineWidget(card.sessionId, card.widgetId, card.digest);
           if (state === "declined") setGone(true);
           else setKept(true);
-          reply = widgetReply(state === "declined" ? "declined" : "kept", card.name);
+          kind = state === "declined" ? "widget_declined" : "widget_kept";
         }
         // Only on the chat's last turn with nothing running: an old card answered later, or
-        // one the owner already wrote past, stays a tap (his next turn reads the answer).
+        // one the owner already wrote past, stays a tap (his next turn reads the answer). The
+        // tap is the answer: the box writes the turn's words and the chat draws no bubble.
         const live = askRef.current;
-        if (live?.live) live.send(reply);
+        if (live?.live) {
+          const reply = widgetReply(
+            kind === "widget_allow" ? "allow" : kind === "widget_kept" ? "kept" : "declined",
+            card.name,
+          );
+          if (live.sendCard) live.sendCard(reply, { kind, name: card.name });
+          else live.send(reply);
+        }
       } catch (err) {
         setError(err instanceof ApiError ? err.message : "Couldn’t reach the box. Try again.");
         const fresh = await api.widget(card.sessionId, card.widgetId).catch(() => null);

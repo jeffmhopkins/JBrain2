@@ -51,6 +51,41 @@ export interface MapTile {
   selected: boolean;
 }
 
+// Close enough to be one spot on the map at any zoom the Location screen uses: the box's
+// hearings share Home's center exactly, and two Tiles in one bag read a few meters apart.
+export const TILE_STACK_M = 15;
+
+/** The Tiles that can be drawn, grouped by spot, each group ordered by name. A Tile with
+ * no position is left out: L.latLng(null) would throw deep in Leaflet and take the whole
+ * screen down with it. */
+export function groupTiles(tiles: MapTile[]): MapTile[][] {
+  const groups: MapTile[][] = [];
+  for (const t of tiles) {
+    if (!Number.isFinite(t.lat) || !Number.isFinite(t.lon)) continue;
+    const home = groups.find((g) => g[0] && metersApart(g[0], t) <= TILE_STACK_M);
+    if (home) home.push(t);
+    else groups.push([t]);
+  }
+  return groups.map((g) => [...g].sort((a, b) => a.name.localeCompare(b.name)));
+}
+
+const LIVELY: MapTile["state"][] = ["near", "heard", "left", "old"];
+
+/** A shared square's edge: the most current state among its Tiles. */
+export function liveliest(group: MapTile[]): MapTile["state"] {
+  return LIVELY.find((s) => group.some((t) => t.state === s)) ?? "old";
+}
+
+function metersApart(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const r = 6_371_000;
+  const p1 = (a.lat * Math.PI) / 180;
+  const p2 = (b.lat * Math.PI) / 180;
+  const dp = p2 - p1;
+  const dl = ((b.lon - a.lon) * Math.PI) / 180;
+  const h = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return 2 * r * Math.asin(Math.sqrt(h));
+}
+
 export interface MapState {
   mode: MapMode;
   fixes: LocationFix[];
@@ -341,30 +376,50 @@ export function createLocationMap(
     // Tiles frame the map only when nothing else is shown: beside a day, a Tile's
     // minute-by-minute re-read would otherwise re-fit away the owner's pan and zoom.
     const tileSpots: L.LatLng[] = [];
-    for (const tile of state.tiles ?? []) {
-      // A Tile with no position (L.latLng(null) is null) would throw deep in Leaflet and
-      // take the whole screen down with it.
-      if (!Number.isFinite(tile.lat) || !Number.isFinite(tile.lon)) continue;
-      const c = L.latLng(tile.lat, tile.lon);
-      if (tile.selected && tile.accuracyM) {
-        L.circle(c, {
-          radius: tile.accuracyM,
-          className: `loc-lf-tile-ring is-${tile.state}`,
+    // Tiles heard at one spot (every box hearing lands on Home's center) share one square
+    // with every name listed beside it, so none hides under another (owner, 2026-12-28).
+    for (const group of groupTiles(state.tiles ?? [])) {
+      const lead = group[0];
+      if (!lead) continue;
+      const c = L.latLng(lead.lat, lead.lon);
+      const chosen = group.find((t) => t.selected);
+      if (chosen?.accuracyM) {
+        L.circle(L.latLng(chosen.lat, chosen.lon), {
+          radius: chosen.accuracyM,
+          className: `loc-lf-tile-ring is-${chosen.state}`,
         }).addTo(overlay);
       }
+      const names = group
+        .map(
+          (t) =>
+            `<span class="loc-tile-name${t.selected ? " is-sel" : ""}" data-tile="${escapeHtml(t.id)}">${escapeHtml(t.name)}</span>`,
+        )
+        .join("");
+      const count = group.length > 1 ? `<b class="loc-tile-count">${group.length}</b>` : "";
       const icon = L.divIcon({
         className: "loc-tile-wrap",
-        html: `<div class="loc-tile is-${tile.state}${tile.selected ? " is-sel" : ""}">${TILE_GLYPH}</div><span class="loc-tile-name">${escapeHtml(tile.name)}</span>`,
+        html: `<div class="loc-tile is-${liveliest(group)}${chosen ? " is-sel" : ""}">${TILE_GLYPH}${count}</div><span class="loc-tile-names">${names}</span>`,
         iconSize: [28, 28],
         iconAnchor: [14, 14],
       });
       const marker = L.marker(c, {
         icon,
-        title: tile.name,
-        zIndexOffset: tile.selected ? 1000 : 500,
+        title: group.map((t) => t.name).join(", "),
+        zIndexOffset: chosen ? 1000 : 500,
         bubblingMouseEvents: false,
       }).addTo(overlay);
-      if (onTileSelect) marker.on("click", () => onTileSelect(tile.id));
+      if (onTileSelect) {
+        marker.on("click", (e) => {
+          // A tapped name picks that Tile; the square toggles the picked one, else picks
+          // the first of the group.
+          const target = (e as L.LeafletMouseEvent).originalEvent?.target;
+          const named =
+            target instanceof Element
+              ? target.closest<HTMLElement>("[data-tile]")?.dataset.tile
+              : undefined;
+          onTileSelect(named ?? chosen?.id ?? lead.id);
+        });
+      }
       tileSpots.push(c);
     }
 
