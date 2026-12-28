@@ -329,11 +329,14 @@ _LIVE = """
 _SETTLE = """
     UPDATE app.model_calls SET ended_at = :ended_at, status = :status, error = :error,
         first_token_at = :first_token_at,
-        input_tokens = COALESCE(CAST(:input_tokens AS integer), input_tokens),
-        cached_tokens = COALESCE(CAST(:cached_tokens AS integer), cached_tokens),
+        input_tokens = COALESCE(CAST(:input_tokens AS integer), CAST(:seen_input AS integer),
+            input_tokens),
+        cached_tokens = COALESCE(CAST(:cached_tokens AS integer), CAST(:seen_cached AS integer),
+            cached_tokens),
         prompt_ms = :prompt_ms,
         decode_ms = CASE WHEN CAST(:output_tokens AS integer) IS NULL
-            THEN COALESCE(CAST(:decode_ms AS double precision), decode_ms)
+            THEN COALESCE(CAST(:decode_ms AS double precision),
+                CAST(:live_decode_ms AS double precision), decode_ms)
             ELSE CAST(:decode_ms AS double precision) END,
         cache_trace = COALESCE(CAST(:cache_trace AS jsonb), cache_trace),
         output_tokens = COALESCE(CAST(:output_tokens AS integer), CAST(:live_tokens AS integer)),
@@ -462,6 +465,11 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
         {
             "id": row["id"],
             "token_trace": trace.json(),
+            # The newest read's pair, so a count and its writing time always come from one read,
+            # and the engine's prompt size for a call that ended before any live write.
+            "live_decode_ms": outcome.get("live_decode_ms"),
+            "seen_input": outcome.get("seen_input"),
+            "seen_cached": outcome.get("seen_cached"),
             **{k: outcome[k] for k in _SETTLE_KEYS},
         },
     )
@@ -513,8 +521,8 @@ def _prompt_sizes(slot: dict[str, object]) -> set[int]:
     keys = ("n_prompt_tokens", "n_prompt_tokens_processed", "n_prompt_tokens_cache")
     total, processed, cache = (slot.get(k) for k in keys)
     sizes = {total} if isinstance(total, int) else set()
-    if isinstance(processed, int) and isinstance(cache, int):
-        sizes.add(processed + cache)
+    if isinstance(processed, int):
+        sizes.add(processed + (cache if isinstance(cache, int) else 0))
     return sizes
 
 

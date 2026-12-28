@@ -505,6 +505,9 @@ def test_a_running_call_is_found_by_the_prompt_its_slot_holds() -> None:
     # A slot whose total trails by a batch is still found by what it processed and reused.
     trailing = {**_slot(1900, 7), "n_prompt_tokens_processed": 100, "n_prompt_tokens_cache": 2000}
     assert model_calls.slot_for_prompt([trailing], 2100) == (7, 1000.0)
+    # No cache count reads as none reused, as `prefill.prompt_size` reads it.
+    uncached = {**_slot(1900, 7), "n_prompt_tokens_processed": 2100}
+    assert model_calls.slot_for_prompt([uncached], 2100) == (7, 1000.0)
 
 
 async def test_a_running_call_counts_what_the_engine_counted(
@@ -536,7 +539,8 @@ async def test_a_running_call_counts_what_the_engine_counted(
     # Settled with no usage, it keeps the engine's last count and that count's writing time.
     sql, settled = writes[-1]
     assert settled["live_tokens"] == 48 and settled["output_tokens"] is None
-    assert "COALESCE(CAST(:decode_ms AS double precision), decode_ms)" in sql
+    assert settled["live_decode_ms"] == 1500.0 and settled["seen_input"] == 2100
+    assert "CAST(:live_decode_ms AS double precision), decode_ms)" in sql
 
 
 async def test_a_call_whose_slot_cannot_be_read_counts_nothing(
@@ -786,7 +790,8 @@ async def test_a_running_call_writes_the_prompt_the_engine_saw(
     assert (live[-1]["seen_input"], live[-1]["seen_cached"]) == (30_000, 12_000)
     settle_sql, settled = writes[-1]
     assert settled["input_tokens"] is None
-    assert "COALESCE(CAST(:input_tokens AS integer), input_tokens)" in settle_sql
+    assert settled["seen_input"] == 30_000
+    assert "COALESCE(CAST(:input_tokens AS integer), CAST(:seen_input AS integer)" in settle_sql
 
 
 async def test_a_local_call_reads_its_prompt_off_the_engine_as_it_begins_answering() -> None:

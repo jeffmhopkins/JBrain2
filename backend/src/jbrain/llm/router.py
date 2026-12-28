@@ -1546,7 +1546,7 @@ class LlmRouter:
             # Recorded per provider call (the re-ask spends tokens too): the
             # ledger tracks what was billed, not what was usable.
             await self._record(task, provider, model, result.usage)
-            _report(call, result.usage)
+            _report(call, result.usage, result.stop_reason)
             # A one-shot cut on a loop is asked once more like a bad JSON answer, and refused
             # if it loops again: its text is the loop, and no caller should store that.
             looped = result.stop_reason == "repetition"
@@ -1570,7 +1570,7 @@ class LlmRouter:
                         **slot_kw,
                     )
                 await self._record(task, provider, model, result.usage)
-                _report(call, result.usage)
+                _report(call, result.usage, result.stop_reason)
                 if result.stop_reason == "repetition":
                     raise LlmBadResponseError(
                         f"{provider}: task {task!r} looped again after re-ask"
