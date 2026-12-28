@@ -23668,6 +23668,8 @@ button.auto-sect[aria-expanded="true"] > svg {
   min-height: 44px;
   padding: 0;
   border: 0;
+  /* Square corners, or the global button radius bends the divider between rows. */
+  border-radius: 0;
   background: none;
   color: var(--text);
   font: inherit;
