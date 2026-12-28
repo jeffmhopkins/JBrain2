@@ -1,6 +1,6 @@
 # Minecraft bot — the box's own model plays on our Bedrock server
 
-> **Status:** Scheduled · **Last verified:** 2026-12-28 · **Waves:** B0◻️ B1◻️ B2◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** B0✅ B1◻️ B2◻️ B3◻️ B4◻️ B5◻️
 
 The owner wants the box's local model (Qwen4 35B-A3B on Gufo: native vision, about 90 tokens
 a second for one chat) to **actually play Minecraft on our own Bedrock server** (owner,
@@ -124,7 +124,7 @@ builds it):
 
 ## 3. The waves
 
-### B0 — Spike on the box: Beta APIs in a test world, a SimulatedPlayer that walks
+### B0 — Spike on the box: Beta APIs in a test world, a SimulatedPlayer that walks ✅
 
 Driven through the debug API on the test world, like §M0 was. It answers the questions the
 rest of the plan rests on, and the answers are written back into this section.
@@ -226,6 +226,46 @@ rest of the plan rests on, and the answers are written back into this section.
      refuse `remove()`.
 - **Done when** the answers are written here and `JB-Bot` walks to a block the debug API
   names.
+- **On the box (2026-12-28, BDS 1.26.71.1, a debug-made test world in slot 4, no real
+  player online):**
+  1. **Yes.** BDS logged `Experiment(s) active: gtst` and loaded `JBrain Bot` beside `JBrain`
+    with no content-log errors. `spawnSimulatedPlayer` works with no GameTest running.
+  2. **Yes, with no PR.** `bot_api` was `ok`, with `@minecraft/server` `2.13.0-beta` and
+    `@minecraft/server-gametest` `1.0.0-beta` picked from npm for 1.26.71, and the pack
+    loaded with them.
+  3. **It is a player to everything script-side.** It is in `list` and `querytarget @a`. The
+    `jbrain` pack's hooks all fired for it: the spawn-point log, the welcome's Tricorder
+    beam-in (it held `jbrain:tricorder` within seconds), and the death log (`killer
+    minecraft:zombie`). BDS logged no `Player connected`, so the sidecar's players list
+    stayed empty. B1's skip list is therefore the pack's join, welcome, Tricorder, death and
+    spawn-point hooks, T1's `querytarget` sampling, and the deep-scan quota. The sidecar
+    needs nothing.
+  4. **Partly answered.**
+     - `despawn` then `spawn` makes a fresh body with an **empty inventory**, so B1 keeps
+       the bot's inventory itself, or never despawns mid-game.
+     - It died at night within 30 s of spawning. B1's reflexes and a "come back" `respawn`
+       op are needed from the start.
+     - **It loads almost no world around itself:** with no real player on, blocks 15 to 20
+       blocks away read as "outside of the world". A `tickingarea` of radius 4 chunks
+       around it fixed that at once. So B1 keeps one ticking area that follows the bot,
+       moved when it leaves the middle (BDS allows 10).
+     - A server restart was not tested with a live bot.
+  5. Not yet. This needs the owner on Windows and the Xbox.
+  6. Not yet. B0's `observe` lines were short. B1 measures it with a long observation.
+  7. Not yet. B0 has no `say` op.
+  8. **Walking works only in short hops.**
+     - `navigateToLocation` found a full path and arrived for every target 10 to 20 blocks
+       away whose `y` was the real standing height: 4 of 4 runs, about 5 s each.
+     - Every target 25 or more blocks away, or with a wrong `y`, came back `isFullPath:
+       false`. The bot then **did not move at all**, so it reported `stuck`.
+     - So B1's `go_to` takes `{x, z}`, finds the standing height itself
+       (`dimension.getTopmostBlock`, skipping leaves), and walks a long trip as a chain of
+       hops of at most 16 blocks, re-planning a hop that comes back partial.
+     - `breakBlock` and drops are B1a's first box check.
+  9. Not yet tested on a real `/reload`.
+
+  B0 is done: the bot walks to a block the debug API names. Questions 5, 6, 7 and 9 move to
+  B1a's box checks.
 
 ### B1 — The body: the verb set, safely
 
