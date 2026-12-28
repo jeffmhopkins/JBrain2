@@ -310,6 +310,7 @@ from jbrain.cameras.views import CameraViewRepo
 from jbrain.cameras.watcher import MotionWatcher, run_watch_loop
 from jbrain.captions import fetch_caption_transcript
 from jbrain.cards.graded import GradedPrices
+from jbrain.cards.uploads import card_upload_sweep_loop
 from jbrain.cast.briefing import BriefingCasts
 from jbrain.cast.service import CastService, meta_line
 from jbrain.cast.sidecar import Sidecar
@@ -2885,6 +2886,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         intake_reaper_task = asyncio.create_task(
             intake_reaper_loop(app.state.intake_repo, SYSTEM_CTX)
         )
+        # Card uploads never made into a stack are freed a day on (CARD_VALUES_PLAN W4),
+        # owner-wide so a blob another domain holds is never taken.
+        card_upload_task = asyncio.create_task(
+            card_upload_sweep_loop(maker, SYSTEM_CTX, app.state.blob_store)
+        )
         # Voice-post retention: played messages age out after 30 days, unplayed ones never
         # (JPANEL_PLAN.md §5 — a message nobody has heard is the one thing that must not
         # evaporate). Needs the blob store as well as the database, because the audio is
@@ -3150,6 +3156,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await app.state.jmolt_night_lane.drain()
         plan_continuation_task.cancel()
         intake_reaper_task.cancel()
+        card_upload_task.cancel()
         jpanel_retention_task.cancel()
         if camera_audio_sync_task is not None:
             camera_audio_sync_task.cancel()

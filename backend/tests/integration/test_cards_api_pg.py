@@ -8,6 +8,7 @@ import io
 import zipfile
 from collections.abc import AsyncIterator
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,7 @@ from jbrain.cards.job import CARD_SCAN_KIND, CardScanJob
 from jbrain.cards.pipeline import ScanResult, SourceKind
 from jbrain.cards.repo import CardStackRepo
 from jbrain.cards.trace import ScanTrace
+from jbrain.cards.uploads import sweep_uploads
 from jbrain.config import Settings
 from jbrain.db.session import scoped_session
 from jbrain.llm import FakeLlmClient, LlmRouter
@@ -260,7 +262,10 @@ async def test_scan_answer_share_and_delete(
         assert client.delete(f"/api/cards/stacks/{sid}").status_code == 204
         assert client.get(f"/api/cards/stacks/{sid}").status_code == 404
         assert client.get(f"/s/{reslug}/").status_code == 404
-        assert not await blobs.exists(clip["sha256"])
+        # The clip's upload row holds it until the day-later sweep frees it.
+        assert await blobs.exists(clip["sha256"])
+        freed = await sweep_uploads(maker, OWNER, blobs, older_than=timedelta(0))
+        assert clip["sha256"] in freed and not await blobs.exists(clip["sha256"])
         assert not await blobs.exists(mewtwo["crop_sha256"])
 
 

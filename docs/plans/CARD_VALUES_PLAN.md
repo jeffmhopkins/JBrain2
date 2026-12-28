@@ -150,5 +150,12 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
 - **W4 polish.** The narrated reel on the page (the existing `make_video` recipe over the
   renders), a price for non-Pokémon promos by web
   lookup, telling holo from non-holo copies of one printing (W1 prices the holofoil when the
-  catalog has both), and threshold tuning from W1's on-box runs. Also: an upload abandoned before it becomes a
-  stack is never freed yet; a sweep of unreferenced uploads older than a day closes that.
+  catalog has both), and threshold tuning from W1's on-box runs. **Done:** an upload abandoned before it becomes a
+  stack is freed. Migration 0416's `card_uploads` records each upload (the row holds its blob
+  through `blob_refs`), and an hourly sweep in the API process (`cards/uploads.py`) drops rows
+  older than a day and frees each blob nothing else holds, so a deleted stack's clip goes a day
+  after its upload. **Done:** holo vs non-holo. `vision.cards` (v3) reads a copy's finish
+  (holo artwork, reverse holo frame, plain, or unknown), the catalog's price is that finish's
+  TCGplayer variant, and every variant's market is kept in the price (`options`) so the
+  owner's **Finish** buttons on the card sheet price it again with no catalog call; a rescan
+  keeps the owner's finish (migration 0416's `finish` column).

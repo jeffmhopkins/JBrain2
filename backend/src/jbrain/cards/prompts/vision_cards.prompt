@@ -1,6 +1,6 @@
 ---
 name: vision.cards
-version: vision-cards-v2
+version: vision-cards-v3
 description: Find and read every trading card in one photo or video frame.
 strength: vision
 config:
@@ -70,6 +70,9 @@ output:
               type:
               - string
               - 'null'
+            finish:
+              type: string
+              enum: [holo, reverse_holo, non_holo, unknown]
           required:
           - corners
           - kind
@@ -87,6 +90,7 @@ output:
           - number_confidence
           - slab_company
           - slab_grade
+          - finish
     required:
     - cards
 ---
@@ -107,6 +111,7 @@ For each card:
 - "condition_notes": a few words on what you saw that set the condition, or "".
 - "confidence": 0 to 1, how sure you are of the card's identity overall.
 - "number_confidence": 0 to 1, how sure you are that "number" is exactly right digit by digit. Blur, glare or small print lowers it.
+- "finish": which copy of the printing it is. "holo" when the picture itself shines (a foil artwork), "reverse_holo" when the picture is plain but the card's frame and background around it shine, "non_holo" when nothing on the front shines, "unknown" when glare or the photo can't show it.
 - "slab_company" and "slab_grade": when the card is sealed in a grading company's hard plastic case (a slab) with a printed label, the company on the label ("PSA", "CGC", "BGS" for Beckett, "SGC") and the grade number on it exactly as printed, like "10", "9.5" or "9". null for both when the card is not in a slab, or the label cannot be read. A soft sleeve or a top loader is not a slab. For a slabbed card, read the name and number off the card itself, and set "condition" to "unknown".
 
 Read only what is on the card: never fill in a set, number or illustrator from memory of what the card "should" say. Leave out the backs of cards, cards cut off by the frame edge, and card sleeves or boxes with no card front.

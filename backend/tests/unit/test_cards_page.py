@@ -108,3 +108,8 @@ def test_the_site_zip_carries_its_pictures_and_loads_nothing_remote() -> None:
     assert 'name="robots" content="noindex' in html
     assert not re.search(r"""(src|href)=["']?(https?:)?//""", html)
     assert "@import" not in html and "url(http" not in html
+
+
+def test_a_reverse_holo_says_so_on_the_page() -> None:
+    html = render_html(_stack(_card(1, "Eevee", 1.5, finish="reverse_holo")), {})
+    assert "Reverse holo" in html

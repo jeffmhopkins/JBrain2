@@ -438,3 +438,43 @@ async def test_a_graded_copy_is_priced_at_its_grade_and_keeps_it_through_a_resca
                 text("UPDATE app.card_stack_cards SET grade = NULL WHERE id = cast(:id AS uuid)"),
                 {"id": again_card.id},
             )
+
+
+async def test_the_owner_says_which_finish_a_copy_is_and_a_rescan_keeps_it(
+    maker: async_sessionmaker,
+    tmp_path: Path,
+) -> None:
+    from jbrain.cards.catalog import pick_price
+
+    blobs = FsBlobStore(tmp_path)
+    red = _jpeg("red")
+    sha = await blobs.put(red)
+    repo = CardStackRepo(maker)
+    ctx = scoped_owner("general")
+    stack = await repo.create(OWNER, title="t", source_kind="photos", source_sha256s=[sha])
+    pricing = {
+        "tcgplayer": {
+            "unit": "USD",
+            "holofoil": {"marketPrice": 4.0},
+            "reverse-holofoil": {"marketPrice": 1.5},
+        }
+    }
+    priced = replace(match("e-1", "Eevee", 0.0), price=pick_price(pricing, first_edition=False))
+    eevee = _card("Eevee", Lookup(priced), still=red, finish="holo")
+    await repo.save_scan(ctx, stack.id, [(eevee, None)], frames=1, stills=1)
+    (card,) = (await repo.get(OWNER, stack.id) or stack).cards
+    assert card.finish == "holo" and card.value == 4.0
+    fixed = await repo.update_card(OWNER, stack.id, card.id, finish="reverse_holo")
+    assert fixed is not None and fixed.finish == "reverse_holo" and fixed.value == 1.5
+    with pytest.raises(ValueError, match="finish"):
+        await repo.update_card(OWNER, stack.id, card.id, finish="glitter")
+    # The rescan reads it as a holo again; the owner's answer stands, at its own price.
+    await repo.save_scan(ctx, stack.id, [(eevee, None)], frames=1, stills=1)
+    (again,) = (await repo.get(OWNER, stack.id) or stack).cards
+    assert again.finish == "reverse_holo" and again.value == 1.5
+    # A reread that can't see the finish keeps the owner's, priced as it.
+    assert await repo.start_reread(OWNER, stack.id, again.id, None) is not None
+    blind = _card("Eevee", Lookup(priced), still=red, finish="unknown")
+    await repo.finish_reread(OWNER, stack.id, again.id, blind, crop_sha256=None)
+    (reread,) = (await repo.get(OWNER, stack.id) or stack).cards
+    assert reread.finish == "reverse_holo" and reread.value == 1.5

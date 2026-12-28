@@ -3389,6 +3389,10 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   a card you no longer have and that a rescan won't bring it back. While the share page is
   behind the stack, its panel says so in amber above Update page. An unnamed stack takes its
   best card's name ("Mega Golisopod ex and 3 more").
+- **Finish.** When the catalog prices a printing in more than one finish, the card's sheet
+  shows a **Finish** row above Graded (Holo, Reverse holo, Plain: only the ones priced), and
+  until one is picked a muted line says which it is priced as. A reverse holo gets a chip on
+  the share page.
 - **Graded cards.** A card's sheet has a **Graded** row above Condition: a segmented Raw, PSA,
   CGC, BGS, SGC, and once a company is picked a **Grade on the label** select. A slab hides the
   condition row (the grader settled it), shows its grade as an amber chip in the list where the
