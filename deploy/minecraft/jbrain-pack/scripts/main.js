@@ -5,7 +5,7 @@
 // with the rules the canon gives them. Stable @minecraft/server and server-ui only. The
 // rules themselves are in rules.js; Dave's welcome and first-time beats are welcome.js.
 import { system, world, CommandPermissionLevel, CustomCommandParamType,
-  CustomCommandStatus, EquipmentSlot, ItemLockMode, ItemStack } from "@minecraft/server";
+  CustomCommandStatus, EquipmentSlot, ItemLockMode, ItemStack, ScriptEventSource } from "@minecraft/server";
 import { ActionFormData, FormCancelationReason, ModalFormData } from "@minecraft/server-ui";
 import { LINES, POWER_PACK, TRICORDER, TRICORDER_HINT, TRICORDER_HINT_TICKS, arrivalChime, carryLine, deathPlan, dropSpot, findLine,
   itemsLines, packLoreStale, packToBurn, parseCarry, parseConfig, parseFind, parseItems, parseKnown,
@@ -19,9 +19,12 @@ import { initWelcome } from "./welcome.js";
 import { initScan } from "./scan.js";
 import { initSpawnPoints } from "./spawnpoint.js";
 import { isHello } from "./welcome_rules.js";
+import { initBotSkip } from "./botskip.js";
 
+// First, so the bot's id is recorded before any hook below reads it.
+const isBot = initBotSkip(world, system, ScriptEventSource);
 initBeacon(world, system);
-initSpawnPoints(world, system);
+initSpawnPoints(world, system, isBot);
 
 const DIMENSIONS = {
   "minecraft:overworld": "overworld",
@@ -353,6 +356,8 @@ const charm = (player) => {
 world.afterEvents.entityDie.subscribe(
   (ev) => {
     const player = ev.deadEntity;
+    // The bot logs its own death; it isn't a player the travel log follows.
+    if (isBot(player)) return;
     let place = {};
     try {
       place = where(player);
@@ -384,10 +389,14 @@ world.afterEvents.playerLeave.subscribe((ev) => hintUntil.delete(ev.playerId));
 
 world.afterEvents.playerSpawn.subscribe((ev) => {
   const player = ev.player;
+  if (isBot(player)) return;
   if (ev.initialSpawn) hintUntil.delete(player.id);
   if (!ev.initialSpawn) emit({ ev: "respawn", name: player.name, ...where(player) });
-  // A tick on, so the joining player's inventory is there to read and write.
+  // A tick on, so the joining player's inventory is there to read and write. The bot's
+  // id may arrive in that same tick, so it is checked again here: no welcome, no
+  // Tricorder.
   system.run(() => {
+    if (isBot(player)) return;
     try {
       onWaking(player, ev.initialSpawn);
     } catch (e) {
@@ -544,6 +553,7 @@ system.runInterval(() => {
     say(`scan step failed: ${e}`);
   }
   for (const player of world.getAllPlayers()) {
+    if (isBot(player)) continue;
     try {
       if (player.isOnGround && player.location.y >= player.dimension.heightRange.min) {
         lastSafe.set(player.id, { ...player.location, dim: player.dimension.id });
@@ -749,7 +759,8 @@ const registerDave = (registry, name) => {
     },
     (origin, ...words) => {
       const player = origin.sourceEntity;
-      if (player?.typeId !== "minecraft:player") {
+      // The bot never asks Dave, so it never spends a deep scan (§M17).
+      if (player?.typeId !== "minecraft:player" || isBot(player)) {
         return { status: CustomCommandStatus.Failure, message: "Only a player can ask Dave." };
       }
       const text = words.filter((w) => typeof w === "string").join(" ").trim();

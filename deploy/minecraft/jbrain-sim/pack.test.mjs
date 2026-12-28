@@ -732,3 +732,37 @@ test("Dave's carry count reads the asker's own inventory, armor and off-hand", (
   sim.scriptevent("jb:carry", JSON.stringify({ player: "Steve 42", types: ["x; op @a"] }));
   assert.match(sim.logs.at(-1), /^\[jbrain\] carry refused: Error: not 1-8 item types/);
 });
+
+// ---- the box's bot is skipped by its entity id (MINECRAFT_BOT_PLAN §B1a) ----------------
+
+const botBody = (id, source = "Server") => sim.scriptevent("jb:botbody", JSON.stringify({ entity: id }), source);
+
+test("the bot, known by the id its pack sends, gets no welcome, Tricorder, death or spawn line", () => {
+  const bot = sim.player("JB-Bot", "-4294967297");
+  botBody(bot.id);
+  wake(bot);
+  assert.equal(tricorders(bot).length, 0);
+  assert.deepEqual(bot.titles, []);
+  sim.die(bot);
+  sim.spawn(bot, false);
+  sim.advance(220);
+  assert.ok(sim.logs.every((l) => !/"ev":"(death|respawn|spawnpoint)"/.test(l)), sim.logs.join("\n"));
+  sim.command("jb:dave").cb({ sourceEntity: bot }, "where", "am", "I");
+  sim.flush();
+  assert.deepEqual(daveEvents(), []); // and so no deep scan to spend
+});
+
+test("the bot is skipped by id, never by name, and only the server may name it", () => {
+  // A player who copies the bot's name is still a player.
+  const impostor = sim.player("JB-Bot", "-5");
+  botBody("-4294967297");
+  wake(impostor);
+  assert.equal(tricorders(impostor).length, 1);
+  // An operator's own /scriptevent comes from an entity: it can't hide them.
+  const op = sim.player("Mallory", "-6");
+  botBody(op.id, "Entity");
+  botBody("not an id");
+  sim.scriptevent("jb:botbody", "{bad");
+  wake(op);
+  assert.equal(tricorders(op).length, 1);
+});

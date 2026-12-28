@@ -10,7 +10,8 @@ import { CHECK_TICKS, DIMENSIONS, blockKind, kindAt, samePoint, sameLine,
 const say = (msg) => console.log(`[jbrain] ${msg}`);
 const emit = (ev) => console.log(`[jbrain] ${JSON.stringify(ev)}`);
 
-export const initSpawnPoints = (world, system) => {
+// `isBot` skips the box's bot (botskip.js): its spawn point is no player's.
+export const initSpawnPoints = (world, system, isBot = () => false) => {
   // What each online player's last line said, by name: a rejoin or a script reload starts
   // empty, and the join's resend refills it.
   const sent = new Map();
@@ -35,7 +36,7 @@ export const initSpawnPoints = (world, system) => {
   };
 
   const check = (player, always = false) => {
-    if (player.isValid === false) return;
+    if (player.isValid === false || isBot(player)) return;
     let line;
     try {
       line = read(player);
