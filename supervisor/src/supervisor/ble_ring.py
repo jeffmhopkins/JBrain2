@@ -97,9 +97,20 @@ VOLUMES = {"low": b"\x01\x01", "medium": b"\x01\x02", "high": b"\x01\x03"}
 TCU_LOW_DUTY = struct.pack("<HHHH", 288, 304, 4, 600)
 TILE_EPOCH = 1451606400  # 2016-01-01, the Tile clock's zero
 RING_MIN_S, RING_MAX_S = 2, 30
-# The whole ring's budget past the song, kept under the helper container's own timeout
-# (`BleScans.ring`, seconds + 60).
-DEADLINE_SLACK_S = 45
+# How long one connect waits for the Tile. A Tile at rest sends a connectable advert
+# only every several seconds (the owner's keys: one in an 8 s scan, 2026-12-28), and the
+# kernel has to catch one of those to connect, so 15 s timed out on the keys every time
+# while the busier badge got through on its second try. tile-ble-ha waits 35 s.
+CONNECT_WAIT_S = 35.0
+# The whole ring's budget past the song: two connects, the handshake, the slack. Kept
+# under the helper container's own timeout (`BleScans.ring`, seconds + 120).
+DEADLINE_SLACK_S = 100
+# The kernel's monitor channel (what btmon reads): every command and event on the radio,
+# so a connect that fails shows which step the controller or the Tile refused.
+HCI_CHANNEL_MONITOR = 2
+HCI_DEV_NONE = 0xFFFF
+SO_RCVBUFFORCE = 33
+TRACE_LINES = 12
 
 
 class RingError(RuntimeError):
@@ -170,7 +181,13 @@ class Link:
         self.notes: list[bytes] = []
 
     @classmethod
-    def open(cls, address: str, address_type: int, timeout_s: float) -> Link:
+    def open(
+        cls,
+        address: str,
+        address_type: int,
+        timeout_s: float,
+        trace: HciTrace | None = None,
+    ) -> Link:
         sock = socket.socket(AF_BLUETOOTH, socket.SOCK_SEQPACKET, BTPROTO_L2CAP)
         try:
             libc = ctypes.CDLL(None, use_errno=True)
@@ -185,9 +202,19 @@ class Link:
                 err = ctypes.get_errno()
                 if err not in (errno.EINPROGRESS, errno.EAGAIN):
                     raise OSError(err, os.strerror(err))
-                _, ready, _ = select.select([], [sock], [], timeout_s)
-                if not ready:
-                    raise RingError("the Tile didn't accept a connection in time")
+                # Waits on the radio trace too, read as it comes: a full queue would
+                # drop the newest packets, the connect's own outcome among them.
+                watch = [trace.sock] if trace is not None and trace.sock else []
+                deadline = time.monotonic() + timeout_s
+                while True:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise RingError("the Tile didn't accept a connection in time")
+                    readable, ready, _ = select.select(watch, [sock], [], left)
+                    if readable and trace is not None:
+                        trace.drain()
+                    if ready:
+                        break
                 err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
                 if err:
                     raise OSError(err, os.strerror(err))
@@ -501,6 +528,120 @@ def mgmt_set_le(dev_id: int, timeout_s: float = 2.0) -> str:
         sock.close()
 
 
+LE_COMMANDS = {
+    0x0C03: "reset",
+    0x200B: "set scan parameters",
+    0x200C: "scan enable",
+    0x200D: "create connection",
+    0x200E: "cancel connection",
+    0x2010: "clear accept list",
+    0x2011: "add to accept list",
+    0x2041: "set extended scan parameters",
+    0x2042: "extended scan enable",
+    0x2043: "extended create connection",
+}
+LE_CONNECTED = {0x01: "connection complete", 0x0A: "enhanced connection complete"}
+
+
+class HciTrace:
+    """What the radio did while connecting, read from the kernel's monitor channel and
+    folded into a few step lines. Adverts are only counted; nothing here is named."""
+
+    def __init__(self, sock: socket.socket | None, dev_id: int) -> None:
+        self.sock = sock
+        self.dev_id = dev_id
+        self.kept: list[tuple[int, bytes]] = []
+
+    @classmethod
+    def open(cls, dev_id: int) -> HciTrace:
+        try:
+            sock = socket.socket(AF_BLUETOOTH, socket.SOCK_RAW, BTPROTO_HCI)
+        except OSError:
+            return cls(None, dev_id)
+        addr = struct.pack("<HHH", AF_BLUETOOTH, HCI_DEV_NONE, HCI_CHANNEL_MONITOR)
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.bind(sock.fileno(), ctypes.c_char_p(addr), len(addr)) != 0:
+            sock.close()
+            return cls(None, dev_id)
+        # Headroom for a busy room between reads; FORCE (NET_ADMIN, which the helper
+        # has) passes rmem_max.
+        for opt in (SO_RCVBUFFORCE, socket.SO_RCVBUF):
+            with contextlib.suppress(OSError):
+                sock.setsockopt(socket.SOL_SOCKET, opt, 2 << 20)
+                break
+        sock.setblocking(False)
+        return cls(sock, dev_id)
+
+    def drain(self) -> None:
+        """Read what has queued, keeping this adapter's packets."""
+        if self.sock is None:
+            return
+        while True:
+            try:
+                pkt = self.sock.recv(1024)
+            except OSError:  # BlockingIOError once the queue is empty
+                return
+            if len(pkt) < 6:
+                continue
+            opcode, index, _length = struct.unpack_from("<HHH", pkt)
+            if index == self.dev_id:
+                self.kept.append((opcode, pkt[6:]))
+
+    def take(self) -> list[str]:
+        """The lines since the last take, so each connect attempt gets its own."""
+        if self.sock is None:
+            return ["radio trace: unavailable"]
+        self.drain()
+        packets, self.kept = self.kept, []
+        return fold_trace(packets)
+
+    def close(self) -> None:
+        if self.sock is not None:
+            self.sock.close()
+            self.sock = None
+
+
+def fold_trace(
+    packets: Iterator[tuple[int, bytes]] | list[tuple[int, bytes]],
+) -> list[str]:
+    """Monitor packets (2 a command sent, 3 an event) as short lines, repeats folded."""
+    seen: list[list[Any]] = []  # [line, times], a repeat folded into the one before
+    adverts = 0
+
+    def say(line: str) -> None:
+        if seen and seen[-1][0] == line:
+            seen[-1][1] += 1
+        else:
+            seen.append([line, 1])
+
+    for kind, data in packets:
+        if kind == 2 and len(data) >= 2:
+            op = struct.unpack_from("<H", data)[0]
+            if op in LE_COMMANDS:
+                say(f"hci: {LE_COMMANDS[op]}")
+        elif kind == 3 and len(data) >= 2:
+            event, body = data[0], data[2:]
+            if event == 0x0E and len(body) >= 4:
+                op, status = struct.unpack_from("<H", body, 1)[0], body[3]
+                if status and op in LE_COMMANDS:
+                    say(f"hci: {LE_COMMANDS[op]} refused (0x{status:02x})")
+            elif event == 0x0F and len(body) >= 4:
+                status, op = body[0], struct.unpack_from("<H", body, 2)[0]
+                if status and op in LE_COMMANDS:
+                    say(f"hci: {LE_COMMANDS[op]} refused (0x{status:02x})")
+            elif event == 0x3E and body:
+                sub = body[0]
+                if sub in (0x02, 0x0D) and len(body) >= 2:
+                    adverts += body[1]  # one event can carry several reports
+                elif sub in LE_CONNECTED and len(body) >= 2:
+                    say(f"hci: {LE_CONNECTED[sub]}, status 0x{body[1]:02x}")
+            elif event == 0x05 and len(body) >= 4:
+                say(f"hci: disconnected, reason 0x{body[3]:02x}")
+    lines = [f"{line} (x{n})" if n > 1 else line for line, n in seen][:TRACE_LINES]
+    lines.append(f"hci: {adverts} advert reports while connecting")
+    return lines
+
+
 def ring(
     address: str,
     address_type: int,
@@ -526,15 +667,23 @@ def ring(
         raised, step = _adapter_up(dev_id)
         steps.append(step)
         steps.append(mgmt_set_le(dev_id))
-        for attempt in (1, 2):
-            try:
-                link = Link.open(address, address_type, timeout_s=15.0)
-                break
-            except (OSError, RingError) as exc:
-                if attempt == 2 or isinstance(exc, RingTimeout):
-                    raise
-                steps.append(f"connect failed ({exc}); trying again")
-                time.sleep(1.0)
+        trace = HciTrace.open(dev_id)
+        try:
+            for attempt in (1, 2):
+                try:
+                    link = Link.open(
+                        address, address_type, timeout_s=CONNECT_WAIT_S, trace=trace
+                    )
+                    steps.extend(trace.take())
+                    break
+                except (OSError, RingError) as exc:
+                    steps.extend(trace.take())
+                    if attempt == 2 or isinstance(exc, RingTimeout):
+                        raise
+                    steps.append(f"connect failed ({exc}); trying again")
+                    time.sleep(1.0)
+        finally:
+            trace.close()
         assert link is not None
         steps.append("connected")
         try:

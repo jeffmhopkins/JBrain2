@@ -113,10 +113,11 @@ class TileRinger:
             "volume": volume,
             "seconds": RING_SECONDS,
         }
-        rang = await self._post("/ble/ring", body, RING_SECONDS + 90)
+        # Past the helper's own limit (seconds + 120): two long connects can take most of it.
+        rang = await self._post("/ble/ring", body, RING_SECONDS + 150)
         if isinstance(rang, RingOutcome):
             return RingOutcome(rang.status, row["name"], rang.detail, [heard])
-        steps = [heard, *(str(s) for s in cast(list[Any], rang.get("steps") or []))][:40]
+        steps = [heard, *(str(s) for s in cast(list[Any], rang.get("steps") or []))][:60]
         self._rings.append(self._clock())
         if rang.get("rang") is True:
             return RingOutcome("rang", row["name"], steps=steps)

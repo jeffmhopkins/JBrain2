@@ -5,6 +5,7 @@ a real SEQPACKET socket, and the /ble/ring route."""
 from __future__ import annotations
 
 import base64
+import contextlib
 import errno
 import os
 import socket
@@ -393,6 +394,7 @@ def test_an_odd_failure_still_returns_the_steps(
     monkeypatch.setattr(ble_ring, "_adapter_up", lambda _d: (False, "radio reset"))
     monkeypatch.setattr(ble_ring, "mgmt_set_le", lambda _d: "LE on")
     monkeypatch.setattr(Link, "open", broken)
+    monkeypatch.setattr(ble_ring.HciTrace, "open", lambda d: ble_ring.HciTrace(None, d))
     out = ble_ring.ring("06:0D:8C:B5:1E:E2", 2, KEY, volume="high", seconds=3)
     assert out["ok"] is False and out["error"] == "error: odd PDU"
     assert out["steps"] == ["radio reset", "LE on"]
@@ -414,10 +416,11 @@ def test_a_stuck_ring_runs_out_of_time_and_puts_the_radio_back(
     monkeypatch.setattr(ble_ring, "_adapter_down", downed.append)
     monkeypatch.setattr(ble_ring, "mgmt_set_le", lambda _d: "LE on")
     monkeypatch.setattr(Link, "open", stuck)
+    monkeypatch.setattr(ble_ring.HciTrace, "open", lambda d: ble_ring.HciTrace(None, d))
     out = ble_ring.ring("06:0D:8C:B5:1E:E2", 2, KEY, volume="high", seconds=2)
     assert out["error"] == "the ring ran out of time"
     assert downed == [0]
-    assert out["steps"] == ["radio powered up", "LE on"]
+    assert out["steps"] == ["radio powered up", "LE on", "radio trace: unavailable"]
 
 
 class _FakeIoctl:
@@ -501,3 +504,141 @@ def test_an_extended_scan_response_says_nothing_about_connecting() -> None:
     ext = bytearray(_ext_report(ADDR, TILE_AD, -61))
     ext[2] = 0x1B  # legacy scan response to a connectable advert
     assert ble_scan.parse_le_reports(bytes(ext))[0][4] is None
+
+
+def _cmd(op: int) -> tuple[int, bytes]:
+    return 2, struct.pack("<HB", op, 0)
+
+
+def _event(code: int, body: bytes) -> tuple[int, bytes]:
+    return 3, bytes([code, len(body)]) + body
+
+
+def test_the_radio_trace_folds_what_the_controller_did() -> None:
+    advert = _event(0x3E, bytes([0x02, 1]) + bytes(20))
+    lines = ble_ring.fold_trace(
+        [
+            _cmd(0x2041),
+            _cmd(0x2042),
+            advert,
+            advert,
+            _cmd(0x2042),
+            _cmd(0x2042),
+            _cmd(0x0405),  # not an LE step: left out
+            # Command Status: extended create connection refused, Command Disallowed.
+            _event(0x0F, struct.pack("<BBH", 0x0C, 1, 0x2043)),
+            # Command Complete that succeeded: says nothing.
+            _event(0x0E, struct.pack("<BHB", 1, 0x2041, 0)),
+            _event(0x0E, struct.pack("<BHB", 1, 0x2011, 0x07)),
+            _event(0x3E, bytes([0x0A, 0x3E]) + bytes(30)),
+            _event(0x05, struct.pack("<BHB", 0, 0x40, 0x08)),
+            (3, b"\x0e"),  # truncated: skipped
+        ]
+    )
+    assert lines == [
+        "hci: set extended scan parameters",
+        "hci: extended scan enable (x3)",
+        "hci: extended create connection refused (0x0c)",
+        "hci: add to accept list refused (0x07)",
+        "hci: enhanced connection complete, status 0x3e",
+        "hci: disconnected, reason 0x08",
+        "hci: 2 advert reports while connecting",
+    ]
+
+
+def test_the_radio_trace_reads_only_its_own_adapter() -> None:
+    a, b = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+    try:
+        mine = struct.pack("<HHH", 2, 0, 3) + struct.pack("<HB", 0x200D, 0)
+        other = struct.pack("<HHH", 2, 1, 3) + struct.pack("<HB", 0x200C, 0)
+        b.send(other)
+        b.send(mine)
+        b.send(b"\x00")  # shorter than a header
+        a.setblocking(False)
+        trace = ble_ring.HciTrace(a, 0)
+        assert trace.take() == [
+            "hci: create connection",
+            "hci: 0 advert reports while connecting",
+        ]
+        # Each attempt gets only what came after the last take.
+        b.send(struct.pack("<HHH", 3, 0, 4) + bytes([0x3E, 3, 0x02, 2, 0]))
+        assert trace.take() == ["hci: 2 advert reports while connecting"]
+        trace.close()
+        assert trace.sock is None
+    finally:
+        b.close()
+
+
+def test_a_trace_that_cannot_open_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_a: Any) -> None:
+        raise OSError(errno.EAFNOSUPPORT, "no family")
+
+    monkeypatch.setattr(ble_ring, "socket", SimpleNamespace(socket=refuse, SOCK_RAW=3))
+    trace = ble_ring.HciTrace.open(0)
+    assert trace.take() == ["radio trace: unavailable"]
+    trace.drain()
+    trace.close()
+
+
+def test_a_trace_whose_bind_fails_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    closed: list[bool] = []
+
+    class Sock:
+        def fileno(self) -> int:
+            return 3
+
+        def close(self) -> None:
+            closed.append(True)
+
+    monkeypatch.setattr(
+        ble_ring, "socket", SimpleNamespace(socket=lambda *_a: Sock(), SOCK_RAW=3)
+    )
+    monkeypatch.setattr(
+        ble_ring.ctypes, "CDLL", lambda *_a, **_k: SimpleNamespace(bind=lambda *_b: -1)
+    )
+    assert ble_ring.HciTrace.open(0).take() == ["radio trace: unavailable"]
+    assert closed == [True]
+
+
+def test_the_trace_is_read_while_a_connect_waits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a, b = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+    stuck, other = socket.socketpair()
+    try:
+        # A connect that never completes: its socket's send buffer is full, so it never
+        # turns writable, as a Tile that never answers.
+        stuck.setblocking(False)
+        with contextlib.suppress(BlockingIOError):
+            while True:
+                stuck.send(b"x" * 65536)
+        real_socket = socket.socket
+        monkeypatch.setattr(
+            ble_ring.socket,
+            "socket",
+            lambda *a_, **k_: (
+                stuck
+                if a_ and a_[0] == ble_ring.AF_BLUETOOTH
+                else real_socket(*a_, **k_)
+            ),
+        )
+        libc = SimpleNamespace(bind=lambda *_a: 0, connect=lambda *_a: -1)
+        monkeypatch.setattr(ble_ring.ctypes, "CDLL", lambda *_a, **_k: libc)
+        monkeypatch.setattr(ble_ring.ctypes, "get_errno", lambda: errno.EINPROGRESS)
+        a.setblocking(False)
+        trace = ble_ring.HciTrace(a, 0)
+        b.send(struct.pack("<HHH", 2, 0, 3) + struct.pack("<HB", 0x2043, 0))
+        with pytest.raises(RingError, match="in time"):
+            Link.open("06:0D:8C:B5:1E:E2", 2, timeout_s=0.3, trace=trace)
+        # Read during the wait, before the connect gave up.
+        assert trace.kept == [(2, struct.pack("<HB", 0x2043, 0))]
+    finally:
+        for s_ in (b, other):
+            s_.close()
+
+
+def test_a_connect_waits_as_long_as_a_slow_tile_needs() -> None:
+    # Two waits, the handshake and the song fit the deadline, and the deadline fits the
+    # helper container's own limit (`BleScans.ring`, seconds + 120).
+    assert ble_ring.CONNECT_WAIT_S >= 30
+    assert 2 * ble_ring.CONNECT_WAIT_S + 20 < ble_ring.DEADLINE_SLACK_S < 120

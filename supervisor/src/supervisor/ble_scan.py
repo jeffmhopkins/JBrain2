@@ -460,8 +460,9 @@ class BleScans:
                     "--seconds",
                     str(int(seconds)),
                 ],
-                # Connecting, the handshake and the song itself.
-                timeout_s=seconds + 60,
+                # Two connects, the handshake and the song (`ble_ring`'s deadline,
+                # seconds + 100, ends it first).
+                timeout_s=seconds + 120,
                 # The key goes in the environment, not the command line any host
                 # process can read; the container is gone seconds later.
                 environment={"JBRAIN_TILE_KEY": auth_key},
