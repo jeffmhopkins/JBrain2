@@ -827,10 +827,8 @@ turn); off, everything in F6 stands unchanged.
   the Food page after he heard the total, is read out again instead of logged. No migration: the
   mark lives on the run's own tool-result record. The affirmatives add *that's right*, *sounds
   good*, *correct*, *log that*, for the Food log only.
-- **Spoken input never acts at once.** `SPOKEN_APPROVAL` stays off with the switch on too: a
-  spoken yes, no or undo, and a spoken favorite, kcal or barcode, wait for him to type it or use
-  Today, since the desk panel can't tell who is speaking. Whether he wants voice confirmation is
-  his call, asked separately.
+- **Spoken input acts only in his own device's voice** (2026-12-28, below). Any other voice
+  waits for him to type it or use Today.
 - **Corrections before the yes** reuse the review's paths: `meal_id` + `edit` for a line, `meal_id`
   + `text` to retype the description and count it again (`capture.retext_meal`, whose
   `FoodRepo.retext_meal` checks the meal is still waiting and this chat's under its lock and makes
@@ -880,6 +878,40 @@ turn); off, everything in F6 stands unchanged.
   200 characters is held. Tests: undo right after a yes and a bare no refused, a refused retype
   leaving the note, a tap-only meal's mark never raised by an edit, a long favorite message held,
   the tight barcode and weight, and the new number cases.
+
+### Spoken confirmation: his own devices' voice (2026-12-28)
+
+The owner, 2026-12-28: *"Yeah, assume that the desk panel that I talk to, that it's not the kid's
+desk panel, is always just me"*, on top of *"not an approval component, just a verbal
+confirmation would be fine"*.
+
+- **With the Food log on, his own device's voice acts as his typed words.** A spoken yes (to the
+  total just read out, by the same mark), undo (an undo word, from the answer just before),
+  favourite, kcal or barcode logs as a typed one would, under every other check unchanged.
+- **Which voice is his is the server's call, never the model's.** `ToolContext.owner_voice` is
+  set only from the private `ChatRequest._owner_voice`, which no request body can set: a panel's
+  turn sets it, for any display panel he switched the agent on for (today only his desk panel;
+  switching it on for another display makes that one speak as him), from `panel_agent.agent_allowed` asked again at the turn's start (the
+  caller is a `device_key` whose subject was flashed as a `display` and whose
+  `endpoint_panel.agent_access` the owner switched on, read under the panel's own RLS context);
+  the watch's turn sets it because `OwnerDeviceGuard` matched an enrolled, confirmed owner device
+  for the whole stream. The twins' panels are `jpet` and never pass; a display he never switched
+  on doesn't either; a `/chat` body that says `spoken` with neither is an unknown device. Each is
+  held for the screen with *"A spoken yes doesn't act from this device"*. Helpers never carry it.
+- **The Food log off is F6 exactly.** `SPOKEN_APPROVAL` (off) still refuses the card's spoken yes,
+  his own device or not.
+- **No migration.** The panel's flag is the `display` role and the agent switch the panel already
+  has; the watch's is its enrolment.
+- **The tool text is `log_food` v3**: with the Food log on, his spoken yes, undo or clear-cut
+  entry from a display panel he switched the agent on for, or his watch, acts like a typed one, and the tool, not the model, knows
+  the device; otherwise Jerv says it waits on the phone.
+- **Tests:** `test_food_log_tool_pg.py` (his own device's voice: a spoken yes, undo, kcal and
+  favourite log, a bare no doesn't undo; any other voice: yes, no and kcal held; his spoken yes to a stale total asked again; the Food log off still refuses his
+  own voice), `test_panel_owner_pg.py` (only his switched-on `display` sets the flag, not a
+  display left off or a `jpet` with the flag on its row), `test_watch_talk.py` (every watch turn
+  sets it; no request body can), `test_agent_api.py` (the real `/chat` hands a probe tool the flag
+  when the box set it, and not for a body that only says spoken) and `test_agent_loop.py` (only a
+  spoken turn carries it to tools).
 
 ### After F6 · the owner's first morning (2026-12-27)
 
@@ -1316,8 +1348,9 @@ As built (`food/analyze.py`, migration `food_meal_analysis`):
   (F4). The plan logs it at once, with Undo.
 - Whether tracker notes should skip fact extraction entirely (F5). Today a weigh-in can still
   land a `bodyweight` fact, which the floor files in `health`.
-- Whether a spoken "yes" at the desk panel is enough to log a meal Jerv counted aloud (F6). It is
-  **off** until he says so: the meal waits for a tap or a typed yes. Proposals are never approved
-  from the panel. This is not a Proposal, but it is the same kind of choice.
+- Whether a spoken "yes" at the desk panel is enough to log a meal Jerv counted aloud. With the
+  Food log on he decided (2026-12-28): yes, from a display panel he switched the agent on for,
+  or his watch ("Spoken confirmation" under F6). With it off, the card's spoken yes stays
+  **off**. Proposals are never approved from the panel.
 - Whether more Health Connect types (steps, workouts, SpO₂) are copied to the box later (F5 adds
   only sleep and heart rate).

@@ -1019,10 +1019,20 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   (`FoodRepo.repropose`, and every line edit and retype through `_take_proposal`); a retype is
   checked under the meal's lock before its note is touched (`capture.retext_meal`) and again
   inside `FoodRepo.retext_meal`. A yes makes the meal its run's before approving it, so the undo
-  on the next turn finds it logged in the answer before. **Spoken input never acts at once** (`SPOKEN_APPROVAL`, off): a spoken
-  yes, no or undo, and a spoken favorite, kcal or barcode, wait for him to type it or use Today,
-  since the desk panel can't tell who is speaking. **Clear-cut entries log at once** when typed: a
-  favorite his own message names whole, with no "no" or "don't" ahead; calories he stated (`kcal`,
+  on the next turn finds it logged in the answer before. **A spoken turn acts only in his own device's voice.**
+  With the Food log on, a spoken yes, undo, favourite, kcal or barcode acts as a typed one when
+  the server traced the voice to the owner's own device (`ToolContext.owner_voice`, set only by
+  the box's voice callers through the private `ChatRequest._owner_voice`, which no request body
+  can set): any display panel he switched the agent on for (a `display` whose
+  `endpoint_panel.agent_access` is on; today only his desk panel, so switching it on for another
+  display makes that one speak as him), re-asked of Postgres at each turn's start (`panel_agent.start_turn` → `agent_allowed`), or his
+  enrolled, confirmed watch or phone matched by `OwnerDeviceGuard` (`watch_talk`). Owner,
+  2026-12-28: *"the desk panel that I talk to, that it's not the kid's desk panel, is always just
+  me"*. The twins' `jpet` panels, a panel he never switched on, and a body that only says
+  `spoken` are held for the screen; the yes still answers only the total just read out, and undo
+  still needs an undo word. Helpers never carry it. With the Food log off, `SPOKEN_APPROVAL`
+  (off) still governs: a spoken yes never logs from the card. **Clear-cut entries log at once** when typed: a
+  favourite his own message names whole, with no "no" or "don't" ahead; calories he stated (`kcal`,
   with `text`); a barcode and weight he gave (`barcode` + `grams`, the product's per-100 g from
   `food_refs`, `capture.capture_stated`, nothing estimated). Clear-cut means every number the entry
   rests on is in his own latest message beside its unit (kcal/cal/calories; g/grams/ml), not inside
