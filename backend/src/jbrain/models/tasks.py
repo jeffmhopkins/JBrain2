@@ -116,8 +116,13 @@ class Task(Base):
     place_tile_uuid: Mapped[str | None] = mapped_column(Text, nullable=True)
     # The "only if" rule tree (tasks/conditions.py, 0410), and a crossing still waiting on a
     # Tile check: {"at", "place_name", "tile_name"}.
-    conditions: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
-    place_pending: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    # `none_as_null`: None is SQL NULL, not the JSON `null` the CHECKs refuse.
+    conditions: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    place_pending: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
