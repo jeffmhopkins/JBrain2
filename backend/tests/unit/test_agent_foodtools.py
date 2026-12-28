@@ -614,6 +614,19 @@ async def test_switched_off_with_nobody_to_ask_says_why_and_reads_nothing(
     assert says in out and repo.calls == []  # type: ignore[attr-defined]
 
 
+@pytest.mark.parametrize("tool", sorted(HEALTH_TOOLS))
+async def test_the_food_log_switch_opens_the_food_log_alone(
+    monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    # Owner, 2026-12-27: the Food log is a part of health with its own switch.
+    repo = _Repo()
+    monkeypatch.setattr(foodtools, "FoodRepo", lambda maker: repo)
+    handlers = build_food_handlers(None)  # type: ignore[arg-type]
+    out = await handlers[tool]({}, _ctx((), JERV_TOOLS, HealthStatsPass(allowed=False, food=True)))
+    assert isinstance(out, ToolOutput)
+    assert out.failed is (tool != READ_FOOD_LOG)
+
+
 async def test_a_card_is_never_raised_over_helpers_still_running(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

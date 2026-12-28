@@ -8,7 +8,7 @@ import pytest
 
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.chat_search_asks import TASK_WINDOW
-from jbrain.agent.health_pass import HEALTH_TOOLS
+from jbrain.agent.health_pass import FOOD_LOG_TOOL, HEALTH_TOOLS
 from jbrain.agent.location_pass import LOCATION_TOOLS
 from jbrain.tasks.allowances import (
     HEALTH_GROUP,
@@ -21,11 +21,14 @@ from jbrain.tasks.allowances import (
     validate,
 )
 
+# The rest of health: the food log has its own switch, on by default.
+NOT_FOOD = HEALTH_TOOLS - {FOOD_LOG_TOOL}
+
 
 def test_the_empty_document_allows_nothing_and_hides_only_the_pad_tool() -> None:
     allow = parse({})
     assert allow == TaskAllowances()
-    assert allow.hidden_tools() == frozenset({"shared_pads"}) | HEALTH_TOOLS | LOCATION_TOOLS
+    assert allow.hidden_tools() == frozenset({"shared_pads"}) | NOT_FOOD | LOCATION_TOOLS
 
 
 def test_location_history_is_off_for_a_task_until_the_owner_switches_it_on() -> None:
@@ -34,7 +37,7 @@ def test_location_history_is_off_for_a_task_until_the_owner_switches_it_on() -> 
     assert on.tools_on == (LOCATION_GROUP,)
     assert not on.hidden_tools() & LOCATION_TOOLS
     # Switching location on opens nothing else that is opt-in.
-    assert on.hidden_tools() >= HEALTH_TOOLS
+    assert on.hidden_tools() >= NOT_FOOD
 
 
 def test_health_statistics_are_off_for_a_task_until_its_group_is_switched_on() -> None:
@@ -42,10 +45,25 @@ def test_health_statistics_are_off_for_a_task_until_its_group_is_switched_on() -
     tracker = {"read_food_log", "read_weight", "read_sleep", "read_heart_rate"}
     assert OPT_IN_GROUPS == {HEALTH_GROUP: HEALTH_TOOLS, LOCATION_GROUP: LOCATION_TOOLS}
     assert tracker == HEALTH_TOOLS
-    assert tracker <= TaskAllowances().hidden_tools()
+    assert TaskAllowances().hidden_tools() >= NOT_FOOD
     on = validate({"tools_on": ["health"]})
     assert on.tools_on == ("health",) and not tracker & on.hidden_tools()
     assert parse(on.to_json()) == on
+
+
+def test_the_food_log_is_on_for_a_task_until_switched_off_and_health_covers_it() -> None:
+    # The owner, 2026-12-27: a Food log toggle under health, health on allows all food, and
+    # "default to on all the time", a task saved before it existed included.
+    assert parse({}).food_log and FOOD_LOG_TOOL not in parse({}).hidden_tools()
+    off = validate({"food_log": False})
+    assert FOOD_LOG_TOOL in off.hidden_tools() and not off.reads_food()
+    assert parse(off.to_json()) == off
+    both = validate({"food_log": False, "tools_on": ["health"]})
+    assert both.reads_food() and FOOD_LOG_TOOL not in both.hidden_tools()
+    # Junk reads off, never as allowed.
+    assert not parse({"food_log": "yes"}).food_log
+    with pytest.raises(ValueError, match="food_log"):
+        validate({"food_log": "yes"})
 
 
 @pytest.mark.parametrize(

@@ -50,7 +50,15 @@ def _task(**over: object) -> TaskInfo:
 
 
 class FakeSessions:
+    food_off: list[str]
+
+    async def set_food_log(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
+        if not on:
+            self.food_off.append(session_id)
+        return True
+
     def __init__(self) -> None:
+        self.food_off = []
         self.created: list[dict] = []
         self.touched: list[str] = []
 
@@ -432,9 +440,9 @@ async def test_allowances_become_grants_on_the_runs_own_chat_for_the_window() ->
     assert grants.cast == [("sess-1", "kitchen", WINDOW_S), ("sess-1", "living", WINDOW_S)]
     # Health statistics stay off for a task until its group is switched on.
     assert executor.hidden == [
-        TOOL_GROUPS["radio"] | {"shared_pads"} | HEALTH_TOOLS | LOCATION_TOOLS
+        TOOL_GROUPS["radio"] | {"shared_pads"} | (HEALTH_TOOLS - {"read_food_log"}) | LOCATION_TOOLS
     ]
-    assert executor.health == [HealthStatsPass(allowed=False, task=True)]
+    assert executor.health == [HealthStatsPass(allowed=False, task=True, food=True)]
     # Location history too, until the task's own switch is on.
     assert executor.location == [LocationPass(allowed=False, task=True)]
 
@@ -446,7 +454,7 @@ async def test_a_task_with_health_statistics_on_reads_them() -> None:
     task = _task(allowances=TaskAllowances(tools_on=("health",)))
     await runner.run(OWNER, task, trigger="manual")
     assert not HEALTH_TOOLS & executor.hidden[0]
-    assert executor.health == [HealthStatsPass(allowed=True, task=True)]
+    assert executor.health == [HealthStatsPass(allowed=True, task=True, food=True)]
 
 
 @pytest.mark.asyncio
@@ -457,7 +465,7 @@ async def test_a_task_with_location_history_on_reads_it_and_nothing_else_opt_in(
     await runner.run(OWNER, task, trigger="manual")
     assert not LOCATION_TOOLS & executor.hidden[0]
     assert executor.location == [LocationPass(allowed=True, task=True)]
-    assert executor.health == [HealthStatsPass(allowed=False, task=True)]
+    assert executor.health == [HealthStatsPass(allowed=False, task=True, food=True)]
 
 
 @pytest.mark.asyncio
@@ -467,6 +475,24 @@ async def test_only_a_jerv_task_reads_its_location_switch() -> None:
     task = _task(agent="curator", allowances=TaskAllowances(tools_on=("location",)))
     await runner.run(OWNER, task, trigger="manual")
     assert executor.location == [LocationPass(allowed=False, task=True)]
+
+
+@pytest.mark.asyncio
+async def test_a_task_reads_the_food_log_unless_switched_off_and_only_a_jerv_task() -> None:
+    executor = HiddenExecutor()
+    sessions = FakeSessions()
+    runner = _runner(executor=executor, sessions=sessions)
+    await runner.run(OWNER, _task(allowances=TaskAllowances(food_log=False)), trigger="manual")
+    await runner.run(OWNER, _task(agent="curator"), trigger="manual")
+    await runner.run(OWNER, _task(), trigger="manual")
+    # Its chat's own switch follows, so a later turn there reads none either; the default
+    # jerv task's chat keeps the column's on.
+    assert sessions.food_off == ["sess-1", "sess-1"]
+    assert executor.health == [
+        HealthStatsPass(allowed=False, task=True, food=False),
+        HealthStatsPass(allowed=False, task=True, food=False),
+        HealthStatsPass(allowed=False, task=True, food=True),
+    ]
 
 
 class FakeCameras:

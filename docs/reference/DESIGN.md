@@ -3310,7 +3310,11 @@ right.*, or *The picture had no time on it. Set when you ate it.*).
   newest waiting card carries the buttons: **Just once** (`plan-approve`, *This reply only*) and
   **All chat** (`plan-mini`, which turns the chat's switch on); its chip reads *Needs your OK*,
   then *Asked*, or *On in this chat*. A shared transcript withholds it. A task's *Without
-  asking* carries its own *Health statistics* switch, off by default.
+  asking* carries its own *Health statistics* switch, off by default. In the chat's Health
+  statistics sheet a **Food log** switch sits under the main one, indented on a rule
+  (`settings-subswitch`), on by default; while health statistics are on it shows on, disabled,
+  *Included while health statistics are on.* The row then reads *On*, *Food log only* or *Asks
+  first*.
 - **Asking before Jerv reads your location** (`location_access_ask`, `agent/LocationAccess.tsx`):
   the health card's twin with a map pin in the badge, titled *Read your location history?*, the
   body *Where your phone has been: your stops, how long, and when you were at a place.* and the
@@ -5579,7 +5583,9 @@ showing its current value and opening the shared `Sheet` with that setting's con
   minutes from a run's start, and a scheduled run that starts more than 30 minutes late asks.
   Above that note, *Your data* (owner, 2026-12-27: standing permissions belong in the task's own
   screen) holds a switch each for *My location history* and *Health statistics*, both off by
-  default; on, every run reads them with no card until switched off here, and with Web on a
+  default, and under Health statistics an indented *Food log* switch (`ted-delivrow sub`), on
+  by default and shown on and disabled while health statistics are on; on, every run reads them
+  with no card until switched off here, and with Web on a
   hint says what it reads can reach a web search. The value then adds *reads your location
   and health statistics*, and the task's card a line *Reads your location on every run.*
   Below, *Always asks* lists deleting things and sending details off the box, locked.

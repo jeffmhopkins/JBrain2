@@ -841,6 +841,9 @@ export interface AgentSession {
   /** Health statistics (food, weight, sleep, heart rate) on in this chat; off, Jerv asks first
    *  with a card (FOOD_TRACKER_PLAN.md "Health statistics per chat"). */
   health_stats?: boolean;
+  /** The food log alone readable with health statistics off; on by default. Health statistics
+   *  on covers it either way. */
+  food_log?: boolean;
   /** Jerv may read the owner's own location history in this chat; off, it asks first with a
    *  card (agent/location_pass.py). */
   location_access?: boolean;
@@ -1068,6 +1071,7 @@ export interface SessionPolicy {
   future_tasks_policy?: FutureTasksPolicy;
   future_tasks_listed?: boolean;
   health_stats?: boolean;
+  food_log?: boolean;
   location_access?: boolean;
 }
 
