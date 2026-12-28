@@ -235,3 +235,39 @@ def test_the_box_notes_its_own_timings_beside_the_phones() -> None:
     assert [p["label"] for p in trail.phones()] == ["Box"]
     # With no trail wired, a note is nothing at all.
     phone_trail.box_note("dictate.dropped", bytes=1)
+
+
+def test_a_dictation_line_keeps_no_sentence() -> None:
+    trail = PhoneTrail()
+    said = "pick up the kids from school at three and bring snacks"
+    at = datetime.now(UTC)
+    trail.add(
+        "a",
+        "Pixel",
+        [
+            {"at": at, "event": "keyboard.phrase", "fields": {"why": "lost", "text": said}},
+            {"at": at, "event": "notify.failed", "fields": {"error": said}},
+        ],
+        app_version=None,
+        lost=0,
+    )
+    spoken, other = trail.read()
+    assert spoken.fields == {"why": "lost"}
+    assert other.fields == {"error": said}
+
+
+async def test_a_failed_write_never_reaches_the_caller() -> None:
+    class Broken:
+        def __call__(self) -> Any:
+            raise OSError("database down")
+
+    trail = PhoneTrail(maker=cast(Any, Broken()), ctx=cast(Any, object()))
+    trail.note("dictate.batch", took_s=0.4)
+    await trail.settled()
+    assert [ln.event for ln in trail.read()] == ["dictate.batch"]
+
+
+def test_a_note_with_no_loop_running_is_kept_in_memory() -> None:
+    trail = PhoneTrail(maker=cast(Any, object()), ctx=cast(Any, object()))
+    trail.note("dictate.dropped", bytes=3)
+    assert [ln.event for ln in trail.read()] == ["dictate.dropped"]

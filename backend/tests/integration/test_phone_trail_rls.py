@@ -80,6 +80,28 @@ async def test_prune_drops_lines_past_a_week(maker: async_sessionmaker) -> None:
     assert [ln.event for ln in fresh.read()] == ["e.new"]
 
 
+async def test_load_reads_only_the_week_and_the_newest_lines_a_phone(
+    maker: async_sessionmaker,
+) -> None:
+    old = datetime.now(UTC) - phone_trail.RETENTION - timedelta(hours=1)
+    trail = PhoneTrail(maker=maker, ctx=OWNER)
+    trail.add(
+        "p",
+        "Pixel",
+        [{"at": old, "event": "e.old", "fields": {}}],
+        app_version=None,
+        lost=0,
+        now=old,
+    )
+    now = datetime.now(UTC)
+    for i in range(3):
+        trail.note(f"e{i}", now=now + timedelta(seconds=i))
+    await trail.settled()
+    fresh = PhoneTrail(per_phone=2, maker=maker, ctx=OWNER)
+    assert await fresh.load() == 2
+    assert [ln.event for ln in fresh.read()] == ["e1", "e2"]
+
+
 async def test_non_owner_sees_nothing_and_cannot_write(maker: async_sessionmaker) -> None:
     trail = PhoneTrail(maker=maker, ctx=OWNER)
     trail.note("e.mine")

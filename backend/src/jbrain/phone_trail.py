@@ -6,9 +6,10 @@ connected. The owner has no adb and no terminal, so the app keeps a short log of
 it here whenever the box answers (`POST /api/app/logs`), and whoever is debugging reads it back
 with `GET /api/debug/phone-logs`.
 
-Read from memory, and kept in `app.phone_trail` (migration 0419) for a week: the phone forgets
-each line once the box has it, and the owner runs a box update several times a day, so a trail
-held only in memory lost exactly the dictations being asked about. The api reads the week back
+Read from memory, and kept in `app.phone_trail` (migration 0419) for a week, the newest 5,000
+lines a phone: the phone forgets each line once the box has it, and the owner runs a box update
+several times a day, so a trail held only in memory lost exactly the dictations being asked
+about. The api reads the week back
 when it starts; every write is best-effort and never awaited, so a database hiccup costs a line,
 never the phone's request. Lines are scrubbed again here, whatever the phone did, because the
 debug token reads them: no link and no long token reaches a reader (as `fix(ops)` #2705 keeps
@@ -42,6 +43,9 @@ log = structlog.get_logger()
 PER_PHONE = 5000
 MAX_TEXT = 200
 RETENTION = timedelta(days=7)
+# Events whose lines are about speech, and the longest string one of their fields may hold.
+_SPOKEN = ("keyboard.", "dictate.")
+SHORT = 40
 BOX = "box"
 
 _LINK = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://\S+")
@@ -61,6 +65,15 @@ def _plain(value: Any) -> str | int | float | bool | None:
     if value is None or isinstance(value, bool | int | float):
         return value
     return scrub(str(value))
+
+
+def _facts(event: str, fields: dict[str, Any]) -> dict[str, str | int | float | bool | None]:
+    """A dictation line keeps a week, so it keeps no sentence: its fields are counts, durations
+    and short reasons, and a longer string there could only be words someone said."""
+    kept = {scrub(k): _plain(v) for k, v in fields.items()}
+    if event.startswith(_SPOKEN):
+        kept = {k: v for k, v in kept.items() if not (isinstance(v, str) and len(v) > SHORT)}
+    return kept
 
 
 @dataclass(frozen=True)
@@ -128,7 +141,7 @@ class PhoneTrail:
                 event=line["event"],
                 seq=line.get("seq"),
                 app_version=app_version,
-                fields={scrub(k): _plain(v) for k, v in (line.get("fields") or {}).items()},
+                fields=_facts(line["event"], line.get("fields") or {}),
             )
             for line in lines
         ]
@@ -167,7 +180,7 @@ class PhoneTrail:
             async with scoped_session(self.maker, self.ctx) as session:
                 await session.execute(_INSERT, [_row(line) for line in lines])
         except Exception as exc:  # noqa: BLE001 - a lost line never fails the phone's request
-            log.info("phone_trail.save_failed", error=repr(exc), lines=len(lines))
+            log.warning("phone_trail.save_failed", error=repr(exc), lines=len(lines))
 
     async def settled(self) -> None:
         """Wait for the writes in flight, for a test or a clean shutdown."""
@@ -184,10 +197,12 @@ class PhoneTrail:
                 await session.execute(
                     text(
                         "SELECT device, label, at, received_at, event, seq, app_version, fields"
-                        " FROM app.phone_trail WHERE received_at >= :cut"
-                        " ORDER BY received_at, at, seq NULLS FIRST"
+                        " FROM (SELECT *, row_number() OVER (PARTITION BY device"
+                        " ORDER BY received_at DESC, at DESC, seq DESC NULLS LAST) AS rn"
+                        " FROM app.phone_trail WHERE received_at >= :cut) newest"
+                        " WHERE rn <= :per_phone ORDER BY received_at, at, seq NULLS FIRST"
                     ),
-                    {"cut": cut},
+                    {"cut": cut, "per_phone": self.per_phone},
                 )
             ).all()
         self._lines.clear()
