@@ -132,11 +132,17 @@ def chunks(words: str, limit: int = CHUNK_CHARS) -> list[str]:
 
 
 def default_slide(title: str, all_stories: list[Story], k: int) -> bytes:
-    """The notice frame with the story's heading over its opening words."""
+    """The rundown frame (docs/mocks/briefing-tv/c-rundown.html): this story's heading over
+    its opening words, every story down the side."""
     story = all_stories[k]
-    head = story.title or "Intro"
-    meta = f"{title} · Story {k + 1} of {len(all_stories)}"
-    return F.render(head[:TITLE_MAX], story.words[:280], None, meta=meta)
+    return F.rundown(
+        title,
+        f"Story {k + 1} of {len(all_stories)}",
+        story.title or "Intro",
+        story.words[:700],
+        [s.title or "Intro" for s in all_stories],
+        k,
+    )
 
 
 @dataclass(frozen=True)

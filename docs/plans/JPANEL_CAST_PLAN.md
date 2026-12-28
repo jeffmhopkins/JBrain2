@@ -1,6 +1,6 @@
 # jpanel Cast — notices on the house's Chromecast TVs
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** K0✅ K1◻️ K2◻️ K3✅ KY✅
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** K0✅ K1◻️ K2◻️ K3✅ KY✅ KB✅
 
 The owner's ask (2026-10-14): *"I don't want an app. I want the ability to just cast. We'd check
 to make sure the TV wasn't in use … I'd be okay to also cast to a TV that is off if it turns it
@@ -223,6 +223,38 @@ re-encoded into a clip. Picked: open the TV's own YouTube app on the video. Ship
 Not yet checked on the house's TVs: that each one's YouTube app takes a lounge-API video (the
 Philips Google TVs and the Vizio all ship YouTube), and how long a wake from off takes with the
 app launch on top.
+
+## KB ✅ — a briefing read aloud on a TV
+
+The owner asked (2026-12-28), from a spoken news briefing in the chat: *"Can we make it so that
+these news reports I can just cast it to a TV?, or request the agent cast it to a TV?"* The
+phone reads a report a sentence at a time; the Default Media Receiver only plays a file. So
+the box reads it whole and casts one clip (`cast/briefing.py`):
+
+- **Stories.** The report splits as the phone's drive-mode player splits it
+  (`reportSections.ts`): a lead, each level-1/2 heading, nothing from Sources on. Each story
+  is read in the read-aloud voice (`NoticeService.voice_wav`, sentence-bounded pieces, two in
+  flight), followed by a beat of silence; the first opens with the clip's lead-in.
+- **The screen.** One still per story, held for exactly its sound: C of
+  `docs/mocks/briefing-tv/`, the rundown (`frame.rundown`): the story's heading and opening
+  words, and every story down the right with this one marked. 5 fps with a keyframe
+  every 2 s, so a seek to a story's start lands on it.
+- **A job.** A 20-minute briefing takes the box minutes to read, so `POST /cast/briefing`
+  answers at once and the phone follows `GET /cast/briefing/{job}` (reading story n of N,
+  making, casting, cast with each story's start, or failed with why); `DELETE` calls one off
+  before it goes up. Jobs and the last three clips (by the report's hash, so a re-cast starts
+  at once) are kept in memory and a temp folder: after a restart a cast already up still plays
+  and stops as any clip does. Longer than the 30 minutes a clip may run is refused.
+- **The phone.** The drive-mode player has a cast button beside Play: pick a TV (one showing
+  something can't be picked), see it getting ready, then the same big controls are that TV's
+  remote — Pause, Prev and Next story seek to the story starts, Stop takes it down.
+- **Jerv.** `cast_to_tv` v13 takes `briefing`: `latest` (this chat's newest briefing, else
+  the library's newest report) or a report id. It waits on the usual card unless the TV is
+  allowed for the chat; the card's executor reads the report again by id. `status` lists each
+  story's start for a briefing up, so "next story" is a seek.
+
+Not yet checked on the house's TVs: a 20-minute clip end to end, and how long the box's voice
+takes to read one.
 
 ## Open
 

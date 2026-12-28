@@ -131,3 +131,16 @@ def test_the_pairing_code_fills_the_height_in_whole_pixels() -> None:
     code = img.crop((200, 200, 800, 800))
     assert {v for _, v in code.getcolors(256) or []} == {0, 255}
     assert img.getpixel((95, 540)) == 255
+
+
+def test_a_briefing_story_marks_itself_in_the_rundown() -> None:
+    items = [f"Story number {k} with a title long enough to wrap" for k in range(20)]
+    png = F.rundown(
+        "Daily news " * 20, "Story 13 of 20", "Weather " * 30, "words " * 400, items, 12
+    )
+    img = _open(png)
+    assert img.size == (F.W, F.H)
+    # The panel down the right, and the current story's amber bar at its edge somewhere.
+    assert _px(img, F.W - 20, F.H - 20) == _px(img, F.RUNDOWN_X + 30, 40)
+    bar = [_px(img, F.RUNDOWN_X + 3, y) for y in range(0, F.H, 4)]
+    assert any(r > 150 and g > 120 and b < 140 for r, g, b in bar)

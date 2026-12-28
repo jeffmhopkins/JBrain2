@@ -1,0 +1,12 @@
+/* TV frames for a cast briefing: 1920x1080, the cast frame's own sheet (#0c0d10) and the app's
+   accents (frontend/src/styles/tokens.css). Every frame is one still per story. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { width: 1920px; height: 1080px; background: #0c0d10; color: #f0f0f2;
+  font-family: "DejaVu Sans", "Helvetica Neue", Arial, sans-serif; overflow: hidden; position: relative; }
+.amber { color: #c9a36a; } .muted { color: #9ea1a8; } .dim { color: #5c5f66; }
+.meta { position: absolute; top: 64px; left: 120px; right: 120px; display: flex; justify-content: space-between;
+  font-size: 34px; color: #9ea1a8; letter-spacing: .02em; }
+.kicker { font-size: 34px; letter-spacing: .14em; text-transform: uppercase; color: #c9a36a; font-weight: 700; }
+.segs { display: flex; gap: 12px; }
+.segs i { display: block; height: 14px; border-radius: 999px; background: #26282c; }
+.segs i.done { background: #6e5a3c; } .segs i.cur { background: #c9a36a; }

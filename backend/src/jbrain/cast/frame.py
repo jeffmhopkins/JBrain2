@@ -77,6 +77,86 @@ def render(title: str, body: str = "", picture: bytes | None = None, *, meta: st
         doc.close()
 
 
+_AMBER = (0.788, 0.639, 0.416)
+_DIM = (0.361, 0.373, 0.4)
+_SOFT = (0.72, 0.73, 0.76)
+_PANEL = (0.078, 0.082, 0.094)  # the app's #141518
+RUNDOWN_X = 1280
+_ROW_PX = 33
+_ROW_LINE = _ROW_PX * 1.22
+_ROW_GAP = 22
+
+
+def rundown(meta: str, kicker: str, title: str, body: str, items: list[str], current: int) -> bytes:
+    """A story of a briefing on the TV (docs/mocks/briefing-tv/c-rundown.html):
+    the story's heading and opening words on the left, the day's stories down the right with
+    this one marked, the ones before it dimmed."""
+    doc = pymupdf.open()
+    try:
+        page = doc.new_page(width=W, height=H)
+        page.insert_font(fontname=_FONT, fontbuffer=pymupdf.Font("cjk").buffer)
+        font = pymupdf.Font("cjk")
+        _fill(page, pymupdf.Rect(0, 0, W, H), _SHEET)
+        _fill(page, pymupdf.Rect(RUNDOWN_X, 0, W, H), _PANEL)
+        left, width = MARGIN, RUNDOWN_X - MARGIN - 120
+        if meta:
+            _text(page, left, 110, wrap(font, meta, META_PX, width, 1)[0], META_PX, _MUTED)
+        _text(page, left, 232, kicker.upper(), 34, _AMBER, bold=True)
+        y = 232 + 52 + 104 * 0.9
+        for line in wrap(font, title, 104, width, 3):
+            _text(page, left, y, line, 104, _INK, bold=True)
+            y += 104 * 1.08
+        # From the title's last baseline, a gap, then the body's lines.
+        y += 104 * (0.3 - 1.08) + 24
+        room = max(0, int((H - 90 - y) // (48 * 1.38)))
+        for line in wrap(font, body, 48, width, room) if room else []:
+            y += 48 * 0.9
+            _text(page, left, y, line, 48, _SOFT)
+            y += 48 * 0.48
+        _rows(page, font, items, current)
+        return page.get_pixmap(alpha=False).tobytes("png")
+    finally:
+        doc.close()
+
+
+def _rows(page: pymupdf.Page, font: pymupdf.Font, items: list[str], current: int) -> None:
+    x_num, x_text, top, bottom = RUNDOWN_X + 64, RUNDOWN_X + 128, 250.0, H - 60.0
+    _text(page, x_num, 180, "TODAY'S RUNDOWN", 30, _DIM, bold=True)
+    width = W - 64 - x_text
+    wrapped = [wrap(font, t or "Intro", _ROW_PX, width, 2) for t in items]
+    heights = [len(w) * _ROW_LINE + _ROW_GAP for w in wrapped]
+    # More stories than fit: a window that keeps the current one in view, a story or two of
+    # what came before it above.
+    first = 0
+    while first < current and sum(heights[first : current + 1]) > (bottom - top) * 0.45:
+        first += 1
+    y = top
+    for k in range(first, len(items)):
+        if y + heights[k] - _ROW_GAP > bottom:
+            break
+        colour = _INK if k == current else (_DIM if k < current else _MUTED)
+        if k == current:
+            _fill(
+                page,
+                pymupdf.Rect(RUNDOWN_X, y - 8, RUNDOWN_X + 8, y + heights[k] - _ROW_GAP + 6),
+                _AMBER,
+            )
+        _text(
+            page,
+            x_num,
+            y + _ROW_PX * 0.9,
+            str(k + 1),
+            30,
+            _AMBER if k == current else _DIM,
+            bold=True,
+        )
+        line_y = y + _ROW_PX * 0.9
+        for line in wrapped[k]:
+            _text(page, x_text, line_y, line, _ROW_PX, colour, bold=k == current)
+            line_y += _ROW_LINE
+        y += heights[k]
+
+
 def pairing(payload: str) -> bytes:
     """The owner-phone pairing QR, as big as the screen lets it be, with what to do beside it."""
     qr = segno.make(payload, error="m")
