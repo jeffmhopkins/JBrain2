@@ -586,7 +586,8 @@ The owner asked for a house and simple builds: *"plan out block structures for a
 make him build simple structures; 35B should have decent 3D understanding."* The split is
 the same as everywhere else in this plan. The model writes a **blueprint**, and ordinary
 code checks it and places every block. The model never steers block by block. It needs B1
-(`place`), B2 (the agent) and B2b (home and chests, which hold the materials).
+(`place`), B2 (the agent) and B2b (home and chests, which hold the materials). The preview
+picture needs B3, so until B3 lands the preview is the text layers alone.
 
 - **A blueprint is short JSON in local coordinates.** Small models are much better at
   naming shapes than at listing hundreds of coordinates, so it is built from parts:
@@ -602,8 +603,11 @@ code checks it and places every block. The model never steers block by block. It
   it is tested the same way.
 - **The checker runs before any block is placed**, and its answers go back to the model:
   - The parts expand to a block list, and the list must fit the cap.
-  - The footprint must be flat enough (at most 2 blocks of slope, filled or cut). It must
-    stay clear of every protected point and of every block someone else placed.
+  - The footprint must be flat enough (at most 2 blocks of slope, filled or cut). Every
+    block it would clear must be on `collect`'s natural-block list or among the bot's own
+    recorded placements. The footprint, the scaffold and a margin must stay outside the
+    8-block radius of every protected point. The pack can't tell a natural block from one
+    a player placed (§6), so these lists are the guard, the same one `collect` relies on.
   - The building must make sense: it has a door, the roof covers every inside column, and
     a flood fill from inside escapes only through the door and windows, which is what
     keeps mobs out.
@@ -618,8 +622,16 @@ code checks it and places every block. The model never steers block by block. It
   - For blocks above reach, it puts up a dirt scaffold column and takes it down after.
   - It saves its progress after each layer, so a stop, a death or a server restart
     resumes where it left off.
-  - It may clear only what is inside the footprint: natural ground, plants and its own
-    scaffold. It never breaks a block someone else placed.
+  - It may clear only inside the footprint, and only what the checker allowed: blocks on
+    `collect`'s natural-block list and its own scaffold. `build` is the only verb that
+    removes a block it placed, and only one it recorded placing.
+  - The protected set sent with a build covers the build's bounding box plus the 8-block
+    radius, and `build` refuses to work outside it, as `strip_mine` does. The set is kept
+    in memory only, so a resume after a restart waits for a fresh send.
+  - Timing: `build` reports progress after every layer. One call runs at most 180 s, like
+    every verb, so the agent or the routine calls it again to go on. A build is one B2 goal
+    (counted once against the 10 a day); if it hits the goal's 20 minutes, the next goal
+    resumes it. Gathering missing materials is a separate goal, or B2b routine work.
   - At the end it compares the world to the blueprint and reports any missing blocks,
     which it then fixes, or names when it can't.
 - **Measured, not assumed.** A box eval of 20 building asks, such as "a small house by your
@@ -627,9 +639,12 @@ code checks it and places every block. The model never steers block by block. It
   blueprint passes the checker, how often it passes after one fix, and how many model calls
   and tokens it took, with and without the preview picture. The numbers are written here.
   The library stays the default for any kind of building the model's own designs fail at.
-- **Testing before survival gathering:** in the test world only, a debug route can fill the
-  bot's chests with a blueprint's materials, so building is tested apart from mining.
-- **Done when**, on the box, from an owner chat "build a small house next to your home":
+- **Testing before survival gathering:** a debug route
+  (`POST /api/debug/minecraft/bot/fill-materials`, with a `DEBUG_ACCESS.md` row) fills the
+  bot's chests with a blueprint's materials, so building is tested apart from mining. It is
+  refused unless the loaded slot is `test` and its bot switch is on.
+- **Done when**, on the box, from an owner chat "build a small house next to your home",
+  with the materials filled by the debug route, and once more gathered by the bot itself:
   - the bot builds at least a 7 × 7 house with walls, a door, a roof and windows;
   - the world matches the blueprint block for block;
   - the flood fill shows it enclosed;
