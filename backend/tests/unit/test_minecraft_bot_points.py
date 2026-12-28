@@ -32,8 +32,18 @@ def test_every_kind_of_point_counts_once_and_no_bed_is_no_point() -> None:
         {"dim": "overworld", "x": 10, "y": 64, "z": 10},
     ]
     many = [{"dim": "overworld", "x": i, "y": 64, "z": 0} for i in range(600)]
-    got = bot.protected_points(many, {}, [])
-    assert len(got) == bot.POINTS_MAX and got[-1]["x"] == 599
+    assert len(bot.protected_points(many, {}, [])) == 600  # never cut: the route refuses
+
+
+def test_only_overworld_points_near_the_bot_are_sent() -> None:
+    points = [
+        {"dim": "overworld", "x": 10, "y": 64, "z": 40},
+        {"dim": "overworld", "x": 10, "y": 64, "z": 60},
+        {"dim": "nether", "x": 0, "y": 64, "z": 0},
+    ]
+    assert bot.near(points, {"x": 0, "y": 64, "z": 0}) == points[:1]
+    assert bot.near(points, None) == points
+    assert bot.near(points, {"y": 3}) == points
 
 
 async def test_gather_reads_places_markers_and_spawns_for_one_world(

@@ -698,10 +698,16 @@ def _bot_req() -> Any:
     )
 
 
-async def test_the_bot_status_is_the_wrappers(sidecar) -> None:
+async def test_the_bot_status_is_the_wrappers_only_in_its_world(sidecar) -> None:
     seen, replies = sidecar
     replies["/bot"] = httpx.Response(200, json={"on": True, "spawned": False})
+    replies["/worlds"] = _worlds({"id": "slot1", "name": "Castle Hill", "active": True})
     req = _bot_req()
+    with pytest.raises(HTTPException) as exc:
+        await mc.minecraft_bot(req, SETTINGS, PRINCIPAL)
+    assert exc.value.status_code == 409
+    assert [r.url.path for r in seen] == ["/worlds"]  # nothing the bot saw was read
+    replies["/worlds"] = _worlds(BOT_LAB)
     assert await mc.minecraft_bot(req, SETTINGS, PRINCIPAL) == {"on": True, "spawned": False}
     assert req.state.debug_detail == "minecraft bot status"
 
@@ -800,24 +806,57 @@ async def test_go_to_a_place_sends_its_coordinates_not_its_name(
     assert asked == ["slot4"] * 3  # a bad name is refused before any read
 
 
-async def test_collect_sends_the_protected_points_first(
+async def test_collect_and_place_send_the_points_near_the_bot_first(
     sidecar, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen, replies = sidecar
     replies["/worlds"] = _worlds(BOT_LAB)
-    points = [{"dim": "overworld", "x": 1, "y": 64, "z": 2}]
+    replies["/bot"] = httpx.Response(200, json={"position": {"x": 100, "y": 64, "z": 0}})
+    replies["/bot/protect"] = httpx.Response(200, json={"points": 1, "loaded": True})
+    near = {"dim": "overworld", "x": 120, "y": 64, "z": 10}
+    far = {"dim": "overworld", "x": 1000, "y": 64, "z": 0}
 
     async def gather(_maker: Any, world: str) -> list[dict[str, Any]]:
         assert world == "slot4"
-        return points
+        return [near, far, {**near, "dim": "nether"}]
 
     monkeypatch.setattr(mc.mc_bot, "gather", gather)
     body = mc.BotVerbIn(verb="collect", args={"block": "oak_log", "count": 5})
     await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
     assert _writes(seen) == [
-        ("/bot/protect", {"points": points}),
+        ("/bot/protect", {"points": [near]}),
         ("/bot/verb", {"verb": "collect", "args": {"block": "oak_log", "count": 5}}),
     ]
+    seen.clear()
+    await mc.minecraft_bot_verb(
+        mc.BotVerbIn(verb="place", args={"block": "dirt"}), _bot_req(), SETTINGS, PRINCIPAL
+    )
+    assert [w[0] for w in _writes(seen)] == ["/bot/protect", "/bot/verb"]
+
+
+async def test_collect_is_refused_unless_every_near_point_lands(
+    sidecar, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen, replies = sidecar
+    replies["/worlds"] = _worlds(BOT_LAB)
+    replies["/bot/protect"] = httpx.Response(200, json={"points": 1, "loaded": False})
+    points = [{"dim": "overworld", "x": i, "y": 64, "z": 0} for i in range(3)]
+
+    async def gather(_maker: Any, _world: str) -> list[dict[str, Any]]:
+        return points
+
+    monkeypatch.setattr(mc.mc_bot, "gather", gather)
+    body = mc.BotVerbIn(verb="collect", args={"block": "oak_log", "count": 5})
+    with pytest.raises(HTTPException) as exc:
+        await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
+    assert exc.value.status_code == 409 and "didn't confirm" in str(exc.value.detail)
+    # Too many near the bot (its position unknown, so all count): refused, never cut.
+    points[:] = [{"dim": "overworld", "x": i, "y": 64, "z": 0} for i in range(600)]
+    seen.clear()
+    with pytest.raises(HTTPException) as exc:
+        await mc.minecraft_bot_verb(body, _bot_req(), SETTINGS, PRINCIPAL)
+    assert exc.value.status_code == 409 and "600 protected points" in str(exc.value.detail)
+    assert _writes(seen) == []
 
 
 async def test_a_result_is_polled_with_its_wait(sidecar) -> None:

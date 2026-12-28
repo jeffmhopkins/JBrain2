@@ -445,11 +445,31 @@ async def _bot_world(settings: Settings) -> dict[str, Any]:
     return rec
 
 
+async def _send_protected(
+    settings: Settings, maker: async_sessionmaker[AsyncSession], folder: str
+) -> None:
+    # Only the points near the bot's last position, so a busy world never runs past the
+    # pack's cap; past it the verb is refused rather than sent with some left out.
+    view = await _sidecar(settings, "GET", "/bot")
+    points = mc_bot.near(await mc_bot.gather(maker, folder), view.get("position"))
+    if len(points) > mc_bot.POINTS_MAX:
+        raise HTTPException(
+            409, f"{len(points)} protected points near the bot, over the pack's {mc_bot.POINTS_MAX}"
+        )
+    got = await _sidecar(
+        settings, "POST", "/bot/protect", json={"points": points}, timeout_s=BOT_PROTECT_TIMEOUT_S
+    )
+    if not got.get("loaded"):
+        raise HTTPException(409, "the bot's pack didn't confirm the protected points")
+
+
 @router.get("/bot")
 async def minecraft_bot(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, Any]:
-    """The bot as the wrapper sees it: whether it's on in the loaded world, spawned, its
-    entity id and last position, the verb it is running, and the beta modules' state."""
+    """The bot as the wrapper sees it: spawned, its entity id and last position, the verb
+    it is running, and the beta modules' state. 409 unless the loaded world is a test
+    world with the bot on, so nothing it saw is read from another world."""
     request.state.debug_detail = "minecraft bot status"
+    await _bot_world(settings)
     return await _sidecar(settings, "GET", "/bot")
 
 
@@ -460,8 +480,8 @@ async def minecraft_bot_verb(
     """Send the bot one verb (§B1a's table). Answers with the wrapper's id for it and the
     pack's first answer; poll `GET /bot/result/{id}` for the outcome. `go_to` takes
     `{x, z}` (or `{x, y, z}`), `{player}` (an online gamertag) or `{place, by?}` (a saved
-    place, of player `by` when two have the name). Before a `collect`, every protected
-    point the box knows goes to the pack first; until it has them, collect refuses."""
+    place, of player `by` when two have the name). Before a `collect` or a `place`, the
+    protected points near the bot go to the pack first; until they land, both refuse."""
     request.state.debug_detail = f"minecraft bot {body.verb}"
     rec = await _bot_world(settings)
     folder = str(rec["folder"])
@@ -478,15 +498,8 @@ async def minecraft_bot_verb(
             raise HTTPException(404, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
-    if body.verb == "collect":
-        points = await mc_bot.gather(maker, folder)
-        await _sidecar(
-            settings,
-            "POST",
-            "/bot/protect",
-            json={"points": points},
-            timeout_s=BOT_PROTECT_TIMEOUT_S,
-        )
+    if body.verb in ("collect", "place"):
+        await _send_protected(settings, maker, folder)
     return await _sidecar(settings, "POST", "/bot/verb", json={"verb": body.verb, "args": args})
 
 

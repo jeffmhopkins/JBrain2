@@ -1,6 +1,6 @@
 # Minecraft bot — the box's own model plays on our Bedrock server
 
-> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** B0✅ B1◻️ B2◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** B0✅ B1◻️ B1c◻️ B2◻️ B3◻️ B4◻️ B5◻️
 
 The owner wants the box's local model (Qwen4 35B-A3B on Gufo: native vision, about 90 tokens
 a second for one chat) to **actually play Minecraft on our own Bedrock server** (owner,
@@ -342,15 +342,19 @@ What B0 found on the box shapes the body:
   - `collect` counts **blocks broken**, not items picked up, and reports both (`broken`,
     `picked`). It refuses an ore its best tool can't harvest ("needs a stone_pickaxe or
     better"). Each block has 15 s to break, and a block that won't is skipped.
+  - `collect` takes only blocks in reach: at most 2 below or above the standing height
+    of the spot beside the block, and with a face open to the air. A tall trunk's top and
+    a buried ore are left. A walk that ends at the stand spot still out of reach counts
+    as a failed try, and the block is skipped after one failure.
   - `say`'s 5-a-goal cap is B2's, since the pack doesn't know goals. The pack enforces
     one line every 10 s.
   - The reflexes run every step, with or without a verb. Their own lines carry
     `id: null` and `status: "reflex"`, which the wrapper ignores. The interrupted verb's
     result says `reflex`.
   - The kept inventory is snapshotted every step, by id and amount only, so
-    enchantments and names are lost. `despawn` keeps it, and `spawn` and `respawn` put it
-    back into an empty body. A death leaves its drops on the ground as well, so a
-    respawn duplicates them. That is accepted in a test world.
+    enchantments and names are lost. `despawn` keeps it, and `spawn` puts it back into
+    the empty body a tick later. A death clears the snapshot unless `keepInventory` is
+    on (the drops are on the ground), so `respawn` duplicates nothing.
   - The observation is structured JSON, capped at 1,500 characters. Gamertags and name
     tags are `{"untrusted": …}`.
   - **Skipping the bot by id.** The bot pack sends its entity id with
@@ -371,13 +375,24 @@ What B0 found on the box shapes the body:
     prefix reach it (`bds._BOT_LINE`), only for an issued id that hasn't had its final
     answer, and only the schema's fields. A bot line never enters the event ring.
     `{player}` is read from the connected list and `querytarget`.
-  - **Protected points:** the debug route reads the world's saved places
-    (`app.mc_places`), beacons and gates (`markers`) and every current respawn point
-    (`spawnpoints`) before each `collect`, and sends them through `POST /bot/protect`.
-    These are the tables the jbrain pack already fills. The bot pack adds the online
-    players' live spawn points. `collect` refuses until a whole set has arrived, and
-    the set is kept in memory only, so a reload needs a fresh send. A place saved
-    without a height is protected at y 64.
+  - **Protected points:** before each `collect` or `place`, the debug route reads the
+    world's saved places (`app.mc_places`), beacons and gates (`markers`) and every
+    current respawn point (`spawnpoints`). These are the tables the jbrain pack already
+    fills. It keeps the overworld ones within 48 blocks of the bot's last position, or
+    all of them while that is unknown, and sends them through `POST /bot/protect`. More
+    than 512 is a 409, never a cut list. So is a set the pack didn't confirm as loaded.
+    The bot pack adds the online players' live spawn points. `collect` and `place`
+    refuse from the first chunk of a new set until its last lands. The set is kept in
+    memory only, so a reload needs a fresh send. A place saved without a height
+    protects its whole column.
+  - `place` refuses items that aren't blocks to put down: tools, shears, bone meal, a
+    brush, spawn eggs, buckets, flint and steel, fire charges and TNT. It also refuses a
+    spot within 8 blocks of a protected point.
+  - The jbrain pack's first-spawn waking (the welcome and Tricorder) and the join's
+    spawn-point line wait 3 ticks, so the bot's id lands first. The Replicator's unlock
+    look skips the bot as well. A wormhole gate still sends the bot through like anyone
+    else, which is accepted. The strict fake (an item amount outside 1 to 255 throws)
+    found a stack set to 0 in the Power Pack fold (`main.js` `fold`), fixed here.
   - **The debug API:** `GET /api/debug/minecraft/bot`, `POST …/bot/verb` (with
     `go_to {place, by?}` resolved from the saved places) and `GET …/bot/result/{id}`,
     each with a `DEBUG_ACCESS.md` row. The on-box steps are `MINECRAFT_HOME_TEST.md`,
@@ -388,12 +403,41 @@ What B0 found on the box shapes the body:
     - That world-spawned SimulatedPlayer methods take world coordinates.
     - That `useItemInSlot` on food eats it within 2 s.
     - That `dimension.runCommand("tickingarea …")` works from a script.
+    - That a SimulatedPlayer answers `minecraft:player.hunger`. If it doesn't, the
+      observation's `hunger` is null, and the pack logs one `notice` that the eat
+      reflex is off.
 - **Done when** every verb passes its `jbrain-sim` tests, and on the box `go_to` crosses
   60 blocks of rough ground, and `collect oak_log 5` and `craft crafting_table 1` work when
   sent by hand through the debug console. B0's carried box checks are answered here too: a
   server restart with the bot out, the longest log line (question 6), whether `chat()` runs
   a `/` command (7), a script `/reload` (9), and `breakBlock` timing and drops (8). The
   client join (5) waits on the owner.
+
+### B1c — Strip mining
+
+After B1b, since it builds on B1a's verbs (owner's direction, 2026-12-28).
+
+- **`strip_mine {y, direction, length, branch_every}`**, for example: go to y -58, dig a
+  1×2 tunnel 64 blocks east, with a 1×2 side branch every 3 blocks. The pack runs it
+  block by block, with no model call per block. The model decides only where to dig
+  and when to head home.
+- **While it digs**, the pack:
+  - places a torch about every 8 blocks;
+  - swaps to a fresh pickaxe when the one in hand is nearly worn out;
+  - stops and backs off when lava or water is next to the block it would dig next,
+    and seals that face with cobblestone if it has some;
+  - stops when the inventory is full;
+  - reports each ore it found, with its coordinates.
+- **Coming home:** it can come back to a named player or to a chest it placed, and hand
+  over what it found (dropped at the player, or put in the chest).
+- **Limits:**
+  - Only in the bot's test world until B5.
+  - It breaks only stone, deepslate, dirt, gravel, tuff and ores.
+  - Never within the protected radius of anyone's places or beds, checked for every
+    block.
+  - `length` at most 128.
+- **Done when** a 64-block tunnel with branches finishes on the box, and its ore list
+  matches what was mined.
 
 ### B2 — The brain: a goal becomes one agent turn on Qwen4
 

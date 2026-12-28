@@ -18,15 +18,18 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.minecraft import markers, places, spawnpoints
 
 DIMS = ("overworld", "nether", "the_end")
-# The pack takes at most this many; past it the newest are kept.
+# The pack takes at most this many. Past it a collect is refused, never cut short.
 POINTS_MAX = 512
+# Only points this close to the bot can matter to one verb: collect reaches 32 blocks,
+# and a point protects 8 blocks around it, with room to spare.
+NEAR_BLOCKS = 48
 
 
 def protected_points(
     saved: list[dict[str, Any]], marks: dict[str, Any], spawns: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """One {dim, x, y, z} per protected point, deduplicated. A place saved without a
-    height has `y` None, and the wrapper puts it at sea level."""
+    height has `y` None, and the pack protects its whole column."""
     seen: set[tuple[Any, ...]] = set()
     out: list[dict[str, Any]] = []
     rows = [
@@ -43,7 +46,21 @@ def protected_points(
             continue
         seen.add(key)
         out.append({"dim": r["dim"], "x": r["x"], "y": r.get("y"), "z": r["z"]})
-    return out[-POINTS_MAX:]
+    return out
+
+
+def near(points: list[dict[str, Any]], pos: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """The overworld points within NEAR_BLOCKS of the bot, or every point while its
+    position is unknown (none observed yet)."""
+    if not pos or pos.get("x") is None or pos.get("z") is None:
+        return points
+    return [
+        p
+        for p in points
+        if p["dim"] == "overworld"
+        and abs(p["x"] - pos["x"]) <= NEAR_BLOCKS
+        and abs(p["z"] - pos["z"]) <= NEAR_BLOCKS
+    ]
 
 
 async def gather(maker: async_sessionmaker[AsyncSession], world: str) -> list[dict[str, Any]]:

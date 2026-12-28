@@ -195,7 +195,9 @@ while `status` is `running`. Write each answer back into the plan's B1 section.
    it. The observation is capped at 1,500 characters; lower `OBS_MAX` if BDS cuts sooner.
 9. **The reflexes.** At night, let a creeper come close: the running verb ends `failed`
    with `reflex: "flee"`. With bread in the inventory and hunger at 6 or under (after a
-   long walk), it ends with `reflex: "eat"`.
+   long walk), it ends with `reflex: "eat"`. First check that `observe`'s `obs.hunger`
+   is a number. If it is null, and `GET …/logs` has a `notice` that hunger is
+   unreadable, the pack's hunger component name is wrong for a SimulatedPlayer.
 10. **A death and `respawn`.** If the bot dies, its running verb ends `failed` `the bot
     died` with `died_at`. `respawn` brings it back with `restored` items, and reports
     where it died.
