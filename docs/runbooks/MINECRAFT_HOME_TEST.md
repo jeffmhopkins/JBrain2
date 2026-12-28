@@ -175,15 +175,16 @@ while `status` is `running`. Write each answer back into the plan's B1 section.
 3. **The ticking area.** `POST /api/debug/minecraft/console {"command": "tickingarea
    list"}` lists `jb_bot` around the bot. After a long `go_to` it is centered near
    where the bot stopped.
-4. **`go_to` 60 blocks of rough ground:** `{"verb": "go_to", "args": {"x": …, "z": …}}`
+4. **`go_to` 60 blocks of rough ground** (at peaceful or easy, `difficulty …` on the
+   console: at normal the unarmed bot died to zombies three times in ten minutes): `{"verb": "go_to", "args": {"x": …, "z": …}}`
    aimed about 60 blocks off. It should end `done` `arrived`. Repeat three times and note
    any `stuck` with its `at`.
 5. **`collect oak_log 5`** next to trees: `{"verb": "collect", "args": {"block": "oak_log",
    "count": 5}}`. The result's `broken` and `picked`, and `obs.inv`, should show 5 logs.
    This answers question 8's second half: note how long each break takes, and whether
    the drops were picked up.
-6. **`craft crafting_table 1`:** first `craft` `{"item": "planks", "count": 4}`, then
-   `{"item": "crafting_table", "count": 1}`. Then `place {"block": "crafting_table"}` and
+6. **`craft crafting_table 1`:** first `craft` `{"item": "planks", "count": 8}` (the
+   table takes 4 of them), then `{"item": "crafting_table", "count": 1}`. Then `place {"block": "crafting_table"}` and
    `craft {"item": "stick", "count": 4}`, `craft {"item": "wooden_pickaxe", "count": 1}`.
 7. **`say`** `{"text": "hello"}` shows in chat, and **question 7**: `{"text": "/time set
    night"}` is refused by the wrapper (400). To check what `chat()` itself does with a

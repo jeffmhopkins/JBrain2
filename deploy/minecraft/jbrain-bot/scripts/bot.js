@@ -177,13 +177,17 @@ const standAt = (dimension, col) => {
   return R.standingY(top.location.y, idAt);
 };
 
-/** A trip as hops of at most HOP_MAX blocks: each hop's height is found, a partial or
- * stalled hop is tried again shorter, and the third failure of one hop is stuck. */
-const walker = (target, arrived, tries = R.HOP_TRIES) => {
-  const s = { len: R.HOP_MAX, tries: 0, hop: null, last: false };
+/** A trip as hops of at most HOP_MAX blocks: each hop's height is found, and a partial or
+ * stalled hop is tried again bent to each side (DETOUR_TURNS), then shorter. A hop that
+ * failed every heading at `tries` lengths is stuck. */
+const walker = (target, arrived, tries = R.HOP_TRIES, turns = R.DETOUR_TURNS) => {
+  const s = { len: R.HOP_MAX, tries: 0, turn: 0, hop: null, last: false };
   const fail = (b) => {
     b.stopMoving();
     s.hop = null;
+    s.turn += 1;
+    if (s.turn < turns.length) return null;
+    s.turn = 0;
     s.tries += 1;
     s.len = R.shorter(s.len);
     return s.tries >= tries ? "stuck" : null;
@@ -192,7 +196,7 @@ const walker = (target, arrived, tries = R.HOP_TRIES) => {
     const pos = b.location;
     if (arrived(pos)) return "arrived";
     if (!s.hop) {
-      const col = R.hopToward(pos, target, s.len);
+      const col = R.hopToward(pos, target, s.len, turns[s.turn]);
       const last = col.x === target.x && col.z === target.z;
       const y = last && target.y !== undefined ? target.y : (standAt(b.dimension, col) ?? pos.y);
       const to = { x: col.x, y, z: col.z };
@@ -210,7 +214,7 @@ const walker = (target, arrived, tries = R.HOP_TRIES) => {
       // At the target's own column and still short of the goal (a block out of reach
       // from there): another hop would be zero blocks long, so it is a failed try.
       if (s.last) return fail(b);
-      Object.assign(s, { hop: null, tries: 0, len: R.HOP_MAX });
+      Object.assign(s, { hop: null, tries: 0, turn: 0, len: R.HOP_MAX });
       return null;
     }
     return outcome === "stuck" ? fail(b) : null;
@@ -312,8 +316,9 @@ const collectTask = (q, b, tick) => {
     Object.assign(s, {
       phase: "walk",
       target,
-      // One try: a block the bot can't get to is skipped, not walked at again.
-      walk: walker(stand, (p) => R.dist(p, center) <= R.REACH + 0.5, 1),
+      // One try, straight: a block the bot can't get to is skipped, not walked at again,
+      // and a detour beside a block a few steps off is no way to reach it.
+      walk: walker(stand, (p) => R.dist(p, center) <= R.REACH + 0.5, 1, [0]),
     });
     return null;
   };
@@ -439,6 +444,20 @@ const placedSpots = () => {
   }
 };
 
+const placeCheck = (b, spot) => {
+  if (!R.inWindow(protect.center, { ...spot, dim: b.dimension.id })) {
+    return { refuse: "that spot is past the area the protected points were sent for" };
+  }
+  if (R.isProtected({ ...spot, dim: b.dimension.id }, protectedPoints(b))) {
+    return { refuse: `that spot is within ${R.PROTECT_RADIUS} blocks of a protected point` };
+  }
+  if (!R.isOpen(b.dimension.getBlock(spot)?.typeId)) return { fail: "that spot isn't empty, and the bot never removes a block to place one" };
+  const below = { x: spot.x, y: spot.y - 1, z: spot.z };
+  const mine = placedSpots().some((p) => p[0] === below.x && p[1] === below.y && p[2] === below.z);
+  const touch = R.touchRefusal(b.dimension.getBlock(below)?.typeId, mine);
+  return touch ? { fail: touch } : null;
+};
+
 const placeTask = (q, b) => {
   const refusal = R.placeRefusal(q.block);
   if (refusal) return { refuse: refusal };
@@ -447,18 +466,21 @@ const placeTask = (q, b) => {
   if (!slot) return { fail: `no ${q.block} in the inventory` };
   const where = R.placeSpot(b.location, b.getViewDirection(), q.at);
   if (where.why) return { fail: where.why };
-  const spot = where.spot;
-  if (!R.inWindow(protect.center, { ...spot, dim: b.dimension.id })) {
-    return { refuse: "that spot is past the area the protected points were sent for" };
+  // "Ahead" falls back to the bot's sides and back: the first spot that passes wins, and
+  // when none does, the answer is the first spot's reason.
+  let first;
+  let spot;
+  let below;
+  for (const s of where.spots) {
+    const why = placeCheck(b, s);
+    if (!why) {
+      spot = s;
+      below = { x: s.x, y: s.y - 1, z: s.z };
+      break;
+    }
+    first ??= why;
   }
-  if (R.isProtected({ ...spot, dim: b.dimension.id }, protectedPoints(b))) {
-    return { refuse: `that spot is within ${R.PROTECT_RADIUS} blocks of a protected point` };
-  }
-  if (!R.isAir(b.dimension.getBlock(spot)?.typeId)) return { fail: "that spot isn't empty, and the bot never removes a block to place one" };
-  const below = { x: spot.x, y: spot.y - 1, z: spot.z };
-  const mine = placedSpots().some((p) => p[0] === below.x && p[1] === below.y && p[2] === below.z);
-  const touch = R.touchRefusal(b.dimension.getBlock(below)?.typeId, mine);
-  if (touch) return { fail: touch };
+  if (!spot) return first;
   toHotbar(b, slot.slot);
   const used = b.useItemInSlotOnBlock(b.selectedSlotIndex, below, Direction.Up);
   let waited = false;
@@ -470,7 +492,7 @@ const placeTask = (q, b) => {
         return null;
       }
       const got = b.dimension.getBlock(spot)?.typeId;
-      if (R.isAir(got)) return ["failed", { why: used ? "the game didn't place it" : "the game refused the placement", at: spot }];
+      if (R.isOpen(got)) return ["failed", { why: used ? "the game didn't place it" : "the game refused the placement", at: spot }];
       world.setDynamicProperty(BOT_PLACED, JSON.stringify([...placedSpots(), [spot.x, spot.y, spot.z]].slice(-PLACED_MAX)));
       return ["done", { placed: got.replace(/^minecraft:/, ""), at: spot }];
     },

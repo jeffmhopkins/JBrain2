@@ -135,19 +135,23 @@ test("go_to stands past a tree's crown, and uses a given height as it is", () =>
   assert.equal(final("g2").status, "done");
 });
 
-test("a partial hop is re-planned shorter, and the third failure is stuck", () => {
+test("a partial hop bends to each side, then is re-planned shorter, and the third length is stuck", () => {
   const bot = spawn();
   bot.fullPath = false;
   send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
-  loops(4);
-  assert.deepEqual(bot.navigations.map((n) => n.x), [16, 8, 4]);
+  loops(4 * R.DETOUR_TURNS.length);
+  const n = R.DETOUR_TURNS.length;
+  assert.equal(bot.navigations.length, 3 * n);
+  assert.deepEqual([0, n, 2 * n].map((i) => bot.navigations[i].x), [16, 8, 4]);
+  // The second try at 16 blocks is bent off the straight line.
+  assert.notEqual(Math.round(bot.navigations[1].z), 0);
   assert.deepEqual(strip(final("g")), { ev: "bot", id: "g", status: "failed", outcome: "stuck", at: { x: 0, y: 64, z: 0 } });
 });
 
 test("a hop that stops gaining fails too, and a trip that never arrives times out", () => {
   const bot = spawn();
   send({ op: "go_to", id: "g", to: { x: 50, z: 0 } });
-  sim.advance(R.HOP_TRIES * (R.STUCK_TICKS + 2 * R.LOOP_TICKS));
+  sim.advance(R.HOP_TRIES * R.DETOUR_TURNS.length * (R.STUCK_TICKS + 2 * R.LOOP_TICKS));
   assert.equal(final("g").outcome, "stuck");
   send({ op: "go_to", id: "t", to: { x: 40, z: 0 } });
   for (let t = 0; t < 40 * 5 * 20 + 100 && !final("t"); t += 30) {
@@ -307,6 +311,24 @@ test("place puts a block ahead, and refuses fire, a full spot, and a container i
   send({ op: "place", id: "on", block: "dirt", at: { x: 1, y: 65, z: 0 } });
   loops(3);
   assert.equal(final("on").status, "done");
+});
+
+test("place goes into ground cover, and past a full spot ahead to the bot's side", () => {
+  const bot = spawn();
+  protectNone();
+  bot.inventory.setItem(3, new ItemStack("minecraft:dirt", 4));
+  for (const [x, z] of [[0, -1], [1, 0], [-1, 0], [0, 1]]) sim.overworld.setBlockAt({ x, y: 63, z }, "minecraft:grass_block");
+  sim.overworld.setBlockAt({ x: 0, y: 64, z: -1 }, "minecraft:leaf_litter");
+  send({ op: "place", id: "l", block: "dirt" });
+  loops(3);
+  assert.deepEqual(strip(final("l")), { ev: "bot", id: "l", status: "done", placed: "dirt", at: { x: 0, y: 64, z: -1 } });
+  // Ahead is full now, so the next goes to the right (east, facing north).
+  send({ op: "place", id: "r", block: "dirt" });
+  loops(3);
+  assert.deepEqual(final("r").at, { x: 1, y: 64, z: 0 });
+  // An explicit spot never falls back.
+  send({ op: "place", id: "x", block: "dirt", at: { x: 0, y: 64, z: -1 } });
+  assert.match(last().why, /isn't empty/);
 });
 
 test("say speaks one cleaned line, at most once every 10 s, and never a command", () => {
