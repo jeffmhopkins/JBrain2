@@ -22,6 +22,10 @@ class Hearing(
     /** The phrases said and still waiting for their words, each time that count changes: the
      * keyboard's mic shows the box is still hearing through a pause. */
     private val waiting: (Int) -> Unit = {},
+    /** Each kept phrase once answered: its number in the listening, how long its words took after
+     * it ended, whether its line failed and it went again whole, and the trouble if it was lost. */
+    private val answered: (n: Int, tookMs: Long, again: Boolean, lost: Trouble?) -> Unit = { _, _, _, _ -> },
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : Ear.Live {
     /** The box's `POST /api/dictate`, both ways. */
     interface Box {
@@ -49,12 +53,14 @@ class Hearing(
         val all = java.io.ByteArrayOutputStream()
         val words = CompletableFuture<String?>()
         @Volatile var kept: Boolean? = null
+        @Volatile var again = false
     }
 
     private val lines: ExecutorService = Executors.newCachedThreadPool { Thread(it, "hearing-line").apply { isDaemon = true } }
     private val order: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "hearing-order").apply { isDaemon = true } }
     private var now: Phrase? = null
     private var pending = 0
+    private var kept = 0
     private val counting = Any()
 
     override fun began() {
@@ -75,13 +81,19 @@ class Hearing(
         phrase.kept = kept
         phrase.audio.add(END)
         if (!kept) return
+        val n = this.kept++
+        val ended = clock()
         count(+1)
         order.execute {
+            var lost: Trouble? = null
             val words = runCatching { phrase.words.get(ANSWER_S, TimeUnit.SECONDS) }.getOrElse { e ->
-                trouble((e.cause as? Lost)?.why ?: Trouble.UNREACHABLE)
+                lost = (e.cause as? Lost)?.why ?: Trouble.UNREACHABLE
+                trouble(lost!!)
                 null
             }
             if (!words.isNullOrBlank()) heard(words)
+            // After the words, so the note's disk write doesn't hold them up.
+            runCatching { answered(n, clock() - ended, phrase.again, lost) }
             count(-1)
         }
     }
@@ -124,6 +136,7 @@ class Hearing(
         } catch (e: Lost) {
             phrase.words.completeExceptionally(e)
         } catch (e: Exception) {
+            phrase.again = true
             line?.cancel()
             // The rest of what was said still comes, so the whole is there to send.
             while (phrase.kept == null) {
