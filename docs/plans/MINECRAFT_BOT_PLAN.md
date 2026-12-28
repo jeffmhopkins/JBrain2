@@ -312,7 +312,9 @@ What B0 found on the box shapes the body:
   It never breaks a block within 8 blocks of a protected point: every player's saved places
   (Postgres rows the backend sends the pack through `jb:config`), No-Spawn Beacons, wormhole
   gates, and every known bed and respawn point. It can't tell a natural block from one a
-  player placed, so §6 asks whether this is enough. `place` never removes anything. The bot
+  player placed, so §6 asks whether this is enough. `place` never removes anything but
+  ground cover a placement takes the place of, as it does for a player (short grass, fern,
+  dead bush, leaf litter, dry grass, one snow layer; B1a's box run, below). The bot
   opens only a chest whose spot it recorded when it placed it, and picks up only drops from
   blocks it broke in the last 30 s, never things lying near a logged death.
 - **The stable pack ignores the bot.** Everything that B0 question 3 found to see it skips
@@ -330,7 +332,7 @@ What B0 found on the box shapes the body:
   before installing, as `_install_wreck` reads its slot record. The switch clears whenever
   the mark or the flag goes. It has a debug route (`PUT /api/debug/minecraft/worlds/{slot}/bot`)
   and a `DEBUG_ACCESS.md` row.
-- **Built (B1a, 2026-12-28; not yet run on the box):**
+- **Built (B1a, 2026-12-28; run on the box the same evening, answers below):**
   - `jbrain-bot` answers `go_to`, `collect`, `craft`, `place`, `say`, `stop`, `respawn`
     and `eat`, plus `protect` (the protected points) and B0's `spawn`, `despawn` and
     `observe`. The rules are in `bot_rules.js` and the driver is a 5-tick step loop in
@@ -420,6 +422,50 @@ What B0 found on the box shapes the body:
   server restart with the bot out, the longest log line (question 6), whether `chat()` runs
   a `/` command (7), a script `/reload` (9), and `breakBlock` timing and drops (8). The
   client join (5) waits on the owner.
+- **What the box answered (2026-12-28, test world slot 4, nobody online):**
+  - **The guesses held.** The wrapper's strict line pattern matched the first spawn
+    (`done` with its `entity`). The stable pack skipped the bot: no welcome, no
+    `spawnpoint` line, no Tricorder. `jb_bot` was listed and followed the bot.
+    `obs.hunger` is a number, and the eat reflex ate bread at hunger 5.
+  - **`collect oak_log 5`** broke 5 logs in about 40 s, walking included. It picked up
+    10: the extra 5 were its own drops from a run that a zombie had cut short. A
+    SimulatedPlayer picks up any item it walks over, as a player does, so B1's rule
+    ("only drops from blocks it broke in the last 30 s") is true of what it walks *to*,
+    not of everything it ends up holding. B2b's death-drop rule is written with that in
+    mind.
+  - **`craft`** made planks, a crafting table and sticks. The pickaxe asked for a table
+    within 4 blocks, as it should. The runbook's step 6 now crafts 8 planks first,
+    because the table takes all of the first 4.
+  - **`say`** and the wrapper's refusal of a leading `/` (question 7) both held. The pack
+    never reaches `chat()` with one.
+  - **The longest line (question 6):** a 36-stack inventory gave a 956-character
+    observation, which BDS didn't cut.
+  - **A script reload (question 9):** `observe` said `no bot`, and `spawn` named the old
+    body as `removed` and restored all 36 stacks. `list` showed one body, named
+    `JB-Bot(2)`: BDS adds a number while the old name is still being freed, so nothing may
+    look the bot up by its name (nothing does; it is found by entity id).
+  - **A restart with the bot out (question 4):** the body is gone after the restart, and
+    `spawn` brings back the kept inventory.
+  - **The flee reflex** stopped a `go_to` within a second of a summoned creeper at 4
+    blocks, and the bot walked clear.
+  - **Two fixes, in the PR that wrote this:**
+    - **`go_to` failed on rough ground.** It worked over 16-block hops on open land, but a
+      straight hop into a lake, a cliff or a house came back partial at every length. 4
+      of 4 trips of 50 to 60 blocks ended `stuck`. A failed hop is now tried bent 45° and
+      90° to each side before it is halved (`DETOUR_TURNS`). The last hop, onto the target's
+      own column, isn't bent. `collect`'s short walk stays straight, and the flee reflex
+      bends too, which helps it get around what's in the way.
+    - **`place` found no empty spot on a forest floor.** Every spot near the bot held leaf
+      litter. Ground cover (short grass, fern, dead bush, leaf litter, dry grass, a snow
+      layer) now counts as open, as it does when a player places a block. "Ahead" also
+      falls back to the bot's right, left and back.
+  - **What it shows about B1b:** with nothing to fight back with, the bot died to zombies
+    three times in ten minutes: in a cave it had walked into, standing still at night,
+    and in the middle of a `collect` just after dawn. Its only reflex is to flee a creeper. B1b's `attack`, plus a
+    flee from any hostile mob at low health, comes before any trip at night. Until then, a
+    box test runs at peaceful or easy.
+  - Still to see: `go_to` across rough ground with the detours (the next box check), and
+    the client join (5), which waits on the owner.
 
 ### B1c — Strip mining
 

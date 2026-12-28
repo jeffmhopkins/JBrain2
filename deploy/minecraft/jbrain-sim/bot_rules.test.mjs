@@ -74,6 +74,13 @@ test("a long trip is hops of at most 16 blocks, a failed hop is shorter, and the
   assert.deepEqual(r.hopToward({ x: 0, z: 0 }, { x: 60, z: 0 }), { x: 16, z: 0 });
   assert.deepEqual(r.hopToward({ x: 0, z: 0 }, { x: 0, z: -60 }, 8), { x: 0, z: -8 });
   assert.deepEqual([r.shorter(16), r.shorter(8), r.shorter(4), r.shorter(2)], [8, 4, 2, 2]);
+  // A detour bends the hop off the straight line, at the same length, even near the end.
+  const round = (c) => ({ x: Math.round(c.x * 100) / 100, z: Math.round(c.z * 100) / 100 });
+  assert.deepEqual(round(r.hopToward({ x: 0, z: 0 }, { x: 60, z: 0 }, 16, 90)), { x: 0, z: 16 });
+  assert.deepEqual(round(r.hopToward({ x: 0, z: 0 }, { x: 60, z: 0 }, 16, -90)), { x: 0, z: -16 });
+  assert.deepEqual(round(r.hopToward({ x: 0, z: 0 }, { x: 4, z: 0 }, 16, 90)), { x: 0, z: 4 });
+  assert.deepEqual(r.DETOUR_TURNS[0], 0);
+  assert.deepEqual(r.hopToward({ x: 3, z: 3 }, { x: 3, z: 3 }, 16, 45), { x: 3, z: 3 });
   assert.equal(r.goToTicks({ x: 0, y: 64, z: 0 }, { x: 10, z: 0 }), 10 * 5 * 20);
   assert.equal(r.goToTicks({ x: 0, y: 64, z: 0 }, { x: 1000, z: 0 }), 180 * 20);
   assert.equal(r.goToTicks({ x: 0, y: 64, z: 0 }, { x: 0, y: 64, z: 0 }), 2 * 5 * 20);
@@ -210,9 +217,18 @@ test("place refuses fire, explosives and buckets, and never touches what it didn
   assert.match(r.touchRefusal("minecraft:water", false), /nothing solid/);
   assert.equal(r.touchRefusal("minecraft:dirt", false), null);
   const pos = { x: 0.5, y: 64, z: 0.5 };
-  assert.deepEqual(r.placeSpot(pos, { x: 0, y: 0, z: -1 }, "ahead"), { spot: { x: 0, y: 64, z: -1 } });
-  assert.deepEqual(r.placeSpot(pos, { x: 0.9, y: 0, z: 0.1 }, "ahead"), { spot: { x: 1, y: 64, z: 0 } });
-  assert.deepEqual(r.placeSpot(pos, { x: 0, y: 0, z: 1 }, { x: 1, y: 64, z: 1 }), { spot: { x: 1, y: 64, z: 1 } });
+  // Ahead, then right, left and behind.
+  assert.deepEqual(r.placeSpot(pos, { x: 0, y: 0, z: -1 }, "ahead"), {
+    spot: { x: 0, y: 64, z: -1 },
+    spots: [{ x: 0, y: 64, z: -1 }, { x: 1, y: 64, z: 0 }, { x: -1, y: 64, z: 0 }, { x: 0, y: 64, z: 1 }],
+  });
+  assert.deepEqual(r.placeSpot(pos, { x: 0.9, y: 0, z: 0.1 }, "ahead").spot, { x: 1, y: 64, z: 0 });
+  assert.deepEqual(r.placeSpot(pos, { x: 0, y: 0, z: 1 }, { x: 1, y: 64, z: 1 }), {
+    spot: { x: 1, y: 64, z: 1 },
+    spots: [{ x: 1, y: 64, z: 1 }],
+  });
+  for (const open of ["air", "leaf_litter", "short_grass", "snow_layer"]) assert.equal(r.isOpen(`minecraft:${open}`), true, open);
+  for (const shut of ["dirt", "water", "oak_log", "poppy", "tall_grass"]) assert.equal(r.isOpen(`minecraft:${shut}`), false, shut);
   assert.match(r.placeSpot(pos, { x: 0, y: 0, z: 1 }, { x: 9, y: 64, z: 0 }).why, /isn't next to/);
   assert.match(r.placeSpot(pos, { x: 0, y: 0, z: 1 }, { x: 0, y: 65, z: 0 }).why, /standing there/);
 });

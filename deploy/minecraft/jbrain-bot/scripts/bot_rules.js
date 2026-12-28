@@ -30,8 +30,12 @@ export const STUCK_MOVE = 0.5;
 // B0 saw navigateToLocation arrive for every target 10 to 20 blocks away and refuse
 // every one 25 or more: a long trip is a chain of hops no longer than this.
 export const HOP_MAX = 16;
-// A hop that fails this many times (each re-planned at half the length) is stuck.
+// A hop that fails at this many lengths (each half the last) is stuck.
 export const HOP_TRIES = 3;
+// The headings tried at each length before it is halved, in degrees off the straight line.
+// On the box (2026-12-28) a straight hop into a lake, a cliff or a house failed at every
+// length, so a trip needs to bend around what's in the way.
+export const DETOUR_TURNS = [0, 45, -45, 90, -90];
 // 5 s a block of the straight-line distance, at most 180 s.
 export const GO_TO_S_PER_BLOCK = 5;
 export const GO_TO_MAX_S = 180;
@@ -218,11 +222,17 @@ export const goToTicks = (from, to) =>
 
 /** The next hop's column: the target itself when it is close, else the point `len`
  * blocks along the straight line to it. */
-export const hopToward = (from, to, len = HOP_MAX) => {
+export const hopToward = (from, to, len = HOP_MAX, turn = 0) => {
   const d = flat(from, to);
-  if (d <= len) return { x: to.x, z: to.z };
-  const k = len / d;
-  return { x: from.x + (to.x - from.x) * k, z: from.z + (to.z - from.z) * k };
+  if ((turn === 0 && d <= len) || d === 0) return { x: to.x, z: to.z };
+  const step = Math.min(len, d);
+  const a = (turn * Math.PI) / 180;
+  const ux = (to.x - from.x) / d;
+  const uz = (to.z - from.z) / d;
+  return {
+    x: from.x + step * (ux * Math.cos(a) - uz * Math.sin(a)),
+    z: from.z + step * (ux * Math.sin(a) + uz * Math.cos(a)),
+  };
 };
 
 /** A failed hop is tried again at half the length, never under 2 blocks. */
@@ -230,6 +240,11 @@ export const shorter = (len) => Math.max(2, Math.floor(len / 2));
 
 const LEAVES = /_leaves$/;
 const AIRS = new Set(["air", "cave_air", "void_air", "light_block", "structure_void"]);
+// Ground cover a placement takes the place of, as the game does for a player. On the box
+// a forest floor was leaf litter wherever the bot stood, so no spot was ever empty.
+const COVER = new Set([
+  "short_grass", "fern", "dead_bush", "leaf_litter", "short_dry_grass", "snow_layer",
+]);
 
 /** The height to stand at in a column: above its topmost block, looking past leaves (a
  * tree's crown is no place to walk to) and the air between them. `idAt(y)` reads the
@@ -468,6 +483,9 @@ export const touchRefusal = (id, placedByBot) => {
 
 export const isAir = (id) => AIRS.has(bare(id));
 
+/** A spot a block can go into: air, or ground cover the placement replaces. */
+export const isOpen = (id) => AIRS.has(bare(id)) || COVER.has(bare(id));
+
 const CARDINAL = [
   { name: "south", dx: 0, dz: 1 },
   { name: "west", dx: -1, dz: 0 },
@@ -481,12 +499,17 @@ export const facing = (view) => {
   return view.z > 0 ? CARDINAL[0] : CARDINAL[2];
 };
 
-/** The block to place into: one ahead of the bot, or a given one next to it. */
+/** The blocks to place into, best first: ahead of the bot and then its right, left and
+ * behind, or one given spot next to it. */
 export const placeSpot = (pos, view, at) => {
   const here = { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) };
   if (at === "ahead") {
-    const f = facing(view);
-    return { spot: { x: here.x + f.dx, y: here.y, z: here.z + f.dz } };
+    const i = CARDINAL.indexOf(facing(view));
+    const spots = [0, 1, 3, 2].map((k) => {
+      const f = CARDINAL[(i + k) % 4];
+      return { x: here.x + f.dx, y: here.y, z: here.z + f.dz };
+    });
+    return { spot: spots[0], spots };
   }
   const spot = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
   if (dist({ x: pos.x, y: pos.y, z: pos.z }, { x: spot.x + 0.5, y: spot.y, z: spot.z + 0.5 }) > PLACE_REACH) {
@@ -495,7 +518,7 @@ export const placeSpot = (pos, view, at) => {
   if (spot.x === here.x && spot.z === here.z && (spot.y === here.y || spot.y === here.y + 1)) {
     return { why: "the bot is standing there" };
   }
-  return { spot };
+  return { spot, spots: [spot] };
 };
 
 // ---- food and reflexes ----------------------------------------------------------------
