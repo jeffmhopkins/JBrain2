@@ -87,7 +87,8 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   placed hearing inside a subject-less fence is an arrival and one past its 50 m buffer a departure;
   a fix worse than 100 m says nothing. The box knows no location of its own, so it stands at the
   saved place named Home: its hearings carry Home's center (accuracy: Home's radius) so home Tiles
-  show on the map, and they put the Tile at Home and outside every other place. Silence is a
+  show on the map (Tiles within 15 m of each other share one square, every name listed beside
+  it and each name its own tap target), and they put the Tile at Home and outside every other place. Silence is a
   departure only from Home, and only after 20 minutes of a box that kept scanning (a gap in its
   scans restarts the count, and a Tile the scan heard is never gone); elsewhere silence just means
   the phone walked away. A hearing older than a Tile's state at a place (a phone's backlog) changes
