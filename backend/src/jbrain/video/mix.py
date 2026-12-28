@@ -31,7 +31,7 @@ import math
 import re
 import tempfile
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -40,6 +40,7 @@ import numpy as np
 import structlog
 
 from jbrain.media import AV_FORMATS, INPUT_PROTOCOLS, run_media_proc
+from jbrain.music.levels import body_span, clock
 from jbrain.video import page_root
 
 log = structlog.get_logger(__name__)
@@ -73,6 +74,29 @@ DUCK_RISE_DB_S = 15.0
 DUCK_JOIN_S = 1.5
 # A bed shorter than this is a sound effect: measured or not, it is left as written.
 MIN_BED_S = 6.0
+# Crossfades between beds laid back to back (a track repeated to fill a longer video, or one
+# song after another). A song fades in and out on its own, so a plain join dips to silence for
+# as long as both fades take; instead the earlier bed stops where its fade-out would begin and
+# the later one starts where its fade-in has finished, the two overlapping by the crossfade on
+# equal-power curves, so the level holds through the seam. A page sets the overlap with
+# `data-crossfade="<seconds>"` on the later bed, or keeps its join as written with "off"; a bed
+# it starts earlier on purpose (more than `SEAM_JOIN_S` before the other ends) is its own mix.
+CROSSFADE_S = 4.0
+MIN_CROSSFADE_S = 0.5
+MAX_CROSSFADE_S = 15.0
+SEAM_JOIN_S = 1.0
+# Plays the mix adds at most so a chain of repeats reaches its end (`_crossfade`).
+MAX_ADDED_PLAYS = 60
+# The most of either song a seam passes over as fade; more under the body is quiet music.
+MAX_FADE_S = 20.0
+# Less than this skipped on both sides is no fade: a seamless loop (`make_loop`) joins as is, and
+# a crossfade would only move its bars.
+NO_FADE_S = 0.5
+# A song whose body is shorter than this is a short loop: crossing inside it would cost most of
+# each play, so its joins stay as written.
+MIN_SEAM_BODY_S = 3 * CROSSFADE_S
+# The bottom of a crossfade's curve: silent, as a lane point HyperFrames can multiply by.
+XFADE_FLOOR_DB = -60.0
 # Static gain clamps: HyperFrames' data-volume tops out at 3.98 (+12 dB).
 MAX_GAIN_DB = 12.0
 MIN_GAIN_DB = -24.0
@@ -292,6 +316,14 @@ def _set_attr(tag: str, name: str, value: str) -> str:
     return f"{tag[:at]} {quoted}{tag[at:]}"
 
 
+def _drop_attr(tag: str, name: str) -> str:
+    pattern = re.compile(
+        rf"""\s{re.escape(name)}(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?(?=[\s/>])""",
+        re.IGNORECASE,
+    )
+    return pattern.sub("", tag)
+
+
 def _float(value: str | None) -> float | None:
     if value is None:
         return None
@@ -321,6 +353,9 @@ class _Clip:
     length: float | None
     media_start: float
     volume: float
+    # Seconds of crossfade at the clip's start and end (`_crossfade`).
+    xf_in: float = 0.0
+    xf_out: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -480,16 +515,261 @@ def lane_points(times: np.ndarray, db: np.ndarray) -> list[dict[str, float]]:
     return [{"t": round(float(times[i]), 2), "v": round(_volume(float(db[i])), 4)} for i in keep]
 
 
+def bed_body(loud: Loudness) -> tuple[float, float]:
+    """Where a measured bed's music has faded in and starts to fade out, in file seconds. Its
+    whole length when it has no body to speak of. A short-term reading covers the 3 s before
+    it ends, so the curve is moved back 1.5 s to sit on the music it heard; the meter reads
+    nothing until its first 3 s are in, so those frames take its first reading, and a body
+    that runs to the last reading runs to the file's end."""
+    short = np.array(loud.short, dtype=np.float64)
+    finite = np.flatnonzero(np.isfinite(short))
+    first = int(finite[0]) if finite.size else 0
+    if 0 < first <= round(3.0 / STEP_S):
+        short[:first] = short[first]
+    span = body_span(short, STEP_S)
+    if span is None:
+        return 0.0, loud.seconds
+    start, end = span
+    start = 0.0 if start <= (first + 1) * STEP_S else max(0.0, start - 1.5)
+    end = loud.seconds if end >= loud.seconds - STEP_S else max(0.0, end - 1.5)
+    return start, end
+
+
+def _rate(c: _Clip) -> float:
+    return _float(c.attrs.get("data-playback-rate")) or 1.0
+
+
+def _seam_length(b: _Clip) -> float | None:
+    """The crossfade `b` asks for, CROSSFADE_S when it asks for none, None for "off"."""
+    raw = b.attrs.get("data-crossfade", "").strip().lower()
+    if raw in ("off", "none", "no", "false"):
+        return None
+    asked = _float(raw)
+    if asked is None:
+        return CROSSFADE_S
+    return min(MAX_CROSSFADE_S, max(MIN_CROSSFADE_S, asked))
+
+
+def _bar_at_or_before(bars: Sequence[float], t: float, floor: float) -> float:
+    """The last bar line at or before `t` and not before `floor`; `t` when none is."""
+    best = [b for b in bars if floor <= b <= t + 1e-6]
+    return best[-1] if best else t
+
+
+def _bar_at_or_after(bars: Sequence[float], t: float, ceiling: float) -> float:
+    best = [b for b in bars if t - 1e-6 <= b <= ceiling]
+    return best[0] if best else t
+
+
+_CLOSE_AUDIO = re.compile(r"\s*</audio\s*>", re.IGNORECASE)
+
+
+def _again(page: str, b: _Clip, n: int, start: float, length: float) -> _Clip | None:
+    """One more play of `b`'s file from its top, right after it: how a chain whose repeats
+    lost time to their crossfades still reaches the end the page wrote. A new element right
+    after `b`'s (a zero-width span the rewrite fills); None when `b` has no closing tag to
+    put it after, since it would land inside `b`."""
+    if b.span[0] == b.span[1]:
+        at = b.span[1]  # itself an added play, closed in its own tag
+    elif (close := _CLOSE_AUDIO.match(page, b.span[1])) is not None:
+        at = close.end()
+    else:
+        return None
+    base = re.sub(r"-again\d+$", "", b.attrs.get("id", "track"))
+    tag = _set_attr(b.tag, "id", f"{base}-again{n}")
+    for name in ("data-automation", "data-media-start", "data-playback-start", "data-fade-in"):
+        tag = _drop_attr(tag, name)
+    tag = _set_attr(_set_attr(tag, "data-start", f"{start:.2f}"), "data-duration", f"{length:.2f}")
+    fade = b.attrs.get("data-fade-out")
+    if fade is not None:
+        # The page's last play faded at its end; this one is the last play now.
+        tag = _set_attr(tag, "data-fade-out", fade)
+    if not tag.endswith("</audio>"):
+        tag += "</audio>"
+    return _Clip(
+        tag=tag,
+        span=(at, at),
+        attrs=_attrs(tag),
+        loud=b.loud,
+        voice=False,
+        start=start,
+        length=length,
+        media_start=0.0,
+        volume=b.volume,
+    )
+
+
+def _crossfade(page: str, clips: list[_Clip], bars: Mapping[str, Sequence[float]]) -> list[str]:
+    """Overlap every pair of beds laid back to back so they crossfade inside their music, not
+    through both songs' fades (owner, 2026-12-28: a repeated track left long quiet stretches
+    at each repeat). The first bed's fade-in and the last one's fade-out, the video's own start
+    and end, are left as the songs wrote them. Where a file's bar lines are known (`bars`,
+    by src) both sides of a seam start on a bar, so the two plays are in step through it.
+
+    Each seam plays less of the songs than the page laid end to end, so a chain that comes up
+    short of where the page had its music end gets one more play of its last file. Edits the
+    clips and their tags in place, and appends any added play to `clips`."""
+    long_srcs = {
+        c.attrs.get("src") for c in clips if not c.voice and (c.length or 0.0) >= MIN_BED_S
+    }
+    beds = sorted(
+        (
+            c
+            for c in clips
+            if not c.voice
+            and c.start is not None
+            and c.length
+            and "data-automation" not in c.attrs
+            # A sound effect at a join is not one of the songs it joins.
+            and (c.length >= MIN_BED_S or c.attrs.get("src") in long_srcs)
+        ),
+        key=lambda c: c.start or 0.0,
+    )
+    # Found on the page as written, then worked in order: a bed cut short moves the next seam.
+    pairs = [
+        (a, b)
+        for a, b in zip(beds, beds[1:], strict=False)
+        if a.start is not None
+        and a.length is not None
+        and b.start is not None
+        and abs(b.start - (a.start + a.length)) <= SEAM_JOIN_S
+    ]
+    nexts = {id(a) for a, _ in pairs}
+    # Where each play's music ended as the page wrote it: what a chain must still reach.
+    written_end = {id(c): (c.start or 0.0) + (c.length or 0.0) for c in beds}
+    moved: set[int] = set()  # plays that now end before they did, by a seam or a shift
+    lines: list[str] = []
+    added = 0
+    while pairs:
+        a, b = pairs.pop(0)
+        said = _seam(a, b, bars)
+        if _seam_length(b) is None:
+            lines.append(
+                f"{b.attrs.get('id', '?')}: data-crossfade=off, its join with"
+                f" {a.attrs.get('id', '?')} left as written"
+            )
+        if said is None and b.start is not None and a.start is not None and a.length:
+            # No crossfade here; if an earlier seam moved `a`, `b` follows it straight on
+            # rather than leaving a hole where the page had none.
+            gap = b.start - (a.start + a.length)
+            if id(a) in moved and gap > 0.05:
+                _shift(b, -gap)
+                moved.add(id(b))
+        elif said is not None:
+            lines.append(said)
+            moved.update((id(a), id(b)))
+        if b.start is None or b.length is None:
+            continue
+        short = written_end.get(id(b), 0.0) - (b.start + b.length)
+        if short <= SEAM_JOIN_S or id(b) in nexts or b.loud is None:
+            continue
+        if added >= MAX_ADDED_PLAYS:
+            lines.append(
+                f"{b.attrs.get('id', '?')}: the music ends {short:.1f} s before the page had it"
+            )
+            continue
+        more = _again(page, b, added + 1, b.start + b.length, short)
+        if more is None:
+            continue
+        added += 1
+        clips.append(more)
+        written_end[id(more)] = b.start + b.length + short
+        nexts.add(id(b))
+        pairs.append((b, more))
+        lines.append(f"{more.attrs.get('id')}: one more play, so the music reaches its end")
+    return lines
+
+
+def _shift(b: _Clip, by: float) -> None:
+    """`b` moved by `by` seconds and lengthened by as much, so it still ends where it did (as
+    far as its file runs)."""
+    if b.start is None or b.length is None:
+        return
+    # Unmeasured, its file's length is unknown, so it keeps the length the page gave it.
+    length = b.length if b.loud is None else min(b.length - by, b.loud.seconds - b.media_start)
+    b.start, b.length = b.start + by, max(0.0, length)
+    b.tag = _set_attr(
+        _set_attr(b.tag, "data-start", f"{b.start:.2f}"), "data-duration", f"{b.length:.2f}"
+    )
+
+
+def _seam(a: _Clip, b: _Clip, bars: Mapping[str, Sequence[float]]) -> str | None:
+    """Crossfade `b` in from `a`, editing both; what was done, or None when this join can't be
+    one (turned off, unmeasured, played at another rate, too little music)."""
+    name_a, name_b = a.attrs.get("id", "?"), b.attrs.get("id", "?")
+    want = _seam_length(b)
+    if want is None:
+        return None
+    if a.loud is None or b.loud is None or not len(a.loud.short) or not len(b.loud.short):
+        return None
+    if abs(_rate(a) - 1.0) > 1e-6 or abs(_rate(b) - 1.0) > 1e-6:
+        return None
+    if a.start is None or a.length is None or b.start is None or b.length is None:
+        return None
+    a_end = a.media_start + a.length
+    a_body, b_body = bed_body(a.loud), bed_body(b.loud)
+    # A stretch longer than MAX_FADE_S under the body is the song's own quiet music, not a fade.
+    a_cut = max(min(a_end, a_body[1]), a_end - MAX_FADE_S)
+    b_in = min(max(b.media_start, b_body[0]), b.media_start + MAX_FADE_S)
+    if a_end - a_cut < NO_FADE_S and b_in - b.media_start < NO_FADE_S:
+        return None  # no fade on either side: a seamless loop's join, already right
+    if min(a_body[1] - a_body[0], b_body[1] - b_body[0]) < MIN_SEAM_BODY_S:
+        return None  # too little music to cross inside: the join stays as written
+    x = min(want, (a_cut - a.media_start) / 3)
+    bars_a, bars_b = bars.get(a.attrs.get("src", ""), ()), bars.get(b.attrs.get("src", ""), ())
+    if bars_a and bars_b:
+        # The crossfade starts on a bar in both: the earlier play is cut a bar line plus the
+        # crossfade in, and the later one starts at the first bar past its fade-in.
+        a_cut = _bar_at_or_before(bars_a, a_cut - x, a.media_start + x) + x
+        b_in = _bar_at_or_after(bars_b, b_in, b.loud.seconds - 2 * x)
+    plays_a = a_cut - a.media_start
+    b_start = a.start + plays_a - x
+    b_len = min(b.start + b.length - b_start, b.loud.seconds - b_in)
+    if b_len < x + MIN_CROSSFADE_S or x < MIN_CROSSFADE_S:
+        return None
+    skipped_out, skipped_in = a_end - a_cut, b_in - b.media_start
+    a.length, a.xf_out = plays_a, x
+    a.tag = _drop_attr(_set_attr(a.tag, "data-duration", f"{plays_a:.2f}"), "data-fade-out")
+    b.start, b.media_start, b.length, b.xf_in = b_start, b_in, b_len, x
+    tag = _drop_attr(_drop_attr(b.tag, "data-fade-in"), "data-playback-start")
+    tag = _set_attr(tag, "data-start", f"{b_start:.2f}")
+    tag = _set_attr(tag, "data-media-start", f"{b_in:.2f}")
+    b.tag = _set_attr(tag, "data-duration", f"{b_len:.2f}")
+    return (
+        f"{name_b}: crossfades in from {name_a} over {x:g} s at {clock(b_start)},"
+        f" past {name_a}'s {skipped_out:.1f} s fade-out and its own {skipped_in:.1f} s fade-in"
+    )
+
+
+def crossfade_db(times: np.ndarray, length: float, xf_in: float, xf_out: float) -> np.ndarray:
+    """The equal-power ramps a clip's crossfades add: up over its first `xf_in` seconds, down
+    over its last `xf_out`. Power sums to one through a seam, so the level holds."""
+    gain = np.ones_like(times)
+    if xf_in > 0:
+        rising = times < xf_in
+        gain[rising] = np.sin(0.5 * np.pi * times[rising] / xf_in)
+    if xf_out > 0:
+        falling = times > length - xf_out
+        gain[falling] *= np.cos(0.5 * np.pi * (times[falling] - (length - xf_out)) / xf_out)
+    with np.errstate(divide="ignore"):
+        return np.maximum(XFADE_FLOOR_DB, 20 * np.log10(np.clip(gain, 0.0, 1.0)))
+
+
 def _chain(chain: dict[str, Any]) -> str:
     return json.dumps(chain, separators=(",", ":"))
 
 
 def mix_page(
-    page: str, loudness: Mapping[str, Loudness | None], *, target: float = TARGET_LUFS
+    page: str,
+    loudness: Mapping[str, Loudness | None],
+    *,
+    target: float = TARGET_LUFS,
+    bars: Mapping[str, Sequence[float]] | None = None,
 ) -> tuple[str, MixReport]:
     """The page with its mix written in. `loudness` maps an `<audio>` src (as the page writes
-    it) to that file's reading, None where it could not be read. Pure, so tests need no
-    ffmpeg."""
+    it) to that file's reading, None where it could not be read; `bars` maps a src to its bar
+    lines in file seconds, where they are known, so a crossfade lands on the bar. Pure, so
+    tests need no ffmpeg."""
     visible = page_root.visible(page)
     root = page_root.find_root(page)
     if root is None:
@@ -520,11 +800,22 @@ def mix_page(
             continue  # read, and silent
         voices.append((c.start, c.start + c.length, level))
 
+    lines += _crossfade(page, clips, bars or {})
+    # A short play of a file the page also plays at length is a tail of that music, not a
+    # sound effect, and is gained like the rest of it.
+    long_srcs = {c.attrs.get("src") for c in clips if not c.voice and (c.length or 0) >= MIN_BED_S}
+    for i, c in enumerate(clips):
+        if c.xf_in or c.xf_out or c.span[0] == c.span[1]:
+            new_tags[i] = c.tag
     for i, c in enumerate(clips):
         if c.voice:
             continue
         name = c.attrs.get("id", "?")
-        if c.length is None or c.length < MIN_BED_S or c.start is None:
+        # An added play is the music, however short: it is gained like the play before it.
+        crossfaded = (
+            bool(c.xf_in or c.xf_out) or c.span[0] == c.span[1] or c.attrs.get("src") in long_srcs
+        )
+        if c.length is None or c.start is None or (c.length < MIN_BED_S and not crossfaded):
             continue
         tag = c.tag
         gain = _static_db(c.loud, target)
@@ -550,6 +841,8 @@ def mix_page(
             if e > c.start and s < c.start + c.length
         ]
         duck = duck_db(spans, times, bed_level) if spans else np.zeros_like(times)
+        if crossfaded:
+            duck = duck + crossfade_db(times, c.length, c.xf_in, c.xf_out)
         points = lane_points(times, curve + duck)
         if points:
             if points[0]["t"] > 0:
@@ -562,7 +855,9 @@ def mix_page(
         lines.append(f"{name}: bed {gain:+.1f} dB{ride}{ducked}")
 
     out = page
-    for i in sorted(new_tags, reverse=True):
+    # From the page's end back, so each edit leaves the offsets before it true; an added play
+    # sits at its bed's end, after the bed itself, and each one after the play it follows.
+    for i in sorted(new_tags, key=lambda i: (clips[i].span, i), reverse=True):
         a, b = clips[i].span
         out = out[:a] + new_tags[i] + out[b:]
 
@@ -584,7 +879,11 @@ def mix_page(
 
 
 async def apply_mix(
-    page: str, files: dict[str, bytes], *, stored: Mapping[str, tuple[str, Path]] | None = None
+    page: str,
+    files: dict[str, bytes],
+    *,
+    stored: Mapping[str, tuple[str, Path]] | None = None,
+    bars: Mapping[str, Sequence[float]] | None = None,
 ) -> tuple[str, MixReport]:
     """`mix_page` with every `<audio>` file the project holds measured (cached by content).
     `stored` maps a project path to its blob's (sha, file) where the bytes are already on
@@ -612,7 +911,7 @@ async def apply_mix(
                 return None
 
     loudness = dict(zip(srcs, await asyncio.gather(*(one(s) for s in srcs)), strict=True))
-    out, report = mix_page(page, loudness)
+    out, report = mix_page(page, loudness, bars=bars)
     if report.lines:
         log.info("video.mix", lines=list(report.lines))
     return out, report

@@ -324,9 +324,11 @@ SILENT = (
 )
 
 
-@pytest.mark.parametrize(("track_s", "plays", "fade"), [(75.0, "70", True), (60.0, "60", False)])
+@pytest.mark.parametrize(
+    ("track_s", "plays", "again"), [(75.0, "70", False), (60.0, "60", True), (70.0, "70", False)]
+)
 async def test_a_page_with_no_audio_gets_the_chats_track(
-    track_s: float, plays: str, fade: bool
+    track_s: float, plays: str, again: bool
 ) -> None:
     # A song video's hand-written page left its <audio> out and rendered mute on the box.
     blobs = MemBlobs()
@@ -339,7 +341,10 @@ async def test_a_page_with_no_audio_gets_the_chats_track(
     root_end = root.end
     assert page[root_end:].startswith('<audio id="track" src="assets/track.mp3"')
     assert f'data-start="0" data-duration="{plays}" data-volume="1"' in page
-    assert ("data-fade-out" in page) is fade
+    # A track shorter than the page plays again (the mix crossfades the join); the play the
+    # page's end cuts short fades out, and a track that ends with the page needs no fade.
+    assert ('id="track2"' in page) is again
+    assert ("data-fade-out" in page) is (track_s != 70.0)
 
 
 @pytest.mark.parametrize(

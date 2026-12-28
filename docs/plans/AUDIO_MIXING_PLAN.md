@@ -1,6 +1,6 @@
 # Audio mixing for generated videos: loudness, riding, ducking, a limiter, and a check
 
-> **Status:** In progress · **Last verified:** 2026-12-21 — M0 measured, M1 and M2 built in one PR (`video/mix.py`, the `audio_check` column, the card's sound line); M3 is tuning real videos on the box · **Waves:** M0✅ M1✅ M2✅ M3◻️
+> **Status:** In progress · **Last verified:** 2026-12-28 — M0 measured, M1 and M2 built in one PR (`video/mix.py`, the `audio_check` column, the card's sound line); M3 is tuning real videos on the box · **Waves:** M0✅ M1✅ M2✅ M3◻️
 
 Jeff (2026-12-21): "We need to add audio effects for video generation capability. Specifically
 looking for compression, agc, ducking, mixing over time etc. This way we can generate a
@@ -164,6 +164,33 @@ so the root's rewrite stays whole; one loud frame makes a shallow dip, not a ful
 **Known limits.** `data-start` is read as composition time, so audio inside a nested
 sub-composition, or a bed inside an `<hf-audio-group>` bus (one automation clock for the
 group), would get its duck spans misplaced; recipes and Jerv's pages use neither today.
+
+**Crossfading repeats (2026-12-28).** Jeff: a generated track fades in and out, and a video
+longer than it repeated the track back to back, so every repeat sat through a long fade-out and
+fade-in. Now:
+- `music.levels.body_span` finds a track's body, where its fade-in has finished and its
+  fade-out begins (the 1 s average within 3 dB of its 70th-percentile level). `video_assets`
+  stores it as the track's `body_s` and says it in words, with how to repeat the track.
+- `mix._crossfade` takes every pair of beds laid back to back (within 1 s) and overlaps them
+  inside the music: the earlier one stops where its fade-out would begin, the later one starts
+  past its fade-in, and the two cross on equal-power curves (4 s by default) written into each
+  bed's volume lane, so the level holds. Where the track's bars are known (the manifest's
+  downbeats, passed by `render.build_project`), both sides of the crossfade start on a bar so the
+  two plays are in step. The later copy runs longer to keep the music's end where the page had
+  it; when its file runs out, the mix adds one more play, so a chain of repeats still reaches the
+  video's end. The first bed's fade-in and the last one's fade-out are left alone.
+  `data-crossfade="S"` (0.5-15 s) on the later bed sets the overlap, `"off"` keeps the join; an
+  overlap the page wrote itself is its own, and a short sound effect at a join is not a seam.
+  A join that can't crossfade (turned off, a song that couldn't be measured) follows the play
+  before it straight on, so a moved play never leaves a hole. A seam passes over at most 20 s of
+  either song as fade; more than that under the body is the song's own quiet music. A seamless
+  loop (no fade at either side of the join, as `make_loop` writes them) and a song with under
+  12 s of body keep their joins as written.
+- The recipes and `with_track` play the track again, back to back, for as long as the video
+  outruns it, so the mix crossfades their repeats too. The slideshow's cut grid past the first
+  play continues the track's bar spacing, which the bar-aligned seams keep close to in step.
+  Effects that react to the music's loudness and bands (`window.__audio`) read one play of the
+  file by video time, so past the first seam they follow the wrong part of the song.
 
 **M3, next:** real asks through the debug console (a narrated story over an ACE-Step track,
 an owner MP3 music video, a hand-written page), heard on the owner's phone, and carve if it

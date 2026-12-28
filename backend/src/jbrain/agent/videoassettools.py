@@ -50,7 +50,7 @@ from jbrain.agent.narrationjobs import NarrationJob, NarrationJobs, where
 from jbrain.db.session import scoped_session
 from jbrain.media import INPUT_PROTOCOLS, probe_duration_s, run_media_proc
 from jbrain.music import levels
-from jbrain.video import audio_data, narration
+from jbrain.video import audio_data, mix, narration
 from jbrain.video.recipes import AUTO_CAP_S
 from jbrain.video.render import MAX_ENTRIES
 
@@ -519,6 +519,10 @@ def build_video_asset_handlers(
         )
         if levels.problem(heard) is not None:
             entry["silences"] = [[s.start_s, s.end_s] for s in heard.silences]
+        # Where its fade-in ends and its fade-out begins, so a page that repeats the track
+        # (or follows it with another) knows where the overlap belongs.
+        if (body := heard.body()) is not None:
+            entry["body_s"] = list(body)
         return entry
 
     async def _speak(
@@ -804,7 +808,7 @@ def _track_line(track: dict[str, Any]) -> str:
     downbeats = [float(d) for d in track.get("downbeats") or []]
     confidence = float(track.get("downbeat_confidence") or 0)
     head = f"Track: {track['name']} {duration:.1f} s ({_clock(duration)})"
-    silence = _silence_words(track, duration)
+    silence = _silence_words(track, duration) + _fade_words(track, duration)
     if bpm <= 0:
         return f"{head}, no steady beat (recipes cut evenly).{silence}"
     gaps = [b - a for a, b in zip(downbeats, downbeats[1:], strict=False)]
@@ -821,6 +825,31 @@ def _track_line(track: dict[str, Any]) -> str:
     return (
         f"{head}, {bpm:g} BPM, {len(downbeats)} bars, downbeat confidence {confidence:.2f}"
         f"{trust}; bar every {bar_s:.2f} s; bars at {shown}{more} s.{lyrics}{silence}"
+    )
+
+
+def _fade_words(track: dict[str, Any], duration: float) -> str:
+    """Where the track fades, and how a page repeats it: back to back, which the mix turns into
+    a crossfade inside the music (`video.mix._crossfade`). Said for every track, since a
+    generated one fades at both ends and a video often outruns it."""
+    body = track.get("body_s")
+    if not isinstance(body, list) or len(body) != 2:
+        return ""
+    start, end = float(body[0]), float(body[1])
+    fades = []
+    if start >= 0.5:
+        fades.append(f"fades in until {levels.clock(start)}")
+    if end <= duration - 0.5:
+        fades.append(f"starts fading out at {levels.clock(end)}")
+    said = f" Its music {' and '.join(fades)}." if fades else " It has no fade at either end."
+    return said + (
+        " To fill a longer video, play it again back to back (each copy's data-start where the"
+        " last one's data-duration ends) and don't overlap them yourself: the mix overlaps each"
+        f" join inside the music, past both fades and on the bar, with a {mix.CROSSFADE_S:g} s"
+        " crossfade, and adds a play if the joins leave the music short of its end."
+        ' data-crossfade="S" on the later copy sets that overlap'
+        f" ({mix.MIN_CROSSFADE_S:g}-{mix.MAX_CROSSFADE_S:g} s; longer suits slow music), and"
+        ' data-crossfade="off" keeps a join as written.'
     )
 
 

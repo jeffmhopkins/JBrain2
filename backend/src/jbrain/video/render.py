@@ -60,6 +60,7 @@ from jbrain.storage import BlobStore
 from jbrain.video import finish, page_root
 from jbrain.video.audio_data import (
     AUDIO_DATA_PATH,
+    DOWNBEAT_TRUST,
     JB_AUDIO_PATH,
     JB_FX_PATH,
     jb_audio_js,
@@ -514,7 +515,7 @@ async def build_project(
     pictures = {str(p.get("name")) for p in (manifest or {}).get("pictures") or []}
     html = await add_depth(html, files, depth, pictures)
     tick()
-    html, _ = await apply_mix(html, files, stored=stored)
+    html, _ = await apply_mix(html, files, stored=stored, bars=_track_bars(manifest))
     tick()
     if manifest and manifest.get("track"):
         files[JB_AUDIO_PATH] = jb_audio if jb_audio is not None else _helper()
@@ -522,6 +523,24 @@ async def build_project(
     files[JB_FX_PATH] = jb_fx if jb_fx is not None else _fx()
     files["index.html"] = page_root.canonical_root(html).encode()
     return files
+
+
+def _track_bars(manifest: dict[str, Any] | None) -> dict[str, list[float]]:
+    """The chat's track's bar lines (its beats when it has too few bars), by the src a page
+    plays it as, so the mix lands a repeat's crossfade on the bar."""
+    track = (manifest or {}).get("track")
+    if not isinstance(track, dict) or not isinstance(track.get("name"), str):
+        return {}
+    # Bars only when it is sure which beat starts them; a beat is still a safe place to cross.
+    trusted = float(track.get("downbeat_confidence") or 0.0) >= DOWNBEAT_TRUST
+    for key in ("downbeats", "beats") if trusted else ("beats",):
+        times = track.get(key)
+        if isinstance(times, list) and len(times) >= 2:
+            try:
+                return {f"assets/{track['name']}": [float(t) for t in times]}
+            except (TypeError, ValueError):
+                return {}
+    return {}
 
 
 @dataclass

@@ -362,6 +362,7 @@ async def test_photos_and_a_track_make_one_manifest_with_short_names(env: _Env) 
         "downbeats",
         "downbeat_confidence",
         "audio_data_sha256",
+        "body_s",
     }
     assert env.blobs.data[track["audio_data_sha256"]].startswith(b"window.__audio=")
     assert m["clips"] == [] and m["narration"] == []
@@ -877,6 +878,27 @@ async def test_a_bed_that_plays_through_carries_no_silences(env: _Env) -> None:
     env.attachments.add(ATT_SONG, env.blobs.add(b"ID3 mp3 bytes"), "audio/mpeg", size=13)
     out = await env.call(audio=ATT_SONG)
     assert "silences" not in env.manifest()["track"] and "WARNING" not in out
+
+
+async def test_a_tracks_fades_and_how_to_repeat_it_are_in_the_summary(env: _Env) -> None:
+    # A generated song: 8 s rising in, a body, and 15 s fading away (owner, 2026-12-28: the
+    # repeats of a short track dipped through both fades).
+    a = _analysis(duration=60.0)
+    t = np.arange(60 * 30) / 30
+    rms = np.full(len(t), 0.5)
+    rms[t < 8] = 0.5 * 10 ** (-40 * (1 - t[t < 8] / 8) / 20)
+    late = t > 45
+    rms[late] = 0.5 * 10 ** (-50 * (t[late] - 45) / 15 / 20)
+    env.analysis = AudioAnalysis(**{**a.__dict__, "rms": rms})
+    env.attachments.add(ATT_SONG, env.blobs.add(b"ID3 mp3 bytes"), "audio/mpeg", size=13)
+
+    out = await env.call(audio=ATT_SONG)
+
+    start, end = env.manifest()["track"]["body_s"]
+    assert 6.5 < start < 8.0 and 45.5 < end < 47.0
+    assert "Its music fades in until 0:07" in out and "starts fading out at 0:4" in out
+    assert 'data-crossfade="S" on the later copy' in out
+    assert "data-crossfade" in await env.call()
 
 
 async def test_a_bed_that_is_only_a_faint_noise_floor_is_silent(env: _Env) -> None:

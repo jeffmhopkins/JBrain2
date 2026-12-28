@@ -76,6 +76,10 @@ class Levels:
             return 0.0
         return last.seconds
 
+    def body(self) -> tuple[float, float] | None:
+        """Where the music has faded in and where it starts fading out (`body_span`)."""
+        return body_span(self.db, self.window_s)
+
     @property
     def gaps(self) -> list[Span]:
         """Silences inside the music, neither its start nor its end."""
@@ -105,6 +109,39 @@ class Levels:
             chunk = power[i : min(i + per, last)]
             out.append((i * self.window_s, 10.0 * math.log10(float(np.mean(chunk)) + _EPS)))
         return out
+
+
+# A song's body for a crossfade: where its fade-in has finished and its fade-out begins. A
+# moment counts once its 1 s average is within `FADE_DB` of the level most of the music sits at
+# (the 70th percentile of what isn't silence), so a quiet bar inside the song does not end it.
+FADE_DB = 3.0
+_FADE_PERCENTILE = 70.0
+_FADE_SMOOTH_S = 1.0
+# Shorter than this is no body to crossfade inside.
+MIN_BODY_S = 4.0
+
+
+def body_span(db: np.ndarray, window_s: float) -> tuple[float, float] | None:
+    """(start, end) in seconds of the music between its fade-in and its fade-out, read from a
+    loudness curve with one value per `window_s` (dB or LUFS: only differences are used).
+    None when there is no body that long. A track with no fades gives about its whole length."""
+    x = np.asarray(db, dtype=np.float64).reshape(-1)
+    x = np.where(np.isfinite(x), x, _DB_FLOOR)
+    if not x.size or window_s <= 0:
+        return None
+    heard = x[x > float(np.max(x)) - SILENT_UNDER_BODY_DB]
+    level = float(np.percentile(heard, _FADE_PERCENTILE))
+    per = max(1, round(_FADE_SMOOTH_S / window_s))
+    # Edge-padded: a zero pad would read as loud next to a curve of negative dB.
+    padded = np.pad(x, (per // 2, per - 1 - per // 2), mode="edge")
+    smooth = np.convolve(padded, np.ones(per) / per, mode="valid")
+    inside = np.flatnonzero(smooth >= level - FADE_DB)
+    if not inside.size:
+        return None
+    start, end = float(inside[0] * window_s), float((inside[-1] + 1) * window_s)
+    if end - start < MIN_BODY_S:
+        return None
+    return round(start, 2), round(min(end, len(x) * window_s), 2)
 
 
 def measure(audio: np.ndarray, rate: int) -> Levels:

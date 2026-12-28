@@ -911,9 +911,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # v133: American spelling, no change in what it asks.
         # v134: ring_tile makes one play its song from the box.
         # v135: letter, spelling, count, alphabetical and decimal questions go to run_python.
+        # v136: a video longer than its track plays it again back to back; the mix crossfades.
         "jerv": (
-            "agent-jerv-v135",
-            "e98707b6b87bb9076016abefe69158b4f1a196d8c4171991019a27ec70d423f5",
+            "agent-jerv-v136",
+            "f55e5ebbd12f3fb5bdde0bb20cd74d940d3df4b8ce285d1d45682a36450adfe4",
         ),
         "archivist": (
             "agent-archivist-v16",

@@ -338,3 +338,31 @@ async def test_a_long_span_steps_coarser_to_fit() -> None:
     rows = [ln for ln in str(out).splitlines() if ln[:1].isdigit()]
     assert len(rows) <= 90 and "every 2.3 s" in str(out)
     assert rows[-1].startswith("3:1")
+
+
+def test_body_span_is_between_a_songs_fades() -> None:
+    t = np.arange(0, 60, 0.1)
+    db = np.full_like(t, -14.0)
+    db[t < 8] = -14 - 40 * (1 - t[t < 8] / 8)
+    out = t > 45
+    db[out] = -14 - 50 * (t[out] - 45) / 15
+    span = levels.body_span(db, 0.1)
+    assert span is not None
+    assert 6.5 < span[0] < 8.0
+    assert 45.5 < span[1] < 47.0
+
+
+def test_body_span_of_a_flat_track_is_all_of_it() -> None:
+    assert levels.body_span(np.full(300, -20.0), 0.1) == (0.0, 30.0)
+
+
+def test_body_span_ignores_a_quiet_bar_inside_the_song() -> None:
+    db = np.full(600, -14.0)
+    db[300:310] = -40.0  # one second's rest mid-song
+    span = levels.body_span(db, 0.1)
+    assert span == (0.0, 60.0)
+
+
+def test_body_span_of_silence_or_a_blip_is_none() -> None:
+    assert levels.body_span(np.array([]), 0.1) is None
+    assert levels.body_span(np.full(20, -14.0), 0.1) is None
