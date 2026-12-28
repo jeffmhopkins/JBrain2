@@ -744,6 +744,15 @@ class LocalGatewayClient:
             raise LocalGatewayError(str(exc)) from exc
         return body if isinstance(body, list) else []
 
+    async def slots_now(self, served_model: str) -> list[dict[str, object]]:
+        """`slots_if_ready` against a `/running` read of its own, for a caller that holds no
+        snapshot: a running call's token count (`jbrain.model_calls`), read every couple of
+        seconds while it writes."""
+        states = await self.running_states()
+        if states is None:
+            raise LocalGatewayError("/running could not be read — not reading /slots")
+        return await self.slots_if_ready(served_model, states)
+
     async def metrics(self, served_model: str) -> str:
         """The engine's Prometheus `/metrics` for one RESIDENT model, as raw text.
 

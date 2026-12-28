@@ -27,7 +27,7 @@ import {
 
 const opsTurns = vi.hoisted(() => vi.fn());
 const history = vi.hoisted(() => ({
-  samples: [] as { at: number; gpu: number | null; tps: number | null }[],
+  samples: [] as { at: number; gpu: number | null }[],
 }));
 
 vi.mock("../api/client", async (importOriginal) => ({
@@ -451,7 +451,6 @@ describe("perSecond", () => {
   const at = (secondsAgo: number, gpu: number | null) => ({
     at: NOW_MS - secondsAgo * 1000,
     gpu,
-    tps: null,
   });
   const NOW_MS = 1_760_000_000_000;
 
@@ -487,8 +486,8 @@ describe("perSecond", () => {
     // to be wide enough to include it.
     const slots = perSecond(
       [
-        { at: NOW_MS - 400, gpu: 12, tps: null },
-        { at: NOW_MS - 200, gpu: 97, tps: null },
+        { at: NOW_MS - 400, gpu: 12 },
+        { at: NOW_MS - 200, gpu: 97 },
       ],
       2,
       (s) => s.gpu,
@@ -1513,7 +1512,6 @@ describe("the speed lines on the graph", () => {
     history.samples = Array.from({ length: 300 }, (_, i) => ({
       at: now - (300 - i) * 1000,
       gpu: 90,
-      tps: null,
     }));
     opsTurns.mockReset().mockResolvedValue(roster([]));
     opsVitalsCalls.mockReset().mockImplementation(noCalls);
@@ -1636,7 +1634,7 @@ describe("prefillColumns", () => {
   it("averages the meter per column over the seconds it was reading, on the box's clock", () => {
     const now = Date.now();
     // The phone runs 2 s ahead of the box.
-    const at = (boxMs: number) => ({ at: boxMs + 2000, gpu: 90, tps: null });
+    const at = (boxMs: number) => ({ at: boxMs + 2000, gpu: 90 });
     const samples = [
       { ...at(now - 25_000), prefill: 400 },
       { ...at(now - 24_000), prefill: 600 },
@@ -1659,7 +1657,7 @@ describe("prefillColumns", () => {
   it("is not reading now once the newest second is old or idle", () => {
     const now = Date.now();
     const cols = prefillColumns(
-      [{ at: now - 10_000, gpu: 90, tps: null, prefill: 300 }],
+      [{ at: now - 10_000, gpu: 90, prefill: 300 }],
       now - 30_000,
       10_000,
       3,
@@ -1672,7 +1670,7 @@ describe("prefillColumns", () => {
   it("draws a read still going in the newest column, though its last second fell before", () => {
     const now = 1_800_000_030_500;
     const cols = prefillColumns(
-      [{ at: now - 1000, gpu: 90, tps: null, prefill: 450 }],
+      [{ at: now - 1000, gpu: 90, prefill: 450 }],
       1_800_000_000_000,
       10_000,
       4,
@@ -1691,9 +1689,9 @@ describe("decodeColumns", () => {
     const cols = decodeColumns(
       [
         // Another model's background job writing beside it is not this line's.
-        { at: start + 21_000, gpu: 90, tps: null, decode: { qwen: 20, small: 90 } },
-        { at: start + 22_000, gpu: 90, tps: null, decode: { qwen: 24 } },
-        { at: now - 500, gpu: 90, tps: null, decode: { qwen: 30 } },
+        { at: start + 21_000, gpu: 90, decode: { qwen: 20, small: 90 } },
+        { at: start + 22_000, gpu: 90, decode: { qwen: 24 } },
+        { at: now - 500, gpu: 90, decode: { qwen: 30 } },
       ],
       "qwen",
       start,
@@ -1725,8 +1723,8 @@ describe("decodeColumns", () => {
     const start = 1_800_000_000_000;
     const cols = decodeColumns(
       [
-        { at: start + 1000, gpu: 90, tps: null, decode: { a: 20, b: 40 } },
-        { at: start + 11_000, gpu: 90, tps: null, decode: { a: 25 } },
+        { at: start + 1000, gpu: 90, decode: { a: 20, b: 40 } },
+        { at: start + 11_000, gpu: 90, decode: { a: 25 } },
       ],
       null,
       start,
@@ -1882,7 +1880,7 @@ describe("buildColumns", () => {
     const phoneNow = at + 5000 + 20_000;
     const { columns } = buildColumns(
       live,
-      [{ at: phoneNow - 100, gpu: 70, tps: null }],
+      [{ at: phoneNow - 100, gpu: 70 }],
       null,
       null,
       phoneNow,

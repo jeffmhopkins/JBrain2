@@ -656,7 +656,6 @@ class _Live:
         self._prompt_task: asyncio.Task[None] | None = None
         self._settling: asyncio.Task[None] | None = None
         self.begun = False
-        self._chars = 0
 
     async def begin(self) -> None:
         """The model answered. Prefill ended HERE, not when the call does: the row has to
@@ -701,12 +700,10 @@ class _Live:
                 self._streamed.observe(part)
             return
         await self.begin()
-        # Characters on any channel, at ~4 a token until the server's own count settles it.
-        # Tool-call arguments are decoded tokens like any other: left out, a 30k-token
-        # argument read as 549 written and 0.7 t/s on the vitals page.
+        # The text only: how many tokens it is comes from the engine's own count (the row's
+        # slot read, `model_calls`), never characters over four (owner, 2026-12-28).
         if isinstance(part, TextChunk | ReasoningChunk | ToolCallChunk):
-            self._chars += len(part.text)
-            self.call.progress(self._chars // 4)
+            self.call.first_token()
             self.call.wrote(part.text)
 
 

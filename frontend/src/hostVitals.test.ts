@@ -860,7 +860,7 @@ describe("where a sample lands on the graph's grid", () => {
 
     source.send(77);
 
-    expect(module.vitalsHistory(60)).toEqual([{ at: start, gpu: 77, tps: null, prefill: null }]);
+    expect(module.vitalsHistory(60)).toEqual([{ at: start, gpu: 77, prefill: null }]);
   });
 
   it("does not record the same second twice when a stream reconnects", async () => {

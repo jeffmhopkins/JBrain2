@@ -387,10 +387,12 @@ filled — the "empty bars after coming back to the PWA" symptom.
   `output_reading`): every writing slot of every ready model, timed off its exact decode
   count and summed, so two research helpers on one model read as both together, not one
   helper's speed, and a background job counts too. The box keeps it in its one-second ring
-  as each sample's `output`, so the trace survives a reload. Where the box writes nothing
-  (a cloud model's turn) or keeps no such reading (an older box), the browser's own rate off
-  the chat stream (`agent/tokenMeter.ts`) stands in. The two channels share a box but not a
-  y-scale, so each is comparable against itself over time and never against the other.
+  as each sample's `output`, so the trace survives a reload. It is always the engine's count
+  of tokens written, never characters divided by a guess [owner, 2026-12-28]: where the box
+  sends no reading, the readout and trace stay blank. A running call's speed on the vitals
+  page is its own slot's count too (`model_calls._slot_count`). The two channels share a box
+  but not a y-scale, so each is comparable against itself over time and never against the
+  other.
 - **Prefill tokens/sec** is a `--violet` trace on the same axis, drawn while the box is
   reading a prompt and nothing streams yet [owner, 2026-12-15]. It covers EVERYTHING the
   engine prefills, whatever route or process sent it (a chat turn, an uploaded image, a

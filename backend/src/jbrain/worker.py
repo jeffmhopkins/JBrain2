@@ -834,6 +834,8 @@ async def run() -> None:
         # models for background jobs, so without it half the box's loads left the copy behind.
         models_dir=settings.local_models_dir,
     )
+    # A running background call's token count, from its slot (never characters over four).
+    model_calls.configure_slots(llm_gateway.slots_now)
     # The box's sole model evictor: llama-swap runs every model in one `swap: false`
     # group (jbrain.llm.llama_swap_config), so it NEVER evicts on its own — an unadmitted
     # local load co-loads the new model beside the resident one and hard-locks the

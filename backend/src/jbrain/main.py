@@ -1055,6 +1055,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.prefill_meter = PrefillMeter(
             app.state.local_gateway.running_states, app.state.local_gateway.slots_if_ready
         )
+        # A running call's token count, from its slot (never characters over four).
+        model_calls.configure_slots(app.state.local_gateway.slots_now)
         # The box's sole model evictor/restorer: ensure_room frees the fewest models to hold
         # the free-RAM floor before each local load (passed to build_router below as its
         # residency, so every local completion admits through this same instance),

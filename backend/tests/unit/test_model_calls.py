@@ -343,7 +343,8 @@ def test_the_tap_reads_a_proxied_stream_split_anywhere() -> None:
     )
     seen = _tapped([body[i : i + 7] for i in range(0, len(body), 7)])
     assert seen["first_token_at"] is not None
-    assert seen["live_tokens"] == len("hmm Hello there, friend") // 4
+    # Writing began, but no count is made up from the characters (owner, 2026-12-28).
+    assert seen["live_tokens"] is None
     assert (seen["input_tokens"], seen["cached_tokens"], seen["output_tokens"]) == (2100, 2000, 88)
     assert (seen["prompt_ms"], seen["decode_ms"]) == (240.5, 2000.0)
 
@@ -452,22 +453,112 @@ def test_a_long_call_keeps_its_whole_trace_evenly_spaced() -> None:
     assert len(gaps) == 1
 
 
-def test_a_settled_trace_ends_on_the_servers_count_without_a_jump() -> None:
+def test_a_settled_trace_ends_on_the_servers_count() -> None:
     import json
 
-    # The live estimate said 100 where the server counted 150: scaled, not a final burst.
-    scaled = model_calls._settled_trace(  # noqa: SLF001
+    # The engine had counted 100 at the last read and the server's total is 150: the points
+    # read are kept as they are, and only the last moves to the total.
+    settled = model_calls._settled_trace(  # noqa: SLF001
         [[2000, 40], [4000, 100]], {"output_tokens": 150}
     )
-    assert scaled is not None
-    assert json.loads(scaled) == [[2000, 60], [4000, 150]]
+    assert settled is not None
+    assert json.loads(settled) == [[2000, 40], [4000, 150]]
     assert model_calls._settled_trace([], {"output_tokens": 5}) is None  # noqa: SLF001
-    # A re-asked stream restarted its count: left as read rather than scaled by both attempts.
+    # A re-asked stream restarted its count: left as read rather than joined to both attempts.
     fell = model_calls._settled_trace(  # noqa: SLF001
         [[2000, 80], [4000, 20], [6000, 60]], {"output_tokens": 140}
     )
     assert fell is not None
     assert json.loads(fell) == [[2000, 80], [4000, 20], [6000, 60]]
+
+
+def _slot(prompt: int, decoded: int, ms: float | None = 1000.0, busy: bool = True) -> Any:
+    slot: dict[str, object] = {
+        "id": 0,
+        "is_processing": busy,
+        "n_prompt_tokens": prompt,
+        "next_token": [{"n_decoded": decoded}],
+    }
+    if ms is not None:
+        slot["predicted_ms"] = ms
+    return slot
+
+
+def test_a_running_call_is_found_by_the_prompt_its_slot_holds() -> None:
+    slots = [_slot(900, 0), _slot(2100, 64, 2000.0), _slot(500, 10, busy=False)]
+    assert model_calls.slot_for_prompt(slots, 2100) == (64, 2000.0)
+    # Still reading (nothing decoded), idle, or no such prompt: not this call's slot.
+    assert model_calls.slot_for_prompt(slots, 900) is None
+    assert model_calls.slot_for_prompt(slots, 500) is None
+    assert model_calls.slot_for_prompt(slots, 1234) is None
+    # Two writing slots holding prompts of one size could be either call: neither is claimed.
+    assert model_calls.slot_for_prompt([_slot(2100, 5), _slot(2100, 9)], 2100) is None
+    # No decode time from the engine is no time, never zero.
+    assert model_calls.slot_for_prompt([_slot(2100, 5, None)], 2100) == (5, None)
+    assert model_calls.slot_for_prompt([_slot(2100, 5, 0)], 2100) == (5, None)
+
+
+async def test_a_running_call_counts_what_the_engine_counted(
+    writes: Writes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The live count and its writing time are the slot's `n_decoded` and `predicted_ms`, so
+    the page's running speed is the engine's (owner, 2026-12-28)."""
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
+    counts = iter([(16, 500.0), (48, 1500.0)])
+    read: list[str] = []
+
+    async def slots(model: str) -> list[dict[str, object]]:
+        read.append(model)
+        decoded, ms = next(counts, (48, 1500.0))
+        return [_slot(2100, decoded, ms), _slot(700, 3)]
+
+    model_calls.configure_slots(slots)
+    async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+        await asyncio.sleep(0.03)  # still reading the prompt: no slot is asked
+        assert read == []
+        call.prompt_seen(input_tokens=2100, cached_tokens=2000)
+        call.first_token()
+        await asyncio.sleep(0.05)
+    await _drain()
+    assert read and set(read) == {"m"}
+    live = [p for sql, p in writes if "live_tokens = :live_tokens" in sql]
+    assert (live[0]["live_tokens"], live[0]["live_decode_ms"]) == (16, 500.0)
+    assert (live[-1]["live_tokens"], live[-1]["live_decode_ms"]) == (48, 1500.0)
+    # Settled with no usage, it keeps the engine's last count and that count's writing time.
+    sql, settled = writes[-1]
+    assert settled["live_tokens"] == 48 and settled["output_tokens"] is None
+    assert "COALESCE(CAST(:decode_ms AS double precision), decode_ms)" in sql
+
+
+async def test_a_call_whose_slot_cannot_be_read_counts_nothing(
+    writes: Writes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
+
+    async def broken(model: str) -> list[dict[str, object]]:
+        raise RuntimeError("engine down")
+
+    model_calls.configure_slots(broken)
+    async with model_calls.track(model_calls.ASSISTANT, "x", model="m", local=True) as call:
+        call.prompt_seen(input_tokens=2100, cached_tokens=0)
+        call.first_token()
+        await asyncio.sleep(0.05)
+    async with model_calls.track(model_calls.ASSISTANT, "x", model="m", local=False) as call:
+        call.prompt_seen(input_tokens=2100, cached_tokens=0)
+        call.first_token()
+        await asyncio.sleep(0.05)
+    await _drain()
+    settles = [p for sql, p in writes if "ended_at = :ended_at" in sql]
+    assert [p["live_tokens"] for p in settles] == [None, None]
+
+
+def test_the_tap_takes_a_proxied_streams_prompt_size_from_its_progress() -> None:
+    body = (
+        b'data: {"choices":[{"delta":{}}],'
+        b'"prompt_progress":{"total":4096,"cache":1024,"processed":2048,"time_ms":850}}\n\n'
+    )
+    seen = _tapped([body])
+    assert (seen["seen_input"], seen["seen_cached"]) == (4096, 1024)
 
 
 def _traced(model: str, trace: list[list[int]], first_token_s: float | None = None) -> Any:
@@ -567,8 +658,8 @@ async def test_a_whole_answer_call_is_narrated_like_a_stream(
     settles = [p for sql, p in writes if "ended_at = :ended_at" in sql]
     assert len(settles) == 2
     assert all(p["first_token_at"] is not None for p in settles)
-    # Every channel counts as written: 80 chars of thinking and answer, 80 of tool arguments.
-    assert [p["live_tokens"] for p in settles] == [20, 20]
+    # With no `/slots` to read, nothing is counted: characters are never turned into tokens.
+    assert [p["live_tokens"] for p in settles] == [None, None]
 
 
 async def test_parts_heard_outside_a_narrated_call_go_nowhere() -> None:

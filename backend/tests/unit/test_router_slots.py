@@ -469,14 +469,22 @@ async def test_a_tool_argument_caught_in_a_loop_is_stopped() -> None:
     assert fake.closed and fake.sent < 500
 
 
-async def test_tool_arguments_count_as_written_on_the_vitals_row(
+async def test_tool_arguments_mark_writing_without_a_character_estimate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    progress: list[int] = []
+    """A tool argument is writing like any other channel, but the row's count is the engine's
+    (owner, 2026-12-28): the router never turns characters into tokens for it."""
+    seen: list[str] = []
 
     class _Call:
+        def first_token(self) -> None:
+            seen.append("first")
+
+        def wrote(self, text: str) -> None:
+            seen.append(text)
+
         def progress(self, tokens: int) -> None:
-            progress.append(tokens)
+            raise AssertionError(f"estimated {tokens} tokens from characters")
 
         def __getattr__(self, name: str) -> Any:
             return lambda *a, **k: None
@@ -492,8 +500,8 @@ async def test_tool_arguments_count_as_written_on_the_vitals_row(
         "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384
     ):
         pass
-    # ~4 characters a token: the 4,000-character argument reads as ~1,000 written.
-    assert progress and progress[-1] >= 1_000
+    assert "first" in seen
+    assert sum(len(t) for t in seen if t != "first") >= 4_000
 
 
 async def test_a_templated_tool_argument_is_not_taken_for_a_loop() -> None:
