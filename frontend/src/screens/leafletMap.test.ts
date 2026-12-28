@@ -124,6 +124,71 @@ describe("the location heat map", () => {
   });
 });
 
+describe("the heat under a pinch", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.innerHTML = "";
+  });
+
+  it("moves and scales with every zoom frame, not only when the gesture ends", async () => {
+    const L = (await import("leaflet")).default;
+    const canvases: HTMLCanvasElement[] = [];
+    // A stand-in that keeps a canvas and the layer events, which is all the pin reads.
+    // biome-ignore lint/suspicious/noExplicitAny: leaflet.heat augments L at runtime
+    vi.spyOn(L as any, "heatLayer").mockImplementation(() => {
+      const layer = new L.Layer() as L.Layer & { _canvas: HTMLCanvasElement };
+      layer._canvas = document.createElement("canvas");
+      canvases.push(layer._canvas);
+      layer.onAdd = () => layer;
+      layer.onRemove = () => layer;
+      return layer;
+    });
+    let map: L.Map | undefined;
+    const realMap = L.map;
+    vi.spyOn(L, "map").mockImplementation((...args: Parameters<typeof L.map>) => {
+      map = realMap(...args);
+      return map;
+    });
+    if (!("ResizeObserver" in globalThis)) {
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          observe() {}
+          disconnect() {}
+        },
+      );
+    }
+    const el = document.createElement("div");
+    document.body.append(el);
+    const handle = createLocationMap(el);
+    const at = (min: number, lat: number) => ({
+      latitude: lat,
+      longitude: -74,
+      accuracy_m: 10,
+      captured_at: new Date(Date.UTC(2026, 11, 24, 15, min)).toISOString(),
+    });
+    // biome-ignore lint/suspicious/noExplicitAny: only the fields the heat reads
+    const fixes = [at(0, 40), at(15, 40.01), at(30, 40.02)] as any;
+    handle.update({ mode: "heat", fixes, places: [], heatRadius: 20 });
+    if (!map) throw new Error("map not created");
+    const canvas = canvases[canvases.length - 1];
+    if (!canvas) throw new Error("no heat drawn");
+    expect(canvas.style.transformOrigin).toBe("0 0");
+    // Leaflet's touch zoom moves the map a fractional zoom per frame, without `zoomanim`.
+    const live = map as unknown as {
+      _move: (c: L.LatLng, z: number, o: { pinch: boolean; round: boolean }) => void;
+    };
+    live._move(map.getCenter(), map.getZoom() - 0.5, { pinch: true, round: false });
+    expect(canvas.style.transform).toMatch(/scale\(0\.70/);
+    handle.update({ mode: "trail", fixes: [], places: [], heatRadius: 20 });
+    // A removed heat stops following the map.
+    const before = canvas.style.transform;
+    live._move(map.getCenter(), map.getZoom() - 0.5, { pinch: true, round: false });
+    expect(canvas.style.transform).toBe(before);
+    handle.destroy();
+  });
+});
+
 describe("the owner's Tiles on the map", () => {
   afterEach(() => {
     document.body.innerHTML = "";
