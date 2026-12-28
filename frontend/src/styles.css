@@ -28648,12 +28648,6 @@ button.task-band:active {
   font-size: 12px;
   font-weight: 600;
   margin-left: auto;
-}
-/* Neutral either way: the card can't know which way is good (a resting heart rate or a weight
-   falling is often the hoped-for move), so the arrow says the direction and color says nothing. */
-.fb-shell .tv-cc-delta.up,
-.fb-shell .tv-cc-delta.down,
-.fb-shell .tv-cc-delta.flat {
   color: var(--text-2);
 }
 /* A chart card's view tabs: the house bar, inset to the card's gutter, in chat's steel. */

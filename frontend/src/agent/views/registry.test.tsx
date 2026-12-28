@@ -2439,10 +2439,23 @@ describe("chart & lab_chart views", () => {
     expect(marked).toBe(1);
   });
 
-  it("says which way a chart moved without calling it good or bad", () => {
-    const { container } = render(<ToolView payload={chartPayload} />);
-    const delta = container.querySelector(".tv-cc-delta");
-    expect(delta?.textContent).toContain("▼ 8 lb since");
+  it("starts the readout and the marker on the newest point together when the points change", () => {
+    const { container, rerender } = render(<ToolView payload={labPayload} />);
+    const plot = container.querySelector(".tv-plot-wrap");
+    if (plot) fireEvent.keyDown(plot, { key: "ArrowLeft" });
+    expect(container.querySelector(".tv-cc-rv")?.textContent).toContain("96");
+    const marked = () =>
+      [...container.querySelectorAll(".tv-plot-pt")].findIndex((c) => c.classList.contains("sel"));
+    // The same points read again (a transcript refresh) leave the held draw alone.
+    rerender(<ToolView payload={{ ...labPayload, data: structuredClone(labPayload.data) }} />);
+    expect(container.querySelector(".tv-cc-rv")?.textContent).toContain("96");
+    expect(marked()).toBe(1);
+    // A new draw: both move to it.
+    const data = structuredClone(labPayload.data) as { series: { points: object[] }[] };
+    data.series[0]?.points.push({ x: Date.UTC(2025, 9, 1), y: 205, flag: "normal" });
+    rerender(<ToolView payload={{ ...labPayload, data }} />);
+    expect(container.querySelector(".tv-cc-rv")?.textContent).toContain("205");
+    expect(marked()).toBe(3);
   });
 
   it("zooms on wheel and reveals the reset control", () => {

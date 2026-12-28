@@ -3081,12 +3081,15 @@ function ChartCard({ data }: ViewProps): ReactNode {
   const tabs: CardTab[] = ref ? ["trend", "table", "range"] : ["trend", "table", "stats"];
   const [tab, setTab] = useState<CardTab>("trend");
   const [sel, setSel] = useState<CardPoint | null>(() => pts.at(-1) ?? null);
-  // New points (the card updated in place) start the readout on the newest again, as the
-  // chart does: a held point from the old set may not be in the new one.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `pts` changing is the signal.
-  useEffect(() => {
+  // New points (the card updated in place) start the readout on the newest again: a held
+  // point from the old set may not be in the new one. Keyed on content, so the same points
+  // read again leave a held point alone; set during render, so the chart sees it at once.
+  const sig = pts.map((p) => `${p.x}:${p.y}`).join(",");
+  const [seen, setSeen] = useState(sig);
+  if (seen !== sig) {
+    setSeen(sig);
     setSel(pts.at(-1) ?? null);
-  }, [pts]);
+  }
 
   const last = pts.at(-1);
   const first = pts[0];
@@ -3148,9 +3151,8 @@ function ChartCard({ data }: ViewProps): ReactNode {
             sel && <ReadoutLine point={sel} unit={unit} band={ref} />
           )}
           <InteractiveChart
-            // Remount on (re)entering Trend so pointer listeners bind once and the view resets,
-            // and on new points, which the readout above starts over on too.
-            key={`trend-${pts.length}-${last.x}`}
+            // Remount on (re)entering Trend so pointer listeners bind once and the view resets.
+            key="trend"
             points={pts}
             y={yScale}
             domain={domain}
