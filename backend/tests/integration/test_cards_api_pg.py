@@ -35,6 +35,7 @@ from jbrain.llm import FakeLlmClient, LlmRouter
 from jbrain.main import create_app
 from jbrain.models.video import GeneratedVideo, GeneratedVideoRepo
 from jbrain.storage import FsBlobStore
+from jbrain.video.render import VideoBusyError
 from jbrain.worker import resolve_exec_context
 from tests.conftest import docker_available
 from tests.integration.test_card_stacks_rls import match, scanned
@@ -412,8 +413,11 @@ class _FakeRenders:
     def __init__(self, maker: async_sessionmaker) -> None:
         self.maker = maker
         self.calls: list[dict[str, object]] = []
+        self.busy = False
 
     async def start_render(self, ctx: object, **kw: object) -> GeneratedVideo:
+        if self.busy:
+            raise VideoBusyError("full")
         self.calls.append(kw)
         async with scoped_session(self.maker, ctx) as s:  # pyright: ignore[reportArgumentType]
             return await GeneratedVideoRepo().insert(
@@ -481,16 +485,30 @@ async def _reel_flow(
     renders: _FakeRenders,
     said: list[list[str]],
 ) -> None:
+    # A full render queue refuses the reel but keeps its chat, so the retry makes no other.
+    renders.busy = True
+    full = client.post(f"/api/cards/stacks/{sid}/reel")
+    assert full.status_code == 409 and "busy" in full.json()["detail"]
+    async with scoped_session(maker, OWNER) as s:
+        kept = (
+            await s.execute(
+                text("SELECT reel_session_id FROM app.card_stacks WHERE id = cast(:id AS uuid)"),
+                {"id": sid},
+            )
+        ).scalar_one()
+    assert kept is not None
+    renders.busy = False
     reel = client.post(f"/api/cards/stacks/{sid}/reel")
     assert reel.status_code == 200, reel.text
     video_id = reel.json()["reel_video_id"]
     assert video_id
     # The one priced card, said and shown; the unpriced Mewtwo is left out.
-    assert said == [["The best of 2 cards. Gyarados, about 40 dollars."]]
+    assert said[-1] == ["The best of 2 cards. Gyarados, about 40 dollars."]
     (call,) = renders.calls
     assert (call["width"], call["height"], call["quality"]) == (1080, 1920, "standard")
     assert "#1 · Gyarados · $40.00" in str(call["html"])
     chat = str(call["agent_session_id"])
+    assert chat == str(kept)
     async with scoped_session(maker, OWNER) as s:
         title, origin, note = (
             await s.execute(
@@ -524,10 +542,16 @@ async def _reel_flow(
     with zipfile.ZipFile(io.BytesIO(await blobs.get(await _page_sha(maker, sid)))) as zf:
         assert zf.read("reel.mp4") == mp4
         assert b'src="reel.mp4"' in zf.read("index.html")
+    assert shared.json()["shared_reel_video_id"] == video_id
+    # The reel plays on a phone: its page answers byte ranges.
+    slug = shared.json()["share_url"].rstrip("/").rsplit("/", 1)[-1]
+    part = client.get(f"/s/{slug}/reel.mp4", headers={"Range": "bytes=0-3"})
+    assert part.status_code == 206 and part.content == mp4[:4]
 
     # A second reel lands in the same chat, and the stack points at it.
     again = client.post(f"/api/cards/stacks/{sid}/reel")
     assert again.status_code == 200, again.text
     assert again.json()["reel_video_id"] != video_id
     assert str(renders.calls[1]["agent_session_id"]) == chat
-    assert again.json()["share_stale"] is True
+    # The page still carries the first reel until it is updated.
+    assert again.json()["shared_reel_video_id"] == video_id

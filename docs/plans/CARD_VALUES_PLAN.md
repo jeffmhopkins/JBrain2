@@ -165,7 +165,10 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
   slideshow recipe on the box's renderer at 1080×1920. The renderer keeps videos in a chat, so
   the reel gets a real one ("Card reel: …", opened with a note), where asking jerv for music or
   a longer cut works on the same assets; migration 0417's `reel_session_id` and
-  `reel_video_id` keep that chat and the newest render. A voice that is down makes a silent
-  reel. The stack view follows the render and plays it, and **Update page** adds the finished
-  reel to the share page as `reel.mp4`. Non-Pokémon promos stay unpriced for now (the owner's
+  `reel_video_id` keep that chat (saved as soon as it is made, so a refused render leaves none
+  behind) and the newest render, and `shared_reel_video_id` the reel the share page was built
+  with. One Make reel runs per stack at a time. A voice that is down makes a silent reel. The
+  stack view follows the render and plays it, says when the share page lacks the finished
+  reel, and **Update page** adds it as `reel.mp4`, stored uncompressed so JShare answers its
+  byte ranges (`api/jshare_public.py`), which iOS Safari needs to play it. Non-Pokémon promos stay unpriced for now (the owner's
   call, 2026-12-28).

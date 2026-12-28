@@ -899,7 +899,7 @@ function StackView({
 
           <ReelPanel
             videoId={stack.reel_video_id ?? null}
-            stale={!!link && !!stack.share_stale}
+            offPage={!!link && stack.shared_reel_video_id !== stack.reel_video_id}
             busy={busy}
             status={deps.reelStatus}
             onMake={() => void act(() => deps.reel(stackId), "Couldn't start the reel.")}
@@ -1182,20 +1182,23 @@ const REEL_POLL_MS = 3000;
  *  then played here. The share page carries the newest one once it is rebuilt. */
 function ReelPanel({
   videoId,
-  stale,
+  offPage,
   busy,
   status,
   onMake,
 }: {
   videoId: string | null;
-  stale: boolean;
+  /** The stack is shared and its page doesn't carry this reel. */
+  offPage: boolean;
   busy: boolean;
   status: (videoId: string) => Promise<GeneratedVideoStatus>;
   onMake: () => void;
 }) {
   const [video, setVideo] = useState<GeneratedVideoStatus | null>(null);
+  const [gone, setGone] = useState(false);
   useEffect(() => {
     setVideo(null);
+    setGone(false);
     if (!videoId) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1205,9 +1208,12 @@ function ReelPanel({
         if (!live) return;
         setVideo(got);
         if (got.status === "rendering") timer = setTimeout(() => void poll(), REEL_POLL_MS);
-      } catch {
+      } catch (err) {
+        if (!live) return;
+        // The video was deleted (from its chat): there is no reel to wait on.
+        if (err instanceof ApiError && err.status === 404) setGone(true);
         // A missed poll (the phone asleep, the box restarting) is tried again, not shown.
-        if (live) timer = setTimeout(() => void poll(), REEL_POLL_MS);
+        else timer = setTimeout(() => void poll(), REEL_POLL_MS);
       }
     };
     void poll();
@@ -1217,8 +1223,8 @@ function ReelPanel({
     };
   }, [videoId, status]);
 
-  const rendering = !!videoId && (video === null || video.status === "rendering");
-  if (!videoId || video?.status === "failed") {
+  const rendering = !!videoId && !gone && (video === null || video.status === "rendering");
+  if (!videoId || gone || video?.status === "failed") {
     return (
       <div className="cv-panel cv-reel">
         {video?.status === "failed" ? (
@@ -1265,7 +1271,11 @@ function ReelPanel({
         preload="metadata"
         aria-label="The stack's reel"
       />
-      {stale && <p className="cv-muted">Update page below to put this reel on the share page.</p>}
+      {offPage && (
+        <p className="cv-stale">
+          The share page doesn't have this reel yet. Update page below adds it.
+        </p>
+      )}
       <button type="button" className="cv-link" disabled={busy} onClick={onMake}>
         <RefreshIcon size={16} /> Make it again
       </button>

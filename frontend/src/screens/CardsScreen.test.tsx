@@ -489,6 +489,28 @@ describe("CardsScreen", () => {
     expect(screen.getByRole("button", { name: /Make it again/ })).toBeInTheDocument();
   });
 
+  it("says when the share page lacks the finished reel", async () => {
+    const shared = stack({ reel_video_id: "v1", share_url: "/s/abc/", shared_reel_video_id: null });
+    const d = deps({ get: vi.fn(async () => shared) });
+    await openStack(d);
+    expect(
+      await screen.findByText(
+        "The share page doesn't have this reel yet. Update page below adds it.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("offers a new reel when the old one was deleted", async () => {
+    const d = deps({
+      get: vi.fn(async () => stack({ reel_video_id: "v1" })),
+      reelStatus: vi.fn(async () => {
+        throw new ApiError(404, "no such video");
+      }),
+    });
+    await openStack(d);
+    expect(await screen.findByRole("button", { name: /Make reel/ })).toBeInTheDocument();
+  });
+
   it("says a reel that failed and offers it again", async () => {
     const d = deps({
       get: vi.fn(async () => stack({ reel_video_id: "v1" })),

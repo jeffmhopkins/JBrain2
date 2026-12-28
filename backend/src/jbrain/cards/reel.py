@@ -31,8 +31,6 @@ MAX_REEL_CARDS = 10
 WIDTH, HEIGHT = 1080, 1920
 # A shot outlasts its line by this much, so the price sits on screen after it is said.
 _AIR_S = 1.4
-# How long after its card comes in a line starts: past the crossfade, so the card is seen first.
-_LEAD_S = 0.6
 # The renderer's shortest video.
 _MIN_LENGTH_S = 5.0
 # The shot length when there is no narration to time it by.
@@ -163,11 +161,13 @@ def shot_seconds(manifest: dict[str, Any]) -> float:
 
 
 def reel_page(plan: ReelPlan, manifest: dict[str, Any]) -> tuple[str, float]:
-    """The slideshow page and its length. Each line starts just after its card comes in."""
+    """The slideshow page and its length. A given length has the recipe place the lines again,
+    each at the middle of its own of n equal shots, so line i plays over card i; the start
+    written here is only what a line needs for the recipe to play it at all."""
     n = len(plan.cards)
     shot = max(shot_seconds(manifest), _MIN_LENGTH_S / n)
     for i, line in enumerate(manifest["narration"]):
-        line["suggested_start_s"] = round(i * shot + _LEAD_S, 2)
+        line["suggested_start_s"] = round(i * shot, 2)
     page = build_recipe(
         "slideshow",
         {
@@ -188,11 +188,14 @@ def reel_page(plan: ReelPlan, manifest: dict[str, Any]) -> tuple[str, float]:
 
 
 def chat_note(plan: ReelPlan, length_s: float, *, narrated: bool) -> str:
-    """The reel chat's opening note: what it holds and what can be asked of it there."""
+    """The reel chat's opening note: what it holds and what can be asked of it there. It
+    leaves the stack's title out (the chat's title names it): a title is often a card name
+    read off a photo, and this note is the assistant's own words."""
+    n = len(plan.cards)
+    cards = "the stack's best card" if n == 1 else f"the stack's top {n} cards counting down"
     voice = "narrated" if narrated else "silent (the voice was not reachable)"
     return (
-        f"This chat holds the card reel for **{plan.title}**: the top {len(plan.cards)} cards"
-        f" counting down to the most valuable, {round(length_s)} seconds, {voice}. It plays in"
-        " Card values when it's done, and the stack's share page carries it. Ask me here to"
-        " change it: add music, slow it down, or try another look."
+        f"This chat holds a card reel: {cards}, {round(length_s)} seconds, {voice}. It plays"
+        " in Card values when it's done, and Update page there puts it on the stack's share"
+        " page. Ask me here to change it: add music, slow it down, or try another look."
     )

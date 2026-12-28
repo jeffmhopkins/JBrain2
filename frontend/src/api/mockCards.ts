@@ -446,14 +446,20 @@ export function mockCards(url: URL, method: string, init?: RequestInit): Respons
   }
   if (rest === "/share" && method === "POST") {
     if (found.status !== "ready") return json({ detail: "the stack is not scanned yet" }, 409);
-    return json(put({ ...found, share_url: found.share_url ?? `/s/mock${found.id.slice(-6)}/` }));
+    return json(
+      put({
+        ...found,
+        share_url: found.share_url ?? `/s/mock${found.id.slice(-6)}/`,
+        shared_reel_video_id: found.reel_video_id ?? null,
+      }),
+    );
   }
   if (rest === "/reel" && method === "POST") {
     if (found.status !== "ready")
       return json({ detail: "Wait for the scan to finish first." }, 409);
     const id = `reel-${nextId++}`;
     reels.set(id, 0);
-    return json(put({ ...found, reel_video_id: id, share_stale: !!found.share_url }));
+    return json(put({ ...found, reel_video_id: id }));
   }
   if (rest === "/share" && method === "DELETE") return json(put({ ...found, share_url: null }));
   if (rest === "/add" && method === "POST") {

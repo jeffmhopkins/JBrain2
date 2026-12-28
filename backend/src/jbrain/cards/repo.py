@@ -138,6 +138,8 @@ class Stack:
     # The chat that holds the stack's reels, and the newest (migration 0417).
     reel_session_id: str | None = None
     reel_video_id: str | None = None
+    # The reel the share page was last built with.
+    shared_reel_video_id: str | None = None
 
     @property
     def share_stale(self) -> bool:
@@ -181,7 +183,7 @@ class Stack:
 _STACK_FIELDS = (
     "id, title, source_kind, source_sha256s, status, error, frames, stills, share_item_id,"
     " created_at, scanned_at, scan_id, source_kinds, gone, auto_title, edited_at, shared_at,"
-    " reel_session_id, reel_video_id"
+    " reel_session_id, reel_video_id, shared_reel_video_id"
 )
 _CARD_FIELDS = (
     "id, position, kind, name, number, set_name, illustrator, hp, attacks, rarity,"
@@ -229,6 +231,7 @@ def _stack(
         shared_at=row.shared_at,
         reel_session_id=str(row.reel_session_id) if row.reel_session_id else None,
         reel_video_id=str(row.reel_video_id) if row.reel_video_id else None,
+        shared_reel_video_id=str(row.shared_reel_video_id) if row.shared_reel_video_id else None,
     )
 
 
@@ -764,18 +767,44 @@ class CardStackRepo:
             )
         return _stack(row, [_card(c) for c in cards])
 
+    async def set_reel_chat(self, ctx: SessionContext, stack_id: str, session_id: str) -> None:
+        """Kept as soon as the chat is made, so a render the box refuses next does not leave
+        it behind for the next tap to make another."""
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.card_stacks SET reel_session_id = cast(:chat AS uuid)"
+                    " WHERE id = cast(:id AS uuid)"
+                ),
+                {"id": stack_id, "chat": session_id},
+            )
+
     async def set_reel(
-        self, ctx: SessionContext, stack_id: str, *, session_id: str, video_id: str
+        self, ctx: SessionContext, stack_id: str, *, video_id: str, seen: str | None
+    ) -> bool:
+        """Point the stack at its new reel, only if it still points where this request saw it:
+        False when another tap's reel landed first."""
+        async with scoped_session(self._maker, ctx) as session:
+            won = await session.execute(
+                text(
+                    "UPDATE app.card_stacks SET reel_video_id = cast(:video AS uuid)"
+                    " WHERE id = cast(:id AS uuid)"
+                    " AND reel_video_id IS NOT DISTINCT FROM cast(:seen AS uuid) RETURNING id"
+                ),
+                {"id": stack_id, "video": video_id, "seen": seen},
+            )
+            return won.first() is not None
+
+    async def set_shared_reel(
+        self, ctx: SessionContext, stack_id: str, video_id: str | None
     ) -> None:
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 text(
-                    # The page no longer shows the newest reel: it reads out of date.
-                    "UPDATE app.card_stacks SET reel_session_id = cast(:chat AS uuid),"
-                    " reel_video_id = cast(:video AS uuid), edited_at = now()"
+                    "UPDATE app.card_stacks SET shared_reel_video_id = cast(:video AS uuid)"
                     " WHERE id = cast(:id AS uuid)"
                 ),
-                {"id": stack_id, "chat": session_id, "video": video_id},
+                {"id": stack_id, "video": video_id},
             )
 
     async def mark_shared(self, ctx: SessionContext, stack_id: str) -> None:

@@ -3990,6 +3990,8 @@ export interface CardStack {
   source_count?: number;
   /** The newest reel's render, followed through `getGeneratedVideo`; null before the first. */
   reel_video_id?: string | null;
+  /** The reel the share page was built with; a newer finished one is not on it yet. */
+  shared_reel_video_id?: string | null;
 }
 
 /** One thing a card scan did: pull stills from a clip, read a frame, zoom in on a number, look a

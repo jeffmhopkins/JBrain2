@@ -146,8 +146,20 @@ async def test_the_page_gives_each_card_its_shot_and_line() -> None:
     ]
     # Each line plays inside its own card's shot.
     assert [int(s // 3.4) for s in starts] == [0, 1, 2]
-    assert "Holiday stack" in chat_note(plan, length, narrated=True)
+    note = chat_note(plan, length, narrated=True)
+    assert "top 3 cards counting down" in note and "Holiday stack" not in note
     assert "silent" in chat_note(plan, length, narrated=False)
+    assert "best card," in chat_note(plan_reel(_stack(_card(1, "A", 5.0)), _all), 5, narrated=True)
+
+
+async def test_a_hostile_card_name_reaches_the_page_escaped() -> None:
+    hostile = '<img src=x onerror=alert(1)>"'
+    stack = _stack(_card(1, hostile, 5.0), title="</script><script>alert(2)</script>")
+    plan = plan_reel(stack, _all)
+    html, _ = reel_page(plan, await gather(plan, _Blobs(_jpeg()), None))
+    assert hostile not in html and "<img src=x" not in html
+    assert "&lt;img src=x onerror=alert(1)&gt;&quot;" in html
+    assert "<script>alert(2)" not in html
 
 
 def test_the_share_page_carries_the_reel_when_there_is_one() -> None:

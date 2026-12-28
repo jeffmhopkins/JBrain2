@@ -376,6 +376,38 @@ def test_big_site_files_stream(
     assert resp.headers["content-type"] == "video/webm"
 
 
+def test_a_stored_site_file_answers_byte_ranges(
+    blobs: FsBlobStore, table: _Table, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A card stack's reel is stored, not deflated, so iOS Safari's <video> can seek it.
+    monkeypatch.setattr(jshare_public, "_RANGE_LIMIT", 4)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("index.html", b"x" * 200, compress_type=zipfile.ZIP_DEFLATED)
+        zf.writestr("reel.mp4", b"0123456789", compress_type=zipfile.ZIP_STORED)
+    client = TestClient(_app(blobs))
+    url = f"/s/{_upload(client, 's.zip', buf.getvalue())['slug']}/reel.mp4"
+
+    whole = client.get(url)
+    assert whole.content == b"0123456789" and whole.headers["accept-ranges"] == "bytes"
+    part = client.get(url, headers={"Range": "bytes=2-4"})
+    assert part.status_code == 206 and part.content == b"234"
+    assert part.headers["content-range"] == "bytes 2-4/10"
+    # An open range is answered a piece at a time; the player asks again from there.
+    opened = client.get(url, headers={"Range": "bytes=3-"})
+    assert opened.content == b"3456" and opened.headers["content-range"] == "bytes 3-6/10"
+    tail = client.get(url, headers={"Range": "bytes=-2"})
+    assert tail.content == b"89" and tail.headers["content-range"] == "bytes 8-9/10"
+    past = client.get(url, headers={"Range": "bytes=10-"})
+    assert past.status_code == 416 and past.headers["content-range"] == "bytes */10"
+    # Two ranges, or nonsense, get the whole file.
+    assert client.get(url, headers={"Range": "bytes=0-1,3-4"}).content == b"0123456789"
+    assert client.get(url, headers={"Range": "bytes=a-b"}).content == b"0123456789"
+    # A compressed member cannot be cut without inflating it, so it is answered whole.
+    page = client.get(url.replace("reel.mp4", "index.html"), headers={"Range": "bytes=0-1"})
+    assert page.status_code == 200 and "accept-ranges" not in page.headers
+
+
 def test_a_missing_blob_is_a_404_not_a_500(blobs: FsBlobStore, table: _Table) -> None:
     client = TestClient(_app(blobs))
     item = _upload(client, "a.png", b"x")

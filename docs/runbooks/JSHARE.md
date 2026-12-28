@@ -26,8 +26,10 @@ download instead; the owner's detail sheet shows that link.
 A zipped site's `index.html` may sit at the zip's root or in a single top folder (zipping a
 `dist/` folder is fine). Its links must be **relative** (`app.css`, `img/a.png`): a link that
 starts with `/` points at the box's app, not the site. A request for a folder serves its
-`index.html`. Files inside a zipped site are served whole, without range requests, so a video
-in a site plays but can't seek, and iPhones may refuse it; share a video on its own instead. Limits: 4 GB per upload, and a zip may hold at most 20,000 files and 4 GB
+`index.html`. A file stored in the zip uncompressed (zip's "store" method, as a card stack's
+`reel.mp4` is) answers range requests, so a video in a site seeks and plays on an iPhone. A
+compressed one is served whole, without ranges: it plays but can't seek, and iPhones may
+refuse it, so store a site's videos uncompressed or share them on their own. Limits: 4 GB per upload, and a zip may hold at most 20,000 files and 4 GB
 unpacked. Uploading over the Cloudflare tunnel is also capped by Cloudflare itself (100 MB
 per request on the free plan); upload bigger files from the LAN site.
 

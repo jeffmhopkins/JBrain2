@@ -75,6 +75,11 @@ _PDF_HEADERS = {k: v for k, v in _HEADERS.items() if k != "Content-Security-Poli
 # Zip members up to this size are answered whole; bigger ones are streamed.
 _BUFFER_LIMIT = 1024**2
 _CHUNK = 1 << 20
+# A zip member's local file header, before its name and extra field (APPNOTE 4.3.7).
+_LOCAL_HEADER = 30
+# One ranged answer's most: a player asks again from where it got to, so a range left open
+# ("bytes=0-") never holds a whole video in memory.
+_RANGE_LIMIT = 8 * 1024**2
 # Every zip read opens the archive and parses its directory on the shared thread pool. The
 # per-client limit cannot bound that across many clients; this does, so a crowd on one share
 # queues here instead of starving the api's other blocking work.
@@ -155,6 +160,59 @@ async def share_file(slug: str, path: str, request: Request) -> Response:
     )
 
 
+def _byte_range(header: str | None, size: int) -> tuple[int, int] | None:
+    """The one byte range `header` asks for (RFC 9110 §14), as (start, end) inclusive, or
+    (-1, -1) for one past the end (a 416). None answers the whole member: no header, a
+    multi-range ask (no media element sends one), or one that does not parse."""
+    if not header or not header.startswith("bytes=") or "," in header:
+        return None
+    first, _, last = header[len("bytes=") :].strip().partition("-")
+    try:
+        if first:
+            start = int(first)
+            end = int(last) if last else size - 1
+        elif last:
+            start, end = max(0, size - int(last)), size - 1
+        else:
+            return None
+    except ValueError:
+        return None
+    if start < 0 or start >= size or end < start:
+        return (-1, -1)
+    return (start, min(end, size - 1))
+
+
+async def _ranged_member(
+    blob: Path, info: zipfile.ZipInfo, wanted: tuple[int, int], media: str, headers: dict[str, str]
+) -> Response:
+    """A byte range of a stored (uncompressed) member, read straight from the zip: iOS Safari
+    plays a <video> only from a server that answers ranges, as a card stack's reel needs."""
+    size = info.file_size
+    if wanted == (-1, -1):
+        return Response(status_code=416, headers={**headers, "Content-Range": f"bytes */{size}"})
+    start, end = wanted
+
+    def read() -> bytes:
+        with blob.open("rb") as f:
+            f.seek(info.header_offset)
+            local = f.read(_LOCAL_HEADER)
+            if len(local) != _LOCAL_HEADER or local[:4] != b"PK\x03\x04":
+                raise _not_found()
+            name_len = int.from_bytes(local[26:28], "little")
+            extra_len = int.from_bytes(local[28:30], "little")
+            f.seek(info.header_offset + _LOCAL_HEADER + name_len + extra_len + start)
+            return f.read(min(end - start + 1, _RANGE_LIMIT))
+
+    body = await asyncio.to_thread(read)
+    end = start + len(body) - 1
+    return Response(
+        body,
+        status_code=206,
+        media_type=media,
+        headers={**headers, "Content-Range": f"bytes {start}-{end}/{size}"},
+    )
+
+
 async def _site_file(request: Request, item: store.ShareItem, blob: Path, path: str) -> Response:
     # Made on first use, inside the app's own loop: a semaphore binds to the loop it first
     # waits in.
@@ -186,9 +244,16 @@ async def _site_file_locked(
     media = site_media_type(info.filename)
     etag = f'"{item.blob_sha256[:16]}-{info.CRC:08x}-{info.file_size:x}"'
     headers = {**_HEADERS, "ETag": etag}
+    stored = info.compress_type == zipfile.ZIP_STORED
+    if stored:
+        headers["Accept-Ranges"] = "bytes"
     if request.headers.get("if-none-match") == etag:
         zf.close()
         return Response(status_code=304, headers=headers)
+    wanted = _byte_range(request.headers.get("range"), info.file_size) if stored else None
+    if wanted is not None and request.method != "HEAD":
+        zf.close()
+        return await _ranged_member(blob, info, wanted, media, headers)
     if request.method == "HEAD":
         zf.close()
         return Response(
