@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -200,7 +200,12 @@ four reads need the chat's switch, a *Just once* card answer, or the task's grou
   is never asked (`HealthBridge.spans`). A read that fails answers `UNREADABLE`. Each read of today
   leaves a `health.burned` Trail line with `aggregate_to_now` (sent), `aggregate_to_midnight` (what
   was sent before) and each app's own record kcal so far as `o:<package, dots as colons>` (the
-  box's scrub turns a dotted name into `<host>`), read with `GET /api/debug/phone-logs`. The page's
+  box's scrub turns a dotted name into `<host>`), read with `GET /api/debug/phone-logs`. At most
+  hourly the same read also leaves a `health.probe` line for each held watch or scale type
+  (`HealthConnectSource.probes`): its records and samples over the last 24 hours, the min, median
+  and 90th-percentile gap between the main app's in seconds, and each app's record count, so how finely the
+  watch app writes each type is measured before a feature charts it (2026-12-27: the night line's
+  5-minute averages looked coarse beside Google Health's own). The page's
   30-day resend corrects the stored days on the first sync after the update. On 2026-12-27 the owner asked that the app request every Health
   Connect read type, so other data can be integrated later: it now does (`ANDROID_APP_PLAN.md`
   design change 11 lists them), but the box sync stays calories-only; copying any other type to the
@@ -875,11 +880,20 @@ carries the attached photo as it does today (PR #2958), so no new entry point is
     one. A chat's own background turns (plan steps, reminders, watch wakes) read the chat's own
     switch. A relay turn (another chat's message) reads none, so a chat switched on can't read
     for one switched off. A helper is refused and told to let its parent ask; a helper or a
-    debug chat has no switch (`agent/session._owners_own_chat`: 404). A *Just once* whose reply
+    debug chat has no switch (`agent/session.owners_own_chat`: 404). A *Just once* whose reply
     came back busy is taken back (`{answer: "drop"}`).
   - **Tasks** have their own setting: a *Health statistics* switch in the task's *Without
     asking*, under *Your data* (`OPT_IN_GROUPS`, `tools_on: ["health"]`; moved out of Tools on
-    2026-12-27), off by default. With it off the four tools are hidden from the run.
+    2026-12-27), off by default. With it off the run is offered only the food log, and that only
+    while its Food log switch is on.
+  - **The food log** is a part of it with its own switch (owner, 2026-12-27: *"a separate toggle
+    … a subsetting of health, meaning if health is allowed then all food is allowed … default to
+    on all the time"*). `agent_sessions.food_log` (migration 0410, default true for every chat,
+    existing ones included) and a task's `allowances.food_log` (on unless switched off) let
+    `read_food_log` read with the rest of health off; Health statistics on covers it either way.
+    It is the *Food log* switch under *Health statistics* in a chat's settings and in a task's
+    *Your data*. Meal logging when it is on (clear-cut entries logged at once, estimates
+    confirmed in words) is the food tools' own change.
 - **A picture already on the phone.** The owner, 2026-12-27: Photo went straight to the camera,
   with no way to attach a picture already taken. The viewfinder's gallery slot (left of the
   shutter) is *Choose from phone*, an `accept="image/*"` input without `capture`; Photo and the

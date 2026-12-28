@@ -11,6 +11,20 @@ export interface Tiles {
   setTiles: (t: TileSettings) => void;
 }
 
+declare global {
+  interface Window {
+    /** Set by the Android app (android PageBridge.kt): asks for Nearby devices, then has the
+     *  location tracker listen for Tiles while it runs. */
+    __jbrainListenTiles?: (() => void) | undefined;
+  }
+}
+
+/** Read live: the app can add the hook after this module loads. */
+function phoneListener(): (() => void) | null {
+  const f = typeof window === "undefined" ? undefined : window.__jbrainListenTiles;
+  return typeof f === "function" ? () => f() : null;
+}
+
 const NOT_LINKED: TileSettings = { email: "", password_present: false, linked: false, tiles: [] };
 
 // An older box answers this route with its SPA page or a 404 body: read it as not linked.
@@ -118,6 +132,27 @@ export function TileLine({ t }: { t: Tiles }): ReactNode {
         This is your Tile app account, which is separate from Life360. Signed in to Tile with
         Google? Set a Tile password first with Forgot password on the Tile app's sign-in screen.
       </p>
+      {tiles?.linked && phoneListener() && (
+        <div className="settings-actions">
+          <button
+            type="button"
+            className="seg"
+            onClick={() => {
+              try {
+                phoneListener()?.();
+              } catch {
+                // The app's own prompt says what happened; nothing for the page to undo.
+              }
+            }}
+          >
+            Listen with this phone too
+          </button>
+          <p className="settings-meta">
+            The phone hears your Tiles while location sharing is on, and sends each one with where
+            you were. Android asks for Nearby devices once.
+          </p>
+        </div>
+      )}
       {tiles?.linked && (
         <ul className="settings-meta" aria-label="Linked Tiles">
           {tiles.tiles.map((tile, i) => (

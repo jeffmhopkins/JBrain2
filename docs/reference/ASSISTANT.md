@@ -938,7 +938,14 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   task run reads them only once its *Health statistics* switch is on (the task's *Without
   asking*, *Your data*; `tasks/allowances.py` `OPT_IN_GROUPS`, `tools_on: ["health"]`, off by
   default) (`../plans/FOOD_TRACKER_PLAN.md`
-  "Health statistics per chat"). `log_food` keeps its own approval and is not behind the switch.
+  "Health statistics per chat"). **The food log** is a part with its own switch (owner, 2026-12-27: *"a separate toggle … a
+  subsetting of health, meaning if health is allowed then all food is allowed … default to on
+  all the time"*): `agent_sessions.food_log` (migration 0410, default true, existing chats
+  included) lets `read_food_log` alone read while the rest stays off (`HealthStatsPass.food`,
+  `reads(tool)`). Health statistics on covers it whatever it says. A helper or debug chat reads
+  none by it (`owners_own_chat`), and a relay none at all. A Jerv task has the same switch,
+  `allowances.food_log`, on unless switched off. `log_food` keeps its own approval and is not
+  behind either switch.
   **The owner's own location history** sits behind the same kind of switch (owner, 2026-12-27,
   `agent/location_pass.py`): `agent_sessions.location_access` (a Jerv chat's *Location history*
   setting, migration 0404) is off by default, and while it is off a read of `where_was_i`,
@@ -969,7 +976,25 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   it off (*arrived at Home at 5:42 PM*). It runs only when the fix is under 15 minutes old, the
   task didn't run in the last 10, and the task may follow location (a Jerv task's *My location
   history* group, a Brain task's location scope; the API refuses a place task without it).
-  Arming, re-aiming or re-enabling one starts its cursor at that moment. Jerv (and Brain, by its wildcard) also holds one
+  Arming, re-aiming or re-enabling one starts its cursor at that moment. A place task can
+  instead name one of the owner's linked Tiles (`place_tile_uuid`, migration 0409): it then reads
+  that Tile's `location.tile_transition` events (`tile_trackers/places.py`), needs no device,
+  and its run is told which Tile moved (docs/plans/TILE_TRACKERS_PLAN.md T6). A place task can
+  also carry an **"only if" rule** (`tasks.conditions`, migration 0411, `tasks/conditions.py`):
+  a JSON tree of `all`/`any` groups over days, a time window (may pass midnight, and then
+  belongs to the evening it started) and a Tile that stays behind or comes along, judged on when
+  the crossing happened in the task's zone. A kind the code doesn't know fails closed. A Tile
+  piece can't be known at once, so a crossing the rest of the rule allows is held on the task
+  (`place_pending`) and asked again each tick: the owner's phone hearing the Tile after the
+  crossing (`tile_sightings` with `source = 'phone'`) means it came along; not hearing it once
+  the phone's uploads have caught up 3 minutes past the crossing (a fix from its own devices
+  dated that late, since Tile hearings ride in the same flush) means it stayed behind, so a quiet
+  phone never reads as "left your keys". The held crossing keeps only its times on the task row;
+  the place and Tile names are read again from the events behind the location firewall. A newer
+  crossing that can run replaces a held one, and an edit to the rule or aim drops it. The editor's *Say when it runs* reads the owner's words into these pieces
+  (`tasks.rule`, `tasks/rule_words.py`, a small-slot one-shot that follows `agent.turn`): only his
+  words go to the model, which answers with names as he said them, and the box matches those to
+  his saved places and Tiles itself, so his list of places and Tiles never leaves the box. Jerv (and Brain, by its wildcard) also holds one
   tracker write, **`log_food`** (F6, `agent/foodlogtools.py`): a meal proposed from this chat's
   own `general` photo or the owner's words lands held and unapproved, stamped with the chat and
   run that proposed it, and shows as a `meal_card` whose buttons are the owner's routes. The

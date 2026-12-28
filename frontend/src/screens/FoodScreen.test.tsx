@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ApiError, api } from "../api/client";
 import { queueCancel, queuedCancels } from "../food/cancelQueue";
 import { localDate } from "../food/format";
@@ -109,6 +109,15 @@ describe("FoodScreen", () => {
   });
 
   it("opens the day since midnight from the energy card", async () => {
+    // Late afternoon on the local clock: the sheet only draws what has been eaten by now, so a
+    // run just after midnight saw none of the day's meals.
+    const now = new Date();
+    now.setHours(17, 0, 0, 0);
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["Date"] });
+    vi.setSystemTime(now);
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     vi.spyOn(api, "foodDay").mockResolvedValue({ ...today(), burned_kcal: 1430 });
     vi.spyOn(api, "foodMeal").mockResolvedValue(lunch({ id: "m-est", status: "estimating" }));
     render(<FoodScreen onClose={() => {}} />);

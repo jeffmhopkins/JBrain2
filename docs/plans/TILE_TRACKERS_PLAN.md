@@ -1,6 +1,6 @@
 # Tile trackers: the owner's Tiles found by the box and the phone (in progress)
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** T0✅ T1✅ T2🟡 T3◻️ T4◻️ T5◻️
+> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** T0✅ T1✅ T2✅ T3✅ T4◻️ T5◻️ T6🟡
 
 The owner, 2026-12-27: *"Are you able to try and do something where we use that Bluetooth to see the
 tiles around?"*, then *"we should be able to use the actual phone as well"*. The box's MediaTek radio
@@ -35,7 +35,7 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   with 401 "Invalid credentials" on the box, 2026-12-27). A Google-sign-in Tile account sets a Tile
   password first, with Forgot password on the Tile app's sign-in screen. Only the sign-in step's
   401/403 is reported as a bad password. Merged; on-box sign-in pending.
-- **T2 🟡 Sightings.** `app.tile_sightings` (migration 0406) holds one row per Tile, per source
+- **T2 ✅ Sightings.** `app.tile_sightings` (migration 0406) holds one row per Tile, per source
   (`box` / `phone` / `network`), per visit: place (latitude, longitude and accuracy, or "Near the
   box"), first heard, last heard, best and last signal, and a hearing count. A hearing extends the
   latest row while it comes within 15 minutes and 150 m of it; otherwise it opens a new one, so an
@@ -47,14 +47,37 @@ Ringing also needs the key, because the Tile authenticates commands against it.
   /api/tile-trackers` now fills `last_heard`, `signal` (while heard in the last 5 minutes) and
   `recent` (the last 5 visits). Unlinking deletes every sighting. Agent reads, which follow the
   location approval Jerv's Research chats get, come later. Built.
-- **T3 ◻️ The phone.** The Android app adds `BLUETOOTH_SCAN` and a hardware-filtered scan for
-  service data `0xFEED` delivered by `PendingIntent`, so Android wakes the app only when a Tile is
-  heard. It posts the service data with the phone's current fix, reusing the location tracker the
-  app already runs with background permission, and the box matches it against the keys. Android
-  throttles background scans, so a sighting can arrive about a minute late.
+- **T3 ✅ The phone.** Settings → Connections → Tile shows **Listen with this phone too** inside the
+  Android app once Tiles are linked; it asks for Nearby devices (`BLUETOOTH_SCAN`, not
+  `neverForLocation`, since each hearing is placed). The location tracker then runs a system scan
+  filtered in the radio to service data `0xFEED`, low power, batched a minute at a time and delivered
+  by `PendingIntent` to `TileScanReceiver`, so Android wakes the app only when a Tile is heard. It
+  follows the location switch: on with it, off with it, and a hearing while paused is not kept. Each
+  advert (at most one a minute per advert) is queued with the phone's last fix and sent after the
+  fixes to `POST /api/locations/app/tiles`, which takes the same phone key and guards as the fixes
+  route. The phone holds no keys: the box matches each advert against the owner's and drops the
+  rest, records `phone` sightings, and drops a hearing from while the switch was off. A fix more than
+  15 minutes from the hearing places it as "Near your phone" rather than at a stale spot. Built.
 - **T4 ◻️ Ring.** Connect to a Tile in range of the box or the phone and ring it through the TOA/MEP
   command channel, authenticated with its key (tile-ble-ha's `toa_protocol.py` is the reference).
 - **T5 ◻️ Tile's own network.** Optional and off by default: sign in to Tile with the stored pair on a
   schedule and read each Tile's crowd-sourced last location as `network` sightings.
+
+- **T6 🟡 Tiles in arrive/leave tasks.** An `on_place` task (`tasks/place_trigger.py`) can name one
+  of the owner's linked Tiles as who arrives or leaves (`place_tile_uuid`, migration 0409; the Tasks
+  screen's **Who** picker). `tile_trackers/places.py` keeps each Tile's inside/outside per saved
+  place in `app.tile_place_state` (location firewall, isolation test
+  `tests/integration/test_tile_place_alerts_pg.py`) and emits a `location.tile_transition` event
+  per crossing, a type of its own so the phone's dwell history never reads a Tile as a device. A
+  placed hearing inside a subject-less fence is an arrival and one past its 50 m buffer a departure;
+  a fix worse than 100 m says nothing. The box knows no location of its own, so it stands at the
+  saved place named Home: its hearings carry Home's centre (accuracy: Home's radius) so home Tiles
+  show on the map, and they put the Tile at Home and outside every other place. Silence is a
+  departure only from Home, and only after 20 minutes of a box that kept scanning (a gap in its
+  scans restarts the count, and a Tile the scan heard is never gone); elsewhere silence just means
+  the phone walked away. A hearing older than a Tile's state at a place (a phone's backlog) changes
+  nothing. The crossing events are for a full owner alone (a restrictive policy on `app.events`),
+  as the table is. The run is told which Tile moved. Places other than Home need the phone's
+  hearings (T3). Built.
 
 The location screen launcher's design for Tiles is mocked separately before it is built.

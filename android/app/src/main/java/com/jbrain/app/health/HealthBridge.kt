@@ -91,6 +91,24 @@ class HealthBridge(
     /** A total-calories record, for the Trail's per-origin figures. */
     data class Burn(val origin: String, val start: Instant, val end: Instant, val kcal: Double)
 
+    /** A record of any type as the resolution probe needs it: who wrote it, its span (an instant
+     * record's start and end are its time), and the time of each sample a series record holds. */
+    data class Probed(val origin: String, val start: Instant, val end: Instant, val points: List<Instant> = emptyList())
+
+    /** How finely one record type arrives ([resolution]): `points` is the samples of series records,
+     * else the records; the gaps, in whole seconds, are between consecutive points by time, of the
+     * origin with the most records alone, since a second app writing the same type would interleave
+     * its own and read as finer than either. */
+    data class Resolution(
+        val records: Int,
+        val points: Int,
+        val gapMin: Long?,
+        val gapMedian: Long?,
+        val gapP90: Long?,
+        val spanMedian: Long?,
+        val origins: Map<String, Int>,
+    )
+
     /** A total-calories record as far as day filtering needs it. */
     data class Start(val origin: String, val at: Instant, val offset: ZoneOffset?)
 
@@ -350,6 +368,36 @@ class HealthBridge(
         /** An origin as a Trail field name the box's scrub keeps: it replaces anything shaped like a
          * host name, which a dotted package is. */
         fun originKey(origin: String) = "o:" + origin.replace('.', ':')
+
+        /** How finely [records] arrive. The question is what the watch app writes to Health Connect,
+         * which no documentation answers (2026-12-27: the night line was 5-minute averages and the
+         * Google Health app's was finer), so it is measured on the phone and read from the Trail. */
+        fun resolution(records: List<Probed>): Resolution {
+            val origins = records.groupingBy { it.origin }.eachCount().toSortedMap()
+            val top = origins.maxByOrNull { it.value }?.key
+            val own = records.filter { it.origin == top }
+            val series = own.any { it.points.isNotEmpty() }
+            val times = (if (series) own.flatMap { it.points } else own.map { it.start }).sorted()
+            val gaps = times.zipWithNext { a, b -> Duration.between(a, b).seconds }.sorted()
+            val spans = records.map { Duration.between(it.start, it.end).seconds.coerceAtLeast(0) }.sorted()
+            return Resolution(
+                records = records.size,
+                points = times.size,
+                gapMin = gaps.firstOrNull(),
+                gapMedian = quantile(gaps, 0.5),
+                gapP90 = quantile(gaps, 0.9),
+                spanMedian = quantile(spans, 0.5),
+                origins = origins,
+            )
+        }
+
+        private fun quantile(sorted: List<Long>, q: Double): Long? =
+            if (sorted.isEmpty()) null else sorted[((sorted.size - 1) * q).roundToLong().toInt()]
+
+        /** A probe reads the last day, at most this often, so a page left open does not fill the
+         * Trail with a line per type every sync. */
+        val PROBE_WINDOW: Duration = Duration.ofHours(24)
+        val PROBE_EVERY: Duration = Duration.ofHours(1)
 
         /** The box keeps at most this many days in one sync, and no more than this per day. */
         const val MAX_DAYS = 400L

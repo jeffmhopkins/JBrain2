@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.pool import NullPool
 
 from jbrain.agent.foodtools import _chat_switch
+from jbrain.agent.health_pass import HealthStatsPass
 from jbrain.agent.loop import ToolContext
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.auth import service
@@ -56,7 +57,7 @@ async def test_the_switch_and_a_just_once(maker: async_sessionmaker, owner: Sess
     repo = AgentSessionRepo(maker)
     sid = (await repo.create(owner, domain_scopes=["general"], agent="jerv", origin="pwa")).id
     info = await repo.get(owner, sid)
-    assert info is not None and info.health_stats is False
+    assert info is not None and info.health_stats is False and info.food_log is True
     assert await repo.claim_health_once(owner, sid) is False
 
     assert await repo.grant_health_once(owner, sid) is True
@@ -95,15 +96,16 @@ async def test_a_background_turn_reads_its_chats_switch_as_the_owner(
     sid = (await repo.create(owner, domain_scopes=["general"], agent="jerv", origin="pwa")).id
     jerv = read_context(owner.principal_id, ())
     ctx = ToolContext(session=jerv, scopes=(), agent_session_id=sid)
-    assert await _chat_switch(maker, ctx) is False
+    # The Food log starts on (migration 0410), the rest of health off.
+    assert await _chat_switch(maker, ctx) == HealthStatsPass(allowed=False, food=True)
     await repo.set_health_stats(owner, sid, True)
-    assert await _chat_switch(maker, ctx) is True
+    assert (await _chat_switch(maker, ctx)).allowed is True
+    await repo.set_food_log(owner, sid, False)
+    assert await _chat_switch(maker, ctx) == HealthStatsPass(allowed=True, food=False)
     # Anyone but the owner reads no chat's switch.
     stranger = SessionContext(principal_kind="capability_token", domain_scopes=("general",))
-    assert (
-        await _chat_switch(maker, ToolContext(session=stranger, scopes=(), agent_session_id=sid))
-        is False
-    )
+    off = await _chat_switch(maker, ToolContext(session=stranger, scopes=(), agent_session_id=sid))
+    assert off == HealthStatsPass(allowed=False)
 
 
 async def test_a_helper_or_a_debug_chat_has_no_switch(
@@ -119,7 +121,15 @@ async def test_a_helper_or_a_debug_chat_has_no_switch(
         )
     ).id
     debug = (await repo.create(owner, domain_scopes=["general"], agent="jerv", origin="debug")).id
+    jerv = read_context(owner.principal_id, ())
     for sid in (helper, debug):
+        # The food log's column starts on for these rows too, but with no switch to turn it
+        # off, neither reads by it.
+        info = await repo.get(owner, sid)
+        assert info is not None and info.food_log is False
+        ctx = ToolContext(session=jerv, scopes=(), agent_session_id=sid)
+        assert await _chat_switch(maker, ctx) == HealthStatsPass(allowed=False)
+        assert await repo.set_food_log(owner, sid, False) is False
         assert await repo.set_health_stats(owner, sid, True) is False
         assert await repo.grant_health_once(owner, sid) is False
         assert await repo.drop_health_once(owner, sid) is False

@@ -32,9 +32,22 @@ class _Store:
 class _Sightings:
     def __init__(self) -> None:
         self.heard: list[Heard] = []
+        self.silences: list[datetime] = []
+        self.listening: list[tuple[datetime, frozenset[str]]] = []
 
     async def record(self, ctx: SessionContext, heard: Heard) -> None:
         self.heard.append(heard)
+
+    async def box_silence(
+        self,
+        ctx: SessionContext,
+        now: datetime,
+        *,
+        listening_since: datetime,
+        heard: frozenset[str] = frozenset(),
+    ) -> None:
+        self.silences.append(now)
+        self.listening.append((listening_since, heard))
 
 
 def _client(status: int, body: Any) -> tuple[httpx.AsyncClient, list[httpx.Request]]:
@@ -216,3 +229,32 @@ def test_signal_is_only_for_a_recent_box_or_phone_hearing() -> None:
         "by": "box",
     }
     assert signal_out([box], NOW + timedelta(minutes=30)) is None
+
+
+async def test_the_box_places_its_hearings_at_home_when_home_is_saved() -> None:
+    from jbrain.tile_trackers.places import Spot
+
+    lst, sightings, _ = _listener(body=_scan(_advert(4)))
+
+    async def home(_ctx: SessionContext) -> Spot | None:
+        return Spot(lat=35.0, lon=-80.0, accuracy_m=120.0)
+
+    lst._spot = home  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    assert await lst.tick() == 1
+    (heard,) = sightings.heard
+    assert (heard.lat, heard.lon, heard.accuracy_m) == (35.0, -80.0, 120.0)
+    assert sightings.silences == [NOW]
+
+
+async def test_silence_counts_only_from_when_the_box_last_resumed_listening() -> None:
+    from datetime import timedelta
+
+    lst, sightings, _ = _listener(body=_scan(_advert(4)))
+    await lst.tick()
+    lst._now = lambda: NOW + timedelta(minutes=2)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    await lst.tick()
+    lst._now = lambda: NOW + timedelta(hours=1)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    await lst.tick()
+    since = [s for s, _ in sightings.listening]
+    assert since == [NOW, NOW, NOW + timedelta(hours=1)]
+    assert sightings.listening[0][1] == frozenset({ROW["tile_uuid"]})

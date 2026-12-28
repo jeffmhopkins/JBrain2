@@ -429,6 +429,10 @@ describe("TasksScreen", () => {
     fireEvent.click(health);
     fireEvent.click(location);
     expect(screen.getByText(/can reach a web search/)).toBeInTheDocument();
+    // The food log is on by default, and covered while health statistics are on.
+    const food = screen.getByRole("switch", { name: "Food log" });
+    expect(food).toHaveAttribute("aria-checked", "true");
+    expect(food).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByRole("button", { name: /^Without asking/ })).toHaveTextContent(
       "Casts to Kitchen, reads your location and health statistics",
@@ -449,6 +453,7 @@ describe("TasksScreen", () => {
       tools_on: ["health", "location"],
       shared_pads: {},
       task_pad: false,
+      food_log: true,
     });
   });
 
@@ -610,6 +615,24 @@ describe("TasksScreen", () => {
     openRow("Without asking");
     expect(screen.queryByRole("button", { name: "Kitchen" })).not.toBeInTheDocument();
     expect(screen.getByText(/TV casting is switched off in Tools/)).toBeInTheDocument();
+  });
+
+  it("turns a task's food log off on its own, and back on under health", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
+    const replace = vi.spyOn(api, "replaceTask").mockResolvedValue(GROUPED);
+    mount();
+    fireEvent.click(await screen.findByText("Morning brief"));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    openRow("Without asking");
+    const food = screen.getByRole("switch", { name: "Food log" });
+    expect(food).toHaveAttribute("aria-checked", "true");
+    expect(food).not.toBeDisabled();
+    fireEvent.click(food);
+    expect(food).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByText("Save changes"));
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    expect(replace.mock.calls[0]?.[1].allowances?.food_log).toBe(false);
   });
 
   it("lets a jerv task search past chats without asking, unless past chats are off", async () => {
@@ -780,6 +803,100 @@ describe("TasksScreen", () => {
     expect(body?.place_entity_id).toBe(HOME_ID);
     expect(body?.place_transition).toBe("exit");
     expect(body?.allowances?.tools_on).toContain("location");
+  });
+
+  it("heads a Tile's place task with the Tile's name", async () => {
+    vi.spyOn(api, "listLocationPlaces").mockResolvedValue(PLACES);
+    vi.spyOn(api, "listTiles").mockResolvedValue([
+      { id: "t1", name: "Keys", last_heard: null, signal: null, recent: [] },
+    ]);
+    mount([
+      {
+        ...COMMAND_TASK,
+        name: "Keys home",
+        schedule_kind: "on_place",
+        command_word: null,
+        place_entity_id: HOME_ID,
+        place_transition: "exit",
+        place_tile_uuid: "t1",
+      },
+    ]);
+    expect(await screen.findByText("When Keys leaves Home")).toBeInTheDocument();
+  });
+
+  it("saves a place trigger about one of the owner's Tiles", async () => {
+    vi.spyOn(api, "listLocationPlaces").mockResolvedValue(PLACES);
+    vi.spyOn(api, "listTiles").mockResolvedValue([
+      { id: "t1", name: "Keys", last_heard: null, signal: null, recent: [] },
+    ]);
+    const createTask = vi.spyOn(api, "createTask").mockResolvedValue(COMMAND_TASK);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    fireEvent.change(screen.getByPlaceholderText(/Tell the agent/), {
+      target: { value: "Tell me the keys left." },
+    });
+    openRow("Schedule");
+    fireEvent.click(screen.getByRole("tab", { name: "Place" }));
+    fireEvent.change(await screen.findByLabelText("Place"), { target: { value: HOME_ID } });
+    fireEvent.change(await screen.findByLabelText("Who"), { target: { value: "t1" } });
+    fireEvent.click(screen.getByRole("button", { name: "It leaves" }));
+    fireEvent.click(screen.getByText("Save task"));
+
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    const body = createTask.mock.calls[0]?.[0];
+    expect(body?.place_tile_uuid).toBe("t1");
+    expect(body?.place_transition).toBe("exit");
+  });
+
+  it("reads the owner's words into a place trigger with its only-if rule, and saves it", async () => {
+    vi.spyOn(api, "listLocationPlaces").mockResolvedValue(PLACES);
+    vi.spyOn(api, "listTiles").mockResolvedValue([
+      { id: "t1", name: "Keys", last_heard: null, signal: null, recent: [] },
+    ]);
+    const rule = {
+      all: [
+        { kind: "days" as const, days: [3, 4, 5] },
+        { kind: "between" as const, from: "05:00", until: "12:00" },
+        { kind: "tile" as const, tile: "t1", is: "behind" as const },
+      ],
+    };
+    const read = vi.spyOn(api, "ruleFromWords").mockResolvedValue({
+      transition: "exit",
+      place_entity_id: HOME_ID,
+      place_tile_uuid: null,
+      conditions: rule,
+      assumed: ["the morning read as 5 AM to noon"],
+      unknown: [],
+      who_is_me: true,
+    });
+    const createTask = vi.spyOn(api, "createTask").mockResolvedValue(COMMAND_TASK);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    fireEvent.change(screen.getByPlaceholderText(/Tell the agent/), {
+      target: { value: "Tell me I forgot my keys." },
+    });
+    openRow("Schedule");
+    fireEvent.click(screen.getByRole("tab", { name: "Place" }));
+    await screen.findByLabelText("Place");
+    fireEvent.change(screen.getByLabelText("Say when it runs"), {
+      target: { value: "when I leave home wed to fri mornings and I left my keys" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Make it pieces" }));
+
+    expect(await screen.findByText("Check: the morning read as 5 AM to noon.")).toBeInTheDocument();
+    expect(read).toHaveBeenCalledWith("when I leave home wed to fri mornings and I left my keys");
+    expect(screen.getByLabelText("Place")).toHaveValue(HOME_ID);
+    expect(
+      screen.getByText(
+        "Runs when I leave Home, only if it's Wednesday to Friday and it's between 5 AM and 12 PM and Keys stays behind.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Save task"));
+
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    const body = createTask.mock.calls[0]?.[0];
+    expect(body?.place_transition).toBe("exit");
+    expect(body?.conditions).toEqual(rule);
   });
 
   it("offers a place trigger only to the agents that can follow location", async () => {

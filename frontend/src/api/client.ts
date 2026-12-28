@@ -4511,6 +4511,31 @@ export type TaskAgent = "jerv" | "curator" | "teacher" | "archivist" | "jmolt_ob
 export type ScheduleKind = "on_demand" | "once" | "repeat" | "on_command" | "on_place";
 /** Arriving at ("enter") or leaving ("exit") a saved place, for an `on_place` task. */
 export type PlaceTransition = "enter" | "exit";
+
+/** One "only if" piece of a task's trigger (backend tasks/conditions.py). Days are 0 Sunday to
+ * 6 Saturday; times are 24-hour HH:MM and a window may pass midnight; a Tile is left behind or
+ * comes along, judged a few minutes after the owner leaves. */
+export type RuleLeaf =
+  | { kind: "days"; days: number[] }
+  | { kind: "between"; from: string; until: string }
+  | { kind: "tile"; tile: string; is: "behind" | "with_me" };
+/** A group of pieces, every one true (`all`) or at least one (`any`); groups nest. */
+export type RuleGroup = { all: RuleNode[] } | { any: RuleNode[] };
+export type RuleNode = RuleLeaf | RuleGroup;
+
+/** What the box read from the owner's own words for a trigger: nothing saved yet. */
+export interface RuleDraft {
+  transition: PlaceTransition;
+  place_entity_id: string | null;
+  place_tile_uuid: string | null;
+  conditions: RuleGroup | null;
+  /** The guesses it made, to check ("the morning read as 5 AM to noon"). */
+  assumed: string[];
+  /** Names it heard that match no saved place or Tile. */
+  unknown: string[];
+  /** The words named the owner as who moves (not a Tile it couldn't match). */
+  who_is_me: boolean;
+}
 export type ScheduleFreq = "daily" | "weekdays" | "weekly";
 
 /** A saved task — a prompt + persona + schedule + delivery. `next_run_at`/`last_run_at`
@@ -4568,6 +4593,10 @@ export interface Task {
   /** The saved place and the crossing that fire an `on_place` task. */
   place_entity_id?: string | null;
   place_transition?: PlaceTransition | null;
+  /** One of the owner's Tiles whose crossing fires it; null for the owner's own phone. */
+  place_tile_uuid?: string | null;
+  /** The "only if" rule a crossing must also meet; null runs on every crossing. */
+  conditions?: RuleGroup | null;
   next_run_at: string | null;
   last_run_at: string | null;
   /** The most recent run, embedded by the server so the card's "latest result" band
@@ -4590,6 +4619,8 @@ export interface TaskAllowances {
   shared_pads?: Record<string, "read" | "edit">;
   /** The task's own pad, which only its runs write, kept between runs. */
   task_pad?: boolean;
+  /** The food log alone with health statistics off; on unless switched off. */
+  food_log?: boolean;
   /** The owner's own data a run reads only once switched on in Without asking, the reverse of
    * `tools_off`: health statistics and location history. */
   tools_on?: ("health" | "location")[];
@@ -4631,6 +4662,8 @@ export interface TaskInput {
   command_once: boolean;
   place_entity_id?: string | null;
   place_transition?: PlaceTransition | null;
+  place_tile_uuid?: string | null;
+  conditions?: RuleGroup | null;
   allowances?: TaskAllowances;
 }
 
@@ -11221,6 +11254,12 @@ export const api = {
   async createTask(body: TaskInput): Promise<Task> {
     const response = await request("/api/tasks", jsonInit("POST", body));
     return (await response.json()) as Task;
+  },
+
+  // The task editor's "say it": the owner's words for a trigger, read into pieces to check.
+  async ruleFromWords(words: string): Promise<RuleDraft> {
+    const response = await request("/api/tasks/rule-from-words", jsonInit("POST", { words }));
+    return (await response.json()) as RuleDraft;
   },
 
   async replaceTask(id: string, body: TaskInput): Promise<Task> {

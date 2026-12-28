@@ -14,7 +14,9 @@ A crossing still runs a task only when:
   quick in-out-in at the door, fire it once;
 - the task may follow the owner's location at all: a Jerv task with its "My location history"
   group on (tasks/allowances.py LOCATION_GROUP, the owner's standing approval), or a Brain task
-  whose scopes hold `location`. Anything else reads the crossing and lets it go.
+  whose scopes hold `location`. Anything else reads the crossing and lets it go;
+- the task's own "only if" rule holds (tasks/conditions.py: days, a time window, a Tile left
+  behind or taken along), judged on when the crossing happened.
 """
 
 from collections.abc import Awaitable, Callable, Sequence
@@ -24,6 +26,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import structlog
 
 from jbrain.db.session import SessionContext
+from jbrain.tasks import conditions
 from jbrain.tasks.allowances import LOCATION_GROUP
 from jbrain.tasks.repo import Crossing, TaskInfo, TaskRepo
 
@@ -51,8 +54,12 @@ def why(crossing: Crossing) -> str:
         zone = ZoneInfo("UTC")
     at = crossing.at.astimezone(zone).strftime("%-I:%M %p")
     did = "arrived at" if task.place_transition == "enter" else "left"
+    # Names come from outside (a Tile's own account names it), so each is capped and quoted.
+    tile = " ".join(crossing.tile_name.split())[:60] if crossing.tile_name else None
+    place = " ".join(crossing.place_name.split())[:80]
+    who = "the owner" if tile is None else f'the owner\'s Tile "{tile}"'
     return (
-        f"This run started because the owner {did} {crossing.place_name} at {at}. That is"
+        f'This run started because {who} {did} "{place}" at {at}. That is'
         " what set it off; do what the task below asks."
     )
 
@@ -69,16 +76,52 @@ def fires(crossing: Crossing, *, now: datetime) -> bool:
     return last is None or (now - last).total_seconds() > COOLDOWN_S
 
 
+async def _judge(
+    repo: TaskRepo, ctx: SessionContext, c: Crossing, mine: Sequence[str]
+) -> bool | None:
+    rule = c.task.conditions
+    asked = sorted(conditions.tiles(rule))
+    heard: set[str] = set()
+    reported = None
+    if asked:
+        heard = await repo.phone_heard(ctx, asked, since=c.at)
+        reported = await repo.phone_reported_until(ctx, mine, since=c.at)
+    facts = conditions.Facts(at=c.at, tz=c.task.timezone, heard=heard, reported_until=reported)
+    return conditions.decide(rule, facts)
+
+
 async def due_crossings(
     repo: TaskRepo, owner_ctx: SessionContext, subjects: OwnerSubjects, *, now: datetime
 ) -> list[Crossing]:
     """The crossings that run a task this tick. The owner's devices are read once a tick; a
-    failure to read them reads no crossing, so the cursors stay where they were."""
+    failure to read them reads no phone crossing, so those cursors stay where they were. A
+    task about a Tile needs no device and is read either way.
+
+    Each crossing is then put to the task's "only if" rule. One the rule can't decide yet (a
+    Tile check, `conditions.TILE_WAIT_S`) is held on the task and asked again next tick. A
+    newer crossing that could run takes a held one's place; one that can't (stale, just run)
+    leaves it be."""
     try:
         mine = list(await subjects(owner_ctx))
     except Exception as exc:  # noqa: BLE001 - a lookup blip only delays a place task a tick
         log.warning("task.place_subjects_failed", error=repr(exc))
-        return []
-    if not mine:
-        return []
-    return [c for c in await repo.claim_crossings(owner_ctx, subjects=mine) if fires(c, now=now)]
+        mine = []
+    new = [c for c in await repo.claim_crossings(owner_ctx, subjects=mine) if fires(c, now=now)]
+    held = await repo.held(owner_ctx)
+    was_held = {c.task.id for c in held}
+    newer = {c.task.id for c in new}
+    due: list[Crossing] = []
+    for c in [*new, *(h for h in held if h.task.id not in newer)]:
+        fresh = c.task.id in newer
+        verdict = await _judge(repo, owner_ctx, c, mine) if fresh or fires(c, now=now) else False
+        if verdict is None:
+            if fresh or c.task.id not in was_held:
+                await repo.hold(owner_ctx, c.task.id, c)
+            continue
+        if c.task.id in was_held:
+            await repo.hold(owner_ctx, c.task.id, None)
+        if verdict:
+            due.append(c)
+        else:
+            log.info("task.place_conditions_unmet", task_id=c.task.id)
+    return due
