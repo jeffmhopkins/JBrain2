@@ -1338,7 +1338,8 @@ public class LatinIME extends InputMethodService implements
             // JBrain Keyboard: listens here, keys up, rather than switching to another input method.
             if (mJBrainVoice.available()) mJBrainVoice.toggle();
             else mRichImm.switchToShortcutIme(this);
-        } else if (mJBrainVoice.holds(event.getCodePoint())) {
+        } else if (mJBrainVoice.holds(event.getCodePoint())
+                || (event.getKeyCode() == KeyCode.SHIFT_ENTER && mJBrainVoice.holdsNewLine())) {
             // JBrain Keyboard: a period mid-phrase goes at the end of that phrase; the layout still
             // follows the key (back to letters from the symbols).
             mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());

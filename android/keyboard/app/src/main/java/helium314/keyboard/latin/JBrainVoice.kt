@@ -666,21 +666,26 @@ class JBrainVoice(private val ime: LatinIME) {
         }
         // Enter as a new line, not the field's send: typed now it went before the words still
         // coming, and the phrase landed after it (owner, 2026-12-28).
-        if (code == '\n'.code && newLineEnter()) {
-            if (now == null) {
-                heldOver = liveText
-                heldPassed = 0
-            }
-            held = (now ?: "") + "\n"
-            return true
-        }
+        if (code == '\n'.code && newLineEnter()) return holdsNewLine()
         if (code !in HELD_KEYS) return false
         val mark = String(Character.toChars(code))
         if (now == null) {
             heldOver = liveText
             heldPassed = 0
         }
-        held = now?.trimEnd()?.plus(mark) ?: mark
+        held = now?.trimEnd(' ')?.plus(mark) ?: mark
+        return true
+    }
+
+    /** A new line (Enter in a field where it is one, or Shift+Enter) held as [holds] holds a key. */
+    fun holdsNewLine(): Boolean {
+        if (!liveShown || (state == State.OFF && transcribing == 0)) return false
+        val now = held
+        if (now == null) {
+            heldOver = liveText
+            heldPassed = 0
+        }
+        held = (now ?: "") + "\n"
         return true
     }
 
@@ -702,7 +707,7 @@ class JBrainVoice(private val ime: LatinIME) {
         val mark = held ?: return
         held = null
         val connection = ime.mInputLogic.mConnection
-        if (connection.isConnected) connection.commitText(if (mark == DOUBLE_SPACE) ". " else mark, 1)
+        if (connection.isConnected) connection.commitText(mark.replace(DOUBLE_SPACE, ". "), 1)
     }
 
     /** A key was pressed: live words step aside so the key lands where the owner meant. */
@@ -1038,11 +1043,12 @@ class JBrainVoice(private val ime: LatinIME) {
         /** [text] ending in [mark] in place of the recognizer's own punctuation at its end: "is
          * this working." and "?" make "is this working?". */
         fun endWith(text: String, mark: String): String {
-            // New lines held go after the rest, the phrase's own punctuation kept if none was held.
-            val breaks = mark.takeLastWhile { it == '\n' }
+            // New lines held go after the rest, the phrase's own punctuation kept if no mark was.
+            val breaks = mark.filter { it == '\n' }
             if (breaks.isNotEmpty()) {
-                val marks = mark.dropLast(breaks.length)
-                return (if (marks.isEmpty()) text.trimEnd() else endWith(text, marks).trimEnd()) + breaks
+                val marks = mark.filter { it != '\n' }
+                val ended = if (marks.isBlank() && marks != DOUBLE_SPACE) text else endWith(text, marks)
+                return ended.trimEnd() + breaks
             }
             val words = text.trimEnd()
             // A space alone: after the phrase, its own punctuation kept. Two: a period, unless the
