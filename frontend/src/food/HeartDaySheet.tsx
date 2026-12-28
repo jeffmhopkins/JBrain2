@@ -9,10 +9,9 @@ import { api } from "../api/client";
 import { Sheet } from "../components/Sheet";
 import { type Pt, smoothPath } from "./bands";
 import { useChartWindow, useGestures, useWidth } from "./chartWindow";
-import { clockTime, dayTitle, localDate, shiftDate, tzOffsetFor } from "./format";
+import { clockTime, dayTitle, localDate, shiftDate, tzOffsetMinutes } from "./format";
 import type { HeartLine } from "./types";
 
-const DAY = 1440;
 /** The narrowest zoom: half an hour, thirty slices. */
 const MIN_SPAN = 30;
 const H = 170;
@@ -23,12 +22,14 @@ const AXIS = 22;
 export function HeartDaySheet({ date: initial, onClose }: { date: string; onClose: () => void }) {
   const today = localDate();
   const [date, setDate] = useState(initial);
+  // null: the read failed, which is not a day with no heart rate.
   const [line, setLine] = useState<HeartLine | null | undefined>(undefined);
   useEffect(() => {
     let gone = false;
     setLine(undefined);
+    const { t0, t1 } = dayBounds(date);
     api
-      .foodHeartDay(date, tzOffsetFor(date))
+      .foodHeartDay(date, tzOffsetMinutes(t0), tzOffsetMinutes(t1))
       .then((d) => !gone && setLine(d))
       .catch(() => !gone && setLine(null));
     return () => {
@@ -62,9 +63,11 @@ export function HeartDaySheet({ date: initial, onClose }: { date: string; onClos
               <span className="food-weight-none">
                 {line === undefined
                   ? "Loading…"
-                  : has
-                    ? "No resting rate for this day"
-                    : "No heart rate on record for this day"}
+                  : line === null
+                    ? "Couldn't load this day's heart rate"
+                    : has
+                      ? "No resting rate for this day"
+                      : "No heart rate on record for this day"}
               </span>
             )}
           </div>
@@ -100,17 +103,26 @@ export function HeartDaySheet({ date: initial, onClose }: { date: string; onClos
   );
 }
 
-/** The slices as minutes after the day's local midnight. */
+/** The day's local midnight and the next, and the minutes between: 1,380 or 1,500 on a DST day. */
+export function dayBounds(date: string): { t0: Date; t1: Date; minutes: number } {
+  const [y = 0, mo = 1, d = 1] = date.split("-").map(Number);
+  const t0 = new Date(y, mo - 1, d);
+  const t1 = new Date(y, mo - 1, d + 1);
+  return { t0, t1, minutes: Math.round((t1.getTime() - t0.getTime()) / 60000) };
+}
+
+/** The slices as minutes after the day's local midnight, inside the day. */
 export function dayPoints(date: string, line: HeartLine): { m: number; v: number }[] {
-  const t0 = new Date(`${date}T00:00:00`).getTime();
+  const { t0, minutes } = dayBounds(date);
   return line.samples
-    .map((s) => ({ m: (Date.parse(s.at) - t0) / 60000, v: s.bpm }))
-    .filter((p) => p.m >= 0 && p.m < DAY + 60);
+    .map((s) => ({ m: (Date.parse(s.at) - t0.getTime()) / 60000, v: s.bpm }))
+    .filter((p) => p.m >= 0 && p.m < minutes);
 }
 
 function DayLine({ date, line }: { date: string; line: HeartLine }) {
   const all = useMemo(() => dayPoints(date, line), [date, line]);
-  const ctl = useChartWindow(DAY, { a: 0, b: DAY }, MIN_SPAN);
+  const { t0: start, minutes } = dayBounds(date);
+  const ctl = useChartWindow(minutes, { a: 0, b: minutes }, MIN_SPAN);
   const [cursor, setCursor] = useState<number | null>(null);
   const [box, width] = useWidth<HTMLDivElement>();
   const touch = useGestures({
@@ -124,7 +136,7 @@ function DayLine({ date, line }: { date: string; line: HeartLine }) {
   const { a, b } = ctl.w;
   // One slice either side of the window, so the line runs to both edges.
   const pts = all.filter((p) => p.m >= a - 2 && p.m <= b + 2);
-  const t0 = new Date(`${date}T00:00:00`).getTime();
+  const t0 = start.getTime();
   const at = (m: number) => new Date(t0 + m * 60000).toISOString();
   const X = (m: number) => ((m - a) / (b - a)) * width;
   const lo = pts.length > 0 ? Math.min(...pts.map((p) => p.v)) - 3 : 40;
@@ -142,16 +154,21 @@ function DayLine({ date, line }: { date: string; line: HeartLine }) {
               : m,
           undefined,
         );
-  const peak = pts.length > 0 ? pts.reduce((m, p) => (p.v > m.v ? p : m)) : undefined;
+  const shown = pts.filter((p) => p.m >= a && p.m <= b);
+  const peak = shown.length > 0 ? shown.reduce((m, p) => (p.v > m.v ? p : m)) : undefined;
   const span = b - a;
   const step = span > 720 ? 360 : span > 360 ? 180 : span > 120 ? 60 : span > 60 ? 15 : 10;
+  // By the wall clock, so a DST day's ticks still fall on the hour.
   const ticks: number[] = [];
-  for (let m = Math.ceil(a / step) * step; m < b; m += step) {
-    if (X(m) > 24 && X(m) < width - 24) ticks.push(m);
+  for (let wall = 0; wall <= 1500; wall += step) {
+    const m =
+      (new Date(start.getFullYear(), start.getMonth(), start.getDate(), 0, wall).getTime() - t0) /
+      60000;
+    if (m >= a && m < b && X(m) > 24 && X(m) < width - 24) ticks.push(m);
   }
   return (
     <>
-      <div className="hd-line" ref={box}>
+      <div className="hd-line fb-rose" ref={box}>
         {near && cursor !== null && (
           <output
             className="fb-readout"
@@ -164,7 +181,14 @@ function DayLine({ date, line }: { date: string; line: HeartLine }) {
             {clockTime(at(near.m))} · {near.v} bpm
           </output>
         )}
-        <div ref={touch} className="fb-touch">
+        <div
+          ref={touch}
+          className="fb-touch"
+          role="application"
+          aria-label="Heart rate through the day, arrow keys read a minute"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard-operable like BandChart (←/→ step the minute, Esc lets go)
+          tabIndex={0}
+        >
           <svg
             width={width}
             height={H}

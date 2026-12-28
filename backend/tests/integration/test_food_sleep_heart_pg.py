@@ -357,16 +357,22 @@ async def test_the_day_heart_line_runs_local_midnight_to_midnight(
                 "min": 50,
                 "avg": 72,
                 "max": 140,
-                "samples": [[_ts(TODAY, 4, 59), 55], [_ts(TODAY, 12), 90], [_ts(TODAY, 1), 52]],
+                "samples": [
+                    [_ts(TODAY, 4, 59), 55],
+                    [_ts(TODAY, 12), 90],
+                    [_ts(TODAY, 1), 52],
+                    # 00:30 UTC tomorrow: past a UTC day, inside a western one.
+                    [_ts(TODAY + timedelta(days=1), 0, 30), 99],
+                ],
             },
         ]
         assert client.put("/api/food/heart", json={"days": days, **window}).status_code == 200
 
-        def line(day: date, offset: int) -> dict:
-            got = client.get(
-                "/api/food/heart/day",
-                params={"date": day.isoformat(), "tz_offset_minutes": offset},
-            )
+        def line(day: date, offset: int, end: int | None = None) -> dict:
+            params: dict[str, object] = {"date": day.isoformat(), "tz_offset_minutes": offset}
+            if end is not None:
+                params["end_tz_offset_minutes"] = end
+            got = client.get("/api/food/heart/day", params=params)
             assert got.status_code == 200, got.text
             return got.json()
 
@@ -380,7 +386,9 @@ async def test_the_day_heart_line_runs_local_midnight_to_midnight(
         assert [s["bpm"] for s in utc["samples"]] == [52, 55, 90]
         # Five hours west, today began at 05:00 UTC: the night's slices are yesterday's.
         west = line(TODAY, -300)
-        assert [s["bpm"] for s in west["samples"]] == [90]
+        assert [s["bpm"] for s in west["samples"]] == [90, 99]
+        # A 25-hour day, the clock an hour behind by its end, runs to 01:00 UTC tomorrow.
+        assert [s["bpm"] for s in line(TODAY, 0, -60)["samples"]] == [52, 55, 90, 99]
         assert [s["bpm"] for s in line(YESTERDAY, -300)["samples"]] == [70, 52, 55]
         # A day with nothing stored answers empty, not 404.
         empty = line(TODAY - timedelta(days=10), 0)

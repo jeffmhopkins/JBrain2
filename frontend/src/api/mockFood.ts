@@ -579,7 +579,6 @@ function day(date: string, tz: number): FoodDay {
   };
 }
 
-/** Five-minute heart rate over a mock night, by the stage each slice falls in. */
 /** A day by the minute: low through the night, a morning walk, an afternoon of stairs. */
 function heartLine(date: string): HeartLine {
   const resting = restingOn(date);
@@ -609,6 +608,7 @@ function heartLine(date: string): HeartLine {
   };
 }
 
+/** Five-minute heart rate over a mock night, by the stage each slice falls in. */
 function nightHeart(n: Night | null): HeartSample[] {
   if (!n) return [];
   const BPM: Partial<Record<SleepStage, number>> = { deep: 50, light: 56, rem: 63, sleeping: 56 };

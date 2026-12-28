@@ -1272,8 +1272,10 @@ as mocked.
   midnight, opened from Today's "See the day's heart rate" under the resting rate and from a day
   held on Trends' heart card. A rose line and area with the day's peak marked, pinch to zoom to
   half an hour, hold to read a minute, a day back or forward in its head, and the day's resting,
-  lowest, average and highest. `GET /heart/day?date=&tz_offset_minutes=` answers the figures and
-  the slices of that local day (`FoodRepo.heart_line`), empty rather than 404 for a day with none.
+  lowest, average and highest. `GET /heart/day?date=&tz_offset_minutes=&end_tz_offset_minutes=` answers the
+  figures and the slices of that local day (`FoodRepo.heart_line`), empty rather than 404 for a
+  day with none; the two offsets are the clock's at each midnight, so a DST day runs its real 23
+  or 25 hours, and the sheet's window is that day's own minutes.
 
 ### F8 · Food references: USDA and Open Food Facts on the box, searched by the model
 

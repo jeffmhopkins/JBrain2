@@ -741,9 +741,12 @@ async def get_heart_day(
     food: FoodRepoDep,
     day: Annotated[date, Query(alias="date")],
     tz_offset_minutes: Annotated[int, Query(ge=-1080, le=1080)] = 0,
+    end_tz_offset_minutes: Annotated[int | None, Query(ge=-1080, le=1080)] = None,
 ) -> HeartLineOut:
-    """A day's heart rate through the day (F7): the heart sheet's line, by the minute."""
-    return await food.heart_line(ctx_for(principal), day, tz_offset_minutes)
+    """A day's heart rate through the day (F7): the heart sheet's line, by the minute. The
+    offsets are the client's at the day's midnight and the next (the same, but on a DST day)."""
+    end = tz_offset_minutes if end_tz_offset_minutes is None else end_tz_offset_minutes
+    return await food.heart_line(ctx_for(principal), day, tz_offset_minutes, end)
 
 
 @router.delete("/heart", status_code=204)

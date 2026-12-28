@@ -1,14 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
-import { HeartDaySheet, dayPoints } from "./HeartDaySheet";
+import { HeartDaySheet, dayBounds, dayPoints } from "./HeartDaySheet";
 import { shiftDate } from "./format";
 import type { HeartLine } from "./types";
 
 afterEach(() => vi.restoreAllMocks());
 
 const DATE = "2026-12-26";
-const atMin = (m: number) => new Date(new Date(`${DATE}T00:00:00`).getTime() + m * 60_000);
+const atMin = (m: number) => new Date(new Date(2026, 11, 26).getTime() + m * 60_000);
 
 function lineOf(bpm: (m: number) => number, minutes = 1440): HeartLine {
   return {
@@ -25,6 +25,20 @@ function lineOf(bpm: (m: number) => number, minutes = 1440): HeartLine {
 }
 
 describe("the day's heart rate", () => {
+  it("runs midnight to midnight by the clock, 23 or 25 hours on a DST day", () => {
+    expect(dayBounds(DATE).minutes).toBe(1440);
+    // Whatever zone the tests run in, the span is the clock's own midnights.
+    const { t0, t1, minutes } = dayBounds("2026-11-01");
+    expect(minutes).toBe((t1.getTime() - t0.getTime()) / 60000);
+    expect([t0.getHours(), t1.getHours(), t1.getDate()]).toEqual([0, 0, 2]);
+  });
+
+  it("says a failed read failed, not that the day is empty", async () => {
+    vi.spyOn(api, "foodHeartDay").mockRejectedValue(new Error("502"));
+    render(<HeartDaySheet date={DATE} onClose={() => {}} />);
+    expect(await screen.findByText("Couldn't load this day's heart rate")).toBeInTheDocument();
+  });
+
   it("places each slice by minutes after the day's local midnight", () => {
     const pts = dayPoints(
       DATE,
@@ -69,7 +83,11 @@ describe("the day's heart rate", () => {
     expect(screen.queryByRole("img")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Day before" }));
     await waitFor(() =>
-      expect(read).toHaveBeenLastCalledWith(shiftDate(DATE, -1), expect.any(Number)),
+      expect(read).toHaveBeenLastCalledWith(
+        shiftDate(DATE, -1),
+        expect.any(Number),
+        expect.any(Number),
+      ),
     );
   });
 });

@@ -1314,9 +1314,10 @@
   margin-top: 8px;
   border: 1px solid color-mix(in srgb, var(--rose) 50%, transparent);
   background: var(--rose-tint);
-  color: color-mix(in srgb, var(--rose) 70%, var(--text));
+  color: var(--danger-text);
   border-radius: var(--r-pill);
-  padding: 6px 12px;
+  min-height: 44px;
+  padding: 6px 14px;
   font: inherit;
   font-size: var(--fs-secondary);
 }
