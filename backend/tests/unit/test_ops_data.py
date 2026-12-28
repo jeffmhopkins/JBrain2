@@ -366,7 +366,8 @@ def test_import_is_refused_away_from_home(
     client.headers.update(away)
     # Through Cloudflare the browser's owner session is refused outright (401), before the
     # route's own home check; the owner site's guard answers for an unknown phone (403).
-    internet = "cf-connecting-ip" in away or away.get("x-real-ip") == TUNNEL
+    # docker's gateway on the LAN site may be the connector relayed: not certainly home.
+    internet = "cf-connecting-ip" in away or away.get("x-real-ip") in (TUNNEL, "172.18.0.1")
     internet = internet or away.get("x-jbrain-ingress") == "public"
     refused = 401 if internet and away.get("x-jbrain-ingress") != "owner-tunnel" else 403
     allowed = client.get("/api/ops/import/allowed")

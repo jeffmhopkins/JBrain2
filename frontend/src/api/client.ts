@@ -8650,6 +8650,12 @@ function windowQuery(count: number | undefined, untilMs: number | null | undefin
   return untilMs == null ? parts : `${parts}&until_ms=${Math.round(untilMs)}`;
 }
 
+/** Whether the owner key may be typed in here, and the address the box saw this browser at. */
+export interface SignInHere {
+  allowed: boolean;
+  seen: string;
+}
+
 export const api = {
   async login(ownerKey: string, deviceLabel: string): Promise<void> {
     await request(
@@ -8660,9 +8666,9 @@ export const api = {
 
   /** Whether the owner key may be typed in here: the box takes it only from the home network
    *  (OWNER_TUNNEL_PLAN.md wave F). Away from home the owner uses the app. */
-  async signInHere(): Promise<boolean> {
+  async signInHere(): Promise<SignInHere> {
     const response = await request("/api/auth/sign-in-here");
-    return ((await response.json()) as { allowed: boolean }).allowed;
+    return (await response.json()) as SignInHere;
   },
 
   async me(): Promise<Principal> {

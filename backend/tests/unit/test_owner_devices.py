@@ -680,6 +680,13 @@ def test_the_owner_key_login_is_refused_over_the_owner_site(
     resp = client.post("/api/auth/session", json={"owner_key": key}, headers=_site(PHONE))
     assert resp.status_code == 403
     assert "set-cookie" not in resp.headers
+    # A phone at home passes the route's home check; the guard's own sink still keeps an
+    # unbound cookie off the owner site.
+    at_home = {**_site(PHONE), "x-real-ip": "192.168.1.20"}
+    resp = client.post("/api/auth/session", json={"owner_key": key}, headers=at_home)
+    assert resp.status_code == 403
+    assert resp.json() == {"detail": "sign in with the phone, not here"}
+    assert "set-cookie" not in resp.headers
     # The same login still works from a browser at home.
     home = {"x-jbrain-ingress": "lan", "x-real-ip": "192.168.1.20"}
     assert (

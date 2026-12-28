@@ -47,13 +47,19 @@ async def create_session(
 
 class SignInHereOut(BaseModel):
     allowed: bool
+    # The address the box saw, for the owner to tell why home did not count as home (docker
+    # relaying the connection shows its gateway). Only ever the asker's own.
+    seen: str
 
 
 @router.get("/sign-in-here")
 async def sign_in_here(request: Request) -> SignInHereOut:
     """Whether this connection may use the owner key, so the sign-in page offers the field only
     where it works. Unauthenticated: it says only whether the asker is on the home network."""
-    return SignInHereOut(allowed=await home_only.owner_key_allowed(request))
+    return SignInHereOut(
+        allowed=await home_only.owner_key_allowed(request),
+        seen=client_ip.client_ip(request) or "unknown",
+    )
 
 
 @router.get("/me")

@@ -72,10 +72,88 @@ class TestFromInternet:
         conn = _conn(PROXY, x_jbrain_ingress="owner-tunnel", x_real_ip="172.18.0.4")
         assert not client_ip.from_internet(conn)
 
-    def test_a_container_on_the_boxs_own_networks_is_not(self) -> None:
-        assert not client_ip.from_internet(_conn("172.30.0.5"))
+    def test_any_other_container_is_the_internet(self) -> None:
+        """Only Caddy fronts the api, so another peer is a container: the connector aimed
+        straight at the api, whatever its address, or a sandbox."""
+        assert client_ip.from_internet(_conn("172.30.0.5"))
         assert not client_ip.through_caddy(_conn("172.30.0.5"))
         assert not client_ip.through_caddy(_conn(None))
+        assert client_ip.from_internet(_conn(None))
+
+    def test_a_caller_inside_the_api_is_not(self) -> None:
+        assert not client_ip.from_internet(_conn("127.0.0.1"))
+        assert not client_ip.from_internet(_conn("testclient"))
+
+    def test_caddy_naming_no_site_is_not(self) -> None:
+        """Every Caddy site that reaches the api stamps its name, and anything the tunnel
+        delivered is caught by the hop before Caddy, so this is Caddy's own request."""
+        assert not client_ip.from_internet(_conn(PROXY, x_real_ip="172.18.0.20"))
+        assert client_ip.from_internet(_conn(PROXY, x_real_ip=TUNNEL))
+
+    def test_the_lan_site_relayed_from_a_container_address_is_the_internet(self) -> None:
+        """The connector aimed at the LAN site before its address is learned, or docker's
+        gateway relaying a connection: either way, not certainly home."""
+        for relayed in ("172.18.0.1", "172.18.0.77", "not-an-ip"):
+            assert client_ip.from_internet(
+                _conn(PROXY, x_jbrain_ingress="lan", x_real_ip=relayed)
+            ), relayed
+
+
+class TestTheConnectorsAddressNotYetLearned:
+    """Right after cloudflared is recreated, or when a lookup fails, the box does not know its
+    address. Nothing that depends on recognizing it may then let a request in."""
+
+    @pytest.fixture(autouse=True)
+    def _pin(self) -> Iterator[None]:
+        with client_ip.pinned(proxy=(PROXY,), tunnel=()):
+            yield
+
+    def test_aimed_straight_at_the_api(self) -> None:
+        assert client_ip.from_internet(_conn("172.18.0.42"))
+
+    def test_aimed_at_the_lan_site(self) -> None:
+        assert client_ip.from_internet(
+            _conn(PROXY, x_jbrain_ingress="lan", x_real_ip="172.18.0.42")
+        )
+
+    def test_a_home_browser_still_counts_as_home(self) -> None:
+        assert not client_ip.from_internet(_conn(PROXY, x_jbrain_ingress="lan", x_real_ip=HOME))
+
+
+def test_the_proxys_address_not_yet_learned_refuses_the_key() -> None:
+    """Every request then looks like some other container's, and is refused, even from home."""
+    app = create_app(Settings(secure_cookies=False, database_url=_DB))
+    with client_ip.pinned(proxy=(), tunnel=()), TestClient(app, client=(PROXY, 1)) as c:
+        app.state.auth_repo = FakeAuthRepo()
+        app.state.settings_store = FakeSettingsStore()
+        key = asyncio.run(auth_service.rotate_owner_key(app.state.auth_repo))
+        resp = c.post("/api/auth/session", json={"owner_key": key}, headers=LAN)
+        assert resp.status_code == 403
+        assert c.get("/api/auth/sign-in-here", headers=LAN).json()["allowed"] is False
+
+
+@pytest.mark.parametrize("peer", ["127.0.0.1", "testclient"])
+def test_the_key_works_from_inside_the_api(peer: str) -> None:
+    """In process, as the tests and the box's own tools sign in; no network reaches it."""
+    app = create_app(Settings(secure_cookies=False, database_url=_DB))
+    with client_ip.pinned(proxy=(PROXY,)), TestClient(app, client=(peer, 1)) as c:
+        app.state.auth_repo = FakeAuthRepo()
+        app.state.settings_store = FakeSettingsStore()
+        key = asyncio.run(auth_service.rotate_owner_key(app.state.auth_repo))
+        assert c.post("/api/auth/session", json={"owner_key": key}).status_code == 204
+
+
+def test_another_container_cannot_use_the_key() -> None:
+    app = create_app(Settings(secure_cookies=False, database_url=_DB))
+    with client_ip.pinned(proxy=(PROXY,)), TestClient(app, client=("172.18.0.42", 1)) as c:
+        app.state.auth_repo = FakeAuthRepo()
+        app.state.settings_store = FakeSettingsStore()
+        key = asyncio.run(auth_service.rotate_owner_key(app.state.auth_repo))
+        assert c.post("/api/auth/session", json={"owner_key": key}).status_code == 403
+
+
+def test_a_wrong_key_at_home_is_still_wrong(box: _Box) -> None:
+    assert _login(box, LAN, key="jb1-AAAA").status_code == 401
 
 
 # --- the session lookup ---------------------------------------------------------------------
@@ -199,8 +277,10 @@ def test_a_session_made_at_home_is_refused_on_the_public_site(box: _Box) -> None
 
 
 def test_the_sign_in_page_asks_where_it_is(box: _Box) -> None:
-    assert box.client.get("/api/auth/sign-in-here", headers=LAN).json() == {"allowed": True}
-    assert box.client.get("/api/auth/sign-in-here", headers=PUBLIC).json() == {"allowed": False}
+    home = box.client.get("/api/auth/sign-in-here", headers=LAN).json()
+    assert home == {"allowed": True, "seen": HOME}
+    away = box.client.get("/api/auth/sign-in-here", headers=PUBLIC).json()
+    assert away == {"allowed": False, "seen": "198.51.100.4"}
 
 
 def test_signing_out_still_works_from_the_public_site(box: _Box) -> None:

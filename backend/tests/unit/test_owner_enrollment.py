@@ -1041,7 +1041,7 @@ def test_the_subnet_is_set_from_the_lan_only(box: _Box) -> None:
     assert resp.status_code == 401  # a browser's owner session is refused from there
     gateway = {**tunnel, "x-real-ip": "172.18.0.1"}
     resp = box.client.put("/api/owner-devices/enroll/subnet", json={"subnet": ""}, headers=gateway)
-    assert resp.status_code == 403 and "172.18.0.1" in resp.json()["detail"]
+    assert resp.status_code == 401  # docker's gateway is not certainly home either
     # A wrong one, which leaves this phone out, can still be put right from home.
     for subnet in ("10.9.0.0/24", "192.168.1.0/24"):
         put = box.client.put(
@@ -1089,7 +1089,7 @@ def test_the_public_url_is_set_from_home_only(box: _Box) -> None:
     assert resp.status_code == 401  # a browser's owner session is refused from there
     gateway = {**owner, "x-jbrain-ingress": "lan", "x-real-ip": "172.18.0.1"}
     resp = box.client.put("/api/owner-devices/public-url", json={"url": ""}, headers=gateway)
-    assert resp.status_code == 403
+    assert resp.status_code == 401  # docker's gateway is not certainly home either
     tunnel = {**owner, "x-jbrain-ingress": "lan", "x-real-ip": TUNNEL}
     resp = box.client.put("/api/owner-devices/public-url", json={"url": ""}, headers=tunnel)
     assert resp.status_code == 401  # a browser's owner session is refused from there

@@ -17,8 +17,11 @@ the home subnet setting), and a browser's owner session is refused on the public
 Away from home the owner uses the Android app. The public sign-in page says so instead of
 asking for the key (`GET /api/auth/sign-in-here`). This page is therefore also how you get back
 in with no paired phone: sign in here with the owner key, then pair a new phone from Settings →
-Devices. A refused sign-in shows the address the box saw: a connection docker relayed (as over
-IPv6) shows its gateway, which does not count as home, the same as for a backup restore below.
+Devices. When sign-in is refused, the page shows the address the box saw this browser at: a
+connection docker relayed (as over IPv6) shows docker's gateway (a `172.x.0.1` address), which
+does not count as home, the same as for a backup restore below, because a hijacked tunnel aimed
+at the box's own port would look the same. If you see that, turn off IPv6 on the laptop's Wi-Fi
+for the sign-in, or pair through the app at home instead.
 
 ## Why plain `http://<box-ip>` doesn't work
 

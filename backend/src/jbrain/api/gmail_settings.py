@@ -15,11 +15,16 @@ callback is credentialed by the single-use, short-lived `state` alone, not the s
 cookie: Google sends it to the public host, where no owner browser session exists any more
 (OWNER_TUNNEL_PLAN.md wave F), and from the app it lands in the phone's own browser, which
 holds none. The state went only to Google and back, so only whoever started the connect
-can complete it. The redirect_uri is `public_base_url` when set,
+can complete it, and PKCE keeps the edge from finishing it with a code of its own: Cloudflare
+carries the callback and so sees the state, but the verifier stays on the box, and the
+challenge went out from `/connect`, which the owner reaches only from home or the app.
+The redirect_uri is `public_base_url` when set,
 else derived from the request the browser hit — so a tunneled box needs no env edit,
 just a redeploy (connect from the public hostname so it matches the Google client).
 """
 
+import base64
+import hashlib
 import html
 import secrets
 import time
@@ -202,7 +207,9 @@ async def gmail_connect(
     if not client_id or not client_secret:
         raise HTTPException(status_code=400, detail="Save your Client ID and secret first.")
     state = secrets.token_urlsafe(32)
-    await store.upsert(ctx_for(principal), _STATE_KEY, {"state": state, "at": time.time()})
+    verifier = secrets.token_urlsafe(64)
+    stash = {"state": state, "verifier": verifier, "at": time.time()}
+    await store.upsert(ctx_for(principal), _STATE_KEY, stash)
     params = urlencode(
         {
             "client_id": client_id,
@@ -212,20 +219,29 @@ async def gmail_connect(
             "access_type": "offline",  # ask for a refresh token
             "prompt": "consent",  # force it so a refresh token is always returned
             "state": state,
+            "code_challenge": _challenge(verifier),
+            "code_challenge_method": "S256",
         }
     )
     return RedirectResponse(f"{_AUTH_URL}?{params}")
 
 
-def _expected_state(stored: object) -> str:
-    """The state a callback must match, or "" for none: an older box stored a bare string,
-    which carries no age and so opens nothing."""
+def _challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode()).digest()
+    return base64.urlsafe_b64encode(digest).decode().rstrip("=")
+
+
+def _expected_state(stored: object) -> tuple[str, str]:
+    """The state a callback must match and its PKCE verifier, or ("", "") for none: an older
+    box stored a bare string, which carries no age or verifier and so opens nothing."""
     if not isinstance(stored, dict):
-        return ""
-    state, at = stored.get("state"), stored.get("at")
-    if not isinstance(state, str) or not isinstance(at, int | float):
-        return ""
-    return state if 0 <= time.time() - at <= STATE_TTL_S else ""
+        return "", ""
+    state, verifier, at = stored.get("state"), stored.get("verifier"), stored.get("at")
+    if not isinstance(state, str) or not isinstance(verifier, str) or not verifier:
+        return "", ""
+    if not isinstance(at, int | float) or not 0 <= time.time() - at <= STATE_TTL_S:
+        return "", ""
+    return state, verifier
 
 
 def _outcome_page(connected: bool, settings: Settings) -> HTMLResponse:
@@ -264,7 +280,7 @@ async def gmail_callback(
     token, and store it. A matching state is spent at once, whatever follows; one that does
     not match spends nothing, so anyone can hit this route without ending the owner's connect
     (a guess at 256 bits never lands)."""
-    expected = _expected_state(await store.get(_SYSTEM_OWNER, _STATE_KEY, ""))
+    expected, verifier = _expected_state(await store.get(_SYSTEM_OWNER, _STATE_KEY, ""))
     if not state or not expected or not secrets_equal(state, expected):
         return _outcome_page(False, settings)
     await store.upsert(_SYSTEM_OWNER, _STATE_KEY, "")
@@ -272,7 +288,7 @@ async def gmail_callback(
         return _outcome_page(False, settings)
     try:
         refresh_token = await get_gmail_provider(request).exchange_code(
-            code, await _redirect_uri(request, settings)
+            code, await _redirect_uri(request, settings), verifier
         )
     except GmailError:
         return _outcome_page(False, settings)

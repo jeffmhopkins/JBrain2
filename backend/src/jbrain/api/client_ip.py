@@ -81,6 +81,11 @@ async def refresh() -> None:
     """Re-resolve the proxy and tunnel services. Never raises: a failure trusts nothing."""
     for name in (PROXY_SERVICE, TUNNEL_SERVICE):
         addrs = await _resolve(name)
+        # The connector's address only ever counts against a request, so a lookup that fails
+        # keeps the last one rather than forgetting it. The proxy's is never kept: a stale one
+        # could be handed to another container, whose headers would then be believed.
+        if name == TUNNEL_SERVICE and not addrs:
+            addrs = _resolved.get(name, frozenset())
         if addrs != _resolved.get(name):
             log.info("client_ip.resolved", service=name, addrs=sorted(addrs))
         _resolved[name] = addrs
@@ -159,17 +164,52 @@ def through_caddy(conn: HTTPConnection) -> bool:
     return conn.client is not None and _norm(conn.client.host) in _addrs(PROXY_SERVICE)
 
 
+def in_process(conn: HTTPConnection) -> bool:
+    """A caller inside the api's own container: loopback, or no socket address at all (an
+    in-process ASGI client). No other container, and nothing from the internet, can be."""
+    if conn.client is None:
+        return False
+    try:
+        return ipaddress.ip_address(conn.client.host).is_loopback
+    except ValueError:
+        return True
+
+
 def from_internet(conn: HTTPConnection) -> bool:
-    """Whether a request may have crossed Cloudflare: the public site, any site the tunnel
-    reached, the connector itself aimed straight at the api (a stolen tunnel token can point it
-    anywhere), or anything carrying Cloudflare's client header. A browser's owner session is
-    refused on all of them (OWNER_TUNNEL_PLAN.md wave F), because the edge sees its cookie and
-    serves its page."""
-    if "cf-connecting-ip" in conn.headers or via_tunnel(conn):
+    """Whether a request may have crossed Cloudflare. A browser's owner session is refused on
+    all of them (OWNER_TUNNEL_PLAN.md wave F): the edge sees its cookie and serves its page.
+
+    Every doubt is a yes, decided by where the request entered rather than by recognizing the
+    connector: the connector's address is learned by a lookup that can be stale or missing
+    (right after it is recreated), and a stolen tunnel token can aim it at any site or straight
+    at the api. So a request counts as not the internet only through Caddy, carrying no
+    Cloudflare header, and not on the public site; on the LAN site, also from an address that is
+    none of the box's own container networks (the connector, any container, or docker's gateway
+    relaying a connection). Plus a caller inside the api's own container, which still needs the
+    cookie."""
+    if in_process(conn):
+        return False
+    if not through_caddy(conn) or "cf-connecting-ip" in conn.headers or via_tunnel(conn):
         return True
-    if conn.client is not None and _norm(conn.client.host) in _addrs(TUNNEL_SERVICE):
+    site = ingress(conn)
+    if site == "public":
         return True
-    return ingress(conn) == "public"
+    if site == "lan":
+        return _on_own_networks(conn.headers.get("x-real-ip", ""))
+    # The owner site: the guard has matched an enrolled phone's key, and its gateway hop is a
+    # container address. No site at all: every Caddy site that reaches the api stamps one, so
+    # this is a request Caddy made of its own, never one the tunnel delivered (`via_tunnel`).
+    return False
+
+
+def _on_own_networks(value: str) -> bool:
+    """Whether an address is one of the box's own container networks', or unreadable."""
+    ours = _own_networks()
+    try:
+        address = ipaddress.ip_address(_norm(value) or "")
+    except ValueError:
+        return True
+    return not ours or any(address in network for network in ours)
 
 
 def _own_networks(path: str = "/proc/net/route") -> list[ipaddress.IPv4Network]:

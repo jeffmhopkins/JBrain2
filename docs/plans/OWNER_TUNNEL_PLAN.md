@@ -433,7 +433,13 @@ cookie).
   carried to any site or straight to the api, anything with Cloudflare's client header), on
   every HTTP route and socket. The sign-in page asks `GET /api/auth/sign-in-here` and points
   away-from-home browsers at the app. Gmail's OAuth callback lands on the public host with no
-  owner session, so it is credentialed by its single-use, 15-minute state alone. Share links,
+  owner session, so it is credentialed by its single-use, 15-minute state alone, and bound by
+  PKCE (S256) so the edge, which carries the callback and sees the state, cannot finish the
+  flow with a code from its own consent. "Is this the internet?" fails closed: it is decided by
+  where a request entered (through Caddy, which site, no Cloudflare header, on the LAN site an
+  address that is none of the box's container networks), never by recognizing the connector,
+  whose address is learned by a lookup that can lag a recreated container. Migration 0418 signs
+  out every owner session bound to no phone, since the edge carried all of them. Share links,
   intake and seat links, the feed, panels, the external-LLM endpoint and the debug bearer token
   are untouched; the bearer stays until E. Not built: a retirement toggle (the owner wanted it
   gone, and home sign-in is the way back) and the proxy-config rollback (no Caddy change).

@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { ApiError, type Principal, api } from "../api/client";
+import { ApiError, type Principal, type SignInHere, api } from "../api/client";
 
 /** Best-effort "Chrome on Android"-style default so devices are tellable apart. */
 function defaultDeviceLabel(): string {
@@ -38,13 +38,13 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
   const [busy, setBusy] = useState(false);
   // The box takes the key only from home; null until it says. A failed check still shows the
   // field, and the box refuses the key itself wherever it must.
-  const [here, setHere] = useState<boolean | null>(null);
+  const [here, setHere] = useState<SignInHere | null>(null);
 
   useEffect(() => {
     let live = true;
     api.signInHere().then(
-      (allowed) => live && setHere(allowed),
-      () => live && setHere(true),
+      (said) => live && setHere(said),
+      () => live && setHere({ allowed: true, seen: "" }),
     );
     return () => {
       live = false;
@@ -59,7 +59,12 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
       await api.login(ownerKey.trim(), deviceLabel.trim());
       onLogin(await api.me());
     } catch (err) {
-      if (err instanceof ApiError && err.status === 403) setHere(false);
+      // A 403 is not always about where this is (a cross-site refusal is one too), so ask.
+      const said =
+        err instanceof ApiError && err.status === 403
+          ? await api.signInHere().catch(() => null)
+          : null;
+      if (said?.allowed === false) setHere(said);
       else
         setError(
           err instanceof ApiError && err.status === 401
@@ -76,11 +81,8 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
       <h1 className="wordmark login-wordmark">
         JBrain<i>.</i>
       </h1>
-      {here === false ? (
-        <p>
-          Sign-in works only at home. Away from home, use the JBrain app on your phone. At home,
-          open the box's home address, such as https://jbrain.local, in a browser.
-        </p>
+      {here?.allowed === false ? (
+        <AwayFromHome seen={here.seen} />
       ) : (
         <form onSubmit={submit}>
           <label htmlFor="owner-key">Owner key</label>
@@ -112,5 +114,27 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
         </form>
       )}
     </main>
+  );
+}
+
+/** In the app, the page shows here only once this phone's own sign-in has lapsed or it was
+ *  removed, so it can't say "use the app"; it says how to pair the phone again instead. */
+function AwayFromHome({ seen }: { seen: string }) {
+  const inApp = / JBrainOwner\//.test(navigator.userAgent);
+  return (
+    <>
+      {inApp ? (
+        <p>
+          This phone isn't signed in. At home, open Settings → Devices in a browser at the box's
+          home address, such as https://jbrain.local, and pair it again.
+        </p>
+      ) : (
+        <p>
+          Sign-in works only at home. Away from home, use the JBrain app on your phone. At home,
+          open the box's home address, such as https://jbrain.local, in a browser.
+        </p>
+      )}
+      {seen && <p className="muted">The box saw this browser at {seen}.</p>}
+    </>
   );
 }

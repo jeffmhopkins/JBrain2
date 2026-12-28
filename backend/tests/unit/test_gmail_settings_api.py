@@ -228,6 +228,41 @@ def test_a_stale_state_opens_nothing(
     assert "gmail_refresh_token" not in store.values
 
 
+def test_the_flow_is_pkce_bound(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore],
+) -> None:
+    """The edge carries the callback and sees its state; the verifier never leaves the box, so
+    a code the edge got from its own consent can't be swapped in."""
+    test_client, app, store = client
+    _save_creds(test_client)
+    loc = test_client.get("/api/settings/gmail/connect", follow_redirects=False).headers["location"]
+    stashed = _stashed(store)
+    query = dict(httpx.QueryParams(httpx.URL(loc).query))
+    assert query["code_challenge_method"] == "S256"
+    assert query["code_challenge"] == gmail_settings._challenge(stashed["verifier"])
+    assert stashed["verifier"] not in loc
+    sent: list[tuple[str, str, str]] = []
+
+    async def exchange(code: str, uri: str, verifier: str) -> str:
+        sent.append((code, uri, verifier))
+        return "rt"
+
+    app.state.gmail_provider.exchange_code = exchange
+    test_client.get(f"/api/settings/gmail/callback?code=c&state={stashed['state']}")
+    assert sent == [("c", "https://box.example/api/settings/gmail/callback", stashed["verifier"])]
+
+
+def test_a_state_with_no_verifier_opens_nothing(
+    client: tuple[TestClient, FastAPI, FakeSettingsStore],
+) -> None:
+    test_client, _, store = client
+    state = _start_connect(test_client, store)
+    del _stashed(store)["verifier"]
+    resp = test_client.get(f"/api/settings/gmail/callback?code=auth-code&state={state}")
+    assert resp.status_code == 400
+    assert "gmail_refresh_token" not in store.values
+
+
 def test_a_bare_string_state_from_an_older_box_opens_nothing(
     client: tuple[TestClient, FastAPI, FakeSettingsStore],
 ) -> None:
@@ -270,7 +305,7 @@ def test_a_failed_exchange_says_so(
     test_client, app, store = client
     state = _start_connect(test_client, store)
 
-    async def refuse(_code: str, _uri: str) -> str:
+    async def refuse(_code: str, _uri: str, _verifier: str) -> str:
         raise GmailError("invalid_grant")
 
     monkeypatch.setattr(app.state.gmail_provider, "exchange_code", refuse)

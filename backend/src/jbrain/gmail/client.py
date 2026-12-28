@@ -402,6 +402,7 @@ async def exchange_authorization_code(
     redirect_uri: str,
     token_url: str,
     transport: httpx.AsyncBaseTransport | None = None,
+    code_verifier: str = "",
 ) -> str:
     """Exchange an OAuth authorization code for a long-lived refresh token (the
     in-app Connect flow's one-shot, docs/archive/EMAIL_ARCHIVIST_PLAN.md). `redirect_uri` must
@@ -414,6 +415,8 @@ async def exchange_authorization_code(
         "grant_type": "authorization_code",
         "redirect_uri": redirect_uri,
     }
+    if code_verifier:
+        data["code_verifier"] = code_verifier
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT, transport=transport) as client:
             resp = await client.post(token_url, data=data)

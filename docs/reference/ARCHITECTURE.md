@@ -288,7 +288,8 @@ panels' device keys and Google's Gmail callback (its single-use state is the cre
 **Rule for new features:** never assume the owner has a browser away from home. An owner
 surface must work inside the app's WebView (on the owner origin), and anything an outside
 service redirects back to (OAuth and the like) lands on the public host with no owner session,
-so it is credentialed by its own single-use secret, never the owner cookie.
+so it is credentialed by its own single-use secret (with PKCE where the protocol has it), never
+the owner cookie.
 
 ### Supervisor
 

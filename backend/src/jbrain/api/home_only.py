@@ -30,11 +30,11 @@ async def from_home(conn: HTTPConnection) -> bool:
 
 
 async def owner_key_allowed(conn: HTTPConnection) -> bool:
-    """Whether the owner key may be typed in over this connection. Through Caddy, only from
-    home. A peer that is not Caddy is on the box's own container networks, which the internet
-    cannot reach, unless it is the tunnel's connector aimed at the api (`from_internet`)."""
-    if client_ip.from_internet(conn):
-        return False
-    if not client_ip.through_caddy(conn):
+    """Whether the owner key may be typed in over this connection: through Caddy from home, or
+    from inside the api's own container. Any other peer is refused outright, so a proxy address
+    not yet learned (or a connector aimed straight at the api) fails closed."""
+    if client_ip.in_process(conn):
         return True
+    if not client_ip.through_caddy(conn) or client_ip.from_internet(conn):
+        return False
     return await from_home(conn)
