@@ -1,6 +1,6 @@
 # Food and weight tracker: photo meals, weigh-ins, trends
 
-> **Status:** In progress · **Last verified:** 2026-12-27 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** F1✅ F2✅ F3◻️ (calories burned ✅) F4✅ F5✅ F6✅ F7✅ F8✅
 
 The owner, 2026-12-26: *"Let's make a food and weight tracker. … I plan on using pictures to
 estimate calories."* Picked from three directions (`../mocks/food-tracker/`): **B, the Today page,
@@ -200,7 +200,12 @@ four reads need the chat's switch, a *Just once* card answer, or the task's grou
   is never asked (`HealthBridge.spans`). A read that fails answers `UNREADABLE`. Each read of today
   leaves a `health.burned` Trail line with `aggregate_to_now` (sent), `aggregate_to_midnight` (what
   was sent before) and each app's own record kcal so far as `o:<package, dots as colons>` (the
-  box's scrub turns a dotted name into `<host>`), read with `GET /api/debug/phone-logs`. The page's
+  box's scrub turns a dotted name into `<host>`), read with `GET /api/debug/phone-logs`. At most
+  hourly the same read also leaves a `health.probe` line for each held watch or scale type
+  (`HealthConnectSource.PROBED`): its records and samples over the last 24 hours, the min, median
+  and 90th-percentile gap between them in seconds, and each app's record count, so how finely the
+  watch app writes each type is measured before a feature charts it (2026-12-27: the night line's
+  5-minute averages looked coarse beside Google Health's own). The page's
   30-day resend corrects the stored days on the first sync after the update. On 2026-12-27 the owner asked that the app request every Health
   Connect read type, so other data can be integrated later: it now does (`ANDROID_APP_PLAN.md`
   design change 11 lists them), but the box sync stays calories-only; copying any other type to the

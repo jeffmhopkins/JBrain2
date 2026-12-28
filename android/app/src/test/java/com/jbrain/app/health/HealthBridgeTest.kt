@@ -480,6 +480,48 @@ class HealthBridgeTest {
     }
 
     @Test
+    fun `a series type's resolution is the gap between its samples, not its records`() {
+        val t0 = Instant.parse("2026-12-27T12:00:00Z")
+        // Two one-minute records of a sample every 5 s, the second a minute after the first.
+        val records = listOf(0L, 60L).map { m ->
+            HealthBridge.Probed(watch, t0.plusSeconds(m), t0.plusSeconds(m + 60), (0L until 60L step 5).map { t0.plusSeconds(m + it) })
+        }
+        val r = HealthBridge.resolution(records)
+        assertEquals(2, r.records)
+        assertEquals(24, r.points)
+        assertEquals(5L, r.gapMin)
+        assertEquals(5L, r.gapMedian)
+        assertEquals(5L, r.gapP90)
+        assertEquals(60L, r.spanMedian)
+        assertEquals(mapOf(watch to 2), r.origins)
+    }
+
+    @Test
+    fun `an interval type's resolution is the gap between record starts, in time order`() {
+        val t0 = Instant.parse("2026-12-27T12:00:00Z")
+        val records = listOf(600L, 0L, 60L, 120L).map { HealthBridge.Probed("com.fitbit.FitbitMobile", t0.plusSeconds(it), t0.plusSeconds(it + 60)) } +
+            HealthBridge.Probed(watch, t0.plusSeconds(180), t0.plusSeconds(180))
+        val r = HealthBridge.resolution(records)
+        assertEquals(5, r.points)
+        assertEquals(60L, r.gapMin)
+        assertEquals(60L, r.gapMedian)
+        assertEquals(420L, r.gapP90)
+        assertEquals(60L, r.spanMedian)
+        assertEquals(mapOf("com.fitbit.FitbitMobile" to 4, watch to 1), r.origins)
+    }
+
+    @Test
+    fun `a type with no records has no gaps to report`() {
+        val r = HealthBridge.resolution(emptyList())
+        assertEquals(0, r.records)
+        assertEquals(0, r.points)
+        assertNull(r.gapMin)
+        assertNull(r.gapMedian)
+        assertNull(r.spanMedian)
+        assertTrue(r.origins.isEmpty())
+    }
+
+    @Test
     fun `an origin's Trail name carries no dot for the box's host scrub to take`() {
         assertEquals("o:com:google:android:apps:fitness", HealthBridge.originKey(watch))
     }
