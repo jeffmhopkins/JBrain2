@@ -8,10 +8,11 @@ docs/plans/JPANEL_CAST_PLAN.md (K1), mock docs/mocks/jpanel-cast/. Two routers o
   `GET /cast/{id}/frame`, `POST /cast/{id}/stop` (every TV, or the `tv_ids` given),
   `POST /cast/{id}/volume` (a TV's volume while the notice is on it), `POST /cast/{id}/control`
   (the remote: play, pause, seek, jump, mute), and
-  `POST /cast/preview` (the frame the TVs would get, nothing cast), and `POST /cast/grant` (a
-  cast card's "This chat", agent/casttools.py), and `GET /cast/chat/{chat}` with
-  `PUT /cast/chat/{chat}/all` and `PUT /cast/chat/{chat}/tv/{tv}` (a chat's Settings: the TVs
-  Jerv casts to there without a card, always).
+  `POST /cast/preview` (the frame the TVs would get, nothing cast), `POST /cast/briefing` and
+  `GET /cast/briefing/{job}` (a report read aloud on a TV, `cast.briefing`), and
+  `POST /cast/grant` (a cast card's "This chat", agent/casttools.py), and
+  `GET /cast/chat/{chat}` with `PUT /cast/chat/{chat}/all` and `PUT /cast/chat/{chat}/tv/{tv}`
+  (a chat's Settings: the TVs Jerv casts to there without a card, always).
 - `debug_router` — a debug token (`DebugDep`, mounted only with debug access on):
   `POST /debug/cast/send` and `GET /debug/cast/sent`, so a session holding the token can cast
   a real notice and read how each TV took it without a terminal (CLAUDE.md #10).
@@ -37,6 +38,7 @@ from jbrain.agent.casttools import CAST_OP, CAST_PROPOSAL_KIND
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.api.notes import ctx_for
 from jbrain.cast import frame as F
+from jbrain.cast.briefing import BriefingCasts, Job
 from jbrain.cast.service import KEEP_S, CastRefused, CastService, CastView, meta_line
 
 router = APIRouter(prefix="/cast", tags=["cast"])
@@ -249,6 +251,75 @@ async def owner_preview(body: PreviewIn, request: Request, _o: OwnerDep) -> Resp
     except F.FrameError:
         raise HTTPException(415, detail={"reason": "bad_picture"}) from None
     return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+class BriefingIn(BaseModel):
+    tv_id: str = Field(min_length=1, max_length=64)
+    #: The report as the chat card has it; only its words are spoken and drawn.
+    report_md: str = Field(min_length=1, max_length=200_000)
+    title: str = Field(default="", max_length=480)
+
+
+class BriefingOut(BaseModel):
+    id: str
+    title: str
+    tv_id: str
+    #: speaking (`done` of `total` stories read aloud), making, casting, cast or failed.
+    state: str
+    done: int
+    total: int
+    titles: list[str]
+    #: Each story's start in the clip, in seconds, once it is made.
+    chapters: list[float]
+    seconds: float
+    notice_id: str | None
+    why: str
+
+
+def briefings(request: Request) -> BriefingCasts:
+    found = getattr(request.app.state, "briefing_casts", None)
+    if found is None:
+        raise HTTPException(503, detail={"reason": "unavailable"})
+    return cast(BriefingCasts, found)
+
+
+def _briefing_out(job: Job) -> BriefingOut:
+    return BriefingOut(
+        id=job.id,
+        title=job.title,
+        tv_id=job.tv_id,
+        state=job.state,
+        done=job.done,
+        total=job.total,
+        titles=job.titles,
+        chapters=job.chapters,
+        seconds=job.seconds,
+        notice_id=job.notice_id,
+        why=job.why,
+    )
+
+
+@router.post("/briefing", status_code=202)
+async def owner_briefing(body: BriefingIn, request: Request, _o: OwnerDep) -> BriefingOut:
+    """Cast a report read aloud, a screen per story, to one TV. The box reads it first, which
+    takes minutes for a long briefing, so this answers at once with a job to follow."""
+    try:
+        job = briefings(request).start(
+            report_md=body.report_md, title=body.title, tv_id=body.tv_id, sender="owner"
+        )
+    except CastRefused as exc:
+        raise HTTPException(exc.status, detail=exc.detail()) from None
+    return _briefing_out(job)
+
+
+@router.get("/briefing/{job_id}")
+async def owner_briefing_job(job_id: str, request: Request, _o: OwnerDep) -> BriefingOut:
+    """Where a briefing cast is: reading aloud, being made, cast (with its notice and each
+    story's start, for the phone's Prev and Next), or failed and why."""
+    job = briefings(request).get(job_id)
+    if job is None:
+        raise HTTPException(404, detail={"reason": "no_such_job"})
+    return _briefing_out(job)
 
 
 class GrantIn(BaseModel):

@@ -182,6 +182,7 @@ def _tool(
     cameras: Any = None,
     live_streams: Any = None,
     live_search: Any = None,
+    briefings: Any = None,
 ) -> Any:
     async def meta() -> str:
         return "Jerv · via jbrain · 13:05"
@@ -201,6 +202,7 @@ def _tool(
         cameras=cameras,
         live_streams=live_streams or _no_lookup,
         live_search=live_search or _no_lookup,
+        briefings=briefings,
     )
     return handlers["cast_to_tv"]
 
@@ -395,13 +397,14 @@ def _card(kind: str = "cast", **preview: Any) -> tuple[ProposalRow, NodeRow]:
     )
 
 
-def _executor(casts: FakeCasts, cameras: Any = None) -> Any:
+def _executor(casts: FakeCasts, cameras: Any = None, briefings: Any = None) -> Any:
     return C.cast_executor(
         casts,  # type: ignore[arg-type]
         maker=None,  # type: ignore[arg-type]
         blobs=FakeBlobs(),  # type: ignore[arg-type]
         images=FakeImages(),  # type: ignore[arg-type]
         cameras=cameras,
+        briefings=briefings,
     )
 
 
@@ -1739,3 +1742,160 @@ def test_a_cast_the_tv_has_not_shown_yet_is_never_said_to_be_up(words: Any) -> N
     said, shown = words(view)
     assert "hasn't shown it playing yet" in said and "Don't say it's up" in said
     assert shown is True
+
+
+# --- a briefing read aloud (cast/briefing.py) ---
+
+REPORT_ID = "0b6f5a0e-2d1c-4b7e-9a51-3c2d1e0f9a88"
+BRIEF = "Good evening.\n\n## Weather\nRain tonight.\n\n## Space\nA launch Friday.\n"
+
+
+class FakeBriefings:
+    def __init__(self, refuse: str | None = None) -> None:
+        self.started: list[dict[str, Any]] = []
+        self.refuse = refuse
+        self.jobs: dict[str, Any] = {}
+
+    @staticmethod
+    def slide(title: str, stories: list[Any], k: int) -> bytes:
+        return f"slide {k} of {len(stories)}: {title}".encode()
+
+    def start(self, **kw: Any) -> Any:
+        if self.refuse:
+            raise CastRefused(self.refuse)
+        self.started.append(kw)
+        return SimpleNamespace(id="job-1")
+
+    def for_notice(self, notice_id: str) -> Any:
+        return self.jobs.get(notice_id)
+
+
+@pytest.fixture
+def reports(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The library: one briefing, written in this chat."""
+    seen: dict[str, Any] = {"fetched": []}
+    record = SimpleNamespace(id=REPORT_ID, question="Daily news, Dec 27", report_md=BRIEF)
+
+    async def fetch(_maker: Any, ref: str, *, principal_id: str = "") -> Any:
+        seen["fetched"].append(ref)
+        return record if ref in (REPORT_ID, "Daily news, Dec 27") else None
+
+    async def for_session(_maker: Any, *, session_id: str, limit: int, principal_id: str) -> Any:
+        if session_id != CHAT:
+            return []
+        return [
+            SimpleNamespace(id="other", tool="deep_research"),
+            SimpleNamespace(id=REPORT_ID, tool="news_briefing"),
+        ]
+
+    async def library(_maker: Any, *, limit: int, principal_id: str = "") -> Any:
+        return [SimpleNamespace(id=REPORT_ID)], 1
+
+    monkeypatch.setattr(C, "fetch_report", fetch)
+    monkeypatch.setattr(C, "list_reports_for_session", for_session)
+    monkeypatch.setattr(C, "list_reports", library)
+    return seen
+
+
+async def test_a_briefing_waits_on_a_card_naming_the_report(
+    kept: list[bytes], reports: dict[str, Any]
+) -> None:
+    proposals, casts, brief = FakeProposals(), FakeCasts(), FakeBriefings()
+    out = await _tool(casts, proposals=proposals, briefings=brief)(
+        {"tv": "Big TV", "briefing": "latest"}, _ctx()
+    )
+    assert isinstance(out, ToolOutput) and out.proposal is not None
+    ((_, spec),) = proposals.staged
+    (node,) = spec.nodes
+    assert spec.title == "Play the briefing on Big TV"
+    # "latest" is this chat's newest briefing, passing over a newer research report.
+    assert node.preview["briefing"] == REPORT_ID and reports["fetched"] == [REPORT_ID]
+    assert "3 stories" in node.preview["body"]
+    assert kept == [b"slide 0 of 3: Daily news, Dec 27"]
+    assert brief.started == [] and casts.sent == []
+
+
+async def test_a_granted_tv_starts_the_briefing_at_once(
+    kept: list[bytes], reports: dict[str, Any]
+) -> None:
+    brief = FakeBriefings()
+    tool = _tool(grants=Grants((CHAT, BIG)), briefings=brief)
+    out = await tool({"tv": "Big TV", "briefing": REPORT_ID}, _ctx())
+    assert "Getting the briefing ready for Big TV" in _text(out)
+    assert brief.started == [
+        {"report_md": BRIEF, "title": "Daily news, Dec 27", "tv_id": BIG, "sender": "jerv"}
+    ]
+
+
+async def test_latest_outside_this_chat_is_the_librarys_newest(
+    kept: list[bytes], reports: dict[str, Any]
+) -> None:
+    brief = FakeBriefings()
+    tool = _tool(grants=Grants(("elsewhere", BIG)), briefings=brief)
+    await tool({"tv": "Big TV", "briefing": "latest"}, _ctx("elsewhere"))
+    assert brief.started[0]["report_md"] == BRIEF
+
+
+@pytest.mark.parametrize(
+    ("args", "brief", "said"),
+    [
+        ({"briefing": "nope"}, FakeBriefings(), "No report found"),
+        ({"briefing": "latest", "say": "hi"}, FakeBriefings(), "give `briefing` alone"),
+        ({"briefing": "latest"}, None, "can't be read aloud"),
+        ({"briefing": "latest"}, FakeBriefings(refuse="too_long"), "runs past the 30 minutes"),
+    ],
+)
+async def test_a_briefing_that_cant_go_says_why(
+    kept: list[bytes], reports: dict[str, Any], args: dict[str, Any], brief: Any, said: str
+) -> None:
+    tool = _tool(grants=Grants((CHAT, BIG)), briefings=brief)
+    out = await tool({"tv": "Big TV", **args}, _ctx())
+    assert said in _text(out)
+
+
+async def test_a_briefing_never_goes_over_a_tv_in_use(
+    kept: list[bytes], reports: dict[str, Any]
+) -> None:
+    brief = FakeBriefings()
+    out = await _tool(grants=Grants((CHAT, TWINS)), briefings=brief)(
+        {"tv": "twins", "briefing": "latest"}, _ctx()
+    )
+    assert "Not cast" in _text(out) and brief.started == []
+
+
+async def test_an_approved_briefing_card_reads_the_report_again(
+    no_db: None, reports: dict[str, Any]
+) -> None:
+    brief = FakeBriefings()
+    await _executor(FakeCasts(), briefings=brief)(OWNER_CTX, *_card(briefing=REPORT_ID))
+    assert brief.started == [
+        {"report_md": BRIEF, "title": "Daily news, Dec 27", "tv_id": PARENTS, "sender": "jerv"}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("ref", "brief", "said"),
+    [
+        ("not-a-uuid", FakeBriefings(), "not a report id"),
+        ("1b6f5a0e-2d1c-4b7e-9a51-3c2d1e0f9a88", FakeBriefings(), "gone"),
+        (REPORT_ID, None, "can't be read aloud"),
+        (REPORT_ID, FakeBriefings(refuse="tts_unavailable"), "can't speak"),
+    ],
+)
+async def test_a_briefing_card_that_cant_go_is_held(
+    no_db: None, reports: dict[str, Any], ref: str, brief: Any, said: str
+) -> None:
+    with pytest.raises(LeafRefused, match=said):
+        await _executor(FakeCasts(), briefings=brief)(OWNER_CTX, *_card(briefing=ref))
+
+
+def test_status_lists_where_each_story_of_a_briefing_starts() -> None:
+    view = CastView("n9", "jerv", "Daily news", "", 900, datetime.now(UTC), None, [])
+    brief = FakeBriefings()
+    brief.jobs["n9"] = SimpleNamespace(titles=["Intro", "Weather"], chapters=[5.0, 95.5])
+    words = C.chapter_words(brief, [(view, 600, frozenset({BIG}))])  # type: ignore[arg-type]
+    assert (
+        words
+        == "“Daily news” is a briefing; seek `to` a story's start: 1 Intro 0:05, 2 Weather 1:35."
+    )
+    assert C.chapter_words(None, [(view, 600, frozenset({BIG}))]) == ""

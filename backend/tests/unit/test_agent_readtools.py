@@ -2478,11 +2478,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # 5 s before `say` starts. v8: `camera`, a house camera live on the TV. v9: `youtube`
         # takes a channel (what it has live now) or words (the live streams that match).
         # v10: `volume`, the TV's own volume while the box's cast is up there. v11: the
-        # remote, pause / resume / seek / mute / unmute, under the same rule.
+        # remote, pause / resume / seek / mute / unmute, under the same rule. v12: a video up
+        # to 2 GB plays at its own quality. v13: `briefing`, a report read aloud on the TV.
         "cast_to_tv.tool": (
             "cast_to_tv",
-            11,
-            "4eb9dfc7391bcb0b0948889cb70df78fb8ced203fb178471f11f8fb0818f02f6",
+            13,
+            "fac88e9c6a4ca62ee0c20401faf2c7f2d2ff7ea9fa5cac00e04d5f9b37c9bb18",
         ),
         "mc_server_status.tool": (
             "mc_server_status",
