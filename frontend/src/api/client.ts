@@ -952,6 +952,13 @@ export interface TileTracker {
   recent: TileSighting[];
 }
 
+/** The closest street address to a pin, offered as a guess. `near` names the place it
+ * belongs to, when that is a business rather than a likely home office. */
+export interface AddressGuess {
+  address: string;
+  near: string | null;
+}
+
 /** A stop or a trip, from GET /api/locations/visits (worked out from fixes on the box). A
  * stay is named by saved place first, else its street address; lat/lon are for drawing. */
 export type LocationVisit =
@@ -13160,6 +13167,15 @@ export const api = {
       if (e instanceof ApiError && e.status === 404) return null;
       throw e;
     }
+  },
+
+  /** The street address nearest a point, from the map places kept on the box (no egress).
+   * Null when no state is downloaded there or nothing numbered is close. */
+  async addressGuess(lat: number, lon: number): Promise<AddressGuess | null> {
+    const params = new URLSearchParams({ lat: String(lat), lon: String(lon) });
+    const response = await request(`/api/locations/address-guess?${params}`);
+    const body = (await response.json()) as { address: string | null; near: string | null };
+    return body.address ? { address: body.address, near: body.near } : null;
   },
 
   async reverseGeocode(lat: number, lon: number): Promise<string | null> {

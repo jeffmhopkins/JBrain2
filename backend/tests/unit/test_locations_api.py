@@ -17,6 +17,7 @@ from jbrain.devices.repo import DeviceInfo
 from jbrain.locations import DeviceActivity, FixPoint, PlaceGeofence, TimelineEntry
 from jbrain.locations.appsource import AppLink
 from jbrain.main import create_app
+from jbrain.mapplaces import MapPlace
 from tests.unit.fakes import FakeAppSource, FakeAuthRepo, FakeDeviceRepo
 
 NOW = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
@@ -90,6 +91,28 @@ class FakeGeocoder:
         return self.hit
 
 
+class FakeMapPlaces:
+    """Stub SqlMapPlaces: `nearest_address` returns a fixed hit, or raises when told to."""
+
+    def __init__(self) -> None:
+        self.hit: MapPlace | None = MapPlace(
+            "Corner Diner", "diner", "12 Main St", "Townsville", 41.6
+        )
+        self.boom = False
+        self.calls: list[tuple[float, float, float]] = []
+
+    async def nearest_address(self, ctx, lat, lon, *, radius_m):  # noqa: ANN001
+        self.calls.append((lat, lon, radius_m))
+        if self.boom:
+            raise RuntimeError("db down")
+        return self.hit
+
+
+@pytest.fixture
+def map_places() -> FakeMapPlaces:
+    return FakeMapPlaces()
+
+
 @pytest.fixture
 def repo() -> FakeAuthRepo:
     return FakeAuthRepo()
@@ -124,6 +147,7 @@ def client(
     locs: FakeLocationRepo,
     geocoder: FakeGeocoder,
     source: FakeAppSource,
+    map_places: FakeMapPlaces,
 ) -> Iterator[TestClient]:
     settings = Settings(
         secure_cookies=False, database_url="postgresql+asyncpg://nobody@localhost:1/none"
@@ -135,6 +159,7 @@ def client(
         app.state.location_repo = locs
         app.state.city_geocoder = geocoder
         app.state.location_app_source = source
+        app.state.map_places = map_places
         yield test_client
 
 
@@ -300,6 +325,41 @@ def test_reverse_geocode_fails_closed_to_null(
 
 def test_geocode_requires_owner(client: TestClient) -> None:
     assert client.get("/api/locations/geocode", params={"lat": 0, "lon": 0}).status_code == 401
+
+
+def test_address_guess_names_the_nearest_numbered_address(
+    client: TestClient, repo: FakeAuthRepo, map_places: FakeMapPlaces
+) -> None:
+    login(client, repo)
+    body = client.get("/api/locations/address-guess", params={"lat": 40.0, "lon": -74.0}).json()
+    assert body == {"address": "12 Main St, Townsville", "near": "Corner Diner", "distance_m": 42}
+    assert map_places.calls == [(40.0, -74.0, 150.0)]
+
+
+def test_address_guess_hides_a_home_office_name(
+    client: TestClient, repo: FakeAuthRepo, map_places: FakeMapPlaces
+) -> None:
+    login(client, repo)
+    map_places.hit = MapPlace("Bob's Plumbing", "home_service", "4 Elm St", "Townsville", 10.0)
+    body = client.get("/api/locations/address-guess", params={"lat": 1.0, "lon": 2.0}).json()
+    assert body == {"address": "4 Elm St, Townsville", "near": None, "distance_m": 10}
+
+
+def test_address_guess_is_null_with_nothing_near_or_on_error(
+    client: TestClient, repo: FakeAuthRepo, map_places: FakeMapPlaces
+) -> None:
+    login(client, repo)
+    map_places.hit = None
+    params = {"lat": 1.0, "lon": 2.0}
+    empty = {"address": None, "near": None, "distance_m": None}
+    assert client.get("/api/locations/address-guess", params=params).json() == empty
+    map_places.boom = True
+    assert client.get("/api/locations/address-guess", params=params).json() == empty
+
+
+def test_address_guess_requires_owner(client: TestClient) -> None:
+    params = {"lat": 0, "lon": 0}
+    assert client.get("/api/locations/address-guess", params=params).status_code == 401
 
 
 def test_an_app_phone_is_never_revoked_and_says_how_it_tracks(

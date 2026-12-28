@@ -10881,6 +10881,9 @@ export const mockFetch: typeof fetch = async (input, init) => {
   if (path === "/api/locations/geocode" && method === "GET") {
     return json({ address: "12 Market St, Springfield" });
   }
+  if (path === "/api/locations/address-guess" && method === "GET") {
+    return json({ address: "14 Market St, Springfield", near: "Corner Diner", distance_m: 38 });
+  }
   if (path === "/api/pairing/codes" && method === "POST") {
     const body = init?.body ? (JSON.parse(String(init.body)) as { device_id?: string }) : {};
     // Re-pair restores a revoked phone (redeeming the code rotates its key).

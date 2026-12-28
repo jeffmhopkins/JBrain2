@@ -234,3 +234,25 @@ class SqlMapPlaces:
                 )
             ).all()
         return [MapPlace(r.name, r.kind, r.street, r.city, float(r.d)) for r in rows]
+
+    async def nearest_address(
+        self, ctx: SessionContext, lat: float, lon: float, *, radius_m: float
+    ) -> MapPlace | None:
+        """The nearest place within `radius_m` whose street starts with a house number: the
+        closest street address the box knows. Every kind counts, since only its address is
+        wanted; a bare street name ("McNair Way") is too vague to call an address."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = (
+                await session.execute(
+                    text(
+                        "WITH o AS (SELECT ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography"
+                        " AS g)"
+                        " SELECT p.name, p.kind, p.street, p.city, ST_Distance(p.geog, o.g) AS d"
+                        " FROM app.map_places p CROSS JOIN o"
+                        " WHERE ST_DWithin(p.geog, o.g, :r) AND p.street ~ '^[0-9]'"
+                        " ORDER BY d LIMIT 1"
+                    ),
+                    {"lat": lat, "lon": lon, "r": radius_m},
+                )
+            ).first()
+        return MapPlace(row.name, row.kind, row.street, row.city, float(row.d)) if row else None

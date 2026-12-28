@@ -3,10 +3,10 @@
 // pipeline extracts the `geofence` predicate and the projector mirrors it.
 
 import { useEffect, useRef, useState } from "react";
-import { type PlaceGeofence, api } from "../api/client";
+import { type AddressGuess, type PlaceGeofence, api } from "../api/client";
 import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
-import { PlaceIcon, PlusIcon } from "../components/icons";
+import { ExternalLinkIcon, PlaceIcon, PlusIcon } from "../components/icons";
 import { type LatLon, type PinMapHandle, createPinMap } from "./leafletMap";
 
 export interface PlaceNoteInput {
@@ -138,12 +138,22 @@ function middleOf(ring: LatLon[]): LatLon | null {
 /** Six decimals is about 10 cm: plenty, and the note stays readable. */
 const round6 = (x: number) => Math.round(x * 1e6) / 1e6;
 
+/** Opens the Google Maps app on a phone, the web map elsewhere. Only a tap sends the point to
+ * Google; the sheet itself never does. */
+export function googleMapsUrl(at: LatLon): string {
+  return `https://www.google.com/maps/search/?api=1&query=${round6(at.lat)},${round6(at.lon)}`;
+}
+
+/** Wait for the pin to settle before asking, so a drag isn't a lookup per frame. */
+const GUESS_WAIT_MS = 400;
+
 export function PlaceEditor({
   place,
   start,
   locate,
   onClose,
   onFile,
+  guessAddress = api.addressGuess,
 }: {
   place: PlaceGeofence | null;
   /** Where a new place's pin starts: a long-pressed stop, else the newest fix on screen. */
@@ -152,6 +162,8 @@ export function PlaceEditor({
   locate: () => Promise<LatLon | null>;
   onClose: () => void;
   onFile: (p: PlaceNoteInput) => Promise<void>;
+  /** The street address nearest the pin, or null when the box knows none close by. */
+  guessAddress?: (lat: number, lon: number) => Promise<AddressGuess | null>;
 }) {
   const [name, setName] = useState(place?.name ?? "");
   // An existing place keeps its own spot; only a new one starts at `start`.
@@ -184,6 +196,26 @@ export function PlaceEditor({
   useEffect(() => {
     pinMap.current?.setRadius(radiusM);
   }, [radiusM]);
+
+  // The guess follows the pin. A stale answer for a spot the pin has left is dropped, and the
+  // old guess is cleared at once so it never sits under a pin that moved.
+  const [guess, setGuess] = useState<AddressGuess | null>(null);
+  useEffect(() => {
+    setGuess(null);
+    if (!at) return;
+    let live = true;
+    const t = setTimeout(() => {
+      guessAddress(at.lat, at.lon)
+        .then((g) => {
+          if (live) setGuess(g);
+        })
+        .catch(() => {});
+    }, GUESS_WAIT_MS);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [at, guessAddress]);
 
   async function useHere(): Promise<void> {
     setLocating(true);
@@ -242,6 +274,26 @@ export function PlaceEditor({
         onChange={(e) => setName(e.target.value)}
       />
       <div className="loc-pinmap" ref={box} data-testid="pin-map" />
+      {at && (
+        <div className="loc-pin-where">
+          {guess && (
+            <p className="loc-pin-guess" data-testid="address-guess">
+              <span className="lr-lab loc-pin-guess-lab">Address guess</span>
+              Near {guess.address}
+              {guess.near && <span className="loc-pin-guess-near"> by {guess.near}</span>}
+            </p>
+          )}
+          <a
+            className="loc-pin-gmaps"
+            href={googleMapsUrl(at)}
+            target="_blank"
+            rel="noreferrer noopener"
+          >
+            Open in Google Maps
+            <ExternalLinkIcon size={14} />
+          </a>
+        </div>
+      )}
       <button
         type="button"
         className="lr-btn lr-btn-row"

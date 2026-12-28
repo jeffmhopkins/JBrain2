@@ -177,6 +177,7 @@ function deps(over: Partial<LocationDeps> = {}): LocationDeps {
     setSharing: vi.fn(async (state, until) => ({ state, until, changed_at: "" })),
     filePlaceNote: vi.fn(async () => {}),
     reverseGeocode: vi.fn(async () => "12 Market St"),
+    addressGuess: vi.fn(async () => null),
     appTracker: () => null,
     deviceLocation: vi.fn(async () => null),
     now: () => NOW,
@@ -816,6 +817,80 @@ describe("LocationScreen, map options and places", () => {
         radiusM: 300,
       }),
     );
+  });
+
+  it("guesses the address under the pin and links it to Google Maps, following the pin", async () => {
+    const addressGuess = vi.fn(async (lat: number) =>
+      lat > 40.05
+        ? { address: "9 Gym Rd, Townsville", near: "Iron Gym" }
+        : { address: "1 Elm St, Townsville", near: null },
+    );
+    const d = deps({ addressGuess });
+    render(<LocationScreen deps={d} />);
+    await screen.findByText("Office");
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    fireEvent.click(screen.getByRole("button", { name: /Saved places/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Add a place/ }));
+    const guess = await screen.findByTestId("address-guess");
+    expect(guess).toHaveTextContent("Address guess");
+    expect(guess).toHaveTextContent("Near 1 Elm St, Townsville");
+    const start = pinMap.start as { lat: number; lon: number };
+    const link = screen.getByRole("link", { name: /Open in Google Maps/ });
+    expect(link).toHaveAttribute(
+      "href",
+      `https://www.google.com/maps/search/?api=1&query=${start.lat},${start.lon}`,
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+
+    act(() => pinMap.onMove({ lat: 40.1, lon: -74.1 }));
+    // The old guess goes at once, so it never sits under a pin that moved.
+    expect(screen.queryByTestId("address-guess")).toBeNull();
+    expect(link).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps/search/?api=1&query=40.1,-74.1",
+    );
+    expect(await screen.findByTestId("address-guess")).toHaveTextContent(
+      "Near 9 Gym Rd, Townsville by Iron Gym",
+    );
+    expect(addressGuess).toHaveBeenLastCalledWith(40.1, -74.1);
+  });
+
+  it("drops a slow guess for a spot the pin has left, and rounds the map link", async () => {
+    let answerFirst: (g: { address: string; near: null }) => void = () => {};
+    const addressGuess = vi.fn((lat: number) =>
+      lat > 40.05
+        ? Promise.resolve({ address: "9 Gym Rd, Townsville", near: null })
+        : new Promise<{ address: string; near: null }>((r) => {
+            answerFirst = r;
+          }),
+    );
+    render(<LocationScreen deps={deps({ addressGuess })} />);
+    await screen.findByText("Office");
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    fireEvent.click(screen.getByRole("button", { name: /Saved places/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Add a place/ }));
+    await waitFor(() => expect(addressGuess).toHaveBeenCalledTimes(1));
+    act(() => pinMap.onMove({ lat: 40.12345678, lon: -74.98765432 }));
+    expect(screen.getByRole("link", { name: /Open in Google Maps/ })).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps/search/?api=1&query=40.123457,-74.987654",
+    );
+    const guess = await screen.findByTestId("address-guess");
+    expect(guess).toHaveTextContent("Near 9 Gym Rd, Townsville");
+    await act(async () => answerFirst({ address: "1 Elm St, Townsville", near: null }));
+    expect(screen.getByTestId("address-guess")).toHaveTextContent("Near 9 Gym Rd, Townsville");
+  });
+
+  it("shows no address guess when the box has none, but still links to Google Maps", async () => {
+    const d = deps();
+    render(<LocationScreen deps={d} />);
+    await screen.findByText("Office");
+    fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    fireEvent.click(screen.getByRole("button", { name: /Saved places/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Add a place/ }));
+    await waitFor(() => expect(d.addressGuess).toHaveBeenCalled());
+    expect(screen.queryByTestId("address-guess")).toBeNull();
+    expect(screen.getByRole("link", { name: /Open in Google Maps/ })).toBeInTheDocument();
   });
 
   it("keeps a just-saved place in the list as being read, and re-reads until the box lists it", async () => {
