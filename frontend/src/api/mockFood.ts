@@ -21,6 +21,7 @@ import type {
   FoodRefSource,
   FoodTrends,
   HeartDay,
+  HeartLine,
   HeartSample,
   ItemPatch,
   LogDay,
@@ -578,6 +579,35 @@ function day(date: string, tz: number): FoodDay {
   };
 }
 
+/** A day by the minute: low through the night, a morning walk, an afternoon of stairs. */
+function heartLine(date: string): HeartLine {
+  const resting = restingOn(date);
+  if (resting === null) {
+    return { date, resting_bpm: null, min_bpm: null, avg_bpm: null, max_bpm: null, samples: [] };
+  }
+  const t0 = new Date(`${date}T00:00:00`).getTime();
+  const end = date === localDate() ? Date.now() : t0 + 1440 * 60_000;
+  const samples: HeartSample[] = [];
+  for (let t = t0; t < end; t += 60_000) {
+    const m = (t - t0) / 60_000;
+    const asleep = m < 420 || m > 1380;
+    const walk = m >= 480 && m < 515 ? 45 : 0;
+    const stairs = m >= 900 && m < 960 ? 25 + 15 * Math.sin(m / 3) : 0;
+    const jitter = Math.sin(m / 23) * 3 + Math.sin(m / 7) * 1.5;
+    const base = asleep ? resting - 8 : resting + 12;
+    samples.push({ at: new Date(t).toISOString(), bpm: Math.round(base + walk + stairs + jitter) });
+  }
+  const v = samples.map((s) => s.bpm);
+  return {
+    date,
+    resting_bpm: resting,
+    min_bpm: Math.min(...v),
+    avg_bpm: Math.round(v.reduce((a, b) => a + b, 0) / v.length),
+    max_bpm: Math.max(...v),
+    samples,
+  };
+}
+
 /** Five-minute heart rate over a mock night, by the stage each slice falls in. */
 function nightHeart(n: Night | null): HeartSample[] {
   if (!n) return [];
@@ -750,6 +780,10 @@ export function mockFood(url: URL, method: string, init?: RequestInit): Response
       refState[id] = { state: "idle", polls: 0 };
       return new Response(null, { status: 204 });
     }
+  }
+
+  if (path === "/api/food/heart/day" && method === "GET") {
+    return json(heartLine(url.searchParams.get("date") ?? ""));
   }
 
   if (path === "/api/food/day" && method === "GET") {

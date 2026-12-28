@@ -1305,6 +1305,29 @@
   font: inherit;
   font-size: var(--fs-secondary);
 }
+/* The day's heart rate (F7): the night button's twin in rose, raised over the sleep card's
+   stretched "See the night" target. */
+.ft-heart {
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+  margin-top: 8px;
+  border: 1px solid color-mix(in srgb, var(--rose) 50%, transparent);
+  background: var(--rose-tint);
+  color: var(--danger-text);
+  border-radius: var(--r-pill);
+  min-height: 44px;
+  padding: 6px 14px;
+  font: inherit;
+  font-size: var(--fs-secondary);
+}
+.hd-line {
+  position: relative;
+  padding-top: 26px;
+}
+.sn-stats.hd-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 /* Sleep (F5): Today's last-night card and Trends' third row. One hue per band, the bar and its
    key alike; asleep time reads in --violet, apart from eaten's amber and burned's green. */
 .food-sleep {

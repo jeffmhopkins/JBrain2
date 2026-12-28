@@ -158,15 +158,25 @@ export interface HeartDay {
   min?: number;
   avg?: number;
   max?: number;
-  /** `[epoch second, bpm]` five-minute averages, on the recent days only; absent when the phone
-   *  read none, which leaves the box's as they were. */
+  /** `[epoch second, bpm]` one-minute averages; absent when the phone read none, which leaves
+   *  the box's as they were. */
   samples?: [number, number][];
 }
 
-/** One slice of the night's heart rate, at the slice's start. */
+/** One slice of heart rate, at the slice's start. */
 export interface HeartSample {
   at: string;
   bpm: number;
+}
+
+/** A day's heart rate for the heart sheet: its figures and every slice, midnight to midnight. */
+export interface HeartLine {
+  date: string;
+  resting_bpm: number | null;
+  min_bpm: number | null;
+  avg_bpm: number | null;
+  max_bpm: number | null;
+  samples: HeartSample[];
 }
 
 export interface NewMeal {

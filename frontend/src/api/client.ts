@@ -55,6 +55,7 @@ import type {
   FoodRefSource,
   FoodTrends,
   HeartDay,
+  HeartLine,
   ItemPatch,
   LogKind,
   Meal,
@@ -15293,6 +15294,18 @@ export const api = {
       jsonInit("POST", item),
     );
     return (await response.json()) as Meal;
+  },
+
+  /** A day's heart rate through the day, by the minute, for the heart sheet. The offsets are
+   *  the clock's at the day's midnight and the next, which differ on a DST day. */
+  async foodHeartDay(date: string, startOffset: number, endOffset: number): Promise<HeartLine> {
+    const q = new URLSearchParams({
+      date,
+      tz_offset_minutes: String(startOffset),
+      end_tz_offset_minutes: String(endOffset),
+    });
+    const response = await request(`/api/food/heart/day?${q}`);
+    return (await response.json()) as HeartLine;
   },
 
   /** One local day: its meals, totals, weigh-in and the running averages beside them. */

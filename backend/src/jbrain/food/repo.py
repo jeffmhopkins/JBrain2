@@ -53,6 +53,7 @@ from jbrain.food.views import (
     FavouriteItemOut,
     FavouriteOut,
     HeartDayOut,
+    HeartLineOut,
     HeartSampleOut,
     ItemOut,
     LogDayOut,
@@ -1250,6 +1251,19 @@ class FoodRepo:
             HeartSampleOut(at=datetime.fromtimestamp(at, UTC), bpm=bpm)
             for at, bpm in sorted(pairs.items())
         ]
+
+    async def heart_line(
+        self, ctx: SessionContext, day: date, tz_offset_minutes: int, end_tz_offset_minutes: int
+    ) -> HeartLineOut:
+        """`day`'s figures and its slices from local midnight to the next, on the client's
+        clock: the offset at each midnight, which differ on a DST day of 23 or 25 hours."""
+        start = day_start(day, tz_offset_minutes)
+        end = day_start(day + timedelta(days=1), end_tz_offset_minutes)
+        figures = (await self.heart_between(ctx, day, day)).get(day)
+        samples = await self.heart_samples(ctx, start, end - timedelta(seconds=1))
+        if figures is None:
+            return HeartLineOut(date=day, samples=samples)
+        return HeartLineOut(**figures.model_dump(), samples=samples)
 
     async def clear_heart(self, ctx: SessionContext) -> int:
         async with scoped_session(self._maker, ctx) as session:

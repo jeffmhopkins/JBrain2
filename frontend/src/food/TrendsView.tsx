@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { BandChart } from "./BandChart";
+import { HeartDaySheet } from "./HeartDaySheet";
 import { SleepNight } from "./SleepNight";
 import { summarize } from "./bands";
 import { useChartWindow } from "./chartWindow";
@@ -95,6 +96,7 @@ function Body({
   const ctl = useChartWindow(n, { a: n - DEFAULT_SPAN.days, b: n }, MIN_SPAN);
   const [cursor, setCursor] = useState<number | null>(null);
   const [night, setNight] = useState<string | null>(null);
+  const [heartDay, setHeartDay] = useState<string | null>(null);
   const dateOf = useCallback(
     (i: number) => new Date(`${days[Math.max(0, Math.min(n - 1, i))]?.date ?? today}T12:00`),
     [days, n, today],
@@ -332,6 +334,11 @@ function Body({
             height={130}
             fmt={(v) => `${Math.round(v)} bpm`}
           />
+          {picked?.resting_bpm != null && (
+            <button type="button" className="ft-heart" onClick={() => setHeartDay(picked.date)}>
+              See the heart rate of {shortDate(picked.date)} ›
+            </button>
+          )}
         </section>
       )}
 
@@ -386,6 +393,7 @@ function Body({
         <ClearType label="Clear sleep" clear={() => api.foodClearSleep()} onCleared={onCleared} />
       )}
       {night && <SleepNight date={night} recent={days} onClose={() => setNight(null)} />}
+      {heartDay && <HeartDaySheet date={heartDay} onClose={() => setHeartDay(null)} />}
     </>
   );
 }

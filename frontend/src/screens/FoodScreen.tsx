@@ -24,6 +24,7 @@ import { EnergyDay } from "../food/EnergyDay";
 import { FavouritesSheet, MakeFavouriteSheet } from "../food/FavouriteSheets";
 import { FixLineSheet } from "../food/FixLineSheet";
 import { FoodRefsSheet } from "../food/FoodRefsSheet";
+import { HeartDaySheet } from "../food/HeartDaySheet";
 import { LogTab } from "../food/LogTab";
 import { MealSheet, type Taken } from "../food/MealSheet";
 import { type DoneNote, MealsCard } from "../food/MealsCard";
@@ -197,6 +198,7 @@ export function FoodScreen({
   const [sheet, setSheet] = useState<SheetState>(null);
   /** The night whose stage lanes are open, by the date it ended. */
   const [night, setNight] = useState<string | null>(null);
+  const [heartDay, setHeartDay] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   // The phone's photo picker, for a picture taken earlier: no `capture`, so it opens the gallery.
@@ -854,6 +856,7 @@ export function FoodScreen({
                 isToday={isToday}
                 onCheckAgain={health.held.includes("sleep") ? health.checkAgain : undefined}
                 onOpen={() => setNight(shown.date)}
+                onHeart={() => setHeartDay(shown.date)}
               />
               {health.state === "ask" && (
                 <section className="food-card food-pad food-hc" aria-label="Health Connect">
@@ -1054,6 +1057,7 @@ export function FoodScreen({
         />
       )}
       {night && <SleepNight date={night} onClose={() => setNight(null)} />}
+      {heartDay && <HeartDaySheet date={heartDay} onClose={() => setHeartDay(null)} />}
       {sheet?.kind === "weight" && shown && (
         <WeightSheet
           last={shown.last_weight}
