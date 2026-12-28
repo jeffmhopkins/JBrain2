@@ -5,7 +5,7 @@ import { queueCancel, queuedCancels } from "../food/cancelQueue";
 import { localDate } from "../food/format";
 import { foodDay, item, lunch } from "../food/testMeals";
 import type { Meal } from "../food/types";
-import { FoodScreen, POLL_MS, guessLabel } from "./FoodScreen";
+import { FoodScreen, POLL_GIVE_UP_MS, POLL_MS, guessLabel } from "./FoodScreen";
 
 const at = (h: number, m: number) => new Date(new Date().setHours(h, m, 0, 0)).toISOString();
 
@@ -386,6 +386,8 @@ describe("FoodScreen", () => {
       vi.spyOn(video, "pause").mockImplementation(() => undefined);
       fireEvent.playing(video);
       await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      // The shot is held as a still until he takes it with the check.
+      fireEvent.click(screen.getByRole("button", { name: "Use photo" }));
       composer = await screen.findByRole("dialog", { name: "Log a meal" });
       await waitFor(() => expect(within(composer).getAllByRole("img")).toHaveLength(3));
       expect(within(composer).getByLabelText("What you ate")).toHaveValue(
@@ -442,6 +444,8 @@ describe("FoodScreen", () => {
       vi.spyOn(video, "pause").mockImplementation(() => undefined);
       fireEvent.playing(video);
       await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      // The shot is held as a still until he takes it with the check.
+      fireEvent.click(screen.getByRole("button", { name: "Use photo" }));
       composer = await screen.findByRole("dialog", { name: "Log a meal" });
       await waitFor(() => expect(within(composer).getAllByRole("img")).toHaveLength(1));
       expect(slotButton()).toHaveAttribute("aria-label", picked);
@@ -858,6 +862,43 @@ describe("FoodScreen", () => {
     expect(screen.queryByText("not in health")).toBeNull();
   });
 
+  it("polls a meal retyped after its count gave up, so Approve comes back without Try again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const slow = lunch({
+      id: "m-slow",
+      status: "estimating",
+      approved_at: null,
+      items: [],
+      kcal: null,
+      note_text: "a plate",
+    });
+    vi.spyOn(api, "foodDay").mockResolvedValue(foodDay({ date: localDate(), meals: [slow] }));
+    const read = vi.spyOn(api, "foodMeal").mockResolvedValue(slow);
+    vi.spyOn(api, "foodRetextMeal").mockResolvedValue({ ...slow, note_text: "two tacos" });
+    render(<FoodScreen onClose={() => {}} />);
+    fireEvent.click(await screen.findByText(/Estimating/));
+    // The count runs past the give-up: the sheet stops asking and offers Try again.
+    // A round at a time, each re-armed by the one before.
+    for (let t = 0; t <= POLL_GIVE_UP_MS + POLL_MS * 3; t += POLL_MS) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(POLL_MS);
+      });
+    }
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    const before = read.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: /Edit what you had/ }));
+    fireEvent.change(screen.getByLabelText("What you had"), { target: { value: "two tacos" } });
+    read.mockResolvedValue(lunch({ id: "m-slow", approved_at: null, note_text: "two tacos" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
+    for (let t = 0; t < 3; t++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(POLL_MS);
+      });
+    }
+    expect(read.mock.calls.length).toBeGreaterThan(before);
+    expect(await screen.findByRole("button", { name: "Approve and log" })).toBeEnabled();
+  });
+
   it("takes a 409 on Try again as final and shows the box's word", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const failed = lunch({ id: "m-f", status: "failed", items: [], kcal: null });
@@ -1011,8 +1052,14 @@ describe("FoodScreen", () => {
       await act(async () => undefined);
       const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
       vi.spyOn(video, "pause").mockImplementation(() => undefined);
+      vi.spyOn(video, "play").mockResolvedValue(undefined);
       fireEvent.playing(video);
       await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      // Held as a still: nothing reaches the composer until the check, and Retake is live.
+      expect(screen.queryByRole("dialog", { name: "Log a meal" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: /Retake/ }));
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      fireEvent.click(screen.getByRole("button", { name: "Use photo" }));
       // The still lands in the composer, not at the box: nothing is counted until it's sent.
       const composer = await screen.findByRole("dialog", { name: "Log a meal" });
       expect(screen.queryByLabelText("Viewfinder")).toBeNull();

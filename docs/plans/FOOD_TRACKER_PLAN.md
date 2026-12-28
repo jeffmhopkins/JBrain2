@@ -1022,6 +1022,35 @@ help."*
   slot kept through the composer's camera, the dock's camera not opening the composer, a
   closed composer dropping its draft, and the earlier photo tests now sending from the composer).
 
+### The still to accept, and a recount that stopped being watched (2026-12-28)
+
+The owner, 2026-12-28: *"When taking a picture in the food log, it oftentimes doesn't let me
+actually approve it. I think it should take the picture and then show me the still, and then I hit
+a check mark to approve it."*
+
+- **What the box showed.** Over the week before, every meal still there was ready and approved;
+  the `food_estimate` jobs all finished with no error, in 5-12 s a count. Each photo meal was
+  counted twice, once from the shot and again after he retyped the words. One photo meal was
+  deleted 17 s after it was made, 6 s after its 12 s count landed: Approve reads *Counting...* and
+  is disabled until the count is in, and the sheet sees it on its next 2 s poll. On 12-27 between
+  12:19 and 12:23 four `vision.meal` calls failed (*HTTP 400*, the strict schema fixed by #2970),
+  leaving meals failed with no lines, which can't be approved either. Nothing failed after.
+- **The client bug.** A meal whose poll gave up (two minutes) or was refused is set aside from
+  polling. Retyping its words starts a new count, but the screen kept it set aside, so the sheet
+  sat on *Counting...* until a *Try again*. `FoodScreen.retext` now takes a recounting meal off
+  both lists, so it is polled again. This was in the build before #3015 and after it.
+- **The still.** `PhotoCamera` takes `review`: the shutter holds the frame as a still with a large
+  check (**Use photo**) and **Retake** (DESIGN.md "JHealth"). The check puts the shot in the
+  composer, from which another can be taken; Retake and Back go back to the live picture on the
+  same open lens, never releasing it. Choose from phone skips the still. Food turns it on; the
+  Panel's Take photo is unchanged. Approve staying disabled while the count runs is kept: there is
+  nothing to approve yet.
+- **Tests:** `PhotoCamera.test.tsx` (the still held with the live tools hidden, Use photo handing
+  the file over and letting the still go, Retake playing the same lens and a second shot, Back as
+  Retake then close, unmount letting a still go) and `FoodScreen.test.tsx` (each shot accepted
+  before it reaches the composer, no composer before the check, Retake, and a meal retyped after
+  its poll gave up polled again until Approve comes back with no Try again).
+
 ### F7 · Trends redrawn as bands, and the night sheet
 
 The owner, 2026-12-27: *"Trends graphs should be better as far as pinch zoom and pan, we need better

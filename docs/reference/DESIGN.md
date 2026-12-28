@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-27
+> **Status:** Living · **Last verified:** 2026-12-28
 >
 > Changes up to 2026-12-23 are logged in `../archive/changelogs/DESIGN.md`; later ones are in git.
 
@@ -3170,7 +3170,15 @@ press makes a logged meal a favourite, as does *Make a favourite* in its sheet. 
 reads *Nothing logged yet. Photo or Type below.* (*Nothing was logged this day.*). The
 **Photo** column of the docked bar (below) opens JBrain's own full-screen viewfinder (`components/PhotoCamera.tsx`): the picture edge to edge and always dark, X and a
 **Phone camera** pill across the top, the lens's zoom stops (from 1× or its widest, among 0.5, 1,
-2, 5, 10, where the browser lets a page zoom) over a 76px shutter, and Flip beside it. The system
+2, 5, 10, where the browser lets a page zoom) over a 76px shutter, and Flip beside it. On Food
+(`review`) the shutter freezes the frame as a still over the paused lens: the zoom stops, Phone
+camera and Flip give way to an 84px white **Use photo** check (`photo-camera-accept`, black
+`CheckIcon` 40, a 6px translucent ring, centred where the shutter was) with a 48px dark-glass
+**Retake** pill (`RefreshIcon`) to its left, above the safe area like the shutter. The check
+drops the shot into the composer; Retake, or Back, returns to the live picture on the same open
+lens (owner, 2026-12-28: *"take the picture and then show me the still, and then I hit a check
+mark to approve it"*). Choose from phone skips the still, the picker being its own review, and
+the Panel's Take photo sends at the shutter as before. The system
 camera through `<input capture="environment">` opened Android's camera in its photo-for-an-app
 mode, a 4:3 box between black bars no page can restyle (owner, 2026-12-27), so it is now only the
 **Phone camera** hand-off and the fallback where the page can't open a camera. Send to Panel's

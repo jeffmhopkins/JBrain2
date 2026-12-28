@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { closeTopModalLayer } from "../backLayers";
 import type { StartCamera } from "../faceCam";
 import { PhotoCamera, chip, zoomStops } from "./PhotoCamera";
 
@@ -209,5 +210,90 @@ describe("PhotoCamera", () => {
     await act(async () => undefined);
     unmount();
     expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  describe("with a still to review", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    async function shot(onClose = vi.fn()) {
+      // jsdom has no object URLs of its own.
+      URL.createObjectURL = vi.fn(() => "blob:still");
+      URL.revokeObjectURL = vi.fn();
+      const stop = vi.fn();
+      const grab = vi.fn(async () => still);
+      const camera = vi.fn<StartCamera>(async () => ({ stream: null, stop, grab }));
+      const onPhoto = vi.fn();
+      render(
+        <PhotoCamera
+          camera={camera}
+          onPhoto={onPhoto}
+          onClose={onClose}
+          onPhoneCamera={vi.fn()}
+          onLibrary={vi.fn()}
+          review
+        />,
+      );
+      await act(async () => undefined);
+      const video = screen.getByLabelText("Viewfinder") as HTMLVideoElement;
+      vi.spyOn(video, "pause").mockImplementation(() => undefined);
+      const play = vi.spyOn(video, "play").mockResolvedValue(undefined);
+      fireEvent.playing(video);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      return { onPhoto, camera, stop, grab, play, onClose };
+    }
+
+    it("holds the shot as a still, with a check to use it and Retake", async () => {
+      const { onPhoto } = await shot();
+      expect(onPhoto).not.toHaveBeenCalled();
+      expect(screen.getByRole("img", { name: "The shot just taken" })).toHaveAttribute(
+        "src",
+        "blob:still",
+      );
+      // Nothing that would leave the still: no shutter, flip, phone camera or photos.
+      expect(screen.queryByRole("button", { name: "Take photo" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Flip camera" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Phone camera" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Choose from phone" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Use photo" }));
+      expect(onPhoto).toHaveBeenCalledTimes(1);
+      expect(onPhoto.mock.calls[0]?.[0].name).toBe("photo.jpg");
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:still");
+    });
+
+    it("goes back to the live view on Retake, keeping the lens it has", async () => {
+      const { onPhoto, camera, stop, grab, play } = await shot();
+      fireEvent.click(screen.getByRole("button", { name: /Retake/ }));
+      expect(screen.queryByRole("img", { name: "The shot just taken" })).toBeNull();
+      expect(play).toHaveBeenCalled();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:still");
+      // The same lens, never let go: Retake is live at once.
+      expect(camera).toHaveBeenCalledTimes(1);
+      expect(stop).not.toHaveBeenCalled();
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Take photo" })));
+      expect(grab).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByRole("button", { name: "Use photo" }));
+      expect(onPhoto).toHaveBeenCalledTimes(1);
+    });
+
+    it("takes Back from a still as Retake, and from the live view as close", async () => {
+      const { onPhoto, onClose } = await shot();
+      act(() => {
+        closeTopModalLayer();
+      });
+      expect(screen.queryByRole("img", { name: "The shot just taken" })).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      act(() => {
+        closeTopModalLayer();
+      });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(onPhoto).not.toHaveBeenCalled();
+    });
+
+    it("lets go of a still the camera closes over", async () => {
+      await shot();
+      // The camera unmounts with its still up: backed out of, or the screen left.
+      cleanup();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:still");
+    });
   });
 });
