@@ -10,6 +10,9 @@ declare global {
     /** Open a notification's tap target; returns whether it was understood. Published for
      * the native owner app (docs/archive/OWNER_NOTIFICATIONS_PLAN.md). */
     __jbrainOpen?: ((target: string) => boolean) | undefined;
+    /** Tell the Android owner app which chat is on screen ("" for none), so it holds back that
+     * chat's question notification while the card is already showing. */
+    __jbrainViewing?: ((chat: string) => void) | undefined;
   }
 }
 
@@ -89,4 +92,14 @@ export function useNativeOpen(ready: boolean, onOpen: (target: OpenTarget) => vo
     held.current = null;
     ref.current(target);
   }, [ready]);
+}
+
+/** Keep the Android owner app told which chat is on screen. Owner, 2026-12-28: a question
+ * should notify "if I'm not in that session, but if I'm open in that session, it shouldn't".
+ * The app knows on its own whether it is in the foreground; only the page knows the chat. */
+export function useNativeViewing(chatId: string | null): void {
+  useEffect(() => {
+    window.__jbrainViewing?.(chatId ?? "");
+  }, [chatId]);
+  useEffect(() => () => window.__jbrainViewing?.(""), []);
 }

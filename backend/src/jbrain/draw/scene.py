@@ -638,7 +638,7 @@ _TELLING_CHARS = 24
 def _not_found(element: Element, find: str, replacement: str) -> str:
     # Live, an edit that landed was sent twice more and refused as "not found", read as a
     # typo, when the markup already said what it asked for.
-    # Only a replacement long enough to be telling: a "</b>" or a colour is on most pages.
+    # Only a replacement long enough to be telling: a "</b>" or a color is on most pages.
     if len(replacement) >= _TELLING_CHARS and replacement in element.html:
         return (
             f"`find` is no longer in {element.id}'s markup, which already holds `replace`:"

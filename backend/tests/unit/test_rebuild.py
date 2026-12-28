@@ -1,6 +1,6 @@
 """The rebuild sweep's non-DB surface (analysis/rebuild.py).
 
-The behaviour lives against real Postgres (tests/integration/test_graph_rebuild_pg.py);
+The behavior lives against real Postgres (tests/integration/test_graph_rebuild_pg.py);
 what is worth pinning here is the contract the worker and the Ops surfaces read: the
 action spec the seeded pipelines reference by name, and the progress line the run log
 renders.

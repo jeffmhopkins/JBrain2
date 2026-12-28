@@ -63,7 +63,7 @@ _SKIPPED_SHARE = 0.25
 _LOW_CONFIDENCE = 0.45
 # How alike two words must be to pair (difflib ratio): "gonna"/"going" pair, "rain"/"run" don't.
 _WORD_MATCH = 0.6
-# Heard words shown either side of a doubtful line's window, so the model sees its neighbours.
+# Heard words shown either side of a doubtful line's window, so the model sees its neighbors.
 _CONTEXT_WORDS = 6
 # Past this many heard words a line's window is cut, so one wild transcript cannot fill the
 # prompt; past this many doubtful lines the rest keep the alignment's verdict.
@@ -191,7 +191,7 @@ def align(lyric_tokens: list[str], heard_tokens: list[str]) -> list[int | None]:
         return [None] * n
     match, gap = 2, -1
     # Wide enough that a run of dropped lines or a stretch of invented words still fits, and
-    # that neighbouring rows always overlap however unequal the two lengths are.
+    # that neighboring rows always overlap however unequal the two lengths are.
     band = max(_BAND, abs(n - m) // 4 + _BAND, m // n + 2)
     lo = [max(0, i * m // n - band) for i in range(n + 1)]
     hi = [min(m, i * m // n + band) for i in range(n + 1)]

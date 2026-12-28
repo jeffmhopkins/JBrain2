@@ -82,7 +82,7 @@ class Options:
     # leg command (2026-11-19: up to 10 ticks back to back at 3 runs on 4 cores).
     lockstep: bool = True
     # The follower's camera flip, as a phone whose owner set it from the Body tab's dry run.
-    # In the sim, on the robot's wiring as modelled, every unflipped follow turned away from
+    # In the sim, on the robot's wiring as modeled, every unflipped follow turned away from
     # the face (2026-11-17); a body test is to confirm the robot needs it too. None leaves
     # the page's default (unflipped).
     cam_flip: bool | None = True
@@ -95,7 +95,7 @@ class Options:
     # two furnished rooms whose walls and furniture stop him) or "flat" (five rooms off a
     # hallway).
     scene: str = "room"
-    # Where he is set down: x, y (metres) and which way his nose points (degrees; 0 = +x,
+    # Where he is set down: x, y (meters) and which way his nose points (degrees; 0 = +x,
     # so his camera looks toward -x). None is the scene's own start, or the origin in a scene
     # without one: a maze house's origin can fall inside a wall.
     at: tuple[float, float, float] | None = None
@@ -425,7 +425,7 @@ class Sim:
             await asyncio.sleep(0.01)
 
     def pose(self) -> dict[str, float]:
-        """His true pose in his map's terms: metres, and his camera's heading in degrees
+        """His true pose in his map's terms: meters, and his camera's heading in degrees
         counter-clockwise from +x (the nose points the other way)."""
         st = self.body.state()
         return {"x": st["x"], "y": st["y"], "h": (st["nose_deg"] + 360.0) % 360.0 - 180.0}

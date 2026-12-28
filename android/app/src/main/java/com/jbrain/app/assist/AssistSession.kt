@@ -40,7 +40,7 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
     // The session's own window has nothing to show, and is never shown: on every opening a band
     // over the navigation bar changed for ~80 ms, about as long as the session is up (owner's
     // recording, 2026-12-26: "below the omnibox"). A shown session window also tells the system
-    // bar a voice window is up, which recolours its strip; one that never appears does neither.
+    // bar a voice window is up, which recolors its strip; one that never appears does neither.
     // The screen it takes and the sheet it opens don't need it.
     override fun onCreate() {
         super.onCreate()

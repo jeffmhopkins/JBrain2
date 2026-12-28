@@ -333,7 +333,7 @@ a chat-initiated analysis, `task` when the Task runs it (both persist identicall
 `POST /api/tasks` — persona `jerv`, `repeat` schedule (e.g. daily 02:00), whose **prompt** is roughly:
 
 > "For each of my watched channels — NSF (`UC…`, titles containing 'Starship'), … — call `check_channel`.
-> For each new video returned, call `analyze_stream` in full mode to add it to my video library. Analyse at
+> For each new video returned, call `analyze_stream` in full mode to add it to my video library. Analyze at
 > most **N** new videos this run; if there are more, they'll be caught next run."
 
 The Tasks loop fires it on schedule; the agent turn orchestrates discovery → analysis. This dissolves the

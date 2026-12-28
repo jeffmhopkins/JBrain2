@@ -1,9 +1,9 @@
 // The composer (logging-flow.html "Type a meal", and FOOD_TRACKER_PLAN.md "One composer"): the
 // words, the meal slot, up to MAX_MEAL_PHOTOS pictures as removable thumbnails, and the
-// favourites as chips. Photo and Type both land here; nothing is counted until Count calories,
+// favorites as chips. Photo and Type both land here; nothing is counted until Count calories,
 // which sends the pictures and the words together, so "the left one is oat milk" helps the
-// count. The review that follows is where it is approved. Typing a favourite's name offers that
-// favourite instead, since its count was approved already.
+// count. The review that follows is where it is approved. Typing a favorite's name offers that
+// favorite instead, since its count was approved already.
 
 import { useState } from "react";
 import { Sheet } from "../components/Sheet";
@@ -31,7 +31,7 @@ export function slotTime(slot: MealLabel, guessed: MealLabel, base: Date): Date 
   return at;
 }
 
-/** Favourites whose name the words contain, or that contain the words: the owner typing
+/** Favorites whose name the words contain, or that contain the words: the owner typing
  *  "coffee" is offered "Morning coffee". */
 export function matchFavourites(text: string, favourites: Favourite[]): Favourite[] {
   const words = text.trim().toLowerCase();
@@ -168,7 +168,7 @@ export function TypeSheet({
           </span>
         </div>
         {!pictured && matches.length > 0 && (
-          <div className="food-type-matches" aria-label="Matching favourites">
+          <div className="food-type-matches" aria-label="Matching favorites">
             {matches.slice(0, 3).map((f) => (
               <button
                 key={f.id}
@@ -179,7 +179,7 @@ export function TypeSheet({
               >
                 <span className="food-item-nm">
                   <StarIcon size={14} filled /> {f.name}
-                  <span className="food-item-g">favourite · logs it now</span>
+                  <span className="food-item-g">favorite · logs it now</span>
                 </span>
                 <span className="food-item-k">{kcalText(f.kcal)}</span>
               </button>
@@ -187,7 +187,7 @@ export function TypeSheet({
           </div>
         )}
         {!pictured && favourites.length > 0 && matches.length === 0 && (
-          <div className="food-type-favs" aria-label="Favourites">
+          <div className="food-type-favs" aria-label="Favorites">
             {favourites.slice(0, 6).map((f) => (
               <button
                 key={f.id}

@@ -659,7 +659,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (typeof
 setInterval(() => { if (S.server === 'running') { S.uptimeMin++; S.online.forEach(o => o.min++); render(); } }, 60000);
 if (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) { S.theme = 'light'; document.documentElement.dataset.theme = 'light'; }
 
-/* ---- the surrounding Ops stack (static neighbours, so the new card is judged in place) ---- */
+/* ---- the surrounding Ops stack (static neighbors, so the new card is judged in place) ---- */
 function vitalsMini() {
   const h = [6,9,7,12,15,11,8,6,10,14,9,7,5,8,11,13,9,6];
   return `<div class="vitals" aria-label="GPU 14%, synced"><div class="cols">${h.map(x => `<i style="height:${x}px"></i>`).join('')}</div><b class="num">14%</b></div>`;
@@ -795,7 +795,7 @@ function playersSection() {
 function statsSection() {
   const list = roster();
   const top = (k, fmt) => { const p = PLAYERS.slice().sort((a, b) => b.stats[k] - a.stats[k])[0]; return [p.tag, fmt(p.stats[k])]; };
-  const rows = [['Most mobs killed', 'mobs', fmtInt], ['Most blocks mined', 'mined', fmtInt], ['Most blocks placed', 'placed', fmtInt], ['Furthest travelled', 'km', v => v.toFixed(1) + ' km'], ['Most deaths', 'deaths', fmtInt]];
+  const rows = [['Most mobs killed', 'mobs', fmtInt], ['Most blocks mined', 'mined', fmtInt], ['Most blocks placed', 'placed', fmtInt], ['Furthest traveled', 'km', v => v.toFixed(1) + ' km'], ['Most deaths', 'deaths', fmtInt]];
   const live = S.addon && list.length;
   const body = rows.map(([label, k, f]) => { const [who, v] = top(k, f);
     return `<div class="b-lead ${live ? '' : 'ph'}"><span class="k">${label}</span><span class="who">${live ? esc(who) : ''}</span><span class="v">${live ? v : '—'}</span></div>`; }).join('');

@@ -291,7 +291,7 @@ class LoopTurnExecutor:
         if acc is None:
             acc = TranscriptAccumulator()
         # No position rides a background turn, so it answers from the newest fix the box holds,
-        # labelled with its age; never one when the switch is off or the scope is missing.
+        # labeled with its age; never one when the switch is off or the scope is missing.
         where = await self.position(read_ctx, read_scopes) if self.position is not None else None
         context_used = 0
         slot_tally = SlotUsageTally(agent_session_id)

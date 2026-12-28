@@ -168,7 +168,7 @@
   --scrim: rgba(247, 247, 245, 0.6);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
   /* The muted accents sit near 2:1 on the light code surface — fine for a chip, too faint
-     for reading code. Deepened toward --text, the hues stay recognisably the dark theme's. */
+     for reading code. Deepened toward --text, the hues stay recognizably the dark theme's. */
   --syn-keyword: color-mix(in srgb, var(--violet) 62%, var(--text));
   --syn-string: color-mix(in srgb, var(--green) 58%, var(--text));
   --syn-number: color-mix(in srgb, var(--amber) 62%, var(--text));

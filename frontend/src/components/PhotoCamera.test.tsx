@@ -177,7 +177,7 @@ describe("PhotoCamera", () => {
     fireEvent.click(screen.getByRole("button", { name: "Phone camera" }));
     await act(async () => started({ stream: null, stop, grab: vi.fn() }));
     expect(stop).toHaveBeenCalledTimes(1);
-    // The dark screen keeps its X, for a picker cancelled without the page losing focus.
+    // The dark screen keeps its X, for a picker canceled without the page losing focus.
     expect(screen.getByRole("button", { name: "Close camera" })).toBeInTheDocument();
     act(() => {
       window.dispatchEvent(new Event("focus"));

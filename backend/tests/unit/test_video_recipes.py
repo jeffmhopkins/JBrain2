@@ -603,7 +603,10 @@ def test_chart_story_steps_and_units() -> None:
     [
         (None, "needs steps"),
         (["x"], "must be an object"),
-        ([{"title": "t", "labels": ["a"], "values": [1], "colour": "red"}], "has colour"),
+        (
+            [{"title": "t", "labels": ["a"], "values": [1], "colour": "red"}],
+            "has colour",  # spelling-ok
+        ),
         ([{"labels": "a", "values": [1]}], "labels must be a list"),
         ([{"labels": ["a"], "values": ["1"]}], "list of numbers"),
         ([{"labels": ["a", "b"], "values": [1]}], "one value per label"),
@@ -873,7 +876,7 @@ def test_crossfade_s_sets_the_blend_length() -> None:
     )
     assert "const X=4," in page.html
     starts = [s[0] for s in _shot_data(page.html)]
-    # The blend is centred on each 10 s cut, so the next shot starts 2 s before it.
+    # The blend is centered on each 10 s cut, so the next shot starts 2 s before it.
     assert starts == [0.0, 8.0, 18.0, 28.0]
 
 

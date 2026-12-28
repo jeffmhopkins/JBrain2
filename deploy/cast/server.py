@@ -197,6 +197,7 @@ def route(
     port: int = PORT,
     discover: Callable[[], list[mdns.Found]] = mdns.discover,
     streams: live.Streams | None = None,
+    clips: media.Media | None = None,
 ) -> Reply:
     url = urlparse(target)
     path = url.path
@@ -270,7 +271,7 @@ def route(
             frames.bind(str(out["cast_id"]), url_out)
             if out.get("on_tv") == "closed":
                 frames.drop(str(out["cast_id"]))
-            _drop_replaced(out, frames, streams)
+            _drop_replaced(out, frames, streams, clips)
             return _json(202, out)
         if method == "POST" and leaf == "/youtube":
             try:
@@ -293,7 +294,7 @@ def route(
                 why = type(exc).__name__
                 error = f"the TV's YouTube app didn't take it ({why})"
                 return _json(502, {"error": error})
-            _drop_replaced(out, frames, streams)
+            _drop_replaced(out, frames, streams, clips)
             return _json(202, out)
         if method == "POST" and leaf == "/live":
             if streams is None:
@@ -329,7 +330,7 @@ def route(
                 streams.drop(nonce)
             else:
                 streams.bind(str(out["cast_id"]), nonce)
-            _drop_replaced(out, frames, streams)
+            _drop_replaced(out, frames, streams, clips)
             return _json(202, out)
         if method == "POST" and leaf == "/stop":
             try:
@@ -341,7 +342,11 @@ def route(
             frames.drop(cast_id)
             if streams is not None:
                 streams.drop_cast(cast_id)
-            return _json(200, {"id": key, "stopped": fleet.stop(key, cast_id)})
+            stopped = fleet.stop(key, cast_id)
+            # After the stop, so a TV that isn't there (a 404) costs no clip its file.
+            if clips is not None:
+                clips.drop_cast(cast_id)
+            return _json(200, {"id": key, "stopped": stopped})
         if method == "POST" and leaf == "/volume":
             try:
                 asked = json.loads(body or b"{}")
@@ -391,7 +396,7 @@ def play(
     streams: live.Streams | None = None,
     frames: Frames | None = None,
 ) -> Reply:
-    """`POST /tvs/<id>/play`: the body is the clip. Authorised and sized before a byte of
+    """`POST /tvs/<id>/play`: the body is the clip. Authorized and sized before a byte of
     it is read, then written to disk, then cast under the gate like a notice."""
     url = urlparse(target)
     m = _PLAY.match(url.path)
@@ -418,6 +423,9 @@ def play(
     except media.BadClip as exc:
         return _json(400, {"error": str(exc)})
     except media.Full:
+        # Read off what was sent, so the api hears this answer rather than a connection
+        # cut mid-upload, which it could only call the sidecar unreachable.
+        media.drain(body, length)
         return _json(
             507, {"error": "too many clips on offer at once; try again shortly"}
         )
@@ -429,8 +437,10 @@ def play(
         )
         if out.get("on_tv") == "closed":
             clips.drop(nonce)
+        elif out.get("cast_id"):
+            clips.bind(str(out["cast_id"]), nonce)
         if frames is not None:
-            _drop_replaced(out, frames, streams)
+            _drop_replaced(out, frames, streams, clips)
         return _json(202, out)
     except gate.Refused as exc:
         clips.drop(nonce)
@@ -496,15 +506,21 @@ def mime_of(data: bytes) -> str | None:
 
 
 def _drop_replaced(
-    out: dict[str, Any], frames: Frames, streams: live.Streams | None
+    out: dict[str, Any],
+    frames: Frames,
+    streams: live.Streams | None,
+    clips: media.Media | None = None,
 ) -> None:
     """The cast a new one took the place of is over, and so is what it served without
-    a token: its frame, and a camera's live stream above all."""
+    a token: its frame, a camera's live stream above all, and a clip, whose gigabytes
+    would otherwise hold the disk until its own end."""
     replaced = out.get("replaced")
     if replaced:
         frames.drop(str(replaced))
         if streams is not None:
             streams.drop_cast(str(replaced))
+        if clips is not None:
+            clips.drop_cast(str(replaced))
 
 
 def _refused(exc: gate.Refused) -> Reply:
@@ -569,6 +585,7 @@ def serve(fleet: FleetLike, port: int = PORT) -> None:
                         frames,
                         port=port,
                         streams=streams,
+                        clips=clips,
                     )
                 except Exception as exc:  # noqa: BLE001 - the caller gets the reason
                     code, ctype, raw = _json(

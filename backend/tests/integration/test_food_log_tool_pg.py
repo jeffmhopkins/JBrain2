@@ -2,7 +2,7 @@
 proposed from a chat photo or words lands held and unapproved with its provenance; a photo
 from another chat or outside `general` makes nothing; a typed yes logs a meal only when the
 owner's own words, this chat's previous turn, the meal's state and a direct owner turn all
-agree, each broken alone refused; favourites log at once only on the owner naming them."""
+agree, each broken alone refused; favorites log at once only on the owner naming them."""
 
 import asyncio
 import hashlib
@@ -1093,7 +1093,7 @@ async def test_a_spoken_clear_cut_entry_is_held_for_the_screen(
 ) -> None:
     w = _World(maker)
     sid = await w.chat()
-    # Its own name: favourite names are unique, and the module's tests share one database.
+    # Its own name: favorite names are unique, and the module's tests share one database.
     await _favourite(w, sid, "Evening Cocoa")
     fav = await w.call(
         sid,
@@ -1114,6 +1114,110 @@ async def test_a_spoken_clear_cut_entry_is_held_for_the_screen(
         spoken=True,
     )
     assert "Held, NOT logged" in bar and not await w.approved(await _meal_of(w, sid, run))
+
+
+# Where a spoken turn came from, as the server traced it (`ToolContext.owner_voice`). The tool
+# sees one flag, so one param each: which sources set it (his enrolled watch or phone through
+# `OwnerDeviceGuard`, a display panel he switched the agent on for through
+# `panel_agent.agent_allowed`) and which never do (the twins' `jpet` panels, a display left off,
+# a body that only says it was spoken) is proven per source in test_panel_owner_pg.py,
+# test_watch_talk.py and test_agent_api.py.
+OWNER_VOICES = [pytest.param({"spoken": True, "owner_voice": True}, id="owner's device")]
+OTHER_VOICES = [pytest.param({"spoken": True}, id="any other device")]
+
+
+@pytest.mark.parametrize("voice", OWNER_VOICES)
+async def test_his_own_devices_spoken_yes_undo_and_entries_act_as_typed(
+    maker: async_sessionmaker,  # noqa: F811
+    voice: dict[str, Any],
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    meal_id = await _told(w, sid)
+    yes = await _say(w, sid, "yes", args={"approve": meal_id}, **voice)
+    assert "Logged on the owner's yes" in yes and await w.approved(meal_id)
+    # A bare no never takes a logged meal off, spoken or typed; his undo does.
+    no = await w.call(
+        sid, str(uuid.uuid4()), ("no",), args={"discard": meal_id}, health_stats=WORDS, **voice
+    )
+    assert no.result_brief == "refused" and await w.approved(meal_id)
+    undo = await _say(w, sid, "undo that", args={"discard": meal_id}, **voice)
+    assert "Undone" in undo and await w.food.get_meal(GENERAL, meal_id) is None
+
+    bar = await _say(
+        w, sid, "a protein bar, 300 kcal", args={"text": "protein bar", "kcal": 300}, **voice
+    )
+    assert bar.view is not None and bar.view.data["approved"] is True
+    name = f"Cocoa {uuid.uuid4().hex[:6]}"
+    await _favourite(w, sid, name)
+    fav = await _say(w, sid, f"log my {name.lower()}", args={"favourite": name}, **voice)
+    assert fav.view is not None and fav.view.data["approved"] is True
+
+
+@pytest.mark.parametrize("voice", OTHER_VOICES)
+async def test_any_other_voice_is_held_for_the_screen(
+    maker: async_sessionmaker,  # noqa: F811
+    voice: dict[str, Any],
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    meal_id = await _told(w, sid)
+    yes = await w.call(
+        sid, str(uuid.uuid4()), ("yes",), args={"approve": meal_id}, health_stats=WORDS, **voice
+    )
+    assert "doesn't act from this device" in yes and not await w.approved(meal_id)
+    no = await w.call(
+        sid, str(uuid.uuid4()), ("no",), args={"discard": meal_id}, health_stats=WORDS, **voice
+    )
+    assert no.result_brief == "waiting on the phone"
+    assert await w.food.get_meal(GENERAL, meal_id) is not None
+    run = str(uuid.uuid4())
+    bar = await w.call(
+        sid,
+        run,
+        ("a protein bar, 300 kcal",),
+        args={"text": "protein bar", "kcal": 300},
+        health_stats=WORDS,
+        **voice,
+    )
+    assert "Held, NOT logged" in bar and not await w.approved(await _meal_of(w, sid, run))
+
+
+async def test_his_spoken_yes_to_a_stale_total_is_asked_again(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    meal_id = await _told(w, sid)
+    meal = await w.food.get_meal(GENERAL, meal_id)
+    assert meal is not None
+    assert await w.food.update_item(GENERAL, meal.items[0].id, kcal=400) is not None
+    voice = {"spoken": True, "owner_voice": True}
+    out = await _say(w, sid, "yes", args={"approve": meal_id}, **voice)
+    assert "changed since you told him" in out and "400 kcal" in out
+    assert not await w.approved(meal_id)
+    assert "Logged" in await _say(w, sid, "yes", args={"approve": meal_id}, **voice)
+
+
+async def test_with_the_food_log_off_his_own_voice_still_never_approves(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    w = _World(maker)
+    sid = await w.chat()
+    meal_id = await w.proposed(sid, str(uuid.uuid4()))
+    run = await w.answered(sid)
+    async with scoped_session(maker, GENERAL) as s:
+        await s.execute(
+            text(
+                "UPDATE app.food_meals SET proposed_turn_id = CAST(:r AS uuid)"
+                " WHERE id = CAST(:m AS uuid)"
+            ),
+            {"r": run, "m": meal_id},
+        )
+    out = await w.call(
+        sid, str(uuid.uuid4()), ("yes",), args={"approve": meal_id}, spoken=True, owner_voice=True
+    )
+    assert out.result_brief == "waiting on the phone" and not await w.approved(meal_id)
 
 
 async def test_a_barcode_and_weight_he_typed_log_from_the_product(

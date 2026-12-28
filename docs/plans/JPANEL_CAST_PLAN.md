@@ -1,6 +1,6 @@
 # jpanel Cast — notices on the house's Chromecast TVs
 
-> **Status:** In progress · **Last verified:** 2026-12-24 · **Waves:** K0✅ K1◻️ K2◻️ K3✅ KY✅
+> **Status:** In progress · **Last verified:** 2026-12-28 · **Waves:** K0✅ K1◻️ K2◻️ K3✅ KY✅
 
 The owner's ask (2026-10-14): *"I don't want an app. I want the ability to just cast. We'd check
 to make sure the TV wasn't in use … I'd be okay to also cast to a TV that is off if it turns it
@@ -154,15 +154,29 @@ could cast that to a TV"* (no interaction needed). Shipped for Jerv's `cast_to_t
   while its screen is still black), then held under a track or a spoken announcement for as
   long as it runs, or for Jerv's `seconds` if that is longer (`cast_to_tv` v6, owner 2026-12-22: the receiver goes
   blank the moment a clip ends, so a board spoken over had dropped with its last word); a
-  video is re-encoded to fit, given a silent track if it has none. `+faststart` lets the TV start
-  before it has the whole file.
+  video is given a silent track if it has none. `+faststart` lets the TV start before it has
+  the whole file.
+- **A video at its own quality** (`cast_to_tv` v12, 2026-12-28: an 8-minute 1080p render of
+  542 MB was refused against the old 512 MB cap, and would have been squeezed to 2 Mb/s had it
+  fit). A video whose picture the oldest Chromecast decodes as it is (H.264 Constrained
+  Baseline, Main or High at level 4.1 or under, 4:2:0, at most 1920×1080 and 30 fps, not stored
+  on its side) keeps its picture frame for frame, rewrapped with a fresh AAC track; any other is
+  re-encoded to 1080p30 at CRF 23, at most 8 Mb/s. A video is up to 2 GB
+  (`casttools.VIDEO_MAX_BYTES`, the sidecar's `media.MAX_BYTES`, about half an hour of a render)
+  and is never read into the api's memory: `sandbox_inputs.artifact_files` finds it as
+  `run_python`'s artifacts are found, and the clip is written to a temporary folder and streamed
+  to the sidecar with its length declared. A picture or track keeps the 512 MB cap
+  (`MEDIA_MAX_BYTES`), since those are read. A refusal names the caller's own cap; every one
+  had said run_python's "64 MB in all", which Jerv repeated as the cast's.
 - **What plays.** `artifact` is a chat artifact key (`music:` a track, `genvideo:` or an uploaded
   video, `img:` a picture), read as `run_python`'s artifacts are (`sandbox_inputs`); `say` is
   spoken in the read-aloud voice (`NoticeService.voice_wav`, the whole WAV, not the panel's
   eight-second clip). A web page or canvas is not cast live; Jerv renders it to a picture or a
   video first and casts that. Interactive pages would need a registered receiver app, which the
   owner said is not wanted.
-- **The sidecar.** `POST /tvs/<id>/play` takes the MP4 as its body (up to 512 MB), writes it to
+- **The sidecar.** `POST /tvs/<id>/play` takes the MP4 as its body (up to 2 GB, and 4 GB on offer
+  at once; a clip is deleted as soon as its cast is stopped or replaced, not only at its end, and
+  a full store reads off the upload before its 507 so the api hears why), writes it to
   disk in chunks, and serves it under a one-time `/media/<nonce>.mp4` with byte ranges, so the
   container's 128 MB is never the limit. The gate is the same; a clip may run up to 30 minutes
   (`gate.MAX_MEDIA_S`), and the box quits it a moment after its end, only while it is ours.

@@ -211,7 +211,7 @@ const W=368, H=448, cv=document.getElementById("screen"), ctx=cv.getContext("2d"
 const log=m=>{const e=document.getElementById("log");
   e.insertAdjacentHTML("afterbegin",`<div><b>${new Date().toLocaleTimeString([],{hour12:false})}</b> ${m}</div>`);};
 
-// ── The 12 shipped colours (intents.py PET_COLORS → pet.html NAMED) ───────────────────────
+// ── The 12 shipped colors (intents.py PET_COLORS → pet.html NAMED) ───────────────────────
 const NAMED={cyan:"#3bf0ff",magenta:"#ff4fd8",gold:"#ffd23f",orange:"#ffb03a",blue:"#6a7bff",
   red:"#ff477e",green:"#49f08a",pink:"#ff8ad0",purple:"#b06aff",white:"#ffffff"};
 const COLORS=[...Object.keys(NAMED),"rainbow","default"];
@@ -381,7 +381,7 @@ function drawSilhouette(cx,cy,hw,hh,col,dark){
 // action, and the whole figure lives inside ONE transform — squash, stretch and tilt reach the
 // legs as well as the eyes. Proportions are set by the panel, not by taste: at 368x448 the
 // head is 216x176 and the whole figure spans y=40..380, leaving margin at both ends.
-const HEAD_Y=-96, HW=108, HH=88;              // head centre offset and half-extents
+const HEAD_Y=-96, HW=108, HH=88;              // head center offset and half-extents
 const SHOULDER_Y=6, HIP_Y=98, ARM_L=74, LEG_L=54;
 
 function drawLimb(x,y,ang,len,w,col,hand){
@@ -567,13 +567,13 @@ function handleSay(raw){
   // A substring test makes "hide" match the keyword "hi" and route to wave, forever.
   const has=w=>new RegExp("\\b"+w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"\\b").test(t);
   S.heard=raw;
-  // 1. form  2. colour  3. keyword action  4. chat  — the shipped precedence order
+  // 1. form  2. color  3. keyword action  4. chat  — the shipped precedence order
   const form=FORMS.find(f=>has(f)) || (has("puppy")||has("doggy")?"dog":null) || (has("kitty")?"cat":null)
            || (has("dino")||has("dinosaur")?"dragon":null) || (has("piggy")?"pig":null);
   if(form && /\b(be|become|turn into|change into|are|a)\b/.test(t)){
     S.form=form; sync(); doAct("boing"); log(`"${raw}" → <b>form = ${form}</b> (intents.py FORMS)`); return; }
   const col=COLORS.find(c=>has(c)) || (has("yellow")?"gold":null) || (has("aqua")||has("teal")?"cyan":null);
-  if(col){ S.color=col; sync(); doAct("wiggle"); log(`"${raw}" → <b>colour = ${col}</b>`); return; }
+  if(col){ S.color=col; sync(); doAct("wiggle"); log(`"${raw}" → <b>color = ${col}</b>`); return; }
   for(const [act,keys] of KEYWORDS){ if(keys.some(has)){
     const pool=POOLS[act]?act:null;
     const mag=pool?penalty(pool):1, v=pool?pick(pool):act;
@@ -640,7 +640,7 @@ function applyScale(){
 cTrue.onchange=applyScale; applyScale();
 cSlow.onchange=()=>{S.slow=cSlow.checked;};
 
-// ── frame loop, 50 fps behaviour on rAF ───────────────────────────────────────────────────
+// ── frame loop, 50 fps behavior on rAF ───────────────────────────────────────────────────
 let last=performance.now();
 function frame(now){
   let dt=Math.min(64, now-last); last=now; if(S.slow) dt*=0.25; S.t+=dt;

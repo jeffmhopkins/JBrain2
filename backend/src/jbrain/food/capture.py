@@ -256,14 +256,14 @@ async def log_favourite(
     approve: bool = True,
     proposed: Provenance | None = None,
 ) -> MealOut | None:
-    """A favourite as a meal: logged now (its count was approved when it was saved), or with
+    """A favorite as a meal: logged now (its count was approved when it was saved), or with
     `approve` False waiting for the owner on a held note. Idempotent on `client_id`; None
-    when the favourite is gone."""
+    when the favorite is gone."""
     found = await food.favourite_note(ctx, favourite_id)
     if found is None:
         return None
     text, domain = found
-    # The note in the favourite's own domain, which its meal takes too.
+    # The note in the favorite's own domain, which its meal takes too.
     info, created = await notes.create_note(
         ctx,
         client_id=client_id,

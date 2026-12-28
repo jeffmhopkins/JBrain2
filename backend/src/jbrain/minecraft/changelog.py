@@ -1,12 +1,12 @@
 """Mojang's release notes for a Bedrock server version, for the Ops card's "what changed".
 
 docs/plans/MINECRAFT_BEDROCK_PLAN.md §M1. Mojang posts every Bedrock release in the
-"Release Changelogs" section of feedback.minecraft.net, a Zendesk help centre with a
+"Release Changelogs" section of feedback.minecraft.net, a Zendesk help center with a
 public listing API. Article titles use the marketing number:
 - BDS `1.26.52.3` is "Minecraft: Bedrock Edition **26.52** Hotfix Changelog";
 - a combined hotfix reads "26.41/42/43".
 
-**The lines are quoted, never summarised.** The card shows the article's first few
+**The lines are quoted, never summarized.** The card shows the article's first few
 bullet points verbatim, under the article's own title, and links to the full article. A
 model condensing release notes is a way to state a fix that isn't there; a quote can't
 be wrong about what Mojang wrote. When no article matches yet (Mojang usually posts

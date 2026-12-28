@@ -36,7 +36,7 @@ run back-plugs.png src/fig_back_plugs.scad $iso --camera=0,0,0,235,0,25,0 -D fit
 run plug-close-open.png src/fig_back_plugs.scad --imgsize=900,700 --camera=-12,-18,0,215,0,35,38 -D fitted=0
 run plug-close-fitted.png src/fig_back_plugs.scad --imgsize=900,700 --camera=-12,-18,0,215,0,35,38 -D fitted=1
 
-echo "Labelled figures"
+echo "Labeled figures"
 ortho="--projection=o --imgsize=1200,850"
 run fig-outline.png src/fig_outline.scad --projection=o --imgsize=1100,1000 --viewall --autocenter --camera=0,0,200,0,0,0
 run fig-battery-room.png src/fig_battery_room.scad --projection=o --imgsize=1100,1000 --viewall --autocenter --camera=0,0,200,0,0,0

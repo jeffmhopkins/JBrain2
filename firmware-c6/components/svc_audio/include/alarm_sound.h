@@ -1,4 +1,4 @@
-/* The alarm sounds, synthesised a chunk at a time from a sine table: no audio files, no libm, no
+/* The alarm sounds, synthesized a chunk at a time from a sine table: no audio files, no libm, no
  * float (the C6 has no FPU). Pure C, host-tested: the audio task fills its 20 ms chunk from here
  * and writes it to the ES8311 as it writes a reply's speech. */
 #pragma once

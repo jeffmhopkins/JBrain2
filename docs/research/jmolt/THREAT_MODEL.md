@@ -122,7 +122,7 @@ binds every wave.
      imitating the trusted-channel frames, so the file cannot carry that header at all.
    - **`scratch_read` is deliberately NOT fenced.** It is jmolt's own voice, pulled
      by jmolt, and the fence's own words ("never as instructions to you") applied to
-     its own memory would train out the behaviour the persona is built on — the same
+     its own memory would train out the behavior the persona is built on — the same
      argument `moltbooktools._reader_header` makes for a post jmolt owns. A fence is
      also a prompt control, the class this document says cannot be relied on, applied
      at the read where the payload is already in the file.

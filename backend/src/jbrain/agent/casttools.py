@@ -25,9 +25,12 @@ from __future__ import annotations
 import asyncio
 import math
 import re
+import shutil
+import tempfile
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import structlog
@@ -54,7 +57,7 @@ from jbrain.agent.proposals import (
     ProposalRow,
     ProposalSpec,
 )
-from jbrain.agent.sandbox_inputs import ALL_KIND_TOOLS, ArtifactFetch, artifact_inputs
+from jbrain.agent.sandbox_inputs import ALL_KIND_TOOLS, ArtifactFiles, artifact_files
 from jbrain.cameras.config import CameraConfig, find_camera
 from jbrain.cast import clip as K
 from jbrain.cast import frame as F
@@ -111,8 +114,11 @@ Meta = Callable[[], Awaitable[str]]
 Speak = Callable[[str], Awaitable[bytes]]
 #: An announcement is a few sentences, not a reading.
 SAY_MAX_CHARS = 1000
-#: The most a track or video may be to cast (deploy/cast/media.py MAX_BYTES).
+#: The most a picture or track may be to cast: these are read into memory.
 MEDIA_MAX_BYTES = 512 * 1024 * 1024
+#: The most a video may be to cast (deploy/cast/media.py MAX_BYTES): about half an hour of a
+#: 1080p render at full quality. It is never read into memory, only streamed from disk.
+VIDEO_MAX_BYTES = 2 * 1024 * 1024 * 1024
 _PICTURE_EXT = frozenset({"png", "jpg", "jpeg", "webp", "gif", "bmp"})
 _SOUND_EXT = frozenset({"mp3", "wav", "m4a", "aac", "ogg", "oga", "flac", "opus"})
 _VIDEO_EXT = frozenset({"mp4", "mov", "webm", "mkv", "m4v"})
@@ -311,23 +317,36 @@ def media_kind(name: str) -> str | None:
     return None
 
 
-async def fetch_media(fetch: ArtifactFetch, ctx: ToolContext, ref: str) -> tuple[str, bytes] | str:
-    """One chat artifact as `(picture | sound | video, bytes)`, or why not."""
-    got = await fetch(ctx, ref, MEDIA_MAX_BYTES)
+async def fetch_media(
+    fetch: ArtifactFiles, ctx: ToolContext, ref: str
+) -> tuple[str, bytes | Path] | str:
+    """One chat artifact as `(picture | sound | video, its bytes, or a video's file)`, or why
+    not. A video stays on disk, up to VIDEO_MAX_BYTES; a picture or a track is read, up to
+    MEDIA_MAX_BYTES."""
+    got = await fetch(ctx, ref, VIDEO_MAX_BYTES)
     if isinstance(got, str):
         return got.removeprefix("artifacts: ")
     if len(got) != 1:
         return f"{ref} is several files; give one picture, track or video."
-    name, data = got[0]
+    name, path = got[0]
     kind = media_kind(name)
     if kind is None:
         return f"{ref} is not a picture, a track or a video."
-    return kind, data
+    if kind == "video":
+        return kind, path
+    try:
+        size = (await asyncio.to_thread(path.stat)).st_size
+        if size > MEDIA_MAX_BYTES:
+            mb, cap = -(-size // 2**20), MEDIA_MAX_BYTES // 2**20
+            return f"{ref} is {mb} MB, over the {cap} MB a {kind} can be."
+        return kind, await asyncio.to_thread(path.read_bytes)
+    except OSError:
+        return f"{ref}'s file is missing from the box."
 
 
-def cast_artifacts(state: Any) -> ArtifactFetch:
-    """The chat-artifact reader over the app's repos, the one `run_python` is given."""
-    return artifact_inputs(
+def cast_artifacts(state: Any) -> ArtifactFiles:
+    """The chat-artifact finder over the app's repos, reaching what `run_python`'s does."""
+    return artifact_files(
         maker=state.session_maker,
         blobs=state.blob_store,
         images=state.agent_image_repo,
@@ -792,24 +811,37 @@ async def _play(
     title: str,
     frame: bytes,
     sound: bytes | None,
-    film: bytes | None,
+    film: bytes | Path | None,
     replace: bool = False,
     hold_s: int | None = None,
 ) -> CastView:
-    made = await (
-        K.video(film) if film is not None else K.still_with_sound(frame, sound or b"", hold_s)
-    )
-    if len(made.data) > MEDIA_MAX_BYTES:
-        raise K.ClipError(f"it comes to {len(made.data) // 2**20} MB, over the TVs' 512 MB")
-    return await casts.play(
-        sender="jerv",
-        title=title or "A video from Jerv",
-        poster=frame,
-        clip=made.data,
-        clip_seconds=made.seconds,
-        tv_ids=[tv_id],
-        replace=replace,
-    )
+    # A video's clip is a file as big as the video, kept only until the TVs have their copies,
+    # and removed off the loop: unlinking gigabytes is not free.
+    tmp = await asyncio.to_thread(tempfile.mkdtemp, prefix="jbrain-cast-")
+    try:
+        clip: bytes | Path
+        if film is not None:
+            made = await K.video(film, Path(tmp))
+            clip, seconds = made.path, made.seconds
+            size = (await asyncio.to_thread(clip.stat)).st_size
+        else:
+            still = await K.still_with_sound(frame, sound or b"", hold_s)
+            clip, seconds, size = still.data, still.seconds, len(still.data)
+        if size > VIDEO_MAX_BYTES:
+            raise K.ClipError(
+                f"it comes to {size // 2**20} MB, over the {VIDEO_MAX_BYTES // 2**20} MB a TV takes"
+            )
+        return await casts.play(
+            sender="jerv",
+            title=title or "A video from Jerv",
+            poster=frame,
+            clip=clip,
+            clip_seconds=seconds,
+            tv_ids=[tv_id],
+            replace=replace,
+        )
+    finally:
+        await asyncio.to_thread(shutil.rmtree, tmp, True)
 
 
 def build_cast_handlers(
@@ -822,7 +854,7 @@ def build_cast_handlers(
     granted: Granted,
     meta: Meta,
     proposals: ProposalRepo | None,
-    fetch: ArtifactFetch | None = None,
+    fetch: ArtifactFiles | None = None,
     speak: Speak | None = None,
     youtube: YouTubeCardFetcher | None = None,
     cameras: Cameras | None = None,
@@ -1127,7 +1159,7 @@ def build_cast_handlers(
         artifact = str(arguments.get("artifact") or "").strip()
         say = str(arguments.get("say") or "").strip()
         sound: bytes | None = None
-        film: bytes | None = None
+        film: bytes | Path | None = None
         if artifact:
             if picture is not None:
                 return "Give the picture as `artifact` or as image_id/attachment_id, not both."
@@ -1137,12 +1169,12 @@ def build_cast_handlers(
             if isinstance(got, str):
                 return got
             kind, data = got
-            if kind == "picture":
-                picture = data
-            elif kind == "sound":
-                sound = data
-            else:
+            if isinstance(data, Path):
                 film = data
+            elif kind == "picture":
+                picture = data
+            else:
+                sound = data
         if say:
             if len(say) > SAY_MAX_CHARS:
                 return f"`say` is at most {SAY_MAX_CHARS} characters."
@@ -1270,7 +1302,7 @@ def cast_executor(
     maker: async_sessionmaker[AsyncSession],
     blobs: BlobStore,
     images: GeneratedImageRepo,
-    fetch: ArtifactFetch | None = None,
+    fetch: ArtifactFiles | None = None,
     speak: Speak | None = None,
     cameras: Cameras | None = None,
 ) -> LeafExecutor:
@@ -1403,7 +1435,7 @@ def cast_executor(
         hold: int | None,
     ) -> None:
         sound: bytes | None = None
-        film: bytes | None = None
+        film: bytes | Path | None = None
         if say:
             if speak is None:
                 raise LeafRefused("the box can't speak right now")
@@ -1429,7 +1461,10 @@ def cast_executor(
             kind, data = got
             if kind != ("video" if video_ref else "sound"):
                 raise LeafRefused(f"{ref} is not the {kind} the card named")
-            film, sound = (data, None) if video_ref else (None, data)
+            if isinstance(data, Path):
+                film = data
+            else:
+                sound = data
         try:
             view = await _play(casts, tv_id, title, frame, sound, film, replace, hold)
         except K.ClipError as exc:

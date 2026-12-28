@@ -27,7 +27,7 @@ int orient_quarter(int quarter, int ax, int ay)
     if (held <= 45.0f + ORIENT_HYST_DEG && held >= -(45.0f + ORIENT_HYST_DEG)) return quarter;
 
     /* Out of the band: take whichever quarter the panel is actually nearest, rather than the
-       neighbour it happened to leave through. A panel turned a half circle in one frame — set
+       neighbor it happened to leave through. A panel turned a half circle in one frame — set
        down, picked up the other way — should land where it IS, not one step around. */
     int best = quarter;
     float best_off = 360.0f;

@@ -5,7 +5,7 @@
 <title>Sleep cards in chat: options</title>
 <link rel="stylesheet" href="../tokens.css" />
 <style>
-  /* --teal is the Today tab's REM colour (food.css); tokens.css here predates it. */
+  /* --teal is the Today tab's REM color (food.css); tokens.css here predates it. */
   :root { --teal: #7cc4b8; --font-scale: 1; }
   body { margin: 0; background: #08090a; color: var(--text); padding: 28px 28px 40px; }
   h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
@@ -48,7 +48,7 @@
 </head>
 <body>
 <h1>Sleep cards in chat: one card per job, Jerv picks which (or none)</h1>
-<p class="sub">Glow lines and the Today tab's stage colours. No Chart / Table / Stats tabs. Times in h&nbsp;m, never 7.3. Last night (cards 1 and 2) is your real Dec 26→27 night from the box; the week numbers are made up.</p>
+<p class="sub">Glow lines and the Today tab's stage colors. No Chart / Table / Stats tabs. Times in h&nbsp;m, never 7.3. Last night (cards 1 and 2) is your real Dec 26→27 night from the box; the week numbers are made up.</p>
 
 <div class="row">
   <!-- 1. One night -->
@@ -117,7 +117,7 @@
       </div>
       <div class="jerv"><p>Averaging 6h 31m. Christmas night was the short one at 5h 05m; the 25th was best at 7h 18m.</p></div>
     </div>
-    <p class="size">About 190 px. Trends’ Glow sleep line, cut to the nights asked about, each night labelled in h m.</p>
+    <p class="size">About 190 px. Trends’ Glow sleep line, cut to the nights asked about, each night labeled in h m.</p>
   </div>
 
   <!-- 4. Week vs week -->
@@ -181,7 +181,7 @@ const total = night.reduce((s, [, m]) => s + m, 0);
   [["10 PM", 22*60], ["12 AM", 24*60], ["3 AM", 27*60], ["6 AM", 30*60], ["9 AM", 33*60]].forEach(([t, m]) => { const xx = xs(m); el("line", { x1: xx, x2: xx, y1: 2, y2: 158, stroke: "rgba(255,255,255,.05)" }, s); const e = el("text", { x: xx, y: 172, class: "axis", "text-anchor": "middle" }, s); e.textContent = t; });
 })();
 
-// 3B: the Glow line, one labelled dot a night.
+// 3B: the Glow line, one labeled dot a night.
 (() => { const s = document.getElementById("glow"); glow(s, "g4", 3); const W = 330, H = 86, top = 14;
   const v = [381, 412, 362, 398, 438, 305, 417], labs = ["21", "22", "23", "24", "25", "26", "27"], lo = 270, hi = 470;
   const xs = (i) => 14 + i * (W - 28) / 6, ys = (m) => top + (1 - (m - lo) / (hi - lo)) * H;

@@ -195,7 +195,7 @@ class FollowRule(BaseModel):
     settle_s: float = Field(default=1.5, ge=0.3, le=10)
     # A move that takes longer than this, start to stop, makes the camera follow by views.
     slow_move_s: float = Field(default=4.0, ge=1, le=20)
-    # The box's centre may sit this far from the middle (percent of the picture, each axis)
+    # The box's center may sit this far from the middle (percent of the picture, each axis)
     # before the camera moves.
     dead_zone_pct: float = Field(default=15, ge=5, le=40)
     # How much of each axis's travel one picture spans: the Pan v3 is about 360 degrees of

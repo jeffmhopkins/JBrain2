@@ -95,8 +95,8 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   **The screens redone (owner, 2026-12-24: "rebuild the whole user interface", around "a large brain
   logo for touch to talk"; mock E in `../mocks/watch-app/`, approved the same day).** The brain is most
   of the talk screen and is the button, with the state in words under it. Each state differs in shape
-  as well as colour: an outline at rest, a solid disc in a ring that grows with the voice while the mic
-  is open, amber sparks thinking, green and small while the answer fills the screen, grey under a pause
+  as well as color: an outline at rest, a solid disc in a ring that grows with the voice while the mic
+  is open, amber sparks thinking, green and small while the answer fills the screen, gray under a pause
   badge, a broken rose ring offline, a whole rose one when the box never answered. One button along the
   bottom edge is named by what it does: **Auto listen**, **Pause** (auto listen held off for tap to
   talk for as long as the screen lives; the setting is left alone) and **Resume**. The tile's buttons

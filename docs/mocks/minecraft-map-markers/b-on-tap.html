@@ -251,7 +251,7 @@ function readHash(){
 }
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
-/* ---- terrain: value noise, explored in full colour inside the travelled ground, survey dimmed outside ---- */
+/* ---- terrain: value noise, explored in full color inside the traveled ground, survey dimmed outside ---- */
 function hash2(x, z){ let h = (x * 374761393 + z * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
 function vnoise(x, z){
   const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi;
@@ -379,7 +379,7 @@ function drawMarkers(ctx, view, sel, card, gates){
   BOXES = []; SEGS = [];
   const selB = sel && sel.kind === "beacon" ? BEACONS[sel.i] : null, selG = sel && sel.kind === "gate" ? gates[sel.i] : null;
   const lines = (g) => g.open && g.to.dim === "overworld" && (g === selG ? !(card && V === "c") : V === "a");
-  // areas under everything; the tapped one filled, so it reads apart from an overlapping neighbour
+  // areas under everything; the tapped one filled, so it reads apart from an overlapping neighbor
   for (const b of BEACONS) if (V !== "b" || b === selB) protArea(ctx, view, b, b === selB ? "fill" : "outline");
   for (const g of gates) if (lines(g)) link(ctx, view, g);
   for (const g of gates) if (lines(g)) { const [x, y] = toS(view, g.to.x, g.to.z); placeMark(ctx, x, y); BOXES.push([x - 12, y - 12, x + 12, y + 12, g.id]); }

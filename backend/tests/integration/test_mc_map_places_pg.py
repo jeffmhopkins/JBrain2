@@ -2,7 +2,7 @@
 places A, owner 2026-10-13; `app.mc_places`, migration 0228).
 
 The contract:
-- every player's places in one world folder, any dimension or one, coloured by the
+- every player's places in one world folder, any dimension or one, colored by the
   player's newest gamertag from the play sessions, not the row's;
 - a place says when it was put where it is (`updated_at`) and whether it was moved;
 - a No-Spawn Beacon covers it by the pack's own chunk rule;

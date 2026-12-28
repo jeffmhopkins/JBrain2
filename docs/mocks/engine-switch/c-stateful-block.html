@@ -446,8 +446,8 @@ function startSwitch(to){
 }
 function cancelSwitch(){
   if(!switching()||curStage().k!=='drain')return;
-  clearInterval(timer);S.phase='idle';S.stages=[];log('engine  switch cancelled during drain — nothing was stopped','w');
-  toast(`Switch cancelled — ${ENG[S.effective].name} kept serving`);render();
+  clearInterval(timer);S.phase='idle';S.stages=[];log('engine  switch canceled during drain — nothing was stopped','w');
+  toast(`Switch canceled — ${ENG[S.effective].name} kept serving`);render();
 }
 function tick(){
   const st=curStage();st.p=Math.min(1,st.p+150/st.ms);
@@ -728,7 +728,7 @@ function engineBlock(){
   else if(br)notes+=`<div class="notice off">${I.lock}<div class="nt">${br.text}</div></div>`;
   // the single primary action
   let act;
-  if(sw){const st=curStage();act=st.k==='drain'?`<button class="btn secondary wide" onclick="cancelSwitch()">Cancel switch</button><div class="why">Nothing has stopped yet — cancelling keeps ${ENG[S.from].name}.</div>`
+  if(sw){const st=curStage();act=st.k==='drain'?`<button class="btn secondary wide" onclick="cancelSwitch()">Cancel switch</button><div class="why">Nothing has stopped yet — canceling keeps ${ENG[S.from].name}.</div>`
       :`<button class="btn wide" disabled>${S.rolledBack?'Rolling back':'Switching'} · ${st.label.toLowerCase()}</button><div class="why">Can't cancel once ${ENG[S.from].name} has stopped — it finishes or rolls back.</div>`;}
   else if(fb)act=`<button class="btn primary wide" ${blockedReason(S.desired)?'disabled':''} onclick="V.requestSwitch('${S.desired}')">${I.swap}Retry ${ENG[S.desired].name}</button><button class="btn ghost wide" onclick="S.desired=S.effective;S.fallback=null;render()">Keep ${ENG[eff].name} instead</button>`;
   else act=`<button class="btn primary wide" ${br?'disabled':''} onclick="V.requestSwitch('${other}')">${I.swap}${fail&&S.result.target===other?'Try '+ENG[other].name+' again':eff==='flash'?'Switch back to Standard':'Switch to '+ENG[other].name}</button>`;

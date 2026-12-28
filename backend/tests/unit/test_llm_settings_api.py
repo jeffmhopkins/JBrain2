@@ -1016,7 +1016,7 @@ def test_uninstall_of_a_base_is_refused_while_its_linked_entry_stays() -> None:
     # Once the Gufo entry is itself queued for removal, the base can go with it.
     assert c.post(f"/api/settings/llm/local-models/{gufo}/uninstall").status_code == 200
     assert c.post(f"/api/settings/llm/local-models/{base}/uninstall").status_code == 200
-    # Cancelling the Gufo entry's removal keeps its base too.
+    # Canceling the Gufo entry's removal keeps its base too.
     c.delete(f"/api/settings/llm/local-models/{gufo}/uninstall")
     assert store.values["llm_local_remove_requested"] == []
 

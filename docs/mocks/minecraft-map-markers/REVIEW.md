@@ -6,7 +6,7 @@
 > `docs/mocks/minecraft-map-markers/` (branch `feat/mc-mocks-transport-map`, commit `08ce0603`).
 > The reviewer did not build them and had not seen the designer's reasoning (PROCESS.md, "GUI
 > gate"). The README was read only for the brief, the marker grammar and the states. Every
-> judgement below is of the rendered PNGs, measured against `docs/reference/DESIGN.md`
+> judgment below is of the rendered PNGs, measured against `docs/reference/DESIGN.md`
 > ("Principles", "Map-only tokens", "Accessibility", "The Minecraft map": markers, labels,
 > Layers, the panel and the chat card; "The Tricorder target on the Minecraft map"). The format
 > follows `../minecraft-keep-inventory/REVIEW.md`. Nothing in the mocks was changed.

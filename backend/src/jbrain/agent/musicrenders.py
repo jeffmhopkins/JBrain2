@@ -158,7 +158,7 @@ class ChatMusicRenders:
 
     async def stop(self, render_id: uuid.UUID) -> bool:
         """End a render still running: the render core interrupts the model when its caller is
-        cancelled. False when it had already ended, which keeps what it made."""
+        canceled. False when it had already ended, which keeps what it made."""
         render = self._renders.get(render_id)
         if render is None or render.state != "rendering" or render.task is None:
             return False

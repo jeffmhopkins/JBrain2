@@ -6,7 +6,7 @@
 
 The block an `ask_owner` turn ends on had grown hard to read: chips sized to their words
 wrapped into a ragged heap once an option was a sentence, the "blocks" line and each
-option's detail were grey mono, and the foot repeated the header. Three looks, each in the
+option's detail were gray mono, and the foot repeated the header. Three looks, each in the
 app's tokens, dark and light, over the owner's own music-video ask:
 
 - **A · Option list** (`a-option-list.html`) — numbered questions; each question's options

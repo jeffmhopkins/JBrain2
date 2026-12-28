@@ -714,7 +714,7 @@ function zoomAt(px,py,factor){
 }
 function zoomToCenter(factor){const r=svg.getBoundingClientRect();zoomAt(r.width/2,r.height/2,factor);}
 
-// fit current neighbourhood into view
+// fit current neighborhood into view
 function fit(){
   const ids=[...local.ids].filter(id=>sim[id]);if(!ids.length)return;
   let minx=1e9,miny=1e9,maxx=-1e9,maxy=-1e9;

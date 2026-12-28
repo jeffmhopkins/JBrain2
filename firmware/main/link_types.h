@@ -48,7 +48,7 @@ typedef enum {
 /* Called on the requesting task. The engine bumps its heartbeat and republishes deadline_ms. */
 typedef void (*link_progress_fn)(void *ctx, link_phase_t phase, uint32_t deadline_ms);
 /* Polled between steps (HTTPS) and every LINK_STEP_MS (socket waits). True abandons the request
-   with `stopped`. NULL for a request that must never be cancelled (SEND, acks). */
+   with `stopped`. NULL for a request that must never be canceled (SEND, acks). */
 typedef bool (*link_cancelled_fn)(void *ctx);
 
 typedef struct {

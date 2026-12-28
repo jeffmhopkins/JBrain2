@@ -1,6 +1,6 @@
 // A Chats row's watch pill (screen cl of docs/mocks/widgets/watch-layouts.html): a chat with an
 // open watch shows a small ring for the time the watch has left and "1:15", or "pushed" (amber,
-// after a push today), "failing" (red) or "paused" (grey), with "2" when it holds several. The
+// after a push today), "failing" (red) or "paused" (gray), with "2" when it holds several. The
 // box leaves it off once the last watch ends. It ticks on its own, like the timer chip.
 
 import type { ReactNode } from "react";

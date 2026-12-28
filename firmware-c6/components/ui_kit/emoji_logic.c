@@ -6,7 +6,7 @@ typedef struct {
     uint32_t lo, hi;
 } range_t;
 
-/* Draw nothing and take no room. LVGL's draw path asks for a glyph with no neighbour (it passes
+/* Draw nothing and take no room. LVGL's draw path asks for a glyph with no neighbor (it passes
  * '\0' as the next letter), so a sequence is handled one code point at a time: the selectors
  * vanish, a skin tone leaves its base emoji in the default yellow, a ZWJ sequence shows its
  * parts side by side (Unicode's own fallback for one a font lacks), and a flag's two regional

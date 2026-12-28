@@ -24,7 +24,7 @@ BG = 100.0
 
 
 def _scene(block: tuple[int, int, int, int] | None = None, level: float = 200.0) -> np.ndarray:
-    """A grey work-size frame with a bright block at (x, y, w, h) in work pixels."""
+    """A gray work-size frame with a bright block at (x, y, w, h) in work pixels."""
     frame = np.full((WORK_H, WORK_W), BG, np.float32)
     if block is not None:
         x, y, w, h = block

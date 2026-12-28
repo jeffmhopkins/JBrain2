@@ -48,7 +48,7 @@ export interface Stretch {
   e: number;
 }
 
-/** The night's stages folded into four lanes, neighbours in one lane merged. */
+/** The night's stages folded into four lanes, neighbors in one lane merged. */
 export function stretches(night: Night): Stretch[] {
   const first = night.stages[0];
   if (!first) return [];

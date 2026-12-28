@@ -21,7 +21,7 @@ model on the box before any jerv or RPG tools (2026-12-13). Built, M0 and M1 in 
 - ACE-Step 1.5 turbo is a **recommended** catalog entry (`image_gen/catalog.py`), so Ops →
   Update or Settings' Download image model syncs its ~9.3 GB with no terminal step.
 - `workflows/ace_step_1_5_turbo.json` is Comfy-Org's text-to-music template in API form; the
-  driver fills tags, `[Instrumental]`, BPM, key, metre, length and seed, and reads the save
+  driver fills tags, `[Instrumental]`, BPM, key, meter, length and seed, and reads the save
   node's `audio` output.
 - `ImageRenderService.render_music` / `music` run under the same lock, co-load budget, watchdog
   and keep-warm as pictures. When the warm model is a different one (klein before a track, or
@@ -76,7 +76,7 @@ Then, on the owner's word the same evening:
 - **No swipe-down close** on the Music screen (its scrubber drags).
 - jerv's `generate_music` (M5, the first tool, `agent/musicmaketools.py`): a one-off track
   from a prompt with optional lyrics, language, model (standard or XL), length, BPM, key,
-  metre and seed, through the same `ImageRenderService.music` path and the same
+  meter and seed, through the same `ImageRenderService.music` path and the same
   refusal-not-eviction rule, shown as the `generated_music` chat card. The card is mock A of `../mocks/music-chat-card/` (owner's
   pick, 2026-12-14): the launcher's player, the musical frame, Loop and Download, details
   behind a toggle. While the tool runs, the chat shows a live tracker in the card's place
@@ -182,7 +182,7 @@ another never outlives it), so the warm keeper, residency and the worker load no
 mode's reserved models included, and refuse in words that name the render. Then it unloads
 every resident model, counting as given up whatever the census after shows gone (a timed-out
 unload can still succeed). Lends are counted: when the last lent render ends, however it ended
-(done, failed, cancelled; the give-back is shielded), it frees ComfyUI's model at once and
+(done, failed, canceled; the give-back is shielded), it frees ComfyUI's model at once and
 waits for the memory to show (`ImageRenderService.free_now`), releases the hold, and hands the
 models to `residency.give_back`, which restores them even with the auto-restore switch off and
 retries a few times if they don't fit yet. A crash leaves at most five minutes of hold, and boot

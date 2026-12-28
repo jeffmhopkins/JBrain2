@@ -138,7 +138,7 @@ async def run_until_revoked(
     on_tick: Callable[[], None] | None = None,
 ) -> None:
     """Run a socket's pump until it ends by itself or its session stops authenticating;
-    in the second case the pump is cancelled (closing anything it holds open upstream)
+    in the second case the pump is canceled (closing anything it holds open upstream)
     and the browser is closed 4401, as a handshake without a valid session would be (or
     1011 when the session could not be checked at all, `SocketAuth.revoked`)."""
     pump = asyncio.ensure_future(work)

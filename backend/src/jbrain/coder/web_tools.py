@@ -16,7 +16,7 @@ jerv's machinery beyond pure text helpers:
   hop's URL re-checked against the URL rules and the session's network mode (`allow`), so a
   Code session cannot be bounced off its list. Only `text/html` and `text/plain` are read,
   the media type parsed exactly, and a body that starts `%PDF-` is refused whatever it is
-  labelled, so nothing sandbox-chosen reaches a PDF parser in the api. The body is capped at
+  labeled, so nothing sandbox-chosen reaches a PDF parser in the api. The body is capped at
   1 MiB *decoded*: the fetcher asks for `identity`, reads the raw bytes, and decodes at most
   one gzip or deflate layer itself under that cap, refusing any other `Content-Encoding` (a
   stacked `gzip, gzip, gzip` bomb would otherwise be inflated whole by httpx, chunk by chunk,

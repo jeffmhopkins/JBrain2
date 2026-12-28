@@ -7,8 +7,8 @@
  * C, so this file is the reference implementation". The numbers below are transcribed, not
  * re-derived, for the same reason `face.c` copies the mock's coordinates verbatim.
  *
- * Emotion is carried by lid geometry, whole-face motion and timing, NEVER by colour
- * (`docs/reference/DESIGN.md`). Colour is the tap toy; it must stay orthogonal to feeling.
+ * Emotion is carried by lid geometry, whole-face motion and timing, NEVER by color
+ * (`docs/reference/DESIGN.md`). Color is the tap toy; it must stay orthogonal to feeling.
  * Asymmetry between the two eyes is the entire signal for curious and silly.
  *
  * Pure C, no ESP headers, like `face.c` and `font.c` — so `firmware/host` can exercise it.

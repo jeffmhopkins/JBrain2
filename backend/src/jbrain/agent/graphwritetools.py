@@ -873,7 +873,7 @@ class NoteGraphWriter:
         is checked against.
 
         RE-READ ON EVERY CALL, and the cache that used to sit here is a shipped
-        data-loss bug rather than a missed optimisation. Its docstring gave the reason
+        data-loss bug rather than a missed optimization. Its docstring gave the reason
         it was safe: *"Loaded once per conversation: a re-ingest replaces them, and a
         re-ingest opens a NEW conversation."* 0204 made the second half false — a
         re-reading now RESUMES the note's one conversation — and the first half then

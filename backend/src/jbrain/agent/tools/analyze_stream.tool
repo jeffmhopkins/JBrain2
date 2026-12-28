@@ -1,6 +1,6 @@
 ---
 name: analyze_stream
-version: 11
+version: 12
 permission: web
 cost_class: expensive
 # NOTE: `mode` and `captions` intentionally carry NO JSON-Schema `enum`. gpt-oss's
@@ -9,8 +9,8 @@ cost_class: expensive
 # the upstream (bisected via the debug tool-probe: the enum × full-optional-field-set
 # interaction, not byte size or punctuation). The allowed values live in the descriptions
 # instead, and both are validated in the handler anyway (`mode` against MODES in
-# streamtools.py; `captions` normalised by `_caption_pref` in ingest/stream_analysis.py,
-# unknown → "auto"), so dropping the schema-level constraint changes no behaviour.
+# streamtools.py; `captions` normalized by `_caption_pref` in ingest/stream_analysis.py,
+# unknown → "auto"), so dropping the schema-level constraint changes no behavior.
 params:
   type: object
   properties:

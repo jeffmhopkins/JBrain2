@@ -51,7 +51,7 @@ const ASK_ARGS = {
       id: "q38035b59",
       question: "Which Dr. Chen?",
       blocks: 'resolve_entity("Dr. Chen")',
-      candidates: "Dr. Alice Chen (cardiology, 4 notes), Dr. Ray Chen (paediatrics, 2 notes)",
+      candidates: "Dr. Alice Chen (cardiology, 4 notes), Dr. Ray Chen (pediatrics, 2 notes)",
     },
     {
       id: "q7c1a904d",

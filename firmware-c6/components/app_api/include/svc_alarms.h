@@ -15,7 +15,7 @@
 /* A ring nobody answers stops itself after this, and the snapshot says it timed out. */
 #define ALARM_RING_CAP_MIN 10
 
-/* Synthesised on the panel from the tone path: no audio files. */
+/* Synthesized on the panel from the tone path: no audio files. */
 typedef enum { ALARM_SOUND_CHIME, ALARM_SOUND_BEEPS, ALARM_SOUND_RISE, ALARM_SOUNDS } alarm_sound_t;
 
 typedef struct {

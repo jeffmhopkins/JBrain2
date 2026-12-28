@@ -324,7 +324,7 @@
   }
   // Narrowband voice is where whisper gets shaky, and it is shaky in a PATTERNED way:
   // proper nouns, numbers and units take the hit while common words stay solid. The
-  // fixture mirrors that so the colouring is judged against a realistic distribution.
+  // fixture mirrors that so the coloring is judged against a realistic distribution.
   function score(word){
     var w = word.replace(/[^A-Za-z0-9]/g,"");
     if (/^\d/.test(w)) return 0.42 + Math.random()*0.2;            // digits: worst

@@ -71,7 +71,7 @@ with the still. This note keeps to the facts that decide how to build it.
     the CPU (OpenVINO or ONNX Runtime) fits without touching the GPU. COCO covers person,
     car/truck/motorbike/bicycle, cat/dog/bird; **package is not a COCO class** (Frigate+ adds
     it with its own model), so "package" needs a second small model or a jerv look.
-    Check licences when picking weights: Ultralytics YOLOv8/11 are AGPL, YOLOv9 is GPL-3,
+    Check licenses when picking weights: Ultralytics YOLOv8/11 are AGPL, YOLOv9 is GPL-3,
     YOLOX and D-FINE are Apache-2.0.
     [detectors](https://docs.frigate.video/configuration/object_detectors),
     [YOLOv9t on N97](https://yanghu.github.io/posts/frigate-yolov9t-openvino/),

@@ -112,7 +112,7 @@ class NarrationJobs:
         with contextlib.suppress(asyncio.CancelledError):
             await job.task
         if job.finished_at is None:
-            # Cancelled before its first step ran, so `_drive` never got to say so.
+            # Canceled before its first step ran, so `_drive` never got to say so.
             job.state, job.result = "stopped", _STOPPED
             job.finished_at = self._clock()
             job.ended.set()

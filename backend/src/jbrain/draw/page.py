@@ -30,8 +30,8 @@ from jbrain.draw.scene import Element, Scene, text_width
 _RESET = "<style>*,*::before,*::after{box-sizing:border-box}:host{display:block}</style>"
 
 # The ink of each theme is the sidecar's own (`deploy/htmlrender/server.py` THEMES), so an
-# `auto` mark is the same colour as the page's text. Tones are DESIGN.md's accent tokens,
-# as on the compositor; `neutral` is the near-black there, and on a dark page a muted grey,
+# `auto` mark is the same color as the page's text. Tones are DESIGN.md's accent tokens,
+# as on the compositor; `neutral` is the near-black there, and on a dark page a muted gray,
 # because near-black on a dark plate is no mark at all.
 _INK = {"dark": "#e6e7e9", "light": "#1a1b1e"}
 _NEUTRAL = {"dark": "#a3a5ab", "light": "#212125"}

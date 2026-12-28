@@ -68,7 +68,7 @@ class VideoRenderError(RuntimeError):
 @dataclass(frozen=True)
 class RenderJob:
     id: str
-    state: str  # running | done | failed | cancelled
+    state: str  # running | done | failed | canceled
     stage: str
     done: int
     total: int

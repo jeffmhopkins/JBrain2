@@ -1,6 +1,6 @@
 """Re-derive the back plate's defaults from Waveshare's reference files.
 
-Prints the board outline and mounting-hole centres from the 3D model, and the
+Prints the board outline and mounting-hole centers from the 3D model, and the
 case corner radius fitted to the dimension drawing. Run from this folder:
 
     python3 -m venv .venv && .venv/bin/pip install cadquery-ocp pillow
@@ -56,7 +56,7 @@ def board_and_holes():
     print(f"PCB: {x1 - x0:.2f} x {y1 - y0:.2f} x {z1 - z0:.2f} mm")
 
     # Mounting holes are faceted rings in the corners; average each ring's
-    # vertices on one face to get its centre.
+    # vertices on one face to get its center.
     rings = {}
     exp = TopExp_Explorer(pcb, TopAbs_VERTEX)
     while exp.More():
@@ -68,7 +68,7 @@ def board_and_holes():
     for key, pts in sorted(rings.items()):
         mx = sum(x for x, _ in pts) / len(pts)
         my = sum(y for _, y in pts) / len(pts)
-        print(f"  hole centre: ({mx:+.2f}, {my:+.2f}) mm from board centre")
+        print(f"  hole center: ({mx:+.2f}, {my:+.2f}) mm from board center")
 
 
 def corner_radius():

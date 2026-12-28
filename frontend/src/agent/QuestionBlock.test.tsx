@@ -13,7 +13,7 @@ const QUESTIONS = askedQuestions({
       id: "q38035b59",
       question: "Which Dr. Chen?",
       blocks: 'resolve_entity("Dr. Chen")',
-      candidates: "Dr. Alice Chen (cardiology, 4 notes), Dr. Ray Chen (paediatrics, 2 notes)",
+      candidates: "Dr. Alice Chen (cardiology, 4 notes), Dr. Ray Chen (pediatrics, 2 notes)",
     },
   ],
 });
@@ -27,7 +27,7 @@ const THREE = askedQuestions({
       id: "q38035b59",
       question: "Which Dr. Chen?",
       blocks: 'resolve_entity("Dr. Chen")',
-      candidates: "Dr. Alice Chen (cardiology, 4 notes), Dr. Ray Chen (paediatrics, 2 notes)",
+      candidates: "Dr. Alice Chen (cardiology, 4 notes), Dr. Ray Chen (pediatrics, 2 notes)",
     },
     { id: "q7c1a904d", question: "What dose?", blocks: "medication.dose" },
   ],
@@ -73,7 +73,7 @@ describe("the question block", () => {
   });
 
   // The candidate context is the point, not an ornament: "Dr. Alice Chen, cardiology, 4
-  // notes" against "Dr. Ray Chen, paediatrics, 2 notes" is what makes a one-tap answer
+  // notes" against "Dr. Ray Chen, pediatrics, 2 notes" is what makes a one-tap answer
   // possible at all.
   it("renders each candidate with the detail that tells it apart", () => {
     block();
@@ -81,7 +81,7 @@ describe("the question block", () => {
       "cardiology, 4 notes",
     );
     expect(screen.getByRole("button", { name: /Dr\. Ray Chen/ })).toHaveTextContent(
-      "paediatrics, 2 notes",
+      "pediatrics, 2 notes",
     );
   });
 

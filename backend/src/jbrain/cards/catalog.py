@@ -30,7 +30,7 @@ _TIMEOUT_S = 15.0
 # number did not narrow it is asked about rather than fetched exhaustively.
 _MAX_DETAILS = 8
 # Rough share of near-mint market price a played copy sells for. The catalog prices near mint
-# only; these turn that into a figure for the copy in the photo, labelled an estimate.
+# only; these turn that into a figure for the copy in the photo, labeled an estimate.
 CONDITION_FACTOR = {"NM": 1.0, "LP": 0.8, "MP": 0.6, "HP": 0.4, "unknown": 1.0}
 # What a printed card name can look like. Anything else the model "read" (a sentence on a
 # letter behind the cards, words printed to steer it) is not sent to the catalog at all.

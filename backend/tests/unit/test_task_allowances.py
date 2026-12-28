@@ -122,7 +122,7 @@ def test_a_switched_off_group_hides_exactly_its_tools() -> None:
 
 
 def test_every_grouped_tool_is_one_jerv_holds() -> None:
-    # A misspelt name here would leave the real tool offered while the switch says it's off.
+    # A misspelled name here would leave the real tool offered while the switch says it's off.
     for group, tools in (TOOL_GROUPS | OPT_IN_GROUPS).items():
         assert tools <= JERV_TOOLS, (group, tools - JERV_TOOLS)
 

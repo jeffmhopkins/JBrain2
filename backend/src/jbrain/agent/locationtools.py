@@ -401,7 +401,7 @@ class NearestPlaces(Protocol):
     ) -> list["MapPlace"]: ...
 
 
-# How far a map place may sit from a stay's centre and still be what the stay is told as.
+# How far a map place may sit from a stay's center and still be what the stay is told as.
 # A store's point is its building's middle and a parked phone is often across the lot.
 _PLACE_RADIUS_M = 100.0
 
@@ -508,7 +508,7 @@ _QUIET_TOLD_SECONDS = 60 * 60.0
 
 def _stop_row(stop: Stay, name: str, *, first: bool, last: bool) -> dict[str, Any]:
     """A stop as the card lists it: times, length, name and whether the window cut it,
-    never its centre."""
+    never its center."""
     return {
         "name": name,
         "started_at": stop.started_at.isoformat(),
@@ -1207,7 +1207,7 @@ _NO_TILES = (
     " trackers; never ask for the Tile password in chat."
 )
 _TILE_RANGE = (
-    "A Tile is heard only within Bluetooth range (tens of metres) of the box or the phone, so"
+    "A Tile is heard only within Bluetooth range (tens of meters) of the box or the phone, so"
     " the place is where that listener was, and a Tile out of range since then may have moved."
 )
 _TILE_BY = {"box": "the box", "phone": "your phone", "network": "the Tile network"}

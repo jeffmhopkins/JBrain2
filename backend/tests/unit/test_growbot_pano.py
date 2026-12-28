@@ -47,7 +47,7 @@ def test_each_column_comes_from_the_picture_that_faced_that_way() -> None:
     assert left20["id"] == "a" and left20["sx"] < mid < right20["sx"]
     # A quarter turn left is the middle of the picture that faced there.
     assert left90 == {"id": "b", "sx": mid}
-    # Where no picture faced, nothing: the strip leaves it grey.
+    # Where no picture faced, nothing: the strip leaves it gray.
     assert left135 is None and right90 is None
 
 
@@ -95,7 +95,7 @@ def test_a_trip_turns_to_its_way_walks_it_and_ends_a_metre_on() -> None:
         "P.step(tr,{x:0,y:0,h:0},1000,false),"  # facing away: turn to it
         "P.step(tr,{x:0,y:0.1,h:84},2000,false),"  # facing it: walk
         "P.step(tr,{x:0,y:0.4,h:84},3000,true),"  # walking: let it go on
-        "P.step(tr,{x:0,y:0.95,h:90},4000,true),"  # a metre on: there
+        "P.step(tr,{x:0,y:0.95,h:90},4000,true),"  # a meter on: there
         "P.step(tr,{x:0,y:0.2,h:90},200000,false)]))"  # two minutes and more: over
     )
     turn, walk, going, there, late = got
@@ -225,7 +225,7 @@ def test_a_turn_the_gyro_ends_or_a_gesture_beside_it_does_not_end_the_trip() -> 
         "const o={explore:{go:5},gesture:'wave'}; P.reply(o,0,now);"
         # The page's own gesture-time generations, not marked done, do not stop the trip.
         "_motionGen+=3; tick(); now+=2000; tick();"
-        # The gyro stops the turn as asked: cancelled, but turned.
+        # The gyro stops the turn as asked: canceled, but turned.
         "_motion.report.state='cancelled'; _motion.report._gbTurned=1; _motion=null;"
         "now+=2000; tick(); now+=2000; tick();"
         "console.log(JSON.stringify({o,n:ran.length,st:P.state()}))"

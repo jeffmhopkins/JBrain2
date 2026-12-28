@@ -82,7 +82,7 @@ once. A frame (640 px, `frontend/src/faceCam.ts`, read from the on-page preview,
 never paint frames into a video that isn't on the page) goes to the owner route
 `POST /api/growbot/faces/identify` every half second on its own (the owner: *"half second is
 perfect"*), one in flight, so a slower box only spaces them out. Each face is boxed on a small
-preview (green named, amber dashed a maybe, grey a stranger; the front camera mirrored, and its
+preview (green named, amber dashed a maybe, gray a stranger; the front camera mirrored, and its
 boxes with it). Under it, *who's here* gives every person one line, marked *seen*, *heard*,
 *seen + heard*, *maybe seen* or *not here* with their face and voice scores; a face holds for
 1.5 s after its last frame and a voice for 4 s, and a face or voice it doesn't know gets a line
@@ -99,7 +99,7 @@ themselves after five minutes; nothing is kept.
   mean (migration 0382's `growbot_voice_photos`), the person sheet's photo strip, the owner
   `faces/identify` route, and Test recognition's camera with *who's here*.
 - **F2 ◻️ — the field checks.** The children's faces, the two sisters against each other, and
-  the robot's phone at a few metres, scored with the debug identify; then tune the floor, the
+  the robot's phone at a few meters, scored with the debug identify; then tune the floor, the
   near band or the margin.
 - **F3 ◻️ — Dave asks on his own.** A way for the creature to ask for a person's photo itself,
   as upstream's visual memories ask for their saved views, when F2 shows the maybe band is not

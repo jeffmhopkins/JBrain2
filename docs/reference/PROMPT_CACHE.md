@@ -48,7 +48,7 @@ set up the way the owner asked on 2026-12-21 (`llm/gufo_cache.py`):
   `--cache-ram-bytes`; owner, 2026-12-22). A chat lives in its session between turns, and an exact
   extension continues it there. But the model is recurrent, so a session cannot step back: a Stop
   while it thinks or writes leaves the session holding a reply the next message does not carry.
-  Gufo checkpoints each prompt before its reply starts and keeps that when the reply is cancelled,
+  Gufo checkpoints each prompt before its reply starts and keeps that when the reply is canceled,
   so the next message restores it and reads only what follows. The owner picks the size in Gufo's
   settings on the engine Sheet (`PUT /settings/llm/local-models/{id}/cache-ram`, and the debug
   twin): off, 5, 10 (the default) or 16 GiB, which hold a chat of about 350k, 700k or 1.15M tokens

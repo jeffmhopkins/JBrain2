@@ -10,9 +10,10 @@ Left out on purpose:
 - a desk panel chat, which answers aloud on the panel;
 - a reminder's turn, whose reminder already rang the phone when it came due.
 
-The phone drops the notification itself while the app is on its screen (any chat: owner,
-2026-12-23, "If I'm in the app, I don't need these notifications"), so the box needs no view of
-what the owner is looking at. A chat that reads a firewalled domain is sent `private`:
+The phone drops an answer's notification itself while the app is on its screen (any chat:
+owner, 2026-12-23, "If I'm in the app, I don't need these notifications"), and a question's only
+while its own chat is open there (owner, 2026-12-28), so the box needs no view of what the owner
+is looking at (android notify/OnScreen.kt). A chat that reads a firewalled domain is sent `private`:
 the phone shows the title on the lock screen, never the answer.
 """
 

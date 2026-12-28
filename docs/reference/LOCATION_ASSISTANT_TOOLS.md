@@ -52,7 +52,7 @@ This is a **reference list** — only the ✅ items are slated to build now
 - **Stop names come from a map kept on the box.** Server settings → The assistant → Map
   places downloads a US state's places from Overture Maps (`jbrain/mapplaces`, migration
   0385: `app.map_places` and `app.map_regions`, both owner-only). A stay off every saved place is told
-  as "probably <name> (<street, town>)", from the place within 100 m of its centre, with
+  as "probably <name> (<street, town>)", from the place within 100 m of its center, with
   kinds that are usually a home office left out. The point is looked up on the box and never
   leaves it. The download sends only which public files to read and the byte ranges for the state's
   bounding box, starts only from the owner's tap, and is counted on the outside-calls

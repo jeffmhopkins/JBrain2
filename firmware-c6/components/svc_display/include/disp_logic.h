@@ -11,7 +11,7 @@
  * outward to even starts and even sizes, clipped to a w×h screen whose sides are even. */
 void disp_area_even(int32_t *x1, int32_t *y1, int32_t *x2, int32_t *y2, int32_t w, int32_t h);
 
-/* The 0x51 byte for a brightness in percent. Dark is 0 — the controller stays initialised and
+/* The 0x51 byte for a brightness in percent. Dark is 0 — the controller stays initialized and
  * waking is one write, never display-off (svc_display.h). */
 uint8_t disp_level(uint8_t pct, bool dark);
 

@@ -8,7 +8,7 @@
 /* THE TWO WAYS OUT OF A RECORDING, AS SOMETHING A FOUR-YEAR-OLD CAN AIM AT.
  *
  * Until now a recording had three silent exits and one gesture: going quiet sent it, saying
- * nothing dropped it, the cap sent what there was — and a touch ANYWHERE cancelled. That
+ * nothing dropped it, the cap sent what there was — and a touch ANYWHERE canceled. That
  * gesture was right when it was the only one available ("a finger is the one input that is
  * always available and never ambiguous"), and wrong the moment there is somewhere deliberate
  * to press: a stray palm, or a finger aimed at the pet during a message, should not be able
@@ -33,7 +33,7 @@
 #define CONFIRM_HIT_R 82
 /* Up from the bottom of the band. */
 #define CONFIRM_MARGIN 24
-/* Far enough apart that the two targets cannot overlap: 184 px between centres against a
+/* Far enough apart that the two targets cannot overlap: 184 px between centers against a
    82 px reach leaves a 20 px dead band, so a finger that lands between them does NOTHING
    rather than picking whichever circle happened to win. Cancel left, send right — the
    convention every phone call in the house already uses. */
@@ -46,7 +46,7 @@ typedef enum {
     CONFIRM_CANCEL,
 } confirm_hit_t;
 
-/* The centre line of both icons, measured up from the bottom of the overlay band. */
+/* The center line of both icons, measured up from the bottom of the overlay band. */
 int confirm_cy(int over_h);
 
 /* Which target a finger landed on, in FACE coordinates. `CONFIRM_NONE` for everything else,
@@ -83,8 +83,8 @@ void confirm_draw(uint16_t *fb, int w, int h, int over_h);
  * CENTRED, because unlike the tick and the cross these are ALONE. Two targets need a dead band
  * between them; one target should be where the thumb already is. */
 #define CONFIRM_CX_CENTRE (FACE_W / 2)
-/* Blue, the colour the AGAIN box already used, so the one control that survives from the old
-   design keeps the colour a child had learned. */
+/* Blue, the color the AGAIN box already used, so the one control that survives from the old
+   design keeps the color a child had learned. */
 #define CONFIRM_BLUE CONFIRM_SWAP(0x001F)
 
 /* A red disc with a white square: stop what is playing. */
@@ -93,7 +93,7 @@ void confirm_draw_stop(uint16_t *fb, int w, int h, int over_h);
 /* A blue disc with a circular arrow: play it again. */
 void confirm_draw_repeat(uint16_t *fb, int w, int h, int over_h);
 
-/* Whether a finger landed on a centred single control. Same generous reach as the pair. */
+/* Whether a finger landed on a centered single control. Same generous reach as the pair. */
 bool confirm_hit_centre(int fx, int fy, int over_h);
 
 /* --- REPLAY AND REPLY, THE PAIR THAT REPLACES A LONE REPEAT ICON ----------------------------
@@ -112,12 +112,12 @@ bool confirm_hit_centre(int fx, int fy, int over_h);
  * that made the discs too small has not changed. The left disc keeps the blue it already had.
  *
  * AND IT IS THE SAME CONTROL WHILE A MESSAGE IS STILL PLAYING, which is what `playing` picks.
- * The run used to carry one centred STOP disc, and the owner replaced it: *"when playing the
+ * The run used to carry one centered STOP disc, and the owner replaced it: *"when playing the
  * message all we have is a stop button. I think we need a play pause button... and on the
  * bottom right have the reply button... it looks very similar to the ending state where we have
  * the play and reply button, but instead of the play button we have a pause button."*
  *
- * SO THE PAIR NEVER MOVES BETWEEN THE TWO STATES — same discs, same places, same colours, and
+ * SO THE PAIR NEVER MOVES BETWEEN THE TWO STATES — same discs, same places, same colors, and
  * only the left glyph changes. A child who has learned where "again" lives has learned where
  * "hold on" lives, and the icon is the single thing that has to be read. `playing` true draws
  * the pause bars (press to hold), false the play triangle (press to start or resume), so the
@@ -176,10 +176,10 @@ typedef enum {
     SENDTO_PET, /* talk to the pet itself — the same turn the wake phrase starts */
 } sendto_hit_t;
 
-/* 184 px between centres against an 82 px reach leaves a 20 px dead band — see the columns. */
+/* 184 px between centers against an 82 px reach leaves a 20 px dead band — see the columns. */
 #define SENDTO_ROW_GAP 184
 
-/* The bottom row shares the tick and cross's centre line, so the control a child has already
+/* The bottom row shares the tick and cross's center line, so the control a child has already
    learned to aim at has not moved. The top row is one dead band above it. */
 int sendto_cy_bottom(int over_h);
 int sendto_cy_top(int over_h);
@@ -197,7 +197,7 @@ sendto_hit_t sendto_hit(int fx, int fy, int over_h);
  * test than any theory about silhouettes.
  *
  * Neither disc is red or green: those two already mean cancel and send on this glass, and a
- * recipient that looked like a verb would undo the only colour vocabulary these children have. */
+ * recipient that looked like a verb would undo the only color vocabulary these children have. */
 void sendto_draw(uint16_t *fb, int w, int h, int over_h);
 
 /* THE SECOND PAGE: THE GAMES (0.4.17). A swipe left on the grid turns to it and a swipe right
@@ -213,7 +213,7 @@ void sendto_draw_games(uint16_t *fb, int w, int h, int over_h);
  * the waiting badge (*"new message with the picture of the icon and who it's from"*).
  *
  * A NAME IS NOT ENOUGH FOR THE READERS HERE. They are four and pre-literate, so "TO DAD" is a
- * shape they have memorised rather than a word they can read — and the panel already has a
+ * shape they have memorized rather than a word they can read — and the panel already has a
  * picture of Dad that they picked out of a menu themselves. Using it everywhere costs nothing
  * and makes every one of these surfaces legible to someone who cannot read at all.
  *
@@ -232,7 +232,7 @@ void sendto_draw_face(uint16_t *fb, int w, int h, int cx, int cy, int r, sendto_
    them is a picture of somebody else. */
 #define SENDTO_BLONDE CONFIRM_SWAP(0xFEC0)
 #define SENDTO_BLUE_EYE CONFIRM_SWAP(0x039F)
-/* The pet's own disc. Amber, because every other colour on this glass is spoken for: red
+/* The pet's own disc. Amber, because every other color on this glass is spoken for: red
    cancels, green sends, blue repeats, and the two people are magenta and cyan. */
 #define SENDTO_PET_COLOUR CONFIRM_SWAP(0xFD20)
 /* A ROBOT FACE, NOT THE OSTRICH. The panel can wear either body, and the ostrich is its
@@ -241,10 +241,10 @@ void sendto_draw_face(uint16_t *fb, int w, int h, int cx, int cy, int r, sendto_
    a bird does not. Silver head, lit eyes. */
 #define SENDTO_ROBOT CONFIRM_SWAP(0xC618)
 #define SENDTO_ROBOT_EYE CONFIRM_SWAP(0x07FF)
-/* The games' disc: violet, the one colour this glass had not spent. */
+/* The games' disc: violet, the one color this glass had not spent. */
 #define SENDTO_GAME_COLOUR CONFIRM_SWAP(0x801F)
-/* Jetpack's disc, beside it (0.4.18): orange, the colour of the flame, on a page whose only
-   other colours are Dodge's violet and the cancel's red. */
+/* Jetpack's disc, beside it (0.4.18): orange, the color of the flame, on a page whose only
+   other colors are Dodge's violet and the cancel's red. */
 #define SENDTO_JET_COLOUR CONFIRM_SWAP(0xFC43)
 #define SENDTO_PIPE CONFIRM_SWAP(0x3D69)      /* the icon's pipes, and their darker lips */
 #define SENDTO_PIPE_LIP CONFIRM_SWAP(0x2C46)

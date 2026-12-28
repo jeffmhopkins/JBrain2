@@ -1,5 +1,5 @@
 """Food tracker F4 end to end against real Postgres (docs/plans/FOOD_TRACKER_PLAN.md F4):
-approve before log with the meal's note held out of ingest, favourites, the Log tab's
+approve before log with the meal's note held out of ingest, favorites, the Log tab's
 read, fixing a weigh-in, and migration 0394's backfill and downgrade."""
 
 import importlib.util
@@ -130,7 +130,7 @@ async def test_a_held_note_stays_out_of_ingest_and_out_of_view(
             f"/api/notes/{note_id}/attachments", files={"file": ("a.txt", b"x", "text/plain")}
         )
         assert upload.status_code == 404
-        # Its photo is served to the Food page, but not analysed before the meal is logged.
+        # Its photo is served to the Food page, but not analyzed before the meal is logged.
         photo = meal["photo_attachment_id"]
         assert client.get(f"/api/attachments/{photo}").status_code == 200
         assert client.post(f"/api/attachments/{photo}/analyze").status_code == 404
@@ -231,7 +231,7 @@ async def test_favourites_round_trip(
         assert [i["source"] for i in extra] == ["owner"]
         client.delete(f"/api/food/items/{extra[0]['id']}")
         make = {"meal_id": meal["id"], "name": "Big breakfast"}
-        # Only a logged meal can be a favourite.
+        # Only a logged meal can be a favorite.
         assert client.post("/api/food/favourites", json=make).status_code == 409
         client.post(f"/api/food/meals/{meal['id']}/approve")
         made = client.post("/api/food/favourites", json=make)
@@ -241,7 +241,7 @@ async def test_favourites_round_trip(
         # Each line is remembered as a usual too, so a later photo is counted the same way.
         usuals = {u["name"]: u for u in client.get("/api/food/usuals").json()}
         assert set(usuals) == {"fried eggs", "toast"}
-        # A second favourite of the same lines neither counts nor rewrites those usuals.
+        # A second favorite of the same lines neither counts nor rewrites those usuals.
         second = client.post("/api/food/favourites", json={**make, "name": "Fry-up again"})
         assert second.status_code == 201, second.text
         assert {u["name"]: u for u in client.get("/api/food/usuals").json()} == usuals
@@ -268,7 +268,7 @@ async def test_favourites_round_trip(
         )
         assert await _count(maker, announced, n=out["note_id"]) == 1
         note = client.get(f"/api/notes/{out['note_id']}").json()
-        assert note["body"] == "Usual fry-up (favourite): fried eggs 100 g, toast 40 g"
+        assert note["body"] == "Usual fry-up (favorite): fried eggs 100 g, toast 40 g"
         listed = client.get("/api/food/favourites").json()
         assert [(f["name"], f["times_used"]) for f in listed] == [("Usual fry-up", 1)]
         day = client.get("/api/food/day", params=DAY).json()
@@ -278,7 +278,7 @@ async def test_favourites_round_trip(
         assert client.delete(f"/api/food/meals/{out['id']}").status_code == 204
         assert client.get("/api/food/day", params=DAY).json()["totals"]["kcal"] == 290.0
 
-        # A favourite outside the log's domain logs its note where its meal goes.
+        # A favorite outside the log's domain logs its note where its meal goes.
         async with scoped_session(maker, OWNER) as s:
             await s.execute(
                 text("UPDATE app.food_favourites SET domain_code = 'health' WHERE id = :f"),
@@ -424,7 +424,7 @@ async def test_the_migration_backfills_approval_and_downgrades_with_rows(
     finally:
         client.__exit__(None, None, None)
     module = _load("migration_0394_pg", _MIGRATION)
-    # 0396 keys meals to favourites, so it steps aside first and comes back after.
+    # 0396 keys meals to favorites, so it steps aside first and comes back after.
     later = _load("migration_0396_pg", _MIGRATION.with_name("0396_food_meal_provenance.py"))
     dbname = database_url.rsplit("/", 1)[-1]
     engine = sqlalchemy.create_engine(_admin_url(_pg_cluster, dbname, driver="psycopg"))

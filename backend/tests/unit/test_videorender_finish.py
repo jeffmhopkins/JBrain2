@@ -319,7 +319,7 @@ def test_the_vignette_darkens_the_corners_not_the_middle(tmp_path: Path) -> None
 def test_grain_is_luma_noise_and_lighter_in_a_draft(tmp_path: Path) -> None:
     def spread(frames: bytes) -> float:
         frame = frames[: 320 * 180 * 3]
-        # Sum of neighbour differences: noise raises it, flat test-card areas keep it low.
+        # Sum of neighbor differences: noise raises it, flat test-card areas keep it low.
         return sum(abs(frame[i] - frame[i + 3]) for i in range(0, len(frame) - 3, 3)) / len(frame)
 
     plain = spread(_frames(_encode(None, tmp_path / "p.mp4")))
@@ -349,7 +349,7 @@ def test_a_still_gets_the_same_finish(tmp_path: Path) -> None:
 
 @needs_ffmpeg
 def test_a_still_keeps_its_whites_through_a_saturation_change(tmp_path: Path) -> None:
-    """lutyuv clips luma to TV range unless told otherwise, which greyed a full-range still."""
+    """lutyuv clips luma to TV range unless told otherwise, which grayed a full-range still."""
     import asyncio
 
     png = tmp_path / "white.png"

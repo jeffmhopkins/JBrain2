@@ -18,7 +18,7 @@
 > icon and no bespoke type size. B and C stay here as the record. The build is
 > `frontend/src/screens/MinecraftWorlds.tsx` (`KeepRow`, `Seg`) and DESIGN.md "Worlds and
 > backups" carries the reasoning.
-> Behaviour source: `docs/plans/MINECRAFT_BEDROCK_PLAN.md` §M10, "Keep your inventory, once per
+> Behavior source: `docs/plans/MINECRAFT_BEDROCK_PLAN.md` §M10, "Keep your inventory, once per
 > Power Pack" and "Shipped (wave mc-items, 2026-10-11)".
 
 These are three interactive mocks of one control: a world's **keep inventory** becomes a

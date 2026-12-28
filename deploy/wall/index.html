@@ -56,7 +56,7 @@
   }
 
   /* Final-answer popups — appear at a random spot, breathe in, drift, fade out. The
-     drift vector (--dx/--dy) is randomised per card in spawnPopup so they don't all
+     drift vector (--dx/--dy) is randomized per card in spawnPopup so they don't all
      move alike. */
   #popups { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
   #popups .popup {
@@ -570,9 +570,9 @@ const neuronPoints = new THREE.Points(neuronGeo, neuronMat);
 cortex.add(neuronPoints);
 
 /* ----------------------------------------------------------------------------
-   2) SYNAPSE LINES — connect each neuron to a few nearest neighbours
+   2) SYNAPSE LINES — connect each neuron to a few nearest neighbors
    -------------------------------------------------------------------------- */
-// Build neighbour links with a coarse spatial hash for speed.
+// Build neighbor links with a coarse spatial hash for speed.
 const MAX_LINKS = 20000;
 const linkA = [];          // index of endpoint a
 const linkB = [];
@@ -666,7 +666,7 @@ const linkMat = new THREE.ShaderMaterial({
       float base = 0.0275 + uFire * 0.0875;
       float flick = 0.5 + 0.5*sin(uTime*3.0 + aSeed);
       // aAct is this endpoint's flood activation, so the segment lights from the
-      // firing neuron toward its neighbour — the ping travelling down the edge
+      // firing neuron toward its neighbor — the ping traveling down the edge
       float intensity = base * (0.5 + 0.5*flick) + aAct * 1.1;
       // RAM density deactivates synapses to switched-off neurons
       intensity *= 1.0 - smoothstep(uDensity - 0.02, uDensity + 0.02, aRank);
@@ -805,7 +805,7 @@ let netInAcc = 0, netOutAcc = 0;
    Web search = a cyan fan of probes (one returns a result); web fetch = a single
    amber filament with a sustained inward stream.
    ========================================================================== */
-// Web-tool tendril filament colour by kind (LLM streams have their own palette,
+// Web-tool tendril filament color by kind (LLM streams have their own palette,
 // LLM_FIL, in the world-space layer below).
 const TPAL = {
   search: new THREE.Color('#5fe6ff'),
@@ -860,7 +860,7 @@ function webFetch() { spawnTendril('fetch'); }
 
 function seedCascadeAt(anchor, strength) {
   // event cascades (prompt/answer/tendril arrivals) are chains too — a touch wider (3)
-  // and reliably long, so an arrival reads as a strong travelling strand, not a burst
+  // and reliably long, so an arrival reads as a strong traveling strand, not a burst
   const branchK = 3;
   const maxHops = clamp(16 + Math.round(eased.fire*16), 16, 32);
   spawnFlood(anchor, 5, strength, branchK, maxHops, curDensity());
@@ -927,7 +927,7 @@ for (let i = 0; i < 400; i++) {
   s.className = 'ch'; s.style.display = 'none';
   streamEl.appendChild(s); CHAR_POOL.push(s);
 }
-// Per-kind stream spec: geometry direction + glyph tint (g) + filament colour (f) +
+// Per-kind stream spec: geometry direction + glyph tint (g) + filament color (f) +
 // `speed` (higher = faster flow). prompt/answer/thinking are the LLM turn; search/fetch
 // stream the query / URL when text is on.
 const STREAM_SPEC = {
@@ -1039,7 +1039,7 @@ function updateLlmStreams(dt) {               // filament geometry — runs befo
     }
     const col = st.f;
     const envel = Math.min(1, p*5) * Math.min(1, (1-p)*5);
-    const shimmer = st.dir === 'in' ? (1 - p) : p;           // a soft highlight travelling the flow way
+    const shimmer = st.dir === 'in' ? (1 - p) : p;           // a soft highlight traveling the flow way
     let prX = 0, prY = 0, prZ = 0;
     for (let s = 0; s < LLM_SEG; s++) {
       const t = s / (LLM_SEG - 1);
@@ -1327,7 +1327,7 @@ function spawnPopup(text, kind) {         // kind: 'answer' (default) | 'prompt'
 
 /* ============================================================================
    FLOOD-PING — activation ignites at a random neuron and floods hop-by-hop
-   through the synapse graph (BFS), so the brain fires in travelling cascades
+   through the synapse graph (BFS), so the brain fires in traveling cascades
    rather than all at once. GPU util drives how often floods spawn; LLM
    tokens/sec drive how fast each front propagates.
    ========================================================================== */
@@ -1371,7 +1371,7 @@ function spawnFlood(seed, speed, strength, branchK, maxHops, density) {
   let frontier = [seed];
   const cap = slot.order.length;
   for (let hop = 0; hop < maxHops && frontier.length && oi < cap; hop++) {
-    // gather every unvisited, ACTIVE neighbour of the current frontier (v, arrival)
+    // gather every unvisited, ACTIVE neighbor of the current frontier (v, arrival)
     const cand = [];
     for (let fi = 0; fi < frontier.length; fi++) {
       const u = frontier[fi], nb = adj[u], du = slot.dist[u];
@@ -1404,7 +1404,7 @@ function spawnFlood(seed, speed, strength, branchK, maxHops, density) {
   slot.speed = speed; slot.strength = strength; slot.active = true;
 }
 
-// A flood is a travelling SHELL, not a fill: only neurons within TAIL hops behind
+// A flood is a traveling SHELL, not a fill: only neurons within TAIL hops behind
 // the advancing wavefront glow (brightest right at the front, ramping to dark
 // behind it), so each cascade reads as a ring of fire sweeping through the graph.
 const FLOOD_TAIL = 8.0;

@@ -579,7 +579,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   );
 }
 
-/** Only the next and the last reminder are labelled, and the last only this far along from
+/** Only the next and the last reminder are labeled, and the last only this far along from
  *  the next, so two clock times never print over each other on a narrow strip. */
 const LABEL_GAP = 1 / 3;
 

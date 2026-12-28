@@ -429,8 +429,8 @@ function startSwitch(to){
 }
 function cancelSwitch(){
   if(!switching()||curStage().k!=='drain')return;
-  clearInterval(timer);S.phase='idle';S.stages=[];log('engine  switch cancelled during drain — nothing was stopped','w');
-  toast(`Switch cancelled — ${ENG[S.effective].name} kept serving`);render();
+  clearInterval(timer);S.phase='idle';S.stages=[];log('engine  switch canceled during drain — nothing was stopped','w');
+  toast(`Switch canceled — ${ENG[S.effective].name} kept serving`);render();
 }
 function tick(){
   const st=curStage();st.p=Math.min(1,st.p+150/st.ms);

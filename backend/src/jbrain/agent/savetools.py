@@ -302,7 +302,7 @@ def build_save_file_handlers(
             listing = _page_listing(got.final_url or url, html)
             return ToolOutput(listing, web_sources=source, result_brief="a page · nothing saved")
         if got.truncated and "html" in _base_type(got.content_type):
-            # A file the site labelled a web page is read only to the page cap.
+            # A file the site labeled a web page is read only to the page cap.
             return (
                 "That site sent the file as a web page and it ran past what a page may be, so"
                 " nothing was kept. Look for the file's own download link."

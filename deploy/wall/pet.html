@@ -110,14 +110,14 @@ const M={ident(){return[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];},
    (a20*b03-a21*b01+a22*b00)*d];}};
 const hx=h=>[parseInt(h.slice(1,3),16)/255,parseInt(h.slice(3,5),16)/255,parseInt(h.slice(5,7),16)/255];
 const CY=hx('#3bf0ff'),MG=hx('#ff4fd8'),GD=hx('#ffd23f'),RD=hx('#ff477e'),BL=hx('#6a7bff'),OR=hx('#ffb03a');
-// Named robot colours (set on command / the phone palette); `rainbow` cycles the hue.
+// Named robot colors (set on command / the phone palette); `rainbow` cycles the hue.
 const NAMED={cyan:CY,magenta:MG,gold:GD,orange:OR,blue:BL,red:RD,green:hx('#49f08a'),
  pink:hx('#ff8ad0'),purple:hx('#b06aff'),white:[1,1,1]};
 function hsv(h,s,v){const i=Math.floor(h*6),f=h*6-i,p=v*(1-s),q=v*(1-f*s),u=v*(1-(1-f)*s);
  return[[v,u,p],[q,v,p],[p,v,u],[p,q,v],[u,p,v],[v,p,q]][i%6];}
-let colorOverride=null,lastServerColor=null;                // a wall-local recolour (keyboard); cleared when the server colour changes
-// Ephemeral "turn X <colour>" / "make X bigger" / "be a dragon" wall effects (from the phone talk
-// box, via the server poll). Per-object colour + scale overrides, the pet's own scale, and the
+let colorOverride=null,lastServerColor=null;                // a wall-local recolor (keyboard); cleared when the server color changes
+// Ephemeral "turn X <color>" / "make X bigger" / "be a dragon" wall effects (from the phone talk
+// box, via the server poll). Per-object color + scale overrides, the pet's own scale, and the
 // pet's creature form — held only here, so a page reload (which also POSTs /pet/effects/clear)
 // starts back at the built-in robot look.
 let objColors={},objScale={},petScale=1,petForm='robot',sceneT=0;
@@ -126,17 +126,17 @@ let objColors={},objScale={},petScale=1,petForm='robot',sceneT=0;
 // lifts the pet off the ground while it jets around placing blocks. All reset on a page reload.
 let petScene='room',statueSeq=0,statue=null,flyY=0;
 // Each thing turned rainbow gets its OWN random start hue (keyed by name), so a rainbow floor and
-// a rainbow head aren't locked in the same colour — they drift independently.
+// a rainbow head aren't locked in the same color — they drift independently.
 const _rbSeed={};
 function rbHue(key){if(_rbSeed[key]==null)_rbSeed[key]=Math.random();return hsv((sceneT*0.14+_rbSeed[key])%1,0.85,1);}
-// The pet's OWN colour (persisted): the keyboard override or the server value; rainbow gets the
+// The pet's OWN color (persisted): the keyboard override or the server value; rainbow gets the
 // 'pet' hue. Head/body sub-part overrides (headCol/bodyCol) layer on top of this in robot().
 function petCol(t){const c=colorOverride||live.color;if(!c||c==='default')return null;
  return c==='rainbow'?rbHue('pet'):(NAMED[c]||null);}
-// A recolour applies while an object draws: `curTint` is the active override ('rainbow' | [r,g,b]
+// A recolor applies while an object draws: `curTint` is the active override ('rainbow' | [r,g,b]
 // | null), `curKey` names it (for its rainbow hue), and `curXf` a world scale-about-base so a
 // resized object grows in place. part()/ring() consult all three, so wrapping a draw in paint()
-// recolours + resizes the whole thing at once.
+// recolors + resizes the whole thing at once.
 let curTint=null,curKey=null,curXf=null;
 function ocRaw(name){const c=objColors[name];if(!c||c==='default')return null;
  return c==='rainbow'?'rainbow':(NAMED[c]||null);}                 // 'rainbow' | [r,g,b] | null
@@ -144,11 +144,11 @@ function colOf(name,base){const c=ocRaw(name);return c==null?base:(c==='rainbow'
 function tintCol(base){return curTint==null?base:(curTint==='rainbow'?rbHue(curKey||'x'):curTint);}
 function VP(){return curXf?M.mul(vp,curXf):vp;}                     // view-proj with the active object scale folded in
 function scaleAbout(px,py,pz,s){let m=M.trans(M.ident(),px,py,pz);m=M.scale(m,s,s,s);return M.trans(m,-px,-py,-pz);}
-function paint(name,px,pz,fn){const pt=curTint,pk=curKey,pxf=curXf,s=objScale[name]||1; // recolour+resize a whole draw
+function paint(name,px,pz,fn){const pt=curTint,pk=curKey,pxf=curXf,s=objScale[name]||1; // recolor+resize a whole draw
  curTint=ocRaw(name);curKey=name;curXf=(s!==1)?scaleAbout(px,0,pz,s):null;
  try{fn();}finally{curTint=pt;curKey=pk;curXf=pxf;}}
-// Resolve a robot sub-part ('head' | 'body') colour: its own override, else the whole-pet colour,
-// else the given default. Used for the separate head/body recolour.
+// Resolve a robot sub-part ('head' | 'body') color: its own override, else the whole-pet color,
+// else the given default. Used for the separate head/body recolor.
 function partCol(part,fallback,pc){const c=objColors[part];
  if(c&&c!=='default')return c==='rainbow'?rbHue(part):(NAMED[c]||fallback);
  return pc||fallback;}
@@ -253,10 +253,10 @@ function applyLive(){
   if(!phys.ball.init&&live.objects&&live.objects.ball){            // seed the ball + blocks once
     phys.ball.x=live.objects.ball[0]*R;phys.ball.z=live.objects.ball[1]*R;phys.ball.init=true;initBlocks();}
   loadScript();
-  // A fresh colour from the phone/talk (the server value changed) clears any keyboard
-  // override, so whichever surface acted most recently wins the recolour.
+  // A fresh color from the phone/talk (the server value changed) clears any keyboard
+  // override, so whichever surface acted most recently wins the recolor.
   if(live.color!==lastServerColor){colorOverride=null;lastServerColor=live.color;}
-  // Ephemeral "turn X <colour>" / "make X bigger" effects ride the same poll (server memory,
+  // Ephemeral "turn X <color>" / "make X bigger" effects ride the same poll (server memory,
   // never persisted). Mirror them each frame; the server was cleared on this page's load, so a
   // reload starts from empty and everything is back to its built-in look/size.
   objColors=live.object_colors||{};objScale=live.object_scales||{};petScale=live.pet_scale||1;petForm=live.pet_form||'robot';
@@ -281,7 +281,7 @@ async function poll(){try{const r=await fetch('/pet/state',{cache:'no-store'});
   if(r.ok){Object.assign(live,await r.json());connected=true;applyLive();}
   else{connected=false;document.getElementById('mood').textContent='waiting…';applyLive();}
  }catch(e){connected=false;}}
-// Drop any leftover "turn X <colour>" / "make X bigger" effects on load, so a reload of the wall
+// Drop any leftover "turn X <color>" / "make X bigger" effects on load, so a reload of the wall
 // resets the room to its built-in look/size (the effects are never persisted). Then start polling.
 fetch('/pet/effects/clear',{method:'POST'}).catch(()=>{}).finally(()=>{setInterval(poll,1000);poll();});
 
@@ -579,7 +579,7 @@ function stepBall(dt){const b=phys.ball;if(!b.init)return;
  resolveObstacles(b,0.7,0.75);ballHitsBlocks();                     // bounce off furniture; scatter blocks
  const grounded=b.y<0.72,spd=Math.hypot(b.vx,b.vz);
  const fr=Math.exp(-dt*(grounded?0.7:0.04));b.vx*=fr;b.vz*=fr;      // rolls far on the floor, glides in the air
- // Corner un-stick: a slow ball crept into a corner gets a gentle nudge back toward centre.
+ // Corner un-stick: a slow ball crept into a corner gets a gentle nudge back toward center.
  if(spd<0.5&&grounded&&(Math.abs(b.x)>lim-0.7||Math.abs(b.z)>lim-0.7)){b.vx-=b.x*0.05;b.vz-=b.z*0.05;}
  if(spd<0.04&&grounded&&Math.abs(b.vy)<0.05){b.vx=0;b.vz=0;}}
 function kickBall(fromx,fromz,power){const b=phys.ball;b.parked=false;let dx=b.x-fromx,dz=b.z-fromz,d=Math.hypot(dx,dz);
@@ -607,7 +607,7 @@ function resolveObstacles(e,er,bounce,forPet){for(const[cx,cz,r]of obstacles(for
 // slows a touch — so a kicked ball scatters bricks and knocks the statue's pieces around.
 function ballHitsBlocks(){const b=phys.ball;if(!b.init)return;const br=0.7,kr=BLOCK_S*0.5;
  for(const bl of phys.blocks){if(bl===carried||bl.stacked)continue;  // stacked bricks are checkCollapse's job (a slow
-  // ball must not silently unstack the whole statue at its shared centre — only checkCollapse, speed-gated, does that)
+  // ball must not silently unstack the whole statue at its shared center — only checkCollapse, speed-gated, does that)
   let dx=bl.x-b.x,dz=bl.z-b.z,d=Math.hypot(dx,dz),min=br+kr;if(d>=min||d<1e-4)continue;
   const nx=dx/d,nz=dz/d,imp=Math.max(2.5,ballSpeed()*0.9);
   bl.vx+=nx*imp;bl.vz+=nz*imp;bl.x=b.x+nx*min;bl.z=b.z+nz*min;      // shove the block out along the hit
@@ -651,7 +651,7 @@ cv.addEventListener('pointerdown',e=>{
 /* ---- Keyboard play on the box's own machine: the WHOLE keyboard does something fun (mapped
    by a research pass). Bottom row Z X C V B N M , = the synth octave; home row A S D F G H J K L
    = a playable drum kit; top row Q W E R T Y U I O P [ ] = robot tricks; number row = the room
-   + colours; space = jump. Each key is one token dispatched by doKey(). ---- */
+   + colors; space = jump. Each key is one token dispatched by doKey(). ---- */
 const SYNROW='zxcvbnm,';                                    // bottom row → a full octave (C…C)
 const KEYMAP={
  '1':'light','2':'tv','3':'color:red','4':'color:orange','5':'color:gold','6':'color:green',
@@ -741,7 +741,7 @@ function doKey(tok){const[kind,arg]=tok.split(':');
    tidies up and rebuilds. Cheap floor-plane physics, no rigid-body engine. ---- */
 let BUILD=[-R*0.5,R*0.4];                                   // the current build spot — moves each statue
 const BLOCK_S=0.5,BLOCK_H=0.5,NBLOCKS=24;
-const BPAL=[CY,MG,GD,OR,BL,RD];                             // each block keeps its own fun colour
+const BPAL=[CY,MG,GD,OR,BL,RD];                             // each block keeps its own fun color
 // "Clean up your room": blocks get carried into a neat grid against the back-left wall (columns
 // along x, layers stacking up), the ball parked just past the row. `choreAfter` chains bedtime.
 const TIDY_X=-R+1.5,TIDY_Z=-R+0.8,TIDY_COLS=8;
@@ -1000,7 +1000,7 @@ function stepAutonomy(now){
     }
   }else{                                                   // beat
     P.act=ai.act;P.tx=P.x;P.tz=P.z;
-    // During the manual grace, don't start a new autonomous behaviour — just keep looking
+    // During the manual grace, don't start a new autonomous behavior — just keep looking
     // around in place until the grace lapses, then resume the pet's own life.
     if(now>ai.until){
      if(now<manualUntil){ai.act='look';ai.until=now+0.5;}
@@ -1156,14 +1156,14 @@ function drawObjects(t){
  const dim=.35+.65*lights;                                 // props dim a little at night
  // The ball is wall-simulated physics (rolls with a spin proportional to its speed).
  if(phys.ball.init){const b=phys.ball,held=player.held==='ball',by=held?1.9:b.y,spin=t*(1+ballSpeed());
-  curTint=ocRaw('ball');curKey='ball';                              // recolour the ball's rings while it draws
+  curTint=ocRaw('ball');curKey='ball';                              // recolor the ball's rings while it draws
   drawBall(held?P.x:b.x,by,held?P.z:b.z,.7*(objScale.ball||1),spin,dim);curTint=null;curKey=null;} // scale from "make the ball bigger"
- // Blocks: little coloured bricks — stacked into the build-zone statue (a fun shape),
- // carried by the pet (shown bright in its own colour), or scattered on the floor. A
+ // Blocks: little colored bricks — stacked into the build-zone statue (a fun shape),
+ // carried by the pet (shown bright in its own color), or scattered on the floor. A
  // "turn the blocks red" tints them all; "make the blocks bigger" scales each brick in place.
  const blockTint=ocRaw('blocks'),blockScale=objScale.blocks||1;curKey='blocks';
  for(const bl of phys.blocks){
-  curTint=(bl===carried)?null:blockTint;                             // a carried brick stays its own bright colour
+  curTint=(bl===carried)?null:blockTint;                             // a carried brick stays its own bright color
   let x,y,z;
   if(bl.wall){x=bl.wx;y=0.28+(bl.wl||0)*BLOCK_H;z=bl.wz;} // tidied into the grid against the wall
   else if(bl.stacked){const o=bl.o||curShape[bl.slot]||[0,0,0]; // stored offset; floor (not sky) if ever missing
@@ -1197,7 +1197,7 @@ function drawObjects(t){
    part(M.ident(),x,3.0,z,.34,.56,.08,c,a);                            // wall plate (flashes gold on a flip)
    part(M.ident(),x,3.0+(on?.12:-.12),z+.09,.14,.2,.08,c,a);}          // the toggle — up when lit, down when off
  }
- drawTV(t,dim);drawWindow(t,dim);                                       // (tv/window aren't recolour targets)
+ drawTV(t,dim);drawWindow(t,dim);                                       // (tv/window aren't recolor targets)
  paint('synth',SYNTH[0],SYNTH[1],()=>drawSynth(t,dim));                 // piano
  paint('drums',DRUMS[0],DRUMS[1],()=>drawDrums(t,dim));
  paint('guitar',GUITAR[0],-R+0.3,()=>drawGuitar(dim));
@@ -1214,7 +1214,7 @@ function drawRope(m,hy,theta,col,al){const HX=.9,Rr=1.35,ry=-Math.cos(theta),rz=
 // ---- Alternate creature forms ("change into a dog/cat/dragon/cow/pig/chicken") --------------
 // Each is drawn in the pet's frame `m` (position/facing/scale/spin) at vertical offset `y`, so it
 // inherits every bit of the pet's motion. Same neon box/ring language as the robot; `body`/`head`/
-// `limb` already carry the colour (creature-natural by default, or a head/body/whole-pet override
+// `limb` already carry the color (creature-natural by default, or a head/body/whole-pet override
 // incl. rainbow). A first visual pass — proportions are tunable by eye on the wall.
 const C_DOG=hx('#c68a4a'),C_CAT=hx('#9aa0b0'),C_DRAGON=hx('#49f08a'),C_COW=[.95,.95,.98],
  C_PIG=hx('#ff9ad8'),C_CHICK=[1,.94,.62],C_PINK=hx('#ff8ad0'),C_SPOT=[.16,.16,.22],
@@ -1236,7 +1236,7 @@ function spawnEgg(){if(!phys.blocks)return;
  phys.blocks.push({x:bx,z:bz,vx:0,vz:0,stacked:false,slot:0,col:C_WHITE,egg:true});
  sfx('pick_up');}
 function eyesAt(m,ex,ey,ez){const e=P.asleep||P.blink>.6?.03:.12;   // blink shares the robot's timing
- const ec=partCol('eye',GD,null);                                   // "green eyes" recolours a creature's eyes too
+ const ec=partCol('eye',GD,null);                                   // "green eyes" recolors a creature's eyes too
  part(m,-ex,ey,ez,.11,e,.05,ec);part(m,ex,ey,ez,.11,e,.05,ec);}
 function leg(m,x,y,z,lh,lw,col){part(m,x,y+lh/2,z,lw,lh,lw,col);}
 function drawAnimal(form,m,y,gp,ga,body,head,limb,t){
@@ -1246,7 +1246,7 @@ function drawAnimal(form,m,y,gp,ga,body,head,limb,t){
  // jump / jump-rope so they visibly move even in place.
  const a=P.act,hop=(a==='jump'||a==='jumprope')?Math.sin(P.stepT*7)*.2:0;
  const sw=Math.sin(gp)*.16*ga+hop,sw2=Math.sin(gp+Math.PI)*.16*ga-hop;
- const legC=partCol('leg',limb,null);                                 // "turn the legs red" recolours a creature's legs too
+ const legC=partCol('leg',limb,null);                                 // "turn the legs red" recolors a creature's legs too
  if(F.biped){leg(m,-F.lx,y,sw,F.lh,F.lw,legC);leg(m,F.lx,y,sw2,F.lh,F.lw,legC);}
  else{leg(m,-F.lx,y,F.lz+sw,F.lh,F.lw,legC);leg(m,F.lx,y,F.lz+sw2,F.lh,F.lw,legC);       // diagonal-pair trot
       leg(m,-F.lx,y,-F.lz+sw2,F.lh,F.lw,legC);leg(m,F.lx,y,-F.lz+sw,F.lh,F.lw,legC);}
@@ -1324,14 +1324,14 @@ function robot(t){
  if(act==='recharge')bob=Math.abs(Math.sin(ph*3))*.05;     // idle hum while docked
  if(act==='hide'||act==='sit'||act==='watch')crouch=-.3;
  if(act==='flop')crouch=-.34;                              // flopped down into the ball pit
- // Kid-chosen colour tints the pet; head and body can be recoloured SEPARATELY ("turn your head
- // blue", "turn the body red"), else both follow the whole-pet colour, then the creature's own
- // natural colour (a pig is pink, a cow white…), then the default synthwave.
+ // Kid-chosen color tints the pet; head and body can be recolored SEPARATELY ("turn your head
+ // blue", "turn the body red"), else both follow the whole-pet color, then the creature's own
+ // natural color (a pig is pink, a cow white…), then the default synthwave.
  const pc=petCol(t),Cf=(petForm!=='robot')&&(CREATURES[petForm]||CREATURES.dog);
  const body=partCol('body',Cf?Cf.body:MG,pc),head=partCol('head',Cf?Cf.head:CY,pc),limb=partCol('body',Cf?(Cf.limb||Cf.body):MG,pc);
- // Finer recolour zones ("turn the arms red", "green eyes"): each falls back to `limb` (arms/legs/
+ // Finer recolor zones ("turn the arms red", "green eyes"): each falls back to `limb` (arms/legs/
  // ears) or gold (eyes/mouth) when it has no override of its own — passing pc=null so the limb
- // fallback (which already folds in the whole-pet colour) isn't double-applied.
+ // fallback (which already folds in the whole-pet color) isn't double-applied.
  const armC=partCol('arm',limb,null),legC=partCol('leg',limb,null),earC=partCol('ear',limb,null),
        eyeC=partCol('eye',GD,null),mouthC=partCol('mouth',GD,null);
  const S=1.7*petScale;                                     // scale the pet up for the bigger room (× "make me bigger")
@@ -1342,7 +1342,7 @@ function robot(t){
  const onBed=room.bed&&Math.hypot(P.x-room.bed[0],P.z-room.bed[1])<2.2;
  if(onBed&&P.lie>0.01){base=base.slice();base[13]+=P.lie*0.95;} // raise onto the mattress (world-up)
  let m=M.scale(base,S,S,S),y=(bob+crouch+jumpY)*(1-P.lie*0.6);
- if(ropeTh>=0)drawRope(m,y+1.05,ropeTh,[1,1,1],1);         // the swinging jump rope (bright, contrasts any body colour)
+ if(ropeTh>=0)drawRope(m,y+1.05,ropeTh,[1,1,1],1);         // the swinging jump rope (bright, contrasts any body color)
  draw(gCirc,40,gl.LINE_LOOP,M.mul(vp,M.scale(M.trans(M.ident(),P.x,.02,P.z),.55*S,1,.55*S)),body,.5);
  if(petForm!=='robot'){drawAnimal(petForm,m,y,gp,ga,body,head,limb,t);
   if(petForm==='dragon'&&act==='fire')drawFire(m,y,ph);                    // flame jet from the snout, on command
@@ -1394,8 +1394,8 @@ function robot(t){
 // blocks off to one side, and the robot on a jetpack building an LLM-drafted voxel model of X,
 // block by block, layer by layer. All ephemeral (a page reload restores the room).
 const FIELD_GREEN=[.24,.8,.36],SKY=[.05,.08,.13];
-const VOX=0.32,STA_C=[0,-1],PILE=[9.5,4.5],SOURCE=[19,15],BUILD_S=90; // voxel size (tuned so a 48³ model stays in the field-camera frame, a touch larger & finer than the old 32³); statue centre; pile; quarry; target build seconds
-// Map a grid cell to the world, centred on the model's OWN bounds (so an off-centre model from the
+const VOX=0.32,STA_C=[0,-1],PILE=[9.5,4.5],SOURCE=[19,15],BUILD_S=90; // voxel size (tuned so a 48³ model stays in the field-camera frame, a touch larger & finer than the old 32³); statue center; pile; quarry; target build seconds
+// Map a grid cell to the world, centered on the model's OWN bounds (so an off-centre model from the
 // LLM still lands in the middle of the field) and resting on the ground (its lowest layer at y=0).
 function voxWorld(vx,vy,vz){const s=statue||{},cx=s.cx==null?11.5:s.cx,cz=s.cz==null?11.5:s.cz,y0=s.y0||0;
  return[STA_C[0]+(vx-cx)*VOX,(vy-y0)*VOX+VOX*0.5,STA_C[1]+(vz-cz)*VOX];}
@@ -1403,7 +1403,7 @@ function hexRGB(c){if(typeof c!=='string')return[.6,.63,.7];const s=c.replace('#
  if(s.length!==6)return[.6,.63,.7];const n=parseInt(s,16);if(isNaN(n))return[.6,.63,.7];
  return[((n>>16)&255)/255,((n>>8)&255)/255,(n&255)/255];}
 // The block pile the robot builds up during drafting (then grabs from to build the statue). Each
-// entry is [dx, y, dz, colour] relative to PILE; sorted ground-up so the heap grows from the base.
+// entry is [dx, y, dz, color] relative to PILE; sorted ground-up so the heap grows from the base.
 const PILE_BLOCKS=(()=>{const a=[],pal=[CY,MG,GD,OR,BL,RD];for(let i=0;i<44;i++){const r=Math.random(),
  ang=Math.random()*6.283,rad=r*1.7;a.push([Math.cos(ang)*rad,VOX*0.5+(1-r)*1.7*Math.random(),Math.sin(ang)*rad,pal[i%6]]);}
  a.sort((p,q)=>p[1]-q[1]);return a;})();
@@ -1428,7 +1428,7 @@ function startStatue(subject){
   .then(d=>{if(!statue||statue.subject!==mine)return;                 // a newer request superseded this one
    const vox=(d.voxels||[]).filter(v=>v&&v.x!=null&&v.y!=null&&v.z!=null);
    if(!vox.length){statue.state='failed';return;}
-   let mnx=99,mxx=-99,mnz=99,mxz=-99,mny=99;                        // centre the model + rest it on the ground
+   let mnx=99,mxx=-99,mnz=99,mxz=-99,mny=99;                        // center the model + rest it on the ground
    for(const v of vox){if(v.x<mnx)mnx=v.x;if(v.x>mxx)mxx=v.x;if(v.z<mnz)mnz=v.z;if(v.z>mxz)mxz=v.z;if(v.y<mny)mny=v.y;}
    statue.cx=(mnx+mxx)/2;statue.cz=(mnz+mxz)/2;statue.y0=mny;
    statue.carry=null;statue.pileN=Math.max(statue.pileN||0,10);      // freeze the gathered pile as the build source
@@ -1510,7 +1510,7 @@ function renderField(t,dt){
  sceneT=t;stepStatue(dt,t);
  drawField();drawPile();drawStatue();robot(t);updateBanners();
  bctx.clearRect(0,0,bcv.width,bcv.height);bctx.globalAlpha=.9;bctx.filter='blur(7px)';bctx.drawImage(cv,0,0,bcv.width,bcv.height);bctx.filter='none';}
-// Puff clouds: a little vapour cloud the pet lets off — greeny by the butt on a fart, pale by
+// Puff clouds: a little vapor cloud the pet lets off — greeny by the butt on a fart, pale by
 // the head on a burp. Each puff grows, drifts up and fades over ~1.5s; drawn as a cluster of
 // wireframe rings (same neon language as the ball), so it reads as a puff not a solid blob.
 let puffs=[];
@@ -1578,7 +1578,7 @@ function frame(ts){const dt=Math.min(.05,(ts-last)/1000||0);last=ts;const t=ts/1
   draw(gFloor,nFloor,gl.LINES,vp,colOf('floor',MG),gA);draw(gBack,nBack,gl.LINES,vp,colOf('walls',MG),bA);draw(gSide,nSide,gl.LINES,vp,colOf('walls',CY),bA*.5);
   drawObjects(t);
   robot(t);
-  drawPuffs(t);                                            // fart/burp vapour clouds, over the pet
+  drawPuffs(t);                                            // fart/burp vapor clouds, over the pet
   bctx.clearRect(0,0,bcv.width,bcv.height);bctx.globalAlpha=.9;bctx.filter='blur(7px)';bctx.drawImage(cv,0,0,bcv.width,bcv.height);bctx.filter='none';
  }
  requestAnimationFrame(frame);

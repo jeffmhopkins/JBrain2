@@ -55,7 +55,7 @@ typedef struct {
 
 void variants_reset(pool_memory_t *mem);
 
-/* Choose an action for this pool, honouring cooldowns. Returns an `action_t` (see rig.h),
+/* Choose an action for this pool, honoring cooldowns. Returns an `action_t` (see rig.h),
    as an int so this file need not depend on the rig.
 
    IT CAN NEVER FAIL. If every variant is cooling down the full pool is used rather than

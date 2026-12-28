@@ -1,6 +1,6 @@
 {
   "name": "relocation supersedes as a homeLocation state",
-  "description": "A move is a state change on schema.org homeLocation, not an event; a later correcting note supersedes the earlier city (SCD-2 close) and files a fact_conflict for review. This is the Denver->Boulder case from the owner's first real run, encoded as the behaviour a fixed prompt must produce. Lever B (ENTITY_GRAPH_INGEST_V2 §5): this clean state/relationship supersession now supersedes SILENTLY with retained history — no fact_conflict card is filed.",
+  "description": "A move is a state change on schema.org homeLocation, not an event; a later correcting note supersedes the earlier city (SCD-2 close) and files a fact_conflict for review. This is the Denver->Boulder case from the owner's first real run, encoded as the behavior a fixed prompt must produce. Lever B (ENTITY_GRAPH_INGEST_V2 §5): this clean state/relationship supersession now supersedes SILENTLY with retained history — no fact_conflict card is filed.",
   "steps": [
     {
       "domain": "general",

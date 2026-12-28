@@ -176,7 +176,7 @@ function genGraph(TARGET){
 }
 const {N,E,byId}=genGraph(150);
 const deg={};N.forEach(n=>deg[n.id]=0);E.forEach(([a,b])=>{deg[a]++;deg[b]++});
-// adjacency for neighbourhood highlight
+// adjacency for neighborhood highlight
 const adj={};N.forEach(n=>adj[n.id]=[]);E.forEach(([a,b])=>{adj[a].push(b);adj[b].push(a);});
 document.getElementById('countpill').textContent=`${N.length} entities · ${E.length} links`;
 
@@ -226,7 +226,7 @@ function computeFisheye(){
   }
 }
 
-// neighbourhood for selection highlight
+// neighborhood for selection highlight
 function ring1(id){const s=new Set([id]);for(const y of adj[id])s.add(y);return s;}
 const disabled=new Set();
 let litSet=null;
@@ -314,7 +314,7 @@ function fit(){let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const n of N){if(disabled.has(n
 const lockBtn=document.getElementById('lenslock'),lockLabel=document.getElementById('locklabel');
 lockBtn.onclick=()=>{lensLocked=!lensLocked;lockBtn.classList.toggle('on',lensLocked);lockLabel.textContent=lensLocked?'Lens locked':'Lock to node';render();};
 
-// ---- selection: focus ring + neighbourhood highlight + peek card ----------
+// ---- selection: focus ring + neighborhood highlight + peek card ----------
 function selectNode(id){selId=id;litSet=ring1(id);openPeek(id);render();}
 function clearSel(){selId=null;litSet=null;peek.classList.remove('on');render();}
 const peek=document.getElementById('peek');
@@ -322,7 +322,7 @@ function openPeek(id){const n=byId[id];document.getElementById('pt').textContent
   const pd=document.getElementById('pd');pd.style.background=`color-mix(in srgb,var(${TYPE[n.kind]}) 16%,transparent)`;pd.style.color=`var(${TYPE[n.kind]})`;pd.innerHTML=`<svg viewBox="0 0 24 24">${ICON[n.kind]||ICON.Thing}</svg>`;
   const rels=[];for(const[a,b,p]of E){if(a===id)rels.push([p,b]);else if(b===id)rels.push([p,a]);}
   document.getElementById('prels').innerHTML=rels.slice(0,16).map(([p,oid])=>{const o=byId[oid];return `<div class="rel" data-rel="${oid}"><span class="rdot" style="background:var(${TYPE[o.kind]})"></span><span class="pred">${p}</span><span style="flex:1"></span><span class="obj">${o.name}</span></div>`;}).join('');
-  // tap a relationship row → move lens onto that neighbour and select it
+  // tap a relationship row → move lens onto that neighbor and select it
   document.querySelectorAll('#prels .rel').forEach(r=>r.onclick=()=>{const oid=r.dataset.rel;const o=byId[oid];lensWX=o.x;lensWY=o.y;selectNode(oid);});
   peek.classList.add('on');}
 document.getElementById('pclose').onclick=()=>{peek.classList.remove('on');};

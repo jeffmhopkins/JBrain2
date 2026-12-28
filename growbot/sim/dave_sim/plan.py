@@ -2,7 +2,7 @@
 scenario scores a wander by. Cheap enough for every run: a ten-minute wander in the house
 replays nothing, where the onlooker video re-renders every pose.
 
-The path is coloured by speed over the last second, arrows show which way his camera faced
+The path is colored by speed over the last second, arrows show which way his camera faced
 every few seconds, and each reply that said something is a numbered dot where he was when
 it reached the page.
 """
@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from dave_sim.run import Sim
 
-PX = 110  # pixels per metre
+PX = 110  # pixels per meter
 PAD = 16
 # Speed scale's top, cm/s: the trained forward walks about 3 to 5 in the sim.
 TOP_CM_S = 8.0
@@ -282,7 +282,7 @@ def svg(sim: Sim) -> str:
 
 def _grid_overlay(sim: Sim, P: Any) -> list[str]:
     """His occupancy grid over the true plan: floor he has seen free in green, what he has
-    seen standing in dark purple, and his labelled things as dots. On a fed pose his map's
+    seen standing in dark purple, and his labeled things as dots. On a fed pose his map's
     frame is the sim's, so no alignment is needed. Free cells are drawn as runs along each
     row, which keeps a house's picture small."""
     g = getattr(sim, "dave_grid", None)

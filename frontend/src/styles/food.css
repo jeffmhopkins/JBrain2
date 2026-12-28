@@ -168,7 +168,7 @@
     animation: none;
   }
 }
-/* The docked bar (health-tabs/logging-flow.html frame 3): four labelled columns on a
+/* The docked bar (health-tabs/logging-flow.html frame 3): four labeled columns on a
    full-width glass bar, Photo filled. Clear of the gesture handle; the list fades out under it. */
 .food-dock-fade {
   position: absolute;
@@ -500,7 +500,7 @@
   opacity: 0;
   transition: opacity 0.15s;
 }
-/* Hidden until its first frame plays, or a WebView stretches its grey poster over it. */
+/* Hidden until its first frame plays, or a WebView stretches its gray poster over it. */
 .photo-camera video.on {
   opacity: 1;
 }
@@ -1518,7 +1518,7 @@
   background: color-mix(in srgb, var(--text) 4%, transparent);
 }
 
-/* The night sheet: a lane per stage, joined where the stage changes; colours as the card's bar. */
+/* The night sheet: a lane per stage, joined where the stage changes; colors as the card's bar. */
 .sn {
   display: flex;
   flex-direction: column;
@@ -1765,7 +1765,7 @@ button.food-est-note {
   cursor: pointer;
 }
 /* Jerv's sleep cards in chat (SleepChatCard.tsx): one compact card per question, in the Today
-   tab's stage colours with Trends' Glow. */
+   tab's stage colors with Trends' Glow. */
 .slc {
   padding: 12px 14px;
   margin: 4px 0;
@@ -2494,7 +2494,7 @@ button.food-est-note {
   cursor: pointer;
 }
 
-/* The stand-in for a meal photo (FoodIcon): the glyph in its family's word colour on that
+/* The stand-in for a meal photo (FoodIcon): the glyph in its family's word color on that
    family's tint, so a drink reads apart from a meal before the name does. Last in the file so
    it overrides the photo boxes' neutral background. */
 .food-ico {

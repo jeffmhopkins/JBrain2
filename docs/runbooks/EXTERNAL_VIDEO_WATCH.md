@@ -39,7 +39,7 @@ A Task is just a saved jerv prompt on a schedule; the agent loop does discovery 
 > look at *one still* (e.g. "what module is on screen at 2:44?"), jerv uses **`grab_frame`** (a
 > URL or attachment + a `seek`), which returns a reusable image it can then `analyze_image` or
 > `compare_images` — the companion to the corpus tools (docs/plans/VIDEO_IMAGE_TOOLS_PLAN.md).
-> A single-frame grab now honours `seek` (a fix for the `analyze_stream` single-mode bug that
+> A single-frame grab now honors `seek` (a fix for the `analyze_stream` single-mode bug that
 > always sampled t=0 and returned a black intro frame).
 
 ## Create the Task
@@ -52,7 +52,7 @@ In the Tasks UI (or `POST /api/tasks`): persona **jerv**, a **repeat** schedule 
 > description teaser, and format tags — use those to pick the ones that are clear **news or
 > update-style** episodes and **skip** anything tagged `was live` (livestream re-uploads) or
 > `Short?`, plus clips and off-topic uploads. For each you pick, call `analyze_stream` on the URL
-> in **full** mode to add it to my library. Analyse at most **5** this run; the rest are caught
+> in **full** mode to add it to my library. Analyze at most **5** this run; the rest are caught
 > next run. Don't re-analyse anything — the channel action already excludes what's in the library.
 >
 > Watched channels:

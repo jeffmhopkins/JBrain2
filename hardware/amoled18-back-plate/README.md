@@ -17,7 +17,7 @@ with the original four screw positions, and has grip ribs so small hands don't d
 | ![The recommended back plate (103035, 1000 mAh) in orange, the pet on its screen](renders/hero-plate-orange.jpg) | ![The same back plate in black](renders/hero-plate-black.jpg) |
 
 *Rendered from the model, with Waveshare's 3D model of the board and the firmware's own pet on the
-glass, in orange and in black. Print it in any colour.*
+glass, in orange and in black. Print it in any color.*
 
 ## Pick a version
 

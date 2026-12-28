@@ -73,7 +73,7 @@ clock_face_t clock_face(bool night_on, uint16_t from, uint16_t to, uint8_t color
     static const clock_face_t NIGHT[] = {
         {0xB23A3A, 140, 98, true}, /* red, 55% */
         {0xA47A3E, 128, 89, true}, /* amber, 50% */
-        {0x6E7178, 140, 98, true}, /* grey, 55% */
+        {0x6E7178, 140, 98, true}, /* gray, 55% */
     };
     if (!force_night && !(night_on && min_window_contains(now_min, from, to)))
         return (clock_face_t){UI_C_TEXT, 255, 140, false};

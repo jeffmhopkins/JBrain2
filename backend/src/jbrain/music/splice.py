@@ -45,12 +45,12 @@ class Spliced:
 
 
 def quarters_per_bar(metre: str) -> int:
-    """Quarter-note beats in a bar of the stored metre: the stored BPM counts quarters (the
+    """Quarter-note beats in a bar of the stored meter: the stored BPM counts quarters (the
     score's `Q:1/4=`), so 6/8 is three of them, not six."""
     try:
         beats = int(metre)
     except ValueError as exc:
-        raise SpliceError(f"The song's metre {metre!r} has no bar grid to cut on.") from exc
+        raise SpliceError(f"The song's meter {metre!r} has no bar grid to cut on.") from exc
     return 3 if beats == 6 else beats
 
 
@@ -132,7 +132,7 @@ def extend(original: bytes, take: bytes, *, bpm: float, from_s: float) -> Splice
 def _seam(
     out: np.ndarray, first: np.ndarray, second: np.ndarray, at: int, half: int, *, into_take: bool
 ) -> None:
-    """An equal-power crossfade centred on `at`, from the original into the take or back."""
+    """An equal-power crossfade centered on `at`, from the original into the take or back."""
     a, b = max(0, at - half), min(len(out), len(second), at + half)
     if b <= a:
         return

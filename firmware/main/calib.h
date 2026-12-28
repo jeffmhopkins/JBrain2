@@ -6,8 +6,8 @@
 /* TOUCH CALIBRATION: a grid of targets, and a piecewise-linear correction built from them.
  *
  * THE SYMPTOM THIS EXISTS FOR, in the owner's words: the middle of the panel is "pretty dead
- * on" and the outer 20% is skewed. That is the ordinary edge behaviour of these controllers —
- * the sensed position compresses toward the centre as you approach the bezel — and it is
+ * on" and the outer 20% is skewed. That is the ordinary edge behavior of these controllers —
+ * the sensed position compresses toward the center as you approach the bezel — and it is
  * exactly what a fixed scale factor cannot fix, because the error is zero in the middle and
  * grows outward. A correction with KNOTS, fitted to measurements, can.
  *
@@ -48,7 +48,7 @@ extern const float CAL_FRAC[CAL_KNOTS];
 /* REPEATED SAMPLES PER TARGET, because one tap is not a measurement.
  *
  * The owner's observation: where a tap lands moves with how much fingertip goes down. On a
- * 1.8" panel a millimetre of contact-patch drift is about eleven pixels, so a single reading
+ * 1.8" panel a millimeter of contact-patch drift is about eleven pixels, so a single reading
  * carries more noise than the edge error the whole routine exists to remove. Taking several
  * and requiring them to AGREE is what turns a tap into a measurement.
  *
@@ -60,7 +60,7 @@ extern const float CAL_FRAC[CAL_KNOTS];
  * — with a cap, because a target that will not settle must not trap them on it forever. */
 #define CAL_SAMPLES_MIN 3
 #define CAL_SAMPLES_MAX 6
-/* Raw units of disagreement tolerated across the samples for a target. Roughly a millimetre
+/* Raw units of disagreement tolerated across the samples for a target. Roughly a millimeter
    on this panel: tight enough that it is really the same spot, loose enough that an adult
    tapping normally reaches it. */
 #define CAL_SPREAD_MAX 14
@@ -111,7 +111,7 @@ void calib_apply(const calib_t *c, int raw_x, int raw_y, int *sx, int *sy);
 bool calib_build(const int16_t mx[CAL_KNOTS][CAL_KNOTS], const int16_t my[CAL_KNOTS][CAL_KNOTS],
                  calib_t *out);
 
-/* Serialise to a fixed little-endian blob for NVS, and back. Returns bytes written/read. */
+/* Serialize to a fixed little-endian blob for NVS, and back. Returns bytes written/read. */
 #define CAL_BLOB_BYTES (2 + CAL_KNOTS * 4)
 int calib_save(const calib_t *c, uint8_t *buf, int cap);
 bool calib_load(const uint8_t *buf, int len, calib_t *out);

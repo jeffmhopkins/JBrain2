@@ -309,7 +309,7 @@ async def test_a_paint_whose_warm_loaded_nothing_is_slow_not_cold() -> None:
     r.sleep = 5
     with pytest.raises(Refused) as got:
         await painter.paint(Ask.of(picture="a"), face="ember", kid=True, budget_s=0.05)
-    # Its own load was cancelled with it, so nothing loads on for the next dream.
+    # Its own load was canceled with it, so nothing loads on for the next dream.
     assert got.value.why == "slow" and r.warms == 1
 
 

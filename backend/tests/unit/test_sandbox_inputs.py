@@ -3,6 +3,7 @@ resolves to its stored bytes under a short name, and an upload only from its own
 
 from __future__ import annotations
 
+import io
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -58,7 +59,9 @@ class _Blobs:
 
     def path_for(self, sha: str) -> Any:
         size = len(self.data[sha]) if sha in self.data else None
-        return SimpleNamespace(stat=lambda: _stat(size))
+        return SimpleNamespace(
+            stat=lambda: _stat(size), open=lambda _mode: io.BytesIO(self.data[sha])
+        )
 
 
 def _stat(size: int | None) -> Any:
@@ -104,7 +107,11 @@ def _no_rls(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _fetch(blobs: _Blobs | None = None) -> sandbox_inputs.ArtifactFetch:
-    return sandbox_inputs.artifact_inputs(
+    return sandbox_inputs.artifact_inputs(**_repos(blobs))
+
+
+def _repos(blobs: _Blobs | None = None) -> dict[str, Any]:
+    return dict(
         maker=cast(Any, None),
         blobs=cast(Any, blobs or _Blobs()),
         images=cast(Any, _ByPrefix(SimpleNamespace(id=IMG, blob_sha256="img"))),
@@ -218,7 +225,35 @@ async def test_a_file_too_big_for_the_run_is_refused_before_it_is_read() -> None
 
     blobs = _Counting()
     out = await _fetch(blobs)(_ctx(), "genvideo:33333333", 3)
-    assert "too big for what this run has left" in str(out) and _Counting.reads == 0
+    assert out == "artifacts: genvideo:33333333 is 9 bytes, over the 3 bytes this call can take."
+    assert _Counting.reads == 0
+
+
+def test_a_refusal_names_the_callers_own_cap() -> None:
+    """The Parents TV, 2026-12-27: every refusal said "64 MB in all", run_python's budget, so
+    jerv told the owner a cast takes 64 MB. The cap named is the one the caller asked for."""
+    big = sandbox_inputs._TooBig(542_378_101, 512 * 2**20)
+    assert big.words("genvideo:e851193a") == (
+        "artifacts: genvideo:e851193a is 518 MB, over the 512 MB this call can take."
+    )
+
+
+async def test_a_file_is_found_where_the_store_keeps_it_and_never_read() -> None:
+    class _Counting(_Blobs):
+        reads = 0
+
+        async def get(self, sha: str) -> bytes:
+            type(self).reads += 1
+            return await super().get(sha)
+
+    blobs = _Counting()
+    files = sandbox_inputs.artifact_files(**_repos(blobs))
+    got = await files(_ctx(), "genvideo:33333333", BIG)
+    assert not isinstance(got, str)
+    ((name, path),) = got
+    assert name == "video-33333333.mp4" and path.stat().st_size == len(b"mp4 bytes")
+    assert _Counting.reads == 0
+    assert "over the 3 bytes" in str(await files(_ctx(), "genvideo:33333333", 3))
 
 
 async def test_a_missing_file_says_so() -> None:

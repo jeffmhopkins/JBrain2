@@ -132,7 +132,7 @@ def test_open_ended_falls_through_to_the_llm() -> None:
 
 def test_turn_object_recolors_that_object_not_the_robot() -> None:
     # "turn X <color>" with a named room thing → a recolor intent carrying the target; a bare
-    # color with no target still recolours the robot (the original behavior).
+    # color with no target still recolors the robot (the original behavior).
     for phrase, target, color in [
         ("turn the floor blue", "floor", "blue"),
         ("make the walls green", "walls", "green"),
@@ -166,7 +166,7 @@ def test_make_bigger_smaller_normal_resizes_a_target_or_the_robot() -> None:
 
 
 def test_finer_part_recolour_zones() -> None:
-    # Arms, legs, ears, eyes and mouth each recolour as their own zone (like head/body).
+    # Arms, legs, ears, eyes and mouth each recolor as their own zone (like head/body).
     for phrase, target in [
         ("turn the arms red", "arm"),
         ("make the legs blue", "leg"),
@@ -179,7 +179,7 @@ def test_finer_part_recolour_zones() -> None:
 
 
 def test_head_body_are_recolour_targets_and_forms_need_a_transform_verb() -> None:
-    # The robot's two zones recolour separately from the whole pet.
+    # The robot's two zones recolor separately from the whole pet.
     for phrase, target in [("turn your head blue", "head"), ("turn the tummy red", "body")]:
         i = _c(phrase)
         assert i.kind == "recolor" and i.target == target, phrase

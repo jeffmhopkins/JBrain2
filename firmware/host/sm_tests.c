@@ -623,7 +623,7 @@ static void lift(void)
 }
 
 /* One gesture: a finger lands where nothing is (the old harness's swipe carried no point),
-   travels for a frame, is recognised as a swipe, and lifts. */
+   travels for a frame, is recognized as a swipe, and lifts. */
 static void swipe(int dir)
 {
     w.down = true;
@@ -795,7 +795,7 @@ static void test_the_grid_is_modal_and_outranks_everything(void)
     world_reset();
     offer_from(true);
     arrive("m2", false);
-    run_ms(POPUP_BIG_MS + 400); /* a badge, so the pet centre is the pet */
+    run_ms(POPUP_BIG_MS + 400); /* a badge, so the pet center is the pet */
     CHECK(w.sm.offer.up && !w.out.view.offer, "the offer is kept, hidden behind the notice");
     press_at(CENTRE_X, CENTRE_Y);
     run_ms(HOLD_TALK_MS + 100);
@@ -827,7 +827,7 @@ static void test_the_notice_is_tappable_only_in_one_quadrant_today(void)
     int b[4];
     sm_notice_box(0, FACE_H, true, b);
     CHECK(b[0] == 36 && b[1] == 117 && b[2] == 332 && b[3] == 331,
-          "296x214 centred on the 368x448 frame");
+          "296x214 centered on the 368x448 frame");
     CHECK(target_at(120, 150) == SM_T_NOTICE, "the left of the notice plays it");
     CHECK(target_at(250, 150) == SM_T_NOTICE, "and the right of it too");
     CHECK(target_at(10, 20) != SM_T_NOTICE, "while bare black above the box is not a notice press");
@@ -1128,7 +1128,7 @@ static void test_a_swipe_is_not_also_a_hold(void)
     const bool two[2] = {true, false};
     queue_is(2, two);
     step();
-    run_ms(POPUP_BIG_MS + 400); /* a badge: the pet centre is the pet */
+    run_ms(POPUP_BIG_MS + 400); /* a badge: the pet center is the pet */
     press_at(CENTRE_X, CENTRE_Y);
     w.swipe = 1;
     step();
@@ -2202,7 +2202,7 @@ static void test_grid_cancel_bounce_does_not_replay(void)
     run_ms(REPEAT_MS);
     open_grid();
     tap_at(FACE_W / 4, FACE_H * 3 / 4 + 30); /* the cancel cell, over the AGAIN disc */
-    CHECK(w.sm.mode == SM_PET && w.out.view.offer, "cancelled, back to the standing pair");
+    CHECK(w.sm.mode == SM_PET && w.out.view.offer, "canceled, back to the standing pair");
     tap_at(FACE_W / 4, FACE_H * 3 / 4 + 30);
     CHECK(w.sm.mode == SM_PET && plays() == 1, "the bounce does not replay an old message");
 }
@@ -2330,7 +2330,7 @@ static void test_hold_at_pet_centre_standing_offer_opens_grid(void)
     run_ms(REPEAT_MS);
     press_at(CENTRE_X, CENTRE_Y);
     run_ms(HOLD_TALK_MS + 100);
-    CHECK(w.sm.mode == SM_GRID, "a standing pair: the centre is the pet, and a hold opens the menu");
+    CHECK(w.sm.mode == SM_GRID, "a standing pair: the center is the pet, and a hold opens the menu");
     CHECK(w.sm.offer.up, "the offer survives the grid");
 }
 

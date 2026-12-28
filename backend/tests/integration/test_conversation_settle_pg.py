@@ -30,7 +30,7 @@ file asserts are one distinction, and it is the wave:
 - a pass that closed one retracts what the reading no longer names — including when the
   reading names nothing at all, which is the model saying the note says nothing.
 
-And four refusals, each of which lands on the pre-R3 behaviour rather than on data loss:
+And four refusals, each of which lands on the pre-R3 behavior rather than on data loss:
 a pass that did not end cleanly, a CLAMPED reading (a prefix of the note — sweeping it
 retracts the tail), a THIRD-PARTY reading (a stranger's words may cause a fact and never
 a retraction), and a pass with no reading at all.

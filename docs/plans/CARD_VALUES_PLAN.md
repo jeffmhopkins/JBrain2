@@ -24,7 +24,7 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
 - **Frames** (`media.sample_frames_at`): every frame at 6 fps, long side 1280, no dedup.
 - **Stills** (`cards/frames.py`): mean frame-to-frame change on a 160 px gray copy finds the
   moments a card is held (calm relative to the clip's own spread), and a Laplacian variance
-  over the frame's middle picks the sharpest frame of each. Neighbouring picks that hash alike
+  over the frame's middle picks the sharpest frame of each. Neighboring picks that hash alike
   are the same card. No model call, well under a second per minute of video. The empty table
   between cards can also be a still; the read finds no card there. The "same card" check hashes
   the frame's middle, not the whole frame, since cards slid into one spot share an outline.
@@ -46,7 +46,7 @@ reads ─flatten─▶ card crops ─unsure number? enlarged strip re-read─▶
   otherwise the card comes back with candidates and a reason, which is the question the owner
   is asked (the 054/064 Mewtwo comes back as "no printing has that number", 30th-064 first).
   The value shown is the near-mint market price scaled by condition (LP 0.8, MP 0.6, HP 0.4),
-  labelled an estimate. The total is in dollars: a card priced only by Cardmarket (euros) is
+  labeled an estimate. The total is in dollars: a card priced only by Cardmarket (euros) is
   listed in euros and left out of it. Text that does not look like a card name is never sent.
   Cards of another game (the UNO promos) get no catalog price.
 - **Same card twice** is kept once, from its surest read, with how many times it was seen.

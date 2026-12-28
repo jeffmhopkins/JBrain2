@@ -1,9 +1,9 @@
 // JHealth (docs/plans/FOOD_TRACKER_PLAN.md F1-F4; binding mocks docs/mocks/food-tracker/
 // and its health-tabs/): three tabs, Today / Trends / Log, over the docked bar (Weight,
-// Favourites, Type, Photo). Today is F1's page (mock B with A's sheets). A photo or a typed
+// Favorites, Type, Photo). Today is F1's page (mock B with A's sheets). A photo or a typed
 // meal goes to the box at once and is counted there, but it is logged only when the owner
 // approves the count; until then it waits on Today as Needs review, so leaving loses nothing.
-// A logged meal can be starred (or held) to save it as a favourite, logged again in one tap.
+// A logged meal can be starred (or held) to save it as a favorite, logged again in one tap.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, foodPhotoUrl } from "../api/client";
@@ -62,7 +62,7 @@ const PENDING = "pending-";
 const BUSY_RETRIES = 5;
 /** What the box refuses for what was sent rather than for being unreachable. */
 const REFUSED_SEND = new Set([413, 415, 422]);
-// A held press on a logged meal opens Make a favourite; MealsCard owns the timing.
+// A held press on a logged meal opens Make a favorite; MealsCard owns the timing.
 export { LONG_PRESS_MS } from "../food/MealsCard";
 export const TOAST_MS = 6000;
 
@@ -141,7 +141,7 @@ function blankMeal(id: string, eatenAt: string): Meal {
   };
 }
 
-/** The box's own rule (backend food/logic.py `meal_label`), so the optimistic row is labelled
+/** The box's own rule (backend food/logic.py `meal_label`), so the optimistic row is labeled
  *  as the saved meal will be. */
 export function guessLabel(at: Date): Meal["meal_label"] {
   const minute = at.getHours() * 60 + at.getMinutes();
@@ -558,7 +558,7 @@ export function FoodScreen({
     await api.foodCreateFavourite(meal.id, name);
     setSheet(null);
     loadFavourites();
-    say({ text: `Saved "${name}" as a favourite` });
+    say({ text: `Saved "${name}" as a favorite` });
   }
 
   /** Move a meal to when it was eaten; Today follows it to that day. */

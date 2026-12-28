@@ -1,4 +1,4 @@
-# Waveshare's STEP -> GLB, keeping the STEP's per-face colours as glTF materials.
+# Waveshare's STEP -> GLB, keeping the STEP's per-face colors as glTF materials.
 # Usage: python step2glb.py <in.stp> <out.glb>
 import sys
 

@@ -40,7 +40,7 @@ const PLAY: { action: PetCommand["action"]; ico: string; label: string }[] = [
   { action: "burp", ico: "🫧", label: "Burp!" },
 ];
 
-// The color swatches — each recolours the robot on both surfaces. Names mirror the
+// The color swatches — each recolors the robot on both surfaces. Names mirror the
 // backend `PET_COLORS`; the hex here is the swatch face only (not the neon wall palette).
 const COLORS: { name: string; label: string; hex: string }[] = [
   // "default" restores the pet's original synthwave look (magenta + cyan).

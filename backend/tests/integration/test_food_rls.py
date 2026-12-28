@@ -279,7 +279,7 @@ async def test_moving_a_meal_carries_its_items(maker: async_sessionmaker) -> Non
 
 
 async def test_a_health_line_cannot_join_a_general_favourite(maker: async_sessionmaker) -> None:
-    """As a meal's lines: the composite key holds a favourite's line to its domain."""
+    """As a meal's lines: the composite key holds a favorite's line to its domain."""
     ids = await seed_tracker(maker)
     with pytest.raises(IntegrityError):
         async with scoped_session(maker, OWNER) as s:

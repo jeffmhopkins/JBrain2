@@ -1239,7 +1239,7 @@ async def test_an_enumerated_reply_reaches_the_note_with_every_word_he_typed(
         maker, owner, await _conversation(maker, owner, note_id), QUESTION
     )
 
-    enumerated = "Two options:\nA: the cardiologist\nB: the paediatrician"
+    enumerated = "Two options:\nA: the cardiologist\nB: the pediatrician"
     reply = await record_owner_reply(
         maker,
         SqlNotesRepo(maker),

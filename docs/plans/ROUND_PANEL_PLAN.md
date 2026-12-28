@@ -3,7 +3,7 @@
 > **Status:** In progress · **Last verified:** 2026-12-25 · **Waves:** R1✅ R2🟡 R3🟡
 
 The owner has several Waveshare **ESP32-S3-Touch-AMOLED-1.75** boards (a 466 × 466 round AMOLED
-in an aluminium puck) and wants the twins' panel software on them, flashed the way the twins'
+in an aluminum puck) and wants the twins' panel software on them, flashed the way the twins'
 panels are: plugged into the box's USB and flashed from the PWA's Flash tab, then kept current
 over the air. The owner picked the round layout on 2026-12-24: layout **C, "Round edition"**, of
 `../mocks/jpanel-round/`.
@@ -23,7 +23,7 @@ PA enable (46). What differs:
 | Panel reset | expander pins 0-2 | GPIO 39 on the 1.75; the 1.75C's is GPIO 1, not yet driven (its power-on reset does the job) |
 | Touch | CST820 at 0x15 (V2; V1 is FT3168) | CST9217 at 0x5A, INT 11, RST 40 (GPIO 2 on the 1.75C, not yet driven), both axes mirrored |
 | I2S MCLK | GPIO 16 | GPIO 42 on the 1.75, GPIO 16 on the 1.75C (chosen at boot by whether an expander answers at 0x20) |
-| Microphones | one, analogue into the ES8311 | two, on an ES7210 on DIN 10 (plain I2S with two mics selected) |
+| Microphones | one, analog into the ES8311 | two, on an ES7210 on DIN 10 (plain I2S with two mics selected) |
 | Expander | panel reset and enable lines | 1.75: TCA9554 at 0x20, PWR sense on pin 4; 1.75C: none |
 
 So the round board is the same firmware with a board switch (`firmware/main/board.h`,
@@ -34,7 +34,7 @@ twins reaches the round boards in the same release.
 
 ## The round edition (layout C)
 
-The 368 × 448 frame is drawn **pixel for pixel**, centred in the 466 square: 49 px of margin
+The 368 × 448 frame is drawn **pixel for pixel**, centered in the 466 square: 49 px of margin
 either side and 9 above and below, so the blit is a straight copy at an offset and nothing is
 resampled. A circle hides only the frame's top corners, and `rim.c` moves what sits there. The
 game score sits top-left, LISTENING (and its dot) and BEST/LEVEL sit top-right. Each
@@ -77,6 +77,6 @@ who-menu and the pet all fit unmoved.
   to read off the board: centring, brightness, and whether a power-off on USB cuts the rails. The rest, as
   planned: The facts the documents cannot settle, read off the first
   unit: four corner taps for the touch mirroring (the C6's CST9220 needed a different mapping
-  than the vendor's), the image sitting centred (the gap), runtime brightness, the PWR button
+  than the vendor's), the image sitting centered (the gap), runtime brightness, the PWR button
   (AXP PEK, or expander pin 4), and the IMU's axes for the lean and the games. Then this plan
   archives.

@@ -35,7 +35,7 @@ export interface LightboxItem {
  *
  *  Given `items` (a chat's Artifacts shelf, owner 2026-12-14), it is a gallery: a
  *  sideways swipe at fit scale, the arrow keys or the side buttons page to the
- *  neighbouring still, in the list's order and without wrapping, and a counter says
+ *  neighboring still, in the list's order and without wrapping, and a counter says
  *  where you are. Zoomed in, one finger pans instead, as before. */
 export function Lightbox({
   src,
@@ -62,7 +62,7 @@ export function Lightbox({
   const shown = gallery ? (gallery[index] ?? { src, alt }) : { src, alt };
   const [t, setT] = useState<Transform>(IDENTITY);
   // The one-finger swipe in progress at fit scale: where it began and how far it has
-  // travelled, so the image follows the finger before it pages or closes.
+  // traveled, so the image follows the finger before it pages or closes.
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [drag, setDrag] = useState({ x: 0, y: 0 });
   // Eases the image home after a swipe that didn't page or close. Off for every other

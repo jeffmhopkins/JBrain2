@@ -193,7 +193,7 @@ def _raw(rows: list[tuple[int, float, float, float, float, float, int, float]]) 
 
 def test_decode_places_an_anchor_on_its_grid() -> None:
     mod = _sidecar()
-    # Anchor 53 on the stride-8 grid (52 cells a row) is cell (1, 1): centre 8 + 0.5 * 8.
+    # Anchor 53 on the stride-8 grid (52 cells a row) is cell (1, 1): center 8 + 0.5 * 8.
     rows = mod.decode(_raw([(53, 0.5, 0.5, 0.0, 0.0, 1.0, 0, 1.0)])[0])
     assert rows[53, :4].tolist() == pytest.approx([12.0, 12.0, 8.0, 8.0])
     assert len(mod._GRID) == 3549

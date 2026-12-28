@@ -313,7 +313,7 @@ export interface WatchState {
   /** When it was paused, and the widget's last good run (a failing watch's "last good"). */
   paused_at?: string | null;
   last_ok_at?: string | null;
-  /** Whether its newest push was on the owner's day: the one rule amber is coloured by. */
+  /** Whether its newest push was on the owner's day: the one rule amber is colored by. */
   pushed_today?: boolean;
 }
 
@@ -341,7 +341,7 @@ export interface BoxWatch {
   last_push_line?: string | null;
   paused_at?: string | null;
   last_ok_at?: string | null;
-  /** Whether its newest push was on the owner's day: the one rule amber is coloured by. */
+  /** Whether its newest push was on the owner's day: the one rule amber is colored by. */
   pushed_today?: boolean;
 }
 
@@ -2540,7 +2540,7 @@ export type FollowClass = "person" | "vehicle" | "animal";
 export interface FollowRule {
   enabled: boolean;
   classes: FollowClass[];
-  /** smooth: small moves keep it centred; views: a jump to the nearest saved view. */
+  /** smooth: small moves keep it centered; views: a jump to the nearest saved view. */
   mode: "smooth" | "views";
   max_follow_s: number;
   /** Nothing followed seen for this long: back to the watch view. */
@@ -5098,7 +5098,7 @@ export interface PetState {
 }
 
 /** A kid play-button (each expands to a canned script), `say` (freeform → talk brain),
- * `color` (recolour from the phone palette), or the parent `move` (send the pet to a raw
+ * `color` (recolor from the phone palette), or the parent `move` (send the pet to a raw
  * floor point). */
 export type PetAction =
   | "dance"
@@ -15266,7 +15266,7 @@ export const api = {
     await request(`/api/food/favourites/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
-  /** Log a favourite now, with no review; the meal it returns is what Undo deletes. */
+  /** Log a favorite now, with no review; the meal it returns is what Undo deletes. */
   async foodLogFavourite(
     id: string,
     entry: { client_id: string; eaten_at?: string; tz_offset_minutes: number },

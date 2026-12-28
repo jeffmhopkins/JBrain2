@@ -3196,7 +3196,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # their tasks (bounded) before disposing the engine: their cancel-cleanup runs the
         # run-log close inline, which opens a fresh pooled session — so the pool must
         # outlive it, or the close races a dead engine and strands the run in 'running'.
-        # A Coder turn is DETACHED, never cancelled: it goes on in its sandbox, and the next
+        # A Coder turn is DETACHED, never canceled: it goes on in its sandbox, and the next
         # api process reattaches to it (CODER_SESSIONS_PLAN §3 step 7).
         coder_runner = getattr(app.state, "coder_runner", None)
         tasks = coder_runner.detach_all() if coder_runner is not None else []

@@ -61,7 +61,7 @@ Speak = Callable[[str], Awaitable[bytes]]
 
 
 def _cancelling() -> bool:
-    """Whether this task itself is being cancelled (a shutdown), not only its listen."""
+    """Whether this task itself is being canceled (a shutdown), not only its listen."""
     task = asyncio.current_task()
     return task is not None and task.cancelling() > 0
 
@@ -496,10 +496,10 @@ class DoorTalks:
         for task in tasks:
             task.cancel()
         for task in tasks:
-            # Each has finished its own record; a cancelled task's error is expected here.
+            # Each has finished its own record; a canceled task's error is expected here.
             with contextlib.suppress(BaseException):
                 await task
-        # A task cancelled before it first ran never reached its own finish.
+        # A task canceled before it first ran never reached its own finish.
         for live in list(self._live.values()):
             if self._live.pop(live.camera.id, None) is live:
                 await self._finish(live, "stopped")

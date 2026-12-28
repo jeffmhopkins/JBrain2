@@ -285,7 +285,7 @@ void tk_steps_summary(const tk_steps_t *s, uint32_t ms, char *out, size_t cap);
  * sample was written. Now the audio task opens the codec, turns the amp on and writes silence,
  * and the speech starts only once the amp has had TK_SPK_SETTLE_MS AND the ring holds
  * TK_SPK_START_BYTES (or nothing more is coming). An underrun mid-reply — the box still
- * synthesising the next sentence — re-arms the fill half: a pause between sentences, never a
+ * synthesizing the next sentence — re-arms the fill half: a pause between sentences, never a
  * stutter. Playback ends with TK_SPK_TAIL_MS of silence so the DMA's last buffers reach the
  * speaker before the amp goes off. */
 #define TK_SPK_SETTLE_MS 200
@@ -309,8 +309,8 @@ uint32_t tk_ring_bytes(tk_kind_t kind);
 /* A talk's ring once its spoken reply starts (0.0.22): the microphone is done with it, so the
  * half second it kept for the upload's connection is slack nothing uses, and the reply is played
  * through a play's 6 KB, shrunk in place. What the speaker has ahead of it is the same either way
- * — the box's own TCP buffers hold a synthesised sentence the ring has no room for yet, and a
- * pause comes only when the box has not synthesised the next one — except across a radio stall
+ * — the box's own TCP buffers hold a synthesized sentence the ring has no room for yet, and a
+ * pause comes only when the box has not synthesized the next one — except across a radio stall
  * longer than the ring and the receive window, the margin plays have run on since 0.0.18. This is
  * what lifts a talk's low to a play's (README "What 0.0.22 adds", the heap). */
 uint32_t tk_reply_ring_bytes(uint32_t held);

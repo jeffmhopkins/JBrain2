@@ -46,7 +46,7 @@ export interface Meal {
   /** False once its note carries clarification answers, or a waiting meal moved out of the
    *  food log: the box refuses a retext (409), so the sheet offers none. */
   note_editable?: boolean;
-  /** Logged from a favourite: Today marks it with a star. */
+  /** Logged from a favorite: Today marks it with a star. */
   favourite?: boolean;
 }
 

@@ -289,14 +289,14 @@ is the natural carrier (an open question for the box side).
 
 - **The face** is the mock's: a giant 24-hour time in Montserrat Bold at 124 px — a generated
   font, not 48 px scaled — with the **day and date** ("Mon 12 Oct", en-GB short) 40 px from the
-  bottom at the face's colour and lower opacity. Its switch is on the Clock → alarms page, on by
+  bottom at the face's color and lower opacity. Its switch is on the Clock → alarms page, on by
   default, saved.
 - **The night clock**: inside the night hours (21:30–06:30 by default) the digits drop to the
-  chosen colour (red by default, amber, grey) at the mock's opacity, and the date dims with them.
-  On/off and colour are saved switches on the alarms page. The hours are not settable yet (the
+  chosen color (red by default, amber, gray) at the mock's opacity, and the date dims with them.
+  On/off and color are saved switches on the alarms page. The hours are not settable yet (the
   PWA editor is a later wave), and the page says so.
 - **The corner badge** (plan §2): while the face is up, a notice or an unheard message from a
-  person waits as a bell and a count in the top-right corner, in the night colour at night (full
+  person waits as a bell and a count in the top-right corner, in the night color at night (full
   strength when a notice is urgent). A tap opens the notice over the face, or the person's
   thread. The app declares it holds notices (`app_t.holds_notices`); the shell's overlay
   decision reads that, so what is drawn and what takes presses stay one decision.
@@ -317,7 +317,7 @@ PWR, going home or an alarm cancel the hold.
 On release the panel opens the Jerv thread and adds a voice bubble of the length held that says
 **"Not sent: this panel cannot record yet. Voice arrives in a later update."** — never a made-up
 transcript. A hold under 0.6 s
-is a knock ("Hold KEY the whole time you talk"); a tap cancels ("Cancelled — nothing sent"). The
+is a knock ("Hold KEY the whole time you talk"); a tap cancels ("Canceled — nothing sent"). The
 sample conversations the sim draws are not loaded on the device: its threads start empty and say
 so.
 
@@ -560,7 +560,7 @@ through the speaker too unless **Read replies aloud** is off. The plan's wave C3
   nothing in says "Nothing heard. Hold KEY and speak."; one it could not answer says "Not
   answered: <why>"; one cut off mid-hold says "Not sent: <why>".
 - **Too short** (under 0.6 s) says "Hold KEY the whole time you talk" and sends nothing; **a
-  tap on the glass or BOOT** while holding cancels ("Cancelled — nothing sent"). Either way the
+  tap on the glass or BOOT** while holding cancels ("Canceled — nothing sent"). Either way the
   upload is cut off before its end, so the box never answers it.
 - **KEY or BOOT while Jerv is thinking or speaking stops it** (owner, 2026-10-12), in any app,
   and does nothing else: no new recording starts and the release sends nothing. Stopped while
@@ -573,7 +573,7 @@ through the speaker too unless **Read replies aloud** is off. The plan's wave C3
   speaker did not start: replies are text only" — and the panel is otherwise unchanged.
 - The thread keeps the last eight messages in RAM (four exchanges), each up to 255 bytes of
   text, cut on a character with an ellipsis; a restart forgets them. There is no **Listen**
-  button on a reply yet: speaking a stored reply again needs the box to synthesise text it
+  button on a reply yet: speaking a stored reply again needs the box to synthesize text it
   already sent, which is a later change.
 
 ### The protocol: the S3s' route, with Jerv answering
@@ -605,12 +605,12 @@ Why it had to change at all, each for a reason the S3 protocol cannot meet:
   words with the flag clear rather than a 503: the answer matters more than the voice.
 - **The upload streams**, so the box takes it chunked (it reads the whole body before
   transcribing, as for the S3s) and up to 61 s for this persona (the mock's 1:00 cap; the pet's
-  35 s ceiling is unchanged). A hold cancelled on the glass ends as an upload cut off mid-body;
+  35 s ceiling is unchanged). A hold canceled on the glass ends as an upload cut off mid-body;
   the route now answers that with a quiet 204 instead of a `ClientDisconnect` error, for either
   persona.
 
 Tested in `backend/tests/unit/test_endpoint_api.py` (`TestJervOnTheDeskPanel`): the frame, the
-persona and slot, text-only never synthesising, words without a voice, silence, a dead model,
+persona and slot, text-only never synthesizing, words without a voice, silence, a dead model,
 the two personas' memories kept apart, a minute-long hold heard whole, a cut-off upload.
 
 ### The pieces
@@ -724,7 +724,7 @@ The snapshot's `audio` section has the same counters and more: `phase`
 3. Ask again and press KEY (or BOOT) while Jerv is speaking: it stops at once, the words stay,
    and nothing new records.
 4. Turn Read replies aloud off and ask again: the answer arrives as text only, no sound.
-5. Tap KEY quickly: "Hold KEY the whole time you talk". Hold, then tap the glass: "Cancelled —
+5. Tap KEY quickly: "Hold KEY the whole time you talk". Hold, then tap the glass: "Canceled —
    nothing sent".
 6. Move the volume slider and ask again: the reply is louder or quieter.
 
@@ -788,7 +788,7 @@ the decisions after it; `../docs/mocks/jpanel-c6/README.md`).
   other: Jerv and Dave are two instances with two histories. A scroll never opens it: the finger
   must stay within the tap's 20 px, which is also where LVGL starts scrolling.
 - **The people's threads carry the panels' real names**, from the box (`GET /endpoint/siblings`):
-  the name the owner gave each panel in the PWA, its tile letter, and a colour from the name. A
+  the name the owner gave each panel in the PWA, its tile letter, and a color from the name. A
   thread is bound to that panel's device id, not to a slot name, so a renamed panel keeps its
   thread and a replaced one starts empty. Until the box has answered once — and with nothing
   cached from an earlier boot — they read **Panel 1** and **Panel 2**. No name is compiled in, and
@@ -818,14 +818,14 @@ character, every character the fonts lack drawn as `?` (`sib_parse`, `sib_clean_
 
 | Piece | What it is |
 | --- | --- |
-| `components/convo` | **One** conversation view for every agent — the bubbles, hold-KEY-to-talk, "Speaking…", Clear — parameterised by thread, title, icon and colour. `app_jerv` and `app_minecraft` each own an instance; neither includes the other. `tools/check_app_deps.py` lets an app require it beside `app_api` and `ui_kit`. `convo_model.c` (was `jerv_model.c`) is host-tested. |
+| `components/convo` | **One** conversation view for every agent — the bubbles, hold-KEY-to-talk, "Speaking…", Clear — parameterised by thread, title, icon and color. `app_jerv` and `app_minecraft` each own an instance; neither includes the other. `tools/check_app_deps.py` lets an app require it beside `app_api` and `ui_kit`. `convo_model.c` (was `jerv_model.c`) is host-tested. |
 | `svc_audio` | A talk names its agent (`tk_set_agent`) and whether it asks for a new chat; bubbles land in that agent's thread. `svc_audio_fresh` is Clear chat's half, per agent. |
 | `svc_messages` | Four threads, each its own buffer: Jerv and Dave keep eight messages, the two people's threads four (they hold only "not sent" placeholders until messaging lands). Same static RAM as 0.0.10's three threads of eight. `svc_messages_clear`. |
 | `svc_siblings` | The siblings list: the box's JSON parsed and cleaned (`sib_logic.c`, host-tested), slots bound by device id (`sib_merge`), a hand-over from the main task to the UI task with no lock (a sequence count), an NVS blob cache (`esp/sib_port_nvs.c`, namespace `jpanel`, key `siblings`) so names show before the box answers after a reboot. |
 | `main/sib_link.c` | The fetch, on the main task like every box request. |
 | `shell` | The long press (`sh_long_press`), the menu's state and two-tap confirm (`sh_menu_*`) and the button routing over it (`SH_ACT_CLOSE_MENU`) in `shell_core.c`, host-tested; the card is `ui_menu`. A notice waits while the menu is up; an alarm closes it. |
 | `app_minecraft` | The menu, Dave (a `convo` instance on thread `dave`), Compass. |
-| `ui_kit` | `ui_menu`, the compass glyph, four people's colours (`UI_ACCENT_PERSON_A`–`D`) in place of two named ones. |
+| `ui_kit` | `ui_menu`, the compass glyph, four people's colors (`UI_ACCENT_PERSON_A`–`D`) in place of two named ones. |
 
 ### Debugging it
 
@@ -893,12 +893,12 @@ on a long press, and Jerv in the PWA's own icon. Plan §1 has each decision, dat
   "Thinking…", "Searching the web: high tide Port St John FL…", "Reading a web page: tides…",
   "Writing the answer…" — the PWA's own step labels, in the present, one line per tool the agent
   starts. The answer replaces it. (The mock's status row is italic; the image has no italic face,
-  so it is the dim colour and a smaller size.)
+  so it is the dim color and a smaller size.)
 - **The whole answer**: the box sends up to 1,000 bytes and the thread keeps an agent's newest
   answer whole; older answers keep a bubble's 255 bytes. A longer answer is cut on a word with
   "…" on the glass and still spoken in full.
 - **Read in full**: the speech is the whole answer, sentence by sentence, up to 5 minutes. **KEY
-  or BOOT stops it at once.** Read-aloud off: words only, nothing synthesised.
+  or BOOT stops it at once.** Read-aloud off: words only, nothing synthesized.
 - **No "the answer will be in the app"** for a slow turn: the box follows it for up to 5 minutes
   with progress flowing; only past that does the panel say it is still going ("…the answer will
   be in our Desk panel chat"). A staged change or a question says WHAT waits — "Jerv wants to
@@ -910,10 +910,10 @@ on a long press, and Jerv in the PWA's own icon. Plan §1 has each decision, dat
   finishes the turn into its chat).
 - **The first word is never clipped**: the speaker starts the same way every time (below).
 - **The Clock opens its alarms on a two-second hold**, not a tap. After 0.3 s a thin ring fills
-  around the finger over the rest of the hold — the night colour on the night clock, steel by day.
+  around the finger over the rest of the hold — the night color on the night clock, steel by day.
   Lifting early or moving the finger cancels quietly. A tap on a dark screen still wakes it.
 - **Jerv wears the PWA's icon** — the neuron mark of `frontend/public/favicon.svg` — on the home
-  tile and in his header, and the PWA's blue `#7FA7C9` replaces the purple everywhere Jerv's colour
+  tile and in his header, and the PWA's blue `#7FA7C9` replaces the purple everywhere Jerv's color
   is used ("Speaking…", Listen, his tint).
 
 ### The protocol: JT2
@@ -943,10 +943,10 @@ a whole response — skips a type it does not know by its length, and refuses a 
 not a total: the box caps the agent at 5 minutes and the speech at 5 minutes of audio, and the
 panel's backstop is 12 minutes. 0.0.11's `ANSWER_LIMIT_MS` (130 s) is gone.
 
-**The speech is paced by the speaker.** The box synthesises a sentence (then groups of up to 400
+**The speech is paced by the speaker.** The box synthesizes a sentence (then groups of up to 400
 characters) while the panel plays the one before, and sends it as PCM records; the main task
 writes them into the 16 KB ring at the speaker's pace, so TCP's backpressure is the flow control
-and neither side holds more than a sentence or two. A sentence the box is still synthesising when
+and neither side holds more than a sentence or two. A sentence the box is still synthesizing when
 the ring runs dry is **a pause, never a stutter**: the speaker re-arms its start gate (below) and
 waits for 150 ms of the next one; an underrun is counted once per pause (`under:` in `audio=`).
 KEY or BOOT ends the read: the ring stops taking speech, the connection is let go, and the box
@@ -1022,7 +1022,7 @@ scripts/debug-connect.sh panel-shot c6 alarms.png        # the alarms list, afte
 4. After a talk: `audio.spk_settle_ms` ≥ 200 and `spk_start_fill` ≥ 4,800, and the first word
    is whole; `play_tone` starts cleanly.
 5. The Clock: a tap does nothing; hold two seconds — the ring fills, the alarms open. At night
-   the ring is the night colour.
+   the ring is the night color.
 6. Home: the Jerv tile shows the PWA's mark in its blue.
 7. Telemetry's `int_min` before and after a talk (above).
 
@@ -1050,7 +1050,7 @@ panel keeps its own copy and rings from its own clock, so an alarm sounds with t
   held — or Stop ends it.** Nobody answering: it **stops itself after 10 minutes** and the snapshot
   says `last_end: "timed_out"`.
 - **The sound** is the alarm's own — **chime** (two bell strikes), **beeps** (four short ones) or
-  **rise** (a sweep up) — synthesised a chunk at a time from the tone path's sine table
+  **rise** (a sweep up) — synthesized a chunk at a time from the tone path's sine table
   (`svc_audio/alarm_sound.c`): no audio files. It loops with a volume ramp from 15 % to full over
   30 s, at a speaker volume of at least 70 whatever the reply volume is set to.
 
@@ -1202,7 +1202,7 @@ them (plan §1 "KEY routing" and "Progress on the panel, and the whole answer").
   menu (a person's thread keeps KEY as a message to her): once the hold is sent the Jerv thread opens holding just the new
   exchange, and the talk carries `new_thread=true`, so the box starts a fresh "Desk panel" chat
   (the old ones stay in the PWA). KEY inside Jerv's thread continues it; inside Dave's, Dave's. A
-  cancelled or too-short hold changes nothing. One rule, `talk_key_route`, for the conversation
+  canceled or too-short hold changes nothing. One rule, `talk_key_route`, for the conversation
   view and the shell's own talk.
 
 ### The pieces
@@ -1262,7 +1262,7 @@ him the same day, with its four defaults (plan §1 "Switching conversations").
   "Desk panel" until the box has one, "New conversation" for one not yet begun. Asked of the box
   when the thread opens and again when an answer lands (Jerv may have just named it).
 - **The long press in Jerv's or Dave's thread** opens "This conversation" / "Jerv · Shopping list"
-  with **New conversation** (the agent's colour, one tap: the thread starts over, the toast says
+  with **New conversation** (the agent's color, one tap: the thread starts over, the toast says
   "New conversation — the last one is in Recent", and the next talk asks the box for a new
   conversation; on one already new and empty it does nothing and says "Already a new
   conversation"), **Recent conversations ›** and **Cancel**. This replaces 0.0.11's Clear chat
@@ -1273,7 +1273,7 @@ him the same day, with its four defaults (plan §1 "Switching conversations").
   ago", "Yesterday 19:40", "Sat 10:05", "5 Oct", on the panel's own 24-hour clock and zone); and
   the last line, "You: " before the owner's own. The current one has the 6 px accent bar, the tint
   and the "Current" chip; more below fades out at the bottom. While the box answers: "Loading…"
-  over three grey rows; with none: "No other conversations yet"; with no answer: "Try again".
+  over three gray rows; with none: "No other conversations yet"; with no answer: "Try again".
 - **Tapping a row** puts "Opening…" in its corner and switches: the thread then holds that
   conversation's last three exchanges from the box, under its title, with the chip "Earlier
   messages are in the app" at the top, and the next KEY inside it continues THAT conversation. An
@@ -1542,7 +1542,7 @@ speaker — the ring is still the full 16 KB and the speaker's start still waits
 audio — and a GET refused, or a box that does not answer, now allocates nothing at all. The other
 levers were weighed and not pulled: an 8 KB ring (0.0.10's (2)) halves the slack on the radio for
 every talk and play to win 8 KB the ordering wins for free; the thread's 3 KB reply buffer is
-already serialised behind a play (one connection, one request at a time, freed milliseconds after
+already serialized behind a play (one connection, one request at a time, freed milliseconds after
 it lands); and the new stamp at play start waits in the request queue behind the stream.
 
 **What it does not cover:** a talk's ring must exist at KEY down, because the microphone records
@@ -1604,7 +1604,7 @@ a play, and the two Settings rows that had said "a later update" since 0.0.8 —
 0.0.17 on the board, after a power-on and three plays of the twins' messages: `system.int_min`
 **43,548 B at `play+ring`**, `int_free` 71.7 KB with the kept session up, `int_largest` 52 KB, the UI's
 start low-water 63 KB. 0.0.17 had expected ~56 KB (72 − 16 for the ring), so about **12 KB more is
-held during a play than it modelled** — and the label says when: inside `listen_exchange`, after its
+held during a play than it modeled** — and the label says when: inside `listen_exchange`, after its
 handshake (no `+handshake`), with the ring held.
 
 What is live during a play's stream, from the code:
@@ -1619,7 +1619,7 @@ What is live during a play's stream, from the code:
 | A loss in flight (AMPDU reorder, lwIP's out-of-order queue) | up to a few more frames | while a gap is filled | no |
 | The "played" stamp's NVS write (UI task, ~2 s into the play) | a few hundred bytes | briefly | no |
 | The JT2 decoder, the 1 KB slice buffer, the SHA-256 context | static | — | — |
-| A thread's fetch buffer (3,074 B) and its parse | — | **not during a play**: the main task makes one request at a time, after `talk_link_run` returns, and the low would be labelled `post` | — |
+| A thread's fetch buffer (3,074 B) and its parse | — | **not during a play**: the main task makes one request at a time, after `talk_link_run` returns, and the low would be labeled `post` | — |
 | The speaker | — | the I2S DMA buffers are allocated at boot; opening the speaker reconfigures TX at the same size, and `esp_codec_dev_open` allocates nothing | — |
 
 So the ~12 KB is what the network holds behind the ring: the full receive window for certain (~6.5
@@ -1695,7 +1695,7 @@ it can start (`tk_can_begin`), and a play takes its own size.
   cancels", an amber cross with a ring and three dots, **one at each corner** (the mock's outer knots,
   44 px in) rather than the mock's sixteen. Three taps per cross that agree (each within 24 px of
   their mean) turn it green and bring the next; a tap more than 64 px from the cross is not counted
-  ("Tap the centre of the cross"); three that disagree start that cross again ("Those taps disagreed:
+  ("Tap the center of the cross"); three that disagree start that cross again ("Those taps disagreed:
   again"). **BOOT cancels** and stays in Settings with the old calibration (or none) in force; KEY
   still talks to Jerv. While it runs the screen holds whichever way up it is.
 - **The fit** (`tp_cal_fit`, host-tested): an affine least-squares fit, x' = a·x + b·y + c and y' =
@@ -1885,7 +1885,7 @@ NotifyPicture, NotifyNight, NotifyBanner, NotifyAudio and ClockBadge, `docs/mock
   chips over it, a white countdown line. **A banner** (NotifyBanner): across the top at its own
   height (≤ 240 px), the words and answers under it with a smaller title (26 px).
 - **At night** (NotifyNight): with the night clock on and inside its hours, every notice is drawn in
-  the night clock's colour and opacity — the words, the bell, the answers' outlines, the line — and
+  the night clock's color and opacity — the words, the bell, the answers' outlines, the line — and
   a picture, full or banner, waits behind a 64 px **Show picture** button; tapped, the picture is
   shown as by day. The box lets a notice through at night only when *Refuse during night hours* is
   off.
@@ -1920,7 +1920,7 @@ program; a play's measured ~6-12 KB is the model): an estimate of 55-60 KB for `
 | `svc_notice` | `jn1.c` (pure: the incremental JN1 reader, the stripe decoder, strict UTF-8), `notice_logic.c` (pure: the pickup's query, the paths, the owed states' list and backoff, the hide and answer-window clocks, the file names), `notice_store.c` (the files, POSIX on the mount: part file, commit by rename, the head's words, a stripe, the PCM), `svc_notice.c` (the queue between the main and UI tasks, the fetch, the states, the sweep, the `notice` snapshot section and `notice=` note; the fake queue is gone and `svc_notice_fake_push` writes a real file), `esp/notice_port_esp.c` (littlefs at `/notice`, NVS, the lock), `notice_port_fake.c` (a temporary directory on the host and in the sim). |
 | `app_api` | `notice_t` carries the box's limits (sender 32, title 60, body 300, a choice 16 bytes) and the notice's hide, picture and sound facts; `svc_notice_on_glass`, `svc_notice_shown_for`, `svc_notice_stripe`, `svc_notice_pic_*`, `svc_notice_sound`, `svc_notice_replay`. |
 | `svc_audio` | `TK_KIND_NOTICE`, `svc_audio_notice_play` / `svc_audio_notice_stop` / `svc_audio_notice_active`. |
-| `shell` | `notice_view.c` (pure, host-tested: the colours, the hint, the countdown, which picture view, the night rule, the speaker row's line), `notice_overlay.c` (draws it, the picture decoder, the 200 ms refresh, the taps); `shell_core.c`: KEY over a notice's sound stops it; the snapshot's `shell.notice_view`. |
+| `shell` | `notice_view.c` (pure, host-tested: the colors, the hint, the countdown, which picture view, the night rule, the speaker row's line), `notice_overlay.c` (draws it, the picture decoder, the 200 ms refresh, the taps); `shell_core.c`: KEY over a notice's sound stops it; the snapshot's `shell.notice_view`. |
 | `ui_kit`, `app_clock` | The corner badge at 56 px. |
 | `sim/` | `sim_notice.c` sends notices as the box does (a JN1 stream with a picture and a sound through the panel's own collection path); states `notify-info`, `notify-question`, `notify-question-sound`, `notify-picture`, `notify-night`, `notify-night-shown`, `notify-night-question`, `notify-banner`, `notify-audio`, `notify-picture-turned`; `--touch` taps a question, a plain notice, the speaker row and an answer. |
 | `main` | `notice_link.c` (the collection, read straight into the record buffer, and the state POSTs); the pickup's query and `X-Notice` (`dbg_link.c`, `box_http.c`); the notice sound from its file (`talk_link.c`); the mount before the UI (`main.c`); the UI task's pass (`ui_task.c`). |
@@ -1965,7 +1965,7 @@ scripts/debug-connect.sh panel-cmd c6 snapshot                 # notice, audio, 
    panel: it turns. `fetch.heap_low` says what collecting it cost, `system.int_min_at` what drawing
    it did.
 6. **At night** (Settings → Notifications → Refuse during night hours off, then a notice inside the
-   night clock's hours): dim, in the night colour, a picture behind Show picture.
+   night clock's hours): dim, in the night color, a picture behind Show picture.
 7. **A reboot with a notice up** (`panel-cmd c6 reboot --confirm`): it comes back (`restored: 1`)
    with the rest of its window; past its window it does not (`stale: 1`).
 8. **An outage.** Answer a question with Wi-Fi off (Settings → Disconnect), then Connect: the
@@ -2018,7 +2018,7 @@ same day.
 
 - **Listen.** Every finished Jerv or Dave reply carries a 56 px speaker button, even with Read
   aloud on (owner answer 1). A tap asks the box to speak that reply's **full** text: "Starting… ·
-  tap to stop" while the box synthesises, then a ring filling with how much of the text has been
+  tap to stop" while the box synthesizes, then a ring filling with how much of the text has been
   spoken and the elapsed time. A tap on it, KEY or BOOT stops it. One reply speaks at a time: a tap
   on another stops the first and starts it. While a turn runs the buttons are dimmed, and a tap says
   "Listen waits for this answer". A reply being read aloud as it arrives shows the same playing
@@ -2031,12 +2031,12 @@ same day.
   A new KEY message, or closing the thread, jumps back to the newest. This replaces 0.0.15's
   "Earlier messages are in the app" chip, in Jerv's and Dave's threads and in the twins' threads.
 - **Settings from the PWA.** The display panel's card in the PWA (jpanel → Panels) has Clock,
-  Notices, and Screen and sound: the night clock and its hours and colour, the date under the time,
+  Notices, and Screen and sound: the night clock and its hours and color, the date under the time,
   the zone; accept notices, refuse at night, the chime; brightness, volume, read aloud, auto-rotate.
   Mic gain and the IMU axes stay in the debug console. **The panel's last report wins** (owner
   answer 2): a change waits on the box only while the panel still reports the value it was asked
   over, and is dropped if the panel reports anything else. Every setting stays settable at the
-  glass, the night colour included (owner answer 4).
+  glass, the night color included (owner answer 4).
 - **Three or more tool steps fold to two lines** (owner request, 2026-10-13). Under a running turn
   with one or two steps the list is unchanged. From the third, line 1 is "✓ N tools used" (every
   call started, the running one included) and line 2 is the running step with its spinner, or
@@ -2061,7 +2061,7 @@ same day.
   {api}/endpoint/panel-settings`** (`{"v":7,"s":{"br":[60,50],…}}`: each value and the value it was
   asked over) and the UI task applies each change through `svc_settings` (which clamps) only while
   the setting still holds that old value. The next report tells the box, which settles or drops
-  each. A version still signalled after a fetch is fetched again no sooner than 15 s.
+  each. A version still signaled after a fetch is fetched again no sooner than 15 s.
 
 ### The memory
 
@@ -2193,7 +2193,7 @@ Read from the code and the board's own numbers (0.0.20's snapshot on 2026-10-13:
 | --- | --- | --- | --- |
 | The kept TLS session (in 16 KB + out 4 KB, context, the chain) | in the 69.5 KB baseline | yes | no |
 | The talk's ring | **16,384 B** | from KEY down to the exchange's end — **the whole spoken reply** | no: 0.0.18 shrank a play's to 6 KB, a talk kept 16 KB |
-| What the network holds behind the ring | ~11-12 KB | while the reply streams: the box sends synthesised speech faster than it plays, so the receive window sits full, as it does for a play (69,492 − 52,024 − 6,144 = 11.3 KB on the last play) | no |
+| What the network holds behind the ring | ~11-12 KB | while the reply streams: the box sends synthesized speech faster than it plays, so the receive window sits full, as it does for a play (69,492 − 52,024 − 6,144 = 11.3 KB on the last play) | no |
 | The quarter-turn piece buffer | **2,560 B** | while the panel is on its side | **yes, 0.0.18** |
 | littlefs's mount, 0.0.19's statics | ~1.6 KB | always (already in the baseline) | yes, 0.0.19 |
 | The JT2 reader, its text record, STEP labels | static | — | — |
@@ -2214,7 +2214,7 @@ state lasts, not what it holds.
    the ring has just been emptied for the speaker anyway, and the shrink is the heap's in-place
    `realloc` (no copy, no second block, no failure that loses the ring). What the speaker has
    ahead of it is unchanged: a sentence the ring has no room for waits in the box's TCP buffers, a
-   pause comes only when the box has not synthesised the next one, and the speaker's 150 ms start
+   pause comes only when the box has not synthesized the next one, and the speaker's 150 ms start
    is the same. Only a radio stall longer than the ring plus the window (~0.37 s instead of ~0.68
    s) would now pause a reply — the margin plays have run on since 0.0.18.
 
@@ -2268,12 +2268,12 @@ room first, for example by folding `audio.play_*` into one string the way `talk_
    read **≈ 50-51 KB** (above the 45 KB line either way), `audio.ring` 6144 while the reply plays,
    and `audio.talk_mem`'s two lows say which half set it.
 3. **The reply sounds as before**: no new pauses mid-sentence (a pause between sentences, while the
-   box synthesises, was always there).
+   box synthesizes, was always there).
 
-## What 0.0.23 adds: colour emoji
+## What 0.0.23 adds: color emoji
 
 Before 0.0.23 an emoji in a bubble, a notice or a title drew as LVGL's empty box. Now 390 of them
-draw in colour, at every text size, everywhere ui_kit puts text. No screen builder changed for
+draw in color, at every text size, everywhere ui_kit puts text. No screen builder changed for
 this. The sim's `jerv-emoji` and `notify-emoji` states show it.
 
 ### Emoji
@@ -2304,7 +2304,7 @@ flash) and trimmed to its visible box. Every emoji costs about 2.4 KB of app ima
 Montserrat, then emoji, then the marks font (`· – — … → −`, see Fonts). A code point Montserrat
 lacks reaches the emoji font. That font answers with an image glyph (`LV_USE_IMGFONT`) whose
 source is the const image in flash, so nothing is decoded or copied to draw it. The cell is
-centred on the line using the Montserrat size's own line height and baseline, and `--lifecycle`
+centered on the line using the Montserrat size's own line height and baseline, and `--lifecycle`
 in the sim fails if LVGL ever moves them (`ui_emoji_metrics_ok`).
 
 **Sequences.** LVGL 9.2.2 asks for each glyph with no next letter, so the font sees one code point
@@ -2312,12 +2312,12 @@ at a time. `emoji_logic.c` (host-tested) decides what each code point does:
 
 | What | On the glass |
 | --- | --- |
-| An emoji in the set | in colour |
+| An emoji in the set | in color |
 | Variation selectors (❤️ is ❤ + VS16) | nothing: the base emoji alone |
 | A skin tone (👍🏽) | nothing: the default yellow base |
 | A ZWJ sequence (🐕‍🦺) | its parts side by side (🐕🦺), Unicode's own fallback for a font that lacks it |
 | A flag's regional indicators, tag characters, the keycap mark | nothing: flags are not carried |
-| Any other emoji (Unicode's Extended_Pictographic) | a dim grey disc, never LVGL's box |
+| Any other emoji (Unicode's Extended_Pictographic) | a dim gray disc, never LVGL's box |
 | Everything else | plain text, exactly as before |
 
 The box needs no change. Every place it cuts text for the panel (`screen_text`, `panel_stream`'s
@@ -2334,7 +2334,7 @@ pins this. A 255-byte bubble holds about 60 emoji.
 
 ### What to check on the glass
 
-1. A Jerv answer or a notice with 🐶, ✅ or 🎉 in it: colour, centred on the line, with a pixel
+1. A Jerv answer or a notice with 🐶, ✅ or 🎉 in it: color, centered on the line, with a pixel
    of space each side.
 2. ❤️ and 👍🏽 show a plain heart and a yellow thumb. 🐕‍🦺 shows a dog and a vest. A flag shows
    nothing. An emoji newer than the set shows a dim disc.

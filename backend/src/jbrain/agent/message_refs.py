@@ -24,7 +24,7 @@ MAX_REFS = 4
 QUOTE_MAX_CHARS = 2000
 # What the bubble's reference line shows; the full words are in the chat already.
 EXCERPT_CHARS = 160
-# The rerun's list of calls that already ran: enough to recognise them, not to replay them.
+# The rerun's list of calls that already ran: enough to recognize them, not to replay them.
 MAX_CALLS = 12
 _ARGS_CHARS = 80
 # How much of each side two texts must share to be the same message, once whitespace is folded.

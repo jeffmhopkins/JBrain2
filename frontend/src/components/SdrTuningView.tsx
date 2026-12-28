@@ -197,7 +197,7 @@ function paint(
  *  because the factor is fixed and the data does not move through it.
  *
  *  Scrolled rather than repainted: only the newest row is colored each frame. The
- *  history is kept as NUMBERS as well, because a scrolled canvas cannot be recoloured
+ *  history is kept as NUMBERS as well, because a scrolled canvas cannot be recolored
  *  when the window moves, and `REPAINT_DB` is when that is cashed in. */
 function fall(
   canvas: HTMLCanvasElement,
@@ -223,7 +223,7 @@ function fall(
     Math.abs(painted.scale.lowDb - scale.lowDb) > REPAINT_DB ||
     Math.abs(painted.scale.highDb - scale.highDb) > REPAINT_DB;
   if (stale) {
-    // Everything the strip remembers, recoloured against the window it is drawn with
+    // Everything the strip remembers, recolored against the window it is drawn with
     // now. `paint` fills from the BOTTOM, so the newest row sits against the frequency
     // axis it is measured on — the same convention the wideband waterfall settled on.
     const buffer = fallPaint(history, bins, rows, scale);

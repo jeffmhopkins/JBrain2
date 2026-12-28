@@ -226,12 +226,12 @@ static vocab_t VOCAB[] = {
     {"pick a new color", "PgK c No KcLk", VOCAB_COLOUR, -1},
 
     /* NAMED COLOURS. `arg` is a palette index into `face.c`'s PALETTE, and the two at the end
-       (red, blue) exist because this palette had no colour a child would give those names to:
+       (red, blue) exist because this palette had no color a child would give those names to:
        its nearest red was a rose and its nearest blue a periwinkle. The rest map onto entries
        that were already there and already look like their name.
 
        "turn X" rather than bare "X": two words, so these obey the rule the four short action
-       words break, and no colour word is left live on its own in a room where someone might
+       words break, and no color word is left live on its own in a room where someone might
        simply say "white" or "orange" in conversation. */
     {"turn red", "TkN RfD", VOCAB_COLOUR, 11},
     {"turn blue", "TkN BLo", VOCAB_COLOUR, 12},

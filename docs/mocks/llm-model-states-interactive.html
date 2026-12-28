@@ -34,7 +34,7 @@
   p.meta{color:var(--text-2);font-size:var(--fs-secondary);margin:0 0 16px;line-height:1.5}
   code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9em;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:1px 5px;color:var(--text-2)}
 
-  /* ---- Concept legend: catalogue ⊃ available ⊃ resident, staged = transient ---- */
+  /* ---- Concept legend: catalog ⊃ available ⊃ resident, staged = transient ---- */
   .concept{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:13px 14px;margin-bottom:12px}
   .concept h2{font-size:var(--fs-micro);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);margin:0 0 11px}
   .ring{border:1px dashed var(--border);border-radius:11px;padding:9px 11px 10px}
@@ -135,7 +135,7 @@
   .llm-local-btn.danger:hover:not(:disabled){border-color:var(--rose);color:var(--rose);background:var(--rose-tint)}
   .llm-local-btn.danger.armed{border-color:var(--rose);color:var(--rose);background:var(--rose-tint);font-weight:600}
 
-  /* Install/uninstall states (catalogue tab) */
+  /* Install/uninstall states (catalog tab) */
   .llm-local-state.queued{color:var(--steel)}
   .llm-local-row.dim .llm-local-name,.llm-local-row.dim .llm-local-meta{opacity:.7}
   .llm-local-note{font-size:var(--fs-micro);color:var(--text-2);line-height:1.5;margin:8px 0 0}
@@ -248,7 +248,7 @@ let models = [
 
 const fp = m => m.weightsGb + m.kvGb;
 let stagedId = null;                 // transient preview; one at a time
-let tab = "available";               // reversed order: resident | available | catalogue
+let tab = "available";               // reversed order: resident | available | catalog
 
 // Eviction planner — mirrors ResidencyCoordinator.ensure_room: evict fewest,
 // biggest-footprint-first, until the staged model fits under the ceiling.
@@ -408,7 +408,7 @@ function rowCatalogue(m){
   return `<div class="llm-local-row${m.installed?"":" dim"}"><div class="llm-local-head">
     <div class="llm-local-name">${m.label}<span class="llm-local-meta">${m.quant} · ${fp(m)} GB ${m.installed?"on disk":"download"}</span></div>
     <div class="llm-local-topright"><div class="llm-local-act">${acts}</div><span class="llm-local-state ${stateCls}">${stateTxt}</span></div></div>
-    ${chips(m)}${m.installed?"":`<p class="llm-local-note">Not on the box — Install pulls the weights, then it joins the catalogue as installed.</p>`}</div>`;
+    ${chips(m)}${m.installed?"":`<p class="llm-local-note">Not on the box — Install pulls the weights, then it joins the catalog as installed.</p>`}</div>`;
 }
 
 function renderList(){
@@ -426,7 +426,7 @@ function renderList(){
       : `Installed models the router may swap in. Tap <b>Stage</b> to preview whether loading one evicts something.`;
     rows = models.filter(m=>m.available).map(m=>rowAvailable(m,victims)).join("");
   } else {
-    hint = `Every model in the catalogue. Install pulls weights; make an installed model <b>Available</b> to let the router swap it in.`;
+    hint = `Every model in the catalog. Install pulls weights; make an installed model <b>Available</b> to let the router swap it in.`;
     rows = models.map(rowCatalogue).join("");
   }
   list.innerHTML = `<p class="onbox-tab-hint">${hint}</p>` + rows;

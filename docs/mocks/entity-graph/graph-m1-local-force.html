@@ -189,14 +189,14 @@ const RING1_CAP=12, RING2_CAP_PER=3;         // keep it ~20–30 nodes, never a 
 // Build the local subgraph object: {ids:Set, nodes:[], links:[[a,b,pred]]}
 function buildLocal(focal){
   const ids=new Set([focal]);
-  // dedupe 1-ring neighbours, prefer lower-degree (cleaner, less hub-y) then cap
+  // dedupe 1-ring neighbors, prefer lower-degree (cleaner, less hub-y) then cap
   const seen1=new Set();
   let ring1=[];
   for(const e of adj[focal]){if(e.id!==focal&&!seen1.has(e.id)){seen1.add(e.id);ring1.push(e.id);}}
   ring1.sort((a,b)=>deg[a]-deg[b]);
   ring1=ring1.slice(0,RING1_CAP);
   ring1.forEach(id=>ids.add(id));
-  // 2-ring: a few fresh neighbours of each 1-ring node
+  // 2-ring: a few fresh neighbors of each 1-ring node
   const ring2=new Set();
   for(const r of ring1){
     let added=0;
@@ -271,7 +271,7 @@ function setFocal(id,pushCrumb=true){
   }
   // mark departing nodes (in prev but not in new) for fade-out
   if(prev)for(const nid of prev.ids){if(!local.ids.has(nid)&&sim[nid])sim[nid].present=false;}
-  // pin focal toward centre
+  // pin focal toward center
   alpha=REDUCED?0:1;
   rebuildScene();
   if(pushCrumb)addCrumb(id);
@@ -311,7 +311,7 @@ function physics(){
     const rest=(local.hop[s]===0||local.hop[t]===0)?86:64;
     const f=(d-rest)*0.04;a.vx+=dx/d*f;a.vy+=dy/d*f;b.vx-=dx/d*f;b.vy-=dy/d*f;
   }
-  // integrate; pin focal gently near centre
+  // integrate; pin focal gently near center
   for(const nid of ids){
     const s=sim[nid];
     if(nid===focalId){s.x+=(CX-s.x)*0.16;s.y+=(CY-s.y)*0.16;s.vx=0;s.vy=0;}
@@ -326,7 +326,7 @@ function physics(){
   // animate radii toward target (springy enter) / toward 0 (fade-out exit)
   for(const nid in sim){const s=sim[nid];const tgt=s.present?(s.r0||9):0;s.r+=(tgt-s.r)*(REDUCED?1:0.18);}
 }
-// pre-settle the opening neighbourhood
+// pre-settle the opening neighborhood
 function preSettle(){alpha=1;for(let i=0;i<300;i++){alpha=Math.max(.04,alpha*0.97);physics();}alpha=0.1;}
 
 function tick(){

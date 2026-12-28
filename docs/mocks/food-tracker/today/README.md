@@ -11,7 +11,7 @@ Shared rules across all three:
 - Meals in the same slot sit under one heading, with the time range and the slot total.
 - A thumbnail shows only when the entry has a photo. (Since built: an entry with no photo shows a food icon in its place, DESIGN.md "Food icons".)
 - The second line under a meal always means protein. "Fixed by you" is now a pencil mark, not a different subtitle.
-- Sleep uses the app's current stage bar exactly as `SleepCard.tsx` and `food.css` draw it: every stage segment (nothing merged), the same colours, and the key with minutes. That follows owner feedback: "I like the sleep bar".
+- Sleep uses the app's current stage bar exactly as `SleepCard.tsx` and `food.css` draw it: every stage segment (nothing merged), the same colors, and the key with minutes. That follows owner feedback: "I like the sleep bar".
 
 - **A · Balance ring** (`dir-a.html`): the hero is eaten and burned as two glowing arcs on one scale. Each arc has your usual-by-now range shaded behind it and a tick at your average, with the difference in the middle. Sleep is the stage bar, with resting heart rate underneath as the app does now. Weight is a slim row. Meals are one card with a day strip.
 - **B · Day ribbon** (`dir-b.html`): **no boxed cards at all**. It's an open page: sections are split by space and a hairline, and the glow sits on the page background. One time axis. At the top, a since-midnight chart puts eaten and burned against your usual-day bands. Below it, a glowing ribbon runs from waking to now, thicker where you burned faster. It carries the night (as the stage bar, under "Woke"), the meals, active stretches, the weigh-in and now, all in order.

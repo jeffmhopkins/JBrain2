@@ -236,7 +236,7 @@ uint8_t sib_merge(sib_slots_t *slots, const sib_list_t *list, bool *renamed)
                 break;
             }
     }
-    /* Colours last, in slot order, so each avoids the ones already handed out. */
+    /* Colors last, in slot order, so each avoids the ones already handed out. */
     uint8_t taken = 0;
     for (int k = 0; k < SIB_MAX; k++) {
         if (!slots->used[k]) continue;

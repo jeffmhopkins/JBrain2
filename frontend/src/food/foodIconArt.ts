@@ -21,7 +21,7 @@
 // ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-/** Which colour family the tile takes: it tells a drink from a meal before the name is read. */
+/** Which color family the tile takes: it tells a drink from a meal before the name is read. */
 export type FoodIconCategory = "drink" | "breakfast" | "meal" | "sweet" | "produce";
 
 /** The SVG attributes a glyph uses, named as React wants them (so no `stroke-width`). */

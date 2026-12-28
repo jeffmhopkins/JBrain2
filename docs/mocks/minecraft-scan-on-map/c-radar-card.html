@@ -293,7 +293,7 @@ function ring(ctx, x, y, r){ ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, 7)
 
 /* ---- the new marks: the scan square and (B) the disc's scan badge ---- */
 // The square is the box the pack searches (33 × 33 blocks, ±16 in height too), drawn to the block.
-// Viewfinder corners in the player's colour over a halo, joined by a hairline: it reads as a
+// Viewfinder corners in the player's color over a halo, joined by a hairline: it reads as a
 // sensor's field, never as a beacon's dashed protected square or a chunk grid.
 function scanSquare(ctx, view, p, fill){
   const [x0, y0] = toS(view, p.x - REACH, p.z - REACH), [x1, y1] = toS(view, p.x + REACH + 1, p.z + REACH + 1);

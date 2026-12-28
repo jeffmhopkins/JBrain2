@@ -1,5 +1,5 @@
 // Mark up a picture before it goes to jerv, the way a Pixel's screenshot editor does: crop,
-// pen, highlighter, eraser and text, each mark in a colour and size of its own, with undo and
+// pen, highlighter, eraser and text, each mark in a color and size of its own, with undo and
 // redo. Everything here works in the picture's own pixels, so what is drawn on a phone-sized
 // preview lands in the same place on the full-size picture the turn carries.
 
@@ -34,7 +34,7 @@ export interface Markup extends Snapshot {
 
 export const EMPTY: Markup = { marks: [], crop: null, past: [], future: [] };
 
-/** Google's own marker colours, white and black first: a mark must read on any screenshot. */
+/** Google's own marker colors, white and black first: a mark must read on any screenshot. */
 export const COLORS = [
   "#ffffff",
   "#202124",
@@ -55,7 +55,7 @@ export const inkWidth = (size: number, longSide: number, highlight: boolean): nu
 export const textSize = (size: number, longSide: number): number =>
   Math.max(10, (SIZES[size] ?? SIZES[1]) * longSide * 2.2 + longSide * 0.008);
 
-/** Where a picture sits, scaled to fit inside a box and centred in it. */
+/** Where a picture sits, scaled to fit inside a box and centered in it. */
 export function fit(
   imageW: number,
   imageH: number,
@@ -214,7 +214,7 @@ export function hits(
 export const TEXT_FONT = (size: number) =>
   `600 ${size}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
 
-/** A light colour gets a dark edge and a dark one a light edge, so text reads on any screen. */
+/** A light color gets a dark edge and a dark one a light edge, so text reads on any screen. */
 export const isLight = (hex: string): boolean => {
   const n = Number.parseInt(hex.replace("#", ""), 16);
   const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);

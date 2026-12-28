@@ -16,7 +16,7 @@ export function photoSize(w: number, h: number, max = PHOTO_MAX): { w: number; h
 
 /** The file as the JPEG the box keeps. Rejects when the browser can't read it. */
 export async function shrinkPhoto(file: Blob, max = PHOTO_MAX): Promise<Blob> {
-  // createImageBitmap honours the photo's EXIF rotation, so a phone portrait stays upright.
+  // createImageBitmap honors the photo's EXIF rotation, so a phone portrait stays upright.
   const bmp = await createImageBitmap(file);
   try {
     const size = photoSize(bmp.width, bmp.height, max);

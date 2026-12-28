@@ -41,7 +41,7 @@ const QS = [
   ["Hi, I'm Dave. What's your name?", "I'm Tamsin."],
   ['What did you have for breakfast today?', 'Toast with jam and a big glass of milk.'],
   ['Can you count to ten for me, slowly?', 'One, two, three, four, five, six, seven, eight, nine, ten.'],
-  ["What's your favourite animal, and why?", 'A fox, because they are orange and really sneaky.'],
+  ["What's your favorite animal, and why?", 'A fox, because they are orange and really sneaky.'],
   ["Last one. Say: 'Dave, come here.'", 'Dave, come here.'],
 ];
 const ENOUGH = 15; // seconds of voice for a good voiceprint
@@ -155,7 +155,7 @@ VoiceMock.boot({
       b.textContent = 'Listening…'; b.disabled = true;
       c.later(() => { L.test = 'Can I have a snack now please?'; drawDone(); }, 1600);
     };
-    acts.again = () => { L.qs = [...L.qs, ["What's the best game to play outside?", 'Tag, and hide and seek.'], ['Tell me about your favourite toy.', 'My stuffed rabbit, his name is Button.']]; L.status = 'live'; step(); };
+    acts.again = () => { L.qs = [...L.qs, ["What's the best game to play outside?", 'Tag, and hide and seek.'], ['Tell me about your favorite toy.', 'My stuffed rabbit, his name is Button.']]; L.status = 'live'; step(); };
     acts.discard = (el) => c.arm(el, 'Tap again', () => { c.closeSheet(); c.toast('Discarded — nothing was kept.'); });
     acts.done = () => {
       const got = L.log.filter((x) => x[1] !== null).length;

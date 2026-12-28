@@ -14,7 +14,7 @@
 #define POOP_REST 6.0f
 
 /* Every kind differs from every other in at least two of shape, face, stink and flies, and
-   the colours are a child's: brown, gold, a sickly green, a unicorn's pink. */
+   the colors are a child's: brown, gold, a sickly green, a unicorn's pink. */
 static const poop_look_t POOP_LOOKS[POOP_KINDS] = {
     {POOP_SWIRL, POOP_SMILE, 2, 0, 0x8A, 0x55, 0x2B},   /* the classic */
     {POOP_SWIRL, POOP_COOL, 1, 0, 0xD9, 0xA4, 0x2E},    /* golden, and knows it */

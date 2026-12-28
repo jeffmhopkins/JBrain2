@@ -123,7 +123,7 @@ function render() {
   }
   document.getElementById("why").textContent = S.v === "a"
     ? "A: masters get their own section; each opens in place to show the three walks it learned from, with the role each played and how the master compares with it. The single walks list is unchanged, with a note of which master uses each."
-    : "B: the sheet is organised by master. Walks that taught a master live only inside it, so the top level is just the masters plus any walk nobody learned from. Fewer rows, but a teacher is one tap deeper.";
+    : "B: the sheet is organized by master. Walks that taught a master live only inside it, so the top level is just the masters plus any walk nobody learned from. Fewer rows, but a teacher is one tap deeper.";
   document.querySelectorAll("[data-v]").forEach((b) => b.classList.toggle("on", b.dataset.v === S.v));
 }
 document.addEventListener("click", (e) => {

@@ -123,7 +123,7 @@
       if (a.on) { const n = nextAt(a); api.toast(`${a.label || 'Alarm'} on — rings ${dayWord(n).toLowerCase()} at ${tstr(a.h, a.m)}, in ${fmtIn(n - now())}`); }
       else api.toast(`${a.label || 'Alarm'} off — it won't ring until you turn it back on`);
     };
-    api.cancelTimer = (id) => { const t = st.timers.find((x) => x.id === id); st.timers = st.timers.filter((x) => x.id !== id); api.rerender(); api.toast(`${t.label} timer cancelled`); };
+    api.cancelTimer = (id) => { const t = st.timers.find((x) => x.id === id); st.timers = st.timers.filter((x) => x.id !== id); api.rerender(); api.toast(`${t.label} timer canceled`); };
 
     function closeSheet() { scrim.classList.remove('open'); sheet.classList.remove('open'); setTimeout(() => { if (!sheet.classList.contains('open')) scrim.style.display = 'none'; }, 200); }
     function openSheet(html, wire) {

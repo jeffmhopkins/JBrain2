@@ -20,7 +20,7 @@ The mocks for `docs/plans/WIDGETS_PLAN.md`. `gen.py` builds `mock.html` over the
   names the current values.
 - `controls-c-sheet.png`: **Controls C, sheet.** A *Controls* chip on the picture opens a bottom
   sheet.
-- `card-stale.png`: **Stale and failing**, drawn on A. The picture greys, the line says stale, and
+- `card-stale.png`: **Stale and failing**, drawn on A. The picture grays, the line says stale, and
   the error says why.
 - `watch-receipt.png`: **The watch receipt.** Cadence, expiry, what pushes, what wakes Dave, and
   the fire-once rule, with Pause and Stop.

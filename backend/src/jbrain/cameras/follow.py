@@ -122,7 +122,7 @@ def _clamp(pct: float) -> float:
 
 
 def offset(box: Box) -> tuple[float, float]:
-    """The box's centre from the middle of the picture, percent of it (right and down +)."""
+    """The box's center from the middle of the picture, percent of it (right and down +)."""
     cx, cy = box.center
     return cx - 50, cy - 50
 

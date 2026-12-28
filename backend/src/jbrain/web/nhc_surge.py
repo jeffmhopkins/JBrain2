@@ -7,7 +7,7 @@ to 3 ft" … "Above 12 ft") — so the band is parsed out with a regex (`[r-B3]`
 
 The product is US/territory coastal only, so a miss (no intersecting feature) is the
 common, expected case and reads as `None`, not an error. Like the other hurricane
-clients the surge call carries the geocoded city centre; per §5 NO coordinate ever
+clients the surge call carries the geocoded city center; per §5 NO coordinate ever
 reaches the log or a surfaced error message.
 """
 

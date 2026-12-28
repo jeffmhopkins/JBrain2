@@ -3,7 +3,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 // The app's marks are monochrome outline icons (DESIGN.md "Iconography"). An emoji in a
-// button or label draws in the phone's own colours, and the owner caught a red 📌 on the
+// button or label draws in the phone's own colors, and the owner caught a red 📌 on the
 // viewer's Keep pill (2026-12-23) that read as foreign to everything around it. This guard
 // reads the source, so a label that goes back to an emoji fails here rather than on the phone.
 //
@@ -14,8 +14,8 @@ import { describe, expect, it } from "vitest";
  *  buttons are emoji by design; speakable.ts maps emoji in jerv's text to words. */
 const ALLOWED = new Set(["src/screens/ControlScreen.tsx", "src/agent/speakable.ts"]);
 
-// Emoji_Presentation draws in colour everywhere; a variation selector 16 asks for colour;
-// and iOS draws these text-default symbols in colour too unless a VS15 (U+FE0E, or its
+// Emoji_Presentation draws in color everywhere; a variation selector 16 asks for color;
+// and iOS draws these text-default symbols in color too unless a VS15 (U+FE0E, or its
 // `\uFE0E` escape in a string) follows.
 const EMOJI =
   /\p{Emoji_Presentation}|\uFE0F|[\u26A0\u23F8\u23EF\u23F9\u23FA\u2600\u270F\u2764\u25B6\u25C0](?!\uFE0E|\\uFE0E)/u;

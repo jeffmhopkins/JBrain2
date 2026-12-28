@@ -41,7 +41,7 @@
 > routes (migration 0236, `api/panel_alarms.py` — the owner edits, a `display` panel reads its own
 > and may switch only `on`), the PWA's Alarms section on the desk panel's card, and the panel's
 > `svc_alarms`: the list fetched with an etag on every update-loop pass and cached in NVS, fired in
-> UTC through the zone's daylight saving, the Ringing screen over everything with a synthesised,
+> UTC through the zone's daylight saving, the Ringing screen over everything with a synthesized,
 > ramping sound, KEY snooze / BOOT stop / a 10-minute cap, and the switch on the glass queued back
 > to the box (firmware README "What 0.0.13 adds", and "Alarms" under §1).
 > **C3b's box side is built (2026-10-12)** — notices that can carry a picture the sender drew
@@ -86,7 +86,7 @@
 > again from `…/{id}/body` when torn; `shown` / `answered` / `dismissed` / `expired` reach the box
 > across outages and reboots. The overlay is the re-mocked design the owner approved on
 > 2026-10-13: the countdown line, a tap anywhere hiding any notice, the picture full-screen or as
-> a banner drawn from its file, the speaker row with Play again, the night clock's colours and
+> a banner drawn from its file, the speaker row with Play again, the night clock's colors and
 > Show picture at night, the 56 px clock badge; and on the box a plain notice now hides after 20 s
 > by default (firmware README "What 0.0.19 adds").
 > **0.0.20** names a debug command's answer in the heap low's attribution (`@screenshot`,
@@ -102,7 +102,7 @@
 > — and lifts a talk's heap low (38.2 KB at `talk+ring` on 0.0.20) toward a play's: no piece
 > buffer, and a talk's ring shrinks to 6 KB once its reply speaks (firmware README "What 0.0.22
 > adds").
-> **0.0.23** draws 390 emoji in colour wherever ui_kit puts text, as an LVGL image font chained
+> **0.0.23** draws 390 emoji in color wherever ui_kit puts text, as an LVGL image font chained
 > behind each Montserrat size. Sequences fall back the way Unicode's own fallback does, and any
 > other emoji is a dim disc instead of LVGL's box. It costs +951 KB of app image and no RAM
 > (firmware README "What 0.0.23 adds").
@@ -602,7 +602,7 @@ host-tested or sim-proven since the owner is away from the panel:
 The home tile, Jerv's header and every Jerv glyph draw the PWA's own mark — the neuron in
 `frontend/public/favicon.svg` — rasterized from that SVG's geometry by
 `firmware-c6/tools/gen_jerv_mark.py` into A8 masks (one per glyph size, checked in, CI-checked
-against the SVG) and recoloured `#7FA7C9`, which replaces the purple as Jerv's accent everywhere.
+against the SVG) and recolored `#7FA7C9`, which replaces the purple as Jerv's accent everywhere.
 Contrast: 5.6:1 on the tile's tinted disc, 7.1:1 on the tile; Jerv does not appear on the night
 clock's corner badge.
 

@@ -51,7 +51,7 @@ static const float TRI_A[MAX_HARM + 1] = {
 /* A PULSE WAVE, BUILT FROM COSINES. The Fourier series of a duty-d pulse is
    a_n = (4/(n*pi)) * sin(n*pi*d), and the n=0 term — the DC offset, 2d-1, which reaches -0.75
    on a narrow pulse — is simply never summed. That is not tidiness: DC costs headroom, pushes
-   the cone off centre, and turns a duty change into a thump unrelated to the note.
+   the cone off center, and turns a duty change into a thump unrelated to the note.
 
    COSINE and not sine, which is not cosmetic. The cosine basis reproduces the real pulse and
    peaks near 1.18 for a 50% duty (Gibbs overshoot, which is correct). The same series on
@@ -208,7 +208,7 @@ typedef struct {
     uint16_t ms;
     float hz;      /* the fundamental, or the start of a sweep */
     float duty;    /* pulse duty; 0 means use a triangle instead */
-    float a;       /* SWEEP/COO: octaves travelled. WARBLE: vibrato Hz. NOISE: noise clock kHz */
+    float a;       /* SWEEP/COO: octaves traveled. WARBLE: vibrato Hz. NOISE: noise clock kHz */
     float b;       /* SWEEP: ms held flat first. WARBLE: depth. NOISE: tone under it, Hz */
     int8_t steps[STEPS_MAX]; /* SH_STEPS: semitone offsets from `hz`; 127 ends the list */
     uint8_t attack_ms;
@@ -813,7 +813,7 @@ int cue_render(cue_t c, int16_t *out, int rate, int gain, unsigned variant)
 
     if (gain < 0) gain = 0;
     if (gain > 100) gain = 100;
-    /* 26000 rather than 32767: a cue is an acknowledgement beside a speaking voice, and a
+    /* 26000 rather than 32767: a cue is an acknowledgment beside a speaking voice, and a
        couple of dB below full scale is what keeps it from being the loudest thing here. */
     cue_pass(c, n, rate, variant, out, 26000.0f * (float)gain / 100.0f / peak);
     return n;

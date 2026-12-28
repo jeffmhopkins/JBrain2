@@ -59,7 +59,7 @@ notifies only for policy files. It can't see growbot.dev at all.
   aspectRatio, script:{panels:[{narration}], scene}, picture | layout:"grid" + beats}`. The
   answer is `{dataUrl, model, usage:{cost}}`, or an error code. A grid dream is one 9:16 image
   split 2×2, one cell per sentence, with a 2.5 % inset per cell. It is reduced to the 96-px face
-  buffer, 8 colours per beat with no dither, and panned one cell per sentence, while the eyes
+  buffer, 8 colors per beat with no dither, and panned one cell per sentence, while the eyes
   close and fade over a dithered halo. The stage's own fetch times out at 30 s.
 - **Painter** (growbot.dev's `api/dream-art.js`, **not published**). It pins
   `black-forest-labs/flux.2-klein-4b` through OpenRouter, charges the user's credits or uses
@@ -94,7 +94,7 @@ fit this plan is built on.
    allowlist. A self-test plants a literal and proves it's caught. The allowlist holds only what
    the site needs: the SVG namespace
    (`http://www.w3.org/…`), the relay's `wss://` and `ws://` scheme prefixes, the robot's own
-   setup address `http://192.168.4.1`. (The vendored licence files are already skipped as vendored
+   setup address `http://192.168.4.1`. (The vendored license files are already skipped as vendored
    entries.) The runtime check needs a request logger in the sim, which U1 adds. Its painted-dream
    leg runs from U2 on. That catches computed targets a static check can't see.
 2. **The phone is only a display** (owner, 2026-11-12). New per-creature state that upstream
@@ -171,7 +171,7 @@ in `growbot/patches/live/`, and `upstream.json` gains a `live` block: `{base:
 Then the 84 broken replacements are repaired one by one, and the ledger's dispositions (§5) are
 applied:
 
-- **Take.** Comes in with the re-pin. It needs only its patch neighbours fixed, and for a
+- **Take.** Comes in with the re-pin. It needs only its patch neighbors fixed, and for a
   per-creature key, an entry in `KEYS`.
 - **Neutralize.** Patched off at the source, so nothing is drawn and nothing is called.
 - **Ours.** Our patch is kept, and upstream's change is fenced out where it collides.
@@ -299,7 +299,7 @@ Where the build departs from the text above, and why:
   The aspect maps to the nearest one the render core has: 21:9 and 16:9 to `wide`, 3:2 and 4:3
   to `landscape`, 1:1 to `square`, 3:4 and 2:3 to `portrait`, and 9:16 to `tall`. The stage's
   `stripGeometry` crops rather than stretching, so a near aspect is fine. In kid talk (the api reads
-  the persona's `gb_talk` pref, already a box pref) the prompt adds a gentle line: soft colours,
+  the persona's `gb_talk` pref, already a box pref) the prompt adds a gentle line: soft colors,
   nothing frightening.
 - **Busy, and the warm-up.** The render core has one lock shared with songs, RPG art and the
   Images screen. A dream must never queue behind a track and then time out at the stage's
@@ -323,7 +323,7 @@ Where the build departs from the text above, and why:
     settles a failed render, which interrupts ComfyUI. So no picture keeps painting long after
     the stage has given up, and no render identity is needed. (The sidecar's outbound calls are
     blocking, so the api can't learn that the phone went away; the deadline stands in for it.)
-    The side effect: a failed or cancelled render frees the model at once, so the next dream
+    The side effect: a failed or canceled render frees the model at once, so the next dream
     starts cold. U4 measures how often that happens.
   - A refused admission answers 503 `no_room`.
   - A missed deadline is not an honest "not now". When the api's deadline expires, or the
@@ -380,7 +380,7 @@ Exit, checked in the Dave sim:
 Unit tests cover the route's auth (100 %), the caps and truncation, the header drop, the soul
 check, the three request shapes, the aspect map, the prompt builder (kid and grown-up), `warm`
 and waiting on it, the busy and no-room answers against `FakeImageGen`, and the `dream_pic`
-columns' delete, reset and duplicate behaviour.
+columns' delete, reset and duplicate behavior.
 
 **As built, the box's half (U2a, 2026-12-22).**
 - The render core gained `warm(model)` and `render_generate(steps=…, lock_wait_s=…)`. Past the
@@ -526,7 +526,7 @@ paint's seconds and the picture. The owner judged the pictures on the box good a
 decide were not run; the route stays for the day they start coming back slow. The owner did
 name the one gap, the painter not loaded yet, and it is closed without numbers:
 - A paint that finds the painter cold starts the load as a warm (shielded) and paints after it,
-  so a paint that runs out of time leaves the painter loading instead of cancelling the load
+  so a paint that runs out of time leaves the painter loading instead of canceling the load
   with it, and the next dream's paint is warm (`render.is_warm`).
 - Such a paint answers `cold`, a 503 like `busy`, which the stage's breaker does not count:
   three `slow` in a day turn pictures off, and a load is not a failing painter.
@@ -593,7 +593,7 @@ where it collides.
 | 12-14 barge-in; 12-01 barge (log only) | **Take** | |
 | 1117 music he hears, speech that sounds sung; 12-16 songs over live music, ask then sing, sung note names | **Take** | The words go through our Kokoro shim (`/api/fish-tts`), which takes the speed the page sends. The sung notes are the page's own local audio (`singNote`). |
 | 1117 voice control (emotion sets pitch and speed) | **Take** | Same shim. The page sends Fish speed and volume, not pitch, so U1 checks what reaches Kokoro and whether emotion is audible. |
-| 12-20 blurry (a soft frame is labelled `blurry`) | **Take** | |
+| 12-20 blurry (a soft frame is labeled `blurry`) | **Take** | |
 | 12-16 event eye; 11-17 let GrowBot pick his camera (eye pick) | **Take** | `gb_eyepick` joins `KEYS`. |
 | 12-20 hold to pause | **Take** | |
 | 1117 reset his brain (two taps, undo) | **Take, through the box** | Upstream's reset bumps `gb_vm_gen` to clear the pictures, which our `vmNs` patch makes a no-op. So U1 patches the reset to one explicit box call, `POST /api/box/persona {op: "reset"}`. That call takes a box checkpoint (checkpoints already hold the soul and memories), then writes the fresh soul and clears the persona's visual memories, and, from U2, its `dream_pic`. Undo brings back the soul and memories but not the old dream picture; the next dream paints a new one. The reset answers with that checkpoint's id. Undo is `{op: "undo", checkpoint}`, and it restores only the checkpoint this phone's own reset just returned, only while this phone still holds the persona, and only within 10 minutes. The checkpoint id is held in page memory only, so the undo is gone after a reload, and upstream's "you can undo this for 7 days" copy is patched to match. Owner and debug restore stay as they are. Nothing is kept on the phone. This is a new phone-side authority over the soul, so its tests are security paths, at 100 %. |
@@ -617,8 +617,8 @@ where it collides.
 
 ## 6. Risks
 
-- **Licence (settled).** The site's newer bytes carry no licence file of their own. The owner
-  confirmed with upstream's author (2026-12-21) that the website is under the same licence as
+- **License (settled).** The site's newer bytes carry no license file of their own. The owner
+  confirmed with upstream's author (2026-12-21) that the website is under the same license as
   the GitHub repo, PolyForm Noncommercial 1.0.0. They're used on those terms, pinned by hash
   and kept in this private repo (`growbot/patches/live/` and the built `growbot/site/`).
 - **Patch churn.** The site moves every few days. U1 pins one snapshot, and U5 only notifies.

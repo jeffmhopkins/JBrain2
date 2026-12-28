@@ -259,7 +259,7 @@ static void cal_open(app_t *self)
     lv_obj_remove_flag(words, LV_OBJ_FLAG_CLICKABLE);
     v->title = ui_label(words, "Tap the cross", 22, UI_C_TEXT);
     v->line = ui_label(words, "", 18, UI_C_MUTED);
-    /* The cross: two 3 px bars 48 long and a 28 px ring, centred on the target. */
+    /* The cross: two 3 px bars 48 long and a 28 px ring, centered on the target. */
     v->cross = lv_obj_create(v->root);
     lv_obj_remove_style_all(v->cross);
     lv_obj_remove_flag(v->cross, LV_OBJ_FLAG_CLICKABLE);
