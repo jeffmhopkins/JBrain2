@@ -444,7 +444,7 @@ async def test_the_tools_library_actions(box: Box, owners_turn: None) -> None:
             session=owner,
             scopes=(),
             agent_session_id=session,
-            agent_tools=frozenset({"widget"}),
+            agent_tools=frozenset({"widget", "web_fetch"}),
             **kw,
         )
 
@@ -536,7 +536,10 @@ async def test_a_chat_seeing_several_domains_gets_only_its_own_stamps_items(
     assert await box.widgets.list(mixed, mid) == []
     tool = build_widget_handlers(box.widgets, None, library=box.library)["widget"]  # type: ignore[arg-type]
     ctx = ToolContext(
-        session=owner, scopes=(), agent_session_id=mid, agent_tools=frozenset({"widget"})
+        session=owner,
+        scopes=(),
+        agent_session_id=mid,
+        agent_tools=frozenset({"widget", "web_fetch"}),
     )
     found = await tool({"action": "library_find"}, ctx)
     assert hitem.id[:8] not in found and "empty for this chat" in found
@@ -704,7 +707,7 @@ async def test_the_pad_files_its_code_opens_travel_into_the_new_chats_pad(box: B
                 session=owner,
                 scopes=(),
                 agent_session_id=target,
-                agent_tools=frozenset({"widget"}),
+                agent_tools=frozenset({"widget", "web_fetch"}),
                 outside_reads=["web_fetch"],
             ),
         )

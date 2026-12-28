@@ -409,7 +409,7 @@ async def test_the_tool_saves_runs_and_draws_with_the_literal_urls_only(
             session=read_context(pid, ()),
             scopes=(),
             agent_session_id=session_id,
-            agent_tools=frozenset({"widget"}),
+            agent_tools=frozenset({"widget", "web_fetch"}),
             seen_sites=sites,
             **kw,
         )
@@ -771,7 +771,7 @@ async def test_a_widget_reads_its_own_chats_file_under_the_chats_firewall(
             session=owner,
             scopes=("health",),
             agent_session_id=session_id,
-            agent_tools=frozenset({"widget"}),
+            agent_tools=frozenset({"widget", "web_fetch"}),
         )
 
     refused = await tool(
